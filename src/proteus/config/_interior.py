@@ -1157,7 +1157,9 @@ class Interior:
     [interior_energetics.spider].tolerance_rel copy into this field.
     Resolves to 1e-8 for Aragog and 1e-10 for SPIDER when left unset.
     With interior_struct.module = 'spider' it also sets the relative tolerance
-    of the secant solve for the interior radius."""
+    of the secant solve for the interior radius. Aragog: at 1e-10 or below a
+    CV_TOO_MUCH_WORK retry relaxes rtol to at most 2 times this value, then halves
+    the step; above 1e-10, to 10 times this value. Must be a finite number above 0."""
 
     atol: float = field(default=1e-10, validator=gt(0))
     """Absolute numerical tolerance for the interior ODE solver.
