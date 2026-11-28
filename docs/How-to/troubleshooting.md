@@ -89,7 +89,7 @@ For a run whose CMB heat history matters, set in the config file:
 
 The runs of aragog issue 138 show the effect and the cost:
 
-- At 1e-10, the starts that stopped at 1e-8 all reached the end, at 2 to 3 times the solver steps.
+- At 1e-10, the starts that stopped at 1e-8 all reached the end. They took 2 to 3 times the solver steps of the same starts at 1e-8 with the aragog repeat of a refused call ([aragog issue 138](https://github.com/FormingWorlds/aragog/issues/138)).
 - At 1e-9, one of the calls still failed in 1 of 4 starts.
 
 A call that takes its maximum number of CVODE steps without reaching its end (`CV_TOO_MUCH_WORK`) is retried by the retry ladder, first with a larger step budget and a looser `rtol`, then with a halved step. The looser `rtol` has an upper limit: at most 2 times the value you set when that value is 1e-10 or below, and at most 10 times above 1e-10. The runs of aragog issue 138 at 1e-10 needed no such retry, so the limit does not change them; it keeps a stiff step at the accuracy you set. The `rtol` row of the [interior configuration reference](../Reference/config/interior.md) states the same limit.
