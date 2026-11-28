@@ -69,9 +69,16 @@ PROTEUS then logs `Aragog CMB closure check failed (CMBClosureError) #n/3` with 
 What to check, by the message of Aragog:
 
 - `node slope (dT/dS)_P = ...`: the CMB node is in a part of the P-S tables where the temperature does not rise with entropy, or the slope there is not a number. Compare the temperature or entropy in the message with the range of the tables at the CMB pressure.
-- `ledger miss ... is above 10x the solver bound`: the core heat and the CMB heat of the call disagree. The bound adds the error that the solver tolerance allows at the CMB node, the error of the tabulated slope there and the error of the time integral of the CMB heat. Aragog takes it as a worst case, so a miss above 10 times the bound points to the closure at the CMB, not to the tolerance.
+- `ledger miss ... is above 10x the solver bound`: the core heat and the CMB heat of the call disagree. The bound adds the error that the solver tolerance allows at the CMB node, the error of the tabulated slope there and the error of the time integral of the CMB heat. Aragog takes it as a worst case, so a miss above 10 times the bound points to the closure at the CMB. With `"energy_balance"` and the bottom of the mantle in the mush, it can also come from the solver tolerance; see below.
 
-A run whose CMB heat history matters: with `core_bc = "energy_balance"`, the check can stop a run while the bottom of the mantle is in the mush at the Aragog default `interior_energetics.rtol = 1e-8`, because the solve itself misses the heat balance at the CMB there ([aragog issue 138](https://github.com/FormingWorlds/aragog/issues/138)). Set `interior_energetics.rtol = 1e-10` for such a run. In the runs of that issue, the starts that stopped at 1e-8 all reached the end at 1e-10, at 2 to 3 times the solver steps; at 1e-9 one of the calls still failed in 1 of 4 starts. At 1e-10 or below, a retry after `CV_TOO_MUCH_WORK` therefore relaxes rtol to at most 2 times its value and then halves the step; above 1e-10 the retries relax rtol to 10 times its value, as at the default. The runs of that issue at 1e-10 needed no such retry, so the cap does not change them; it keeps a stiff step at the accuracy you set.
+#### A run that stops in the mush with energy_balance {#a-run-that-stops-in-the-mush-with-energy-balance}
+
+With `core_bc = "energy_balance"`, the check can stop a run while the bottom of the mantle is in the mush (the partly molten layer), at the Aragog default `interior_energetics.rtol = 1e-8`. `rtol` is the relative tolerance of the CVODE solver. In the mush the solve itself then misses the heat balance at the CMB ([aragog issue 138](https://github.com/FormingWorlds/aragog/issues/138)), so a tighter `rtol` is the fix:
+
+- Set `interior_energetics.rtol = 1e-10` for a run whose CMB heat history matters.
+- In the runs of that issue, the starts that stopped at 1e-8 all reached the end at 1e-10, at 2 to 3 times the solver steps. At 1e-9, one of the calls still failed in 1 of 4 starts.
+
+A call that takes its maximum number of CVODE steps without reaching its end (`CV_TOO_MUCH_WORK`) is retried with a larger step budget and a looser `rtol`, then with a halved step. At 1e-10 or below, the looser `rtol` is at most 2 times the value you set; above 1e-10 it is at most 10 times. The runs of that issue at 1e-10 needed no such retry, so this cap does not change them; it keeps a stiff step at the accuracy you set.
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
