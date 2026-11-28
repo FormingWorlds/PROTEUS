@@ -39,11 +39,12 @@ _STEP_CAP_FIELDS = ('phi_step_cap', 'temperature_step_cap', 'entropy_step_cap')
 
 
 def _gt0_or_unset(instance, attribute, value):
-    """Allow the unset sentinel; otherwise require a positive value."""
-    if value == _TOL_UNSET:
+    """Allow the unset sentinel; otherwise require a finite number above 0 (not a bool)."""
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if number and value == _TOL_UNSET:
         return
-    if value <= 0:
-        raise ValueError(f'`{attribute.name}` must be greater than 0, got {value}')
+    if not number or not math.isfinite(value) or value <= 0:
+        raise ValueError(f'`{attribute.name}` must be a finite number above 0, got {value!r}')
 
 
 def _step_cap_valid(instance, attribute, value):
