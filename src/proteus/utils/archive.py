@@ -189,7 +189,8 @@ def _extract_missing(tar_file, dir: str, keep=None) -> None:
         wanted = [
             tarfile.data_filter(m, dir)
             for n, m in members.items()
-            if (keep is None or keep(n)) and not os.path.lexists(os.path.join(dir, n))
+            if (keep is None or keep(n))
+            and not os.path.lexists(os.path.join(dir, n.lstrip('/')))
         ]
         log.info(f'Extracting {len(wanted)} of {len(members)} archived files in {dir}')
         tar_file.extractall(unpacking, members=wanted, filter='data')

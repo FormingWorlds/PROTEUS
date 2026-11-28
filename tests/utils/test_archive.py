@@ -563,24 +563,49 @@ def test_extract_refuses_a_chain_of_links_that_leaves_the_data_folder(tmp_path):
     assert sorted(os.listdir(data_dir)) == ['data.tar']
 
 
-def test_extract_latest_unpacks_a_member_with_an_absolute_name(tmp_path):
-    """A snapshot stored under an absolute name, which only a tar that PROTEUS did
-    not write holds, is picked by its stored name and unpacked under the data folder."""
+def test_extract_latest_picks_absolute_names_and_keeps_their_loose_copies(tmp_path):
+    """Snapshots stored under an absolute name, which only a tar that PROTEUS did not
+    write holds, are picked by their stored names and unpacked under the data folder.
+    A loose copy of one of them under the data folder is newer and is kept."""
     data_dir = tmp_path / 'data'
-    data_dir.mkdir()
+    (data_dir / 'abs').mkdir(parents=True)
     source = tmp_path / 'source.dat'
-    source.write_bytes(b'interior at 1000 yr')
     with tarfile.open(data_dir / 'data.tar', 'w') as tar_file:
-        member = tar_file.gettarinfo(source, arcname='x')
-        member.name = '/abs/1000_int.nc'
-        with open(source, 'rb') as content:
-            tar_file.addfile(member, content)
+        for time in (1000, 2000):
+            source.write_bytes(f'archived {time}'.encode())
+            member = tar_file.gettarinfo(source, arcname='x')
+            member.name = f'/abs/{time}_int.nc'
+            with open(source, 'rb') as content:
+                tar_file.addfile(member, content)
     source.unlink()
+    (data_dir / 'abs' / '1000_int.nc').write_bytes(b'loose 1000')
 
     archive_mod.extract_latest(str(data_dir))
 
-    assert (data_dir / 'abs' / '1000_int.nc').read_bytes() == b'interior at 1000 yr'
+    assert _loose_files(data_dir / 'abs') == {
+        '1000_int.nc': b'loose 1000',
+        '2000_int.nc': b'archived 2000',
+    }
     assert sorted(p.name for p in tmp_path.iterdir()) == ['data']
+
+
+def test_extract_latest_skips_an_old_snapshot_the_filter_would_refuse(tmp_path):
+    """A link member that points outside the data folder and that the resume does not
+    read, as its snapshot time is too old, is not judged by the filter, so the newer
+    snapshot is unpacked."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    source = tmp_path / 'source.dat'
+    source.write_bytes(b'interior at 1 yr')
+    with tarfile.open(data_dir / 'data.tar', 'w') as tar_file:
+        tar_file.addfile(_symlink_member('0_int.nc', '../../etc'))
+        tar_file.add(source, arcname='1_int.nc')
+    source.unlink()
+
+    archive_mod.extract_latest(str(data_dir), count=1)
+
+    assert (data_dir / '1_int.nc').read_bytes() == b'interior at 1 yr'
+    assert sorted(os.listdir(data_dir)) == ['1_int.nc', 'data.tar']
 
 
 def test_extract_unpacks_an_archive_with_full_paths_and_no_folder_members(tmp_path):
