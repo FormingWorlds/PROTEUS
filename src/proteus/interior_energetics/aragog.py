@@ -86,39 +86,18 @@ _effective_caps_logged = False
 _STIFF_RAMP = ((2, 2.0), (4, 5.0), (8, 10.0))
 # At a base rtol of 1e-10 or below the stiff retries relax rtol to at most 2 times the base.
 _TIGHT_RTOL = 1e-10
-_TIGHT_STIFF_RAMP = ((2, 2.0), (4, 2.0), (8, 2.0))
+_TIGHT_RTOL_CEILING = 2.0
 
 
-def _stiff_ramp(base_rtol: float) -> tuple:
-    """Stiffness ramp of the retry ladder for a base rtol.
+def _rtol_ceiling(base_rtol: float) -> float:
+    """Largest factor by which a stiff retry of the ladder relaxes a base rtol.
 
-    A base rtol of ``_TIGHT_RTOL`` (1e-10) or below asks for an accurate CMB heat history,
-    which rtol 5e-10 and 1e-9 do not keep in the mush (aragog issue 138), so its rungs relax
-    rtol to at most 2 times the base. Any other base keeps the ramp to 10 times the base.
-
-    Parameters
-    ----------
-    base_rtol : float
-        Relative tolerance of the call before any retry.
-
-    Returns
-    -------
-    tuple
-        Rungs as (max_steps factor, rtol factor), from rung 1.
+    A base rtol of ``_TIGHT_RTOL`` (1e-10) or below asks for an accurate CMB heat history;
+    at 1e-9 a measured call still fails the CMB closure check in 1 of 4 starts (aragog
+    issue 138), so its retries relax rtol to at most 2 times the base. Any other base
+    keeps the last factor of ``_STIFF_RAMP``. A NaN base takes the 2x ceiling.
     """
-    return _TIGHT_STIFF_RAMP if base_rtol <= _TIGHT_RTOL else _STIFF_RAMP
-
-
-def _log_stiff_rtol_ceiling(rtol: float) -> None:
-    """Log the rtol ceiling of the stiff retries when the 2x cap of `_stiff_ramp` applies."""
-    ramp = _stiff_ramp(rtol)
-    if ramp is _TIGHT_STIFF_RAMP:
-        log.info(
-            'Aragog rtol %.2e: a CV_TOO_MUCH_WORK retry relaxes rtol to at most %.2e, '
-            'then halves the step.',
-            rtol,
-            rtol * ramp[-1][1],
-        )
+    return _STIFF_RAMP[-1][1] if base_rtol > _TIGHT_RTOL else _TIGHT_RTOL_CEILING
 
 
 if TYPE_CHECKING:
@@ -927,7 +906,6 @@ class AragogRunner:
         if interior_o.aragog_solver is None:
             require_cvode(config)
             log.info('[BACKEND] aragog solver=%s', ode_solver_name(config).lower())
-            _log_stiff_rtol_ceiling(float(config.interior_energetics.rtol))
             _maybe_log_solver_environment(config)
             _t_setup = time.perf_counter()
             # A resume builds the solver on the structure of its snapshot; the update to
@@ -1180,6 +1158,7 @@ class AragogRunner:
         outdir: str,
         mesh_file: str | None = None,
     ):
+        rtol = float(config.interior_energetics.rtol)
         solver = _SolverParameters(
             start_time=0,
             end_time=0,
@@ -1188,11 +1167,18 @@ class AragogRunner:
             # scale atol for intuitive tuning (default 0.01 K resolves
             # typical magma-ocean cooling rates).
             atol=float(config.interior_energetics.aragog.atol_temperature_equivalent),
-            rtol=float(config.interior_energetics.rtol),
+            rtol=rtol,
             # an accepted state outside the EOS tables raises; the retry ladder halves the step
             # and the run stops with status 21 after the last attempt
             strict_accepted_range=True,
         )
+        if rtol <= _TIGHT_RTOL:
+            log.info(
+                'Aragog rtol %.2e: a CV_TOO_MUCH_WORK retry relaxes rtol to at most %.2e, '
+                'then halves the step.',
+                rtol,
+                rtol * _TIGHT_RTOL_CEILING,
+            )
 
         # Surface boundary condition mode (matches SPIDER wrapper):
         # - 'flux' (default): outer_bc=4, consume hf_row['F_atm'] unchanged.
@@ -2759,8 +2745,8 @@ class AragogRunner:
         and it never narrows. A later non-stiff failure in the same call is
         still part of the stiff recovery, so it keeps the wider budget rather
         than reverting to six. At a base rtol of 1e-10 or below the stiff rungs relax rtol
-        to at most 2 times the base (`_stiff_ramp`); a solve above the ceiling of the table
-        raises RuntimeError. The stiffness ramp is indexed by stiff_seen, the
+        to at most 2 times the base (`_rtol_ceiling`), so rungs 2 and 3 raise only the step
+        budget; no measured run has reached them. The stiffness ramp is indexed by stiff_seen, the
         running count of CV_TOO_MUCH_WORK attempts, so a late or intermittent
         stiff switch still climbs the ramp from its first rung; the non-stiff
         ramp is indexed by the symmetric other_seen count.
@@ -2834,14 +2820,15 @@ class AragogRunner:
         # directly.
         base_rtol = float(solver.parameters.solver.rtol)
         base_max_steps = int(getattr(solver, '_max_steps', solver.parameters.solver.max_steps))
-        # Rungs on the ramp raise the step budget and relax rtol; rungs past the last one
-        # hold the ceiling and halve dt. The caps and the rung count derive from the table.
-        stiff_ramp = _stiff_ramp(base_rtol)
+        # Rungs on the ramp raise the step budget and relax rtol up to the ceiling; rungs past
+        # the last one hold both caps and halve dt. The caps and the rung count derive from these.
+        stiff_ramp = _STIFF_RAMP
+        rtol_ceiling = _rtol_ceiling(base_rtol)
         n_ramp_rungs = len(stiff_ramp)
         max_steps_cap = base_max_steps * stiff_ramp[-1][0]
-        # 10x rtol moved E_residual_cons_frac from 1.46e-4 to 1.53e-4 and Phi_global by
-        # ~3e-8 on a recovered mush step, with T_core unchanged; not asserted per run.
-        rtol_cap = base_rtol * stiff_ramp[-1][1]
+        # At the 10x ceiling rtol moved E_residual_cons_frac from 1.46e-4 to 1.53e-4 and
+        # Phi_global by ~3e-8 on a recovered mush step, with T_core unchanged; not asserted per run.
+        rtol_cap = base_rtol * rtol_ceiling
 
         out = None
         # Running counts of CV_TOO_MUCH_WORK and other-mode attempts. stiff_seen
@@ -2857,11 +2844,6 @@ class AragogRunner:
             # and drives the exhaustion check below.
             for attempt in range(1, max_attempts_stiff + 1):
                 exit_if_stopped()
-                if float(solver.parameters.solver.rtol) > rtol_cap:
-                    raise RuntimeError(
-                        f'Aragog retry rtol {solver.parameters.solver.rtol:.2e} is above its '
-                        f'ceiling {rtol_cap:.2e} (base {base_rtol:.2e})'
-                    )
                 _t0 = time.perf_counter()
                 try:
                     solver.solve()
@@ -3054,7 +3036,7 @@ class AragogRunner:
                     if rung <= n_ramp_rungs:
                         ms_factor, rtol_factor = stiff_ramp[rung - 1]
                         max_steps_new = base_max_steps * ms_factor
-                        rtol_new = base_rtol * rtol_factor
+                        rtol_new = base_rtol * min(rtol_factor, rtol_ceiling)
                         # Hold dt, but never run coarser than the failed attempt.
                         dt_new = min(dt_requested, dt_current)
                     else:
