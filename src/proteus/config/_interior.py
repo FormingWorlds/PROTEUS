@@ -50,6 +50,16 @@ def _finite_number(instance, attribute, value):
         raise ValueError(f'`{attribute.name}` must be a finite number, got {value!r}')
 
 
+def _number_as_float(value):
+    """Store a real number, NumPy included, as a Python float; leave the rest to the validator."""
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        try:
+            return float(value)
+        except OverflowError:
+            return value
+    return value
+
+
 def _gt0_or_unset(instance, attribute, value):
     """Allow the unset sentinel; otherwise require a finite number above 0."""
     _finite_number(instance, attribute, value)
@@ -223,7 +233,9 @@ class Spider:
     # Sentinel -1 means "not set". A positive value is copied to the
     # top-level rtol in Interior.__attrs_post_init__ and emits a
     # DeprecationWarning. The validator allows -1 as a pass-through.
-    tolerance_rel: float | int = field(default=-1.0, validator=_finite_number)
+    tolerance_rel: float | int = field(
+        default=-1.0, converter=_number_as_float, validator=_finite_number
+    )
 
     # Material-property smoothing width for the phase-boundary blend.
     # Passed to SPIDER as ``-matprop_smooth_width`` and to Aragog's
@@ -1160,7 +1172,9 @@ class Interior:
     # Unified ODE tolerance for SPIDER and Aragog; num_tolerance is a deprecated alias.
     # The sentinel default tells "unset" apart from an explicit value equal to the
     # default; __attrs_post_init__ resolves it per module.
-    rtol: float | int = field(default=_TOL_UNSET, validator=_gt0_or_unset)
+    rtol: float | int = field(
+        default=_TOL_UNSET, converter=_number_as_float, validator=_gt0_or_unset
+    )
     """Relative numerical tolerance for the interior ODE solver.
     SPIDER: -ts_sundials_rtol (used internally via atol_sf scaling).
     Aragog: scipy solve_ivp rtol. The deprecated aliases num_tolerance and
@@ -1182,7 +1196,9 @@ class Interior:
 
     # Deprecated alias for rtol. Emits DeprecationWarning when set to a
     # positive value; will be removed in a future release.
-    num_tolerance: float | int = field(default=_TOL_UNSET, validator=_gt0_or_unset)
+    num_tolerance: float | int = field(
+        default=_TOL_UNSET, converter=_number_as_float, validator=_gt0_or_unset
+    )
 
     trans_conduction: bool = field(default=True)
     trans_convection: bool = field(default=True)
