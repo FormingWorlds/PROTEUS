@@ -185,10 +185,9 @@ def _extract_missing(tar_file, dir: str, keep=None) -> None:
     """
     unpacking = os.path.join(dir, '.unpacking')
     try:
-        filtered = (tarfile.data_filter(m, unpacking) for m in tar_file.getmembers())
-        members = {m.name: m for m in filtered}
+        members = {m.name: m for m in tar_file.getmembers()}
         wanted = [
-            m
+            tarfile.data_filter(m, dir)
             for n, m in members.items()
             if (keep is None or keep(n)) and not os.path.lexists(os.path.join(dir, n))
         ]
