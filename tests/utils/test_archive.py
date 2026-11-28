@@ -541,6 +541,28 @@ def test_extract_refuses_a_link_that_leaves_the_data_folder_after_the_rename(tmp
     assert sorted(os.listdir(data_dir)) == ['data.tar']
 
 
+def test_extract_refuses_a_chain_of_links_that_leaves_the_data_folder(tmp_path):
+    """Each link alone stays inside the data folder by its name, but through the link
+    unpacked before it the second one points above the data folder. The filter at
+    unpack time sees the first link on disk and refuses the second, so no file is
+    written above the data folder."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    source = tmp_path / 'source.dat'
+    source.write_bytes(b'payload')
+    with tarfile.open(data_dir / 'data.tar', 'w') as tar_file:
+        tar_file.addfile(_symlink_member('sub/d', '..'))
+        tar_file.addfile(_symlink_member('sub/d/sub2/e', '../../..'))
+        tar_file.add(source, arcname='sub/d/sub2/e/escaped.txt')
+    source.unlink()
+
+    with pytest.raises(tarfile.LinkOutsideDestinationError):
+        archive_mod.extract(str(data_dir))
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['data']
+    assert sorted(os.listdir(data_dir)) == ['data.tar']
+
+
 def test_extract_latest_unpacks_a_member_with_an_absolute_name(tmp_path):
     """A snapshot stored under an absolute name, which only a tar that PROTEUS did
     not write holds, is picked by its stored name and unpacked under the data folder."""
