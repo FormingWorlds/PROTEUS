@@ -426,11 +426,9 @@ def test_unset_interior_rtol_resolves_per_module(module, expected):
 def test_interior_rtol_takes_only_a_finite_number_above_0(value):
     """rtol and its alias num_tolerance take a finite number above 0, or the unset -1; NaN,
     inf, 0, a negative, a TOML true or false, a string and None are refused at load."""
-    good = (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-        and (value > 0 or value == -1)
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    good = number and (
+        value == -1 or (abs(value) < 1e308 and math.isfinite(value) and value > 0)
     )
     for name in ('rtol', 'num_tolerance'):
         with warnings.catch_warnings():
@@ -475,10 +473,11 @@ def test_a_config_file_refuses_a_bool_or_a_string_as_the_interior_rtol(
                 assert read_config_object(path).interior_energetics.rtol == pytest.approx(1e-10)
 
 
-@pytest.mark.parametrize('value', [float('nan'), float('inf'), True, 0.0, '1e-10'])
+@pytest.mark.parametrize('value', [float('nan'), float('inf'), True, '1e-10'])
 def test_the_spider_rtol_alias_refuses_what_rtol_refuses(value):
-    """spider.tolerance_rel, which copies into rtol, refuses NaN, inf, a bool, 0 and a string,
-    as rtol does, instead of passing inf into rtol or dropping NaN."""
+    """spider.tolerance_rel, which copies into rtol when above 0 (0 or below leaves it unset),
+    refuses NaN, inf, a bool and a string, as rtol does, instead of passing inf into rtol or
+    dropping NaN."""
     with pytest.raises(ValueError, match='tolerance_rel'):
         Spider(tolerance_rel=value)
 
