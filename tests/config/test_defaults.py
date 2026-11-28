@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 import warnings
 
+import numpy as np
 import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
@@ -421,6 +422,7 @@ def test_unset_interior_rtol_resolves_per_module(module, expected):
 @example(float('inf'))
 @example(True)
 @example('1e-10')
+@example(10**400)
 def test_interior_rtol_takes_only_a_finite_number_above_0(value):
     """rtol and its alias num_tolerance take a finite number above 0, or the unset -1; NaN,
     inf, 0, a negative, a TOML true or false, a string and None are refused at load."""
@@ -438,6 +440,53 @@ def test_interior_rtol_takes_only_a_finite_number_above_0(value):
             else:
                 with pytest.raises(ValueError, match=name):
                     Interior(module='aragog', **{name: value})
+
+
+@pytest.mark.parametrize(
+    ('table', 'key'),
+    [('', 'rtol'), ('', 'num_tolerance'), ('.spider', 'tolerance_rel')],
+)
+@pytest.mark.parametrize('value', ['true', '"1e-10"'])
+def test_a_config_file_refuses_a_bool_or_a_string_as_the_interior_rtol(
+    tmp_path, table, key, value
+):
+    """A TOML true or a quoted number for rtol, num_tolerance or spider.tolerance_rel is
+    refused when the file loads; a plain number loads."""
+    from proteus.config import read_config_object
+
+    src = open('input/dummy.toml').read()
+    head = '\n[interior_energetics]\n'
+    assert src.count(head) == 1
+    for v, refused in ((value, True), ('1e-10', False)):
+        line = f'    {key} = {v}\n'
+        text = (
+            src + f'\n[interior_energetics{table}]\n' + line
+            if table
+            else src.replace(head, head + line, 1)
+        )
+        path = tmp_path / f'{key}.toml'
+        path.write_text(text)
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            if refused:
+                with pytest.raises(ValueError, match=key):
+                    read_config_object(path)
+            else:
+                assert read_config_object(path).interior_energetics.rtol == pytest.approx(1e-10)
+
+
+@pytest.mark.parametrize('value', [float('nan'), float('inf'), True, 0.0, '1e-10'])
+def test_the_spider_rtol_alias_refuses_what_rtol_refuses(value):
+    """spider.tolerance_rel, which copies into rtol, refuses NaN, inf, a bool, 0 and a string,
+    as rtol does, instead of passing inf into rtol or dropping NaN."""
+    with pytest.raises(ValueError, match='tolerance_rel'):
+        Spider(tolerance_rel=value)
+
+
+@pytest.mark.parametrize('value', [np.float32(1e-9), np.int64(1), np.float64(1e-10)])
+def test_interior_rtol_takes_a_numpy_number(value):
+    """A NumPy number above 0, as a script or a grid can set it, is a valid rtol."""
+    assert Interior(module='aragog', rtol=value).rtol == pytest.approx(float(value))
 
 
 def test_deprecated_rtol_alias_overrides_the_aragog_default():

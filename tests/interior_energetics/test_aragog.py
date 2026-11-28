@@ -3277,38 +3277,58 @@ def test_the_stiff_rtol_ceiling_is_2x_at_or_below_1e_10_and_10x_above(base):
 
 
 @pytest.mark.unit
-def test_a_stiff_rung_above_the_rtol_ceiling_stops_the_call(monkeypatch):
-    """The ladder refuses to solve at an rtol above the ceiling of its own table: a table
-    whose middle rung exceeds its last rung stops the call before that solve."""
+@pytest.mark.parametrize(
+    ('base', 'factors'), [(1.0e-8, [1, 2, 10, 10]), (1.0e-10, [1, 2, 2, 2])]
+)
+def test_a_stiff_rung_above_the_rtol_ceiling_is_cut_to_the_ceiling(monkeypatch, base, factors):
+    """No rung of the table relaxes rtol past the ceiling of the base (10x, or 2x at 1e-10 or
+    below), also a rung whose factor exceeds the last rung of the table."""
     import proteus.interior_energetics.aragog as aragog_mod
 
     monkeypatch.setattr(aragog_mod, '_STIFF_RAMP', ((2, 2.0), (4, 20.0), (8, 10.0)))
-    solver, calls = _retry_solver([_STALL] * 8)
-    runner, interior_o, hf_row = _retry_runner(solver, None)
-    with pytest.raises(RuntimeError, match='above its ceiling'):
-        runner._solve_with_retry(hf_row, interior_o)
-    assert len(calls) == 2
+    calls, _ = _ladder_at(base, [_STALL] * 8)
+    np.testing.assert_allclose([c['rtol'] for c in calls[:4]], [f * base for f in factors])
+    assert max(c['rtol'] for c in calls) == pytest.approx(factors[-1] * base, rel=1e-12)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ('rtol', 'logged'), [(1.0e-10, True), (3.0e-11, True), (1.0e-8, False)]
 )
-def test_a_run_at_rtol_1e_10_or_below_logs_the_rtol_ceiling_of_its_retries(
-    caplog, rtol, logged
+def test_a_solver_setup_at_rtol_1e_10_or_below_logs_the_rtol_ceiling(
+    tmp_path, caplog, rtol, logged
 ):
-    """The solver setup logs the rtol ceiling of the stiff retries only when the cap applies."""
-    from proteus.interior_energetics.aragog import _log_stiff_rtol_ceiling
+    """The solver setup logs the rtol ceiling of the stiff retries once, and only when the
+    2x cap applies."""
+    from proteus.interior_energetics.aragog import AragogRunner
 
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.aragog'):
-        _log_stiff_rtol_ceiling(rtol)
+    config = _make_aragog_config(struct_module='zalmoxis')
+    config.interior_energetics.rtol = rtol
+    hf_row = {
+        'R_int': 6.371e6,
+        'R_core': 3.48e6,
+        'gravity': 9.81,
+        'T_magma': 3000.0,
+        'T_eqm': 255.0,
+        'F_atm': 100.0,
+    }
+    interior_o = MagicMock()
+    interior_o.tides = np.zeros(20)
+    (tmp_path / 'spider_eos').mkdir()
+    interior_o._spider_eos_dir = str(tmp_path / 'spider_eos')
+    _seed_lookup_tables(tmp_path)
+    (tmp_path / 'interior_lookup_tables' / 'Melting_curves').mkdir(parents=True)
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch('proteus.interior_energetics.aragog.Parameters'),
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos', return_value=_EOS),
+        caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.aragog'),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
     lines = [r.getMessage() for r in caplog.records if 'rtol to at most' in r.getMessage()]
-    assert lines == (
-        [
-            f'Aragog rtol {rtol:.2e}: a CV_TOO_MUCH_WORK retry relaxes rtol to at most {2 * rtol:.2e}, then halves the step.'
-        ]
-        if logged
-        else []
+    assert [(f'rtol {rtol:.2e}' in m, f'at most {2 * rtol:.2e}' in m) for m in lines] == (
+        [(True, True)] if logged else []
     )
 
 
