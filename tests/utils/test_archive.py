@@ -563,28 +563,31 @@ def test_extract_refuses_a_chain_of_links_that_leaves_the_data_folder(tmp_path):
     assert sorted(os.listdir(data_dir)) == ['data.tar']
 
 
-def test_extract_latest_picks_absolute_names_and_keeps_their_loose_copies(tmp_path):
-    """Snapshots stored under an absolute name, which only a tar that PROTEUS did not
-    write holds, are picked by their stored names and unpacked under the data folder.
-    A loose copy of one of them under the data folder is newer and is kept."""
+def test_extract_latest_unpacks_each_path_once_and_keeps_its_loose_copy(tmp_path):
+    """Names that only a tar PROTEUS did not write holds (absolute, with `..`, or
+    two names for one path) unpack under the data folder without a KeyError. A
+    loose copy is kept, and of two names for one path the last copy is unpacked."""
     data_dir = tmp_path / 'data'
     (data_dir / 'abs').mkdir(parents=True)
     source = tmp_path / 'source.dat'
+    names = ['/abs/1000_int.nc', 'abs/x/../2000_int.nc', 'abs/3000_int.nc', '/abs/3000_int.nc']
     with tarfile.open(data_dir / 'data.tar', 'w') as tar_file:
-        for time in (1000, 2000):
-            source.write_bytes(f'archived {time}'.encode())
+        for i, name in enumerate(names):
+            source.write_bytes(f'archived {i}'.encode())
             member = tar_file.gettarinfo(source, arcname='x')
-            member.name = f'/abs/{time}_int.nc'
+            member.name = name
             with open(source, 'rb') as content:
                 tar_file.addfile(member, content)
     source.unlink()
     (data_dir / 'abs' / '1000_int.nc').write_bytes(b'loose 1000')
+    (data_dir / 'abs' / '2000_int.nc').write_bytes(b'loose 2000')
 
     archive_mod.extract_latest(str(data_dir))
 
     assert _loose_files(data_dir / 'abs') == {
         '1000_int.nc': b'loose 1000',
-        '2000_int.nc': b'archived 2000',
+        '2000_int.nc': b'loose 2000',
+        '3000_int.nc': b'archived 3',
     }
     assert sorted(p.name for p in tmp_path.iterdir()) == ['data']
 
