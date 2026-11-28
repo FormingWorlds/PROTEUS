@@ -13,7 +13,12 @@ See also:
 
 from __future__ import annotations
 
+import math
+import warnings
+
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from proteus.config._interior import Aragog, Interior, InteriorBoundary, InteriorDummy, Spider
 from proteus.config._params import (
@@ -400,6 +405,39 @@ def test_unset_interior_rtol_resolves_per_module(module, expected):
     """An unset rtol resolves to 1e-8 for Aragog and 1e-10 otherwise; an explicit value is kept."""
     assert Interior(module=module).rtol == pytest.approx(expected)
     assert Interior(module=module, rtol=3e-9).rtol == pytest.approx(3e-9)
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    st.one_of(
+        st.floats(allow_nan=True, allow_infinity=True),
+        st.integers(min_value=-3, max_value=3),
+        st.booleans(),
+        st.text(max_size=6),
+        st.none(),
+    )
+)
+@example(float('nan'))
+@example(float('inf'))
+@example(True)
+@example('1e-10')
+def test_interior_rtol_takes_only_a_finite_number_above_0(value):
+    """rtol and its alias num_tolerance take a finite number above 0, or the unset -1; NaN,
+    inf, 0, a negative, a TOML true or false, a string and None are refused at load."""
+    good = (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and (value > 0 or value == -1)
+    )
+    for name in ('rtol', 'num_tolerance'):
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            if good:
+                Interior(module='aragog', **{name: value})
+            else:
+                with pytest.raises(ValueError, match=name):
+                    Interior(module='aragog', **{name: value})
 
 
 def test_deprecated_rtol_alias_overrides_the_aragog_default():
