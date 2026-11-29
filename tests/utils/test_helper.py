@@ -22,6 +22,7 @@ from proteus.utils.helper import (
     CleanDir,
     CommentFromStatus,
     UpdateStatusfile,
+    atomic_target,
     find_nearest,
     is_write_snapshot,
     latest_at_or_before,
@@ -1046,8 +1047,6 @@ def test_latest_at_or_before_takes_the_latest_earlier_time_not_the_nearest():
 def test_atomic_target_leaves_no_file_and_keeps_the_old_one_when_the_write_fails(tmp_path):
     """A write that fails after part of the file is on disk leaves neither the partial file nor a
     file under the final name, keeps an earlier file of that name intact, and lets the error out."""
-    from proteus.utils.helper import atomic_target
-
     final = tmp_path / '700p000_atm.nc'
     for old in (None, b'old complete file'):
         if old is not None:
@@ -1065,8 +1064,6 @@ def test_atomic_target_leaves_no_file_and_keeps_the_old_one_when_the_write_fails
 
 def test_atomic_target_replaces_the_old_file_on_success(tmp_path):
     """A complete write puts the new bytes under the final name and leaves no partial file."""
-    from proteus.utils.helper import atomic_target
-
     final = tmp_path / '700p000_atm.nc'
     final.write_bytes(b'old')
     with atomic_target(str(final)) as partial:
@@ -1079,8 +1076,6 @@ def test_atomic_target_replaces_the_old_file_on_success(tmp_path):
 def test_atomic_target_keeps_the_old_file_when_nothing_was_written(tmp_path):
     """A block that writes no file (AGNI reports a full disk and writes nothing) leaves the
     final name as it was and no partial file."""
-    from proteus.utils.helper import atomic_target
-
     final = tmp_path / '700p000_atm.nc'
     final.write_bytes(b'old')
     with atomic_target(str(final)):
@@ -1092,8 +1087,6 @@ def test_atomic_target_keeps_the_old_file_when_nothing_was_written(tmp_path):
 def test_atomic_target_does_not_publish_a_stale_partial_file(tmp_path):
     """A `.partial` file left by an earlier crash is not moved into place by a block that writes
     nothing, and the earlier final file stays."""
-    from proteus.utils.helper import atomic_target
-
     final = tmp_path / '700p000_atm.nc'
     (tmp_path / '700p000_atm.nc.partial').write_bytes(b'stale truncated')
     with atomic_target(str(final)):

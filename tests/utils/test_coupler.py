@@ -6701,10 +6701,7 @@ def test_netcdf_readable_opens_the_file_in_a_separate_process(tmp_path, monkeypa
     valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
     corrupt = _write_corrupt_nc(str(tmp_path / 'bad.nc'))
 
-    def opened(*args, **kwargs):
-        raise _OpenedInProcess(args)
-
-    monkeypatch.setattr(netCDF4, 'Dataset', opened)
+    monkeypatch.setattr(netCDF4, 'Dataset', MagicMock(side_effect=_OpenedInProcess))
     assert _netcdf_readable(valid) is True
     assert _netcdf_readable(corrupt) is False
     assert _netcdf_readable(str(tmp_path / 'missing.nc')) is False
@@ -6726,10 +6723,7 @@ def test_snapshot_time_of_an_unreadable_netcdf_is_none_without_opening_it(
 
     assert _snapshot_time(valid) == pytest.approx(20.0, rel=1e-15)
 
-    def opened(*args, **kwargs):
-        raise _OpenedInProcess(args)
-
-    monkeypatch.setattr(netCDF4, 'Dataset', opened)
+    monkeypatch.setattr(netCDF4, 'Dataset', MagicMock(side_effect=_OpenedInProcess))
     assert _snapshot_time(corrupt) is None
 
 
