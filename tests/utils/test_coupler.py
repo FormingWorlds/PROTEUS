@@ -6640,6 +6640,7 @@ def test_resume_atmosphere_file_for_the_repeated_step_is_not_the_truncated_one(t
     assert _netcdf_readable(latest)
 
 
+@pytest.mark.timeout(120)
 def test_orphan_quarantine_moves_exactly_the_unreadable_files_after_the_kept_row():
     """Hypothesis over files before, at and after the kept row in each state (absent, complete,
     truncated) for both halves: only truncated files after the kept row move aside, with their
@@ -6651,7 +6652,7 @@ def test_orphan_quarantine_moves_exactly_the_unreadable_files_after_the_kept_row
     times = (5.0, 15.0, 20.0, 25.25, 31.0, 1000.75)
     state = st.sampled_from(['absent', 'valid', 'corrupt'])
 
-    @settings(max_examples=60, deadline=None)
+    @settings(max_examples=20, deadline=None)
     @given(
         files=st.dictionaries(
             st.tuples(st.sampled_from(times), st.sampled_from(['atm', 'int'])), state

@@ -3,6 +3,7 @@
 # Import utils-specific modules
 from __future__ import annotations
 
+import functools
 import glob
 import io
 import json
@@ -10,6 +11,7 @@ import logging
 import math
 import os
 import subprocess
+import sys
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -2102,26 +2104,42 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     return hf_all
 
 
+_NETCDF_PROBE = 'import sys; from netCDF4 import Dataset; Dataset(sys.argv[1]).close()'
+
+
 def _netcdf_readable(path: str) -> bool:
     """Return True if ``path`` exists and opens as a valid netCDF file.
 
     A disk-full or killed write can leave a snapshot file truncated: it
     exists on disk but raises when opened. This check lets the resume path
     skip an incomplete snapshot and fall back to the last complete one.
+
+    The file is opened in a separate Python process: with Julia loaded, netCDF4
+    aborts the whole process (SIGABRT) on some truncated HDF5 files instead of
+    raising, which would stop the resume that asked.
     """
     if not os.path.isfile(path):
         return False
-    # Import outside the try so a missing netCDF4 (a core dependency) raises
-    # an honest ImportError instead of being silently reported as "every
-    # snapshot is unreadable", which would mask the real cause behind the
-    # selector's "no complete pair" error.
-    from netCDF4 import Dataset
+    # A missing netCDF4 (a core dependency) must raise here, not read as "every snapshot is unreadable".
+    import netCDF4  # noqa: F401
 
+    stat = os.stat(path)
+    return _probe_netcdf(os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+
+
+@functools.lru_cache(maxsize=1024)
+def _probe_netcdf(path: str, mtime_ns: int, size: int) -> bool:
+    """Open ``path`` in a child Python process; cached per file version (mtime and size)."""
     try:
-        with Dataset(path):
-            return True
-    except Exception:
+        probe = subprocess.run(
+            [sys.executable, '-I', '-c', _NETCDF_PROBE, path], capture_output=True, timeout=120
+        )
+    except subprocess.TimeoutExpired:
+        log.warning(
+            'Opening the snapshot %s did not finish in 120 s; treated as unreadable', path
+        )
         return False
+    return probe.returncode == 0
 
 
 def _snapshot_readable(path: str) -> bool:
@@ -2187,6 +2205,8 @@ def _snapshot_time(path: str) -> float | None:
                 return val if math.isfinite(val) else float('nan')
             except (ValueError, TypeError):
                 return float('nan')
+        if not _netcdf_readable(path):
+            return None
         with Dataset(path) as ds:
             if 'time' not in ds.variables:
                 return None
