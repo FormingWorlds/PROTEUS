@@ -6927,6 +6927,9 @@ def test_the_snapshot_check_child_ignores_a_netcdf4_module_in_the_working_direct
     coupler_mod._probe_netcdf.cache_clear()
     assert _netcdf_readable(corrupt) is False
     coupler_mod._probe_netcdf.cache_clear()
+    # Discrimination: without -P the child imports the stub and reads the file as readable.
+    plain = subprocess.run([sys.executable, '-c', coupler_mod._NETCDF_PROBE, corrupt], cwd=work)
+    assert plain.returncode == 0
 
 
 @pytest.mark.parametrize(
