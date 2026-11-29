@@ -6973,3 +6973,25 @@ def test_an_unreadable_file_under_a_kept_row_name_is_moved_aside(tmp_path, t_row
     assert (dropped, out['Time'].tolist()) == ([], [10.0, t_row])
     assert not (data / f'{sub}_atm.nc').exists()
     assert (data / f'{sub}_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+
+
+def test_an_interrupt_during_the_walk_puts_back_the_dropped_row(tmp_path, monkeypatch):
+    """A Ctrl-C while the walk checks an older row, after it moved the halves of a dropped newer
+    row aside, puts those halves back before the interrupt propagates."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        if cmd[-1].endswith('20_int.nc'):
+            raise KeyboardInterrupt
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    coupler_mod._probe_netcdf.cache_clear()
+    with pytest.raises(KeyboardInterrupt):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+    coupler_mod._probe_netcdf.cache_clear()
