@@ -33,6 +33,7 @@ import sys
 import tempfile
 import types
 from datetime import datetime
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -78,6 +79,7 @@ from proteus.utils.coupler import (
     set_directories,
     variable_is_logarithmic,
 )
+from proteus.utils.helper import format_subyear_time
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -6510,3 +6512,174 @@ def test_lid_seal_columns_read_as_zero_on_resume_of_an_older_run(tmp_path):
     for key in seal:
         assert (hf[key] == 0.0).all(), key
     assert hf['H2O_kg_solid'].iloc[-1] > 0.0
+
+
+# --- snapshot files after the kept row (a crash after the last helpfile row) ---
+
+
+def _snapshot_dir(tmp_path, row_times):
+    """Data dir with a complete Aragog/AGNI snapshot pair for each helpfile row."""
+    data = tmp_path / 'data'
+    data.mkdir(exist_ok=True)
+    for t in row_times:
+        _write_valid_nc(str(data / f'{t}_int.nc'))
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+    return data
+
+
+def test_select_resumable_snapshot_quarantines_a_truncated_atm_after_the_last_row(tmp_path):
+    """A write that failed one step after the last row leaves a truncated _atm.nc with no row; the
+    resume repeats that step and would open it. The selector moves it aside with its bytes, keeps
+    the complete interior file of that step and every row."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_valid_nc(str(data / '30_int.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert dropped == []
+    assert out['Time'].tolist() == [10.0, 20.0]
+    assert not (data / '30_atm.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert _netcdf_readable(str(data / '30_int.nc'))
+    assert _netcdf_readable(str(data / '20_atm.nc'))
+
+
+@pytest.mark.parametrize(
+    ('module', 'name'),
+    [('aragog', '30p500_int.nc'), ('spider', '31.json')],
+    ids=['aragog_netcdf', 'spider_json'],
+)
+def test_select_resumable_snapshot_quarantines_a_truncated_interior_after_the_last_row(
+    tmp_path, module, name
+):
+    """An unreadable interior snapshot after the last row is moved aside for either writer, and a
+    truncated file of the same name before the kept row stays where it is."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (10, 20):
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+        if module == 'spider':
+            (data / f'{t}.json').write_text(json.dumps({'time_years': float(t)}))
+        else:
+            _write_valid_nc(str(data / f'{t}_int.nc'))
+    (data / name).write_bytes(b'{"trunc')
+    before = '15.json' if module == 'spider' else '15_int.nc'
+    (data / before).write_bytes(b'{"trunc')
+
+    out, dropped = select_resumable_snapshot(
+        str(tmp_path), _hf_times([10, 20]), interior_module=module
+    )
+
+    assert (dropped, out['Time'].tolist()) == ([], [10.0, 20.0])
+    assert not (data / name).exists()
+    assert (data / f'{name}.incomplete').read_bytes() == b'{"trunc'
+    assert (data / before).read_bytes() == b'{"trunc'
+
+
+def test_select_resumable_snapshot_keeps_files_of_the_kept_row_and_readable_orphans(tmp_path):
+    """The scan leaves the kept row's own files, a readable file after the last row and a
+    non-snapshot file alone. The kept row 32253599.41785 yr names its files 32253599p418, which
+    parse 1.5e-4 yr later than the row: a time-only comparison would take them for later files."""
+    t_row = 32253599.41785314
+    data = tmp_path / 'data'
+    data.mkdir()
+    _write_valid_nc(str(data / '10_int.nc'))
+    _write_valid_nc(str(data / '10_atm.nc'))
+    _write_valid_nc(str(data / '32253599p418_int.nc'))
+    _write_valid_nc(str(data / '32253599p418_atm.nc'))
+    _write_corrupt_nc(str(data / '32253599_atm.nc'))
+    _write_valid_nc(str(data / '32257599p418_int.nc'))
+    (data / 'notes_atm.nc').write_bytes(b'x')
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, t_row]))
+
+    assert dropped == []
+    assert out['Time'].tolist() == [10.0, t_row]
+    assert sorted(p.name for p in data.iterdir()) == [
+        '10_atm.nc',
+        '10_int.nc',
+        '32253599_atm.nc',
+        '32253599p418_atm.nc',
+        '32253599p418_int.nc',
+        '32257599p418_int.nc',
+        'notes_atm.nc',
+    ]
+
+
+def test_select_resumable_snapshot_quarantines_orphans_after_a_dropped_row(tmp_path):
+    """When the last row is dropped (truncated atmosphere), its files are deleted as before and an
+    unreadable file further on is moved aside, measured from the row that is kept."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+
+    assert dropped == [30]
+    assert out['Time'].tolist() == [10.0, 20.0]
+    assert not (data / '30_atm.nc').exists() and not (data / '30_int.nc').exists()
+    assert not (data / '30_atm.nc.incomplete').exists()
+    assert (data / '35_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+
+
+def test_resume_atmosphere_file_for_the_repeated_step_is_not_the_truncated_one(tmp_path):
+    """After the selector, the atmosphere file AGNI looks up for the repeated step (the first step
+    after the kept row) does not exist, so init_agni_atmos falls back to a complete file."""
+    from proteus.utils.helper import list_snapshot_times, snapshot_path_for_time
+
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_corrupt_nc(str(data / '24p500_atm.nc'))
+
+    select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert not os.path.exists(snapshot_path_for_time(str(data), 24.5, '_atm.nc'))
+    assert list_snapshot_times(str(data), '_atm.nc') == [10.0, 20.0]
+    latest = snapshot_path_for_time(str(data), 20.0, '_atm.nc')
+    assert _netcdf_readable(latest)
+
+
+def test_orphan_quarantine_moves_exactly_the_unreadable_files_after_the_kept_row():
+    """Hypothesis over files before, at and after the kept row in each state (absent, complete,
+    truncated) for both halves: only truncated files after the kept row move aside, with their
+    bytes; every other file is unchanged and the selected rows are the ones without orphans."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    times = (5.0, 15.0, 20.0, 25.25, 31.0, 1000.75)
+    state = st.sampled_from(['absent', 'valid', 'corrupt'])
+
+    @settings(max_examples=60, deadline=None)
+    @given(
+        files=st.dictionaries(
+            st.tuples(st.sampled_from(times), st.sampled_from(['atm', 'int'])), state
+        )
+    )
+    def check(files):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = _snapshot_dir(root, ('10', '20'))
+            expect_moved = set()
+            for (t, half), kind in files.items():
+                if kind == 'absent' or t == 20.0:
+                    continue
+                path = data / f'{format_subyear_time(t)}_{half}.nc'
+                (_write_valid_nc if kind == 'valid' else _write_corrupt_nc)(str(path))
+                if kind == 'corrupt' and t > 20.0:
+                    expect_moved.add(path.name)
+            before = {p.name: p.read_bytes() for p in data.iterdir()}
+
+            out, dropped = select_resumable_snapshot(str(root), _hf_times([10, 20]))
+
+            after = {p.name: p.read_bytes() for p in data.iterdir()}
+            assert (dropped, out['Time'].tolist()) == ([], [10.0, 20.0])
+            assert {n for n in before if n not in after} == expect_moved
+            for name in expect_moved:
+                assert after[name + '.incomplete'] == before[name]
+            for name, content in before.items():
+                if name not in expect_moved:
+                    assert after[name] == content
+
+    check()

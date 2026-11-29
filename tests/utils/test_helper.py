@@ -1041,3 +1041,62 @@ def test_latest_at_or_before_takes_the_latest_earlier_time_not_the_nearest():
     assert latest_at_or_before(times, 1e9) == times[3]
     assert latest_at_or_before(times, -1.0) is None
     assert latest_at_or_before([], 5.0) is None
+
+
+def _writer(content: bytes, fail: Exception | None = None, result=None):
+    """Writer stand-in: write `content` to the path it gets, then raise `fail` or return `result`."""
+
+    def write(path):
+        with open(path, 'wb') as fh:
+            fh.write(content)
+        if fail is not None:
+            raise fail
+        return result
+
+    return write
+
+
+def test_write_atomically_leaves_no_file_and_keeps_the_old_one_when_the_writer_raises(tmp_path):
+    """A writer that fails after writing part of the file leaves neither the partial file nor a
+    file under the final name, keeps an earlier file of that name intact, and lets the error out."""
+    from proteus.utils.helper import write_atomically
+
+    final = tmp_path / '700p000_atm.nc'
+    with pytest.raises(OSError, match='HDF error'):
+        write_atomically(str(final), _writer(b'part', fail=OSError('HDF error')))
+    assert not final.exists()
+    assert list(tmp_path.iterdir()) == []
+
+    final.write_bytes(b'old complete file')
+    with pytest.raises(OSError, match='HDF error'):
+        write_atomically(str(final), _writer(b'part', fail=OSError('HDF error')))
+    assert final.read_bytes() == b'old complete file'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['700p000_atm.nc']
+
+
+def test_write_atomically_replaces_the_old_file_on_success(tmp_path):
+    """A successful write puts the new bytes under the final name and leaves no partial file."""
+    from proteus.utils.helper import write_atomically
+
+    final = tmp_path / '700p000_atm.nc'
+    final.write_bytes(b'old')
+    assert write_atomically(str(final), _writer(b'new complete file')) is True
+    assert final.read_bytes() == b'new complete file'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['700p000_atm.nc']
+
+
+@pytest.mark.parametrize(
+    'writer',
+    [_writer(b'part', result=False), lambda path: None],
+    ids=['writer_reports_false', 'writer_writes_nothing'],
+)
+def test_write_atomically_reports_a_write_that_made_no_file(tmp_path, writer):
+    """A writer that returns False (AGNI on a full disk) or writes nothing gives False and leaves
+    the final name as it was, with no partial file left."""
+    from proteus.utils.helper import write_atomically
+
+    final = tmp_path / '700p000_atm.nc'
+    final.write_bytes(b'old')
+    assert write_atomically(str(final), writer) is False
+    assert final.read_bytes() == b'old'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['700p000_atm.nc']

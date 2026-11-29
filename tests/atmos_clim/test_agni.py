@@ -3159,7 +3159,7 @@ def test_write_atmos_ncdf_uses_subyear_time_and_data_dir(monkeypatch):
     fake_write.assert_called_once()
     called_atmos, called_path = fake_write.call_args.args
     assert called_atmos is atmos_sentinel
-    assert called_path == '/tmp/run/data/1000p600_atm.nc'
+    assert called_path == '/tmp/run/data/1000p600_atm.nc.partial'
 
     # A regression to whole-year rounding would have produced 1001_atm.nc.
     assert '1001_atm.nc' not in called_path
@@ -3185,6 +3185,50 @@ def test_write_atmos_ncdf_skips_unallocated_struct(monkeypatch, caplog):
     # skip above is attributable to the flag and not to the fake or the path.
     write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': '/tmp/run'}, 1000.6)
     fake_write.assert_called_once()
+
+
+def _agni_writer(content: bytes, fail: Exception | None = None, result=True):
+    """``jl`` stand-in whose ``write_ncdf`` writes `content`, then raises `fail` or returns `result`."""
+
+    def write_ncdf(atmos, path):
+        with open(path, 'wb') as fh:
+            fh.write(content)
+        if fail is not None:
+            raise fail
+        return result
+
+    return SimpleNamespace(AGNI=SimpleNamespace(save=SimpleNamespace(write_ncdf=write_ncdf)))
+
+
+def test_write_atmos_ncdf_leaves_no_snapshot_when_the_write_fails(monkeypatch, tmp_path):
+    """A NetCDF error in the middle of the write leaves no file under the snapshot name, so a
+    resume cannot open a truncated atmosphere; the error still stops the run."""
+    (tmp_path / 'data').mkdir()
+    monkeypatch.setattr(
+        agni_mod, 'jl', _agni_writer(b'part', fail=RuntimeError('NetCDF: HDF error'))
+    )
+
+    with pytest.raises(RuntimeError, match='HDF error'):
+        write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': str(tmp_path)}, 1000.6)
+    assert list((tmp_path / 'data').iterdir()) == []
+
+    # Adjacent-valid: the same writer without the error puts the bytes under the snapshot name.
+    monkeypatch.setattr(agni_mod, 'jl', _agni_writer(b'complete'))
+    write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': str(tmp_path)}, 1000.6)
+    assert (tmp_path / 'data' / '1000p600_atm.nc').read_bytes() == b'complete'
+    assert [p.name for p in (tmp_path / 'data').iterdir()] == ['1000p600_atm.nc']
+
+
+def test_write_atmos_ncdf_warns_when_agni_writes_nothing(monkeypatch, tmp_path, caplog):
+    """AGNI returns false without writing when the disk is nearly full; the writer warns and
+    leaves no snapshot file."""
+    (tmp_path / 'data').mkdir()
+    monkeypatch.setattr(agni_mod, 'jl', _agni_writer(b'part', result=False))
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.atmos_clim.agni'):
+        write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': str(tmp_path)}, 1000.6)
+    assert list((tmp_path / 'data').iterdir()) == []
+    assert any('1000p600_atm.nc' in rec.getMessage() for rec in caplog.records)
 
 
 class _ProfileAtmosphere:
@@ -4284,7 +4328,7 @@ def test_write_atmos_ncdf_names_the_file_by_time_and_suffix(tmp_path):
 
     paths = [c.args[1] for c in mock_jl.AGNI.save.write_ncdf.call_args_list]
     assert paths == [
-        str(tmp_path / 'data' / '700p000_atm.nc'),
-        str(tmp_path / 'data' / '700p000_chematm.nc'),
+        str(tmp_path / 'data' / '700p000_atm.nc.partial'),
+        str(tmp_path / 'data' / '700p000_chematm.nc.partial'),
     ]
     assert all(c.args[0] is atmos for c in mock_jl.AGNI.save.write_ncdf.call_args_list)
