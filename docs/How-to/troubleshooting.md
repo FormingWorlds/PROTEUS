@@ -15,6 +15,7 @@ step-by-step guide or the advice below,
 | `Aragog CMB closure check failed (CMBClosureError)` | [The CMB closure check of Aragog fails](#the-cmb-closure-check-of-aragog-fails) |
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
 | `Resume: moved the unreadable snapshot ..., written after the kept row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -129,19 +130,29 @@ To keep a long run resumable across an upgrade, note the PROTEUS version it was 
 
 ### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}
 
-A resume prints a warning that it moved a snapshot file to a name ending in `.incomplete`:
+A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` or `<time>_int.nc`, from which the run can continue at that time. The time in the name is in years, with `p` for the decimal point: `32257599p418` is t = 32257599.418 yr. A resume prints a warning when it moves a snapshot aside, that is, renames it to a name ending in `.incomplete`:
 
 ```console
 Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept row at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
 ```
 
-A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` or `<time>_int.nc`, from which the run can continue at that time. A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open.
+A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open.
 
-A resume starts from the last helpfile row whose interior and atmosphere snapshots both open. This row is the kept row. A snapshot file written after the kept row belongs to no row, and the resumed run repeats that step and would read it. So the resume renames each such file that does not open. Readable files are not moved. A file that was moved before keeps its name, and the new one gets the next free name (`.incomplete.1`, `.incomplete.2`, ...).
+A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the run folder) whose interior and atmosphere snapshots both open. This row is the kept row. A helpfile row after the kept row is dropped, and its snapshot files are deleted. A snapshot written after the kept row that has no helpfile row belongs to no row, and the resumed run repeats that step and would read it. The resume therefore:
 
-The renamed file keeps its bytes; delete it when you no longer need it. If the check of a file gives no answer (it does not finish in 120 s, the checking process cannot start, or the check ends with an unexpected error such as a failed import), the resume stops with a `SnapshotCheckError` that names the file and the cause, and it moves no file.
+- renames each such file that does not open, and each unreadable file under a name of the kept row, to `<name>.incomplete`, with one warning per file;
+- leaves a readable file where it is;
+- uses the next free name (`.incomplete.1`, `.incomplete.2`, ...) when a file with the `.incomplete` name exists from an earlier resume.
 
-The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete. A write that fails therefore leaves no partly written file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name; the move above covers a truncated SPIDER file.
+The renamed file keeps its bytes. Delete it when you no longer need it.
+
+The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, and the resume moves and deletes no file. The causes are:
+
+- the check does not finish in 120 s;
+- the checking process cannot start, or it is stopped from outside (for example when the machine runs out of memory);
+- the check ends with an unexpected error, such as a failed import.
+
+The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete. A write that fails therefore leaves no partly written file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
