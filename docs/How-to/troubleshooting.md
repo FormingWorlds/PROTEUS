@@ -139,7 +139,7 @@ A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` o
 
 A resume starts from the last helpfile row whose interior and atmosphere snapshots both open. This row is the kept row. A snapshot file written after the kept row belongs to no row, and the resumed run repeats that step and would read it. So the resume renames each such file that does not open. Readable files are not moved. A file that was moved before keeps its name, and the new one gets the next free name (`.incomplete.1`, `.incomplete.2`, ...).
 
-The renamed file keeps its bytes; delete it when you no longer need it.
+The renamed file keeps its bytes; delete it when you no longer need it. If the check of a file gives no answer (it does not finish in 120 s, or the checking process cannot start), the resume stops with a `SnapshotCheckError` that names the file and the cause, and it moves no file.
 
 The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete. A write that fails therefore leaves no partly written file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name; the move above covers a truncated SPIDER file.
 
