@@ -135,7 +135,7 @@ A run that stops while it writes a snapshot, for example on a fault of the file 
 Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept row at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
 ```
 
-The renamed file keeps its bytes; delete it when you no longer need it. Readable files are not moved. The AGNI and JANUS writers write each atmosphere snapshot under the temporary name `<name>.partial` and rename it when it is complete, so a write that fails leaves no file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted.
+The renamed file keeps its bytes; delete it when you no longer need it. Readable files are not moved. The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete, so a write that fails leaves no file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
