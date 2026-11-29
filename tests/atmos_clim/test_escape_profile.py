@@ -323,6 +323,40 @@ def test_a_resume_after_rejected_solves_restores_the_last_accepted_column(tmp_pa
     np.testing.assert_allclose(resumed.escape_profile['T'], T[::-1], rtol=1e-15)
 
 
+def test_a_resume_unpacks_the_last_accepted_column_from_the_archive(tmp_path):
+    """The snapshot of the last accepted solve is unpacked when the resume left it archived.
+
+    A resume unpacks only the latest snapshot times, so after a long streak of
+    rejected solves the snapshot of the last accepted one is still in data.tar.
+    Here it is archived as the running model archives old snapshots. The
+    restored column is that snapshot's, marked as not current, and the tar file
+    still holds it.
+    """
+    import tarfile
+
+    from proteus.atmos_clim.escape_profile import restore_escape_profile
+    from proteus.utils import archive
+
+    p = np.array([1e-4, 1e0, 1e4])
+    r = np.array([6.6e6, 6.5e6, 6.4e6])
+    T = np.array([200.0, 250.0, 300.0])
+    hf_all = _resume_case(tmp_path, stale=1)
+    data = tmp_path / 'data'
+    old = _write_snapshot(data, 20.0, p, r, T, {'N2': np.ones(3)})
+    _write_snapshot(data, 30.0, p * 3.0, r, T * 2.0, {'N2': np.ones(3)})
+    archive.archive_old(str(data), 25.0)
+    name = old.split('/')[-1]
+    assert not (data / name).exists()
+
+    resumed = _fresh_atmos()
+    restore_escape_profile(resumed, _config('agni'), hf_all, str(tmp_path))
+    assert resumed.escape_profile_current is False
+    np.testing.assert_allclose(resumed.escape_profile['p'], p[::-1], rtol=1e-15)
+    np.testing.assert_allclose(resumed.escape_profile['T'], T[::-1], rtol=1e-15)
+    with tarfile.open(data / 'data.tar') as tar_file:
+        assert name in tar_file.getnames()
+
+
 def test_a_resumed_janus_column_starts_at_the_interior_radius(tmp_path):
     """JANUS snapshots hold heights, so the restored radii add the row's interior radius."""
     from proteus.atmos_clim.escape_profile import restore_escape_profile

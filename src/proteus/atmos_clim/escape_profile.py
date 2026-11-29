@@ -170,10 +170,11 @@ def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir:
     resumed run reads the isothermal stand-in. The column restored is the one
     the uninterrupted run holds at that point: the solve of the resumed row
     when it converged, otherwise the last converged solve before it, found
-    ``atm_levels_stale`` rows back and marked as not current. Nothing is
-    restored when that snapshot is missing, unreadable, or transparent, and
-    escape then builds its stand-in as before. With ``params.out.write_mod``
-    above 1, the snapshot of an earlier converged solve is often missing.
+    ``atm_levels_stale`` rows back and marked as not current. A snapshot that
+    the resume left in ``data.tar`` is extracted. Nothing is restored when that
+    snapshot is missing, unreadable, or transparent, and escape then builds its
+    stand-in as before. With ``params.out.write_mod`` above 1, the snapshot of
+    an earlier converged solve is often missing.
 
     Parameters
     ----------
@@ -188,7 +189,8 @@ def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir:
     """
     import os
 
-    from proteus.utils.helper import snapshot_path_for_time
+    from proteus.utils.archive import extract_names
+    from proteus.utils.helper import snapshot_names_for_time, snapshot_path_for_time
 
     module = config.atmos_clim.module
     dispatcher = bool(getattr(getattr(config, 'escape', None), 'uses_dispatcher', False))
@@ -203,7 +205,13 @@ def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir:
         )
         return
     row = hf_all.iloc[-1 - stale]
-    nc_path = snapshot_path_for_time(os.path.join(output_dir, 'data'), row['Time'], '_atm.nc')
+    data_dir = os.path.join(output_dir, 'data')
+    nc_path = snapshot_path_for_time(data_dir, row['Time'], '_atm.nc')
+    if not os.path.isfile(nc_path):
+        # A resume unpacks only the latest snapshots; a longer streak of rejected
+        # solves leaves the last converged one in the archive.
+        extract_names(data_dir, snapshot_names_for_time(row['Time'], '_atm.nc'))
+        nc_path = snapshot_path_for_time(data_dir, row['Time'], '_atm.nc')
     if not os.path.isfile(nc_path):
         # Snapshots are written every params.out.write_mod iterations, so the last
         # converged solve before a rejected one may have none.
