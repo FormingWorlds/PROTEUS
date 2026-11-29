@@ -6730,3 +6730,31 @@ def test_snapshot_time_of_an_unreadable_netcdf_is_none_without_opening_it(
 
     monkeypatch.setattr(netCDF4, 'Dataset', opened)
     assert _snapshot_time(corrupt) is None
+
+
+def test_netcdf_readable_counts_a_hung_or_killed_check_as_unreadable(
+    tmp_path, monkeypatch, caplog
+):
+    """A check that does not finish in time, or whose child process dies by a signal (the SIGABRT
+    of a truncated HDF5 file), reports the file as unreadable instead of stopping the resume."""
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+
+    monkeypatch.setattr(
+        coupler_mod, '_NETCDF_PROBE', 'import os, signal; os.kill(os.getpid(), signal.SIGABRT)'
+    )
+    coupler_mod._probe_netcdf.cache_clear()
+    assert _netcdf_readable(valid) is False
+
+    def hang(*args, **kwargs):
+        raise coupler_mod.subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs.get('timeout'))
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', hang)
+    coupler_mod._probe_netcdf.cache_clear()
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+        assert _netcdf_readable(valid) is False
+    assert any('did not finish' in rec.getMessage() for rec in caplog.records)
+
+    # Adjacent-valid: the real probe on the same file answers True.
+    monkeypatch.undo()
+    coupler_mod._probe_netcdf.cache_clear()
+    assert _netcdf_readable(valid) is True
