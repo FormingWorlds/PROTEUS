@@ -6683,3 +6683,49 @@ def test_orphan_quarantine_moves_exactly_the_unreadable_files_after_the_kept_row
                     assert after[name] == content
 
     check()
+
+
+class _OpenedInProcess(BaseException):
+    """Raised by a netCDF4.Dataset stand-in: the check opened the file in the run process."""
+
+
+def test_netcdf_readable_opens_the_file_in_a_separate_process(tmp_path, monkeypatch):
+    """With Julia loaded, netCDF4 aborts the whole process (SIGABRT) on some truncated HDF5
+    files that it reports as an OSError without Julia. The check must open the file in a
+    separate process, so it answers for a complete and a truncated file without calling the
+    Dataset of this process."""
+    import netCDF4
+
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+    corrupt = _write_corrupt_nc(str(tmp_path / 'bad.nc'))
+
+    def opened(*args, **kwargs):
+        raise _OpenedInProcess(args)
+
+    monkeypatch.setattr(netCDF4, 'Dataset', opened)
+    assert _netcdf_readable(valid) is True
+    assert _netcdf_readable(corrupt) is False
+    assert _netcdf_readable(str(tmp_path / 'missing.nc')) is False
+
+
+def test_snapshot_time_of_an_unreadable_netcdf_is_none_without_opening_it(
+    tmp_path, monkeypatch
+):
+    """The quarantine path asks for the recorded time of a truncated snapshot; the answer is None
+    (accept on its name) and the file is not opened in the run process. A readable file still
+    gives its recorded time."""
+    import netCDF4
+
+    corrupt = _write_corrupt_nc(str(tmp_path / '30_atm.nc'))
+    valid = str(tmp_path / '20_int.nc')
+    with netCDF4.Dataset(valid, 'w') as ds:
+        ds.createVariable('time', 'f8', ())
+        ds.variables['time'].assignValue(20.0)
+
+    assert _snapshot_time(valid) == pytest.approx(20.0, rel=1e-15)
+
+    def opened(*args, **kwargs):
+        raise _OpenedInProcess(args)
+
+    monkeypatch.setattr(netCDF4, 'Dataset', opened)
+    assert _snapshot_time(corrupt) is None
