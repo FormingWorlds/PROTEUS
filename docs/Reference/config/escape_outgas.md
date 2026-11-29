@@ -44,8 +44,8 @@ efficiency.
 | `kn_crit` | float | `1.0` | Sonic-point Knudsen number above which the wind is rarefied and the hydrostatic branch applies. Must be > 0. |
 | `kn_hysteresis` | float | `1.5` | Factor by which the previous step's side of the Knudsen switch widens the threshold, so an evolving track does not alternate between branches. 1 disables it. Must be >= 1. |
 | `gate` | str | `"neutral"` | Escape temperature that tests exosphere stability: "neutral" or "plasma". Choices: `"neutral"`, `"plasma"`. |
-| `efficiency_mode` | str | `"fixed"` | "fixed" uses ``efficiency``; "caldiroli" uses the fit of Caldiroli et al. (2022)[^cite-caldiroli2022]. Choices: `"fixed"`, `"caldiroli"`. |
-| `T_exo_mode` | str | `"prescribed"` | Exobase temperature of the hydrostatic branch: "prescribed" uses ``T_exo``, "thermostat" estimates it from heating against cooling. Choices: `"prescribed"`, `"thermostat"`. |
+| `efficiency_mode` | str | `"fixed"` | "fixed" uses ``efficiency``; "caldiroli" uses the fit of Caldiroli et al. (2022)[^cite-caldiroli2022]. "caldiroli" is experimental: it ran biased high in coupled runs so far and is not for production runs. Choices: `"fixed"`, `"caldiroli"`. |
+| `T_exo_mode` | str | `"prescribed"` | Exobase temperature of the hydrostatic branch: "prescribed" uses ``T_exo``, "thermostat" estimates it from heating against cooling. "thermostat" is experimental: it ran biased high in coupled runs so far and is not for production runs. Choices: `"prescribed"`, `"thermostat"`. |
 | `T_exo` | float | `1000.0` | Prescribed exobase temperature \[K\]. Must be > 0. |
 | `cool_atomic` | bool | `true` | Atomic line cooling in the wind thermostat. |
 | `cool_co2_band` | bool | `true` | CO2 15 micron band cooling in the wind thermostat. |

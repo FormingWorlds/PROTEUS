@@ -838,8 +838,8 @@ config_version = "3.1"
         kn_crit               = 1.0          # sonic-point Knudsen number of the hydrodynamic/hydrostatic switch
         kn_hysteresis         = 1.5          # widening of that threshold on the side of the previous step; 1 = none
         gate                  = "neutral"    # exosphere stability test: neutral | plasma
-        efficiency_mode       = "fixed"      # fixed | caldiroli
-        T_exo_mode            = "prescribed" # exobase temperature: prescribed | thermostat
+        efficiency_mode       = "fixed"      # fixed | caldiroli (experimental, not for production runs)
+        T_exo_mode            = "prescribed" # exobase temperature: prescribed | thermostat (experimental, not for production runs)
         T_exo                 = 1000.0       # prescribed exobase temperature [K]
         cool_atomic           = true         # atomic line cooling of the wind
         cool_co2_band         = true         # CO2 15 micron band cooling of the wind

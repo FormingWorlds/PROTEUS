@@ -106,10 +106,13 @@ class Zephyrus:
         Escape temperature that tests exosphere stability: "neutral" or "plasma".
     efficiency_mode: str
         "fixed" uses ``efficiency``; "caldiroli" uses the fit of Caldiroli et
-        al. (2022)[^cite-caldiroli2022].
+        al. (2022)[^cite-caldiroli2022]. "caldiroli" is experimental: it ran
+        biased high in coupled runs so far and is not for production runs.
     T_exo_mode: str
         Exobase temperature of the hydrostatic branch: "prescribed" uses
         ``T_exo``, "thermostat" estimates it from heating against cooling.
+        "thermostat" is experimental: it ran biased high in coupled runs so far
+        and is not for production runs.
     T_exo: float
         Prescribed exobase temperature [K].
     cool_atomic: bool
