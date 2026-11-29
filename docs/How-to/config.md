@@ -52,7 +52,7 @@ is read, with an error that names the parameter.
 the configuration with every parameter resolved, including all the defaults
 that were filled in for the options you did not set. This is the
 fully-expanded configuration the simulation actually used.
-Three escape settings are the exception: `escape.reservoir`, `escape.hill_clamp`, and `escape.zephyrus.tidal` stay `"none"` when the file leaves them unset, because their default follows the escape scheme. The same file records the escape module and scheme. With `escape.module = "zephyrus"` and `escape.zephyrus.scheme = "dispatcher"` they resolve to `pxuv`, no Hill clip, and the tidal factor. Under `el`, or any other escape module, they resolve to `outgas`, the Hill clip, and no tidal factor.
+Three escape settings are the exception: `escape.reservoir`, `escape.hill_clamp`, and `escape.zephyrus.tidal` stay `"none"` when the file leaves them unset, because their default follows the escape scheme. The same file records the escape module and scheme. With `escape.module = "zephyrus"` and `escape.zephyrus.scheme = "dispatcher"` they resolve to `pxuv`, no Hill clip, and the tidal factor. Under `el` they resolve to `outgas`, the Hill clip, and no tidal factor. Any other escape module uses `outgas` and the Hill clip, and has no tidal factor.
 
 **Some parameters are conditionally required.** A parameter that is only
 meaningful for one module is required when that module is selected. For
@@ -89,7 +89,7 @@ Version 3.1 changed two defaults that a 3.0 file relies on without stating them.
 python tools/migrate_config_v3_0_to_v3_1.py old.toml -o new.toml
 ```
 
-The tool sets `escape.zephyrus.scheme = "el"` and `atmos_clim.p_top = 1e-6` wherever the file leaves them unset, keeps every value the file states, comments included, and writes `config_version = "3.1"`. The translated file runs as it did under 3.0. To move it to the new behaviour, delete the lines the tool added. A grid file only has its `config_version` updated, since the settings belong in its reference configuration. A run started under 3.0 is resumed with its translated configuration. A 2.0 file is translated to 3.1 in one step by `tools/migrate_config_v2_to_v3.py`.
+The tool sets `escape.zephyrus.scheme = "el"` and `atmos_clim.p_top = 1e-6` wherever the file leaves them unset, keeps every value the file states, comments included, and writes `config_version = "3.1"`. The translated file runs as it did under 3.0. To move it to the new behaviour, delete the lines the tool added. A grid file only has its `config_version` updated, since the settings belong in its reference configuration. A run started under 3.0 is resumed with its translated configuration. Since 3.1 a float setting given as a string, such as `planet.mass_tot = "1.0"`, is refused. Write it as a number. A 2.0 file is translated to 3.1 in one step by `tools/migrate_config_v2_to_v3.py`.
 
 See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/all_options.toml) for a comprehensive example. Have a look at the other [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input) for ideas of how to set up your config in practice.
 
