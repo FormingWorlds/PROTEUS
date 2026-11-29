@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import os
+import signal
 import subprocess
 import sys
 from datetime import datetime
@@ -2114,6 +2115,10 @@ _NETCDF_PROBE = (
 )
 
 
+# A child that aborts or crashes on the file (an HDF5 abort) reads it as unreadable.
+_CRASH_SIGNALS = {signal.SIGABRT, signal.SIGSEGV, signal.SIGBUS, signal.SIGILL, signal.SIGFPE}
+
+
 class SnapshotCheckError(RuntimeError):
     """The readability check of a snapshot could not give an answer (time-out, a child that
     did not start, or an unexpected exit), so the resume stops instead of guessing."""
@@ -2143,9 +2148,9 @@ def _netcdf_readable(path: str) -> bool:
 def _probe_netcdf(path: str, mtime_ns: int, size: int) -> bool:
     """Open ``path`` in a child Python process; cached per file version (mtime and size).
 
-    Exit 0 is readable; exit 3 (netCDF4 raised) and a child killed by a signal (an HDF5
-    abort) are unreadable. A time-out, a child that does not start and any other exit raise
-    `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of the run and adds no working
+    Exit 0 is readable; exit 3 (netCDF4 raised) and a child that aborts or crashes
+    (`_CRASH_SIGNALS`, an HDF5 abort) are unreadable. A time-out, a child that does not
+    start, a child stopped by another signal and any other exit raise `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of the run and adds no working
     directory to the child's path.
     """
     try:
@@ -2165,8 +2170,12 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int) -> bool:
         ) from exc
     if probe.returncode == 0:
         return True
-    if probe.returncode == 3 or probe.returncode < 0:
+    if probe.returncode == 3 or -probe.returncode in _CRASH_SIGNALS:
         return False
+    if probe.returncode < 0:
+        raise SnapshotCheckError(
+            f'Checking the snapshot {path} was stopped by signal {-probe.returncode}'
+        )
     detail = probe.stderr.decode(errors='replace').strip().splitlines()[-1:]
     raise SnapshotCheckError(
         f'Checking the snapshot {path} exited with {probe.returncode}: {" ".join(detail)}'
@@ -2223,6 +2232,9 @@ def _snapshot_time(path: str) -> float | None:
     # time", which would quietly restore the name-only behaviour everywhere.
     from netCDF4 import Dataset
 
+    # The check runs outside the try, so a check that gives no answer stops the resume.
+    if not path.endswith('.json') and not _netcdf_readable(path):
+        return None
     try:
         if path.endswith('.json'):
             with open(path) as fh:
@@ -2236,8 +2248,6 @@ def _snapshot_time(path: str) -> float | None:
                 return val if math.isfinite(val) else float('nan')
             except (ValueError, TypeError):
                 return float('nan')
-        if not _netcdf_readable(path):
-            return None
         with Dataset(path) as ds:
             if 'time' not in ds.variables:
                 return None
@@ -2346,7 +2356,8 @@ def _unreadable_orphans(
 
     A run that stops while it writes the snapshot of a step leaves that file with no
     helpfile row, and the resumed run repeats the step and reads it again. A file counts
-    when its name parses to a time after the kept row and it does not open
+    when its name parses to a time after the kept row, or is one of the kept row's own
+    names (one that rounds down is the name the AGNI setup opens), and it does not open
     (`_snapshot_readable`). Readable files and names that hold no time are left out.
 
     Parameters
@@ -2369,14 +2380,17 @@ def _unreadable_orphans(
     suffixes = (['_atm.nc'] if require_atm else []) + interior.get(
         interior_module.lower().strip(), ['_int.nc']
     )
+    kept_names = set(_atm_snapshot_names(kept_time))
+    kept_names.update(_interior_snapshot_names(kept_time, interior_module))
     orphans = []
     for suffix in suffixes:
         for path in sorted(glob.glob(os.path.join(data_dir, '*' + suffix))):
+            name = os.path.basename(path)
             try:
-                time = parse_subyear_time(os.path.basename(path)[: -len(suffix)])
+                time = parse_subyear_time(name[: -len(suffix)])
             except ValueError:
                 continue
-            if time > kept_time and not _snapshot_readable(path):
+            if (time > kept_time or name in kept_names) and not _snapshot_readable(path):
                 orphans.append(path)
     return orphans
 
@@ -2479,7 +2493,6 @@ def select_resumable_snapshot(
     dropped: list[int] = []
     quarantined: list[tuple[str, str]] = []  # (moved_to, original) for rollback
     keep_idx = None
-    orphans: list[str] = []
 
     def restore_quarantined() -> None:
         for dst, original in quarantined:
@@ -2518,23 +2531,18 @@ def select_resumable_snapshot(
                     os.replace(p, dst)
                     quarantined.append((dst, p))
             dropped.append(int(t))
-        if keep_idx is not None:
-            orphans = _unreadable_orphans(
-                data_dir, times[keep_idx], require_atm, interior_module
+        if keep_idx is None:
+            raise RuntimeError(
+                'No complete interior+atmosphere snapshot pair found in the '
+                'helpfile history; cannot resume from disk.'
             )
-    except SnapshotCheckError:
-        # A check that gave no answer: put back what the walk moved, change nothing.
+        orphans = _unreadable_orphans(data_dir, times[keep_idx], require_atm, interior_module)
+    except BaseException:
+        # No resumable row, a check that gave no answer or an interrupt: put back what
+        # the walk moved, so a later attempt (or manual recovery) still has the files.
         restore_quarantined()
         raise
 
-    if keep_idx is None:
-        # Nothing resumable: undo the quarantine so a later attempt (or
-        # manual recovery) still has the files, then fail loudly.
-        restore_quarantined()
-        raise RuntimeError(
-            'No complete interior+atmosphere snapshot pair found in the '
-            'helpfile history; cannot resume from disk.'
-        )
     if quarantined:
         # The helpfile is truncated below the dropped rows, so these files
         # can never back a resume; delete them so the final archive sweep

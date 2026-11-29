@@ -6579,9 +6579,9 @@ def test_select_resumable_snapshot_quarantines_a_truncated_interior_after_the_la
 
 
 def test_select_resumable_snapshot_keeps_files_of_the_kept_row_and_readable_orphans(tmp_path):
-    """The scan leaves the kept row's own files, a readable file after the last row and a
-    non-snapshot file alone. The kept row 32253599.41785 yr names its files 32253599p418, which
-    parse 1.5e-4 yr later than the row: a time-only comparison would take them for later files."""
+    """The scan leaves the kept row's readable files, a readable file after the last row and a
+    non-snapshot file alone, and moves the unreadable whole-year form of a kept-row name. The
+    kept row 32253599.41785 yr names its files 32253599p418, which parse 1.5e-4 yr later."""
     t_row = 32253599.41785314
     data = tmp_path / 'data'
     data.mkdir()
@@ -6600,7 +6600,7 @@ def test_select_resumable_snapshot_keeps_files_of_the_kept_row_and_readable_orph
     assert sorted(p.name for p in data.iterdir()) == [
         '10_atm.nc',
         '10_int.nc',
-        '32253599_atm.nc',
+        '32253599_atm.nc.incomplete',
         '32253599p418_atm.nc',
         '32253599p418_int.nc',
         '32257599p418_int.nc',
