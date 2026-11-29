@@ -6650,6 +6650,7 @@ def test_orphan_quarantine_moves_exactly_the_unreadable_files_after_the_kept_row
     from hypothesis import strategies as st
 
     times = (5.0, 15.0, 20.0, 25.25, 31.0, 1000.75)
+    kept_rows = {20.0}  # written by _snapshot_dir; the kept row is the last one
     state = st.sampled_from(['absent', 'valid', 'corrupt'])
 
     @settings(max_examples=20, deadline=None)
@@ -6664,7 +6665,7 @@ def test_orphan_quarantine_moves_exactly_the_unreadable_files_after_the_kept_row
             data = _snapshot_dir(root, ('10', '20'))
             expect_moved = set()
             for (t, half), kind in files.items():
-                if kind == 'absent' or t == 20.0:
+                if kind == 'absent' or t in kept_rows:
                     continue
                 path = data / f'{format_subyear_time(t)}_{half}.nc'
                 (_write_valid_nc if kind == 'valid' else _write_corrupt_nc)(str(path))
