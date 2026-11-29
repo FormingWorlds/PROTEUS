@@ -92,10 +92,11 @@ _TIGHT_RTOL_CEILING = 2.0
 def _rtol_ceiling(base_rtol: float) -> float:
     """Largest factor by which a stiff retry of the ladder relaxes a base rtol.
 
-    A base rtol of ``_TIGHT_RTOL`` (1e-10) or below asks for an accurate CMB heat history;
-    at 1e-9 a measured call still fails the CMB closure check in 1 of 4 starts (aragog
-    issue 138), so its retries relax rtol to at most 2 times the base. Any other base
-    keeps the last factor of ``_STIFF_RAMP``. A NaN base takes the 2x ceiling.
+    A base rtol of ``_TIGHT_RTOL`` (1e-10) or below asks for an accurate CMB heat history,
+    and its retries relax rtol to at most 2 times the base: at 1e-9 a replayed call fails
+    the CMB closure check in 1 of 4 starts (aragog issue 138). Any base above 1e-10, for
+    example 2e-10 or 5e-10, keeps the factors 2, 5, 10 of ``_STIFF_RAMP``, so its retries
+    can reach 1e-9 or looser. A NaN base takes the 2x ceiling.
     """
     return _STIFF_RAMP[-1][1] if base_rtol > _TIGHT_RTOL else _TIGHT_RTOL_CEILING
 
@@ -2746,7 +2747,7 @@ class AragogRunner:
         still part of the stiff recovery, so it keeps the wider budget rather
         than reverting to six. At a base rtol of 1e-10 or below the stiff rungs relax rtol
         to at most 2 times the base (`_rtol_ceiling`), so rungs 2 and 3 raise only the step
-        budget; no measured run has reached them. The stiffness ramp is indexed by stiff_seen, the
+        budget. The stiffness ramp is indexed by stiff_seen, the
         running count of CV_TOO_MUCH_WORK attempts, so a late or intermittent
         stiff switch still climbs the ramp from its first rung; the non-stiff
         ramp is indexed by the symmetric other_seen count.

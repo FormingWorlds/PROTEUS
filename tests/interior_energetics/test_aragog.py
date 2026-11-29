@@ -3254,7 +3254,7 @@ def test_a_stiff_retry_at_rtol_1e_10_or_below_relaxes_rtol_at_most_twice(base, f
 @pytest.mark.unit
 def test_a_capped_ladder_goes_back_to_the_base_rtol_on_a_failure_that_is_not_stiff():
     """A failure that is not a stall retries at the base rtol, also between stalls, and the
-    stalls of a 1e-10 run never relax rtol past 2e-10 (today's ladder: 5e-10 and 1e-9)."""
+    stalls of a 1e-10 run never relax rtol past 2e-10 (an uncapped ramp would use 5e-10 and 1e-9)."""
     calls, _ = _ladder_at(1.0e-10, [_OTHER, _STALL, _STALL, _OTHER] + [_STALL] * 4)
     np.testing.assert_allclose(
         [c['rtol'] for c in calls], [1e-10, 1e-10, 2e-10, 2e-10, 1e-10, 2e-10, 2e-10, 2e-10]
