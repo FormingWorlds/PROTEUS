@@ -38,6 +38,7 @@ from proteus.utils.helper import (
     parse_subyear_time,
     safe_rm,
     snapshot_path_for_time,
+    write_atomically,
 )
 from proteus.utils.julia_common import make_log_syncer
 
@@ -1543,6 +1544,8 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') ->
     """Write the AGNI atmosphere struct to the NetCDF file ``data/<time><suffix>``.
 
     The default suffix names an atmosphere snapshot; another keeps that snapshot intact.
+    The file is written through a temporary name (`write_atomically`), so a write that
+    fails leaves no file under that name for a resume to open.
     """
 
     # Only a successfully allocated struct can be used.
@@ -1553,7 +1556,8 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') ->
     # Write the file
     ncdf_path = os.path.join(dirs['output'], 'data', format_subyear_time(time) + suffix)
     log.debug(f'Write AGNI atmosphere to {ncdf_path}')
-    jl.AGNI.save.write_ncdf(atmos, ncdf_path)
+    if not write_atomically(ncdf_path, lambda tmp: bool(jl.AGNI.save.write_ncdf(atmos, tmp))):
+        log.warning(f'AGNI wrote no atmosphere file {ncdf_path}')
 
 
 def run_agni(

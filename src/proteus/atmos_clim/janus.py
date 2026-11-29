@@ -15,7 +15,7 @@ from proteus.atmos_clim.surface_skin import (
     effective_surf_state,
 )
 from proteus.utils.constants import vap_list, vol_list, gas_list
-from proteus.utils.helper import UpdateStatusfile, format_subyear_time
+from proteus.utils.helper import UpdateStatusfile, format_subyear_time, write_atomically
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -151,7 +151,8 @@ def UpdateStateAtm(atm, config: Config, hf_row: dict, tropopause):
 def write_atmos_ncdf(atm, dirs: dict, time: float):
     """Write the JANUS atmosphere object to a timestamped NetCDF file.
 
-    Uses the internal `write_ncdf` function inside JANUS.
+    Uses the internal `write_ncdf` function inside JANUS, through a temporary name
+    (`write_atomically`), so a write that fails leaves no file under the snapshot name.
 
     Arguments
     ----------
@@ -164,7 +165,8 @@ def write_atmos_ncdf(atm, dirs: dict, time: float):
     """
     nc_fpath = os.path.join(dirs['output'], 'data', format_subyear_time(time) + '_atm.nc')
     log.debug(f'Write JANUS atmosphere to {nc_fpath}')
-    atm.write_ncdf(nc_fpath)
+    if not write_atomically(nc_fpath, atm.write_ncdf):
+        log.warning(f'JANUS wrote no atmosphere file {nc_fpath}')
 
 
 def _solve_janus(atm, dirs, config, hf_row, hf_all):

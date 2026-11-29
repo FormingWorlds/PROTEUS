@@ -2288,6 +2288,61 @@ def _atm_snapshot_names(time: float) -> list[str]:
     ]
 
 
+def _quarantine_orphan_snapshots(
+    data_dir: str, kept_time: float, require_atm: bool, interior_module: str
+) -> list[str]:
+    """Move aside each unreadable snapshot file recorded after the kept helpfile row.
+
+    A run that stops while it writes the snapshot of a step leaves that file with no
+    helpfile row, and the resumed run repeats the step and reads it again. Each such file
+    that does not open (`_snapshot_readable`) is renamed to ``<name>.incomplete``, so its
+    bytes are kept and no module reads it. Readable files, the kept row's own names and
+    names that hold no time are left alone.
+
+    Parameters
+    ----------
+    data_dir : str
+        Run ``data/`` directory.
+    kept_time : float
+        Simulation time of the kept helpfile row [yr].
+    require_atm : bool
+        Whether the atmosphere writes ``_atm.nc`` snapshots.
+    interior_module : str
+        Active ``interior_energetics.module``; selects the interior snapshot suffix.
+
+    Returns
+    -------
+    list[str]
+        Paths of the moved files, before the rename.
+    """
+    interior = {'spider': ['.json'], 'dummy': [], 'boundary': []}
+    suffixes = (['_atm.nc'] if require_atm else []) + interior.get(
+        interior_module.lower().strip(), ['_int.nc']
+    )
+    kept_names = set(_atm_snapshot_names(kept_time))
+    kept_names.update(_interior_snapshot_names(kept_time, interior_module))
+    moved = []
+    for suffix in suffixes:
+        for path in sorted(glob.glob(os.path.join(data_dir, '*' + suffix))):
+            name = os.path.basename(path)
+            try:
+                time = parse_subyear_time(name[: -len(suffix)])
+            except ValueError:
+                continue
+            if name in kept_names or time <= kept_time or _snapshot_readable(path):
+                continue
+            os.replace(path, path + '.incomplete')
+            moved.append(path)
+            log.warning(
+                'Resume: moved the unreadable snapshot %s, written after the kept row '
+                'at t = %.6e yr, to %s.incomplete',
+                name,
+                kept_time,
+                name,
+            )
+    return moved
+
+
 def select_resumable_snapshot(
     output_dir: str,
     hf_all: pd.DataFrame,
@@ -2310,7 +2365,8 @@ def select_resumable_snapshot(
     can never back a resume and would otherwise be swept into the final
     data archive. The Zalmoxis structure copies of the dropped rows
     (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
-    shares.
+    shares. An unreadable snapshot file recorded after the kept row, which no row backs,
+    is moved aside with its bytes kept (`_quarantine_orphan_snapshots`).
 
     Each half is probed with the candidate names for its writer. The interior
     name depends on the module: Aragog uses the sub-year form ``'884p700_int.nc'``
@@ -2422,6 +2478,7 @@ def select_resumable_snapshot(
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
+    _quarantine_orphan_snapshots(data_dir, times[keep_idx], require_atm, interior_module)
     if not dropped:
         return hf_all, []
     return hf_all.iloc[: keep_idx + 1].reset_index(drop=True), sorted(dropped)

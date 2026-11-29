@@ -554,6 +554,45 @@ def safe_rm(fpath: str):
             log.warning("Cannot remove unhandled path '%s'" % fpath)
 
 
+def write_atomically(path: str, write) -> bool:
+    """Write a file through a temporary name and move it to ``path`` when complete.
+
+    ``write`` is called with ``path + '.partial'``, in the same directory, so that
+    ``os.replace`` moves the finished file into place in one step. A reader of ``path``
+    therefore sees the earlier file or the complete new one, never a partial write.
+
+    Parameters
+    ----------
+    path : str
+        Final file path.
+    write : callable
+        Writes the file at the path it is given. It may return False to report that
+        it wrote nothing (AGNI ``write_ncdf`` on a nearly full disk).
+
+    Returns
+    -------
+    bool
+        True when the new file is at ``path``; False when the writer returned False
+        or wrote no file, and ``path`` is left as it was.
+
+    Raises
+    ------
+    Exception
+        Whatever ``write`` raises, after the temporary file is removed.
+    """
+    partial = path + '.partial'
+    try:
+        written = write(partial)
+    except BaseException:
+        safe_rm(partial)
+        raise
+    if written is False or not os.path.isfile(partial):
+        safe_rm(partial)
+        return False
+    os.replace(partial, path)
+    return True
+
+
 STATUS_COMMENTS = {
     # No readable status file (STATUS_MISSING)
     -1: 'Unknown (no readable status file)',
