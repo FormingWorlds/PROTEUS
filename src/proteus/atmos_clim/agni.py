@@ -1557,11 +1557,9 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') ->
     ncdf_path = os.path.join(dirs['output'], 'data', format_subyear_time(time) + suffix)
     log.debug(f'Write AGNI atmosphere to {ncdf_path}')
     with atomic_target(ncdf_path) as partial:
-        written = bool(jl.AGNI.save.write_ncdf(atmos, partial))
-        if not written:
+        if not jl.AGNI.save.write_ncdf(atmos, partial):
             safe_rm(partial)
-    if not written:
-        log.warning(f'AGNI wrote no atmosphere file {ncdf_path}')
+            log.warning(f'AGNI wrote no atmosphere file {ncdf_path}')
 
 
 def run_agni(

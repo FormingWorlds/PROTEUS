@@ -2310,14 +2310,15 @@ def _atm_snapshot_names(time: float) -> list[str]:
 
 def _quarantine_orphan_snapshots(
     data_dir: str, kept_time: float, require_atm: bool, interior_module: str
-) -> list[str]:
+) -> None:
     """Move aside each unreadable snapshot file recorded after the kept helpfile row.
 
     A run that stops while it writes the snapshot of a step leaves that file with no
     helpfile row, and the resumed run repeats the step and reads it again. Each such file
-    that does not open (`_snapshot_readable`) is renamed to ``<name>.incomplete``, so its
-    bytes are kept and no module reads it. Readable files, the kept row's own names and
-    names that hold no time are left alone.
+    whose name parses to a time after the kept row and that does not open
+    (`_snapshot_readable`) is renamed to the first free name of ``<name>.incomplete``,
+    ``<name>.incomplete.1``, ..., so its bytes are kept and no module reads it. Readable
+    files and names that hold no time are left alone.
 
     Parameters
     ----------
@@ -2329,19 +2330,11 @@ def _quarantine_orphan_snapshots(
         Whether the atmosphere writes ``_atm.nc`` snapshots.
     interior_module : str
         Active ``interior_energetics.module``; selects the interior snapshot suffix.
-
-    Returns
-    -------
-    list[str]
-        Paths of the moved files, before the rename.
     """
     interior = {'spider': ['.json'], 'dummy': [], 'boundary': []}
     suffixes = (['_atm.nc'] if require_atm else []) + interior.get(
         interior_module.lower().strip(), ['_int.nc']
     )
-    kept_names = set(_atm_snapshot_names(kept_time))
-    kept_names.update(_interior_snapshot_names(kept_time, interior_module))
-    moved = []
     for suffix in suffixes:
         for path in sorted(glob.glob(os.path.join(data_dir, '*' + suffix))):
             name = os.path.basename(path)
@@ -2349,18 +2342,21 @@ def _quarantine_orphan_snapshots(
                 time = parse_subyear_time(name[: -len(suffix)])
             except ValueError:
                 continue
-            if name in kept_names or time <= kept_time or _snapshot_readable(path):
+            if time <= kept_time or _snapshot_readable(path):
                 continue
-            os.replace(path, path + '.incomplete')
-            moved.append(path)
+            target = path + '.incomplete'
+            n = 0
+            while os.path.exists(target):
+                n += 1
+                target = f'{path}.incomplete.{n}'
+            os.replace(path, target)
             log.warning(
                 'Resume: moved the unreadable snapshot %s, written after the kept row '
-                'at t = %.6e yr, to %s.incomplete',
+                'at t = %.6e yr, to %s',
                 name,
                 kept_time,
-                name,
+                os.path.basename(target),
             )
-    return moved
 
 
 def select_resumable_snapshot(

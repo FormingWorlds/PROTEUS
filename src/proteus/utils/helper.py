@@ -561,9 +561,10 @@ def atomic_target(path: str):
 
     The temporary path is ``path + '.partial'`` in the same directory, so ``os.replace``
     moves the finished file into place in one step, and a reader of ``path`` sees the
-    earlier file or the complete new one, never a partial write. When the block raises,
-    the temporary file is removed and the error propagates; when the block writes no
-    file, ``path`` is left as it was.
+    earlier file or the complete new one, never a partial write. A temporary file left
+    by an earlier crash is removed first. When the block raises, the temporary file is
+    removed and the error propagates; when the block writes no file, ``path`` is left as
+    it was.
 
     Parameters
     ----------
@@ -576,13 +577,13 @@ def atomic_target(path: str):
         Temporary path to write the file to.
     """
     partial = path + '.partial'
+    safe_rm(partial)
     try:
         yield partial
-    except BaseException:
+        if os.path.isfile(partial):
+            os.replace(partial, path)
+    finally:
         safe_rm(partial)
-        raise
-    if os.path.isfile(partial):
-        os.replace(partial, path)
 
 
 STATUS_COMMENTS = {
