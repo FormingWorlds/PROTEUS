@@ -1,7 +1,7 @@
 # Tutorial docs/Tutorials/core_table.md: an Earth-mass planet from a molten start, with Zalmoxis,
 # Aragog and CALLIOPE, a 100 yr ceiling for the structure updates, to 450 yr; star, orbit, atmosphere,
 # escape and chemistry are dummy modules.
-config_version = "3.0"
+config_version = "3.1"
 
 [params.out]
 path = "tutorial_core_table"
