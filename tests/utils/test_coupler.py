@@ -6725,7 +6725,11 @@ def test_snapshot_time_of_an_unreadable_netcdf_is_none_without_opening_it(
     assert _snapshot_time(valid) == pytest.approx(20.0, rel=1e-15)
 
     monkeypatch.setattr(netCDF4, 'Dataset', MagicMock(side_effect=_OpenedInProcess))
-    assert _snapshot_time(corrupt) is None
+    try:
+        recorded = _snapshot_time(corrupt)
+    except _OpenedInProcess:
+        pytest.fail('the recorded-time lookup opened an unreadable file in the run process')
+    assert recorded is None
 
 
 def test_netcdf_readable_counts_a_child_killed_by_a_signal_as_unreadable(tmp_path, monkeypatch):
@@ -6815,7 +6819,11 @@ def test_the_snapshot_check_child_sees_the_python_path_of_the_run(tmp_path, monk
     monkeypatch.setenv('PYTHONPATH', str(mods))
     monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', 'import only_on_the_path_for_probe')
     coupler_mod._probe_netcdf.cache_clear()
-    assert _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc'))) is True
+    try:
+        readable = _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc')))
+    except coupler_mod.SnapshotCheckError as exc:
+        pytest.fail(f'the child did not see the PYTHONPATH of the run: {exc}')
+    assert readable is True
 
     monkeypatch.delenv('PYTHONPATH')
     coupler_mod._probe_netcdf.cache_clear()
