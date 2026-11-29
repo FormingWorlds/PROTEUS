@@ -6829,13 +6829,15 @@ def test_a_second_quarantine_of_the_same_name_keeps_the_earlier_bytes(tmp_path):
     second quarantine takes the next free name, so the bytes of both crashes are kept."""
     data = _snapshot_dir(tmp_path, (10, 20))
     (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    (data / '30_atm.nc.incomplete.1').write_bytes(b'second crash')
     _write_corrupt_nc(str(data / '30_atm.nc'))
 
     select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
 
     assert not (data / '30_atm.nc').exists()
     assert (data / '30_atm.nc.incomplete').read_bytes() == b'first crash'
-    assert (data / '30_atm.nc.incomplete.1').read_bytes() == b'not a valid netcdf file'
+    assert (data / '30_atm.nc.incomplete.1').read_bytes() == b'second crash'
+    assert (data / '30_atm.nc.incomplete.2').read_bytes() == b'not a valid netcdf file'
 
 
 def test_an_unreadable_file_of_the_kept_row_named_after_it_is_moved_aside(tmp_path):
@@ -6855,3 +6857,116 @@ def test_an_unreadable_file_of_the_kept_row_named_after_it_is_moved_aside(tmp_pa
     assert not (data / '32253599p418_atm.nc').exists()
     assert (data / '32253599p418_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
     assert _netcdf_readable(str(data / '32253599_atm.nc'))
+
+
+def test_a_failed_check_of_an_unprobed_candidate_still_moves_nothing(tmp_path, monkeypatch):
+    """The walk keeps row 20 on 20_int.nc and 20_atm.nc after row 20.5 fails; a check that cannot
+    answer on 20_int.nc, met first when the quarantine asks for its recorded time, stops the
+    resume with every file in place instead of reading the file as belonging to row 20.5."""
+    from netCDF4 import Dataset
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for name in ('10_int.nc', '10_atm.nc', '20_atm.nc', '20p500_int.nc'):
+        _write_valid_nc(str(data / name))
+    with Dataset(str(data / '20_int.nc'), 'w') as ds:
+        ds.createVariable('time', 'f8', ())
+        ds.variables['time'].assignValue(20.0)
+    _write_corrupt_nc(str(data / '20p500_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        if cmd[-1].endswith('/20_int.nc'):
+            raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs.get('timeout'))
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    coupler_mod._probe_netcdf.cache_clear()
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='20_int.nc'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20.0, 20.5]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+    coupler_mod._probe_netcdf.cache_clear()
+
+
+def test_a_failed_check_in_the_orphan_scan_puts_back_the_dropped_row(tmp_path, monkeypatch):
+    """Row 30 is dropped (truncated atmosphere) and its halves are moved by the walk; a check that
+    cannot answer on the orphan 35_atm.nc puts them back and moves nothing."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        if cmd[-1].endswith('35_atm.nc'):
+            raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs.get('timeout'))
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    coupler_mod._probe_netcdf.cache_clear()
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='35_atm.nc'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+    coupler_mod._probe_netcdf.cache_clear()
+
+
+def test_the_snapshot_check_child_ignores_a_netcdf4_module_in_the_working_directory(
+    tmp_path, monkeypatch
+):
+    """A file named netCDF4.py in the working directory of the run does not replace the real
+    netCDF4 in the child, so a truncated file still reads as unreadable."""
+    work = tmp_path / 'work'
+    work.mkdir()
+    (work / 'netCDF4.py').write_text(
+        'class Dataset:\n    def __init__(self, path):\n        pass\n    def close(self):\n        pass\n'
+    )
+    corrupt = _write_corrupt_nc(str(tmp_path / 'bad.nc'))
+    monkeypatch.chdir(work)
+    coupler_mod._probe_netcdf.cache_clear()
+    assert _netcdf_readable(corrupt) is False
+    coupler_mod._probe_netcdf.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ('sig', 'unreadable'),
+    [('SIGABRT', True), ('SIGSEGV', True), ('SIGKILL', False), ('SIGTERM', False)],
+    ids=['hdf5_abort', 'crash', 'killed_from_outside', 'terminated_from_outside'],
+)
+def test_only_a_crash_of_the_check_reads_as_unreadable(tmp_path, monkeypatch, sig, unreadable):
+    """A child that aborts or crashes on the file reads it as unreadable; a child killed from
+    outside (out of memory, a scheduler) says nothing about the file, so the resume stops."""
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+    monkeypatch.setattr(
+        coupler_mod, '_NETCDF_PROBE', f'import os, signal; os.kill(os.getpid(), signal.{sig})'
+    )
+    coupler_mod._probe_netcdf.cache_clear()
+    if unreadable:
+        assert _netcdf_readable(valid) is False
+    else:
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='signal'):
+            _netcdf_readable(valid)
+    coupler_mod._probe_netcdf.cache_clear()
+
+
+@pytest.mark.parametrize(
+    't_row', [32253599.41785314, 32253599.40041], ids=['rounds_up', 'rounds_down']
+)
+def test_an_unreadable_file_under_a_kept_row_name_is_moved_aside(tmp_path, t_row):
+    """An unreadable atmosphere file under the kept row's own sub-year name is moved aside whether
+    the name rounds up or down from the row time; the readable whole-year files keep the row."""
+    from proteus.utils.helper import format_subyear_time
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    sub = format_subyear_time(t_row)
+    for name in ('10_int.nc', '10_atm.nc', '32253599_atm.nc', f'{sub}_int.nc'):
+        _write_valid_nc(str(data / name))
+    _write_corrupt_nc(str(data / f'{sub}_atm.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, t_row]))
+
+    assert (dropped, out['Time'].tolist()) == ([], [10.0, t_row])
+    assert not (data / f'{sub}_atm.nc').exists()
+    assert (data / f'{sub}_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'

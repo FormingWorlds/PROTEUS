@@ -1099,3 +1099,15 @@ def test_atomic_target_does_not_publish_a_stale_partial_file(tmp_path):
         pass
     assert final.read_bytes() == b'old'
     assert [p.name for p in tmp_path.iterdir()] == ['700p000_atm.nc']
+
+
+def test_atomic_target_removes_the_partial_file_on_an_interrupt(tmp_path):
+    """An interrupt (Ctrl-C) during the write removes the partial file and keeps the old file."""
+    final = tmp_path / '700p000_atm.nc'
+    final.write_bytes(b'old')
+    with pytest.raises(KeyboardInterrupt):
+        with atomic_target(str(final)) as partial:
+            Path(partial).write_bytes(b'part')
+            raise KeyboardInterrupt
+    assert final.read_bytes() == b'old'
+    assert [p.name for p in tmp_path.iterdir()] == ['700p000_atm.nc']
