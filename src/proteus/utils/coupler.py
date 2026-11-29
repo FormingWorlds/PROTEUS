@@ -22,6 +22,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from proteus.utils import julia_env
 from proteus.utils.constants import (
     condensate_density,
     element_list,
@@ -427,6 +428,8 @@ def print_system_configuration(dirs: dict):
     log.info('Current time      ' + _get_current_time())
     log.info('Python version    ' + sys.version.split(' ')[0])
     log.info('Julia version     ' + _get_julia_version())
+    if julia_env.JULIA_THREADS_NOTE:
+        log.info(julia_env.JULIA_THREADS_NOTE)
     log.info('System hostname   ' + str(os.uname()[1]))
     log.info('System username   ' + str(username))
     log.info('Platform type     ' + str(platform.system()))
@@ -1010,10 +1013,23 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_dissolved_target',
         'M_volatile_change',
         'n_impacts_applied',
+        # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
+        'outgas_called',
+        # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
+        'star_inst_time',
+        'star_spec_age',
+        'star_spec_dist',
+        'star_spec_time',
         'step_dE_impact_J',
         # structure-solve flags: zero is no core temperature table, as in a run that predates it
         'struct_core_T_excess',
         'struct_core_T_used',
+        # structure-trigger references: zero, as in a run that predates them, makes the resume start from its row
+        'struct_ref_Phi',
+        'struct_ref_T_magma',
+        'struct_ref_time',
+        'struct_ref_w_H2_liquid',
+        'struct_ref_w_H2O_liquid',
         'T_magma_clipped',
     }
 )
@@ -1105,6 +1121,11 @@ def GetHelpfileKeys():
         'struct_mass_desync_frac',  # |trapezoid - ODE accumulator| / accumulator structure mass self-consistency [1]
         'struct_core_T_used',       # 1 when the last Zalmoxis solve set its core temperature from the core temperature table, else 0 [1]
         'struct_core_T_excess',     # largest distance of a core node of that solve beyond the core temperature table, as a fraction of its pressure range [1]
+        'struct_ref_time',          # time of the last structure update, the reference of the structure triggers; before the first, the time of the initial condition [yr]
+        'struct_ref_T_magma',       # T_magma at the last structure update, the reference of the dT/T trigger; before the first, T_magma after the initial condition [K]
+        'struct_ref_Phi',           # Phi_global at the last structure update, the reference of the dPhi trigger; before the first, Phi_global after the initial condition [1]
+        'struct_ref_w_H2O_liquid',  # dissolved H2O mass fraction of the mantle at the last structure update, the reference of the composition trigger [1]
+        'struct_ref_w_H2_liquid',   # dissolved H2 mass fraction of the mantle at the last structure update, the reference of the composition trigger [1]
 
         # Temperatures
         'T_surf',           # global surface temperature [K]
@@ -1214,6 +1235,10 @@ def GetHelpfileKeys():
         'R_star',           # photospheric radius [m]
         'age_star',         # age relative to deuterium fusion 'stellar birthline' [yr]
         'T_star',           # photospheric temperature [K]
+        'star_inst_time',   # time of the last update of the stellar radius, temperature and fluxes [yr]
+        'star_spec_time',   # time of the last update of the stellar spectrum [yr]
+        'star_spec_age',    # star age of that spectrum [yr]
+        'star_spec_dist',   # flux-weighted star-planet distance that spectrum is scaled to; 0 before the first [m]
 
         # Planet observational properties
         'p_obs',            # transit pressure level [bar]
@@ -1235,26 +1260,9 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # Iron-wustite buffer offset that the chemistry solver actually
-        # equilibrated to, and the O mass-balance residual of that
-        # equilibrium. Under planet.fO2_source = "user_constant" the
-        # offset echoes the configured outgas.fO2_shift_IW (so the column
-        # is single-source-of-truth for downstream analysis) and the
-        # residual is zero (O is an output, not a constraint). Under
-        # planet.fO2_source = "from_O_budget" the offset is the solver
-        # output and the residual is the 5th element-mass residual paired
-        # with the H/C/N/S residuals reported by CALLIOPE. The IW buffer
-        # convention is backend-specific: CALLIOPE uses O'Neill & Eggins
-        # (2002), atmodeller uses the Hirschmann combined buffer. The
-        # two disagree by roughly 0.95 dex at 3000 K, so direct
-        # cross-backend comparison of this column requires converting
-        # one of the conventions; an independent comparison harness will
-        # eventually pick a single canonical convention.
-        # The rock-vapour columns below are the LavAtmos counterparts,
-        # derived from the O2 partial pressure of the vapourisation
-        # solve rather than from the volatile chemistry. They are
-        # independent of `fO2_shift_IW_derived` and are left at zero
-        # when vapourisation is disabled.
+        # IW offset and O residual of the chemistry: input and 0 under user_constant, solved
+        # under from_O_budget; Hirschmann (2021) IW. Rock-vapour columns: LavAtmos, IW of
+        # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
         'fO2_shift_IW_derived',  # equilibrated IW-buffer offset [log10 bar]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
@@ -1342,7 +1350,10 @@ def GetHelpfileKeys():
     for e in vol_element_list:
         keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
 
-    # Melt inventory held under a closed crust (outgas.lid_seal), and its leak
+    # Outgassing call of the step
+    keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
+
+    # Lid seal: melt inventory held under a closed crust, and its leak
     keys.append('seal_active')       # whether the lid seal holds the melt inventory [1]
     keys.append('seal_path')         # crust a closed seal reads: 0 open, 1 mesh crust, 2 sub-grid lid [1]
     keys.append('seal_t_close')      # time the seal last closed [yr]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import numbers
 import warnings
 
 from attrs import define, field
@@ -38,11 +39,31 @@ _STEP_CAP_OFF = -1.0
 _STEP_CAP_FIELDS = ('phi_step_cap', 'temperature_step_cap', 'entropy_step_cap')
 
 
+def _finite_number(instance, attribute, value):
+    """Require a finite real number; refuse a bool, a string, NaN and inf."""
+    try:
+        valid = isinstance(value, numbers.Real) and not isinstance(value, bool)
+        valid = valid and math.isfinite(value)
+    except OverflowError:
+        valid = False
+    if not valid:
+        raise ValueError(f'`{attribute.name}` must be a finite number, got {value!r}')
+
+
+def _number_as_float(value):
+    """Store a real number, NumPy included, as a Python float; leave the rest to the validator."""
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        try:
+            return float(value)
+        except OverflowError:
+            return value
+    return value
+
+
 def _gt0_or_unset(instance, attribute, value):
-    """Allow the unset sentinel; otherwise require a positive value."""
-    if value == _TOL_UNSET:
-        return
-    if value <= 0:
+    """Allow the unset sentinel; otherwise require a finite number above 0."""
+    _finite_number(instance, attribute, value)
+    if value != _TOL_UNSET and value <= 0:
         raise ValueError(f'`{attribute.name}` must be greater than 0, got {value}')
 
 
@@ -171,6 +192,12 @@ def valid_interiorboundary(instance, attribute, value):
     if tliq <= tsol:
         raise ValueError(f'Boundary liquidus ({tliq}K) must be greater than solidus ({tsol}K)')
 
+    if instance.boundary.viscosity_phi == 'top' and instance.boundary.melt_model != 'adiabat':
+        raise ValueError(
+            'interior_energetics.boundary.viscosity_phi = "top" needs '
+            'melt_model = "adiabat" (the linear model has no depth profile)'
+        )
+
 
 @define
 class Spider:
@@ -206,7 +233,9 @@ class Spider:
     # Sentinel -1 means "not set". A positive value is copied to the
     # top-level rtol in Interior.__attrs_post_init__ and emits a
     # DeprecationWarning. The validator allows -1 as a pass-through.
-    tolerance_rel: float = field(default=-1.0)
+    tolerance_rel: float | int = field(
+        default=-1.0, converter=_number_as_float, validator=_finite_number
+    )
 
     # Material-property smoothing width for the phase-boundary blend.
     # Passed to SPIDER as ``-matprop_smooth_width`` and to Aragog's
@@ -814,10 +843,29 @@ class InteriorBoundary:
 
     Attributes
     ----------
+    melt_model: str
+        How the mantle melt fraction follows from the potential temperature.
+        With ``"linear"`` (default) the mantle is a single isothermal,
+        uniform-density layer whose melt fraction is linear between the
+        constant `T_solidus` and `T_liquidus`. With ``"adiabat"`` the potential
+        temperature is integrated down the mantle along an adiabat, on the
+        radial profile written by the interior structure module and with the
+        adiabatic gradient taken from the Zalmoxis equation of state; the melt
+        fraction is the mass integral of the local melt fraction between the
+        pressure-dependent solidus and liquidus: the PALEOS MgSiO3 curves when
+        the structure module is Zalmoxis (solidus set by
+        `interior_struct.zalmoxis.mushy_zone_factor`), otherwise the folder
+        named by `interior_struct.melting_dir`. The
+        latent heat follows from how that melt fraction responds to the
+        potential temperature, and the mantle is handed to the tides modules as
+        ``num_levels - 1`` shells, each with its own melt fraction, temperature
+        and viscosity.
     T_solidus: float
-        Mantle solidus temperature [K].
+        Mantle solidus temperature [K]. Read only when
+        ``melt_model = "linear"``.
     T_liquidus: float
-        Mantle liquidus temperature [K].
+        Mantle liquidus temperature [K]. Read only when
+        ``melt_model = "linear"``.
     critical_rayleigh_number: float
         Critical Rayleigh number for onset of convection [-].
     nusselt_exponent: float
@@ -825,9 +873,12 @@ class InteriorBoundary:
     silicate_heat_capacity: float
         Silicate heat capacity [J/kg/K].
     atm_heat_capacity_const: bool
-        Always use fallback atmosphere heat capacity?
+        Give the atmosphere reservoir that the surface temperature carries the constant
+        `atm_heat_capacity`. With false it takes the layer-mass-weighted mean heat capacity
+        of the last atmosphere solve, so it follows the composition.
     atm_heat_capacity: float
-        Used as fallback for atmosphere heat capacity when layer-specific value is not available [J/kg/K].
+        Atmosphere heat capacity when `atm_heat_capacity_const` is true, and the fallback
+        before the first atmosphere solve otherwise [J/kg/K].
     silicate_density: float or None
         Deprecated and ignored: the boundary interior takes its mantle mass and radius from the structure.
     core_density: float or None
@@ -854,10 +905,46 @@ class InteriorBoundary:
         Viscosity prefactor [Pa s] for Vogel-Fulcher-Tammann magma ocean model.
     viscosity_activation_temp: float
         Activation temperature [K] for Vogel-Fulcher-Tammann magma ocean model.
+    include_core_heat_capacity: bool
+        Whether the core's heat capacity (`interior_struct.core_heatcap` times
+        the core mass) is added to the mantle's, as in the dummy backend. The
+        core sits at the core-mantle boundary temperature, so with
+        ``melt_model = "adiabat"`` its share is scaled by dT_cmb/dT_p on the
+        adiabat. With false only the mantle stores and releases heat.
+    sensible_heat: str
+        Which part of a partly molten mantle the sensible heat counts with
+        ``melt_model = "linear"``. With ``"molten"`` only the shell above the
+        solidification front cools with the potential temperature, the
+        solidification-front picture this backend was built on. With
+        ``"whole"`` the whole mantle does (c_p M), as in the dummy backend. The
+        latent heat of the front is added in both cases. Not read with
+        ``melt_model = "adiabat"``: the adiabat moves the temperature of every
+        level, solid or molten, so the sensible heat is always that of the whole
+        mantle, c_p M times the mass mean of dT/dT_p at constant pressure.
+    tidal_viscosity: str
+        Viscosity of each mantle shell handed to the tides modules. With
+        ``"boundary"`` it is this backend's own `viscosity_model`, the same
+        viscosity that sets its convective heat flux. With ``"kervazo"`` it is
+        the melt-fraction rheology of Kervazo et al. (2021)[^cite-kervazo2021] that the dummy
+        backend hands them, which matches the shear and bulk moduli the
+        interior wrapper sets for every 0-D backend. The convective heat flux
+        always uses `viscosity_model`.
+    viscosity_phi: str
+        Which melt fraction sets the viscosity of the convective heat flux
+        (Rayleigh number, flux and boundary-layer thickness). With
+        ``"global"`` it is the mantle's mass-averaged melt fraction. With
+        ``"top"`` it is the melt fraction at the top of the mantle on the
+        adiabat, at the structure's top level: the material just beneath the
+        thermal boundary layer, which is what the lid rests on. A lid then forms
+        only once that material passes the rheological transition, not once the
+        mantle average does. Needs ``melt_model = "adiabat"``. Heat capacity,
+        latent heat, the reported melt fraction and outgassing always use the
+        mass-averaged melt fraction.
     logging: bool
         Whether to create diagnostic CSV data files from boundary interior module.
     """
 
+    melt_model: str = field(default='linear', validator=in_(('adiabat', 'linear')))
     T_solidus: float = field(default=1420.0, validator=ge(0))
     T_liquidus: float = field(default=2020.0, validator=gt(0))
 
@@ -885,6 +972,12 @@ class InteriorBoundary:
     # Arrhenius magma ocean parameters (Vogel-Fulcher-Tammann)
     viscosity_prefactor: float = field(default=2.4e-4, validator=gt(0))  # Pa s
     viscosity_activation_temp: float = field(default=4600, validator=gt(0))  # K
+
+    # Choices the dummy backend makes differently; the defaults keep this backend's own.
+    include_core_heat_capacity: bool = field(default=False)
+    sensible_heat: str = field(default='molten', validator=in_(('molten', 'whole')))
+    tidal_viscosity: str = field(default='boundary', validator=in_(('boundary', 'kervazo')))
+    viscosity_phi: str = field(default='global', validator=in_(('global', 'top')))
 
     logging: bool = field(default=False)
 
@@ -1079,14 +1172,22 @@ class Interior:
     # Unified ODE tolerance for SPIDER and Aragog; num_tolerance is a deprecated alias.
     # The sentinel default tells "unset" apart from an explicit value equal to the
     # default; __attrs_post_init__ resolves it per module.
-    rtol: float = field(default=_TOL_UNSET, validator=_gt0_or_unset)
+    rtol: float | int = field(
+        default=_TOL_UNSET, converter=_number_as_float, validator=_gt0_or_unset
+    )
     """Relative numerical tolerance for the interior ODE solver.
     SPIDER: -ts_sundials_rtol (used internally via atol_sf scaling).
-    Aragog: scipy solve_ivp rtol. The deprecated aliases num_tolerance and
+    Aragog: rtol of SUNDIALS CVODE, the default integrator; of scipy solve_ivp only
+    with [interior_energetics.aragog].solver_method 'radau' or 'bdf'. The deprecated aliases num_tolerance and
     [interior_energetics.spider].tolerance_rel copy into this field.
     Resolves to 1e-8 for Aragog and 1e-10 for SPIDER when left unset.
     With interior_struct.module = 'spider' it also sets the relative tolerance
-    of the secant solve for the interior radius."""
+    of the secant solve for the interior radius. Aragog with CVODE: a call that takes its
+    maximum number of CVODE steps without reaching its end (CV_TOO_MUCH_WORK) is
+    retried with a larger step budget and a looser rtol, then with a halved step;
+    the looser rtol is at most 2 times this value at 1e-10 or below, and at most
+    10 times above it, so a value of 2e-10 or 5e-10 can retry at 1e-9 or looser.
+    Must be a finite number above 0."""
 
     atol: float = field(default=1e-10, validator=gt(0))
     """Absolute numerical tolerance for the interior ODE solver.
@@ -1097,7 +1198,9 @@ class Interior:
 
     # Deprecated alias for rtol. Emits DeprecationWarning when set to a
     # positive value; will be removed in a future release.
-    num_tolerance: float = field(default=_TOL_UNSET, validator=_gt0_or_unset)
+    num_tolerance: float | int = field(
+        default=_TOL_UNSET, converter=_number_as_float, validator=_gt0_or_unset
+    )
 
     trans_conduction: bool = field(default=True)
     trans_convection: bool = field(default=True)

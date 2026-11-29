@@ -13,9 +13,17 @@ See also:
 
 from __future__ import annotations
 
-import pytest
+import math
+import sys
+import warnings
 
-from proteus.config._interior import Aragog, Interior, InteriorDummy, Spider
+import numpy as np
+import pytest
+from helpers import PROTEUS_ROOT
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
+
+from proteus.config._interior import Aragog, Interior, InteriorBoundary, InteriorDummy, Spider
 from proteus.config._params import (
     OutputParams,
     Params,
@@ -309,6 +317,31 @@ def test_aragog_defaults():
         Aragog(dilatation=True)
 
 
+@pytest.mark.unit
+def test_boundary_melt_model_defaults_to_linear_and_rejects_unknown_models():
+    """The boundary backend keeps its constant melting temperatures unless told otherwise.
+
+    ``melt_model`` defaults to ``"linear"``, so an existing boundary run stays
+    a single isothermal layer, and accepts ``"adiabat"`` for the
+    pressure-dependent melting curves. Any other name is rejected at load
+    rather than falling through to one of the two. The constant melting
+    temperatures keep their Schaefer et al. (2016) defaults. The linear
+    model's cooling above the liquidus does change: a wholly molten mantle no
+    longer draws latent heat (tests/interior_energetics/test_boundary.py,
+    test_dT_pdt_excludes_latent_heat_from_a_wholly_molten_mantle).
+    """
+    b = InteriorBoundary()
+    assert b.melt_model == 'linear'
+    assert b.T_solidus == pytest.approx(1420.0, rel=0.0)
+    assert b.T_liquidus == pytest.approx(2020.0, rel=0.0)
+    assert InteriorBoundary(melt_model='adiabat').melt_model == 'adiabat'
+    # The interior block carries the boundary defaults through.
+    assert Interior(module='boundary').boundary.melt_model == 'linear'
+    for bad in ('Adiabat', 'isothermal', ''):
+        with pytest.raises(ValueError):
+            InteriorBoundary(melt_model=bad)
+
+
 def test_aragog_core_module_defaults_and_mode_validator():
     """Verify core-module sub-config defaults and validator bounds."""
     from proteus.config._interior import AragogCoreModule
@@ -375,6 +408,115 @@ def test_unset_interior_rtol_resolves_per_module(module, expected):
     """An unset rtol resolves to 1e-8 for Aragog and 1e-10 otherwise; an explicit value is kept."""
     assert Interior(module=module).rtol == pytest.approx(expected)
     assert Interior(module=module, rtol=3e-9).rtol == pytest.approx(3e-9)
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    st.one_of(
+        st.floats(allow_nan=True, allow_infinity=True),
+        st.integers(min_value=-3, max_value=3),
+        st.booleans(),
+        st.text(max_size=6),
+        st.none(),
+    )
+)
+@example(float('nan'))
+@example(float('inf'))
+@example(True)
+@example('1e-10')
+@example(10**400)
+@example(sys.float_info.max)
+def test_interior_rtol_takes_only_a_finite_number_above_0(value):
+    """rtol and its alias num_tolerance take a finite number above 0, or the unset -1; NaN,
+    inf, 0, a negative, a TOML true or false, a string and None are refused at load."""
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    try:
+        finite = number and math.isfinite(value)
+    except OverflowError:
+        finite = False
+    good = number and (value == -1 or (finite and value > 0))
+    for name in ('rtol', 'num_tolerance'):
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            if good:
+                Interior(module='aragog', **{name: value})
+            else:
+                with pytest.raises(ValueError, match=name):
+                    Interior(module='aragog', **{name: value})
+
+
+@pytest.mark.parametrize(
+    ('table', 'key'),
+    [('', 'rtol'), ('', 'num_tolerance'), ('.spider', 'tolerance_rel')],
+)
+@pytest.mark.parametrize('value', ['true', '"1e-10"'])
+def test_a_config_file_refuses_a_bool_or_a_string_as_the_interior_rtol(
+    tmp_path, table, key, value
+):
+    """A TOML true or a quoted number for rtol, num_tolerance or spider.tolerance_rel is
+    refused when the file loads; a plain number loads."""
+    from proteus.config import read_config_object
+
+    src = (PROTEUS_ROOT / 'input' / 'dummy.toml').read_text()
+    head = '\n[interior_energetics]\n'
+    assert src.count(head) == 1
+    for v, refused in ((value, True), ('1e-10', False)):
+        line = f'    {key} = {v}\n'
+        text = (
+            src + f'\n[interior_energetics{table}]\n' + line
+            if table
+            else src.replace(head, head + line, 1)
+        )
+        path = tmp_path / f'{key}.toml'
+        path.write_text(text)
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            if refused:
+                with pytest.raises(ValueError, match=key):
+                    read_config_object(path)
+            else:
+                assert read_config_object(path).interior_energetics.rtol == pytest.approx(1e-10)
+
+
+@pytest.mark.parametrize('value', [float('nan'), float('inf'), True, '1e-10'])
+def test_the_spider_rtol_alias_refuses_what_rtol_refuses(value):
+    """spider.tolerance_rel, which copies into rtol when above 0 (0 or below leaves it unset),
+    refuses NaN, inf, a bool and a string, as rtol does, instead of passing inf into rtol or
+    dropping NaN."""
+    with pytest.raises(ValueError, match='tolerance_rel'):
+        Spider(tolerance_rel=value)
+
+
+@pytest.mark.parametrize('value', [np.float32(1e-9), np.int64(1), np.float64(1e-10)])
+def test_interior_rtol_takes_a_numpy_number_as_a_float(value):
+    """A NumPy number above 0, as a script or a grid can set it, is a valid rtol and its
+    alias value, and each is stored as a Python float."""
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', DeprecationWarning)
+        stored = [
+            Interior(module='aragog', rtol=value).rtol,
+            Interior(module='aragog', num_tolerance=value).num_tolerance,
+            Spider(tolerance_rel=value).tolerance_rel,
+        ]
+    assert [type(v) for v in stored] == [float, float, float]
+    assert stored == pytest.approx([float(value)] * 3)
+
+
+@pytest.mark.parametrize('value', [np.float32(1e-9), np.int64(1)])
+def test_a_config_with_a_numpy_rtol_writes_and_reads_back(tmp_path, value):
+    """The config of a run with a NumPy rtol writes to a TOML file, as each run does, and
+    reads back with the same rtol."""
+    import attrs
+
+    from proteus.config import read_config_object
+
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    cfg = attrs.evolve(
+        cfg, interior_energetics=attrs.evolve(cfg.interior_energetics, rtol=value)
+    )
+    out = tmp_path / 'written.toml'
+    cfg.write(str(out))
+    assert read_config_object(out).interior_energetics.rtol == pytest.approx(float(value))
 
 
 def test_deprecated_rtol_alias_overrides_the_aragog_default():

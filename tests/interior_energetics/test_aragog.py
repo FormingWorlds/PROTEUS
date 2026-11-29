@@ -31,9 +31,11 @@ from unittest.mock import MagicMock, create_autospec, patch
 import numpy as np
 import pytest
 from aragog.solver.entropy_solver import EntropySolver
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from proteus.config._interior import Spider
-from proteus.interior_energetics.aragog import InteriorStalledError
+from proteus.interior_energetics.aragog import InteriorStalledError, RetryLadderExhaustedError
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1694,7 +1696,7 @@ def test_solve_with_retry_ladder_exhaustion_names_the_solver_that_actually_ran(
     max_attempts = 6
 
     cvode_runner, cvode_interior_o, cvode_hf_row = _build_runner(status=-1)
-    with pytest.raises(RuntimeError, match='CVODE status=-1') as cvode_info:
+    with pytest.raises(RetryLadderExhaustedError, match='CVODE status=-1') as cvode_info:
         cvode_runner._solve_with_retry(cvode_hf_row, cvode_interior_o)
     assert 'Radau status=' not in str(cvode_info.value)
     assert 'BDF status=' not in str(cvode_info.value)
@@ -1703,18 +1705,41 @@ def test_solve_with_retry_ladder_exhaustion_names_the_solver_that_actually_ran(
     radau_runner, radau_interior_o, radau_hf_row = _build_runner(
         status=-1, solver_method='radau'
     )
-    with pytest.raises(RuntimeError, match='Radau status=-1') as radau_info:
+    with pytest.raises(RetryLadderExhaustedError, match='Radau status=-1') as radau_info:
         radau_runner._solve_with_retry(radau_hf_row, radau_interior_o)
     assert 'CVODE status=' not in str(radau_info.value)
     assert 'BDF status=' not in str(radau_info.value)
     assert radau_runner.aragog_solver.solve.call_count == max_attempts
 
     bdf_runner, bdf_interior_o, bdf_hf_row = _build_runner(status=-1, solver_method='bdf')
-    with pytest.raises(RuntimeError, match='BDF status=-1') as bdf_info:
+    with pytest.raises(RetryLadderExhaustedError, match='BDF status=-1') as bdf_info:
         bdf_runner._solve_with_retry(bdf_hf_row, bdf_interior_o)
     assert 'CVODE status=' not in str(bdf_info.value)
     assert 'Radau status=' not in str(bdf_info.value)
     assert bdf_runner.aragog_solver.solve.call_count == max_attempts
+
+
+@pytest.mark.unit
+def test_a_cmb_closure_error_leaves_the_retry_ladder_on_its_first_attempt():
+    """A CMBClosureError of aragog is not an attempt failure of the ladder: it passes up
+    after one solve(), unchanged, for the wrapper to log under its own name."""
+    from aragog.solver.entropy_solver import CMBClosureError
+
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._config = MagicMock()
+    runner._config.planet.mass_tot = 1.0
+    solver = MagicMock()
+    solver.parameters.solver.start_time, solver.parameters.solver.end_time = 0.0, 1.0
+    solver._dSdr_cmb_init = None
+    solver.solve.side_effect = CMBClosureError('CMB closure: node slope (dT/dS)_P = -1')
+    runner.aragog_solver = solver
+    interior_o = MagicMock()
+    interior_o._last_entropy = None
+    with pytest.raises(CMBClosureError, match='node slope'):
+        runner._solve_with_retry({'Time': 2.15e5, 'T_cmb': 0.0}, interior_o)
+    assert solver.solve.call_count == 1
 
 
 def _cvode_config(*, module='aragog', solver_method='cvode'):
@@ -2874,6 +2899,30 @@ def test_solve_with_retry_other_mode_caps_at_six_and_only_halves_dt(monkeypatch)
 
 
 @pytest.mark.unit
+def test_a_stop_that_cvode_dropped_ends_the_ladder_before_a_retry(monkeypatch):
+    """A SIGTERM in the CVODE right-hand side can be dropped: the solve reports a failure
+    and only the record of the handler holds the stop. The ladder ends the run (128 + signal)
+    before a retry, which would use up the time SLURM leaves before SIGKILL."""
+    import signal
+
+    from proteus.utils import julia_env
+
+    solver, calls = _retry_solver([_retry_out(-1, cvode_flag=0, cvode_flag_name='')] * 8)
+    record = solver.solve.side_effect
+
+    def solve_and_drop():
+        record()
+        julia_env.STOP_SIGNAL = signal.SIGTERM
+
+    solver.solve.side_effect = solve_and_drop
+    runner, interior_o, hf_row = _retry_runner(solver, monkeypatch)
+    with pytest.raises((SystemExit, RetryLadderExhaustedError)) as stop:
+        runner._solve_with_retry(hf_row, interior_o)
+    assert stop.type is SystemExit and stop.value.code == 143
+    assert len(calls) == 1
+
+
+@pytest.mark.unit
 def test_solve_with_retry_stiff_success_returns_state_and_restores_controls(monkeypatch):
     """A stiff retry that succeeds returns the state and restores base controls.
 
@@ -3161,6 +3210,126 @@ def test_solve_with_retry_late_stiff_switch_enters_ramp_at_first_rung(monkeypatc
     # attempt 5 (index 4) is the first stiff retry: rung 1, not the cap.
     assert calls[4]['max_steps'] == 2000, f'first stiff retry max_steps: {calls[4]}'
     np.testing.assert_allclose(calls[4]['rtol'], 2.0e-6, err_msg='first stiff retry rtol')
+
+
+_STALL = _retry_out(-1, cvode_flag=-1, cvode_flag_name='TOO_MUCH_WORK')
+_OTHER = _retry_out(-1, cvode_flag=0, cvode_flag_name='')
+
+
+def _ladder_at(base_rtol, outs):
+    """Run the retry ladder at ``base_rtol`` over scripted failures that exhaust it; return
+    the controls of each attempt and the solver."""
+    solver, calls = _retry_solver(outs)
+    solver.parameters.solver.rtol = base_rtol
+    runner, interior_o, hf_row = _retry_runner(solver, None)
+    with pytest.raises(RuntimeError):
+        runner._solve_with_retry(hf_row, interior_o)
+    return calls, solver
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('base', 'factors'),
+    [
+        (1.0e-10, [1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]),
+        (5.0e-11, [1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]),
+        (float(np.nextafter(1.0e-10, 1.0)), [1.0, 2.0, 5.0, 10.0, 10.0, 10.0, 10.0, 10.0]),
+        (1.0e-8, [1.0, 2.0, 5.0, 10.0, 10.0, 10.0, 10.0, 10.0]),
+    ],
+)
+def test_a_stiff_retry_at_rtol_1e_10_or_below_relaxes_rtol_at_most_twice(base, factors):
+    """At a base rtol of 1e-10 or below, the stiff retries raise the step budget as at any
+    base but relax rtol to at most 2 times the base, then halve the step at that rtol. Above
+    1e-10 (the next float included) the ladder relaxes rtol to 10 times the base, and the
+    base rtol is back after the call in both cases."""
+    calls, solver = _ladder_at(base, [_STALL] * 8)
+    assert [c['max_steps'] for c in calls] == [1000, 2000, 4000, 8000, 8000, 8000, 8000, 8000]
+    np.testing.assert_allclose(
+        [c['dt'] for c in calls], [100.0, 100.0, 100.0, 100.0, 50.0, 25.0, 12.5, 6.25]
+    )
+    np.testing.assert_allclose([c['rtol'] for c in calls], [f * base for f in factors])
+    assert solver.parameters.solver.rtol == base
+
+
+@pytest.mark.unit
+def test_a_capped_ladder_goes_back_to_the_base_rtol_on_a_failure_that_is_not_stiff():
+    """A failure that is not a stall retries at the base rtol, also between stalls, and the
+    stalls of a 1e-10 run never relax rtol past 2e-10 (an uncapped ramp would use 5e-10 and 1e-9)."""
+    calls, _ = _ladder_at(1.0e-10, [_OTHER, _STALL, _STALL, _OTHER] + [_STALL] * 4)
+    np.testing.assert_allclose(
+        [c['rtol'] for c in calls], [1e-10, 1e-10, 2e-10, 2e-10, 1e-10, 2e-10, 2e-10, 2e-10]
+    )
+
+
+@pytest.mark.unit
+@settings(max_examples=60, deadline=None)
+@given(st.floats(min_value=-14.0, max_value=-6.0).map(lambda e: 10.0**e))
+@example(1.0e-10)
+@example(float(np.nextafter(1.0e-10, 0.0)))
+@example(float(np.nextafter(1.0e-10, 1.0)))
+def test_the_stiff_rtol_ceiling_is_2x_at_or_below_1e_10_and_10x_above(base):
+    """Over the base rtol, the largest rtol of the stiff retries is 2 times the base at or
+    below 1e-10 and 10 times above it, and the base is back after the call."""
+    calls, solver = _ladder_at(base, [_STALL] * 8)
+    top = max(c['rtol'] for c in calls)
+    assert top == pytest.approx((2.0 if base <= 1.0e-10 else 10.0) * base, rel=1e-12)
+    assert solver.parameters.solver.rtol == base
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('base', 'factors'), [(1.0e-8, [1, 2, 10, 10]), (1.0e-10, [1, 2, 2, 2])]
+)
+def test_a_stiff_rung_above_the_rtol_ceiling_is_cut_to_the_ceiling(monkeypatch, base, factors):
+    """No rung of the table relaxes rtol past the ceiling of the base (10x, or 2x at 1e-10 or
+    below), also a rung whose factor exceeds the last rung of the table."""
+    import proteus.interior_energetics.aragog as aragog_mod
+
+    monkeypatch.setattr(aragog_mod, '_STIFF_RAMP', ((2, 2.0), (4, 20.0), (8, 10.0)))
+    calls, _ = _ladder_at(base, [_STALL] * 8)
+    np.testing.assert_allclose([c['rtol'] for c in calls[:4]], [f * base for f in factors])
+    assert max(c['rtol'] for c in calls) == pytest.approx(factors[-1] * base, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('rtol', 'logged'), [(1.0e-10, True), (3.0e-11, True), (1.0e-8, False)]
+)
+def test_a_solver_setup_at_rtol_1e_10_or_below_logs_the_rtol_ceiling(
+    tmp_path, caplog, rtol, logged
+):
+    """The solver setup logs the rtol ceiling of the stiff retries once, and only when the
+    2x cap applies."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = _make_aragog_config(struct_module='zalmoxis')
+    config.interior_energetics.rtol = rtol
+    hf_row = {
+        'R_int': 6.371e6,
+        'R_core': 3.48e6,
+        'gravity': 9.81,
+        'T_magma': 3000.0,
+        'T_eqm': 255.0,
+        'F_atm': 100.0,
+    }
+    interior_o = MagicMock()
+    interior_o.tides = np.zeros(20)
+    (tmp_path / 'spider_eos').mkdir()
+    interior_o._spider_eos_dir = str(tmp_path / 'spider_eos')
+    _seed_lookup_tables(tmp_path)
+    (tmp_path / 'interior_lookup_tables' / 'Melting_curves').mkdir(parents=True)
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch('proteus.interior_energetics.aragog.Parameters'),
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos', return_value=_EOS),
+        caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.aragog'),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
+    lines = [r.getMessage() for r in caplog.records if 'rtol to at most' in r.getMessage()]
+    assert [(f'rtol {rtol:.2e}' in m, f'at most {2 * rtol:.2e}' in m) for m in lines] == (
+        [(True, True)] if logged else []
+    )
 
 
 @pytest.mark.unit
