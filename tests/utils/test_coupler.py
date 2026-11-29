@@ -6693,10 +6693,10 @@ class _OpenedInProcess(BaseException):
 
 
 def test_netcdf_readable_opens_the_file_in_a_separate_process(tmp_path, monkeypatch):
-    """With Julia loaded, netCDF4 aborts the whole process (SIGABRT) on some truncated HDF5
-    files that it reports as an OSError without Julia. The check must open the file in a
-    separate process, so it answers for a complete and a truncated file without calling the
-    Dataset of this process."""
+    """On some truncated HDF5 files netCDF4 aborts the whole process (SIGABRT) in some runs and
+    raises an OSError in others, more often aborting with Julia loaded. The check must open the
+    file in a separate process, so it answers for a complete and a truncated file without
+    calling the Dataset of this process."""
     import netCDF4
 
     valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
@@ -6733,7 +6733,7 @@ def test_snapshot_time_of_an_unreadable_netcdf_is_none_without_opening_it(
 
 
 def test_netcdf_readable_counts_a_child_killed_by_a_signal_as_unreadable(tmp_path, monkeypatch):
-    """A child process that dies by a signal (the SIGABRT of a truncated HDF5 file under Julia)
+    """A child process that dies by a signal (the SIGABRT of netCDF4 on a truncated HDF5 file)
     reports the file as unreadable; the real check on the same file answers True."""
     valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
 

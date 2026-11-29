@@ -2131,9 +2131,9 @@ def _netcdf_readable(path: str) -> bool:
     exists on disk but raises when opened. This check lets the resume path
     skip an incomplete snapshot and fall back to the last complete one.
 
-    The file is opened in a separate Python process: with Julia loaded, netCDF4
-    aborts the whole process (SIGABRT) on some truncated HDF5 files instead of
-    raising, which would stop the resume that asked.
+    The file is opened in a separate Python process: on some truncated HDF5 files
+    netCDF4 aborts the whole process (SIGABRT) instead of raising, more often with
+    Julia loaded, which would stop the resume that asked.
     """
     if not os.path.isfile(path):
         return False
