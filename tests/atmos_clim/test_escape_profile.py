@@ -238,8 +238,10 @@ def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=
         )
         names = ds.createVariable('gases', 'S1', ('ngases', 'nchars'))
         names[:] = np.array([list(g.ljust(16)) for g in gases], dtype='S1')
+        # JANUS write_ncdf stores x_gas in reverse level order against p; AGNI does not.
+        order = slice(None, None, -1) if janus else slice(None)
         ds.createVariable('x_gas', 'f8', ('nlev_c', 'ngases'))[:] = np.column_stack(
-            [vmr[g] for g in gases]
+            [np.asarray(vmr[g])[order] for g in gases]
         )
     return path
 
@@ -339,6 +341,84 @@ def test_a_resumed_janus_column_starts_at_the_interior_radius(tmp_path):
     restore_escape_profile(resumed, _config('janus'), hf_all, str(tmp_path))
     np.testing.assert_allclose(resumed.escape_profile['r'], [6.4e6, 6.45e6, 6.5e6], rtol=1e-15)
     assert resumed.escape_profile_current is True
+
+
+def _janus_snapshot(tmp_path, monkeypatch, time):
+    """Write a JANUS snapshot with JANUS's own writer; return the atmosphere written.
+
+    A cold-trapped H2O-N2-CO2 column of five levels from 10 Pa to 1 bar: water
+    falls from 0.9 at the base to 1e-4 at the top.
+    """
+    column = pytest.importorskip('janus.utils.atmosphere_column')
+    from proteus.utils.helper import snapshot_path_for_time
+
+    rad = tmp_path / 'rad'
+    rad.mkdir()
+    (rad / 'version').write_text('test\n')
+    monkeypatch.setenv('RAD_DIR', str(rad))
+
+    atm = column.atmos(
+        300.0,
+        1e5,
+        1e1,
+        6.4e6,
+        6.0e24,
+        band_edges=[1e-7, 1e-6, 1e-5],
+        vol_mixing={'H2O': 0.5, 'N2': 0.3, 'CO2': 0.2},
+    )
+    n = 5
+    # JANUS arrays run from the top down.
+    atm.p = np.logspace(1.0, 5.0, n)
+    atm.pl = np.logspace(0.5, 5.5, n + 1)
+    atm.tmp = np.linspace(200.0, 300.0, n)
+    atm.tmpl = np.linspace(195.0, 305.0, n + 1)
+    h2o = np.array([1e-4, 1e-3, 1e-2, 0.5, 0.9])
+    atm.x_gas = {'H2O': h2o, 'N2': 0.8 * (1.0 - h2o), 'CO2': 0.2 * (1.0 - h2o)}
+    atm.x_cond = {g: np.zeros(n) for g in atm.vol_list}
+    atm.p_vol = {g: np.zeros(n) for g in atm.vol_list}
+    atm.pl_vol = {g: np.zeros(n + 1) for g in atm.vol_list}
+    for key in ('mu', 'cp', 're', 'lwm', 'clfr'):
+        setattr(atm, key, np.zeros(n))
+    atm.bands_set = False
+    atm.has_contfunc = False
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    atm.write_ncdf(snapshot_path_for_time(str(tmp_path / 'data'), time, '_atm.nc'))
+    return atm
+
+
+@pytest.mark.physics_invariant
+def test_a_resumed_janus_column_pairs_each_composition_with_its_level(tmp_path, monkeypatch):
+    """A JANUS snapshot written by JANUS restores the column the live solve held.
+
+    Physical scenario: a cold-trapped column, water-rich at the base and dry at
+    the top. JANUS writes x_gas in reverse level order against p, tmp, and z, so
+    read as written the restored column would carry 0.9 water at the 10 Pa top.
+    Restored, every level keeps its own composition, as in the column stored
+    from the live solve.
+    """
+    from proteus.atmos_clim.escape_profile import restore_escape_profile
+
+    atm = _janus_snapshot(tmp_path, monkeypatch, 30.0)
+    live = SimpleNamespace(
+        _atm_janus_last=atm,
+        converged=True,
+        escape_profile=None,
+        escape_profile_current=False,
+    )
+    store_escape_profile(live, _config('janus'), {'R_int': 6.4e6})
+
+    resumed = _fresh_atmos()
+    restore_escape_profile(
+        resumed, _config('janus'), _resume_case(tmp_path, stale=0), str(tmp_path)
+    )
+    col = resumed.escape_profile
+    # Base first: the deepest level holds the most water.
+    np.testing.assert_allclose(col['p'], [1e5, 1e4, 1e3, 1e2, 1e1], rtol=1e-6)
+    np.testing.assert_allclose(col['vmr']['H2O'], [0.9, 0.5, 1e-2, 1e-3, 1e-4], rtol=1e-6)
+    for key in ('p', 'r', 'T'):
+        np.testing.assert_allclose(col[key], live.escape_profile[key], rtol=1e-6)
+    for gas, x in live.escape_profile['vmr'].items():
+        np.testing.assert_allclose(col['vmr'][gas], x, rtol=1e-6)
 
 
 def test_a_resume_without_a_usable_snapshot_leaves_the_stand_in(tmp_path, caplog):

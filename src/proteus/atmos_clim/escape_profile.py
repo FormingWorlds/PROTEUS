@@ -155,6 +155,9 @@ def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
     if module == 'agni' and data['transparent']:
         return None
     vmr = {k[: -len('_vmr')]: v for k, v in data.items() if k.endswith('_vmr')}
+    if module == 'janus':
+        # JANUS write_ncdf stores x_gas in reverse level order against p, tmp, and z.
+        vmr = {g: np.asarray(x)[::-1] for g, x in vmr.items()}
     # JANUS heights start at the surface, as in _janus_column. AGNI stores radii.
     r = np.asarray(data['z'], dtype=float) + r_int if module == 'janus' else data['r']
     return column_from_arrays(data['p'], r, data['t'], vmr)
