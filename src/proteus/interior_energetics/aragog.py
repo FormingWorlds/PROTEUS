@@ -67,6 +67,7 @@ from proteus.utils.data import (
 )
 from proteus.utils.helper import MissingDataError, energetics_eos_key, generates_paleos_tables
 from proteus.utils.helper import (
+    atomic_target,
     format_subyear_time,
     parse_subyear_time,
     snapshot_path_for_time,
@@ -3415,8 +3416,8 @@ class AragogRunner:
             value fixed at solver setup; a resume rebuilds the same mesh from
             it. None writes nothing.
         """
-        fpath = os.path.join(output_dir, 'data', format_subyear_time(time) + '_int.nc')
-        with nc.Dataset(fpath, mode='w') as ds:
+        final = os.path.join(output_dir, 'data', format_subyear_time(time) + '_int.nc')
+        with atomic_target(final) as fpath, nc.Dataset(fpath, mode='w') as ds:
             ds.description = 'Aragog entropy solver output'
 
             n_stag = len(out.S_final)

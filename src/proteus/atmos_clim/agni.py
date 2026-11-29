@@ -32,13 +32,13 @@ from proteus.data import (
 from proteus.utils.constants import gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
+    atomic_target,
     format_subyear_time,
     mol_to_ele,
     multiple,
     parse_subyear_time,
     safe_rm,
     snapshot_path_for_time,
-    write_atomically,
 )
 from proteus.utils.julia_common import make_log_syncer
 
@@ -1544,7 +1544,7 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') ->
     """Write the AGNI atmosphere struct to the NetCDF file ``data/<time><suffix>``.
 
     The default suffix names an atmosphere snapshot; another keeps that snapshot intact.
-    The file is written through a temporary name (`write_atomically`), so a write that
+    The file is written through a temporary name (`atomic_target`), so a write that
     fails leaves no file under that name for a resume to open.
     """
 
@@ -1556,7 +1556,11 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') ->
     # Write the file
     ncdf_path = os.path.join(dirs['output'], 'data', format_subyear_time(time) + suffix)
     log.debug(f'Write AGNI atmosphere to {ncdf_path}')
-    if not write_atomically(ncdf_path, lambda tmp: bool(jl.AGNI.save.write_ncdf(atmos, tmp))):
+    with atomic_target(ncdf_path) as partial:
+        written = bool(jl.AGNI.save.write_ncdf(atmos, partial))
+        if not written:
+            safe_rm(partial)
+    if not written:
         log.warning(f'AGNI wrote no atmosphere file {ncdf_path}')
 
 
