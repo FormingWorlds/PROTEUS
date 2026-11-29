@@ -1,7 +1,7 @@
 """Tests for the 3.0 -> 3.1 config migration tool.
 
-Version 3.1 changed the escape scheme, ``atmos_clim.p_top`` and
-``atmos_clim.agni.conduction`` defaults. The tool pins each to its 3.0 value
+Version 3.1 changed the escape scheme and ``atmos_clim.p_top`` defaults. The
+tool pins each to its 3.0 value
 where a file leaves it unset, so a migrated file loads under 3.1 and runs as
 it did under 3.0. The tests check that the pins reproduce the 3.0 settings in
 use, that stated values are kept, and that a 3.0 file is refused before
@@ -53,15 +53,17 @@ def test_a_3_0_file_is_refused_with_the_migration_command(tmp_path):
 
     The file also sets reservoir = "outgas", which the dispatcher default
     refuses; the version is reported instead, since that clash is a symptom of
-    the version. The message names the three settings the tool pins.
+    the version. The message names the two settings the tool pins and not
+    AGNI conduction, which is on in 3.0 already.
     """
     path = _write(tmp_path, _V3_0.replace('[escape]\n', '[escape]\n    reservoir = "outgas"\n'))
     with pytest.raises(ValueError) as excinfo:
         read_config_object(path)
     message = str(excinfo.value)
     assert 'migrate_config_v3_0_to_v3_1.py' in message
-    for setting in ('escape.zephyrus.scheme', 'atmos_clim.p_top', 'atmos_clim.agni.conduction'):
+    for setting in ('escape.zephyrus.scheme', 'atmos_clim.p_top'):
         assert setting in message, setting
+    assert 'conduction' not in message
     assert 'cannot be combined' not in message
 
 
@@ -112,7 +114,7 @@ def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):
     """The migrated file loads under 3.1 with every 3.0 setting in use.
 
     3.0 ran energy-limited escape with the outgas reservoir, the Hill clip on,
-    the tidal factor off, a 1e-6 bar top, and AGNI conduction off. A value the
+    the tidal factor off, a 1e-6 bar top, and AGNI conduction on. A value the
     file stated (the efficiency) and its comment survive.
     """
     src = _write(tmp_path, _V3_0)
@@ -130,7 +132,8 @@ def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):
     assert esc.zephyrus.effective_tidal is False
     assert esc.zephyrus.efficiency == pytest.approx(0.2, rel=1e-12)
     assert cfg.atmos_clim.p_top == pytest.approx(1.0e-6, rel=1e-12)
-    assert cfg.atmos_clim.agni.conduction is False
+    assert cfg.atmos_clim.agni.conduction is True
+    assert 'conduction' not in text
 
 
 def test_stated_values_are_never_replaced():

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Translate a PROTEUS configuration file from format version 3.0 to 3.1.
 
-Version 3.1 changed three defaults:
+Version 3.1 changed two defaults:
 
 - ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the
   ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to
@@ -10,7 +10,9 @@ Version 3.1 changed three defaults:
   tidal factor off, which ``scheme = "el"`` reproduces.
 - ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base
   of the dispatcher lies inside the atmosphere column.
-- ``atmos_clim.agni.conduction`` went from off to on.
+
+AGNI conduction is on by default in 3.0 already, so the tool leaves
+``atmos_clim.agni.conduction`` as the file has it.
 
 A 3.0 file that leaves these unset would run differently under 3.1 without
 saying so, so the loader refuses it. This tool sets each of them to its 3.0
@@ -45,7 +47,6 @@ NEW_VERSION = '3.1'
 PINS = {
     'escape.zephyrus.scheme': 'el',
     'atmos_clim.p_top': 1.0e-6,
-    'atmos_clim.agni.conduction': False,
 }
 
 
