@@ -29,6 +29,7 @@ import math
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import types
@@ -6727,11 +6728,9 @@ def test_snapshot_time_of_an_unreadable_netcdf_is_none_without_opening_it(
     assert _snapshot_time(corrupt) is None
 
 
-def test_netcdf_readable_counts_a_hung_or_killed_check_as_unreadable(
-    tmp_path, monkeypatch, caplog
-):
-    """A check that does not finish in time, or whose child process dies by a signal (the SIGABRT
-    of a truncated HDF5 file), reports the file as unreadable instead of stopping the resume."""
+def test_netcdf_readable_counts_a_child_killed_by_a_signal_as_unreadable(tmp_path, monkeypatch):
+    """A child process that dies by a signal (the SIGABRT of a truncated HDF5 file under Julia)
+    reports the file as unreadable; the real check on the same file answers True."""
     valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
 
     monkeypatch.setattr(
@@ -6740,19 +6739,89 @@ def test_netcdf_readable_counts_a_hung_or_killed_check_as_unreadable(
     coupler_mod._probe_netcdf.cache_clear()
     assert _netcdf_readable(valid) is False
 
-    def hang(*args, **kwargs):
-        raise coupler_mod.subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs.get('timeout'))
-
-    monkeypatch.setattr(coupler_mod.subprocess, 'run', hang)
-    coupler_mod._probe_netcdf.cache_clear()
-    with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
-        assert _netcdf_readable(valid) is False
-    assert any('did not finish' in rec.getMessage() for rec in caplog.records)
-
-    # Adjacent-valid: the real probe on the same file answers True.
     monkeypatch.undo()
     coupler_mod._probe_netcdf.cache_clear()
     assert _netcdf_readable(valid) is True
+
+
+def _run_that(fail):
+    """subprocess.run stand-in that raises `fail` and records the timeout it was given."""
+
+    def run(*args, **kwargs):
+        run.timeout = kwargs.get('timeout')
+        raise fail
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ('how', 'cause'),
+    [('timeout', 'did not finish'), ('launch', 'could not start'), ('import', 'exited with 1')],
+    ids=['probe_times_out', 'probe_cannot_start', 'probe_cannot_import_netcdf4'],
+)
+def test_a_snapshot_check_that_cannot_answer_stops_the_resume(
+    tmp_path, monkeypatch, how, cause
+):
+    """A check that times out, cannot start its child or ends with another exit code (here a
+    failed import) raises an error that names the file and the cause, instead of reading a
+    good snapshot as unreadable."""
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+    if how == 'timeout':
+        run = _run_that(subprocess.TimeoutExpired(cmd='python', timeout=120))
+        monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    elif how == 'launch':
+        monkeypatch.setattr(coupler_mod.subprocess, 'run', _run_that(OSError('fork failed')))
+    else:
+        monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', 'import no_such_module_for_the_probe')
+    coupler_mod._probe_netcdf.cache_clear()
+
+    with pytest.raises(coupler_mod.SnapshotCheckError, match=cause) as err:
+        _netcdf_readable(valid)
+    assert valid in str(err.value)
+    if how == 'timeout':
+        assert run.timeout == 120
+    coupler_mod._probe_netcdf.cache_clear()
+
+
+def test_a_failed_snapshot_check_moves_and_deletes_nothing(tmp_path, monkeypatch):
+    """When the check of a good row times out, the resume stops; the files of the dropped newer
+    row and the truncated file after the last row keep their names and bytes."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        if cmd[-1].endswith('20_atm.nc'):
+            raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs.get('timeout'))
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    coupler_mod._probe_netcdf.cache_clear()
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='20_atm.nc'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+    coupler_mod._probe_netcdf.cache_clear()
+
+
+def test_the_snapshot_check_child_sees_the_python_path_of_the_run(tmp_path, monkeypatch):
+    """The child imports what the run process can import: a module reachable only through
+    PYTHONPATH (as netCDF4 is in some cluster environments) loads in the child."""
+    mods = tmp_path / 'mods'
+    mods.mkdir()
+    (mods / 'only_on_the_path_for_probe.py').write_text('import sys; sys.exit(0)\n')
+    monkeypatch.setenv('PYTHONPATH', str(mods))
+    monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', 'import only_on_the_path_for_probe')
+    coupler_mod._probe_netcdf.cache_clear()
+    assert _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc'))) is True
+
+    monkeypatch.delenv('PYTHONPATH')
+    coupler_mod._probe_netcdf.cache_clear()
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='exited with 1'):
+        _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok2.nc')))
+    coupler_mod._probe_netcdf.cache_clear()
 
 
 def test_a_second_quarantine_of_the_same_name_keeps_the_earlier_bytes(tmp_path):
