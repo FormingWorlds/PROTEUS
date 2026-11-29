@@ -6947,11 +6947,17 @@ def test_the_snapshot_check_child_ignores_a_netcdf4_module_in_the_working_direct
 )
 def test_only_a_crash_of_the_check_reads_as_unreadable(tmp_path, monkeypatch, sig, unreadable):
     """A child that aborts or crashes on the file reads it as unreadable; a child killed from
-    outside (out of memory, a scheduler) says nothing about the file, so the resume stops."""
+    outside (out of memory, a scheduler) says nothing about the file, so the resume stops. The
+    child's exit status is given directly: a child that signals itself depends on the signal
+    handling it inherits (an ignored SIGTERM lets it exit 0)."""
+    import signal
+
     valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
-    monkeypatch.setattr(
-        coupler_mod, '_NETCDF_PROBE', f'import os, signal; os.kill(os.getpid(), signal.{sig})'
-    )
+
+    def run(cmd, *args, **kwargs):
+        return subprocess.CompletedProcess(cmd, -getattr(signal, sig), b'', b'')
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
     coupler_mod._probe_netcdf.cache_clear()
     if unreadable:
         assert _netcdf_readable(valid) is False
