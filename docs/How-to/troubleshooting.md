@@ -14,7 +14,7 @@ step-by-step guide or the advice below,
 | `Aragog retry ladder exhausted` / T_core jumps >1500 K on coupled runs | [Numerically fragile coupled runs](#numerically-fragile-coupled-runs) |
 | `Aragog CMB closure check failed (CMBClosureError)` | [The CMB closure check of Aragog fails](#the-cmb-closure-check-of-aragog-fails) |
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
-| `Resume: moved the unreadable snapshot ... to ....incomplete` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Resume: moved the unreadable snapshot ..., written after the kept row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -129,13 +129,19 @@ To keep a long run resumable across an upgrade, note the PROTEUS version it was 
 
 ### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}
 
-A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file in `data/` that does not open. A resume starts from the last helpfile row whose interior and atmosphere snapshots both open. A snapshot file written after that row belongs to no row, and the resumed run repeats that step and would read it. Each such file that does not open is renamed, with a warning such as:
+A resume prints a warning that it moved a snapshot file to a name ending in `.incomplete`:
 
 ```console
 Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept row at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
 ```
 
-The renamed file keeps its bytes; delete it when you no longer need it. Readable files are not moved. The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete, so a write that fails leaves no file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted.
+A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` or `<time>_int.nc`, from which the run can continue at that time. A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open.
+
+A resume starts from the last helpfile row whose interior and atmosphere snapshots both open. This row is the kept row. A snapshot file written after the kept row belongs to no row, and the resumed run repeats that step and would read it. So the resume renames each such file that does not open. Readable files are not moved. A file that was moved before keeps its name, and the new one gets the next free name (`.incomplete.1`, `.incomplete.2`, ...).
+
+The renamed file keeps its bytes; delete it when you no longer need it.
+
+The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete. A write that fails therefore leaves no partly written file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name; the move above covers a truncated SPIDER file.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
