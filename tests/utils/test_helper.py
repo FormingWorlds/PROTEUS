@@ -1087,3 +1087,22 @@ def test_atomic_target_keeps_the_old_file_when_nothing_was_written(tmp_path):
         pass
     assert final.read_bytes() == b'old'
     assert sorted(p.name for p in tmp_path.iterdir()) == ['700p000_atm.nc']
+
+
+def test_atomic_target_does_not_publish_a_stale_partial_file(tmp_path):
+    """A `.partial` file left by an earlier crash is not moved into place by a block that writes
+    nothing, and the earlier final file stays."""
+    from proteus.utils.helper import atomic_target
+
+    final = tmp_path / '700p000_atm.nc'
+    (tmp_path / '700p000_atm.nc.partial').write_bytes(b'stale truncated')
+    with atomic_target(str(final)):
+        pass
+    assert list(tmp_path.iterdir()) == []
+
+    final.write_bytes(b'old')
+    (tmp_path / '700p000_atm.nc.partial').write_bytes(b'stale truncated')
+    with atomic_target(str(final)):
+        pass
+    assert final.read_bytes() == b'old'
+    assert [p.name for p in tmp_path.iterdir()] == ['700p000_atm.nc']

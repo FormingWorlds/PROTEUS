@@ -6759,3 +6759,36 @@ def test_netcdf_readable_counts_a_hung_or_killed_check_as_unreadable(
     monkeypatch.undo()
     coupler_mod._probe_netcdf.cache_clear()
     assert _netcdf_readable(valid) is True
+
+
+def test_a_second_quarantine_of_the_same_name_keeps_the_earlier_bytes(tmp_path):
+    """A run that stops twice at the same step leaves a truncated file of the same name twice; the
+    second quarantine takes the next free name, so the bytes of both crashes are kept."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+
+    select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert not (data / '30_atm.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'first crash'
+    assert (data / '30_atm.nc.incomplete.1').read_bytes() == b'not a valid netcdf file'
+
+
+def test_an_unreadable_file_of_the_kept_row_named_after_it_is_moved_aside(tmp_path):
+    """The kept row 32253599.41785 yr resumes from its readable whole-year files; its sub-year
+    atmosphere name 32253599p418, which parses 1.5e-4 yr later and is the name AGNI looks up
+    first, is unreadable and is moved aside, so the resume does not open it."""
+    t_row = 32253599.41785314
+    data = tmp_path / 'data'
+    data.mkdir()
+    for name in ('10_int.nc', '10_atm.nc', '32253599_atm.nc', '32253599p418_int.nc'):
+        _write_valid_nc(str(data / name))
+    _write_corrupt_nc(str(data / '32253599p418_atm.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, t_row]))
+
+    assert (dropped, out['Time'].tolist()) == ([], [10.0, t_row])
+    assert not (data / '32253599p418_atm.nc').exists()
+    assert (data / '32253599p418_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert _netcdf_readable(str(data / '32253599_atm.nc'))
