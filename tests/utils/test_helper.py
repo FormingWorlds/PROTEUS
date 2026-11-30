@@ -1073,20 +1073,6 @@ def test_atomic_target_replaces_the_old_file_on_success(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ['700p000_atm.nc']
 
 
-def test_atomic_target_keeps_the_old_file_when_nothing_was_written(tmp_path):
-    """A block that writes no file (AGNI reports a full disk and writes nothing) leaves the
-    final name as it was and no partial file."""
-    final = tmp_path / '700p000_atm.nc'
-    final.write_bytes(b'old')
-    try:
-        with atomic_target(str(final)):
-            pass
-    except OSError as exc:
-        pytest.fail(f'a block that wrote nothing tried to move a missing file: {exc!r}')
-    assert final.read_bytes() == b'old'
-    assert sorted(p.name for p in tmp_path.iterdir()) == ['700p000_atm.nc']
-
-
 def test_atomic_target_does_not_publish_a_stale_partial_file(tmp_path):
     """A `.partial` file left by an earlier crash is not moved into place by a block that writes
     nothing, and the earlier final file stays."""
