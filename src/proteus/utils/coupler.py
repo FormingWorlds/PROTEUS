@@ -2105,9 +2105,11 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     return hf_all
 
 
-# Lines the check child prints once netCDF4 is imported and once the file opened and closed.
+# Lines the check child prints once netCDF4 is imported and once the file opened and closed,
+# and its exit code when the open raises.
 _PROBE_IMPORTED = 'snapshot check: netCDF4 imported'
 _PROBE_OPENED = 'snapshot check: file opened'
+_PROBE_UNREADABLE = 3
 _NETCDF_PROBE = (
     'import sys\n'
     'from netCDF4 import Dataset\n'
@@ -2115,7 +2117,7 @@ _NETCDF_PROBE = (
     'try:\n'
     '    Dataset(sys.argv[1]).close()\n'
     'except Exception:\n'
-    '    sys.exit(3)\n'
+    f'    sys.exit({_PROBE_UNREADABLE})\n'
     f'print({_PROBE_OPENED!r}, flush=True)\n'
 )
 
@@ -2150,7 +2152,9 @@ def _netcdf_readable(path: str) -> bool:
 
     The file is opened in a separate Python process: on some truncated HDF5 files
     netCDF4 aborts the whole process (SIGABRT) instead of raising, more often with
-    Julia loaded, which would stop the resume that asked.
+    Julia loaded, which would stop the resume that asked. The open reads the header
+    only: a truncated netCDF4 (HDF5) file fails its end-of-file check, but a cut
+    netCDF3 classic file and a file of full length with lost data can still open.
     """
     if not os.path.isfile(path):
         return False
@@ -2193,7 +2197,7 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
         ) from exc
     if probe.returncode == 0:
         return True
-    if probe.returncode == 3:
+    if probe.returncode == _PROBE_UNREADABLE:
         return False
     if -probe.returncode in _CRASH_SIGNALS:
         printed = probe.stdout.decode(errors='replace').splitlines()
@@ -2207,9 +2211,8 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
         raise SnapshotCheckError(
             f'Checking the snapshot {path} was stopped by signal {-probe.returncode}'
         )
-    detail = ''.join(
-        f': {line}' for line in probe.stderr.decode(errors='replace').splitlines()[-1:]
-    )
+    lines = probe.stderr.decode(errors='replace').strip().splitlines()
+    detail = f': {lines[-1]}' if lines else ''
     raise SnapshotCheckError(
         f'Checking the snapshot {path} exited with {probe.returncode}{detail}'
     )
@@ -2472,9 +2475,9 @@ def select_resumable_snapshot(
     overwritten. Once a resumable row is found, the readable files of the
     dropped rows are deleted: the helpfile is truncated below their rows, so
     they can never back a resume and would otherwise be swept into the final
-    data archive. The unreadable ones stay aside with their bytes. The Zalmoxis structure copies of the dropped rows
-    (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
-    shares. An unreadable snapshot file recorded after the kept row, which no row backs,
+    data archive. The unreadable ones stay aside with their bytes. The Zalmoxis
+    structure copies of the dropped rows (``<time>_zalmoxis.dat``) are deleted with
+    them, except a name the kept row shares. An unreadable snapshot file recorded after the kept row, which no row backs,
     is moved aside with its bytes kept (`_unreadable_orphans`, `_move_aside`).
     A check that gives no answer raises `SnapshotCheckError` and puts every moved file
     back, unless a new file took its name meanwhile; the moved file then keeps its
@@ -2525,11 +2528,11 @@ def select_resumable_snapshot(
     Raises
     ------
     RuntimeError
-        If no row in the helpfile has a complete snapshot pair. Any files
-        quarantined during the scan are restored before this is raised, so
-        a later attempt still sees them.
+        If no row in the helpfile has a complete snapshot pair. The files the
+        walk moved are put back first, so a later attempt still sees them.
     SnapshotCheckError
-        The readability check of a file gives no answer; the moved files are restored.
+        The readability check of a file gives no answer; the moved files are put back.
+        A moved file whose name a new file took meanwhile keeps its ``.incomplete`` name.
     """
     data_dir = os.path.join(output_dir, 'data')
     times = [float(t) for t in hf_all['Time'].to_numpy()]
@@ -2579,17 +2582,26 @@ def select_resumable_snapshot(
         # the walk moved, so a later attempt (or manual recovery) still has the files.
         for dst, original, _readable in quarantined:
             if os.path.exists(original):
-                log.warning('Resume: %s exists again; kept the moved file as %s', original, dst)
+                log.warning(
+                    'Resume: %s exists again; kept the moved file as %s',
+                    os.path.basename(original),
+                    os.path.basename(dst),
+                )
             elif os.path.exists(dst):
                 os.replace(dst, original)
         raise
 
     # The helpfile is truncated below the dropped rows, so their readable files can never
     # back a resume; delete them so the final archive sweep does not pick them up.
+    deleted = [dst for dst, _original, readable in quarantined if readable]
+    for dst in deleted:
+        safe_rm(dst)
+    if deleted:
+        log.info(
+            'Resume: deleted %d readable snapshot file(s) of the dropped rows', len(deleted)
+        )
     for dst, original, readable in quarantined:
-        if readable:
-            safe_rm(dst)
-        else:
+        if not readable:
             log.warning(
                 'Resume: kept the unreadable snapshot %s of a dropped row as %s',
                 os.path.basename(original),

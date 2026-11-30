@@ -563,10 +563,11 @@ def atomic_target(path: str):
     moves the finished file into place in one step. When the writing process fails or is
     stopped, a reader of ``path`` sees the earlier file or the complete new one, never a
     partial write. The file is not flushed with ``fsync``, so a crash of the machine can
-    still leave ``path`` on data that did not reach the storage; a resume moves such a
-    file aside. A temporary file left by an earlier crash is removed first. When the block raises, the temporary file is
-    removed and the error propagates; when the block writes no file, ``path`` is left as
-    it was.
+    still leave a truncated file at ``path``, which a resume moves aside, or a file of
+    full length with lost data, which the resume check can miss. A temporary file
+    left by an earlier crash is removed first. When the block raises, the temporary file
+    is removed and the error propagates; when the block writes no file, ``path`` is left
+    as it was.
 
     Parameters
     ----------
