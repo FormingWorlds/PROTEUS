@@ -474,6 +474,24 @@ def test_an_exit_function_not_found_once_keeps_juliacall_and_warns(monkeypatch, 
     assert je.JULIA_EXIT_NOTE == 'Julia exit        juliacall jl_atexit_hook (Julia threads: 3)'
 
 
+@pytest.mark.parametrize('loaded', [None, 'absent'])
+def test_no_loaded_juliacall_leaves_the_exit_as_it_is(monkeypatch, recwarn, loaded):
+    """A process that imports proteus without juliacall (a stubbed pipeline, as in the config
+    migration tool) does not start Julia for the exit swap and logs no exit line."""
+    if loaded is None:
+        monkeypatch.setitem(sys.modules, 'juliacall', None)
+    else:
+        monkeypatch.delitem(sys.modules, 'juliacall', raising=False)
+    count = MagicMock(return_value=3)
+    monkeypatch.setattr(je, '_julia_thread_count', count)
+    monkeypatch.setattr(je, '_exit_replaced', False, raising=False)
+    monkeypatch.setattr(je, 'JULIA_EXIT_NOTE', '')
+    assert je.exit_with_julia_atexit_hooks_only() is False
+    count.assert_not_called()
+    assert je.JULIA_EXIT_NOTE == ''
+    assert not [w for w in recwarn if w.category is RuntimeWarning]
+
+
 def test_a_second_call_keeps_the_replacement_without_a_warning(monkeypatch, recwarn):
     """A second call, as in a reload of proteus, finds no exit function of juliacall since the
     first call removed it; it registers nothing, keeps the note and gives no warning."""
