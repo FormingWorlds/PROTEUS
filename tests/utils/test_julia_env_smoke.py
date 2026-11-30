@@ -202,6 +202,30 @@ def test_more_than_one_julia_thread_ends_julia_with_its_atexit_hooks_only(
     assert mark.exists() is finalizer_runs
 
 
+_SEARCH_RUN = """
+import juliacall
+from proteus.utils.julia_env import _juliacall_exit_functions
+
+print(juliacall.__version__, len(_juliacall_exit_functions()))
+"""
+
+
+def test_the_installed_juliacall_registers_one_exit_function_the_search_finds():
+    """The search of `exit_with_julia_atexit_hooks_only` finds exactly 1 exit function in
+    the installed juliacall; with 1 thread PROTEUS leaves it registered."""
+    env = _env('PYTHON_JULIACALL_THREADS') | {'PYTHON_JULIACALL_THREADS': '1'}
+    res = subprocess.run(
+        [sys.executable, '-c', _SEARCH_RUN],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=100,
+    )
+    assert res.returncode == 0, res.stderr[-2000:]
+    version, count = res.stdout.split()[-2:]
+    assert count == '1', f'juliacall {version}: exit function found {count} times'
+
+
 _STOP_WORKER = """
 import sys
 import proteus.proteus

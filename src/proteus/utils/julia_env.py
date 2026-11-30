@@ -5,17 +5,25 @@ process can end with SIGBUS (exit code 138 on macOS) in a Julia worker thread at
 With the handlers on, Julia takes SIGTERM and SIGINT, so Python never records status 25.
 PROTEUS therefore starts Julia with 1 thread unless the user asks for more through juliacall
 itself; then it turns the handlers on and writes status 25 from a Julia exit hook.
+With more than 1 thread, Julia ends at exit with its atexit hooks only, since its full exit
+routine can leave the process waiting forever.
 """
 
 from __future__ import annotations
 
+import atexit
+import gc
 import os
 import signal
 import sys
+import types
+import warnings
 from contextlib import contextmanager
 
 # The line `print_system_configuration` logs when 1 thread runs instead of JULIA_NUM_THREADS
 JULIA_THREADS_NOTE = ''
+# The line `print_system_configuration` logs for the way Julia ends at exit
+JULIA_EXIT_NOTE = ''
 
 _status_hook = None
 
@@ -95,6 +103,78 @@ def julia_handles_signals() -> bool:
     import juliacall
 
     return juliacall.CONFIG.get('opt_handle_signals') == 'yes'
+
+
+def _juliacall_exit_functions() -> list:
+    """The functions ``at_jl_exit`` that juliacall registers with `atexit` at import."""
+    return [
+        f
+        for f in gc.get_objects()
+        if type(f) is types.FunctionType
+        and f.__module__ == 'juliacall'
+        and f.__qualname__ == 'init.<locals>.at_jl_exit'
+    ]
+
+
+def _julia_thread_count() -> int:
+    """Number of Julia threads that run tasks: the default and the interactive ones."""
+    import juliacall
+
+    return int(
+        juliacall.Main.seval('Threads.nthreads(:default) + Threads.nthreads(:interactive)')
+    )
+
+
+def _run_julia_atexit_hooks():
+    """Run the Julia atexit hooks and flush Julia's stdout and stderr."""
+    import juliacall
+
+    juliacall.Main.seval(
+        'try; Base._atexit(Int32(0)); catch e; @error "Julia atexit hooks" exception = e; end;'
+        ' flush(stdout); flush(stderr)'
+    )
+
+
+def exit_with_julia_atexit_hooks_only() -> bool:
+    """With more than 1 Julia thread, end Julia at exit with its atexit hooks only.
+
+    juliacall ends Julia with ``jl_atexit_hook``, which runs the atexit hooks and the
+    finalizers and then suspends the other Julia threads. A thread can stop while it holds a
+    lock of the method tables; Python then waits on that lock forever when it frees a
+    juliacall object at exit. With more than 1 thread, the exit function of juliacall is
+    replaced by one that runs the Julia atexit hooks (the hook of `register_status_hook`
+    among them) and flushes Julia's stdout and stderr; the finalizers of live Julia objects
+    do not run. With 1 thread no other thread can hold the lock, and juliacall's exit stays.
+    Sets ``JULIA_EXIT_NOTE``.
+
+    Returns
+    -------
+    bool
+        True when the exit function is replaced. False with 1 thread, and with a warning
+        when the exit function of juliacall is not found exactly once.
+
+    Notes
+    -----
+    Remove this function when the pinned juliacall contains PythonCall PR 763
+    (https://github.com/JuliaPy/PythonCall.jl/pull/763), which makes the same change.
+    """
+    global JULIA_EXIT_NOTE
+    threads = _julia_thread_count()
+    found = _juliacall_exit_functions() if threads > 1 else []
+    if len(found) == 1:
+        atexit.unregister(found[0])
+        atexit.register(_run_julia_atexit_hooks)
+        JULIA_EXIT_NOTE = f'Julia exit        Base._atexit (Julia threads: {threads})'
+        return True
+    JULIA_EXIT_NOTE = f'Julia exit        juliacall jl_atexit_hook (Julia threads: {threads})'
+    if threads > 1:
+        warnings.warn(
+            f'The exit function of juliacall was found {len(found)} times, not once; Julia '
+            f'ends through jl_atexit_hook, which can hang at exit with {threads} threads',
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    return False
 
 
 def _record_stop(signum) -> bool:
