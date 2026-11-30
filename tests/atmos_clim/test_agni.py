@@ -2278,6 +2278,48 @@ def _make_run_agni_config(
 
 
 @pytest.mark.physics_invariant
+def test_run_agni_names_a_column_at_the_fill_value(monkeypatch, caplog):
+    """A column whose top longwave bands hold the AGNI fill value reaches the
+    output with the reason, and the call logs it; a healthy one gives ''."""
+    import logging
+
+    hf_row = {
+        'P_surf': 1e-5,
+        'R_int': 6.371e6,
+        'R_xuv': 6.5e6,
+        'p_xuv': 1e-3,
+        'gravity': 9.8,
+        'Time': 0.0,
+        'H2O_vmr': 0.5,
+        'CO2_vmr': 0.5,
+    }
+    dirs = {'output': '/tmp/fake_output', 'output/plots': '/tmp/fake_plots'}
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(
+            atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
+            save=SimpleNamespace(write_ncdf=lambda a, p: None),
+            plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
+            solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
+        ),
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+    config = _make_run_agni_config(solve_energy=True)
+
+    atmos = _make_run_agni_atmos(transparent=True)
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, dict(hf_row))
+    assert output['atm_nonphysical'] == ''
+
+    atmos = _make_run_agni_atmos(transparent=True)
+    atmos.band_u_lw = [[1.0, 1.0], [1.0, 1.0]]
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.atmos_clim.agni'):
+        _, output = agni_mod.run_agni(atmos, 1, dirs, config, dict(hf_row))
+    assert output['atm_nonphysical'].startswith('2 longwave and 0 shortwave bands')
+    assert any('cannot set the energy balance' in r.message for r in caplog.records)
+
+
 def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     """In transparent mode, R_obs = R_int (no atmosphere adds radius).
 
