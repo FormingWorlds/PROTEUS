@@ -31,12 +31,9 @@ from proteus.utils.helper import UpdateStatusfile, safe_rm
 
 log = logging.getLogger('fwl.' + __name__)
 
-# Scalar properties of the photospheric and XUV levels, all read off the
-# atmospheric structure the solver returns. They are carried together so that
-# each level keeps a radius, pressure, temperature and gravity that describe the
-# same structure. Fluxes and surface state are absent: the coupling and the
-# deadlock detector need to see those move when a solve fails. Only a column that
-# cannot set the energy balance takes them from a converged solve (FLUX_KEYS).
+# Photospheric and XUV level properties of the solved structure, carried together so
+# each level describes one structure. Fluxes and the surface move with every solve,
+# except for a column that cannot set the energy balance (FLUX_KEYS).
 LEVEL_KEYS = ('R_obs', 'p_obs', 'T_obs', 'g_obs', 'R_xuv', 'p_xuv', 'T_xuv', 'g_xuv')
 
 # Phrase used for each level source in the substitution warning.
