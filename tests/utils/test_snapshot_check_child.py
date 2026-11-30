@@ -360,8 +360,8 @@ def test_a_resume_stops_on_a_snapshot_held_open_by_another_process(tmp_path):
     with Dataset(str(held), 'w', format='NETCDF4') as ds:
         ds.createVariable('time', 'f8', ())
         ds.variables['time'].assignValue(37.0)
-    before = {p.name: p.read_bytes() for p in data.iterdir()}
     holder = _hold(str(held))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}  # the holder writes to its file
     try:
         with pytest.raises(coupler_mod.SnapshotCheckError, match='100p000_int.nc'):
             select_resumable_snapshot(str(tmp_path), _hf_times([50, 100]))
