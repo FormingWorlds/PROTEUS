@@ -596,7 +596,6 @@ config_version = "3.0"
 
     # Crystal-melt mush rheology for the tidal profiles (moduli used with rheology_elastic_prf = "nur")
     [interior_energetics.rheology]
-        melt_shear_modulus        = 1.0e10       # unrelaxed melt shear modulus G_inf [Pa]
         nur_critical_melt_volume_fraction = "none"  # nur: critical melt volume fraction (required with "nur")
 
 # ----------------------------------------------------

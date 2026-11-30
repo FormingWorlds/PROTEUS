@@ -6675,27 +6675,6 @@
       "group_qualifier": null
     },
     {
-      "path": "interior_energetics.rheology.melt_shear_modulus",
-      "toml_section": "interior_energetics.rheology",
-      "class": "Rheology",
-      "type": "float",
-      "accepts_none": false,
-      "default": "10000000000.0",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Unrelaxed shear modulus of the melt, G_inf [Pa].",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
       "path": "interior_energetics.rheology.nur_critical_melt_volume_fraction",
       "toml_section": "interior_energetics.rheology",
       "class": "Rheology",

@@ -1,8 +1,8 @@
 """Tests for ``proteus.config._interior``: the mush rheology section ``Rheology``.
 
-Covers the ``[interior_energetics.rheology]`` defaults (the Nur model's melt shear modulus
-and critical melt volume fraction), a valid and an invalid input for every validator, the
-'nur' profile requirements, and the block in ``input/all_options.toml``.
+Covers the ``[interior_energetics.rheology]`` block: the default and the valid and invalid
+inputs of the Nur model's critical melt volume fraction, the 'nur' profile requirements,
+and the block in ``input/all_options.toml``.
 
 See docs/How-to/testing.md for the test standards.
 """
@@ -15,31 +15,6 @@ import pytest
 from proteus.config._interior import Rheology
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
-
-
-def test_rheology_defaults():
-    """Defaults: G_inf = 1e10 Pa and no critical fraction.
-
-    Only the Nur model is left, whose one elastic parameter is the critical melt volume fraction.
-    """
-    r = Rheology()
-    assert r.melt_shear_modulus == pytest.approx(1.0e10)
-    assert r.nur_critical_melt_volume_fraction is None
-    assert set(attrs.fields_dict(Rheology)) == {
-        'melt_shear_modulus',
-        'nur_critical_melt_volume_fraction',
-    }
-    with pytest.raises(TypeError):
-        Rheology(packing_fraction=0.55)
-
-
-def test_melt_shear_modulus_validator_accepts_and_rejects():
-    """G_inf: a low positive value is stored, zero and negative values raise."""
-    assert Rheology(melt_shear_modulus=3.0e9).melt_shear_modulus == pytest.approx(3.0e9)
-    assert Rheology(melt_shear_modulus=3.0e9) != Rheology()  # stored, not ignored
-    for bad in (0.0, -1.0e10):
-        with pytest.raises(ValueError):
-            Rheology(melt_shear_modulus=bad)
 
 
 def test_all_options_rheology_block_round_trips():

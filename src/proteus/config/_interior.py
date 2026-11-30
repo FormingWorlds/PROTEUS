@@ -582,16 +582,11 @@ class Rheology:
 
     Attributes
     ----------
-    melt_shear_modulus: float
-        Unrelaxed shear modulus of the melt, G_inf [Pa].
     nur_critical_melt_volume_fraction: float or None
         Critical melt volume fraction v_c of the Nur et al. (1998) model [-], above which
         the crystals no longer support the load.
     """
 
-    melt_shear_modulus: float = field(default=1.0e10, validator=gt(0))
-    # `str` in the type lets cattrs structure the TOML literal "none" before none_if_none
-    # maps it to None (pure `float | None` would try float('none')).
     nur_critical_melt_volume_fraction: float | str | None = field(
         default=None, converter=none_if_none, validator=optional((gt(0), lt(1)))
     )

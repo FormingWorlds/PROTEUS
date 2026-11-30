@@ -80,7 +80,6 @@ _REVIEWED_NEUTRAL = frozenset(
     {
         # Crystal-melt mush rheology. Inert on a migrated config: only the 'nur'
         # elastic profile reads it, and migration pins the profile to 'kervazo'.
-        'interior_energetics.rheology.melt_shear_modulus',
         'interior_energetics.rheology.nur_critical_melt_volume_fraction',
         # Column fluid solver of Obliqua. Inert on a migrated config: only
         # orbit.obliqua.module_fluid = 'fluid1d_relax' reads them, a 3.0-only option.
