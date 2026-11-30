@@ -9,6 +9,7 @@ that only unreadable files after the kept row are moved aside (hypothesis).
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -45,7 +46,6 @@ _OPENED = "print('snapshot check: file opened', flush=True)\n"
 _ABORT = 'import os, signal\nos.kill(os.getpid(), signal.SIGABRT)\n'
 
 
-@pytest.mark.timeout(120)
 def test_orphan_quarantine_moves_exactly_the_unreadable_files_after_the_kept_row():
     """Hypothesis over files before, at and after the kept row in each state (absent, complete,
     truncated) for both halves: only truncated files after the kept row move aside, with their
@@ -199,10 +199,11 @@ def test_the_snapshot_check_child_ignores_a_netcdf4_module_in_the_working_direct
     assert plain.returncode == 0
 
 
-def test_a_netcdf4_file_cut_at_nine_points_is_unreadable(tmp_path):
+def test_a_cut_empty_or_zeroed_netcdf4_file_is_unreadable(tmp_path):
     """A netCDF4 (HDF5) snapshot with data, cut at fractions from 0.1 % to 99.99 % of its length
-    as a write that stopped would leave it, reads as unreadable; the whole file reads as
-    readable."""
+    as a write that stopped would leave it, reads as unreadable, and so do an empty file, its
+    first byte, its HDF5 signature alone and a file of full length filled with zeros; the whole
+    file reads as readable."""
     from netCDF4 import Dataset
 
     full = tmp_path / 'full_atm.nc'
@@ -219,6 +220,12 @@ def test_a_netcdf4_file_cut_at_nine_points_is_unreadable(tmp_path):
         path = tmp_path / f'cut_{frac}_atm.nc'
         path.write_bytes(whole[: int(len(whole) * frac)])
         cut[frac] = _netcdf_readable(str(path))
+    for name, head in (('empty', b''), ('one_byte', whole[:1]), ('signature', whole[:8])):
+        (tmp_path / f'{name}_atm.nc').write_bytes(head)
+        cut[name] = _netcdf_readable(str(tmp_path / f'{name}_atm.nc'))
+    (tmp_path / 'zeros_atm.nc').write_bytes(bytes(len(whole)))
+    cut['zeros'] = _netcdf_readable(str(tmp_path / 'zeros_atm.nc'))
+    assert whole[:8] == b'\x89HDF\r\n\x1a\n'
     assert cut == dict.fromkeys(cut, False)
 
 
@@ -265,3 +272,20 @@ def test_the_real_check_child_reports_an_abort_by_where_it_happened(
     except coupler_mod.SnapshotCheckError as exc:
         pytest.fail(f'the check gave no answer for an abort it can place: {exc}')
     assert answer is readable
+
+
+@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root reads any file')
+def test_the_real_check_child_stops_on_a_file_it_may_not_read(tmp_path):
+    """A complete snapshot of mode 0 raises a PermissionError in the real child, so the check
+    gives no answer instead of reading the file as unreadable; with its mode back it reads."""
+    path = Path(_write_valid_nc(str(tmp_path / '20_atm.nc')))
+    path.chmod(0)
+    try:
+        with pytest.raises(
+            coupler_mod.SnapshotCheckError, match='exited with 1: PermissionError'
+        ):
+            _netcdf_readable(str(path))
+    finally:
+        path.chmod(0o644)
+    coupler_mod._probe_netcdf.cache_clear()
+    assert _netcdf_readable(str(path)) is True

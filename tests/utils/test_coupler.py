@@ -4554,13 +4554,18 @@ def test_remove_excess_files_without_spectra(monkeypatch):
 @pytest.fixture(autouse=True)
 def _snapshot_check_in_process(monkeypatch):
     """Each test starts and ends with an empty cache of snapshot check results, and the check
-    script runs in this process (exit code and printed lines as from the child); every other
-    command runs as usual. The real child is tested in test_snapshot_check_child.py."""
+    script runs in this process (exit code and printed lines as from the child), with the
+    command and options of the child asserted; every other command runs as usual. The real
+    child is tested in test_snapshot_check_child.py, and so is every real truncated HDF5
+    file: netCDF4 can abort the process that opens one."""
     real_run = subprocess.run
+    options = {'capture_output': True, 'stdin': subprocess.DEVNULL}
 
     def run(cmd, *args, **kwargs):
-        if list(cmd[:3]) != [sys.executable, '-P', '-c']:
+        if cmd[0] != sys.executable or '-c' not in cmd:
             return real_run(cmd, *args, **kwargs)
+        assert list(cmd[:3]) == [sys.executable, '-P', '-c'] and len(cmd) == 5, cmd
+        assert kwargs == {**options, 'timeout': coupler_mod._PROBE_TIMEOUT}, kwargs
         out, err = io.StringIO(), io.StringIO()
         with monkeypatch.context() as m:
             m.setattr(sys, 'argv', ['-c', *cmd[4:]])
@@ -7110,29 +7115,16 @@ def test_an_unreadable_file_is_found_in_a_run_folder_with_a_bracket_in_its_name(
     assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
 
 
-def _probe_in_process(monkeypatch, path, dataset):
-    """Run the check script in this process with a netCDF4 stand-in; return (exit code, lines)."""
-    stub = types.ModuleType('netCDF4')
-    stub.Dataset = dataset
-    monkeypatch.setitem(sys.modules, 'netCDF4', stub)
-    monkeypatch.setattr(sys, 'argv', ['probe', path])
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        try:
-            exec(coupler_mod._NETCDF_PROBE, {'__name__': '__main__'})
-            code = 0
-        except SystemExit as exc:
-            code = exc.code
-    return code, out.getvalue().splitlines()
-
-
-def _raising(exc):
-    """netCDF4.Dataset stand-in whose open raises ``exc``."""
-
-    def dataset(path):
-        raise exc
-
-    return dataset
+def _run_check_script(monkeypatch, exc):
+    """Run the check script as the child would (through the stand-in), with a netCDF4 whose
+    open raises ``exc``."""
+    monkeypatch.setitem(
+        sys.modules, 'netCDF4', types.SimpleNamespace(Dataset=MagicMock(side_effect=exc))
+    )
+    cmd = [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE, '/run/data/30_atm.nc']
+    return subprocess.run(
+        cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=coupler_mod._PROBE_TIMEOUT
+    )
 
 
 @pytest.mark.parametrize(
@@ -7143,16 +7135,24 @@ def _raising(exc):
         OSError('no errno'),
         RuntimeError('NetCDF: Not a valid ID'),
         ValueError('bad header'),
+        UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'invalid start byte'),
     ],
-    ids=['hdf5_error', 'unknown_format', 'oserror_without_errno', 'netcdf_runtime', 'value'],
+    ids=[
+        'hdf5_error',
+        'unknown_format',
+        'oserror_without_errno',
+        'netcdf_runtime',
+        'value',
+        'name_in_the_file_does_not_decode',
+    ],
 )
 def test_the_check_script_reads_a_file_error_as_unreadable(monkeypatch, exc):
     """An error netCDF4 raises for the content of a file (a negative or no errno, a RuntimeError
-    or ValueError) ends the check script with the unreadable exit code, after the import line
-    and without the open line."""
-    code, lines = _probe_in_process(monkeypatch, '/run/data/30_atm.nc', _raising(exc))
-    assert code == coupler_mod._PROBE_UNREADABLE
-    assert lines == [coupler_mod._PROBE_IMPORTED]
+    or ValueError, a name in the file that does not decode) ends the check script with the
+    unreadable exit code, after the import line and without the open line."""
+    child = _run_check_script(monkeypatch, exc)
+    assert child.returncode == coupler_mod._PROBE_UNREADABLE
+    assert child.stdout.decode().splitlines() == [coupler_mod._PROBE_IMPORTED]
 
 
 @pytest.mark.parametrize(
@@ -7161,16 +7161,35 @@ def test_the_check_script_reads_a_file_error_as_unreadable(monkeypatch, exc):
         OSError(errno.EACCES, 'Permission denied'),
         MemoryError(),
         UnicodeEncodeError('utf-8', 'x', 0, 1, 'surrogates not allowed'),
+        RecursionError('maximum recursion depth exceeded'),
         KeyError('x'),
     ],
-    ids=['permission', 'memory', 'path_encoding', 'other'],
+    ids=['permission', 'memory', 'path_encoding', 'recursion', 'other'],
 )
 def test_the_check_script_raises_an_error_that_says_nothing_about_the_file(monkeypatch, exc):
-    """A system refusal, a lack of memory, a path that does not encode or any other error says
-    nothing about the content of the file: the check script raises it (exit 1 in the child, so
-    the resume stops) instead of reading the file as unreadable."""
-    with pytest.raises(type(exc)):
-        _probe_in_process(monkeypatch, '/run/data/30_atm.nc', _raising(exc))
+    """A system refusal, a lack of memory, a path that does not encode, a recursion error or
+    any other error says nothing about the content of the file: the check script raises it
+    (exit 1 with the error named, so the resume stops) instead of reading the file as
+    unreadable."""
+    child = _run_check_script(monkeypatch, exc)
+    assert child.returncode == 1
+    assert child.stdout.decode().splitlines() == [coupler_mod._PROBE_IMPORTED]
+    assert type(exc).__name__ in child.stderr.decode()
+
+
+def test_an_interior_file_of_a_dropped_row_does_not_back_an_earlier_row(tmp_path):
+    """Rows 20.0001 and 20.0004 share the interior name 20p000_int.nc (no recorded time); the
+    atmosphere file 20p000_atm.nc records 20.0001, so row 20.0004 is dropped and takes the
+    interior file with it. Row 20.0001 may not keep that file, which is deleted with the
+    dropped row; the resume goes back to row 10 and its files stay."""
+    data = _snapshot_dir(tmp_path, (10,))
+    _write_valid_nc(str(data / '20p000_int.nc'))
+    _write_timed_nc(str(data / '20p000_atm.nc'), 20.0001)
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20.0001, 20.0004]))
+
+    assert (out['Time'].tolist(), dropped) == ([10.0], [20, 20])
+    assert sorted(p.name for p in data.iterdir()) == ['10_atm.nc', '10_int.nc']
 
 
 def _fault_scene(root):
@@ -7193,43 +7212,46 @@ def _files(data):
     return {p.name: p.read_bytes() for p in data.iterdir()}
 
 
-def _failing_on(real, calls):
-    """Stand-in for ``real`` that raises an OSError on the given call numbers (from 1)."""
+def _resume_counting(monkeypatch, root, name, calls=(), after=False):
+    """Resume ``root`` with ``coupler_mod.<name>`` failing on the given call numbers (from 1):
+    an OSError instead of the call, or with ``after`` the call and then a KeyboardInterrupt.
+    Return the stand-in, which counts the calls."""
+    module = coupler_mod.os if name == 'replace' else coupler_mod
+    real = getattr(module, name)
 
     def fake(*args, **kwargs):
         fake.n += 1
-        if fake.n in calls:
-            raise OSError(errno.EIO, f'injected fault at call {fake.n}')
-        return real(*args, **kwargs)
+        if fake.n not in calls:
+            return real(*args, **kwargs)
+        if after:
+            real(*args, **kwargs)
+            raise KeyboardInterrupt
+        raise OSError(errno.EIO, f'injected fault at call {fake.n}')
 
     fake.n = 0
-    return fake
-
-
-def _resume_counting(monkeypatch, root, name, calls=()):
-    """Resume ``root`` with ``coupler_mod.<name>`` failing on ``calls``; return the stand-in."""
-    module = coupler_mod.os if name == 'replace' else coupler_mod
-    fake = _failing_on(getattr(module, name), set(calls))
     with monkeypatch.context() as m:
         m.setattr(module, name, fake)
         select_resumable_snapshot(str(root), _hf_times([10, 20, 30]))
     return fake
 
 
+@pytest.mark.parametrize('after', [False, True], ids=['rename_fails', 'interrupt_after_rename'])
 def test_a_rename_fault_at_any_point_of_the_resume_leaves_the_start_state(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, after
 ):
     """A rename that fails at any point of the walk or of the moves after the kept row (a full
-    disk, an interrupt) stops the resume with every file under its first name and bytes: the
-    renames before it are put back and nothing is deleted."""
+    disk), or an interrupt just after a rename, stops the resume with every file under its
+    first name and bytes: the renames before it, and the one done, are put back and nothing is
+    deleted."""
     renames = _resume_counting(monkeypatch, _fault_scene(tmp_path / 'ref').parent, 'replace').n
     assert renames >= 2  # 30_atm.nc in the walk and the orphan 35_atm.nc
 
     for k in range(1, renames + 1):
         data = _fault_scene(tmp_path / f'k{k}')
         start = _files(data)
-        with pytest.raises(OSError, match=f'injected fault at call {k}$'):
-            _resume_counting(monkeypatch, data.parent, 'replace', {k})
+        fault = pytest.raises(OSError, match=f'injected fault at call {k}$')
+        with pytest.raises(KeyboardInterrupt) if after else fault:
+            _resume_counting(monkeypatch, data.parent, 'replace', {k}, after)
         assert _files(data) == start, f'fault at rename {k} of {renames}'
 
 
