@@ -14,7 +14,8 @@ step-by-step guide or the advice below,
 | `Aragog retry ladder exhausted` / T_core jumps >1500 K on coupled runs | [Numerically fragile coupled runs](#numerically-fragile-coupled-runs) |
 | `Aragog CMB closure check failed (CMBClosureError)` | [The CMB closure check of Aragog fails](#the-cmb-closure-check-of-aragog-fails) |
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
-| `Resume: moved the unreadable snapshot ..., written after the kept row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -138,21 +139,25 @@ Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kep
 
 A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open.
 
-A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the run folder) whose interior and atmosphere snapshots both open. This row is the kept row. A helpfile row after the kept row is dropped, and its snapshot files are deleted. A snapshot written after the kept row that has no helpfile row belongs to no row, and the resumed run repeats that step and would read it. The resume therefore:
+A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the run folder) whose interior and atmosphere snapshots both open. This row is the kept row. A helpfile row after the kept row is dropped: its snapshot files that open are deleted, and each file that does not open is renamed to `<name>.incomplete` with the warning `Resume: kept the unreadable snapshot ... of a dropped row`. A snapshot written after the kept row that has no helpfile row belongs to no row, and the resumed run repeats that step and would read it. The resume therefore:
 
-- renames each such file that does not open, and each unreadable file under a name of the kept row, to `<name>.incomplete`, with one warning per file;
+- renames each such file that does not open to `<name>.incomplete`, with one warning per file (`written after the kept row`);
+- renames an unreadable file under a name of the kept row in the same way (`written under a name of the kept row`);
 - leaves a readable file where it is;
 - uses the next free name (`.incomplete.1`, `.incomplete.2`, ...) when a file with the `.incomplete` name exists from an earlier resume.
 
 The renamed file keeps its bytes. Delete it when you no longer need it.
 
-The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, and the resume moves and deletes no file. The causes are:
+The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. Every file the resume moved is back under its name, unless a new file took that name meanwhile (the moved file then keeps its `.incomplete` name), and no file is deleted. The causes are:
 
 - the check does not finish in 120 s;
 - the checking process cannot start, or it is stopped from outside (for example when the machine runs out of memory);
+- the checking process crashes before it has loaded netCDF4;
 - the check ends with an unexpected error, such as a failed import.
 
-The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete. A write that fails therefore leaves no partly written file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
+Move the named file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume then continues from an earlier row.
+
+The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial`, flush it to the storage and rename it when it is complete. A write that fails therefore leaves no partly written file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
