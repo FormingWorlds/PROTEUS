@@ -65,30 +65,36 @@ def test_window_parses_quotes_and_comments(tool, value):
     """Quotes and a trailing comment around the value give the same window."""
     win = tool.parse_window(_manifest(value))
     assert win == (WINDOW, 5000, 6600, 4.0, 5.0)
+    assert win.contains('LTE_T05800_logg4.50_phoenixMedRes_R05000.txt')
 
 
 def test_window_of_another_block_is_ignored(tool):
     """Only the window inside the stellar_spectra_phoenix block counts."""
     other = '  other:\n    window: Teff1000-2000_logg1.0-2.0\n'
-    assert tool.parse_window(_manifest(WINDOW, before=other)).label == WINDOW
+    win = tool.parse_window(_manifest(WINDOW, before=other))
+    assert win.label == WINDOW
+    assert (win.teff_lo, win.logg_hi) == (5000, 5.0)
 
 
 @pytest.mark.parametrize(
-    'text',
+    ('text', 'found'),
     [
-        pytest.param('datasets:\n  aragog:\n    window: ' + WINDOW + '\n', id='no-block'),
+        pytest.param('datasets:\n  aragog:\n    window: ' + WINDOW + '\n', 0, id='no-block'),
         pytest.param(
             'datasets:\n  stellar_spectra_phoenix:\n  aragog:\n    window: ' + WINDOW + '\n',
+            0,
             id='window-in-next-block',
         ),
-        pytest.param(_manifest(WINDOW, after='    window: ' + WINDOW), id='two-windows'),
-        pytest.param(_manifest(WINDOW) * 2, id='two-blocks'),
+        pytest.param(_manifest(WINDOW, after='    window: ' + WINDOW), 2, id='two-windows'),
+        pytest.param(_manifest(WINDOW) * 2, 2, id='two-blocks'),
     ],
 )
-def test_missing_or_ambiguous_window_stops(tool, text):
-    """No window, or more than one, in the block is an error."""
-    with pytest.raises(ValueError, match='stellar_spectra_phoenix'):
+def test_missing_or_ambiguous_window_stops(tool, text, found):
+    """No window, or more than one, in the block is an error that gives the count."""
+    with pytest.raises(ValueError) as info:
         tool.parse_window(text)
+    assert 'stellar_spectra_phoenix' in str(info.value)
+    assert f'found {found}' in str(info.value)
 
 
 @pytest.mark.parametrize(
@@ -105,24 +111,26 @@ def test_missing_or_ambiguous_window_stops(tool, text):
 )
 def test_malformed_window_stops(tool, value):
     """Extra characters, a missing bound and lo > hi are all errors."""
-    with pytest.raises(ValueError, match='window'):
+    with pytest.raises(ValueError) as info:
         tool.parse_window(_manifest(value))
+    assert 'malformed PHOENIX window' in str(info.value)
+    assert repr(value) in str(info.value)
 
 
 def test_shipped_manifest_parses(tool):
-    """The manifest in the repository holds a valid window."""
+    """The shipped window holds the spectrum the std-config nightly run reads."""
     win = tool.parse_window((ROOT / '.github' / 'data-manifest.yaml').read_text())
     assert win.label == WINDOW
+    assert win.contains('LTE_T05800_logg4.50_phoenixMedRes_R05000.txt')
 
 
-@pytest.mark.parametrize('stem', INSIDE)
-def test_window_bounds_are_inclusive(tool, stem):
-    assert tool.parse_window(_manifest(WINDOW)).contains(stem + 'phoenixMedRes_R05000.txt')
-
-
-@pytest.mark.parametrize('stem', OUTSIDE + ['LTE_bad_'])
-def test_spectra_outside_the_window_are_dropped(tool, stem):
-    assert not tool.parse_window(_manifest(WINDOW)).contains(stem + 'phoenixMedRes_R05000.txt')
+def test_window_bounds_are_inclusive(tool):
+    """Spectra on a Teff or log g bound are kept; just outside, or another name, dropped."""
+    win = tool.parse_window(_manifest(WINDOW))
+    assert all(win.contains(stem + 'phoenixMedRes_R05000.txt') for stem in INSIDE)
+    assert not any(
+        win.contains(stem + 'phoenixMedRes_R05000.txt') for stem in OUTSIDE + ['LTE_bad_']
+    )
 
 
 @pytest.fixture
@@ -210,3 +218,4 @@ def test_setup_step_runs_the_tool_on_linux():
     """The full-data step of setup-proteus calls the tool on Linux runners."""
     text = (ROOT / '.github' / 'actions' / 'setup-proteus' / 'action.yml').read_text()
     assert 'python tools/ci_phoenix_window.py' in text
+    assert 'download_phoenix' not in text
