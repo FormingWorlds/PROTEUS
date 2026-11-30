@@ -267,6 +267,17 @@ def test_run_atmosphere_keeps_the_input_surface_when_the_offset_exceeds_t_magma(
     assert hf_row['T_surf'] == 1480.0
 
 
+def test_run_atmosphere_keeps_the_input_surface_at_an_offset_equal_to_t_magma(tmp_path):
+    """The edge: an offset equal to this step's T_magma gives T_surf = 0 K, which is not
+    positive, so the row keeps the input surface."""
+    atmos_o, hf_row = _atmos(), _row()
+    _run(atmos_o, hf_row, _solve(243.93), tmp_path)
+    offset = atmos_o.fluxes_converged['surface_offset']
+    hf_row['T_magma'], hf_row['T_surf'] = offset, 1480.0
+    _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, T_magma=offset), tmp_path)
+    assert hf_row['T_surf'] == 1480.0
+
+
 def test_run_atmosphere_takes_a_missing_reason_as_a_usable_column(tmp_path):
     """A module that returns None as the reason has flagged nothing."""
     atmos_o, hf_row = _atmos(), _row()
@@ -431,6 +442,9 @@ def test_run_atmosphere_carries_from_the_last_converged_row_after_a_resume(tmp_p
     assert hf_row['F_olr'] == pytest.approx(264.0, rel=1e-12)
     assert hf_row['bond_albedo'] == pytest.approx(0.02, rel=1e-12)
     assert hf_row['T_surf'] == pytest.approx(_row()['T_magma'] - 1.5, rel=1e-12)
+    # a fresh struct starts the count at 0, so this is the first flagged column
+    assert atmos_o.nonphysical_iters == 1
+    assert hf_row['atm_nonphysical_iters'] == 1.0
 
 
 @pytest.mark.parametrize(
