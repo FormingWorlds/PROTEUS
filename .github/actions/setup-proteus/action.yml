@@ -827,6 +827,29 @@ runs:
             download_eos_dynamic('WolfBower2018_MgSiO3')
         except Exception as exc:
             print(f'warning: download_eos_dynamic -> {exc}')
+
+        # all_options.toml reads a PHOENIX spectrum offline. Fetch its grid and keep only the
+        # Teff 5000-6600 K, log g 4.0-5.0 window around the Sun-like star, so the cache stays small.
+        import re
+        from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir
+        from proteus.utils.data import GetFWLData, download_phoenix
+        from proteus.utils.phoenix_helper import phoenix_param
+
+        mors = read_config_object('input/all_options.toml').star.mors
+        if not download_phoenix(FeH=mors.phoenix_FeH, alpha=mors.phoenix_alpha):
+            raise SystemExit('PHOENIX grid fetch failed')
+        base = dataset_dir(STELLAR_SPECTRA_PHOENIX, data_root=GetFWLData())
+        grid = base / (f"FeH{phoenix_param(mors.phoenix_FeH, kind='FeH')}"
+                       f"_alpha{phoenix_param(mors.phoenix_alpha, kind='alpha')}")
+        for path in grid.glob('LTE_T*.txt'):
+            m = re.match(r'LTE_T(\d+)_logg([\d.]+)_', path.name)
+            if not (m and 5000 <= int(m[1]) <= 6600 and 4.0 <= float(m[2]) <= 5.0):
+                path.unlink()
+        for path in base.glob('*.zip'):
+            path.unlink()
+        kept = sorted(p.name for p in grid.glob('LTE_T*.txt'))
+        print(f'PHOENIX: kept {len(kept)} files in {grid}')
+        assert any('LTE_T05800_logg4.50_' in n for n in kept), kept
         PY
 
     # ------------------------------------------------------------------
