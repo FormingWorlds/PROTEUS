@@ -7041,7 +7041,7 @@ def test_a_failed_selection_keeps_an_earlier_quarantined_file(tmp_path):
 
 
 def test_a_rollback_does_not_overwrite_a_file_that_took_the_original_name(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, caplog
 ):
     """The walk moved the halves of row 30 aside; a check that cannot answer on the orphan
     35_atm.nc rolls back after a new 30_int.nc appeared. The rollback leaves the new file and
@@ -7059,9 +7059,12 @@ def test_a_rollback_does_not_overwrite_a_file_that_took_the_original_name(
         return real_run(cmd, *args, **kwargs)
 
     monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
-    with pytest.raises(coupler_mod.SnapshotCheckError, match='35_atm.nc'):
-        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='35_atm.nc'):
+            select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
 
+    warning = 'Resume: 30_int.nc exists again; kept the moved file as 30_int.nc.incomplete'
+    assert warning in [r.getMessage() for r in caplog.records]
     assert _bytes_or_none(data / '30_int.nc') == b'written meanwhile'
     assert _bytes_or_none(data / '30_int.nc.incomplete') == b'not a valid netcdf file'
     assert _netcdf_readable(str(data / '30_atm.nc'))
@@ -7112,7 +7115,11 @@ def test_the_real_check_child_prints_its_lines_after_each_step(tmp_path):
     imported, opened = coupler_mod._PROBE_IMPORTED, coupler_mod._PROBE_OPENED
     for path, code, lines in (
         (_write_valid_nc(str(tmp_path / 'ok.nc')), 0, [imported, opened]),
-        (_write_corrupt_nc(str(tmp_path / 'bad.nc')), 3, [imported]),
+        (
+            _write_corrupt_nc(str(tmp_path / 'bad.nc')),
+            coupler_mod._PROBE_UNREADABLE,
+            [imported],
+        ),
     ):
         child = subprocess.run(
             [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE, path], capture_output=True
@@ -7188,30 +7195,6 @@ def test_the_resume_warning_names_a_file_under_a_kept_row_name(tmp_path, caplog)
     assert 'after the kept row' not in moved[0]
 
 
-def test_a_rollback_that_keeps_a_moved_file_says_so_by_name(tmp_path, monkeypatch, caplog):
-    """When a new 30_int.nc took the name during the scan, the rollback warning names the file
-    and its kept name without the folder."""
-    data = _snapshot_dir(tmp_path, (10, 20))
-    _write_valid_nc(str(data / '30_atm.nc'))
-    _write_corrupt_nc(str(data / '30_int.nc'))
-    _write_corrupt_nc(str(data / '35_atm.nc'))
-    real_run = subprocess.run
-
-    def run(cmd, *args, **kwargs):
-        if cmd[-1].endswith('35_atm.nc'):
-            (data / '30_int.nc').write_bytes(b'written meanwhile')
-            raise subprocess.TimeoutExpired(cmd=cmd, timeout=kwargs.get('timeout'))
-        return real_run(cmd, *args, **kwargs)
-
-    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
-    with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
-        with pytest.raises(coupler_mod.SnapshotCheckError):
-            select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
-
-    text = [r.getMessage() for r in caplog.records]
-    assert 'Resume: 30_int.nc exists again; kept the moved file as 30_int.nc.incomplete' in text
-
-
 @pytest.mark.parametrize(
     ('module', 'suffix'),
     [
@@ -7274,3 +7257,23 @@ def test_a_replaced_snapshot_with_the_same_times_is_checked_again(tmp_path, monk
 
     monkeypatch.setattr(coupler_mod.os, 'stat', stat)
     assert _netcdf_readable(path) is False
+
+
+@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root reads any file')
+def test_a_file_the_system_refuses_to_read_stops_the_resume(tmp_path):
+    """A complete snapshot that the run may not read (a permission error, a positive errno) says
+    nothing about its content: the check raises instead of reading it as unreadable, so the
+    resume stops with every file in place instead of dropping the row and deleting its
+    readable other half."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    locked = data / '20_atm.nc'
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    locked.chmod(0)
+    try:
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='Permission denied'):
+            _netcdf_readable(str(locked))
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='20_atm.nc'):
+            select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+    finally:
+        locked.chmod(0o644)
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
