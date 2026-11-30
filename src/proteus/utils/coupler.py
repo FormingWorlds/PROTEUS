@@ -2171,7 +2171,10 @@ def _netcdf_readable(path: str) -> bool:
     # A missing netCDF4 (a core dependency) must raise here, not read every file as unreadable.
     import netCDF4  # noqa: F401
 
-    st = os.stat(path)
+    try:
+        st = os.stat(path)
+    except FileNotFoundError as exc:
+        raise SnapshotCheckError(f'Checking the snapshot {path}: the file vanished') from exc
     return _probe_netcdf(
         os.path.abspath(path), st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns
     )
@@ -2192,7 +2195,8 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
     and before the import the check gives no answer. That case, a time-out, a child that
     does not start, a child stopped by another signal and any other exit raise
     `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of the run and adds no working
-    directory to the child's path.
+    directory to the child's path. The child runs with HDF5 file locking off, so a complete
+    file that another process holds open is read, not refused as unreadable.
     """
     what = f'Checking the snapshot {path}'
     try:
@@ -2201,6 +2205,7 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
             capture_output=True,
             stdin=subprocess.DEVNULL,
             timeout=_PROBE_TIMEOUT,
+            env={**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'},
         )
     except subprocess.TimeoutExpired as exc:
         raise SnapshotCheckError(f'{what} did not finish in {_PROBE_TIMEOUT} s') from exc
