@@ -32,6 +32,7 @@ the routine nightly (run it manually), all real modules, low resolution
 
 from __future__ import annotations
 
+import functools
 import os
 
 import numpy as np
@@ -53,10 +54,11 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
 
 def _run_std_config(run_factory, **kwargs):
-    """Run all_options.toml; a setup error fails the nightly and skips elsewhere.
+    """Run all_options.toml; an error fails the nightly and skips elsewhere.
 
     With ``PROTEUS_CI_NIGHTLY=1`` every module and data file must be present,
-    so the error propagates. Without it, a missing module or data file skips.
+    so the error propagates. Without it, a missing module or data file, or an
+    error later in the run, skips.
     """
     try:
         return run_factory(config_path='input/all_options.toml', **kwargs)
@@ -64,12 +66,28 @@ def _run_std_config(run_factory, **kwargs):
         if os.environ.get('PROTEUS_CI_NIGHTLY') == '1':
             raise
         pytest.skip(
-            f'Standard config setup failed ({exc}); set PROTEUS_CI_NIGHTLY=1 to fail instead.'
+            f'Standard config run failed ({exc}); set PROTEUS_CI_NIGHTLY=1 to fail instead.'
         )
+
+
+def _no_skip_in_nightly(test):
+    """With ``PROTEUS_CI_NIGHTLY=1`` a skip inside ``test`` (a helpfile check) fails it."""
+
+    @functools.wraps(test)
+    def wrapper(*args, **kwargs):
+        try:
+            return test(*args, **kwargs)
+        except pytest.skip.Exception as exc:
+            if os.environ.get('PROTEUS_CI_NIGHTLY') == '1':
+                pytest.fail(f'skipped in the nightly: {exc}')
+            raise
+
+    return wrapper
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.timeout(18000)  # 300 min ceiling; the coupled run measures ~180 min on the runner
+@_no_skip_in_nightly
 def test_integration_std_config_multi_timestep(proteus_multi_timestep_run):
     """Test standard PROTEUS configuration with all real modules (3 timesteps).
 
