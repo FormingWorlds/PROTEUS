@@ -1132,3 +1132,95 @@ def test_bo_step_with_surrogate_fits_the_observables_and_returns_them(monkeypatc
     assert y is row and plotted == []
     # Both observables match their targets at x = 0.5, so the proposal is drawn towards it
     assert abs(x.item() - 0.5) < 0.2
+
+
+class _CountingSurrogate(ObservableSurrogate):
+    """ObservableSurrogate that counts its fits and acquisitions."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fits = 0
+        self.acqfs = 0
+
+    def fit(self, X, Y, S):
+        self.fits += 1
+        return super().fit(X, Y, S)
+
+    def acqf(self, name, model, best, X_pending=None):
+        self.acqfs += 1
+        return super().acqf(name, model, best, X_pending)
+
+
+def _two_parameter_history(n_failed):
+    """Three initial runs in 2 parameters (init_samps = d + 1), the first n_failed of them failed."""
+    target = {'R_obs': 1.0, 'T_obs': 2.0}
+    objective = ObservableObjective(target, {'R_obs': 0.1, 'T_obs': 0.1})
+    X = torch.tensor([[0.2, 0.7], [0.5, 0.4], [0.8, 0.9]], dtype=torch.double)
+    S = torch.stack([0.5 + X[:, 0], 1.0 + 2 * X[:, 1]], dim=1)
+    Y = objective(S).reshape(-1, 1)
+    Y[:n_failed] = bo_mod.BAD_OBJ_VALUE
+    S[:n_failed] = float('nan')
+    return objective, {'X': X, 'Y': Y, 'S': S}
+
+
+@pytest.mark.physics_invariant
+def test_init_locs_falls_back_to_the_gp_of_j_when_failed_runs_leave_too_few(caplog):
+    """init_samps = d + 1 with one failed initial run leaves 2 scored runs for d = 2, fewer than
+    each observable GP needs: init_locs proposes from the GP of J instead of raising, and the
+    proposals stay in the unit cube and away from the evaluated points."""
+    torch.manual_seed(0)
+    objective, D = _two_parameter_history(n_failed=1)
+    surrogate = _CountingSurrogate(objective, 'RBF', attempts=1)
+    with pytest.raises(ValueError, match='2 scored evaluations'):
+        surrogate.fit(D['X'], D['Y'], D['S'])
+    surrogate.fits = 0
+
+    with caplog.at_level('INFO', logger=bo_mod.log.name):
+        out = bo_mod.init_locs(2, D, acqf='LogEI', surrogate=surrogate)
+
+    assert surrogate.fits == 0 and surrogate.acqfs == 0
+    assert out.shape == (2, 2)
+    # Bound: proposals lie in the unit cube, clear of every evaluated point
+    assert ((out >= 0) & (out <= 1)).all()
+    assert torch.cdist(out, D['X']).min().item() >= bo_mod.MIN_SEPARATION
+    assert 'R_obs 2, T_obs 2' in caplog.text
+
+
+@pytest.mark.physics_invariant
+def test_init_locs_uses_the_observable_gps_once_d_plus_1_runs_are_scored():
+    """With all 3 initial runs scored, exactly d + 1 for d = 2, init_locs fits the observable
+    GPs and proposes through their acquisition, within the unit cube."""
+    torch.manual_seed(0)
+    objective, D = _two_parameter_history(n_failed=0)
+    surrogate = _CountingSurrogate(objective, 'RBF', attempts=1)
+
+    out = bo_mod.init_locs(2, D, acqf='LogEI', surrogate=surrogate)
+
+    assert surrogate.fits == 1 and surrogate.acqfs == 2
+    assert ((out >= 0) & (out <= 1)).all()
+
+
+@pytest.mark.physics_invariant
+def test_bo_step_falls_back_to_the_gp_of_j_while_an_observable_is_short():
+    """A BO step whose history has 2 scored runs for d = 2 proposes from the GP of J, so the
+    worker continues; the proposal lies in the unit cube and f's row is returned unchanged."""
+    torch.manual_seed(0)
+    objective, D = _two_parameter_history(n_failed=1)
+    surrogate = _CountingSurrogate(objective, 'RBF', attempts=1)
+    row = torch.tensor([[0.1, 1.0, 2.0]], dtype=torch.double)
+
+    x, y, *_ = bo_mod.BO_step(
+        D=D,
+        B={},
+        f=lambda _x: row,
+        k=bo_mod.get_kernel('RBF', 2),
+        acqf='UCB',
+        lock=_DummyLock(),
+        worker_id=0,
+        surrogate=surrogate,
+    )
+
+    assert surrogate.fits == 0 and surrogate.acqfs == 0
+    assert x.shape == (1, 2)
+    assert ((x >= 0) & (x <= 1)).all()
+    assert y is row

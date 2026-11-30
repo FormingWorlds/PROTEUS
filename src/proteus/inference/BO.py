@@ -179,6 +179,22 @@ def _failed_starts(text: str) -> str:
     return f' in {starts} start(s) [{", ".join(sorted(reasons))}]'
 
 
+def active_surrogate(X, Y, S, surrogate, who: str):
+    """`surrogate`, or None (the GP of the objective) while an observable has fewer usable runs
+    than its GP needs, as when initial runs failed or were excluded."""
+    if surrogate is None:
+        return None
+    short = surrogate.short_observables(X, Y, S)
+    if not short:
+        return surrogate
+    counts = ', '.join(f'{name} {n}' for name, n in short.items())
+    log.info(
+        f'{who}: one GP of the objective, as the GP of each observable needs '
+        f'{X.shape[-1] + 1} scored runs with a finite value ({counts})'
+    )
+    return None
+
+
 def fit_model(X, Y, k, surrogate=None, S=None):
     """The GP of the objective, fitted to the scored evaluations, or with `surrogate`
     (ObservableSurrogate) its GPs of the observables S, shape (n, m)."""
@@ -225,7 +241,8 @@ def BO_step(D, B, f, k, acqf, lock, worker_id, x_in=None, surrogate=None):
     - worker_id (int): ID of the calling worker.
     - x_in (torch.Tensor, optional): Initial input for the first iteration.
     - surrogate (ObservableSurrogate, optional): Fit one GP per observable, read from D['S'],
-      instead of one GP of the objective; f then returns the observables after y.
+      instead of one GP of the objective once each has enough usable runs
+      (`active_surrogate`); f then returns the observables after y.
 
     Returns
     ----------
@@ -251,18 +268,19 @@ def BO_step(D, B, f, k, acqf, lock, worker_id, x_in=None, surrogate=None):
         X_fit, Y_fit = scored_evaluations(X, Y)
 
         best = Y_fit.max().item()
+        who = f'worker {worker_id}'
+        step_surrogate = active_surrogate(X, Y, S, surrogate, who)
 
         t_0_fit = time.perf_counter()
-        gp = fit_model(X, Y, k, surrogate, S)
+        gp = fit_model(X, Y, k, step_surrogate, S)
         t_1_fit = time.perf_counter()
 
         t_0_ac = time.perf_counter()
 
         # Other workers' points, so this one is proposed away from them
         b = torch.cat(busys, dim=0) if busys else torch.zeros((0, d), dtype=dtype)
-        acqf_f = build_acqf(acqf, gp, best, b if busys else None, surrogate)
+        acqf_f = build_acqf(acqf, gp, best, b if busys else None, step_surrogate)
 
-        who = f'worker {worker_id}'
         x = optimize_acqf_logged(
             acqf_f, d, who, random_irrelevant(gp, d, who), avoid=torch.cat([X, b])
         )
@@ -273,7 +291,7 @@ def BO_step(D, B, f, k, acqf, lock, worker_id, x_in=None, surrogate=None):
         # Undefined when no other worker is busy
         dist = torch.min(torch.cdist(b, x)).item() if busys else None
 
-        if d == 1 and surrogate is None:
+        if d == 1 and step_surrogate is None:
             plot_iter(
                 gp=gp,
                 acqf=acqf,
@@ -334,7 +352,8 @@ def init_locs(
     - D (dict): Shared dict with keys 'X' and 'Y' containing observed data.
     - acqf (str): Name of the acquisition function to use.
     - kernel (str): Kernel type ('RBF', 'MAT1/2', 'MAT3/2', 'MAT5/2').
-    - surrogate (ObservableSurrogate, optional): One GP per observable, from D['S'].
+    - surrogate (ObservableSurrogate, optional): One GP per observable, from D['S'], once
+      each has enough usable runs (`active_surrogate`).
 
     Returns
     ----------
@@ -348,6 +367,7 @@ def init_locs(
 
     best = Y_fit.max().item()
     S = D['S'] if surrogate is not None else None
+    surrogate = active_surrogate(X, D['Y'], S, surrogate, 'initial points')
     gp = fit_model(X, D['Y'], get_kernel(kernel, d), surrogate, S)
 
     candidates = []

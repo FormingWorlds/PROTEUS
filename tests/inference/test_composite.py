@@ -132,6 +132,26 @@ def test_surrogate_refuses_too_few_usable_runs(monkeypatch):
     assert surrogate.attempts == comp.OBSERVABLE_GP_ATTEMPTS
 
 
+def test_short_observables_counts_scored_finite_runs_against_d_plus_1():
+    """For d = 2 each GP needs 3 usable runs: a failed run counts for no observable and a NaN
+    only against its own, so 4 runs with one failed and one NaN o3 leave o3 short with 2."""
+    torch.manual_seed(1)
+    U = torch.rand(4, 2, dtype=torch.double)
+    S = _rows(U.numpy())
+    Y = torch.zeros(4, 1, dtype=torch.double)
+    surrogate = comp.ObservableSurrogate(comp.ObservableObjective(TARGET, SIGMA), 'RBF')
+    assert surrogate.short_observables(U, Y, S) == {}
+    Y[0] = BAD_OBJ_VALUE
+    # Exactly d + 1 usable runs is enough: the boundary of fit_gp
+    assert surrogate.short_observables(U, Y, S) == {}
+    S[1, 2] = float('nan')
+    assert surrogate.short_observables(U, Y, S) == {'o3': 2}
+    # Counting samples instead of usable runs would report nothing here
+    assert len(U) >= U.shape[-1] + 1
+    with pytest.raises(ValueError, match="observable 'o3'"):
+        surrogate.fit(U, Y, S)
+
+
 @pytest.mark.parametrize('acqf', ['LogEI', 'LogPI', 'UCB'])
 def test_acquisition_through_the_objective_prefers_the_target(acqf):
     """Fitted to a grid that misses the target, each acquisition scores the target above a

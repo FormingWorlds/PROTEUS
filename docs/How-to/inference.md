@@ -276,7 +276,8 @@ With `bo_per_observable = true` (default `false`), each optimisation step fits o
 
 - `acqf` must be `LogEI`, `LogPI` or `UCB`, each in its Monte Carlo form.
 - `init_samps` must be larger than the number of parameters.
-- A run that failed or was excluded enters no GP.
+- A run that failed or was excluded enters no GP. Each observable's GP needs one more scored run than there are parameters; until the scored runs reach that number, for example after failed initial runs, a step fits the single GP of `J` instead and says so in the log.
+- An observable compared in log10 enters its GP at no less than 3 dex below its target, so a run without that species (a ratio of zero, as for an escaped atmosphere) counts as far off. Only a non-finite value is left out of that observable's GP.
 - `init.csv` and `data.csv` gain one `s_*` column per observable, in the order of `[observables]`, holding the values the GPs are fitted to (NaN where left out).
 - A step takes a few seconds longer than with one GP: one fit per observable, and a Monte Carlo acquisition.
 

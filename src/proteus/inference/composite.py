@@ -59,6 +59,11 @@ def fit_gp(X, Y, kernel: str, seed: int | None, Yvar, attempts: int) -> SingleTa
     return gp.eval()
 
 
+def _usable(Y: torch.Tensor, S: torch.Tensor, j: int) -> torch.Tensor:
+    """Mask of the runs that are scored and have a finite value of observable column j."""
+    return (Y[:, 0] > BAD_OBJ_VALUE) & torch.isfinite(S[:, j])
+
+
 class ObservableObjective:
     """The objective of observables given in the space eval_obj compares them in.
 
@@ -120,7 +125,7 @@ class ObservableSurrogate:
         scored = Y[:, 0] > BAD_OBJ_VALUE
         gps = []
         for j, name in enumerate(self.objective.names):
-            ok = scored & torch.isfinite(S[:, j])
+            ok = _usable(Y, S, j)
             if int(ok.sum()) < int(scored.sum()):
                 log.debug(f'GP of {name}: {int(ok.sum())} of {int(scored.sum())} scored runs')
             try:
@@ -128,6 +133,23 @@ class ObservableSurrogate:
             except ValueError as err:
                 raise ValueError(f'GP of observable {name!r}: {err}') from err
         return ModelListGP(*gps)
+
+    def short_observables(self, X: torch.Tensor, Y: torch.Tensor, S: torch.Tensor) -> dict:
+        """Observables with fewer usable runs than their GP needs (d + 1, see `fit_gp`).
+
+        Parameters
+        ----------
+        - X (torch.Tensor): Evaluated inputs in the unit cube, shape (n, d).
+        - Y (torch.Tensor): Objective values, shape (n, 1); BAD_OBJ_VALUE marks unscored runs.
+        - S (torch.Tensor): Observables, shape (n, m), NaN where a run has no usable value.
+
+        Returns
+        ----------
+        - dict: Number of usable runs of each such observable, by name; empty when `fit` can run.
+        """
+        need = X.shape[-1] + 1
+        counts = {n: int(_usable(Y, S, j).sum()) for j, n in enumerate(self.objective.names)}
+        return {n: c for n, c in counts.items() if c < need}
 
     def acqf(self, name: str, model: ModelListGP, best: float, X_pending=None):
         """Monte Carlo acquisition of the objective of joint samples of the observable GPs.
@@ -163,8 +185,9 @@ class ObservableSurrogate:
 
 def validate_bo_per_observable(flag, acqf: str, n_init: int | None = None, d: int = 0) -> bool:
     """Check `bo_per_observable`: a bool, default false, with an acquisition that supports it
-    and, when `n_init` random initial samples are drawn, more of them than the `d` parameters,
-    which each observable GP needs (`fit_gp`). A grid's size is checked when it is loaded."""
+    and, when `n_init` random initial samples are drawn, more of them than the `d` parameters.
+    Each observable GP needs d + 1 scored runs (`fit_gp`); until failed or excluded runs leave
+    that many, a step uses the GP of the objective instead (`BO.active_surrogate`)."""
     if flag is None:
         return False
     if not isinstance(flag, bool):
