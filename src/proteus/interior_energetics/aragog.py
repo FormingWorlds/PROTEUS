@@ -56,6 +56,7 @@ from proteus.interior_energetics.aragog_phase import (
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
+from proteus.utils.julia_env import exit_if_stopped
 from proteus.interior_energetics.timestep import next_step
 from proteus.interior_energetics.wrapper import get_core_density, get_core_heatcap
 from proteus.utils.constants import radnuc_data, secs_per_year
@@ -80,6 +81,25 @@ _REPLAY_CORE_BCS = ('energy_balance',)
 # The effective step caps are fixed by the config, so record them once per
 # process at INFO for provenance rather than on every per-step solve.
 _effective_caps_logged = False
+
+# Stiffness ramp of the retry ladder, (max_steps factor, rtol factor) per rung from rung 1.
+_STIFF_RAMP = ((2, 2.0), (4, 5.0), (8, 10.0))
+# At a base rtol of 1e-10 or below the stiff retries relax rtol to at most 2 times the base.
+_TIGHT_RTOL = 1e-10
+_TIGHT_RTOL_CEILING = 2.0
+
+
+def _rtol_ceiling(base_rtol: float) -> float:
+    """Largest factor by which a stiff retry of the ladder relaxes a base rtol.
+
+    A base rtol of ``_TIGHT_RTOL`` (1e-10) or below asks for an accurate CMB heat history,
+    and its retries relax rtol to at most 2 times the base: at 1e-9 a replayed call fails
+    the CMB closure check in 1 of 4 starts (aragog issue 138). Any base above 1e-10, for
+    example 2e-10 or 5e-10, keeps the factors 2, 5, 10 of ``_STIFF_RAMP``, so its retries
+    can reach 1e-9 or looser. A NaN base takes the 2x ceiling.
+    """
+    return _STIFF_RAMP[-1][1] if base_rtol > _TIGHT_RTOL else _TIGHT_RTOL_CEILING
+
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -1139,6 +1159,7 @@ class AragogRunner:
         outdir: str,
         mesh_file: str | None = None,
     ):
+        rtol = float(config.interior_energetics.rtol)
         solver = _SolverParameters(
             start_time=0,
             end_time=0,
@@ -1147,11 +1168,18 @@ class AragogRunner:
             # scale atol for intuitive tuning (default 0.01 K resolves
             # typical magma-ocean cooling rates).
             atol=float(config.interior_energetics.aragog.atol_temperature_equivalent),
-            rtol=float(config.interior_energetics.rtol),
+            rtol=rtol,
             # an accepted state outside the EOS tables raises; the retry ladder halves the step
             # and the run stops with status 21 after the last attempt
             strict_accepted_range=True,
         )
+        if rtol <= _TIGHT_RTOL:
+            log.info(
+                'Aragog rtol %.2e: a CV_TOO_MUCH_WORK retry relaxes rtol to at most %.2e, '
+                'then halves the step.',
+                rtol,
+                rtol * _TIGHT_RTOL_CEILING,
+            )
 
         # Surface boundary condition mode (matches SPIDER wrapper):
         # - 'flux' (default): outer_bc=4, consume hf_row['F_atm'] unchanged.
@@ -2717,7 +2745,9 @@ class AragogRunner:
         failure widens max_attempts from six to eight for the rest of the call
         and it never narrows. A later non-stiff failure in the same call is
         still part of the stiff recovery, so it keeps the wider budget rather
-        than reverting to six. The stiffness ramp is indexed by stiff_seen, the
+        than reverting to six. At a base rtol of 1e-10 or below the stiff rungs relax rtol
+        to at most 2 times the base (`_rtol_ceiling`), so rungs 2 and 3 raise only the step
+        budget. The stiffness ramp is indexed by stiff_seen, the
         running count of CV_TOO_MUCH_WORK attempts, so a late or intermittent
         stiff switch still climbs the ramp from its first rung; the non-stiff
         ramp is indexed by the symmetric other_seen count.
@@ -2791,17 +2821,15 @@ class AragogRunner:
         # directly.
         base_rtol = float(solver.parameters.solver.rtol)
         base_max_steps = int(getattr(solver, '_max_steps', solver.parameters.solver.max_steps))
-        # Stiffness ramp rungs as (max_steps factor, rtol factor), ordered from
-        # rung 1. Rungs on the ramp raise the step budget and relax rtol; rungs
-        # past the last one hold the ceiling and halve dt. The caps and the rung
-        # count both derive from this tuple, so an added rung is picked up in
-        # every place and the schedule stays a single source of truth.
-        stiff_ramp = ((2, 2.0), (4, 5.0), (8, 10.0))
+        # Rungs on the ramp raise the step budget and relax rtol up to the ceiling; rungs past
+        # the last one hold both caps and halve dt. The caps and the rung count derive from these.
+        stiff_ramp = _STIFF_RAMP
+        rtol_ceiling = _rtol_ceiling(base_rtol)
         n_ramp_rungs = len(stiff_ramp)
         max_steps_cap = base_max_steps * stiff_ramp[-1][0]
-        # 10x rtol moved E_residual_cons_frac from 1.46e-4 to 1.53e-4 and Phi_global by
-        # ~3e-8 on a recovered mush step, with T_core unchanged; not asserted per run.
-        rtol_cap = base_rtol * stiff_ramp[-1][1]
+        # At the 10x ceiling rtol moved E_residual_cons_frac from 1.46e-4 to 1.53e-4 and
+        # Phi_global by ~3e-8 on a recovered mush step, with T_core unchanged; not asserted per run.
+        rtol_cap = base_rtol * rtol_ceiling
 
         out = None
         # Running counts of CV_TOO_MUCH_WORK and other-mode attempts. stiff_seen
@@ -2816,6 +2844,7 @@ class AragogRunner:
             # budget (6, widened to max_attempts_stiff on a stiff failure)
             # and drives the exhaustion check below.
             for attempt in range(1, max_attempts_stiff + 1):
+                exit_if_stopped()
                 _t0 = time.perf_counter()
                 try:
                     solver.solve()
@@ -3008,7 +3037,7 @@ class AragogRunner:
                     if rung <= n_ramp_rungs:
                         ms_factor, rtol_factor = stiff_ramp[rung - 1]
                         max_steps_new = base_max_steps * ms_factor
-                        rtol_new = base_rtol * rtol_factor
+                        rtol_new = base_rtol * min(rtol_factor, rtol_ceiling)
                         # Hold dt, but never run coarser than the failed attempt.
                         dt_new = min(dt_requested, dt_current)
                     else:

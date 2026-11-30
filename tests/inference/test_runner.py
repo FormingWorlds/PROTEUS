@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
 import textwrap
 import time
+from pathlib import Path
 
 import pytest
 
@@ -373,6 +375,7 @@ def test_serve_records_status_25_when_sigterm_stops_a_run(monkeypatch, tmp_path)
             signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
 
     monkeypatch.setattr('proteus.proteus.Proteus', _Proteus)
+    monkeypatch.setattr('proteus.utils.julia_env.julia_handles_signals', lambda: False)
     request_r, request_w = os.pipe()
     reply_r, reply_w = os.pipe()
     with os.fdopen(request_w, 'w') as requests:
@@ -385,3 +388,107 @@ def test_serve_records_status_25_when_sigterm_stops_a_run(monkeypatch, tmp_path)
     os.close(reply_r)
     assert stopped.value.code == 143
     assert ReadStatus(tmp_path) == 25
+
+
+def _serve_jobs(monkeypatch, tmp_path, start, names, replies=None):
+    """Run `serve` over one job per name with `start` as the run; return the folders run.
+    ``replies``, when given, receives each reply `serve` wrote, read without waiting."""
+    ran = []
+
+    class _Proteus:
+        def __init__(self, config_path):
+            self.directories = {'output': str(tmp_path / Path(config_path).stem)}
+
+        @_status_on_exit
+        def start(self, offline):
+            ran.append(self.directories['output'])
+            UpdateStatusfile(self.directories, 1)
+            start()
+
+    monkeypatch.setattr('proteus.proteus.Proteus', _Proteus)
+    monkeypatch.setattr('proteus.utils.julia_env.julia_handles_signals', lambda: False)
+    request_r, request_w = os.pipe()
+    reply_r, reply_w = os.pipe()
+    with os.fdopen(request_w, 'w') as requests:
+        for name in names:
+            requests.write(json.dumps({'config': str(tmp_path / f'{name}.toml')}) + '\n')
+    try:
+        serve(request_r, reply_w)
+    finally:
+        if replies is not None and select.select([reply_r], [], [], 0)[0]:
+            replies += [json.loads(r) for r in os.read(reply_r, 65536).decode().splitlines()]
+        os.close(reply_r)
+    return ran
+
+
+def test_serve_ends_when_a_solver_drops_the_stop(monkeypatch, tmp_path):
+    """CVODE can drop the SystemExit that the SIGTERM handler raises in its callback; the run
+    then ends with an error of its own, which `handle_job` would answer. The recorded stop
+    ends the worker with 143 after the status 25 write, and no later job runs."""
+
+    def dropped():
+        try:
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        except SystemExit:
+            pass
+        raise RuntimeError('CVODE step failed')
+
+    with pytest.raises(SystemExit) as stopped:
+        _serve_jobs(monkeypatch, tmp_path, dropped, ['a', 'b'])
+    assert stopped.value.code == 143
+    assert ReadStatus(tmp_path / 'a') == 25
+    assert not (tmp_path / 'b').exists()
+
+
+@pytest.mark.usefixtures('signals_unblocked')
+def test_a_sigterm_during_an_error_status_write_ends_serve_before_the_next_job(
+    monkeypatch, tmp_path
+):
+    """A SIGTERM while the guard writes 20 for a failed job is recorded, so the worker ends
+    with 143 before its reply and before the next job."""
+    import proteus.utils.helper as helper
+
+    real = helper.CommentFromStatus
+
+    def comment(code):
+        if code == 20:
+            signal.raise_signal(signal.SIGTERM)
+        return real(code)
+
+    def fails():
+        raise RuntimeError('solver failed')
+
+    monkeypatch.setattr(helper, 'CommentFromStatus', comment)
+    replies = []
+    with pytest.raises(SystemExit) as stop:
+        _serve_jobs(monkeypatch, tmp_path, fails, ['a', 'b'], replies)
+    assert stop.value.code == 143
+    assert replies == []
+    assert ReadStatus(tmp_path / 'a') == 20
+    assert not (tmp_path / 'b').exists()
+
+
+@pytest.mark.parametrize('names', [['a'], ['a', 'b']])
+def test_serve_ends_after_the_job_that_recorded_a_stop(monkeypatch, tmp_path, names):
+    """A job that drops a stop and returns ends the worker with 128 + signal before its reply,
+    also as the last job; the next job is left for a new worker."""
+    from proteus.utils import julia_env
+
+    def drops_a_stop():
+        julia_env.STOP_SIGNAL = signal.SIGTERM
+
+    replies = []
+    with pytest.raises(SystemExit) as stop:
+        _serve_jobs(monkeypatch, tmp_path, drops_a_stop, names, replies)
+    assert stop.value.code == 143
+    assert replies == []
+    assert (tmp_path / 'a').exists() and not (tmp_path / 'b').exists()
+
+
+def test_serve_replies_once_per_job_without_a_stop(monkeypatch, tmp_path):
+    """Without a stop, `serve` writes one reply per job, so the stop test reads a reply
+    pipe that a reply would reach."""
+    replies = []
+    ran = _serve_jobs(monkeypatch, tmp_path, lambda: None, ['a', 'b'], replies)
+    assert ran == [str(tmp_path / 'a'), str(tmp_path / 'b')]
+    assert replies == [{'error': None}, {'error': None}]

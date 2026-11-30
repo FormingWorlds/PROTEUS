@@ -873,6 +873,37 @@ def test_a_missing_eos_table_anywhere_in_the_run_writes_status_20(
 _MODULE_CONFIG = 'proteus.utils.coupler.print_module_configuration'
 
 
+def _in_solver_callback(stop):
+    """The error a C solver raises when `stop` comes from its Python callback: CVODE of
+    scikits.odes (the Aragog solve) gives SystemError with `stop` as its context."""
+    exc = SystemError('the right-hand side routine failed')
+    exc.__context__ = stop
+    return exc
+
+
+@pytest.mark.unit
+def test_cvode_wraps_or_drops_a_stop_in_its_callback():
+    """The premise of the solver-callback cases below, with the real CVODE: a SystemExit
+    from the right-hand side comes back as SystemError with the stop as its context, or
+    CVODE drops it and reports a failed solve; it never passes through as SystemExit."""
+    cvode = pytest.importorskip('scikits_odes_sundials.cvode')
+    calls = []
+
+    def rhs(t, y, ydot):
+        calls.append(t)
+        if len(calls) == 5:  # inside the C time stepping; a first call can come from Python
+            raise SystemExit(143)
+        ydot[0] = -y[0]
+
+    try:
+        out = cvode.CVODE(rhs, old_api=False).solve(np.linspace(0.0, 1.0, 3), np.array([1.0]))
+    except SystemError as err:
+        assert isinstance(err.__context__, SystemExit)
+        assert err.__context__.code == 143
+    else:
+        assert out.flag < 0
+
+
 def _stop_with(exc, code_first, seen, dirs):
     """A start-up step that records the status it finds and raises `exc`, after writing
     its own stop code if given."""
@@ -897,6 +928,9 @@ def _stop_with(exc, code_first, seen, dirs):
         (_MODULE_CONFIG, FileNotFoundError(2, 'cwd is gone'), None, '20'),
         (_MODULE_CONFIG, KeyboardInterrupt(), None, '25'),
         (_MODULE_CONFIG, SystemExit(143), None, '25'),
+        (_MODULE_CONFIG, _in_solver_callback(SystemExit(143)), None, '25'),
+        (_MODULE_CONFIG, _in_solver_callback(KeyboardInterrupt()), None, '25'),
+        (_MODULE_CONFIG, _in_solver_callback(ValueError('bad state')), None, '20'),
         (_MODULE_CONFIG, RuntimeError('AGNI deadlock'), 22, '22'),
         ('proteus.proteus.setup_logger', OSError(28, 'disk full'), None, '20'),
     ],
@@ -904,6 +938,9 @@ def _stop_with(exc, code_first, seen, dirs):
         'startup-error',
         'ctrl-c',
         'system-exit',
+        'system-exit-in-solver-callback',
+        'ctrl-c-in-solver-callback',
+        'error-in-solver-callback',
         'own-stop-code-kept',
         'logger-setup-error',
     ],
@@ -913,8 +950,9 @@ def test_a_run_stopped_after_the_output_is_cleaned_records_why(
 ):
     """A fresh run that stops between cleaning its output folder and the main loop leaves
     a stop code, not a missing status file (#778, #744): 20 for an error, 25 for an interrupt
-    or a requested exit, and the code the raise site wrote itself when it wrote one. The
-    logger setup is the first step after the clean. While it initialises the run reads 0
+    or a requested exit (also when a solver callback wraps it in its own error), and the
+    code the raise site wrote itself when it wrote one. The logger setup is the first step
+    after the clean. While it initialises the run reads 0
     (Started), so a run killed there without a handler (SIGKILL, out of memory) does not read
     as a stale code or no file. The output folder is cleaned for real, so a status written
     before the clean would be gone."""
@@ -5678,6 +5716,74 @@ def test_main_loop_checks_chemistry_targets_only_on_steps_without_a_snapshot(tmp
     assert calls == [2, 4, 6]
 
 
+def _set_crystallized(self):
+    self.crystallized = True
+
+
+def _called(dirs, config, hf_row, *args, **kwargs):
+    hf_row['outgas_called'] = 1.0
+
+
+def _seal_opens(dirs, config, hf_row, interior, sealed, **kwargs):
+    """Held for 2 steps, then open with an outgassing call, as run_lid_seal_step does."""
+    _seal_opens.n += 1
+    if _seal_opens.n > 2:
+        _called(dirs, config, hf_row)
+    return _seal_opens.n <= 2
+
+
+@pytest.mark.parametrize(
+    ('case', 'expected'),
+    [
+        ('outgassing', [1.0] * 6),
+        ('desiccated', [1.0, 1.0, 1.0, 1.0, 0.0, 0.0]),
+        ('crystallized', [1.0, 1.0, 1.0, 1.0, 0.0, 0.0]),
+        ('seal_held', [0.0] * 6),
+        ('seal_held_then_opens', [0.0, 0.0, 1.0, 1.0, 1.0, 1.0]),
+    ],
+)
+def test_the_main_loop_checks_the_fo2_warnings_after_each_appended_row(
+    tmp_path, case, expected
+):
+    """Every iteration, also one without a snapshot, passes the helpfile to the fO2 warnings, and
+    each step starts its row at no outgassing call, so only a step whose outgassing call runs
+    (run_outgassing sets the column) records one."""
+    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=3, dt_write_rel=1e9)
+    _seal_opens.n = 0
+    dry = patch('proteus.outgas.wrapper.check_desiccation', return_value=False)
+    extra = {
+        'outgassing': [dry],
+        'desiccated': [patch('proteus.outgas.wrapper.check_desiccation', return_value=True)],
+        'crystallized': [
+            dry,
+            patch.object(type(p), '_check_crystallization', _set_crystallized),
+        ],
+        'seal_held': [
+            dry,
+            patch('proteus.outgas.lid_seal.seal_enabled', return_value=True),
+            patch('proteus.outgas.lid_seal.run_lid_seal_step', return_value=True),
+        ],
+        'seal_held_then_opens': [
+            dry,
+            patch('proteus.outgas.lid_seal.seal_enabled', return_value=True),
+            patch('proteus.outgas.lid_seal.run_lid_seal_step', side_effect=_seal_opens),
+        ],
+    }[case]
+    rows = []  # per iteration: loop count, check got p.config and p.hf_all, outgas_called
+
+    def _record(config, hf_all):
+        ok = config is p.config and hf_all is p.hf_all
+        rows.append((p.loops['total'], ok, hf_all.iloc[-1].to_dict()['outgas_called']))
+
+    run = patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', side_effect=_called)
+    with patch('proteus.outgas.fo2_warnings.check_fo2_warnings', side_effect=_record):
+        _run_main_loop_capturing_plots(p, run, *extra, stop_at_loop=6)
+    assert p.loops['total'] == 6
+    assert [n for n, _, _ in rows] == list(range(1, p.loops['total'] + 1))
+    assert all(ok for _, ok, _ in rows)
+    assert [c for _, _, c in rows] == expected
+
+
 # ---------------------------------------------------------------------------
 # Stellar step: update intervals and the spectrum across a resume
 # ---------------------------------------------------------------------------
@@ -5877,3 +5983,65 @@ def test_a_clamped_step_updates_the_stellar_quantities_but_not_the_spectrum(tmp_
     assert (changed, quantities) == (False, 1)
     assert p.hf_row['star_inst_time'] == pytest.approx(300.0, rel=1e-15)
     assert p.hf_row['star_spec_time'] == pytest.approx(1.0, rel=1e-15)
+
+
+def _drop_a_stop_on_atmosphere_call(n, signum, out):
+    """Fake atmosphere step that, on call ``n``, runs the stop handler inside a weakref
+    callback, as matplotlib's finalizers do: Python prints its exception as ignored. The
+    handler has written status 25 to ``out`` before the run goes on; a later status write
+    (here 13, as a termination check makes) keeps it."""
+    import weakref
+
+    from proteus.utils import julia_env
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    handler = julia_env._HANDLERS
+    seen = []
+
+    class Freed:
+        pass
+
+    def run(*args, **kwargs):
+        seen.append(1)
+        if len(seen) == n:
+            obj = Freed()
+            ref = weakref.ref(obj, lambda _: handler[signum](signum, None))
+            del obj
+            seen[-1] = (ref() is None, julia_env.STOP_SIGNAL, ReadStatus(out))
+            UpdateStatusfile({'output': str(out)}, 13)
+
+    return run, seen
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('signame', ['SIGTERM', 'SIGINT'])
+@pytest.mark.parametrize('n, loops', [(0, 3), (1, 5), (2, 2)])
+def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
+    tmp_path, monkeypatch, signame, n, loops
+):
+    """A stop whose exception a finalizer drops is on disk as status 25 at once, and ends
+    the run with 128 + signal at the start of the next iteration, or after the final state
+    is written when it lands in the last one. Without a stop the run ends normally."""
+    import signal
+
+    from proteus.utils import julia_env
+    from proteus.utils.helper import ReadStatus
+
+    signum = getattr(signal, signame)
+    monkeypatch.setattr(julia_env, 'STOP_SIGNAL', None)
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.params.out.plot_mod = p.config.params.out.archive_mod = None
+    atmosphere, seen = _drop_a_stop_on_atmosphere_call(n, signum, tmp_path)
+    args = (p, _make_resume_checkpoint_df(), lambda *a, **k: None, atmosphere)
+    final = patch('proteus.interior_energetics.aragog.write_final_snapshot')
+    if n == 0:
+        with final as written:
+            _run_resumed_loop_until_stop(*args, terminate_after=loops)
+        assert len(seen) == loops and written.called
+        return
+    with final as written, pytest.raises(SystemExit) as stop:
+        _run_resumed_loop_until_stop(*args, terminate_after=loops)
+    assert written.called is (n == loops)
+    assert stop.value.code == 128 + signum
+    assert seen[:-1] == [1] * (n - 1) and seen[-1] == (True, signum, 25)
+    assert ReadStatus(tmp_path) == 25
