@@ -16,7 +16,7 @@ step-by-step guide or the advice below,
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
 | `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
-| `Resume: ... exists again; kept the moved file as ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Resume: ... exists again; kept the moved file as ...` or `Resume: could not put back ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -147,18 +147,20 @@ A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the
 - leaves a readable file where it is;
 - uses the next free name (`.incomplete.1`, `.incomplete.2`, ...) when a file with the `.incomplete` name exists from an earlier resume.
 
-The renamed file keeps its bytes. Delete it when you no longer need it.
+The renamed file keeps its bytes. Delete it when you no longer need it. When `params.out.archive_mod` is set, the run packs the files of `data/` into `data/data.tar` at its end, the `.incomplete` files too, and each resume unpacks them from the archive again: delete such a file from the archive as well.
 
-The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. Every file the resume moved is back under its name, unless a new file took that name meanwhile (the moved file then keeps its `.incomplete` name, with the warning `Resume: ... exists again`), and no file is deleted. What to do depends on the cause the error names:
+The resume deletes files only after every move has succeeded. When it stops before that, for example on a failed rename or an interrupt, every file it moved is back under its name and no file is deleted. A moved file keeps its `.incomplete` name when a new file took its name meanwhile (warning `Resume: ... exists again`) or when the rename back fails (warning `Resume: could not put back`).
+
+The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. What to do depends on the cause the error names:
 
 | Cause in the error | What to do |
 |---|---|
 | `crashed ... before netCDF4 was imported`, or `exited with` and an import error | The Python environment of the run is at fault, not the file. Check that `python -P -c "from netCDF4 import Dataset"` works with the Python and the environment variables of the run, fix it, and resume again. Do not move the file: the next file fails in the same way. |
-| `exited with` and `PermissionError` or another system error | The file system refused the read, for example after a change of owner or mode. Fix the access to the file and resume again. Do not move the file. |
-| `did not finish in 120 s`, `could not start`, or `stopped by signal` (for example when the machine runs out of memory) | A slow or loaded machine or file system can cause this. Resume again unchanged. |
+| `Permission denied` | The file system refused the read (a permission error), for example after a change of owner or mode. Fix the access to the file and resume again. Do not move the file. |
+| `did not finish in 120 s`, `could not start`, `stopped by signal`, or `exited with` and `MemoryError` (for example when the machine runs out of memory) | A slow or loaded machine or file system can cause this. Resume again unchanged. |
 | A time-out or a signal from the row above that returns for the same file at every resume | Copy the run folder first. Then move that file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume continues from an earlier row: it deletes the readable other half of that row and its `<time>_zalmoxis.dat`, and the row leaves the helpfile. If a different file then fails with the same cause, the fault is not in the files: put the moved file back and resume on a less loaded machine. A file that is also in the archive of the run (`data/data.tar`) can come back from it at the next resume. |
 
-The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial`, flush it to the storage (`fsync`) and rename it when it is complete. A write that fails or is stopped in the run process therefore leaves no partly written file under a snapshot name, and after a crash of the machine (a power loss) the name holds the earlier or the complete new file, as far as the file system honours `fsync`. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
+The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial`, flush it to the storage (`fsync`) and rename it when it is complete. A write that fails or is stopped in the run process therefore leaves no partly written file under a snapshot name, and after a crash of the machine (a power loss) the name holds the earlier or the complete new file, as far as the file system honours `fsync`. A `.partial` file left by a run that was killed during a write can be deleted, from `data/data.tar` as well. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
