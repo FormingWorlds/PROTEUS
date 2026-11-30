@@ -87,7 +87,8 @@ class Atmos_t:
         # this run; a non-physical column takes its fluxes from here. Transient.
         self.fluxes_converged: dict[str, float] = {}
 
-        # Consecutive solves whose column could not set the energy balance.
+        # Solves whose column could not set the energy balance, since the last
+        # converged physical solve.
         self.nonphysical_iters: int = 0
 
 

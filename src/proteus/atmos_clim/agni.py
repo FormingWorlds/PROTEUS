@@ -1721,11 +1721,7 @@ def run_agni(
     # New flux from SOCRATES
     F_atm_new = tot_flux[0]
     nonphysical = nonphysical_column(
-        atmos,
-        float(F_atm_new),
-        float(LW_flux_up[0]),
-        float(SW_flux_up[0]),
-        float(atmos.tmp_surf),
+        atmos, F_atm_new, LW_flux_up[0], SW_flux_up[0], float(atmos.tmp_surf)
     )
     if nonphysical:
         log.warning('AGNI column cannot set the energy balance: %s', nonphysical)

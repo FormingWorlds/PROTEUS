@@ -592,8 +592,8 @@ def next_step(
 
             # A row whose fluxes no converged solve produced cannot show that the
             # flux settled, so the step is held rather than grown on it.
-            rejected = float(hf_all.iloc[-1].get('atm_converged', 1.0)) == -1.0
-            if speed_up and rejected:
+            held = speed_up and float(hf_all.iloc[-1].get('atm_converged', 1.0)) == -1.0
+            if held:
                 dtswitch = dtprev
                 log.info('Time-stepping intent: hold (atmosphere solve not converged)')
             elif speed_up:
@@ -606,10 +606,14 @@ def next_step(
                 if interior_o is not None:
                     interior_o.dt_hysteresis_remaining = int(config.params.dt.hysteresis_iters)
 
-            # Decrement hysteresis counter (applies to both speed_up
-            # and slow_down branches; the arming above would have
-            # already reset the counter on a slow-down).
-            if interior_o is not None and interior_o.dt_hysteresis_remaining > 0 and speed_up:
+            # Decrement hysteresis counter on a real speed-up (a held step or a
+            # slow-down leaves it; the arming above resets it on a slow-down).
+            if (
+                interior_o is not None
+                and interior_o.dt_hysteresis_remaining > 0
+                and speed_up
+                and not held
+            ):
                 interior_o.dt_hysteresis_remaining -= 1
 
             # Do not allow step size to exceed predicted point of termination

@@ -2277,7 +2277,6 @@ def _make_run_agni_config(
     )
 
 
-@pytest.mark.physics_invariant
 def test_run_agni_names_a_column_at_the_fill_value(monkeypatch, caplog):
     """A column whose top longwave bands hold the AGNI fill value reaches the
     output with the reason, and the call logs it; a healthy one gives ''."""
@@ -2320,6 +2319,7 @@ def test_run_agni_names_a_column_at_the_fill_value(monkeypatch, caplog):
     assert any('cannot set the energy balance' in r.message for r in caplog.records)
 
 
+@pytest.mark.physics_invariant
 def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     """In transparent mode, R_obs = R_int (no atmosphere adds radius).
 

@@ -384,6 +384,21 @@ class TestHysteresis:
         dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=_make_interior_o())
         assert dt == pytest.approx(expected, rel=1e-9)
 
+    def test_held_step_keeps_the_hysteresis_counter(self):
+        """A held step is no speed-up, so the gentler window after a slow-down
+        is not used up on rows whose solve did not converge."""
+        from proteus.interior_energetics.timestep import next_step
+
+        config = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1, mushy_maximum=0.0)
+        hf_all = self._hf_forcing_speed_up(dt_prev=1.0e3)
+        hf_all['atm_converged'] = -1.0
+        interior_o = _make_interior_o()
+        interior_o.dt_hysteresis_remaining = 2
+        hf_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
+        dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
+        assert dt == pytest.approx(1.0e3, rel=1e-9)
+        assert interior_o.dt_hysteresis_remaining == 2
+
     def test_rejected_last_row_still_slows_down(self):
         """The hold replaces only a speed-up; a slow-down on a rejected row stays."""
         from proteus.interior_energetics.timestep import next_step

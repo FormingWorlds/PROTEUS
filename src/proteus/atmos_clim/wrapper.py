@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 from typing import TYPE_CHECKING
 
@@ -33,8 +34,9 @@ log = logging.getLogger('fwl.' + __name__)
 # Scalar properties of the photospheric and XUV levels, all read off the
 # atmospheric structure the solver returns. They are carried together so that
 # each level keeps a radius, pressure, temperature and gravity that describe the
-# same structure. Fluxes and surface state are deliberately absent: the coupling
-# and the deadlock detector both need to see those move when a solve fails.
+# same structure. Fluxes and surface state are absent: the coupling and the
+# deadlock detector need to see those move when a solve fails. Only a column that
+# cannot set the energy balance takes them from a converged solve (FLUX_KEYS).
 LEVEL_KEYS = ('R_obs', 'p_obs', 'T_obs', 'g_obs', 'R_xuv', 'p_xuv', 'T_xuv', 'g_xuv')
 
 # Phrase used for each level source in the substitution warning.
@@ -52,7 +54,8 @@ XUV_VMR_KEYS = tuple(f'{gas}_vmr_xuv' for gas in gas_list)
 # converged solve when a column cannot (`albedo` is the module's key for bond_albedo).
 FLUX_KEYS = ('F_atm', 'F_olr', 'F_sct', 'albedo')
 
-# Consecutive solves on carried fluxes after which the run ends with status 22.
+# The flagged column, counted since the last converged physical solve, that ends the
+# run with status 22.
 ATMOS_NONPHYSICAL_MAX = 3
 
 # Number of consecutive iterations on carried levels after which the run says so
@@ -225,6 +228,7 @@ def carry_converged_fluxes(
     atm_output: dict,
     hf_row: dict,
     hf_all,
+    config: Config,
     dirs: dict,
     nonphysical: str,
 ):
@@ -232,10 +236,10 @@ def carry_converged_fluxes(
 
     A converged, physical solve records its fluxes. A column that holds the
     AGNI fill value or a non-finite or non-positive flux or temperature takes
-    the recorded fluxes instead, and its solve counts as not converged. Its
-    surface temperature keeps the offset ``T_magma - T_surf`` of the recorded
+    the recorded fluxes instead, and its solve counts as not converged. Under a
+    skin, its surface keeps the offset ``T_magma - T_surf`` of the recorded skin
     solve at this step's ``T_magma``, so it stays continuous with the converged
-    rows; under a fixed surface the offset is 0 and the surface stays the input.
+    rows; otherwise, or where that would not be positive, it stays the input.
 
     The record lives in memory. When it is empty (a resumed run), it is read
     from the last committed row with a converged solve.
@@ -244,13 +248,16 @@ def carry_converged_fluxes(
     ----------
     atmos_o : Atmos_t
         Atmosphere struct with the convergence flag of this solve, the flux
-        record and the count of consecutive non-physical solves; updated.
+        record and the count of non-physical solves since the last converged
+        physical one; updated.
     atm_output : dict
         Module output of this solve, modified in place before it reaches the row.
     hf_row : dict
         Current helpfile row, read for ``T_magma`` and the surface input.
     hf_all : pandas.DataFrame or None
         Committed rows, read only when the record is empty.
+    config : Config
+        Configuration, read for the surface state of this step.
     dirs : dict
         Directories, for the status file.
     nonphysical : str
@@ -259,16 +266,17 @@ def carry_converged_fluxes(
     Raises
     ------
     RuntimeError
-        With status 22, when no converged solve exists to carry from, or after
-        ``ATMOS_NONPHYSICAL_MAX`` consecutive non-physical solves.
+        With status 22, when no converged solve exists to carry from, or at the
+        ``ATMOS_NONPHYSICAL_MAX``-th non-physical solve since the last converged one.
     """
+    skin = effective_surf_state(config, hf_row) == 'skin'
     if flux_source(nonphysical) == 'solve':
-        atmos_o.nonphysical_iters = 0
         if atmos_o.converged:
+            atmos_o.nonphysical_iters = 0
             atmos_o.fluxes_converged = {
                 key: float(atm_output[key]) for key in FLUX_KEYS if key in atm_output
             }
-            if 'T_surf' in atm_output:
+            if 'T_surf' in atm_output and skin:
                 offset = float(hf_row['T_magma']) - float(atm_output['T_surf'])
                 atmos_o.fluxes_converged['surface_offset'] = offset
         return
@@ -288,13 +296,13 @@ def carry_converged_fluxes(
     if atmos_o.nonphysical_iters >= ATMOS_NONPHYSICAL_MAX:
         UpdateStatusfile(dirs, 22)
         raise RuntimeError(
-            f'Atmosphere column cannot set the energy balance for '
-            f'{atmos_o.nonphysical_iters} consecutive solves ({nonphysical}).'
+            f'Atmosphere column cannot set the energy balance in '
+            f'{atmos_o.nonphysical_iters} solves since the last converged one ({nonphysical}).'
         )
 
     log.warning(
         'Atmosphere column cannot set the energy balance (%s); F_atm %.6g -> %.6g W m-2 '
-        'from the %s (%d consecutive)',
+        'from the %s (%d since the last converged solve)',
         nonphysical,
         float(atm_output['F_atm']),
         atmos_o.fluxes_converged['F_atm'],
@@ -303,10 +311,8 @@ def carry_converged_fluxes(
     )
     record = atmos_o.fluxes_converged
     atm_output.update({key: record[key] for key in FLUX_KEYS if key in record})
-    if 'surface_offset' in record:
-        atm_output['T_surf'] = float(hf_row['T_magma']) - record['surface_offset']
-    else:
-        atm_output['T_surf'] = float(hf_row['T_surf'])
+    T_surf = float(hf_row['T_magma']) - record.get('surface_offset', math.inf)
+    atm_output['T_surf'] = T_surf if skin and T_surf > 0.0 else float(hf_row['T_surf'])
 
 
 def realign_xuv_gravity(hf_row: dict, radius: float):
@@ -550,8 +556,9 @@ def run_atmosphere(
         atm_output,
         hf_row,
         hf_all,
+        config,
         dirs,
-        str(atm_output.pop('atm_nonphysical', '')),
+        atm_output.pop('atm_nonphysical', None) or '',
     )
 
     # Store variables common to `hf_row` and `atm_output`

@@ -108,6 +108,10 @@ def test_a_filled_steam_column_takes_the_last_converged_fluxes(
         assert hf_row[key] == pytest.approx(record[rec], rel=1e-12), key
     assert hf_row['atm_converged'] == -1.0
     assert atmos_o.nonphysical_iters == 1
+    # skin surface (input/minimal.toml): the recorded offset at this step's T_magma
+    assert hf_row['T_surf'] == pytest.approx(
+        hf_row['T_magma'] - record['surface_offset'], rel=1e-12
+    )
     assert all(math.isfinite(hf_row[k]) for k in ('F_atm', 'F_olr', 'F_sct', 'T_surf'))
 
     # control: the same temperatures with the mixing ratios the call started from

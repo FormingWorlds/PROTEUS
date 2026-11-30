@@ -372,42 +372,40 @@ converged solve of the run, zero on every converged row.
 ## Fluxes from a column that cannot set the energy balance
 
 What does the run do when the atmosphere returns fluxes that are not usable?
-The row then takes the fluxes of the last converged solve, and the run stops if
-this happens 3 times in a row.
+The row then takes the fluxes of the last converged solve, and the run stops at the
+third such column since that solve.
 
-Where SOCRATES, the radiative transfer code inside AGNI, returns a non-finite
-flux in a spectral band, AGNI stores 1 W m$^{-2}$ in its place (the fill value).
-For pure steam at 270 bar with the Proudspire 64-band file, every band fails: the
-outgoing longwave flux $F_\mathrm{olr}$ equals the band count, 64 W m$^{-2}$, and
-the net flux $F_\mathrm{atm}$ is $-130$ W m$^{-2}$. The interior would take this
-number as its cooling flux.
+AGNI returns a column: the atmosphere from the surface to the top, with its fluxes.
+It computes them with SOCRATES, a radiative transfer code, band by band across the
+spectrum. Where SOCRATES returns a non-finite flux in a band, AGNI stores 1 W m$^{-2}$
+there (the fill value). For example, for pure steam at 270 bar and the Proudspire
+file with 64 bands, every band fails: the outgoing longwave flux $F_\mathrm{olr}$ is
+64 W m$^{-2}$, and the net flux $F_\mathrm{atm}$ is $-130$ W m$^{-2}$.
 
-PROTEUS checks each column AGNI returns, converged or not. A column cannot set the
-energy balance where:
+PROTEUS checks each column, converged or not. A column cannot set the energy balance
+where:
 
-- $F_\mathrm{atm}$, $F_\mathrm{olr}$, the scattered flux $F_\mathrm{sct}$ or the
-  surface temperature $T_\mathrm{surf}$ is not finite;
+- $F_\mathrm{atm}$, $F_\mathrm{olr}$, the outgoing shortwave flux $F_\mathrm{sct}$ or
+  the surface temperature $T_\mathrm{surf}$ is not finite;
 - $T_\mathrm{surf}$ or $F_\mathrm{olr}$ is not positive;
-- a band at the top of the atmosphere holds the fill value, which PROTEUS reads from
-  AGNI.
+- a band at the top holds the fill value, which PROTEUS reads from AGNI.
 
 For such a column:
 
 - $F_\mathrm{atm}$, $F_\mathrm{olr}$, $F_\mathrm{sct}$ and the Bond albedo come from
   the last converged solve; after a resume, from the last row with
   `atm_converged` = +1;
-- $T_\mathrm{surf}$ keeps the difference $T_\mathrm{magma} - T_\mathrm{surf}$ of that
-  converged solve, applied to this step's magma temperature $T_\mathrm{magma}$, so
-  the surface stays continuous with the converged rows; under a fixed surface the
-  difference is 0 and the surface stays the input;
-- the row has `atm_converged` = -1;
-- the run stops with status 22 after 3 such columns in a row
-  (`ATMOS_NONPHYSICAL_MAX` in `atmos_clim/wrapper.py`), and at once when no converged
-  solve exists to take the fluxes from.
+- under a conductive skin, $T_\mathrm{surf}$ keeps the difference
+  $T_\mathrm{magma} - T_\mathrm{surf}$ of the last converged skin solve at this
+  step's magma temperature $T_\mathrm{magma}$; otherwise it stays the input;
+- the row has `atm_converged` = -1, so the levels of the previous section are held too;
+- the run stops with status 22 at the third such column since the last converged
+  solve (`ATMOS_NONPHYSICAL_MAX` in `atmos_clim/wrapper.py`), and at once when no
+  converged solve exists.
 
-A rejected column with finite, positive fluxes keeps its own fluxes. On every row
-with `atm_converged` = -1, the adaptive time step does not grow (it keeps the last
-step), and the energy-balance stop (`params.stop.radeqm`) does not end the run.
+A rejected column with finite, positive fluxes keeps its own fluxes. On a row with
+`atm_converged` = -1, the adaptive time step cannot grow (it can still shrink), and
+the energy-balance stop (`params.stop.radeqm`) does not end the run.
 
 **Where this is checked.** [Column that cannot set the energy balance](../Validation/atmos_clim/wrapper.md).
 

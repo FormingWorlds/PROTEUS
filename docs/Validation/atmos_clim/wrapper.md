@@ -2,9 +2,9 @@
 
 ## What this page checks
 
-This page checks what PROTEUS does with an atmosphere column whose fluxes cannot set the energy balance of the planet. AGNI, the atmosphere model, calls SOCRATES for the radiative transfer; where SOCRATES returns a flux that is not a number, AGNI stores 1 W m$^{-2}$ in its place (the fill value). The interior then cools by a flux that no radiation produced.
+This page checks what PROTEUS does when the atmosphere returns fluxes that cannot set the energy balance of the planet. The atmosphere model AGNI computes the fluxes of one column of atmosphere, from the surface to the top, with the radiative transfer code SOCRATES, band by band across the spectrum. Where SOCRATES returns a flux that is not a number, AGNI stores 1 W m$^{-2}$ in its place (the fill value). Without a check, the interior then cools by a flux that no radiation produced.
 
-Validation means that a test runs the code on a case with a known right answer and checks the result. If this part of the code is wrong, the interior takes a filled or non-finite flux as its cooling flux. The second case shows what that does to a coupled run. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
+Validation means that we run the code on a case where we know the right answer and check that the code gives it. Case 1 is a test in the test suite: it gives the real AGNI a failed steam column and checks the fluxes of the row. Case 2 is a coupled run, not a test, that shows the effect on the planet. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
 The mechanism is explained in [The coupling loop](../../Explanations/coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance).
 
@@ -15,7 +15,7 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 
 **Why this check exists.** At pure steam and 270 bar, an AGNI solve with the Proudspire 64-band file fails in every attempt, and every band at the top of the atmosphere holds the fill value. A check that misses the fill value, or a row that keeps the fluxes of this column, gives the interior a cooling flux of $-130$ W m$^{-2}$.
 
-**What it tests.** The test runs `run_atmosphere` with the real AGNI, SOCRATES and the Proudspire 64 file. A full solve at this state takes from 2 to over 30 minutes, so the test sets the temperatures and mixing ratios that a failed solve left and runs 1 radiative-transfer call in place of the solver iteration. It asserts that all 64 longwave bands at the top hold the fill value, read from AGNI. It asserts that the row then holds $F_\mathrm{atm}$, $F_\mathrm{olr}$, $F_\mathrm{sct}$ and the Bond albedo of the last converged solve, and the flag `atm_converged` = -1. A control column with the same temperatures and the mixing ratios the call started from must have no band at the fill value.
+**What it tests.** The test runs `run_atmosphere` with the real AGNI, SOCRATES and the Proudspire 64 file. A full solve at this state takes from 2 to over 30 minutes, so the test sets the temperatures and mixing ratios that a failed solve left and runs 1 radiative-transfer call in place of the solver iteration. It asserts that all 64 longwave bands at the top hold the fill value, read from AGNI. It asserts that the row then holds $F_\mathrm{atm}$, $F_\mathrm{olr}$, the outgoing shortwave flux $F_\mathrm{sct}$ and the Bond albedo of the last converged solve, and the flag `atm_converged` = -1. A control column with the same temperatures and the mixing ratios the call started from must have no band at the fill value.
 
 **How we know the right answer.** The fill value is a constant of AGNI, and the carried fluxes are the recorded values of the last converged solve, so both are known exactly.
 
@@ -36,7 +36,7 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 
 **Why this check exists.** The first case checks one call. This case checks that the interior of a coupled run keeps cooling when the atmosphere returns filled columns.
 
-**What it tests.** The run uses `input/minimal.toml` with the Proudspire 64 file, the real AGNI and the real Aragog interior. At rows 8, 9, 14, 15 and 16 the output of the real AGNI solve is replaced by the filled steam column: $F_\mathrm{atm} = -130$ W m$^{-2}$ and $F_\mathrm{olr}$ = 64 W m$^{-2}$. Without the check, these rows keep $F_\mathrm{atm} = -130$ W m$^{-2}$. With the check, the rows take the flux of the last converged solve, and the run stops with status 22 at row 16, the third such column in a row.
+**What it tests.** The run uses `input/minimal.toml` with the Proudspire 64 file, the real AGNI and the real Aragog interior. At rows 8, 9, 14, 15 and 16 the output of the real AGNI solve is replaced by the filled steam column: $F_\mathrm{atm} = -130$ W m$^{-2}$ and $F_\mathrm{olr}$ = 64 W m$^{-2}$. Without the check, these rows keep $F_\mathrm{atm} = -130$ W m$^{-2}$. With the check, the rows take the flux of the last converged solve, and the run stops with status 22 at row 16, the third such column since the last converged solve (row 13).
 
 **How we know the right answer.** Rows 0 to 7 are equal in both runs. A planet that loses heat at the rate of the last converged solve keeps cooling, and its magma temperature $T_\mathrm{magma}$ keeps falling.
 
@@ -52,5 +52,5 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 ??? info "Test details"
     - Reference: rows 0 to 7 of both runs, equal; the recorded converged flux on the carried rows.
     - Tolerance: none (run evidence).
-    - Test id: none; the run replaces the AGNI output at the listed rows after the real solve.
+    - Test id: none. A run script replaces the AGNI output at the listed rows after the real solve; it is not kept in the repository.
     - Command: `proteus start -c input/minimal.toml` with `atmos_clim.spectral_group = "Proudspire"` and `atmos_clim.spectral_bands = "64"`, and the AGNI output replaced at rows 8, 9, 14, 15 and 16.
