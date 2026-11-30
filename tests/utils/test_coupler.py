@@ -7339,19 +7339,52 @@ def test_a_delete_fault_leaves_a_state_a_second_resume_completes(tmp_path, monke
         assert _files(data) == end, f'fault at delete {k} of {deletes}'
 
 
-def test_the_check_child_runs_without_hdf5_file_locking(tmp_path, _snapshot_check_in_process):
-    """The check child gets the environment of the run with HDF5 file locking off, so a complete
-    file that another process holds open is read, not refused as unreadable."""
+def test_the_check_child_runs_without_hdf5_file_locking(
+    tmp_path, monkeypatch, _snapshot_check_in_process
+):
+    """The check child gets the environment of the run with HDF5 file locking off, also when the
+    run sets locking on, so a complete file that another process holds open is read, not refused
+    as unreadable."""
+    monkeypatch.setenv('HDF5_USE_FILE_LOCKING', 'TRUE')
+    monkeypatch.setenv('PROTEUS_TEST_MARKER', 'kept')
     assert _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc'))) is True
     assert _snapshot_check_in_process.env == {**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'}
+    assert _snapshot_check_in_process.env['PROTEUS_TEST_MARKER'] == 'kept'
 
 
-def test_a_snapshot_that_vanishes_before_its_check_stops_the_resume(tmp_path, monkeypatch):
-    """A file that exists at the existence test and is gone at its stat (removed meanwhile) gives
-    no answer: the check raises SnapshotCheckError, which stops the resume with files in place."""
-    gone = str(tmp_path / '30_atm.nc')
+@pytest.mark.parametrize(
+    'exc',
+    [FileNotFoundError(errno.ENOENT, 'gone'), OSError(errno.ESTALE, 'stale file handle')],
+    ids=['vanished', 'stale_mount'],
+)
+def test_a_snapshot_whose_stat_fails_gives_no_answer(tmp_path, monkeypatch, exc):
+    """A file that passes the existence test but whose stat fails (removed meanwhile, a stale
+    network mount) gives no answer: the check raises SnapshotCheckError naming the file."""
+    path = str(tmp_path / '30_atm.nc')
     monkeypatch.setattr(coupler_mod.os.path, 'isfile', lambda p: True)
-    with pytest.raises((coupler_mod.SnapshotCheckError, FileNotFoundError)) as err:
-        _netcdf_readable(gone)
-    assert isinstance(err.value, coupler_mod.SnapshotCheckError)
-    assert gone in str(err.value)
+    monkeypatch.setattr(coupler_mod.os, 'stat', MagicMock(side_effect=exc))
+    try:
+        _netcdf_readable(path)
+    except coupler_mod.SnapshotCheckError as err:
+        assert path in str(err)
+    except OSError as err:
+        pytest.fail(f'the stat failure left the check as a raw OSError: {err!r}')
+    else:
+        pytest.fail('the check answered for a file it could not stat')
+
+
+def test_a_snapshot_the_run_cannot_open_after_the_check_gives_no_answer(tmp_path, monkeypatch):
+    """A file the check child reads but this process cannot open (another process holds an HDF5
+    lock on it) gives no answer when its recorded time is read, instead of counting as a file
+    that records no time and so belongs to any row."""
+    path = str(tmp_path / '100_int.nc')
+    monkeypatch.setattr(coupler_mod, '_netcdf_readable', lambda p: True)
+    monkeypatch.setattr(
+        'netCDF4.Dataset', MagicMock(side_effect=OSError(-101, 'NetCDF: HDF error'))
+    )
+    try:
+        recorded = _snapshot_time(path)
+    except coupler_mod.SnapshotCheckError as err:
+        assert path in str(err)
+    else:
+        pytest.fail(f'the failed open read as a recorded time of {recorded!r}')

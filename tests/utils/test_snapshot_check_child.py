@@ -318,17 +318,30 @@ def test_known_limit_a_zeroed_tail_that_holds_the_recorded_time(tmp_path, rows, 
     assert (data / f'{last}_atm.nc').exists() is (not dropped)
 
 
+_HOLD = "import sys, time\nfrom netCDF4 import Dataset\nds = Dataset(sys.argv[1], 'a')\nprint('held', flush=True)\ntime.sleep(60)\n"
+
+
+def _hold(path):
+    """Start a process that holds ``path`` open for writing with HDF5 file locking on."""
+    env = {**os.environ, 'HDF5_USE_FILE_LOCKING': 'TRUE'}
+    holder = subprocess.Popen(
+        [sys.executable, '-c', _HOLD, path], stdout=subprocess.PIPE, text=True, env=env
+    )
+    assert holder.stdout.readline().strip() == 'held'
+    return holder
+
+
 def test_a_snapshot_held_open_by_another_process_is_readable(tmp_path):
     """A complete netCDF4 file that another process holds open for writing (an HDF5 file lock)
-    reads as readable through the real check child, and a cut file next to it as unreadable."""
+    reads as readable through the real check child, and a cut file next to it as unreadable. A
+    child with locking on refuses the held file, so the lock does conflict here."""
     path = _write_valid_nc(str(tmp_path / '20_atm.nc'))
     cut = _write_corrupt_nc(str(tmp_path / '30_atm.nc'))
-    script = "import sys, time\nfrom netCDF4 import Dataset\nds = Dataset(sys.argv[1], 'a')\nprint('held', flush=True)\ntime.sleep(60)\n"
-    holder = subprocess.Popen(
-        [sys.executable, '-c', script, path], stdout=subprocess.PIPE, text=True
-    )
+    holder = _hold(path)
     try:
-        assert holder.stdout.readline().strip() == 'held'
+        locked = {**os.environ, 'HDF5_USE_FILE_LOCKING': 'TRUE'}
+        cmd = [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE, path]
+        assert subprocess.run(cmd, capture_output=True, env=locked).returncode == 3
         assert _netcdf_readable(path) is True
         assert _netcdf_readable(cut) is False
     finally:
@@ -336,15 +349,37 @@ def test_a_snapshot_held_open_by_another_process_is_readable(tmp_path):
         holder.wait()
 
 
+def test_a_resume_stops_on_a_snapshot_held_open_by_another_process(tmp_path):
+    """Row 100 has only an interior file that records time 37 (another step's), and another
+    process holds it open for writing. The resume stops with every file in place instead of
+    taking the held file as a file that records no time and deleting it."""
+    from netCDF4 import Dataset
+
+    data = _snapshot_dir(tmp_path, (50,))
+    held = data / '100p000_int.nc'
+    with Dataset(str(held), 'w', format='NETCDF4') as ds:
+        ds.createVariable('time', 'f8', ())
+        ds.variables['time'].assignValue(37.0)
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    holder = _hold(str(held))
+    try:
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='100p000_int.nc'):
+            select_resumable_snapshot(str(tmp_path), _hf_times([50, 100]))
+    finally:
+        holder.kill()
+        holder.wait()
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
 @pytest.mark.parametrize(
-    ('byte', 'value', 'error'),
+    ('byte', 'error'),
     [
-        (8, 0xFF, r'\[Errno 22\] Invalid argument'),
-        (17, 0xFF, r'\[Errno 7\] Argument list too long'),
+        (8, r'\[Errno 22\] Invalid argument'),
+        (17, r'\[Errno 7\] Argument list too long'),
     ],
     ids=['errno_22', 'errno_7'],
 )
-def test_a_damaged_netcdf3_header_gives_no_answer(tmp_path, byte, value, error):
+def test_a_damaged_netcdf3_header_gives_no_answer(tmp_path, byte, error):
     """A netCDF3 classic file with one damaged header byte makes netCDF4 raise an OSError with a
     positive errno, so the real check gives no answer; the intact file reads as readable."""
     from netCDF4 import Dataset
@@ -355,7 +390,7 @@ def test_a_damaged_netcdf3_header_gives_no_answer(tmp_path, byte, value, error):
         ds.createVariable('tmp', 'f8', ('level',))[:] = np.linspace(1.0, 2.0, 50)
     whole = intact.read_bytes()
     damaged = tmp_path / 'damaged.nc'
-    damaged.write_bytes(whole[:byte] + bytes([value]) + whole[byte + 1 :])
+    damaged.write_bytes(whole[:byte] + b'\xff' + whole[byte + 1 :])
     assert _netcdf_readable(str(intact)) is True
     with pytest.raises(
         coupler_mod.SnapshotCheckError, match='exited with 1: OSError: ' + error
