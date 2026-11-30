@@ -176,6 +176,7 @@ import proteus
 from juliacall import Main
 
 Main.seval('const KEEP = Ref{Any}(finalizer(_ -> write(ENV["MARK"], "ran"), Ref(1)))')
+Main.seval('Base.atexit(() -> write(ENV["HOOK"], "ran"))')
 """
 
 
@@ -191,6 +192,7 @@ def test_more_than_one_julia_thread_ends_julia_with_its_atexit_hooks_only(
     env = _env('PYTHON_JULIACALL_THREADS') | {
         'PYTHON_JULIACALL_THREADS': threads,
         'MARK': str(mark),
+        'HOOK': str(tmp_path / 'hook'),
     }
     res = subprocess.run(
         [sys.executable, '-c', _FINALIZER_RUN],
@@ -200,6 +202,7 @@ def test_more_than_one_julia_thread_ends_julia_with_its_atexit_hooks_only(
         timeout=100,
     )
     assert res.returncode == 0, res.stderr[-2000:]
+    assert (tmp_path / 'hook').exists()
     assert mark.exists() is finalizer_runs
 
 

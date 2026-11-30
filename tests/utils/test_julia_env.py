@@ -425,6 +425,7 @@ def test_system_configuration_logs_the_thread_and_exit_notes(note, exit_note):
 def _exit_swap(monkeypatch, threads, found):
     """Run `exit_with_julia_atexit_hooks_only` with a set thread count and search result."""
     monkeypatch.setattr(je, 'JULIA_EXIT_NOTE', '')
+    monkeypatch.setattr(je, '_exit_replaced', False, raising=False)
     monkeypatch.setattr(je, '_julia_thread_count', lambda: threads)
     search = MagicMock(return_value=found)
     monkeypatch.setattr(je, '_juliacall_exit_functions', search)
@@ -473,6 +474,20 @@ def test_an_exit_function_not_found_once_keeps_juliacall_and_warns(monkeypatch, 
     assert je.JULIA_EXIT_NOTE == 'Julia exit        juliacall jl_atexit_hook (Julia threads: 3)'
 
 
+def test_a_second_call_keeps_the_replacement_without_a_warning(monkeypatch, recwarn):
+    """A second call, as in a reload of proteus, finds no exit function of juliacall since the
+    first call removed it; it registers nothing, keeps the note and gives no warning."""
+    done, *_ = _exit_swap(monkeypatch, 3, [MagicMock()])
+    note = je.JULIA_EXIT_NOTE
+    monkeypatch.setattr(je, '_juliacall_exit_functions', MagicMock(return_value=[]))
+    with patch.object(je.atexit, 'register') as register:
+        again = je.exit_with_julia_atexit_hooks_only()
+    assert done is True and again is True
+    register.assert_not_called()
+    assert je.JULIA_EXIT_NOTE == note
+    assert not [w for w in recwarn if w.category is RuntimeWarning]
+
+
 def test_the_search_finds_only_the_exit_function_of_juliacall(monkeypatch):
     """The search takes a function by its module and qualified name, and no other object;
     an object whose attribute access would call Julia is never asked for its name."""
@@ -485,13 +500,17 @@ def test_the_search_finds_only_the_exit_function_of_juliacall(monkeypatch):
 
     at_jl_exit.__module__, at_jl_exit.__qualname__ = 'juliacall', 'init.<locals>.at_jl_exit'
     other.__module__, other.__qualname__ = 'juliacall', 'init.<locals>.other'
+    elsewhere = lambda: None  # noqa: E731
+    elsewhere.__module__, elsewhere.__qualname__ = 'other', 'init.<locals>.at_jl_exit'
 
     class Proxy:
         def __getattribute__(self, name):
             raise AssertionError(f'asked for {name}')
 
     proxy = Proxy()
-    monkeypatch.setattr(je.gc, 'get_objects', lambda: [other, proxy, at_jl_exit, len])
+    monkeypatch.setattr(
+        je.gc, 'get_objects', lambda: [other, elsewhere, proxy, at_jl_exit, len]
+    )
     assert je._juliacall_exit_functions() == [at_jl_exit]
 
 
