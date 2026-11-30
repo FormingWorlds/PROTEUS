@@ -22,15 +22,17 @@ class _JuliaError(Exception):
 
 PHOENIX_ERROR = 'PHOENIX file not found: LTE_T05800_logg4.50 (offline mode).'
 ERRORS = [
-    FileNotFoundError(PHOENIX_ERROR),
-    ImportError(PHOENIX_ERROR),
-    RuntimeError(PHOENIX_ERROR),
-    ValueError(PHOENIX_ERROR),
-    _JuliaError(PHOENIX_ERROR),
+    cls(PHOENIX_ERROR)
+    for cls in (FileNotFoundError, ImportError, RuntimeError, ValueError, _JuliaError)
 ]
 TESTS = [
-    (std_config.test_integration_std_config_multi_timestep, (3, 1e4)),
-    (std_config.test_integration_std_config_extended_run, (5, 1e5)),
+    pytest.param(std_config.test_integration_std_config_multi_timestep, (3, 1e4), id='multi'),
+    pytest.param(std_config.test_integration_std_config_extended_run, (5, 1e5), id='extended'),
+]
+NOT_NIGHTLY = [
+    pytest.param(None, id='unset'),
+    pytest.param('0', id='zero'),
+    pytest.param('', id='empty'),
 ]
 
 
@@ -60,9 +62,9 @@ def test_setup_error_fails_in_nightly(monkeypatch, test_fn, expected, error):
 
 
 @pytest.mark.parametrize('error', ERRORS, ids=lambda e: type(e).__name__)
-@pytest.mark.parametrize('nightly', [None, '0', ''])
-@pytest.mark.parametrize(('test_fn', 'expected'), TESTS)
-def test_setup_error_skips_outside_nightly(monkeypatch, test_fn, expected, nightly, error):
+@pytest.mark.parametrize('nightly', NOT_NIGHTLY)
+@pytest.mark.parametrize('test_fn', [p.values[0] for p in TESTS], ids=['multi', 'extended'])
+def test_setup_error_skips_outside_nightly(monkeypatch, test_fn, nightly, error):
     """Without PROTEUS_CI_NIGHTLY=1 the same error skips and names the cause."""
     _set_nightly(monkeypatch, nightly)
     with pytest.raises(pytest.skip.Exception, match='PHOENIX file not found') as info:
@@ -80,4 +82,15 @@ def test_successful_run_is_returned(monkeypatch, nightly):
     except pytest.skip.Exception as exc:
         pytest.fail(f'a run that starts was skipped: {exc}')
     assert runner is run.return_value
+    run.assert_called_once_with(config_path='input/all_options.toml', num_timesteps=3)
+
+
+@pytest.mark.parametrize('nightly', [None, '1'])
+def test_interrupt_is_never_skipped(monkeypatch, nightly):
+    """A KeyboardInterrupt from the run propagates in and outside the nightly."""
+    _set_nightly(monkeypatch, nightly)
+    run = Mock(side_effect=KeyboardInterrupt)
+    with pytest.raises((KeyboardInterrupt, pytest.skip.Exception)) as info:
+        std_config._run_std_config(run, num_timesteps=3)
+    assert info.type is KeyboardInterrupt
     run.assert_called_once_with(config_path='input/all_options.toml', num_timesteps=3)
