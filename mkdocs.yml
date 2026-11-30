@@ -76,6 +76,7 @@ nav:
       - Atmosphere climate:
           - Transparent black-body limit (agni.py): Validation/atmos_clim/agni.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
+          - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Interior energetics:
           - Mantle adiabat and melt fraction (adiabat.py): Validation/interior_energetics/adiabat.md
           - Boundary backend on a mantle adiabat (boundary.py): Validation/interior_energetics/boundary.md

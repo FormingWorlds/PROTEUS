@@ -409,6 +409,8 @@ A rejected column with finite, positive fluxes keeps its own fluxes. On every ro
 with `atm_converged` = -1, the adaptive time step does not grow (it keeps the last
 step), and the energy-balance stop (`params.stop.radeqm`) does not end the run.
 
+**Where this is checked.** [Column that cannot set the energy balance](../Validation/atmos_clim/wrapper.md).
+
 ## The XUV level is limited to the Hill radius
 
 Independently of convergence, the XUV level itself is bounded: gas beyond the
