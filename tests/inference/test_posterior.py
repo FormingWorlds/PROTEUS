@@ -84,7 +84,9 @@ def test_importance_resample_refines_the_proposal_for_a_narrow_posterior(small_r
     assert ess > 2000
     assert len(torch.unique(U, dim=0)) > 1000  # distinct samples, not one point repeated
     np.testing.assert_allclose(U.mean(dim=0).numpy(), mu, atol=0.0005)
-    np.testing.assert_allclose(U.std(dim=0).numpy(), sd, rtol=0.1)
+    # Over seeds 1 to 10 the sd error stays within 3.3 %; without the -ln q of the refined
+    # proposal it is 5 to 7 % too small (here -6.6 and -4.9 %), outside this tolerance
+    np.testing.assert_allclose(U.std(dim=0).numpy(), sd, rtol=0.035)
 
 
 def test_importance_resample_keeps_both_of_two_narrow_modes(small_rounds):
@@ -280,6 +282,33 @@ def test_write_posterior_writes_the_samples(tmp_path, monkeypatch, no_hyperfit):
     # objective centred at unit (0.3, 0.7): core_frac 0.42, fO2 1.6
     assert disk['interior_struct.core_frac'].median() == pytest.approx(0.42, abs=0.03)
     assert disk['outgas.fO2_shift_IW'].median() == pytest.approx(1.6, abs=0.5)
+
+
+def test_write_posterior_warns_when_the_effective_sample_size_is_below_the_samples(
+    tmp_path, monkeypatch, no_hyperfit, caplog
+):
+    """With 200 proposal draws and no refinement the ESS is at most 200, below the 300 samples
+    asked for: write_posterior warns, and still writes 300 samples, which then repeat."""
+    monkeypatch.setattr(post, 'N_PROPOSAL', 200)
+    monkeypatch.setattr(post, 'ADAPT_ROUNDS', 0)
+    X, Y = _study_data(n=60)
+    config = {
+        'posterior_samples': 300,
+        'parameters': {
+            'interior_struct.core_frac': [0.3, 0.7],
+            'outgas.fO2_shift_IW': [-4.0, 4.0],
+        },
+        'kernel': 'MAT3/2',
+        'seed': 5,
+    }
+    with caplog.at_level('WARNING', logger=post.log.name):
+        out = post.write_posterior(config, {'X': X, 'Y': Y}, str(tmp_path))
+
+    warned = [r for r in caplog.records if 'below the 300 samples' in r.getMessage()]
+    assert len(warned) == 1 and warned[0].levelname == 'WARNING'
+    assert len(pd.read_csv(tmp_path / 'posterior.csv')) == 300
+    # Resampling 300 times from at most 200 distinct draws must repeat some
+    assert len(out.drop_duplicates()) <= 200
 
 
 # ---------------------------------------------------------------------------

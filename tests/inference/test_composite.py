@@ -122,6 +122,7 @@ def test_surrogate_fits_each_observable_to_its_own_usable_runs(monkeypatch):
 def test_surrogate_refuses_too_few_usable_runs(monkeypatch):
     """With fewer usable runs than d + 1 for one observable the fit raises, as fit_gp does."""
     monkeypatch.setattr(comp, 'fit_gpytorch_mll', lambda *a, **kw: None)
+    torch.manual_seed(0)
     U = torch.rand(6, 2, dtype=torch.double)
     S = _rows(U.numpy())
     S[2:, 1] = float('nan')

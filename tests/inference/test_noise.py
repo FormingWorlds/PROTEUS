@@ -41,8 +41,14 @@ def test_noise_has_sigma_and_correlation_in_the_compared_space(monkeypatch):
     as linear noise would give, and their log10 values carry the configured correlations."""
     # One whitener for all draws: its Cholesky factor is the same, and slow to rebuild
     w = noise_mod.CorrelationWhitener(list(OBS), CORR)
-    monkeypatch.setattr(noise_mod, 'CorrelationWhitener', lambda keys, corr: w)
+    built = []
+    monkeypatch.setattr(
+        noise_mod, 'CorrelationWhitener', lambda keys, corr: built.append((keys, corr)) or w
+    )
     D = _draws(4000)
+    # The stand-in ignores its arguments, so check noisy_observables passes them in OBS order
+    assert all(keys == list(OBS) and corr is CORR for keys, corr in built)
+    assert len(built) == 4000
     L = np.log10(D[:, 1:])
     assert D[:, 0].mean() == pytest.approx(OBS['R_obs'], rel=4 * 0.05 / math.sqrt(len(D)))
     assert D[:, 0].std() == pytest.approx(SIGMA['R_obs'], rel=0.07)
@@ -107,8 +113,10 @@ def test_apply_noise_keeps_the_truth_and_repeats_with_the_seed():
         ({'noise': 'yes'}, 'true or false'),
         ({'noise': True, 'sigma': None}, 'needs'),
         ({'noise': True, 'noise_seed': 1.5}, 'integer'),
+        # bool is an int subclass, so an isinstance(int) check alone would take true as 1
+        ({'noise': True, 'noise_seed': True}, 'integer'),
     ],
-    ids=['not-bool', 'no-sigma', 'fractional-seed'],
+    ids=['not-bool', 'no-sigma', 'fractional-seed', 'bool-seed'],
 )
 def test_apply_noise_refuses_bad_settings_without_changing_the_config(kw, match):
     """Each bad setting raises before the observables change."""

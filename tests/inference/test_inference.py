@@ -548,8 +548,12 @@ def test_run_inference_copies_the_config_as_given(monkeypatch, tmp_path):
     assert copied['observables'] == {'P_surf': 50.0, 'T_surf': 1500.0}
     assert 'observables_true' not in copied and 'loss' not in copied
     # The study itself: sigma converted from dex, observables drawn with noise
-    assert seen['sigma']['P_surf'] != pytest.approx(0.1)
+    # 0.1 dex is sigma = 0.1 ln(10) P at the noisy P, so the dex error survives the draw
+    P = seen['observables']['P_surf']
+    assert seen['sigma']['P_surf'] == pytest.approx(0.1 * math.log(10) * P, rel=1e-12)
     assert seen['observables'] != copied['observables']
+    # Not the sigma at the noise-free P of 50 bar, which an unrescaled sigma would keep
+    assert abs(P - 50.0) > 1e-6 * 50.0
 
 
 @pytest.mark.parametrize(

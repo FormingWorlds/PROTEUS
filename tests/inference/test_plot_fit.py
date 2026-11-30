@@ -422,6 +422,35 @@ def test_reflected_kde_keeps_uniform_mass_inside_the_cube():
     assert np.trapezoid(dens, g[:, 0]) == pytest.approx(1.0, abs=0.02)
 
 
+def test_reflected_kde_keeps_uniform_mass_in_a_corner_of_the_square():
+    """Uniform samples in the unit square give density about 1 at the corner (0, 0), the edge
+    midpoint (0.5, 0) and the centre. At the corner the unreflected kernel and each single-axis
+    reflection hold a quarter of the mass, so leaving out the corner term gives about 0.75.
+    """
+    import itertools
+
+    from scipy.stats import gaussian_kde
+
+    rng = np.random.default_rng(0)
+    U = rng.random((4000, 2))
+    pts = np.array([[0.0, 0.0], [0.5, 0.0], [0.5, 0.5]])
+    dens = plot_fit_mod._reflected_kde(U, pts)
+    np.testing.assert_allclose(dens, 1.0, atol=0.12)
+
+    # The plausible wrong version: reflections in one axis at a time, no corner terms
+    kde = gaussian_kde(U.T)
+    maps = (lambda x: x, lambda x: -x, lambda x: 2 - x)
+    no_corner = sum(
+        kde(np.column_stack([f(pts[:, i]) for i, f in enumerate(fs)]).T)
+        for fs in itertools.product(maps, repeat=2)
+        if sum(f is not maps[0] for f in fs) <= 1
+    )
+    assert no_corner[0] == pytest.approx(0.75, abs=0.1)
+    assert dens[0] - no_corner[0] > 0.15
+    # Away from the corners both agree, so the difference is the corner term alone
+    assert no_corner[2] == pytest.approx(dens[2], rel=1e-6)
+
+
 def test_mass_levels_enclose_the_requested_probability():
     """On a gridded 2-D standard normal, the region above each level holds 95 and 68%
     of the mass; the 68% region is the 1.515-sigma circle, not the 1-sigma one (39%).
