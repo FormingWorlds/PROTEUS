@@ -1378,12 +1378,18 @@ class Interior_t:
             log.warning('Could not parse stale-structure flag file; assuming fresh')
             self.structure_stale = False
 
-    def update_rheology(self, visc: bool = False, config: Config | None = None):
-        """Update the elastic moduli, bulk viscosity and permeability from the layer state."""
+    def update_rheology(
+        self, visc: bool = False, config: Config | None = None, dirs: dict | None = None
+    ):
+        """Update the elastic moduli, bulk viscosity and permeability from the layer state.
+
+        ``dirs`` (the run directories) lets the rheology write the error status before it
+        raises.
+        """
         from proteus.interior_energetics import rheology_prf
 
         if visc:
-            rheology_prf.update_viscosity_kervazo(self)
+            rheology_prf.update_viscosity_kervazo(self, dirs)
         if config is None:
             return
 
@@ -1397,9 +1403,9 @@ class Interior_t:
         # elastic moduli profiles; the config validator rejects any other value
         prf = config.interior_energetics.rheology_elastic_prf
         if prf == 'nur':
-            rheology_prf.update_rheology_nur(self, config)
+            rheology_prf.update_rheology_nur(self, config, dirs)
         elif prf == 'kervazo':
-            rheology_prf.update_rheology_kervazo(self)
+            rheology_prf.update_rheology_kervazo(self, dirs)
 
 
 def get_C_planet(hf_row: dict, config: Config, interior_o: Interior_t):

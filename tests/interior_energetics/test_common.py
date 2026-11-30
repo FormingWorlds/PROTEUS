@@ -620,10 +620,12 @@ def test_update_rheology_dispatches_on_elastic_profile(monkeypatch):
 
     calls = []
     monkeypatch.setattr(
-        rheology_prf, 'update_rheology_nur', lambda io, cfg: calls.append(('nur', cfg))
+        rheology_prf, 'update_rheology_nur', lambda io, cfg, dirs: calls.append(('nur', cfg))
     )
     monkeypatch.setattr(
-        rheology_prf, 'update_rheology_kervazo', lambda io: calls.append(('kervazo', None))
+        rheology_prf,
+        'update_rheology_kervazo',
+        lambda io, dirs: calls.append(('kervazo', None)),
     )
     interior = Interior_t(4)
     interior.phi = np.array([0.05, 0.5, 0.95])
