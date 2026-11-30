@@ -517,6 +517,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     else:
         hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
     hf_row['O_res'] = 0.0
+    hf_row['outgas_called'] = 1.0
 
     # The chemistry partitions a whole-planet inventory and rewrites every
     # `_kg_solid` column (0.0 in CALLIOPE and atmodeller; atmodeller writes its

@@ -22,6 +22,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from proteus.utils import julia_env
 from proteus.utils.constants import (
     condensate_density,
     element_list,
@@ -427,6 +428,8 @@ def print_system_configuration(dirs: dict):
     log.info('Current time      ' + _get_current_time())
     log.info('Python version    ' + sys.version.split(' ')[0])
     log.info('Julia version     ' + _get_julia_version())
+    if julia_env.JULIA_THREADS_NOTE:
+        log.info(julia_env.JULIA_THREADS_NOTE)
     log.info('System hostname   ' + str(os.uname()[1]))
     log.info('System username   ' + str(username))
     log.info('Platform type     ' + str(platform.system()))
@@ -995,6 +998,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_dissolved_target',
         'M_volatile_change',
         'n_impacts_applied',
+        # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
+        'outgas_called',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
         'star_inst_time',
         'star_spec_age',
@@ -1227,8 +1232,9 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # IW offset the chemistry equilibrated to (against each backend's own buffer)
-        # and its O residual; rock-vapour columns come from LavAtmos, 0 when off.
+        # IW offset and O residual of the chemistry: input and 0 under user_constant, solved
+        # under from_O_budget; Hirschmann (2021) IW. Rock-vapour columns: LavAtmos, IW of
+        # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
         'fO2_shift_IW_derived',  # equilibrated IW-buffer offset [log10 bar]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
@@ -1327,7 +1333,10 @@ def GetHelpfileKeys():
     for e in vol_element_list:
         keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
 
-    # Melt inventory held under a closed crust (outgas.lid_seal), and its leak
+    # Outgassing call of the step
+    keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
+
+    # Lid seal: melt inventory held under a closed crust, and its leak
     keys.append('seal_active')       # whether the lid seal holds the melt inventory [1]
     keys.append('seal_path')         # crust a closed seal reads: 0 open, 1 mesh crust, 2 sub-grid lid [1]
     keys.append('seal_t_close')      # time the seal last closed [yr]

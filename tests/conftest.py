@@ -78,12 +78,27 @@ def _restore_fwl_logger():
 
 
 @pytest.fixture(autouse=True)
-def _restore_sigterm_handler():
+def _restore_sigterm_handler(monkeypatch):
     """`proteus start` and the inference `serve` install a SIGTERM handler; put the
-    earlier one back after each test."""
-    before = signal.getsignal(signal.SIGTERM)
+    earlier one back after each test, and forget a stop that the handler recorded."""
+    from proteus.utils import julia_env
+
+    monkeypatch.setattr(julia_env, 'STOP_SIGNAL', None)
+    monkeypatch.setattr(julia_env, '_status_output', None)
+    monkeypatch.setattr(julia_env, '_writing', False)
+    before = signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)
     yield
-    signal.signal(signal.SIGTERM, before)
+    signal.signal(signal.SIGTERM, before[0])
+    signal.signal(signal.SIGINT, before[1])
+
+
+@pytest.fixture
+def signals_unblocked():
+    """Unblock SIGTERM and SIGINT in this thread for a test that sends them with
+    `signal.raise_signal`; Julia blocks both when it handles the signals."""
+    mask = signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGTERM, signal.SIGINT})
+    yield
+    signal.pthread_sigmask(signal.SIG_SETMASK, mask)
 
 
 @pytest.fixture(autouse=True)

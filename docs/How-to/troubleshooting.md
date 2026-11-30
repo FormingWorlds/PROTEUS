@@ -28,6 +28,8 @@ step-by-step guide or the advice below,
 | Slow Zenodo downloads | [Data downloads](#data-download-errors-or-slow-zenodo-downloads) |
 | `libudev.so.1` not found | [libudev](#libudevso1-not-found) |
 | `OpenSSL_jll` / Julia error | [Julia compatibility](#julia-compatibility-error) |
+| Exit code 138 (macOS) after a run has finished, or `Julia threads     1` in the log | [Julia threads and signals](#julia-threads-and-signals) |
+| A run on SLURM keeps status 1 after `scancel` or the time limit | [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals) |
 | `PythonCall ... is required but does not seem to be installed` / `failed to find source of parent package` | [Julia depot with no packages](#julia-depot-with-no-packages) |
 | `could not load library ".../.juliaup/bin/../lib/julia/sys.so"`, or pytest exits with code 1 and prints nothing | [Julia system image not found](#julia-system-image-not-found) |
 | PETSc fails on Apple Silicon | [PETSc Apple Silicon](#petsc-compilation-fails-on-apple-silicon) |
@@ -67,7 +69,30 @@ PROTEUS then logs `Aragog CMB closure check failed (CMBClosureError) #n/3` with 
 What to check, by the message of Aragog:
 
 - `node slope (dT/dS)_P = ...`: the CMB node is in a part of the P-S tables where the temperature does not rise with entropy, or the slope there is not a number. Compare the temperature or entropy in the message with the range of the tables at the CMB pressure.
-- `ledger miss ... is above 10x the solver bound`: the core heat and the CMB heat of the call disagree. The bound adds the error that the solver tolerance allows at the CMB node, the error of the tabulated slope there and the error of the time integral of the CMB heat. Aragog takes it as a worst case, so a miss above 10 times the bound points to the closure at the CMB, not to the tolerance.
+- `ledger miss ... is above 10x the solver bound`: in this call, the change of the core heat and the heat that crossed the CMB differ (the miss) by more than 10 times the bound of the check (the solver bound of the message). The bound is the sum of 3 errors:
+    - the error that the solver tolerance allows at the CMB node,
+    - the error of the tabulated slope there,
+    - the error of the time integral of the CMB heat.
+
+    The first error is the error that the CVODE local error test allows in each step of the call, summed over the steps. The bound is a worst case for these 3 errors only. It does not include the error that builds up in the solve from one step to the next. With `"energy_balance"` and the bottom of the mantle in the mush (the partly molten layer), that error can take the miss above 10 times the bound: see [A run that stops in the mush with energy_balance](#a-run-that-stops-in-the-mush-with-energy-balance). In other cases, a miss above 10 times the bound points to the closure at the CMB.
+
+#### A run that stops in the mush with energy_balance {#a-run-that-stops-in-the-mush-with-energy-balance}
+
+With `core_bc = "energy_balance"`, the check can stop a run while the bottom of the mantle is in the mush (the partly molten layer). This happens at the Aragog default `interior_energetics.rtol = 1e-8`. `rtol` is the relative tolerance of CVODE, the default Aragog integrator from the SUNDIALS library. In the mush the solve itself then misses the heat balance at the CMB ([aragog issue 138](https://github.com/FormingWorlds/aragog/issues/138)). In the runs of that issue, the 8 starts that stopped at 1e-8 all reached the end at `rtol = 1e-10`.
+
+For a run whose CMB heat history matters, set in the config file:
+
+```toml
+[interior_energetics]
+    rtol = 1e-10
+```
+
+The runs of aragog issue 138 show the effect and the cost:
+
+- At 1e-10, those starts took 2 to 3 times the solver steps of the same starts at 1e-8. In that measurement, the starts at 1e-8 reach the end only because each call that the check refused was solved once more from its start state at 1e-10 ([aragog issue 138](https://github.com/FormingWorlds/aragog/issues/138)).
+- At 1e-9, a replayed call (a call that stopped at 1e-8, solved again from its start state) still failed the check in 1 of 4 starts.
+
+A call that takes its maximum number of CVODE steps without reaching its end (`CV_TOO_MUCH_WORK`) is retried by the retry ladder, first with a larger step budget and a looser `rtol`, then with a halved step. The looser `rtol` has an upper limit: at most 2 times the value you set when that value is 1e-10 or below, and at most 10 times above 1e-10. The runs of aragog issue 138 at 1e-10 needed no such retry, so the limit does not change them; it keeps a stiff retry within 2 times the `rtol` you set. The limit applies only at 1e-10 or below: a value above 1e-10, for example 2e-10 or 5e-10, keeps the factors 2, 5 and 10, so its retries can reach 1e-9 or looser. Set exactly `rtol = 1e-10`. The `rtol` row of the [interior configuration reference](../Reference/config/interior.md) states the same limit.
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
@@ -327,6 +352,20 @@ juliaup add 1.13
 conda env config vars set -n proteus PYTHON_JULIAPKG_EXE="$(julia +1.13 --startup-file=no -e 'print(joinpath(Sys.BINDIR, "julia"))')"
 conda deactivate && conda activate proteus
 ```
+
+### Julia threads and signals {#julia-threads-and-signals}
+
+A run on macOS can end with exit code 138 (SIGBUS) when the process exits, after the run has written its output. This happens with more than 1 Julia thread and the Julia signal handlers off. Handlers off is the default of juliacall, the package that runs Julia inside the Python process of PROTEUS.
+
+PROTEUS therefore starts Julia with 1 thread: when `JULIA_NUM_THREADS` asks for more, PROTEUS sets `PYTHON_JULIACALL_THREADS=1` before it starts Julia and logs `Julia threads     1 (JULIA_NUM_THREADS=... not used; ...)`. A script that imports `juliacall` before `proteus` keeps the Julia threads it started with.
+
+To run Julia with more threads, set `PYTHON_JULIACALL_THREADS`. PROTEUS then sets `PYTHON_JULIACALL_HANDLE_SIGNALS=yes`, unless you set it yourself. Julia, not Python, then handles SIGTERM (the request to stop from SLURM and from `kill`) and Ctrl-C:
+
+- The run stops with a Julia backtrace. A Julia exit hook records status 25 (died, or exit requested by user) when the status was 0 (started) or 1 (running).
+- The temporary folder `proteus_*` of the run stays in `$TMPDIR`.
+- A program that the run started, such as SPIDER, can keep running after the run has stopped, and it does not react to SIGTERM or Ctrl-C. Stop it with `kill -KILL <pid>`.
+
+On SLURM, start a single run in which Julia handles the signals with `exec`, not `srun`; see [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals).
 
 ---
 

@@ -740,6 +740,7 @@ O_kg_condensed	const	0.0
 C_kg_condensed	const	0.0
 N_kg_condensed	const	0.0
 S_kg_condensed	const	0.0
+outgas_called	const	1.0
 seal_active	const	0.0
 seal_path	const	0.0
 seal_t_close	const	0.0

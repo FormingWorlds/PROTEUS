@@ -40,6 +40,12 @@ from proteus.utils.helper import (
     is_write_snapshot,
     multiple,
 )
+from proteus.utils.julia_env import (
+    exit_if_stopped,
+    register_status_hook,
+    run_was_stopped,
+    sigterm_held,
+)
 from proteus.utils.logs import (
     GetCurrentLogfileIndex,
     GetLogfilePath,
@@ -81,18 +87,23 @@ AGNI_DEADLOCK_MAX = 3
 
 def _status_on_exit(start):
     """Record why ``start`` stopped when it raises, so the run does not read as running:
-    25 for an interrupt or a requested exit (KeyboardInterrupt, SystemExit), 20 for any
-    other error. Only a running status is replaced: a stop code the raise site wrote is kept, and
-    a check that stops the run before its first status leaves the output folder alone."""
+    25 for a stop (`run_was_stopped`: an interrupt, a requested exit or SIGTERM), 20 for any
+    other error. When the exception is not itself a stop, a stop that a solver dropped or
+    that came during this write then ends the process with 128 + signal. Only a running
+    status is replaced: a stop code the raise site wrote is kept, and a check that stops
+    the run before its first status leaves the output folder alone."""
 
     @functools.wraps(start)
     def wrapper(self, *args, **kwargs):
+        register_status_hook(self.directories['output'])
         try:
             return start(self, *args, **kwargs)
         except BaseException as exc:
-            if ReadStatus(self.directories['output']) in (0, 1):
-                stopped = isinstance(exc, (KeyboardInterrupt, SystemExit))
-                UpdateStatusfile(self.directories, 25 if stopped else 20)
+            with sigterm_held():
+                if ReadStatus(self.directories['output']) in (0, 1):
+                    UpdateStatusfile(self.directories, 25 if run_was_stopped(exc) else 20)
+            if not isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                exit_if_stopped()
             raise
 
     return wrapper
@@ -1331,6 +1342,7 @@ class Proteus:
             _initstr = ' '.join(f'{k}={v:.3f}' for k, v in _t_init.items())
             log.info('[INIT_TIMING] %s', _initstr)
         while not self.finished_both:
+            exit_if_stopped()
             # Determine whether this iteration is a data-write snapshot.
             # Conditions that are individually sufficient:
             #   1. iteration count matches write_mod, or
@@ -1512,6 +1524,7 @@ class Proteus:
             # Handle volatile exchange
             log.info('Solving for atmosphere composition...')
             first_iter = self.init_stage
+            self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
             if self.desiccated:
                 # no volatiles
                 run_desiccated(self.directories, self.config, self.hf_row, first_iter)
@@ -1696,6 +1709,10 @@ class Proteus:
                 # first iter => generate new HF from dict
                 self.hf_all = CreateHelpfileFromDict(self.hf_row)
 
+            from proteus.outgas.fo2_warnings import check_fo2_warnings
+
+            check_fo2_warnings(self.config, self.hf_all)
+
             # Write helpfile to disk (gated by is_snapshot, which
             # combines write_mod iteration check and dt_write time check)
             if is_snapshot:
@@ -1777,6 +1794,7 @@ class Proteus:
         # Ensure the final atmosphere state is on disk, since it won't always happen to
         # be written on the last iteration of the model.
         write_atmosphere_snapshot(self.atmos_o, self.config, self.directories, self.hf_row)
+        exit_if_stopped()
 
         # Run offline chemistry
         # at the snapshots set by atmos_chem.times
