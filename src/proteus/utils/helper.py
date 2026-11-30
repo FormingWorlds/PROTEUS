@@ -555,6 +555,19 @@ def safe_rm(fpath: str):
             log.warning("Cannot remove unhandled path '%s'" % fpath)
 
 
+def _fsync(path: str, best_effort: bool = False) -> None:
+    """Flush a file or directory to storage; with ``best_effort`` an OSError is ignored."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        if not best_effort:
+            raise
+
+
 @contextlib.contextmanager
 def atomic_target(path: str):
     """Yield a temporary path next to ``path``; move the file written there to ``path``.
@@ -562,10 +575,12 @@ def atomic_target(path: str):
     The temporary path is ``path + '.partial'`` in the same directory, so ``os.replace``
     moves the finished file into place in one step. When the writing process fails or is
     stopped, a reader of ``path`` sees the earlier file or the complete new one, never a
-    partial write. The file is not flushed with ``fsync``, so a crash of the machine can
-    still leave a truncated file at ``path``, which a resume moves aside, or a file of
-    full length with lost data, which the resume check can miss. A temporary file
-    left by an earlier crash is removed first. When the block raises, the temporary file
+    partial write. The new file is flushed with ``fsync`` before the move and its
+    directory after it (where the file system allows), so its data reach the file system
+    before the name points to it, and a crash of the machine leaves the earlier or the
+    complete new file as far as the file system honours ``fsync`` (on macOS ``fsync``
+    does not empty the write cache of the drive). A temporary file left by an earlier
+    crash is removed first. When the block raises, the temporary file
     is removed and the error propagates; when the block writes no file, ``path`` is left
     as it was.
 
@@ -584,7 +599,9 @@ def atomic_target(path: str):
     try:
         yield partial
         if os.path.isfile(partial):
+            _fsync(partial)
             os.replace(partial, path)
+            _fsync(os.path.dirname(os.path.abspath(path)), best_effort=True)
     finally:
         safe_rm(partial)
 
