@@ -4947,6 +4947,7 @@ def test_snapshot_readable_dispatches_json_and_netcdf(tmp_path):
 
     assert _snapshot_readable(good_json) is True
     assert _snapshot_readable(bad_json) is False
+    assert _snapshot_time(bad_json) is None
     assert _snapshot_readable(str(tmp_path / 'missing.json')) is False
     # netCDF dispatch unchanged.
     assert _snapshot_readable(good_nc) is True
@@ -6821,7 +6822,11 @@ def test_only_a_crash_of_the_check_reads_as_unreadable(tmp_path, monkeypatch, si
 
     monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
     if unreadable:
-        assert _netcdf_readable(valid) is False
+        try:
+            answer = _netcdf_readable(valid)
+        except coupler_mod.SnapshotCheckError as exc:
+            pytest.fail(f'a crash on the file gave no answer: {exc}')
+        assert answer is False
     else:
         with pytest.raises(coupler_mod.SnapshotCheckError, match='signal'):
             _netcdf_readable(valid)
@@ -7153,7 +7158,11 @@ def test_the_check_script_reads_a_file_error_as_unreadable(
     or ValueError, a name in the file that does not decode) ends the check script with the
     unreadable exit code, after the import line and without the open line."""
     dataset = _check_with_stub(monkeypatch, tmp_path, exc)
-    assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is False
+    try:
+        answer = _netcdf_readable(str(tmp_path / '30_atm.nc'))
+    except coupler_mod.SnapshotCheckError as err:
+        pytest.fail(f'a content error gave no answer: {err}')
+    assert answer is False
     dataset.assert_called_once_with(str(tmp_path / '30_atm.nc'))
     printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
     assert printed == [coupler_mod._PROBE_IMPORTED]
@@ -7258,7 +7267,7 @@ def _resume_counting(monkeypatch, root, name, calls=(), after=False):
 
 @pytest.mark.parametrize('after', [False, True], ids=['rename_fails', 'interrupt_after_rename'])
 def test_a_rename_fault_at_any_point_of_the_resume_leaves_the_start_state(
-    tmp_path, monkeypatch, after
+    tmp_path, monkeypatch, caplog, after
 ):
     """A rename that fails at any point of the walk or of the moves after the kept row (a full
     disk), or an interrupt just after a rename, stops the resume with every file under its
@@ -7271,9 +7280,12 @@ def test_a_rename_fault_at_any_point_of_the_resume_leaves_the_start_state(
         data = _fault_scene(tmp_path / f'k{k}')
         start = _files(data)
         fault = pytest.raises(OSError, match=f'injected fault at call {k}$')
-        with pytest.raises(KeyboardInterrupt) if after else fault:
-            _resume_counting(monkeypatch, data.parent, 'replace', {k}, after)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+            with pytest.raises(KeyboardInterrupt) if after else fault:
+                _resume_counting(monkeypatch, data.parent, 'replace', {k}, after)
         assert _files(data) == start, f'fault at rename {k} of {renames}'
+        assert not [r.getMessage() for r in caplog.records if 'Resume:' in r.getMessage()]
 
 
 def test_a_failed_rename_back_keeps_the_file_under_its_incomplete_name(
