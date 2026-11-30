@@ -7,8 +7,10 @@ without it the test skips so that a local run without the modules stays green.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pandas as pd
 import pytest
 
 from tests.integration import test_integration_std_config as std_config
@@ -69,7 +71,8 @@ def test_setup_error_skips_outside_nightly(monkeypatch, test_fn, nightly, error)
     _set_nightly(monkeypatch, nightly)
     with pytest.raises(pytest.skip.Exception, match='PHOENIX file not found') as info:
         test_fn(Mock(side_effect=error))
-    assert 'PROTEUS_CI_NIGHTLY' in str(info.value)
+    assert 'run failed' in str(info.value)
+    assert 'PROTEUS_CI_NIGHTLY=1' in str(info.value)
 
 
 @pytest.mark.parametrize('nightly', [None, '1'])
@@ -94,3 +97,16 @@ def test_interrupt_is_never_skipped(monkeypatch, nightly):
         std_config._run_std_config(run, num_timesteps=3)
     assert info.type is KeyboardInterrupt
     run.assert_called_once_with(config_path='input/all_options.toml', num_timesteps=3)
+
+
+@pytest.mark.parametrize(
+    ('nightly', 'outcome'), [('1', pytest.fail.Exception), (None, pytest.skip.Exception)]
+)
+def test_skip_after_the_run_fails_in_nightly(monkeypatch, nightly, outcome):
+    """A helpfile without flux columns skips in a validator; in the nightly that fails."""
+    _set_nightly(monkeypatch, nightly)
+    runner = SimpleNamespace(hf_all=pd.DataFrame({'Time': [0.0, 1.0, 2.0]}))
+    with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as info:
+        std_config.test_integration_std_config_multi_timestep(Mock(return_value=runner))
+    assert info.type is outcome
+    assert 'F_atm' in str(info.value)
