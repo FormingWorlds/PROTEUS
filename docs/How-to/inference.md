@@ -72,7 +72,7 @@ An example configuration file is available at `input/inference/example.infer.tom
 | `n_workers` | required | Parallel workers; must be below the number of CPU cores |
 | `n_steps` | required | Evaluations after the initial samples |
 | `kernel` | required | GP kernel, see [Kernels](#kernels) |
-| `acqf` | required | Acquisition function, see [Acquisition functions](#acquisition-functions) |
+| `acqf` | required | Acquisition function, see [Acquisition functions](#acquisition-function) |
 | `patience` | `0` (off) | Stop after this many evaluations without improvement |
 | `failure_codes` | `[]` | Completion codes left out of the fit, see [Failed and excluded simulations](#failed-and-excluded-simulations) |
 | `abort_on_failure` | `false` | Stop starting new simulations at the first failure |
@@ -155,7 +155,7 @@ Instead of `u^2`, an upper limit adds the censored Gaussian term
 
 where `Phi` is the standard normal cumulative distribution. It is 0 well below the limit, `2 ln 2` at it, and approaches `u^2` above it, so any simulated value well below the limit fits equally well. It applies with every `objective`. `noise = true` leaves a limit unchanged.
 
-An upper limit can take part in `[correlation]` or `correlate_ratios` (see #correlated-uncertainties). The censored term then uses the limit's distribution given the detected observables `d`:
+An upper limit can take part in `[correlation]` or `correlate_ratios` (see [Correlated uncertainties](#correlated-uncertainties)). The censored term then uses the limit's distribution given the detected observables `d`:
 
 ```
 u_d^T R_dd^-1 u_d  -  2 ln Phi( (mu - u) / s ),    mu = R_cd R_dd^-1 u_d,    s^2 = 1 - R_cd R_dd^-1 R_dc
