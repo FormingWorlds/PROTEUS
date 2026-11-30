@@ -365,7 +365,7 @@ To run Julia with more threads, set `PYTHON_JULIACALL_THREADS`. PROTEUS then set
 - The temporary folder `proteus_*` of the run stays in `$TMPDIR`.
 - A program that the run started, such as SPIDER, can keep running after the run has stopped, and it does not react to SIGTERM or Ctrl-C. Stop it with `kill -KILL <pid>`.
 
-With more than 1 Julia thread, Julia also ends in a different way at a normal exit: it runs its exit hooks, among them the one that records the status, but not the finalizers of Julia objects that still exist. Julia's full exit routine can leave the process waiting forever after the run has ended. The log names the way Julia ends, for example `Julia exit        Base._atexit (Julia threads: 3)`.
+At a normal exit with 1 Julia thread, Julia runs its exit hooks, among them the one that records the status, and then the finalizers of the Julia objects that still exist. With more than 1 thread, this full exit routine can leave the process waiting forever after the run has ended, so PROTEUS lets Julia run only its exit hooks. A Julia file that is still open at exit then loses the data it has not written yet. The log names the way Julia ends and counts the default and the interactive threads: `PYTHON_JULIACALL_THREADS=2` gives `Julia exit        Base._atexit (Julia threads: 3)`.
 
 On SLURM, start a single run in which Julia handles the signals with `exec`, not `srun`; see [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals).
 

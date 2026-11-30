@@ -1,4 +1,4 @@
-"""Julia thread and signal settings that PROTEUS applies before it imports juliacall.
+"""Julia thread, signal and exit settings that PROTEUS applies around the import of juliacall.
 
 With more than one Julia thread and Julia's signal handlers off (the juliacall default), a
 process can end with SIGBUS (exit code 138 on macOS) in a Julia worker thread at exit.
@@ -24,6 +24,7 @@ from contextlib import contextmanager
 JULIA_THREADS_NOTE = ''
 # The line `print_system_configuration` logs for the way Julia ends at exit
 JULIA_EXIT_NOTE = ''
+_exit_replaced = False
 
 _status_hook = None
 
@@ -129,10 +130,7 @@ def _run_julia_atexit_hooks():
     """Run the Julia atexit hooks and flush Julia's stdout and stderr."""
     import juliacall
 
-    juliacall.Main.seval(
-        'try; Base._atexit(Int32(0)); catch e; @error "Julia atexit hooks" exception = e; end;'
-        ' flush(stdout); flush(stderr)'
-    )
+    juliacall.Main.seval('Base._atexit(Int32(0)); flush(stdout); flush(stderr)')
 
 
 def exit_with_julia_atexit_hooks_only() -> bool:
@@ -143,9 +141,11 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     lock of the method tables; Python then waits on that lock forever when it frees a
     juliacall object at exit. With more than 1 thread, the exit function of juliacall is
     replaced by one that runs the Julia atexit hooks (the hook of `register_status_hook`
-    among them) and flushes Julia's stdout and stderr; the finalizers of live Julia objects
-    do not run. With 1 thread no other thread can hold the lock, and juliacall's exit stays.
-    Sets ``JULIA_EXIT_NOTE``.
+    among them) and flushes Julia's stdout and stderr. The finalizers of live Julia objects
+    do not run, so a Julia file still open at exit loses the data it has not written yet.
+    Python atexit functions registered between the import of juliacall and this call run
+    after the Julia hooks. With 1 thread no other thread can hold the lock, and juliacall's
+    exit stays. Sets ``JULIA_EXIT_NOTE``; a second call keeps the replacement.
 
     Returns
     -------
@@ -155,15 +155,19 @@ def exit_with_julia_atexit_hooks_only() -> bool:
 
     Notes
     -----
-    Remove this function when the pinned juliacall contains PythonCall PR 763
-    (https://github.com/JuliaPy/PythonCall.jl/pull/763), which makes the same change.
+    Remove this function when the lowest juliacall that ``pyproject.toml`` allows contains
+    PythonCall PR 763 (https://github.com/JuliaPy/PythonCall.jl/pull/763), which makes the
+    same change.
     """
-    global JULIA_EXIT_NOTE
+    global JULIA_EXIT_NOTE, _exit_replaced
+    if _exit_replaced:
+        return True
     threads = _julia_thread_count()
     found = _juliacall_exit_functions() if threads > 1 else []
     if len(found) == 1:
         atexit.unregister(found[0])
         atexit.register(_run_julia_atexit_hooks)
+        _exit_replaced = True
         JULIA_EXIT_NOTE = f'Julia exit        Base._atexit (Julia threads: {threads})'
         return True
     JULIA_EXIT_NOTE = f'Julia exit        juliacall jl_atexit_hook (Julia threads: {threads})'
