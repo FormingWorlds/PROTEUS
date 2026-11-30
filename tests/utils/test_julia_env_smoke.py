@@ -177,6 +177,7 @@ from juliacall import Main
 
 Main.seval('const KEEP = Ref{Any}(finalizer(_ -> write(ENV["MARK"], "ran"), Ref(1)))')
 Main.seval('Base.atexit(() -> write(ENV["HOOK"], "ran"))')
+Main.seval('Base.atexit(() -> error("a failing hook"))')
 """
 
 
@@ -184,10 +185,10 @@ Main.seval('Base.atexit(() -> write(ENV["HOOK"], "ran"))')
 def test_more_than_one_julia_thread_ends_julia_with_its_atexit_hooks_only(
     tmp_path, threads, finalizer_runs
 ):
-    """With more than 1 Julia thread, a normal exit runs the Julia atexit hooks but not the
-    finalizers of live objects: Julia's full exit routine, which also suspends the other
-    threads, is not used; '1,1' counts its interactive thread. With 1 thread the exit
-    routine of juliacall stays."""
+    """With more than 1 Julia thread, a normal exit runs the Julia atexit hooks, also after a
+    hook that fails, but not the finalizers of live objects: Julia's full exit routine, which
+    also suspends the other threads, is not used; '1,1' counts its interactive thread. With 1
+    thread the exit routine of juliacall stays."""
     mark = tmp_path / 'mark'
     env = _env('PYTHON_JULIACALL_THREADS') | {
         'PYTHON_JULIACALL_THREADS': threads,

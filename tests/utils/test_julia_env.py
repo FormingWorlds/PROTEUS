@@ -422,11 +422,18 @@ def test_system_configuration_logs_the_thread_and_exit_notes(note, exit_note):
     assert len(lines) == 8 + bool(note) + bool(exit_note)
 
 
-def _exit_swap(monkeypatch, threads, found):
-    """Run `exit_with_julia_atexit_hooks_only` with a set thread count and search result."""
+def _exit_swap(monkeypatch, threads, found, juliacall='loaded'):
+    """Run `exit_with_julia_atexit_hooks_only` with a set thread count, search result and
+    juliacall state ('loaded', None in sys.modules, or 'absent')."""
+    if juliacall == 'loaded':
+        monkeypatch.setitem(sys.modules, 'juliacall', MagicMock())
+    elif juliacall is None:
+        monkeypatch.setitem(sys.modules, 'juliacall', None)
+    else:
+        monkeypatch.delitem(sys.modules, 'juliacall', raising=False)
     monkeypatch.setattr(je, 'JULIA_EXIT_NOTE', '')
-    monkeypatch.setattr(je, '_exit_replaced', False, raising=False)
-    monkeypatch.setattr(je, '_julia_thread_count', lambda: threads)
+    monkeypatch.setattr(je, '_exit_replaced', False)
+    monkeypatch.setattr(je, '_julia_thread_count', MagicMock(return_value=threads))
     search = MagicMock(return_value=found)
     monkeypatch.setattr(je, '_juliacall_exit_functions', search)
     with (
@@ -474,20 +481,16 @@ def test_an_exit_function_not_found_once_keeps_juliacall_and_warns(monkeypatch, 
     assert je.JULIA_EXIT_NOTE == 'Julia exit        juliacall jl_atexit_hook (Julia threads: 3)'
 
 
-@pytest.mark.parametrize('loaded', [None, 'absent'])
-def test_no_loaded_juliacall_leaves_the_exit_as_it_is(monkeypatch, recwarn, loaded):
+@pytest.mark.parametrize('juliacall', [None, 'absent'])
+def test_no_loaded_juliacall_leaves_the_exit_as_it_is(monkeypatch, recwarn, juliacall):
     """A process that imports proteus without juliacall (a stubbed pipeline, as in the config
     migration tool) does not start Julia for the exit swap and logs no exit line."""
-    if loaded is None:
-        monkeypatch.setitem(sys.modules, 'juliacall', None)
-    else:
-        monkeypatch.delitem(sys.modules, 'juliacall', raising=False)
-    count = MagicMock(return_value=3)
-    monkeypatch.setattr(je, '_julia_thread_count', count)
-    monkeypatch.setattr(je, '_exit_replaced', False, raising=False)
-    monkeypatch.setattr(je, 'JULIA_EXIT_NOTE', '')
-    assert je.exit_with_julia_atexit_hooks_only() is False
-    count.assert_not_called()
+    done, search, unregister, register = _exit_swap(monkeypatch, 3, [MagicMock()], juliacall)
+    assert done is False
+    je._julia_thread_count.assert_not_called()
+    search.assert_not_called()
+    unregister.assert_not_called()
+    register.assert_not_called()
     assert je.JULIA_EXIT_NOTE == ''
     assert not [w for w in recwarn if w.category is RuntimeWarning]
 

@@ -24,6 +24,7 @@ from contextlib import contextmanager
 JULIA_THREADS_NOTE = ''
 # The line `print_system_configuration` logs for the way Julia ends at exit
 JULIA_EXIT_NOTE = ''
+# True once the exit function of juliacall is replaced
 _exit_replaced = False
 
 _status_hook = None
@@ -151,8 +152,9 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     Returns
     -------
     bool
-        True when the exit function is replaced. False with 1 thread, and with a warning
-        when the exit function of juliacall is not found exactly once.
+        True when the exit function is replaced, now or by an earlier call. False with 1
+        thread or without a loaded juliacall, and with a warning when the exit function of
+        juliacall is not found exactly once.
 
     Notes
     -----
