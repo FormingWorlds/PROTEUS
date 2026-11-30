@@ -4565,6 +4565,7 @@ def _snapshot_check_in_process(monkeypatch):
     def run(cmd, *args, **kwargs):
         if coupler_mod._NETCDF_PROBE not in cmd:
             return real_run(cmd, *args, **kwargs)
+        run.env = kwargs.pop('env', None)
         assert list(cmd[:4]) == [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE], cmd
         assert len(cmd) == 5 and not args, (cmd, args)
         assert kwargs == {**options, 'timeout': coupler_mod._PROBE_TIMEOUT}, kwargs
@@ -7336,3 +7337,21 @@ def test_a_delete_fault_leaves_a_state_a_second_resume_completes(tmp_path, monke
 
         _resume_counting(monkeypatch, data.parent, 'safe_rm')
         assert _files(data) == end, f'fault at delete {k} of {deletes}'
+
+
+def test_the_check_child_runs_without_hdf5_file_locking(tmp_path, _snapshot_check_in_process):
+    """The check child gets the environment of the run with HDF5 file locking off, so a complete
+    file that another process holds open is read, not refused as unreadable."""
+    assert _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc'))) is True
+    assert _snapshot_check_in_process.env == {**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'}
+
+
+def test_a_snapshot_that_vanishes_before_its_check_stops_the_resume(tmp_path, monkeypatch):
+    """A file that exists at the existence test and is gone at its stat (removed meanwhile) gives
+    no answer: the check raises SnapshotCheckError, which stops the resume with files in place."""
+    gone = str(tmp_path / '30_atm.nc')
+    monkeypatch.setattr(coupler_mod.os.path, 'isfile', lambda p: True)
+    with pytest.raises((coupler_mod.SnapshotCheckError, FileNotFoundError)) as err:
+        _netcdf_readable(gone)
+    assert isinstance(err.value, coupler_mod.SnapshotCheckError)
+    assert gone in str(err.value)

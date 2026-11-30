@@ -316,3 +316,21 @@ def test_known_limit_a_zeroed_tail_that_holds_the_recorded_time(tmp_path, rows, 
     assert (out['Time'].tolist(), gone) == (kept, dropped)
     assert (data / f'{last}_int.nc').read_bytes() == zeroed
     assert (data / f'{last}_atm.nc').exists() is (not dropped)
+
+
+def test_a_snapshot_held_open_by_another_process_is_readable(tmp_path):
+    """A complete netCDF4 file that another process holds open for writing (an HDF5 file lock)
+    reads as readable through the real check child, and a cut file next to it as unreadable."""
+    path = _write_valid_nc(str(tmp_path / '20_atm.nc'))
+    cut = _write_corrupt_nc(str(tmp_path / '30_atm.nc'))
+    script = "import sys, time\nfrom netCDF4 import Dataset\nds = Dataset(sys.argv[1], 'a')\nprint('held', flush=True)\ntime.sleep(60)\n"
+    holder = subprocess.Popen(
+        [sys.executable, '-c', script, path], stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert holder.stdout.readline().strip() == 'held'
+        assert _netcdf_readable(path) is True
+        assert _netcdf_readable(cut) is False
+    finally:
+        holder.kill()
+        holder.wait()
