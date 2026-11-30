@@ -3136,7 +3136,7 @@ def test_determine_condensates_single_gas_returns_empty():
 # ---------------------------------------------------------------------------
 
 
-def test_write_atmos_ncdf_uses_subyear_time_and_data_dir(monkeypatch):
+def test_write_atmos_ncdf_uses_subyear_time_and_data_dir(monkeypatch, tmp_path):
     """The AGNI writer serialises the struct to ``<output>/data/<format_subyear_time(time)>_atm.nc``
     via ``jl.AGNI.save.write_ncdf``.
 
@@ -3152,20 +3152,20 @@ def test_write_atmos_ncdf_uses_subyear_time_and_data_dir(monkeypatch):
 
     # Write atmosphere to appropriately named file
     atmos_sentinel = SimpleNamespace(is_alloc=True)
-    write_atmos_ncdf(atmos_sentinel, {'output': '/tmp/run'}, 1000.6)
+    write_atmos_ncdf(atmos_sentinel, {'output': str(tmp_path)}, 1000.6)
 
     # Check function was called and file path is correct.
     # This test doesn't actually write the file, since we mock the function.
     fake_write.assert_called_once()
     called_atmos, called_path = fake_write.call_args.args
     assert called_atmos is atmos_sentinel
-    assert called_path == '/tmp/run/data/1000p600_atm.nc.partial'
+    assert called_path == str(tmp_path / 'data' / '1000p600_atm.nc.partial')
 
     # A regression to whole-year rounding would have produced 1001_atm.nc.
     assert '1001_atm.nc' not in called_path
 
 
-def test_write_atmos_ncdf_skips_unallocated_struct(monkeypatch, caplog):
+def test_write_atmos_ncdf_skips_unallocated_struct(monkeypatch, caplog, tmp_path):
     """An unallocated AGNI struct contains no profile, so the writer
     must warn rather than attempt to write it (and likely crash).
     """
@@ -3175,7 +3175,7 @@ def test_write_atmos_ncdf_skips_unallocated_struct(monkeypatch, caplog):
 
     # Suppress the warning log to avoid polluting the tests, but capture.
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.atmos_clim.agni'):
-        write_atmos_ncdf(SimpleNamespace(is_alloc=False), {'output': '/tmp/run'}, 1000.6)
+        write_atmos_ncdf(SimpleNamespace(is_alloc=False), {'output': str(tmp_path)}, 1000.6)
 
     # Check that file is not written, and the refusal is surfaced to the log.
     fake_write.assert_not_called()
@@ -3183,7 +3183,7 @@ def test_write_atmos_ncdf_skips_unallocated_struct(monkeypatch, caplog):
 
     # Adjacent-valid: the identical call with is_alloc True does write, so the
     # skip above is attributable to the flag and not to the fake or the path.
-    write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': '/tmp/run'}, 1000.6)
+    write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': str(tmp_path)}, 1000.6)
     fake_write.assert_called_once()
 
 

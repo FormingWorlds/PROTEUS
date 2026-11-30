@@ -550,7 +550,7 @@ def test_init_stellar_spectrum_calls_janus_utilities_in_order(
 # ---------------------------------------------------------------------------
 
 
-def test_write_atmos_ncdf_uses_subyear_time_convention():
+def test_write_atmos_ncdf_uses_subyear_time_convention(tmp_path):
     """The JANUS writer builds ``<output>/data/<format_subyear_time(time)>_atm.nc`` and calls
     ``atm.write_ncdf()`` with it.
 
@@ -561,11 +561,11 @@ def test_write_atmos_ncdf_uses_subyear_time_convention():
     regression to whole-year ``%.0f`` naming would round this to 1001.
     """
     atm = MagicMock()
-    dirs = {'output': '/tmp/run'}
+    dirs = {'output': str(tmp_path)}
 
     write_atmos_ncdf(atm, dirs, 1000.7)
 
-    atm.write_ncdf.assert_called_once_with('/tmp/run/data/1000p700_atm.nc.partial')
+    atm.write_ncdf.assert_called_once_with(str(tmp_path / 'data' / '1000p700_atm.nc.partial'))
     # A regression to whole-year rounding would have produced 1001_atm.nc.
     assert '1001_atm.nc' not in str(atm.write_ncdf.call_args)
     # Discrimination on the directory: the file lands under data/, not output/.
