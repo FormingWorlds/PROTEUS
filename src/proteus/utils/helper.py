@@ -560,9 +560,11 @@ def atomic_target(path: str):
     """Yield a temporary path next to ``path``; move the file written there to ``path``.
 
     The temporary path is ``path + '.partial'`` in the same directory, so ``os.replace``
-    moves the finished file into place in one step, and a reader of ``path`` sees the
-    earlier file or the complete new one, never a partial write. A temporary file left
-    by an earlier crash is removed first. When the block raises, the temporary file is
+    moves the finished file into place in one step. When the writing process fails or is
+    stopped, a reader of ``path`` sees the earlier file or the complete new one, never a
+    partial write. The file is not flushed with ``fsync``, so a crash of the machine can
+    still leave ``path`` on data that did not reach the storage; a resume moves such a
+    file aside. A temporary file left by an earlier crash is removed first. When the block raises, the temporary file is
     removed and the error propagates; when the block writes no file, ``path`` is left as
     it was.
 

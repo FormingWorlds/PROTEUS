@@ -157,7 +157,7 @@ The resume stops with a `SnapshotCheckError` when it cannot find out whether a f
 
 Move the named file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume then continues from an earlier row.
 
-The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial`, flush it to the storage and rename it when it is complete. A write that fails therefore leaves no partly written file under a snapshot name. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
+The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete. A write that fails or is stopped in the run process therefore leaves no partly written file under a snapshot name. The files are not flushed to the storage before the rename, so a crash of the machine (a power loss) can still leave a truncated file under a snapshot name; the resume moves it aside as above. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
