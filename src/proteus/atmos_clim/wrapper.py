@@ -19,7 +19,6 @@ from proteus.atmos_clim.common import (
     LidOpenFluxError,
     check_lid_inputs,
     clip_radius_to_hill,
-    lid_boundary,
     lid_open_flux,
     lid_open_residual,
     require_spfile_path,
@@ -207,7 +206,7 @@ def flux_source(nonphysical: str) -> str:
 
 
 def _fluxes_from_rows(hf_all) -> dict:
-    """Fluxes of the last committed row with a converged solve, or {} without one."""
+    """Fluxes and surface offset of the last committed row with a converged solve, or {}."""
     if hf_all is None or 'atm_converged' not in hf_all.columns:
         return {}
     rows = hf_all[hf_all['atm_converged'] == 1.0]
@@ -216,6 +215,7 @@ def _fluxes_from_rows(hf_all) -> dict:
     row = rows.iloc[-1]
     rec = {'F_atm': row['F_atm'], 'F_olr': row['F_olr'], 'F_sct': row['F_sct']}
     rec['albedo'] = row['bond_albedo']
+    rec['surface_offset'] = row['T_magma'] - row['T_surf']
     rec = {key: float(val) for key, val in rec.items()}
     return rec if all(np.isfinite(list(rec.values()))) else {}
 
@@ -225,7 +225,6 @@ def carry_converged_fluxes(
     atm_output: dict,
     hf_row: dict,
     hf_all,
-    config: Config,
     dirs: dict,
     nonphysical: str,
 ):
@@ -233,10 +232,10 @@ def carry_converged_fluxes(
 
     A converged, physical solve records its fluxes. A column that holds the
     AGNI fill value or a non-finite or non-positive flux or temperature takes
-    the recorded fluxes instead, and its solve counts as not converged. Under a
-    skin surface the surface temperature then follows from the skin balance
-    with the carried flux, so that the row stays consistent with the interior
-    temperature of this step; under a fixed surface it is the input.
+    the recorded fluxes instead, and its solve counts as not converged. Its
+    surface temperature keeps the offset ``T_magma - T_surf`` of the recorded
+    solve at this step's ``T_magma``, so it stays continuous with the converged
+    rows; under a fixed surface the offset is 0 and the surface stays the input.
 
     The record lives in memory. When it is empty (a resumed run), it is read
     from the last committed row with a converged solve.
@@ -249,11 +248,9 @@ def carry_converged_fluxes(
     atm_output : dict
         Module output of this solve, modified in place before it reaches the row.
     hf_row : dict
-        Current helpfile row, read for the skin balance and the surface input.
+        Current helpfile row, read for ``T_magma`` and the surface input.
     hf_all : pandas.DataFrame or None
         Committed rows, read only when the record is empty.
-    config : Config
-        Configuration, read for the surface state.
     dirs : dict
         Directories, for the status file.
     nonphysical : str
@@ -271,6 +268,9 @@ def carry_converged_fluxes(
             atmos_o.fluxes_converged = {
                 key: float(atm_output[key]) for key in FLUX_KEYS if key in atm_output
             }
+            if 'T_surf' in atm_output:
+                offset = float(hf_row['T_magma']) - float(atm_output['T_surf'])
+                atmos_o.fluxes_converged['surface_offset'] = offset
         return
 
     atmos_o.converged = False
@@ -301,10 +301,10 @@ def carry_converged_fluxes(
         source,
         atmos_o.nonphysical_iters,
     )
-    atm_output.update(atmos_o.fluxes_converged)
-    if effective_surf_state(config, hf_row) == 'skin':
-        d, k, T_melt = lid_boundary(hf_row)
-        atm_output['T_surf'] = T_melt - atm_output['F_atm'] * d / k
+    record = atmos_o.fluxes_converged
+    atm_output.update({key: record[key] for key in FLUX_KEYS if key in record})
+    if 'surface_offset' in record:
+        atm_output['T_surf'] = float(hf_row['T_magma']) - record['surface_offset']
     else:
         atm_output['T_surf'] = float(hf_row['T_surf'])
 
@@ -550,7 +550,6 @@ def run_atmosphere(
         atm_output,
         hf_row,
         hf_all,
-        config,
         dirs,
         str(atm_output.pop('atm_nonphysical', '')),
     )

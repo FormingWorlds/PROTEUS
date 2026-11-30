@@ -207,7 +207,8 @@ FILLED = '64 longwave and 0 shortwave bands at the top hold the AGNI fill value'
 def test_run_atmosphere_carries_the_fluxes_over_a_filled_column(tmp_path):
     """The failing-first case: a filled, rejected column (F_olr = band count,
     F_atm < 0) must not reach the row; F_atm, F_olr, F_sct and the albedo come
-    from the last converged solve and the surface follows the skin balance."""
+    from the last converged solve and the surface keeps that solve's offset
+    T_magma - T_surf at this step's T_magma."""
     atmos_o, hf_row = _atmos(), _row()
     _run(atmos_o, hf_row, _solve(243.93), tmp_path)
     assert hf_row['atm_converged'] == 1.0
@@ -219,12 +220,26 @@ def test_run_atmosphere_carries_the_fluxes_over_a_filled_column(tmp_path):
     assert hf_row['F_sct'] == pytest.approx(3.0, rel=1e-12)
     assert hf_row['bond_albedo'] == pytest.approx(0.0125, rel=1e-12)
     assert hf_row['F_net'] == pytest.approx(240.0 - 243.93, rel=1e-9)
-    # T_surf from the skin balance at this step's T_magma, not the old surface
+    # the recorded offset is 243.93 d/k = 1.21965 K, applied at this step's T_magma
     assert hf_row['T_surf'] == pytest.approx(4086.47 - 243.93 * D_SKIN / K_SKIN, rel=1e-12)
+    assert atmos_o.fluxes_converged['surface_offset'] == pytest.approx(1.21965, rel=1e-9)
     assert hf_row['atm_converged'] == -1.0
     assert atmos_o.converged is False
     assert atmos_o.nonphysical_iters == 1
     assert 'atm_nonphysical' not in hf_row
+
+
+def test_run_atmosphere_surface_follows_t_magma_over_carried_rows(tmp_path):
+    """Over consecutive carried rows the surface keeps the recorded offset while
+    T_magma moves, so it stays continuous with the converged rows."""
+    atmos_o, hf_row = _atmos(), _row()
+    out = _solve(243.93)
+    out['T_surf'] = hf_row['T_magma'] - 940.9  # a solve off the skin balance
+    _run(atmos_o, hf_row, out, tmp_path)
+    for T_magma in (4060.0, 4033.5):
+        hf_row['T_magma'] = T_magma
+        _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
+        assert hf_row['T_surf'] == pytest.approx(T_magma - 940.9, rel=1e-12)
 
 
 def test_run_atmosphere_carries_over_a_filled_column_that_converged(tmp_path):
@@ -241,7 +256,10 @@ def test_run_atmosphere_keeps_the_input_surface_under_a_fixed_surface(tmp_path):
     """Under a fixed surface the AGNI input is T_surf = T_magma, and a carried
     row keeps that input rather than the column's surface."""
     atmos_o, hf_row = _atmos(), _row()
-    _run(atmos_o, hf_row, _solve(243.93), tmp_path, surf_state='fixed')
+    out = _solve(243.93)
+    out['T_surf'] = hf_row['T_magma']
+    _run(atmos_o, hf_row, out, tmp_path, surf_state='fixed')
+    assert atmos_o.fluxes_converged['surface_offset'] == 0.0
     hf_row['T_magma'] = 4080.0
     out = _solve(-130.0, False, FILLED)
     out['T_surf'] = math.nan
@@ -290,27 +308,31 @@ def test_run_atmosphere_stops_at_once_without_a_converged_solve(tmp_path):
     assert (tmp_path / 'status').read_text().splitlines()[0] == '22'
 
 
+_FLUX_ROW = {
+    'F_atm': 244.0,
+    'F_olr': 264.0,
+    'F_sct': 3.0,
+    'bond_albedo': 0.02,
+    'T_magma': 4090.0,
+    'T_surf': 4088.5,
+}
+
+
 def _committed(rows):
     return pd.DataFrame(rows)
 
 
 def test_run_atmosphere_carries_from_the_last_converged_row_after_a_resume(tmp_path):
     """The record is empty after a resume, so the last committed +1 row is used,
-    not a later rejected row."""
+    not a later rejected row; its offset T_magma - T_surf moves with T_magma."""
     hf_all = _committed(
         [
+            {**_FLUX_ROW, 'atm_converged': 1.0},
             {
-                'F_atm': 244.0,
-                'F_olr': 264.0,
-                'F_sct': 3.0,
-                'bond_albedo': 0.02,
-                'atm_converged': 1.0,
-            },
-            {
+                **_FLUX_ROW,
                 'F_atm': 219.2,
                 'F_olr': 239.2,
-                'F_sct': 3.0,
-                'bond_albedo': 0.03,
+                'T_surf': 4083.0,
                 'atm_converged': -1.0,
             },
         ]
@@ -320,32 +342,18 @@ def test_run_atmosphere_carries_from_the_last_converged_row_after_a_resume(tmp_p
     assert hf_row['F_atm'] == pytest.approx(244.0, rel=1e-12)
     assert hf_row['F_olr'] == pytest.approx(264.0, rel=1e-12)
     assert hf_row['bond_albedo'] == pytest.approx(0.02, rel=1e-12)
+    assert hf_row['T_surf'] == pytest.approx(_row()['T_magma'] - 1.5, rel=1e-12)
 
 
 @pytest.mark.parametrize(
     'rows',
     [
-        [{'F_atm': 244.0, 'F_olr': 264.0, 'F_sct': 3.0, 'bond_albedo': 0.02}],
-        [
-            {
-                'F_atm': 244.0,
-                'F_olr': 264.0,
-                'F_sct': 3.0,
-                'bond_albedo': 0.02,
-                'atm_converged': -1.0,
-            }
-        ],
-        [
-            {
-                'F_atm': math.nan,
-                'F_olr': 264.0,
-                'F_sct': 3.0,
-                'bond_albedo': 0.02,
-                'atm_converged': 1.0,
-            }
-        ],
+        [dict(_FLUX_ROW)],
+        [{**_FLUX_ROW, 'atm_converged': -1.0}],
+        [{**_FLUX_ROW, 'F_atm': math.nan, 'atm_converged': 1.0}],
+        [{**_FLUX_ROW, 'T_surf': math.nan, 'atm_converged': 1.0}],
     ],
-    ids=['column-absent', 'no-converged-row', 'converged-row-not-finite'],
+    ids=['column-absent', 'no-converged-row', 'converged-row-not-finite', 'surface-not-finite'],
 )
 def test_run_atmosphere_stops_after_a_resume_without_a_usable_row(tmp_path, rows):
     atmos_o, hf_row = _atmos(), _row()

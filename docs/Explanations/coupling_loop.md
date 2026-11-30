@@ -396,10 +396,10 @@ For such a column:
 - $F_\mathrm{atm}$, $F_\mathrm{olr}$, $F_\mathrm{sct}$ and the Bond albedo come from
   the last converged solve; after a resume, from the last row with
   `atm_converged` = +1;
-- under a conductive skin, $T_\mathrm{surf}$ follows from the skin balance
-  $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ at this step's melt
-  temperature, with $k$ the skin conductivity and $d$ its thickness; under a fixed
-  surface it stays the input;
+- $T_\mathrm{surf}$ keeps the difference $T_\mathrm{magma} - T_\mathrm{surf}$ of that
+  converged solve, applied to this step's magma temperature $T_\mathrm{magma}$, so
+  the surface stays continuous with the converged rows; under a fixed surface the
+  difference is 0 and the surface stays the input;
 - the row has `atm_converged` = -1;
 - the run stops with status 22 after 3 such columns in a row
   (`ATMOS_NONPHYSICAL_MAX` in `atmos_clim/wrapper.py`), and at once when no converged
