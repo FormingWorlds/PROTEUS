@@ -2106,21 +2106,21 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
 
 
 # Lines the check child prints once netCDF4 is imported and once the file opened and closed,
-# and its exit code when the open raises.
+# its exit code when netCDF4 rejects the content, and the time it may take [s].
 _PROBE_IMPORTED = 'snapshot check: netCDF4 imported'
 _PROBE_OPENED = 'snapshot check: file opened'
 _PROBE_UNREADABLE = 3
+_PROBE_TIMEOUT = 120
 _NETCDF_PROBE = (
     'import sys\n'
     'from netCDF4 import Dataset\n'
     f'print({_PROBE_IMPORTED!r}, flush=True)\n'
     'try:\n'
     '    Dataset(sys.argv[1]).close()\n'
-    'except OSError as exc:\n'
-    '    if (exc.errno or 0) > 0:\n'  # the system refused the read (permission, I/O): no answer
+    'except (OSError, RuntimeError, ValueError) as exc:\n'
+    # a positive errno (permission, I/O) or a path that does not encode says nothing about the file
+    "    if isinstance(exc, UnicodeError) or (getattr(exc, 'errno', None) or 0) > 0:\n"
     '        raise\n'
-    f'    sys.exit({_PROBE_UNREADABLE})\n'
-    'except Exception:\n'
     f'    sys.exit({_PROBE_UNREADABLE})\n'
     f'print({_PROBE_OPENED!r}, flush=True)\n'
 )
@@ -2177,30 +2177,28 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
 
     The version is the modification time, size, inode and status-change time, so a file
     rewritten in place or replaced is checked again. Exit 0 is readable and exit 3
-    (netCDF4 raised a netCDF error, an OSError with a negative or no errno) unreadable; a
-    system error with a positive errno (a permission or I/O error) ends the child with
-    exit 1 and raises below. A child that crashes (`_CRASH_SIGNALS`, an HDF5 abort)
+    (netCDF4 rejected the content: an OSError with a negative or no errno, a RuntimeError
+    or a ValueError) unreadable. Any other exception, a system error with a positive errno
+    (a permission or I/O error) and a path that does not encode end the child with exit 1
+    and raise below. A child that crashes (`_CRASH_SIGNALS`, an HDF5 abort)
     is judged by the lines it printed: after a clean open the file is readable, after
     the netCDF4 import only it is unreadable, and before the import the check gives no
     answer. That case, a time-out, a child that does not start, a child stopped by another
     signal and any other exit raise `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of
     the run and adds no working directory to the child's path.
     """
+    what = f'Checking the snapshot {path}'
     try:
         probe = subprocess.run(
             [sys.executable, '-P', '-c', _NETCDF_PROBE, path],
             capture_output=True,
             stdin=subprocess.DEVNULL,
-            timeout=120,
+            timeout=_PROBE_TIMEOUT,
         )
     except subprocess.TimeoutExpired as exc:
-        raise SnapshotCheckError(
-            f'Checking the snapshot {path} did not finish in 120 s'
-        ) from exc
+        raise SnapshotCheckError(f'{what} did not finish in {_PROBE_TIMEOUT} s') from exc
     except OSError as exc:
-        raise SnapshotCheckError(
-            f'Checking the snapshot {path} could not start: {exc}'
-        ) from exc
+        raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
     if probe.returncode == 0:
         return True
     if probe.returncode == _PROBE_UNREADABLE:
@@ -2210,18 +2208,32 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
         if _PROBE_OPENED in printed or _PROBE_IMPORTED in printed:
             return _PROBE_OPENED in printed
         raise SnapshotCheckError(
-            f'Checking the snapshot {path} crashed (signal {-probe.returncode}) '
-            'before netCDF4 was imported'
+            f'{what} crashed (signal {-probe.returncode}) before netCDF4 was imported'
         )
     if probe.returncode < 0:
-        raise SnapshotCheckError(
-            f'Checking the snapshot {path} was stopped by signal {-probe.returncode}'
-        )
+        raise SnapshotCheckError(f'{what} was stopped by signal {-probe.returncode}')
     lines = probe.stderr.decode(errors='replace').strip().splitlines()
     detail = f': {lines[-1]}' if lines else ''
-    raise SnapshotCheckError(
-        f'Checking the snapshot {path} exited with {probe.returncode}{detail}'
-    )
+    raise SnapshotCheckError(f'{what} exited with {probe.returncode}{detail}')
+
+
+def _json_snapshot(path: str) -> tuple[bool, object]:
+    """``(True, content)`` for a SPIDER JSON snapshot that parses, ``(False, None)`` for one
+    that does not (a truncated write).
+
+    Raises
+    ------
+    SnapshotCheckError
+        The system refused the read (an OSError such as a permission error), which says
+        nothing about the content.
+    """
+    try:
+        with open(path) as fh:
+            return True, json.load(fh)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return False, None
+    except OSError as exc:
+        raise SnapshotCheckError(f'Checking the snapshot {path} failed: {exc}') from exc
 
 
 def _snapshot_readable(path: str) -> bool:
@@ -2232,17 +2244,11 @@ def _snapshot_readable(path: str) -> bool:
     atmosphere ``_atm.nc``) are validated with :func:`_netcdf_readable`;
     SPIDER's interior half (``.json``) is validated by a full ``json.load``,
     which fails on a partially written file. This lets the resume path skip
-    an incomplete snapshot and fall back to the last complete one.
+    an incomplete snapshot and fall back to the last complete one. A read the
+    system refuses raises `SnapshotCheckError` (`_json_snapshot`).
     """
     if path.endswith('.json'):
-        if not os.path.isfile(path):
-            return False
-        try:
-            with open(path) as fh:
-                json.load(fh)
-            return True
-        except Exception:
-            return False
+        return os.path.isfile(path) and _json_snapshot(path)[0]
     return _netcdf_readable(path)
 
 
@@ -2272,29 +2278,31 @@ def _snapshot_time(path: str) -> float | None:
     Raises
     ------
     SnapshotCheckError
-        The readability check of a netCDF file gives no answer.
+        The readability check of a netCDF file gives no answer, or the system refuses the
+        read of a JSON file.
     """
     # Imported outside the try for the same reason as the readability probe:
     # a missing netCDF4 must raise rather than read as "no file records a
     # time", which would quietly restore the name-only behaviour everywhere.
     from netCDF4 import Dataset
 
-    # The check runs outside the try, so a check that gives no answer stops the resume.
-    if not path.endswith('.json') and not _netcdf_readable(path):
+    # The checks run outside the try, so a check that gives no answer stops the resume.
+    if path.endswith('.json'):
+        parsed, data = _json_snapshot(path)
+        if not parsed:
+            return None
+        if not isinstance(data, dict):
+            return float('nan')
+        if data.get('time_years') is None:
+            return None
+        try:
+            val = float(data['time_years'])
+            return val if math.isfinite(val) else float('nan')
+        except (ValueError, TypeError):
+            return float('nan')
+    if not _netcdf_readable(path):
         return None
     try:
-        if path.endswith('.json'):
-            with open(path) as fh:
-                data = json.load(fh)
-            if not isinstance(data, dict):
-                return float('nan')
-            if 'time_years' not in data or data['time_years'] is None:
-                return None
-            try:
-                val = float(data['time_years'])
-                return val if math.isfinite(val) else float('nan')
-            except (ValueError, TypeError):
-                return float('nan')
         with Dataset(path) as ds:
             if 'time' not in ds.variables:
                 return None
@@ -2424,7 +2432,7 @@ def _unreadable_orphans(
     kept_names.update(_interior_snapshot_names(kept_time, interior_module))
     orphans = []
     for suffix in suffixes:
-        for path in sorted(glob.glob(os.path.join(data_dir, '*' + suffix))):
+        for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
             name = os.path.basename(path)
             try:
                 time = parse_subyear_time(name[: -len(suffix)])
@@ -2438,25 +2446,10 @@ def _unreadable_orphans(
 def _incomplete_name(path: str) -> str:
     """First free name of ``<path>.incomplete``, ``<path>.incomplete.1``, ..."""
     target, n = path + '.incomplete', 0
-    while os.path.exists(target):
+    while os.path.lexists(target):
         n += 1
         target = f'{path}.incomplete.{n}'
     return target
-
-
-def _move_aside(orphans: list[tuple[str, bool]], kept_time: float) -> None:
-    """Rename each unreadable file to its free ``.incomplete`` name, one warning per file."""
-    for path, kept_name in orphans:
-        target = _incomplete_name(path)
-        os.replace(path, target)
-        where = 'under a name of the kept row' if kept_name else 'after the kept row'
-        log.warning(
-            'Resume: moved the unreadable snapshot %s, written %s at t = %.6e yr, to %s',
-            os.path.basename(path),
-            where,
-            kept_time,
-            os.path.basename(target),
-        )
 
 
 def select_resumable_snapshot(
@@ -2473,22 +2466,20 @@ def select_resumable_snapshot(
     (atomic) helpfile, which then aborts the resume when a module opens the
     corrupt file. Walk the helpfile from its last row backward to the first
     row whose interior (when the interior module writes one) and atmosphere
-    (when ``require_atm``) snapshots both open cleanly, move any incomplete
-    trailing snapshot files aside (``.incomplete`` suffix) so the modules'
+    (when ``require_atm``) snapshots both open cleanly, move the unreadable
+    files of the dropped rows aside (``.incomplete`` suffix) so the modules'
     latest-file globs land on the complete pair, and return the helpfile
     truncated to that row. Each file moves to the first free name of
     ``<name>.incomplete``, ``<name>.incomplete.1``, ..., so no earlier file is
-    overwritten. Once a resumable row is found, the readable files of the
-    dropped rows are deleted: the helpfile is truncated below their rows, so
+    overwritten. An unreadable snapshot file recorded after the kept row, which
+    no row backs, is moved aside in the same way (`_unreadable_orphans`). The
+    readable files of the dropped rows stay under their names until every move
+    is done, and are then deleted: the helpfile is truncated below their rows, so
     they can never back a resume and would otherwise be swept into the final
-    data archive. The unreadable ones stay aside with their bytes. The Zalmoxis
-    structure copies of the dropped rows (``<time>_zalmoxis.dat``) are deleted with
-    them, except a name the kept row shares. An unreadable snapshot file recorded after
-    the kept row, which no row backs, is moved aside with its bytes kept
-    (`_unreadable_orphans`, `_move_aside`).
-    A check that gives no answer raises `SnapshotCheckError` and puts every moved file
-    back, unless a new file took its name meanwhile; the moved file then keeps its
-    ``.incomplete`` name.
+    data archive. The Zalmoxis structure copies of the dropped rows
+    (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
+    shares. A delete that fails leaves the rest under their names, so the next
+    resume drops the same rows and deletes them.
 
     Each half is probed with the candidate names for its writer. The interior
     name depends on the module: Aragog uses the sub-year form ``'884p700_int.nc'``
@@ -2535,16 +2526,20 @@ def select_resumable_snapshot(
     Raises
     ------
     RuntimeError
-        If no row in the helpfile has a complete snapshot pair. The files the
-        walk moved are put back first, so a later attempt still sees them.
+        If no row in the helpfile has a complete snapshot pair.
     SnapshotCheckError
-        The readability check of a file gives no answer; the moved files are put back.
-        A moved file whose name a new file took meanwhile keeps its ``.incomplete`` name.
+        The readability check of a file gives no answer.
+
+    Before any exception (these two, a failed rename or an interrupt) leaves, every
+    moved file is put back and nothing is deleted. A moved file keeps its
+    ``.incomplete`` name when a new file took its name meanwhile or its rename back
+    fails.
     """
     data_dir = os.path.join(output_dir, 'data')
     times = [float(t) for t in hf_all['Time'].to_numpy()]
     dropped: list[int] = []
-    quarantined: list[tuple[str, str, bool]] = []  # (moved_to, original, readable)
+    moved: list[tuple[str, str, str]] = []  # (moved_to, original, why) of unreadable files
+    claimed: set[str] = set()  # readable files of dropped rows, deleted once all moves are done
     keep_idx = None
     try:
         for i in range(len(times) - 1, -1, -1):
@@ -2561,65 +2556,92 @@ def select_resumable_snapshot(
             # file that records a different time is another step's, so it is not this
             # row's half however well its name fits.
             int_ok = (not int_paths) or any(
-                _snapshot_readable(p) and _snapshot_belongs_to(p, t) for p in int_paths
+                p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
+                for p in int_paths
             )
             atm_ok = (not require_atm) or any(
-                _snapshot_readable(p) and _snapshot_belongs_to(p, t) for p in atm_paths
+                p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
+                for p in atm_paths
             )
             if int_ok and atm_ok:
                 keep_idx = i
                 break
-            # Incomplete pair: move the existing halves aside so the latest-file globs
-            # miss them. A file that records a different time belongs to another step
-            # and stays where it is.
+            # Incomplete pair: its halves leave the latest-file globs, the unreadable ones
+            # moved aside now and the readable ones deleted at the end. A file that records
+            # a different time belongs to another step and stays where it is.
             for p in int_paths + atm_paths:
-                if os.path.exists(p) and _snapshot_belongs_to(p, t):
-                    readable, dst = _snapshot_readable(p), _incomplete_name(p)
-                    os.replace(p, dst)
-                    quarantined.append((dst, p, readable))
+                if p in claimed or not os.path.exists(p) or not _snapshot_belongs_to(p, t):
+                    continue
+                if _snapshot_readable(p):
+                    claimed.add(p)
+                else:
+                    moved.append((_incomplete_name(p), p, 'dropped'))
+                    os.replace(p, moved[-1][0])
             dropped.append(int(t))
         if keep_idx is None:
             raise RuntimeError(
                 'No complete interior+atmosphere snapshot pair found in the '
                 'helpfile history; cannot resume from disk.'
             )
-        orphans = _unreadable_orphans(data_dir, times[keep_idx], require_atm, interior_module)
+        kept_time = times[keep_idx]
+        for path, kept_name in _unreadable_orphans(
+            data_dir, kept_time, require_atm, interior_module
+        ):
+            why = 'under a name of the kept row' if kept_name else 'after the kept row'
+            moved.append((_incomplete_name(path), path, why))
+            os.replace(path, moved[-1][0])
     except BaseException:
-        # No resumable row, a check that gave no answer or an interrupt: put back what
-        # the walk moved, so a later attempt (or manual recovery) still has the files.
-        for dst, original, _readable in quarantined:
-            if os.path.exists(original):
+        # Put back what was moved, so a later attempt (or manual recovery) still has the
+        # files; the entry of a rename that failed names a file that never moved.
+        for dst, original, _why in moved:
+            if not os.path.lexists(dst):
+                continue
+            if os.path.lexists(original):
                 log.warning(
                     'Resume: %s exists again; kept the moved file as %s',
                     os.path.basename(original),
                     os.path.basename(dst),
                 )
-            elif os.path.exists(dst):
+                continue
+            try:
                 os.replace(dst, original)
+            except OSError as exc:
+                log.warning(
+                    'Resume: could not put back %s (%s); it stays as %s',
+                    os.path.basename(original),
+                    exc,
+                    os.path.basename(dst),
+                )
         raise
 
-    # The helpfile is truncated below the dropped rows, so their readable files can never
-    # back a resume; delete them so the final archive sweep does not pick them up.
-    deleted = [dst for dst, _original, readable in quarantined if readable]
-    for dst in deleted:
-        safe_rm(dst)
-    if deleted:
-        log.info(
-            'Resume: deleted %d readable snapshot file(s) of the dropped rows', len(deleted)
-        )
-    for dst, original, readable in quarantined:
-        if not readable:
+    for dst, original, why in moved:
+        if why == 'dropped':
             log.warning(
                 'Resume: kept the unreadable snapshot %s of a dropped row as %s',
                 os.path.basename(original),
                 os.path.basename(dst),
             )
-    kept = format_subyear_time(times[keep_idx])
+        else:
+            log.warning(
+                'Resume: moved the unreadable snapshot %s, written %s at t = %.6e yr, to %s',
+                os.path.basename(original),
+                why,
+                kept_time,
+                os.path.basename(dst),
+            )
+    # The helpfile is truncated below the dropped rows, so their readable files can never
+    # back a resume; delete them so the final archive sweep does not pick them up.
+    for path in sorted(claimed):
+        safe_rm(path)
+    if claimed:
+        log.info(
+            'Resume: deleted %d readable snapshot file(s) of the dropped rows', len(claimed)
+        )
+    kept = format_subyear_time(kept_time)
     for name in {format_subyear_time(t) for t in times[keep_idx + 1 :]} - {kept}:
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
-    _move_aside(orphans, times[keep_idx])
     if not dropped:
         return hf_all, []
     return hf_all.iloc[: keep_idx + 1].reset_index(drop=True), sorted(dropped)
