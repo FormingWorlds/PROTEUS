@@ -4555,16 +4555,18 @@ def test_remove_excess_files_without_spectra(monkeypatch):
 def _snapshot_check_in_process(monkeypatch):
     """Each test starts and ends with an empty cache of snapshot check results, and the check
     script runs in this process (exit code and printed lines as from the child), with the
-    command and options of the child asserted; every other command runs as usual. The real
-    child is tested in test_snapshot_check_child.py, and so is every real truncated HDF5
-    file: netCDF4 can abort the process that opens one."""
+    command and options of the child asserted; every other command runs as usual. The
+    stand-in is the fixture value, and its ``last`` holds the result of the last check. The
+    real child is tested in test_snapshot_check_child.py, and so is every real truncated
+    HDF5 file: netCDF4 can abort the process that opens one."""
     real_run = subprocess.run
     options = {'capture_output': True, 'stdin': subprocess.DEVNULL}
 
     def run(cmd, *args, **kwargs):
         if coupler_mod._NETCDF_PROBE not in cmd:
             return real_run(cmd, *args, **kwargs)
-        assert list(cmd[:3]) == [sys.executable, '-P', '-c'] and len(cmd) == 5, cmd
+        assert list(cmd[:4]) == [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE], cmd
+        assert len(cmd) == 5 and not args, (cmd, args)
         assert kwargs == {**options, 'timeout': coupler_mod._PROBE_TIMEOUT}, kwargs
         out, err = io.StringIO(), io.StringIO()
         with monkeypatch.context() as m:
@@ -4578,13 +4580,14 @@ def _snapshot_check_in_process(monkeypatch):
                 except Exception as exc:
                     err.write(''.join(traceback.format_exception_only(exc)))
                     code = 1
-        return subprocess.CompletedProcess(
+        run.last = subprocess.CompletedProcess(
             cmd, code, out.getvalue().encode(), err.getvalue().encode()
         )
+        return run.last
 
     monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
     coupler_mod._probe_netcdf.cache_clear()
-    yield
+    yield run
     coupler_mod._probe_netcdf.cache_clear()
 
 
@@ -7143,13 +7146,28 @@ def _check_with_stub(monkeypatch, tmp_path, exc):
         'name_in_the_file_does_not_decode',
     ],
 )
-def test_the_check_script_reads_a_file_error_as_unreadable(monkeypatch, tmp_path, exc):
+def test_the_check_script_reads_a_file_error_as_unreadable(
+    monkeypatch, tmp_path, _snapshot_check_in_process, exc
+):
     """An error netCDF4 raises for the content of a file (a negative or no errno, a RuntimeError
     or ValueError, a name in the file that does not decode) ends the check script with the
     unreadable exit code, after the import line and without the open line."""
     dataset = _check_with_stub(monkeypatch, tmp_path, exc)
     assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is False
     dataset.assert_called_once_with(str(tmp_path / '30_atm.nc'))
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED]
+
+
+def test_the_check_script_prints_both_lines_after_a_clean_open(
+    monkeypatch, tmp_path, _snapshot_check_in_process
+):
+    """A file that opens and closes cleanly ends the check script with exit 0 after the import
+    line and the open line, in that order."""
+    _check_with_stub(monkeypatch, tmp_path, None)
+    assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is True
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED, coupler_mod._PROBE_OPENED]
 
 
 @pytest.mark.parametrize(
@@ -7164,7 +7182,7 @@ def test_the_check_script_reads_a_file_error_as_unreadable(monkeypatch, tmp_path
     ids=['permission', 'memory', 'path_encoding', 'recursion', 'other'],
 )
 def test_the_check_script_raises_an_error_that_says_nothing_about_the_file(
-    monkeypatch, tmp_path, exc
+    monkeypatch, tmp_path, _snapshot_check_in_process, exc
 ):
     """A system refusal, a lack of memory, a path that does not encode, a recursion error or
     any other error says nothing about the content of the file: the check script raises it
@@ -7176,6 +7194,8 @@ def test_the_check_script_raises_an_error_that_says_nothing_about_the_file(
     ):
         _netcdf_readable(str(tmp_path / '30_atm.nc'))
     dataset.assert_called_once_with(str(tmp_path / '30_atm.nc'))
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED]
 
 
 def test_an_interior_file_of_a_dropped_row_does_not_back_an_earlier_row(tmp_path):

@@ -285,27 +285,34 @@ def test_the_real_check_child_stops_on_a_file_it_may_not_read(tmp_path):
     assert _netcdf_readable(str(path)) is True
 
 
-def test_a_zeroed_tail_that_holds_the_recorded_time_drops_the_row(tmp_path):
-    """Known limit: an interior snapshot of full length whose tail, which holds the recorded time
-    (written after the arrays), is zeroed opens and records time 0. The row is dropped, its
-    readable atmosphere half is deleted and the zeroed file stays under its name."""
+@pytest.mark.parametrize(
+    ('rows', 'kept', 'dropped'),
+    [((10, 20), [10.0], [20]), ((2e9, 3e9), [2e9, 3e9], [])],
+    ids=['dropped_below_2p5_gyr', 'kept_on_its_name_above_2p5_gyr'],
+)
+def test_known_limit_a_zeroed_tail_that_holds_the_recorded_time(tmp_path, rows, kept, dropped):
+    """Known limit (see _netcdf_readable): an interior snapshot of full length whose tail, which
+    holds the recorded time written after the arrays, is zeroed opens and records time 0.
+    Below about 2.5 Gyr its row is dropped, its readable atmosphere half deleted and the zeroed
+    file left under its name; above it the name alone decides and the row is kept."""
     from netCDF4 import Dataset
 
-    data = _snapshot_dir(tmp_path, (10,))
-    _write_valid_nc(str(data / '20_atm.nc'))
-    with Dataset(str(data / '20_int.nc'), 'w', format='NETCDF4') as ds:
+    first, last = (format_subyear_time(t) for t in rows)
+    data = tmp_path / 'data'
+    data.mkdir()
+    for name in (f'{first}_int.nc', f'{first}_atm.nc', f'{last}_atm.nc'):
+        _write_valid_nc(str(data / name))
+    with Dataset(str(data / f'{last}_int.nc'), 'w', format='NETCDF4') as ds:
         ds.createDimension('level', 2000)
-        for name in ('T', 'phi'):
-            ds.createVariable(name, 'f8', ('level',))[:] = np.linspace(1.0, 2.0, 2000)
-        ds.createVariable('time', 'f8', ())
-        ds.variables['time'].assignValue(20.0)
-    whole = (data / '20_int.nc').read_bytes()
-    zeroed = whole[: len(whole) // 2] + bytes(len(whole) - len(whole) // 2)
-    (data / '20_int.nc').write_bytes(zeroed)
-    assert _snapshot_time(str(data / '20_int.nc')) == 0.0
+        ds.createVariable('T', 'f8', ('level',))[:] = np.linspace(1.0, 2.0, 2000)
+        ds.createVariable('time', 'f8', ()).assignValue(float(rows[1]))
+    whole = (data / f'{last}_int.nc').read_bytes()
+    zeroed = whole[: len(whole) // 2].ljust(len(whole), b'\0')
+    (data / f'{last}_int.nc').write_bytes(zeroed)
+    assert _snapshot_time(str(data / f'{last}_int.nc')) == 0.0
 
-    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+    out, gone = select_resumable_snapshot(str(tmp_path), _hf_times(rows))
 
-    assert (out['Time'].tolist(), dropped) == ([10.0], [20])
-    assert sorted(p.name for p in data.iterdir()) == ['10_atm.nc', '10_int.nc', '20_int.nc']
-    assert (data / '20_int.nc').read_bytes() == zeroed
+    assert (out['Time'].tolist(), gone) == (kept, dropped)
+    assert (data / f'{last}_int.nc').read_bytes() == zeroed
+    assert (data / f'{last}_atm.nc').exists() is (not dropped)
