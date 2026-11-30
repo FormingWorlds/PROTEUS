@@ -2120,7 +2120,8 @@ _NETCDF_PROBE = (
     'except (OSError, RuntimeError, ValueError) as exc:\n'
     # a positive errno (permission, I/O; for a netCDF3 file also a damaged header), a path that
     # does not encode or a recursion error gives no answer: the resume stops
-    "    if isinstance(exc, (UnicodeEncodeError, RecursionError)) or (getattr(exc, 'errno', None) or 0) > 0:\n"
+    '    if isinstance(exc, (UnicodeEncodeError, RecursionError))'
+    " or (getattr(exc, 'errno', None) or 0) > 0:\n"
     '        raise\n'
     f'    sys.exit({_PROBE_UNREADABLE})\n'
     f'print({_PROBE_OPENED!r}, flush=True)\n'
@@ -2161,8 +2162,9 @@ def _netcdf_readable(path: str) -> bool:
     only: a truncated netCDF4 (HDF5) file fails its end-of-file check, but a cut
     netCDF3 classic file and a file of full length with lost data can still open. Such a
     file whose recorded time lies in the lost data (a zeroed tail after the arrays) reads
-    time 0: the resume then drops its row, deletes the readable other half and leaves the
-    file under its name.
+    time 0. For a row after t = 0 and below about 2.5 Gyr the resume then drops its row,
+    deletes the readable other half and leaves the file under its name; above that the
+    name alone decides (`_snapshot_belongs_to`) and the row is kept with the damaged file.
     """
     if not os.path.isfile(path):
         return False
@@ -2180,16 +2182,17 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
     """Open ``path`` in a child Python process; cached per file version.
 
     The version is the modification time, size, inode and status-change time, so a file
-    rewritten in place or replaced is checked again. Exit 0 is readable and exit 3
-    (netCDF4 rejected the content: an OSError with a negative or no errno, a RuntimeError
-    or a ValueError) unreadable. Any other exception, an OSError with a positive errno (a
+    rewritten in place or replaced is checked again. Exit 0 is readable and exit 3 (netCDF4
+    rejected the content: an OSError with a negative or no errno, a RuntimeError or a
+    ValueError) unreadable. Any other exception, an OSError with a positive errno (a
     permission or I/O error, and for a netCDF3 classic file also a damaged header), a path
-    that does not encode and a RecursionError end the child with exit 1 and raise below. A child that crashes (`_CRASH_SIGNALS`, an HDF5 abort)
-    is judged by the lines it printed: after a clean open the file is readable, after
-    the netCDF4 import only it is unreadable, and before the import the check gives no
-    answer. That case, a time-out, a child that does not start, a child stopped by another
-    signal and any other exit raise `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of
-    the run and adds no working directory to the child's path.
+    that does not encode and a RecursionError end the child with exit 1 and raise below. A
+    child that crashes (`_CRASH_SIGNALS`, an HDF5 abort) is judged by the lines it printed:
+    after a clean open the file is readable, after the netCDF4 import only it is unreadable,
+    and before the import the check gives no answer. That case, a time-out, a child that
+    does not start, a child stopped by another signal and any other exit raise
+    `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of the run and adds no working
+    directory to the child's path.
     """
     what = f'Checking the snapshot {path}'
     try:
