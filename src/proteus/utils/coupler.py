@@ -2116,6 +2116,10 @@ _NETCDF_PROBE = (
     f'print({_PROBE_IMPORTED!r}, flush=True)\n'
     'try:\n'
     '    Dataset(sys.argv[1]).close()\n'
+    'except OSError as exc:\n'
+    '    if (exc.errno or 0) > 0:\n'  # the system refused the read (permission, I/O): no answer
+    '        raise\n'
+    f'    sys.exit({_PROBE_UNREADABLE})\n'
     'except Exception:\n'
     f'    sys.exit({_PROBE_UNREADABLE})\n'
     f'print({_PROBE_OPENED!r}, flush=True)\n'
@@ -2158,7 +2162,7 @@ def _netcdf_readable(path: str) -> bool:
     """
     if not os.path.isfile(path):
         return False
-    # A missing netCDF4 (a core dependency) must raise here, not read as "every snapshot is unreadable".
+    # A missing netCDF4 (a core dependency) must raise here, not read every file as unreadable.
     import netCDF4  # noqa: F401
 
     st = os.stat(path)
@@ -2173,7 +2177,9 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
 
     The version is the modification time, size, inode and status-change time, so a file
     rewritten in place or replaced is checked again. Exit 0 is readable and exit 3
-    (netCDF4 raised) unreadable. A child that crashes (`_CRASH_SIGNALS`, an HDF5 abort)
+    (netCDF4 raised a netCDF error, an OSError with a negative or no errno) unreadable; a
+    system error with a positive errno (a permission or I/O error) ends the child with
+    exit 1 and raises below. A child that crashes (`_CRASH_SIGNALS`, an HDF5 abort)
     is judged by the lines it printed: after a clean open the file is readable, after
     the netCDF4 import only it is unreadable, and before the import the check gives no
     answer. That case, a time-out, a child that does not start, a child stopped by another
@@ -2477,8 +2483,9 @@ def select_resumable_snapshot(
     they can never back a resume and would otherwise be swept into the final
     data archive. The unreadable ones stay aside with their bytes. The Zalmoxis
     structure copies of the dropped rows (``<time>_zalmoxis.dat``) are deleted with
-    them, except a name the kept row shares. An unreadable snapshot file recorded after the kept row, which no row backs,
-    is moved aside with its bytes kept (`_unreadable_orphans`, `_move_aside`).
+    them, except a name the kept row shares. An unreadable snapshot file recorded after
+    the kept row, which no row backs, is moved aside with its bytes kept
+    (`_unreadable_orphans`, `_move_aside`).
     A check that gives no answer raises `SnapshotCheckError` and puts every moved file
     back, unless a new file took its name meanwhile; the moved file then keeps its
     ``.incomplete`` name.
