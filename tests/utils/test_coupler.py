@@ -23,12 +23,16 @@ Fixtures from conftest.py:
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import io
 import json
 import logging
 import math
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -6938,18 +6942,21 @@ def test_the_snapshot_check_child_ignores_a_netcdf4_module_in_the_working_direct
     assert plain.returncode == 0
 
 
+_CRASH_NAMES = [
+    n for n in ('SIGABRT', 'SIGSEGV', 'SIGBUS', 'SIGILL', 'SIGFPE') if hasattr(signal, n)
+]
+
+
 @pytest.mark.parametrize(
     ('sig', 'unreadable'),
-    [('SIGABRT', True), ('SIGSEGV', True), ('SIGKILL', False), ('SIGTERM', False)],
-    ids=['hdf5_abort', 'crash', 'killed_from_outside', 'terminated_from_outside'],
+    [(name, True) for name in _CRASH_NAMES] + [('SIGKILL', False), ('SIGTERM', False)],
 )
 def test_only_a_crash_of_the_check_reads_as_unreadable(tmp_path, monkeypatch, sig, unreadable):
-    """A child that aborts or crashes on the file reads it as unreadable; a child killed from
-    outside (out of memory, a scheduler) says nothing about the file, so the resume stops. The
-    child's exit status is given directly: a child that signals itself depends on the signal
-    handling it inherits (an ignored SIGTERM lets it exit 0)."""
-    import signal
-
+    """A child that aborts or crashes on the file (each crash signal the platform defines) reads
+    it as unreadable; a child killed from outside (out of memory, a scheduler) says nothing about
+    the file, so the resume stops. The child's exit status is given directly: a child that
+    signals itself depends on the signal handling it inherits (an ignored SIGTERM lets it exit
+    0)."""
     valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
 
     def run(cmd, *args, **kwargs):
@@ -7265,20 +7272,221 @@ def test_a_replaced_snapshot_with_the_same_times_is_checked_again(tmp_path, monk
 
 
 @pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root reads any file')
-def test_a_file_the_system_refuses_to_read_stops_the_resume(tmp_path):
+@pytest.mark.parametrize(
+    ('module', 'locked_name'),
+    [('aragog', '20_atm.nc'), ('spider', '20.json')],
+    ids=['netcdf_snapshot', 'spider_json'],
+)
+def test_a_file_the_system_refuses_to_read_stops_the_resume(tmp_path, module, locked_name):
     """A complete snapshot that the run may not read (a permission error, a positive errno) says
-    nothing about its content: the check raises instead of reading it as unreadable, so the
-    resume stops with every file in place instead of dropping the row and deleting its
-    readable other half."""
-    data = _snapshot_dir(tmp_path, (10, 20))
-    locked = data / '20_atm.nc'
+    nothing about its content, for a netCDF file and for SPIDER's JSON: the check and the
+    recorded-time lookup raise instead of reading it as unreadable, so the resume stops with
+    every file in place instead of dropping the row and deleting its readable other half."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (10, 20):
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+        if module == 'spider':
+            (data / f'{t}.json').write_text(json.dumps({'time_years': float(t)}))
+        else:
+            _write_valid_nc(str(data / f'{t}_int.nc'))
+    locked = data / locked_name
     before = {p.name: p.read_bytes() for p in data.iterdir()}
     locked.chmod(0)
     try:
-        with pytest.raises(coupler_mod.SnapshotCheckError, match='Permission denied'):
-            _netcdf_readable(str(locked))
-        with pytest.raises(coupler_mod.SnapshotCheckError, match='20_atm.nc'):
-            select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+        for check in (_snapshot_readable, _snapshot_time):
+            with pytest.raises(coupler_mod.SnapshotCheckError, match='Permission denied'):
+                check(str(locked))
+        with pytest.raises(coupler_mod.SnapshotCheckError, match=locked_name):
+            select_resumable_snapshot(
+                str(tmp_path), _hf_times([10, 20]), interior_module=module
+            )
     finally:
         locked.chmod(0o644)
     assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_an_unreadable_file_is_found_in_a_run_folder_with_a_bracket_in_its_name(tmp_path):
+    """A run folder named run[1] (a glob character class) holds a truncated atmosphere file after
+    the kept row; the scan finds it and moves it aside like in any other folder."""
+    root = tmp_path / 'run[1]'
+    root.mkdir()
+    data = _snapshot_dir(root, (10, 20))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+
+    select_resumable_snapshot(str(root), _hf_times([10, 20]))
+
+    assert not (data / '30_atm.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+
+
+def _probe_in_process(monkeypatch, path, dataset):
+    """Run the check script in this process with a netCDF4 stand-in; return (exit code, lines)."""
+    stub = types.ModuleType('netCDF4')
+    stub.Dataset = dataset
+    monkeypatch.setitem(sys.modules, 'netCDF4', stub)
+    monkeypatch.setattr(sys, 'argv', ['probe', path])
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        try:
+            exec(coupler_mod._NETCDF_PROBE, {'__name__': '__main__'})
+            code = 0
+        except SystemExit as exc:
+            code = exc.code
+    return code, out.getvalue().splitlines()
+
+
+def _raising(exc):
+    """netCDF4.Dataset stand-in whose open raises ``exc``."""
+
+    def dataset(path):
+        raise exc
+
+    return dataset
+
+
+@pytest.mark.parametrize(
+    'exc',
+    [
+        OSError(-101, 'NetCDF: HDF error'),
+        OSError(-51, 'NetCDF: Unknown file format'),
+        OSError('no errno'),
+        RuntimeError('NetCDF: Not a valid ID'),
+        ValueError('bad header'),
+    ],
+    ids=['hdf5_error', 'unknown_format', 'oserror_without_errno', 'netcdf_runtime', 'value'],
+)
+def test_the_check_script_reads_a_file_error_as_unreadable(monkeypatch, exc):
+    """An error netCDF4 raises for the content of a file (a negative or no errno, a RuntimeError
+    or ValueError) ends the check script with the unreadable exit code, after the import line
+    and without the open line."""
+    code, lines = _probe_in_process(monkeypatch, '/run/data/30_atm.nc', _raising(exc))
+    assert code == coupler_mod._PROBE_UNREADABLE
+    assert lines == [coupler_mod._PROBE_IMPORTED]
+
+
+@pytest.mark.parametrize(
+    'exc',
+    [
+        OSError(errno.EACCES, 'Permission denied'),
+        MemoryError(),
+        UnicodeEncodeError('utf-8', 'x', 0, 1, 'surrogates not allowed'),
+        KeyError('x'),
+    ],
+    ids=['permission', 'memory', 'path_encoding', 'other'],
+)
+def test_the_check_script_raises_an_error_that_says_nothing_about_the_file(monkeypatch, exc):
+    """A system refusal, a lack of memory, a path that does not encode or any other error says
+    nothing about the content of the file: the check script raises it (exit 1 in the child, so
+    the resume stops) instead of reading the file as unreadable."""
+    with pytest.raises(type(exc)):
+        _probe_in_process(monkeypatch, '/run/data/30_atm.nc', _raising(exc))
+
+
+def _fault_scene(root):
+    """Rows 10, 20 and 30 in ``root``: row 30 holds a readable interior and a truncated
+    atmosphere half and keeps a 30_atm.nc.incomplete of an earlier resume, a truncated
+    35_atm.nc follows, and rows 20 and 30 have a Zalmoxis structure copy."""
+    root.mkdir()
+    data = _snapshot_dir(root, (10, 20))
+    (data / '20p000_zalmoxis.dat').write_bytes(b'kept structure')
+    (data / '30p000_zalmoxis.dat').write_bytes(b'dropped structure')
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+    return data
+
+
+def _files(data):
+    """Name and bytes of each file in ``data``."""
+    return {p.name: p.read_bytes() for p in data.iterdir()}
+
+
+def _failing_on(real, calls):
+    """Stand-in for ``real`` that raises an OSError on the given call numbers (from 1)."""
+
+    def fake(*args, **kwargs):
+        fake.n += 1
+        if fake.n in calls:
+            raise OSError(errno.EIO, f'injected fault at call {fake.n}')
+        return real(*args, **kwargs)
+
+    fake.n = 0
+    return fake
+
+
+def _resume_counting(monkeypatch, root, name, calls=()):
+    """Resume ``root`` with ``coupler_mod.<name>`` failing on ``calls``; return the stand-in."""
+    module = coupler_mod.os if name == 'replace' else coupler_mod
+    fake = _failing_on(getattr(module, name), set(calls))
+    with monkeypatch.context() as m:
+        m.setattr(module, name, fake)
+        select_resumable_snapshot(str(root), _hf_times([10, 20, 30]))
+    return fake
+
+
+def test_a_rename_fault_at_any_point_of_the_resume_leaves_the_start_state(
+    tmp_path, monkeypatch
+):
+    """A rename that fails at any point of the walk or of the moves after the kept row (a full
+    disk, an interrupt) stops the resume with every file under its first name and bytes: the
+    renames before it are put back and nothing is deleted."""
+    renames = _resume_counting(monkeypatch, _fault_scene(tmp_path / 'ref').parent, 'replace').n
+    assert renames >= 2  # 30_atm.nc in the walk and the orphan 35_atm.nc
+
+    for k in range(1, renames + 1):
+        data = _fault_scene(tmp_path / f'k{k}')
+        start = _files(data)
+        with pytest.raises(OSError, match=f'injected fault at call {k}$'):
+            _resume_counting(monkeypatch, data.parent, 'replace', {k})
+        assert _files(data) == start, f'fault at rename {k} of {renames}'
+
+
+def test_a_failed_rename_back_keeps_the_file_under_its_incomplete_name(
+    tmp_path, monkeypatch, caplog
+):
+    """A rename fault starts the put-back; when a rename back fails as well, that file keeps its
+    .incomplete name and bytes with a warning, the other files go back and the first fault is
+    raised."""
+    renames = _resume_counting(monkeypatch, _fault_scene(tmp_path / 'ref').parent, 'replace').n
+    cases = [(k, j) for k in range(2, renames + 1) for j in range(k + 1, 2 * k)]
+    assert cases
+
+    for k, j in cases:
+        data = _fault_scene(tmp_path / f'k{k}j{j}')
+        start = _files(data)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+            with pytest.raises(OSError, match=f'injected fault at call {k}$'):
+                _resume_counting(monkeypatch, data.parent, 'replace', {k, j})
+        after = _files(data)
+        stuck = [n for n in start if n not in after]
+        assert len(stuck) == 1, (k, j, stuck)
+        kept = [n for n in after if n not in start]
+        assert len(kept) == 1 and kept[0].startswith(stuck[0] + '.incomplete')
+        assert after[kept[0]] == start[stuck[0]]
+        assert any('could not put back' in r.getMessage() for r in caplog.records)
+
+
+def test_a_delete_fault_leaves_a_state_a_second_resume_completes(tmp_path, monkeypatch):
+    """A delete that fails at any point leaves the kept rows and every unreadable file untouched,
+    and a second resume without a fault ends in the same folder as one clean resume."""
+    clean = _fault_scene(tmp_path / 'ref')
+    deletes = _resume_counting(monkeypatch, clean.parent, 'safe_rm').n
+    end = _files(clean)
+    assert deletes >= 2  # the readable 30_int.nc and 30p000_zalmoxis.dat
+
+    for k in range(1, deletes + 1):
+        data = _fault_scene(tmp_path / f'k{k}')
+        start = _files(data)
+        with pytest.raises(OSError, match=f'injected fault at call {k}$'):
+            _resume_counting(monkeypatch, data.parent, 'safe_rm', {k})
+        after = _files(data)
+        for name in ('10_int.nc', '10_atm.nc', '20_int.nc', '20_atm.nc', '20p000_zalmoxis.dat'):
+            assert after[name] == start[name], (k, name)
+        for name in ('30_atm.nc', '30_atm.nc.incomplete', '35_atm.nc'):
+            assert start[name] in after.values(), (k, name)
+
+        _resume_counting(monkeypatch, data.parent, 'safe_rm')
+        assert _files(data) == end, f'fault at delete {k} of {deletes}'
