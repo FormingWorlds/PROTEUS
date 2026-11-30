@@ -1114,3 +1114,83 @@ def test_atomic_target_removes_the_partial_file_on_an_interrupt(tmp_path):
             raise KeyboardInterrupt
     assert final.read_bytes() == b'old'
     assert [p.name for p in tmp_path.iterdir()] == ['700p000_atm.nc']
+
+
+def test_atomic_target_flushes_the_file_before_the_move_and_the_directory_after(
+    tmp_path, monkeypatch
+):
+    """The new file is flushed to storage before it takes the final name, and the directory
+    that holds the name after the move, so a machine crash cannot leave the name on unwritten
+    data."""
+    import proteus.utils.helper as helper_mod
+
+    final = tmp_path / '700p000_atm.nc'
+    events, opened = [], {}
+    real_open, real_fsync, real_replace = os.open, os.fsync, os.replace
+
+    def fake_open(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        opened[fd] = str(path)
+        return fd
+
+    def fake_fsync(fd):
+        events.append(('fsync', opened[fd]))
+        real_fsync(fd)
+
+    def fake_replace(src, dst):
+        events.append(('replace', str(src)))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(helper_mod.os, 'open', fake_open)
+    monkeypatch.setattr(helper_mod.os, 'fsync', fake_fsync)
+    monkeypatch.setattr(helper_mod.os, 'replace', fake_replace)
+    with atomic_target(str(final)) as partial:
+        Path(partial).write_bytes(b'new complete file')
+
+    assert events == [('fsync', partial), ('replace', partial), ('fsync', str(tmp_path))]
+    assert final.read_bytes() == b'new complete file'
+
+
+def test_atomic_target_stops_on_a_failed_file_flush_and_ignores_a_directory_flush(
+    tmp_path, monkeypatch
+):
+    """A flush of the new file that fails (an I/O error) keeps the earlier file and lets the
+    error out; a file system that cannot flush a directory does not stop the write."""
+    import errno
+
+    import proteus.utils.helper as helper_mod
+
+    final = tmp_path / '700p000_atm.nc'
+    final.write_bytes(b'old')
+    real_open, real_fsync = os.open, os.fsync
+    opened, failed = {}, []
+    fail_on = {'file'}
+
+    def fake_open(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        opened[fd] = str(path)
+        return fd
+
+    def fsync(fd):
+        kind = 'dir' if os.path.isdir(opened[fd]) else 'file'
+        if kind in fail_on:
+            failed.append(kind)
+            raise OSError(errno.EIO if kind == 'file' else errno.EINVAL, f'{kind} flush failed')
+        real_fsync(fd)
+
+    monkeypatch.setattr(helper_mod.os, 'open', fake_open)
+    monkeypatch.setattr(helper_mod.os, 'fsync', fsync)
+    with pytest.raises(OSError, match='file flush failed'):
+        with atomic_target(str(final)) as partial:
+            Path(partial).write_bytes(b'new')
+    assert final.read_bytes() == b'old'
+    assert [p.name for p in tmp_path.iterdir()] == ['700p000_atm.nc']
+
+    fail_on = {'dir'}
+    try:
+        with atomic_target(str(final)) as partial:
+            Path(partial).write_bytes(b'new complete file')
+    except OSError as exc:
+        pytest.fail(f'a directory that cannot be flushed stopped the write: {exc!r}')
+    assert final.read_bytes() == b'new complete file'
+    assert failed == ['file', 'dir']
