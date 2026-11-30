@@ -171,6 +171,37 @@ def test_status_hook_writes_a_new_file_into_the_folder_it_was_given(tmp_path):
     assert (run / 'status').stat().st_ino != int(res.stdout.split()[0])
 
 
+_FINALIZER_RUN = """
+import proteus
+from juliacall import Main
+
+Main.seval('const KEEP = Ref{Any}(finalizer(_ -> write(ENV["MARK"], "ran"), Ref(1)))')
+"""
+
+
+@pytest.mark.parametrize('threads, finalizer_runs', [('1', True), ('2', False)])
+def test_more_than_one_julia_thread_ends_julia_with_its_atexit_hooks_only(
+    tmp_path, threads, finalizer_runs
+):
+    """With more than 1 Julia thread, a normal exit runs the Julia atexit hooks but not the
+    finalizers of live objects: Julia's full exit routine, which also suspends the other
+    threads, is not used. With 1 thread the exit routine of juliacall stays."""
+    mark = tmp_path / 'mark'
+    env = _env('PYTHON_JULIACALL_THREADS') | {
+        'PYTHON_JULIACALL_THREADS': threads,
+        'MARK': str(mark),
+    }
+    res = subprocess.run(
+        [sys.executable, '-c', _FINALIZER_RUN],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=100,
+    )
+    assert res.returncode == 0, res.stderr[-2000:]
+    assert mark.exists() is finalizer_runs
+
+
 _STOP_WORKER = """
 import sys
 import proteus.proteus
