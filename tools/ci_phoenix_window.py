@@ -24,8 +24,6 @@ from pathlib import Path
 from typing import NamedTuple
 
 MANIFEST = Path('.github/data-manifest.yaml')
-CONFIG = 'input/all_options.toml'
-MARKER = '.ci-window'
 _NUM = r'(\d+(?:\.\d+)?)'
 WINDOW_RE = re.compile(rf'Teff(\d+)-(\d+)_logg{_NUM}-{_NUM}')
 SPECTRUM_RE = re.compile(rf'LTE_T(\d+)_logg{_NUM}_')
@@ -69,20 +67,18 @@ def parse_window(text: str) -> Window:
     indent = len(lines[starts[0]]) - len(lines[starts[0]].lstrip())
     values = []
     for line in lines[starts[0] + 1 :]:
-        body = line.split('#', 1)[0].rstrip()
+        body = re.sub(r'(^|\s)#.*', '', line).rstrip()
         if not body:
             continue
         if len(body) - len(body.lstrip()) <= indent:
             break
-        if m := re.fullmatch(r'\s*window:\s*(.*)', body):
-            values.append(m[1])
+        if m := re.fullmatch(r'\s*window:\s*(["\']?)(.*)\1', body):
+            values.append(m[2])
     if len(values) != 1:
         raise ValueError(
             f'expected 1 window: line in stellar_spectra_phoenix, found {len(values)}'
         )
     value = values[0]
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in '"\'':
-        value = value[1:-1]
     m = WINDOW_RE.fullmatch(value)
     if not m or int(m[1]) > int(m[2]) or float(m[3]) > float(m[4]):
         raise ValueError(f'malformed PHOENIX window {value!r} in stellar_spectra_phoenix')
@@ -93,34 +89,34 @@ def apply_window(win: Window, grid: Path, base: Path, fetch) -> int:
     """Fetch the grid when its marker differs from the window and keep only the window.
 
     ``fetch(force)`` returns True when the unpacked grid is on disk. Returns the number
-    of spectra kept, or 0 after a failure, which warns and removes the grid and archives.
+    of spectra kept, or 0 after a failure, which warns and removes the grid, its unpack
+    directory and the archives.
     """
-    marker = grid / MARKER
-    stale = not marker.is_file() or marker.read_text() != win.label
+    marker = grid / '.ci-window'
     try:
-        if not fetch(stale):
+        if not fetch(not marker.is_file() or marker.read_bytes() != win.label.encode()):
             raise RuntimeError('PHOENIX grid fetch failed')
         for path in grid.glob('LTE_T*.txt'):
             if not win.contains(path.name):
                 path.unlink()
-        for path in base.glob('*.zip'):
-            path.unlink()
         kept = len(list(grid.glob('LTE_T*.txt')))
         if not kept:
             raise RuntimeError(f'PHOENIX window {win.label} kept no file in {grid}')
         marker.write_text(win.label)
     except Exception as exc:
         print(f'::warning::{exc}; the std-config nightly test will fail')
-        shutil.rmtree(grid, ignore_errors=True)
-        for path in base.glob('*.zip'):
-            path.unlink(missing_ok=True)
-        return 0
-    print(f'PHOENIX: kept {kept} files ({win.label}) in {grid}')
+        for path in (grid, grid.with_name(grid.name + '.partial')):
+            shutil.rmtree(path, ignore_errors=True)
+        kept = 0
+    for path in base.glob('*.zip'):
+        path.unlink(missing_ok=True)
+    if kept:
+        print(f'PHOENIX: kept {kept} files ({win.label}) in {grid}')
     return kept
 
 
-def main(manifest: Path = MANIFEST, config: str = CONFIG) -> int:
-    """Validate the window, then fetch and prune the grid of ``config``; return the exit code."""
+def main(manifest: Path = MANIFEST) -> int:
+    """Validate the window, then fetch and prune the grid of the standard config."""
     try:
         win = parse_window(Path(manifest).read_text())
     except (OSError, ValueError) as exc:
@@ -131,7 +127,7 @@ def main(manifest: Path = MANIFEST, config: str = CONFIG) -> int:
     from proteus.utils.data import GetFWLData, download_phoenix
     from proteus.utils.phoenix_helper import phoenix_param
 
-    mors = read_config_object(config).star.mors
+    mors = read_config_object('input/all_options.toml').star.mors
     base = dataset_dir(STELLAR_SPECTRA_PHOENIX, data_root=GetFWLData())
     grid = base / (
         f'FeH{phoenix_param(mors.phoenix_FeH, kind="FeH")}'
