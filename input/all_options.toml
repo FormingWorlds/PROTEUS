@@ -338,8 +338,6 @@ config_version = "3.0"
             core              = "liquid"     # core solution to use as CMB boundary condition, options: "liquid", "solid", "inertial-liquid", "inertial"
             core_props        = "core"       # Core properties to use for CMB boundary condition, options: "core", "mantle"
             inertial_terms    = true         # Include inertial terms in the solid tidal response equations
-            bulk_l            = 1e9          # liquid bulk modulus [Pa]; "none": PALEOS melt value (aragog)
-            dbulk_power       = 1            # drained bulk modulus powerlaw scaling exponent
             porosity_thresh   = 3e-2         # percolation threshold, at which there is a first‐order transition from fully connected to fully isolated pore space [dimensionless]
 
          [orbit.obliqua.mushy]
@@ -472,7 +470,7 @@ config_version = "3.0"
     rfront_loc                = 0.40         # rheological front centre [melt fraction]
     rfront_wid                = 0.20         # rheological front width [melt fraction]
     grain_size                = 1e-3          # crystal grain size [m]
-    rheology_elastic_prf      = "none"       # tidal elastic moduli: none | kervazo | nur (nur: aragog + PALEOS)
+    rheology_elastic_prf      = "kervazo"    # tidal elastic moduli: kervazo | nur (aragog + PALEOS) | none (no tides)
     mixing_length             = "nearest"    # MLT length scale: nearest (boundary) | constant (D/4)
     kappah_floor              = 10.0         # eddy diffusivity floor [m2/s]; prevents MLT freeze
 

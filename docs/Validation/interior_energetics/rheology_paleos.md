@@ -7,7 +7,7 @@ the solid and the melt) against the PALEOS equation-of-state package. Last compa
 
 | Test id | Reference | Source page | Scope |
 |---|---|---|---|
-| `tests/interior_energetics/test_rheology_paleos.py::test_tables_match_paleos_api_for_bridgmanite_and_melt` | PALEOS Python API (`paleos.mgsio3_eos`, Wolf15 bridgmanite and Wolf18 melt; Attia et al. 2026, A&A 713, A225) | n/a (cross-implementation) | At 50 GPa and 2000 K the interpolated solid and liquid tables reproduce rho, K_S and mu of the API to 2e-3. Runs when the installed PALEOS 2-phase MgSiO3 tables (FWL_DATA) carry the `K_T K_S mu` columns. |
+| `tests/interior_energetics/test_rheology_paleos_tables.py::test_tables_match_paleos_api_for_bridgmanite_and_melt` | PALEOS Python API (`paleos.mgsio3_eos`, Wolf15 bridgmanite and Wolf18 melt; Attia et al. 2026, A&A 713, A225) | n/a (cross-implementation) | At 50 GPa and 2000 K the interpolated solid and liquid tables reproduce rho, K_S and mu of the API to 2e-3. Slow nightly tier; runs when the installed PALEOS 2-phase MgSiO3 tables (FWL_DATA) carry the `K_T K_S mu` columns. |
 
 ## Notes
 

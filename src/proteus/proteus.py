@@ -601,6 +601,7 @@ class Proteus:
 
         #    interior
         from proteus.interior_energetics.common import Interior_t
+        from proteus.interior_energetics.rheology_prf import warn_tidal_rheology
         from proteus.interior_energetics.wrapper import (
             get_nlevb,
             run_interior,
@@ -711,6 +712,9 @@ class Proteus:
 
         # Print termination criteria
         print_termination_criteria(self.config)
+
+        # Warn about the elastic moduli the tides will take
+        warn_tidal_rheology(self.config)
         PrintHalfSeparator()
 
         # Count iterations

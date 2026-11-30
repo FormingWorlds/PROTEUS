@@ -44,6 +44,7 @@ from proteus.config._config import (
     check_module_dependencies,
     front_trapping_requires_aragog,
     instmethod_evolve,
+    kervazo_rheology_excludes_two_phase_tides,
     nur_rheology_requires_aragog_paleos,
     orbit_requires_tides,
     parameterized_excludes_accretion,
@@ -55,6 +56,7 @@ from proteus.config._config import (
     satellite_evolve,
     sp0d_obliqua_degree_mismatch,
     spinless_orbit_keeps_spin_synchronous,
+    tides_need_elastic_moduli,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -1667,3 +1669,130 @@ def test_nur_rheology_rule_is_enforced_on_config_load(tmp_path):
         _write('wolf_kervazo', '    rheology_elastic_prf = "kervazo"\n', wolf, curves)
     )
     assert kervazo.interior_struct.zalmoxis.mantle_eos == 'WolfBower2018:MgSiO3'
+
+
+# ---------------------------------------------------------------------------
+# tides_need_elastic_moduli: elastic moduli for the tidal solvers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('tides', ['obliqua', 'lovepy'])
+def test_tidal_solvers_refuse_an_interior_without_elastic_moduli(tides):
+    """Obliqua and LovePy solve the tidal response from the interior's shear and bulk
+    moduli, so the 'none' profile, which leaves them at zero, is refused with both settings
+    named. 'kervazo' and 'nur' pass, and 'none' stays accepted without those solvers."""
+    instance = _make_config_instance(**{'orbit.module': tides})
+    instance.interior_energetics.rheology_elastic_prf = 'none'
+    with pytest.raises(ValueError, match='rheology_elastic_prf = "none"') as exc:
+        tides_need_elastic_moduli(instance, None, instance.interior_energetics)
+    assert f'orbit.module = "{tides}"' in str(exc.value)
+    for prf in ('kervazo', 'nur'):
+        instance.interior_energetics.rheology_elastic_prf = prf
+        assert tides_need_elastic_moduli(instance, None, instance.interior_energetics) is None
+    for other in ('dummy', None):
+        free = _make_config_instance(**{'orbit.module': other})
+        free.interior_energetics.rheology_elastic_prf = 'none'
+        assert tides_need_elastic_moduli(free, None, free.interior_energetics) is None
+
+
+def _obliqua_instance(prf, module_solid='solid0d', module_fluid='fluid0d', tides='obliqua'):
+    """Validator instance with the given elastic profile and Obliqua solvers."""
+    instance = _make_config_instance(**{'orbit.module': tides})
+    instance.orbit.obliqua = SimpleNamespace(
+        module_solid=module_solid, module_fluid=module_fluid
+    )
+    instance.interior_energetics.rheology_elastic_prf = prf
+    return instance
+
+
+@pytest.mark.parametrize(
+    'key, solver',
+    [
+        ('module_solid', 'solid1d-mush'),
+        ('module_solid', 'solid1d-mush-relax'),
+        ('module_fluid', 'fluid1d_relax'),
+    ],
+)
+def test_kervazo_rheology_is_refused_by_the_two_phase_obliqua_solvers(key, solver):
+    """The two-phase Obliqua solvers read the drained, melt and undrained bulk moduli, which
+    the one-phase Kervazo fits leave at zero, so the pair is refused with both settings
+    named. The same solver passes with 'nur', which sets those moduli."""
+    from proteus.config._orbit import OBLIQUA_TWO_PHASE_SOLVERS
+
+    assert solver in OBLIQUA_TWO_PHASE_SOLVERS
+    instance = _obliqua_instance('kervazo', **{key: solver})
+    with pytest.raises(ValueError, match='rheology_elastic_prf = "kervazo"') as exc:
+        kervazo_rheology_excludes_two_phase_tides(instance, None, instance.interior_energetics)
+    assert f'orbit.obliqua.{key} = "{solver}" solves' in str(exc.value)
+    assert '"nur"' in str(exc.value)
+    nur = _obliqua_instance('nur', **{key: solver})
+    assert kervazo_rheology_excludes_two_phase_tides(nur, None, nur.interior_energetics) is None
+
+
+def test_kervazo_rheology_passes_the_one_phase_tides():
+    """Every one-phase Obliqua solver reads only the shear and bulk moduli, the bulk
+    viscosity and the viscosity, which the Kervazo fits set, so it passes; so do LovePy and
+    no tides with a two-phase solver configured but unused. With both a two-phase solid
+    and fluid solver the message names both."""
+    for solid in ('none', 'solid0d', 'solid1d', 'solid1d-relax', 'solid1d-equil-relax'):
+        for fluid in ('none', 'fluid0d', 'fluid1d'):
+            ok = _obliqua_instance('kervazo', solid, fluid)
+            assert (
+                kervazo_rheology_excludes_two_phase_tides(ok, None, ok.interior_energetics)
+                is None
+            ), (solid, fluid)
+    for tides in ('lovepy', 'dummy', None):
+        unused = _obliqua_instance('kervazo', 'solid1d-mush', 'fluid1d_relax', tides=tides)
+        assert (
+            kervazo_rheology_excludes_two_phase_tides(unused, None, unused.interior_energetics)
+            is None
+        )
+    both = _obliqua_instance('kervazo', 'solid1d-mush-relax', 'fluid1d_relax')
+    with pytest.raises(ValueError) as exc:
+        kervazo_rheology_excludes_two_phase_tides(both, None, both.interior_energetics)
+    message = str(exc.value)
+    assert 'module_solid = "solid1d-mush-relax" and orbit.obliqua.module_fluid' in message
+    assert '"fluid1d_relax" solve the mush' in message
+
+
+def test_tidal_moduli_rules_are_enforced_on_config_load(tmp_path):
+    """The rules are registered on the Config: minimal.toml with Obliqua or LovePy tides
+    loads with the default profile 'kervazo' and is refused with 'none', which sets no
+    moduli. Without tides 'none' loads, and the removed orbit.obliqua.solid.bulk_l and
+    dbulk_power are unknown keys. With Obliqua the default profile loads with a one-phase
+    solver and is refused with fluid1d_relax."""
+    from pathlib import Path
+
+    base = (Path(__file__).resolve().parents[2] / 'input' / 'minimal.toml').read_text()
+
+    def _load(name, tides, extra=''):
+        orbit = f'    module = "{tides}"\n' + (
+            '    perturber = "star"\n' if tides == 'obliqua' else ''
+        )
+        path = tmp_path / f'{name}.toml'
+        path.write_text(base.replace('[orbit]\n', '[orbit]\n' + orbit, 1) + extra)
+        return read_config_object(path)
+
+    none = '\n[interior_energetics]\nrheology_elastic_prf = "none"\n'
+    for tides in ('obliqua', 'lovepy'):
+        cfg = _load(f'{tides}_default', tides)
+        assert cfg.interior_energetics.rheology_elastic_prf == 'kervazo'
+        assert cfg.orbit.module == tides
+        with pytest.raises(ValueError, match='rheology_elastic_prf = "none"'):
+            _load(f'{tides}_none', tides, none)
+    path = tmp_path / 'no_tides.toml'
+    path.write_text(base + none)
+    assert read_config_object(path).interior_energetics.rheology_elastic_prf == 'none'
+    from proteus.config import UnknownConfigKeyError
+
+    for removed in ('bulk_l', 'dbulk_power'):
+        with pytest.raises(UnknownConfigKeyError, match=f'orbit.obliqua.solid.{removed}'):
+            _load(removed, 'obliqua', f'\n[orbit.obliqua.solid]\n{removed} = 1\n')
+    # the default Kervazo profile loads with a one-phase solver and is refused by a
+    # two-phase one
+    one_phase = '\n[orbit.obliqua]\nmodule_solid = "solid1d-relax"\n'
+    assert _load('one_phase', 'obliqua', one_phase).orbit.obliqua.module_solid == (
+        'solid1d-relax'
+    )
+    with pytest.raises(ValueError, match='module_fluid = "fluid1d_relax" solves'):
+        _load('two_phase', 'obliqua', '\n[orbit.obliqua]\nmodule_fluid = "fluid1d_relax"\n')

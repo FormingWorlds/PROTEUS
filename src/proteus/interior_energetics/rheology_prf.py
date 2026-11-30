@@ -20,6 +20,9 @@ log = logging.getLogger('fwl.' + __name__)
 
 V_FLOOR = 1e-15  # melt volume fraction floor of the bulk viscosity (finite at phi = 0)
 
+# Tides modules that solve the tidal response from the interior's elastic moduli
+TIDES_WITH_MODULI = ('obliqua', 'lovepy')
+
 
 # ============================================================================
 # Kervazo et al. (2021) fits
@@ -39,15 +42,13 @@ class rheo_t:
 #     Taken from Kervazo+21 (https://doi.org/10.1051/0004-6361/202039433), Table 3.
 #     Their phi_* is the critical crystal fraction of Costa et al. (2009); the law below
 #     takes the melt fraction, so phist is the critical melt fraction 1 - phi_*.
-par_visc = rheo_t(
-    1.0, 25.7, 1.17e-9, 5.0, 1.0 - 0.569
-)  # Note liquid viscosity is overwritten to 1 Pa s here, no metter what is specified in the config.
-par_shear = rheo_t(
-    10.0, 2.10, 7.08e-7, 5.0, 1.0 - 0.597
-)  # Note 10 Pa is much lower than 1e10 Pa commenly adopted for the unrelaxed liquid shear modulus.
-par_bulk = rheo_t(
-    1e9, 2.62, 0.102, 5.0, 1.0 - 0.712
-)  # Note the profiles collapse at different critical melt fractions.
+# The melt viscosity of the fit is 1 Pa s, whatever the configured melt viscosity is.
+par_visc = rheo_t(1.0, 25.7, 1.17e-9, 5.0, 1.0 - 0.569)
+# The melt shear modulus of the fit is 10 Pa, far below the 1e10 Pa commonly adopted for
+# the unrelaxed melt shear modulus.
+par_shear = rheo_t(10.0, 2.10, 7.08e-7, 5.0, 1.0 - 0.597)
+# The three profiles collapse at different critical melt fractions.
+par_bulk = rheo_t(1e9, 2.62, 0.102, 5.0, 1.0 - 0.712)
 
 
 # Evaluate big Phi at a given layer
@@ -93,18 +94,21 @@ def update_viscosity_kervazo(interior_o: Interior_t, dirs: dict | None = None) -
 
 
 def update_rheology_kervazo(interior_o: Interior_t, dirs: dict | None = None) -> None:
-    """Set ``interior_o.shear``, ``bulk`` and ``bulk_visc`` from the melt fraction.
+    """Set the moduli and the bulk viscosity of the tides from the melt fraction.
 
-    The fits give no drained or melt bulk modulus, so ``bulkd``, ``bulk_liq`` and
-    ``bulk_und`` are None. The bulk viscosity is Kervazo+21 Eq. 4, ``eta / phi`` on the
-    current ``interior_o.visc``.
+    ``shear`` and ``bulk`` follow the fits of Kervazo et al. (2021), and the bulk viscosity
+    is their Eq. 4, ``eta / phi`` on the current ``interior_o.visc``. The fits treat the
+    mush as one phase and give no drained, melt or undrained bulk modulus, so those
+    profiles are zero; the config refuses the two-phase Obliqua solvers that read them.
     """
-    interior_o.bulkd = None
-    interior_o.bulk_liq = None
-    interior_o.bulk_und = None
     for i, p in enumerate(interior_o.phi):
         interior_o.shear[i] = eval_rheoparam(p, 'shear', dirs)
         interior_o.bulk[i] = eval_rheoparam(p, 'bulk', dirs)
+    # one-phase fits: no two-phase moduli
+    n_lev = len(interior_o.phi)
+    interior_o.bulkd = np.zeros(n_lev)
+    interior_o.bulk_liq = np.zeros(n_lev)
+    interior_o.bulk_und = np.zeros(n_lev)
 
     # Kervazo+21 Eq. 4
     interior_o.bulk_visc = np.asarray(interior_o.visc, float) / (
@@ -143,7 +147,8 @@ def undrained_bulk_modulus(bulkd, kappa_sol, kappa_liq, v):
     v = np.clip(np.asarray(v, float), 0.0, 1.0)
     alpha = 1.0 - kd / ks
     storage = v / kl + (alpha - v) / ks
-    # a frame as stiff as the grain (alpha = 0) has no undrained stiffening: K_u = K_d = kappa_sol
+    # a frame as stiff as the grain (alpha = 0) has no undrained stiffening:
+    # K_u = K_d = kappa_sol
     with np.errstate(divide='ignore', invalid='ignore'):
         ku = kd + np.where(alpha > 0.0, alpha**2 / storage, 0.0)
     return np.asarray(ku, float)
@@ -313,5 +318,88 @@ def update_rheology_nur(
     # The interior's melt fraction phi is by mass; Gassmann and the bulk viscosity need
     # the melt volume fraction, which depends on the density contrast of the two phases.
     v = volume_fraction(interior_o.phi, em['rho_sol'], em['rho_liq'])
+    interior_o.porosity = np.asarray(v, float)  # the melt fraction the tidal module takes
     interior_o.bulk_und = undrained_bulk_modulus(out['bulkd'], out['bulk'], em['kappa_liq'], v)
     interior_o.bulk_visc = bulk_viscosity(interior_o.visc, v)
+
+
+# ============================================================================
+# Warnings at the start of a run
+# ============================================================================
+
+
+def viscous_critical_melt_fraction(config: Config) -> tuple[float, str]:
+    """Melt fraction by which the interior viscosity has dropped to its melt branch, and
+    where it comes from.
+
+    The dummy interior uses the Kervazo et al. (2021) viscosity fit, whose critical melt
+    fraction is ``par_visc.phist``. The other interiors blend the viscosity across
+    ``rfront_loc`` with the width ``rfront_wid`` (``phase_transition_width`` for the
+    boundary module), so the transition is complete near centre plus width.
+    """
+    ie = config.interior_energetics
+    if ie.module == 'dummy':
+        return float(par_visc.phist), 'the Kervazo et al. (2021) viscosity fit'
+    if ie.module == 'boundary':
+        return float(ie.rfront_loc + ie.phase_transition_width), (
+            'rfront_loc + phase_transition_width'
+        )
+    return float(ie.rfront_loc + ie.rfront_wid), 'rfront_loc + rfront_wid'
+
+
+def rigidity_critical_melt_fraction(config: Config) -> tuple[float | None, str]:
+    """Melt fraction at which the elastic moduli lose the crystal framework, and where it
+    comes from: the Nur critical melt volume fraction, or the critical melt fraction of the
+    Kervazo et al. (2021) shear fit. None without elastic moduli."""
+    prf = config.interior_energetics.rheology_elastic_prf
+    if prf == 'nur':
+        value = config.interior_energetics.rheology.nur_critical_melt_volume_fraction
+        return (None if value is None else float(value)), 'nur_critical_melt_volume_fraction'
+    if prf == 'kervazo':
+        return float(par_shear.phist), 'the Kervazo et al. (2021) shear fit'
+    return None, ''
+
+
+def warn_tidal_rheology(config: Config) -> list[str]:
+    """Warn at the start of a run about the elastic moduli the tides take.
+
+    Only for the tides modules that read the moduli. With the Kervazo fits, warns that
+    their melt shear modulus is the relaxed one. For any profile, warns when the viscous
+    transition lies above the melt fraction at which the moduli lose the crystal
+    framework: the viscosity rises steeply as the crystals approach maximum packing (a
+    critical melt fraction near 0.45, Costa et al. 2009), while a connected crystal
+    network keeps a finite rigidity below maximum packing, up to a melt fraction near 0.6
+    (Mader et al. 2013; Saar et al. 2001). Returns the warnings.
+    """
+    if config.orbit.module not in TIDES_WITH_MODULI:
+        return []
+    messages = []
+    if config.interior_energetics.rheology_elastic_prf == 'kervazo':
+        messages.append(
+            'Tidal elastic moduli from the Kervazo et al. (2021) fits: their melt shear '
+            f'modulus is {par_shear.dotl:.0f} Pa, the relaxed modulus, while the '
+            'viscoelastic laws of the tides take the unrelaxed modulus, which levels off '
+            'near 1e10 Pa. Partially molten layers are far too soft in shear; '
+            'rheology_elastic_prf = "nur" takes the unrelaxed melt modulus from PALEOS.'
+        )
+    v_eta, eta_from = viscous_critical_melt_fraction(config)
+    v_mu, mu_from = rigidity_critical_melt_fraction(config)
+    # the 1e-9 margin keeps the round-off of centre + width from flagging equal values
+    if v_mu is not None and v_eta > v_mu + 1e-9:
+        message = (
+            f'The interior viscosity reaches its melt branch near a melt fraction of '
+            f'{v_eta:.3g} ({eta_from}), above the {v_mu:.3g} at which the elastic moduli '
+            f'lose the crystal framework ({mu_from}). A crystal network keeps its rigidity '
+            'below maximum packing, so the viscous transition should come first (near 0.45, '
+            'with the moduli vanishing near 0.6); the tidal response of the mush mixes the '
+            'two out of order.'
+        )
+        if config.interior_energetics.rheology_elastic_prf == 'nur':
+            message += (
+                ' The viscosity takes the melt mass fraction and the Nur critical fraction '
+                'the volume fraction, so values close together compare only roughly.'
+            )
+        messages.append(message)
+    for message in messages:
+        log.warning(message)
+    return messages

@@ -77,12 +77,8 @@ class ObliquaSolid:
         Core properties to use ("core" or "mantle").
     inertial_terms: bool
         Whether to include inertial terms in the solid-tide solution.
-    bulk_l: float or None
-        Bulk modulus of the liquid phase [Pa] instead of PALEOS melt-side adiabatic bulk modulus.
     porosity_thresh: float
         Porosity threshold, hard cutoff below which melt fraction is set to zero [dimensionless].
-    dbulk_power: float
-        Drained bulk modulus powerlaw scaling exponent [dimensionless].
     """
 
     ncalc: int = field(default=1000, validator=gt(100))
@@ -93,12 +89,7 @@ class ObliquaSolid:
     )
     core_props: str = field(default='core', validator=in_(('core', 'mantle')))
     inertial_terms: bool = field(default=True)
-    # `str` in the type lets cattrs structure the TOML literal "none" before none_if_none
-    bulk_l: float | str | None = field(
-        default=1e9, converter=none_if_none, validator=optional(gt(0))
-    )
     porosity_thresh: float = field(default=3e-2, validator=gt(0))
-    dbulk_power: float = field(default=0.5, validator=gt(0))
 
 
 @define
@@ -154,6 +145,11 @@ class ObliquaFluid:
     omega_sw: float = field(default=1e-5, validator=gt(0))
     visc_fluid: float = field(default=1e8, validator=gt(0))
     n_sub: int = field(default=10, validator=ge(1))
+
+
+# Obliqua solvers that treat the mush as a solid and a melt phase: they read the drained,
+# melt and undrained bulk moduli, the porosity and the permeability of the interior
+OBLIQUA_TWO_PHASE_SOLVERS = ('solid1d-mush', 'solid1d-mush-relax', 'fluid1d_relax')
 
 
 @define

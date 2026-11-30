@@ -578,7 +578,7 @@ class InteriorDummy:
 
 @define
 class Rheology:
-    """Crystal-melt mush rheology of the mantle (elastic moduli of ``rheology_elastic_prf = 'nur'``).
+    """Crystal-melt mush rheology of the mantle (moduli of ``rheology_elastic_prf = 'nur'``).
 
     Attributes
     ----------
@@ -671,10 +671,7 @@ class Interior:
         analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for
         controlled parity tests.
     rheology_elastic_prf: str
-        Elastic rheology model for the tidal interior profiles: 'none' (no
-        elastic moduli), 'kervazo' (Kervazo et al. 2021), 'nur' (critical-porosity
-        modified Voigt model of Nur et al. 1998. 'nur' requires the Aragog
-        interior and a PALEOS mantle EOS.
+        Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'.
     rheology: Rheology
         Crystal-melt mush rheology profiles for the elastic moduli.
 
@@ -736,7 +733,9 @@ class Interior:
     boundary: InteriorBoundary = field(
         factory=InteriorBoundary, validator=valid_interiorboundary
     )
-    rheology_elastic_prf: str = field(default='none', validator=in_(('none', 'kervazo', 'nur')))
+    rheology_elastic_prf: str = field(
+        default='kervazo', validator=in_(('none', 'kervazo', 'nur'))
+    )
     rheology: Rheology = field(factory=Rheology)
 
     mixing_length: str = field(default='nearest', validator=in_(('nearest', 'constant')))

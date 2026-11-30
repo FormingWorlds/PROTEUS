@@ -718,21 +718,22 @@ def test_run_dummy_int_rf_depth_scaling():
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_eval_rheoparam_viscosity_solid():
     """Test viscosity evaluation at zero melt fraction (solid state).
 
-    Physics: Solid mantle (phi=0) should have baseline viscosity par_visc.dotl
-    without rheological reduction from melting. Expected viscosity = 1.0 Pa·s
-    based on par_visc parameters.
+    Physics: a solid mantle (phi=0) is far stiffer than the melt reference par_visc.dotl
+    (1 Pa s): the Kervazo et al. (2021) fit with their Table 3 critical crystal fraction
+    gives about 1.0e19 Pa s, a solid-mantle viscosity.
     """
-    from proteus.interior_energetics.rheology_prf import eval_rheoparam
+    from proteus.interior_energetics.rheology_prf import eval_rheoparam, par_visc
 
     phi = 0.0  # Solid state
     visc = eval_rheoparam(phi, 'visc')
 
-    # At phi=0, viscosity is reduced by rheological function but not zero
-    assert visc > 0
     assert isinstance(visc, (float, np.floating))
+    assert 1e18 < visc < 1e20  # solid-mantle range, not the 1 Pa s melt reference
+    assert visc > 1e15 * par_visc.dotl
 
 
 @pytest.mark.unit

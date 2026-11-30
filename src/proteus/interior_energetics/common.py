@@ -1223,11 +1223,12 @@ class Interior_t:
         self.mass = np.zeros(self.nlev_s)  # Mass of shell [kg]
         self.shear = np.zeros(self.nlev_s)  # Shear modulus [Pa]
         self.bulk = np.zeros(self.nlev_s)  # Bulk modulus [Pa]
-        self.bulkd = None  # Drained bulk modulus [Pa]; None: tidal module's own law
+        self.bulkd = None  # Drained bulk modulus [Pa]; zero: not set by the rheology
         self.perm = np.zeros(self.nlev_s)  # Permeability input of the tidal module [m2]
+        self.porosity = None  # Melt volume fraction for the tidal module; None: phi
         self.bulk_visc = np.zeros(self.nlev_s)  # Bulk (compaction) viscosity [Pa s]
-        self.bulk_liq = None  # Melt bulk modulus [Pa] per layer; None: not resolved
-        self.bulk_und = None  # Undrained (Gassmann) bulk modulus [Pa]; None: tidal module's own
+        self.bulk_liq = None  # Melt bulk modulus [Pa]; zero: not set by the rheology
+        self.bulk_und = None  # Undrained bulk modulus [Pa]; zero: not set by the rheology
         self.pres = np.zeros(self.nlev_s)  # Pressure [Pa]
         self.temp = np.zeros(self.nlev_s)  # Temperature [K]
 
@@ -1395,10 +1396,10 @@ class Interior_t:
 
         from aragog.eos import mobility_function
 
-        # store the permeability profile in interior_o.perm
-        self.perm = mobility_function(
-            np.asarray(self.phi, float), float(config.interior_energetics.grain_size)
-        )
+        # Melt volume fraction (porosity) for the tidal module. Without phase densities the
+        # melt mass fraction stands in for it; the 'nur' profile replaces it with the volume
+        # fraction from its PALEOS solid and melt densities.
+        self.porosity = np.clip(np.asarray(self.phi, float), 0.0, 1.0)
 
         # elastic moduli profiles; the config validator rejects any other value
         prf = config.interior_energetics.rheology_elastic_prf
@@ -1406,6 +1407,11 @@ class Interior_t:
             rheology_prf.update_rheology_nur(self, config, dirs)
         elif prf == 'kervazo':
             rheology_prf.update_rheology_kervazo(self, dirs)
+
+        # permeability profile in interior_o.perm, from the porosity
+        self.perm = mobility_function(
+            self.porosity, float(config.interior_energetics.grain_size)
+        )
 
 
 def get_C_planet(hf_row: dict, config: Config, interior_o: Interior_t):

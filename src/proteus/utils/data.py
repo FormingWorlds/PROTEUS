@@ -781,10 +781,14 @@ def download_zalmoxis_eos_for_config(config) -> None:
     volatiles that the structure solve adds to the mantle EOS. When the dummy
     structure builds a PALEOS P-S set it fetches the tables of every mantle
     component (the table check requires them) and the 2-phase pair, but no
-    core tables; other dummy runs and structures need nothing.
+    core tables; other dummy runs and structures need nothing. The 'nur'
+    crystal-melt rheology reads the standard-resolution MgSiO3 2-phase pair
+    whatever the mantle EOS, so with it that pair is fetched for every structure.
     """
     struct_cfg = getattr(config, 'interior_struct', None)
     module = getattr(struct_cfg, 'module', None)
+    energetics_cfg = getattr(config, 'interior_energetics', None)
+    rheology_pair = getattr(energetics_cfg, 'rheology_elastic_prf', None) == 'nur'
     anchor_pair = getattr(getattr(config, 'planet', None), 'temperature_mode', None) in (
         'liquidus_super',
         'adiabatic_from_cmb',
@@ -795,9 +799,15 @@ def download_zalmoxis_eos_for_config(config) -> None:
         if energetics in ('spider', 'aragog') and energetics_eos_key(mantle) in (
             PALEOS_REGISTRY_KEYS
         ):
-            download_zalmoxis_eos(mantle_eos=mantle, with_core=False)
+            download_zalmoxis_eos(
+                mantle_eos=mantle, with_core=False, rheology_pair=rheology_pair
+            )
+        elif rheology_pair:
+            download_zalmoxis_eos(mantle_eos='', with_core=False, rheology_pair=True)
         return
     if module != 'zalmoxis':
+        if rheology_pair:
+            download_zalmoxis_eos(mantle_eos='', with_core=False, rheology_pair=True)
         return
     zconf = struct_cfg.zalmoxis
     ice = getattr(zconf, 'ice_layer_eos', None)
@@ -809,6 +819,7 @@ def download_zalmoxis_eos_for_config(config) -> None:
         if getattr(zconf, 'dry_mantle', True)
         else '+'.join(VOLATILE_EOS_MAP.values()),
         anchor_pair=anchor_pair,
+        rheology_pair=rheology_pair,
     )
 
 
@@ -1054,6 +1065,7 @@ def download_zalmoxis_eos(
     volatile_eos: str = '',
     anchor_pair: bool = False,
     with_core: bool = True,
+    rheology_pair: bool = False,
 ):
     """Download Zalmoxis EOS data required for the given EOS configuration.
 
@@ -1077,6 +1089,9 @@ def download_zalmoxis_eos(
     with_core : bool
         Whether a structure solve reads a core EOS. False skips the Seager 2007
         iron core default and fallback; a Seager component is still fetched.
+    rheology_pair : bool
+        Also fetch the standard-resolution MgSiO3 2-phase pair, from which the 'nur'
+        crystal-melt rheology reads its end members whatever the mantle EOS.
     """
     from proteus.data import (
         EOS_CHABRIER_2021,
@@ -1121,6 +1136,8 @@ def download_zalmoxis_eos(
     components.update(paleos_companion_keys(mantle_eos))
     if anchor_pair:
         components.add(twophase_registry_key(mantle_eos))
+    if rheology_pair:
+        components.add('PALEOS-2phase:MgSiO3')
 
     # WolfBower2018 T-dependent MgSiO3. The RTPress mantle pairs its melt tables
     # with the Wolf & Bower solid tables, so those files are needed for both.

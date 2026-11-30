@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import tempfile
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -36,6 +38,8 @@ COLUMNS = (
 # Fields the mush needs: density, adiabatic bulk modulus (tidal loading is fast compared
 # with heat diffusion) and unrelaxed shear modulus
 FIELDS = ('rho', 'K_S', 'mu')
+# Arrays a cached grid must hold to be used
+CACHE_KEYS = frozenset(FIELDS) | {'log_p', 'log_t'}
 CACHE_VERSION = 1  # bump when the cached arrays change meaning
 # Density exponent of mu/K_S beyond PALEOS' shear cutoff: the limit of an ionic (Coulomb)
 # lattice in a degenerate electron gas, where mu ~ rho^(4/3) and K ~ rho^(5/3)
@@ -112,13 +116,24 @@ def cache_path(table: Path, directory: Path | None = None) -> Path:
 
 
 def write_npz_atomic(path: Path, arrays: dict) -> None:
-    """Write ``arrays`` to ``path`` through a temporary file, so readers never see a partial file."""
+    """Write ``arrays`` to ``path`` via a temporary file; readers never see a partial file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    # The PID in the temporary name keeps concurrent grid runs from writing the same file
-    tmp = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
-    with open(tmp, 'wb') as fh:
-        np.savez_compressed(fh, **arrays)
-    os.replace(tmp, path)  # atomic on POSIX
+    # A unique temporary file in the target directory: concurrent runs, also on other nodes
+    # sharing FWL_DATA, never write the same file, and os.replace stays on one filesystem
+    fd, tmp = tempfile.mkstemp(prefix=f'.{path.name}.', suffix='.tmp', dir=path.parent)
+    # mkstemp creates the file readable by its owner only; give the cache file the mode a
+    # plain open() would, so other users of a shared FWL_DATA can read it
+    umask = os.umask(0)
+    os.umask(umask)
+    os.fchmod(fd, 0o666 & ~umask)
+    try:
+        with os.fdopen(fd, 'wb') as fh:
+            np.savez_compressed(fh, **arrays)
+        os.replace(tmp, path)  # atomic on POSIX
+    finally:
+        # after a failed write, do not leave the partial temporary file behind
+        if os.path.exists(tmp):
+            os.unlink(tmp)
 
 
 def load_table(path: Path, directory: Path | None = None, dirs: dict | None = None) -> dict:
@@ -130,16 +145,24 @@ def load_table(path: Path, directory: Path | None = None, dirs: dict | None = No
         raise FileNotFoundError(f'PALEOS MgSiO3 table not found: {path}')
     cpath = cache_path(path, directory)
     if cpath.is_file():
+        # A corrupt or incomplete cache is not fatal: parse the table again and overwrite it
         try:
             with np.load(cpath) as data:
-                return {k: data[k] for k in data.files}
-        except (OSError, ValueError, EOFError, KeyError) as exc:
-            # A corrupt cache is not fatal: parse the table again and overwrite it
+                grid = {k: data[k] for k in data.files}
+        except (OSError, ValueError, EOFError, KeyError, zipfile.BadZipFile) as exc:
             log.warning('PALEOS moduli cache %s unreadable (%s); rebuilding', cpath, exc)
+        else:
+            if CACHE_KEYS <= grid.keys():
+                return grid
+            log.warning('PALEOS moduli cache %s is incomplete; rebuilding', cpath)
     # Parsing the 50-60 MB text table is much slower than loading the cached .npz
     log.info('Reading PALEOS moduli from %s', path)
     grid = read_table(path, dirs)
-    write_npz_atomic(cpath, grid)
+    try:
+        write_npz_atomic(cpath, grid)
+    except OSError as exc:
+        # A cache directory without write access only costs the parse on the next run
+        log.warning('Could not write the PALEOS moduli cache %s (%s)', cpath, exc)
     return grid
 
 

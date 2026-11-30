@@ -65,8 +65,11 @@ def test_hs_shear_bounds_analytical_limits():
     """Hashin and Shtrikman (1963): equal shear moduli make both bounds that modulus, and the
     bounds lie inside the Voigt and Reuss averages (Hill 1952).
 
-    At v = 0.5 with mu_liq = mu_sol / 12 the Reuss average (0.154 mu_sol) falls well below
-    the HS lower bound, so a Reuss-for-HS substitution is excluded.
+    The bounds equal the closed form of Berryman (1995): with zeta(K, mu) = mu/6 (9K + 8mu)
+    / (K + 2mu), the bound is [(1 - v)/(mu_s + zeta) + v/(mu_l + zeta)]^-1 - zeta, with zeta of
+    the melt for the lower and of the solid for the upper bound, to 1e-12. At v = 0.5 with
+    mu_liq = mu_sol / 12 the Reuss average (0.154 mu_sol) falls well below the HS lower
+    bound, so a Reuss-for-HS substitution is excluded.
     """
     v = np.array([0.1, 0.5, 0.9])
     lo, hi = rm.hs_shear_bounds(v, 300e9, 120e9, 150e9, 120e9 * (1 - 1e-9))
@@ -77,6 +80,18 @@ def test_hs_shear_bounds_analytical_limits():
     reuss = 1.0 / ((1 - v) / 120e9 + v / 10e9)
     assert np.all(lo > reuss) and np.all(hi < voigt)
     assert lo[1] / reuss[1] > 1.2  # the HS lower bound differs from Reuss by more than 20 %
+
+    def _zeta(k, mu):
+        return mu / 6.0 * (9.0 * k + 8.0 * mu) / (k + 2.0 * mu)
+
+    def _berryman(zeta):
+        return 1.0 / ((1 - v) / (120e9 + zeta) + v / (10e9 + zeta)) - zeta
+
+    # moduli far apart (K_s/K_l = 2, mu_s/mu_l = 12), so a changed coefficient or a swapped
+    # phase in zeta moves both bounds by percent, far above the 1e-12 tolerance
+    np.testing.assert_allclose(lo, _berryman(_zeta(150e9, 10e9)), rtol=1e-12)
+    np.testing.assert_allclose(hi, _berryman(_zeta(300e9, 120e9)), rtol=1e-12)
+    assert np.all(hi - lo > 1e9)
 
 
 @pytest.mark.physics_invariant
@@ -187,21 +202,28 @@ def test_kervazo_invalid_channel_raises():
 
 @pytest.mark.physics_invariant
 def test_update_rheology_kervazo_sets_interior_arrays():
-    """The Kervazo profile sets shear and bulk per layer, bulk viscosity eta / phi, no bulkd.
+    """The Kervazo profile sets the shear and bulk moduli per layer and the bulk viscosity
+    eta / phi; as one-phase fits it leaves the drained, melt and undrained bulk moduli at
+    zero in every layer, replacing any earlier profile.
 
     The viscosity array is left as given; in a solid layer (phi = 0) the bulk viscosity
     stays finite through the 1e-15 floor.
     """
     phi = np.array([0.0, 0.2, 0.6, 1.0])
     visc = np.array([1e21, 1e17, 1e3, 1.0])
+    # earlier two-phase profiles (e.g. a previous step), which the fits must not keep
     interior = types.SimpleNamespace(
         phi=phi, visc=visc.copy(), shear=np.zeros(4), bulk=np.zeros(4),
-        bulkd=np.ones(4), bulk_liq=np.ones(4),
+        bulkd=np.full(4, 2e11), bulk_liq=np.full(4, 1e9), bulk_und=np.full(4, 2.5e11),
     )  # fmt: skip
     rm.update_rheology_kervazo(interior)
-    assert interior.bulkd is None and interior.bulk_liq is None
+    for name in ('bulkd', 'bulk_liq', 'bulk_und'):
+        profile = np.asarray(getattr(interior, name))
+        assert profile.shape == phi.shape, name
+        np.testing.assert_array_equal(profile, 0.0, err_msg=name)
     np.testing.assert_allclose(interior.shear, rm.eval_rheoparam(phi, 'shear'), rtol=1e-12)
     np.testing.assert_allclose(interior.bulk, rm.eval_rheoparam(phi, 'bulk'), rtol=1e-12)
+    assert interior.bulk[-1] == pytest.approx(rm.par_bulk.dotl, rel=1e-12)
     np.testing.assert_allclose(interior.visc, visc)
     np.testing.assert_allclose(interior.bulk_visc[1:], visc[1:] / phi[1:], rtol=1e-12)
     assert np.isfinite(interior.bulk_visc[0]) and interior.bulk_visc[0] > 1e14 * visc[0]
@@ -261,6 +283,35 @@ def test_nur_modified_voigt_matches_paper_formula():
 
 
 @pytest.mark.physics_invariant
+def test_nur_shear_below_critical_fraction_reaches_the_hs_bound_at_v_c():
+    """Below v_c the suspension shear modulus runs linearly in x = v/v_c from the solid
+    modulus to the HS lower bound at v_c, computed here in the closed form of Berryman
+    (1995) with the finite melt modulus of EM (mu_l = 10 GPa).
+
+    At v = 0.1, 0.2, 0.3 and v_c = 0.45 that is 100.0, 79.9 and 59.8 GPa. Ending the line at
+    the melt modulus instead, or taking the bound at v rather than at v_c, moves the value
+    at v = 0.3 by more than 8 GPa, far outside the 1e-10 tolerance.
+    """
+    v = np.array([0.1, 0.2, 0.3])
+    phi, em = _nur_inputs(v)
+    shear = rm.nur_framework_moduli(phi, em, 0.45)['shear']
+    mu_s, mu_l, k_l = EM['mu_sol'], EM['mu_liq'], EM['kappa_liq']
+    zeta = mu_l / 6.0 * (9.0 * k_l + 8.0 * mu_l) / (k_l + 2.0 * mu_l)
+
+    def hs_lower(frac):
+        return 1.0 / ((1 - frac) / (mu_s + zeta) + frac / (mu_l + zeta)) - zeta
+
+    x = v / 0.45
+    expect = (1 - x) * mu_s + x * hs_lower(0.45)
+    np.testing.assert_allclose(shear, expect, rtol=1e-10)
+    np.testing.assert_allclose(shear / 1e9, [99.95, 79.90, 59.84], atol=0.01)
+    assert np.all(np.diff(shear) < 0.0) and np.all(shear > hs_lower(v))
+    to_melt = (1 - x) * mu_s + x * mu_l
+    at_v = (1 - x) * mu_s + x * hs_lower(v)
+    assert abs(shear[2] - to_melt[2]) > 8e9 and abs(shear[2] - at_v[2]) > 8e9
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_gassmann_of_nur_frame_reproduces_saturated_modified_voigt():
     """Biot-Gassmann saturation of the dry Nur frame returns Nur's saturated curve exactly.
@@ -280,6 +331,14 @@ def test_gassmann_of_nur_frame_reproduces_saturated_modified_voigt():
     ref = rm.nur_effective_moduli(phi, em, 0.3)['bulk']
     np.testing.assert_allclose(k_sat, ref, rtol=1e-10)
     assert abs(k_sat[1] - ((1 - v[1]) * EM['kappa_sol'] + v[1] * EM['kappa_liq'])) > 1e9
+    # the undrained modulus the interior hands to the tides is this Gassmann modulus, for
+    # frames between empty and grain-stiff (0 < K_d < K_s)
+    assert np.all((out['bulkd'] > 0.0) & (out['bulkd'] < EM['kappa_sol']))
+    k_und = rm.undrained_bulk_modulus(out['bulkd'], EM['kappa_sol'], EM['kappa_liq'], v)
+    np.testing.assert_allclose(k_und, ref, rtol=1e-10)
+    # a storativity with the porosity (1 - v) in place of alpha - v is 46 GPa softer at v = 0.1
+    wrong = out['bulkd'] + alpha**2 / (v / EM['kappa_liq'] + (1 - v) / EM['kappa_sol'])
+    assert k_und[1] - wrong[1] > 1e10
 
 
 @pytest.mark.physics_invariant
@@ -307,7 +366,7 @@ def test_undrained_bulk_modulus_limits_and_volume_porosity():
     assert phi < v[2]
     wrong = rm.undrained_bulk_modulus(0.0, ks, kl, phi)
     assert wrong / ku[2] - 1 > 1e-2
-    # no undrained stiffening when the frame is the grain (alpha = 0), even at finite melt content
+    # no undrained stiffening when the frame is the grain (alpha = 0), even with melt
     assert rm.undrained_bulk_modulus(ks, ks, kl, 0.3) == pytest.approx(ks, rel=1e-12)
 
 
@@ -437,13 +496,14 @@ def test_rheology_errors_write_status_code_by_cause(tmp_path):
     assert ReadStatus(tmp_path / 'ok') == STATUS_MISSING
 
 
-@pytest.mark.physics_invariant
 def test_liquidus_temperature_uses_the_paleos_liquidus(monkeypatch):
-    """The crystal cap is the Zalmoxis 'PALEOS-liquidus' (Fei et al. 2021 above 2.55 GPa,
-    6000 K (P / 140 GPa)^0.26), returned in the shape of the pressure input.
+    """The crystal cap asks Zalmoxis for its 'PALEOS-liquidus' curve and returns it in the
+    shape of the pressure input, here with that curve replaced by its Fei et al. (2021)
+    branch, 6000 K (P / 140 GPa)^0.26.
 
-    At 140 GPa that is 6000 K exactly and at 25 GPa 3832 K, so the liquidus rises with
-    pressure; a constant or a wrong exponent (0.33 gives 3398 K at 25 GPa) is rejected.
+    At 140 GPa that is 6000 K exactly and at 25 GPa 3834 K: the curve comes back
+    unchanged, not replaced by a constant or another branch (0.33 would give 3398 K). The
+    formula itself is checked against Zalmoxis in the test below.
     """
     import sys
 
@@ -466,6 +526,27 @@ def test_liquidus_temperature_uses_the_paleos_liquidus(monkeypatch):
     scalar = rm.liquidus_temperature(140e9)
     assert np.shape(scalar) == () and float(scalar) == pytest.approx(6000.0)
     assert float(rm.liquidus_temperature(0.0)) == pytest.approx(0.0, abs=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_liquidus_temperature_is_the_zalmoxis_paleos_liquidus():
+    """With Zalmoxis installed, the cap is its PALEOS liquidus: Belonoshko et al. (2005),
+    1831 K (1 + P / 4.6 GPa)^0.33, below 2.55 GPa and Fei et al. (2021), 6000 K
+    (P / 140 GPa)^0.26, above, rising with pressure across the change of branch.
+
+    1 GPa gives 1954 K and 140 GPa 6000 K; using either branch on the wrong side of
+    2.55 GPa changes the 1 GPa value by more than 100 K.
+    """
+    pytest.importorskip('zalmoxis')
+    p = np.array([1e9, 2.5e9, 2.6e9, 25e9, 140e9])
+    t = rm.liquidus_temperature(p)
+    belonoshko = 1831.0 * (1.0 + 1.0 / 4.6) ** 0.33
+    assert t[0] == pytest.approx(belonoshko, rel=1e-9)
+    assert t[3] == pytest.approx(6000.0 * (25.0 / 140.0) ** 0.26, rel=1e-9)
+    assert t[4] == pytest.approx(6000.0, rel=1e-9)
+    assert abs(t[0] - 6000.0 * (1.0 / 140.0) ** 0.26) > 100.0
+    assert np.all(np.diff(t) > 0.0)
+    assert np.shape(rm.liquidus_temperature(140e9)) == ()
 
 
 def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
@@ -516,6 +597,9 @@ def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     )
     assert interior.shear[2] == pytest.approx(lo, rel=1e-12)
     v = rm.volume_fraction(interior.phi, EM['rho_sol'], EM['rho_liq'])
+    # the tides take the melt volume fraction: above the mass fraction for a lighter melt
+    np.testing.assert_allclose(interior.porosity, v, rtol=1e-12)
+    assert interior.porosity[1] > 1.1 * interior.phi[1]
     assert interior.bulkd[0] == pytest.approx(EM['kappa_sol'], rel=1e-12)
     assert interior.bulkd[1] < interior.bulkd[0] and interior.bulkd[2] == 0.0
     assert interior.shear[0] == pytest.approx(EM['mu_sol'], rel=1e-12)
@@ -534,3 +618,83 @@ def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     assert interior.bulk_und[0] == pytest.approx(EM['kappa_sol'], rel=1e-12)
     reuss = 1.0 / ((1 - v[2]) / EM['kappa_sol'] + v[2] / EM['kappa_liq'])
     assert interior.bulk_und[2] == pytest.approx(reuss, rel=1e-12)
+
+
+# ----------------------------------------------------------------------------
+# warn_tidal_rheology: warnings at the start of a run with tides
+# ----------------------------------------------------------------------------
+
+
+def _warn_cfg(prf, tides='obliqua', module='aragog', loc=0.4, wid=0.2, v_c=0.6, ptw=0.1):
+    """Config with the tides module, interior module, viscosity transition and profile."""
+    rheology = types.SimpleNamespace(nur_critical_melt_volume_fraction=v_c)
+    ie = types.SimpleNamespace(
+        module=module, rheology_elastic_prf=prf, rfront_loc=loc, rfront_wid=wid,
+        phase_transition_width=ptw, rheology=rheology,
+    )  # fmt: skip
+    return types.SimpleNamespace(
+        orbit=types.SimpleNamespace(module=tides), interior_energetics=ie
+    )
+
+
+def test_kervazo_warns_about_the_relaxed_melt_shear_modulus(caplog):
+    """With tides that read the moduli, the Kervazo fits warn that their melt shear modulus
+    (10 Pa) is the relaxed one, while the viscoelastic laws take the unrelaxed modulus near
+    1e10 Pa; without such tides nothing is printed."""
+    import logging
+
+    with caplog.at_level(logging.WARNING, logger=rm.log.name):
+        msgs = rm.warn_tidal_rheology(_warn_cfg('kervazo', loc=0.2, wid=0.1))
+    assert len(msgs) == 1 and 'relaxed modulus' in msgs[0] and '10 Pa' in msgs[0]
+    assert '1e10 Pa' in msgs[0] and 'nur' in msgs[0]
+    assert caplog.records and caplog.records[0].levelno == logging.WARNING
+    for tides in ('dummy', None):
+        assert rm.warn_tidal_rheology(_warn_cfg('kervazo', tides=tides)) == []
+    assert rm.warn_tidal_rheology(_warn_cfg('kervazo', tides='lovepy', loc=0.2, wid=0.1))
+
+
+@pytest.mark.parametrize(
+    ('prf', 'module', 'loc', 'wid', 'v_c', 'ptw', 'warned', 'source'),
+    [
+        ('nur', 'aragog', 0.3, 0.1, 0.6, 0.1, False, ''),  # 0.4 below 0.6: in order
+        ('nur', 'aragog', 0.4, 0.2, 0.6, 0.1, False, ''),  # 0.6 at 0.6: not above
+        ('nur', 'aragog', 0.4, 0.2, 0.45, 0.1, True, 'rfront_loc + rfront_wid'),
+        ('nur', 'spider', 0.35, 0.15, 0.45, 0.1, True, 'rfront_loc + rfront_wid'),
+        ('nur', 'boundary', 0.3, 0.9, 0.45, 0.1, False, ''),  # width from the boundary
+        ('nur', 'boundary', 0.3, 0.1, 0.45, 0.2, True, 'phase_transition_width'),
+        ('kervazo', 'aragog', 0.2, 0.1, 0.6, 0.1, False, ''),  # 0.3 below 0.403
+        ('kervazo', 'aragog', 0.4, 0.2, 0.6, 0.1, True, 'rfront_loc + rfront_wid'),
+        ('kervazo', 'dummy', 0.1, 0.1, 0.6, 0.1, True, 'viscosity fit'),  # 0.431 > 0.403
+        ('none', 'aragog', 0.4, 0.2, 0.45, 0.1, False, ''),  # no moduli, nothing to order
+    ],
+    ids=[
+        'nur_in_order', 'nur_equal', 'nur_viscous_above_rigidity', 'nur_spider',
+        'boundary_ignores_rfront_wid', 'boundary_width_above', 'kervazo_in_order',
+        'kervazo_default_transition', 'kervazo_dummy_fits', 'no_moduli',
+    ],
+)  # fmt: skip
+def test_ordering_of_the_critical_melt_fractions_is_checked(
+    prf, module, loc, wid, v_c, ptw, warned, source
+):
+    """The viscous transition (centre + width of the interior viscosity law, or the
+    Kervazo viscosity fit for the dummy interior) must lie at a lower melt fraction than
+    the loss of the crystal framework in the moduli (the Nur critical fraction, or the
+    Kervazo shear fit, 0.403); the reverse order is warned about, naming both sources."""
+    rigidity_source = {
+        'nur': 'nur_critical_melt_volume_fraction',
+        'kervazo': 'Kervazo et al. (2021) shear fit',
+    }.get(prf)
+    msgs = rm.warn_tidal_rheology(_warn_cfg(prf, module=module, loc=loc, wid=wid, v_c=v_c,
+                                            ptw=ptw))  # fmt: skip
+    ordering = [m for m in msgs if 'crystal framework' in m]
+    assert bool(ordering) is warned
+    if warned:
+        v_eta, _ = rm.viscous_critical_melt_fraction(_warn_cfg(prf, module=module, loc=loc,
+                                                               wid=wid, ptw=ptw))  # fmt: skip
+        assert source in ordering[0] and f'{v_eta:.3g}' in ordering[0]
+        assert rigidity_source in ordering[0]
+        assert 'should come first' in ordering[0]
+        # the mass-versus-volume caveat belongs to the Nur critical fraction only
+        assert ('volume fraction' in ordering[0]) is (prf == 'nur')
+    assert rm.par_shear.phist == pytest.approx(0.403, abs=1e-12)
+    assert rm.par_visc.phist == pytest.approx(0.431, abs=1e-12)

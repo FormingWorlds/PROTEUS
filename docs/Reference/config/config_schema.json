@@ -2967,7 +2967,7 @@
         "fluid1d_relax"
       ],
       "bounds": null,
-      "description": "Fluid-tide module to use (\"none\", \"fluid0d\", \"fluid1d\", \"fluid1d_relax\"). \"fluid1d_relax\" solves the whole interior (solid, mush and fluid layers) in one radially resolved column instead of combining segments, and ignores module_solid, module_mushy, visc_lus and visc_sus (PROTEUS passes Obliqua one fluid segment for the whole interior).",
+      "description": "Fluid-tide module to use (\"none\", \"fluid0d\", \"fluid1d\", \"fluid1d_relax\").",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3094,27 +3094,6 @@
       "group_qualifier": null
     },
     {
-      "path": "orbit.obliqua.solid.bulk_l",
-      "toml_section": "orbit.obliqua.solid",
-      "class": "ObliquaSolid",
-      "type": "float or none",
-      "accepts_none": true,
-      "default": "1000000000.0",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Bulk modulus of the liquid phase [Pa], applied to every layer when the interior gives no melt bulk modulus profile (all interiors but Aragog). With the Aragog interior the mush rheology passes the per-layer PALEOS melt-side adiabatic bulk modulus instead, and this value is only used as the scalar of Obliqua's config; 'none' then sets that scalar to the melt-mass-weighted mean of the profile. 'none' without a profile is an error.",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
       "path": "orbit.obliqua.solid.porosity_thresh",
       "toml_section": "orbit.obliqua.solid",
       "class": "ObliquaSolid",
@@ -3129,27 +3108,6 @@
         }
       ],
       "description": "Porosity threshold, hard cutoff below which melt fraction is set to zero [dimensionless].",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
-      "path": "orbit.obliqua.solid.dbulk_power",
-      "toml_section": "orbit.obliqua.solid",
-      "class": "ObliquaSolid",
-      "type": "float",
-      "accepts_none": false,
-      "default": "0.5",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Drained bulk modulus powerlaw scaling exponent [dimensionless].",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3340,7 +3298,7 @@
           "value": 0
         }
       ],
-      "description": "In fluid1d_relax, the contiguous layers from the surface down with a viscosity below this value are fluid, the same at every forcing frequency [Pa s]. Fluid layers keep their own shear modulus, take the undrained bulk modulus (``bulk_und`` of the interior rheology where it gives one) and carry the Rayleigh drag sigma_R.",
+      "description": "Viscosity below this value are fluid.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3361,7 +3319,7 @@
           "value": 1
         }
       ],
-      "description": "In fluid1d_relax, number of sub-layers per interior layer, with the layer values interpolated between the layer centres, so that the fluid interface moves continuously instead of by whole layers [dimensionless].",
+      "description": "Number of sub-layers per interior layer so that the fluid interface moves continuously instead of by whole layers [dimensionless].",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6660,14 +6618,14 @@
       "class": "Interior",
       "type": "str",
       "accepts_none": false,
-      "default": "\"none\"",
+      "default": "\"kervazo\"",
       "choices": [
         "none",
         "kervazo",
         "nur"
       ],
       "bounds": null,
-      "description": "Elastic rheology model for the tidal interior profiles: 'none' (no elastic moduli), 'kervazo' (Kervazo et al. 2021), 'nur' (critical-porosity modified Voigt model of Nur et al. 1998; needs ``rheology.nur_critical_melt_volume_fraction``). 'nur' requires the Aragog interior and a PALEOS mantle EOS.",
+      "description": "Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 3,
@@ -6692,7 +6650,7 @@
           "value": 1
         }
       ],
-      "description": "Critical melt volume fraction v_c of the Nur et al. (1998) model [-], above which the crystals no longer support the load. Required with ``rheology_elastic_prf = 'nur'``; Nur et al. relate it to the porosity of the random close packing and tabulate 0.05 to 0.8 for rocks. 'none' leaves it unset.",
+      "description": "Critical melt volume fraction v_c of the Nur et al. (1998) model [-], above which the crystals no longer support the load.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -12506,6 +12464,18 @@
       "doc": "ZEPHYRUS escape with JANUS requires the escape stop criterion to be enabled."
     },
     {
+      "validator": "kervazo_rheology_excludes_two_phase_tides",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "orbit.module",
+        "orbit.obliqua"
+      ],
+      "doc": "The two-phase Obliqua solvers need moduli that the Kervazo fits do not set."
+    },
+    {
       "validator": "nur_rheology_requires_aragog_paleos",
       "module": "_config.py",
       "attached_to": [
@@ -12688,6 +12658,17 @@
         "orbit.module"
       ],
       "doc": "Interior tidal heating requires an tides module to be enabled."
+    },
+    {
+      "validator": "tides_need_elastic_moduli",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "orbit.module"
+      ],
+      "doc": "Obliqua and LovePy solve the tidal response from the interior's elastic moduli."
     },
     {
       "validator": "valid_escapedummy",

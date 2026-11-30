@@ -567,27 +567,33 @@ def _rheology_cfg(prf, grain_size=1e-3):
     from types import SimpleNamespace
 
     return SimpleNamespace(
-        interior_energetics=SimpleNamespace(rheology_elastic_prf=prf, grain_size=grain_size)
+        interior_energetics=SimpleNamespace(rheology_elastic_prf=prf, grain_size=grain_size),
     )
 
 
 @pytest.mark.physics_invariant
 def test_update_rheology_kervazo_fills_shear_and_bulk_skip_viscosity_by_default():
-    """The 'kervazo' profile fills shear and bulk from phi and leaves the viscosity.
+    """The 'kervazo' profile fills shear and bulk from phi, sets zero drained, melt and
+    undrained bulk moduli (one-phase fits), and leaves the viscosity.
 
     visc=False is the SPIDER/Aragog path where the viscosity comes from the interior
-    module; the shear modulus falls with melt fraction.
+    module; the shear modulus falls with melt fraction. The two-phase profiles start unset
+    (None) and come out as zero arrays of one value per layer, which Obliqua's array
+    interface takes.
     """
     interior = Interior_t(5)  # nlev_s = 4
     interior.phi = np.array([0.0, 0.3, 0.6, 0.9])
-    interior.bulkd = np.ones(4)
+    assert interior.bulkd is None and interior.bulk_liq is None
 
     interior.update_rheology(visc=False, config=_rheology_cfg('kervazo'))
 
     assert np.all(interior.shear > 0.0)
     assert np.all(interior.bulk > 0.0)
     assert np.all(np.diff(interior.shear) <= 0.0)
-    assert interior.bulkd is None  # the fits give no drained modulus
+    for name in ('bulkd', 'bulk_liq', 'bulk_und'):
+        profile = getattr(interior, name)
+        assert profile is not None and np.shape(profile) == (4,), name
+        np.testing.assert_array_equal(profile, 0.0, err_msg=name)
     np.testing.assert_allclose(interior.visc, 0.0, atol=1e-12)
 
 
@@ -625,7 +631,7 @@ def test_update_rheology_dispatches_on_elastic_profile(monkeypatch):
     monkeypatch.setattr(
         rheology_prf,
         'update_rheology_kervazo',
-        lambda io, dirs: calls.append(('kervazo', None)),
+        lambda io, dirs: calls.append(('kervazo', dirs)),
     )
     interior = Interior_t(4)
     interior.phi = np.array([0.05, 0.5, 0.95])
@@ -640,7 +646,7 @@ def test_update_rheology_dispatches_on_elastic_profile(monkeypatch):
 
 @pytest.mark.physics_invariant
 def test_update_rheology_stores_permeability_from_grain_size():
-    """With a config the permeability follows Aragog's three-regime law: d^2 scaling, rising with phi.
+    """With a config the permeability follows Aragog's three-regime law, rising with phi.
 
     Doubling the grain size multiplies it by 4 (k scales with d^2, not d); without a
     config the array is left as it was.
@@ -663,6 +669,46 @@ def test_update_rheology_stores_permeability_from_grain_size():
     cfg.interior_energetics.grain_size = 2e-3
     interior.update_rheology(config=cfg)
     np.testing.assert_allclose(interior.perm / small, 4.0, rtol=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_update_rheology_permeability_follows_the_melt_volume_fraction(monkeypatch):
+    """The porosity handed to the tides, and the permeability built from it, are the melt
+    volume fraction: the 'nur' profile sets it from its phase densities, while 'kervazo'
+    and 'none', which have no phase densities, keep the mass fraction phi as stand-in.
+
+    With a melt 20 % lighter than the crystals the volume fraction is 0.122 at phi = 0.1,
+    and the permeability, which rises steeply with porosity, is more than 10 % higher
+    than the one built from the mass fraction.
+    """
+
+    from aragog.eos import mobility_function
+
+    from proteus.interior_energetics import rheology_prf
+
+    def _nur(io, cfg, dirs):
+        io.porosity = rheology_prf.volume_fraction(io.phi, 1.0, 0.8)
+
+    monkeypatch.setattr(rheology_prf, 'update_rheology_nur', _nur)
+    monkeypatch.setattr(rheology_prf, 'update_rheology_kervazo', lambda io, dirs: None)
+    phi = np.array([0.0, 0.1, 0.3, 0.6])
+
+    def _run(prf):
+        interior = Interior_t(5)
+        interior.phi = phi.copy()
+        interior.update_rheology(config=_rheology_cfg(prf))
+        return interior
+
+    nur = _run('nur')
+    v = phi / (phi + (1.0 - phi) * 0.8)
+    np.testing.assert_allclose(nur.porosity, v, rtol=1e-12)
+    np.testing.assert_allclose(nur.perm, mobility_function(v, 1e-3), rtol=1e-12)
+    assert nur.perm[1] > 1.1 * mobility_function(phi, 1e-3)[1]
+    np.testing.assert_allclose(nur.phi, phi)  # the mass fraction itself is unchanged
+    for prf in ('kervazo', 'none'):
+        other = _run(prf)
+        np.testing.assert_allclose(other.porosity, phi, rtol=1e-12)
+        np.testing.assert_allclose(other.perm, mobility_function(phi, 1e-3), rtol=1e-12)
 
 
 # ============================================================================

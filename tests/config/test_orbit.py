@@ -1,8 +1,8 @@
-"""Tests for ``proteus.config._orbit``: the Obliqua melt bulk modulus and fluid1d_relax options.
+"""Tests for ``proteus.config._orbit``: the Obliqua fluid1d_relax options.
 
-Covers ``orbit.obliqua.solid.bulk_l``: a positive value in Pa, or 'none' for the PALEOS melt
-value of the mush rheology; zero and negative values are rejected. Covers the whole-column
-fluid model ``module_fluid = 'fluid1d_relax'`` and its options under ``orbit.obliqua.fluid``.
+Covers the whole-column fluid model ``module_fluid = 'fluid1d_relax'`` and its options under
+``orbit.obliqua.fluid``. The melt bulk modulus is no Obliqua option: it comes per layer from
+the interior rheology.
 
 See docs/How-to/testing.md for the test standards.
 """
@@ -16,19 +16,22 @@ from proteus.config._orbit import Obliqua, ObliquaFluid, ObliquaSolid
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
-def test_bulk_l_accepts_value_or_none_and_rejects_non_positive():
-    """bulk_l: 1e9 Pa by default, 'none' converts to None, 0 and negative values raise."""
-    assert ObliquaSolid().bulk_l == pytest.approx(1e9)
-    assert ObliquaSolid(bulk_l='none').bulk_l is None
-    assert ObliquaSolid(bulk_l=1.5e11).bulk_l == pytest.approx(1.5e11)
-    with pytest.raises(ValueError):
-        ObliquaSolid(bulk_l=0.0)
-    with pytest.raises(ValueError):
-        ObliquaSolid(bulk_l=-1e9)
+@pytest.mark.parametrize('removed', ['bulk_l', 'dbulk_power'])
+def test_obliqua_solid_has_no_bulk_modulus_law_options(removed):
+    """The interior rheology sets every bulk modulus profile, so the scalar melt bulk
+    modulus bulk_l and the drained-law exponent dbulk_power are gone from the solid-tide
+    options: passing either raises, while the remaining options keep their defaults."""
+    import attrs
+
+    assert removed not in attrs.fields_dict(ObliquaSolid)
+    with pytest.raises(TypeError):
+        ObliquaSolid(**{removed: 0.5})
+    assert ObliquaSolid().porosity_thresh == pytest.approx(3e-2)
+    assert ObliquaSolid().ncalc == 1000
 
 
 def test_module_fluid_accepts_fluid1d_relax_and_rejects_unknown():
-    """module_fluid: 'fluid1d_relax' is a valid choice next to the segment models; a typo raises."""
+    """module_fluid accepts 'fluid1d_relax' beside the segment models; a typo raises."""
     assert Obliqua().module_fluid == 'fluid0d'
     assert Obliqua(module_fluid='fluid1d_relax').module_fluid == 'fluid1d_relax'
     with pytest.raises(ValueError):
@@ -70,7 +73,10 @@ def test_fluid1d_relax_defaults():
     ],
 )
 def test_fluid1d_relax_options_reject_invalid(kwargs):
-    """A non-positive frequency or viscosity cutoff and zero sub-layers raise, naming the field."""
+    """Non-positive frequency or viscosity cutoffs and zero sub-layers raise.
+
+    The error message names the offending field.
+    """
     with pytest.raises(ValueError) as exc:
         ObliquaFluid(**kwargs)
     assert next(iter(kwargs)) in str(exc.value)

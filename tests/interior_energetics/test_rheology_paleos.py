@@ -14,16 +14,20 @@ Invariants checked:
 - values next to a missing node stay finite and positive and lie within the corner range;
 - a query hotter than a row's valid range takes the values at its upper edge;
 - the solid and melt end members are those of their own table at the same (P, T);
-- the P = 0 slice is dropped and a table without the moduli columns is rejected.
+- the P = 0 slice is dropped and a table without the moduli columns is rejected;
+- mu beyond the high-pressure cutoff follows mu/K_S ~ rho^(-1/3) from the last finite node;
+- the parse cache follows the table stamp and survives a corrupt or unwritable cache.
 
-A cross-check against the PALEOS Python API runs when the installed tables carry the
-moduli columns.
+The cross-check against the PALEOS Python API, which needs the production tables, lives in
+``test_rheology_paleos_tables.py`` (slow tier).
 
 See ``docs/How-to/testing.md`` and ``docs/Validation/interior_energetics/rheology_paleos.md``.
 """
 
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 
 import numpy as np
@@ -47,8 +51,16 @@ def _field(name, phase, lp, lt):
     return base * (1.0 + 0.3 * x - 0.2 * y + 0.1 * x * y)
 
 
-def _write(path, phase, drop=(), mu_nan=None, columns=13, p_zero=True):
-    """Write a PALEOS-format table; ``drop`` omits nodes (i, j), ``mu_nan(lp, lt)`` sets NaN mu."""
+def _field_slopes(name, phase, lp, lt):
+    """Fields with their own pressure slopes, so mu/K_S and rho/K_S change with pressure."""
+    x, y = lp - 9.0, lt - 3.0
+    base = _field(name, phase, 9.0, 3.0)
+    slope = {'rho': 0.1, 'K_S': 0.5, 'mu': 0.3}[name]
+    return base * (1.0 + slope * x - 0.2 * y + 0.1 * x * y)
+
+
+def _write(path, phase, drop=(), mu_nan=None, columns=13, p_zero=True, field=_field):
+    """Write a PALEOS-format table; ``drop`` omits nodes (i, j), ``mu_nan`` marks NaN mu."""
     rows = []
     log_p = ([None] if p_zero else []) + list(LOG_P)
     for i, lp in enumerate(log_p):
@@ -57,7 +69,7 @@ def _write(path, phase, drop=(), mu_nan=None, columns=13, p_zero=True):
                 continue
             p = 0.0 if lp is None else 10.0**lp
             lpv = 9.0 if lp is None else lp
-            rho, ks, mu = (_field(k, phase, lpv, lt) for k in ('rho', 'K_S', 'mu'))
+            rho, ks, mu = (field(k, phase, lpv, lt) for k in ('rho', 'K_S', 'mu'))
             if mu_nan is not None and lp is not None and mu_nan(lp, lt):
                 mu = np.nan
             label = 'liquid' if phase == 'liquid' else 'solid-brg'
@@ -135,13 +147,19 @@ def test_missing_node_is_bridged_by_the_remaining_corners(tmp_path):
 
 @pytest.mark.physics_invariant
 def test_query_above_valid_range_takes_the_upper_edge(tmp_path):
-    """Where mu is NaN above a pressure-dependent temperature (a superheated solid),
-    a hotter query is clamped onto the last valid node of its row.
+    """Where mu is NaN above a temperature (a superheated solid), a hotter query is clamped
+    onto the last valid node of its row; below a row's first valid node, a colder query is
+    clamped onto that node.
 
-    The edge is LOG_T[4] for every row; the query at LOG_T[6] would give a 7 % lower
-    rho if it were evaluated unclamped.
+    The upper edge is LOG_T[4] for every row; the query at LOG_T[6] would give a 1.6 %
+    lower rho if it were evaluated unclamped. Rows 0 to 2 start at LOG_T[1], so a 300 K
+    query there takes the LOG_T[1] value instead of that of the coldest grid node.
     """
-    path = _write(tmp_path / 's.dat', 'solid', mu_nan=lambda lp, lt: lt > LOG_T[4] + 1e-9)
+
+    def _nan(lp, lt):
+        return lt > LOG_T[4] + 1e-9 or (lp < LOG_P[3] - 1e-9 and lt < LOG_T[1] - 1e-9)
+
+    path = _write(tmp_path / 's.dat', 'solid', mu_nan=_nan)
     tab = rpal.PhaseTable(rpal.read_table(path))
     lo, hi = tab.valid_log_t(10.0 ** LOG_P[5])
     assert float(lo) == pytest.approx(LOG_T[0], abs=1e-8)
@@ -156,6 +174,13 @@ def test_query_above_valid_range_takes_the_upper_edge(tmp_path):
     # below the table, temperatures are clamped onto the coldest node
     cold = tab(10.0 ** LOG_P[5], 300.0)
     assert float(cold['rho']) == pytest.approx(_field('rho', 'solid', LOG_P[5], LOG_T[0]))
+    # rows whose valid range starts higher clamp onto their own first node
+    assert float(tab.valid_log_t(10.0 ** LOG_P[1])[0]) == pytest.approx(LOG_T[1], abs=1e-8)
+    cold_row = tab(10.0 ** LOG_P[1], 300.0)
+    first = _field('rho', 'solid', LOG_P[1], LOG_T[1])
+    assert float(cold_row['rho']) == pytest.approx(first, rel=1e-9)
+    grid_edge = _field('rho', 'solid', LOG_P[1], LOG_T[0])
+    assert abs(float(cold_row['rho']) - grid_edge) / grid_edge > 1e-3
 
 
 @pytest.mark.physics_invariant
@@ -166,9 +191,12 @@ def test_high_pressure_shear_gap_filled_with_slowly_falling_ratio(tmp_path, capl
 
     The ratio is continuous at the cutoff, falls with compression and stays positive, while
     mu itself keeps rising. Hot-side NaN at low pressure (an unstable superheated solid) and
-    an isolated mid-table gap do not reach the pressure edge and stay NaN. At the top row a
-    constant ratio would be about 4 % higher and a frozen mu about 8 % lower, both far
-    above the 1e-9 tolerance.
+    an isolated mid-table gap do not reach the pressure edge and stay NaN.
+
+    rho, K_S and mu rise with pressure at different rates here, so the plausible variants
+    all land well outside the 1e-12 tolerance at the top row: a constant ratio, a frozen
+    mu, a K_S ratio in place of the density ratio, and the ratio of the row below the
+    cutoff.
     """
     import logging
 
@@ -178,7 +206,8 @@ def test_high_pressure_shear_gap_filled_with_slowly_falling_ratio(tmp_path, capl
         mid = abs(lp - LOG_P[5]) < 1e-9 and abs(lt - LOG_T[0]) < 1e-9  # isolated gap
         return high_p or hot or mid
 
-    grid = rpal.read_table(_write(tmp_path / 's.dat', 'solid', mu_nan=_nan, p_zero=False))
+    table = _write(tmp_path / 's.dat', 'solid', mu_nan=_nan, p_zero=False, field=_field_slopes)
+    grid = rpal.read_table(table)
     ext, filled = rpal.extend_shear_to_high_pressure(grid)
     # exactly the high-P run is filled, in every T column
     assert filled[8:].all() and not filled[:8].any()
@@ -189,10 +218,15 @@ def test_high_pressure_shear_gap_filled_with_slowly_falling_ratio(tmp_path, capl
     filled_ratio = ext['mu'][7:] / ext['K_S'][7:]
     assert np.all(np.diff(filled_ratio, axis=0) < 0.0) and np.all(filled_ratio > 0.0)
     assert np.all(np.diff(ext['mu'][7:], axis=0) > 0.0)  # still stiffening
-    constant = grid['K_S'][10] * ratio
-    frozen = grid['mu'][7]
-    assert np.all((constant - ext['mu'][10]) / ext['mu'][10] > 0.03)
-    assert np.all((ext['mu'][10] - frozen) / ext['mu'][10] > 0.05)
+    top = ext['mu'][10]
+    variants = {
+        'constant ratio': grid['K_S'][10] * ratio,
+        'frozen mu': grid['mu'][7],
+        'K_S ratio': grid['K_S'][10] * ratio * (grid['K_S'][10] / grid['K_S'][7]) ** (-1 / 3),
+        'row below': grid['K_S'][10] * (grid['mu'][6] / grid['K_S'][6]) * scale[2],
+    }
+    for name, wrong in variants.items():
+        assert np.all(np.abs(wrong - top) / top > 5e-3), name
     # other NaN mu untouched, and the parsed grid itself is not modified
     assert np.isnan(ext['mu'][0, 6]) and np.isnan(ext['mu'][5, 0])
     assert np.isnan(grid['mu'][9, 3])
@@ -201,9 +235,9 @@ def test_high_pressure_shear_gap_filled_with_slowly_falling_ratio(tmp_path, capl
     with caplog.at_level(logging.WARNING, logger=rpal.log.name):
         mid = tab(10.0 ** LOG_P[6], 10.0 ** LOG_T[3])  # far from the filled rows
         assert not caplog.records
-        top = tab(10.0 ** LOG_P[10], 10.0 ** LOG_T[3])
+        top_q = tab(10.0 ** LOG_P[10], 10.0 ** LOG_T[3])
         tab(10.0 ** LOG_P[9], 10.0 ** LOG_T[3])
-    assert float(top['mu']) == pytest.approx(expect[2, 3], rel=1e-9)
+    assert float(top_q['mu']) == pytest.approx(expect[2, 3], rel=1e-9)
     assert float(mid['mu']) == pytest.approx(grid['mu'][6, 3], rel=1e-9)
     assert len(caplog.records) == 1 and 'rho^(-1/3)' in caplog.text  # warned once
     # continuous at the edge: just above the last finite row, mu stays within 1 %
@@ -251,7 +285,7 @@ def test_mush_returns_each_phase_from_its_own_table(tables):
     assert np.all(em['rho_liq'] < em['rho_sol'])
     assert np.all(em['mu_liq'] < 0.5 * em['mu_sol'])
     # the bulk modulus is K_S, not the K_T column written as 0.9 K_S
-    np.testing.assert_array_less(0.95 * em['kappa_sol'], _field('K_S', 'solid', lp, lt))
+    assert np.all(em['kappa_sol'] > 0.95 * _field('K_S', 'solid', lp, lt))
 
 
 def test_parse_cache_built_once_and_missing_table_raises(tables, monkeypatch):
@@ -265,11 +299,95 @@ def test_parse_cache_built_once_and_missing_table_raises(tables, monkeypatch):
     again = rpal.load_table(tables[0], cache)
     assert len(calls) == 1
     np.testing.assert_array_equal(again['mu'], first['mu'])
-    # a cache file is tied to the table stamp: another table has its own file
-    assert rpal.cache_path(tables[1], cache) != rpal.cache_path(tables[0], cache)
     assert sorted(p.suffix for p in cache.iterdir()) == ['.npz']  # no temp file left
     with pytest.raises(FileNotFoundError, match='PALEOS MgSiO3'):
         rpal.load_table(tables[0].parent / 'absent.dat', cache)
+
+
+def test_parse_cache_follows_a_replaced_table(tables):
+    """A table rewritten in place (a new PALEOS release) gets a new cache file and its new
+    values, not the grid cached from the old file at the same path."""
+    import os
+
+    cache = tables[0].parent / 'cache'
+    old_path = rpal.cache_path(tables[0], cache)
+    old = rpal.load_table(tables[0], cache)
+    _write(tables[0], 'solid', field=_field_slopes)  # same path, other values
+    st = os.stat(tables[0])
+    os.utime(tables[0], ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))  # a later stamp
+    new_path = rpal.cache_path(tables[0], cache)
+    assert new_path != old_path
+    new = rpal.load_table(tables[0], cache)
+    # K_S rises with slope 0.5 in the new table against 0.3 in the old one
+    expect = _field_slopes('K_S', 'solid', LOG_P[6], LOG_T[2])
+    assert new['K_S'][6, 2] == pytest.approx(expect, rel=1e-9)
+    assert abs(old['K_S'][6, 2] - expect) / expect > 0.05  # the old grid is not reused
+    assert new_path.is_file()
+
+
+def test_corrupt_or_incomplete_cache_is_rebuilt(tables, caplog):
+    """A truncated cache file and one missing a field are both parsed again from the table
+    and overwritten, with a warning, instead of stopping the run."""
+    import logging
+
+    cache = tables[0].parent / 'cache'
+    good = rpal.load_table(tables[0], cache)
+    cpath = rpal.cache_path(tables[0], cache)
+    data = cpath.read_bytes()
+    cpath.write_bytes(data[: len(data) // 2])  # truncated: not a valid zip archive
+    with caplog.at_level(logging.WARNING, logger=rpal.log.name):
+        rebuilt = rpal.load_table(tables[0], cache)
+    np.testing.assert_array_equal(rebuilt['mu'], good['mu'])
+    assert 'unreadable' in caplog.text
+    caplog.clear()
+    with open(cpath, 'wb') as fh:  # incomplete cache: no mu
+        np.savez(fh, **{k: v for k, v in good.items() if k != 'mu'})
+    with caplog.at_level(logging.WARNING, logger=rpal.log.name):
+        rebuilt = rpal.load_table(tables[0], cache)
+    np.testing.assert_array_equal(rebuilt['K_S'], good['K_S'])
+    assert 'mu' in rebuilt and 'incomplete' in caplog.text
+    with np.load(cpath) as data:
+        assert rpal.CACHE_KEYS <= set(data.files)  # the cache was written again
+
+
+def test_unwritable_cache_keeps_the_parsed_grid(tables, caplog, monkeypatch):
+    """When the cache cannot be written (a read-only FWL_DATA) the parsed grid is still
+    returned, with a warning; a failed write leaves no temporary file behind, and a
+    written cache file is readable by other users under the usual umask."""
+    import logging
+
+    cache = tables[0].parent / 'cache'
+
+    def _denied(path, arrays):
+        raise PermissionError(13, 'Permission denied', str(path))
+
+    monkeypatch.setattr(rpal, 'write_npz_atomic', _denied)
+    with caplog.at_level(logging.WARNING, logger=rpal.log.name):
+        grid = rpal.load_table(tables[0], cache)
+    expect = _field('rho', 'solid', LOG_P[4], LOG_T[3])
+    assert grid['rho'][4, 3] == pytest.approx(expect, rel=1e-12)
+    assert 'Could not write' in caplog.text
+    monkeypatch.undo()
+
+    def _broken(fh, **arrays):
+        fh.write(b'partial')
+        raise OSError(28, 'No space left on device')
+
+    monkeypatch.setattr(rpal.np, 'savez_compressed', _broken)
+    target = cache / 'direct.npz'
+    with pytest.raises(OSError, match='No space'):
+        rpal.write_npz_atomic(target, grid)
+    assert list(cache.iterdir()) == []  # neither the target nor a temporary file
+    monkeypatch.undo()
+
+    # the cache file gets the mode of a plain open() under the umask, here 0o644, not the
+    # owner-only 0o600 of the temporary file, so other users of a shared FWL_DATA read it
+    old = os.umask(0o022)
+    try:
+        rpal.write_npz_atomic(target, grid)
+    finally:
+        os.umask(old)
+    assert stat.S_IMODE(target.stat().st_mode) == 0o644
 
 
 def test_table_paths_and_cache_dir_follow_fwl_data(tmp_path, monkeypatch):
@@ -344,56 +462,3 @@ def test_every_table_error_writes_the_interior_status(tmp_path, monkeypatch):
     assert ReadStatus(tmp_path) == STATUS_MISSING
     # a failed load leaves nothing in the process cache, so a later call retries
     assert rpal._MUSH_CACHE == {}
-
-
-def _tables_with_moduli():
-    """Installed PALEOS tables if they carry the moduli columns, else None."""
-    try:
-        paths = rpal.table_paths()
-    except (KeyError, OSError):  # dataset not declared in this fwl-io, or no FWL_DATA
-        return None
-    for path in paths.values():
-        if not path.is_file():
-            return None
-        with open(path) as fh:
-            row = next((ln for ln in fh if ln.strip() and not ln.startswith('#')), '')
-        if len(row.split()) != len(rpal.COLUMNS):
-            return None
-    return paths
-
-
-_INSTALLED = _tables_with_moduli()
-
-
-@pytest.mark.slow
-@pytest.mark.physics_invariant
-@pytest.mark.reference_pinned
-@pytest.mark.skipif(
-    _INSTALLED is None,
-    reason='installed PALEOS MgSiO3 tables have no elastic moduli columns',
-)
-def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path):
-    """Cross-check with the PALEOS Python API at 50 GPa and 2000 K.
-
-    Reference values from ``paleos.mgsio3_eos`` (Wolf15 bridgmanite, Wolf18 melt):
-    brg rho 4608.59 kg/m3, K_S 417.58 GPa, mu 217.37 GPa; melt rho 4374.14 kg/m3,
-    K_S 271.81 GPa, mu 65.48 GPa. Tolerance 2e-3: bilinear interpolation on the
-    150 points-per-decade grid.
-    """
-    rpal.clear_mush_cache()
-    em = rpal.load_mush(_INSTALLED['solid'], _INSTALLED['liquid'], tmp_path).endmembers(
-        50e9, 2000.0
-    )
-    ref = {
-        'rho_sol': 4608.59,
-        'kappa_sol': 417.58e9,
-        'mu_sol': 217.37e9,
-        'rho_liq': 4374.14,
-        'kappa_liq': 271.81e9,
-        'mu_liq': 65.48e9,
-    }
-    for key, val in ref.items():
-        assert float(em[key]) == pytest.approx(val, rel=2e-3), key
-    # the phases are not swapped: solid and melt shear moduli differ by a factor 3
-    assert float(em['mu_sol']) > 3.0 * float(em['mu_liq'])
-    rpal.clear_mush_cache()

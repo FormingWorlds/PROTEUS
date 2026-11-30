@@ -413,6 +413,44 @@ def front_trapping_requires_aragog(instance, attribute, value):
         )
 
 
+def tides_need_elastic_moduli(instance, attribute, value):
+    """Obliqua and LovePy solve the tidal response from the interior's elastic moduli."""
+    tides = instance.orbit.module
+    if tides in ('obliqua', 'lovepy') and value.rheology_elastic_prf == 'none':
+        raise ValueError(
+            f'orbit.module = "{tides}" solves the tidal response from the shear and bulk '
+            'moduli of the interior, which interior_energetics.rheology_elastic_prf = "none" '
+            'does not set; select "nur" (PALEOS end members) or "kervazo"'
+        )
+
+
+def kervazo_rheology_excludes_two_phase_tides(instance, attribute, value):
+    """The two-phase Obliqua solvers need moduli that the Kervazo fits do not set.
+
+    The fits of Kervazo et al. (2021) treat the mush as one phase and leave the drained,
+    melt and undrained bulk moduli at zero, which the solvers in
+    ``OBLIQUA_TWO_PHASE_SOLVERS`` read.
+    """
+    from ._orbit import OBLIQUA_TWO_PHASE_SOLVERS
+
+    if instance.orbit.module != 'obliqua' or value.rheology_elastic_prf != 'kervazo':
+        return
+    obliqua = instance.orbit.obliqua
+    chosen = [
+        f'orbit.obliqua.{key} = "{getattr(obliqua, key)}"'
+        for key in ('module_solid', 'module_fluid')
+        if getattr(obliqua, key) in OBLIQUA_TWO_PHASE_SOLVERS
+    ]
+    if chosen:
+        verb = 'solves' if len(chosen) == 1 else 'solve'
+        raise ValueError(
+            f'{" and ".join(chosen)} {verb} the mush as a solid and a melt phase, from the '
+            'drained, melt and undrained bulk moduli, which '
+            'interior_energetics.rheology_elastic_prf = "kervazo" does not set; select '
+            '"nur" (PALEOS end members) or a one-phase Obliqua solver'
+        )
+
+
 def nur_rheology_requires_aragog_paleos(instance, attribute, value):
     """The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
 
@@ -770,6 +808,8 @@ class Config:
             aragog_needs_melting_curves,
             dummy_struct_mantle_eos,
             nur_rheology_requires_aragog_paleos,
+            tides_need_elastic_moduli,
+            kervazo_rheology_excludes_two_phase_tides,
         ),
     )
     outgas: Outgas = field(factory=Outgas, validator=(front_trapping_requires_aragog,))

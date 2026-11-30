@@ -307,19 +307,21 @@ jobs:
               tests/integration/test_slow_janus_aragog.py
               tests/inference/test_bo_convergence.py
               tests/inference/test_inference_slow.py
-          # ---- shard: misc (hypothesis fuzz + dummy integration; both quick) ----
+          # ---- shard: misc (hypothesis fuzz, dummy integration, PALEOS moduli tables; quick) ----
           - shard: misc
             tier: critical
             os: ubuntu-latest
             files: >-
               tests/integration/test_smoke_hypothesis.py
               tests/integration/test_integration_dummy.py
+              tests/interior_energetics/test_rheology_paleos_tables.py
           - shard: misc
             tier: critical
             os: macos-latest
             files: >-
               tests/integration/test_smoke_hypothesis.py
               tests/integration/test_integration_dummy.py
+              tests/interior_energetics/test_rheology_paleos_tables.py
           # Heavy real-solver tests run one per shard (via matrix.select -> -k)
           # so each job is bounded by setup plus a single test, not a serial
           # stack. All are Linux-only extended: the coupled std-config run boots
