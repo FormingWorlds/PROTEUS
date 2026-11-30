@@ -416,9 +416,10 @@ def front_trapping_requires_aragog(instance, attribute, value):
 def nur_rheology_requires_aragog_paleos(instance, attribute, value):
     """The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
 
-    The Nur profile also needs its critical melt volume fraction. The self-consistent scheme reads the per-layer pressure and temperature that only the
-    Aragog interior resolves, and takes its solid and melt end members from the PALEOS
-    MgSiO3 unified table, so the mantle EOS must have a PALEOS energetics key
+    The Nur profile also needs its critical melt volume fraction. The scheme reads the
+    per-layer pressure and temperature that only the Aragog interior resolves, and takes
+    its solid and melt end members from the PALEOS MgSiO3 solid and liquid tables, so the
+    mantle EOS must have a PALEOS energetics key
     (:func:`proteus.utils.helper.energetics_eos_key`) for the moduli to follow the same
     thermodynamics as the interior.
     """
@@ -446,7 +447,7 @@ def nur_rheology_requires_aragog_paleos(instance, attribute, value):
         raise ValueError(
             f'interior_energetics.rheology_elastic_prf = "{prf}" requires a PALEOS mantle EOS, '
             f'not interior_struct.zalmoxis.mantle_eos = "{mantle}" (energetics key: {key}). '
-            'The end members come from the PALEOS MgSiO3 unified table.'
+            'The end members come from the PALEOS MgSiO3 solid and liquid tables.'
         )
 
 

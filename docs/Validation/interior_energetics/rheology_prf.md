@@ -1,8 +1,8 @@
 # Validation: `src/proteus/interior_energetics/rheology_prf.py`
 
 This page tracks the `@pytest.mark.reference_pinned` tests that anchor the elastic-moduli
-profiles: the self-consistent-scheme mush moduli against analytical limits of the
-Hashin-Shtrikman bounds, and the Kervazo et al. (2021) fits against their Table 3. Last
+profiles: the Nur et al. (1998) mush moduli against their formula and analytical limits
+of the Hashin-Shtrikman bounds, and the Kervazo et al. (2021) fits against their Table 3. Last
 comparison: 2026-10-27.
 
 | Test id | Reference | Source page | Scope |
@@ -16,11 +16,9 @@ comparison: 2026-10-27.
 
 ## Notes
 
-Against the prototype construction at 25 GPa (MgSiO3, G_inf = 1e10 Pa, framework collapse
-at crystals = 0.8 phi_m), the unrelaxed shear modulus agrees to within 3 % across the melt
-fraction. The drained bulk modulus differs by up to 8 % at low melt fraction because the
-solid end member is now taken at the layer's (P, T) from the PALEOS unified table instead
-of the solid side of the Aragog P-S tables.
+The solid and melt end members of the Nur profile are taken at the layer's (P, T) from the
+PALEOS MgSiO3 solid and liquid tables, including the unrelaxed melt shear modulus; their
+validation is on the [rheology_paleos.py page](rheology_paleos.md).
 
 The Kervazo fits previously used phist = 0.4 for all three channels. With the Table 3
 values the log-midpoint of the transition, in melt fraction, moves from 0.303 to 0.336 for

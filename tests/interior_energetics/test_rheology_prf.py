@@ -392,11 +392,87 @@ def test_nur_critical_volume_fraction_needs_a_configured_value():
         rm.nur_critical_volume_fraction(_cfg(nur_critical_melt_volume_fraction=1.0))
 
 
+def test_rheology_errors_write_status_code_by_cause(tmp_path):
+    """Before raising, configuration errors write status 20 and invalid end members (layers
+    outside the PALEOS data) write 21; without run directories nothing is written.
+
+    The Kervazo fits reject an unknown channel with 20, and the error message names the
+    channel as given (no stray prefix).
+    """
+    from proteus.config._interior import Rheology
+    from proteus.utils.helper import STATUS_MISSING, ReadStatus
+
+    def _cfg(**kw):
+        rh = types.SimpleNamespace(**kw) if kw else Rheology()
+        return types.SimpleNamespace(interior_energetics=types.SimpleNamespace(rheology=rh))
+
+    phi, em = _nur_inputs(np.array([0.1, 0.2]))
+    em_nan = {k: np.array(x, float) for k, x in em.items()}
+    em_nan['kappa_liq'][1] = np.nan  # a layer where the liquid table has no data
+    cases = [
+        (20, 'nur_critical', lambda d: rm.nur_critical_volume_fraction(_cfg(), d)),
+        (
+            20,
+            'strictly between',
+            lambda d: rm.nur_critical_volume_fraction(
+                _cfg(nur_critical_melt_volume_fraction=1.0), d
+            ),
+        ),
+        (20, 'v_crit', lambda d: rm.nur_framework_moduli(phi, em, 0.0, d)),
+        (20, 'v_crit', lambda d: rm.nur_effective_moduli(phi, em, 1.5, d)),
+        (21, 'kappa_liq', lambda d: rm.nur_framework_moduli(phi, em_nan, 0.45, d)),
+        (20, "'elastic'", lambda d: rm.eval_rheoparam(0.3, 'elastic', d)),
+    ]
+    for k, (code, msg, call) in enumerate(cases):
+        out = tmp_path / f'run{k}'
+        with pytest.raises(ValueError, match=msg):
+            call({'output': str(out)})
+        assert ReadStatus(out) == code, msg
+        with pytest.raises(ValueError, match=msg):
+            call(None)
+    assert ReadStatus(tmp_path) == STATUS_MISSING
+    # the same inputs with a valid v_c pass and write nothing
+    out = rm.nur_framework_moduli(phi, em, 0.45, {'output': str(tmp_path / 'ok')})
+    assert np.all(out['shear'] > 0.0)
+    assert ReadStatus(tmp_path / 'ok') == STATUS_MISSING
+
+
+@pytest.mark.physics_invariant
+def test_liquidus_temperature_uses_the_paleos_liquidus(monkeypatch):
+    """The crystal cap is the Zalmoxis 'PALEOS-liquidus' (Fei et al. 2021 above 2.55 GPa,
+    6000 K (P / 140 GPa)^0.26), returned in the shape of the pressure input.
+
+    At 140 GPa that is 6000 K exactly and at 25 GPa 3832 K, so the liquidus rises with
+    pressure; a constant or a wrong exponent (0.33 gives 3398 K at 25 GPa) is rejected.
+    """
+    import sys
+
+    asked = []
+
+    def _curve(curve_id):
+        asked.append(curve_id)
+        return lambda p: np.where(
+            p > 0, 6000.0 * (np.atleast_1d(p) / 140e9) ** 0.26, 0.0
+        )  # the Fei et al. (2021) branch
+
+    fake = types.SimpleNamespace(get_melting_curve_function=_curve)
+    monkeypatch.setitem(sys.modules, 'zalmoxis.melting_curves', fake)
+    t = rm.liquidus_temperature(np.array([25e9, 140e9]))
+    assert asked == ['PALEOS-liquidus']
+    assert t.shape == (2,)
+    assert t[1] == pytest.approx(6000.0, rel=1e-12)
+    assert t[0] == pytest.approx(6000.0 * (25.0 / 140.0) ** 0.26, rel=1e-12)
+    assert abs(t[0] - 6000.0 * (25.0 / 140.0) ** 0.33) > 300.0
+    scalar = rm.liquidus_temperature(140e9)
+    assert np.shape(scalar) == () and float(scalar) == pytest.approx(6000.0)
+    assert float(rm.liquidus_temperature(0.0)) == pytest.approx(0.0, abs=1e-12)
+
+
 def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     """update_rheology_nur fills shear, grain and drained bulk, melt bulk and bulk viscosity.
 
-    The melt shear modulus of the config (3e9 Pa, not the 1e10 Pa default) reaches the
-    end-member loader, which keys its cache on it.
+    The PALEOS solid and liquid tables are loaded once and queried at the layers' own
+    pressures and temperatures; their melt shear modulus is used as it is.
     """
     from proteus.config._interior import Rheology
 
@@ -408,15 +484,37 @@ def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     )
     cfg = types.SimpleNamespace(
         interior_energetics=types.SimpleNamespace(
-            rheology=Rheology(nur_critical_melt_volume_fraction=0.45, melt_shear_modulus=3e9)
+            rheology=Rheology(nur_critical_melt_volume_fraction=0.45)
         )
     )
-    loaded = []
-    monkeypatch.setattr(rm.rem, 'paleos_mgsio3_path', lambda: 'unused')
-    monkeypatch.setattr(rm.rem, 'load_endmembers', lambda path, g: loaded.append(g) or 'em')
-    monkeypatch.setattr(rm, 'layer_endmembers', lambda em, p, t: _em(len(p)))
-    rm.update_rheology_nur(interior, cfg)
-    assert loaded == [pytest.approx(3e9)]
+    loaded, queried = [], []
+
+    class _Mush:
+        def endmembers(self, pres, temp, t_solid_max=None):
+            queried.append((np.asarray(pres), np.asarray(temp), t_solid_max))
+            return _em(len(pres))
+
+    paths = {'solid': 'solid.dat', 'liquid': 'liquid.dat'}
+    run = {'output': '/nonexistent/run'}
+    monkeypatch.setattr(rm.rpal, 'table_paths', lambda dirs: paths)
+    monkeypatch.setattr(
+        rm.rpal, 'load_mush', lambda s, l, dirs: loaded.append((s, l, dirs)) or _Mush()
+    )
+    liquidus = np.array([3100.0, 3200.0, 3300.0])
+    monkeypatch.setattr(rm, 'liquidus_temperature', lambda p: liquidus[: len(p)])
+    rm.update_rheology_nur(interior, cfg, run)
+    assert loaded == [('solid.dat', 'liquid.dat', run)]  # run directories passed down
+    assert len(queried) == 1  # one table query per call, for all layers at once
+    np.testing.assert_allclose(queried[0][0], interior.pres, rtol=0)
+    np.testing.assert_allclose(queried[0][1], interior.temp, rtol=0)
+    np.testing.assert_allclose(queried[0][2], liquidus, rtol=0)  # crystals capped there
+    # the melt shear modulus of the tables is passed through: the Nur shear modulus of the
+    # melt-rich layer (v above v_c) is the Hashin-Shtrikman lower bound with that mu_liq
+    v_rich = rm.volume_fraction(0.9, EM['rho_sol'], EM['rho_liq'])
+    lo, _ = rm.hs_shear_bounds(
+        v_rich, EM['kappa_sol'], EM['mu_sol'], EM['kappa_liq'], EM['mu_liq']
+    )
+    assert interior.shear[2] == pytest.approx(lo, rel=1e-12)
     v = rm.volume_fraction(interior.phi, EM['rho_sol'], EM['rho_liq'])
     assert interior.bulkd[0] == pytest.approx(EM['kappa_sol'], rel=1e-12)
     assert interior.bulkd[1] < interior.bulkd[0] and interior.bulkd[2] == 0.0

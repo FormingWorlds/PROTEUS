@@ -1,23 +1,3 @@
-"""Elastic-moduli profiles of the partially molten mantle for the tidal interior profile.
-
-Selected by ``interior_energetics.rheology_elastic_prf``
-(:meth:`proteus.interior_energetics.common.Interior_t.update_rheology`):
-
-``'kervazo'``
-    The fits of Kervazo et al. (2021, A&A 650, A72, eqs. 1-3 and Table 3) to the melt
-    fraction ``phi`` alone: shear and bulk modulus, and the viscosity for the dummy
-    interior. Bulk viscosity ``eta / phi``.
-
-``'nur'``
-    The critical-porosity model of Nur et al. (1998, The Leading Edge 17, 357, p. 361): a
-    modified Voigt interpolation that loses its framework rigidity at the configured melt
-    *volume* fraction ``nur_critical_melt_volume_fraction``, which is the one parameter of
-    the elastic profile. Drained-frame moduli, with the shear modulus of the suspension set
-    by the unrelaxed melt (:func:`nur_framework_moduli`); the tidal code combines the
-    frame, grain and liquid bulk moduli, and receives the undrained modulus at the melt
-    volume fraction (:func:`undrained_bulk_modulus`). Bulk viscosity ``zeta = (4/3) eta (1 - v) / v`` (:func:`bulk_viscosity`).
-"""
-
 from __future__ import annotations
 
 import logging
@@ -27,8 +7,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.special import erf
 
-from proteus.interior_energetics import rheology_endmembers as rem
+from proteus.interior_energetics import rheology_paleos as rpal
 from proteus.utils.constants import B_ein
+from proteus.utils.helper import UpdateStatusfile
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -84,7 +65,7 @@ def _bigf(phi: float, par: rheo_t):
 
 
 # Evaluate rheological parameter at a given layer
-def eval_rheoparam(phi: float, which: str):
+def eval_rheoparam(phi: float, which: str, dirs: dict | None = None):
     # Kervazo+21 Eq. 1
     match which:
         case 'visc':
@@ -94,22 +75,24 @@ def eval_rheoparam(phi: float, which: str):
         case 'bulk':
             par = par_bulk
         case _:
-            raise ValueError(f"Invalid rheological parameter 'f{which}'")
+            if dirs is not None:
+                UpdateStatusfile(dirs, 20)  # generic error: not a parameter of the fits
+            raise ValueError(f"Invalid rheological parameter '{which}'")
     # Evaluate parameter
     numer = 1.0 + _bigphi(phi, par) ** par.delta
     denom = (1.0 - _bigf(phi, par)) ** (B_ein * (1 - par.phist))
     return par.dotl * numer / denom
 
 
-def update_viscosity_kervazo(interior_o: Interior_t) -> None:
+def update_viscosity_kervazo(interior_o: Interior_t, dirs: dict | None = None) -> None:
     """Set ``interior_o.visc`` from the melt fraction (the dummy interior's viscosity).
     Note: this overwrites the viscosity parameters in the config, see table above.
     """
     for i, p in enumerate(interior_o.phi):
-        interior_o.visc[i] = eval_rheoparam(p, 'visc')
+        interior_o.visc[i] = eval_rheoparam(p, 'visc', dirs)
 
 
-def update_rheology_kervazo(interior_o: Interior_t) -> None:
+def update_rheology_kervazo(interior_o: Interior_t, dirs: dict | None = None) -> None:
     """Set ``interior_o.shear``, ``bulk`` and ``bulk_visc`` from the melt fraction.
 
     The fits give no drained or melt bulk modulus, so ``bulkd``, ``bulk_liq`` and
@@ -120,8 +103,8 @@ def update_rheology_kervazo(interior_o: Interior_t) -> None:
     interior_o.bulk_liq = None
     interior_o.bulk_und = None
     for i, p in enumerate(interior_o.phi):
-        interior_o.shear[i] = eval_rheoparam(p, 'shear')
-        interior_o.bulk[i] = eval_rheoparam(p, 'bulk')
+        interior_o.shear[i] = eval_rheoparam(p, 'shear', dirs)
+        interior_o.bulk[i] = eval_rheoparam(p, 'bulk', dirs)
 
     # Kervazo+21 Eq. 4
     interior_o.bulk_visc = np.asarray(interior_o.visc, float) / (
@@ -202,31 +185,26 @@ def hs_void_upper(v, kappa_sol, mu_sol):
     return kappa, mu_sol * (1.0 - v) * zeta / (zeta + v * mu_sol)
 
 
-def layer_endmembers(endmembers: rem.PaleosEndMembers, pres, temp) -> dict:
-    """End members per layer: the solid at the layer's (P, T), the melt at the melting curve.
-
-    The crystals of a mush layer sit at the layer temperature, below the PALEOS melting
-    temperature; above it the solid side of the melting curve is used. PALEOS has no
-    supercooled melt, so the melt properties are those of the melt side of the curve.
-    """
-    melt = endmembers.melting(pres)
-    sub = endmembers.solid(pres, temp)
-    return {
-        'rho_sol': sub['rho'],
-        'kappa_sol': sub['kappa'],
-        'mu_sol': sub['mu'],
-        'rho_liq': melt['rho_liq'],
-        'kappa_liq': melt['kappa_liq'],
-        'mu_liq': melt['mu_liq'],
-    }
-
-
 # ============================================================================
 # Modified Voigt (nur) for the crystal-melt mush
 # ============================================================================
 
 
-def nur_critical_volume_fraction(config: Config) -> float:
+def liquidus_temperature(pres) -> np.ndarray:
+    """Liquidus temperature [K] at ``pres`` [Pa] for a PALEOS mantle.
+
+    The Nur profile requires a PALEOS mantle EOS, for which the run's melting curves use
+    the Zalmoxis ``'PALEOS-liquidus'`` (Belonoshko et al. 2005 below 2.55 GPa, Fei et al.
+    2021 above; see ``load_zalmoxis_solidus_liquidus_functions``), so the crystals are
+    capped at the same curve the interior melts on.
+    """
+    from zalmoxis.melting_curves import get_melting_curve_function
+
+    liquidus = get_melting_curve_function('PALEOS-liquidus')
+    return np.asarray(liquidus(np.asarray(pres, float)), float).reshape(np.shape(pres))
+
+
+def nur_critical_volume_fraction(config: Config, dirs: dict | None = None) -> float:
     """Configured critical melt volume fraction for the Nur model.
 
     The value is deliberately required when ``rheology_elastic_prf='nur'``: a sandstone
@@ -235,23 +213,32 @@ def nur_critical_volume_fraction(config: Config) -> float:
     rh = config.interior_energetics.rheology
     value = getattr(rh, 'nur_critical_melt_volume_fraction', None)
     if value is None:
+        if dirs is not None:
+            UpdateStatusfile(dirs, 20)  # configuration error
         raise ValueError(
             'Set interior_energetics.rheology.nur_critical_melt_volume_fraction '
             "(melt volume fraction in (0, 1)) when rheology_elastic_prf='nur'"
         )
     value = float(value)
     if not np.isfinite(value) or not 0.0 < value < 1.0:
+        if dirs is not None:
+            UpdateStatusfile(dirs, 20)  # configuration error
         raise ValueError('nur_critical_melt_volume_fraction must lie strictly between 0 and 1')
     return value
 
 
-def _check_nur_inputs(em: dict, v_crit: float) -> float:
+def _check_nur_inputs(em: dict, v_crit: float, dirs: dict | None = None) -> float:
     """Validate the critical fraction and the end members of the Nur model."""
     v_crit = float(v_crit)
     if not np.isfinite(v_crit) or not 0.0 < v_crit < 1.0:
+        if dirs is not None:
+            UpdateStatusfile(dirs, 20)  # configuration error
         raise ValueError('v_crit must lie strictly between 0 and 1')
     for name in ('rho_sol', 'rho_liq', 'kappa_sol', 'mu_sol', 'kappa_liq', 'mu_liq'):
+        # NaN here means the layer's (P, T) fell where the PALEOS tables have no data
         if not np.all(np.isfinite(em[name]) & (np.asarray(em[name]) > 0.0)):
+            if dirs is not None:
+                UpdateStatusfile(dirs, 21)  # interior model error
             raise ValueError(f'Nur rheology: end member {name} missing or not positive')
     return v_crit
 
@@ -266,9 +253,9 @@ def _nur_shear(v, v_crit: float, em: dict):
     return np.clip(np.where(v < v_crit, below, lo), lo, hi)
 
 
-def nur_effective_moduli(phi, em: dict, v_crit: float) -> dict:
+def nur_effective_moduli(phi, em: dict, v_crit: float, dirs: dict | None = None) -> dict:
     """Saturated effective moduli of the modified Voigt bound of Nur et al. (1998, p. 361)."""
-    v_crit = _check_nur_inputs(em, v_crit)
+    v_crit = _check_nur_inputs(em, v_crit, dirs)
     k_s, k_l = em['kappa_sol'], em['kappa_liq']
     v = volume_fraction(phi, em['rho_sol'], em['rho_liq'])
     k_at_crit = 1.0 / ((1.0 - v_crit) / k_s + v_crit / k_l)
@@ -282,9 +269,9 @@ def nur_effective_moduli(phi, em: dict, v_crit: float) -> dict:
     }
 
 
-def nur_framework_moduli(phi, em: dict, v_crit: float) -> dict:
+def nur_framework_moduli(phi, em: dict, v_crit: float, dirs: dict | None = None) -> dict:
     """Nur critical-porosity model as drained-frame inputs for the tidal code."""
-    v_crit = _check_nur_inputs(em, v_crit)
+    v_crit = _check_nur_inputs(em, v_crit, dirs)
     v = volume_fraction(phi, em['rho_sol'], em['rho_liq'])
     frame = np.maximum(1.0 - v / v_crit, 0.0)
     # Avoid a tiny positive frame modulus when round-off leaves v infinitesimally below v_c.
@@ -297,22 +284,34 @@ def nur_framework_moduli(phi, em: dict, v_crit: float) -> dict:
     }
 
 
-def update_rheology_nur(interior_o: Interior_t, config: Config) -> None:
+def update_rheology_nur(
+    interior_o: Interior_t, config: Config, dirs: dict | None = None
+) -> None:
     """Set moduli with the Nur critical-porosity framework model.
 
     The viscosity itself remains supplied by the selected interior viscosity law. The
     resulting ``bulk_visc`` is computed from that viscosity
     and the local melt volume fraction.
     """
-    endmembers = rem.load_endmembers(
-        rem.paleos_mgsio3_path(), config.interior_energetics.rheology.melt_shear_modulus
-    )
-    em = layer_endmembers(endmembers, interior_o.pres, interior_o.temp)
-    out = nur_framework_moduli(interior_o.phi, em, nur_critical_volume_fraction(config))
+    # Solid and melt end members at each layer's own (P, T); the tables are parsed once
+    # per process and cached on disk, so this is cheap on every coupling step.
+    paths = rpal.table_paths(dirs)
+    mush = rpal.load_mush(paths['solid'], paths['liquid'], dirs=dirs)
+    # Crystals cannot be hotter than the liquidus: a fully molten layer takes the solid at
+    # the liquidus instead of near the solid table's stability edge, where mu collapses
+    t_liq = liquidus_temperature(interior_o.pres)
+    em = mush.endmembers(interior_o.pres, interior_o.temp, t_solid_max=t_liq)
+
+    # Drained frame, grain and melt bulk moduli plus the suspension shear modulus
+    v_crit = nur_critical_volume_fraction(config, dirs)
+    out = nur_framework_moduli(interior_o.phi, em, v_crit, dirs)
     interior_o.shear = out['shear']
     interior_o.bulk = out['bulk']
     interior_o.bulkd = out['bulkd']
     interior_o.bulk_liq = np.asarray(em['kappa_liq'], float)
+
+    # The interior's melt fraction phi is by mass; Gassmann and the bulk viscosity need
+    # the melt volume fraction, which depends on the density contrast of the two phases.
     v = volume_fraction(interior_o.phi, em['rho_sol'], em['rho_liq'])
     interior_o.bulk_und = undrained_bulk_modulus(out['bulkd'], out['bulk'], em['kappa_liq'], v)
     interior_o.bulk_visc = bulk_viscosity(interior_o.visc, v)
