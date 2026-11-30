@@ -99,14 +99,25 @@ def test_interrupt_is_never_skipped(monkeypatch, nightly):
     run.assert_called_once_with(config_path='input/all_options.toml', num_timesteps=3)
 
 
+HELPFILES = [
+    pytest.param({'Time': [0.0, 1.0, 2.0]}, 'F_atm', id='no-flux'),
+    pytest.param(
+        {'Time': [0.0, 1.0, 2.0], 'F_atm': [1.0] * 3, 'F_int': [1.0] * 3},
+        'element mass',
+        id='no-element-mass',
+    ),
+]
+
+
+@pytest.mark.parametrize(('columns', 'reason'), HELPFILES)
 @pytest.mark.parametrize(
     ('nightly', 'outcome'), [('1', pytest.fail.Exception), (None, pytest.skip.Exception)]
 )
-def test_skip_after_the_run_fails_in_nightly(monkeypatch, nightly, outcome):
-    """A helpfile without flux columns skips in a validator; in the nightly that fails."""
+def test_skip_after_the_run_fails_in_nightly(monkeypatch, nightly, outcome, columns, reason):
+    """A helpfile without a column skips in a validator; in the nightly that fails."""
     _set_nightly(monkeypatch, nightly)
-    runner = SimpleNamespace(hf_all=pd.DataFrame({'Time': [0.0, 1.0, 2.0]}))
+    runner = SimpleNamespace(hf_all=pd.DataFrame(columns))
     with pytest.raises((pytest.fail.Exception, pytest.skip.Exception)) as info:
         std_config.test_integration_std_config_multi_timestep(Mock(return_value=runner))
     assert info.type is outcome
-    assert 'F_atm' in str(info.value)
+    assert reason in str(info.value)

@@ -15,6 +15,7 @@ See also:
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -101,6 +102,7 @@ def test_missing_or_ambiguous_window_stops(tool, text, found):
     'value',
     [
         f'{WINDOW}.',
+        f'{WINDOW}#x',
         'Teff5000_logg4.0-5.0',
         'Teff5000-6600_logg4.0',
         '',
@@ -171,7 +173,7 @@ def test_fetch_keeps_the_window(tool, layout, capsys, marker, force):
     assert f'PHOENIX: kept {len(INSIDE)} files ({WINDOW})' in capsys.readouterr().out
 
 
-@pytest.mark.parametrize('failure', ['returns-false', 'oserror', 'kept-none'])
+@pytest.mark.parametrize('failure', ['returns-false', 'oserror', 'unpack-oserror', 'kept-none'])
 def test_failure_after_validation_warns_and_cleans_up(tool, layout, capsys, failure):
     """A failed fetch or an empty window warns and leaves no grid or archive to cache."""
     base, grid, fetch = layout
@@ -181,12 +183,33 @@ def test_failure_after_validation_warns_and_cleans_up(tool, layout, capsys, fail
         fetch.side_effect = lambda force: real(force) and False
     elif failure == 'oserror':
         fetch.side_effect = OSError('disk full')
+    elif failure == 'unpack-oserror':
+        partial = grid.with_name(grid.name + '.partial')
+
+        def unpack(force):
+            partial.mkdir(parents=True)
+            (partial / 'LTE_T05800_logg4.50_phoenixMedRes_R05000.txt').write_text('1 2\n')
+            raise OSError(28, 'No space left on device')
+
+        fetch.side_effect = unpack
     else:
         win = tool.parse_window(_manifest('Teff9000-9100_logg4.0-5.0'))
     assert tool.apply_window(win, grid, base, fetch) == 0
     assert '::warning::' in capsys.readouterr().out
     assert not grid.exists()
     assert not list(base.glob('*.zip'))
+    assert not grid.with_name(grid.name + '.partial').exists()
+
+
+def test_corrupt_marker_counts_as_stale(tool, layout):
+    """A marker that is not text forces a fetch instead of stopping the step."""
+    base, grid, fetch = layout
+    grid.mkdir(parents=True)
+    (grid / '.ci-window').write_bytes(b'\xff\xfe')
+    assert tool.apply_window(tool.parse_window(_manifest(WINDOW)), grid, base, fetch) == len(
+        INSIDE
+    )
+    fetch.assert_called_once_with(True)
 
 
 def test_main_stops_before_any_fetch_on_a_bad_window(tool, tmp_path, monkeypatch, capsys):
@@ -202,20 +225,35 @@ def test_main_stops_before_any_fetch_on_a_bad_window(tool, tmp_path, monkeypatch
     assert '::error::' in capsys.readouterr().out
 
 
-def test_main_fetches_the_config_grid(tool, tmp_path, monkeypatch, capsys):
-    """main reads the config metallicity and asks for a forced fetch without a marker."""
+def test_main_prunes_the_config_grid(tool, tmp_path, monkeypatch):
+    """main fetches the config grid into FWL_DATA and keeps the shipped window there."""
     import proteus.utils.data as data
+    from proteus.data import STELLAR_SPECTRA_PHOENIX, dataset_dir
 
+    base = dataset_dir(STELLAR_SPECTRA_PHOENIX, data_root=tmp_path)
+    grid = base / 'FeH-0.0_alpha+0.0'
+
+    def fetch(FeH, alpha, force):
+        grid.mkdir(parents=True)
+        for stem in INSIDE + OUTSIDE:
+            (grid / (stem + 'phoenixMedRes_R05000.txt')).write_text('1 2\n')
+        (base / 'FeH-0.0_alpha+0.0_phoenixMedRes_R05000.zip').write_text('zip')
+        return True
+
+    mock = Mock(side_effect=fetch)
     monkeypatch.setattr(data, 'GetFWLData', lambda: tmp_path)
-    fetch = Mock(return_value=False)
-    monkeypatch.setattr(data, 'download_phoenix', fetch)
+    monkeypatch.setattr(data, 'download_phoenix', mock)
     assert tool.main(ROOT / '.github' / 'data-manifest.yaml') == 0
-    fetch.assert_called_once_with(FeH=0.0, alpha=0.0, force=True)
-    assert '::warning::' in capsys.readouterr().out
+    mock.assert_called_once_with(FeH=0.0, alpha=0.0, force=True)
+    assert _kept(grid) == sorted(INSIDE)
+    assert (grid / '.ci-window').read_text() == WINDOW
+    assert not list(base.glob('*.zip'))
 
 
 def test_setup_step_runs_the_tool_on_linux():
     """The full-data step of setup-proteus calls the tool on Linux runners."""
     text = (ROOT / '.github' / 'actions' / 'setup-proteus' / 'action.yml').read_text()
-    assert 'python tools/ci_phoenix_window.py' in text
-    assert 'download_phoenix' not in text
+    step = text.split('- name: Download full integration data', 1)[1].split('- name:', 1)[0]
+    call = r'^\s+if \[ "\$RUNNER_OS" = Linux \]; then python tools/ci_phoenix_window.py; fi$'
+    assert re.search(call, step, re.M)
+    assert 'set -euo pipefail' in step
