@@ -145,7 +145,8 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     do not run, so a Julia file still open at exit loses the data it has not written yet.
     Python atexit functions registered between the import of juliacall and this call run
     after the Julia hooks. With 1 thread no other thread can hold the lock, and juliacall's
-    exit stays. Sets ``JULIA_EXIT_NOTE``; a second call keeps the replacement.
+    exit stays. Sets ``JULIA_EXIT_NOTE``; a second call keeps the replacement. Without a
+    loaded juliacall (a stubbed pipeline) nothing happens.
 
     Returns
     -------
@@ -162,6 +163,8 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     global JULIA_EXIT_NOTE, _exit_replaced
     if _exit_replaced:
         return True
+    if sys.modules.get('juliacall') is None:
+        return False
     threads = _julia_thread_count()
     found = _juliacall_exit_functions() if threads > 1 else []
     if len(found) == 1:
