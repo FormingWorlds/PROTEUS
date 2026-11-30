@@ -442,10 +442,19 @@ def get_obj(true_obs: dict, n, path):
 
 
 def case_parameters(directory, cases: pd.DataFrame, keys: list) -> np.ndarray:
-    """Parameter values, one row per case and one column per key, each case actually ran with."""
+    """Parameter values, one row per case and one column per key, each case actually ran with.
+
+    A row with a `path` (a grid case) reads its config there; any other row is the worker
+    case `workers/w_<worker>/i_<iter>` of `directory`.
+    """
     workers = Path(directory) / 'workers'
+    paths = cases['path'] if 'path' in cases else [None] * len(cases)
     confs = [
-        toml.load(workers / f'w_{w}' / f'i_{i}' / 'init_coupler.toml')
-        for w, i in zip(cases['worker'], cases['iter'])
+        toml.load(
+            Path(p) / 'init_coupler.toml'
+            if isinstance(p, str)
+            else workers / f'w_{w}' / f'i_{i}' / 'init_coupler.toml'
+        )
+        for w, i, p in zip(cases['worker'], cases['iter'], paths)
     ]
     return np.array([[float(recursive_get(c, k.split('.'))) for k in keys] for c in confs])

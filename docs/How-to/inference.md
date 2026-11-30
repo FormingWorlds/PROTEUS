@@ -91,7 +91,7 @@ An example configuration file is available at `input/inference/example.infer.tom
 | `[observables]` | required | Helpfile column of each observable and its target value |
 | `[sigma]`, `[correlation]`, `[truth]` | none | See the sections below |
 
-An observable is any column of the PROTEUS helpfile, such as `R_obs`, `T_obs` or `atm_kg_per_mol`, or an element mass ratio of the atmosphere written `X/Y_atm`, such as `C/O_atm`. A parameter is any key of the PROTEUS config. Parameters that span orders of magnitude, such as `planet.elements.H_budget`, `C_budget` and `S_budget`, are sampled evenly in log10.
+An observable is any column of the PROTEUS helpfile, such as `R_obs`, `T_obs` or `atm_kg_per_mol`, or an element mass ratio of the atmosphere written `X/Y_atm`, such as `C/O_atm`. A parameter is any key of the PROTEUS config. Parameters that span orders of magnitude, such as the element budgets `planet.elements.H_budget`, `C_budget`, `N_budget`, `S_budget` and `O_budget`, are sampled evenly in log10, so their bounds must be larger than zero.
 
 ## Usage
 
@@ -240,7 +240,7 @@ The observables of a simulation are noiseless, so the truth sits at the peak of 
 
 ### Posterior samples
 
-With `[sigma]`, every objective is `-2 ln L` up to a constant, where `L` is the likelihood, so the study can sample the posterior of the parameters. At the end of the study it fits one GP per observable to the scored runs, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
+With `[sigma]`, every objective is `-2 ln L` up to a constant, where `L` is the likelihood, so the study can sample the posterior of the parameters. At the end of the study it fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
 
 The posterior is an approximation, and is only as good as the GPs near the best fit: check that the study converged (`perf_bestval.png`) before using it.
 

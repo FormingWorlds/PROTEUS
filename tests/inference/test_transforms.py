@@ -490,9 +490,14 @@ def test_J_returns_bad_value_for_user_failure_code(monkeypatch):
     assert y_flagged.item() == pytest.approx(obj_mod.BAD_OBJ_VALUE, rel=1e-9)
 
 
-@pytest.mark.parametrize('key', ['planet.elements.C_budget', 'planet.elements.S_budget'])
-def test_uniform_unit_draws_give_a_log_uniform_element_ratio_prior(key):
-    """Uniform draws in the unit cube give a C/H or S/H prior uniform in log10 on [0.1, 4].
+@pytest.mark.parametrize(
+    'key',
+    [f'planet.elements.{e}_budget' for e in ('H', 'C', 'N', 'S', 'O')],
+    ids=['H', 'C', 'N', 'S', 'O'],
+)
+def test_uniform_unit_draws_give_a_log_uniform_element_budget_prior(key):
+    """Uniform draws in the unit cube give each element budget a prior uniform in log10 on
+    [0.1, 4], as for a C/H ratio; N and O were sampled linearly before.
 
     The fraction below 1 is log10(1/0.1) / log10(4/0.1) = 0.624; a prior uniform in the
     ratio itself puts (1 - 0.1) / (4 - 0.1) = 0.231 there, far outside the tolerance.

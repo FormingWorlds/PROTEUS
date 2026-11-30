@@ -2458,6 +2458,8 @@ def variable_is_logarithmic(varname: str) -> bool:
         'planet.elements.H_budget',
         'planet.elements.C_budget',
         'planet.elements.S_budget',
+        'planet.elements.N_budget',
+        'planet.elements.O_budget',
         'orbit.semimajoraxis',
         'atm_kg_per_mol',
     ):

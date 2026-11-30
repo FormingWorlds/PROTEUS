@@ -224,6 +224,11 @@ def test_parameter_bounds_rejects_a_log_scaled_range_that_reaches_zero():
     assert inference_mod.variable_is_logarithmic('planet.elements.H_budget') is True
     assert inference_mod.variable_is_logarithmic('planet.elements.C_budget') is True
     assert inference_mod.variable_is_logarithmic('planet.elements.S_budget') is True
+    # N and O budgets, set as N/H, ppmw, kg or FeO wt%, span orders of magnitude as well
+    assert inference_mod.variable_is_logarithmic('planet.elements.N_budget') is True
+    assert inference_mod.variable_is_logarithmic('planet.elements.O_budget') is True
+    with pytest.raises(ValueError, match='log scale'):
+        inference_mod.parameter_bounds({'planet.elements.O_budget': [0.0, 1e21]})
 
 
 def test_the_config_check_refuses_a_number_for_a_bool_field():

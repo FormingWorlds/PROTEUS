@@ -461,3 +461,90 @@ def test_observables_objective_applies_upper_limits(monkeypatch, no_hyperfit):
     chi2, chi2_ref = 10 ** -objective(U).numpy(), 10 ** -np.array(ref)
     assert chi2[1] == pytest.approx(chi2_ref[1], rel=0.05)
     assert chi2_ref[1] < 0.1 * 10**-two_sided
+
+
+# ---------------------------------------------------------------------------
+# initial grid cases in the per-observable posterior
+# ---------------------------------------------------------------------------
+
+
+def _write_run(case, core_frac, R_obs):
+    """One finished run: a single-row helpfile and the config it ran with."""
+    import toml
+
+    case.mkdir(parents=True)
+    pd.DataFrame([{'R_obs': R_obs, 'P_surf': 1.0e5}]).to_csv(
+        case / 'runtime_helpfile.csv', sep=' ', index=False
+    )
+    (case / 'init_coupler.toml').write_text(
+        toml.dumps({'interior_struct': {'core_frac': core_frac}})
+    )
+
+
+def _grid_study(tmp_path, monkeypatch):
+    """A study with one worker case and a grid of two readable cases and one unfinished."""
+    import proteus.inference.gen_D_init as gen_mod
+
+    study, grid = tmp_path / 'study', tmp_path / 'grid'
+    _write_run(study / 'workers' / 'w_0' / 'i_0', 0.45, 6.4e6)
+    _write_run(grid / 'case_000', 0.35, 6.0e6)
+    _write_run(grid / 'case_001', 0.65, 7.1e6)
+    (grid / 'case_002').mkdir()  # a grid case that never wrote a helpfile
+    monkeypatch.setattr(gen_mod, 'get_proteus_directories', lambda name: {'output': str(grid)})
+    config = {
+        'observables': {'R_obs': 6.4e6},
+        'sigma': {'R_obs': 1.0e5},
+        'init_grid': 'my_grid',
+        'parameters': {'interior_struct.core_frac': [0.3, 0.7]},
+    }
+    return study, grid, config
+
+
+def test_per_observable_posterior_fits_the_grid_cases_with_their_own_parameters(
+    tmp_path, monkeypatch
+):
+    """With init_grid, write_posterior hands the GPs the worker case and the two readable grid
+    cases, each with the core_frac in its own config; reading every case from workers/ would
+    give the worker's 0.45 or no file. The unfinished grid case is left out."""
+    from proteus.inference.plot_fit import collect_case_observables
+
+    study, grid, config = _grid_study(tmp_path, monkeypatch)
+    cases = collect_case_observables(study, config['observables'], config['sigma'])
+    seen = {}
+
+    def capture(cfg, directory, all_cases):
+        seen['cases'] = all_cases
+        raise RuntimeError('stop after the cases are chosen')
+
+    monkeypatch.setattr(post, 'observables_objective', capture)
+    config |= {'posterior_samples': 10, 'posterior_per_observable': True}
+    with pytest.raises(RuntimeError, match='stop after'):
+        post.write_posterior(config, {}, str(study), cases)
+
+    got = seen['cases']
+    assert list(got['case']) == ['w0_i0', 'case_000', 'case_001']
+    assert not got['excluded'].any()
+    pars = post.case_parameters(str(study), got, ['interior_struct.core_frac'])[:, 0]
+    np.testing.assert_allclose(pars, [0.45, 0.35, 0.65], rtol=1e-12)
+    # Each grid row is scored like a worker case: chi2 of (6.0e6 - 6.4e6) / 1e5 = -4 is 16
+    J = got.set_index('case')['J']
+    assert J['case_000'] == pytest.approx(-math.log10(16 + 1e-10), rel=1e-9)
+    # The worker case matches the target; 4 sigma (case_000) fits better than 7 (case_001)
+    assert J['w0_i0'] > J['case_000'] > J['case_001']
+    assert got.loc[got['case'] == 'case_001', 'path'].item() == str(grid / 'case_001')
+
+
+def test_per_observable_posterior_without_a_grid_keeps_the_worker_cases(tmp_path, monkeypatch):
+    """init_grid = 'none' adds nothing and never looks up a grid folder."""
+    study, _, config = _grid_study(tmp_path, monkeypatch)
+    import proteus.inference.gen_D_init as gen_mod
+
+    monkeypatch.setattr(
+        gen_mod, 'get_proteus_directories', lambda name: pytest.fail('looked up a grid')
+    )
+    from proteus.inference.plot_fit import collect_case_observables
+
+    cases = collect_case_observables(study, config['observables'], config['sigma'])
+    out = post.with_grid_cases(config | {'init_grid': 'none'}, cases)
+    assert out is cases
+    assert list(out['case']) == ['w0_i0']

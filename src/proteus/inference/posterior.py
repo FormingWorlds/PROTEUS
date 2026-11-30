@@ -17,7 +17,9 @@ from botorch.models import SingleTaskGP
 
 from proteus.inference.BO import GP_NOISE
 from proteus.inference.composite import ObservableObjective, ObservableSurrogate, fit_gp
+from proteus.inference.gen_D_init import grid_directory
 from proteus.inference.objective import BAD_OBJ_VALUE, observable_values
+from proteus.inference.plot_fit import collect_grid_observables
 from proteus.inference.transforms import normalize_parameters, unnormalize_parameters
 from proteus.inference.utils import case_parameters
 
@@ -94,6 +96,22 @@ def observables_objective(config: dict, directory, cases: pd.DataFrame):
         return objective(torch.stack([gp_mean(gp, U) for gp in gps], dim=1))
 
     return predict
+
+
+def with_grid_cases(config: dict, cases: pd.DataFrame) -> pd.DataFrame:
+    """`cases` and, when the study started from `init_grid`, the scored cases of that grid."""
+    grid = grid_directory(config)
+    if grid is None:
+        return cases
+    grid_cases = collect_grid_observables(
+        grid,
+        config['observables'],
+        config['sigma'],
+        config.get('correlation'),
+        config.get('loss'),
+    )
+    log.info(f'    adding {len(grid_cases)} cases of the initial grid {grid}')
+    return pd.concat([cases, grid_cases], ignore_index=True)
 
 
 def gp_mean(gp: SingleTaskGP, U: torch.Tensor) -> torch.Tensor:
@@ -193,11 +211,12 @@ def write_posterior(
     config: dict, D: dict, directory: str, cases: pd.DataFrame | None = None
 ) -> pd.DataFrame:
     """Sample the posterior, log its quantiles, and write `posterior.csv`. With
-    `posterior_per_observable`, the surrogate is one GP per observable over `cases`."""
+    `posterior_per_observable`, the surrogate is one GP per observable over `cases` and, with
+    `init_grid`, the grid's cases, which the optimisation also fitted."""
     n = config['posterior_samples']
     if config.get('posterior_per_observable'):
         log.info(f'Sampling {n} posterior samples from GP surrogates of the observables')
-        objective = observables_objective(config, directory, cases)
+        objective = observables_objective(config, directory, with_grid_cases(config, cases))
     else:
         log.info(f'Sampling {n} posterior samples from the GP surrogate')
         gp = fit_surrogate(D['X'], D['Y'], config['kernel'], config['seed'])

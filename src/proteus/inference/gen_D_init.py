@@ -57,15 +57,12 @@ def create_init(config):
     """
 
     # validate options
-    init_grid = str(config['init_grid'])
-    if init_grid.lower().strip() == 'none':
-        init_grid = None
+    init_grid = grid_directory(config)
+    init_samps = None
+    if init_grid is None:
         init_samps = int(config['init_samps'])
         if init_samps < 1:
             init_samps = int(config['n_workers'])
-    else:
-        init_grid = get_proteus_directories(init_grid)['output']
-        init_samps = None
 
     # create new initial guess data by sampling bounds
     if init_samps:
@@ -102,6 +99,14 @@ def create_init(config):
         )
 
     return n_init
+
+
+def grid_directory(config: dict) -> str | None:
+    """Folder of the grid that `init_grid` names, in the PROTEUS output folder; None for 'none'."""
+    init_grid = str(config.get('init_grid', 'none'))
+    if init_grid.lower().strip() == 'none':
+        return None
+    return get_proteus_directories(init_grid)['output']
 
 
 def sample_from_grid(

@@ -70,8 +70,7 @@ def collect_case_observables(
     Returns one row per readable case, with `worker`, `iter`, `case`,
     `excluded`, one column per observable, and `J`.
     """
-    obs_keys = list(obs.keys())
-    whitener = None if correlation is None else CorrelationWhitener(obs_keys, correlation)
+    whitener = None if correlation is None else CorrelationWhitener(list(obs), correlation)
 
     excluded = {
         (int(rec['worker']), int(rec['iter'])) for rec in read_failure_records(directory)
@@ -82,12 +81,9 @@ def collect_case_observables(
 
     rows = []
     for case in cases:
-        hf_path = case / 'runtime_helpfile.csv'
-        if not hf_path.is_file():
-            log.warning(f'Missing helpfile for {case}')
+        scored = _score_case(case, obs, sigma, whitener, loss)
+        if scored is None:
             continue
-        sim = get_obs(hf_path, obs_keys)
-        sim = {k: float(sim[k]) for k in obs_keys}
         w, i = int(case.parent.name.split('_')[1]), int(case.name.split('_')[1])
         rows.append(
             {
@@ -95,12 +91,52 @@ def collect_case_observables(
                 'iter': i,
                 'case': f'w{w}_i{i}',
                 'excluded': (w, i) in excluded,
-                **sim,
-                'J': float(eval_obj(sim, obs, sigma, whitener, loss)),
+                **scored,
             }
         )
 
     return pd.DataFrame(rows)
+
+
+def collect_grid_observables(
+    grid_dir,
+    obs: dict,
+    sigma: dict | None = None,
+    correlation: dict | None = None,
+    loss: tuple[str, float] | None = None,
+) -> pd.DataFrame:
+    """The rows of `collect_case_observables` for the `case_*` runs of an initial grid.
+
+    Each row has worker -1, its position among the readable cases as `iter`, the folder name
+    as `case`, and the folder as `path`, where `case_parameters` reads its config.
+    """
+    whitener = None if correlation is None else CorrelationWhitener(list(obs), correlation)
+    rows = []
+    for case in sorted(p for p in Path(grid_dir).glob('case_*') if p.is_dir()):
+        scored = _score_case(case, obs, sigma, whitener, loss)
+        if scored is not None:
+            rows.append(
+                {
+                    'worker': -1,
+                    'iter': len(rows),
+                    'case': case.name,
+                    'excluded': False,
+                    'path': str(case),
+                    **scored,
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def _score_case(case: Path, obs: dict, sigma, whitener, loss) -> dict | None:
+    """Final observables of one case and their objective J; None without a helpfile."""
+    hf_path = case / 'runtime_helpfile.csv'
+    if not hf_path.is_file():
+        log.warning(f'Missing helpfile for {case}')
+        return None
+    sim = get_obs(hf_path, list(obs))
+    sim = {k: float(sim[k]) for k in obs}
+    return {**sim, 'J': float(eval_obj(sim, obs, sigma, whitener, loss))}
 
 
 def _best_case(ok: pd.DataFrame, best_config=None) -> pd.Series:
