@@ -88,7 +88,8 @@ class Atmos_t:
         self.fluxes_converged: dict[str, float] = {}
 
         # Solves whose column could not set the energy balance, since the last
-        # converged physical solve.
+        # converged physical solve. Mirrored to the helpfile column
+        # `atm_nonphysical_iters` and restored on a resume.
         self.nonphysical_iters: int = 0
 
 

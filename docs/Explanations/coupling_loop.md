@@ -363,11 +363,13 @@ things, so the frozen-interior detector still fires at three iterations when
 neither side is moving, and the longer count only ends a run whose atmosphere
 never comes back on its own.
 
-Two helpfile columns persist the outcome, so a carried row is identifiable from
+Helpfile columns persist the outcome, so a carried row is identifiable from
 the output alone: `atm_converged` records the solve outcome of each row (+1
 converged, -1 rejected, 0 before the first atmosphere call), and
 `atm_levels_stale` records the number of consecutive iterations without a
-converged solve of the run, zero on every converged row.
+converged solve of the run, zero on every converged row. A third column, `atm_nonphysical_iters`,
+counts the columns that could not set the energy balance since the last converged
+solve (next section); a resume reads it back, so each job of a chain keeps the count.
 
 ## Fluxes from a column that cannot set the energy balance
 

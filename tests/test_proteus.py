@@ -2405,6 +2405,26 @@ def test_atmos_stall_max_is_the_value_the_run_actually_uses(tmp_path):
     mock_update.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ('stored', 'expected'),
+    [(2.0, 2), (0.0, 0), (float('nan'), 0)],
+    ids=['two_flagged', 'none', 'unreadable'],
+)
+def test_proteus_resume_restores_the_count_of_flagged_columns(tmp_path, stored, expected):
+    """A resume (every job of a chain) keeps the count of columns that could not
+    set the energy balance, so the stop at the third is not handed a fresh start."""
+    p = _make_proteus_instance(tmp_path)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    df = _make_hf_df()
+    df['atm_nonphysical_iters'] = [0.0, 0.0, 0.0, 0.0, stored]
+    _resume_with_patches(p, df)
+    assert p.atmos_o.nonphysical_iters == expected
+
+    q = _make_proteus_instance(tmp_path)
+    _resume_with_patches(q, _make_hf_df())
+    assert q.atmos_o.nonphysical_iters == 0
+
+
 @pytest.mark.unit
 def test_proteus_resume_without_the_stale_column_starts_at_zero(tmp_path):
     """A helpfile written before the column existed resumes as unstalled.

@@ -94,6 +94,8 @@ def test_a_filled_steam_column_takes_the_last_converged_fluxes(
     atmos_o = Atmos_t()
     atmos_o.fluxes_converged = dict(record)
     hf_row = dict(data['hf_row'])
+    # 3 K below the state the record came from, so the carried and input surfaces differ
+    hf_row['T_magma'] -= 3.0
     W.run_atmosphere(atmos_o, cfg, dirs, {'total': 60}, [1.0], [1.0], False, None, hf_row)
 
     fill = float(A.jl.AGNI.energy.radtrans.FILL_FINITE_FLUX)
@@ -112,6 +114,7 @@ def test_a_filled_steam_column_takes_the_last_converged_fluxes(
     assert hf_row['T_surf'] == pytest.approx(
         hf_row['T_magma'] - record['surface_offset'], rel=1e-12
     )
+    assert abs(hf_row['T_surf'] - data['hf_row']['T_surf']) > 1.0
     assert all(math.isfinite(hf_row[k]) for k in ('F_atm', 'F_olr', 'F_sct', 'T_surf'))
 
     # control: the same temperatures with the mixing ratios the call started from

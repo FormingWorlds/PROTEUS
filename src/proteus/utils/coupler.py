@@ -976,6 +976,8 @@ def CreateLockFile(output_dir: str):
 RESUMABLE_ZERO_FILL_KEYS = frozenset(
     {
         'boundary_layer_conductivity',
+        # zero is no column since the last converged solve that could not set the energy balance
+        'atm_nonphysical_iters',
         'esc_kg_cumulative',
         'f_remelt',
         # the Aragog lid: zero is no lid, and the interior writes them at every step
@@ -1139,6 +1141,7 @@ def GetHelpfileKeys():
         'atm_t_conv_over_t_rad',  # convective vs radiative timescale ratio [1]
         'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected, 0 no solve [1]
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
+        'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
         'F_tidal',          # tidal heat flux arising at surface [W m-2]
         'F_radio',          # radiogenic heat flux arising at surface [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]

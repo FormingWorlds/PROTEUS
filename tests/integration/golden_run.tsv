@@ -103,6 +103,7 @@ atm_Ra_max	const	0.0
 atm_t_conv_over_t_rad	const	0.0
 atm_converged	const	1.0
 atm_levels_stale	const	0.0
+atm_nonphysical_iters	const	0.0
 F_tidal	const	0.0
 F_radio	const	0.0
 F_cmb	const	0.0

@@ -1193,6 +1193,9 @@ class Proteus:
             # which read as a run that has not stalled.
             stale = self.hf_row.get('atm_levels_stale', 0.0)
             self.atmos_o.levels_stale_iters = int(stale) if np.isfinite(stale) else 0
+            # Likewise the columns that could not set the energy balance (zero in older runs)
+            flagged = self.hf_row.get('atm_nonphysical_iters', 0.0)
+            self.atmos_o.nonphysical_iters = int(flagged) if np.isfinite(flagged) else 0
 
             # Interior initial condition
             self.interior_o.ic = 2

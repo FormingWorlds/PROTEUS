@@ -1885,6 +1885,23 @@
       "consumers_possible": []
     },
     {
+      "name": "atm_nonphysical_iters",
+      "unit": "1",
+      "description": "columns that could not set the energy balance since the last converged solve",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "F_tidal",
       "unit": "W m-2",
       "description": "tidal heat flux arising at surface",

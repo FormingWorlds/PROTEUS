@@ -208,17 +208,23 @@ def flux_source(nonphysical: str) -> str:
     return 'carry' if nonphysical else 'solve'
 
 
-def _fluxes_from_rows(hf_all) -> dict:
-    """Fluxes and surface offset of the last committed row with a converged solve, or {}."""
+def _fluxes_from_rows(hf_all, config: Config) -> dict:
+    """Record of the last committed row with a converged solve, or {} without one.
+
+    The surface offset ``T_magma - T_surf`` is recorded only for a row with a skin,
+    as for a live solve.
+    """
     if hf_all is None or 'atm_converged' not in hf_all.columns:
         return {}
     rows = hf_all[hf_all['atm_converged'] == 1.0]
     if not len(rows):
         return {}
-    row = rows.iloc[-1]
+    row = rows.iloc[-1].to_dict()
     rec = {'F_atm': row['F_atm'], 'F_olr': row['F_olr'], 'F_sct': row['F_sct']}
     rec['albedo'] = row['bond_albedo']
-    rec['surface_offset'] = row['T_magma'] - row['T_surf']
+    row.setdefault('boundary_layer_thickness', 0.0)
+    if effective_surf_state(config, row) == 'skin':
+        rec['surface_offset'] = row['T_magma'] - row['T_surf']
     rec = {key: float(val) for key, val in rec.items()}
     return rec if all(np.isfinite(list(rec.values()))) else {}
 
@@ -285,7 +291,7 @@ def carry_converged_fluxes(
     atmos_o.nonphysical_iters += 1
     source = 'last converged solve'
     if 'F_atm' not in atmos_o.fluxes_converged:
-        atmos_o.fluxes_converged = _fluxes_from_rows(hf_all)
+        atmos_o.fluxes_converged = _fluxes_from_rows(hf_all, config)
         source = 'last committed row with a converged solve'
     if not atmos_o.fluxes_converged:
         UpdateStatusfile(dirs, 22)
@@ -593,6 +599,7 @@ def run_atmosphere(
     # identified from the output alone rather than from the log.
     hf_row['atm_converged'] = 1.0 if atmos_o.converged else -1.0
     hf_row['atm_levels_stale'] = float(atmos_o.levels_stale_iters)
+    hf_row['atm_nonphysical_iters'] = float(atmos_o.nonphysical_iters)
 
     # Copy special cases
     hf_row['rho_obs'] = 3 * hf_row['M_planet'] / (4 * pi * hf_row['R_obs'] ** 3)

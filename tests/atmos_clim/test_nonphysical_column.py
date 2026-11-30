@@ -297,6 +297,50 @@ def test_run_atmosphere_stop_counts_flagged_columns_since_a_converged_solve(tmp_
     assert atmos_o.nonphysical_iters == 0
 
 
+def test_run_atmosphere_carries_the_same_surface_live_and_after_a_resume(tmp_path):
+    """A converged solve without a skin layer records no offset; a flagged column after
+    a saturation skin forms keeps the input surface, live and after a resume alike."""
+    atmos_o, hf_row = _atmos(), _row()
+    hf_row['boundary_layer_thickness'] = 0.0
+    out = _solve(243.93)
+    out['T_surf'] = hf_row['T_magma']
+    _run(atmos_o, hf_row, out, tmp_path, surface_d='saturation')
+    committed = {k: hf_row[k] for k in ('F_atm', 'F_olr', 'F_sct', 'T_magma', 'T_surf')}
+    committed.update(bond_albedo=hf_row['bond_albedo'], atm_converged=1.0)
+    committed['boundary_layer_thickness'] = 0.0
+
+    surfaces = []
+    for resumed in (False, True):
+        if resumed:
+            atmos_o = _atmos()
+        row = dict(hf_row, boundary_layer_thickness=D_SKIN, T_magma=4070.0, T_surf=4000.0)
+        hf_all = _committed([committed]) if resumed else None
+        _run(
+            atmos_o, row, _solve(-130.0, False, FILLED), tmp_path, hf_all, 'skin', 'saturation'
+        )
+        surfaces.append(row['T_surf'])
+    assert surfaces == [4000.0, 4000.0]
+
+
+def test_run_atmosphere_writes_the_count_of_flagged_columns(tmp_path):
+    """The count reaches the row, where a resume reads it back."""
+    atmos_o, hf_row = _atmos(), _row()
+    _run(atmos_o, hf_row, _solve(243.93), tmp_path)
+    assert hf_row['atm_nonphysical_iters'] == 0.0
+    _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
+    _run(atmos_o, hf_row, _solve(500.0, converged=False), tmp_path)
+    assert hf_row['atm_nonphysical_iters'] == 1.0
+
+
+def test_run_atmosphere_stops_at_the_next_flagged_column_after_a_resume(tmp_path):
+    """A resume that restored 2 flagged columns stops at the next one."""
+    atmos_o, hf_row = _atmos(), _row()
+    atmos_o.nonphysical_iters = 2
+    hf_all = _committed([{**_FLUX_ROW, 'atm_converged': 1.0}])
+    with pytest.raises(RuntimeError, match='in 3 solves since the last converged'):
+        _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path, hf_all=hf_all)
+
+
 def test_run_atmosphere_carries_over_a_filled_column_that_converged(tmp_path):
     """The check applies to a converged solve too: it is then not converged."""
     atmos_o, hf_row = _atmos(), _row()
