@@ -16,6 +16,7 @@ step-by-step guide or the advice below,
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
 | `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Resume: ... exists again; kept the moved file as ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -148,16 +149,15 @@ A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the
 
 The renamed file keeps its bytes. Delete it when you no longer need it.
 
-The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. Every file the resume moved is back under its name, unless a new file took that name meanwhile (the moved file then keeps its `.incomplete` name), and no file is deleted. The causes are:
+The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. Every file the resume moved is back under its name, unless a new file took that name meanwhile (the moved file then keeps its `.incomplete` name, with the warning `Resume: ... exists again`), and no file is deleted. What to do depends on the cause the error names:
 
-- the check does not finish in 120 s;
-- the checking process cannot start, or it is stopped from outside (for example when the machine runs out of memory);
-- the checking process crashes before it has loaded netCDF4;
-- the check ends with an unexpected error, such as a failed import.
+| Cause in the error | What to do |
+|---|---|
+| `could not start`, `crashed ... before netCDF4 was imported`, or `exited with` and an import error | The Python environment of the run is at fault, not the file. Check that `python -c "import netCDF4"` works in it, then resume again. Do not move the file. |
+| `did not finish in 120 s`, or `stopped by signal` (for example when the machine runs out of memory) | Resume again unchanged; a slow or loaded file system can cause this once. |
+| The same file fails again with the same cause | Move that file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume continues from an earlier row and deletes the readable other half of that row; move that half out of `data/` too to keep it. |
 
-Move the named file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume then continues from an earlier row.
-
-The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete. A write that fails or is stopped in the run process therefore leaves no partly written file under a snapshot name. The files are not flushed to the storage before the rename, so a crash of the machine (a power loss) can still leave a truncated file under a snapshot name; the resume moves it aside as above. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
+The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial` and rename it when it is complete. A write that fails or is stopped in the run process therefore leaves no partly written file under a snapshot name. The files are not flushed to the storage before the rename, so a crash of the machine (a power loss) can still leave a truncated file under a snapshot name, which the resume moves aside as above, or a file of full length with lost data, which the resume check can miss. A `.partial` file left by a run that was killed during a write can be deleted. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
