@@ -4562,7 +4562,7 @@ def _snapshot_check_in_process(monkeypatch):
     options = {'capture_output': True, 'stdin': subprocess.DEVNULL}
 
     def run(cmd, *args, **kwargs):
-        if cmd[0] != sys.executable or '-c' not in cmd:
+        if coupler_mod._NETCDF_PROBE not in cmd:
             return real_run(cmd, *args, **kwargs)
         assert list(cmd[:3]) == [sys.executable, '-P', '-c'] and len(cmd) == 5, cmd
         assert kwargs == {**options, 'timeout': coupler_mod._PROBE_TIMEOUT}, kwargs
@@ -7066,7 +7066,6 @@ def test_a_replaced_snapshot_with_the_same_times_is_checked_again(tmp_path, monk
     assert _netcdf_readable(path) is False
 
 
-@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root reads any file')
 @pytest.mark.parametrize(
     ('module', 'locked_name'),
     [('aragog', '20_atm.nc'), ('spider', '20.json')],
@@ -7089,6 +7088,8 @@ def test_a_file_the_system_refuses_to_read_stops_the_resume(tmp_path, module, lo
     before = {p.name: p.read_bytes() for p in data.iterdir()}
     locked.chmod(0)
     try:
+        if os.access(locked, os.R_OK):
+            pytest.skip('this user or file system reads a file of mode 0')
         for check in (_snapshot_readable, _snapshot_time):
             with pytest.raises(coupler_mod.SnapshotCheckError, match='Permission denied'):
                 check(str(locked))
@@ -7115,16 +7116,12 @@ def test_an_unreadable_file_is_found_in_a_run_folder_with_a_bracket_in_its_name(
     assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
 
 
-def _run_check_script(monkeypatch, exc):
-    """Run the check script as the child would (through the stand-in), with a netCDF4 whose
-    open raises ``exc``."""
-    monkeypatch.setitem(
-        sys.modules, 'netCDF4', types.SimpleNamespace(Dataset=MagicMock(side_effect=exc))
-    )
-    cmd = [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE, '/run/data/30_atm.nc']
-    return subprocess.run(
-        cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=coupler_mod._PROBE_TIMEOUT
-    )
+def _check_with_stub(monkeypatch, tmp_path, exc):
+    """Check a snapshot whose netCDF4 open raises ``exc`` (a stub module); return the stub."""
+    dataset = MagicMock(side_effect=exc)
+    monkeypatch.setitem(sys.modules, 'netCDF4', types.SimpleNamespace(Dataset=dataset))
+    (tmp_path / '30_atm.nc').write_bytes(b'x')
+    return dataset
 
 
 @pytest.mark.parametrize(
@@ -7146,13 +7143,13 @@ def _run_check_script(monkeypatch, exc):
         'name_in_the_file_does_not_decode',
     ],
 )
-def test_the_check_script_reads_a_file_error_as_unreadable(monkeypatch, exc):
+def test_the_check_script_reads_a_file_error_as_unreadable(monkeypatch, tmp_path, exc):
     """An error netCDF4 raises for the content of a file (a negative or no errno, a RuntimeError
     or ValueError, a name in the file that does not decode) ends the check script with the
     unreadable exit code, after the import line and without the open line."""
-    child = _run_check_script(monkeypatch, exc)
-    assert child.returncode == coupler_mod._PROBE_UNREADABLE
-    assert child.stdout.decode().splitlines() == [coupler_mod._PROBE_IMPORTED]
+    dataset = _check_with_stub(monkeypatch, tmp_path, exc)
+    assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is False
+    dataset.assert_called_once_with(str(tmp_path / '30_atm.nc'))
 
 
 @pytest.mark.parametrize(
@@ -7166,15 +7163,19 @@ def test_the_check_script_reads_a_file_error_as_unreadable(monkeypatch, exc):
     ],
     ids=['permission', 'memory', 'path_encoding', 'recursion', 'other'],
 )
-def test_the_check_script_raises_an_error_that_says_nothing_about_the_file(monkeypatch, exc):
+def test_the_check_script_raises_an_error_that_says_nothing_about_the_file(
+    monkeypatch, tmp_path, exc
+):
     """A system refusal, a lack of memory, a path that does not encode, a recursion error or
     any other error says nothing about the content of the file: the check script raises it
     (exit 1 with the error named, so the resume stops) instead of reading the file as
     unreadable."""
-    child = _run_check_script(monkeypatch, exc)
-    assert child.returncode == 1
-    assert child.stdout.decode().splitlines() == [coupler_mod._PROBE_IMPORTED]
-    assert type(exc).__name__ in child.stderr.decode()
+    dataset = _check_with_stub(monkeypatch, tmp_path, exc)
+    with pytest.raises(
+        coupler_mod.SnapshotCheckError, match=f'exited with 1: {type(exc).__name__}'
+    ):
+        _netcdf_readable(str(tmp_path / '30_atm.nc'))
+    dataset.assert_called_once_with(str(tmp_path / '30_atm.nc'))
 
 
 def test_an_interior_file_of_a_dropped_row_does_not_back_an_earlier_row(tmp_path):
@@ -7298,7 +7299,8 @@ def test_a_delete_fault_leaves_a_state_a_second_resume_completes(tmp_path, monke
         for name in ('10_int.nc', '10_atm.nc', '20_int.nc', '20_atm.nc', '20p000_zalmoxis.dat'):
             assert after[name] == start[name], (k, name)
         for name in ('30_atm.nc', '30_atm.nc.incomplete', '35_atm.nc'):
-            assert start[name] in after.values(), (k, name)
+            held = [after[n] for n in after if n == name or n.startswith(name + '.incomplete')]
+            assert start[name] in held, (k, name)
 
         _resume_counting(monkeypatch, data.parent, 'safe_rm')
         assert _files(data) == end, f'fault at delete {k} of {deletes}'

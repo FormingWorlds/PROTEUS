@@ -215,16 +215,14 @@ def test_a_cut_empty_or_zeroed_netcdf4_file_is_unreadable(tmp_path):
     whole = full.read_bytes()
     assert _netcdf_readable(str(full)) is True
 
-    cut = {}
+    files = dict(empty=b'', one_byte=whole[:1], signature=whole[:8], zeros=bytes(len(whole)))
     for frac in (0.001, 0.1, 0.25, 0.5, 0.75, 0.9, 0.99, 0.999, 0.9999):
-        path = tmp_path / f'cut_{frac}_atm.nc'
-        path.write_bytes(whole[: int(len(whole) * frac)])
-        cut[frac] = _netcdf_readable(str(path))
-    for name, head in (('empty', b''), ('one_byte', whole[:1]), ('signature', whole[:8])):
-        (tmp_path / f'{name}_atm.nc').write_bytes(head)
-        cut[name] = _netcdf_readable(str(tmp_path / f'{name}_atm.nc'))
-    (tmp_path / 'zeros_atm.nc').write_bytes(bytes(len(whole)))
-    cut['zeros'] = _netcdf_readable(str(tmp_path / 'zeros_atm.nc'))
+        files[frac] = whole[: int(len(whole) * frac)]
+    cut = {}
+    for name, content in files.items():
+        path = tmp_path / f'{name}_atm.nc'
+        path.write_bytes(content)
+        cut[name] = _netcdf_readable(str(path))
     assert whole[:8] == b'\x89HDF\r\n\x1a\n'
     assert cut == dict.fromkeys(cut, False)
 
@@ -274,18 +272,40 @@ def test_the_real_check_child_reports_an_abort_by_where_it_happened(
     assert answer is readable
 
 
-@pytest.mark.skipif(hasattr(os, 'geteuid') and os.geteuid() == 0, reason='root reads any file')
 def test_the_real_check_child_stops_on_a_file_it_may_not_read(tmp_path):
     """A complete snapshot of mode 0 raises a PermissionError in the real child, so the check
     gives no answer instead of reading the file as unreadable; with its mode back it reads."""
     path = Path(_write_valid_nc(str(tmp_path / '20_atm.nc')))
     path.chmod(0)
-    try:
-        with pytest.raises(
-            coupler_mod.SnapshotCheckError, match='exited with 1: PermissionError'
-        ):
-            _netcdf_readable(str(path))
-    finally:
-        path.chmod(0o644)
-    coupler_mod._probe_netcdf.cache_clear()
+    if os.access(path, os.R_OK):
+        pytest.skip('this user or file system reads a file of mode 0')
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='exited with 1: PermissionError'):
+        _netcdf_readable(str(path))
+    path.chmod(0o644)
     assert _netcdf_readable(str(path)) is True
+
+
+def test_a_zeroed_tail_that_holds_the_recorded_time_drops_the_row(tmp_path):
+    """Known limit: an interior snapshot of full length whose tail, which holds the recorded time
+    (written after the arrays), is zeroed opens and records time 0. The row is dropped, its
+    readable atmosphere half is deleted and the zeroed file stays under its name."""
+    from netCDF4 import Dataset
+
+    data = _snapshot_dir(tmp_path, (10,))
+    _write_valid_nc(str(data / '20_atm.nc'))
+    with Dataset(str(data / '20_int.nc'), 'w', format='NETCDF4') as ds:
+        ds.createDimension('level', 2000)
+        for name in ('T', 'phi'):
+            ds.createVariable(name, 'f8', ('level',))[:] = np.linspace(1.0, 2.0, 2000)
+        ds.createVariable('time', 'f8', ())
+        ds.variables['time'].assignValue(20.0)
+    whole = (data / '20_int.nc').read_bytes()
+    zeroed = whole[: len(whole) // 2] + bytes(len(whole) - len(whole) // 2)
+    (data / '20_int.nc').write_bytes(zeroed)
+    assert _snapshot_time(str(data / '20_int.nc')) == 0.0
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert (out['Time'].tolist(), dropped) == ([10.0], [20])
+    assert sorted(p.name for p in data.iterdir()) == ['10_atm.nc', '10_int.nc', '20_int.nc']
+    assert (data / '20_int.nc').read_bytes() == zeroed
