@@ -334,3 +334,30 @@ def test_a_snapshot_held_open_by_another_process_is_readable(tmp_path):
     finally:
         holder.kill()
         holder.wait()
+
+
+@pytest.mark.parametrize(
+    ('byte', 'value', 'error'),
+    [
+        (8, 0xFF, r'\[Errno 22\] Invalid argument'),
+        (17, 0xFF, r'\[Errno 7\] Argument list too long'),
+    ],
+    ids=['errno_22', 'errno_7'],
+)
+def test_a_damaged_netcdf3_header_gives_no_answer(tmp_path, byte, value, error):
+    """A netCDF3 classic file with one damaged header byte makes netCDF4 raise an OSError with a
+    positive errno, so the real check gives no answer; the intact file reads as readable."""
+    from netCDF4 import Dataset
+
+    intact = tmp_path / 'intact.nc'
+    with Dataset(str(intact), 'w', format='NETCDF3_CLASSIC') as ds:
+        ds.createDimension('level', 50)
+        ds.createVariable('tmp', 'f8', ('level',))[:] = np.linspace(1.0, 2.0, 50)
+    whole = intact.read_bytes()
+    damaged = tmp_path / 'damaged.nc'
+    damaged.write_bytes(whole[:byte] + bytes([value]) + whole[byte + 1 :])
+    assert _netcdf_readable(str(intact)) is True
+    with pytest.raises(
+        coupler_mod.SnapshotCheckError, match='exited with 1: OSError: ' + error
+    ):
+        _netcdf_readable(str(damaged))
