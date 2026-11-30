@@ -7124,7 +7124,8 @@ def test_the_real_check_child_prints_its_lines_after_each_step(tmp_path):
         child = subprocess.run(
             [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE, path], capture_output=True
         )
-        assert (child.returncode, child.stdout.decode().splitlines()) == (code, lines)
+        assert child.returncode == code
+        assert child.stdout.decode().splitlines() == lines
 
 
 @pytest.mark.parametrize(
@@ -7209,8 +7210,12 @@ def test_the_resume_warning_names_a_file_under_a_kept_row_name(tmp_path, caplog)
 )
 def test_interior_snapshot_suffix_of_each_module(module, suffix):
     """Each interior module maps to its snapshot suffix, whatever the case and spaces of the
-    name; the dummy and boundary interiors write none and an unknown name takes Aragog's."""
+    name; the dummy and boundary interiors write none and an unknown name takes Aragog's. The
+    candidate names of a row carry that suffix."""
     assert coupler_mod._interior_snapshot_suffix(module) == suffix
+    netcdf = ['10p000_int.nc', '10.000_int.nc', '10_int.nc']
+    expected = {None: [], '.json': ['10.json'], '_int.nc': netcdf}[suffix]
+    assert coupler_mod._interior_snapshot_names(10.0, module) == expected
 
 
 @pytest.mark.parametrize(
