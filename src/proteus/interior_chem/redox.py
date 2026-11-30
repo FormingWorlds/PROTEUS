@@ -91,9 +91,11 @@ Physics summary (docs/Explanations/redox.md gives the full derivation):
             interior_chem/eos_deng.int_dV_dP_oxidation; the oxidation dV,
             not the disproportionation dV of Step 9c), and its Delta-IW
             against Hirschmann (2021) at the cell (T, P); otherwise both at
-            1 bar. The buffer is log10 fO2 = a + b T + c T ln T + d / T, with
-            a-d polynomials in P [GPa] (1, P, P^2, P^3, sqrt P) and separate
-            fcc/bcc and hcp sets (_iw_buffer_hirschmann2021). The profile is
+            1 bar. Both Delta-IW values use CALLIOPE's Hirschmann (2021)
+            buffer (_iw_buffer), the one the outgassing converts back with.
+            Delta-IW at depth is NaN above 100 GPa, the calibration limit of
+            the fit, and cells above 3000 K are flagged as extrapolated in T
+            in the snapshot. The profile is
             stored in the interior snapshot as a diagnostic; it does not
             feed the outgassing.
 
@@ -170,6 +172,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
 
 import numpy as np
+from calliope.oxygen_fugacity import OxygenFugacity
 
 from proteus.interior_chem import disproportionation as dispro
 from proteus.interior_chem import eos_deng
@@ -356,46 +359,27 @@ def _log10_fO2_profile(
     return prof, valid
 
 
-# Hirschmann (2021) GCA 313, 74-84, Table 1, as in Schaefer et al. (2024)
-# IW_H21.m: rows a, b, c, d; columns multiply [1, P, P^2, P^3, sqrt(P)].
-_IW_H21_FCC = np.array(
-    [
-        [6.844864, 1.175691e-1, 1.143873e-3, 0.0, 0.0],
-        [5.791364e-4, -2.891434e-4, -2.737171e-7, 0.0, 0.0],
-        [-7.971469e-5, 3.198005e-5, 0.0, 1.059554e-10, 2.014461e-7],
-        [-2.769002e4, 5.285977e2, -2.919275e0, 0.0, 0.0],
-    ]
-)
-_IW_H21_HCP = np.array(
-    [
-        [8.463095, -3.000307e-3, 7.213445e-5, 0.0, 0.0],
-        [1.148738e-3, -9.352312e-5, 5.161592e-7, 0.0, 0.0],
-        [-7.448624e-4, -6.329325e-6, 0.0, -1.407339e-10, 1.830014e-4],
-        [-2.782082e4, 5.285977e2, -8.473231e-1, 0.0, 0.0],
-    ]
-)
-
-
 # CALLIOPE name of this buffer: the outgassing turns fO2_shift_IW_mantle back
 # into an absolute fO2 with it (outgas/calliope.py).
 IW_BUFFER = 'hirschmann'
+_IW = OxygenFugacity(IW_BUFFER)
+
+# Calibration range of the Hirschmann (2021) IW fit. Delta-IW at depth is NaN above
+# IW_P_MAX_GPA; cells above IW_T_MAX_K are kept and flagged as extrapolated.
+IW_P_MAX_GPA = 100.0
+IW_T_MAX_K = 3000.0
 
 
-def _iw_buffer_hirschmann2021(T, P_gpa):
-    """log10(fO2) of the IW buffer at (T [K], P [GPa]), Hirschmann (2021),
-    exactly as Schaefer et al. (2024) ``IW_H21.m``. Broadcasts over arrays.
+def _iw_buffer(T, P_gpa):
+    """log10(fO2) of the Hirschmann (2021) IW buffer at (T [K], P [GPa]), from
+    CALLIOPE's ``OxygenFugacity.hirschmann``, the buffer the outgassing uses.
+    Broadcasts over arrays.
 
-    The coefficient set switches from fcc/bcc to hcp Fe at
-    P = -18.640 + 0.04359 T - 5.069e-6 T^2. Calibrated for 1e-4 to 100 GPa
-    and 1000 to 3000 K; outside that it is extrapolated.
+    CALLIOPE evaluates the fcc-hcp iron boundary (Hirschmann 2021 Eq 18) at T
+    held to 1000-4300 K, so at 1 bar the buffer stays on the fcc/bcc branch
+    at any temperature. Calibrated for 1e-4 to 100 GPa and 1000 to 3000 K.
     """
-    T = np.asarray(T, dtype=float)
-    P = np.asarray(P_gpa, dtype=float)
-    p_terms = np.stack(np.broadcast_arrays(np.ones_like(P), P, P**2, P**3, np.sqrt(P)), axis=-1)
-    hcp = P >= (-18.640 + 0.04359 * T - 5.069e-6 * T**2)
-    coeff = np.where(hcp[..., None, None], _IW_H21_HCP, _IW_H21_FCC)
-    a, b, c, d = np.moveaxis(np.einsum('...ij,...j->...i', coeff, p_terms), -1, 0)
-    return a + b * T + c * T * np.log(T) + d / T
+    return _IW.hirschmann(T, np.asarray(P_gpa, dtype=float) * 1.0e4)
 
 
 def _partition_coefficients(
@@ -652,8 +636,11 @@ class MeltRedoxState:
     # fO2_cell is the uppermost melt cell, the shallowest point of it.
     log10_fO2_cell: np.ndarray | None = None
     # The same profile as Delta-IW against Hirschmann (2021) at each cell's
-    # (T, P), Schaefer et al.'s buffer convention. NaN where the profile is.
+    # (T, P), Schaefer et al.'s convention. NaN where the profile is, and above IW_P_MAX_GPA.
     dIW_H21_cell: np.ndarray | None = None
+    # True where dIW_H21_cell is finite and the cell is above IW_T_MAX_K (the
+    # buffer is extrapolated in T there). Recomputed each step, not stored.
+    iw_T_extrapolated_cell: np.ndarray | None = None
     # False when both profiles are pressure-free (metal_saturation off):
     # no int(dV dP) in log10_fO2_cell and IW_H21 taken at 1 bar.
     profile_pressure_term: bool = True
@@ -883,7 +870,8 @@ def write_fO2_profile_ncdf(fpath: str, state: MeltRedoxState | None) -> bool:
     dimension -- absolute log10(fO2/bar) from Eq 13 at each cell's (T, P),
     NaN in solid cells and outside the Deng EOS envelope --, ``dIW_H21_s``,
     the same profile relative to the Hirschmann (2021) IW buffer at each
-    cell's (T, P) as Schaefer et al. (2024) report Delta-IW, and the scalar
+    cell's (T, P) as Schaefer et al. (2024) report Delta-IW (NaN above
+    100 GPa; the ``T_extrapolated`` attribute flags cells above 3000 K), and the scalar
     ``fO2_top_index``, the staggered index of the uppermost melt cell
     (diagnostic: ``fO2_shift_IW_mantle`` is evaluated at 1 bar). With
     ``planet.interior_chem.metal_saturation`` and ``fO2_pressure_term`` both false
@@ -1033,10 +1021,17 @@ def _put_fO2_profile(ds, state: MeltRedoxState) -> None:
             + ('P' if with_p else '1 bar')
         )
         w.comment = (
-            'Schaefer et al. (2024) buffer convention (IW_H21.m); IW_H21 is '
-            'calibrated to 100 GPa and 3000 K and extrapolated beyond; NaN '
-            'where log10_fO2_s is NaN'
+            'Schaefer et al. (2024) buffer convention (IW_H21.m), CALLIOPE '
+            'OxygenFugacity.hirschmann; NaN where log10_fO2_s is NaN and above '
+            'P_calibration_max_GPa; T_extrapolated = 1 marks cells above '
+            'T_calibration_max_K, where the buffer is extrapolated in temperature'
         )
+        w.P_calibration_max_GPa = IW_P_MAX_GPA
+        w.T_calibration_max_K = IW_T_MAX_K
+        flags = state.iw_T_extrapolated_cell
+        if flags is None:
+            flags = np.zeros(np.size(state.dIW_H21_cell), dtype=bool)
+        w.T_extrapolated = np.asarray(flags, dtype=np.int8)
     if 'fO2_top_index' in ds.variables:
         t = ds['fO2_top_index']
     else:
@@ -1464,7 +1459,9 @@ def update_melt_redox(
     P_buffer = P_gpa if with_p else np.full_like(P_gpa, P_1BAR_GPA)
     state.profile_pressure_term = with_p
     state.log10_fO2_cell = np.where(melt, prof, np.nan)
-    state.dIW_H21_cell = state.log10_fO2_cell - _iw_buffer_hirschmann2021(temp, P_buffer)
+    dIW = state.log10_fO2_cell - _iw_buffer(temp, P_buffer)
+    state.dIW_H21_cell = np.where(P_buffer > IW_P_MAX_GPA, np.nan, dIW)
+    state.iw_T_extrapolated_cell = np.isfinite(state.dIW_H21_cell) & (temp > IW_T_MAX_K)
     candidates = melt if np.any(melt) else np.ones_like(melt, dtype=bool)
     state.fO2_cell = int(np.argmin(np.where(candidates, pres, np.inf)))
 
@@ -1484,7 +1481,7 @@ def update_melt_redox(
             T_out,
         )
     log10_fO2_surf = _log10_fO2_surface(state.redox_ratio, T_out, state.X)
-    dIW = log10_fO2_surf - float(_iw_buffer_hirschmann2021(T_out, P_1BAR_GPA))
+    dIW = log10_fO2_surf - float(_IW(T_out))
 
     hf_row['fO2_shift_IW_mantle'] = dIW
     hf_row['ferric_frac_mantle'] = state.ferric_frac

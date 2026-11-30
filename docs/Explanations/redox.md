@@ -416,7 +416,9 @@ $$
 
 with $P_i$ replaced by 1 bar when both options are `false`. This is the convention Schaefer et al. (2024) use for $\Delta$IW at depth. The surface $\Delta$IW passed to the outgassing always uses 1 bar.
 
-The buffer is the empirical fit of Hirschmann (2021) Table 1, as in Schaefer et al.'s `IW_H21.m` (`_iw_buffer_hirschmann2021` in `redox.py`):
+Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('hirschmann')` at 1 bar for the surface and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit.
+
+The buffer is the empirical fit of Hirschmann (2021) Table 1, the same fit as Schaefer et al.'s `IW_H21.m`:
 
 $$
 \log_{10}f_{\rm O_2}^{\rm IW,H21}(T,P)
@@ -424,13 +426,18 @@ $$
 A(P)+B(P)\,T+C(P)\,T\ln T+\frac{D(P)}{T},
 $$
 
-where each of $A$, $B$, $C$, $D$ is a polynomial in $P$ \[GPa\] with terms in $1$, $P$, $P^2$, $P^3$ and $\sqrt{P}$, and $T$ is in K. There are two coefficient sets, one for fcc/bcc iron and one for hcp iron; the hcp set applies where
+where each of $A$, $B$, $C$, $D$ is a polynomial in $P$ \[GPa\] with terms in $1$, $P$, $P^2$, $P^3$ and $\sqrt{P}$, and $T$ is in K. There are two coefficient sets, one for fcc/bcc iron and one for hcp iron; the hcp set applies above the fcc-hcp boundary of Hirschmann (2021) Eq. 18,
 
 $$
-P \geq -18.640 + 0.04359\,T - 5.069\times10^{-6}\,T^2 .
+P > -18.640 + 0.04359\,T' - 5.069\times10^{-6}\,T'^2 ,
 $$
 
-The fit is calibrated from $10^{-4}$ to 100 GPa and from 1000 to 3000 K; deeper or hotter cells, as in super-Earth mantles, are extrapolated.
+where CALLIOPE holds $T'$ to 1000-4300 K. Without that hold the parabola falls below 1 bar above about 8148 K, and the 1 bar buffer would switch to the hcp set and drop by about 42 log units at 8149 K.
+
+The fit is calibrated from $10^{-4}$ to 100 GPa and from 1000 to 3000 K. Outside that range:
+
+- Above 100 GPa, $\Delta$IW at depth is not written (NaN in `dIW_H21_s`); `log10_fO2_s` is kept. Hirschmann (2021) advise against using the fit there, and its pressure slope turns negative between about 150 and 210 GPa (6000 to 3000 K), which a positive reaction volume does not allow.
+- Above 3000 K, the cells are kept: the fit extrapolates smoothly in temperature. The `T_extrapolated` attribute of `dIW_H21_s` marks them (1 per extrapolated cell).
 
 The profile is diagnostic only: it is written to the interior snapshot and does not feed back into the model.
 
@@ -441,7 +448,7 @@ The profile is diagnostic only: it is written to the interior snapshot and does 
 | `ferric_frac_mantle` | Helpfile | Melt Fe$^{3+}$/Fe$_{\rm T}$ after the current crystallization step |
 | `fO2_shift_IW_mantle` | Helpfile | Surface $\Delta$IW passed to outgassing \[log$_{10}$ units\] |
 | `log10_fO2_s` | Interior snapshot | Per-cell $\log_{10}f_{\rm O_2}$ \[log$_{10}$ bar\]; NaN in solid cells and, with the pressure term, outside the `redox_dV_eos` range |
-| `dIW_H21_s` | Interior snapshot | Same profile relative to the Hirschmann (2021) IW buffer at each cell's $T_i$ and, with the pressure term, $P_i$ (otherwise 1 bar) \[log$_{10}$ units\] |
+| `dIW_H21_s` | Interior snapshot | Same profile relative to the Hirschmann (2021) IW buffer at each cell's $T_i$ and, with the pressure term, $P_i$ (otherwise 1 bar); NaN above 100 GPa \[log$_{10}$ units\] |
 | `fO2_top_index` | Interior snapshot | Staggered-grid index of the uppermost melt cell |
 | `redox_*` | Interior snapshot | Tracker state used when resuming a run |
 
@@ -449,7 +456,7 @@ With Aragog, the profile and state are appended to `data/<time>_int.nc`.
 
 With SPIDER, which writes JSON output, they are stored in `data/<time>_redox.nc`, written every step.
 
-Both profile variables have a `pressure_term` attribute, which is `0` because the profiles are evaluated at 1 bar.
+Both profile variables have a `pressure_term` attribute: `1` when the profiles are taken at each cell's pressure (the default, `fO2_pressure_term = true`, or `metal_saturation = true`), `0` when both options are `false` and the profiles are evaluated at 1 bar. `dIW_H21_s` also carries `P_calibration_max_GPa` (100), `T_calibration_max_K` (3000) and the per-cell `T_extrapolated` flags.
 
 ## Resuming a run
 

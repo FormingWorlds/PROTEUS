@@ -628,13 +628,20 @@ def test_calliope_cold_start_guess_draws_from_the_global_rng():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('T_magma', [900.0, 3500.0], ids=['cold melt 900 K', 'hot melt 3500 K'])
+@pytest.mark.parametrize(
+    'T_magma',
+    [900.0, 3500.0, 9000.0],
+    ids=['cold melt 900 K', 'hot melt 3500 K', 'super-Earth melt 9000 K'],
+)
 def test_mantle_redox_offset_gives_calliope_the_tracked_absolute_fo2(T_magma, tmp_path):
     """Under from_mantle_redox the tracker writes Delta-IW against Hirschmann
     (2021) at 1 bar, and CALLIOPE turns it back into an absolute fO2 with the
     buffer it is given. That absolute fO2 equals the tracker's Eq 13 value at
-    T_magma (above the 700 K floor). Guard: the Fischer buffer, CALLIOPE's
-    default before 26.11.8, misses by 0.48 dex at 900 K and 0.21 dex at 3500 K."""
+    T_magma (above the 700 K floor). 9000 K lies above 8148 K, where the
+    fcc-hcp boundary of Hirschmann (2021) Eq 18, evaluated at T unheld, falls
+    below 1 bar: a 1 bar buffer on the hcp branch there is 47.6 dex below
+    CALLIOPE's. Guard: the Fischer buffer, CALLIOPE's default before 26.11.8,
+    misses by 0.48 dex at 900 K, 0.21 dex at 3500 K and 1.36 dex at 9000 K."""
     from calliope.oxygen_fugacity import OxygenFugacity
 
     from proteus.interior_chem import redox
@@ -645,7 +652,7 @@ def test_mantle_redox_offset_gives_calliope_the_tracked_absolute_fo2(T_magma, tm
 
     # Fe3+/FeT = 0.05: an asymmetric ratio, so Eq 13 is not at its ratio-1 point.
     log10_fO2 = redox._log10_fO2_surface(0.05 / 0.95, T_magma, redox._compute_mole_fractions())
-    iw = float(redox._iw_buffer_hirschmann2021(T_magma, redox.P_1BAR_GPA))
+    iw = float(redox._iw_buffer(T_magma, redox.P_1BAR_GPA))
     config = _make_from_o_budget_config(fO2_shift_IW=-2.5)
     config.planet.fO2_source = 'from_mantle_redox'
     config.outgas.T_floor = 700.0

@@ -507,12 +507,10 @@ def test_surface_delta_iw_is_eq13_at_1_bar_and_the_outgassing_temperature(caplog
     relation gives an offset about 8 dex below the 700 K one.
     IW is Hirschmann (2021) at 1 bar, Schaefer et al.'s convention.
     """
-    from proteus.interior_chem.redox import _iw_buffer_hirschmann2021, _log10_fO2_surface
+    from proteus.interior_chem.redox import _iw_buffer, _log10_fO2_surface
 
     def diw_at(T, state):
-        return _log10_fO2_surface(state.redox_ratio, T, state.X) - float(
-            _iw_buffer_hirschmann2021(T, 1.0e-4)
-        )
+        return _log10_fO2_surface(state.redox_ratio, T, state.X) - float(_iw_buffer(T, 1.0e-4))
 
     config = _make_config(0.1344)
     results = {}
@@ -928,13 +926,13 @@ def test_fo2_profile_round_trips_through_the_interior_snapshot(tmp_path):
 
     # The Schaefer-convention profile: log10_fO2_s minus IW_H21 at each cell's
     # (T, P), with the same NaN cells.
-    from proteus.interior_chem.redox import _iw_buffer_hirschmann2021
+    from proteus.interior_chem.redox import _iw_buffer
 
     with nc.Dataset(fpath) as ds:
         diw = np.asarray(ds['dIW_H21_s'][:], dtype=float)
         assert ds['dIW_H21_s'].units == 'log10 units rel. IW'
     np.testing.assert_array_equal(np.isnan(diw), np.isnan(got))
-    expected = got - _iw_buffer_hirschmann2021(_TEMP, _PRES / 1e9)
+    expected = got - _iw_buffer(_TEMP, _PRES / 1e9)
     np.testing.assert_allclose(diw[_PHI > 0], expected[_PHI > 0], rtol=0, atol=1e-12)
 
     # Second step on the same file: values replaced, no duplicate-variable error.
@@ -962,7 +960,7 @@ def test_without_metal_saturation_the_fo2_profiles_are_pressure_free(tmp_path):
     no longer NaN, since no EOS is evaluated."""
     from proteus.interior_chem.redox import (
         P_1BAR_GPA,
-        _iw_buffer_hirschmann2021,
+        _iw_buffer,
         _log10_fO2_surface,
         write_fO2_profile_ncdf,
     )
@@ -983,7 +981,7 @@ def test_without_metal_saturation_the_fo2_profiles_are_pressure_free(tmp_path):
     np.testing.assert_allclose(off.log10_fO2_cell, expected, rtol=0, atol=1e-12)
     np.testing.assert_allclose(
         off.dIW_H21_cell,
-        expected - _iw_buffer_hirschmann2021(temp, P_1BAR_GPA),
+        expected - _iw_buffer(temp, P_1BAR_GPA),
         rtol=0,
         atol=1e-12,
     )
@@ -1012,7 +1010,7 @@ def test_fo2_pressure_term_without_metal_saturation_changes_only_the_profile(
     same as without the option (the profile is a diagnostic)."""
     import proteus.interior_chem.redox as redox
     from proteus.interior_chem import eos_deng
-    from proteus.interior_chem.redox import _iw_buffer_hirschmann2021, write_fO2_profile_ncdf
+    from proteus.interior_chem.redox import _iw_buffer, write_fO2_profile_ncdf
 
     def _not_called(*args, **kwargs):
         raise AssertionError('metal step called with metal_saturation off')
@@ -1042,7 +1040,7 @@ def test_fo2_pressure_term_without_metal_saturation_changes_only_the_profile(
     )
     np.testing.assert_allclose(
         on.dIW_H21_cell[:2],
-        on.log10_fO2_cell[:2] - _iw_buffer_hirschmann2021(temp[:2], P_gpa[:2]),
+        on.log10_fO2_cell[:2] - _iw_buffer(temp[:2], P_gpa[:2]),
         rtol=0,
         atol=1e-12,
     )
@@ -1063,6 +1061,85 @@ def test_fo2_pressure_term_without_metal_saturation_changes_only_the_profile(
 
 
 @pytest.mark.physics_invariant
+def test_delta_iw_profile_is_nan_above_100_gpa_and_flags_cells_above_3000_k(tmp_path):
+    """The Hirschmann (2021) fit is calibrated to 100 GPa and 3000 K. With the
+    pressure term, a melt cell at 120 GPa keeps its log10 fO2 but has no
+    Delta-IW, a cell at exactly 100 GPa keeps both, and a cell above 3000 K
+    is kept and flagged in the T_extrapolated attribute (3000 K itself is not).
+    Without the pressure term the buffer is taken at 1 bar, so the 120 GPa cell
+    has a Delta-IW again. Cells: (10 GPa, 3000 K), (100 GPa, 3500 K),
+    (120 GPa, 4000 K), all inside the deng2020 EOS envelope (136 GPa, 6500 K)."""
+    from proteus.interior_chem.redox import IW_P_MAX_GPA, _iw_buffer, write_fO2_profile_ncdf
+
+    temp = np.array([3000.0, 3500.0, 4000.0])
+    pres = np.array([10.0e9, 100.0e9, 120.0e9])
+    runs = {}
+    for with_p in (False, True):
+        interior = _make_interior()
+        interior.phi = np.array([1.0, 0.5, 0.4])
+        interior.temp = temp
+        interior.pres = pres
+        config = _make_config(0.1, metal_saturation=False, fO2_pressure_term=with_p)
+        update_melt_redox(interior, {'T_magma': 2200.0}, config)
+        runs[with_p] = interior.redox_state
+    off, on = runs[False], runs[True]
+
+    assert IW_P_MAX_GPA == pytest.approx(100.0, abs=0)
+    assert np.all(np.isfinite(on.log10_fO2_cell))
+    np.testing.assert_array_equal(np.isnan(on.dIW_H21_cell), [False, False, True])
+    np.testing.assert_allclose(
+        on.dIW_H21_cell[:2],
+        on.log10_fO2_cell[:2] - _iw_buffer(temp[:2], pres[:2] / 1e9),
+        rtol=0,
+        atol=1e-12,
+    )
+    # Discrimination guard: unmasked, the 120 GPa cell would have a finite value.
+    assert np.isfinite(on.log10_fO2_cell[2] - _iw_buffer(temp[2], 120.0))
+    assert np.all(np.isfinite(off.dIW_H21_cell))
+    np.testing.assert_array_equal(on.iw_T_extrapolated_cell, [False, True, False])
+    np.testing.assert_array_equal(off.iw_T_extrapolated_cell, [False, True, True])
+
+    fpath = str(tmp_path / '1000_int.nc')
+    _make_int_snapshot(fpath, temp.size)
+    assert write_fO2_profile_ncdf(fpath, on)
+    np.testing.assert_array_equal(ds_attr(fpath, 'dIW_H21_s', 'T_extrapolated'), [0, 1, 0])
+    assert ds_attr(fpath, 'dIW_H21_s', 'P_calibration_max_GPa') == pytest.approx(100.0, abs=0)
+    assert ds_attr(fpath, 'dIW_H21_s', 'T_calibration_max_K') == pytest.approx(3000.0, abs=0)
+    assert ds_attr(fpath, 'dIW_H21_s', 'pressure_term') == 1
+
+
+@pytest.mark.physics_invariant
+def test_one_bar_iw_buffer_stays_on_the_fcc_branch_above_8148_k():
+    """At 1 bar the fcc-hcp boundary of Hirschmann (2021) Eq 18, evaluated at
+    the cell T, falls below 1 bar above about 8148 K. The buffer must stay on
+    the fcc/bcc branch there, continuous with its value just below, and equal
+    to CALLIOPE's 1 bar dispatcher, so the surface Delta-IW and the profile
+    convert back to the same absolute fO2 that CALLIOPE uses. Guard: the hcp
+    branch at 8149 K and 1 bar lies about 42 log units lower."""
+    from calliope.oxygen_fugacity import OxygenFugacity
+
+    from proteus.interior_chem.redox import P_1BAR_GPA, _iw_buffer
+
+    T = np.array([8100.0, 8148.0, 8149.0, 9000.0, 10873.0])
+    iw = _iw_buffer(T, P_1BAR_GPA)
+    one_bar = OxygenFugacity('hirschmann')
+    np.testing.assert_allclose(iw, [one_bar(t) for t in T], rtol=0, atol=1e-9)
+    assert abs(float(iw[2] - iw[1])) < 0.01  # no jump across 8148 K
+    assert np.all(np.diff(iw) > 0.0)  # IW rises with T at 1 bar
+    assert np.all((iw > 0.0) & (iw < 5.0))  # scale guard: hcp branch gives -40 to -57
+    # The hcp coefficient set evaluated at 8149 K and 1 bar, as without the T hold.
+    hcp = (
+        8.463095 - 3.000307e-3 * 1e-4,
+        1.148738e-3,
+        -7.448624e-4 + 1.830014e-4 * 1e-2,
+        -2.782082e4,
+    )
+    t = 8149.0
+    hcp_value = hcp[0] + hcp[1] * t + hcp[2] * t * np.log(t) + hcp[3] / t
+    assert float(iw[2]) - hcp_value > 40.0
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_hirschmann_iw_buffer_matches_oneill_eggins_at_one_bar_and_the_solid_volume_slope():
     """The Hirschmann (2021) IW buffer agrees with the independent O'Neill &
@@ -1077,16 +1154,16 @@ def test_hirschmann_iw_buffer_matches_oneill_eggins_at_one_bar_and_the_solid_vol
     """
     import math
 
-    from proteus.interior_chem.redox import _iw_buffer_hirschmann2021
+    from proteus.interior_chem.redox import _iw_buffer
 
     T = 1500.0
-    h21 = float(_iw_buffer_hirschmann2021(T, 1.0e-4))
+    h21 = float(_iw_buffer(T, 1.0e-4))
     assert h21 == pytest.approx(_iw_oneill_eggins_2002(T), abs=0.3)
     # Scale guard: IW at 1500 K sits near log10 fO2 = -10 to -11.
     assert -12.0 < h21 < -9.0
 
     T = 2000.0
-    slope = float(_iw_buffer_hirschmann2021(T, 11.0) - _iw_buffer_hirschmann2021(T, 9.0)) / 2.0
+    slope = float(_iw_buffer(T, 11.0) - _iw_buffer(T, 9.0)) / 2.0
     expected = 2.0 * (12.06 - 7.09) * 1e3 / (8.31447 * T * math.log(10))  # cm3 GPa = 1e3 J
     assert slope == pytest.approx(expected, rel=0.25)
     assert slope > 0.0  # IW rises with pressure
@@ -1097,22 +1174,19 @@ def test_hirschmann_iw_buffer_is_continuous_at_the_iron_phase_switch_and_broadca
     """The fcc/bcc and hcp coefficient sets meet at the transition pressure
     within a few hundredths of a log unit, and array input of mixed branches
     gives the same values as scalar calls."""
-    from proteus.interior_chem.redox import _iw_buffer_hirschmann2021
+    from proteus.interior_chem.redox import _iw_buffer
 
     for T in (2000.0, 3000.0):
         p_tr = -18.640 + 0.04359 * T - 5.069e-6 * T**2
-        jump = float(
-            _iw_buffer_hirschmann2021(T, p_tr + 1e-6)
-            - _iw_buffer_hirschmann2021(T, p_tr - 1e-6)
-        )
+        jump = float(_iw_buffer(T, p_tr + 1e-6) - _iw_buffer(T, p_tr - 1e-6))
         assert abs(jump) < 0.05
 
     T = np.array([1500.0, 2500.0, 3500.0])
     P = np.array([1.0e-4, 30.0, 90.0])  # fcc, fcc, hcp at these temperatures
-    vec = _iw_buffer_hirschmann2021(T, P)
+    vec = _iw_buffer(T, P)
     assert vec.shape == (3,)
     np.testing.assert_allclose(
-        vec, [float(_iw_buffer_hirschmann2021(t, p)) for t, p in zip(T, P)], rtol=0, atol=1e-12
+        vec, [float(_iw_buffer(t, p)) for t, p in zip(T, P)], rtol=0, atol=1e-12
     )
 
 
@@ -2209,15 +2283,13 @@ def test_surface_fo2_reproduces_schaefer_fo2lowp_h22_on_their_melt(T, ratio, X, 
     from proteus.interior_chem.redox import (
         P_1BAR_GPA,
         _compute_mole_fractions,
-        _iw_buffer_hirschmann2021,
+        _iw_buffer,
         _log10_fO2_surface,
     )
 
     value = _log10_fO2_surface(ratio, T, X)
     assert value == pytest.approx(log10_fo2, abs=1e-6)
-    assert value - float(_iw_buffer_hirschmann2021(T, P_1BAR_GPA)) == pytest.approx(
-        dIW, abs=1e-6
-    )
+    assert value - float(_iw_buffer(T, P_1BAR_GPA)) == pytest.approx(dIW, abs=1e-6)
     fixed = _log10_fO2_surface(ratio, T, _compute_mole_fractions())
     if T < 1500.0:
         assert abs(fixed - log10_fo2) > 0.3
