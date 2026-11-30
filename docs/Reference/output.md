@@ -199,7 +199,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `tau_atm_surface` | `1` | optical depth at surface, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_Ra_max` | `1` | maximum Rayleigh number across levels | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_t_conv_over_t_rad` | `1` | convective vs radiative timescale ratio | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected, 0 no solve | `atmos_clim/wrapper.py` | always |   |
+| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim, utils |
 | `atm_levels_stale` | `1` | consecutive iterations without a converged solve of this run | `atmos_clim/wrapper.py` | always | main loop |
 | `F_tidal` | `W m-2` | tidal heat flux arising at surface | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
 | `F_radio` | `W m-2` | radiogenic heat flux arising at surface | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
@@ -288,7 +288,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `transit_depth` | `1` | primary transit light curve depth | `atmos_clim/wrapper.py` | always | plot |
 | `eclipse_depth` | `1` | secondary eclipse light curve depth | `atmos_clim/wrapper.py` | always | plot |
 | `albedo_pl` | `1` | INPUT bond albedo from config: constant value (0 to 1) | `atmos_clim/wrapper.py` | always | atmos_clim, plot, star |
-| `bond_albedo` | `1` | OUTPUT calculated bond albedo from radtrans: SW_UP/SW_DN, zero if no scattering | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | plot |
+| `bond_albedo` | `1` | OUTPUT calculated bond albedo from radtrans: SW_UP/SW_DN, zero if no scattering | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
 
 ### Atmospheric composition from outgassing
 

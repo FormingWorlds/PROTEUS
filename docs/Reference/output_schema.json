@@ -1861,7 +1861,10 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "atmos_clim",
+        "utils"
+      ],
       "consumers_possible": []
     },
     {
@@ -3381,6 +3384,7 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "plot"
       ],
       "consumers_possible": []

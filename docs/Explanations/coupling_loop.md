@@ -337,8 +337,9 @@ listed at debug level. The levels are carried as a group, so a held radius is
 never combined with the pressure, temperature, gravity or composition of a
 rejected structure; the quantities derived from the radius, such as
 $\rho_\mathrm{obs}$ and the transit depth, are computed from the carried value.
-Fluxes and surface state are never carried: the coupling advances on them, and
-the deadlock detector above needs to see them stop moving.
+Fluxes and surface state are not carried with the levels: the coupling advances
+on them, and the deadlock detector above needs to see them stop moving. The one
+exception is a column that cannot set the energy balance (next section).
 
 The record of converged levels is not written to the output files, so a resumed
 run starts without one. If the first solve of such a run is rejected, it falls
@@ -367,6 +368,46 @@ the output alone: `atm_converged` records the solve outcome of each row (+1
 converged, -1 rejected, 0 before the first atmosphere call), and
 `atm_levels_stale` records the number of consecutive iterations without a
 converged solve of the run, zero on every converged row.
+
+## Fluxes from a column that cannot set the energy balance
+
+What does the run do when the atmosphere returns fluxes that are not usable?
+The row then takes the fluxes of the last converged solve, and the run stops if
+this happens 3 times in a row.
+
+Where SOCRATES, the radiative transfer code inside AGNI, returns a non-finite
+flux in a spectral band, AGNI stores 1 W m$^{-2}$ in its place (the fill value).
+For pure steam at 270 bar with the Proudspire 64-band file, every band fails: the
+outgoing longwave flux $F_\mathrm{olr}$ equals the band count, 64 W m$^{-2}$, and
+the net flux $F_\mathrm{atm}$ is $-130$ W m$^{-2}$. The interior would take this
+number as its cooling flux.
+
+PROTEUS checks each column AGNI returns, converged or not. A column cannot set the
+energy balance where:
+
+- $F_\mathrm{atm}$, $F_\mathrm{olr}$, the scattered flux $F_\mathrm{sct}$ or the
+  surface temperature $T_\mathrm{surf}$ is not finite;
+- $T_\mathrm{surf}$ or $F_\mathrm{olr}$ is not positive;
+- a band at the top of the atmosphere holds the fill value, which PROTEUS reads from
+  AGNI.
+
+For such a column:
+
+- $F_\mathrm{atm}$, $F_\mathrm{olr}$, $F_\mathrm{sct}$ and the Bond albedo come from
+  the last converged solve; after a resume, from the last row with
+  `atm_converged` = +1;
+- under a conductive skin, $T_\mathrm{surf}$ follows from the skin balance
+  $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ at this step's melt
+  temperature, with $k$ the skin conductivity and $d$ its thickness; under a fixed
+  surface it stays the input;
+- the row has `atm_converged` = -1;
+- the run stops with status 22 after 3 such columns in a row
+  (`ATMOS_NONPHYSICAL_MAX` in `atmos_clim/wrapper.py`), and at once when no converged
+  solve exists to take the fluxes from.
+
+A rejected column with finite, positive fluxes keeps its own fluxes. On every row
+with `atm_converged` = -1, the adaptive time step does not grow (it keeps the last
+step), and the energy-balance stop (`params.stop.radeqm`) does not end the run.
 
 ## The XUV level is limited to the Hill radius
 
