@@ -2173,8 +2173,8 @@ def _netcdf_readable(path: str) -> bool:
 
     try:
         st = os.stat(path)
-    except FileNotFoundError as exc:
-        raise SnapshotCheckError(f'Checking the snapshot {path}: the file vanished') from exc
+    except OSError as exc:
+        raise SnapshotCheckError(f'Checking the snapshot {path} failed: {exc}') from exc
     return _probe_netcdf(
         os.path.abspath(path), st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns
     )
@@ -2195,8 +2195,9 @@ def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int
     and before the import the check gives no answer. That case, a time-out, a child that
     does not start, a child stopped by another signal and any other exit raise
     `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of the run and adds no working
-    directory to the child's path. The child runs with HDF5 file locking off, so a complete
-    file that another process holds open is read, not refused as unreadable.
+    directory to the child's path. The child runs with HDF5 file locking off, so a file that
+    another process holds open is read as it is on disk, not refused as unreadable; the
+    recorded-time read of the run (`_snapshot_time`) then cannot open it and stops the resume.
     """
     what = f'Checking the snapshot {path}'
     try:
@@ -2290,8 +2291,9 @@ def _snapshot_time(path: str) -> float | None:
     Raises
     ------
     SnapshotCheckError
-        The readability check of a netCDF file gives no answer, or the read of a JSON file
-        fails (refused, or the file vanished).
+        The readability check of a netCDF file gives no answer, the run cannot open a netCDF
+        file that the check read (an HDF5 lock held by another process), or the read of a JSON
+        file fails (refused, or the file vanished).
     """
     # Imported outside the try for the same reason as the readability probe:
     # a missing netCDF4 must raise rather than read as "no file records a
@@ -2315,7 +2317,15 @@ def _snapshot_time(path: str) -> float | None:
     if not _netcdf_readable(path):
         return None
     try:
-        with Dataset(path) as ds:
+        ds = Dataset(path)
+    except OSError as exc:
+        # The child read it, so this process is refused (another process holds an HDF5 lock).
+        raise SnapshotCheckError(
+            f'Checking the snapshot {path}: it opens in the check but not in the run ({exc}); '
+            'another process may hold it open'
+        ) from exc
+    try:
+        with ds:
             if 'time' not in ds.variables:
                 return None
             try:
