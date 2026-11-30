@@ -1,0 +1,399 @@
+"""Tests for ``proteus.interior_energetics.rheology_paleos``.
+
+Source under test: the reader of the PALEOS MgSiO3 solid and liquid tables with elastic
+moduli (``K_T K_S mu`` after ``phase``), the (log10 P, log10 T) interpolation of rho, K_S
+and mu, the clamping onto each pressure row's valid temperature range, the parse cache,
+and the table-path resolution in the FWL data directory.
+
+Small synthetic tables in the PALEOS format replace the production tables. Their fields
+are bilinear in (log10 P, log10 T), so bilinear interpolation reproduces them exactly at
+off-grid points while a nearest-node lookup does not.
+
+Invariants checked:
+- interpolated rho, K_S and mu equal the analytic field off the grid nodes;
+- values next to a missing node stay finite and positive and lie within the corner range;
+- a query hotter than a row's valid range takes the values at its upper edge;
+- the solid and melt end members are those of their own table at the same (P, T);
+- the P = 0 slice is dropped and a table without the moduli columns is rejected.
+
+A cross-check against the PALEOS Python API runs when the installed tables carry the
+moduli columns.
+
+See ``docs/How-to/testing.md`` and ``docs/Validation/interior_energetics/rheology_paleos.md``.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from proteus.interior_energetics import rheology_paleos as rpal
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+LOG_P = np.linspace(9.0, 11.0, 11)  # 1 GPa to 100 GPa
+LOG_T = np.linspace(3.0, 3.6, 7)  # 1000 K to about 4000 K
+
+
+def _field(name, phase, lp, lt):
+    """Analytic field, bilinear in (log10 P, log10 T), with a cross term."""
+    x, y = lp - 9.0, lt - 3.0
+    base = {
+        'solid': {'rho': 4000.0, 'K_S': 2.0e11, 'mu': 1.2e11},
+        'liquid': {'rho': 3600.0, 'K_S': 1.4e11, 'mu': 4.0e10},
+    }[phase][name]
+    return base * (1.0 + 0.3 * x - 0.2 * y + 0.1 * x * y)
+
+
+def _write(path, phase, drop=(), mu_nan=None, columns=13, p_zero=True):
+    """Write a PALEOS-format table; ``drop`` omits nodes (i, j), ``mu_nan(lp, lt)`` sets NaN mu."""
+    rows = []
+    log_p = ([None] if p_zero else []) + list(LOG_P)
+    for i, lp in enumerate(log_p):
+        for j, lt in enumerate(LOG_T):
+            if lp is not None and (i - int(p_zero), j) in drop:
+                continue
+            p = 0.0 if lp is None else 10.0**lp
+            lpv = 9.0 if lp is None else lp
+            rho, ks, mu = (_field(k, phase, lpv, lt) for k in ('rho', 'K_S', 'mu'))
+            if mu_nan is not None and lp is not None and mu_nan(lp, lt):
+                mu = np.nan
+            label = 'liquid' if phase == 'liquid' else 'solid-brg'
+            cols = [p, 10.0**lt, rho, 0, 0, 1, 1, 1e-5, 0.3]
+            line = ' '.join(f'{v:.8e}' for v in cols) + f' {label}'
+            if columns == 13:
+                line += f' {0.9 * ks:.8e} {ks:.8e} ' + ('NaN' if np.isnan(mu) else f'{mu:.8e}')
+            rows.append(line)
+    path.write_text('# synthetic PALEOS-format table\n' + '\n'.join(rows) + '\n')
+    return path
+
+
+@pytest.fixture
+def tables(tmp_path):
+    """Synthetic solid and liquid tables and a clean process cache."""
+    rpal.clear_mush_cache()
+    solid = _write(tmp_path / 'solid.dat', 'solid')
+    liquid = _write(tmp_path / 'liquid.dat', 'liquid')
+    yield solid, liquid
+    rpal.clear_mush_cache()
+
+
+@pytest.mark.physics_invariant
+def test_interpolation_reproduces_bilinear_field_off_grid(tables):
+    """Off-grid (P, T) returns the analytic bilinear field; a nearest-node lookup misses it.
+
+    The query sits 40 % into a cell in both log P and log T, where the nearest node is
+    off by more than 1 % in every field, far above the 1e-9 tolerance.
+    """
+    grid = rpal.read_table(tables[0])
+    tab = rpal.PhaseTable(grid)
+    lp = LOG_P[3] + 0.4 * (LOG_P[4] - LOG_P[3])
+    lt = LOG_T[2] + 0.4 * (LOG_T[3] - LOG_T[2])
+    out = tab(10.0**lp, 10.0**lt)
+    for key in rpal.FIELDS:
+        expect = _field(key, 'solid', lp, lt)
+        assert float(out[key]) == pytest.approx(expect, rel=1e-9)
+        nearest = _field(key, 'solid', LOG_P[3], LOG_T[2])
+        assert abs(nearest - expect) / expect > 1e-2
+        assert float(out[key]) > 0.0
+    # scale guard: GPa-range moduli in Pa and a rock density in kg/m3
+    assert 1e10 < float(out['K_S']) < 1e12 and 3000.0 < float(out['rho']) < 6000.0
+
+
+@pytest.mark.physics_invariant
+def test_reader_drops_zero_pressure_and_rejects_table_without_moduli(tmp_path):
+    """The P = 0 slice is dropped, the axes are recovered, and a 10-column table raises."""
+    grid = rpal.read_table(_write(tmp_path / 's.dat', 'solid'))
+    np.testing.assert_allclose(grid['log_p'], LOG_P, atol=1e-8)
+    np.testing.assert_allclose(grid['log_t'], LOG_T, atol=1e-8)
+    assert grid['rho'].shape == (LOG_P.size, LOG_T.size)
+    assert np.all(np.isfinite(grid['K_S'])) and np.all(grid['K_S'] > 0.0)
+    old = _write(tmp_path / 'old.dat', 'solid', columns=10)
+    with pytest.raises(ValueError, match='K_T K_S mu'):
+        rpal.read_table(old)
+
+
+@pytest.mark.physics_invariant
+def test_missing_node_is_bridged_by_the_remaining_corners(tmp_path):
+    """A node absent from the table is NaN on the grid; queries next to it stay finite,
+    positive, and inside the range of the remaining corners."""
+    path = _write(tmp_path / 's.dat', 'solid', drop={(4, 3)}, p_zero=False)
+    grid = rpal.read_table(path)
+    assert np.isnan(grid['rho'][4, 3]) and np.isfinite(grid['rho'][4, 2])
+    tab = rpal.PhaseTable(grid)
+    lp = LOG_P[4] - 0.3 * (LOG_P[4] - LOG_P[3])
+    lt = LOG_T[3] - 0.3 * (LOG_T[3] - LOG_T[2])
+    out = tab(10.0**lp, 10.0**lt)
+    corners = [grid['mu'][a, b] for a, b in ((3, 2), (4, 2), (3, 3))]
+    assert min(corners) <= float(out['mu']) <= max(corners)
+    assert np.isfinite(out['rho']) and float(out['rho']) > 0.0
+    # not the analytic value: the missing corner is excluded, not extrapolated
+    assert float(out['mu']) != pytest.approx(_field('mu', 'solid', lp, lt), rel=1e-6)
+
+
+@pytest.mark.physics_invariant
+def test_query_above_valid_range_takes_the_upper_edge(tmp_path):
+    """Where mu is NaN above a pressure-dependent temperature (a superheated solid),
+    a hotter query is clamped onto the last valid node of its row.
+
+    The edge is LOG_T[4] for every row; the query at LOG_T[6] would give a 7 % lower
+    rho if it were evaluated unclamped.
+    """
+    path = _write(tmp_path / 's.dat', 'solid', mu_nan=lambda lp, lt: lt > LOG_T[4] + 1e-9)
+    tab = rpal.PhaseTable(rpal.read_table(path))
+    lo, hi = tab.valid_log_t(10.0 ** LOG_P[5])
+    assert float(lo) == pytest.approx(LOG_T[0], abs=1e-8)
+    assert float(hi) == pytest.approx(LOG_T[4], abs=1e-8)
+    hot = tab(10.0 ** LOG_P[5], 10.0 ** LOG_T[6])
+    for key in rpal.FIELDS:
+        edge = _field(key, 'solid', LOG_P[5], LOG_T[4])
+        assert float(hot[key]) == pytest.approx(edge, rel=1e-9)
+        assert np.isfinite(hot[key]) and float(hot[key]) > 0.0
+    unclamped = _field('rho', 'solid', LOG_P[5], LOG_T[6])
+    assert abs(float(hot['rho']) - unclamped) / unclamped > 0.01
+    # below the table, temperatures are clamped onto the coldest node
+    cold = tab(10.0 ** LOG_P[5], 300.0)
+    assert float(cold['rho']) == pytest.approx(_field('rho', 'solid', LOG_P[5], LOG_T[0]))
+
+
+@pytest.mark.physics_invariant
+def test_high_pressure_shear_gap_filled_with_slowly_falling_ratio(tmp_path, caplog):
+    """mu missing from a pressure up to the table edge (PALEOS' post-perovskite cutoff) is
+    filled as K_S times the mu/K_S of the last finite node scaled by (rho/rho_last)^(-1/3);
+    other NaN mu is left alone.
+
+    The ratio is continuous at the cutoff, falls with compression and stays positive, while
+    mu itself keeps rising. Hot-side NaN at low pressure (an unstable superheated solid) and
+    an isolated mid-table gap do not reach the pressure edge and stay NaN. At the top row a
+    constant ratio would be about 4 % higher and a frozen mu about 8 % lower, both far
+    above the 1e-9 tolerance.
+    """
+    import logging
+
+    def _nan(lp, lt):
+        high_p = lp > LOG_P[7] + 1e-9  # gap that runs to the pressure edge
+        hot = lp < LOG_P[3] - 1e-9 and lt > LOG_T[5] + 1e-9  # superheated, low P
+        mid = abs(lp - LOG_P[5]) < 1e-9 and abs(lt - LOG_T[0]) < 1e-9  # isolated gap
+        return high_p or hot or mid
+
+    grid = rpal.read_table(_write(tmp_path / 's.dat', 'solid', mu_nan=_nan, p_zero=False))
+    ext, filled = rpal.extend_shear_to_high_pressure(grid)
+    # exactly the high-P run is filled, in every T column
+    assert filled[8:].all() and not filled[:8].any()
+    ratio = grid['mu'][7] / grid['K_S'][7]
+    scale = (grid['rho'][8:] / grid['rho'][7]) ** (-1.0 / 3.0)
+    expect = grid['K_S'][8:] * ratio * scale
+    np.testing.assert_allclose(ext['mu'][8:], expect, rtol=1e-12)
+    filled_ratio = ext['mu'][7:] / ext['K_S'][7:]
+    assert np.all(np.diff(filled_ratio, axis=0) < 0.0) and np.all(filled_ratio > 0.0)
+    assert np.all(np.diff(ext['mu'][7:], axis=0) > 0.0)  # still stiffening
+    constant = grid['K_S'][10] * ratio
+    frozen = grid['mu'][7]
+    assert np.all((constant - ext['mu'][10]) / ext['mu'][10] > 0.03)
+    assert np.all((ext['mu'][10] - frozen) / ext['mu'][10] > 0.05)
+    # other NaN mu untouched, and the parsed grid itself is not modified
+    assert np.isnan(ext['mu'][0, 6]) and np.isnan(ext['mu'][5, 0])
+    assert np.isnan(grid['mu'][9, 3])
+
+    tab = rpal.PhaseTable(grid)
+    with caplog.at_level(logging.WARNING, logger=rpal.log.name):
+        mid = tab(10.0 ** LOG_P[6], 10.0 ** LOG_T[3])  # far from the filled rows
+        assert not caplog.records
+        top = tab(10.0 ** LOG_P[10], 10.0 ** LOG_T[3])
+        tab(10.0 ** LOG_P[9], 10.0 ** LOG_T[3])
+    assert float(top['mu']) == pytest.approx(expect[2, 3], rel=1e-9)
+    assert float(mid['mu']) == pytest.approx(grid['mu'][6, 3], rel=1e-9)
+    assert len(caplog.records) == 1 and 'rho^(-1/3)' in caplog.text  # warned once
+    # continuous at the edge: just above the last finite row, mu stays within 1 %
+    edge = tab(10.0 ** (LOG_P[7] + 1e-6), 10.0 ** LOG_T[3])
+    assert float(edge['mu']) == pytest.approx(grid['mu'][7, 3], rel=1e-2)
+
+
+@pytest.mark.physics_invariant
+def test_solid_temperature_cap_moves_only_the_solid(tables):
+    """``t_solid_max`` evaluates the crystals at min(T, cap) and leaves the melt at T.
+
+    Below the cap nothing changes; above it the solid equals the solid at the cap (its
+    density is 0.7 % higher than at the layer temperature here, far above the 1e-12
+    tolerance). Caps that are NaN, zero or
+    negative leave the layer uncapped.
+    """
+    mush = rpal.load_mush(*tables, directory=tables[0].parent / 'cache')
+    pres = np.full(4, 3e10)
+    temp = np.array([1500.0, 3800.0, 3800.0, 3800.0])
+    cap = np.array([2500.0, 2500.0, np.nan, 0.0])
+    capped = mush.endmembers(pres, temp, t_solid_max=cap)
+    free = mush.endmembers(pres, temp)
+    at_cap = mush.endmembers(pres[:1], np.array([2500.0]))
+    for key in ('rho_sol', 'kappa_sol', 'mu_sol'):
+        assert float(capped[key][0]) == pytest.approx(float(free[key][0]), rel=1e-12)
+        assert float(capped[key][1]) == pytest.approx(float(at_cap[key][0]), rel=1e-12)
+        np.testing.assert_allclose(capped[key][2:], free[key][2:], rtol=1e-12)
+    for key in ('rho_liq', 'kappa_liq', 'mu_liq'):
+        np.testing.assert_allclose(capped[key], free[key], rtol=1e-12)
+    assert float(capped['rho_sol'][1]) > 1.005 * float(free['rho_sol'][1])
+
+
+@pytest.mark.physics_invariant
+def test_mush_returns_each_phase_from_its_own_table(tables):
+    """Solid end members come from the solid table and melt end members from the liquid
+    table at the same (P, T); the melt is lighter and softer than the crystals here."""
+    mush = rpal.load_mush(*tables, directory=tables[0].parent / 'cache')
+    pres, temp = np.array([2e9, 3e10, 8e10]), np.array([1200.0, 2500.0, 3800.0])
+    em = mush.endmembers(pres, temp)
+    lp, lt = np.log10(pres), np.log10(temp)
+    for side, phase in (('sol', 'solid'), ('liq', 'liquid')):
+        np.testing.assert_allclose(em[f'rho_{side}'], _field('rho', phase, lp, lt), rtol=1e-9)
+        np.testing.assert_allclose(em[f'kappa_{side}'], _field('K_S', phase, lp, lt), rtol=1e-9)
+        np.testing.assert_allclose(em[f'mu_{side}'], _field('mu', phase, lp, lt), rtol=1e-9)
+    assert np.all(em['rho_liq'] < em['rho_sol'])
+    assert np.all(em['mu_liq'] < 0.5 * em['mu_sol'])
+    # the bulk modulus is K_S, not the K_T column written as 0.9 K_S
+    np.testing.assert_array_less(0.95 * em['kappa_sol'], _field('K_S', 'solid', lp, lt))
+
+
+def test_parse_cache_built_once_and_missing_table_raises(tables, monkeypatch):
+    """The first load parses and caches the table; later loads read the cache file."""
+    calls = []
+    real = rpal.read_table
+    monkeypatch.setattr(rpal, 'read_table', lambda p, dirs=None: calls.append(p) or real(p))
+    cache = tables[0].parent / 'cache'
+    first = rpal.load_table(tables[0], cache)
+    assert rpal.cache_path(tables[0], cache).is_file() and len(calls) == 1
+    again = rpal.load_table(tables[0], cache)
+    assert len(calls) == 1
+    np.testing.assert_array_equal(again['mu'], first['mu'])
+    # a cache file is tied to the table stamp: another table has its own file
+    assert rpal.cache_path(tables[1], cache) != rpal.cache_path(tables[0], cache)
+    assert sorted(p.suffix for p in cache.iterdir()) == ['.npz']  # no temp file left
+    with pytest.raises(FileNotFoundError, match='PALEOS MgSiO3'):
+        rpal.load_table(tables[0].parent / 'absent.dat', cache)
+
+
+def test_table_paths_and_cache_dir_follow_fwl_data(tmp_path, monkeypatch):
+    """The tables are the PALEOS 2-phase MgSiO3 dataset under FWL_DATA, the one the
+    structure and energetics modules read; $PROTEUS_RHEOLOGY_CACHE_DIR moves the cache,
+    which otherwise lies under FWL_DATA."""
+    import proteus.data
+
+    asked = []
+
+    def _dataset_dir(key, data_root):
+        asked.append(key)
+        return Path(data_root) / 'zalmoxis_eos' / 'EOS_PALEOS_MgSiO3'
+
+    monkeypatch.setattr(proteus.data, 'dataset_dir', _dataset_dir)
+    monkeypatch.setattr(rpal, 'resolve_fwl_data_dir', lambda: tmp_path / 'fwl')
+    paths = rpal.table_paths()
+    assert asked == [proteus.data.EOS_PALEOS_MGSIO3]  # not the unified or iron dataset
+    root = tmp_path / 'fwl' / 'zalmoxis_eos' / 'EOS_PALEOS_MgSiO3'
+    assert paths['solid'] == root / 'paleos_mgsio3_tables_pt_proteus_solid.dat'
+    assert paths['liquid'] == root / 'paleos_mgsio3_tables_pt_proteus_liquid.dat'
+    monkeypatch.setenv(rpal.CACHE_ENV, str(tmp_path / 'cache'))
+    assert rpal.cache_dir() == tmp_path / 'cache'
+    monkeypatch.delenv(rpal.CACHE_ENV)
+    monkeypatch.setattr(rpal, 'resolve_fwl_data_dir', lambda: tmp_path / 'fwl')
+    assert rpal.cache_dir() == tmp_path / 'fwl' / 'interior_lookup_tables' / 'rheology'
+
+
+def test_table_without_any_valid_node_raises(tmp_path):
+    """A table whose mu is NaN everywhere cannot supply end members."""
+    path = _write(tmp_path / 's.dat', 'solid', mu_nan=lambda lp, lt: True)
+    with pytest.raises(ValueError, match='no node'):
+        rpal.PhaseTable(rpal.read_table(path))
+    assert np.all(np.isnan(rpal.read_table(path)['mu']))
+
+
+def test_every_table_error_writes_the_interior_status(tmp_path, monkeypatch):
+    """Each table error writes status 21 (interior model) to the run's status file before
+    raising; without run directories (offline use) the same error is raised and no status
+    file is written.
+    """
+    import proteus.data
+    from proteus.utils.helper import STATUS_MISSING, ReadStatus
+
+    ten = _write(tmp_path / 'ten.dat', 'solid', columns=10)
+    blank = _write(tmp_path / 'blank.dat', 'solid', mu_nan=lambda lp, lt: True)
+
+    def _unknown(key, data_root):
+        raise KeyError(key)
+
+    cases = [
+        (ValueError, '10 columns', lambda d: rpal.read_table(ten, d)),
+        (
+            FileNotFoundError,
+            'not found',
+            lambda d: rpal.load_table(tmp_path / 'no.dat', None, d),
+        ),
+        (ValueError, 'no node', lambda d: rpal.PhaseTable(rpal.read_table(blank), d)),
+        (ValueError, '10 columns', lambda d: rpal.load_mush(ten, ten, tmp_path / 'c', d)),
+        (KeyError, 'paleos', lambda d: rpal.table_paths(d)),
+    ]
+    monkeypatch.setattr(proteus.data, 'dataset_dir', _unknown)
+    rpal.clear_mush_cache()
+    for k, (exc, msg, call) in enumerate(cases):
+        out = tmp_path / f'run{k}'
+        with pytest.raises(exc, match=msg):
+            call({'output': str(out)})
+        assert ReadStatus(out) == 21, msg  # interior model error, not generic (20)
+        with pytest.raises(exc, match=msg):
+            call(None)
+    # offline calls leave no status file behind
+    assert ReadStatus(tmp_path) == STATUS_MISSING
+    # a failed load leaves nothing in the process cache, so a later call retries
+    assert rpal._MUSH_CACHE == {}
+
+
+def _tables_with_moduli():
+    """Installed PALEOS tables if they carry the moduli columns, else None."""
+    try:
+        paths = rpal.table_paths()
+    except (KeyError, OSError):  # dataset not declared in this fwl-io, or no FWL_DATA
+        return None
+    for path in paths.values():
+        if not path.is_file():
+            return None
+        with open(path) as fh:
+            row = next((ln for ln in fh if ln.strip() and not ln.startswith('#')), '')
+        if len(row.split()) != len(rpal.COLUMNS):
+            return None
+    return paths
+
+
+_INSTALLED = _tables_with_moduli()
+
+
+@pytest.mark.slow
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.skipif(
+    _INSTALLED is None,
+    reason='installed PALEOS MgSiO3 tables have no elastic moduli columns',
+)
+def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path):
+    """Cross-check with the PALEOS Python API at 50 GPa and 2000 K.
+
+    Reference values from ``paleos.mgsio3_eos`` (Wolf15 bridgmanite, Wolf18 melt):
+    brg rho 4608.59 kg/m3, K_S 417.58 GPa, mu 217.37 GPa; melt rho 4374.14 kg/m3,
+    K_S 271.81 GPa, mu 65.48 GPa. Tolerance 2e-3: bilinear interpolation on the
+    150 points-per-decade grid.
+    """
+    rpal.clear_mush_cache()
+    em = rpal.load_mush(_INSTALLED['solid'], _INSTALLED['liquid'], tmp_path).endmembers(
+        50e9, 2000.0
+    )
+    ref = {
+        'rho_sol': 4608.59,
+        'kappa_sol': 417.58e9,
+        'mu_sol': 217.37e9,
+        'rho_liq': 4374.14,
+        'kappa_liq': 271.81e9,
+        'mu_liq': 65.48e9,
+    }
+    for key, val in ref.items():
+        assert float(em[key]) == pytest.approx(val, rel=2e-3), key
+    # the phases are not swapped: solid and melt shear moduli differ by a factor 3
+    assert float(em['mu_sol']) > 3.0 * float(em['mu_liq'])
+    rpal.clear_mush_cache()
