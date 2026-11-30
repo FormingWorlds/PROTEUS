@@ -1113,7 +1113,8 @@ def test_J_treats_the_documented_error_codes_as_failures(monkeypatch, tmp_path):
     # not excluded by a range that also catches 13.
     assert _score(13) == pytest.approx(10.0, rel=1e-9)
     assert _score(18) == pytest.approx(10.0, rel=1e-9)
-    # A run that never updated its status past 'Running' died mid-flight.
+    # A run that never updated its status past 'Started' or 'Running' died mid-flight.
+    assert _score(0) == pytest.approx(objective_mod.BAD_OBJ_VALUE)
     assert _score(1) == pytest.approx(objective_mod.BAD_OBJ_VALUE)
     # An unreadable status file is treated as a failure, because the run's own
     # account of itself is missing and its output cannot be trusted.
