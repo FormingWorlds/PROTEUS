@@ -83,6 +83,13 @@ class Atmos_t:
         # record means this run's own rows carry rejected levels too.
         self.solves_seen: int = 0
 
+        # F_atm, F_olr, F_sct and albedo of the last converged, physical solve of
+        # this run; a non-physical column takes its fluxes from here. Transient.
+        self.fluxes_converged: dict[str, float] = {}
+
+        # Consecutive solves whose column could not set the energy balance.
+        self.nonphysical_iters: int = 0
+
 
 def ncdf_flag_to_bool(var) -> bool | None:
     """Convert NetCDF flag (y/n) to Python bool (true/false)"""

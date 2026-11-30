@@ -166,6 +166,23 @@ def test_check_radeqm_prevent_warming_triggers(monkeypatch, patch_statusfile):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('prevent_warming', [False, True])
+def test_check_radeqm_skips_a_row_without_a_converged_solve(patch_statusfile, prevent_warming):
+    """A row whose fluxes no converged solve produced cannot end the run as
+    balanced or as no longer cooling; the same row with +1 does."""
+    cfg = _cfg()
+    cfg.planet.prevent_warming = prevent_warming
+    h = _handler(cfg)
+    h.hf_row.update({'F_atm': 1.0 if not prevent_warming else 0.0, 'F_tidal': 1.0})
+    h.hf_row['atm_converged'] = -1.0
+    assert terminate._check_radeqm(h) is False
+    assert patch_statusfile == []
+    h.hf_row['atm_converged'] = 1.0
+    assert terminate._check_radeqm(h) is True
+    assert patch_statusfile[-1][1] == 14
+
+
+@pytest.mark.unit
 def test_check_escape_triggers_when_pressure_low(patch_statusfile):
     """Escape: surface pressure below stop threshold exits with status 15."""
     cfg = _cfg()

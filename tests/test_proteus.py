@@ -2067,6 +2067,21 @@ def test_check_atmosphere_deadlock_resets_when_interior_state_moved(tmp_path):
     assert p.agni_deadlock_count != 1  # guard: reset happened
 
 
+def test_check_atmosphere_deadlock_resets_on_a_carried_flux_with_a_moving_interior(tmp_path):
+    """A column that cannot set the energy balance takes the F_atm of the last
+    converged solve, so 2 rows hold the same F_atm. With the interior still
+    moving, that is not a deadlock: the counter resets, it does not count up."""
+    p = _make_deadlock_proteus(
+        tmp_path,
+        converged=False,
+        hf_all=pd.DataFrame([{'F_atm': 243.93, 'T_magma': 4086.71, 'Phi_global': 0.98}]),
+        hf_row={'F_atm': 243.93, 'T_magma': 4086.47, 'Phi_global': 0.98},
+    )
+    p.agni_deadlock_count = 2
+    p._check_atmosphere_deadlock()
+    assert p.agni_deadlock_count == 0
+
+
 def test_check_atmosphere_deadlock_increments_when_interior_frozen(tmp_path, caplog):
     """When AGNI fails AND (T_magma, Phi_global, F_atm) all match the
     previous row to bit-exactness (T, Phi) or 1e-6 relative (F), the

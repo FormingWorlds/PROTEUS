@@ -519,6 +519,10 @@ def test_determine_condensates_empty_list():
     assert second == condensates
 
 
+# AGNI's fill value for a non-finite SOCRATES flux, as `run_agni` reads it.
+_FAKE_AGNI_ENERGY = SimpleNamespace(radtrans=SimpleNamespace(FILL_FINITE_FLUX=1.0))
+
+
 class _FakeAtmosphere:
     """Stand-in struct used by the `init_agni_atmos` dispatch tests.
 
@@ -550,6 +554,9 @@ class _FakeAtmosphere:
         self.flux_u_lw = [300.0]
         self.flux_u_sw = [10.0]
         self.flux_tot = [100.0, 200.0]
+        # Upward band fluxes per level (top first), none at the fill value
+        self.band_u_lw = [[150.0, 150.0], [160.0, 160.0]]
+        self.band_u_sw = [[5.0, 5.0], [6.0, 6.0]]
         # AGNI 1.10.2 additive
         self.tau_band = [[0.0], [0.5]]
         self.diagnostic_Ra = [1.0]
@@ -2295,6 +2302,7 @@ def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(
             atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
             save=SimpleNamespace(write_ncdf=lambda a, p: None),
             plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
             solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
@@ -2347,6 +2355,7 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
                 stratosphere_b=lambda a, v: None,
             ),
             energy=SimpleNamespace(
+                radtrans=_FAKE_AGNI_ENERGY.radtrans,
                 calc_fluxes_b=lambda a, **kw: None,
                 fill_Kzz_b=lambda a: None,
             ),
@@ -2406,6 +2415,7 @@ def test_run_agni_p_obs_none_determines_photosphere_from_tau(monkeypatch):
                 stratosphere_b=lambda a, v: None,
             ),
             energy=SimpleNamespace(
+                radtrans=_FAKE_AGNI_ENERGY.radtrans,
                 calc_fluxes_b=lambda a, **kw: None,
                 fill_Kzz_b=lambda a: None,
             ),
@@ -2454,6 +2464,7 @@ def test_run_agni_ocean_output_keys_populated(monkeypatch):
                 stratosphere_b=lambda a, v: None,
             ),
             energy=SimpleNamespace(
+                radtrans=_FAKE_AGNI_ENERGY.radtrans,
                 calc_fluxes_b=lambda a, **kw: None,
                 fill_Kzz_b=lambda a: None,
             ),
@@ -2517,6 +2528,7 @@ def test_run_agni_opaque_gobs_inverse_square_of_robs(monkeypatch):
                 stratosphere_b=lambda a, v: None,
             ),
             energy=SimpleNamespace(
+                radtrans=_FAKE_AGNI_ENERGY.radtrans,
                 calc_fluxes_b=lambda a, **kw: None,
                 fill_Kzz_b=lambda a: None,
             ),
@@ -2575,6 +2587,7 @@ def test_run_agni_xuv_level_temperature_and_gravity_from_profiles(monkeypatch):
                 stratosphere_b=lambda a, v: None,
             ),
             energy=SimpleNamespace(
+                radtrans=_FAKE_AGNI_ENERGY.radtrans,
                 calc_fluxes_b=lambda a, **kw: None,
                 fill_Kzz_b=lambda a: None,
             ),
@@ -2608,6 +2621,7 @@ def _make_run_agni_jl():
                 stratosphere_b=lambda a, v: None,
             ),
             energy=SimpleNamespace(
+                radtrans=_FAKE_AGNI_ENERGY.radtrans,
                 calc_fluxes_b=lambda a, **kw: None,
                 fill_Kzz_b=lambda a: None,
             ),
@@ -4130,6 +4144,7 @@ def test_run_agni_solves_with_the_surface_state_of_the_iteration(
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(
             atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
             save=SimpleNamespace(write_ncdf=lambda a, p: None),
             plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
             solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: captured.update(kw)),

@@ -590,7 +590,13 @@ def next_step(
                     dt_sfinc,
                 )
 
-            if speed_up:
+            # A row whose fluxes no converged solve produced cannot show that the
+            # flux settled, so the step is held rather than grown on it.
+            rejected = float(hf_all.iloc[-1].get('atm_converged', 1.0)) == -1.0
+            if speed_up and rejected:
+                dtswitch = dtprev
+                log.info('Time-stepping intent: hold (atmosphere solve not converged)')
+            elif speed_up:
                 dtswitch = dtprev * sfinc_effective
                 log.info('Time-stepping intent: speed up')
             else:
