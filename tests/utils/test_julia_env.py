@@ -535,14 +535,51 @@ def test_the_search_finds_only_the_exit_function_of_juliacall(monkeypatch):
     assert je._juliacall_exit_functions() == [at_jl_exit]
 
 
-def test_the_run_of_the_julia_atexit_hooks_calls_base_atexit_and_flushes(monkeypatch):
-    """The replacement exit runs Base._atexit with exit code 0 and flushes Julia's output."""
-    main = MagicMock()
-    monkeypatch.setitem(sys.modules, 'juliacall', MagicMock(Main=main))
-    je._run_julia_atexit_hooks()
-    code = main.seval.call_args.args[0]
-    assert 'Base._atexit(Int32(0))' in code
-    assert 'flush(stdout)' in code and 'flush(stderr)' in code
+def test_a_reload_keeps_the_replacement_without_a_warning(monkeypatch, recwarn):
+    """A reload of the module resets its state; the call after it finds no exit function of
+    juliacall, since the first call removed it, and still reads as replaced, without a
+    warning and with the note of the replacement."""
+    done, *_ = _exit_swap(monkeypatch, 3, [MagicMock()])
+    note = je.JULIA_EXIT_NOTE
+    monkeypatch.setattr(je, '_exit_replaced', False)
+    monkeypatch.setattr(je, 'JULIA_EXIT_NOTE', '')
+    monkeypatch.setattr(je, '_juliacall_exit_functions', MagicMock(return_value=[]))
+    with patch.object(je.atexit, 'register') as register:
+        again = je.exit_with_julia_atexit_hooks_only()
+    assert done is True and again is True
+    register.assert_not_called()
+    assert je.JULIA_EXIT_NOTE == note
+    assert not [w for w in recwarn if w.category is RuntimeWarning]
+
+
+@pytest.mark.parametrize('step', ['thread_count', 'search'])
+def test_a_failing_julia_query_keeps_juliacall_and_warns(monkeypatch, step):
+    """When the thread query or the search raises, import of proteus goes on: juliacall's
+    exit stays, a warning names the error, and the note gives no thread count."""
+    monkeypatch.setitem(sys.modules, 'juliacall', MagicMock())
+    monkeypatch.setattr(je, 'JULIA_EXIT_NOTE', '')
+    monkeypatch.setattr(je, '_exit_replaced', False)
+    monkeypatch.setattr(je, '_julia_thread_count', MagicMock(return_value=3))
+    monkeypatch.setattr(je, '_juliacall_exit_functions', MagicMock(return_value=[MagicMock()]))
+    failing = MagicMock(side_effect=RuntimeError('julia says no'))
+    monkeypatch.setattr(
+        je,
+        {'thread_count': '_julia_thread_count', 'search': '_juliacall_exit_functions'}[step],
+        failing,
+    )
+    with (
+        pytest.warns(RuntimeWarning, match='julia says no'),
+        patch.object(je.atexit, 'unregister') as unregister,
+        patch.object(je.atexit, 'register') as register,
+    ):
+        done = je.exit_with_julia_atexit_hooks_only()
+    assert done is False
+    unregister.assert_not_called()
+    register.assert_not_called()
+    assert (
+        je.JULIA_EXIT_NOTE
+        == 'Julia exit        juliacall jl_atexit_hook (Julia threads: unknown)'
+    )
 
 
 @pytest.mark.parametrize('stop', [None, signal.SIGTERM, signal.SIGINT])

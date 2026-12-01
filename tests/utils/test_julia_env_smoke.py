@@ -278,3 +278,33 @@ def test_a_stopped_worker_fails_its_own_job_and_the_next_gets_a_new_worker(
     assert first == (_CRASHED, 128 + signal.SIGTERM)
     assert second is None
     assert (tmp_path / 'b.toml').read_text() == 'ran\n'
+
+
+_ATEXIT_RUN = """
+import os
+from juliacall import Main
+from proteus.utils.julia_env import _run_julia_atexit_hooks
+
+Main.seval('Base.atexit(() -> write(ENV["HOOK"], "ran"))')
+Main.seval('print(stdout, "julia-out"); print(stderr, "julia-err")')
+_run_julia_atexit_hooks()
+print('hook', os.path.exists(os.environ['HOOK']), flush=True)
+os._exit(0)
+"""
+
+
+def test_the_run_of_the_julia_atexit_hooks_runs_them_and_flushes(tmp_path):
+    """A direct call runs a Julia atexit hook and flushes Julia's stdout and stderr: the
+    child then leaves with os._exit, which runs no further exit step."""
+    env = _env('PYTHON_JULIACALL_THREADS') | {'HOOK': str(tmp_path / 'hook')}
+    res = subprocess.run(
+        [sys.executable, '-c', _ATEXIT_RUN],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=100,
+    )
+    assert res.returncode == 0, res.stderr[-2000:]
+    assert (tmp_path / 'hook').read_text() == 'ran'
+    assert res.stdout.index('julia-out') < res.stdout.index('hook True')
+    assert 'julia-err' in res.stderr
