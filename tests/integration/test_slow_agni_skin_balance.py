@@ -118,6 +118,8 @@ def _solve(tmpdir):
         'n': int(atmos.nlev_c) + 1,
         'atol': float(cfg.atmos_clim.agni.solution_atol),
         'transparent': bool(atmos.transparent),
+        'bound': np.array(atmos.layer_isbound, copy=True),
+        'gl': np.array(atmos.gl, copy=True),
     }
     return output, state
 
@@ -143,6 +145,9 @@ def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(vali
     assert output['agni_converged'] is True
     assert not state['transparent']
     assert state['n'] == 51
+    # A column the planet holds: every layer bound, gravity near its surface value.
+    assert np.all(state['bound'])
+    assert np.allclose(state['gl'], STATE['gravity'], rtol=0.1)
     assert output['F_atm'] == pytest.approx(state['flux'][0], rel=1e-12)
     # Skin flux of a 2 W m-1 K-1, 1 cm skin over a 4168 K magma: positive, order 1e5 W m-2.
     assert 1e4 < state['F_t'] < 1e6
