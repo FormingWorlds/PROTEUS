@@ -156,7 +156,8 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
   `params.dt.rtol`), the step shrinks by `scale_decr`; if changes are small,
   the step grows by `scale_incr`. A lookback window (`params.dt.window`)
   smooths the adaptation. After a row that takes its fluxes from the last converged
-  atmosphere solve, the step does not grow beyond the time-step floor; see
+  atmosphere solve, the step does not grow: where the controller would grow it, it
+  keeps the previous step size; see
   [Fluxes from a column that cannot set the energy balance](#fluxes-from-a-column-that-cannot-set-the-energy-balance).
 
 - **`proportional`**: The timestep is proportional to the current simulation
@@ -291,7 +292,7 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
-| Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve with a usable column (status 22) |
+| Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
 
 ## Mass conservation
 
@@ -367,16 +368,12 @@ things, so the frozen-interior detector still fires at three iterations when
 neither side is moving, and the longer count only ends a run whose atmosphere
 never comes back on its own.
 
-Four helpfile columns record the outcome, so a carried row is identifiable from the
-output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
-`atm_fluxes_carried` (see [Output format](../Reference/output.md#planet-energy-fluxes)).
-A resume reads back the 2 counts, so each job of a chain keeps them.
-
 ## Fluxes from a column that cannot set the energy balance
 
 What does the run do when the atmosphere returns fluxes that are not usable?
 The row then takes the fluxes of the last converged solve, and the run stops at the
-third such column since that solve.
+third such column since that solve. Here a converged solve is one whose column is also
+usable.
 
 AGNI returns a column: the atmosphere from the surface to the top, with its fluxes.
 It computes them with SOCRATES, a radiative transfer code, band by band across the
@@ -384,7 +381,11 @@ spectrum. Where SOCRATES returns a non-finite flux in a band, AGNI stores 1 W m$
 there (the fill value). For example, for pure steam at 270 bar and the Proudspire
 file with 64 bands, every band fails: the outgoing longwave flux $F_\mathrm{olr}$ is
 64 W m$^{-2}$, and the net upward flux $F_\mathrm{atm}$ is $-130$ W m$^{-2}$. This
-negative value tells the interior that the planet gains heat.
+negative value tells the interior that the planet gains heat, unless
+`planet.prevent_warming` limits it to a small positive value. PROTEUS checks the column
+before that limit.
+
+### Which columns are unusable
 
 PROTEUS checks each AGNI column, converged or not; columns from JANUS and the dummy
 module are not checked. A column cannot set the energy balance, and we call it an
@@ -395,6 +396,8 @@ unusable column, where:
 - $T_\mathrm{surf}$ or $F_\mathrm{olr}$ is not positive;
 - a band at the top holds the fill value, which PROTEUS reads from AGNI.
 
+### What an unusable row takes
+
 For an unusable column:
 
 - $F_\mathrm{atm}$, $F_\mathrm{olr}$, $F_\mathrm{sct}$ and the Bond albedo come from
@@ -402,32 +405,50 @@ For an unusable column:
   `atm_converged` = +1 whose $T_\mathrm{surf}$ and $F_\mathrm{olr}$ are positive;
 - under a conductive skin, $T_\mathrm{surf}$ keeps the difference
   $T_\mathrm{magma} - T_\mathrm{surf}$ of the last converged skin solve at this
-  step's magma temperature $T_\mathrm{magma}$; otherwise, or where no skin solve is
-  recorded or that temperature would not be positive, it stays the input;
-- the row has `atm_converged` = -1, so the levels of the previous section are held too;
+  step's magma temperature $T_\mathrm{magma}$, with its sign: after a solve with a
+  negative $F_\mathrm{atm}$, the surface stays above $T_\mathrm{magma}$. Otherwise, or
+  where no skin solve is recorded or that temperature would not be positive, it stays
+  the input;
+- the row has `atm_converged` = -1, so the levels are held too (see
+  [Levels from a rejected atmosphere solve](#levels-from-a-rejected-atmosphere-solve));
 - the run stops with [status 22](../Reference/output.md#status-codes) at the third
-  unusable column since the last converged solve with a usable column
-  (`ATMOS_NONPHYSICAL_MAX` in
+  unusable column since the last converged solve (`ATMOS_NONPHYSICAL_MAX` in
   `atmos_clim/wrapper.py`), and at once when no converged solve exists.
 
-A rejected column with finite, positive fluxes keeps its own fluxes. On a row that
-takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1), the adaptive
-time step does not grow beyond the time-step floor (`params.dt.minimum` plus
-`params.dt.minimum_rel` times the model time), but it can still shrink. On such a row,
-the energy-balance stop (`params.stop.radeqm`) does not end the run; a rejected row
-with its own fluxes is checked like a converged one.
+A rejected column that passes the check keeps its own fluxes. This includes a column
+with a negative $F_\mathrm{atm}$.
 
-The record of the last converged solve has no age limit. After a long run of rejected
-solves with their own fluxes, an unusable column takes the fluxes of a converged solve
-from many rows back, although the planet has changed since then. Nothing clears the
-record at a giant impact either, so the first unusable column after an impact can take
-the fluxes of a solve from before it.
+Four helpfile columns record the outcome, so a carried row is identifiable from the
+output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
+`atm_fluxes_carried` (see [Output format](../Reference/output.md#planet-energy-fluxes)).
+A resume reads back the 2 counts, so each job of a chain keeps them.
 
-The carried surface keeps the skin balance $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$
-with the carried flux only while the skin thickness $d$ and conductivity $k$ stay those
-of the recorded solve and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$. A
-saturation skin whose thickness changes, or a live lid, puts the carried row off that
-balance; the run keeps the offset so that the surface stays continuous.
+### Time step and energy-balance stop on a carried row
+
+On a row that takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1),
+the adaptive time step does not grow. Where the controller would grow it, the next step
+keeps the size of the previous step, or the time-step floor (`params.dt.minimum` plus
+`params.dt.minimum_rel` times the model time) if that is larger. The step can still
+shrink. On such a row, the energy-balance stop (`params.stop.radeqm`) does not end the
+run. A rejected row with its own fluxes is checked like a converged one.
+
+### Limits
+
+- The record of the last converged solve has no age limit. After a long run of rejected
+  solves with their own fluxes, an unusable column takes the fluxes of a converged solve
+  from many rows back, although the planet has changed since then.
+- Nothing clears the record at a giant impact. The first unusable column after an impact
+  can take the fluxes of a solve from before it.
+- The carried surface keeps the skin balance
+  $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$ with the carried flux only
+  while the skin thickness $d$ and the conductivity $k$ stay those of the recorded solve
+  and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$. A saturation skin whose
+  thickness changes, or a live lid, puts the carried row off that balance. The run keeps
+  the offset, so the surface stays continuous.
+- After a resume, the record comes from the committed rows. A row written before the band
+  check existed can hold a column at the fill value with `atm_converged` = +1. Its
+  $F_\mathrm{olr}$ (the band count) is positive, so the resume cannot reject it, and the
+  row is used.
 
 **Where this is checked.** [Column that cannot set the energy balance](../Validation/atmos_clim/wrapper.md).
 

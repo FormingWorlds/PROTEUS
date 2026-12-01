@@ -198,8 +198,8 @@ def flux_source(nonphysical: str) -> str:
     -------
     str
         'carry' for the record of the last converged solve, 'solve' for the
-        solve's own fluxes. A rejected column with finite, positive fluxes
-        keeps its own.
+        solve's own fluxes. A rejected column that passes the check keeps its own,
+        also with a negative F_atm.
     """
     return 'carry' if nonphysical else 'solve'
 
