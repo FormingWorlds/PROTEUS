@@ -72,9 +72,13 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     p.config.params.stop.iters.enabled = True
     p.config.params.stop.iters.maximum = 20
     p.init_directories()
+    # The AGNI data fetch holds the 64-band file, FWL_DATA need not: the run reads it from AGNI
     sf = Path(p.directories['agni']) / 'res' / 'spectral_files' / 'Proudspire' / '64'
     if not (sf / 'Proudspire.sf').is_file():
-        pytest.skip(f'AGNI data not fetched: {sf}')
+        pytest.fail(f'AGNI data not fetched: {sf}')
+    monkeypatch.setattr(
+        A, 'require_spfile_path', lambda dirs, config: str(sf / 'Proudspire.sf')
+    )
     # The default star reads a PHOENIX spectrum and the run starts offline, so fetch it here
     mors = p.config.star.mors
     if p.config.star.module == 'mors' and mors.spectrum_source == 'phoenix':
