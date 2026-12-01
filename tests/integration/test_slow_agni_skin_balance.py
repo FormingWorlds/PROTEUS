@@ -1,4 +1,4 @@
-"""Slow test: a hot, thick AGNI column at the default solver tolerance carries the skin flux.
+"""Slow test: a hot, thick AGNI column at the default solver tolerance keeps the skin flux.
 
 In radiative-convective equilibrium every level of the column carries the same net flux,
 which with a conductive skin is F_t = k (T_magma - T_surf) / d (Nicholls et al. 2025,
@@ -7,8 +7,12 @@ the 4-norm of its n = num_levels + 1 flux residuals is below atol + rtol c_max, 
 the largest |net flux| of the 4 deepest levels. Every level flux differs from F_t by a
 partial sum of those residuals, so by Hoelder's inequality
 |F_i - F_t| < n^(3/4) (atol + rtol c_max) at every level. The test asserts that bound with
-rtol fixed at 3e-2 on a cold start at 4168 K and 154 bar, where a solve at the earlier
-default 0.15 is accepted at F_atm = 3.0 F_t, outside the bound.
+rtol fixed at 3e-2, on the first-row solve of a state at 4168 K and 154 bar, and checks that
+PROTEUS hands AGNI the skin and the planet of the helpfile row. It checks the acceptance
+contract of the default and the flux mapping, not the accuracy of the solve.
+
+`_write_profile()` solves the state at rtol 3e-2 and 0.15 and writes the stored profile that
+the plot draws; call it with the repository root and tests/helpers on sys.path.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ from proteus.atmos_clim.agni import (
 from proteus.atmos_clim.common import get_spfile_path
 from proteus.atmos_clim.surface_skin import update_surface_skin
 from proteus.star.wrapper import write_spectrum
+from proteus.utils.constants import const_G
 from proteus.utils.coupler import ZeroHelpfileRow
 from proteus.utils.data import download_spectral_file
 from tests.integration.test_integration_agni_transparent_limit import _stellar_spectrum
@@ -44,6 +49,9 @@ RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 # looser default fails the test instead of widening its bound.
 RTOL_BOUND = 3e-2
 
+# loops_total of the first row of a run: easy start, dx_max_ini, 200 Newton steps.
+FIRST_ROW = 0
+
 # Row at t = 462 yr of a minimal.toml run with Honeyside 48 (magma ocean, 154 bar).
 STATE = {
     'T_magma': 4168.3229,  # [K]
@@ -51,10 +59,13 @@ STATE = {
     'P_surf': 154.00202,  # [bar]
     'gravity': 7.7566170,  # [m s-2]
     'R_int': 7.1671060e6,  # [m]
+    'M_int': 5.9696044e24,  # [kg]
+    'M_planet': 5.9716770e24,  # [kg]
     'R_xuv': 7.9599448e6,  # [m]
     'p_xuv': 5.0e-5,  # [bar]
-    'M_planet': 5.9716770e24,  # [kg]
     'R_obs': 7.7274538e6,  # [m]
+    'axial_period': 3.1558147e7,  # [s]
+    'hill_radius': 1.4963428e9,  # [m]
 }
 VMR = {
     'H2O': 6.977804e-04,
@@ -67,16 +78,24 @@ VMR = {
 PROFILE = PROTEUS_ROOT / 'tests' / 'data' / 'agni_skin_balance' / 'profile_honeyside48.json'
 
 
-def _solve(tmpdir):
-    """Solve the column from the default isothermal guess; return the output and arrays.
+def _solve(out_dir, rtol=None):
+    """Solve the column as the first row of a run; return the output and arrays.
+
+    Parameters
+    ----------
+        out_dir : Path
+            Directory that receives the run output tree.
+        rtol : float or None
+            solution_rtol for the solve; None keeps the default.
 
     Returns
     ----------
         output : dict
             Output of `run_agni`.
         state : dict
-            Level pressures `p` [Pa], net fluxes `flux` [W m-2], skin flux `F_t` [W m-2],
-            residual count `n`, atol and the transparent flag.
+            Level pressures `p` [Pa], net fluxes `flux` [W m-2], cell-edge gravity `gl`
+            [m s-2] and radius `rl` [m], bound flags `bound`, skin flux of AGNI `F_t` and of the helpfile row
+            `F_t_row` [W m-2], residual count `n`, `atol` [W m-2] and the transparent flag.
     """
     runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
     cfg = runner.config
@@ -85,9 +104,11 @@ def _solve(tmpdir):
     cfg.atmos_clim.rayleigh = True
     cfg.atmos_clim.spectral_group = 'Honeyside'
     cfg.atmos_clim.spectral_bands = '48'
+    if rtol is not None:
+        cfg.atmos_clim.agni.solution_rtol = rtol
     cfg.interior_energetics.module = 'dummy'
     cfg.interior_struct.module = 'dummy'
-    cfg.params.out.path = str(Path(tmpdir) / 'output')
+    cfg.params.out.path = str(Path(out_dir) / 'output')
     cfg.params.out.plot_mod = 0
     cfg.params.out.write_mod = 0
     runner.init_directories()
@@ -101,33 +122,34 @@ def _solve(tmpdir):
 
     hf_row = ZeroHelpfileRow()
     hf_row.update(STATE)
-    total = STATE['P_surf']
     for gas, vmr in VMR.items():
         hf_row[f'{gas}_vmr'] = vmr
-        hf_row[f'{gas}_bar'] = vmr * total
+        hf_row[f'{gas}_bar'] = vmr * STATE['P_surf']
     update_surface_skin(cfg, hf_row)
 
     activate_julia(dirs, 0)
     atmos = init_agni_atmos(dirs, cfg, hf_row)
     atmos = update_agni_atmos(atmos, hf_row, dirs, cfg)
-    atmos, output = run_agni(atmos, 10, dirs, cfg, hf_row, write_data=False)
+    atmos, output = run_agni(atmos, FIRST_ROW, dirs, cfg, hf_row, write_data=False)
+    k, d = hf_row['boundary_layer_conductivity'], hf_row['boundary_layer_thickness']
     state = {
         'p': np.array(atmos.pl, copy=True),
         'flux': np.array(atmos.flux_tot, copy=True),
+        'gl': np.array(atmos.gl, copy=True),
+        'rl': np.array(atmos.rl, copy=True),
+        'bound': np.array(atmos.layer_isbound, copy=True),
         'F_t': float((atmos.tmp_magma - atmos.tmp_surf) * atmos.skin_k / atmos.skin_d),
+        'F_t_row': k / d * (hf_row['T_magma'] - output['T_surf']),
         'n': int(atmos.nlev_c) + 1,
         'atol': float(cfg.atmos_clim.agni.solution_atol),
         'transparent': bool(atmos.transparent),
-        'bound': np.array(atmos.layer_isbound, copy=True),
-        'gl': np.array(atmos.gl, copy=True),
     }
     return output, state
 
 
-def _bound(state):
+def _bound(flux, n, atol):
     """Hoelder bound on |F_i - F_t| [W m-2] for a solve accepted at RTOL_BOUND."""
-    c_max = np.max(np.abs(state['flux'][-4:]))
-    return state['n'] ** 0.75 * (state['atol'] + RTOL_BOUND * c_max)
+    return n**0.75 * (atol + RTOL_BOUND * np.max(np.abs(flux[-4:])))
 
 
 @pytest.mark.reference_pinned
@@ -136,55 +158,64 @@ def _bound(state):
     not RUN_NIGHTLY, reason='AGNI test requires Julia/AGNI binaries (nightly only)'
 )
 def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(validation_plot):
-    """Nicholls et al. 2025 Eq. 11 and 18: every level of an accepted column carries F_t to
-    within n^(3/4) (atol + 3e-2 c_max); at 4168 K and 154 bar this bound is about 0.57 F_t,
-    and a solve accepted at rtol 0.15 (F_atm = 3.0 F_t) lies outside it."""
-    with tempfile.TemporaryDirectory() as tmpdir:
-        output, state = _solve(tmpdir)
+    """Nicholls et al. 2025 Eq. 11 and 18: every level of a column accepted at the default
+    tolerance carries F_t to within n^(3/4) (atol + 3e-2 c_max), on a bound column whose skin
+    and magma come from the helpfile row; the stored profile at rtol 0.15 lies outside it."""
+    # A short temporary folder: the SOCRATES tools read file names of at most 132 bytes.
+    with tempfile.TemporaryDirectory() as tmp:
+        output, state = _solve(tmp)
 
     assert output['agni_converged'] is True
     assert not state['transparent']
     assert state['n'] == 51
-    # A column the planet holds: every layer bound, gravity near its surface value.
+    # A column the planet holds: every layer bound, gravity G M_int / r^2 at every level.
     assert np.all(state['bound'])
-    assert np.allclose(state['gl'], STATE['gravity'], rtol=0.1)
+    assert np.allclose(state['gl'], const_G * STATE['M_int'] / state['rl'] ** 2, rtol=1e-2)
     assert output['F_atm'] == pytest.approx(state['flux'][0], rel=1e-12)
-    # Skin flux of a 2 W m-1 K-1, 1 cm skin over a 4168 K magma: positive, order 1e5 W m-2.
+    # PROTEUS hands AGNI the skin and magma of the row: k = 2 W m-1 K-1, d = 1 cm at 4168 K.
+    assert state['F_t'] == pytest.approx(state['F_t_row'], rel=1e-9)
     assert 1e4 < state['F_t'] < 1e6
-    bound = _bound(state)
-    assert bound < 0.6 * state['F_t']
+    bound = _bound(state['flux'], state['n'], state['atol'])
+    # The 4 deepest levels hold c_max below 1.093 F_t + 1.6 W m-2, so the bound is below 0.63 F_t.
+    assert bound < 0.63 * state['F_t']
     excess = np.abs(state['flux'] - state['F_t'])
     assert np.all(excess < bound), (np.max(excess) / state['F_t'], bound / state['F_t'])
 
-    factory = _figure()
-    _assert_legend_clear(factory())
-    validation_plot(factory, 'atmos_clim_agni_skin_balance')
+    stored = json.loads(PROFILE.read_text())
+    assert np.max(np.abs(np.asarray(stored['flux_over_F_t']) - 1)) < stored['bound_over_F_t']
+    assert (
+        np.max(np.abs(np.asarray(stored['flux_over_F_t_rtol015']) - 1))
+        > stored['bound_over_F_t']
+    )
+
+    import matplotlib.pyplot as plt
+
+    fig = _figure()
+    _assert_legend_clear(fig)
+    plt.close(fig)
+    validation_plot(_figure, 'atmos_clim_agni_skin_balance')
 
 
 def _figure():
-    """Return a factory for the stored F_i / F_t profiles at rtol 3e-2 and 0.15 against pressure."""
+    """Stored F_i / F_t profiles at rtol 3e-2 and 0.15 against pressure, with the bound."""
+    import matplotlib.pyplot as plt
 
-    def figure():
-        import matplotlib.pyplot as plt
-
-        data = json.loads(PROFILE.read_text())
-        p_bar = np.asarray(data['p_Pa']) / 1e5
-        bound = data['bound_over_F_t']
-        fig, ax = plt.subplots(figsize=(6, 4.5))
-        ax.axvspan(1 - bound, 1 + bound, alpha=0.15, label='Bound at rtol 3e-2')
-        ax.axvline(1.0, ls=':', lw=1, color='0.5', label='$F_i = F_t$')
-        ax.plot(data['flux_over_F_t'], p_bar, label='rtol 3e-2 (default)')
-        ax.plot(data['flux_over_F_t_rtol015'], p_bar, '--', label='rtol 0.15')
-        ax.set_xlim(0.0, 3.2)
-        ax.set_yscale('log')
-        ax.invert_yaxis()
-        ax.set_xlabel('Flux ratio $F_i / F_t$')
-        ax.set_ylabel('Pressure [bar]')
-        ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.15), ncol=2)
-        fig.tight_layout()
-        return fig
-
-    return figure
+    data = json.loads(PROFILE.read_text())
+    p_bar = np.asarray(data['p_Pa']) / 1e5
+    bound = data['bound_over_F_t']
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    ax.axvspan(1 - bound, 1 + bound, alpha=0.15, label='Bound at rtol 3e-2')
+    ax.axvline(1.0, ls=':', lw=1, color='0.5', label='$F_i = F_t$')
+    ax.plot(data['flux_over_F_t'], p_bar, label='rtol 3e-2 (default)')
+    ax.plot(data['flux_over_F_t_rtol015'], p_bar, '--', label='rtol 0.15')
+    ax.set_xlim(0.0, 3.2)
+    ax.set_yscale('log')
+    ax.invert_yaxis()
+    ax.set_xlabel('Flux ratio $F_i / F_t$')
+    ax.set_ylabel('Pressure [bar]')
+    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.15), ncol=2)
+    fig.tight_layout()
+    return fig
 
 
 def _assert_legend_clear(fig):
@@ -193,5 +224,31 @@ def _assert_legend_clear(fig):
     ax = fig.axes[0]
     box = ax.get_legend().get_window_extent()
     for line in ax.get_lines():
-        xy = ax.transData.transform(line.get_xydata())
+        xy = line.get_transform().transform(line.get_xydata())
         assert not box.count_contains(xy), line.get_label()
+
+
+def _write_profile(path=PROFILE):
+    """Solve at rtol 3e-2 and 0.15 and write the stored profile as compact JSON."""
+    import platform
+
+    runs = {}
+    for rtol in (RTOL_BOUND, 0.15):
+        with tempfile.TemporaryDirectory() as tmp:
+            output, state = _solve(tmp, rtol)
+        assert output['agni_converged'] is True
+        runs[rtol] = state
+    ref = runs[RTOL_BOUND]
+    rec = {
+        'provenance': f'_write_profile of this test on {platform.system()} {platform.machine()}, '
+        'Honeyside 48, first-row solve at solution_rtol 3e-2 and 0.15',
+        'F_t_W_m2': round(ref['F_t'], 3),
+        'bound_over_F_t': round(_bound(ref['flux'], ref['n'], ref['atol']) / ref['F_t'], 6),
+        'p_Pa': [float(f'{x:.6g}') for x in ref['p']],
+        'flux_over_F_t': [round(float(x), 6) for x in ref['flux'] / ref['F_t']],
+        'flux_over_F_t_rtol015': [
+            round(float(x), 6) for x in runs[0.15]['flux'] / runs[0.15]['F_t']
+        ],
+    }
+    body = ',\n'.join(f'{json.dumps(k)}: {json.dumps(v)}' for k, v in rec.items())
+    Path(path).write_text('{\n' + body + '\n}\n')
