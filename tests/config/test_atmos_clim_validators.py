@@ -6,9 +6,12 @@ import logging
 from pathlib import Path
 from types import SimpleNamespace
 
+import attrs
 import pytest
-from hypothesis import example, given
-from hypothesis import strategies as st
+
+pytest.importorskip('hypothesis')
+from hypothesis import example, given  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 from proteus.config._atmos_clim import (
     surf_state_to_int,
@@ -540,10 +543,12 @@ def test_agni_solution_rtol_defaults_to_3e_2():
 @example(1.7976931348623157e308)
 @example(3e-2)
 def test_agni_solution_rtol_keeps_every_finite_positive_number(rtol):
-    """Every finite float above 0 is a valid relative tolerance and is kept unchanged."""
+    """Every finite float above 0 is a valid relative tolerance and is kept unchanged,
+    also when it replaces the default of an existing instance."""
     from proteus.config._atmos_clim import Agni
 
     assert Agni(solution_rtol=rtol).solution_rtol == rtol
+    assert attrs.evolve(Agni(), solution_rtol=rtol).solution_rtol == rtol
 
 
 @pytest.mark.unit
@@ -569,5 +574,6 @@ def test_agni_solution_rtol_refuses_a_value_that_is_not_a_finite_positive_number
     solve; both, and zero, negative, NaN and non-numbers, are refused."""
     from proteus.config._atmos_clim import Agni
 
-    with pytest.raises((ValueError, TypeError), match='solution_rtol'):
+    with pytest.raises(ValueError, match='solution_rtol') as err:
         Agni(solution_rtol=rtol)
+    assert repr(rtol) in str(err.value)
