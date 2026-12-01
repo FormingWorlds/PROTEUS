@@ -18,6 +18,8 @@ Functions tested:
 - Proteus._check_atmosphere_deadlock()
 - Proteus.start(): resumed main loop hands the atmosphere the interior T_magma
   (or the solvus boundary with global miscibility)
+- Proteus._run_stellar_step(): a resumed run keeps the update times and the
+  spectrum of the run it continues
 """
 
 from __future__ import annotations
@@ -718,13 +720,44 @@ def test_proteus_resume_checks_the_eos_tables_after_unpacking(tmp_path):
     p = _make_proteus_instance(tmp_path)
     (tmp_path / 'data').mkdir(exist_ok=True)
     order = []
-    p.extract_archives = MagicMock(side_effect=lambda: order.append('extract'))
+    p.extract_archives = MagicMock()
     p._require_paleos_tables = MagicMock(side_effect=lambda: order.append('require'))
 
-    _resume_with_patches(p, _make_hf_df())
+    with patch(
+        'proteus.proteus.archive.extract_latest',
+        side_effect=lambda d: order.append(('extract', d)),
+    ):
+        _resume_with_patches(p, _make_hf_df())
 
-    assert order == ['extract', 'require']
+    # The resume unpacks only the latest snapshots, never the whole archive.
+    assert order == [('extract', p.directories['output/data']), 'require']
+    p.extract_archives.assert_not_called()
     p._require_paleos_tables.assert_called_once_with()
+
+
+@pytest.mark.unit
+def test_extract_archives_unpacks_the_whole_archive_and_removes_it(tmp_path, caplog):
+    """extract_archives, which postprocessing calls, unpacks every archived file and
+    removes data.tar; on a run without data.tar it changes nothing and warns."""
+    import proteus.utils.archive as archive
+
+    p = _make_proteus_instance(tmp_path)
+    data = tmp_path / 'data'
+    data.mkdir(exist_ok=True)
+    (data / '100_int.nc').write_bytes(b'old snapshot')
+    (data / 'zalmoxis_output.dat').write_bytes(b'mesh')
+    archive.create(str(data))
+
+    p.extract_archives()
+
+    assert (data / '100_int.nc').read_bytes() == b'old snapshot'
+    assert (data / 'zalmoxis_output.dat').read_bytes() == b'mesh'
+    assert not (data / 'data.tar').exists()
+
+    with caplog.at_level('WARNING'):
+        p.extract_archives()
+    assert sorted(f.name for f in data.iterdir()) == ['100_int.nc', 'zalmoxis_output.dat']
+    assert any('does not exist' in r.message for r in caplog.records)
 
 
 @pytest.mark.unit
@@ -840,6 +873,37 @@ def test_a_missing_eos_table_anywhere_in_the_run_writes_status_20(
 _MODULE_CONFIG = 'proteus.utils.coupler.print_module_configuration'
 
 
+def _in_solver_callback(stop):
+    """The error a C solver raises when `stop` comes from its Python callback: CVODE of
+    scikits.odes (the Aragog solve) gives SystemError with `stop` as its context."""
+    exc = SystemError('the right-hand side routine failed')
+    exc.__context__ = stop
+    return exc
+
+
+@pytest.mark.unit
+def test_cvode_wraps_or_drops_a_stop_in_its_callback():
+    """The premise of the solver-callback cases below, with the real CVODE: a SystemExit
+    from the right-hand side comes back as SystemError with the stop as its context, or
+    CVODE drops it and reports a failed solve; it never passes through as SystemExit."""
+    cvode = pytest.importorskip('scikits_odes_sundials.cvode')
+    calls = []
+
+    def rhs(t, y, ydot):
+        calls.append(t)
+        if len(calls) == 5:  # inside the C time stepping; a first call can come from Python
+            raise SystemExit(143)
+        ydot[0] = -y[0]
+
+    try:
+        out = cvode.CVODE(rhs, old_api=False).solve(np.linspace(0.0, 1.0, 3), np.array([1.0]))
+    except SystemError as err:
+        assert isinstance(err.__context__, SystemExit)
+        assert err.__context__.code == 143
+    else:
+        assert out.flag < 0
+
+
 def _stop_with(exc, code_first, seen, dirs):
     """A start-up step that records the status it finds and raises `exc`, after writing
     its own stop code if given."""
@@ -864,6 +928,9 @@ def _stop_with(exc, code_first, seen, dirs):
         (_MODULE_CONFIG, FileNotFoundError(2, 'cwd is gone'), None, '20'),
         (_MODULE_CONFIG, KeyboardInterrupt(), None, '25'),
         (_MODULE_CONFIG, SystemExit(143), None, '25'),
+        (_MODULE_CONFIG, _in_solver_callback(SystemExit(143)), None, '25'),
+        (_MODULE_CONFIG, _in_solver_callback(KeyboardInterrupt()), None, '25'),
+        (_MODULE_CONFIG, _in_solver_callback(ValueError('bad state')), None, '20'),
         (_MODULE_CONFIG, RuntimeError('AGNI deadlock'), 22, '22'),
         ('proteus.proteus.setup_logger', OSError(28, 'disk full'), None, '20'),
     ],
@@ -871,6 +938,9 @@ def _stop_with(exc, code_first, seen, dirs):
         'startup-error',
         'ctrl-c',
         'system-exit',
+        'system-exit-in-solver-callback',
+        'ctrl-c-in-solver-callback',
+        'error-in-solver-callback',
         'own-stop-code-kept',
         'logger-setup-error',
     ],
@@ -880,8 +950,9 @@ def test_a_run_stopped_after_the_output_is_cleaned_records_why(
 ):
     """A fresh run that stops between cleaning its output folder and the main loop leaves
     a stop code, not a missing status file (#778, #744): 20 for an error, 25 for an interrupt
-    or a requested exit, and the code the raise site wrote itself when it wrote one. The
-    logger setup is the first step after the clean. While it initialises the run reads 0
+    or a requested exit (also when a solver callback wraps it in its own error), and the
+    code the raise site wrote itself when it wrote one. The logger setup is the first step
+    after the clean. While it initialises the run reads 0
     (Started), so a run killed there without a handler (SIGKILL, out of memory) does not read
     as a stale code or no file. The output folder is cleaned for real, so a status written
     before the clean would be gone."""
@@ -1519,7 +1590,49 @@ def test_resume_runs_the_resync_for_zalmoxis_and_aragog_only(
 
     # _resume_with_patches stops at init_star, so a recorded call came before it.
     assert resync.called is called
-    assert p.directories['_resume_struct_settle_loops'] > 0
+    # Without stored references the structure triggers start from the last row.
+    assert p.last_struct_time == pytest.approx(400.0, rel=0, abs=0)
+
+
+@pytest.mark.unit
+def test_resume_takes_the_structure_trigger_references_from_the_row(tmp_path):
+    """start(resume=True) sets the structure-update sentinels to the references the last row
+    stored (the update at 200 yr), not to the time, T_magma and Phi of that row (400 yr)."""
+    p = _make_proteus_instance(tmp_path)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    hf = _make_hf_df()
+    hf['Phi_global'] = [1.0, 0.9, 0.8, 0.7, 0.6]
+    hf['struct_ref_time'] = [0.0, 0.0, 200.0, 200.0, 200.0]
+    hf['struct_ref_T_magma'] = [3000.0, 3000.0, 2600.0, 2600.0, 2600.0]
+    hf['struct_ref_Phi'] = [1.0, 1.0, 0.8, 0.8, 0.8]
+    hf['struct_ref_w_H2O_liquid'] = [0.0, 0.0, 2.0e-3, 2.0e-3, 2.0e-3]
+    hf['struct_ref_w_H2_liquid'] = [0.0] * 5
+
+    _resume_with_patches(p, hf)
+
+    refs = (p.last_struct_time, p.last_struct_Tmagma, p.last_struct_Phi)
+    assert refs == pytest.approx((200.0, 2600.0, 0.8), rel=0, abs=0)
+    assert p.directories['_last_w_H2O_liquid'] == pytest.approx(2.0e-3, rel=0, abs=0)
+    # 0 means no dissolved H2 at the update: the trigger then has no baseline, as before.
+    assert '_last_w_H2_liquid' not in p.directories
+
+
+@pytest.mark.unit
+def test_resume_of_a_helpfile_without_trigger_references_starts_from_the_row(tmp_path):
+    """A helpfile written before the references were stored (columns read as 0) resumes with
+    the sentinels at its last row, as before."""
+    p = _make_proteus_instance(tmp_path)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    hf = _make_hf_df()
+    hf['Phi_global'] = [1.0, 0.9, 0.8, 0.7, 0.6]
+    hf['struct_ref_time'] = [0.0] * 5
+    hf['struct_ref_T_magma'] = [0.0] * 5
+
+    _resume_with_patches(p, hf)
+
+    refs = (p.last_struct_time, p.last_struct_Tmagma, p.last_struct_Phi)
+    assert refs == pytest.approx((400.0, 2200.0, 0.6), rel=0, abs=0)
+    assert '_last_w_H2O_liquid' not in p.directories
 
 
 class _StopAtRunningStatus(Exception):
@@ -3615,6 +3728,28 @@ def test_the_main_loop_runs_the_escape_step_every_iteration(tmp_path):
     escape.assert_called_with()
 
 
+def test_the_main_loop_tells_the_atmosphere_when_the_stellar_spectrum_changed(tmp_path):
+    """Each atmosphere call gets the result of the stellar step of its iteration, so
+    AGNI builds a new spectral file exactly when the spectrum changed."""
+    changed = []
+
+    def _stellar_step():
+        changed.append(len(changed) % 3 == 1)  # changes at the 2nd and 5th iteration
+        return changed[-1]
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
+    atmosphere = MagicMock()
+    with patch.object(type(p), '_run_stellar_step', side_effect=_stellar_step):
+        _run_main_loop_capturing_plots(
+            p, patch('proteus.atmos_clim.run_atmosphere', atmosphere), stop_at_loop=5
+        )
+
+    told = [c.args[6] for c in atmosphere.call_args_list]
+    assert len(changed) == p.loops['total'] >= 5
+    assert told == changed
+    assert told.count(True) == 2 and told[0] is False
+
+
 def test_the_main_loop_applies_due_impacts_before_the_escape_step(tmp_path):
     """Every iteration applies the impacts it reached before escape runs, so the
     escape step measures and debits the post-impact budgets."""
@@ -5601,3 +5736,334 @@ def test_main_loop_checks_chemistry_targets_only_on_steps_without_a_snapshot(tmp
     # is_snapshot reads the count before its increment, so steps 0, 2 and 4 write; the
     # check runs on steps 1, 3 and 5, by which time the count reads 2, 4 and 6
     assert calls == [2, 4, 6]
+
+
+def _set_crystallized(self):
+    self.crystallized = True
+
+
+def _called(dirs, config, hf_row, *args, **kwargs):
+    hf_row['outgas_called'] = 1.0
+
+
+def _seal_opens(dirs, config, hf_row, interior, sealed, **kwargs):
+    """Held for 2 steps, then open with an outgassing call, as run_lid_seal_step does."""
+    _seal_opens.n += 1
+    if _seal_opens.n > 2:
+        _called(dirs, config, hf_row)
+    return _seal_opens.n <= 2
+
+
+@pytest.mark.parametrize(
+    ('case', 'expected'),
+    [
+        ('outgassing', [1.0] * 6),
+        ('desiccated', [1.0, 1.0, 1.0, 1.0, 0.0, 0.0]),
+        ('crystallized', [1.0, 1.0, 1.0, 1.0, 0.0, 0.0]),
+        ('seal_held', [0.0] * 6),
+        ('seal_held_then_opens', [0.0, 0.0, 1.0, 1.0, 1.0, 1.0]),
+    ],
+)
+def test_the_main_loop_checks_the_fo2_warnings_after_each_appended_row(
+    tmp_path, case, expected
+):
+    """Every iteration, also one without a snapshot, passes the helpfile to the fO2 warnings, and
+    each step starts its row at no outgassing call, so only a step whose outgassing call runs
+    (run_outgassing sets the column) records one."""
+    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=3, dt_write_rel=1e9)
+    _seal_opens.n = 0
+    dry = patch('proteus.outgas.wrapper.check_desiccation', return_value=False)
+    extra = {
+        'outgassing': [dry],
+        'desiccated': [patch('proteus.outgas.wrapper.check_desiccation', return_value=True)],
+        'crystallized': [
+            dry,
+            patch.object(type(p), '_check_crystallization', _set_crystallized),
+        ],
+        'seal_held': [
+            dry,
+            patch('proteus.outgas.lid_seal.seal_enabled', return_value=True),
+            patch('proteus.outgas.lid_seal.run_lid_seal_step', return_value=True),
+        ],
+        'seal_held_then_opens': [
+            dry,
+            patch('proteus.outgas.lid_seal.seal_enabled', return_value=True),
+            patch('proteus.outgas.lid_seal.run_lid_seal_step', side_effect=_seal_opens),
+        ],
+    }[case]
+    rows = []  # per iteration: loop count, check got p.config and p.hf_all, outgas_called
+
+    def _record(config, hf_all):
+        ok = config is p.config and hf_all is p.hf_all
+        rows.append((p.loops['total'], ok, hf_all.iloc[-1].to_dict()['outgas_called']))
+
+    run = patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', side_effect=_called)
+    with patch('proteus.outgas.fo2_warnings.check_fo2_warnings', side_effect=_record):
+        _run_main_loop_capturing_plots(p, run, *extra, stop_at_loop=6)
+    assert p.loops['total'] == 6
+    assert [n for n, _, _ in rows] == list(range(1, p.loops['total'] + 1))
+    assert all(ok for _, ok, _ in rows)
+    assert [c for _, _, c in rows] == expected
+
+
+# ---------------------------------------------------------------------------
+# Stellar step: update intervals and the spectrum across a resume
+# ---------------------------------------------------------------------------
+
+_STEP_YR = 100.0
+_AGE_INI_YR = 1.0e8
+
+
+def _at_toa(fl, distance):
+    """Fluxes at 1 AU scaled to the top of an atmosphere at `distance` [m]."""
+    from proteus.utils.constants import AU
+
+    return fl * (AU / distance) ** 2
+
+
+def _toy_spectrum(age, config, **kwargs):
+    """Spectrum at 1 AU whose shape and level depend on the star age [yr]."""
+    scale = 1.0 + (age - _AGE_INI_YR) / 100.0  # doubles over one 100 yr step
+    return np.array([100.0, 500.0, 2000.0]), np.array([3.0, 2.0, 1.0]) * scale + [
+        0,
+        0,
+        scale**2,
+    ]
+
+
+def _stellar_proteus(tmp_path, starspec, starinst):
+    """Proteus object with real update intervals for the stellar step [yr]."""
+    tmp_path.mkdir(exist_ok=True)
+    p = _make_proteus_instance(tmp_path)
+    p.config.params.dt.starspec = starspec
+    p.config.params.dt.starinst = starinst
+    p.interior_o = MagicMock(timestep_clamped=False)
+    p.loops = {'total': 0}
+    return p
+
+
+def _stellar_steps(p, rows, steps):
+    """Run the stellar step for `steps` rows after `rows`, as the main loop does.
+
+    Each row starts as a copy of the last, 100 yr later and on a slightly wider orbit,
+    so a spectrum taken at another row differs in age and in distance. Returns per step
+    whether the spectrum changed, the spectrum, how often the stellar quantities were
+    updated, and the keyword arguments of the stellar calls.
+    """
+    log = []
+    with (
+        patch('proteus.star.wrapper.get_new_spectrum', side_effect=_toy_spectrum) as spectrum,
+        patch('proteus.star.wrapper.update_stellar_quantities') as quantities,
+        patch('proteus.star.wrapper.write_spectrum') as write,
+    ):
+        for _ in range(steps):
+            p.hf_row = dict(rows[-1])
+            p.hf_row['Time'] += _STEP_YR
+            p.hf_row['age_star'] += _STEP_YR
+            p.hf_row['semimajorax'] *= 1.001
+            changed = p._run_stellar_step()
+            calls = quantities.call_args_list + spectrum.call_args_list
+            log.append(
+                (changed, p.star_fl.copy(), quantities.call_count, [c.kwargs for c in calls])
+            )
+            quantities.reset_mock()
+            spectrum.reset_mock()
+            rows.append(dict(p.hf_row))
+            p.loops['total'] += 1
+        assert write.call_count == sum(entry[0] for entry in log)
+    return log
+
+
+def _run_in_one_go(p, steps):
+    """The first loop of a run: the interior steps 1 yr, then the init stage resets Time
+    to 0, as in the golden run. Returns the rows and the per-step log of the later steps."""
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    p.hf_row = ZeroHelpfileRow()
+    p.hf_row.update(Time=1.0, age_star=_AGE_INI_YR + 1.0, semimajorax=1.0e11, eccentricity=0.0)
+    with (
+        patch('proteus.star.wrapper.get_new_spectrum', side_effect=_toy_spectrum),
+        patch('proteus.star.wrapper.update_stellar_quantities'),
+        patch('proteus.star.wrapper.write_spectrum'),
+    ):
+        assert p._run_stellar_step() is True
+    rows = [dict(p.hf_row, Time=0.0)]
+    p.loops['total'] = 1
+    return rows, _stellar_steps(p, rows, steps)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'starspec, starinst',
+    [
+        pytest.param(1.0e9, 1.0e9, id='no_update_after_the_start'),
+        pytest.param(250.0, 150.0, id='update_every_few_steps'),
+        pytest.param(50.0, 50.0, id='interval_shorter_than_a_step'),
+    ],
+)
+def test_a_resumed_run_updates_the_star_as_the_run_in_one_go(tmp_path, starspec, starinst):
+    """A run stopped after 5 rows and resumed has, at every later row, the spectrum and
+    the update rows of the same run made in one go; the spectrum of the resume row,
+    which a resume used to compute, differs from it unless that row updated it."""
+    rows, log_a = _run_in_one_go(_stellar_proteus(tmp_path / 'a', starspec, starinst), 9)
+
+    resumed = _stellar_proteus(tmp_path / 'b', starspec, starinst)
+    resumed.loops['total'] = 5
+    log_b = _stellar_steps(resumed, [dict(r) for r in rows[:5]], 5)
+
+    assert [entry[0] for entry in log_b] == [entry[0] for entry in log_a[4:]]
+    assert [entry[2] for entry in log_b] == [entry[2] for entry in log_a[4:]]
+    for (_, fl_a, _, _), (_, fl_b, _, _) in zip(log_a[4:], log_b):
+        np.testing.assert_array_equal(fl_b, fl_a)
+
+    resume_row = rows[5]
+    _, fl = _toy_spectrum(resume_row['age_star'], None)
+    at_resume_row = _at_toa(fl, resume_row['semimajorax'])
+    assert np.allclose(at_resume_row, log_b[0][1], rtol=1e-12) == log_b[0][0]
+
+
+@pytest.mark.unit
+def test_a_resume_restores_the_first_spectrum_when_none_followed(tmp_path):
+    """With no spectrum update after the first loop, a resume at t = 400 yr takes the
+    spectrum of that loop, at its age (1 yr) and distance, and writes no new file."""
+    rows, _ = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 1.0e9, 1.0e9), 3)
+    p = _stellar_proteus(tmp_path / 'b', 1.0e9, 1.0e9)
+    p.loops['total'] = 4
+
+    ((changed, fl, quantities, _),) = _stellar_steps(p, rows, 1)
+
+    assert (changed, quantities) == (False, 0)
+    assert p.hf_row['star_spec_time'] == pytest.approx(1.0, rel=1e-15)
+    _, fl_first = _toy_spectrum(_AGE_INI_YR + 1.0, None)
+    np.testing.assert_allclose(fl, _at_toa(fl_first, 1.0e11), rtol=1e-12)
+    # the age and the orbit of the row the spectrum time 1 yr matches (Time 100 yr)
+    # both give another spectrum
+    _, fl_row = _toy_spectrum(rows[1]['age_star'], None)
+    assert not np.allclose(fl, _at_toa(fl_row, 1.0e11), rtol=1e-6)
+    assert not np.allclose(fl, _at_toa(fl_first, rows[1]['semimajorax']), rtol=1e-6)
+
+
+@pytest.mark.unit
+def test_a_resume_from_a_helpfile_without_the_spectrum_columns_computes_a_new_spectrum(
+    tmp_path,
+):
+    """A helpfile written before the spectrum columns reads them as 0, so the resume
+    computes and writes the spectrum of its own row and updates the stellar quantities,
+    as resumes did before."""
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    row = ZeroHelpfileRow()
+    row.update(Time=300.0, age_star=_AGE_INI_YR + 300.0, semimajorax=1.0e11, eccentricity=0.0)
+    p = _stellar_proteus(tmp_path, starspec=1.0e9, starinst=150.0)
+    p.loops['total'] = 4
+
+    ((changed, fl, quantities, _),) = _stellar_steps(p, [row], 1)
+
+    assert (changed, quantities) == (True, 1)
+    assert p.hf_row['star_spec_time'] == pytest.approx(400.0, rel=1e-15)
+    assert p.hf_row['star_spec_dist'] == pytest.approx(1.001e11, rel=1e-12)
+    _, fl_now = _toy_spectrum(_AGE_INI_YR + 400.0, None)
+    np.testing.assert_allclose(fl, _at_toa(fl_now, 1.001e11), rtol=1e-12)
+
+
+@pytest.mark.unit
+def test_the_star_is_updated_once_more_than_an_interval_has_passed(tmp_path):
+    """With 200 yr intervals and 100 yr steps after the first update at 1 yr, the star
+    is updated at 300, 600 and 900 yr: a difference of exactly 200 yr (at 500 yr) is not
+    enough. Each update gets the star models of the run."""
+    p = _stellar_proteus(tmp_path, starspec=200.0, starinst=200.0)
+    p.star_struct, p.star_props, p.stellar_track = 'struct', 'props', 'track'
+    p.star_modern_wl, p.star_modern_fl = 'modern_wl', 'modern_fl'
+
+    rows, log = _run_in_one_go(p, 9)
+
+    updated = [row['Time'] for row, entry in zip(rows[1:], log) if entry[0]]
+    assert updated == [300.0, 600.0, 900.0]
+    assert [entry[2] for entry in log] == [int(entry[0]) for entry in log]
+    models = {
+        'star_struct_modern': 'struct',
+        'star_props_modern': 'props',
+        'stellar_track': 'track',
+        'modern_wl': 'modern_wl',
+        'modern_fl': 'modern_fl',
+    }
+    assert log[2][3] == [{'stellar_track': 'track'}, models]
+    assert (rows[-1]['star_spec_time'], rows[-1]['star_inst_time']) == (900.0, 900.0)
+
+
+@pytest.mark.unit
+def test_a_clamped_step_updates_the_stellar_quantities_but_not_the_spectrum(tmp_path):
+    """A step whose size the interior clamped updates the stellar quantities before
+    their interval has passed, and keeps the spectrum."""
+    rows, _ = _run_in_one_go(_stellar_proteus(tmp_path / 'a', 1.0e9, 1.0e9), 2)
+    p = _stellar_proteus(tmp_path / 'b', 1.0e9, 1.0e9)
+    p.loops['total'] = 3
+    p.interior_o.timestep_clamped = True
+
+    ((changed, fl, quantities, _),) = _stellar_steps(p, rows, 1)
+
+    assert (changed, quantities) == (False, 1)
+    assert p.hf_row['star_inst_time'] == pytest.approx(300.0, rel=1e-15)
+    assert p.hf_row['star_spec_time'] == pytest.approx(1.0, rel=1e-15)
+
+
+def _drop_a_stop_on_atmosphere_call(n, signum, out):
+    """Fake atmosphere step that, on call ``n``, runs the stop handler inside a weakref
+    callback, as matplotlib's finalizers do: Python prints its exception as ignored. The
+    handler has written status 25 to ``out`` before the run goes on; a later status write
+    (here 13, as a termination check makes) keeps it."""
+    import weakref
+
+    from proteus.utils import julia_env
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    handler = julia_env._HANDLERS
+    seen = []
+
+    class Freed:
+        pass
+
+    def run(*args, **kwargs):
+        seen.append(1)
+        if len(seen) == n:
+            obj = Freed()
+            ref = weakref.ref(obj, lambda _: handler[signum](signum, None))
+            del obj
+            seen[-1] = (ref() is None, julia_env.STOP_SIGNAL, ReadStatus(out))
+            UpdateStatusfile({'output': str(out)}, 13)
+
+    return run, seen
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('signame', ['SIGTERM', 'SIGINT'])
+@pytest.mark.parametrize('n, loops', [(0, 3), (1, 5), (2, 2)])
+def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
+    tmp_path, monkeypatch, signame, n, loops
+):
+    """A stop whose exception a finalizer drops is on disk as status 25 at once, and ends
+    the run with 128 + signal at the start of the next iteration, or after the final state
+    is written when it lands in the last one. Without a stop the run ends normally."""
+    import signal
+
+    from proteus.utils import julia_env
+    from proteus.utils.helper import ReadStatus
+
+    signum = getattr(signal, signame)
+    monkeypatch.setattr(julia_env, 'STOP_SIGNAL', None)
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.config.params.out.plot_mod = p.config.params.out.archive_mod = None
+    atmosphere, seen = _drop_a_stop_on_atmosphere_call(n, signum, tmp_path)
+    args = (p, _make_resume_checkpoint_df(), lambda *a, **k: None, atmosphere)
+    final = patch('proteus.interior_energetics.aragog.write_final_snapshot')
+    if n == 0:
+        with final as written:
+            _run_resumed_loop_until_stop(*args, terminate_after=loops)
+        assert len(seen) == loops and written.called
+        return
+    with final as written, pytest.raises(SystemExit) as stop:
+        _run_resumed_loop_until_stop(*args, terminate_after=loops)
+    assert written.called is (n == loops)
+    assert stop.value.code == 128 + signum
+    assert seen[:-1] == [1] * (n - 1) and seen[-1] == (True, signum, 25)
+    assert ReadStatus(tmp_path) == 25
