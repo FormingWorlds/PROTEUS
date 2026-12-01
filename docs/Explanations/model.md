@@ -89,6 +89,8 @@ With `surf_state = 'skin'`, a conductive skin of thickness `surface_d` and condu
 
 Instead, setting both to `'saturation'` derives the skin from the condensates formed at the surface, such as graphite. Each condensate is spread over the surface as a layer at its density, and the layers are stacked in series: $d = \sum_i d_i$ and $k = d / \sum_i (d_i / k_i)$, with a constant conductivity per condensate (`condensate_conductivity` in `proteus.utils.constants`). 
 
+In equilibrium every level of the AGNI column carries the skin flux. AGNI stops its Newton iteration when the 4-norm of the $N+1$ flux residuals is below `agni.solution_atol` plus `agni.solution_rtol` times the largest net flux of the 4 deepest levels, with $N$ = `num_levels`. The flux at each level can then still differ from the skin flux by up to $(N+1)^{3/4}$ times that tolerance: with the default `solution_rtol` of 3e-2 and 50 levels, up to 57 % of the bottom flux. In a cold start of a hot, thick column the top flux exceeds the skin flux by 34 %; see [Energy balance of a hot, thick column](../Validation/atmos_clim/agni.md#energy-balance-of-a-hot-thick-column).
+
 Config section: `[atmos_clim]`. Reference: [Atmosphere configuration](../Reference/config/atmosphere.md).
 
 ## Atmospheric chemistry: VULCAN
