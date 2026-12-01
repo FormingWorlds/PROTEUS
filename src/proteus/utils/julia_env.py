@@ -26,6 +26,8 @@ JULIA_THREADS_NOTE = ''
 JULIA_EXIT_NOTE = ''
 # True once the exit function of juliacall is replaced
 _exit_replaced = False
+# attribute of the juliacall module that holds JULIA_EXIT_NOTE once the exit is replaced
+_EXIT_MARK = '_proteus_julia_exit_note'
 
 _status_hook = None
 
@@ -146,15 +148,18 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     do not run, so a Julia file still open at exit loses the data it has not written yet.
     Python atexit functions registered between the import of juliacall and this call run
     after the Julia hooks. With 1 thread no other thread can hold the lock, and juliacall's
-    exit stays. Sets ``JULIA_EXIT_NOTE``; a second call keeps the replacement. Without a
-    loaded juliacall (a stubbed pipeline) nothing happens.
+    exit stays. Sets ``JULIA_EXIT_NOTE``; a second call keeps the replacement, also after a
+    reload of this module, since the replacement is also marked on the juliacall module.
+    Without a loaded juliacall (a stubbed pipeline) nothing happens. When the thread query
+    or the search raises, juliacall's exit stays and a warning names the error, so the
+    import of PROTEUS does not fail on this step.
 
     Returns
     -------
     bool
         True when the exit function is replaced, now or by an earlier call. False with 1
         thread or without a loaded juliacall, and with a warning when the exit function of
-        juliacall is not found exactly once.
+        juliacall is not found exactly once or the query of Julia fails.
 
     Notes
     -----
@@ -165,15 +170,30 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     global JULIA_EXIT_NOTE, _exit_replaced
     if _exit_replaced:
         return True
-    if sys.modules.get('juliacall') is None:
+    juliacall = sys.modules.get('juliacall')
+    if juliacall is None:
         return False
-    threads = _julia_thread_count()
-    found = _juliacall_exit_functions() if threads > 1 else []
+    if _EXIT_MARK in vars(juliacall):  # replaced before a reload of this module
+        JULIA_EXIT_NOTE, _exit_replaced = vars(juliacall)[_EXIT_MARK], True
+        return True
+    try:
+        threads = _julia_thread_count()
+        found = _juliacall_exit_functions() if threads > 1 else []
+    except Exception as exc:
+        JULIA_EXIT_NOTE = 'Julia exit        juliacall jl_atexit_hook (Julia threads: unknown)'
+        warnings.warn(
+            f'The Julia exit is not changed, since the query of the Julia threads or of the '
+            f'exit function of juliacall failed: {exc!r:.200}',
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return False
     if len(found) == 1:
         atexit.unregister(found[0])
         atexit.register(_run_julia_atexit_hooks)
         _exit_replaced = True
         JULIA_EXIT_NOTE = f'Julia exit        Base._atexit (Julia threads: {threads})'
+        setattr(juliacall, _EXIT_MARK, JULIA_EXIT_NOTE)
         return True
     JULIA_EXIT_NOTE = f'Julia exit        juliacall jl_atexit_hook (Julia threads: {threads})'
     if threads > 1:
