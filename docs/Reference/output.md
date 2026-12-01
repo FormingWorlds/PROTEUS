@@ -199,10 +199,10 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `tau_atm_surface` | `1` | optical depth at surface, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_Ra_max` | `1` | maximum Rayleigh number across levels | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_t_conv_over_t_rad` | `1` | convective vs radiative timescale ratio | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
-| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim, utils |
+| `atm_converged` | `1` | atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_levels_stale` | `1` | consecutive iterations without a converged solve of this run | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_nonphysical_iters` | `1` | columns that could not set the energy balance since the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim |
-| `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics |
+| `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics, utils |
 | `F_tidal` | `W m-2` | tidal heat flux arising at surface | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
 | `F_radio` | `W m-2` | radiogenic heat flux arising at surface | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
 | `F_cmb` | `W m-2` | heat flux at the CMB (signed, +out-of-core) | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |

@@ -287,7 +287,7 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
-| Radiative equilibrium | `params.stop.radeqm` | $\|F_\mathrm{int} - F_\mathrm{atm}\|$ within tolerance; not checked on a row with `atm_converged` = -1 |
+| Radiative equilibrium | `params.stop.radeqm` | $\|F_\mathrm{int} - F_\mathrm{atm}\|$ within tolerance; not checked on a row with `atm_fluxes_carried` = 1 |
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
@@ -413,8 +413,15 @@ For an unusable column:
 A rejected column with finite, positive fluxes keeps its own fluxes. On a row that
 takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1), the adaptive
 time step does not grow beyond the time-step floor (`params.dt.minimum` plus
-`params.dt.minimum_rel` times the model time); it can still shrink. On every row with `atm_converged` = -1,
-the energy-balance stop (`params.stop.radeqm`) does not end the run.
+`params.dt.minimum_rel` times the model time), but it can still shrink. On such a row,
+the energy-balance stop (`params.stop.radeqm`) does not end the run; a rejected row
+with its own fluxes is checked like a converged one.
+
+The record of the last converged solve has no age limit. After a long run of rejected
+solves with their own fluxes, an unusable column takes the fluxes of a converged solve
+from many rows back, although the planet has changed since then. Nothing clears the
+record at a giant impact either, so the first unusable column after an impact can take
+the fluxes of a solve from before it.
 
 **Where this is checked.** [Column that cannot set the energy balance](../Validation/atmos_clim/wrapper.md).
 

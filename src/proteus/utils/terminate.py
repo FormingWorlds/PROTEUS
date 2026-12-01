@@ -69,9 +69,9 @@ def _check_solid(handler: Proteus) -> bool:
 def _check_radeqm(handler: Proteus) -> bool:
     log.debug('Check energy balance / radeqm')
 
-    # A row whose fluxes no converged solve produced cannot show a balance.
-    if float(handler.hf_row.get('atm_converged', 1.0)) == -1.0:
-        log.debug('    skipped: atmosphere solve not converged')
+    # A row that took its fluxes from the last converged solve cannot show a balance.
+    if handler.hf_row.get('atm_fluxes_carried', 0.0) == 1.0:
+        log.debug('    skipped: fluxes carried from the last converged solve')
         return False
 
     # Radiative equilibrium nominally occurs when F_atm is zero.
