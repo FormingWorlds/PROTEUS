@@ -3428,6 +3428,8 @@ def test_every_shipped_run_config_loads(rel):
     """Every run config in the repository loads under the current format, so a file the format refuses cannot ship unnoticed."""
     obj = read_config_object(PROTEUS_ROOT / rel)
     assert obj.config_version == CURRENT_CONFIG_VERSION
+    # The file states the version itself, so it is not read as an older format.
+    assert read_config(PROTEUS_ROOT / rel)['config_version'] == CURRENT_CONFIG_VERSION
 
 
 # ============================================================================
