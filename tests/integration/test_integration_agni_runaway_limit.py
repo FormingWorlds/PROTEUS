@@ -123,7 +123,9 @@ def test_default_spectral_file_reproduces_the_runaway_radiation_limit(
 ):
     """At 425-1500 K the OLR of a pure-steam column with the default spectral file lies within
     the band of the published curves present, widened by half their spread; the mean over
-    400-1500 K lies within the window of the curve means; 400 K equals its stored value."""
+    400-1500 K lies within the window of the curve means; 400 K equals its stored value. The
+    band and the 400 K pin imply the mean check; it stays as part of the rule fixed before the
+    result."""
     dirs = {'agni': str(PROTEUS_ROOT / 'AGNI'), 'output': str(tmp_path)}
     # minimal.toml sets no spectral file, so it reads the default
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
