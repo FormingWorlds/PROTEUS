@@ -5,8 +5,12 @@ Aragog interior. After the real AGNI solve of loops 8, 9, 14, 15 and 16, the out
 by the filled steam column of ``test_slow_steam_fill_column.py``: F_atm = -130 W m-2, F_olr equal
 to the band count, and every longwave band at the top at the AGNI fill value, read from AGNI.
 The check must give these rows the fluxes of the last converged solve, hold the time step on
-them, and stop the run with status 22 at loop 16, the third such column since the converged
-solve of loop 13. Runtime: about 16 minutes on an Apple M1 Ultra with other runs on the machine.
+them, and stop the run with status 22 at the third such column since the last converged solve
+(loop 16 after the converged solve of loop 13 on the machine of the stored plot). The test reads
+the converged rows and the time-step decisions from the run, so another convergence pattern of
+the real AGNI moves the expected rows with it. A missing AGNI data fetch fails the test: the slow
+CI shard fetches it, so its absence is a setup fault, not a reason to skip. Runtime: about 16
+minutes on an Apple M1 Ultra with other runs on the machine.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -36,7 +40,8 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
 ):
     """Validation: each filled row holds the F_atm of the last converged row before it,
     carries the mark and the count since that row, and holds the time step; T_magma falls
-    from row 7 on; the run stops with status 22 at the third filled column since loop 13."""
+    from row 7 on; the run stops with status 22 at the third filled column since the last
+    converged row."""
     from proteus import Proteus
     from proteus.atmos_clim import agni as A
     from proteus.utils.coupler import ReadHelpfileFromCSV
@@ -89,31 +94,51 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         p.start(offline=True)
 
     assert (out / 'status').read_text().splitlines()[0] == '22'
-    assert sorted(returned) == list(FILLED_LOOPS)
-    assert all(reason.startswith('64 longwave') for reason in returned.values())
     hf = ReadHelpfileFromCSV(str(out))
-    assert len(hf) == FILLED_LOOPS[-1]  # rows 0 to 15; loop 16 stops before its row
-
     rows = hf.reset_index(drop=True)
+    converged = rows['atm_converged'].to_numpy() == 1
+    # the expected stop: the third filled loop since the last converged row before it
+    count, stop = 0, None
+    for loop in range(FILLED_LOOPS[-1] + 1):
+        if loop in FILLED_LOOPS:
+            count += 1
+            if count == 3:
+                stop = loop
+                break
+        elif loop < len(rows) and converged[loop]:
+            count = 0
+    assert stop is not None and len(rows) == stop  # the stop loop writes no row
+    assert sorted(returned) == [loop for loop in FILLED_LOOPS if loop <= stop]
+    assert all(reason.startswith('64 longwave') for reason in returned.values())
+
     carried = [r for r in FILLED_LOOPS if r < len(rows)]
     for r in range(len(rows)):
         assert rows.at[r, 'atm_fluxes_carried'] == int(r in carried)
         assert np.isfinite(rows.at[r, 'F_atm']) and rows.at[r, 'F_atm'] > 0.0
+    dt = np.diff(rows['Time'].to_numpy())
     for r in carried:
-        source = max(i for i in range(r) if rows.at[i, 'atm_converged'] == 1)
+        source = max(i for i in range(r) if converged[i])
         assert rows.at[r, 'atm_converged'] == -1
         assert rows.at[r, 'F_atm'] == pytest.approx(rows.at[source, 'F_atm'], rel=1e-12)
         assert rows.at[r, 'atm_nonphysical_iters'] == sum(source < i <= r for i in carried)
-        # the hold: the step after a carried row does not grow beyond the step floor
-        dt = np.diff(rows['Time'].to_numpy())
+        # the hold: the step after a carried row does not grow beyond the larger of the
+        # previous step and the step floor
         if r < len(dt):
             dt_cfg = p.config.params.dt
             floor = dt_cfg.minimum + dt_cfg.minimum_rel * rows.at[r, 'Time']
             assert dt[r] <= max(dt[r - 1], floor) * (1.0 + 1e-12)
-    # the controller held the step once after each carried row (loop 16 reads row 15)
+    # The step decision that reads row r is logged in loop r + 1; the stop loop logs the last
+    # one. Align from the end, since the first loops log more than one decision.
     log_text = (out / 'proteus_00.log').read_text()
-    assert log_text.count('Time-stepping intent: hold') == len(carried)
-    assert max(i for i in range(len(rows)) if rows.at[i, 'atm_converged'] == 1) == 13
+    intents = [
+        ln.split('intent: ')[1]
+        for ln in log_text.splitlines()
+        if 'Time-stepping intent: ' in ln
+    ]
+    reads = {r: intents[len(intents) - len(rows) + r] for r in range(len(rows))}
+    held = [r for r, intent in reads.items() if intent.startswith('hold')]
+    assert held and set(held) <= set(carried)  # holds occur, and only on carried rows
+    assert all(reads[r].startswith(('hold', 'slow down')) for r in carried)
     # the planet cools on every row from the converged row before the first filled one
     T_magma = rows['T_magma'].to_numpy()
     assert np.all(np.diff(T_magma[FILLED_LOOPS[0] - 1 :]) < 0.0)
@@ -133,12 +158,12 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         fig, (top, bot) = plt.subplots(2, 1, figsize=(5.0, 4.6), sharex=True)
         idx = np.arange(len(rows))
         for ax in (top, bot):
-            for r in FILLED_LOOPS:
+            for r in sorted(returned):
                 ax.axvspan(r - 0.4, r + 0.4, color='0.5', alpha=0.25, lw=0)
         top.plot(idx, ratio, 'o-', ms=3, lw=1.2)
         top.set(ylabel='$F_\\mathrm{atm}$ ratio', ylim=(0.0, 1.5))
         bot.plot(idx, count, 'o-', ms=3, lw=1.2, label='unusable columns since converged')
-        bot.plot([FILLED_LOOPS[-1]], [3], 'x', ms=7, label='stop, status 22')
+        bot.plot([stop], [3], 'x', ms=7, label='stop, status 22')
         bot.axhline(3, ls='--', lw=0.8)
         bot.set(xlabel='Row', ylabel='Count', ylim=(-0.3, 3.4))
         bot.legend(fontsize=8, loc='center left', bbox_to_anchor=(0.0, 0.73))

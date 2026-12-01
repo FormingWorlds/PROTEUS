@@ -289,6 +289,21 @@ def test_run_atmosphere_keeps_the_input_surface_when_the_offset_exceeds_t_magma(
     assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
+def test_run_atmosphere_applies_a_negative_stored_offset(tmp_path):
+    """A converged skin solve with a heating column (F_atm < 0) stores T_surf above
+    T_magma. A carried row applies that negative offset as stored: its surface
+    stays above this step's T_magma."""
+    atmos_o, hf_row = _atmos(), _row()
+    out = _solve(-40.0)
+    out['T_surf'] = hf_row['T_magma'] + 0.8
+    _run(atmos_o, hf_row, out, tmp_path)
+    assert atmos_o.fluxes_converged['surface_offset'] == pytest.approx(-0.8, abs=1e-9)
+    hf_row['T_magma'] = T_magma = 1995.0
+    _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, T_magma=T_magma), tmp_path)
+    assert hf_row['T_surf'] == pytest.approx(T_magma + 0.8, abs=1e-9)
+    assert hf_row['F_atm'] == pytest.approx(-40.0, rel=1e-12)
+
+
 def test_run_atmosphere_keeps_the_input_surface_at_an_offset_equal_to_t_magma(tmp_path):
     """The edge: an offset equal to this step's T_magma gives T_surf = 0 K, which is not
     positive, so the row keeps the input surface."""
@@ -298,8 +313,8 @@ def test_run_atmosphere_keeps_the_input_surface_at_an_offset_equal_to_t_magma(tm
     hf_row['T_magma'], hf_row['T_surf'] = offset, 1480.0
     T_input = hf_row['T_surf']
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, T_magma=offset), tmp_path)
-    assert hf_row['T_magma'] - offset == 0.0  # the edge itself, not a value near it
     assert hf_row['T_surf'] == T_input
+    assert hf_row['atm_fluxes_carried'] == 1  # the fluxes are still carried
 
 
 def test_run_atmosphere_stop_counts_flagged_columns_since_a_converged_solve(tmp_path):
@@ -545,7 +560,7 @@ def test_the_time_step_reads_the_mark_the_atmosphere_writes(tmp_path, kind, expe
     step_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
     dt = next_step(config, {}, step_row, hf_all, 1.0, interior_o=_make_interior_o())
     assert dt == pytest.approx(expected, rel=1e-9)
-    assert hf_row['atm_converged'] == -1
+    assert hf_row['atm_fluxes_carried'] == int(kind == 'filled')
 
 
 def test_run_atmosphere_records_the_fluxes_of_a_module_without_the_check(tmp_path):

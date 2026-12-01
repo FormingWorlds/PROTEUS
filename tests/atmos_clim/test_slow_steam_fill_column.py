@@ -6,7 +6,9 @@ column that a failed solve left (temperatures and mixing ratios, ``tests/data/at
 and runs ``run_atmosphere`` with the real AGNI, SOCRATES and the Proudspire 64-band file, with
 the Newton iteration replaced by that column and 1 radiative-transfer call. With the mixing
 ratios of the failed solve, SOCRATES returns non-finite fluxes and AGNI stores its fill value
-in every band; the same temperatures with the starting mixing ratios give finite fluxes.
+in every band; the same temperatures with the starting mixing ratios give finite fluxes. A
+missing AGNI data fetch fails the test: the slow CI shard fetches it, so its absence is a setup
+fault, not a reason to skip.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -76,7 +78,7 @@ def test_a_filled_steam_column_takes_the_last_converged_fluxes(
     res = Path(dirs['agni']) / 'res'
     sf = res / 'spectral_files' / 'Proudspire' / '64' / 'Proudspire.sf'
     if not sf.is_file():
-        pytest.skip(f'AGNI data not fetched: {sf}')
+        pytest.fail(f'AGNI data not fetched: {sf}')
     os.makedirs(out / 'data')
     shutil.copy(res / 'stellar_spectra' / 'sun.txt', out / 'data' / '0.sflux')
     monkeypatch.setattr(A, 'require_spfile_path', lambda dirs, config: str(sf))

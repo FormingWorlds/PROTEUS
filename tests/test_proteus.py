@@ -2077,10 +2077,13 @@ def test_check_atmosphere_deadlock_resets_on_a_carried_flux_with_a_moving_interi
         hf_all=pd.DataFrame([{'F_atm': 243.93, 'T_magma': 4086.71, 'Phi_global': 0.98}]),
         hf_row={'F_atm': 243.93, 'T_magma': 4086.47, 'Phi_global': 0.98},
     )
-    assert p.hf_row['F_atm'] == p.hf_all['F_atm'].iloc[-1]  # the carried flux
     p.agni_deadlock_count = 2
     p._check_atmosphere_deadlock()
     assert p.agni_deadlock_count == 0
+    # control: the same carried flux on a frozen interior counts up
+    p.hf_row['T_magma'] = p.hf_all['T_magma'].iloc[-1]
+    p._check_atmosphere_deadlock()
+    assert p.agni_deadlock_count == 1
 
 
 def test_check_atmosphere_deadlock_increments_when_interior_frozen(tmp_path, caplog):
