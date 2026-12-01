@@ -537,3 +537,24 @@ def test_the_default_spectral_file_is_proudspire_64_and_is_served():
     )
     kept = AtmosClim(spectral_group='Honeyside', spectral_bands='48')
     assert (kept.spectral_group, kept.spectral_bands) == ('Honeyside', '48')
+
+
+@pytest.mark.unit
+def test_a_config_file_that_names_its_spectral_file_keeps_it_and_its_path(tmp_path):
+    """A config file that sets Honeyside 48 reads Honeyside 48 and the Honeyside 48
+    k-table; a config file that sets no spectral file reads Proudspire 64."""
+    from proteus.atmos_clim.common import get_spfile_path
+    from proteus.config import read_config_object
+
+    root = Path(__file__).parents[2]
+    own = read_config_object(
+        root / 'tests' / 'data' / 'agni_band_count' / 'config_minimal_h48.toml'
+    )
+    unset = read_config_object(root / 'input' / 'minimal.toml')
+    for cfg, group, bands, record in (
+        (own, 'Honeyside', '48', 'r15799652'),
+        (unset, 'Proudspire', '64', 'r23838157'),
+    ):
+        assert (cfg.atmos_clim.spectral_group, cfg.atmos_clim.spectral_bands) == (group, bands)
+        path = Path(get_spfile_path(str(tmp_path), cfg))
+        assert path.parts[-4:] == (group.lower(), bands, record, f'{group}.sf')
