@@ -94,10 +94,15 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         assert rows.at[r, 'atm_converged'] == -1
         assert rows.at[r, 'F_atm'] == pytest.approx(rows.at[source, 'F_atm'], rel=1e-12)
         assert rows.at[r, 'atm_nonphysical_iters'] == sum(source < i <= r for i in carried)
-        # the hold: the step after a carried row does not grow
+        # the hold: the step after a carried row does not grow beyond the step floor
         dt = np.diff(rows['Time'].to_numpy())
         if r < len(dt):
-            assert dt[r] <= dt[r - 1] * (1.0 + 1e-12)
+            dt_cfg = p.config.params.dt
+            floor = dt_cfg.minimum + dt_cfg.minimum_rel * rows.at[r, 'Time']
+            assert dt[r] <= max(dt[r - 1], floor) * (1.0 + 1e-12)
+    # the controller held the step once after each carried row (loop 16 reads row 15)
+    log_text = (out / 'proteus_00.log').read_text()
+    assert log_text.count('Time-stepping intent: hold') == len(carried)
     assert max(i for i in range(len(rows)) if rows.at[i, 'atm_converged'] == 1) == 13
     # the planet cools on every row from the converged row before the first filled one
     T_magma = rows['T_magma'].to_numpy()
@@ -126,7 +131,7 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         bot.plot([FILLED_LOOPS[-1]], [3], 'x', ms=7, label='stop, status 22')
         bot.axhline(3, ls='--', lw=0.8)
         bot.set(xlabel='Row', ylabel='Count', ylim=(-0.3, 3.4))
-        bot.legend(fontsize=8, loc='center left')
+        bot.legend(fontsize=8, loc='center left', bbox_to_anchor=(0.0, 0.4))
         fig.tight_layout()
         return fig
 

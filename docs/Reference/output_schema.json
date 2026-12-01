@@ -1913,7 +1913,9 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "interior_energetics"
+      ],
       "consumers_possible": []
     },
     {

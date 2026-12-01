@@ -592,7 +592,8 @@ def next_step(
 
             # A row that took its fluxes from the last converged solve cannot show that
             # the flux settled, so the step is held rather than grown on it.
-            if speed_up and float(hf_all.iloc[-1].get('atm_fluxes_carried', 0.0)) == 1.0:
+            carried = 'atm_fluxes_carried' in hf_all.columns
+            if speed_up and carried and hf_all['atm_fluxes_carried'].iloc[-1] == 1.0:
                 dtswitch = dtprev
                 log.info(
                     'Time-stepping intent: hold (fluxes carried from the last converged solve)'

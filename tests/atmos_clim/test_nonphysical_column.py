@@ -335,19 +335,18 @@ def test_run_atmosphere_carries_the_same_surface_live_and_after_a_resume(tmp_pat
     committed.update(bond_albedo=hf_row['bond_albedo'], atm_converged=1.0)
     committed['boundary_layer_thickness'] = 0.0
 
-    surfaces = []
+    surfaces, T_input = [], 4000.0
     for resumed in (False, True):
         if resumed:
             atmos_o = _atmos()
-        row = dict(hf_row, boundary_layer_thickness=D_SKIN, T_magma=4070.0, T_surf=4000.0)
+        row = dict(hf_row, boundary_layer_thickness=D_SKIN, T_magma=4070.0, T_surf=T_input)
         hf_all = pd.DataFrame([committed]) if resumed else None
         _run(
             atmos_o, row, _solve(-130.0, False, FILLED), tmp_path, hf_all, 'skin', 'saturation'
         )
         surfaces.append(row['T_surf'])
         assert row['F_atm'] == pytest.approx(243.93, rel=1e-12)
-    assert surfaces == [row['T_surf']] * 2  # the input surface of the carried row
-    assert row['T_surf'] != row['T_magma']
+    assert surfaces == [T_input, T_input]
 
 
 def test_run_atmosphere_writes_the_count_and_the_carried_mark(tmp_path):
@@ -486,6 +485,69 @@ def test_run_atmosphere_stops_after_a_resume_without_a_usable_row(tmp_path, rows
     assert (tmp_path / 'status').read_text().splitlines()[0] == '22'
 
 
+@pytest.mark.parametrize('bad', [{'T_surf': 0.0}, {'F_olr': 0.0}], ids=['surface', 'olr'])
+def test_run_atmosphere_resumes_from_the_last_usable_converged_row(tmp_path, bad):
+    """A later +1 row that fails the checks of a live column is passed over; the fluxes
+    come from the last +1 row that passes them, as the live record would hold."""
+    hf_all = pd.DataFrame(
+        [
+            {**_FLUX_ROW, 'atm_converged': 1.0},
+            {**_FLUX_ROW, 'F_atm': 219.2, **bad, 'atm_converged': 1.0},
+        ]
+    )
+    record = atmos_wrapper._fluxes_from_rows(hf_all, _config())
+    assert record.get('F_atm') == pytest.approx(_FLUX_ROW['F_atm'], rel=1e-12)
+    atmos_o, hf_row = _atmos(), _row()
+    _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path, hf_all=hf_all)
+    assert hf_row['F_atm'] == pytest.approx(_FLUX_ROW['F_atm'], rel=1e-12)
+    assert hf_row['atm_fluxes_carried'] == 1
+
+
+@pytest.mark.parametrize(
+    ('row', 'expected'),
+    [
+        ({'atm_levels_stale': 4.0, 'atm_nonphysical_iters': 2.0}, (4, 2)),
+        ({'atm_levels_stale': math.nan, 'atm_nonphysical_iters': math.inf}, (0, 0)),
+        ({}, (0, 0)),
+    ],
+    ids=['stored', 'not-finite', 'absent'],
+)
+def test_restore_atmos_counts_reads_both_counts(row, expected):
+    """Both counts come back from the last committed row; a count that is absent (an
+    older helpfile) or not finite reads as 0."""
+    atmos_o = _atmos()
+    atmos_o.levels_stale_iters, atmos_o.nonphysical_iters = 9, 9
+    atmos_wrapper.restore_atmos_counts(atmos_o, row)
+    assert (atmos_o.levels_stale_iters, atmos_o.nonphysical_iters) == expected
+    assert isinstance(atmos_o.nonphysical_iters, int)
+
+
+@pytest.mark.parametrize(
+    ('kind', 'expected'), [('filled', 1.0e3), ('rejected', 1.6e3)], ids=['carried', 'own']
+)
+def test_the_time_step_reads_the_mark_the_atmosphere_writes(tmp_path, kind, expected):
+    """The row that run_atmosphere writes, committed and read by next_step: a carried
+    row holds dt, a rejected row with its own fluxes lets it grow."""
+    from proteus.interior_energetics.timestep import next_step
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    atmos_o, hf_row = _atmos(), _row()
+    _run(atmos_o, hf_row, _solve(243.93), tmp_path)
+    out = _solve(-130.0, False, FILLED) if kind == 'filled' else _solve(243.93, False)
+    _run(atmos_o, hf_row, out, tmp_path)
+    hf_all = _make_hf_all(n_rows=12, dt_prev=1.0e3)
+    hf_all.loc[hf_all.index[-1], 'atm_fluxes_carried'] = hf_row['atm_fluxes_carried']
+    config = _make_config(hysteresis_iters=0, mushy_maximum=0.0)
+    step_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
+    dt = next_step(config, {}, step_row, hf_all, 1.0, interior_o=_make_interior_o())
+    assert dt == pytest.approx(expected, rel=1e-9)
+    assert hf_row['atm_converged'] == -1
+
+
 def test_run_atmosphere_records_the_fluxes_of_a_module_without_the_check(tmp_path):
     """JANUS and dummy return no check result: their rows are as before."""
     atmos_o, hf_row = _atmos(), _row()
@@ -541,6 +603,7 @@ def _play(atmos_o, hf_row, steps, tmp, hf_all=None):
     return rows, False
 
 
+@pytest.mark.physics_invariant
 def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     """For every row: F_atm, F_olr, F_sct and T_surf are finite; a converged,
     physical row equals its solve; a flagged row carries the last converged
@@ -582,6 +645,7 @@ def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     check()
 
 
+@pytest.mark.physics_invariant
 def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory):
     """Resumed after any committed row, with a fresh struct, the counts restored by
     ``restore_atmos_counts`` and the record read from the committed rows, the run
@@ -601,7 +665,7 @@ def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory):
         steps = list(zip(['ok', *kinds], fluxes, 4086.7 - np.cumsum([0.0, *cooling])))
         tmp = tmp_path_factory.mktemp('resume')
         live, live_stopped = _play(_atmos(), _row(), steps, tmp)
-        for k in range(1, len(live)):
+        for k in range(1, len(live) + 1):
             atmos_o = _atmos()
             atmos_wrapper.restore_atmos_counts(atmos_o, live[k - 1])
             hf_row = dict(live[k - 1])

@@ -205,9 +205,9 @@ def flux_source(nonphysical: str) -> str:
 
 
 def _fluxes_from_rows(hf_all, config: Config) -> dict:
-    """Record of the last committed row with a converged solve, or {} without one.
+    """Record of the last committed row with a usable converged solve, or {} without one.
 
-    The row passes the checks of a live column that are possible from the helpfile:
+    A usable row passes the checks of a live column that are possible from the helpfile:
     finite fluxes and surface, ``T_surf > 0`` and ``F_olr > 0``. The surface offset
     ``T_magma - T_surf`` is recorded only for a row with a skin, as for a live solve.
 
@@ -232,18 +232,18 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
     """
     if hf_all is None or 'atm_converged' not in hf_all.columns:
         return {}
-    rows = hf_all[hf_all['atm_converged'] == 1.0]
-    if not len(rows):
-        return {}
-    row = rows.iloc[-1].to_dict()
-    rec = {'F_atm': row['F_atm'], 'F_olr': row['F_olr'], 'F_sct': row['F_sct']}
-    rec['albedo'] = row['bond_albedo']
-    row.setdefault('boundary_layer_thickness', 0.0)
-    if effective_surf_state(config, row) == 'skin':
-        rec['surface_offset'] = row['T_magma'] - row['T_surf']
-    rec = {key: float(val) for key, val in rec.items()}
-    usable = all(np.isfinite([*rec.values(), row['T_surf']]))
-    return rec if usable and row['T_surf'] > 0.0 and rec['F_olr'] > 0.0 else {}
+    for _, series in hf_all[hf_all['atm_converged'] == 1.0].iloc[::-1].iterrows():
+        row = series.to_dict()
+        rec = {'F_atm': row['F_atm'], 'F_olr': row['F_olr'], 'F_sct': row['F_sct']}
+        rec['albedo'] = row['bond_albedo']
+        row.setdefault('boundary_layer_thickness', 0.0)
+        if effective_surf_state(config, row) == 'skin':
+            rec['surface_offset'] = row['T_magma'] - row['T_surf']
+        rec = {key: float(val) for key, val in rec.items()}
+        usable = all(np.isfinite([*rec.values(), row['T_surf']]))
+        if usable and row['T_surf'] > 0.0 and rec['F_olr'] > 0.0:
+            return rec
+    return {}
 
 
 def carry_converged_fluxes(
