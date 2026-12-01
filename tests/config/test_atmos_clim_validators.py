@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
 
 from proteus.config._atmos_clim import (
     surf_state_to_int,
@@ -516,3 +518,56 @@ def test_surf_state_to_int_maps_the_effective_state():
     assert surf_state_to_int('skin') == 2
     with pytest.raises(ValueError, match='mixed_layer'):
         surf_state_to_int('mixed_layer')
+
+
+@pytest.mark.unit
+def test_agni_solution_rtol_defaults_to_3e_2():
+    """The AGNI relative tolerance defaults to 3e-2, not the looser 0.15, which
+    accepts solves of a hot, thick atmosphere far off the flux balance with the
+    conductive skin. `input/all_options.toml` states the default."""
+    from proteus.config import read_config_object
+    from proteus.config._atmos_clim import Agni
+
+    assert Agni().solution_rtol == pytest.approx(3e-2, rel=1e-12)
+    assert Agni().solution_rtol != pytest.approx(0.15, rel=1e-3)
+    cfg = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
+    assert cfg.atmos_clim.agni.solution_rtol == pytest.approx(3e-2, rel=1e-12)
+
+
+@pytest.mark.unit
+@given(st.floats(min_value=5e-324, allow_nan=False, allow_infinity=False))
+@example(5e-324)
+@example(1.7976931348623157e308)
+@example(3e-2)
+def test_agni_solution_rtol_keeps_every_finite_positive_number(rtol):
+    """Every finite float above 0 is a valid relative tolerance and is kept unchanged."""
+    from proteus.config._atmos_clim import Agni
+
+    assert Agni(solution_rtol=rtol).solution_rtol == rtol
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'rtol',
+    [True, False, 0, 0.0, -0.0, -1e-3, float('nan'), float('inf'), float('-inf'), '0.03', None],
+    ids=[
+        'true',
+        'false',
+        'int_zero',
+        'zero',
+        'negative_zero',
+        'negative',
+        'nan',
+        'inf',
+        'negative_inf',
+        'string',
+        'none',
+    ],
+)
+def test_agni_solution_rtol_refuses_a_value_that_is_not_a_finite_positive_number(rtol):
+    """A TOML `true` would read as a tolerance of 1 and `inf` would accept every
+    solve; both, and zero, negative, NaN and non-numbers, are refused."""
+    from proteus.config._atmos_clim import Agni
+
+    with pytest.raises((ValueError, TypeError), match='solution_rtol'):
+        Agni(solution_rtol=rtol)
