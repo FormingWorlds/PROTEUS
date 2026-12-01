@@ -56,12 +56,11 @@ jobs:
         include:
           # macOS runs the unit tier on 2 workers; Linux keeps 1 process as the test-order check.
           - os: macos-latest
-            unit_minutes: 45
             unit_xdist: -n 2 --dist worksteal
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    # A cold SOCRATES and Julia cache adds about 8 min to the macOS setup, which
-    # with a 17-20 min unit tier passes 30 min; Linux finishes in 13-21 min.
-    timeout-minutes: ${{ matrix.unit_minutes || 30 }}
+    # Jobs take 14-29 min; a slow Linux runner (1.5-1.7x setup and tests) needs about 32 min.
+    # The limit is 1.5x that, because a cancel here also skips the integration and slow tiers.
+    timeout-minutes: 50
     env:
       COVERAGE_FILE: .coverage.unit.${{ matrix.os }}
     steps:
