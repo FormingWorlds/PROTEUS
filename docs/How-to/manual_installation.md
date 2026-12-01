@@ -304,6 +304,8 @@ proteus get interiordata
 The PHOENIX grid is in the essential set because the default star, which a
 config without a `[star]` section uses, takes its spectrum from it.
 
+The post-processing of a run computes its emission spectra with Proudspire 2048; for that on a machine without network, also download `proteus get spectral -n Proudspire -b 2048`.
+
 Running `proteus get spectral` without arguments downloads every
 spectral file group (~7.5 GB).
 

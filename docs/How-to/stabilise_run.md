@@ -56,8 +56,11 @@ longer runtimes:
 
 ```toml
 [atmos_clim]
+    spectral_group = "Proudspire"
     spectral_bands = "256"    # or "2048" for maximum resolution
 ```
+
+Not every group has every band count; [The spectral file](../Explanations/model.md#the-spectral-file) explains how to choose them.
 
 ---
 

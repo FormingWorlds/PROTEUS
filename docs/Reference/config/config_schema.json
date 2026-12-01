@@ -10478,7 +10478,7 @@
       "default": "\"64\"",
       "choices": null,
       "bounds": null,
-      "description": "Number of wavenumber bands in k-table.",
+      "description": "Number of wavenumber bands in k-table; must be a band count that `spectral_group` has (see Reference data: Spectral files).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,

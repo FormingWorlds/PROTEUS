@@ -91,15 +91,19 @@ Instead, setting both to `'saturation'` derives the skin from the condensates fo
 
 ### The spectral file
 
-AGNI and JANUS compute the radiation in the bands of a SOCRATES spectral file, chosen by `atmos_clim.spectral_group` and `atmos_clim.spectral_bands`. For each band the file holds the absorption of each gas as k-terms on a grid of pressure and temperature. The default is Proudspire with 64 bands, a Generation III file with line data for 14 gases ([SOCRATES spectral file reference](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#proudspire)). For every config that uses AGNI or JANUS, PROTEUS also downloads Proudspire with 2048 bands for the emission spectra of the post-processing.
+Which spectral file should a run use? The default, Proudspire with 64 bands, gives the net upward flux within 10 % of Proudspire with 2048 bands at 8 of 9 tested states. A run that is mostly steam, or that needs the flux to a few percent, can set 128 or 256 bands.
 
-A band merges absorption features of different strength, so fewer bands are faster and less exact. The [spectral file validation](../Validation/atmos_clim/spectral_file.md) compares Proudspire 64 with Proudspire 2048 at 9 states of a magma-ocean planet: 64 bands differ by less than 10 % at 8 states and give 14.1 % less flux in 270 bar of steam; 128 and 256 bands differ by at most 5.3 % and 2.6 %. A run that is mostly steam, or that needs the flux to a few percent, can set 128 or 256 bands. Choose a group that holds the main gases of the planet: Sovngarde adds rock vapours to the Proudspire gases. A config that sets its own group and band count keeps them when the default changes.
+AGNI and JANUS compute the radiation in the bands of a SOCRATES spectral file, chosen by `atmos_clim.spectral_group` and `atmos_clim.spectral_bands`. For each band the file holds the absorption of each gas as k-terms, the weighted absorption coefficients of the correlated-k method, on a grid of pressure and temperature. Proudspire holds line data for 14 gases ([SOCRATES spectral file reference](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#proudspire)).
+
+A band merges absorption features of different strength, so fewer bands are faster and less exact: in 270 bar of steam 64 bands give 14.1 % less flux than 2048 bands, while 128 and 256 bands differ by at most 5.3 % and 2.6 % at all 9 states. Choose a group that holds the main gases of the planet; Sovngarde adds rock vapours. Set the group and the band count together: a config that sets only the group gets 64 bands, which not every group has ([available band counts](../Reference/data.md#spectral-files)).
 
 Limits of the k-tables:
 
-- The grid reaches 5000 K and 10$^4$ bar. Beyond it, SOCRATES uses the absorption at the edge of the grid (`inter_pt_lookup.F90`).
-- The CH$_4$ and NH$_3$ data come from DACE and stop at 10$^3$ bar, at 2500 K for CH$_4$ and 1900 K for NH$_3$; beyond, these gases use the nearest point ([Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)).
-- The errors above come from solves at `solution_rtol` = 1e-3. At the default tolerance a hot early state can stop further from flux balance than these errors.
+- The grid of Proudspire 64 spans 1 Pa (10$^{-5}$ bar) to 10$^4$ bar and 25 K to 5000 K. Beyond it, SOCRATES uses the absorption at the edge (`inter_pt_lookup.F90`), so above the grid, as with the default `p_top` of 10$^{-6}$ bar, the top layers get the absorption at 1 Pa.
+- The CH$_4$ and NH$_3$ data, from the DACE opacity database, stop at 10$^3$ bar and at 2500 K (CH$_4$) or 1900 K (NH$_3$); beyond, these gases use the nearest point ([Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)).
+- The errors above come from solves at `solution_rtol` = 1e-3; at the default tolerance a hot early state can end further from flux balance than these errors.
+
+**Where this is checked.** [Spectral resolution of the default spectral file](../Validation/atmos_clim/spectral_file.md).
 
 Config section: `[atmos_clim]`. Reference: [Atmosphere configuration](../Reference/config/atmosphere.md).
 
