@@ -257,9 +257,11 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
     star_files = glob("*.sflux", joinpath(output_dir , "data"))
     star_years = Int[]
     for f in star_files
-        s = split(split(f,"/")[end],".")[1]
-        push!(star_years, parse(Int, s))
+        # -1.sflux is the copy of the modern spectrum, not a spectrum of the evolution
+        t = parse(Int, split(split(f,"/")[end],".")[1])
+        t >= 0 && push!(star_years, t)
     end
+    isempty(star_years) && error("No stellar spectrum of the evolution (.sflux) in $output_dir/data")
     sort!(star_years)
 
     # use high resolution file
