@@ -440,7 +440,7 @@ class AtmosClim:
     spectral_group: str
         Spectral file group defining gas opacities. See https://proteus-framework.org/SOCRATES/Reference/proteus_spectral_file_reference.html
     spectral_bands: str
-        Number of wavenumber bands in k-table; must be a band count that `spectral_group` has (see Reference data: Spectral files).
+        Number of wavenumber bands in k-table; a band count that `spectral_group` has (see Reference data: Spectral files), or one with a file placed at the path that the error names.
     spectral_cache: str | None
         Folder in which to reuse prepared spectral files across runs that share
         a stellar spectrum. None disables the cache and every run builds its own.

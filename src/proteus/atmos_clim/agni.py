@@ -561,7 +561,7 @@ def _resolve_surface_material(name: str, fwl_dir: str) -> str:
     """Return the path of the surface reflectance file named in the config.
 
     A bare file name, or the path ``surface_albedos/Hammond24/<file>``, selects
-    a file of the Hammond et al. (2024) dataset; the ``r<record-id>`` version
+    a file of the Hammond et al. (2025) dataset; the ``r<record-id>`` version
     segment is never part of the configured value. Any other value is a path
     relative to the reference-data root.
 

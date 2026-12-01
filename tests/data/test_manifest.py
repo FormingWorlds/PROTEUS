@@ -331,7 +331,7 @@ def test_registries_pin_committed_checksums():
     )
     assert refractive['SiO2_amorph.txt'] == 'md5:f52766cbc3679f973184cc3cb5ca7e30'
     assert len(zeng) == 57, 'the Zeng-2019 grid ships 57 curve files'
-    assert len(hammond) == 26, 'the Hammond-2024 record ships 25 spectra and a readme'
+    assert len(hammond) == 26, 'the Hammond et al. (2025) record ships 25 spectra and a readme'
     assert set(seager) == {
         'eos_seager07_iron.txt',
         'eos_seager07_silicate.txt',
