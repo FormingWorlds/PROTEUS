@@ -3,13 +3,14 @@
 In radiative-convective equilibrium every level carries the conductive skin flux
 F_t = k (T_magma - T_surf) / d (Nicholls et al. 2025, MNRAS,
 https://doi.org/10.1093/mnras/stae2772, Eq. 11 and 18). AGNI accepts a solve when the
-4-norm of its n = num_levels + 1 flux residuals is below atol + rtol c_max, so by Hoelder's
+4-norm of its n = num_levels + 1 flux residuals is below atol + rtol c_max. F_i - F_t is a sum
+of at most n residuals (the flux differences below level i and F_bottom - F_t), so by Hoelder's
 inequality |F_i - F_t| < n^(3/4) (atol + rtol c_max) at every level. The test asserts this
-bound with rtol fixed at 3e-2 on the first-row solve of a state at 4168 K and 154 bar, and
-that PROTEUS hands AGNI the skin, the boundary condition and the planet of the helpfile row.
-It checks the acceptance contract of the default and the mapping, not the accuracy of the
-solve. `_write_profile()` writes the stored profile that the plot draws; call it with the
-repository root and tests/helpers on sys.path.
+bound and AGNI's acceptance value itself, with rtol fixed at 3e-2, on the first-row solve of
+a state at 4168 K and 154 bar, and that PROTEUS hands AGNI the skin, the boundary condition
+and the planet of the helpfile row. It checks the acceptance contract of the default and
+the mapping, not the accuracy of the solve. `_write_profile()` writes the stored profile that
+the plot draws; call it with the repository root and tests/helpers on sys.path.
 """
 
 from __future__ import annotations
@@ -172,6 +173,13 @@ def _bound(flux, n, atol):
     return n ** (1 - 1 / COST_EXPONENT) * (atol + RTOL_BOUND * c_max)
 
 
+def _acceptance(flux, F_t, atol, rtol=RTOL_BOUND):
+    """AGNI's cost of a profile, the 4-norm of [flux differences, F_bottom - F_t], and its
+    threshold atol + rtol c_max [W m-2]."""
+    resid = np.append(np.diff(flux), flux[-1] - F_t)
+    return np.linalg.norm(resid, COST_EXPONENT), atol + rtol * np.max(np.abs(flux[-4:]))
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.skipif(
@@ -187,6 +195,9 @@ def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(vali
     assert bound < 0.63 * state['F_t']
     excess = np.abs(state['flux'] - state['F_t'])
     assert np.all(excess < bound), (np.max(excess) / state['F_t'], bound / state['F_t'])
+    cost, threshold = _acceptance(state['flux'], state['F_t'], state['atol'])
+    print(f'AGNI acceptance: cost {cost:.6g} W m-2, threshold {threshold:.6g} W m-2')
+    assert cost < threshold
 
     _assert_legend_clear(_figure())
     validation_plot(_figure, 'atmos_clim_agni_skin_balance')
