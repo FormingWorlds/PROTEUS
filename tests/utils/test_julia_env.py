@@ -694,7 +694,6 @@ def recorded(monkeypatch):
     monkeypatch.setattr(sys, 'exit', sys.exit)
     monkeypatch.setattr(je.atexit, 'register', register)
     monkeypatch.setattr(je, '_exit_code', 0)
-    monkeypatch.setattr(je, '_later', [])
     monkeypatch.delattr(sys, 'ps1', raising=False)
     je._record_exit_codes()
     return previous, register
@@ -730,17 +729,21 @@ def test_sys_exit_records_its_code_and_still_raises(recorded):
     assert je._exit_code == 4
 
 
-def test_an_atexit_callback_after_the_record_is_tracked_and_registered(recorded):
-    """A callback registered after the record is kept in the list that the end of the
-    process removes, since it has run by then."""
+def test_an_atexit_callback_after_the_record_runs_once_and_compares_to_its_function(
+    recorded,
+):
+    """A callback registered after the record is registered as a call that runs once, since
+    the end of the process runs the remaining callbacks again; `atexit.unregister` with
+    the function still finds it."""
     _, register = recorded
-
-    def callback():
-        pass
-
-    je.atexit.register(callback, 1, key=2)
-    assert je._later == [callback]
-    register.assert_called_once_with(callback, 1, key=2)
+    callback = MagicMock()
+    assert je.atexit.register(callback, 1, key=2) is callback
+    (once,), _ = register.call_args
+    once()
+    once()
+    callback.assert_called_once_with(1, key=2)
+    assert once == callback
+    assert once != MagicMock()
 
 
 @pytest.mark.parametrize('code', [0, 1, 7, -2, KeyboardInterrupt])
@@ -748,12 +751,10 @@ def test_an_atexit_callback_after_the_record_is_tracked_and_registered(recorded)
 def test_the_end_runs_every_step_once_and_exits_with_the_recorded_code(
     monkeypatch, code, hooks_fail
 ):
-    """The end removes itself and the callbacks that already ran, runs the Julia atexit
-    hooks and the callbacks registered before it, flushes, and leaves with the code; for
-    SIGINT it ends by that signal, as Python does. A failing Julia hook stops no step."""
+    """The end removes itself, runs the Julia atexit hooks and the remaining atexit
+    callbacks, flushes, and leaves with the code; for KeyboardInterrupt it ends by SIGINT,
+    as Python does. A failing Julia hook stops no step."""
     steps = MagicMock()
-    later = [MagicMock(), MagicMock()]
-    monkeypatch.setattr(je, '_later', later)
     monkeypatch.setattr(je, '_exit_code', code)
     monkeypatch.setattr(je.atexit, 'unregister', steps.unregister)
     monkeypatch.setattr(je.atexit, '_run_exitfuncs', steps.run_exitfuncs)
@@ -768,14 +769,10 @@ def test_the_end_runs_every_step_once_and_exits_with_the_recorded_code(
     with pytest.raises(RuntimeError) if hooks_fail else contextmanager(lambda: (yield))():
         je._end_process()
     names = [c[0] for c in steps.mock_calls]
-    head = ['unregister'] * 3 + ['julia_hooks']
+    head = ['unregister', 'julia_hooks']
     tail = ['signal', 'kill'] if code is KeyboardInterrupt else []
     assert names == head + ['run_exitfuncs', 'logging_shutdown'] + tail + ['exit']
-    assert steps.unregister.call_args_list == [
-        call(later[0]),
-        call(later[1]),
-        call(je._end_process),
-    ]
+    steps.unregister.assert_called_once_with(je._end_process)
     steps.exit.assert_called_once_with(
         128 + signal.SIGINT if code is KeyboardInterrupt else code
     )
