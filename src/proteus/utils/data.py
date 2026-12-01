@@ -97,6 +97,21 @@ SPECTRAL_FILE_FOLDERS: tuple[str, ...] = (
 )
 
 
+def spectral_band_counts(group: str) -> tuple[str, ...]:
+    """Band counts of a spectral file group in the order of the manifest; empty for an
+    unknown group."""
+    return tuple(f.split('/')[1] for f in SPECTRAL_FILE_FOLDERS if f.split('/')[0] == group)
+
+
+def spectral_pair_note(group: str, bands: str) -> str:
+    """Describe a group and band count that no manifest declares, naming the band counts
+    of a known group."""
+    counts = spectral_band_counts(group)
+    if counts:
+        return f'{group} has no {bands}-band file in the manifest (it has {", ".join(counts)} bands)'
+    return f'Spectral file {group}/{bands} is in no manifest'
+
+
 def GetFWLData() -> Path:
     """
     Get path to FWL data directory on the disk
@@ -191,9 +206,7 @@ def download_spectral_files(name: str | None = None, bands: str | None = None):
     else:
         key = f'{name}/{bands}'
         if key not in SPECTRAL_FILE_FOLDERS:
-            known_bands = sorted(
-                f.split('/')[1] for f in SPECTRAL_FILE_FOLDERS if f.split('/')[0] == name
-            )
+            known_bands = list(spectral_band_counts(name))
             if not known_bands:
                 known = sorted({f.split('/')[0] for f in SPECTRAL_FILE_FOLDERS})
                 raise ValueError(f'Unknown spectral file group: {name}. Known groups: {known}')
@@ -778,9 +791,7 @@ def _get_sufficient(config: Config):
             if f'{group}/{bands}' in SPECTRAL_FILE_FOLDERS:
                 _attempt(f'spectral file {group}/{bands}', download_spectral_file, group, bands)
             else:
-                log.info(
-                    'Spectral file %s/%s is in no manifest; it is read locally', group, bands
-                )
+                log.info('%s; it is read locally', spectral_pair_note(group, bands))
 
     # Surface single-scattering data
     if config.atmos_clim.module == 'agni':
