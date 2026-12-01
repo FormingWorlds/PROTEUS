@@ -1019,6 +1019,9 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'struct_ref_w_H2_liquid',
         'struct_ref_w_H2O_liquid',
         'T_magma_clipped',
+        # Melt-redox offset: rewritten by update_melt_redox every step before the
+        # outgassing reads it, so a stored value is never read back.
+        'fO2_shift_IW_mantle',
     }
 )
 
@@ -1240,6 +1243,17 @@ def GetHelpfileKeys():
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_res',                 # O mass-balance residual [kg]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
+
+        # Columns of the melt Fe3+/Fe2+ redox tracker, 0 unless fO2_source is
+        # from_mantle_redox; a_fe_max_cell_mantle is -1 when no cell was tested.
+        'a_fe_max_mantle',  # Fe-metal activity of the tested cell (base or largest) [1]
+        'a_fe_max_cell_mantle',  # index of the tested cell (-1: none tested) [1]
+        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [log10 bar]
+        'fe_metal_kg_mantle',  # cumulative Fe metal formed in the mantle [kg]
+        'ferric_frac_mantle',  # global melt Fe3+/FeT from the tracker [1]
+        'n_fe_metal_mantle',  # cumulative Fe metal formed in the mantle [mol]
+        'n_fe_metal_step_mantle',  # Fe metal formed on this step [mol]
+        'tau_metal_mantle',  # convective delivery time to the metal cell (-1: not evaluated) [yr]
 
         # Desiccation escape-balance baseline (M_vol_initial) and cumulative
         # loss ledger (esc_kg_cumulative) across escape and impact stripping.
@@ -1890,6 +1904,15 @@ _DIAGNOSTIC_KEYS = (
     # Condensate activity from atmodeller; the saturation skin reads it, and a zero-filled
     # value is still safe there. The mass is state: prevent_desaturation holds the layer.
     *(f'{c}_cd_activity' for c in condensate_density.keys()),
+    # Melt-redox tracker outputs (interior_chem/redox.py): written each step,
+    # read by no module (the tracker keeps its own state on Interior_t).
+    'a_fe_max_mantle',
+    'a_fe_max_cell_mantle',
+    'fe_metal_kg_mantle',
+    'ferric_frac_mantle',
+    'n_fe_metal_mantle',
+    'n_fe_metal_step_mantle',
+    'tau_metal_mantle',
 )
 
 
