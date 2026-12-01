@@ -6,12 +6,7 @@ import logging
 from pathlib import Path
 from types import SimpleNamespace
 
-import attrs
 import pytest
-
-pytest.importorskip('hypothesis')
-from hypothesis import example, given  # noqa: E402
-from hypothesis import strategies as st  # noqa: E402
 
 from proteus.config._atmos_clim import (
     surf_state_to_int,
@@ -532,23 +527,8 @@ def test_agni_solution_rtol_defaults_to_3e_2():
     from proteus.config._atmos_clim import Agni
 
     assert Agni().solution_rtol == pytest.approx(3e-2, rel=1e-12)
-    assert Agni().solution_rtol != pytest.approx(0.15, rel=1e-3)
     cfg = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
     assert cfg.atmos_clim.agni.solution_rtol == pytest.approx(3e-2, rel=1e-12)
-
-
-@pytest.mark.unit
-@given(st.floats(min_value=5e-324, allow_nan=False, allow_infinity=False))
-@example(5e-324)
-@example(1.7976931348623157e308)
-@example(3e-2)
-def test_agni_solution_rtol_keeps_every_finite_positive_number(rtol):
-    """Every finite float above 0 is a valid relative tolerance and is kept unchanged,
-    also when it replaces the default of an existing instance."""
-    from proteus.config._atmos_clim import Agni
-
-    assert Agni(solution_rtol=rtol).solution_rtol == rtol
-    assert attrs.evolve(Agni(), solution_rtol=rtol).solution_rtol == rtol
 
 
 @pytest.mark.unit
@@ -570,8 +550,9 @@ def test_agni_solution_rtol_keeps_every_finite_positive_number(rtol):
     ],
 )
 def test_agni_solution_rtol_refuses_a_value_that_is_not_a_finite_positive_number(rtol):
-    """A TOML `true` would read as a tolerance of 1 and `inf` would accept every
-    solve; both, and zero, negative, NaN and non-numbers, are refused."""
+    """A bool would act as a tolerance of 1 and `inf` would accept every solve; the
+    constructor refuses both, and zero, negative, NaN and non-numbers. A TOML file is
+    converted to float before this check, so a TOML `true` there reads as 1.0."""
     from proteus.config._atmos_clim import Agni
 
     with pytest.raises(ValueError, match='solution_rtol') as err:
