@@ -454,7 +454,9 @@ def test_the_essential_install_fetches_the_default_spectral_file():
     text = (Path(__file__).parents[2] / 'install.sh').read_text()
     start = text.index('    essential)')
     fetched = re.findall(
-        r'proteus get spectral -n (\w+) -b (\d+)', text[start : text.index(';;', start)]
+        r'^\s*proteus get spectral -n (\w+) -b (\d+)',
+        text[start : text.index(';;', start)],
+        re.M,
     )
     default = AtmosClim()
     assert (default.spectral_group, default.spectral_bands) in fetched, fetched

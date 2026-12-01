@@ -53,11 +53,10 @@ def _band(agni_dir):
     """Per-point band [min - s/2, max + s/2] of the published curves present on T_GRID, s their
     spread, and the window [min of the curve means - 5 %, max of the curve means + 5 %], each
     curve mean taken over the part of T_GRID that the curve covers."""
-    pub = {name: _curve(agni_dir, name, T_GRID) for name in CURVES}
-    m = np.vstack(list(pub.values()))
+    m = np.vstack([_curve(agni_dir, name, T_GRID) for name in CURVES])
     lo, hi = np.nanmin(m, 0), np.nanmax(m, 0)
-    means = [float(np.nanmean(v)) for v in pub.values()]
-    return lo - (hi - lo) / 2, hi + (hi - lo) / 2, (0.95 * min(means), 1.05 * max(means))
+    means = np.nanmean(m, 1)
+    return lo - (hi - lo) / 2, hi + (hi - lo) / 2, (0.95 * means.min(), 1.05 * means.max())
 
 
 def _sweep(dirs, spectral_file):

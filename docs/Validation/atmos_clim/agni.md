@@ -73,7 +73,7 @@ These are integration tests that need the Julia AGNI installation; they skip unl
 
 **Why it matters.** Runs with a SOCRATES spectral file take `F_olr` from this band integration.
 
-**Known limit.** The test needs the spectral file in `FWL_DATA` and skips without it.
+**Known limit.** The test needs the default spectral file, Proudspire 64, in `FWL_DATA` and skips without it.
 
 ![Outgoing longwave flux of the transparent banded solve against surface temperature](../../assets/validation/atmos_clim_agni_banded_blackbody.svg#only-light){ width="80%" }
 ![Outgoing longwave flux of the transparent banded solve against surface temperature](../../assets/validation/atmos_clim_agni_banded_blackbody_dark.svg#only-dark){ width="80%" }

@@ -329,7 +329,7 @@ use whichever curves are on disk: an Aragog configuration without it is rejected
 when it is loaded, and a SPIDER run stops with an error when it starts. A SPIDER
 run with `const_properties = true` reads no melting curves and is exempt.
 
-The Wolf and Bower (2018) pressure-entropy lookup table that SPIDER and
+The Wolf & Bower (2018) pressure-entropy lookup table that SPIDER and
 Aragog read for `eos_dir = "WolfBower2018_MgSiO3"` is fetched the same way,
 into `$FWL_DATA/interior/eos/dk09_1tpa_elec_free/mgsio3_wolf_bower_2018_1tpa/r<record-id>/`
 when SPIDER or Aragog run without a generated PALEOS table set: with the dummy or

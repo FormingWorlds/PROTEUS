@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks the default spectral file of the atmosphere module AGNI, Proudspire with 64 bands, which covers 14 gases. A file with fewer bands is faster, but it merges absorption features of different strength into one band, so its flux can be wrong. Validation here means that a test runs AGNI on a case with a known right answer and checks the result within a stated tolerance. The first case compares the default file with Proudspire 2048, the same k-tables with 32 times more bands, so it measures the error that comes from the band count alone. The second compares the outgoing radiation of a pure-steam atmosphere with published models, which checks the water line data and the band integration. These checks matter because the net upward flux at the top of the atmosphere, `F_atm`, is the heat that the planet loses: a wrong `F_atm` makes the magma ocean cool at the wrong rate.
+This page checks the default spectral file of the atmosphere module AGNI, Proudspire with 64 bands, which covers 14 gases. A file with fewer bands is faster, but it merges absorption features of different strength into one band, so its flux can be wrong. Validation here means that a test runs AGNI on a case with a known right answer and checks the result within a stated tolerance. The first case compares the default file with Proudspire 2048, built from the same line data with 32 times more bands, so it measures the error that comes from the band count alone. The second compares the outgoing radiation of a pure-steam atmosphere with published models, which checks the water line data and the band integration. These checks matter because the net upward flux at the top of the atmosphere, `F_atm`, is the heat that the planet loses: a wrong `F_atm` makes the magma ocean cool at the wrong rate.
 
 Each case says why the check exists, what it tests, how we know the right answer and why it matters, and ends with a "Test details" box. [The spectral file](../../Explanations/model.md#the-spectral-file) explains how to choose a file and its band count.
 
@@ -65,7 +65,7 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, much 
 
 ## Radiation limit of a steam atmosphere
 
-**Why this check exists.** The outgoing longwave radiation (OLR) of a steam atmosphere depends on the water line data of the spectral file and on the band integration. The test fails when the default file gives an OLR outside the band of the published models at any surface temperature from 425 to 1500 K, when its mean over 400 to 1500 K is outside the window of their means, or when its value at 400 K changes. Honeyside 48, a spectral file of 48 bands, gives 266 to 269 W m$^{-2}$ and fails at all 45 temperatures.
+**Why this check exists.** The outgoing longwave radiation (OLR) of a steam atmosphere depends on the water line data of the spectral file and on the band integration. The test fails when the default file gives an OLR outside the band of the published models at any surface temperature from 425 to 1500 K, or when its value at 400 K changes. It also checks the mean over 400 to 1500 K, but the band and the stored 400 K value lie inside the window of that check, so a file that passes the first 2 checks also passes it. The test tells spectral files apart: Honeyside with 48 bands gives 266 to 269 W m$^{-2}$, below the band at all 45 temperatures.
 
 **What it tests.** The column is pure water vapour with an inventory of 270 bar, as in the canonical runaway notebook of AGNI:
 
@@ -82,7 +82,7 @@ The surface temperature runs from 400 K to 1500 K in steps of 25 K (45 values). 
 ![OLR of a pure-steam atmosphere with Proudspire 64 against surface temperature, with 3 published curves](../../assets/validation/atmos_clim_agni_runaway_limit.svg#only-light){ width="80%" }
 ![OLR of a pure-steam atmosphere with Proudspire 64 against surface temperature, with 3 published curves](../../assets/validation/atmos_clim_agni_runaway_limit_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the surface temperature in K and the y-axis the OLR in W m$^{-2}$. The dashed lines are the 3 published curves, drawn at the 25 K steps of the test. The shaded area is the band of the test, and the solid line is the stored OLR with the default file. A pass means that the solid line stays inside the shaded area from 425 K to 1500 K. The circle marks 400 K, the known miss below.
+**How to read the plot.** The x-axis is the surface temperature in K and the y-axis the OLR in W m$^{-2}$. The dashed lines are the 3 published curves, drawn at the 25 K steps of the test. The shaded area is the band of the test, and the solid line is the stored OLR with the default file. The plot draws the stored values, so it is the same after every run; a pass means that the OLR of the run stays inside the shaded area from 425 K to 1500 K. The circle marks 400 K, the known miss below.
 
 **Known limit.**
 
