@@ -289,6 +289,13 @@ def RunJANUS(
     # Save atm data to disk, as NetCDF, if requested
     if write_data:
         write_atmos_ncdf(atm, dirs, time)
+    else:
+        # The solver's heights omit gravity. write_ncdf integrates them on snapshot steps.
+        from janus.utils.height import integrate_heights
+
+        atm.z, atm.zl, atm.height_error = integrate_heights(
+            atm, atm.planet_mass, atm.planet_radius
+        )
 
     # Check for NaNs
     if not np.isfinite(atm.net_flux).all():
