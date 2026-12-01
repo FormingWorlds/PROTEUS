@@ -20,6 +20,7 @@ log = logging.getLogger('fwl.' + __name__)
 # cases, every one at IW-5 asks for more than this at some step and the worst for
 # eighty times the reservoir, while cases from IW-1 to IW+5 never reach a
 # thousandth of it and the cap never acts on them.
+
 ESCAPE_STEP_MAX_FRAC = 0.25
 
 
@@ -193,15 +194,17 @@ def limit_escape_step(
         return requested
 
     allowed = max_frac * escapable
+
     log.warning(
-        'Escape asked for %.3e kg this step, %.3gx the escapable reservoir of '
+       'Escape asked for %.3e kg this step, %.3gx the escapable reservoir of '
         '%.3e kg; the loss is capped at %.3e kg, a fraction %.3g of it.',
-        requested,
+       requested,
         frac,
         escapable,
         allowed,
         max_frac,
     )
+
     return allowed
 
 
@@ -247,7 +250,6 @@ def escape_dt_limit(
     if not np.isfinite(dt) or dt <= 0.0:
         return float('inf')
     return dt * max_frac / clamp_frac
-
 
 def run_escape(
     config: Config,
@@ -369,7 +371,6 @@ def run_escape(
         min_thresh=config.outgas.mass_thresh,
         config=config,
     )
-
     # Ask the interior for a shorter next step when the cap bound this one, so
     # the same rate stops re-requesting the same excess. Set on every call, so
     # a step that stays within the cap clears any limit left by an earlier one.
@@ -377,6 +378,9 @@ def run_escape(
         interior_o.escape_dt_limit = escape_dt_limit(
             float(hf_row.get('esc_clamp_frac', 0.0)), dt, max_frac=max_frac
         )
+
+        log.info(f'new dt limit = {interior_o.escape_dt_limit:.2e} s')
+        log.info(f'old dt = {dt:.2e} s')
 
     before_kg = readable_total(hf_row)
 

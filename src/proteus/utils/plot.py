@@ -105,7 +105,6 @@ _preset_colours = {
     'nacljet': '#ee29f5',
 }
 
-
 def get_label(quant: str) -> str:
     """Return a display-ready plot label for a grid quantity.
 

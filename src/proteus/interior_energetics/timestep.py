@@ -646,7 +646,9 @@ def next_step(
         # factor: the floor otherwise overrides it on almost every step the cap
         # binds on, while an unbounded shrink produces a step no run finishes.
         esc_floor = config.params.dt.minimum * float(config.escape.step_dt_floor_frac)
-        allowed = max(esc_dt_limit, esc_floor)
+
+        #allowed = max(esc_dt_limit, esc_floor)
+        allowed = dtswitch
         if allowed < dtswitch:
             log.info(
                 'Time-stepping: escape hit the per-step cap, limiting dt to %.2e yr '
