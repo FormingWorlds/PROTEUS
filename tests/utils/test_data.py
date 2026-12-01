@@ -113,11 +113,12 @@ def test_download_spectral_files_dispatch(mock_single):
         ('Proudspire', ('32', '64', '128', '256', '2048')),
         ('Oak', ('318',)),
         ('NoSuchGroup', ()),
+        ('Honey', ()),
     ],
 )
 def test_spectral_band_counts_follow_the_manifest_order(group, counts):
-    """The band counts of a group come in the order of the manifest; an unknown group has
-    none."""
+    """The band counts of a group come in the order of the manifest; an unknown group, also
+    the start of a known name, has none."""
     from proteus.utils.data import spectral_band_counts
 
     assert spectral_band_counts(group) == counts
