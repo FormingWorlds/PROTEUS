@@ -124,7 +124,7 @@ When SLURM stops a job, the run must write status 25 (died, or exit requested by
 
     The run then gets 1 SIGTERM and records status 25 at `scancel` and at the time limit.
 
-- **A Slurm grid (`proteus grid` with `use_slurm = true`).** No change. Its batch script writes status 25 for each case that ends with status 0 (started), 1 (running) or no status.
+- **A Slurm grid (`proteus grid` with `use_slurm = true`).** No change. Its batch script writes status 25 for each case that ends with status 0 (started), 1 (running) or no status, or status 30 when srun reports in the case log that the kernel killed the case for memory.
 
 **Why `srun`.** At `scancel` and at the time limit, SLURM sends SIGTERM (the request to stop) to each job step and to the batch shell (the shell that runs your script). It does not send it to a program that the batch shell started on its own. Such a program gets SIGKILL (the forced stop) 30 s later (`KillWait` on Habrok), and its run keeps status 1.
 
