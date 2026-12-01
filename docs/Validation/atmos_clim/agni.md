@@ -124,9 +124,11 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 - The case checks 1 state. In a coupled run each solve after the first starts from the profile of the previous row.
 - Coupled `minimal.toml` runs with Proudspire 64, not stored (another state from this case):
     - At 3e-2 the top flux differed from $F_t$ by at most 27 %, at the first row (time 0).
-    - At 3e-2, 5 of 6 runs with round-off changes to the start reached solidification at 6.367e5 to 6.369e5 yr; 6 runs at 0.15 reached it at 6.390e5 to 6.536e5 yr.
-    - So 3e-2 shortens the time to solidification by 1.7 % against the mean at 0.15, below the whole range at 0.15, and narrows the spread of the runs from 2.3 % to 0.03 %.
-    - The sixth run at 3e-2 stopped at 5.7e4 yr on an Aragog fault at the core-mantle boundary.
+    - Each set is 1 run plus runs with round-off changes to the start. The time to solidification is the time at which the melt fraction falls to 0.05, interpolated between output rows.
+    - At 3e-2, 6 of 7 runs reached solidification, at 6.338e5 to 6.346e5 yr; 6 runs at 0.15 reached it at 6.339e5 to 6.369e5 yr.
+    - The means differ by 0.14 %, inside the spread of the runs at 0.15 (0.47 %); at 3e-2 the spread is 0.13 %.
+    - The time of the last output row is not used: the time step changes by fixed factors, and 4 runs at 3e-2 kept the output times of the first run.
+    - The seventh run at 3e-2 stopped at 5.7e4 yr on an Aragog fault at the core-mantle boundary.
 - The case uses the Honeyside 48 spectral file. One solve of the same state with Proudspire 64, not stored, gave a top flux of 1.31 $F_t$ at 3e-2, a difference of 0.31 $F_t$ against the same acceptance bound of 0.57 $F_t$, and 2.53 $F_t$ at 0.15, a difference of 1.53 $F_t$.
 
 ??? info "Test details"
