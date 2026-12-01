@@ -229,6 +229,9 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
         elif key == 'x_gas':
             gas_l = ds.variables['gases'][:]  # names (bytes matrix)
             gas_x = ds.variables['x_gas'][:]  # vmrs (float matrix)
+            # JANUS write_ncdf stores x_gas in reverse level order against p, tmp, and z.
+            if 'z' in ds.variables.keys():
+                gas_x = gas_x[::-1, :]
 
             # get data for each gas
             for igas, gas in enumerate(gas_l):

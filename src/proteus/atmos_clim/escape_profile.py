@@ -155,9 +155,6 @@ def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
     if module == 'agni' and data['transparent']:
         return None
     vmr = {k[: -len('_vmr')]: v for k, v in data.items() if k.endswith('_vmr')}
-    if module == 'janus':
-        # JANUS write_ncdf stores x_gas in reverse level order against p, tmp, and z.
-        vmr = {g: np.asarray(x)[::-1] for g, x in vmr.items()}
     # JANUS heights start at the surface, as in _janus_column. AGNI stores radii.
     r = np.asarray(data['z'], dtype=float) + r_int if module == 'janus' else data['r']
     return column_from_arrays(data['p'], r, data['t'], vmr)
@@ -166,15 +163,7 @@ def _snapshot_column(nc_path: str, module: str, r_int: float) -> dict | None:
 def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir: str) -> None:
     """Rebuild the escape column of a resumed run from its atmosphere snapshots.
 
-    Escape runs before the climate solve, so without this the first step of a
-    resumed run reads the isothermal stand-in. The column restored is the one
-    the uninterrupted run holds at that point: the solve of the resumed row
-    when it converged, otherwise the last converged solve before it, found
-    ``atm_levels_stale`` rows back and marked as not current. A snapshot that
-    the resume left in ``data.tar`` is extracted. Nothing is restored when that
-    snapshot is missing, unreadable, or transparent, and escape then builds its
-    stand-in as before. With ``params.out.write_mod`` above 1, the snapshot of
-    an earlier converged solve is often missing.
+    Escape runs before the climate solve, so without this the first step of a resumed run reads the isothermal stand-in. The column restored is the one the uninterrupted run holds at that point: the solve of the resumed row when it converged, otherwise the last converged solve before it, found ``atm_levels_stale`` rows back and marked as not current. A snapshot that the resume left in ``data.tar`` is extracted. Nothing is restored when that snapshot is missing, unreadable, or transparent, and escape then builds its stand-in as before. With ``params.out.write_mod`` above 1, the snapshot of an earlier converged solve is often missing.
 
     Parameters
     ----------
@@ -208,8 +197,7 @@ def restore_escape_profile(atmos_o: Atmos_t, config: Config, hf_all, output_dir:
     data_dir = os.path.join(output_dir, 'data')
     nc_path = snapshot_path_for_time(data_dir, row['Time'], '_atm.nc')
     if not os.path.isfile(nc_path):
-        # A resume unpacks only the latest snapshots; a longer streak of rejected
-        # solves leaves the last converged one in the archive.
+        # A resume unpacks only the latest snapshots, so after a long streak of rejected solves the last converged one is still archived.
         extract_names(data_dir, snapshot_names_for_time(row['Time'], '_atm.nc'))
         nc_path = snapshot_path_for_time(data_dir, row['Time'], '_atm.nc')
     if not os.path.isfile(nc_path):

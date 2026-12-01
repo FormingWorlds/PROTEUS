@@ -238,7 +238,7 @@ def _write_snapshot(data_dir, time, p, r_or_z, T, vmr, janus=False, transparent=
         )
         names = ds.createVariable('gases', 'S1', ('ngases', 'nchars'))
         names[:] = np.array([list(g.ljust(16)) for g in gases], dtype='S1')
-        # JANUS write_ncdf stores x_gas in reverse level order against p; AGNI does not.
+        # JANUS write_ncdf stores x_gas in reverse level order against p. AGNI does not.
         order = slice(None, None, -1) if janus else slice(None)
         ds.createVariable('x_gas', 'f8', ('nlev_c', 'ngases'))[:] = np.column_stack(
             [np.asarray(vmr[g])[order] for g in gases]
@@ -323,15 +323,13 @@ def test_a_resume_after_rejected_solves_restores_the_last_accepted_column(tmp_pa
     np.testing.assert_allclose(resumed.escape_profile['T'], T[::-1], rtol=1e-15)
 
 
-def test_a_resume_unpacks_the_last_accepted_column_from_the_archive(tmp_path):
+@pytest.mark.parametrize('stored', ['20p000_atm.nc', '20.000_atm.nc', '20_atm.nc'])
+def test_a_resume_unpacks_the_last_accepted_column_from_the_archive(tmp_path, stored):
     """The snapshot of the last accepted solve is unpacked when the resume left it archived.
 
-    A resume unpacks only the latest snapshot times, so after a long streak of
-    rejected solves the snapshot of the last accepted one is still in data.tar.
-    Here it is archived as the running model archives old snapshots. The
-    restored column is that snapshot's, marked as not current, and the tar file
-    still holds it.
+    A resume unpacks only the latest snapshot times, so after a long streak of rejected solves the snapshot of the last accepted one is still in data.tar. Here it is archived as the running model archives old snapshots, under each of the three names a snapshot can carry. The restored column is that snapshot's, marked as not current, and the tar file still holds it.
     """
+    import os
     import tarfile
 
     from proteus.atmos_clim.escape_profile import restore_escape_profile
@@ -343,9 +341,10 @@ def test_a_resume_unpacks_the_last_accepted_column_from_the_archive(tmp_path):
     hf_all = _resume_case(tmp_path, stale=1)
     data = tmp_path / 'data'
     old = _write_snapshot(data, 20.0, p, r, T, {'N2': np.ones(3)})
+    os.replace(old, data / stored)
     _write_snapshot(data, 30.0, p * 3.0, r, T * 2.0, {'N2': np.ones(3)})
     archive.archive_old(str(data), 25.0)
-    name = old.split('/')[-1]
+    name = stored
     assert not (data / name).exists()
 
     resumed = _fresh_atmos()
@@ -378,10 +377,9 @@ def test_a_resumed_janus_column_starts_at_the_interior_radius(tmp_path):
 
 
 def _janus_snapshot(tmp_path, monkeypatch, time):
-    """Write a JANUS snapshot with JANUS's own writer; return the atmosphere written.
+    """Write a JANUS snapshot with JANUS's own writer and return the atmosphere written.
 
-    A cold-trapped H2O-N2-CO2 column of five levels from 10 Pa to 1 bar: water
-    falls from 0.9 at the base to 1e-4 at the top.
+    A cold-trapped H2O-N2-CO2 column of five levels from 10 Pa to 1 bar: water falls from 0.9 at the base to 1e-4 at the top.
     """
     column = pytest.importorskip('janus.utils.atmosphere_column')
     from proteus.utils.helper import snapshot_path_for_time
@@ -424,11 +422,7 @@ def _janus_snapshot(tmp_path, monkeypatch, time):
 def test_a_resumed_janus_column_pairs_each_composition_with_its_level(tmp_path, monkeypatch):
     """A JANUS snapshot written by JANUS restores the column the live solve held.
 
-    Physical scenario: a cold-trapped column, water-rich at the base and dry at
-    the top. JANUS writes x_gas in reverse level order against p, tmp, and z, so
-    read as written the restored column would carry 0.9 water at the 10 Pa top.
-    Restored, every level keeps its own composition, as in the column stored
-    from the live solve.
+    Physical scenario: a cold-trapped column, water-rich at the base and dry at the top. JANUS writes x_gas in reverse level order against p, tmp, and z, so read as written the restored column would carry 0.9 water at the 10 Pa top. Restored, every level keeps its own composition, as in the column stored from the live solve, and the shared reader returns the composition in the level order of p.
     """
     from proteus.atmos_clim.escape_profile import restore_escape_profile
 
@@ -453,6 +447,15 @@ def test_a_resumed_janus_column_pairs_each_composition_with_its_level(tmp_path, 
         np.testing.assert_allclose(col[key], live.escape_profile[key], rtol=1e-6)
     for gas, x in live.escape_profile['vmr'].items():
         np.testing.assert_allclose(col['vmr'][gas], x, rtol=1e-6)
+
+    # Every reader of the snapshot gets the composition in the level order of p.
+    from proteus.atmos_clim.common import read_ncdf_profile
+    from proteus.utils.helper import snapshot_path_for_time
+
+    path = snapshot_path_for_time(str(tmp_path / 'data'), 30.0, '_atm.nc')
+    prof = read_ncdf_profile(path, extra_keys=['x_gas'], combine_edges=False)
+    np.testing.assert_allclose(prof['p'], atm.p, rtol=1e-6)
+    np.testing.assert_allclose(prof['H2O_vmr'], atm.x_gas['H2O'], rtol=1e-6)
 
 
 def test_a_resume_without_a_usable_snapshot_leaves_the_stand_in(tmp_path, caplog):
