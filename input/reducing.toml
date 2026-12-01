@@ -470,8 +470,8 @@ config_version = "3.0"
     module                    = "agni"       # agni | janus | dummy
 
     # Grid and spectral setup (shared by agni + janus)
-    spectral_group            = "Proudspire" # opacity k-table set; see docs/assets/spectral_files.pdf
-    spectral_bands            = "64"         # wavenumber bands in k-table
+    spectral_group            = "Dayspring"  # opacity k-table set; see docs/assets/spectral_files.pdf
+    spectral_bands            = "48"         # wavenumber bands in k-table
     num_levels                = 40           # vertical atmosphere levels (min 15)
     p_top                     = 1.0e-5       # top-of-atmosphere pressure [bar]
     p_obs                     = 'none'       # observation pressure level [bar] (transit radius)
