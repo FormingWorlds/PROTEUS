@@ -9,7 +9,7 @@ Validation means that we run the code on a case where we know the right answer a
 The mechanism is explained in [The coupling loop](../../Explanations/coupling_loop.md#fluxes-from-a-column-that-cannot-set-the-energy-balance).
 
 ## Source under test
-`src/proteus/atmos_clim/agni.py` (`nonphysical_column`) and `src/proteus/atmos_clim/wrapper.py` (`carry_converged_fluxes`)
+`src/proteus/atmos_clim/agni.py` (`nonphysical_column`), `src/proteus/atmos_clim/wrapper.py` (`carry_converged_fluxes`) and `src/proteus/interior_energetics/timestep.py` (`next_step`, the hold of case 2)
 
 ## A failed steam column at the fill value takes the last converged fluxes
 
@@ -34,9 +34,9 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 
 ## A coupled run keeps cooling over filled columns
 
-**Why this check exists.** The first case checks one call. In a coupled run, the interior takes the flux of the row in the next step. If the carried flux does not reach the interior, the planet takes $F_\mathrm{atm} = -130$ W m$^{-2}$ on each filled row and its magma temperature rises. If the time step grows on a carried row, the interior runs further on a flux that no new solve has confirmed.
+**Why this check exists.** The first case checks one call. In a coupled run, the interior takes the flux of the row in the next step. If the carried flux does not reach the interior, the planet takes $F_\mathrm{atm} = -130$ W m$^{-2}$ on each filled row: a negative net upward flux, which heats the planet instead of cooling it. If the time step grows on a carried row, the interior runs further on a flux that no new solve has confirmed.
 
-**What it tests.** The run uses `input/minimal.toml` with the Proudspire 64 file, the real AGNI and the real Aragog interior. After the real AGNI solve of rows 8, 9, 14, 15 and 16, the test replaces the output with the filled steam column of case 1: $F_\mathrm{atm} = -130$ W m$^{-2}$, $F_\mathrm{olr}$ = 64 W m$^{-2}$, and every longwave band at the top at the fill value. The test asserts that each filled row holds the $F_\mathrm{atm}$ of the last converged row before it, carries `atm_fluxes_carried` = 1 and the count of unusable columns since that row, and that the time step after it does not grow. It asserts that $T_\mathrm{magma}$ falls on every row from row 7, and that the run stops with status 22 at row 16, the third unusable column since the last converged solve (row 13).
+**What it tests.** The run uses `input/minimal.toml` with the Proudspire 64 file, the real AGNI and the real Aragog interior. A row is one iteration of the coupling loop and one line of the output table. After the real AGNI solve of loops 8, 9, 14, 15 and 16, the test replaces the output with the filled steam column of case 1: $F_\mathrm{atm} = -130$ W m$^{-2}$, $F_\mathrm{olr}$ = 64 W m$^{-2}$, and every longwave band at the top at the fill value. The test asserts that each filled row holds the $F_\mathrm{atm}$ of the last converged row before it, carries `atm_fluxes_carried` = 1 and the count of unusable columns since that row, and that the controller holds the time step after it: the run log has one hold per carried row, and the step does not grow beyond the time-step floor. It asserts that $T_\mathrm{magma}$ falls from each row to the next, from row 7 to the last row written (row 15). It asserts that the run stops with [status 22](../../Reference/output.md#status-codes) in loop 16, the third unusable column since the last converged solve (row 13), before that loop writes its row.
 
 **How we know the right answer.** A planet that loses heat at the rate of the last converged solve keeps cooling, so its magma temperature keeps falling. The carried flux is the recorded value of that solve, so it is known exactly.
 
@@ -45,10 +45,10 @@ The mechanism is explained in [The coupling loop](../../Explanations/coupling_lo
 ![Net flux of each row relative to the last converged solve, and the count of unusable columns, per row of the coupled run](../../assets/validation/atmos_clim_carried_flux_coupled.svg#only-light){ width="80%" }
 ![Net flux of each row relative to the last converged solve, and the count of unusable columns, per row of the coupled run](../../assets/validation/atmos_clim_carried_flux_coupled_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the row of the run, and the grey bands mark the rows with the filled column. The top panel is the ratio of $F_\mathrm{atm}$ of each row to $F_\mathrm{atm}$ of the last converged row; the filled column itself returned $-130$ W m$^{-2}$, between $-0.0007$ and $-0.0005$ on this scale. The bottom panel is the count of unusable columns since the last converged solve; the dashed line is the stop at 3. A pass means that the top line stays at 1 in the grey bands and that the count reaches 3 only at row 16, where the run stops. $T_\mathrm{magma}$ of a coupled run differs between computers by more than the plot comparison allows. The plot therefore holds only exact values, and the test asserts the fall of $T_\mathrm{magma}$.
+**How to read the plot.** The x-axis is the row of the run, and the grey bands mark the loops with the filled column. The top panel is the ratio of $F_\mathrm{atm}$ of each row to $F_\mathrm{atm}$ of the last converged row up to it. A converged row is 1 by construction, and a carried row that kept another flux would leave the line. The bottom panel is the count of unusable columns since the last converged solve; the dashed line is the stop at 3. The cross marks loop 16, where the run stops before it writes a row. $T_\mathrm{magma}$ of a coupled run differs between computers by more than the plot comparison allows. The plot therefore holds only exact values, and the test asserts the fall of $T_\mathrm{magma}$.
 
 ??? info "Test details"
-    - Reference: the recorded $F_\mathrm{atm}$ of the last converged row (exact); $T_\mathrm{magma}$ falls on every row from row 7; the stop at the third unusable column.
+    - Reference: the recorded $F_\mathrm{atm}$ of the last converged row (exact); $T_\mathrm{magma}$ falls from row 7 to row 15; the stop in loop 16, the third unusable column.
     - Tolerance: relative 1e-12 for the carried flux.
     - Test id: `tests/atmos_clim/test_slow_carried_flux_coupled.py::test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns`
     - Command: `pytest -m slow tests/atmos_clim/test_slow_carried_flux_coupled.py --validation-plots`

@@ -155,7 +155,9 @@ PROTEUS uses an adaptive time-stepping scheme controlled by `params.dt.method`:
   previous step. If changes exceed the tolerance (`params.dt.atol`,
   `params.dt.rtol`), the step shrinks by `scale_decr`; if changes are small,
   the step grows by `scale_incr`. A lookback window (`params.dt.window`)
-  smooths the adaptation.
+  smooths the adaptation. After a row that takes its fluxes from the last converged
+  atmosphere solve, the step does not grow beyond the time-step floor; see
+  [Fluxes from a column that cannot set the energy balance](#fluxes-from-a-column-that-cannot-set-the-energy-balance).
 
 - **`proportional`**: The timestep is proportional to the current simulation
   time: $\Delta t = t / C$ where $C$ is `params.dt.propconst`.
@@ -289,7 +291,7 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
-| Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
+| Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve with a usable column (status 22) |
 
 ## Mass conservation
 
@@ -404,12 +406,14 @@ For an unusable column:
   recorded or that temperature would not be positive, it stays the input;
 - the row has `atm_converged` = -1, so the levels of the previous section are held too;
 - the run stops with [status 22](../Reference/output.md#status-codes) at the third
-  unusable column since the last converged solve (`ATMOS_NONPHYSICAL_MAX` in
+  unusable column since the last converged solve with a usable column
+  (`ATMOS_NONPHYSICAL_MAX` in
   `atmos_clim/wrapper.py`), and at once when no converged solve exists.
 
 A rejected column with finite, positive fluxes keeps its own fluxes. On a row that
 takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1), the adaptive
-time step cannot grow (it can still shrink). On every row with `atm_converged` = -1,
+time step does not grow beyond the time-step floor (`params.dt.minimum` plus
+`params.dt.minimum_rel` times the model time); it can still shrink. On every row with `atm_converged` = -1,
 the energy-balance stop (`params.stop.radeqm`) does not end the run.
 
 **Where this is checked.** [Column that cannot set the energy balance](../Validation/atmos_clim/wrapper.md).
