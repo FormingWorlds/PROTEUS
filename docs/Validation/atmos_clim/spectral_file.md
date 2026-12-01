@@ -55,7 +55,7 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, much 
 
 - In state 8, 270 bar of 90 % steam, 64 bands give 14.1 % less flux than 2048 bands, outside the 10 % threshold. 128 bands are within 5.3 % and 256 bands within 2.6 % at all 9 states.
 - The case checks convergence in the band count, not the line data: both files use the same opacities, so an error in those is not seen.
-- The opacity data stop at 10$^3$ bar, 2500 K for CH$_4$ and 1900 K for NH$_3$; beyond, the files use the nearest point ([SOCRATES spectral file reference, Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)). State 9, at 8,663 bar, is beyond that limit in both files, so the case does not see the error of that limit.
+- The CH$_4$ and NH$_3$ opacities come from DACE, whose data stop at 10$^3$ bar, at 2500 K for CH$_4$ and at 1900 K for NH$_3$. Beyond these limits the files use the nearest point for these 2 gases ([SOCRATES spectral file reference, Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)). State 9, at 8,663 bar, is beyond the pressure limit in both files, so the case does not see the error of that limit.
 - The stored solutions start each solve near its end. A solve from a guess, as at the start of a run, is not tested here.
 
 ??? info "Test details"
