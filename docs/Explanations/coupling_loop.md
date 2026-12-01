@@ -423,6 +423,12 @@ from many rows back, although the planet has changed since then. Nothing clears 
 record at a giant impact either, so the first unusable column after an impact can take
 the fluxes of a solve from before it.
 
+The carried surface keeps the skin balance $F_\mathrm{atm} = (k/d)(T_\mathrm{melt} - T_\mathrm{surf})$
+with the carried flux only while the skin thickness $d$ and conductivity $k$ stay those
+of the recorded solve and no lid acts, so that $T_\mathrm{melt} = T_\mathrm{magma}$. A
+saturation skin whose thickness changes, or a live lid, puts the carried row off that
+balance; the run keeps the offset so that the surface stays continuous.
+
 **Where this is checked.** [Column that cannot set the energy balance](../Validation/atmos_clim/wrapper.md).
 
 ## The XUV level is limited to the Hill radius
