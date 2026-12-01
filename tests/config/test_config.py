@@ -23,6 +23,7 @@ from helpers import PROTEUS_ROOT
 from proteus import Proteus
 from proteus.config import Config, read_config, read_config_object, structure_config
 from proteus.config._config import (
+    CURRENT_CONFIG_VERSION,
     instmethod_dummy,
     instmethod_evolve,
     janus_escape_atmosphere,
@@ -3381,6 +3382,52 @@ def test_no_input_toml_uses_bare_interior_section():
     # path, missing directory) would produce ``offenders == []`` for the
     # wrong reason and silently pass the assertion above.
     assert len(toml_files) > 0
+
+
+def _tracked_run_configs():
+    """Run configs the repository ships: tracked TOMLs that state config_version and are no grid file."""
+    import subprocess
+
+    try:
+        tracked = subprocess.run(
+            ['git', 'ls-files', '-z', '--', '*.toml'],
+            cwd=PROTEUS_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split('\0')
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    out = []
+    for rel in tracked:
+        if not rel.endswith('.toml'):
+            continue
+        text = (PROTEUS_ROOT / rel).read_text(encoding='utf-8')
+        if re.search(r'^config_version\s*=', text, re.MULTILINE) and not re.search(
+            r'^\s*ref_config\s*=', text, re.MULTILINE
+        ):
+            out.append(rel)
+    return sorted(out)
+
+
+_RUN_CONFIGS = _tracked_run_configs()
+
+
+@pytest.mark.unit
+def test_the_repository_ships_run_configs():
+    """Guard for the check below: an empty list would let it pass without loading anything."""
+    if not (PROTEUS_ROOT / '.git').exists():
+        pytest.skip('not a git checkout')
+    assert len(_RUN_CONFIGS) > 10
+    assert 'input/all_options.toml' in _RUN_CONFIGS
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('rel', _RUN_CONFIGS)
+def test_every_shipped_run_config_loads(rel):
+    """Every run config in the repository loads under the current format, so a file the format refuses cannot ship unnoticed."""
+    obj = read_config_object(PROTEUS_ROOT / rel)
+    assert obj.config_version == CURRENT_CONFIG_VERSION
 
 
 # ============================================================================
