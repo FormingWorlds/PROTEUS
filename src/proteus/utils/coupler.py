@@ -2327,13 +2327,11 @@ def _atm_snapshot_names(time: float) -> list[str]:
     The dot-decimal form (``'884.700_atm.nc'``) and the whole-year form
     (``'884_atm.nc'``) are accepted as fallbacks.
     """
+    from proteus.utils.helper import snapshot_names_for_time
+
     if time < 0.0:
         raise ValueError(f'Negative time {time} cannot be formatted as filename')
-    return [
-        format_subyear_time(time) + '_atm.nc',
-        '%.3f_atm.nc' % time,
-        '%.0f_atm.nc' % time,
-    ]
+    return snapshot_names_for_time(time, '_atm.nc')
 
 
 def select_resumable_snapshot(

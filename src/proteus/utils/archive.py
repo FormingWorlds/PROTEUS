@@ -284,8 +284,7 @@ def extract_names(dir: str, names) -> None:
     """
     Extract the archived files called `names` from the tar file in `dir`, leaving the tar file whole.
 
-    A name that is already loose in `dir` keeps its loose copy, and a name the
-    tar file does not hold is passed over.
+    A name that is already loose in `dir` keeps its loose copy, and a name the tar file does not hold is passed over.
 
     Arguments
     ---------

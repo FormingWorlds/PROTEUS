@@ -343,10 +343,7 @@ def snapshot_path_for_time(data_dir: str, time: float, suffix: str) -> str:
 
 
 def snapshot_names_for_time(time: float, suffix: str) -> list[str]:
-    """Return the snapshot filenames a time can take, in the order
-    :func:`snapshot_path_for_time` probes them: the ``p`` sub-year form, the
-    dot-decimal sub-year form, and the whole-year form.
-    """
+    """Return the snapshot filenames a time can take, in the order :func:`snapshot_path_for_time` probes them: the ``p`` sub-year form, the dot-decimal sub-year form, and the whole-year form."""
     return [
         format_subyear_time(time) + suffix,
         '%.3f%s' % (time, suffix),
