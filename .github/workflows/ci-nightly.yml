@@ -351,9 +351,8 @@ jobs:
               tests/interior_struct/test_superliquidus_adiabat.py
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     # Job cap defaults to 210 min, kept above each shard's per-test pytest-timeout
-    # so a hung single test trips its own timer before the job is cancelled. The
-    # std-config shard raises the cap via matrix.job_minutes because its single
-    # real-solver test can run for hours on the runner.
+    # so a hung single test trips its own timer before the job is cancelled.
+    # Shards with longer tests raise the cap via matrix.job_minutes.
     timeout-minutes: ${{ matrix.job_minutes || 210 }}
     env:
       COVERAGE_FILE: .coverage.slow.${{ matrix.shard }}.${{ matrix.os }}
