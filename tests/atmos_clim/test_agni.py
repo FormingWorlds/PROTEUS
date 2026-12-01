@@ -519,8 +519,13 @@ def test_determine_condensates_empty_list():
     assert second == condensates
 
 
-# AGNI's fill value for a non-finite SOCRATES flux, as `run_agni` reads it.
-_FAKE_AGNI_ENERGY = SimpleNamespace(radtrans=SimpleNamespace(FILL_FINITE_FLUX=1.0))
+# AGNI energy module of the `run_agni` tests: the fill value for a non-finite
+# SOCRATES flux, as `run_agni` reads it, and no-op flux and Kzz calls.
+_FAKE_AGNI_ENERGY = SimpleNamespace(
+    radtrans=SimpleNamespace(FILL_FINITE_FLUX=1.0),
+    calc_fluxes_b=lambda a, **kw: None,
+    fill_Kzz_b=lambda a: None,
+)
 
 
 class _FakeAtmosphere:
@@ -2396,11 +2401,7 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                radtrans=_FAKE_AGNI_ENERGY.radtrans,
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2412,6 +2413,25 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
     assert output['F_atm'] == pytest.approx(1e-8, rel=1e-6)
     # Without prevent_warming, F_atm would be -50.0
     assert output['F_atm'] > 0
+
+
+def test_run_agni_prevent_warming_names_a_nan_net_flux(monkeypatch):
+    """With prevent_warming, max(1e-8, nan) gives 1e-8, a finite flux. The column
+    check reads the flux before that limit, so the NaN is still named."""
+    atmos = _make_run_agni_atmos(transparent=False)
+    atmos.flux_tot = [np.nan, 200.0]
+    config = _make_run_agni_config(solve_energy=False, prevent_warming=True)
+    hf_row = {'P_surf': 100.0, 'p_xuv': 1e-3, 'R_xuv': 6.5e6, 'gravity': 9.8, 'Time': 100.0}
+    hf_row.update({'H2O_vmr': 0.5, 'CO2_vmr': 0.5})
+    dirs = {'output': '/tmp/fake', 'output/plots': '/tmp/fake_plots'}
+    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, hf_row)
+
+    assert output['atm_nonphysical'].startswith('not finite: F_atm')
+    assert output['F_atm'] == pytest.approx(1e-8, rel=1e-6)
 
 
 @pytest.mark.physics_invariant
@@ -2456,11 +2476,7 @@ def test_run_agni_p_obs_none_determines_photosphere_from_tau(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                radtrans=_FAKE_AGNI_ENERGY.radtrans,
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2505,11 +2521,7 @@ def test_run_agni_ocean_output_keys_populated(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                radtrans=_FAKE_AGNI_ENERGY.radtrans,
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2569,11 +2581,7 @@ def test_run_agni_opaque_gobs_inverse_square_of_robs(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                radtrans=_FAKE_AGNI_ENERGY.radtrans,
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2628,11 +2636,7 @@ def test_run_agni_xuv_level_temperature_and_gravity_from_profiles(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                radtrans=_FAKE_AGNI_ENERGY.radtrans,
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2662,11 +2666,7 @@ def _make_run_agni_jl():
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                radtrans=_FAKE_AGNI_ENERGY.radtrans,
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
 
