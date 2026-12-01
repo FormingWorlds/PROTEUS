@@ -18,7 +18,7 @@ python tools/agents/check_agents_md.py && python tools/agents/sync_core.py --che
 
 The committed baseline `tools/test_quality_baseline.json` lags, so `check_test_quality.py --check` exits 1 on `origin/main` too: compare its per-rule Current counts on `origin/main` and the branch; no count may rise.
 
-The shared blocks (`<!-- fwl-<name>:begin ... -->`) come from `tools/agents/`. To change one, edit it there, run `python tools/agents/sync_core.py <repo>` on PROTEUS and every module repository with the block, and land them together: the daily `agents-md-sync.yml` stays red until each module it lists is synced.
+The shared blocks (`<!-- fwl-<name>:begin ... -->`) come from `tools/agents/`. To change one, edit it there, run `python tools/agents/sync_core.py <repo>` on every repository with the block, and land them together, or the daily `agents-md-sync.yml` stays red.
 
 PR CI also runs `for g in config_reference module_map output_reference version_badges; do python tools/generate_$g.py --check; done`: a new config field, module or helpfile column fails it until you rerun that script without `--check` and commit the output.
 
@@ -110,11 +110,11 @@ Check each change against these points and against `.github/agent-rules/code-rev
 
 Many people edit PROTEUS in parallel, so keep changes local (conventions: `docs/How-to/development_standards.md`):
 
-- Before you start a change, list open issues and open or recently merged pull requests on the same files, functions, config keys or topic (`gh pr list`, `gh issue list`; not the rate-limited `--search`). Link any overlap, agree the split with the author, and build on or review that work instead of a parallel change. Check again before you post a comment, open an issue or open a pull request, and rebase its branch on `origin/main`. The related-work skill of egpbos/proteus-bench can run this check.
+- Before you start a change, list open issues and open or recently merged pull requests on the same files, functions, config keys or topic (`gh pr list`, `gh issue list`; `--search` is rate-limited). Link any overlap. If someone was recently assigned or announced work, ask them or build on it; do not redo it. An issue with no recent assignee, linked pull request, branch or claim is free: say there you take it, or link your pull request, in case it was agreed offline. Check again before you post a comment, issue or pull request; rebase on `origin/main`. egpbos/proteus-bench has a skill for this check.
 - Files: aim for fewer than 500 lines; split past about 800 along concern boundaries. Functions: aim for fewer than 50 lines; extract helpers past about 80, and write long orchestration as named stage functions.
 - A new module option gets its own `<option>.py` and a branch in that process's dispatch (its `wrapper.py`, where it has one), never a second option inside an existing file.
 - Central registries (output-schema keys, config fields): one entry per line, trailing comma, grouped by module, alphabetical within a group.
 
 ## Plots and output
 
-Verify new behaviour with plots. Write plots, data and plotting scripts to `output_files/`; a committed script goes under `tests/`. Diagnostic plots use the Wong palette, a sans-serif font, inward ticks on all sides, dpi >= 150 and axis labels with units. Images committed to `docs/assets/` are AVIF (`magick in.png -quality 60 out.avif`); validation line plots are SVG; `tools/make_docs_figures.py` writes the `docs/Tutorials` figures from `tools/docs_figures.toml` (`docs/How-to/documentation.md`). After plotting, give the output folder, what each plot shows and anything unexpected.
+Verify new behaviour with plots. Write plots, data and plotting scripts to `output_files/`; a committed script goes under `tests/`. Diagnostic plots use the Wong palette, a sans-serif font, inward ticks on all sides, dpi >= 150 and axis labels with units. Images committed to `docs/assets/` are AVIF (`magick in.png -quality 60 out.avif`); validation line plots are SVG; `docs/How-to/documentation.md` gives how the `docs/Tutorials` figures are made. After plotting, give the output folder, what each plot shows and anything unexpected.
