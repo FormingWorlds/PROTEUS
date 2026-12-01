@@ -6,7 +6,7 @@ by the filled steam column of ``test_slow_steam_fill_column.py``: F_atm = -130 W
 to the band count, and every longwave band at the top at the AGNI fill value, read from AGNI.
 The check must give these rows the fluxes of the last converged solve, hold the time step on
 them, and stop the run with status 22 at loop 16, the third such column since the converged
-solve of loop 13. Runtime: about 15 minutes on an Apple M2 Ultra with other runs on the machine.
+solve of loop 13. Runtime: about 16 minutes on an Apple M1 Ultra with other runs on the machine.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -131,7 +131,7 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         bot.plot([FILLED_LOOPS[-1]], [3], 'x', ms=7, label='stop, status 22')
         bot.axhline(3, ls='--', lw=0.8)
         bot.set(xlabel='Row', ylabel='Count', ylim=(-0.3, 3.4))
-        bot.legend(fontsize=8, loc='center left', bbox_to_anchor=(0.0, 0.4))
+        bot.legend(fontsize=8, loc='center left', bbox_to_anchor=(0.0, 0.73))
         fig.tight_layout()
         return fig
 
