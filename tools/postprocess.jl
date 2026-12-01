@@ -2,7 +2,7 @@
 
 # This Julia script post-processes PROTEUS output data with a high resolution radiative
 # transfer configuration (using AGNI, so you must install it first). By default it uses
-# the Honeyside4096 spectral file to do this. The resultant data are stored in a a new
+# the Proudspire 2048 spectral file to do this. The resultant data are stored in a new
 # file called ppr.nc, in the PROTEUS run output folder.
 
 # Activate environment
@@ -264,14 +264,14 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
 
     # use high resolution file
     if isempty(spfile)
-        sf_matches = glob("r*/Honeyside.sf",
-                          joinpath(ENV["FWL_DATA"], "atmos_clim", "spectral_files", "honeyside", "4096"))
-        isempty(sf_matches) && error("Honeyside 4096 spectral file not found; run `proteus get spectral`")
+        sf_matches = glob("r*/Proudspire.sf",
+                          joinpath(ENV["FWL_DATA"], "atmos_clim", "spectral_files", "proudspire", "2048"))
+        isempty(sf_matches) && error("Proudspire 2048 spectral file not found; run `proteus get spectral`")
         # Version directories are r<record-id>; take the highest record id, numerically.
         record_ids = [something(tryparse(Int, splitpath(f)[end-1][2:end]), -1) for f in sf_matches]
-        maximum(record_ids) < 0 && error("No r<record-id> directory holds Honeyside.sf")
+        maximum(record_ids) < 0 && error("No r<record-id> directory holds Proudspire.sf")
         spectral_file = sf_matches[argmax(record_ids)]
-        count(>=(0), record_ids) > 1 && @warn "Several Honeyside 4096 versions found; using $spectral_file"
+        count(>=(0), record_ids) > 1 && @warn "Several Proudspire 2048 versions found; using $spectral_file"
         star_file = joinpath(output_dir, "data", "$(star_years[1]).sflux")
         @info "Spectral file not provided. Will use $spectral_file"
     else
