@@ -25,6 +25,9 @@ datasets:
     bands: ["16", "48"]
   stellar_spectra:
     folders: ["solar", "muscles"]
+  # PHOENIX grid for input/all_options.toml; the setup step keeps only this Teff [K] / log g window.
+  stellar_spectra_phoenix:
+    window: Teff5000-6600_logg4.0-5.0
 
   # ARAGOG lookup tables (~50 MB compressed).
   interior_lookuptables:

@@ -7,6 +7,8 @@ import math
 import shlex
 import subprocess
 
+from proteus.utils.helper import STATUS_COMMENTS
+
 log = logging.getLogger('fwl.' + __name__)
 
 # Slurm's own default when slurm.conf sets no MaxArraySize
@@ -201,7 +203,11 @@ if [ -n "$cases" ]; then
         ""|0|1)
             echo "$1 ended without a final status"
             mkdir -p "$cases/$1"
-            printf "25\\nError (died, or exit requested by user)\\n" > "$cases/$1/status"
+            if grep -q "^srun: error: .*: task [0-9]*: Out Of Memory" "$logs/$1.log"; then
+                printf "30\\n{STATUS_COMMENTS[30]}\\n" > "$cases/$1/status"
+            else
+                printf "25\\n{STATUS_COMMENTS[25]}\\n" > "$cases/$1/status"
+            fi
             exit 1 ;;
     esac
 fi
