@@ -76,7 +76,7 @@ Commit messages, pull-request text, code comments, docstrings, test names, test 
 - `FWL_DATA` and `RAD_DIR` must point at populated directories before a run. Reference data downloads on first use unless `--offline` is given.
 - Use one conda env per git worktree. `conda create --clone` hardlinks the editable-install pointers, so a `pip install -e .` in one env can repoint `import proteus` in another. Before an A/B comparison run `python -c "import proteus; print(proteus.__file__)"`.
 - The pre-commit hook runs `ruff check --fix`, not the formatter; run `ruff format` on the files you change, as CI checks `ruff format --check`.
-- A PROTEUS change that needs a new module version bumps that module's pin in the same pull request: in `pyproject.toml`, `[project] dependencies` for the required `fwl-*` packages, `[project.optional-dependencies]` for `fwl-vulcan`, `atmodeller`, and `fwl-morrigan` (the `fwl-vulcan` and `fwl-morrigan` floors also set the tag their `tools/get_*.sh` check out), `[tool.proteus.modules]` for the modules cloned outside pip (AGNI, SOCRATES, SPIDER and others), which CI and `tools/get_*.sh` read. atmodeller has both: its floor and the commit under `[tool.proteus.modules.atmodeller]` that `tools/get_atmodeller.sh` checks out; a bump changes both.
+- A PROTEUS change that needs a new module version bumps that module's pin in the same pull request (see `docs/How-to/update_module_pins.md`).
 - SOCRATES builds with `-Ofast -march=native`, so a built tree is tied to its CPU and not bit-reproducible; `SOCRATES_PORTABLE_FLAGS=1` switches to `-O2 -fno-fast-math`. Read `.github/agent-rules/socrates-build.md` before you change `tools/get_socrates.sh` or need bit-reproducible numbers.
 
 ## Running PROTEUS
@@ -110,6 +110,7 @@ Check each change against these points and against `.github/agent-rules/code-rev
 
 Many people edit PROTEUS in parallel, so keep changes local (conventions: `docs/How-to/development_standards.md`):
 
+- Before you start a change, list open issues and open or recently merged pull requests on the same files, functions, config keys or topic (`gh pr list`, `gh issue list`; not the rate-limited `--search`). Link any overlap, agree the split with the author, and build on or review that work instead of a parallel change. Check again before you post a comment, open an issue or open a pull request, and rebase its branch on `origin/main`. The related-work skill of egpbos/proteus-bench can run this check.
 - Files: aim for fewer than 500 lines; split past about 800 along concern boundaries. Functions: aim for fewer than 50 lines; extract helpers past about 80, and write long orchestration as named stage functions.
 - A new module option gets its own `<option>.py` and a branch in that process's dispatch (its `wrapper.py`, where it has one), never a second option inside an existing file.
 - Central registries (output-schema keys, config fields): one entry per line, trailing comma, grouped by module, alphabetical within a group.
