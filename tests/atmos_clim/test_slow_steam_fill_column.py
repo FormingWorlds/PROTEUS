@@ -96,6 +96,7 @@ def test_a_filled_steam_column_takes_the_last_converged_fluxes(
     hf_row = dict(data['hf_row'])
     # 3 K below the state the record came from, so the carried and input surfaces differ
     hf_row['T_magma'] -= 3.0
+    hf_row['star_spec_time'] = 0.0  # the spectrum copied to data/0.sflux above
     W.run_atmosphere(atmos_o, cfg, dirs, {'total': 60}, [1.0], [1.0], False, None, hf_row)
 
     fill = float(A.jl.AGNI.energy.radtrans.FILL_FINITE_FLUX)
