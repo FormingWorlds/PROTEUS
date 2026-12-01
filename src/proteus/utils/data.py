@@ -764,7 +764,7 @@ def _get_sufficient(config: Config):
     # Spectral files
     if config.atmos_clim.module in ('janus', 'agni'):
         # High-res file often used for post-processing
-        _attempt('spectral file Honeyside/4096', download_spectral_file, 'Honeyside', '4096')
+        _attempt('spectral file Proudspire/2048', download_spectral_file, 'Proudspire', '2048')
 
         # Skip the group/bands download when AGNI takes its spectral file
         # directly from the user (a custom path, or 'greygas').

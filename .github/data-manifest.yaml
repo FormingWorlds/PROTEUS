@@ -23,6 +23,10 @@ datasets:
   spectral_files:
     family: Dayspring
     bands: ["16", "48"]
+  # Default file and the high-resolution file that the full-data step fetches through input/all_options.toml.
+  spectral_files_default:
+    family: Proudspire
+    bands: ["64", "2048"]
   stellar_spectra:
     folders: ["solar", "muscles"]
   # PHOENIX grid for input/all_options.toml; the setup step keeps only this Teff [K] / log g window.
