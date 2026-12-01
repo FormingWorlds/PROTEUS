@@ -1,0 +1,133 @@
+"""Slow-tier validation: a coupled run keeps cooling over columns at the AGNI fill value.
+
+The run is ``input/minimal.toml`` with the Proudspire 64-band file, the real AGNI and the real
+Aragog interior. After the real AGNI solve of loops 8, 9, 14, 15 and 16, the output is replaced
+by the filled steam column of ``test_slow_steam_fill_column.py``: F_atm = -130 W m-2, F_olr equal
+to the band count, and every longwave band at the top at the AGNI fill value, read from AGNI.
+The check must give these rows the fluxes of the last converged solve, hold the time step on
+them, and stop the run with status 22 at loop 16, the third such column since the converged
+solve of loop 13. Runtime: about 15 minutes on an Apple M2 Ultra with other runs on the machine.
+
+Testing standards:
+  - docs/How-to/testing.md
+  - docs/Explanations/test_framework.md
+"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
+
+ROOT = Path(__file__).parents[2]
+FILLED_LOOPS = (8, 9, 14, 15, 16)
+F_ATM_FILLED = -130.0  # W m-2, the net flux of the filled steam column
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
+    request, monkeypatch, validation_plot
+):
+    """Validation: each filled row holds the F_atm of the last converged row before it,
+    carries the mark and the count since that row, and holds the time step; T_magma falls
+    from row 7 on; the run stops with status 22 at the third filled column since loop 13."""
+    from proteus import Proteus
+    from proteus.atmos_clim import agni as A
+    from proteus.utils.coupler import ReadHelpfileFromCSV
+
+    # SOCRATES reads file names of at most 132 bytes, so the output is not under tmp_path
+    short = tempfile.TemporaryDirectory(prefix='carry')
+    request.addfinalizer(short.cleanup)
+    out = Path(short.name) / 'out'
+
+    real_run_agni = A.run_agni
+    returned = {}
+
+    def filled(atmos, loops_total, dirs, config, hf_row, write_data=True):
+        atmos, res = real_run_agni(atmos, loops_total, dirs, config, hf_row, write_data)
+        if loops_total in FILLED_LOOPS:
+            n_band = np.asarray(atmos.band_u_lw).shape[1]
+            fill = float(A.jl.AGNI.energy.radtrans.FILL_FINITE_FLUX)
+            col = SimpleNamespace(
+                band_u_lw=np.full((2, n_band), fill), band_u_sw=np.asarray(atmos.band_u_sw)
+            )
+            res['F_atm'], res['F_olr'] = F_ATM_FILLED, float(n_band)
+            res['atm_nonphysical'] = A.nonphysical_column(
+                col, F_ATM_FILLED, float(n_band), float(res['F_sct']), float(res['T_surf'])
+            )
+            returned[loops_total] = res['atm_nonphysical']
+        return atmos, res
+
+    monkeypatch.setattr(A, 'run_agni', filled)
+    p = Proteus(config_path=str(ROOT / 'input' / 'minimal.toml'))
+    p.config.atmos_clim.spectral_group, p.config.atmos_clim.spectral_bands = 'Proudspire', '64'
+    p.config.params.out.path = str(out)
+    p.config.params.stop.iters.enabled = True
+    p.config.params.stop.iters.maximum = 20
+    p.init_directories()
+    sf = Path(p.directories['agni']) / 'res' / 'spectral_files' / 'Proudspire' / '64'
+    if not (sf / 'Proudspire.sf').is_file():
+        pytest.skip(f'AGNI data not fetched: {sf}')
+
+    with pytest.raises(RuntimeError, match='in 3 solves since the last converged'):
+        p.start(offline=True)
+
+    assert (out / 'status').read_text().splitlines()[0] == '22'
+    assert sorted(returned) == list(FILLED_LOOPS)
+    assert all(reason.startswith('64 longwave') for reason in returned.values())
+    hf = ReadHelpfileFromCSV(str(out))
+    assert len(hf) == FILLED_LOOPS[-1]  # rows 0 to 15; loop 16 stops before its row
+
+    rows = hf.reset_index(drop=True)
+    carried = [r for r in FILLED_LOOPS if r < len(rows)]
+    for r in range(len(rows)):
+        assert rows.at[r, 'atm_fluxes_carried'] == int(r in carried)
+        assert np.isfinite(rows.at[r, 'F_atm']) and rows.at[r, 'F_atm'] > 0.0
+    for r in carried:
+        source = max(i for i in range(r) if rows.at[i, 'atm_converged'] == 1)
+        assert rows.at[r, 'atm_converged'] == -1
+        assert rows.at[r, 'F_atm'] == pytest.approx(rows.at[source, 'F_atm'], rel=1e-12)
+        assert rows.at[r, 'atm_nonphysical_iters'] == sum(source < i <= r for i in carried)
+        # the hold: the step after a carried row does not grow
+        dt = np.diff(rows['Time'].to_numpy())
+        if r < len(dt):
+            assert dt[r] <= dt[r - 1] * (1.0 + 1e-12)
+    assert max(i for i in range(len(rows)) if rows.at[i, 'atm_converged'] == 1) == 13
+    # the planet cools on every row from the converged row before the first filled one
+    T_magma = rows['T_magma'].to_numpy()
+    assert np.all(np.diff(T_magma[FILLED_LOOPS[0] - 1 :]) < 0.0)
+
+    # The plot holds only values that are exact by construction: the T_magma of a coupled run
+    # differs between platforms by more than the stored-plot tolerance.
+    source = [
+        max(i for i in range(r + 1) if rows.at[i, 'atm_converged'] == 1) for r in rows.index
+    ]
+    ratio = rows['F_atm'].to_numpy() / rows['F_atm'].to_numpy()[source]
+    count = rows['atm_nonphysical_iters'].to_numpy()
+    np.testing.assert_array_equal(ratio[carried], np.ones(len(carried)))
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (top, bot) = plt.subplots(2, 1, figsize=(5.0, 4.6), sharex=True)
+        idx = np.arange(len(rows))
+        for ax in (top, bot):
+            for r in FILLED_LOOPS:
+                ax.axvspan(r - 0.4, r + 0.4, color='0.5', alpha=0.25, lw=0)
+        top.plot(idx, ratio, 'o-', ms=3, lw=1.2)
+        top.set(ylabel='$F_\\mathrm{atm}$ ratio', ylim=(0.0, 1.5))
+        bot.plot(idx, count, 'o-', ms=3, lw=1.2, label='unusable columns since converged')
+        bot.plot([FILLED_LOOPS[-1]], [3], 'x', ms=7, label='stop, status 22')
+        bot.axhline(3, ls='--', lw=0.8)
+        bot.set(xlabel='Row', ylabel='Count', ylim=(-0.3, 3.4))
+        bot.legend(fontsize=8, loc='center left')
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'atmos_clim_carried_flux_coupled')

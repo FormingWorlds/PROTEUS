@@ -31,7 +31,8 @@ DATA = Path(__file__).parents[1] / 'data' / 'atmos_clim' / 'steam270_failed_colu
 ROOT = Path(__file__).parents[2]
 
 
-def _set_column(A, atmos, col, others_vmr):
+def _set_column(A, atmos, col):
+    """Put the stored temperatures and mixing ratios into the AGNI struct and compute fluxes."""
     jl = A.jl
     vec = jl.Vector[jl.Float64]
     atmos.tmpl[:] = jl.convert(vec, col['tmpl'])
@@ -40,7 +41,7 @@ def _set_column(A, atmos, col, others_vmr):
     names = list(atmos.gas_names)
     for gas in col['others']:
         if gas in names:
-            atmos.gas_vmr[gas][:] = jl.convert(vec, others_vmr)
+            atmos.gas_vmr[gas][:] = jl.convert(vec, col['vmr_others'])
     atmos.gas_vmr['H2O'][:] = jl.convert(vec, col['vmr_H2O'])
     jl.AGNI.atmosphere.calc_layer_props_b(atmos)
     jl.AGNI.energy.calc_fluxes_b(atmos, radiative=True)
@@ -81,12 +82,11 @@ def test_a_filled_steam_column_takes_the_last_converged_fluxes(
     monkeypatch.setattr(A, 'require_spfile_path', lambda dirs, config: str(sf))
 
     bands = {}
-
     start_vmr = {}
 
     def replay(atmos, loops_total, dirs, config, sol_type=None):
         start_vmr.update({g: list(np.asarray(atmos.gas_vmr[g])) for g in atmos.gas_names})
-        _set_column(A, atmos, col, col['vmr_others'])
+        _set_column(A, atmos, col)
         bands['failed'] = np.asarray(atmos.band_u_lw)[0, :].copy()
         return atmos, False
 
@@ -108,7 +108,8 @@ def test_a_filled_steam_column_takes_the_last_converged_fluxes(
         ('bond_albedo', 'albedo'),
     ):
         assert hf_row[key] == pytest.approx(record[rec], rel=1e-12), key
-    assert hf_row['atm_converged'] == -1.0
+    assert hf_row['atm_converged'] == -1
+    assert hf_row['atm_fluxes_carried'] == 1
     assert atmos_o.nonphysical_iters == 1
     # skin surface (input/minimal.toml): the recorded offset at this step's T_magma
     assert hf_row['T_surf'] == pytest.approx(
@@ -121,7 +122,7 @@ def test_a_filled_steam_column_takes_the_last_converged_fluxes(
     col_start = dict(col, vmr_H2O=start_vmr['H2O'], others=[])
     for gas, vmr in start_vmr.items():
         atmos_o._atm.gas_vmr[gas][:] = A.jl.convert(A.jl.Vector[A.jl.Float64], vmr)
-    _set_column(A, atmos_o._atm, col_start, [])
+    _set_column(A, atmos_o._atm, col_start)
     bands['control'] = np.asarray(atmos_o._atm.band_u_lw)[0, :].copy()
     assert not np.any(bands['control'] == fill)
     assert np.all(np.isfinite(bands['control']))
@@ -131,24 +132,9 @@ def test_a_filled_steam_column_takes_the_last_converged_fluxes(
 
         fig, ax = plt.subplots(figsize=(5.0, 3.4))
         idx = np.arange(1, 65)
-        ax.semilogy(
-            idx,
-            bands['control'],
-            '-',
-            lw=1.2,
-            label='starting mixing ratios',
-        )
-        ax.semilogy(
-            idx,
-            bands['failed'],
-            '-',
-            lw=2.0,
-            label='failed column (fill value)',
-        )
-        ax.set(
-            xlabel='Band (Proudspire 64)',
-            ylabel='Top LW up [W m$^{-2}$]',
-        )
+        ax.semilogy(idx, bands['control'], lw=1.2, label='starting mixing ratios')
+        ax.semilogy(idx, bands['failed'], lw=2.0, label='failed column (fill value)')
+        ax.set(xlabel='Band (Proudspire 64)', ylabel='Top LW up [W m$^{-2}$]')
         ax.legend(fontsize=8)
         fig.tight_layout()
         return fig
