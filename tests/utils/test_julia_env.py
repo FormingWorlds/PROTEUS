@@ -753,7 +753,8 @@ def test_the_end_runs_every_step_once_and_exits_with_the_recorded_code(
 ):
     """The end removes itself, runs the Julia atexit hooks and the remaining atexit
     callbacks, flushes, and leaves with the code; for KeyboardInterrupt it ends by SIGINT,
-    as Python does. A failing Julia hook stops no step."""
+    as Python does, in this thread with SIGINT unblocked, since Julia blocks it in its
+    threads. A failing Julia hook stops no step."""
     steps = MagicMock()
     monkeypatch.setattr(je, '_exit_code', code)
     monkeypatch.setattr(je.atexit, 'unregister', steps.unregister)
@@ -764,13 +765,15 @@ def test_the_end_runs_every_step_once_and_exits_with_the_recorded_code(
     monkeypatch.setattr(je, '_run_julia_atexit_hooks', hooks)
     monkeypatch.setattr(je.logging, 'shutdown', steps.logging_shutdown)
     monkeypatch.setattr(je.signal, 'signal', steps.signal)
-    monkeypatch.setattr(je.os, 'kill', steps.kill)
+    monkeypatch.setattr(je.signal, 'pthread_sigmask', steps.pthread_sigmask)
+    monkeypatch.setattr(je.signal, 'raise_signal', steps.raise_signal)
+    monkeypatch.setattr(je.os, 'kill', steps.kill)  # a signal to pytest would end the session
     monkeypatch.setattr(je.os, '_exit', steps.exit)
     with pytest.raises(RuntimeError) if hooks_fail else contextmanager(lambda: (yield))():
         je._end_process()
     names = [c[0] for c in steps.mock_calls]
     head = ['unregister', 'julia_hooks']
-    tail = ['signal', 'kill'] if code is KeyboardInterrupt else []
+    tail = ['signal', 'pthread_sigmask', 'raise_signal'] if code is KeyboardInterrupt else []
     assert names == head + ['run_exitfuncs', 'logging_shutdown'] + tail + ['exit']
     steps.unregister.assert_called_once_with(je._end_process)
     steps.exit.assert_called_once_with(
