@@ -3,23 +3,10 @@
 
 Version 3.1 changed two defaults:
 
-- ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the
-  ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to
-  ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on.
-  3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the
-  tidal factor off, which ``scheme = "el"`` reproduces.
-- ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base
-  of the dispatcher lies inside the atmosphere column.
+- ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on. 3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the tidal factor off, which ``scheme = "el"`` reproduces.
+- ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher lies inside the atmosphere column.
 
-AGNI conduction is on by default in 3.0 already, so the tool leaves
-``atmos_clim.agni.conduction`` as the file has it.
-
-A 3.0 file that leaves these unset would run differently under 3.1 without
-saying so, so the loader refuses it. This tool sets each of them to its 3.0
-value where the file leaves it unset, keeps every value the file states, and
-writes ``config_version = "3.1"``. Comments and layout are kept. The pins are
-written whatever modules the file selects, so a grid that switches a module
-per case still reproduces 3.0.
+A 3.0 file that leaves these two unset would run differently under 3.1 without saying so, so the loader refuses it. This tool sets each of them to its 3.0 value where the file leaves it unset, keeps every value the file states, and writes ``config_version = "3.1"``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
 A grid file (one with ``ref_config``) only has its ``config_version`` updated,
 since the grid manager does not read the key and the pins belong in the
@@ -150,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     if problems:
         print(
             f'{args.input}: the translation would change the file, so nothing was written. '
-            'Write escape, escape.zephyrus, atmos_clim, and atmos_clim.agni as [section] '
+            'Write escape, escape.zephyrus, and atmos_clim as [section] '
             'tables, not dotted keys or inline tables, and put config_version first. '
             + '. '.join(problems),
             file=sys.stderr,

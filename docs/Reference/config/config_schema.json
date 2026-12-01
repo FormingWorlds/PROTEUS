@@ -11576,7 +11576,7 @@
         "caldiroli"
       ],
       "bounds": null,
-      "description": "\"fixed\" uses ``efficiency``; \"caldiroli\" uses the fit of Caldiroli et al. (2022)[^cite-caldiroli2022]. \"caldiroli\" is experimental: it ran biased high in coupled runs so far and is not for production runs.",
+      "description": "\"fixed\" uses ``efficiency``; \"caldiroli\" uses the fit of Caldiroli et al. (2022)[^cite-caldiroli2022]. \"caldiroli\" is experimental: it ran biased high in coupled runs and is not for production runs.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11595,7 +11595,7 @@
         "thermostat"
       ],
       "bounds": null,
-      "description": "Exobase temperature of the hydrostatic branch: \"prescribed\" uses ``T_exo``, \"thermostat\" estimates it from heating against cooling. \"thermostat\" is experimental: it ran biased high in coupled runs so far and is not for production runs.",
+      "description": "Exobase temperature of the hydrostatic branch: \"prescribed\" uses ``T_exo``, \"thermostat\" estimates it from heating against cooling. \"thermostat\" is experimental: it ran biased high in coupled runs and is not for production runs.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

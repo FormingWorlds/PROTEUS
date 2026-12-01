@@ -201,17 +201,14 @@ CURRENT_CONFIG_VERSION = '3.1'
 def valid_config_version(instance, attribute, value):
     """Refuse a config file written for another format version.
 
-    A 3.0 file is refused with the migration command, because 3.1 changed two
-    defaults that a 3.0 file relies on without stating them: the escape scheme
-    (energy-limited to the ZEPHYRUS dispatcher, which brings its own reservoir,
-    Hill clip, and tidal defaults) and ``atmos_clim.p_top`` (1e-6 to 1e-10 bar).
+    A 3.0 file is refused with the migration command, because 3.1 changed two defaults that a 3.0 file relies on without stating them: the escape scheme (energy-limited to the ZEPHYRUS dispatcher, which brings its own reservoir, Hill clip, and tidal defaults) and ``atmos_clim.p_top`` (1e-6 to 1e-10 bar).
     """
     if value == '3.0':
         raise ValueError(
             'Config file version "3.0" predates the escape dispatcher defaults of '
             f'version "{CURRENT_CONFIG_VERSION}". Translate it with '
-            '`python tools/migrate_config_v3_0_to_v3_1.py <file>`, which keeps its '
-            'behavior by setting escape.zephyrus.scheme = "el" and '
+            '`python tools/migrate_config_v3_0_to_v3_1.py <file>`, which sets '
+            'escape.zephyrus.scheme = "el" and '
             'atmos_clim.p_top = 1e-6 where the file leaves them unset. '
             'See docs/How-to/config.md, "Format versions".'
         )
