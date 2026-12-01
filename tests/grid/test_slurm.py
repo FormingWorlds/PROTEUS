@@ -221,11 +221,12 @@ def _script(tmp_path, n_cases, cores, jobs, command, days=1.0):
 
 
 def test_dispatch_script_asks_for_the_cores_and_one_step_per_case(tmp_path):
-    """The job asks for its cores and the memory per core; each case is a one-core job
-    step with that memory, and the job is not requeued."""
+    """The job asks for its cores and their memory as one request; each case is a
+    one-core job step with the memory of one case, and the job is not requeued."""
     text = _script(tmp_path, n_cases=100, cores=16, jobs=7, command='proteus start --config')
     assert '#SBATCH --cpus-per-task=16\n' in text
-    assert '#SBATCH --mem-per-cpu=3072M\n' in text
+    assert '#SBATCH --mem=49152M\n' in text  # 16 cores x 3072 MiB, one request
+    assert '#SBATCH --mem-per-cpu' not in text
     assert '#SBATCH --array=0-6%7\n' in text
     assert '#SBATCH --no-requeue\n' in text
     assert 'xargs -n 1 -P 16 ' in text
@@ -355,6 +356,46 @@ def test_dispatch_script_starts_no_case_after_the_last_start_time(tmp_path):
     assert not marker.exists()
     assert not any((tmp_path / 'my grid').glob('case_*'))
     assert done.stdout.decode().count('not started') == 3
+
+
+def test_a_case_killed_for_memory_gets_status_30_and_other_kills_25(tmp_path):
+    """srun reports a case the kernel killed for memory in the case log; the script then
+    writes status 30 instead of the 25 of any other case that ended without a final status.
+    A line that only mentions memory, not in srun's form, does not count. Both cases fail
+    the job, and a case that finished keeps its own status."""
+    oom = 'srun: error: tcn7: task 0: Out Of Memory'
+    # srun stand-in: run the case, then report a kill for memory as srun does for case 0
+    srun = _SRUN.replace(
+        'exec "$@"', f'"$@"; c=$?; [ $c -eq 137 ] && echo "{oom}" >&2; exit $c'
+    )
+    fakecase = (
+        'n=$(basename "$1" .toml); out="$(dirname "$(dirname "$1")")/$n"\n'
+        'mkdir -p "$out"; echo 1 > "$out/status"\n'
+        'case "$n" in\n'
+        '  case_000000) kill -9 $$ ;;\n'
+        '  case_000001) echo "the case ran Out Of Memory in a log line"; exit 1 ;;\n'
+        'esac\n'
+        'printf "10\\nCompleted\\n" > "$out/status"\n'
+    )
+    os.makedirs(tmp_path / 'my grid' / 'logs')
+    script = tmp_path / 'slurm_dispatch.sh'
+    script.write_text(_script(tmp_path, n_cases=3, cores=3, jobs=1, command='fakecase'))
+    env = _fake_tools(tmp_path, srun=srun, fakecase=fakecase)
+    done = subprocess.run(
+        ['bash', str(script)],
+        env={**env, 'SLURM_ARRAY_TASK_ID': '0', 'SLURM_JOB_ID': '7'},
+        capture_output=True,
+        timeout=20,
+    )
+    status = {
+        i: (tmp_path / 'my grid' / f'case_{i:06d}' / 'status').read_text().splitlines()
+        for i in range(3)
+    }
+    assert done.returncode != 0
+    assert status[0] == ['30', 'Error (killed for memory)']
+    assert status[1] == ['25', 'Error (died, or exit requested by user)']
+    assert status[2][0] == '10'
+    assert oom in (tmp_path / 'my grid' / 'logs' / 'case_000000.log').read_text()
 
 
 def _default_sigterm() -> None:
