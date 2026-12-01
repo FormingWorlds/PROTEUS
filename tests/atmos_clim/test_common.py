@@ -661,6 +661,29 @@ def test_get_spfile_path_reads_an_undeclared_group_from_the_local_tree(tmp_path,
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('group, bands', [('Honeyside', '64'), ('Proudspire', '48')])
+def test_require_spfile_path_names_the_band_counts_of_a_known_group(tmp_path, group, bands):
+    """A group that the manifest declares, at a band count it does not have (a config that
+    sets only the group gets the default band count), stops with the band counts of that
+    group and the setting to change."""
+    from proteus.atmos_clim.common import require_spfile_path
+    from proteus.utils.data import SPECTRAL_FILE_FOLDERS
+
+    conf = MagicMock()
+    conf.atmos_clim.spectral_group = group
+    conf.atmos_clim.spectral_bands = bands
+    dirs = {'fwl': str(tmp_path), 'output': str(tmp_path / 'out')}
+    counts = [f.split('/')[1] for f in SPECTRAL_FILE_FOLDERS if f.split('/')[0] == group]
+    with (
+        patch('proteus.atmos_clim.common.UpdateStatusfile') as status,
+        pytest.raises(FileNotFoundError, match='atmos_clim.spectral_bands') as exc,
+    ):
+        require_spfile_path(dirs, conf)
+    status.assert_called_once_with(dirs, 20)
+    assert f'{group} has {", ".join(counts)} bands' in str(exc.value)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     'group, bands', [('MyGroup', '48'), ('Dayspring', '64'), ('Dayspring', '48')]
 )
