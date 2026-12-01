@@ -83,7 +83,11 @@ from proteus.utils.install_env import (  # noqa: E402
     quoted_names,
     reload_instruction,
 )
-from proteus.utils.julia_env import exit_if_stopped, exit_on_sigterm  # noqa: E402
+from proteus.utils.julia_env import (  # noqa: E402
+    exit_if_stopped,
+    exit_on_sigterm,
+    record_exit_code,
+)
 from proteus.utils.logs import bootstrap_logger, setup_logger  # noqa: E402
 
 log = logging.getLogger('fwl.' + __name__)
@@ -136,6 +140,14 @@ class ConfigAwareGroup(click.Group):
             return super().invoke(ctx)
         except UnknownConfigKeyError as exc:
             raise ConfigRejectedError(str(exc)) from exc
+
+    def main(self, *args, **kwargs):
+        # A SystemExit raised in a command passes click and sys.exit: record its code
+        try:
+            return super().main(*args, **kwargs)
+        except SystemExit as exc:
+            record_exit_code(exc.code)
+            raise
 
 
 @click.group(cls=ConfigAwareGroup)
