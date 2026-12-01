@@ -684,9 +684,7 @@ def test_require_spfile_path_names_the_band_counts_of_a_known_group(tmp_path, gr
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    'group, bands', [('MyGroup', '48'), ('Dayspring', '64'), ('Dayspring', '48')]
-)
+@pytest.mark.parametrize('group, bands', [('MyGroup', '48'), ('Dayspring', '48')])
 def test_require_spfile_path_stops_with_status_20_and_the_fetch_command(tmp_path, group, bands):
     """A missing spectral file writes status 20 and, for a declared group and band count,
     names `proteus get spectral` and `fwl-io relocate`; a present one is returned."""

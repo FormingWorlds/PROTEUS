@@ -382,11 +382,15 @@ def require_spfile_path(dirs: dict, config: Config) -> str:
     if not os.path.isfile(path):
         UpdateStatusfile(dirs, 20)
         group, bands = get_spfile_name_and_bands(config)
-        fix = (
-            f'Fetch it with `proteus get spectral`. {RELOCATE_HINT}'
-            if f'{group}/{bands}' in SPECTRAL_FILE_FOLDERS
-            else 'No manifest declares this group and band count, so place the file there.'
-        )
+        counts = [f.split('/')[1] for f in SPECTRAL_FILE_FOLDERS if f.split('/')[0] == group]
+        if f'{group}/{bands}' in SPECTRAL_FILE_FOLDERS:
+            fix = f'Fetch it with `proteus get spectral`. {RELOCATE_HINT}'
+        elif counts:
+            fix = (
+                f'{group} has {", ".join(counts)} bands; set atmos_clim.spectral_bands to one.'
+            )
+        else:
+            fix = 'No manifest declares this group and band count, so place the file there.'
         raise FileNotFoundError(f"Spectral file does not exist at '{path}'. {fix}")
     return path
 
