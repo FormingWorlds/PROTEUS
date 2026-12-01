@@ -106,6 +106,24 @@ def test_download_spectral_files_dispatch(mock_single):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'group, counts',
+    [
+        ('Honeyside', ('16', '48', '256', '4096')),
+        ('Proudspire', ('32', '64', '128', '256', '2048')),
+        ('Oak', ('318',)),
+        ('NoSuchGroup', ()),
+    ],
+)
+def test_spectral_band_counts_follow_the_manifest_order(group, counts):
+    """The band counts of a group come in the order of the manifest; an unknown group has
+    none."""
+    from proteus.utils.data import spectral_band_counts
+
+    assert spectral_band_counts(group) == counts
+
+
+@pytest.mark.unit
 def test_spectral_folder_registry_matches_manifest():
     """Every spectral folder is a distinct manifest dataset.
 
@@ -3377,3 +3395,46 @@ def test_postprocess_script_defaults_to_the_high_res_file_that_the_download_fetc
         r'glob\("r\*/(\w+)\.sf",\s*joinpath\([^)]*"spectral_files", "(\w+)", "(\d+)"\)', src
     )
     assert paths == [('Proudspire', 'proudspire', '2048')]
+
+
+@pytest.mark.unit
+def test_get_sufficient_names_the_band_counts_of_a_known_group(monkeypatch, caplog):
+    """A known group at a band count it lacks downloads nothing for that pair and logs the
+    band counts of the group, not that the group is in no manifest."""
+    from types import SimpleNamespace
+
+    import proteus.atmos_clim.common as atmos_common
+    import proteus.utils.data as data_mod
+
+    spectral_calls = []
+    monkeypatch.setattr(
+        data_mod,
+        'download_spectral_file',
+        lambda group, bands: spectral_calls.append((group, bands)),
+    )
+    for name in (
+        'download_stellar_spectra',
+        'download_stellar_tracks',
+        'download_interior_lookuptables',
+        'download_melting_curves',
+    ):
+        monkeypatch.setattr(data_mod, name, lambda *args, **kwargs: None)
+    for name in ('download_scattering', 'download_exoplanet_data', 'download_massradius_data'):
+        monkeypatch.setattr(data_mod, name, lambda: None)
+    monkeypatch.setattr(
+        atmos_common, 'get_spfile_name_and_bands', lambda *_a: ('Honeyside', '64')
+    )
+    config = SimpleNamespace(
+        star=SimpleNamespace(module='dummy'),
+        atmos_clim=SimpleNamespace(module='janus', aerosols_enabled=False),
+        interior_energetics=SimpleNamespace(module='dummy'),
+        interior_struct=SimpleNamespace(module='dummy'),
+    )
+    with caplog.at_level('INFO', logger='fwl.proteus.utils.data'):
+        data_mod._get_sufficient(config)
+    assert spectral_calls == [('Proudspire', '2048')]
+    assert (
+        'Honeyside has no 64-band file in the manifest (it has 16, 48, 256, 4096 bands)'
+        in caplog.text
+    )
+    assert 'is in no manifest' not in caplog.text

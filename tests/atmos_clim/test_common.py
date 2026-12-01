@@ -661,26 +661,47 @@ def test_get_spfile_path_reads_an_undeclared_group_from_the_local_tree(tmp_path,
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('group, bands', [('Honeyside', '64'), ('Proudspire', '48')])
-def test_require_spfile_path_names_the_band_counts_of_a_known_group(tmp_path, group, bands):
+def test_get_spfile_path_names_the_band_counts_of_a_known_group(tmp_path, caplog):
+    """A known group at a band count it lacks is read from the local tree, with an INFO line
+    that lists the band counts of the group."""
+    conf = MagicMock()
+    conf.atmos_clim.spectral_group = 'Honeyside'
+    conf.atmos_clim.spectral_bands = '64'
+    local = tmp_path / 'spectral_files' / 'Honeyside' / '64' / 'Honeyside.sf'
+    with caplog.at_level('INFO', logger='fwl.proteus.atmos_clim.common'):
+        assert get_spfile_path(str(tmp_path), conf) == str(local)
+    text = 'Honeyside has no 64-band file in the manifest (it has 16, 48, 256, 4096 bands)'
+    assert text in caplog.text
+    assert 'is in no manifest' not in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'group, bands, counts',
+    [('Honeyside', '64', '16, 48, 256, 4096'), ('Proudspire', '48', '32, 64, 128, 256, 2048')],
+)
+def test_require_spfile_path_names_the_band_counts_of_a_known_group(
+    tmp_path, group, bands, counts
+):
     """A group that the manifest declares, at a band count it does not have (a config that
     sets only the group gets the default band count), stops with the band counts of that
-    group and the setting to change."""
+    group, the setting to change and the path for a file placed by hand."""
     from proteus.atmos_clim.common import require_spfile_path
-    from proteus.utils.data import SPECTRAL_FILE_FOLDERS
 
     conf = MagicMock()
     conf.atmos_clim.spectral_group = group
     conf.atmos_clim.spectral_bands = bands
     dirs = {'fwl': str(tmp_path), 'output': str(tmp_path / 'out')}
-    counts = [f.split('/')[1] for f in SPECTRAL_FILE_FOLDERS if f.split('/')[0] == group]
     with (
         patch('proteus.atmos_clim.common.UpdateStatusfile') as status,
-        pytest.raises(FileNotFoundError, match='atmos_clim.spectral_bands') as exc,
+        pytest.raises(FileNotFoundError) as exc,
     ):
         require_spfile_path(dirs, conf)
     status.assert_called_once_with(dirs, 20)
-    assert f'{group} has {", ".join(counts)} bands' in str(exc.value)
+    msg = str(exc.value)
+    assert f'{group} has no {bands}-band file in the manifest (it has {counts} bands)' in msg
+    assert 'set atmos_clim.spectral_bands to one of them, or place the file there' in msg
+    assert 'proteus get spectral' not in msg
 
 
 @pytest.mark.unit
