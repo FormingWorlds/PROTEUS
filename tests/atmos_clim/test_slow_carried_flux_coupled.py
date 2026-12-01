@@ -40,6 +40,7 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     from proteus import Proteus
     from proteus.atmos_clim import agni as A
     from proteus.utils.coupler import ReadHelpfileFromCSV
+    from proteus.utils.data import download_phoenix
 
     # SOCRATES reads file names of at most 132 bytes, so the output is not under tmp_path
     short = tempfile.TemporaryDirectory(prefix='carry')
@@ -74,6 +75,11 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     sf = Path(p.directories['agni']) / 'res' / 'spectral_files' / 'Proudspire' / '64'
     if not (sf / 'Proudspire.sf').is_file():
         pytest.skip(f'AGNI data not fetched: {sf}')
+    # The default star reads a PHOENIX spectrum and the run starts offline, so fetch it here
+    mors = p.config.star.mors
+    if p.config.star.module == 'mors' and mors.spectrum_source == 'phoenix':
+        if not download_phoenix(alpha=mors.phoenix_alpha, FeH=mors.phoenix_FeH):
+            pytest.fail('PHOENIX grid of the default star could not be fetched')
 
     with pytest.raises(RuntimeError, match='in 3 solves since the last converged'):
         p.start(offline=True)
