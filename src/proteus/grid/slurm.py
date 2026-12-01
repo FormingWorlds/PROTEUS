@@ -7,6 +7,8 @@ import math
 import shlex
 import subprocess
 
+from proteus.utils.helper import STATUS_COMMENTS
+
 log = logging.getLogger('fwl.' + __name__)
 
 # Slurm's own default when slurm.conf sets no MaxArraySize
@@ -130,7 +132,8 @@ def dispatch_script(
         Wall time per job [days], written in whole minutes, at least 1, since a zero
         Slurm time limit means no limit.
     mem_per_case_mb : int
-        Memory per core, so per case [MB].
+        Memory per case [MiB], the limit of its job step; the job asks for
+        ``cores_per_job`` times it as one ``--mem`` request.
     command : str
         Command that runs one case; the config path follows it.
     casedir : str or None
@@ -158,7 +161,7 @@ def dispatch_script(
 #SBATCH --time={minutes}
 #SBATCH --signal=B:TERM@{signal_s}
 #SBATCH --cpus-per-task={cores_per_job}
-#SBATCH --mem-per-cpu={mem_per_case_mb}M
+#SBATCH --mem={cores_per_job * mem_per_case_mb}M
 #SBATCH -i /dev/null
 #SBATCH -o {logdir}/proteus-%A_%a.log
 #SBATCH --array=0-{jobs - 1}%{throttle}
@@ -200,7 +203,11 @@ if [ -n "$cases" ]; then
         ""|0|1)
             echo "$1 ended without a final status"
             mkdir -p "$cases/$1"
-            printf "25\\nError (died, or exit requested by user)\\n" > "$cases/$1/status"
+            if grep -q "^srun: error: .*: task [0-9]*: Out Of Memory" "$logs/$1.log"; then
+                printf "30\\n{STATUS_COMMENTS[30]}\\n" > "$cases/$1/status"
+            else
+                printf "25\\n{STATUS_COMMENTS[25]}\\n" > "$cases/$1/status"
+            fi
             exit 1 ;;
     esac
 fi

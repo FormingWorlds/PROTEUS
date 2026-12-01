@@ -75,12 +75,12 @@ jobs:
         include:
           # macOS runs the unit tier on 2 workers; Linux keeps 1 process as the test-order check.
           - os: macos-latest
-            unit_minutes: 45
             unit_xdist: -n 2 --dist worksteal
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    # A cold SOCRATES and Julia cache adds about 8 min to the macOS setup, which
-    # with a 17-20 min unit tier passes 30 min; Linux finishes in 13-21 min.
-    timeout-minutes: ${{ matrix.unit_minutes || 30 }}
+    # Linux jobs take 18-23 min, 26-29 min on a slow runner; one cancelled at 30 min needed about 32 min.
+    # A cancel fails the nightly status. A rerun of failed jobs then repeats every later tier.
+    # The limit is about 1.5x those 32 min.
+    timeout-minutes: 50
     env:
       COVERAGE_FILE: .coverage.unit.${{ matrix.os }}
     steps:
@@ -285,6 +285,7 @@ jobs:
               tests/integration/test_slow_zalmoxis_aragog_calliope.py
               tests/interior_struct/test_slow_structure_core_table.py
               tests/integration/test_slow_core_table_resume.py
+              tests/integration/test_slow_structure_resume.py
           - shard: zalmoxis-coupled
             tier: critical
             os: macos-latest
@@ -292,6 +293,7 @@ jobs:
               tests/integration/test_slow_zalmoxis_aragog_calliope.py
               tests/interior_struct/test_slow_structure_core_table.py
               tests/integration/test_slow_core_table_resume.py
+              tests/integration/test_slow_structure_resume.py
           # ---- shard: agni (real AGNI grey-gas + real Aragog;
           # Linux-only because macOS arm64 path is not yet validated) ----
           - shard: agni
