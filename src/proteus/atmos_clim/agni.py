@@ -1590,8 +1590,8 @@ def nonphysical_column(atmos, F_atm: float, F_olr: float, F_sct: float, T_surf: 
     if F_olr <= 0.0:
         return f'F_olr {F_olr:g} W m-2 is not positive'
     fill = float(jl.AGNI.energy.radtrans.FILL_FINITE_FLUX)
-    n_lw = int(np.count_nonzero(np.asarray(atmos.band_u_lw)[0, :] == fill))
-    n_sw = int(np.count_nonzero(np.asarray(atmos.band_u_sw)[0, :] == fill))
+    n_lw = np.count_nonzero(np.asarray(atmos.band_u_lw)[0, :] == fill)
+    n_sw = np.count_nonzero(np.asarray(atmos.band_u_sw)[0, :] == fill)
     if n_lw or n_sw:
         return (
             f'{n_lw} longwave and {n_sw} shortwave bands at the top hold the AGNI fill '
