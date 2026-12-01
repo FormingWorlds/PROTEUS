@@ -3000,7 +3000,8 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_2_and_outside_a
     """The stored profile that the skin balance Validation plot draws keeps its own numbers:
     51 levels with rising pressure, the stored bound equal to 51^(3/4) (0.5 W m-2 + 3e-2 c_max)
     recomputed from the stored fluxes, the profile at rtol 3e-2 inside it and the one at 0.15
-    outside it; each profile passes AGNI's acceptance test at its own tolerance."""
+    outside it; each profile passes AGNI's acceptance test at its own tolerance. The 2 costs
+    are pinned, so a different norm or residual vector fails."""
     path = Path(__file__).parents[1] / 'data' / 'agni_skin_balance' / 'profile_honeyside48.json'
     data = json.loads(path.read_text())
     strict = np.asarray(data['flux_over_F_t'])
@@ -3011,13 +3012,20 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_2_and_outside_a
     bound = 51**0.75 * (0.5 / data['F_t_W_m2'] + 3e-2 * c_max)
     assert bound == pytest.approx(data['bound_over_F_t'], abs=2e-6)
     assert np.max(np.abs(strict - 1)) < bound < np.max(np.abs(loose - 1))
-    # Each profile passes AGNI's own test at its tolerance: the 4-norm of [flux differences,
-    # bottom flux - F_t] below atol + rtol c_max; the 0.15 one fails it at 3e-2.
+    # AGNI's own test: the 4-norm of [flux differences, bottom flux - F_t] below atol + rtol
+    # c_max; each profile passes at its tolerance and the 0.15 one fails at 3e-2.
     atol = 0.5 / data['F_t_W_m2']
-    for prof, rtol in ((strict, 3e-2), (loose, 0.15)):
-        cost = np.linalg.norm(np.append(np.diff(prof), prof[-1] - 1), 4)
-        assert cost < atol + rtol * np.max(np.abs(prof[-4:]))
-    assert cost > atol + 3e-2 * np.max(np.abs(loose[-4:]))
+
+    def threshold(prof, rtol):
+        return atol + rtol * np.max(np.abs(prof[-4:]))
+
+    cost_strict, cost_loose = (
+        np.linalg.norm(np.append(np.diff(prof), prof[-1] - 1), 4) for prof in (strict, loose)
+    )
+    assert cost_strict == pytest.approx(0.0175791644, rel=1e-7)
+    assert cost_loose == pytest.approx(0.1514834657, rel=1e-7)
+    assert cost_strict < threshold(strict, 3e-2)
+    assert threshold(loose, 3e-2) < cost_loose < threshold(loose, 0.15)
 
 
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):
