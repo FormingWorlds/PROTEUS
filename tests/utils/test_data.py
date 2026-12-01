@@ -3364,3 +3364,16 @@ def test_download_zalmoxis_eos_for_config_fetches_the_paleos_mantle_of_a_dummy_s
     mock_fetch.assert_not_called()
     fetched = {name for _, name in _fetched_files(mock_file)}
     assert fetched == (set() if files is None else files | set(_PALEOS_2PHASE_FILES))
+
+
+@pytest.mark.unit
+def test_postprocess_script_defaults_to_the_high_res_file_that_the_download_fetches():
+    """tools/postprocess.jl reads Proudspire 2048 by default, the high-resolution
+    spectral file that download_sufficient_data fetches for every AGNI or JANUS run."""
+    import re
+
+    src = (Path(__file__).parents[2] / 'tools' / 'postprocess.jl').read_text()
+    paths = re.findall(
+        r'glob\("r\*/(\w+)\.sf",\s*joinpath\([^)]*"spectral_files", "(\w+)", "(\d+)"\)', src
+    )
+    assert paths == [('Proudspire', 'proudspire', '2048')]
