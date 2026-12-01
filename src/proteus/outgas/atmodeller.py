@@ -507,6 +507,11 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
 
     if fO2_source == 'user_constant':
         fugacity_constraints['O2_g'] = IronWustiteBuffer(config.outgas.fO2_shift_IW)
+    elif fO2_source == 'from_mantle_redox':
+        # Tracked-melt-redox offset (interior_chem/redox.py), computed
+        # against the Hirschmann (2021) IW buffer at 1 bar; IronWustiteBuffer
+        # applies it against atmodeller's own Hirschmann-combined buffer.
+        fugacity_constraints['O2_g'] = IronWustiteBuffer(float(hf_row['fO2_shift_IW_mantle']))
 
     # Stash the authoritative O target for the 'from_O_budget' source:
     # atmodeller's output
