@@ -186,7 +186,7 @@ class Agni:
     solution_atol: float
         Absolute tolerance on the atmosphere solution [W/m2].
     solution_rtol: float
-        Relative tolerance on the atmosphere solution. AGNI accepts a solve when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels.
+        Relative tolerance on the atmosphere solution, a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve uses solution_atol plus solution_rtol times the largest absolute net flux of the column.
     surf_roughness: float
         Characteristic surface roughness scale [metres].
     surf_windspeed: float
@@ -290,6 +290,7 @@ class Agni:
     chemistry: str = field(default='none', validator=in_((None, 'eq')), converter=none_if_none)
     solve_energy: bool = field(default=True)
     solution_atol: float = field(default=0.5, validator=gt(0))
+    # gt(0) adds no check after _finite_positive; it gives the generated schema its bound.
     solution_rtol: float = field(default=3e-2, validator=[_finite_positive, gt(0)])
     surf_roughness: float = field(default=1e-3, validator=gt(0))
     surf_windspeed: float = field(default=2.0, validator=gt(0))
