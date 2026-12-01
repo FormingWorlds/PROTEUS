@@ -918,7 +918,7 @@ def test_required_dataset_failure_does_not_stop_later_fetches(monkeypatch, tmp_p
     data_mod.download_sufficient_data(cfg)
 
     assert attempted[:3] == ['star.spectra.named', 'star.spectra.solar', 'star.spectra.muscles']
-    assert 'atmos_clim.spectral_files.honeyside.48' in attempted
+    assert 'atmos_clim.spectral_files.proudspire.64' in attempted
     assert 'interior.melting_curves.wolf_bower_2018' in attempted
     # A failed file inside the EOS step does not stop the next one.
     assert {
@@ -2295,7 +2295,7 @@ def test_get_sufficient_agni_skips_group_band_lookup_when_spectral_file_set(monk
     """When AGNI receives a user-supplied spectral_file (either a custom
     path or 'greygas'), _get_sufficient must NOT call
     get_spfile_name_and_bands or queue a second download_spectral_file
-    call. The Honeyside post-processing file is always downloaded.
+    call. The Proudspire 2048 post-processing file is always downloaded.
     """
     from types import SimpleNamespace
 
@@ -2339,8 +2339,8 @@ def test_get_sufficient_agni_skips_group_band_lookup_when_spectral_file_set(monk
 
     data_mod._get_sufficient(config)
 
-    # Only the Honeyside high-res post-processing file gets downloaded.
-    assert spectral_calls == [('Honeyside', '4096')]
+    # Only the Proudspire 2048 high-res post-processing file gets downloaded.
+    assert spectral_calls == [('Proudspire', '2048')]
     # The group/bands lookup was bypassed.
     assert lookup_calls == []
 
@@ -2391,11 +2391,11 @@ def test_get_sufficient_agni_downloads_group_and_bands_when_no_spectral_file(mon
 
     data_mod._get_sufficient(config)
 
-    # Honeyside post-processing file + the resolved group/bands file.
-    assert spectral_calls == [('Honeyside', '4096'), ('Frostflow', '256')]
+    # Proudspire 2048 post-processing file + the resolved group/bands file.
+    assert spectral_calls == [('Proudspire', '2048'), ('Frostflow', '256')]
     # Discrimination: confirm the resolved group/bands entry came second
-    # (the Honeyside post-processing download always runs first); a
-    # regression that swapped the call order or replayed Honeyside twice
+    # (the Proudspire 2048 post-processing download always runs first); a
+    # regression that swapped the call order or replayed Proudspire 2048 twice
     # would still produce a 2-element list but break this pin.
     assert spectral_calls[-1] == ('Frostflow', '256')
 
@@ -2453,7 +2453,7 @@ def test_get_sufficient_janus_always_downloads_group_and_bands(monkeypatch):
     monkeypatch.setattr(atmos_common, 'get_spfile_name_and_bands', lambda *_: ('MyGroup', '48'))
     spectral_calls.clear()
     data_mod._get_sufficient(config)
-    assert spectral_calls == [('Honeyside', '4096')]
+    assert spectral_calls == [('Proudspire', '2048')]
 
 
 # ============================================================================
