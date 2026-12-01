@@ -118,8 +118,8 @@ config_version = "3.0"
     surface_k      = 2.0
     rayleigh       = false
     albedo_pl      = 0.1
-    spectral_group = "Dayspring"
-    spectral_bands = "48"
+    spectral_group = "Proudspire"
+    spectral_bands = "64"
     num_levels     = 45
     p_top          = 1e-4
     [atmos_clim.agni]
