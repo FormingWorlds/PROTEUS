@@ -149,6 +149,12 @@ The run also writes these plots by itself when it ends. Its Love number
 figure, shown below, holds every snapshot; `proteus plot` draws that figure
 from a sample of 8 snapshots.
 
+!!! note "Spectral file of the reference run"
+    The reference run below used the Dayspring spectral file with 48 bands
+    (`atmos_clim.spectral_group = "Dayspring"`, `atmos_clim.spectral_bands = "48"`).
+    The config sets Proudspire with 64 bands, the PROTEUS default, so a run of it gives
+    numbers and figures that differ from those below.
+
 The config limits the run to 8 &times; 10<sup>5</sup> yr of evolution
 (`params.stop.time.maximum`), so the reference run below ends at that time
 (status: *Completed (target time)*), with the mantle still around 22%
