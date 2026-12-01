@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import os
 from typing import TYPE_CHECKING
 
@@ -208,8 +207,28 @@ def flux_source(nonphysical: str) -> str:
 def _fluxes_from_rows(hf_all, config: Config) -> dict:
     """Record of the last committed row with a converged solve, or {} without one.
 
-    The surface offset ``T_magma - T_surf`` is recorded only for a row with a skin,
-    as for a live solve.
+    The row passes the checks of a live column that are possible from the helpfile:
+    finite fluxes and surface, ``T_surf > 0`` and ``F_olr > 0``. The surface offset
+    ``T_magma - T_surf`` is recorded only for a row with a skin, as for a live solve.
+
+    Parameters
+    ----------
+    hf_all : pandas.DataFrame or None
+        Committed rows of the run.
+    config : Config
+        Configuration, read for the surface state of the row.
+
+    Returns
+    -------
+    dict
+        ``F_atm``, ``F_olr``, ``F_sct`` [W m-2], ``albedo`` and, under a skin,
+        ``surface_offset`` [K]; empty when no row passes.
+
+    Notes
+    -----
+    A row written before the band check existed can hold a column at the fill value
+    with ``atm_converged = +1``; its ``F_olr`` (the band count) is positive, so the
+    helpfile alone cannot reject it.
     """
     if hf_all is None or 'atm_converged' not in hf_all.columns:
         return {}
@@ -223,7 +242,8 @@ def _fluxes_from_rows(hf_all, config: Config) -> dict:
     if effective_surf_state(config, row) == 'skin':
         rec['surface_offset'] = row['T_magma'] - row['T_surf']
     rec = {key: float(val) for key, val in rec.items()}
-    return rec if all(np.isfinite(list(rec.values()))) else {}
+    usable = all(np.isfinite([*rec.values(), row['T_surf']]))
+    return rec if usable and row['T_surf'] > 0.0 and rec['F_olr'] > 0.0 else {}
 
 
 def carry_converged_fluxes(
@@ -266,6 +286,11 @@ def carry_converged_fluxes(
     nonphysical : str
         Reason the column cannot set the energy balance, empty when it can.
 
+    Returns
+    -------
+    bool
+        True when the row takes its fluxes from the record.
+
     Raises
     ------
     RuntimeError
@@ -282,7 +307,7 @@ def carry_converged_fluxes(
             if 'T_surf' in atm_output and skin:
                 offset = float(hf_row['T_magma']) - float(atm_output['T_surf'])
                 atmos_o.fluxes_converged['surface_offset'] = offset
-        return
+        return False
 
     atmos_o.converged = False
     atmos_o.nonphysical_iters += 1
@@ -314,8 +339,32 @@ def carry_converged_fluxes(
     )
     record = atmos_o.fluxes_converged
     atm_output.update({key: record[key] for key in FLUX_KEYS if key in record})
-    T_surf = float(hf_row['T_magma']) - record.get('surface_offset', math.inf)
-    atm_output['T_surf'] = T_surf if skin and T_surf > 0.0 else float(hf_row['T_surf'])
+    atm_output['T_surf'] = float(hf_row['T_surf'])
+    if skin and 'surface_offset' in record:
+        T_surf = float(hf_row['T_magma']) - record['surface_offset']
+        if T_surf > 0.0:
+            atm_output['T_surf'] = T_surf
+    return True
+
+
+def restore_atmos_counts(atmos_o: Atmos_t, hf_row: dict):
+    """Set the atmosphere counts of a resumed run from its last committed row.
+
+    A count that is absent (a helpfile written before its column existed) or not
+    finite reads as 0.
+
+    Parameters
+    ----------
+    atmos_o : Atmos_t
+        Atmosphere struct of the resumed run; ``levels_stale_iters`` and
+        ``nonphysical_iters`` are set.
+    hf_row : dict
+        Last committed helpfile row.
+    """
+    stale = hf_row.get('atm_levels_stale', 0.0)
+    flagged = hf_row.get('atm_nonphysical_iters', 0.0)
+    atmos_o.levels_stale_iters = int(stale) if np.isfinite(stale) else 0
+    atmos_o.nonphysical_iters = int(flagged) if np.isfinite(flagged) else 0
 
 
 def realign_xuv_gravity(hf_row: dict, radius: float):
@@ -554,14 +603,8 @@ def run_atmosphere(
     # (not persisted to helpfile). AGNI sets this from its Newton solver;
     # JANUS / dummy / transparent always succeed and default to True.
     atmos_o.converged = bool(atm_output.pop('agni_converged', True))
-    carry_converged_fluxes(
-        atmos_o,
-        atm_output,
-        hf_row,
-        hf_all,
-        config,
-        dirs,
-        atm_output.pop('atm_nonphysical', None) or '',
+    fluxes_carried = carry_converged_fluxes(
+        atmos_o, atm_output, hf_row, hf_all, config, dirs, atm_output.pop('atm_nonphysical', '')
     )
 
     # Store variables common to `hf_row` and `atm_output`
@@ -597,6 +640,7 @@ def run_atmosphere(
     hf_row['atm_converged'] = 1.0 if atmos_o.converged else -1.0
     hf_row['atm_levels_stale'] = float(atmos_o.levels_stale_iters)
     hf_row['atm_nonphysical_iters'] = float(atmos_o.nonphysical_iters)
+    hf_row['atm_fluxes_carried'] = 1.0 if fluxes_carried else 0.0
 
     # Copy special cases
     hf_row['rho_obs'] = 3 * hf_row['M_planet'] / (4 * pi * hf_row['R_obs'] ** 3)

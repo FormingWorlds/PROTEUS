@@ -5315,6 +5315,8 @@ def test_read_helpfile_from_csv_loads_legacy_helpfile_with_zero_filled_columns(t
     # written before the count of columns that could not set the energy balance
     assert 'atm_nonphysical_iters' not in open(fixture_path).readline().split()
     assert (loaded['atm_nonphysical_iters'] == 0.0).all()
+    assert 'atm_fluxes_carried' not in open(fixture_path).readline().split()
+    assert (loaded['atm_fluxes_carried'] == 0.0).all()
 
 
 def _write_timed_nc(path: str, time: float | None) -> str:

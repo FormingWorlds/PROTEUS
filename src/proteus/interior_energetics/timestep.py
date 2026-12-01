@@ -590,31 +590,25 @@ def next_step(
                     dt_sfinc,
                 )
 
-            # A row whose fluxes no converged solve produced cannot show that the
-            # flux settled, so the step is held rather than grown on it.
-            held = speed_up and float(hf_all.iloc[-1].get('atm_converged', 1.0)) == -1.0
-            if held:
+            # A row that took its fluxes from the last converged solve cannot show that
+            # the flux settled, so the step is held rather than grown on it.
+            if speed_up and float(hf_all.iloc[-1].get('atm_fluxes_carried', 0.0)) == 1.0:
                 dtswitch = dtprev
-                log.info('Time-stepping intent: hold (atmosphere solve not converged)')
+                log.info(
+                    'Time-stepping intent: hold (fluxes carried from the last converged solve)'
+                )
             elif speed_up:
                 dtswitch = dtprev * sfinc_effective
                 log.info('Time-stepping intent: speed up')
+                # A real speed-up uses up the gentler window after a slow-down.
+                if interior_o is not None and interior_o.dt_hysteresis_remaining > 0:
+                    interior_o.dt_hysteresis_remaining -= 1
             else:
                 dtswitch = dtprev * dt_sfdec
                 log.info('Time-stepping intent: slow down')
                 # Arm the hysteresis timer on every slow-down.
                 if interior_o is not None:
                     interior_o.dt_hysteresis_remaining = int(config.params.dt.hysteresis_iters)
-
-            # Decrement hysteresis counter on a real speed-up (a held step or a
-            # slow-down leaves it; the arming above resets it on a slow-down).
-            if (
-                interior_o is not None
-                and interior_o.dt_hysteresis_remaining > 0
-                and speed_up
-                and not held
-            ):
-                interior_o.dt_hysteresis_remaining -= 1
 
             # Do not allow step size to exceed predicted point of termination
             if config.params.stop.solid.enabled:

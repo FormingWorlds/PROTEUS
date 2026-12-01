@@ -3,9 +3,10 @@
 Covers ``nonphysical_column`` (the AGNI column check, including the AGNI fill
 value for a non-finite SOCRATES flux) and ``carry_converged_fluxes`` with its
 wiring through ``run_atmosphere``: such a column takes F_atm, F_olr, F_sct and
-the albedo of the last converged solve, the surface temperature follows the
-skin balance, and the run stops after ``ATMOS_NONPHYSICAL_MAX`` consecutive
-columns or at once when no converged solve exists to carry from.
+the albedo of the last converged solve, the surface keeps the offset of the
+recorded skin solve, and the run stops at the ``ATMOS_NONPHYSICAL_MAX``-th such
+column since the last converged solve, or at once when no converged solve exists
+to carry from. The restore of a resume is checked against the live run.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -21,8 +22,6 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 import proteus.atmos_clim.agni as agni_mod
 import proteus.atmos_clim.wrapper as atmos_wrapper
@@ -40,6 +39,7 @@ D_SKIN, K_SKIN = 0.01, 2.0  # m, W m-1 K-1
 
 
 def _fake_jl(fill):
+    """Stand-in for juliacall that exposes only the AGNI fill value."""
     return SimpleNamespace(
         AGNI=SimpleNamespace(
             energy=SimpleNamespace(radtrans=SimpleNamespace(FILL_FINITE_FLUX=fill))
@@ -56,9 +56,12 @@ def _column(lw_top, sw_top=(3.0, 3.0)):
 
 
 def test_nonphysical_column_accepts_a_healthy_column(monkeypatch):
+    """Finite, positive fluxes with no band at the fill value give no reason; the
+    same column with 1 band at the fill value gives one."""
     monkeypatch.setattr(agni_mod, 'jl', _fake_jl(FILL))
     reason = agni_mod.nonphysical_column(_column([120.0, 140.0]), 240.0, 260.0, 3.0, 4085.0)
     assert reason == ''
+    assert agni_mod.nonphysical_column(_column([FILL, 140.0]), 240.0, 260.0, 3.0, 4085.0)
 
 
 def test_nonphysical_column_flags_every_band_at_the_fill_value(monkeypatch):
@@ -68,6 +71,7 @@ def test_nonphysical_column_flags_every_band_at_the_fill_value(monkeypatch):
     col = _column(np.full(64, FILL), np.full(64, 0.5))
     reason = agni_mod.nonphysical_column(col, -130.0, 64.0, 32.0, 2100.0)
     assert reason.startswith('64 longwave and 0 shortwave bands')
+    assert 'fill value 1 W m-2' in reason
 
 
 def test_nonphysical_column_reads_the_fill_value_from_agni(monkeypatch):
@@ -81,16 +85,20 @@ def test_nonphysical_column_reads_the_fill_value_from_agni(monkeypatch):
 
 @pytest.mark.parametrize('band', [math.nextafter(FILL, 2.0), math.nextafter(FILL, 0.0)])
 def test_nonphysical_column_takes_only_the_exact_fill_value(monkeypatch, band):
+    """A band 1 ulp off the fill value is an ordinary flux; the exact value is not."""
     monkeypatch.setattr(agni_mod, 'jl', _fake_jl(FILL))
     assert agni_mod.nonphysical_column(_column([band, 5.0]), 5.0, 6.0, 3.0, 2000.0) == ''
+    assert agni_mod.nonphysical_column(_column([FILL, 5.0]), 5.0, 6.0, 3.0, 2000.0)
 
 
 def test_nonphysical_column_flags_a_shortwave_band_at_the_fill_value(monkeypatch):
+    """The shortwave bands at the top are checked as well as the longwave ones."""
     monkeypatch.setattr(agni_mod, 'jl', _fake_jl(FILL))
     reason = agni_mod.nonphysical_column(
         _column([5.0, 6.0], [FILL, 2.0]), 9.0, 11.0, 3.0, 2000.0
     )
     assert reason.startswith('0 longwave and 1 shortwave')
+    assert agni_mod.nonphysical_column(_column([5.0, 6.0]), 9.0, 11.0, 3.0, 2000.0) == ''
 
 
 @pytest.mark.parametrize(
@@ -105,14 +113,19 @@ def test_nonphysical_column_flags_a_shortwave_band_at_the_fill_value(monkeypatch
     ],
 )
 def test_nonphysical_column_flags_values_that_cannot_be_used(monkeypatch, values, start):
+    """Each non-finite value, and T_surf or F_olr not above 0, is named; the
+    band check never runs on such a column."""
     monkeypatch.setattr(agni_mod, 'jl', _fake_jl(FILL))
-    assert agni_mod.nonphysical_column(_column([5.0, 6.0]), *values).startswith(start)
+    reason = agni_mod.nonphysical_column(_column([5.0, 6.0]), *values)
+    assert reason.startswith(start)
+    assert 'bands' not in reason
 
 
 def test_nonphysical_column_allows_a_negative_net_flux(monkeypatch):
     """A planet that absorbs more than it emits has F_atm < 0; that alone is physical."""
     monkeypatch.setattr(agni_mod, 'jl', _fake_jl(FILL))
     assert agni_mod.nonphysical_column(_column([5.0, 6.0]), -40.0, 11.0, 3.0, 300.0) == ''
+    assert agni_mod.nonphysical_column(_column([5.0, 6.0]), -40.0, 0.0, 3.0, 300.0)
 
 
 # ---------------------------------------------------------------------------
@@ -121,6 +134,7 @@ def test_nonphysical_column_allows_a_negative_net_flux(monkeypatch):
 
 
 def _config(surf_state='skin', surface_d=D_SKIN):
+    """Config with the fields ``run_atmosphere`` reads for an AGNI call."""
     return SimpleNamespace(
         atmos_clim=SimpleNamespace(
             module='agni',
@@ -136,6 +150,7 @@ def _config(surf_state='skin', surface_d=D_SKIN):
 
 
 def _row(T_magma=4086.7):
+    """Helpfile row before the atmosphere call."""
     return {
         'Time': 1.0e6,
         'T_magma': T_magma,
@@ -177,6 +192,7 @@ def _solve(F_atm, converged=True, nonphysical='', T_magma=4086.7, F_olr=None):
 
 
 def _run(atmos_o, hf_row, out, tmp_path, hf_all=None, surf_state='skin', surface_d=D_SKIN):
+    """One ``run_atmosphere`` call that returns ``out`` as the AGNI output."""
     with (
         patch('proteus.atmos_clim.agni.update_agni_atmos', side_effect=lambda a, *_, **__: a),
         patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos_o._atm, dict(out))),
@@ -195,6 +211,7 @@ def _run(atmos_o, hf_row, out, tmp_path, hf_all=None, surf_state='skin', surface
 
 
 def _atmos():
+    """Fresh atmosphere struct, as at the start of a run or a resume."""
     atmos_o = Atmos_t()
     atmos_o._atm = object()
     return atmos_o
@@ -211,7 +228,8 @@ def test_run_atmosphere_carries_the_fluxes_over_a_filled_column(tmp_path):
     T_magma - T_surf at this step's T_magma."""
     atmos_o, hf_row = _atmos(), _row()
     _run(atmos_o, hf_row, _solve(243.93), tmp_path)
-    assert hf_row['atm_converged'] == 1.0
+    assert hf_row['atm_converged'] == 1
+    assert hf_row['atm_fluxes_carried'] == 0.0
 
     hf_row['T_magma'] = 4086.47
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, F_olr=64.0), tmp_path)
@@ -223,23 +241,25 @@ def test_run_atmosphere_carries_the_fluxes_over_a_filled_column(tmp_path):
     # the recorded offset is 243.93 d/k = 1.21965 K, applied at this step's T_magma
     assert hf_row['T_surf'] == pytest.approx(4086.47 - 243.93 * D_SKIN / K_SKIN, rel=1e-12)
     assert atmos_o.fluxes_converged['surface_offset'] == pytest.approx(1.21965, rel=1e-9)
-    assert hf_row['atm_converged'] == -1.0
+    assert hf_row['atm_converged'] == -1
+    assert hf_row['atm_fluxes_carried'] == 1
     assert atmos_o.converged is False
     assert atmos_o.nonphysical_iters == 1
     assert 'atm_nonphysical' not in hf_row
 
 
 def test_run_atmosphere_surface_follows_t_magma_over_carried_rows(tmp_path):
-    """Over consecutive carried rows the surface keeps the recorded offset while
+    """Over 2 carried rows the surface keeps the recorded offset while
     T_magma moves, so it stays continuous with the converged rows."""
     atmos_o, hf_row = _atmos(), _row()
     out = _solve(243.93)
     out['T_surf'] = hf_row['T_magma'] - 940.9  # a solve off the skin balance
     _run(atmos_o, hf_row, out, tmp_path)
-    for T_magma in (4060.0, 4033.5):
+    for n, T_magma in enumerate((4060.0, 4033.5), start=1):
         hf_row['T_magma'] = T_magma
         _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
         assert hf_row['T_surf'] == pytest.approx(T_magma - 940.9, rel=1e-12)
+        assert atmos_o.nonphysical_iters == n
 
 
 def test_run_atmosphere_keeps_the_input_surface_when_a_skin_is_gone(tmp_path):
@@ -249,9 +269,9 @@ def test_run_atmosphere_keeps_the_input_surface_when_a_skin_is_gone(tmp_path):
     _run(atmos_o, hf_row, _solve(243.93), tmp_path, surface_d='saturation')
     assert atmos_o.fluxes_converged['surface_offset'] > 1.0
     hf_row['boundary_layer_thickness'] = 0.0
-    hf_row['T_magma'] = 4070.0
+    hf_row['T_magma'] = T_magma = 4070.0
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path, surface_d='saturation')
-    assert hf_row['T_surf'] == 4070.0
+    assert hf_row['T_surf'] == T_magma
     assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
@@ -263,8 +283,10 @@ def test_run_atmosphere_keeps_the_input_surface_when_the_offset_exceeds_t_magma(
     out['T_surf'] = hf_row['T_magma'] - 3000.0
     _run(atmos_o, hf_row, out, tmp_path)
     hf_row['T_magma'], hf_row['T_surf'] = 1500.0, 1480.0
+    T_input = hf_row['T_surf']
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, T_magma=1500.0), tmp_path)
-    assert hf_row['T_surf'] == 1480.0
+    assert hf_row['T_surf'] == T_input
+    assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
 def test_run_atmosphere_keeps_the_input_surface_at_an_offset_equal_to_t_magma(tmp_path):
@@ -274,18 +296,10 @@ def test_run_atmosphere_keeps_the_input_surface_at_an_offset_equal_to_t_magma(tm
     _run(atmos_o, hf_row, _solve(243.93), tmp_path)
     offset = atmos_o.fluxes_converged['surface_offset']
     hf_row['T_magma'], hf_row['T_surf'] = offset, 1480.0
+    T_input = hf_row['T_surf']
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED, T_magma=offset), tmp_path)
-    assert hf_row['T_surf'] == 1480.0
-
-
-def test_run_atmosphere_takes_a_missing_reason_as_a_usable_column(tmp_path):
-    """A module that returns None as the reason has flagged nothing."""
-    atmos_o, hf_row = _atmos(), _row()
-    out = _solve(243.93)
-    out['atm_nonphysical'] = None
-    _run(atmos_o, hf_row, out, tmp_path)
-    assert hf_row['atm_converged'] == 1.0
-    assert atmos_o.nonphysical_iters == 0
+    assert hf_row['T_magma'] - offset == 0.0  # the edge itself, not a value near it
+    assert hf_row['T_surf'] == T_input
 
 
 def test_run_atmosphere_stop_counts_flagged_columns_since_a_converged_solve(tmp_path):
@@ -297,8 +311,9 @@ def test_run_atmosphere_stop_counts_flagged_columns_since_a_converged_solve(tmp_
     for _ in range(atmos_wrapper.ATMOS_NONPHYSICAL_MAX - 1):
         _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
         _run(atmos_o, hf_row, _solve(500.0, converged=False), tmp_path)
-    with pytest.raises(RuntimeError, match='3 solves'):
+    with pytest.raises(RuntimeError, match='in 3 solves since the last converged'):
         _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
+    assert (tmp_path / 'status').read_text().splitlines()[0] == '22'
 
     atmos_o, hf_row = _atmos(), _row()
     _run(atmos_o, hf_row, _solve(243.93), tmp_path)
@@ -325,29 +340,36 @@ def test_run_atmosphere_carries_the_same_surface_live_and_after_a_resume(tmp_pat
         if resumed:
             atmos_o = _atmos()
         row = dict(hf_row, boundary_layer_thickness=D_SKIN, T_magma=4070.0, T_surf=4000.0)
-        hf_all = _committed([committed]) if resumed else None
+        hf_all = pd.DataFrame([committed]) if resumed else None
         _run(
             atmos_o, row, _solve(-130.0, False, FILLED), tmp_path, hf_all, 'skin', 'saturation'
         )
         surfaces.append(row['T_surf'])
-    assert surfaces == [4000.0, 4000.0]
+        assert row['F_atm'] == pytest.approx(243.93, rel=1e-12)
+    assert surfaces == [row['T_surf']] * 2  # the input surface of the carried row
+    assert row['T_surf'] != row['T_magma']
 
 
-def test_run_atmosphere_writes_the_count_of_flagged_columns(tmp_path):
-    """The count reaches the row, where a resume reads it back."""
+def test_run_atmosphere_writes_the_count_and_the_carried_mark(tmp_path):
+    """The count and the mark of a carried row reach the row, where the time step
+    and a resume read them: a rejected column with its own fluxes keeps the count
+    and is not marked, a flagged column raises the count and is marked."""
     atmos_o, hf_row = _atmos(), _row()
     _run(atmos_o, hf_row, _solve(243.93), tmp_path)
-    assert hf_row['atm_nonphysical_iters'] == 0.0
+    assert (hf_row['atm_nonphysical_iters'], hf_row['atm_fluxes_carried']) == (0, 0)
     _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
+    assert (hf_row['atm_nonphysical_iters'], hf_row['atm_fluxes_carried']) == (1, 1)
     _run(atmos_o, hf_row, _solve(500.0, converged=False), tmp_path)
-    assert hf_row['atm_nonphysical_iters'] == 1.0
+    assert (hf_row['atm_nonphysical_iters'], hf_row['atm_fluxes_carried']) == (1, 0)
+    assert hf_row['atm_converged'] == -1
 
 
 def test_run_atmosphere_stops_at_the_next_flagged_column_after_a_resume(tmp_path):
     """A resume that restored 2 flagged columns stops at the next one."""
     atmos_o, hf_row = _atmos(), _row()
-    atmos_o.nonphysical_iters = 2
-    hf_all = _committed([{**_FLUX_ROW, 'atm_converged': 1.0}])
+    atmos_wrapper.restore_atmos_counts(atmos_o, {'atm_nonphysical_iters': 2.0})
+    assert atmos_o.nonphysical_iters == 2
+    hf_all = pd.DataFrame([{**_FLUX_ROW, 'atm_converged': 1.0}])
     with pytest.raises(RuntimeError, match='in 3 solves since the last converged'):
         _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path, hf_all=hf_all)
 
@@ -358,7 +380,7 @@ def test_run_atmosphere_carries_over_a_filled_column_that_converged(tmp_path):
     _run(atmos_o, hf_row, _solve(243.93), tmp_path)
     _run(atmos_o, hf_row, _solve(-130.0, True, FILLED, F_olr=64.0), tmp_path)
     assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
-    assert hf_row['atm_converged'] == -1.0
+    assert hf_row['atm_converged'] == -1
     assert atmos_o.converged is False
 
 
@@ -378,28 +400,19 @@ def test_run_atmosphere_keeps_the_input_surface_under_a_fixed_surface(tmp_path):
     assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
-def test_run_atmosphere_stops_after_the_limit_of_consecutive_columns(tmp_path):
-    atmos_o, hf_row = _atmos(), _row()
-    _run(atmos_o, hf_row, _solve(243.93), tmp_path)
-    for _ in range(atmos_wrapper.ATMOS_NONPHYSICAL_MAX - 1):
-        _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
-    with pytest.raises(RuntimeError, match='in 3 solves since the last converged'):
-        _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
-    assert (tmp_path / 'status').read_text().splitlines()[0] == '22'
-
-
 def test_run_atmosphere_keeps_the_fluxes_of_a_rejected_physical_column(tmp_path):
-    """A rejected column with usable fluxes keeps its own (copy vs carry is open)."""
+    """A rejected column with usable fluxes keeps its own."""
     atmos_o, hf_row = _atmos(), _row()
     _run(atmos_o, hf_row, _solve(243.93), tmp_path)
     _run(atmos_o, hf_row, _solve(460.7, converged=False), tmp_path)
     assert hf_row['F_atm'] == pytest.approx(460.7, rel=1e-12)
-    assert hf_row['atm_converged'] == -1.0
+    assert hf_row['atm_converged'] == -1
     # and does not replace the record of the last converged solve
     assert atmos_o.fluxes_converged['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
 def test_run_atmosphere_stops_at_once_without_a_converged_solve(tmp_path):
+    """A flagged first column has nothing to carry: status 22 at once."""
     atmos_o, hf_row = _atmos(), _row()
     with pytest.raises(RuntimeError, match='no converged solve exists'):
         _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path)
@@ -416,14 +429,10 @@ _FLUX_ROW = {
 }
 
 
-def _committed(rows):
-    return pd.DataFrame(rows)
-
-
 def test_run_atmosphere_carries_from_the_last_converged_row_after_a_resume(tmp_path):
     """The record is empty after a resume, so the last committed +1 row is used,
     not a later rejected row; its offset T_magma - T_surf moves with T_magma."""
-    hf_all = _committed(
+    hf_all = pd.DataFrame(
         [
             {**_FLUX_ROW, 'F_atm': 250.0, 'T_surf': 4080.0, 'atm_converged': 1.0},
             {**_FLUX_ROW, 'atm_converged': 1.0},
@@ -444,7 +453,7 @@ def test_run_atmosphere_carries_from_the_last_converged_row_after_a_resume(tmp_p
     assert hf_row['T_surf'] == pytest.approx(_row()['T_magma'] - 1.5, rel=1e-12)
     # a fresh struct starts the count at 0, so this is the first flagged column
     assert atmos_o.nonphysical_iters == 1
-    assert hf_row['atm_nonphysical_iters'] == 1.0
+    assert hf_row['atm_nonphysical_iters'] == 1
 
 
 @pytest.mark.parametrize(
@@ -454,13 +463,27 @@ def test_run_atmosphere_carries_from_the_last_converged_row_after_a_resume(tmp_p
         [{**_FLUX_ROW, 'atm_converged': -1.0}],
         [{**_FLUX_ROW, 'F_atm': math.nan, 'atm_converged': 1.0}],
         [{**_FLUX_ROW, 'T_surf': math.nan, 'atm_converged': 1.0}],
+        [{**_FLUX_ROW, 'T_surf': 0.0, 'atm_converged': 1.0}],
+        [{**_FLUX_ROW, 'F_olr': 0.0, 'atm_converged': 1.0}],
     ],
-    ids=['column-absent', 'no-converged-row', 'converged-row-not-finite', 'surface-not-finite'],
+    ids=[
+        'column-absent',
+        'no-converged-row',
+        'converged-row-not-finite',
+        'surface-not-finite',
+        'surface-not-positive',
+        'olr-not-positive',
+    ],
 )
 def test_run_atmosphere_stops_after_a_resume_without_a_usable_row(tmp_path, rows):
+    """After a resume, a committed +1 row must pass the checks of a live column
+    before its fluxes are carried; without one the run stops with status 22."""
     atmos_o, hf_row = _atmos(), _row()
     with pytest.raises(RuntimeError, match='no converged solve exists'):
-        _run(atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path, hf_all=_committed(rows))
+        _run(
+            atmos_o, hf_row, _solve(-130.0, False, FILLED), tmp_path, hf_all=pd.DataFrame(rows)
+        )
+    assert (tmp_path / 'status').read_text().splitlines()[0] == '22'
 
 
 def test_run_atmosphere_records_the_fluxes_of_a_module_without_the_check(tmp_path):
@@ -470,53 +493,124 @@ def test_run_atmosphere_records_the_fluxes_of_a_module_without_the_check(tmp_pat
     del out['atm_nonphysical'], out['agni_converged']
     _run(atmos_o, hf_row, out, tmp_path)
     assert hf_row['F_atm'] == pytest.approx(243.93, rel=1e-12)
-    assert hf_row['atm_converged'] == 1.0
+    assert hf_row['atm_converged'] == 1
     assert atmos_o.fluxes_converged['F_atm'] == pytest.approx(243.93, rel=1e-12)
 
 
 # ---------------------------------------------------------------------------
-# Property test: invariants over any sequence of solves
+# Property tests: any sequence of solves, live and resumed
 # ---------------------------------------------------------------------------
 
-_KINDS = st.sampled_from(['ok', 'rejected', 'bad', 'bad_converged'])
-
-
-@settings(max_examples=60, deadline=None)
-@given(
-    kinds=st.lists(_KINDS, min_size=1, max_size=12),
-    fluxes=st.lists(st.floats(1.0, 2.0e5), min_size=12, max_size=12),
+_KINDS = ('ok', 'rejected', 'bad', 'bad_converged')
+_ROW_KEYS = (
+    'F_atm',
+    'F_olr',
+    'F_sct',
+    'bond_albedo',
+    'T_surf',
+    'atm_converged',
+    'atm_nonphysical_iters',
+    'atm_fluxes_carried',
 )
-def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory, kinds, fluxes):
+
+
+def _solve_of(kind, F, T_magma):
+    """AGNI output of one solve of the given kind at flux F [W m-2]."""
+    bad = kind.startswith('bad')
+    out = _solve(
+        F,
+        converged=kind in ('ok', 'bad_converged'),
+        nonphysical=FILLED if bad else '',
+        T_magma=T_magma,
+    )
+    if bad:
+        out.update({'F_atm': math.nan, 'F_olr': 64.0})
+    return out
+
+
+def _play(atmos_o, hf_row, steps, tmp, hf_all=None):
+    """Run the solves in turn; return the committed rows and whether the run stopped."""
+    rows = [] if hf_all is None else hf_all.to_dict('records')
+    for kind, F, T_magma in steps:
+        hf_row['T_magma'] = T_magma
+        try:
+            _run(atmos_o, hf_row, _solve_of(kind, F, T_magma), tmp, pd.DataFrame(rows))
+        except RuntimeError:
+            return rows, True
+        rows.append(dict(hf_row))
+    return rows, False
+
+
+def test_rows_hold_the_invariants_for_any_sequence(tmp_path_factory):
     """For every row: F_atm, F_olr, F_sct and T_surf are finite; a converged,
-    physical row equals its solve; a non-physical row carries the last converged
-    F_atm; the run stops exactly when there is nothing to carry or at the limit,
-    counted since the last converged physical solve."""
-    tmp = tmp_path_factory.mktemp('seq')
-    atmos_o, hf_row = _atmos(), _row()
-    last_ok, streak = None, 0
-    for kind, F in zip(kinds, fluxes):
-        bad = kind.startswith('bad')
-        out = _solve(
-            F, converged=kind in ('ok', 'bad_converged'), nonphysical=FILLED if bad else ''
-        )
-        if bad:
-            out.update({'F_atm': math.nan, 'F_olr': 64.0})
-            streak += 1
-            if last_ok is None or streak >= atmos_wrapper.ATMOS_NONPHYSICAL_MAX:
-                with pytest.raises(RuntimeError):
-                    _run(atmos_o, hf_row, out, tmp)
-                return
-        elif kind == 'ok':
-            streak = 0  # only a converged physical solve resets the count
-        _run(atmos_o, hf_row, out, tmp)
-        for key in ('F_atm', 'F_olr', 'F_sct', 'T_surf'):
-            assert np.isfinite(hf_row[key]), key
-        if kind == 'ok':
-            last_ok = F
-            assert hf_row['F_atm'] == F
-            assert hf_row['atm_converged'] == 1.0
-        elif bad:
-            assert hf_row['F_atm'] == last_ok
-            assert hf_row['atm_converged'] == -1.0
-        else:
-            assert hf_row['F_atm'] == F
+    physical row equals its solve; a flagged row carries the last converged
+    F_atm and is marked; the run stops exactly when there is nothing to carry or
+    at the limit, counted since the last converged physical solve."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(max_examples=60, deadline=None)
+    @hypothesis.given(
+        kinds=st.lists(st.sampled_from(_KINDS), min_size=1, max_size=12),
+        fluxes=st.lists(st.floats(1.0, 2.0e5), min_size=12, max_size=12),
+    )
+    def check(kinds, fluxes):
+        tmp = tmp_path_factory.mktemp('seq')
+        atmos_o, hf_row = _atmos(), _row()
+        last_ok, streak = None, 0
+        for kind, F in zip(kinds, fluxes):
+            bad = kind.startswith('bad')
+            out = _solve_of(kind, F, hf_row['T_magma'])
+            if bad:
+                streak += 1
+                if last_ok is None or streak >= atmos_wrapper.ATMOS_NONPHYSICAL_MAX:
+                    with pytest.raises(RuntimeError):
+                        _run(atmos_o, hf_row, out, tmp)
+                    return
+            elif kind == 'ok':
+                streak = 0  # only a converged physical solve resets the count
+            _run(atmos_o, hf_row, out, tmp)
+            assert np.isfinite([hf_row[k] for k in ('F_atm', 'F_olr', 'F_sct', 'T_surf')]).all()
+            assert hf_row['atm_fluxes_carried'] == int(bad)
+            if kind == 'ok':
+                last_ok = F
+                assert (hf_row['F_atm'], hf_row['atm_converged']) == (F, 1)
+            else:
+                assert hf_row['F_atm'] == (last_ok if bad else F)
+                assert hf_row['atm_converged'] == -1
+
+    check()
+
+
+def test_a_resume_at_any_row_continues_as_the_live_run(tmp_path_factory):
+    """Resumed after any committed row, with a fresh struct, the counts restored by
+    ``restore_atmos_counts`` and the record read from the committed rows, the run
+    writes the same fluxes, surface, counts and marks as the live run and stops
+    at the same solve."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(max_examples=40, deadline=None)
+    @hypothesis.given(
+        kinds=st.lists(st.sampled_from(_KINDS), min_size=2, max_size=10),
+        fluxes=st.lists(st.floats(1.0, 2.0e5), min_size=10, max_size=10),
+        cooling=st.lists(st.floats(0.0, 50.0), min_size=10, max_size=10),
+    )
+    def check(kinds, fluxes, cooling):
+        # a converged first solve, so that most sequences reach a resume point
+        steps = list(zip(['ok', *kinds], fluxes, 4086.7 - np.cumsum([0.0, *cooling])))
+        tmp = tmp_path_factory.mktemp('resume')
+        live, live_stopped = _play(_atmos(), _row(), steps, tmp)
+        for k in range(1, len(live)):
+            atmos_o = _atmos()
+            atmos_wrapper.restore_atmos_counts(atmos_o, live[k - 1])
+            hf_row = dict(live[k - 1])
+            rows, stopped = _play(atmos_o, hf_row, steps[k:], tmp, pd.DataFrame(live[:k]))
+            assert stopped == live_stopped
+            assert len(rows) == len(live)
+            for resumed_row, live_row in zip(rows[k:], live[k:]):
+                assert [resumed_row[key] for key in _ROW_KEYS] == pytest.approx(
+                    [live_row[key] for key in _ROW_KEYS], rel=1e-12, abs=1e-9
+                )
+
+    check()
