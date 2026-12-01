@@ -104,7 +104,7 @@ interior heat flux. The `fastchem_*` parameters apply when
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `solution_atol` | float | `0.5` | Absolute tolerance on the atmosphere solution \[W/m2\]. Must be > 0. |
-| `solution_rtol` | float | `0.03` | Relative tolerance on the atmosphere solution, a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve uses solution_atol plus solution_rtol times the largest absolute net flux of the column. Must be > 0. |
+| `solution_rtol` | float | `0.03` | Relative tolerance on the atmosphere solution, a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve takes the same two values for its own stopping rule. Must be > 0. |
 | `psurf_thresh` | float | `0.1` | Use the transparent-atmosphere solver when P_surf is less than this value \[bar\]. Must be >= 0. |
 | `dx_max` | float | `35.0` | Nominal maximum step size to T(p) during the solver process, although this is dynamic. Must be > 1. |
 | `dx_max_ini` | float | `50.0` | Initial maximum step size to T(p) when AGNI is called in the first few PROTEUS loops. Must be > 1. |

@@ -9281,7 +9281,7 @@
           "value": 0
         }
       ],
-      "description": "Relative tolerance on the atmosphere solution, a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve uses solution_atol plus solution_rtol times the largest absolute net flux of the column.",
+      "description": "Relative tolerance on the atmosphere solution, a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve takes the same two values for its own stopping rule.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 1,

@@ -186,7 +186,7 @@ class Agni:
     solution_atol: float
         Absolute tolerance on the atmosphere solution [W/m2].
     solution_rtol: float
-        Relative tolerance on the atmosphere solution, a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve uses solution_atol plus solution_rtol times the largest absolute net flux of the column.
+        Relative tolerance on the atmosphere solution, a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve takes the same two values for its own stopping rule.
     surf_roughness: float
         Characteristic surface roughness scale [metres].
     surf_windspeed: float
