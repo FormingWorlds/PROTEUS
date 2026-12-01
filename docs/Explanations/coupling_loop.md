@@ -2,8 +2,9 @@
 
 The [previous page](code_architecture.md) described the static layout of
 PROTEUS's modules. This page explains how they run: the fixed execution order
-within each timestep, how modules exchange state through `hf_row`, and how the
-simulation advances and terminates. For the broader scientific context of each
+within each timestep, how modules exchange state through `hf_row`, how the
+simulation advances and terminates, and what the loop does when the atmosphere
+solve fails or returns fluxes it cannot use. For the broader scientific context of each
 module, see [Model description](model.md).
 
 ## The helpfile row: data bus between modules
@@ -284,10 +285,11 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
-| Radiative equilibrium | `params.stop.radeqm` | $\|F_\mathrm{int} - F_\mathrm{atm}\|$ within tolerance |
+| Radiative equilibrium | `params.stop.radeqm` | $\|F_\mathrm{int} - F_\mathrm{atm}\|$ within tolerance; not checked on a row with `atm_converged` = -1 |
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
+| Unusable atmosphere column | none, always active | third unusable AGNI column since the last converged solve (status 22) |
 
 ## Mass conservation
 
@@ -363,13 +365,10 @@ things, so the frozen-interior detector still fires at three iterations when
 neither side is moving, and the longer count only ends a run whose atmosphere
 never comes back on its own.
 
-Helpfile columns persist the outcome, so a carried row is identifiable from
-the output alone: `atm_converged` records the solve outcome of each row (+1
-converged, -1 rejected, 0 before the first atmosphere call), and
-`atm_levels_stale` records the number of consecutive iterations without a
-converged solve of the run, zero on every converged row. A third column, `atm_nonphysical_iters`,
-counts the columns that could not set the energy balance since the last converged
-solve (next section); a resume reads it back, so each job of a chain keeps the count.
+Four helpfile columns record the outcome, so a carried row is identifiable from the
+output alone: `atm_converged`, `atm_levels_stale`, `atm_nonphysical_iters` and
+`atm_fluxes_carried` (see [Output format](../Reference/output.md#planet-energy-fluxes)).
+A resume reads back the 2 counts, so each job of a chain keeps them.
 
 ## Fluxes from a column that cannot set the energy balance
 
@@ -382,31 +381,35 @@ It computes them with SOCRATES, a radiative transfer code, band by band across t
 spectrum. Where SOCRATES returns a non-finite flux in a band, AGNI stores 1 W m$^{-2}$
 there (the fill value). For example, for pure steam at 270 bar and the Proudspire
 file with 64 bands, every band fails: the outgoing longwave flux $F_\mathrm{olr}$ is
-64 W m$^{-2}$, and the net flux $F_\mathrm{atm}$ is $-130$ W m$^{-2}$.
+64 W m$^{-2}$, and the net upward flux $F_\mathrm{atm}$ is $-130$ W m$^{-2}$. This
+negative value tells the interior that the planet gains heat.
 
-PROTEUS checks each column, converged or not. A column cannot set the energy balance
-where:
+PROTEUS checks each AGNI column, converged or not; columns from JANUS and the dummy
+module are not checked. A column cannot set the energy balance, and we call it an
+unusable column, where:
 
 - $F_\mathrm{atm}$, $F_\mathrm{olr}$, the outgoing shortwave flux $F_\mathrm{sct}$ or
   the surface temperature $T_\mathrm{surf}$ is not finite;
 - $T_\mathrm{surf}$ or $F_\mathrm{olr}$ is not positive;
 - a band at the top holds the fill value, which PROTEUS reads from AGNI.
 
-For such a column:
+For an unusable column:
 
 - $F_\mathrm{atm}$, $F_\mathrm{olr}$, $F_\mathrm{sct}$ and the Bond albedo come from
   the last converged solve; after a resume, from the last row with
-  `atm_converged` = +1;
+  `atm_converged` = +1 whose $T_\mathrm{surf}$ and $F_\mathrm{olr}$ are positive;
 - under a conductive skin, $T_\mathrm{surf}$ keeps the difference
   $T_\mathrm{magma} - T_\mathrm{surf}$ of the last converged skin solve at this
-  step's magma temperature $T_\mathrm{magma}$; otherwise it stays the input;
+  step's magma temperature $T_\mathrm{magma}$; otherwise, or where no skin solve is
+  recorded or that temperature would not be positive, it stays the input;
 - the row has `atm_converged` = -1, so the levels of the previous section are held too;
-- the run stops with status 22 at the third such column since the last converged
-  solve (`ATMOS_NONPHYSICAL_MAX` in `atmos_clim/wrapper.py`), and at once when no
-  converged solve exists.
+- the run stops with [status 22](../Reference/output.md#status-codes) at the third
+  unusable column since the last converged solve (`ATMOS_NONPHYSICAL_MAX` in
+  `atmos_clim/wrapper.py`), and at once when no converged solve exists.
 
-A rejected column with finite, positive fluxes keeps its own fluxes. On a row with
-`atm_converged` = -1, the adaptive time step cannot grow (it can still shrink), and
+A rejected column with finite, positive fluxes keeps its own fluxes. On a row that
+takes the fluxes of the last converged solve (`atm_fluxes_carried` = 1), the adaptive
+time step cannot grow (it can still shrink). On every row with `atm_converged` = -1,
 the energy-balance stop (`params.stop.radeqm`) does not end the run.
 
 **Where this is checked.** [Column that cannot set the energy balance](../Validation/atmos_clim/wrapper.md).
