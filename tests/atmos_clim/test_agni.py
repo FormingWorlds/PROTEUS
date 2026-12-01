@@ -2917,18 +2917,20 @@ def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):
     assert captured_kwargs['conv_rtol'] == pytest.approx(7e-3, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
 def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_2_and_outside_at_0_15():
     """The stored profile that the skin balance Validation plot draws keeps its own numbers:
-    51 levels with rising pressure, the stored bound equal to the one recomputed from the
-    stored fluxes, the profile at rtol 3e-2 inside it and the one at 0.15 outside it."""
-    from tests.integration.test_slow_agni_skin_balance import PROFILE, _bound
-
-    data = json.loads(PROFILE.read_text())
+    51 levels with rising pressure, the stored bound equal to 51^(3/4) (0.5 W m-2 + 3e-2 c_max)
+    recomputed from the stored fluxes, the profile at rtol 3e-2 inside it and the one at 0.15
+    outside it."""
+    path = Path(__file__).parents[1] / 'data' / 'agni_skin_balance' / 'profile_honeyside48.json'
+    data = json.loads(path.read_text())
     strict = np.asarray(data['flux_over_F_t'])
     loose = np.asarray(data['flux_over_F_t_rtol015'])
     assert len(data['p_Pa']) == len(strict) == len(loose) == 51
     assert np.all(np.diff(data['p_Pa']) > 0)
-    bound = _bound(strict * data['F_t_W_m2'], 51, 0.5) / data['F_t_W_m2']
+    c_max = np.max(np.abs(strict[-4:]))
+    bound = 51**0.75 * (0.5 / data['F_t_W_m2'] + 3e-2 * c_max)
     assert bound == pytest.approx(data['bound_over_F_t'], abs=2e-6)
     assert np.max(np.abs(strict - 1)) < bound < np.max(np.abs(loose - 1))
 

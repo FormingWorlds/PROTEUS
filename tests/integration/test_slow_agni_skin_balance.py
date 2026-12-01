@@ -27,7 +27,7 @@ from helpers import PROTEUS_ROOT
 import proteus.atmos_clim.agni as agni_mod
 from proteus import Proteus
 from proteus.atmos_clim.common import get_spfile_path
-from proteus.atmos_clim.surface_skin import update_surface_skin
+from proteus.atmos_clim.surface_skin import agni_sol_type, update_surface_skin
 from proteus.star.wrapper import write_spectrum
 from proteus.utils.constants import const_G
 from proteus.utils.coupler import ZeroHelpfileRow
@@ -70,7 +70,7 @@ PROFILE = PROTEUS_ROOT / 'tests' / 'data' / 'agni_skin_balance' / 'profile_honey
 
 
 def _solve(rtol=None):
-    """Solve the column as PROTEUS solves the first row of a run; return output and arrays.
+    """Solve the column as PROTEUS solves the first row of a run, check it, return its arrays.
 
     Parameters
     ----------
@@ -79,14 +79,12 @@ def _solve(rtol=None):
 
     Returns
     ----------
-        output : dict
-            Output of `run_agni`.
         state : dict
             Level pressures `p` [Pa], net fluxes `flux` [W m-2], cell-edge gravity `gl`
             [m s-2] and radius `rl` [m], bound flags `bound`, the AGNI skin flux `F_t` and the
-            one from the helpfile row `F_t_row` [W m-2], the row skin `k` [W m-1 K-1] and `d`
-            [m], `sol_type`, the planet values AGNI holds, residual count `n`, `atol` [W m-2]
-            and the transparent flag.
+            one from the helpfile row `F_t_row` [W m-2], the AGNI skin `k` [W m-1 K-1] and `d`
+            [m], the `sol_type` run_agni passes, the planet values AGNI holds, residual count
+            `n`, `atol` [W m-2] and the transparent flag.
     """
     # A short temporary folder: the SOCRATES tools read file names of at most 132 bytes.
     with tempfile.TemporaryDirectory() as tmp:
@@ -135,9 +133,9 @@ def _solve(rtol=None):
             'bound': np.array(atmos.layer_isbound, copy=True),
             'F_t': float(agni_mod.jl.AGNI.energy.skin_flux(atmos)),
             'F_t_row': k / d * (hf_row['T_magma'] - float(atmos.tmp_surf)),
-            'k': k,
-            'd': d,
-            'sol_type': int(cfg.atmos_clim.surf_state_int),
+            'k': float(atmos.skin_k),
+            'd': float(atmos.skin_d),
+            'sol_type': int(agni_sol_type(cfg, hf_row)),
             'planet': (
                 float(atmos.interior_mass),
                 float(atmos.axial_period),
@@ -147,7 +145,8 @@ def _solve(rtol=None):
             'atol': float(cfg.atmos_clim.agni.solution_atol),
             'transparent': bool(atmos.transparent),
         }
-    return output, state
+    _check_state(output, state)
+    return state
 
 
 def _check_state(output, state):
@@ -182,8 +181,7 @@ def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(vali
     """Nicholls et al. 2025 Eq. 11 and 18: every level of a column accepted at the default
     tolerance carries F_t to within n^(3/4) (atol + 3e-2 c_max), on a bound column whose skin,
     boundary condition and planet come from the helpfile row."""
-    output, state = _solve()
-    _check_state(output, state)
+    state = _solve()
     bound = _bound(state['flux'], state['n'], state['atol'])
     # Acceptance at rtol 3e-2 and atol 0.5 holds c_max below 1.093 F_t + 1.6 W m-2.
     assert bound < 0.63 * state['F_t']
@@ -215,20 +213,21 @@ def _figure():
 
 
 def _assert_legend_clear(fig):
-    """Assert that the legend lies outside the axes, so it covers no line, band or label;
+    """Assert that the legend overlaps neither the axes nor the x label and tick labels;
     close the figure."""
     fig.canvas.draw()
     ax = fig.axes[0]
-    assert not ax.get_legend().get_window_extent().overlaps(ax.get_window_extent())
+    box = ax.get_legend().get_window_extent()
+    for artist in (ax, ax.xaxis.label, *ax.get_xticklabels()):
+        assert not box.overlaps(artist.get_window_extent()), artist
     plt.close(fig)
 
 
 def _write_profile(path=PROFILE):
-    """Solve at rtol 3e-2 and 0.15, check both solves, and write the stored profile."""
-    (ref_out, ref), (lax_out, lax) = (_solve(rtol) for rtol in (RTOL_BOUND, 0.15))
-    _check_state(ref_out, ref)
-    _check_state(lax_out, lax)
+    """Solve at rtol 3e-2 and 0.15 and write the stored profile; the 0.15 one must lie outside."""
+    ref, lax = (_solve(rtol) for rtol in (RTOL_BOUND, 0.15))
     np.testing.assert_allclose(lax['p'], ref['p'], rtol=1e-9)
+    assert np.max(np.abs(lax['flux'] - lax['F_t'])) > _bound(ref['flux'], ref['n'], ref['atol'])
     rec = {
         'provenance': f'_write_profile of this test on {os.uname().sysname} '
         f'{os.uname().machine}, Honeyside 48, first-row solve at solution_rtol 3e-2 and 0.15',
