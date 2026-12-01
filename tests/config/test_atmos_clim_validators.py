@@ -560,37 +560,70 @@ def test_agni_solution_rtol_refuses_a_value_that_is_not_a_finite_positive_number
     assert repr(rtol) in str(err.value)
 
 
-def _all_options_with_rtol(tmp_path, value):
-    """all_options.toml with the AGNI relative tolerance set to the TOML text `value`."""
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'atol', [True, float('nan'), float('inf'), 0.0, -0.5, '0.5', None], ids=repr
+)
+def test_agni_solution_atol_refuses_a_value_that_is_not_a_finite_positive_number(atol):
+    """A bool would act as a tolerance of 1 W m-2 and `inf` would accept every solve; the
+    constructor refuses both, and zero, negative, NaN and non-numbers."""
+    from proteus.config._atmos_clim import Agni
+
+    with pytest.raises(ValueError, match='solution_atol'):
+        Agni(solution_atol=atol)
+
+
+def _all_options_with(tmp_path, key, value):
+    """all_options.toml with the AGNI tolerance `key` set to the TOML text `value`."""
     src = (Path(__file__).parents[2] / 'input' / 'all_options.toml').read_text()
-    old = 'solution_rtol         = 3e-2'
+    old = {
+        'solution_rtol': 'solution_rtol         = 3e-2',
+        'solution_atol': 'solution_atol         = 0.5',
+    }[key]
     assert src.count(old) == 1
     path = tmp_path / 'cfg.toml'
-    path.write_text(src.replace(old, f'solution_rtol         = {value}'))
+    path.write_text(src.replace(old, f'{key:<22}= {value}'))
     return path
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('value', ['true', '"0.03"'])
-def test_toml_agni_tolerance_refuses_a_boolean_and_a_string(tmp_path, value):
-    """A TOML true or a quoted number for the AGNI relative tolerance stops the config load,
-    instead of reaching the validator as 1.0 or 0.03."""
+@pytest.mark.parametrize(
+    'key, value',
+    [
+        ('solution_rtol', 'true'),
+        ('solution_rtol', '"0.03"'),
+        ('solution_atol', 'true'),
+        ('solution_atol', '"0.5"'),
+        ('solution_atol', 'inf'),
+    ],
+)
+def test_toml_agni_tolerance_refuses_a_boolean_a_string_and_inf(tmp_path, key, value):
+    """A TOML true, a quoted number or inf for an AGNI tolerance stops the config load,
+    instead of reaching the solver as 1.0, the quoted value or an infinite tolerance."""
     from proteus.config import read_config_object
 
-    with pytest.raises(Exception) as err:
-        read_config_object(_all_options_with_rtol(tmp_path, value))
-    assert 'solution_rtol' in repr(err.value) + ''.join(
-        repr(e) for e in getattr(err.value, 'exceptions', [])
-    )
+    with pytest.raises(ValueError, match=f'atmos_clim.agni.{key}'):
+        read_config_object(_all_options_with(tmp_path, key, value))
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('value, expected', [('3e-2', 3e-2), ('1', 1.0)])
-def test_toml_agni_tolerance_keeps_a_number_as_a_float(tmp_path, value, expected):
-    """A TOML float or integer for the AGNI relative tolerance loads as that value, a float."""
+@pytest.mark.parametrize(
+    'key, value, expected',
+    [
+        ('solution_rtol', '0.07', 0.07),
+        ('solution_rtol', '1', 1.0),
+        ('solution_atol', '0.7', 0.7),
+        ('solution_atol', '2', 2.0),
+    ],
+)
+def test_toml_agni_tolerance_keeps_a_number_as_a_float(tmp_path, key, value, expected):
+    """A TOML float or integer for an AGNI tolerance loads as that value, a float, which
+    differs from the default of the file."""
     from proteus.config import read_config_object
+    from proteus.config._atmos_clim import Agni
 
-    rtol = read_config_object(
-        _all_options_with_rtol(tmp_path, value)
-    ).atmos_clim.agni.solution_rtol
-    assert type(rtol) is float and rtol == expected
+    loaded = getattr(
+        read_config_object(_all_options_with(tmp_path, key, value)).atmos_clim.agni, key
+    )
+    assert type(loaded) is float
+    assert loaded == expected != getattr(Agni(), key)
