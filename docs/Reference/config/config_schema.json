@@ -9445,7 +9445,7 @@
       "path": "atmos_clim.agni.solution_rtol",
       "toml_section": "atmos_clim.agni",
       "class": "Agni",
-      "type": "float",
+      "type": "float or int",
       "accepts_none": false,
       "default": "0.03",
       "choices": null,

@@ -10,6 +10,7 @@ from attrs.validators import ge, gt, in_, le
 from proteus.utils.constants import R_earth
 
 from ._converters import lowercase, none_if_none
+from ._interior import _number_as_float
 from ._outgas import _finite_positive
 
 log = logging.getLogger('fwl.' + __name__)
@@ -291,7 +292,9 @@ class Agni:
     solve_energy: bool = field(default=True)
     solution_atol: float = field(default=0.5, validator=gt(0))
     # gt(0) adds no check after _finite_positive; it gives the generated schema its bound.
-    solution_rtol: float = field(default=3e-2, validator=[_finite_positive, gt(0)])
+    solution_rtol: float | int = field(
+        default=3e-2, converter=_number_as_float, validator=[_finite_positive, gt(0)]
+    )
     surf_roughness: float = field(default=1e-3, validator=gt(0))
     surf_windspeed: float = field(default=2.0, validator=gt(0))
     phs_timescale: float = field(default=1e6, validator=gt(0))
