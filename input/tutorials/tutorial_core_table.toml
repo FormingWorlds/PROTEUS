@@ -85,6 +85,7 @@ module = "calliope"
 
 [atmos_clim]
 module = "dummy"
+p_top = 1e-6  # top of the dummy chemistry grid
 surf_state = "fixed"
 rayleigh = false
 albedo_pl = 0.1
