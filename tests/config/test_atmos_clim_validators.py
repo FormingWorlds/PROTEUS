@@ -569,8 +569,9 @@ def test_agni_solution_atol_refuses_a_value_that_is_not_a_finite_positive_number
     constructor refuses both, and zero, negative, NaN and non-numbers."""
     from proteus.config._atmos_clim import Agni
 
-    with pytest.raises(ValueError, match='solution_atol'):
+    with pytest.raises(ValueError, match='solution_atol') as err:
         Agni(solution_atol=atol)
+    assert f'got {atol!r}' in str(err.value)
 
 
 def _all_options_with(tmp_path, key, value):
@@ -588,22 +589,23 @@ def _all_options_with(tmp_path, key, value):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    'key, value',
+    'key, value, shown',
     [
-        ('solution_rtol', 'true'),
-        ('solution_rtol', '"0.03"'),
-        ('solution_atol', 'true'),
-        ('solution_atol', '"0.5"'),
-        ('solution_atol', 'inf'),
+        ('solution_rtol', 'true', 'True'),
+        ('solution_rtol', '"0.03"', "'0.03'"),
+        ('solution_atol', 'true', 'True'),
+        ('solution_atol', '"0.5"', "'0.5'"),
+        ('solution_atol', 'inf', 'inf'),
     ],
 )
-def test_toml_agni_tolerance_refuses_a_boolean_a_string_and_inf(tmp_path, key, value):
+def test_toml_agni_tolerance_refuses_a_boolean_a_string_and_inf(tmp_path, key, value, shown):
     """A TOML true, a quoted number or inf for an AGNI tolerance stops the config load,
     instead of reaching the solver as 1.0, the quoted value or an infinite tolerance."""
     from proteus.config import read_config_object
 
-    with pytest.raises(ValueError, match=f'atmos_clim.agni.{key}'):
+    with pytest.raises(ValueError, match=f'atmos_clim.agni.{key}') as err:
         read_config_object(_all_options_with(tmp_path, key, value))
+    assert f'got {shown}' in str(err.value)
 
 
 @pytest.mark.unit
