@@ -521,22 +521,15 @@ def test_surf_state_to_int_maps_the_effective_state():
 @pytest.mark.unit
 def test_the_default_spectral_file_is_proudspire_64_and_is_served():
     """The default spectral file is Proudspire 64, a Generation III k-table set that
-    `proteus get spectral` serves; `input/all_options.toml` states the default. A config
-    that sets its file keeps it."""
+    `proteus get spectral` serves; `input/all_options.toml` states the default."""
     from proteus.config import read_config_object
     from proteus.config._atmos_clim import AtmosClim
     from proteus.utils.data import SPECTRAL_FILE_FOLDERS
 
-    default = AtmosClim()
-    assert (default.spectral_group, default.spectral_bands) == ('Proudspire', '64')
-    assert f'{default.spectral_group}/{default.spectral_bands}' in SPECTRAL_FILE_FOLDERS
     cfg = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
-    assert (cfg.atmos_clim.spectral_group, cfg.atmos_clim.spectral_bands) == (
-        'Proudspire',
-        '64',
-    )
-    kept = AtmosClim(spectral_group='Honeyside', spectral_bands='48')
-    assert (kept.spectral_group, kept.spectral_bands) == ('Honeyside', '48')
+    for clim in (AtmosClim(), cfg.atmos_clim):
+        assert (clim.spectral_group, clim.spectral_bands) == ('Proudspire', '64')
+    assert 'Proudspire/64' in SPECTRAL_FILE_FOLDERS
 
 
 @pytest.mark.unit

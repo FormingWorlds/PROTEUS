@@ -24,6 +24,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
+from helpers import assert_legend_clear
 
 import proteus.atmos_clim.agni as agni_mod
 from proteus.atmos_clim.common import get_spfile_path
@@ -108,17 +109,15 @@ def test_proudspire_64_keeps_its_stored_band_count_error_at_9_states(validation_
     """At 9 states of magma-ocean atmospheres, F_atm of Proudspire 64 differs from that of
     Proudspire 2048 by its stored dev within 1 percentage point, on converged solves that
     carry the skin flux."""
-    found = {}
+    assert len({rec['name'] for rec in STORE['states']}) == 9
     for rec in STORE['states']:
         out = _resolve(rec)
         dev = out['F_atm'] / rec['F_2048'] - 1
-        found[rec['name']] = dev
         assert out['converged'], rec['name']
         assert abs(out['F_atm'] / out['F_skin'] - 1) <= SKIN_TOL, (rec['name'], out)
         assert abs(dev - rec['dev']) <= DEV_PIN, (rec['name'], dev, rec['dev'])
-    assert len(found) == 9
 
-    _assert_legend_clear(_figure())
+    assert_legend_clear(_figure())
     validation_plot(_figure, 'atmos_clim_agni_band_count')
 
 
@@ -129,14 +128,8 @@ def _figure():
     x = np.arange(1, len(states) + 1)
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.axhline(0.0, lw=0.8, alpha=0.5, color=plt.rcParams['axes.edgecolor'])
-    for sign in (-1, 1):
-        ax.axhline(
-            sign * 100 * THRESHOLD,
-            ls='--',
-            lw=1,
-            color='C3',
-            label='$\\pm$10 %' if sign > 0 else None,
-        )
+    for y, label in ((-100 * THRESHOLD, None), (100 * THRESHOLD, '$\\pm$10 %')):
+        ax.axhline(y, ls='--', lw=1, color='C3', label=label)
     ax.errorbar(
         x,
         [100 * s['dev'] for s in states],
@@ -162,17 +155,3 @@ def _figure():
     ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), fontsize=size)
     fig.tight_layout()
     return fig
-
-
-def _assert_legend_clear(fig):
-    """Assert that the legend overlaps neither the axes nor a tick label, and that no 2 tick
-    labels overlap; close the figure."""
-    fig.canvas.draw()
-    ax = fig.axes[0]
-    box = ax.get_legend().get_window_extent()
-    ticks = [t.get_window_extent() for t in ax.get_xticklabels()]
-    for artist in (ax.get_window_extent(), *ticks):
-        assert not box.overlaps(artist), artist
-    for a, b in zip(ticks, ticks[1:]):
-        assert not a.overlaps(b), (a, b)
-    plt.close(fig)

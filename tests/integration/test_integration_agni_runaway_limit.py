@@ -6,8 +6,9 @@ temperature follows the saturation curve of H2O, so the OLR stays near 280-295 W
 surface warms (Goldblatt et al. 2013, https://doi.org/10.1038/ngeo1892; Kopparapu et al. 2013,
 https://doi.org/10.1088/0004-637X/765/2/131; Hamano et al. 2015,
 https://doi.org/10.1088/0004-637X/806/2/216). The test builds the column of the AGNI canonical
-runaway notebook with the default spectral file at 400-1500 K and checks the OLR against the 3
-published curves (AGNI res/literature_data/runaway, digitised from Hamano et al. 2015 Fig. 12a).
+runaway notebook with the default spectral file at 400-1500 K and checks the OLR against the
+published curves present at each temperature (AGNI res/literature_data/runaway, digitised from
+Hamano et al. 2015 Fig. 12a): Goldblatt and Kopparapu over the full range, Hamano from 1319 K.
 The column is prescribed, so no energy solve and no solver tolerance enter.
 """
 
@@ -21,7 +22,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
-from helpers import PROTEUS_ROOT
+from helpers import PROTEUS_ROOT, assert_legend_clear
 
 import proteus.atmos_clim.agni as agni_mod
 from proteus.atmos_clim.common import get_spfile_path
@@ -29,14 +30,14 @@ from proteus.config import read_config_object
 from proteus.config._atmos_clim import AtmosClim
 from proteus.utils.data import download_spectral_file
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(600)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
 RUN_NIGHTLY_SMOKE = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 STORED = json.loads((PROTEUS_ROOT / 'tests' / 'data' / 'agni_runaway' / 'olr.json').read_text())
 CURVES = ('Goldblatt13', 'Kopparapu13', 'Hamano15')
 T_GRID = np.arange(400.0, 1501.0, 25.0)  # [K] the plateau of the radiation limit
-# At 400 K only 2 curves are present and every Proudspire band count lies 0.3-0.7 W m-2 above
-# their band; the point is pinned against the stored value instead.
+# At 400 K the 2 curves present differ by 7.6 W m-2, so the band is narrow; Proudspire 64, 128,
+# 256 and 2048 lie 0.2-0.6 W m-2 above it, so the point is pinned against its stored value.
 KNOWN_MISS_K = 400.0
 
 
@@ -44,19 +45,15 @@ def _curve(agni_dir, name, grid):
     """One published OLR curve [W m-2] on `grid` [K]; NaN outside the range of the curve."""
     path = Path(agni_dir) / 'res' / 'literature_data' / 'runaway' / f'{name}_data.txt'
     d = np.loadtxt(path, delimiter=',', comments='#')
-    o = np.argsort(d[:, 0])
-    x, y = d[o, 0], d[o, 1]
+    x, y = d[np.argsort(d[:, 0])].T
     return np.where((grid >= x[0]) & (grid <= x[-1]), np.interp(grid, x, y), np.nan)
 
 
-def _published(agni_dir):
-    """The 3 published OLR curves on T_GRID [W m-2]."""
-    return {name: _curve(agni_dir, name, T_GRID) for name in CURVES}
-
-
-def _band(pub):
-    """Per-point band [min - s/2, max + s/2] of the curves present, s their spread, and the
-    plateau-mean window [min of the curve means - 5 %, max of the curve means + 5 %]."""
+def _band(agni_dir):
+    """Per-point band [min - s/2, max + s/2] of the published curves present on T_GRID, s their
+    spread, and the window [min of the curve means - 5 %, max of the curve means + 5 %], each
+    curve mean taken over the part of T_GRID that the curve covers."""
+    pub = {name: _curve(agni_dir, name, T_GRID) for name in CURVES}
     m = np.vstack(list(pub.values()))
     lo, hi = np.nanmin(m, 0), np.nanmax(m, 0)
     means = [float(np.nanmean(v)) for v in pub.values()]
@@ -117,6 +114,7 @@ def _sweep(dirs, spectral_file):
 
 
 @pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
 @pytest.mark.skipif(
     not RUN_NIGHTLY_SMOKE, reason='needs the Julia AGNI install (PROTEUS_CI_NIGHTLY=1)'
 )
@@ -124,8 +122,8 @@ def test_default_spectral_file_reproduces_the_runaway_radiation_limit(
     tmp_path, validation_plot
 ):
     """At 425-1500 K the OLR of a pure-steam column with the default spectral file lies within
-    the band of the 3 published curves, widened by half their spread; the mean over 400-1500 K
-    lies within 5 % of the curve means; 400 K equals its stored value."""
+    the band of the published curves present, widened by half their spread; the mean over
+    400-1500 K lies within the window of the curve means; 400 K equals its stored value."""
     dirs = {'agni': str(PROTEUS_ROOT / 'AGNI'), 'output': str(tmp_path)}
     # minimal.toml sets no spectral file, so it reads the default
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
@@ -140,7 +138,7 @@ def test_default_spectral_file_reproduces_the_runaway_radiation_limit(
     agni_mod.activate_julia(dirs, 0)
 
     olr = _sweep(dirs, spfile)
-    lo, hi, (mean_lo, mean_hi) = _band(_published(dirs['agni']))
+    lo, hi, (mean_lo, mean_hi) = _band(dirs['agni'])
     miss = T_GRID == KNOWN_MISS_K
     inside = (olr >= lo) & (olr <= hi)
     assert np.all(inside[~miss]), T_GRID[~inside & ~miss]
@@ -148,7 +146,7 @@ def test_default_spectral_file_reproduces_the_runaway_radiation_limit(
     stored = np.interp(KNOWN_MISS_K, STORED['T_surf_K'], STORED['olr_proudspire64'])
     assert olr[miss][0] == pytest.approx(stored, rel=1e-4)
 
-    _assert_legend_clear(_figure())
+    assert_legend_clear(_figure())
     validation_plot(_figure, 'atmos_clim_agni_runaway_limit')
 
 
@@ -156,7 +154,7 @@ def _figure():
     """Stored OLR of Proudspire 64 against surface temperature on the tested plateau, with the
     published curves, the band of the test (shaded) and the known miss at 400 K (circle)."""
     agni_dir = PROTEUS_ROOT / 'AGNI'
-    lo, hi, _ = _band(_published(agni_dir))
+    lo, hi, _ = _band(agni_dir)
     t = np.asarray(STORED['T_surf_K'])
     keep = (t >= 350) & (t <= 1550)
     t = t[keep]
@@ -175,14 +173,3 @@ def _figure():
     ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), fontsize=size)
     fig.tight_layout()
     return fig
-
-
-def _assert_legend_clear(fig):
-    """Assert that the legend overlaps neither the axes nor the x label and tick labels;
-    close the figure."""
-    fig.canvas.draw()
-    ax = fig.axes[0]
-    box = ax.get_legend().get_window_extent()
-    for artist in (ax, ax.xaxis.label, *ax.get_xticklabels()):
-        assert not box.overlaps(artist.get_window_extent()), artist
-    plt.close(fig)
