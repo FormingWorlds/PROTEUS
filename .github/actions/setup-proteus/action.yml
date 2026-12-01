@@ -828,6 +828,8 @@ runs:
         except Exception as exc:
             print(f'warning: download_eos_dynamic -> {exc}')
         PY
+        # The std-config nightly test reads a PHOENIX spectrum offline; keep its window (Linux only).
+        if [ "$RUNNER_OS" = Linux ]; then python tools/ci_phoenix_window.py; fi
 
     # ------------------------------------------------------------------
     # 10. Final env export so calling jobs see RAD_DIR / FWL_DATA / AGNI_DIR

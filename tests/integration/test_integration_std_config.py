@@ -32,6 +32,9 @@ the routine nightly (run it manually), all real modules, low resolution
 
 from __future__ import annotations
 
+import functools
+import os
+
 import numpy as np
 import pytest
 
@@ -50,8 +53,41 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 # `slow and not integration`), so a doubly-marked test is selected by neither.
 
 
+def _run_std_config(run_factory, **kwargs):
+    """Run all_options.toml; an error fails the nightly and skips elsewhere.
+
+    With ``PROTEUS_CI_NIGHTLY=1`` every module and data file must be present,
+    so the error propagates. Without it, a missing module or data file, or an
+    error later in the run, skips.
+    """
+    try:
+        return run_factory(config_path='input/all_options.toml', **kwargs)
+    except Exception as exc:
+        if os.environ.get('PROTEUS_CI_NIGHTLY') == '1':
+            raise
+        pytest.skip(
+            f'Standard config run failed ({exc}); set PROTEUS_CI_NIGHTLY=1 to fail instead.'
+        )
+
+
+def _no_skip_in_nightly(test):
+    """With ``PROTEUS_CI_NIGHTLY=1`` a skip inside ``test`` (a helpfile check) fails it."""
+
+    @functools.wraps(test)
+    def wrapper(*args, **kwargs):
+        try:
+            return test(*args, **kwargs)
+        except pytest.skip.Exception as exc:
+            if os.environ.get('PROTEUS_CI_NIGHTLY') == '1':
+                pytest.fail(f'skipped in the nightly: {exc}')
+            raise
+
+    return wrapper
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.timeout(18000)  # 300 min ceiling; the coupled run measures ~180 min on the runner
+@_no_skip_in_nightly
 def test_integration_std_config_multi_timestep(proteus_multi_timestep_run):
     """Test standard PROTEUS configuration with all real modules (3 timesteps).
 
@@ -79,40 +115,9 @@ def test_integration_std_config_multi_timestep(proteus_multi_timestep_run):
     CALLIOPE, ZEPHYRUS) and ARAGOG lookup data. It may skip locally if modules/data
     are not available, but MUST run in nightly Science validation CI.
     """
-    # Try to run PROTEUS with standard configuration (all_options.toml)
-    # Use low resolution and short time limits for CI
-    try:
-        runner = proteus_multi_timestep_run(
-            config_path='input/all_options.toml',
-            num_timesteps=3,  # Reduced for CI runtime
-            max_time=1e4,  # years (very short for CI - was 1e6)
-            min_time=1e2,  # years
-            # Override resolution settings for faster execution
-            # Note: These overrides may not work if config structure differs
-            # The test will use defaults from all_options.toml if overrides fail
-        )
-    except (
-        ImportError,
-        ModuleNotFoundError,
-        FileNotFoundError,
-        RuntimeError,
-        Exception,  # Catch all exceptions including Julia errors
-    ) as e:
-        # Skip if required modules are not available
-        # This is expected locally but should not happen in nightly CI
-        error_msg = str(e)
-        if 'LovePy' in error_msg or 'Julia' in error_msg or 'juliacall' in error_msg:
-            pytest.skip(
-                f'LovePy (Julia module) not available: {error_msg}. '
-                'This test requires all real modules (MORS, LovePy, ARAGOG, AGNI, CALLIOPE, ZEPHYRUS). '
-                'It should run in nightly Science validation CI where all modules are available.'
-            )
-        else:
-            pytest.skip(
-                f'Required modules not available for standard config test: {error_msg}. '
-                'This test requires all real modules (MORS, LovePy, ARAGOG, AGNI, CALLIOPE, ZEPHYRUS). '
-                'It should run in nightly Science validation CI.'
-            )
+    runner = _run_std_config(
+        proteus_multi_timestep_run, num_timesteps=3, max_time=1e4, min_time=1e2
+    )
 
     # Validate that helpfile was created and has multiple timesteps
     assert runner.hf_all is not None, 'Helpfile should be created'
@@ -294,33 +299,9 @@ def test_integration_std_config_extended_run(proteus_multi_timestep_run):
     Note: skipped from CI for runtime; run manually with all real modules
     (MORS, LovePy, ARAGOG, AGNI, CALLIOPE, ZEPHYRUS).
     """
-    # Try to run PROTEUS with standard configuration for extended period
-    try:
-        runner = proteus_multi_timestep_run(
-            config_path='input/all_options.toml',
-            num_timesteps=5,  # Reduced from 10 for CI runtime
-            max_time=1e5,  # years (reduced from 1e7 for CI)
-            min_time=1e2,  # years
-        )
-    except (
-        ImportError,
-        ModuleNotFoundError,
-        FileNotFoundError,
-        RuntimeError,
-        Exception,  # Catch all exceptions including Julia errors
-    ) as e:
-        # Skip if required modules are not available
-        error_msg = str(e)
-        if 'LovePy' in error_msg or 'Julia' in error_msg or 'juliacall' in error_msg:
-            pytest.skip(
-                f'LovePy (Julia module) not available: {error_msg}. '
-                'This test requires all real modules and should run in nightly CI.'
-            )
-        else:
-            pytest.skip(
-                f'Required modules not available for extended standard config test: {error_msg}. '
-                'This test requires all real modules and should run in nightly CI.'
-            )
+    runner = _run_std_config(
+        proteus_multi_timestep_run, num_timesteps=5, max_time=1e5, min_time=1e2
+    )
 
     # Validate that helpfile has multiple timesteps
     assert runner.hf_all is not None, 'Helpfile should be created'
