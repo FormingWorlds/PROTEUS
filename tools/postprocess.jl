@@ -221,18 +221,18 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
     # re-sample files
     if nsamples == 1
         # use last
-        years = Int[all_years[end]]
+        years = Float64[all_years[end]]
         files = String[all_files[end]]
         nsamples = 1
 
     elseif nsamples == 2
         # use first and last
-        years = Int[all_years[1], all_years[end]]
+        years = Float64[all_years[1], all_years[end]]
         files = String[all_files[1], all_files[end]]
 
     elseif nsamples < nfiles
         # sample file names linearly
-        years = Int[]
+        years = Float64[]
         files = String[]
         stride::Int = Int(ceil(nfiles/(nsamples-1)))
         for i in range(start=1, step=stride, stop=nfiles)
@@ -299,7 +299,7 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
 
     # Years
     star_idx::Int = 1
-    current_time::Int = years[1]
+    current_time::Float64 = years[1]
 
     # Loop over netcdfs and post-process them
     @info(" ")
