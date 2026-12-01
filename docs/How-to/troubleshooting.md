@@ -365,7 +365,14 @@ To run Julia with more threads, set `PYTHON_JULIACALL_THREADS`. PROTEUS then set
 - The temporary folder `proteus_*` of the run stays in `$TMPDIR`.
 - A program that the run started, such as SPIDER, can keep running after the run has stopped, and it does not react to SIGTERM or Ctrl-C. Stop it with `kill -KILL <pid>`.
 
-At a normal exit with 1 Julia thread, Julia runs its exit hooks and then the finalizers of the Julia objects that still exist. With more than 1 thread, this full exit routine can leave the process waiting forever after the run has ended, so PROTEUS lets Julia run only its exit hooks, among them the one that records the status. A Julia file that is still open at exit then loses the data it has not written yet. The log names the way Julia ends and counts the default and the interactive threads, for example `Julia exit        Base._atexit (Julia threads: 3)` for 2 default threads and 1 interactive thread.
+At a normal exit with 1 Julia thread, Julia runs its exit hooks and then the finalizers of the Julia objects that still exist. With more than 1 thread, this full exit routine can leave the process waiting forever after the run has ended, and Julia tasks that still run while Python shuts down can crash the process. PROTEUS therefore ends a process with more than 1 Julia thread in this order: Julia runs its exit hooks, among them the one that records the status; Python runs its `atexit` functions, shuts down logging and flushes stdout and stderr; then the process ends with the exit code that Python sets, before Python frees its objects. The log names the way Julia ends and counts the default and the interactive threads, for example `Julia exit        Base._atexit (Julia threads: 3)` for 2 default threads and 1 interactive thread.
+
+With more than 1 Julia thread:
+
+- A Julia file that is still open at exit loses the data it has not written yet. The finalizers of Julia objects and the `__del__` methods of Python objects do not run.
+- A Python file that your script opens and never closes loses the data in its buffer. Close it, or open it in a `with` block.
+- A script that ends with `raise SystemExit(n)` at the top level leaves with exit code 0, not `n`. Use `sys.exit(n)` instead. The `proteus` command keeps the exit code of every command.
+- Ctrl-C (KeyboardInterrupt) ends the process with SIGINT, as in plain Python.
 
 On SLURM, start a single run in which Julia handles the signals with `exec`, not `srun`; see [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals).
 
