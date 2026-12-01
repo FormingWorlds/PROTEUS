@@ -261,7 +261,6 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
         t = parse(Int, split(split(f,"/")[end],".")[1])
         t >= 0 && push!(star_years, t)
     end
-    isempty(star_years) && error("No stellar spectrum of the evolution (.sflux) in $output_dir/data")
     sort!(star_years)
 
     # use high resolution file
@@ -274,6 +273,7 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
         maximum(record_ids) < 0 && error("No r<record-id> directory holds Proudspire.sf")
         spectral_file = sf_matches[argmax(record_ids)]
         count(>=(0), record_ids) > 1 && @warn "Several Proudspire 2048 versions found; using $spectral_file"
+        isempty(star_years) && error("No stellar spectrum of the evolution (.sflux) in $output_dir/data")
         star_file = joinpath(output_dir, "data", "$(star_years[1]).sflux")
         @info "Spectral file not provided. Will use $spectral_file"
     else
