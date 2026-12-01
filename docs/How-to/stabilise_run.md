@@ -48,7 +48,7 @@ Giving AGNI more room to converge might resolve edge cases:
     solution_rtol = 0.1    # default: 3e-2
 ```
 
-A larger `solution_rtol` lets AGNI accept a profile whose level fluxes are further from the skin flux: the allowed difference grows with it (see [Atmosphere climate](../Explanations/model.md#atmosphere-climate-agni-janus)). With a skin surface and no lid, compare `F_atm` in the helpfile with the skin flux $k\,(T_\mathrm{magma} - T_\mathrm{surf})/d$ after you relax it, with $k$ and $d$ from the columns `boundary_layer_conductivity` and `boundary_layer_thickness`.
+A larger `solution_rtol` lets AGNI accept a profile whose level fluxes are further from the skin flux: with 50 layers the allowed difference is up to 0.57 $c$ at 3e-2 and 1.9 $c$ at 0.1, with $c$ the largest net flux of the 4 deepest levels (see [Atmosphere climate](../Explanations/model.md#atmosphere-climate-agni-janus)). With a skin surface and no lid, compare `F_atm` in the helpfile with the skin flux $k\,(T_\mathrm{magma} - T_\mathrm{surf})/d$ after you relax it, with $k$ and $d$ from the columns `boundary_layer_conductivity` and `boundary_layer_thickness`.
 
 **4. Increase spectral resolution**
 
