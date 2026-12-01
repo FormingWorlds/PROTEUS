@@ -664,7 +664,7 @@ def test_a_status_written_after_a_stop_records_the_stop(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize(
-    'code, expected', [(None, 0), (0, 0), (7, 7), (True, 1), ('stop', 1), (2.5, 1)]
+    'code, expected', [(None, 0), (0, 0), (7, 7), (-2, -2), (True, 1), ('stop', 1), (2.5, 1)]
 )
 def test_the_exit_code_of_a_system_exit_is_the_one_python_gives(monkeypatch, code, expected):
     """A SystemExit code maps as in Python: None is 0, an integer is itself, any other
@@ -701,13 +701,13 @@ def recorded(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    'kind, code', [(ValueError, 1), (KeyboardInterrupt, -signal.SIGINT), (SystemError, 1)]
+    'kind, code', [(ValueError, 1), (KeyboardInterrupt, KeyboardInterrupt), (SystemError, 1)]
 )
 def test_an_uncaught_exception_records_its_code_and_runs_the_previous_hook(
     recorded, kind, code
 ):
-    """The excepthook records 1, or SIGINT for KeyboardInterrupt, and then prints through
-    the hook that was set before."""
+    """The excepthook records 1, or KeyboardInterrupt for an end by SIGINT, and then prints
+    through the hook that was set before."""
     previous, _ = recorded
     sys.excepthook(kind, kind(), None)
     assert je._exit_code == code
@@ -743,7 +743,7 @@ def test_an_atexit_callback_after_the_record_is_tracked_and_registered(recorded)
     register.assert_called_once_with(callback, 1, key=2)
 
 
-@pytest.mark.parametrize('code', [0, 1, 7, -signal.SIGINT])
+@pytest.mark.parametrize('code', [0, 1, 7, -2, KeyboardInterrupt])
 @pytest.mark.parametrize('hooks_fail', [False, True])
 def test_the_end_runs_every_step_once_and_exits_with_the_recorded_code(
     monkeypatch, code, hooks_fail
@@ -769,11 +769,13 @@ def test_the_end_runs_every_step_once_and_exits_with_the_recorded_code(
         je._end_process()
     names = [c[0] for c in steps.mock_calls]
     head = ['unregister'] * 3 + ['julia_hooks']
-    tail = ['signal', 'kill'] if code == -signal.SIGINT else []
+    tail = ['signal', 'kill'] if code is KeyboardInterrupt else []
     assert names == head + ['run_exitfuncs', 'logging_shutdown'] + tail + ['exit']
     assert steps.unregister.call_args_list == [
         call(later[0]),
         call(later[1]),
         call(je._end_process),
     ]
-    steps.exit.assert_called_once_with(128 + signal.SIGINT if code < 0 else code)
+    steps.exit.assert_called_once_with(
+        128 + signal.SIGINT if code is KeyboardInterrupt else code
+    )
