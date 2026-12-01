@@ -45,7 +45,7 @@ Giving AGNI more room to converge might resolve edge cases:
 ```toml
 [atmos_clim.agni]
     solution_atol = 1.0    # default: 0.5  [W m^-2]
-    solution_rtol = 0.2    # default: 0.15
+    solution_rtol = 0.1    # default: 3e-2
 ```
 
 **4. Increase spectral resolution**

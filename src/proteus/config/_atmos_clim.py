@@ -10,6 +10,7 @@ from attrs.validators import ge, gt, in_, le
 from proteus.utils.constants import R_earth
 
 from ._converters import lowercase, none_if_none
+from ._outgas import _finite_positive
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -185,7 +186,7 @@ class Agni:
     solution_atol: float
         Absolute tolerance on the atmosphere solution [W/m2].
     solution_rtol: float
-        Relative tolerance on the atmosphere solution.
+        Relative tolerance on the atmosphere solution. AGNI accepts a solve when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels.
     surf_roughness: float
         Characteristic surface roughness scale [metres].
     surf_windspeed: float
@@ -289,7 +290,7 @@ class Agni:
     chemistry: str = field(default='none', validator=in_((None, 'eq')), converter=none_if_none)
     solve_energy: bool = field(default=True)
     solution_atol: float = field(default=0.5, validator=gt(0))
-    solution_rtol: float = field(default=0.15, validator=gt(0))
+    solution_rtol: float = field(default=3e-2, validator=[_finite_positive, gt(0)])
     surf_roughness: float = field(default=1e-3, validator=gt(0))
     surf_windspeed: float = field(default=2.0, validator=gt(0))
     phs_timescale: float = field(default=1e6, validator=gt(0))

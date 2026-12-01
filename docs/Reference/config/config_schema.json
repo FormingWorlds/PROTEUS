@@ -9273,7 +9273,7 @@
       "class": "Agni",
       "type": "float",
       "accepts_none": false,
-      "default": "0.15",
+      "default": "0.03",
       "choices": null,
       "bounds": [
         {
@@ -9281,7 +9281,7 @@
           "value": 0
         }
       ],
-      "description": "Relative tolerance on the atmosphere solution.",
+      "description": "Relative tolerance on the atmosphere solution. AGNI accepts a solve when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 1,
