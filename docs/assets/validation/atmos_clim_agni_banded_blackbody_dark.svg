@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/integration/test_integration_agni_transparent_limit.py::test_transparent_banded_olr_recovers_blackbody_emission; command: pytest tests/integration/test_integration_agni_transparent_limit.py::test_transparent_banded_olr_recovers_blackbody_emission --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "log"], "categories": [null, null], "lines": [[47, 2.9542425094393248, 3.505149978319906, 3.2851901826802545, 0.0912651061458834, 4.570581774381588, 6.774211649903912, 5.894372467345306, 0.36506042458353366], [47, 2.9542425094393248, 3.505149978319906, 3.2851901826802545, 0.0912651061458834, 1.616339264942263, 3.2690616715840064, 2.609182284665052, 0.27379531843765026], [4, 3.0, 3.4771212547196626, 3.2385606273598313, 0.12969187506394056, 4.753590236317195, 6.662059294953909, 5.707831037048316, 0.5187633177979203]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/integration/test_integration_agni_transparent_limit.py::test_transparent_banded_olr_recovers_blackbody_emission; command: pytest tests/integration/test_integration_agni_transparent_limit.py::test_transparent_banded_olr_recovers_blackbody_emission --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "log"], "categories": [null, null], "lines": [[47, 2.9542425094393248, 3.505149978319906, 3.2851901826802545, 0.0912651061458834, 4.570581774381588, 6.774211649903912, 5.894372467345306, 0.36506042458353366], [47, 2.9542425094393248, 3.505149978319906, 3.2851901826802545, 0.0912651061458834, 1.616339264942263, 3.2690616715840064, 2.609182284665052, 0.27379531843765026], [4, 3.0, 3.4771212547196626, 3.2385606273598313, 0.12969187506394056, 4.753590932399178, 6.662077459615747, 5.707830814167191, 0.5187683813552859]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1442,10 +1442,10 @@ z
 " style="stroke: #e0a32e"/>
     </defs>
     <g clip-path="url(#pf2da850501)">
-     <use xlink:href="#m2d13be8a0a" x="100.403841" y="93.358215" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#m2d13be8a0a" x="200.826806" y="67.979714" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#m2d13be8a0a" x="272.078033" y="49.973611" style="fill: #e0a32e; stroke: #e0a32e"/>
-     <use xlink:href="#m2d13be8a0a" x="372.500998" y="24.596014" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#m2d13be8a0a" x="100.403841" y="93.35819" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#m2d13be8a0a" x="200.826806" y="67.980221" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#m2d13be8a0a" x="272.078033" y="49.973816" style="fill: #e0a32e; stroke: #e0a32e"/>
+     <use xlink:href="#m2d13be8a0a" x="372.500998" y="24.59536" style="fill: #e0a32e; stroke: #e0a32e"/>
     </g>
    </g>
    <g id="legend_1">
