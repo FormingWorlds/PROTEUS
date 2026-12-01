@@ -124,9 +124,10 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 - The case checks 1 state. In a coupled run each solve after the first starts from the profile of the previous row.
 - Coupled `minimal.toml` runs with Proudspire 64, not stored (another state from this case):
     - At 3e-2 the top flux differed from $F_t$ by at most 27 %, at the first row (time 0).
-    - Each set is 1 run plus runs with round-off changes to the start. The time to solidification is the time at which the melt fraction falls to 0.05, interpolated between output rows.
-    - At 3e-2, 6 of 7 runs reached solidification, at 6.338e5 to 6.346e5 yr; 6 runs at 0.15 reached it at 6.339e5 to 6.369e5 yr.
-    - The means differ by 0.14 %, inside the spread of the runs at 0.15 (0.47 %); at 3e-2 the spread is 0.13 %.
+    - Each set is 1 run plus runs whose hydrogen inventory differs by 1 to 6 parts in 10^10. The time to solidification is the time at which the melt fraction falls to 0.05, interpolated linearly between the 2 output rows around it, which are 1.9e4 to 3.0e4 yr apart.
+    - At 3e-2, 6 of 7 runs reached solidification, at 6.34e5 to 6.35e5 yr; the 6 runs at 0.15 reached it at 6.34e5 to 6.37e5 yr.
+    - The mean at 3e-2 is 0.14 % shorter, about 2 standard errors with 6 runs per set, so the runs do not resolve a difference. It is inside the range of the runs at 0.15, 0.47 % of the mean, which 1 run sets (0.17 % without it).
+    - Interpolation in the logarithm of the melt fraction, or along a parabola through the last 3 rows, moves a single time by up to 0.14 % and gives a mean difference of 0.11 % to 0.14 %.
     - The time of the last output row is not used: the time step changes by fixed factors, and 4 runs at 3e-2 kept the output times of the first run.
     - The seventh run at 3e-2 stopped at 5.7e4 yr on an Aragog fault at the core-mantle boundary.
 - The case uses the Honeyside 48 spectral file. One solve of the same state with Proudspire 64, not stored, gave a top flux of 1.31 $F_t$ at 3e-2, a difference of 0.31 $F_t$ against the same acceptance bound of 0.57 $F_t$, and 2.53 $F_t$ at 0.15, a difference of 1.53 $F_t$.
