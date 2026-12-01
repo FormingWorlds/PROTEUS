@@ -142,8 +142,12 @@ PROTOCOL_STOP = {
 }
 
 # Settings of the submitted runs that neither the tutorial configs nor the PROTEUS defaults
-# hold: the separation buoyancy against the solid.
-RUN_SETTINGS = {'interior_energetics.aragog.separation_buoyancy': 'solid'}
+# hold: the separation buoyancy against the solid and the Dayspring 48 spectral file.
+RUN_SETTINGS = {
+    'atmos_clim.spectral_bands': '48',
+    'atmos_clim.spectral_group': 'Dayspring',
+    'interior_energetics.aragog.separation_buoyancy': 'solid',
+}
 
 # Protocol H and C inventory axes [kg] for the grid sweeps. The
 # standalone per-case grid configs under input/tutorials/chili_grid/

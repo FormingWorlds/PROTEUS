@@ -168,7 +168,7 @@ def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     submitted runs; the PROTEUS default 'mixture' changes their mush numbers. A case cannot set its
     own value, and the generated key sits at the indent of its table."""
     gen = _load_generator()
-    assert gen.RUN_SETTINGS == {'interior_energetics.aragog.separation_buoyancy': 'solid'}
+    assert gen.RUN_SETTINGS['interior_energetics.aragog.separation_buoyancy'] == 'solid'
     files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
     files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
     assert len(files) == 14
@@ -182,6 +182,22 @@ def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     gen.CASE_DELTAS['tr1e']['set']['interior_energetics.aragog.separation_buoyancy'] = 'mixture'
     with pytest.raises(ValueError, match=r'tr1e: .*separation_buoyancy'):
         gen.generate_case('tr1e')
+
+
+def test_every_chili_config_keeps_the_dayspring_48_spectral_file():
+    """The 5 cases and the 9 grid configs keep Dayspring 48, the spectral file of the submitted
+    runs, while the tutorials they come from take the PROTEUS default Proudspire 64."""
+    gen = _load_generator()
+    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    assert len(files) == 14
+    for path in files:
+        atmos = _read_config(str(path)).atmos_clim
+        assert (atmos.spectral_group, atmos.spectral_bands) == ('Dayspring', '48'), path.name
+    tutorial = _read_config(
+        str(REPO / 'input' / 'tutorials' / 'tutorial_earth.toml')
+    ).atmos_clim
+    assert (tutorial.spectral_group, tutorial.spectral_bands) == ('Proudspire', '64')
 
 
 @pytest.mark.parametrize(
