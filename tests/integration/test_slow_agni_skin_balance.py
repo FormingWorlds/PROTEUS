@@ -121,7 +121,8 @@ def _solve(rtol=None):
         update_surface_skin(cfg, hf_row)
 
         agni_mod.activate_julia(dirs, 0)
-        atmos = agni_mod.init_agni_atmos(dirs, cfg, hf_row)
+        star = os.path.join(dirs['output/data'], '0.sflux')  # the file write_spectrum wrote
+        atmos = agni_mod.init_agni_atmos(dirs, cfg, hf_row, star)
         atmos = agni_mod.update_agni_atmos(atmos, hf_row, dirs, cfg)
         # loops_total 0 is the first row of a run: easy start, dx_max_ini, 200 Newton steps.
         atmos, output = agni_mod.run_agni(atmos, 0, dirs, cfg, hf_row, write_data=False)
