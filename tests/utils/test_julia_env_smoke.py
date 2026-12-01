@@ -308,3 +308,81 @@ def test_the_run_of_the_julia_atexit_hooks_runs_them_and_flushes(tmp_path):
     assert (tmp_path / 'hook').read_text() == 'ran'
     assert res.stdout.index('julia-out') < res.stdout.index('hook True')
     assert 'julia-err' in res.stderr
+
+
+_END_RUN = """
+import atexit, os, sys
+log = os.open(os.environ['LOG'], os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+atexit.register(os.write, log, b'early;')
+hooks = (sys.excepthook, sys.exit, atexit.register)
+import proteus  # noqa: E402
+
+class Teardown:
+    def __del__(self, write=os.write, log=log):
+        write(log, b'teardown;')
+
+KEEP = Teardown()
+atexit.register(os.write, log, b'late;')
+os.write(log, b'same;' if hooks == (sys.excepthook, sys.exit, atexit.register) else b'')
+{end}
+"""
+
+_ENDS = {
+    'success': ('pass', 0),
+    'exception': ('raise ValueError("x")', 1),
+    'sys_exit': ('sys.exit(7)', 7),
+    'cli_usage_error': ('from proteus.cli import cli\ncli(["no-such-command"])', 2),
+    'keyboard_interrupt': ('raise KeyboardInterrupt', -signal.SIGINT),
+}
+
+
+@pytest.mark.parametrize('end', _ENDS)
+@pytest.mark.parametrize('threads', ['1', '2'])
+def test_the_exit_keeps_the_exit_code_and_ends_before_the_teardown_with_2_threads(
+    tmp_path, end, threads
+):
+    """A script that uses PROTEUS leaves with the exit code that Python sets: 0, 1 for an
+    exception, the code of sys.exit (also from the CLI) and SIGINT for KeyboardInterrupt.
+    Every atexit callback runs once, before and after the import of PROTEUS. With 2 Julia
+    threads the process ends before the module teardown; with 1 thread
+    PROTEUS changes no exit hook and the teardown runs."""
+    body, code = _ENDS[end]
+    script = tmp_path / 'script.py'
+    script.write_text(_END_RUN.format(end=body))
+    log = tmp_path / 'log'
+    env = _env('PYTHON_JULIACALL_THREADS') | {
+        'PYTHON_JULIACALL_THREADS': threads,
+        'LOG': str(log),
+    }
+    res = subprocess.run(
+        [sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=100
+    )
+    assert res.returncode == code, res.stderr[-2000:]
+    expected = 'late;early;' if threads == '2' else 'same;late;early;teardown;'
+    assert log.read_text() == expected
+
+
+_CONSOLE = Path(sys.executable).with_name('proteus')
+
+
+@pytest.mark.parametrize(
+    'case, code',
+    [('doctor_fails', 1), ('start_fails', 1), ('start_succeeds', 0)],
+)
+def test_the_proteus_console_script_keeps_its_exit_code_with_2_threads(tmp_path, case, code):
+    """With 2 Julia threads the installed console script exits 1 when a command raises
+    SystemExit(1) (doctor without RAD_DIR), 1 when the run fails and 0 after a run."""
+    cfg = tmp_path / 'run.toml'
+    stop = 'minimum = 9\n maximum = 3' if case == 'start_fails' else 'minimum = 1\n maximum = 3'
+    text = Path(_SRC).parent.joinpath('input', 'dummy.toml').read_text()
+    cfg.write_text(f'{text}\n[params.stop.iters]\n enabled = true\n {stop}\n')
+    env = _env('PYTHON_JULIACALL_THREADS') | {'PROTEUS_OUTPUT_PATH': str(tmp_path / 'out')}
+    if case == 'doctor_fails':
+        env.pop('RAD_DIR', None)
+    args = ['doctor'] if case == 'doctor_fails' else ['start', '--offline', '-c', str(cfg)]
+    res = subprocess.run(
+        [str(_CONSOLE), *args], env=env, capture_output=True, text=True, timeout=110
+    )
+    assert res.returncode == code, (res.stdout + res.stderr)[-2000:]
+    if case == 'doctor_fails':
+        assert 'RAD_DIR: not set' in res.stdout

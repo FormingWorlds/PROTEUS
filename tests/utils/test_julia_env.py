@@ -436,6 +436,7 @@ def _exit_swap(monkeypatch, threads, found, juliacall='loaded'):
     monkeypatch.setattr(je, '_julia_thread_count', MagicMock(return_value=threads))
     search = MagicMock(return_value=found)
     monkeypatch.setattr(je, '_juliacall_exit_functions', search)
+    monkeypatch.setattr(je, '_record_exit_codes', MagicMock())
     with (
         patch.object(je.atexit, 'unregister') as unregister,
         patch.object(je.atexit, 'register') as register,
@@ -449,12 +450,14 @@ def test_more_than_one_julia_thread_replaces_the_exit_function_of_juliacall(
     monkeypatch, threads
 ):
     """With more than 1 Julia thread, the one exit function of juliacall is unregistered and
-    the run of the Julia atexit hooks is registered; the note names that and the threads."""
+    the end of the process is registered with the record of the exit code; the note names
+    that and the threads."""
     old = MagicMock()
     done, _, unregister, register = _exit_swap(monkeypatch, threads, [old])
     assert done is True
     unregister.assert_called_once_with(old)
-    register.assert_called_once_with(je._run_julia_atexit_hooks)
+    register.assert_called_once_with(je._end_process)
+    je._record_exit_codes.assert_called_once_with()
     assert je.JULIA_EXIT_NOTE == f'Julia exit        Base._atexit (Julia threads: {threads})'
 
 
@@ -658,3 +661,119 @@ def test_a_status_written_after_a_stop_records_the_stop(monkeypatch, tmp_path):
     for code in (1, 13, 21):
         UpdateStatusfile({'output': str(tmp_path)}, code)
         assert ReadStatus(tmp_path) == 25
+
+
+@pytest.mark.parametrize(
+    'code, expected', [(None, 0), (0, 0), (7, 7), (True, 1), ('stop', 1), (2.5, 1)]
+)
+def test_the_exit_code_of_a_system_exit_is_the_one_python_gives(monkeypatch, code, expected):
+    """A SystemExit code maps as in Python: None is 0, an integer is itself, any other
+    value is 1."""
+    monkeypatch.setattr(je, '_exit_code', 99)
+    je.record_exit_code(code)
+    assert je._exit_code == expected
+
+
+def test_a_system_exit_outside_the_main_thread_is_not_recorded(monkeypatch):
+    """sys.exit in another thread ends only that thread, so its code is not recorded."""
+    import threading
+
+    monkeypatch.setattr(je, '_exit_code', 0)
+    worker = threading.Thread(target=je.record_exit_code, args=(5,))
+    worker.start()
+    worker.join()
+    assert je._exit_code == 0
+
+
+@pytest.fixture
+def recorded(monkeypatch):
+    """Install the exit-code record on hooks that the test restores."""
+    previous = MagicMock()
+    register = MagicMock()
+    monkeypatch.setattr(sys, 'excepthook', previous)
+    monkeypatch.setattr(sys, 'exit', sys.exit)
+    monkeypatch.setattr(je.atexit, 'register', register)
+    monkeypatch.setattr(je, '_exit_code', 0)
+    monkeypatch.setattr(je, '_later', [])
+    monkeypatch.delattr(sys, 'ps1', raising=False)
+    je._record_exit_codes()
+    return previous, register
+
+
+@pytest.mark.parametrize(
+    'kind, code', [(ValueError, 1), (KeyboardInterrupt, -signal.SIGINT), (SystemError, 1)]
+)
+def test_an_uncaught_exception_records_its_code_and_runs_the_previous_hook(
+    recorded, kind, code
+):
+    """The excepthook records 1, or SIGINT for KeyboardInterrupt, and then prints through
+    the hook that was set before."""
+    previous, _ = recorded
+    sys.excepthook(kind, kind(), None)
+    assert je._exit_code == code
+    previous.assert_called_once()
+
+
+def test_an_exception_in_an_interactive_session_records_nothing(recorded, monkeypatch):
+    """In an interactive session an exception does not end the process."""
+    monkeypatch.setattr(sys, 'ps1', '>>> ', raising=False)
+    sys.excepthook(ValueError, ValueError(), None)
+    assert je._exit_code == 0
+    recorded[0].assert_called_once()
+
+
+def test_sys_exit_records_its_code_and_still_raises(recorded):
+    """sys.exit records the code and raises SystemExit with it."""
+    with pytest.raises(SystemExit) as raised:
+        sys.exit(4)
+    assert raised.value.code == 4
+    assert je._exit_code == 4
+
+
+def test_an_atexit_callback_after_the_record_is_tracked_and_registered(recorded):
+    """A callback registered after the record is kept in the list that the end of the
+    process removes, since it has run by then."""
+    _, register = recorded
+
+    def callback():
+        pass
+
+    je.atexit.register(callback, 1, key=2)
+    assert je._later == [callback]
+    register.assert_called_once_with(callback, 1, key=2)
+
+
+@pytest.mark.parametrize('code', [0, 1, 7, -signal.SIGINT])
+@pytest.mark.parametrize('hooks_fail', [False, True])
+def test_the_end_runs_every_step_once_and_exits_with_the_recorded_code(
+    monkeypatch, code, hooks_fail
+):
+    """The end removes itself and the callbacks that already ran, runs the Julia atexit
+    hooks and the callbacks registered before it, flushes, and leaves with the code; for
+    SIGINT it ends by that signal, as Python does. A failing Julia hook stops no step."""
+    steps = MagicMock()
+    later = [MagicMock(), MagicMock()]
+    monkeypatch.setattr(je, '_later', later)
+    monkeypatch.setattr(je, '_exit_code', code)
+    monkeypatch.setattr(je.atexit, 'unregister', steps.unregister)
+    monkeypatch.setattr(je.atexit, '_run_exitfuncs', steps.run_exitfuncs)
+    hooks = steps.julia_hooks
+    if hooks_fail:
+        hooks.side_effect = RuntimeError('hook')
+    monkeypatch.setattr(je, '_run_julia_atexit_hooks', hooks)
+    monkeypatch.setattr(je.logging, 'shutdown', steps.logging_shutdown)
+    monkeypatch.setattr(je.signal, 'signal', steps.signal)
+    monkeypatch.setattr(je.os, 'kill', steps.kill)
+    monkeypatch.setattr(je.os, '_exit', steps.exit)
+    with pytest.raises(RuntimeError) if hooks_fail else contextmanager(lambda: (yield))():
+        je._end_process()
+    names = [c[0] for c in steps.mock_calls]
+    head = ['unregister'] * 3 + ['julia_hooks']
+    tail = ['signal', 'kill'] if code == -signal.SIGINT else []
+    assert names == head + ['run_exitfuncs', 'logging_shutdown'] + tail + ['exit']
+    assert steps.unregister.call_args_list == [
+        call(later[0]),
+        call(later[1]),
+        call(je._end_process),
+    ]
+    steps.exit.assert_called_once_with(128 + signal.SIGINT if code < 0 else code)
