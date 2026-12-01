@@ -56,7 +56,7 @@ longer runtimes:
 
 ```toml
 [atmos_clim]
-    spectral_bands = "256"    # or "4096" for maximum resolution
+    spectral_bands = "256"    # or "2048" for maximum resolution
 ```
 
 ---

@@ -90,10 +90,10 @@ for full usage instructions.
 
 Observed solar spectra are stored under `$FWL_DATA/star/spectra/solar/r<record>/`,
 where `<record>` is the Zenodo record that the manifest pins.
-The modern spectrum is from [Gueymard (2003)](https://www.sciencedirect.com/science/article/pii/S0038092X03003967)
+The modern spectrum is from Gueymard (2004)[^cite-gueymard2004]
 via [NREL](https://www.nrel.gov/grid/solar-resource/spectra.html).
 Historical and future spectra are from
-[Claire et al. (2012)](https://iopscience.iop.org/article/10.1088/0004-637X/757/1/95).
+Claire et al. (2012)[^cite-claire2012].
 
 | `star_name` | Description | Age of Sun |
 |---|---|---|
@@ -214,7 +214,7 @@ record id is the `r<record-id>` folder name.
 
 | Group | Available band counts | Notes |
 |---|---|---|
-| `Honeyside` | 16, 48, 256, 4096 | Default; broad gas coverage |
+| `Honeyside` | 16, 48, 256, 4096 | Broad gas coverage |
 | `Dayspring` | 16, 48, 256, 4096 | |
 | `Frostflow` | 16, 48, 256, 4096 | |
 | `Oak` | 318 | |
@@ -224,10 +224,11 @@ record id is the `r<record-id>` folder name.
 | `Volenfell` | 32, 64, 128, 256, 2048 | Lines: CO, O2, SiO, TiO, MgO, Na, K, Fe |
 | `Skyborn` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, SiO, TiO, VO, MgO, Na, K, Fe |
 | `Atmora` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, O2, CH4, SO2, S2, H2S, NH3, SiO, TiO, Na, K |
-| `Proudspire` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, O2, O3, CH4, SO2, OCS, S2, H2S, N2, NH3, HCN |
+| `Proudspire` | 32, 64, 128, 256, 2048 | Default (64). Lines: H2O, H2, CO2, CO, O2, O3, CH4, SO2, OCS, S2, H2S, N2, NH3, HCN |
 | `Sovngarde` | 32, 64, 128, 256, 2048 | Lines: the Proudspire set plus SiO, TiO, MgO, Na, K, Fe |
 
-The default configuration uses `Honeyside` / `48`. Higher band counts
+The default configuration uses `Proudspire` / `64`, and every AGNI or JANUS run also
+downloads `Proudspire` / `2048` for post-processing. Higher band counts
 increase spectral resolution and runtime cost. The line absorbers listed
 for the groups from `Snowline` on come from the descriptions of their
 Zenodo records, which also list the continuum absorbers of each file.
@@ -236,7 +237,7 @@ Zenodo records, which also list the continuum absorbers of each file.
 
 ## Surfaces
 
-Surface reflectance spectra from Hammond et al. (2024):
+Surface reflectance spectra from Hammond et al. (2024)[^cite-hammond2024]:
 [Zenodo record 15880455](https://zenodo.org/records/15880455).
 `proteus get surfaces` downloads them into the versioned dataset directory `$FWL_DATA/atmos_clim/surface_albedos/hammond_2024/r15880455`.
 
@@ -273,7 +274,7 @@ deleted.
 ## Mass-radius relations
 
 Theoretical mass-radius curves for a range of interior and atmospheric
-structures, from [Zeng et al. (2019)](https://doi.org/10.1073/pnas.1812905116),
+structures, from Zeng et al. (2019)[^cite-zeng2019],
 taken from the author's [planet model tables](https://lweb.cfa.harvard.edu/~lzeng/planetmodels.html#mrtables).
 
 Declared in the fwl-io shared manifest and fetched into
@@ -287,14 +288,14 @@ as a cluster node, run `proteus get reference` once before the first offline run
 
 ## Equations of state 
 
-The interior structure solver of PROTEUS, Zalmoxis, uses equation-of-state tables by [Seager et al. (2007)](https://iopscience.iop.org/article/10.1086/521346), and from [PALEOS](https://github.com/maraattia/PALEOS) by Attia et al. (2026)[^cite-attia2026]. An overview of equation of state tables can be found [here](https://proteus-framework.org/Zalmoxis/Reference/data.html#data-inventory).
+The interior structure solver of PROTEUS, Zalmoxis, uses equation-of-state tables by Seager et al. (2007)[^cite-seager2007], and from [PALEOS](https://github.com/maraattia/PALEOS) by Attia et al. (2026)[^cite-attia2026]. An overview of equation of state tables can be found [here](https://proteus-framework.org/Zalmoxis/Reference/data.html#data-inventory).
 
 All equation-of-state tables are fetched through fwl-io into `$FWL_DATA/<dataset directory>/r<record-id>/`, on the same terms as the datasets above. Only the files that the selected equations of state read are fetched.
 
 | Dataset directory | Contents | Fetched |
 |---|---|---|
 | `interior/eos/seager_2007` | Seager et al. (2007) iron, silicate and water tables | whole record |
-| `interior/eos/wolf_bower_2018_1tpa` | Wolf and Bower (2018) MgSiO3 melt and solid tables to 1 TPa | melt density, melt adiabatic gradient and solid density for `WolfBower2018`; the solid density alone for `RTPress100TPa` |
+| `interior/eos/wolf_bower_2018_1tpa` | Wolf and Bower (2018)[^cite-wolf2018] MgSiO3 melt and solid tables to 1 TPa | melt density, melt adiabatic gradient and solid density for `WolfBower2018`; the solid density alone for `RTPress100TPa` |
 | `interior/eos/rtpress_melt_100tpa` | RTPress MgSiO3 melt tables to 100 TPa | melt density and melt adiabatic gradient |
 | `interior/eos/paleos_mgsio3` | PALEOS MgSiO3 solid and liquid tables, 150 and 600 points per decade | the 150 points-per-decade pair for `PALEOS-2phase:MgSiO3`, the 600 points-per-decade pair for `PALEOS-2phase:MgSiO3-highres` |
 | `interior/eos/paleos_iron`, `paleos_mgsio3_unified`, `paleos_h2o` | PALEOS unified tables for iron, MgSiO3 and water | the table of each selected component |
@@ -342,3 +343,9 @@ table bundled with it (`lookup_data/1TPa-dK09-elec-free/`) when neither the
 local nor a complete fetched table is available.
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026.
+[^cite-gueymard2004]: C. A. Gueymard, *[The sun's total and spectral irradiance for solar energy applications and solar radiation models](https://doi.org/10.1016/j.solener.2003.08.039)*, Solar Energy, 76, 423-453, 2004.
+[^cite-claire2012]: M. W. Claire, J. Sheets, M. Cohen, I. Ribas, V. S. Meadows, D. C. Catling, *[The evolution of solar flux from 0.1 nm to 160 μm: quantitative estimates for planetary studies](https://doi.org/10.1088/0004-637X/757/1/95)*, The Astrophysical Journal, 757, 95, 2012.
+[^cite-hammond2024]: M. Hammond, C. M. Guimond, T. Lichtenberg, H. Nicholls, C. Fisher, R. Luque, T. G. Meier, J. Taylor, Q. Changeat, L. Dang, H. C. F. C. Hay, O. Herbort, J. Teske, *[Reliable detections of atmospheres on rocky exoplanets with photometric JWST phase curves](https://doi.org/10.3847/2041-8213/ada0bc)*, The Astrophysical Journal Letters, 978, L40, 2025 (preprint 2024).
+[^cite-zeng2019]: L. Zeng, S. B. Jacobsen, D. D. Sasselov, M. I. Petaev, A. Vanderburg, M. Lopez-Morales, J. Perez-Mercader, T. R. Mattsson, G. Li, M. Z. Heising, A. S. Bonomo, M. Damasso, T. A. Berger, H. Cao, A. Levi, R. D. Wordsworth, *[Growth model interpretation of planet size distribution](https://doi.org/10.1073/pnas.1812905116)*, Proceedings of the National Academy of Sciences, 116, 9723-9728, 2019.
+[^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-radius relationships for solid exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007.
+[^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO3 melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018.

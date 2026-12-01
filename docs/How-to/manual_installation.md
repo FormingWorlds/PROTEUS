@@ -294,7 +294,7 @@ tutorial k-tables, stellar spectra, the PHOENIX grid of the default star,
 and the interior tables, including the structure-solver EOS):
 
 ```console
-proteus get spectral -n Honeyside -b 48
+proteus get spectral -n Proudspire -b 64
 proteus get spectral -n Dayspring -b 48
 proteus get stellar
 proteus get phoenix --feh 0.0 --alpha 0.0
