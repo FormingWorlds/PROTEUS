@@ -26,11 +26,12 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Accretion | `accretion/wrapper.py` | [Impact atmosphere-loss dispatch](accretion/wrapper.md) | [Kegerreis loss law](accretion/wrapper.md#kegerreis-et-al-2020-loss-law) |
 | Atmosphere climate | `atmos_clim/agni.py` | [Transparent black-body limit](atmos_clim/agni.md) | [grey-gas column](atmos_clim/agni.md#black-body-emission-of-a-grey-gas-transparent-column) |
 | Atmosphere climate | `atmos_clim/common.py` | [Lid and open surface in the call](atmos_clim/common.md) | [parallel sum](atmos_clim/common.md#the-atmosphere-call-sees-the-lid-and-the-open-surface-in-parallel) |
+| Atmosphere climate | `config/_atmos_clim.py` | [Spectral resolution of the default spectral file](atmos_clim/spectral_file.md) | [band-count error](atmos_clim/spectral_file.md#net-upward-flux-with-64-bands-against-2048-bands) |
 | Interior energetics | `interior_energetics/adiabat.py` | [Mantle adiabat and melt fraction](interior_energetics/adiabat.md) | |
 | Interior energetics | `interior_energetics/boundary.py` | [Boundary backend on a mantle adiabat](interior_energetics/boundary.md) | |
 | Interior energetics | `interior_energetics/common.py` | [Radiogenic decay and solidification front](interior_energetics/common.md) | |
 | Interior energetics | `interior_energetics/aragog.py` | [Mixing length at the core-mantle boundary](interior_energetics/aragog.md) | [core heat flux](interior_energetics/aragog.md#the-constant-length-keeps-the-heat-flux-out-of-the-core-on-every-mesh) |
-| Interior chemistry | `interior_chem/redox.py` | [Melt Fe3+/Fe2+ against Schaefer et al. (2024)](interior_chem/redox.md) |
+| Interior chemistry | `interior_chem/redox.py` | [Melt Fe3+/Fe2+ against Schaefer et al. (2024)](interior_chem/redox.md)[^cite-schaefer2024] |
 | Interior energetics | `interior_energetics/remelt.py` | [Partial giant-impact re-melt](interior_energetics/remelt.md) | [melt front](interior_energetics/remelt.md#melt-front-against-the-closed-form) |
 | Interior structure | `interior_struct/core_temperature.py` | [Core temperature in the structure solve](interior_struct/core_temperature.md) | [2 independent paths](interior_struct/core_temperature.md#the-core-table-gives-the-structure-of-2-independent-paths) |
 | Interior structure | `interior_struct/zalmoxis.py` | [Liquidus-super IC anchor](interior_struct/zalmoxis.md) | [MgSiO3 liquidus](interior_struct/zalmoxis.md#mgsio3-liquidus-at-135-gpa) |
@@ -60,3 +61,5 @@ cross-implementation setup the test compares against.
 ## Adding a plot
 
 Give the test the `validation_plot` fixture and call it after the asserts with a function that draws a new figure from the tested values, and a case name: `validation_plot(figure, '<case>')`. The fixture writes `<case>.svg` and `<case>_dark.svg` (`kind='map'` writes AVIF for maps), at most 60 kB per file. Commit both files and show them on the page with the `#only-light` and `#only-dark` suffixes, followed by the reference, the tolerance, the test id and the command.
+
+[^cite-schaefer2024]: L. Schaefer, K. Pahlevan, L. T. Elkins-Tanton, *[Ferric Iron Evolution During Crystallization of the Earth and Mars](https://doi.org/10.1029/2023JE008262)*, Journal of Geophysical Research: Planets, 129, e2023JE008262, 2024.
