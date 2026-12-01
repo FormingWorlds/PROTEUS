@@ -15,7 +15,7 @@ It uses the production-quality module combination:
 
 - Full PROTEUS installation with AGNI and SOCRATES compiled
 - `FWL_DATA` and `RAD_DIR` environment variables set
-- Spectral files downloaded (`proteus get spectral -n Dayspring -b 48`)
+- Spectral files downloaded (`proteus get spectral -n Proudspire -b 64`)
 - Solar spectrum downloaded (`proteus get stellar`)
 - Interior data downloaded, including the PALEOS EOS tables for the
   structure solver
@@ -34,7 +34,7 @@ structure from a core mass fraction instead of the fixed planet radius and core
 radius fraction of the protocol, with the MgSiO$_3$ equation of state of PALEOS
 for the mantle, where the protocol names a bulk silicate Earth (BSE)
 composition. The star follows the Spada tracks with the
-solar spectrum, where the protocol asks for the Baraffe et al. (2015) track
+solar spectrum, where the protocol asks for the Baraffe et al. (2015)[^cite-baraffe2015] track
 with a blackbody spectrum for models that evolve the stellar luminosity. The
 instellation is ~1005 W m$^{-2}$ at the start; the 920 W m$^{-2}$ of Table 2
 is the value of the protocol for models with a constant luminosity. Radiogenic heating is on
@@ -102,7 +102,7 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
 - **Outgassing**: CALLIOPE partitions H$_2$O, CO$_2$, H$_2$, CH$_4$, and CO
   between atmosphere and melt at the fO$_2$ = IW+2 buffer.
 - **Atmosphere**: AGNI solves the radiative-convective equilibrium with
-  Dayspring 48-band correlated-k opacities, a conductive skin layer at the
+  Proudspire 64-band correlated-k opacities, a conductive skin layer at the
   surface, and real-gas corrections.
 - **Escape**: ZEPHYRUS computes energy-limited mass loss at 30% efficiency,
   distributing the bulk escape rate across elements proportionally.
@@ -228,3 +228,5 @@ to ~0.5%.
  [^cite-lichtenberg2026]: Lichtenberg, T., Schaefer, L., Krissansen-Totton, J., et al., *[Coupled atmosHere Interior modeL Intercomparison (CHILI): Protocol Version 1.0](https://doi.org/10.3847/PSJ/ae593b)*, The Planetary Science Journal, 7, 108, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7..108L/abstract).
 
  [^cite-spada2013]: Spada, F., Demarque, P., Kim, Y.C. & Sills, A., *[The radius discrepancy in low-mass stars: single versus binaries](https://doi.org/10.1088/0004-637X/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
+
+[^cite-baraffe2015]: I. Baraffe, D. Homeier, F. Allard, G. Chabrier, *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015.

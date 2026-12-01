@@ -13,7 +13,7 @@ execution of simulations to study the effects of tides on planetary orbits.
 - SPIDER (with PETSc), which the installer does not build
   (commands below)
 - `FWL_DATA` and `RAD_DIR` environment variables set
-- Spectral files downloaded (`proteus get spectral -n Dayspring -b 48`)
+- Spectral files downloaded (`proteus get spectral -n Proudspire -b 64`)
 - Solar spectrum downloaded (`proteus get stellar`)
 - Interior data downloaded, including the EOS tables that SPIDER reads
   (`proteus get interiordata --config-path input/tutorials/tutorial_earth_moon.toml`)
@@ -133,7 +133,7 @@ The config at `input/tutorials/tutorial_earth_moon.toml` sets:
   temperature profile (`atmos_clim.agni.solve_energy = false`): a dry adiabat
   from the surface, which is held at the magma temperature
   (`atmos_clim.surf_state = "fixed"`), with condensation above it. It uses
-  Dayspring 48-band correlated-k opacities and real-gas corrections.
+  Proudspire 64-band correlated-k opacities and real-gas corrections.
 - **Escape**: ZEPHYRUS computes energy-limited mass loss at 20% efficiency,
   distributing the bulk escape rate across elements proportionally.
 
