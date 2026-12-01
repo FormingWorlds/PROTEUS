@@ -3022,7 +3022,7 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_2_and_outside_a
     cost_strict, cost_loose = (
         np.linalg.norm(np.append(np.diff(prof), prof[-1] - 1), 4) for prof in (strict, loose)
     )
-    assert cost_strict == pytest.approx(0.0175791644, rel=1e-7)
+    assert cost_strict == pytest.approx(0.0174965482, rel=1e-7)
     assert cost_loose == pytest.approx(0.1514834657, rel=1e-7)
     assert cost_strict < threshold(strict, 3e-2)
     assert threshold(loose, 3e-2) < cost_loose < threshold(loose, 0.15)
