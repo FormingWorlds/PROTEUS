@@ -87,16 +87,16 @@ AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one valu
 
 ## Energy balance of a hot, thick column
 
-**Why this check exists.** AGNI accepts a temperature profile when its flux residuals are small against the solver tolerance `solution_rtol`. A loose tolerance lets AGNI accept a column whose top flux $F_\mathrm{atm}$ is several times the skin flux $F_t$. PROTEUS takes $F_\mathrm{atm}$ as the heat that the planet loses, so the atmosphere and the interior then disagree on the heat that crosses the surface. For the state below, a solve accepted at 0.15 ends at 3.17 $F_t$ at the top, a difference of 2.17 $F_t$, outside the acceptance bound of 0.57 $F_t$, so the test fails if the default returns to 0.15. It also fails when PROTEUS hands AGNI another skin conductivity, skin thickness or planet than the helpfile row holds, or another boundary condition than the skin.
+**Why this check exists.** AGNI accepts a temperature profile when its flux residuals are small against the solver tolerance `solution_rtol`. With a loose tolerance, AGNI can accept a column whose top flux $F_\mathrm{atm}$ is several times the skin flux $F_t$, and then the atmosphere and the interior disagree on the heat that crosses the surface. The test fails at a default tolerance of 0.15, and when PROTEUS hands AGNI a skin conductivity, skin thickness, planet or boundary condition other than those of the helpfile row.
 
 **What it tests.** The test solves one hot, thick atmosphere the way PROTEUS solves the first row of a run, and checks that the accepted profile carries the skin flux to within the acceptance bound defined below. The set-up:
 
 - State: magma temperature $T_m$ = 4168 K and surface pressure 154 bar, mostly CO$_2$, CO and O$_2$, from a later row of a `minimal.toml` run, after 462 years.
 - Surface: a conductive skin (`surf_state = 'skin'`); the surface starts at $T_m$, as on the first row of a run.
 - Start: an isothermal first guess and the first-row solver settings.
-- Atmosphere: the Honeyside 48 spectral file, no stellar flux, and the default solver settings with 50 layers.
+- Atmosphere: the Honeyside spectral file with 48 bands ([Spectral files](../../Reference/data.md#spectral-files)), no stellar flux, and the default solver settings with 50 layers.
 
-The test checks that every layer is gravitationally bound, which is the AGNI flag for a layer whose gas the planet holds. It then compares the net upward flux $F_i$ at each of the 51 levels with $F_t$.
+The test checks that every layer is gravitationally bound, which is the AGNI flag for a layer whose gas the planet holds. It then compares the net upward flux $F_i$ at each of the 51 levels with $F_t$, and checks AGNI's own acceptance value against its threshold. At a tolerance of 0.15, AGNI accepts a profile of the same state with a top flux of 3.17 $F_t$. That difference of 2.17 $F_t$ is outside the acceptance bound of 0.57 $F_t$.
 
 **How we know the right answer.** In radiative-convective equilibrium every level carries the same net flux. At the surface, a skin of conductivity $k$ and thickness $d$ carries $F_t = k\,(T_m - T_s)/d$, with $T_s$ the surface temperature (Nicholls et al. 2025[^cite-nicholls2025], Eq. 11 and 18 of the arXiv version).
 
@@ -113,28 +113,32 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 ![Net flux over skin flux against pressure for a hot, thick column accepted at rtol 3e-2 and at rtol 0.15](../../assets/validation/atmos_clim_agni_skin_balance.svg#only-light){ width="80%" }
 ![Net flux over skin flux against pressure for a hot, thick column accepted at rtol 3e-2 and at rtol 0.15](../../assets/validation/atmos_clim_agni_skin_balance_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the flux ratio $F_i / F_t$, the y-axis the pressure in bar, with the surface at the bottom. The dotted line at 1 is exact balance, and the shaded band is the acceptance bound at rtol 3e-2. The solid line is the profile that AGNI accepts at the default tolerance 3e-2: its top flux is 1.01 $F_t$. The dashed line is the profile that AGNI accepts at 0.15 for the same state, with a top flux of 3.17 $F_t$, for context. A pass means that the solid line stays inside the band. The lines show a stored solve made on macOS. The test asserts the bound on its own solve, and a unit test checks that the stored lines lie inside and outside the band.
+**How to read the plot.** The x-axis is the flux ratio $F_i / F_t$, and the y-axis the pressure in bar, with the surface at the bottom. The dotted line at 1 is exact balance; the shaded band is the acceptance bound at rtol 3e-2. The solid line is a stored solve at the default 3e-2, made on macOS: its top flux is 1.01 $F_t$, and its largest difference from $F_t$ is 0.030 $F_t$, at 0.56 bar. The dashed line is a stored solve of the same state at 0.15, with a top flux of 3.17 $F_t$, for context. The test asserts the bound on its own solve, which the plot does not draw; a unit test checks that the stored lines lie inside and outside the band. A pass means that every level of the solid line stays inside the band.
 
 **Known limit.**
 
 - The acceptance bound is wide: at the default tolerance AGNI can accept a level flux that differs from $F_t$ by up to 57 % of the largest net flux of the 4 deepest levels, 57 % of $F_t$ here.
 - Only 0.15 was measured to fail; a default between 3e-2 and 0.15 is not shown to fail.
-- At 3e-2 the first solve attempt for this state did not converge on the Mac. The second attempt, with the settings PROTEUS uses for a retry, starts from the profile where the first stopped and converges; the stored profile comes from that attempt. AGNI stops an attempt after 900 s of wall time, so on another machine the first attempt can end otherwise, and the accepted profile can differ.
-- With the surface starting at $T_m$, the skin flux check cannot tell $T_m$ from the surface temperature; the magma temperature handed to AGNI is checked by the unit tests of `lid_boundary` in `tests/atmos_clim/test_common.py`.
-- The case checks 1 state. In a coupled run each solve after the first starts from the profile of the previous row.
-- Coupled `minimal.toml` runs with Proudspire 64, not stored (another state from this case):
-    - At 3e-2 the top flux differed from $F_t$ by at most 27 %, at the first row (time 0).
-    - Each set is 1 run plus runs whose hydrogen inventory differs by 1 to 6 parts in 10^10. The time to solidification is the time at which the melt fraction falls to 0.05, interpolated linearly between the 2 output rows around it, which are 1.9e4 to 3.0e4 yr apart.
-    - At 3e-2, 6 of 7 runs reached solidification, at 6.34e5 to 6.35e5 yr; the 6 runs at 0.15 reached it at 6.34e5 to 6.37e5 yr.
-    - The mean at 3e-2 is 0.14 % shorter, about 2 standard errors with 6 runs per set, so the runs do not resolve a difference. It is inside the range of the runs at 0.15, 0.47 % of the mean, which 1 run sets (0.17 % without it).
-    - Interpolation in the logarithm of the melt fraction, or along a parabola through the last 3 rows, moves a single time by up to 0.14 % and gives a mean difference of 0.11 % to 0.14 %.
-    - The time of the last output row is not used: the time step changes by fixed factors, and 4 runs at 3e-2 kept the output times of the first run.
-    - The seventh run at 3e-2 stopped at 5.7e4 yr on an Aragog fault at the core-mantle boundary.
-- The case uses the Honeyside 48 spectral file. One solve of the same state with Proudspire 64, not stored, gave a top flux of 1.31 $F_t$ at 3e-2, a difference of 0.31 $F_t$ against the same acceptance bound of 0.57 $F_t$, and 2.53 $F_t$ at 0.15, a difference of 1.53 $F_t$.
+- At 3e-2 the first solve attempt for this state did not converge on the macOS machine that made the stored profile. The second attempt uses the settings PROTEUS uses for a retry, starts from the profile where the first stopped, and converges; the stored profile comes from that attempt. AGNI stops an attempt after 900 s of wall time, so on another machine the first attempt can end otherwise, and the accepted profile can differ.
+- With the surface starting at $T_m$, the skin flux check cannot tell $T_m$ from the surface temperature. The unit tests of `lid_boundary` in `tests/atmos_clim/test_common.py` check the magma temperature handed to AGNI.
+- The case checks 1 state, with the Honeyside spectral file of 48 bands. In a coupled run each solve after the first starts from the profile of the previous row. The box below gives results from coupled runs and from a second spectral file; no test stores them.
+
+??? note "Coupled runs and a second spectral file (not stored)"
+    These runs use `minimal.toml` with the Proudspire spectral file of 64 bands, so their states differ from the state of this case.
+
+    - Top flux: at 3e-2 the top flux differed from $F_t$ by at most 27 %, at the first row (time 0).
+    - Sets of runs: each set is 1 run plus runs whose hydrogen inventory differs by 1 to 6 parts in 10^10.
+    - Solidification time: the time at which the melt fraction falls to 0.05, interpolated linearly between the 2 output rows around it. These rows are 1.9e4 to 3.0e4 yr apart.
+    - Result: at 3e-2, 6 of 7 runs reached solidification, at 6.34e5 to 6.35e5 yr. The 6 runs at 0.15 reached it at 6.34e5 to 6.37e5 yr.
+    - Difference: the mean at 3e-2 is 0.14 % shorter (Welch's t-test, p = 0.10). The runs of a set are not independent samples: 4 of the 5 changed runs at 3e-2 kept the output times of the first run. So the comparison is inconclusive. The difference is inside the range of the runs at 0.15, 0.47 % of the mean, which 1 run sets (0.17 % without it).
+    - Other interpolations: in the logarithm of the melt fraction, or along a parabola through the last 3 rows, a single time moves by up to 0.14 %, and the mean difference is 0.11 % to 0.14 %.
+    - Output times: the time of the last output row is not used, because the time step changes by fixed factors.
+    - Failed run: the seventh run at 3e-2 stopped at 5.7e4 yr on an Aragog fault at the core-mantle boundary.
+    - Single solve: one solve of the state of this case with Proudspire 64 gave a top flux of 1.31 $F_t$ at 3e-2 (a difference of 0.31 $F_t$, against the same acceptance bound of 0.57 $F_t$) and 2.53 $F_t$ at 0.15 (a difference of 1.53 $F_t$).
 
 ??? info "Test details"
     - Reference: Nicholls et al. (2025) Eq. 11 and 18 (numbered as in the arXiv version 2412.11987v1, p. 4), and the acceptance rule of AGNI (`src/solver/energy.jl`).
-    - Tolerance: $|F_i - F_t| < 51^{3/4}\,(0.5\ \mathrm{W\,m^{-2}} + 3\times10^{-2}\,c_\mathrm{max})$ at every level.
+    - Tolerance: $|F_i - F_t| < 51^{3/4}\,(0.5\ \mathrm{W\,m^{-2}} + 3\times10^{-2}\,c_\mathrm{max})$ at every level, and AGNI's acceptance value below $0.5\ \mathrm{W\,m^{-2}} + 3\times10^{-2}\,c_\mathrm{max}$.
     - Test id: `tests/integration/test_slow_agni_skin_balance.py::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_skin_balance.py --validation-plots`
     - Tier: slow, timeout 3600 s; the stored profile is checked in the unit tier by `tests/atmos_clim/test_agni.py::test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_2_and_outside_at_0_15`.
@@ -143,7 +147,17 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 Besides the values in the cases, the grey-gas test and the banded test both run the shared asserts of `_assert_blackbody_limit`, each at its own tolerance. They assert that `F_olr` is positive, between 1e4 and 1e5 W m$^{-2}$ at 1000 K, and rises with the surface temperature. They also assert that the upward longwave flux is the same at the top and at the bottom of the column, that the net upward flux `F_atm` equals `F_olr`, and that the reflected flux `F_sct` is 0, as there is no stellar flux.
 
-The energy-balance test also asserts that the solve converged and is not the transparent branch, that PROTEUS passes AGNI the skin boundary condition, that the column has 51 residuals, and that AGNI holds the skin ($k$ = 2 W m$^{-1}$ K$^{-1}$, $d$ = 1 cm), interior mass, rotation period and Hill radius of the helpfile row. It asserts that every layer is gravitationally bound and that the gravity at every level equals $G M_\mathrm{int}/r^2$ within 1 %, with $G$ the gravitational constant, $M_\mathrm{int}$ the interior mass and $r$ the radius of the level. It also asserts that `F_atm` equals the flux of the top level, that the AGNI skin flux equals the one from the helpfile row, that $F_t$ lies between 1e4 and 1e6 W m$^{-2}$, and that the bound is below 0.63 $F_t$, which acceptance at rtol 3e-2 implies. A unit test checks the stored profile against its own acceptance bound, and another one that `_solve_energy` hands AGNI the configured `solution_atol` and `solution_rtol`.
+The energy-balance test also asserts that:
+
+- the solve converged and is not the transparent branch;
+- PROTEUS passes AGNI the skin boundary condition, and the column has 51 residuals;
+- AGNI holds the skin ($k$ = 2 W m$^{-1}$ K$^{-1}$, $d$ = 1 cm), interior mass, rotation period and Hill radius of the helpfile row;
+- every layer is gravitationally bound, and the gravity at every level equals $G M_\mathrm{int}/r^2$ within 1 %, with $G$ the gravitational constant, $M_\mathrm{int}$ the interior mass and $r$ the radius of the level;
+- `F_atm` equals the flux of the top level, and the AGNI skin flux equals the one from the helpfile row;
+- $F_t$ lies between 1e4 and 1e6 W m$^{-2}$;
+- the bound is below 0.63 $F_t$, which acceptance at rtol 3e-2 implies.
+
+A unit test checks that each stored profile passes AGNI's acceptance test at its own tolerance and lies inside or outside the bound, and another one that `_solve_energy` hands AGNI the configured `solution_atol` and `solution_rtol`.
 
 ## Scope and limits
 
