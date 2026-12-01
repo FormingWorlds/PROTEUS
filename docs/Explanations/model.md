@@ -89,6 +89,18 @@ With `surf_state = 'skin'`, a conductive skin of thickness `surface_d` and condu
 
 Instead, setting both to `'saturation'` derives the skin from the condensates formed at the surface, such as graphite. Each condensate is spread over the surface as a layer at its density, and the layers are stacked in series: $d = \sum_i d_i$ and $k = d / \sum_i (d_i / k_i)$, with a constant conductivity per condensate (`condensate_conductivity` in `proteus.utils.constants`). 
 
+### The spectral file
+
+AGNI and JANUS compute the radiation in the bands of a SOCRATES spectral file, chosen by `atmos_clim.spectral_group` and `atmos_clim.spectral_bands`. For each band the file holds the absorption of each gas as k-terms on a grid of pressure and temperature. The default is Proudspire with 64 bands, a Generation III file with line data for 14 gases ([SOCRATES spectral file reference](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#proudspire)). For every config that uses AGNI or JANUS, PROTEUS also downloads Proudspire with 2048 bands for the emission spectra of the post-processing.
+
+A band merges absorption features of different strength, so fewer bands are faster and less exact. The [spectral file validation](../Validation/atmos_clim/spectral_file.md) compares Proudspire 64 with Proudspire 2048 at 9 states of a magma-ocean planet: 64 bands differ by less than 10 % at 8 states and give 14.1 % less flux in 270 bar of steam; 128 and 256 bands differ by at most 5.3 % and 2.6 %. A run that is mostly steam, or that needs the flux to a few percent, can set 128 or 256 bands. Choose a group that holds the main gases of the planet: Sovngarde adds rock vapours to the Proudspire gases. A config that sets its own group and band count keeps them when the default changes.
+
+Limits of the k-tables:
+
+- The grid reaches 5000 K and 10$^4$ bar. Beyond it, SOCRATES uses the absorption at the edge of the grid (`inter_pt_lookup.F90`).
+- The CH$_4$ and NH$_3$ data come from DACE and stop at 10$^3$ bar, at 2500 K for CH$_4$ and 1900 K for NH$_3$; beyond, these gases use the nearest point ([Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)).
+- The errors above come from solves at `solution_rtol` = 1e-3. At the default tolerance a hot early state can stop further from flux balance than these errors.
+
 Config section: `[atmos_clim]`. Reference: [Atmosphere configuration](../Reference/config/atmosphere.md).
 
 ## Atmospheric chemistry: VULCAN

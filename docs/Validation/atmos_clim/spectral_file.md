@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-The atmosphere module AGNI computes the radiation in spectral bands that a SOCRATES spectral file defines. The default file, Proudspire with 64 bands, covers 14 gases. A file with fewer bands is faster, but it merges absorption features of different strength into one band, and the flux it gives can then be wrong.
+The atmosphere module AGNI computes the radiation in spectral bands that a SOCRATES spectral file defines. The default file, Proudspire with 64 bands, covers 14 gases. A file with fewer bands is faster, but it merges absorption features of different strength into one band, and the flux it gives can then be wrong. [The spectral file](../../Explanations/model.md#the-spectral-file) explains how to choose a file and its band count.
 
 Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. This page has 2 cases. The first compares the default file with Proudspire 2048, the same k-tables with 32 times more bands; the 2 files share their line data, so it measures the error that comes from the band count. The second compares the outgoing radiation of a pure-steam atmosphere with 3 published models, which checks the water line data and the band integration.
 

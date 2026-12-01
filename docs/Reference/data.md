@@ -229,7 +229,7 @@ record id is the `r<record-id>` folder name.
 
 The default configuration uses `Proudspire` / `64`, and every AGNI or JANUS run also
 downloads `Proudspire` / `2048` for post-processing. Higher band counts
-increase spectral resolution and runtime cost. The line absorbers listed
+increase spectral resolution and runtime cost; [The spectral file](../Explanations/model.md#the-spectral-file) explains how to choose a group and a band count. The line absorbers listed
 for the groups from `Snowline` on come from the descriptions of their
 Zenodo records, which also list the continuum absorbers of each file.
 
