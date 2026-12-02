@@ -16,6 +16,7 @@ state using the petitRADTRANS forward model.
 | `source` | str | `"all"` | Composition source selection: 'all', 'outgas', 'profile', or 'offchem'. Choices: `"all"`, `"outgas"`, `"profile"`, `"offchem"`. |
 | `spectrum_type` | str | `"both"` | Synthetic spectrum products to compute: 'both', 'transit', or 'eclipse'. Choices: `"both"`, `"transit"`, `"eclipse"`. |
 | `remove_one_gas` | bool | `true` | If True, generate additional leave-one-out spectra with each gas removed. |
+| `stellar_spectrum` | str or none | `none` | Spectrum that continues the run's stellar spectrum past its end for the eclipse depth: wavelength \[nm\] and flux \[erg s-1 cm-2 nm-1\] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature. |
 <!-- END GENERATED: config-table [observe] -->
 
 ### petitRADTRANS `[observe.petitRADTRANS]`
@@ -54,6 +55,27 @@ The spectrum product set is controlled by `observe.spectrum_type`:
 - `both` (default): compute both transit and eclipse spectra
 - `transit`: compute only transit spectra
 - `eclipse`: compute only eclipse spectra
+
+#### Stellar spectrum of the eclipse depth
+
+The eclipse depth is the planet flux divided by the stellar flux, so it needs the
+stellar spectrum at every wavelength of the petitRADTRANS spectrum. It uses the
+latest `data/<time>.sflux` file of the run. These files end where the stellar
+spectrum source ends: 5.5 um for the MUSCLES spectra and 2.5 um for the PHOENIX
+spectra in `$FWL_DATA`, short of the mid-infrared that MIRI observes.
+
+Past the end of the file, the spectrum continues with the file set by
+`observe.stellar_spectrum`, for example a model spectrum of a cool star that
+reaches further into the infrared. That file has two columns, wavelength \[nm\]
+and flux \[erg s-1 cm-2 nm-1\], at any distance: it sets the shape only, and it is
+scaled to the run's spectrum by the median ratio over the reddest factor of 2 in
+wavelength of the run's spectrum, which the file has to overlap. The evolution
+keeps using its own stellar spectrum; this file is read only for the eclipse depth.
+
+Where the spectrum still ends too early, it continues with a Planck curve at the
+stellar temperature, scaled the same way, and PROTEUS logs a warning. A Planck
+curve misses the molecular bands of cool stars, so for an M dwarf the eclipse
+depth past the end of the file is then an estimate.
 
 #### Supported line species
 

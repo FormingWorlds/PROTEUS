@@ -71,12 +71,15 @@ def _import_backend(monkeypatch: pytest.MonkeyPatch):
 
     fake_observe = types.ModuleType('proteus.observe')
     fake_observe.__path__ = []
+    # The backend binds the shared stellar spectrum helper at import, so it is the real one.
+    real_common = importlib.import_module('proteus.observe.common')
 
     monkeypatch.setitem(sys.modules, 'proteus', fake_proteus)
     monkeypatch.setitem(sys.modules, 'proteus.utils', fake_utils)
     monkeypatch.setitem(sys.modules, 'proteus.utils.constants', fake_constants)
     monkeypatch.setitem(sys.modules, 'proteus.utils.helper', fake_helper)
     monkeypatch.setitem(sys.modules, 'proteus.observe', fake_observe)
+    monkeypatch.setitem(sys.modules, 'proteus.observe.common', real_common)
 
     backend_path = Path(__file__).resolve().parents[2] / 'src/proteus/observe/petitRADTRANS.py'
     spec = importlib.util.spec_from_file_location('proteus.observe.petitRADTRANS', backend_path)
@@ -101,6 +104,7 @@ def _make_config(
             clip_vmr=1e-8,
             reference_pressure=10.0,
             remove_one_gas=remove_one_gas,
+            stellar_spectrum=None,
             petitRADTRANS=types.SimpleNamespace(
                 line_opacity_mode=line_opacity_mode,
                 include_rayleigh=include_rayleigh,
@@ -248,6 +252,42 @@ def test_load_stellar_toa_flux_reads_saved_sflux_and_interpolates(monkeypatch, t
     assert flux.shape == (2,)
     # rtol well inside the 6% gap between the linear result and the log-space one.
     np.testing.assert_allclose(flux, np.array([1.5e7, 3.0e7]), rtol=1e-9)
+
+
+@pytest.mark.physics_invariant
+def test_load_stellar_toa_flux_extends_past_file_with_planck_once(
+    monkeypatch, tmp_path, caplog
+):
+    """Past the end of the .sflux file the eclipse denominator follows the star's Planck
+    curve, not the last tabulated value, and the leave-one-out columns reuse it.
+
+    The file is a 3000 K Planck curve scaled by 1e-10, ending at 5.5 um as the MUSCLES
+    spectra do. At 10 um the flux must match the scaled Planck value; holding the 5.5 um
+    value, as np.interp does past the end, is about 6 times larger. A second call with the
+    same cache, after the file is gone, gives the same flux and logs no second warning.
+    """
+    mod = _import_backend(monkeypatch)
+    common = sys.modules['proteus.observe.common']
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir(parents=True)
+    wl = np.geomspace(300.0, 5500.0, 400)
+    sflux = data_dir / '7.sflux'
+    np.savetxt(sflux, np.column_stack([wl, 1.0e-10 * common.planck_lambda(wl, 3000.0)]))
+
+    hf_row = {'Time': 7, 'T_star': 3000.0}
+    cache = {}
+    target = np.array([1.0e4])
+    with caplog.at_level('WARNING', logger='fwl.proteus.observe.common'):
+        flux = mod._load_stellar_toa_flux(str(tmp_path), hf_row, target, cache=cache)
+        sflux.unlink()
+        again = mod._load_stellar_toa_flux(str(tmp_path), hf_row, target, cache=cache)
+
+    truth = 1.0e-10 * common.planck_lambda(1.0e4, 3000.0) * 1.0e7
+    held = 1.0e-10 * common.planck_lambda(5500.0, 3000.0) * 1.0e7
+    assert flux[0] == pytest.approx(truth, rel=1e-3)
+    assert held / truth > 3.0
+    assert again[0] == pytest.approx(flux[0], rel=1e-12)
+    assert caplog.text.count('Planck extension') == 1
 
 
 def test_get_input_data_path_prefers_fwl_data_directory(monkeypatch, tmp_path):
@@ -1165,9 +1205,8 @@ def test_eclipse_depth_offchem_uses_latest_sflux_and_writes_output(monkeypatch, 
 
     Two stellar spectra are laid down, 1.sflux and 42.sflux, whose fluxes differ by a
     factor of ten; 42 is the later snapshot and the one the depths must be built from.
-    Both spectra are tabulated only out to 600 nm while the stand-in transfer reports
-    micron-scale wavelengths, so the interpolation runs off the end of the table and
-    holds the last value, which is why the denominator is flat. The depths are pinned
+    Both spectra are flat from 600 nm to 3 um, past the 1 and 2 um wavelengths of the
+    stand-in transfer, so the denominator is flat and needs no extension. The depths are pinned
     absolutely, which keeps the ppm conversion and the squared radius ratio under check,
     and the run is then repeated with the later spectrum removed so the ratio of the two
     identifies which spectrum was read.
@@ -1221,8 +1260,8 @@ def test_eclipse_depth_offchem_uses_latest_sflux_and_writes_output(monkeypatch, 
 
     data_dir = tmp_path / 'data'
     data_dir.mkdir(parents=True)
-    (data_dir / '1.sflux').write_text('wl flux\n400 1\n500 2\n600 3\n')
-    (data_dir / '42.sflux').write_text('wl flux\n400 10\n500 20\n600 30\n')
+    (data_dir / '1.sflux').write_text('wl flux\n400 1\n500 2\n600 3\n3000 3\n')
+    (data_dir / '42.sflux').write_text('wl flux\n400 10\n500 20\n600 30\n3000 30\n')
 
     fake_atm = {
         'pl': np.array([1.0e5, 1.0e4]),
@@ -1580,12 +1619,10 @@ def test_eclipse_depth_divides_by_the_stellar_surface_flux(monkeypatch, tmp_path
 
     data_dir = tmp_path / 'data'
     data_dir.mkdir(parents=True)
-    # The transfer reports micron-scale wavelengths while the table stops at 600 nm, so
-    # the interpolation runs off the top and holds 30 erg cm-2 s-1 nm-1, which is why the
-    # denominator is flat. The table rises rather than sitting at a plateau so that the
-    # held value names which end was reached: a wavelength mapping that put the targets
-    # below the table would hold 10 instead and move the depths.
-    (data_dir / '1.sflux').write_text('wl flux\n400 10\n500 20\n600 30\n')
+    # Flat at 30 erg cm-2 s-1 nm-1 from 600 nm to 3 um, over the 1 and 2 um wavelengths of
+    # the transfer. The table rises below 600 nm so that a wavelength mapping that put the
+    # targets below it would read 10 instead and move the depths.
+    (data_dir / '1.sflux').write_text('wl flux\n400 10\n500 20\n600 30\n3000 30\n')
 
     fake_atm = {
         'pl': np.array([1.0e5, 1.0e4]),

@@ -13388,6 +13388,22 @@
       "group_qualifier": null
     },
     {
+      "path": "observe.stellar_spectrum",
+      "toml_section": "observe",
+      "class": "Observe",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Spectrum that continues the run's stellar spectrum past its end for the eclipse depth: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "observe.petitRADTRANS.line_opacity_mode",
       "toml_section": "observe.petitRADTRANS",
       "class": "PetitRADTRANS",

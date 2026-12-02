@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+
 from attrs import define, field
 from attrs.validators import gt, in_, lt
 
@@ -34,6 +36,14 @@ class PetitRADTRANS:
     silent: bool = field(default=True)
 
 
+def valid_stellar_spectrum(instance, attribute, value):
+    """Require the stellar spectrum file, after expanding ~ and environment variables."""
+    if value is None:
+        return
+    if not os.path.isfile(os.path.expandvars(os.path.expanduser(value))):
+        raise FileNotFoundError(f'observe.stellar_spectrum: no file at {value!r}')
+
+
 @define
 class Observe:
     """Synthetic observations.
@@ -52,6 +62,8 @@ class Observe:
         Synthetic spectrum products to compute: 'both', 'transit', or 'eclipse'.
     remove_one_gas: bool
         If True, generate additional leave-one-out spectra with each gas removed.
+    stellar_spectrum: str
+        Spectrum that continues the run's stellar spectrum past its end for the eclipse depth: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.
     """
 
     module: str | None = field(
@@ -64,5 +76,8 @@ class Observe:
     source: str = field(default='all', validator=in_(('all', 'outgas', 'profile', 'offchem')))
     spectrum_type: str = field(default='both', validator=in_(('both', 'transit', 'eclipse')))
     remove_one_gas: bool = field(default=True)
+    stellar_spectrum: str | None = field(
+        default='none', converter=none_if_none, validator=valid_stellar_spectrum
+    )
 
     petitRADTRANS: PetitRADTRANS = field(factory=PetitRADTRANS)

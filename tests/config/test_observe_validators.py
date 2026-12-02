@@ -122,3 +122,33 @@ def test_observe_spectrum_type_validator():
 
     with pytest.raises((ValueError, TypeError)):
         Observe(spectrum_type='invalid')
+
+
+def test_observe_stellar_spectrum_accepts_existing_file_and_none(tmp_path, monkeypatch):
+    """Observe.stellar_spectrum takes 'none' or a file path, with ~ and environment
+    variables expanded before the check; the path is kept as written."""
+    from proteus.config._observe import Observe
+
+    spectrum = tmp_path / 'star.txt'
+    spectrum.write_text('# WL(nm) Flux\n500 1\n')
+    monkeypatch.setenv('STAR_DIR', str(tmp_path))
+
+    assert Observe().stellar_spectrum is None
+    assert Observe(stellar_spectrum='none').stellar_spectrum is None
+    assert Observe(stellar_spectrum=str(spectrum)).stellar_spectrum == str(spectrum)
+    assert Observe(stellar_spectrum='$STAR_DIR/star.txt').stellar_spectrum == (
+        '$STAR_DIR/star.txt'
+    )
+
+
+def test_observe_stellar_spectrum_rejects_missing_file(tmp_path):
+    """A stellar_spectrum path with no file fails when the config loads, before a run
+    reaches the synthetic observations, and names the key."""
+    from proteus.config._observe import Observe
+
+    missing = tmp_path / 'absent.txt'
+    with pytest.raises(FileNotFoundError, match='observe.stellar_spectrum'):
+        Observe(stellar_spectrum=str(missing))
+    with pytest.raises(FileNotFoundError, match='observe.stellar_spectrum'):
+        Observe(stellar_spectrum=str(tmp_path))  # a folder is not a spectrum file
+    assert not missing.exists()
