@@ -10,7 +10,7 @@ same ground as the installer script.
       x86_64 installer.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
-    - Git with SSH key configured ([GitHub SSH setup](https://docs.github.com/en/authentication/connecting-to-github-with-ssh))
+    - Git
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -144,9 +144,17 @@ conda deactivate && conda activate proteus
 Clone the repository:
 
 ```console
-git clone git@github.com:FormingWorlds/PROTEUS.git
+git clone https://github.com/FormingWorlds/PROTEUS.git
 cd PROTEUS
 ```
+
+!!! tip "Cloning over SSH"
+    To push changes back to GitHub, clone over SSH instead. This needs an
+    [SSH key registered with GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh):
+
+    ```console
+    git clone git@github.com:FormingWorlds/PROTEUS.git
+    ```
 
 ## 5. Install SOCRATES (radiative transfer)
 
@@ -187,7 +195,7 @@ conda deactivate && conda activate proteus
     ```
 
 ```console
-git clone git@github.com:nichollsh/AGNI.git
+git clone https://github.com/nichollsh/AGNI.git
 cd AGNI
 bash src/get_agni.sh 0
 bash src/get_fastchem.sh
