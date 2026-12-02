@@ -63,6 +63,10 @@ assert register_status_hook(last)
 _STRIPPED = ('PYTHON_JULIACALL_THREADS', 'PYTHON_JULIACALL_HANDLE_SIGNALS', 'JULIA_NUM_THREADS')
 
 
+def _run(args, env, timeout=100):
+    return subprocess.run(args, env=env, capture_output=True, text=True, timeout=timeout)
+
+
 def _env(key):
     env = {k: v for k, v in os.environ.items() if k not in _STRIPPED}
     env[key] = '2'
@@ -197,13 +201,7 @@ def test_more_than_one_julia_thread_ends_julia_with_its_atexit_hooks_only(
         'MARK': str(mark),
         'HOOK': str(tmp_path / 'hook'),
     }
-    res = subprocess.run(
-        [sys.executable, '-c', _FINALIZER_RUN],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=100,
-    )
+    res = _run([sys.executable, '-c', _FINALIZER_RUN], env)
     assert res.returncode == 0, res.stderr[-2000:]
     assert (tmp_path / 'hook').exists()
     assert mark.exists() is finalizer_runs
@@ -221,13 +219,7 @@ def test_the_installed_juliacall_registers_one_exit_function_the_search_finds():
     """The search of `exit_with_julia_atexit_hooks_only` finds exactly 1 exit function in
     the installed juliacall; with 1 thread PROTEUS leaves it registered."""
     env = _env('PYTHON_JULIACALL_THREADS') | {'PYTHON_JULIACALL_THREADS': '1'}
-    res = subprocess.run(
-        [sys.executable, '-c', _SEARCH_RUN],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=100,
-    )
+    res = _run([sys.executable, '-c', _SEARCH_RUN], env)
     assert res.returncode == 0, res.stderr[-2000:]
     version, count = res.stdout.split()[-2:]
     assert count == '1', f'juliacall {version}: exit function found {count} times'
@@ -300,13 +292,7 @@ def test_the_run_of_the_julia_atexit_hooks_runs_them_and_flushes(tmp_path):
     """A direct call runs a Julia atexit hook and flushes Julia's stdout and stderr: the
     child then leaves with os._exit, which runs no further exit step."""
     env = _env('PYTHON_JULIACALL_THREADS') | {'HOOK': str(tmp_path / 'hook')}
-    res = subprocess.run(
-        [sys.executable, '-c', _ATEXIT_RUN],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=100,
-    )
+    res = _run([sys.executable, '-c', _ATEXIT_RUN], env)
     assert res.returncode == 0, res.stderr[-2000:]
     assert (tmp_path / 'hook').read_text() == 'ran'
     assert res.stdout.index('julia-out') < res.stdout.index('hook True')
@@ -416,9 +402,7 @@ def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, thr
         plain = [sys.executable, '-c', 'raise KeyboardInterrupt']
         code = subprocess.run(plain, env=env, capture_output=True, timeout=100).returncode
         assert code in (-signal.SIGINT, 128 + signal.SIGINT)
-    res = subprocess.run(
-        [sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=100
-    )
+    res = _run([sys.executable, str(script)], env)
     assert res.returncode == code, res.stderr[-2000:]
     assert log.read_text() == 'same;late;early;teardown;'
 
@@ -427,7 +411,9 @@ _BUSY_RUN = """
 import time
 import proteus
 from juliacall import Main
+from proteus.utils.julia_env import JULIA_EXIT_NOTE
 
+print(JULIA_EXIT_NOTE, flush=True)
 Main.seval(
     'for k in 1:3; Threads.@spawn while true; '
     'f = eval(Expr(:->, :x, Expr(:call, :+, :x, rand(1:10^9)))); '
@@ -443,17 +429,13 @@ KEEP = [Main.seval('Ref(1)') for _ in range(200)]
 def test_julia_tasks_that_still_run_at_exit_end_the_process_with_0_on_linux():
     """With 4 Julia threads, 3 Julia tasks that compile code until the process ends do not
     crash the exit on Linux: glibc ends the process with its exit code right after the
-    Python teardown. Without that end, most such exits crash in the C library exit."""
+    Python teardown, as the log line says. Without that end, most such exits crash in the
+    C library exit."""
     env = _env('PYTHON_JULIACALL_THREADS') | {'PYTHON_JULIACALL_THREADS': '4'}
     for _ in range(3):
-        res = subprocess.run(
-            [sys.executable, '-c', _BUSY_RUN],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        res = _run([sys.executable, '-c', _BUSY_RUN], env, timeout=120)
         assert res.returncode == 0, res.stderr[-2000:]
+        assert '_exit after the Python shutdown' in res.stdout
 
 
 _CONSOLE = Path(sys.executable).with_name('proteus')
@@ -474,9 +456,7 @@ def test_the_proteus_console_script_keeps_its_exit_code_with_2_threads(tmp_path,
     if case == 'doctor_fails':
         env.pop('RAD_DIR', None)
     args = ['doctor'] if case == 'doctor_fails' else ['start', '--offline', '-c', str(cfg)]
-    res = subprocess.run(
-        [str(_CONSOLE), *args], env=env, capture_output=True, text=True, timeout=110
-    )
+    res = _run([str(_CONSOLE), *args], env, timeout=110)
     assert res.returncode == code, (res.stdout + res.stderr)[-2000:]
     if case == 'doctor_fails':
         assert 'RAD_DIR: not set' in res.stdout

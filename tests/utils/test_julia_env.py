@@ -699,11 +699,19 @@ def test_glibc_ends_the_process_with_exit_after_the_python_shutdown(monkeypatch)
 
 
 @pytest.mark.parametrize(
-    'platform, on_exit', [('darwin', 0), ('linux', None), ('linux', 1), ('linux', OSError())]
+    'platform, on_exit',
+    [
+        ('darwin', 0),
+        ('linux', None),
+        ('linux', 1),
+        ('linux', OSError()),
+        ('linux', TypeError()),
+    ],
 )
 def test_no_on_exit_leaves_the_c_exit_as_it_is(monkeypatch, platform, on_exit):
     """macOS has no on_exit and is not asked; a C library without it (musl), one that does
-    not register the handler, or one that fails to load leaves the exit as it is."""
+    not register the handler, or one that fails to load or to call leaves the exit as it is,
+    and the import of PROTEUS goes on."""
     libc, cdll = _libc(monkeypatch, platform, on_exit)
     assert je._exit_after_python_shutdown() is False
     if platform == 'darwin':
