@@ -572,7 +572,8 @@ def test_generated_script_prints_deviation_line_for_substituted_command(tmp_path
         (
             'conda-forge (no root rights)',
             'conda',
-            'git clone "https://github.com/$GITHUB_REPOSITORY.git"',
+            'git clone "https://github.com/$GITHUB_REPOSITORY.git" PROTEUS'
+            ' && git -C PROTEUS checkout -q "$GITHUB_SHA"`',
         ),
     ],
 )
@@ -593,12 +594,38 @@ def test_committed_substitutions_match_the_install_page(capsys, tab, table, clon
     assert '`bash install.sh` | as written' in out.stdout
 
 
+_CONDA_TAB = 'conda-forge (no root rights)'
+_CONDA_PACKAGES = {
+    'python=3.12',
+    'binutils',
+    'make',
+    'gfortran',
+    'netcdf-fortran',
+    'cmake',
+    'gxx',
+    'git',
+    'unzip',
+    'wget',
+}
+
+
+def _page_steps(name):
+    return steps.parse_page((_REPO_ROOT / 'docs' / 'How-to' / name).read_text(encoding='utf-8'))
+
+
+def _conda_create(page_steps):
+    return next(
+        s
+        for s in page_steps
+        if s.command.startswith('conda create -n proteus --override-channels')
+    )
+
+
 def test_conda_route_activates_afresh_after_the_installer():
     """The conda tab activates the environment afresh after the installer, to load its variables."""
-    page = (_REPO_ROOT / 'docs' / 'How-to' / 'installation.md').read_text(encoding='utf-8')
-    plan, _ = steps.select_steps(steps.parse_page(page), 'conda-forge (no root rights)')
+    plan, _ = steps.select_steps(_page_steps('installation.md'), _CONDA_TAB)
     cmds = [s.command for s in plan]
-    create = next(c for c in cmds if c.startswith('conda create -n proteus'))
+    create = _conda_create(plan).command
     assert cmds[cmds.index(create) + 1] == 'conda activate proteus'
     after = cmds[cmds.index('bash install.sh') + 1 :]
     assert 'conda deactivate && conda activate proteus' in after
@@ -606,18 +633,50 @@ def test_conda_route_activates_afresh_after_the_installer():
 
 
 def test_conda_route_line_is_the_same_on_both_install_pages():
-    """Both install pages give the conda-forge line and the macOS compiler export."""
-    pages = [
-        (_REPO_ROOT / 'docs' / 'How-to' / name).read_text(encoding='utf-8')
-        for name in ('installation.md', 'manual_installation.md')
-    ]
-    plan, _ = steps.select_steps(steps.parse_page(pages[0]), 'conda-forge (no root rights)')
-    create = next(s.command for s in plan if s.command.startswith('conda create -n proteus'))
-    assert '--override-channels -c conda-forge' in create
-    assert 'netcdf-fortran' in create
-    for page in pages:
-        assert create in page
-        assert 'export CC=gcc CXX=g++' in page
+    """Both pages give one conda-forge line with the full package set, before the clone."""
+    lines = []
+    for name in ('installation.md', 'manual_installation.md'):
+        page_steps = _page_steps(name)
+        create = _conda_create(page_steps)
+        words = create.command.split()
+        assert words[:6] == ['conda', 'create', '-n', 'proteus', '--override-channels', '-c']
+        assert words[6] == 'conda-forge' and set(words[7:]) == _CONDA_PACKAGES
+        assert len(words[7:]) == len(_CONDA_PACKAGES)
+        clone = next(s for s in page_steps if s.command.startswith('git clone https://'))
+        assert create.line < clone.line
+        lines.append(create.command)
+    assert lines[0] == lines[1]
+
+
+def test_conda_route_runs_its_conda_lines_as_written():
+    """No substitution of the nightly job rewrites the conda lines of the conda tab."""
+    plan, _ = steps.select_steps(_page_steps('installation.md'), _CONDA_TAB)
+    table = steps.load_substitutions(
+        _REPO_ROOT / '.github' / 'docs-install-conda-substitutions.toml'
+    )
+    entries = {p.step.command: p for p in steps.build_plan(plan, table)}
+    create = _conda_create(plan).command
+    for command in (
+        create,
+        'conda activate proteus',
+        'conda deactivate && conda activate proteus',
+    ):
+        assert not entries[command].substituted
+
+
+def test_conda_tab_holds_the_macos_export_and_spans_steps_1_and_3():
+    """The macOS export is the note of the conda tab; the tab is in step 1 and step 3."""
+    export = [s for s in _page_steps('installation.md') if s.command == 'export CC=gcc CXX=g++']
+    assert [(s.tab, s.admonition) for s in export] == [(_CONDA_TAB, 'note')]
+    page = (_REPO_ROOT / 'docs' / 'How-to' / 'installation.md').read_text(encoding='utf-8')
+    sections = re.split(r'^## ', page, flags=re.MULTILINE)
+    marker = f'=== "{_CONDA_TAB}"'
+    assert [sec.split(maxsplit=1)[0] for sec in sections if marker in sec] == ['1.', '3.']
+    manual = (_REPO_ROOT / 'docs' / 'How-to' / 'manual_installation.md').read_text(
+        encoding='utf-8'
+    )
+    tip = manual[manual.index('!!! tip "Build tools from conda-forge"') :]
+    assert 'export CC=gcc CXX=g++' in tip[: tip.index('\n## ')]
 
 
 def test_install_page_tabs_and_verification_commands_parse_into_plans():
