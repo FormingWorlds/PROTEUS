@@ -6,7 +6,7 @@ name: Weekly ecosystem digest
 
 on:
   schedule:
-    - cron: '23 22 * * 1'
+    - cron: '23 6 * * 1'
   workflow_dispatch:
     inputs:
       since:
