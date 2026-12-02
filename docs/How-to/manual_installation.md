@@ -93,6 +93,17 @@ conda create -n proteus python=3.12
 conda activate proteus
 ```
 
+!!! tip "Build tools from conda-forge"
+    Without root rights or a compiler on the system, make the environment with the
+    build tools of conda-forge instead of the line above. The builds of steps 5 and 6
+    then find the compilers, NetCDF, `make` and `cmake` in the active environment; this
+    is the [conda-forge route](installation.md#1-system-packages) of the quick installation:
+
+    ```console
+    conda create -n proteus -c conda-forge python=3.12 binutils make gfortran netcdf-fortran cmake gxx git unzip wget
+    conda activate proteus
+    ```
+
 ## 3. Install Julia
 
 Some PROTEUS modules (AGNI, LovePy, Obliqua) are written in Julia. Install via

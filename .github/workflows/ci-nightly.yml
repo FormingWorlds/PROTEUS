@@ -720,6 +720,106 @@ jobs:
           retention-days: 30
 
   # ============================================================
+  # Conda route: the commands of the tab "conda-forge (no root
+  # rights)" of docs/How-to/installation.md on a bare Ubuntu 24.04
+  # container, then a 2-iteration AGNI + SOCRATES run in a new shell.
+  # The plan job reads the page on the runner, since the container
+  # has no Python.
+  # ============================================================
+  conda-route-plan:
+    name: Conda route plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - name: Write the commands of the page
+        run: |
+          mkdir -p plan
+          python3 tools/docs_install_steps.py docs/How-to/installation.md \
+            --tab "conda-forge (no root rights)" \
+            --substitutions .github/docs-install-conda-substitutions.toml \
+            --format script --timing /tmp/conda-route/install_timing.tsv > plan/install_steps.sh
+          bash -n plan/install_steps.sh
+          python3 tools/docs_install_steps.py docs/How-to/installation.md \
+            --tab "conda-forge (no root rights)" \
+            --substitutions .github/docs-install-conda-substitutions.toml \
+            --format table >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conda-route-plan
+          path: plan
+
+  conda-route-install:
+    name: Conda route install (bare ubuntu:24.04)
+    needs: conda-route-plan
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Not part of the page: a runner has no terminal to confirm the conda create of the page.
+      CONDA_ALWAYS_YES: "true"
+    steps:
+      - name: Prepare the bare image
+        # Not part of the page: curl to download Miniforge and Julia, zstd for the data cache.
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends curl ca-certificates zstd > /dev/null
+          for t in git gcc g++ gfortran make cmake nf-config python3 ssh; do
+            if command -v "$t"; then echo "::error::$t is on the bare image"; exit 1; fi
+          done
+          echo "Machine preparation outside the page: apt-get install curl ca-certificates zstd" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: conda-route-plan
+          path: /tmp/conda-route
+
+      - name: Restore the data folder of the installer
+        # Not part of the page: the data cache of the docs install job, read only.
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          path: fwl-data-cache
+          key: docs-install-data-v1-${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}
+          restore-keys: |
+            docs-install-data-v1-
+
+      - name: Run the commands of the page
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/fwl-data-cache"
+          ln -sfn "$GITHUB_WORKSPACE/fwl-data-cache" "$HOME/FWL_DATA"
+          cd "$HOME"
+          set -o pipefail
+          bash -e /tmp/conda-route/install_steps.sh 2>&1 | tee /tmp/conda-route/install_full.log
+
+      - name: Run AGNI and SOCRATES in a new shell
+        # Only the conda init of the page and conda activate: no variable of the install shell.
+        run: |
+          env -i HOME="$HOME" PATH=/usr/bin:/bin bash -i -c '
+            set -e
+            conda activate proteus
+            for t in gfortran nf-config cmake make g++; do which -a "$t"; done
+            cd "$HOME/PROTEUS"
+            { cat input/minimal.toml; printf "\n[params.stop.iters]\n    minimum = 1\n    maximum = 2\n"; } > /tmp/conda-route/install_check.toml
+            proteus start --offline -c /tmp/conda-route/install_check.toml
+          ' 2>&1 | tee /tmp/conda-route/install_check.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Keep the logs
+        if: always()
+        run: cp "$HOME"/PROTEUS/install_*.log /tmp/conda-route/ || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: conda-route-install
+          path: /tmp/conda-route
+          if-no-files-found: warn
+
+  # ============================================================
   # Status job: enforces "any tier failure = nightly fails".
   # Reads the conclusion of each prior job from the ``needs``
   # context and fails if any is not ``success``. Even though the
@@ -730,7 +830,7 @@ jobs:
   # ============================================================
   nightly-status:
     name: Nightly status
-    needs: [unit-tier, integration-tier, slow-tier, coverage-aggregate]
+    needs: [unit-tier, integration-tier, slow-tier, coverage-aggregate, conda-route-install]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -740,12 +840,15 @@ jobs:
           INT='${{ needs.integration-tier.result }}'
           SLOW='${{ needs.slow-tier.result }}'
           AGG='${{ needs.coverage-aggregate.result }}'
+          CONDA='${{ needs.conda-route-install.result }}'
           echo "unit-tier: $UNIT"
           echo "integration-tier: $INT"
           echo "slow-tier: $SLOW"
           echo "coverage-aggregate: $AGG"
+          echo "conda-route-install: $CONDA"
           if [ "$UNIT" != "success" ] || [ "$INT" != "success" ] || \
-             [ "$SLOW" != "success" ] || [ "$AGG" != "success" ]; then
+             [ "$SLOW" != "success" ] || [ "$AGG" != "success" ] || \
+             [ "$CONDA" != "success" ]; then
             echo "::error::Nightly tier reported non-success; failing overall"
             exit 1
           fi

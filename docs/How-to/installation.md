@@ -47,6 +47,14 @@ Install the required system libraries for your platform. See the
     sudo dnf install gcc-gfortran gcc-c++ netcdf-fortran-devel make curl wget git cmake unzip
     ```
 
+=== "conda-forge (no root rights)"
+
+    Install nothing here: the compilers, NetCDF, `make`, `cmake` and `git` come from
+    conda-forge into the conda environment of PROTEUS, which you make in
+    [step 3](#3-clone-proteus-and-set-up-python-environment). This route needs no root
+    rights and no compiler on the system; only `curl` must be there, to download
+    Miniforge and Julia. The nightly CI runs it on a bare Ubuntu 24.04 container.
+
 **Compute clusters**: use the dedicated guides instead
 ([Kapteyn](kapteyn_cluster_guide.md),
 [Habrok](habrok_cluster_guide.md),
@@ -103,6 +111,19 @@ shell. Open a new terminal afterwards, so that `conda` is on your `PATH`.
 
 !!! note "Install miniconda/miniforge in your personal directory"
     Installing miniconda/miniforge in your personal directory gives you full control over your environment and is recommended even on clusters (see the cluster guides: [Kapteyn](kapteyn_cluster_guide.md), [Habrok](habrok_cluster_guide.md), [Snellius](snellius_cluster_guide.md), [Cambridge IoA](ioa_cluster_guide.md)). 
+
+With the conda-forge route of step 1, make the environment with the build tools now
+and keep it active for the next steps:
+
+=== "conda-forge (no root rights)"
+
+    ```console
+    conda create -n proteus -c conda-forge python=3.12 binutils make gfortran netcdf-fortran cmake gxx git unzip wget
+    conda activate proteus
+    ```
+
+    The installer of step 4 then builds SOCRATES and AGNI with these tools and installs
+    PROTEUS into this environment.
 
 Then clone PROTEUS:
 
