@@ -602,7 +602,7 @@ def test_conda_route_activates_afresh_after_the_installer():
     assert cmds[cmds.index(create) + 1] == 'conda activate proteus'
     after = cmds[cmds.index('bash install.sh') + 1 :]
     assert 'conda deactivate && conda activate proteus' in after
-    assert 'conda activate proteus' not in after
+    assert not any('activate proteus' in c and 'deactivate' not in c for c in after)
 
 
 def test_conda_route_line_is_the_same_on_both_install_pages():
