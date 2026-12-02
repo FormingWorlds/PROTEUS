@@ -41,13 +41,26 @@ def write_record(path: str, record: NodeRecord) -> None:
 
     The snapshot must already hold the ``staggered`` dimension the solver
     writes, sized for this record. Variables present from an earlier write of
-    the same file are overwritten.
+    the same file are overwritten. The record goes into a copy, which replaces
+    the snapshot in one step (``atomic_target``), so a write that fails or is
+    stopped leaves the snapshot as it was.
 
     Raises
     ------
     ValueError
         If the snapshot has no ``staggered`` dimension of the record's size.
     """
+    import shutil
+
+    from proteus.utils.helper import atomic_target
+
+    with atomic_target(path) as partial:
+        shutil.copyfile(path, partial)
+        _append_record(partial, record)
+
+
+def _append_record(path: str, record: NodeRecord) -> None:
+    """Write the record's variables into the netCDF file at ``path``, in place."""
     import netCDF4 as nc
 
     with nc.Dataset(path, mode='a') as ds:

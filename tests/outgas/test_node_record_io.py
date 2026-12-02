@@ -117,3 +117,17 @@ def test_snapshots_without_a_usable_record_read_as_none(tmp_path):
     wrong = _snapshot(str(tmp_path / 'wrong.nc'), n=_N + 2)
     with pytest.raises(ValueError, match='staggered'):
         write_record(wrong, _record())
+
+
+def test_a_write_that_fails_part_way_leaves_the_snapshot_as_it_was(tmp_path):
+    """A record whose last store has the wrong length fails after the other
+    variables are written; the snapshot keeps its bytes and no temporary file
+    stays. A write in place would have added the earlier variables."""
+    path = _snapshot(str(tmp_path / '100p000_int.nc'))
+    before = open(path, 'rb').read()
+    record = _record()
+    record.pore['He'] = np.zeros(_N + 3)
+    with pytest.raises((ValueError, IndexError)):
+        write_record(path, record)
+    assert open(path, 'rb').read() == before
+    assert not (tmp_path / '100p000_int.nc.partial').exists()
