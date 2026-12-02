@@ -7,12 +7,12 @@ The tutorial configs are the base of the CHILI cases:
 of the protocol, except the redox state, which they set to IW+2, and the
 stop rule. This script derives every case config from them by applying
 only the deltas listed in ``CASE_DELTAS`` below, the protocol's redox
-state and stop rule, and ``RUN_SETTINGS``, the settings of the submitted
-runs that differ from the tutorial configs, so the generated cases and
-the tutorials cannot drift apart in any other field; the grid specs
-sweep the ``GRID_AXES``. The standalone grid configs under
-``input/tutorials/chili_grid/`` are not generated and hold the protocol
-values and ``RUN_SETTINGS`` by hand. The unit tests in
+state and stop rule, and ``RUN_SETTINGS``, the settings of the runs on
+the CHILI docs page (PROTEUS d0c7f080) that differ from the tutorial
+configs, so the generated cases and the tutorials cannot drift apart in
+any other field; the grid specs sweep the ``GRID_AXES``. The standalone
+grid configs under ``input/tutorials/chili_grid/`` are not generated and
+hold the protocol values and ``RUN_SETTINGS`` by hand. The unit tests in
 ``tests/tools/test_chili_generate.py`` enforce that contract: each
 generated config must equal its tutorial base on every field outside its
 delta list, the grid axes must match the standalone grid configs, every
@@ -141,7 +141,8 @@ PROTOCOL_STOP = {
     'params.stop.clock.enabled': False,
 }
 
-# Settings of the submitted runs that differ from the tutorial configs.
+# Settings of the runs on the CHILI docs page (PROTEUS d0c7f080, AGNI conduction then off by
+# default) that differ from the tutorial configs.
 RUN_SETTINGS = {
     'atmos_clim.agni.solution_rtol': 0.15,
     'atmos_clim.spectral_bands': '48',

@@ -166,7 +166,8 @@ def test_every_chili_config_stops_only_by_the_protocol_rule():
 
 def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     """The 5 cases and the 9 grid configs set separation_buoyancy 'solid', the buoyancy form of the
-    submitted runs; the PROTEUS default 'mixture' changes their mush numbers.
+    runs on the CHILI docs page (PROTEUS d0c7f080); the PROTEUS default 'mixture' changes
+    their mush numbers.
     The generated key sits at the indent of its table."""
     gen = _load_generator()
     assert gen.RUN_SETTINGS['interior_energetics.aragog.separation_buoyancy'] == 'solid'
@@ -203,7 +204,7 @@ def test_every_chili_config_writes_each_run_setting(dotted):
 
 def test_tutorials_and_chili_runs_keep_their_settings():
     """Both tutorials write Proudspire 64 and solution_rtol 0.03, the settings of their reference
-    runs; RUN_SETTINGS holds the values of the submitted CHILI runs."""
+    runs; RUN_SETTINGS holds the values of the runs on the CHILI docs page (PROTEUS d0c7f080)."""
     for name in ('tutorial_earth', 'tutorial_venus'):
         path = REPO / 'input' / 'tutorials' / f'{name}.toml'
         a = tomllib.loads(path.read_text())['atmos_clim']
