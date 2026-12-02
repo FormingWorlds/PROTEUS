@@ -6,21 +6,21 @@ With the handlers on, Julia takes SIGTERM and SIGINT, so Python never records st
 PROTEUS therefore starts Julia with 1 thread unless the user asks for more through juliacall
 itself; then it turns the handlers on and writes status 25 from a Julia exit hook.
 With more than 1 thread, Julia ends at exit with its atexit hooks only, since its full exit
-routine can leave the process waiting forever.
+routine can leave the process waiting forever, and on Linux the process ends right after the
+Python shutdown, since Julia tasks that still run can crash the C library exit.
 """
 
 from __future__ import annotations
 
 import atexit
+import ctypes
 import gc
-import logging
 import os
 import signal
 import sys
-import threading
 import types
 import warnings
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 
 # The line `print_system_configuration` logs when 1 thread runs instead of JULIA_NUM_THREADS
 JULIA_THREADS_NOTE = ''
@@ -30,8 +30,6 @@ JULIA_EXIT_NOTE = ''
 _exit_replaced = False
 # attribute of the juliacall module that holds JULIA_EXIT_NOTE once the exit is replaced
 _EXIT_MARK = '_proteus_julia_exit_note'
-# The exit code that Python sets for this process (KeyboardInterrupt: an end by SIGINT)
-_exit_code = 0
 
 _status_hook = None
 
@@ -140,92 +138,27 @@ def _run_julia_atexit_hooks():
     juliacall.Main.seval('Base._atexit(Int32(0)); flush(stdout); flush(stderr)')
 
 
-class _Once:
-    """An atexit callback that runs at most once and compares equal to its function.
+def _exit_after_python_shutdown() -> bool:
+    """On Linux, end the process with ``_exit`` once Python has shut down.
 
-    `_end_process` runs the remaining atexit callbacks again, among them the ones
-    registered after it, which have run by then. The comparison keeps
-    ``atexit.unregister(func)`` working for a callback registered this way.
+    glibc ``on_exit`` calls the handler with the exit status of the process, so ``_exit``
+    keeps the exit code that Python sets. It runs after the Python teardown and before the
+    exit handlers registered earlier and the destructors of the C libraries, where Julia
+    tasks that still run can crash the process.
+
+    Returns
+    -------
+    bool
+        True when the handler is registered. False on macOS, and with a C library that has
+        no ``on_exit`` (musl) or does not register it.
     """
-
-    __hash__ = object.__hash__
-
-    def __init__(self, func, args, kwargs):
-        self.func, self.args, self.kwargs, self.done = func, args, kwargs, False
-
-    def __call__(self):
-        if not self.done:
-            self.done = True
-            self.func(*self.args, **self.kwargs)
-
-    def __eq__(self, other):
-        return other is self or other == self.func
-
-
-def record_exit_code(code) -> None:
-    """Record the exit code that Python gives a SystemExit with ``code``.
-
-    None is 0, an integer is itself and any other value is 1, as in Python. A SystemExit
-    outside the main thread ends only its thread and is not recorded.
-    """
-    global _exit_code
-    if threading.current_thread() is threading.main_thread():
-        _exit_code = 0 if code is None else int(code) if isinstance(code, int) else 1
-
-
-def _record_exit_codes() -> None:
-    """Record the exit code from `sys.exit` and from an uncaught exception, and register
-    every later atexit callback as a `_Once`.
-
-    The hook of an uncaught exception records 1, or KeyboardInterrupt, and then runs the
-    hook that was set before; in an interactive session it records nothing. A bare
-    ``raise SystemExit(n)`` outside the CLI reaches neither and leaves 0.
-    """
-    previous_hook, sys_exit, register = sys.excepthook, sys.exit, atexit.register
-
-    def excepthook(kind, value, tb):
-        global _exit_code
-        if not hasattr(sys, 'ps1'):
-            _exit_code = KeyboardInterrupt if issubclass(kind, KeyboardInterrupt) else 1
-        previous_hook(kind, value, tb)
-
-    def exit(code=None):
-        record_exit_code(code)
-        sys_exit(code)
-
-    def register_once(func, *args, **kwargs):
-        register(_Once(func, args, kwargs))
-        return func
-
-    sys.excepthook, sys.exit, atexit.register = excepthook, exit, register_once
-
-
-def _end_process():
-    """End the process at exit before the Python teardown, with the recorded exit code.
-
-    Runs once all non-daemon threads have ended and the atexit callbacks registered after
-    it have run. It removes itself, runs the Julia atexit hooks, then the atexit callbacks
-    registered before it (the later ones are `_Once` and do not run again), shuts down
-    logging and flushes stdout and stderr. A KeyboardInterrupt ends the process by SIGINT, as Python does; the
-    signal goes to this thread with SIGINT unblocked, since Julia blocks it in its threads. The garbage
-    collection and the teardown of the modules do not run, so ``__del__`` methods and
-    the finalizers of live objects are skipped, and a file object that is never closed
-    loses its buffer.
-    """
-    atexit.unregister(_end_process)
+    if not sys.platform.startswith('linux'):
+        return False
     try:
-        _run_julia_atexit_hooks()
-    finally:
-        atexit._run_exitfuncs()
-        logging.shutdown()
-        for stream in (sys.stdout, sys.stderr):
-            with suppress(Exception):
-                stream.flush()
-        if _exit_code is KeyboardInterrupt:  # Julia blocks SIGINT in its own threads
-            signal.signal(signal.SIGINT, signal.SIG_DFL)
-            signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGINT])
-            signal.raise_signal(signal.SIGINT)
-        os._exit(128 + signal.SIGINT if _exit_code is KeyboardInterrupt else _exit_code)
+        libc = ctypes.CDLL(None)
+        return libc.on_exit(ctypes.cast(libc._exit, ctypes.c_void_p), None) == 0
+    except (AttributeError, OSError):
+        return False
 
 
 def exit_with_julia_atexit_hooks_only() -> bool:
@@ -235,13 +168,13 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     finalizers and then suspends the other Julia threads. A thread can stop while it holds a
     lock of the method tables; Python then waits on that lock forever when it frees a
     juliacall object at exit. With more than 1 thread, the exit function of juliacall is
-    replaced by `_end_process`, which runs the Julia atexit hooks (the hook of
-    `register_status_hook` among them) and the Python atexit callbacks, and then ends the
-    process with the exit code that Python sets, before the Python teardown, since Julia
-    worker threads that still run then can crash the process. The finalizers of live Julia
+    replaced by one that runs the Julia atexit hooks (the hook of `register_status_hook`
+    among them) and flushes Julia's stdout and stderr, and on Linux the process ends after
+    the Python teardown (`_exit_after_python_shutdown`). The finalizers of live Julia
     objects do not run, so a Julia file still open at exit loses the data it has not
-    written yet. With 1 thread no other thread can hold the lock, and juliacall's
-    exit stays. Sets ``JULIA_EXIT_NOTE``; a second call keeps the replacement, also after a
+    written yet. Python atexit functions registered between the import of juliacall and
+    this call run after the Julia hooks. With 1 thread no other thread can hold the lock,
+    and juliacall's exit stays. Sets ``JULIA_EXIT_NOTE``; a second call keeps the replacement, also after a
     reload of this module, since the replacement is also marked on the juliacall module.
     Without a loaded juliacall (a stubbed pipeline) nothing happens. When the thread query
     or the search raises, juliacall's exit stays and a warning names the error, so the
@@ -283,10 +216,10 @@ def exit_with_julia_atexit_hooks_only() -> bool:
         return False
     if len(found) == 1:
         atexit.unregister(found[0])
-        atexit.register(_end_process)
-        _record_exit_codes()
+        atexit.register(_run_julia_atexit_hooks)
+        after = ', _exit after the Python shutdown' if _exit_after_python_shutdown() else ''
         _exit_replaced = True
-        JULIA_EXIT_NOTE = f'Julia exit        Base._atexit (Julia threads: {threads})'
+        JULIA_EXIT_NOTE = f'Julia exit        Base._atexit{after} (Julia threads: {threads})'
         setattr(juliacall, _EXIT_MARK, JULIA_EXIT_NOTE)
         return True
     JULIA_EXIT_NOTE = f'Julia exit        juliacall jl_atexit_hook (Julia threads: {threads})'

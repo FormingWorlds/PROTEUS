@@ -406,14 +406,15 @@ To run Julia with more threads, set `PYTHON_JULIACALL_THREADS`. PROTEUS then set
 - The temporary folder `proteus_*` of the run stays in `$TMPDIR`.
 - A program that the run started, such as SPIDER, can keep running after the run has stopped, and it does not react to SIGTERM or Ctrl-C. Stop it with `kill -KILL <pid>`.
 
-At a normal exit with 1 Julia thread, Julia runs its exit hooks and then the finalizers of the Julia objects that still exist. With more than 1 thread, this full exit routine can leave the process waiting forever after the run has ended, and Julia tasks that still run while Python shuts down can crash the process. PROTEUS therefore ends a process with more than 1 Julia thread in this order: Julia runs its exit hooks, among them the one that records the status; Python runs its `atexit` functions, shuts down logging and flushes stdout and stderr; then the process ends with the exit code that Python sets, before Python frees its objects. The log names the way Julia ends and counts the default and the interactive threads, for example `Julia exit        Base._atexit (Julia threads: 3)` for 2 default threads and 1 interactive thread.
+At a normal exit with 1 Julia thread, Julia runs its exit hooks and then the finalizers of the Julia objects that still exist. With more than 1 thread, this full exit routine can leave the process waiting forever after the run has ended. PROTEUS therefore lets Julia run only its exit hooks, among them the one that records the status. The finalizers of Julia objects do not run, so a Julia file that is still open at exit loses the data it has not written yet. Python then shuts down as usual: it runs its `atexit` functions, frees its objects and keeps its exit code.
 
-With more than 1 Julia thread:
+On Linux, the process then ends at once with the exit code that Python sets. The remaining steps of the C library exit do not run, since Julia tasks that still run at that point can crash the process. The log names the way Julia ends and counts the default and the interactive threads, for example `Julia exit        Base._atexit, _exit after the Python shutdown (Julia threads: 3)` for 2 default threads and 1 interactive thread. On macOS, the line ends after `Base._atexit`.
 
-- A Julia file that is still open at exit loses the data it has not written yet. The finalizers of Julia objects and the `__del__` methods of Python objects do not run.
-- A Python file that your script opens and never closes loses the data in its buffer. Close it, or open it in a `with` block.
-- A script that ends with `raise SystemExit(n)` at the top level leaves with exit code 0, not `n`. Use `sys.exit(n)` instead. The `proteus` command keeps the exit code of every command.
-- Ctrl-C (KeyboardInterrupt) ends the process with SIGINT, as in plain Python.
+On macOS, the C library has no such step. A Julia task that still runs when the process exits can then crash the process after the run has written its output and its final status. The exit code is then not 0, although the status file shows how the run ended. PROTEUS and the modules it calls start no Julia tasks that run on after their call, so only tasks of your own can cause this, for example from `Threads.@spawn` in your script. To avoid a false failure:
+
+- Wait for each of your Julia tasks before your script ends, with `wait(task)` or `fetch(task)`.
+- Or run with 1 Julia thread.
+- Read the status file of the run, not the exit code, to see whether the run finished.
 
 On SLURM, start a single run in which Julia handles the signals with `exec`, not `srun`; see [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals).
 

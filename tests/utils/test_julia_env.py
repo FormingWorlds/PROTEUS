@@ -675,124 +675,6 @@ def test_a_status_written_after_a_stop_records_the_stop(monkeypatch, tmp_path):
         assert ReadStatus(tmp_path) == 25
 
 
-@pytest.mark.parametrize(
-    'code, expected', [(None, 0), (0, 0), (7, 7), (-2, -2), (True, 1), ('stop', 1), (2.5, 1)]
-)
-def test_the_exit_code_of_a_system_exit_is_the_one_python_gives(monkeypatch, code, expected):
-    """A SystemExit code maps as in Python: None is 0, an integer is itself, any other
-    value is 1."""
-    monkeypatch.setattr(je, '_exit_code', 99)
-    je.record_exit_code(code)
-    assert je._exit_code == expected
-
-
-def test_a_system_exit_outside_the_main_thread_is_not_recorded(monkeypatch):
-    """sys.exit in another thread ends only that thread, so its code is not recorded."""
-    import threading
-
-    monkeypatch.setattr(je, '_exit_code', 0)
-    worker = threading.Thread(target=je.record_exit_code, args=(5,))
-    worker.start()
-    worker.join()
-    assert je._exit_code == 0
-
-
-@pytest.fixture
-def recorded(monkeypatch):
-    """Install the exit-code record on hooks that the test restores."""
-    previous = MagicMock()
-    register = MagicMock()
-    monkeypatch.setattr(sys, 'excepthook', previous)
-    monkeypatch.setattr(sys, 'exit', sys.exit)
-    monkeypatch.setattr(je.atexit, 'register', register)
-    monkeypatch.setattr(je, '_exit_code', 0)
-    monkeypatch.delattr(sys, 'ps1', raising=False)
-    je._record_exit_codes()
-    return previous, register
-
-
-@pytest.mark.parametrize(
-    'kind, code', [(ValueError, 1), (KeyboardInterrupt, KeyboardInterrupt), (SystemError, 1)]
-)
-def test_an_uncaught_exception_records_its_code_and_runs_the_previous_hook(
-    recorded, kind, code
-):
-    """The excepthook records 1, or KeyboardInterrupt for an end by SIGINT, and then prints
-    through the hook that was set before."""
-    previous, _ = recorded
-    sys.excepthook(kind, kind(), None)
-    assert je._exit_code == code
-    previous.assert_called_once()
-
-
-def test_an_exception_in_an_interactive_session_records_nothing(recorded, monkeypatch):
-    """In an interactive session an exception does not end the process."""
-    monkeypatch.setattr(sys, 'ps1', '>>> ', raising=False)
-    sys.excepthook(ValueError, ValueError(), None)
-    assert je._exit_code == 0
-    recorded[0].assert_called_once()
-
-
-def test_sys_exit_records_its_code_and_still_raises(recorded):
-    """sys.exit records the code and raises SystemExit with it."""
-    with pytest.raises(SystemExit) as raised:
-        sys.exit(4)
-    assert raised.value.code == 4
-    assert je._exit_code == 4
-
-
-def test_an_atexit_callback_after_the_record_runs_once_and_compares_to_its_function(
-    recorded,
-):
-    """A callback registered after the record is registered as a call that runs once, since
-    the end of the process runs the remaining callbacks again; `atexit.unregister` with
-    the function still finds it."""
-    _, register = recorded
-    callback = MagicMock()
-    assert je.atexit.register(callback, 1, key=2) is callback
-    (once,), _ = register.call_args
-    once()
-    once()
-    callback.assert_called_once_with(1, key=2)
-    assert once == callback
-    assert once != MagicMock()
-
-
-@pytest.mark.parametrize('code', [0, 1, 7, -2, KeyboardInterrupt])
-@pytest.mark.parametrize('hooks_fail', [False, True])
-def test_the_end_runs_every_step_once_and_exits_with_the_recorded_code(
-    monkeypatch, code, hooks_fail
-):
-    """The end removes itself, runs the Julia atexit hooks and the remaining atexit
-    callbacks, flushes, and leaves with the code; for KeyboardInterrupt it ends by SIGINT,
-    as Python does, in this thread with SIGINT unblocked, since Julia blocks it in its
-    threads. A failing Julia hook stops no step."""
-    steps = MagicMock()
-    monkeypatch.setattr(je, '_exit_code', code)
-    monkeypatch.setattr(je.atexit, 'unregister', steps.unregister)
-    monkeypatch.setattr(je.atexit, '_run_exitfuncs', steps.run_exitfuncs)
-    hooks = steps.julia_hooks
-    if hooks_fail:
-        hooks.side_effect = RuntimeError('hook')
-    monkeypatch.setattr(je, '_run_julia_atexit_hooks', hooks)
-    monkeypatch.setattr(je.logging, 'shutdown', steps.logging_shutdown)
-    monkeypatch.setattr(je.signal, 'signal', steps.signal)
-    monkeypatch.setattr(je.signal, 'pthread_sigmask', steps.pthread_sigmask)
-    monkeypatch.setattr(je.signal, 'raise_signal', steps.raise_signal)
-    monkeypatch.setattr(je.os, 'kill', steps.kill)  # a signal to pytest would end the session
-    monkeypatch.setattr(je.os, '_exit', steps.exit)
-    with pytest.raises(RuntimeError) if hooks_fail else contextmanager(lambda: (yield))():
-        je._end_process()
-    names = [c[0] for c in steps.mock_calls]
-    head = ['unregister', 'julia_hooks']
-    tail = ['signal', 'pthread_sigmask', 'raise_signal'] if code is KeyboardInterrupt else []
-    assert names == head + ['run_exitfuncs', 'logging_shutdown'] + tail + ['exit']
-    steps.unregister.assert_called_once_with(je._end_process)
-    steps.exit.assert_called_once_with(
-        128 + signal.SIGINT if code is KeyboardInterrupt else code
-    )
-
-
 def _libc(monkeypatch, platform, on_exit=0):
     """Set the platform and a C library whose ``on_exit`` returns ``on_exit``; None gives a
     library without it, an exception a library that fails to load."""
@@ -803,6 +685,7 @@ def _libc(monkeypatch, platform, on_exit=0):
     cdll = cdll or MagicMock(return_value=libc)
     monkeypatch.setattr(je.sys, 'platform', platform)
     monkeypatch.setattr(je.ctypes, 'CDLL', cdll, raising=False)
+    monkeypatch.setattr(je.ctypes, 'cast', lambda f, t: ('cast', f, t), raising=False)
     return libc, cdll
 
 
@@ -810,7 +693,6 @@ def test_glibc_ends_the_process_with_exit_after_the_python_shutdown(monkeypatch)
     """On Linux the exit handler of the C library is ``_exit`` itself, which on_exit calls
     with the exit status of the process."""
     libc, cdll = _libc(monkeypatch, 'linux')
-    monkeypatch.setattr(je.ctypes, 'cast', lambda f, t: ('cast', f, t))
     assert je._exit_after_python_shutdown() is True
     cdll.assert_called_once_with(None)
     libc.on_exit.assert_called_once_with(('cast', libc._exit, je.ctypes.c_void_p), None)
