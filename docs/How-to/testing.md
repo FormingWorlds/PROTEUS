@@ -138,8 +138,8 @@ Shared fixtures live in `tests/conftest.py`:
 - `make_config` in `tests/helpers/_config_builder.py`: a real `Config` from a
   file under `input/` (default `dummy.toml`) with dotted-key overrides, for
   example `make_config({'params.dt.maximum': 1e5})`. It checks the keys and runs
-  the validators as for a config file, so use it instead of a `SimpleNamespace`
-  config
+  the validators as for a config file. Use it for every config or config section
+  a test needs
 - `tmp_path`: pytest built-in for temporary directories
 
 ### Optional dependencies

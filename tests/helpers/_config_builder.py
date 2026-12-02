@@ -1,8 +1,7 @@
 """Real `Config` objects for unit tests, built from a config file under `input/`.
 
-A test that needs a config calls `make_config` with the fields it cares about,
-instead of building a `SimpleNamespace` that holds only those fields. The result
-is a full `Config`: every other field has the value a real run would read, and
+A test that needs a config calls `make_config` with the fields it cares about.
+The result is a full `Config`: every other field has the value a real run would read, and
 an override that the config refuses fails here, not later in the test.
 """
 
