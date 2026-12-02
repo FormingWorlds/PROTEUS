@@ -43,7 +43,8 @@ def _move_into_tar(dir: str, files: list[str]) -> str:
     A file whose last archived copy has the same size, modification time and content
     is not added again: a resume unpacks files with their archived modification time,
     so the unchanged ones go back into the tar only once. The content is compared
-    because the tar keeps whole seconds, so a rewrite within one second can match.
+    because two writes within the time resolution of the file system get the same
+    modification time.
     """
     tar = _tarfile_from_dir(dir)
     with tarfile.open(tar, 'a') as tar_file:
