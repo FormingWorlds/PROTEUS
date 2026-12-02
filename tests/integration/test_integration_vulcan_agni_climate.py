@@ -32,12 +32,11 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
 RUN_NIGHTLY_SMOKE = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 
-# AGNI ends a solve once the flux residual is within solution_atol + solution_rtol |F|, so
-# solving a converged state again moves T only within that band: 0.15 K was measured for
-# this case, on the same struct with and without reloading the snapshot. 1 K keeps margin.
-ATOL_FIXED_POINT_K = 1.0
+# A re-solve moves T by J^-1 of the residual left by the first solve: with the solver tolerances
+# of _make_snapshot that bounds the deep levels to 0.1 K, and the largest shift seen is 0.002 K.
+ATOL_FIXED_POINT_K = 0.1
 
-# Swapping the H2O and CO2 abundances moves this banded climate by about 27 K, far outside
+# Swapping the H2O and CO2 abundances moves this banded climate by about 35 K, far outside
 # the fixed-point tolerance, so a composition that never reached AGNI would fail the test.
 MIN_COMPOSITION_RESPONSE_K = 10.0 * ATOL_FIXED_POINT_K
 
@@ -92,6 +91,8 @@ def _make_snapshot(tmpdir: str):
     cfg.atmos_clim.agni.oceans = False
     cfg.atmos_clim.surf_state = 'fixed'
     cfg.atmos_clim.num_levels = 30
+    cfg.atmos_clim.agni.solution_rtol = 1e-4  # tight, so that the snapshot is a fixed point
+    cfg.atmos_clim.agni.solution_atol = 0.01
     cfg.interior_energetics.module = 'dummy'
     cfg.interior_struct.module = 'dummy'
     cfg.params.out.path = str(Path(tmpdir) / 'output')
