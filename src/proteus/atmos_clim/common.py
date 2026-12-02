@@ -92,6 +92,13 @@ class Atmos_t:
         # `atm_nonphysical_iters` and restored on a resume.
         self.nonphysical_iters: int = 0
 
+        # Last converged column for the escape dispatcher (p [Pa], r [m], T [K], vmr),
+        # base to top; see atmos_clim.escape_profile. Transient.
+        self.escape_profile: dict | None = None
+
+        # Whether escape_profile comes from the most recent solve.
+        self.escape_profile_current: bool = False
+
 
 def ncdf_flag_to_bool(var) -> bool | None:
     """Convert NetCDF flag (y/n) to Python bool (true/false)"""
@@ -231,6 +238,9 @@ def read_ncdf_profile(nc_fpath: str, extra_keys: list = [], combine_edges: bool 
         elif key == 'x_gas':
             gas_l = ds.variables['gases'][:]  # names (bytes matrix)
             gas_x = ds.variables['x_gas'][:]  # vmrs (float matrix)
+            # JANUS write_ncdf stores x_gas in reverse level order against p, tmp, and z.
+            if 'z' in ds.variables.keys():
+                gas_x = gas_x[::-1, :]
 
             # get data for each gas
             for igas, gas in enumerate(gas_l):
@@ -791,7 +801,7 @@ def clip_radius_to_hill(config: Config, hf_row: dict, radius: float) -> float:
         float
             The radius, limited when the clip is enabled and applicable.
     """
-    if not getattr(config.escape, 'hill_clamp', False):
+    if not getattr(config.escape, 'effective_hill_clamp', False):
         return radius
 
     # Zero before the first orbit update; nothing to clip against yet.

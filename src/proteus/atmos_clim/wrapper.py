@@ -23,6 +23,7 @@ from proteus.atmos_clim.common import (
     lid_open_residual,
     require_spfile_path,
 )
+from proteus.atmos_clim.escape_profile import store_escape_profile
 from proteus.atmos_clim.surface_skin import effective_surf_state
 from proteus.star.wrapper import flux_weighted_distance
 from proteus.utils.constants import const_R, gas_list
@@ -598,6 +599,7 @@ def run_atmosphere(
     fluxes_carried = carry_converged_fluxes(
         atmos_o, atm_output, hf_row, hf_all, config, dirs, atm_output.pop('atm_nonphysical', '')
     )
+    store_escape_profile(atmos_o, config, hf_row)
 
     # Store variables common to `hf_row` and `atm_output`
     for key in atm_output.keys():

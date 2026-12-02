@@ -335,16 +335,21 @@ def snapshot_path_for_time(data_dir: str, time: float, suffix: str) -> str:
         Path to the existing snapshot. When no form exists, the ``p``
         sub-year path is returned so the caller reports a consistent name.
     """
-    subyear = os.path.join(data_dir, format_subyear_time(time) + suffix)
-    if os.path.exists(subyear):
-        return subyear
-    dotform = os.path.join(data_dir, '%.3f%s' % (time, suffix))
-    if os.path.exists(dotform):
-        return dotform
-    wholeyear = os.path.join(data_dir, '%.0f%s' % (time, suffix))
-    if os.path.exists(wholeyear):
-        return wholeyear
-    return subyear
+    names = snapshot_names_for_time(time, suffix)
+    for name in names:
+        path = os.path.join(data_dir, name)
+        if os.path.exists(path):
+            return path
+    return os.path.join(data_dir, names[0])
+
+
+def snapshot_names_for_time(time: float, suffix: str) -> list[str]:
+    """Return the snapshot filenames a time can take, in the order :func:`snapshot_path_for_time` probes them: the ``p`` sub-year form, the dot-decimal sub-year form, and the whole-year form."""
+    return [
+        format_subyear_time(time) + suffix,
+        '%.3f%s' % (time, suffix),
+        '%.0f%s' % (time, suffix),
+    ]
 
 
 def list_snapshot_times(directory: str, suffix: str, prefix: str = '') -> list[float]:
