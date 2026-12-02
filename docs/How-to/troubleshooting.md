@@ -415,6 +415,8 @@ On SLURM, start a single run in which Julia handles the signals with `exec`, not
 
 #### A process that does not end after its run {#julia-exit}
 
+If a run has finished but its process does not end, find the `Julia exit` line in the log and compare it with the table below.
+
 At a normal exit with 1 Julia thread, Julia runs its exit hooks (functions registered with `atexit` in Julia, such as the one that records the status). It then runs the finalizers of the Julia objects that still exist (the functions that free an object, for example close its file). With more than 1 thread, this full exit routine can leave the process waiting forever after the run has ended.
 
 PROTEUS therefore lets Julia run only its exit hooks. The finalizers do not run, so data that is not written yet is lost from:
@@ -435,22 +437,32 @@ The `Julia exit` line of the log names the way Julia ends and counts the default
 
 #### Output at the end of a run on Linux {#julia-exit-output}
 
-With more than 1 Julia thread on Linux, PROTEUS ends the process with `_exit`, the C function that ends a process at once. This happens after Python has shut down, with the exit code that Python sets.
+Read this section when a C or Fortran library, such as SOCRATES, writes less output than you expect at the end of a run on Linux with more than 1 Julia thread.
 
-A C or Fortran library, such as SOCRATES, can hold output in memory before it writes the output to its file; writing it out is a flush. Just before `_exit`, the process flushes the output that the C library and the gfortran runtime hold. This also happens when Fortran code ends the process with `STOP`, for the gfortran runtime that is loaded at the end of the import of PROTEUS. A library that loads a gfortran runtime of its own later loses its Fortran output at a `STOP`.
+PROTEUS ends such a process with `_exit`, the C function that ends a process at once. This happens after Python has shut down, with the exit code that Python sets.
 
-`_exit` skips these parts of a normal exit:
+**What is kept.** A C or Fortran library can hold output in a memory buffer before it writes the output to its file; writing it out is a flush. Just before `_exit`, the process flushes the buffers of the C library and of each gfortran runtime that is loaded. When Fortran code ends the process with `STOP` (the Fortran statement that ends a program), the flush covers the gfortran runtimes that are loaded when the import of PROTEUS ends.
 
-- The C exit handlers (functions that a program registers to run at exit) that were registered before the end of the import of PROTEUS do not run. Those registered later, for example by a library that the run loads, still run, before the flush.
-- The destructors of the shared libraries do not run.
+**What is lost.** `_exit` skips these parts of a normal exit:
+
+- The C exit handlers (functions that a program registers to run at exit) that were registered before the end of the import of PROTEUS do not run. Those registered later, for example by a library that the run loads, still run.
+- The destructors of the shared libraries (their clean-up functions) do not run.
 - Output that a library holds in a buffer of its own is lost, for example that of a C++ file stream (`std::ofstream`) that is still open.
-- The buffered output of Fortran code built with a compiler other than gfortran is lost.
+- The buffered output of Fortran code is lost when its runtime is not a loaded gfortran library: code built with another compiler, or linked to a static gfortran runtime.
 
-A process that ends with an uncaught `KeyboardInterrupt` ends by SIGINT after the Python shutdown. No flush runs then, so the buffered C and Fortran output is lost, as in a Python process without PROTEUS.
+**Ctrl-C.** A process that ends with an uncaught `KeyboardInterrupt` ends by the signal SIGINT after the Python shutdown. No flush runs then, so the buffered C and Fortran output is lost, as in a Python process without PROTEUS.
 
 #### A crash at exit after a Julia task {#julia-task-at-exit}
 
-A Julia task that still runs when the process exits, for example one that your script starts with `Threads.@spawn` and does not wait for, can crash the C library exit. The crash comes after the run has written its output and its final status. On Linux, `_exit` skips the part of the C library exit where this crash happens; the C exit handlers registered after the import of PROTEUS still run. On macOS, the C library exit is not changed, so the crash can happen. The same holds on Linux when the `Julia exit` line is `Base._atexit (Julia threads: N)` with no `_exit` part. The exit code then shows a crash, not the code that the run set. The status file still shows how the run ended. To avoid a false failure:
+A Julia task that still runs when the process exits can crash the C library exit. An example is a task that your script starts with `Threads.@spawn` and does not wait for. The crash comes after the run has written its output and its final status. The exit code then shows a crash, not the code that the run set. The status file still shows how the run ended.
+
+Whether the crash can happen:
+
+- On Linux, when the `Julia exit` line has an `_exit` part: no. `_exit` skips the part of the C library exit where the crash happens. The C exit handlers registered after the import of PROTEUS still run.
+- On macOS: yes. The C library exit is not changed.
+- On Linux, when the `Julia exit` line is `Base._atexit (Julia threads: N)` with no `_exit` part: yes, for the same reason.
+
+To avoid a false failure:
 
 - Wait for each of your Julia tasks before your script ends, with `wait(task)` or `fetch(task)`.
 - Or run with 1 Julia thread.
