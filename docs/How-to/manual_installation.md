@@ -9,7 +9,8 @@ same ground as the installer script.
       tested; the Linux Miniconda commands below download the x86_64 installer. Intel
       macOS, and an x86_64 Python under Rosetta on Apple Silicon, are not supported:
       jaxlib, a required dependency, has no x86_64 macOS build of the 0.10 releases PROTEUS
-      requires.
+      requires. Under Rosetta, `uname -m` prints `x86_64`, so install
+      `Miniforge3-Darwin-arm64.sh`.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git with SSH key configured ([GitHub SSH setup](https://docs.github.com/en/authentication/connecting-to-github-with-ssh))

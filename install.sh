@@ -1109,7 +1109,7 @@ info "Python: $python_version ($(which python3))"
 
 # jaxlib, which PROTEUS requires, has no Intel macOS build of the 0.10 releases.
 if [ "$OS" = "macos" ] && [ "$(python3 -c 'import platform; print(platform.machine())')" = "x86_64" ]; then
-    die "PROTEUS needs an arm64 Python on macOS; $(which python3) is x86_64. Intel Macs are not supported. On Apple Silicon, install a native arm64 miniforge and run install.sh again from it."
+    die "PROTEUS needs an arm64 Python on macOS; $(which python3) is x86_64. Intel Macs are not supported. On Apple Silicon, install Miniforge3-Darwin-arm64.sh (not the uname -m form, which gives x86_64 under Rosetta) into a new folder and run install.sh again from it."
 fi
 
 # Check system dependencies
