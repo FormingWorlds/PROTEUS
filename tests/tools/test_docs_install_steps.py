@@ -565,21 +565,51 @@ def test_generated_script_prints_deviation_line_for_substituted_command(tmp_path
     assert '::group::[page line 2] echo on-the-page' in done.stdout
 
 
-def test_committed_substitutions_match_the_install_page(capsys):
-    """Every committed substitution matches a command on the Ubuntu tab of the page."""
+@pytest.mark.parametrize(
+    ('tab', 'table', 'clone'),
+    [
+        ('Debian / Ubuntu', 'linux', 'git clone "$GITHUB_WORKSPACE" PROTEUS'),
+        (
+            'conda-forge (no root rights)',
+            'conda',
+            'git clone "https://github.com/$GITHUB_REPOSITORY.git"',
+        ),
+    ],
+)
+def test_committed_substitutions_match_the_install_page(capsys, tab, table, clone):
+    """Every committed substitution matches a command on its tab of the page."""
     out = _run(
         capsys,
         str(_REPO_ROOT / 'docs' / 'How-to' / 'installation.md'),
         '--tab',
-        'Debian / Ubuntu',
+        tab,
         '--substitutions',
-        str(_REPO_ROOT / '.github' / 'docs-install-linux-substitutions.toml'),
+        str(_REPO_ROOT / '.github' / f'docs-install-{table}-substitutions.toml'),
         '--format',
         'table',
     )
     assert out.returncode == 0, out.stderr
-    assert '`git clone "$GITHUB_WORKSPACE" PROTEUS`' in out.stdout
+    assert f'`{clone}' in out.stdout
     assert '`bash install.sh` | as written' in out.stdout
+
+
+def test_conda_route_activates_afresh_after_the_installer():
+    """The conda tab loads the installer's variables: no reactivation of the active env."""
+    page = (_REPO_ROOT / 'docs' / 'How-to' / 'installation.md').read_text(encoding='utf-8')
+    plan, _ = steps.select_steps(steps.parse_page(page), 'conda-forge (no root rights)')
+    cmds = [s.command for s in plan]
+    create = next(c for c in cmds if c.startswith('conda create -n proteus'))
+    assert (
+        'netcdf-fortran' in create and cmds[cmds.index(create) + 1] == 'conda activate proteus'
+    )
+    after = cmds[cmds.index('bash install.sh') + 1 :]
+    assert after and all(
+        'conda deactivate && conda activate proteus' in c for c in after if 'activate' in c
+    )
+    manual = (_REPO_ROOT / 'docs' / 'How-to' / 'manual_installation.md').read_text(
+        encoding='utf-8'
+    )
+    assert create in manual
 
 
 def test_install_page_tabs_and_verification_commands_parse_into_plans():
