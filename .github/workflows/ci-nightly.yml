@@ -728,22 +728,25 @@ jobs:
     timeout-minutes: 10
     outputs:
       data-hash: ${{ steps.data.outputs.hash }}
+    env:
+      PAGE: docs/How-to/installation.md
+      TAB: conda-forge (no root rights)
+      SUBSTITUTIONS: .github/docs-install-conda-substitutions.toml
     steps:
       - uses: actions/checkout@v6
       - name: Hash the data manifests for the cache key of the install job
         id: data
-        run: echo "hash=${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}" >> "$GITHUB_OUTPUT"
+        run: |
+          hash='${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}'
+          test -n "$hash"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
       - name: Write the commands of the page
         run: |
           mkdir -p plan
-          python3 tools/docs_install_steps.py docs/How-to/installation.md \
-            --tab "conda-forge (no root rights)" \
-            --substitutions .github/docs-install-conda-substitutions.toml \
+          python3 tools/docs_install_steps.py "$PAGE" --tab "$TAB" --substitutions "$SUBSTITUTIONS" \
             --format script --timing /tmp/conda-route/install_timing.tsv > plan/install_steps.sh
           bash -n plan/install_steps.sh
-          python3 tools/docs_install_steps.py docs/How-to/installation.md \
-            --tab "conda-forge (no root rights)" \
-            --substitutions .github/docs-install-conda-substitutions.toml \
+          python3 tools/docs_install_steps.py "$PAGE" --tab "$TAB" --substitutions "$SUBSTITUTIONS" \
             --format table >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v6
         with:
@@ -790,20 +793,14 @@ jobs:
             docs-install-data-v1-
 
       - name: Run the commands of the page
+        env:
+          RESTORED_KEY: ${{ steps.data-cache.outputs.cache-matched-key || 'none' }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/fwl-data-cache"
           ln -sfn "$GITHUB_WORKSPACE/fwl-data-cache" "$HOME/FWL_DATA"
+          echo "Outside the page: CONDA_ALWAYS_YES=true; ~/FWL_DATA links to a cached folder (restored key: $RESTORED_KEY), saved after a complete run." >> "$GITHUB_STEP_SUMMARY"
           cd "$HOME"
           bash /tmp/conda-route/install_steps.sh 2>&1 | tee /tmp/conda-route/install_full.log
-
-      - name: Save the data folder of the installer
-        # Only after a complete run and without an exact key hit: a partial folder is never saved.
-        if: success() && steps.data-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@v5
-        with:
-          path: fwl-data-cache
-          key: ${{ steps.data-cache.outputs.cache-primary-key }}
 
       - name: Run minimal.toml to the default 1000 yr minimum time with AGNI and SOCRATES in a new shell
         # Only the conda init of the page and conda activate: no variable of the install shell.
@@ -818,8 +815,19 @@ jobs:
             python tools/check_further_modules.py --root "$HOME/PROTEUS"
             { cat input/minimal.toml; printf "\n[params.out]\n    path = \"conda_route_check\"\n[params.stop.iters]\n    minimum = 1\n    maximum = 2\n"; } > /tmp/conda-route/install_check.toml
             proteus start --offline -c /tmp/conda-route/install_check.toml
-            test "$(head -n 1 output/conda_route_check/status)" = 12
+            status="$(head -n 2 output/conda_route_check/status | tr "\n" " ")"
+            echo "Run status: $status"
+            test "${status%% *}" = 12
           ' 2>&1 | tee /tmp/conda-route/install_check.log
+
+      - name: Save the data folder of the installer
+        # Only after a complete run and without an exact key hit: a partial folder is never saved.
+        if: success() && steps.data-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: fwl-data-cache
+          key: ${{ steps.data-cache.outputs.cache-primary-key }}
 
       - name: Keep the logs
         if: always()
