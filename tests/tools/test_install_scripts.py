@@ -1259,6 +1259,10 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
         assert list(reqs[name].specifier.filter(versions)) == ['0.10.2', '0.10.3', '0.10.9'], (
             reqs[name]
         )
+    # lineax 0.1.1 leaves an atmodeller cross-check case unconverged on macOS; 0.1.0 is tested
+    assert 'lineax' in reqs and reqs['lineax'].marker is None, reqs.get('lineax')
+    lineax = ['0.0.8', '0.1.0', '0.1.1', '0.2.0']
+    assert list(reqs['lineax'].specifier.filter(lineax)) == ['0.1.0'], reqs['lineax']
     assert 'equinox==0.13.8' in deps, (
         'equinox must be a mandatory dependency for the default Aragog jax solver; '
         'it was previously pulled only transitively via atmodeller'
