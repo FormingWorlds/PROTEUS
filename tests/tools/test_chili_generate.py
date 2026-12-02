@@ -22,6 +22,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import re
+import tomllib
 from pathlib import Path
 
 import attrs
@@ -181,6 +182,25 @@ def test_every_chili_config_takes_the_buoyancy_against_the_solid():
         assert '\n        separation_buoyancy = "solid"\n' in text, name
     gen.CASE_DELTAS['tr1e']['set']['interior_energetics.aragog.separation_buoyancy'] = 'mixture'
     with pytest.raises(ValueError, match=r'tr1e: .*separation_buoyancy'):
+        gen.generate_case('tr1e')
+
+
+@pytest.mark.parametrize('dotted', list(_load_generator().RUN_SETTINGS))
+def test_every_chili_config_writes_each_run_setting(dotted):
+    """The 5 cases and the 9 grid configs write each RUN_SETTINGS value in the file itself, so a
+    PROTEUS default with the same value cannot hide a missing pin, and no case can set its own."""
+    gen = _load_generator()
+    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    assert len(files) == 14
+    for path in files:
+        node = tomllib.loads(path.read_text())
+        for key in dotted.split('.'):
+            assert key in node, f'{path.name}: {dotted}'
+            node = node[key]
+        assert node == gen.RUN_SETTINGS[dotted], f'{path.name}: {dotted}'
+    gen.CASE_DELTAS['tr1e']['set'][dotted] = 'clash'
+    with pytest.raises(ValueError, match=rf'tr1e: .*{dotted.split(".")[-1]}'):
         gen.generate_case('tr1e')
 
 
