@@ -437,7 +437,7 @@ def _exit_swap(monkeypatch, threads, found, juliacall='loaded', ends=True):
     search = MagicMock(return_value=found)
     monkeypatch.setattr(je, '_juliacall_exit_functions', search)
     monkeypatch.setattr(je, '_exit_after_python_shutdown', MagicMock(return_value=ends))
-    monkeypatch.setattr(je, '_flush_c_and_fortran_output_at_exit', MagicMock())
+    monkeypatch.setattr(je, '_register_native_flush_handlers', MagicMock())
     with (
         patch.object(je.atexit, 'unregister') as unregister,
         patch.object(je.atexit, 'register') as register,
@@ -460,13 +460,8 @@ def test_more_than_one_julia_thread_replaces_the_exit_function_of_juliacall(
     done, _, unregister, register = _exit_swap(monkeypatch, threads, [old], ends=ends)
     assert done is True
     unregister.assert_called_once_with(old)
-    flush = je._flush_c_and_fortran_output_at_exit
-    hooks = (
-        [call(flush), call(je._run_julia_atexit_hooks)]
-        if ends
-        else [call(je._run_julia_atexit_hooks)]
-    )
-    assert register.call_args_list == hooks
+    flush = je._register_native_flush_handlers
+    assert register.call_args_list == [call(flush)] * ends + [call(je._run_julia_atexit_hooks)]
     assert flush.call_count == int(ends)
     je._exit_after_python_shutdown.assert_called_once_with()
     after = ', _exit after the Python shutdown' if ends else ''
@@ -718,9 +713,6 @@ def test_the_julia_exit_flushes_stdout_and_stderr_each_on_its_own(monkeypatch):
     assert 'for io in (stdout, stderr) try flush(io) catch end end' in code
 
 
-_GFORTRAN_FLAGS = je.os.RTLD_NOLOAD | je.os.RTLD_NODELETE
-
-
 def _native_libs(monkeypatch, broken=()):
     """The C library and libgfortran copies; a path in ``broken`` is not loaded (OSError)
     and a path ending in ``nosym.so`` has no flush symbol. ``__cxa_atexit`` records the
@@ -733,7 +725,7 @@ def _native_libs(monkeypatch, broken=()):
         if path is None:
             spec = ['fflush', '__cxa_atexit']
         else:
-            assert mode == _GFORTRAN_FLAGS
+            assert mode == je.os.RTLD_NOLOAD | je.os.RTLD_NODELETE
             spec = [] if path.endswith('nosym.so') else ['_gfortran_flush_i4']
         lib = libs.setdefault(path, MagicMock(spec=spec))
         if path is None:
@@ -773,7 +765,7 @@ def test_the_native_flush_registers_fortran_handlers_after_the_c_flush(monkeypat
         (4, b'/opt/libgfortran-build/libx.so'),
         (0, None),
     )
-    je._flush_c_and_fortran_output_at_exit(maps)
+    je._register_native_flush_handlers(maps)
     assert handlers == [
         (libs[None].fflush, None, None),
         (libs['/usr/lib/libgfortran.so.5']._gfortran_flush_i4, None, None),
@@ -788,10 +780,9 @@ def test_the_native_flush_registers_fortran_handlers_after_the_c_flush(monkeypat
 def test_a_later_libgfortran_is_registered_once_on_the_next_call(monkeypatch, tmp_path):
     """A second call registers only a libgfortran loaded since the first one."""
     libs, handlers = _native_libs(monkeypatch)
-    je._flush_c_and_fortran_output_at_exit(_maps(tmp_path, (1, b'/a/libgfortran.so.5')))
+    je._register_native_flush_handlers(_maps(tmp_path, (1, b'/a/libgfortran.so.5')))
     later = _maps(tmp_path, (1, b'/a/libgfortran.so.5'), (2, b'/b/libgfortran.so.5'))
-    je._flush_c_and_fortran_output_at_exit(later)
-    assert handlers[3:] == []
+    je._register_native_flush_handlers(later)
     assert handlers == [
         (libs[None].fflush, None, None),
         (libs['/a/libgfortran.so.5']._gfortran_flush_i4, None, None),
@@ -810,12 +801,12 @@ def test_the_native_flush_skips_what_it_cannot_load_or_read(monkeypatch, tmp_pat
         (2, b'/b/libgfortran-nosym.so'),
         (3, b'/c/j\xf6rg/libgfortran.so'),
     )
-    je._flush_c_and_fortran_output_at_exit(maps)
+    je._register_native_flush_handlers(maps)
     path = je.os.fsdecode(b'/c/j\xf6rg/libgfortran.so')
     assert handlers == [
         (libs[None].fflush, None, None),
         (libs[path]._gfortran_flush_i4, None, None),
     ]
     libs, handlers = _native_libs(monkeypatch)
-    je._flush_c_and_fortran_output_at_exit(str(tmp_path / 'absent'))
+    je._register_native_flush_handlers(str(tmp_path / 'absent'))
     assert handlers == [(libs[None].fflush, None, None)]
