@@ -82,7 +82,7 @@ Monitor progress with `tail -f output/tutorial_earth/proteus_00.log`
 
 !!! warning "Runtime"
     This run takes several hours depending on hardware (about 6.3 h of
-    wall time for the reference run below). The
+    wall time for the reference run below, including the initialization). The
     initialization, with the first Zalmoxis structure solve, costs ~13 min.
     After that the run time follows the solidification time: from
     ~6 $\times$ 10$^4$ yr on the mushy mantle is advanced mostly at the largest
@@ -103,7 +103,8 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
   between atmosphere and melt at the fO$_2$ = IW+2 buffer.
 - **Atmosphere**: AGNI solves the radiative-convective equilibrium with
   Proudspire 64-band correlated-k opacities, a conductive skin layer at the
-  surface, and real-gas corrections.
+  surface, and real-gas corrections. The config sets the AGNI solution
+  tolerance `solution_rtol = 0.03`.
 - **Escape**: ZEPHYRUS computes energy-limited mass loss at 30% efficiency,
   distributing the bulk escape rate across elements proportionally.
 
@@ -115,27 +116,25 @@ After the run completes, generate plots:
 proteus plot -c input/tutorials/tutorial_earth.toml all
 ```
 
-The reference run shown here sets `solution_rtol = 0.03` in `[atmos_clim.agni]`.
-
 <figure markdown="span">
   ![Earth tutorial output](../assets/tutorials/earth_global_log.avif#only-light){ width="100%" }
   ![Earth tutorial output](../assets/tutorials/earth_global_log_dark.avif#only-dark){ width="100%" }
   <figcaption><b>Multi-panel overview of the PROTEUS Earth analogue tutorial run.</b>
-  (a) Upward heat flux components: radiogenic heating (magenta, ~0.2 W m<sup>-2</sup>), net interior flux (dashed orange), net atmospheric flux (solid, grey/white), outgoing longwave radiation (OLR, red), and absorbed stellar flux (ASF, dashed blue, ~226 to ~227 W m<sup>-2</sup>). Tidal heating (dark yellow) is zero in this run. The net fluxes decline from ~2 &times; 10<sup>5</sup> W m<sup>-2</sup> at 10<sup>3</sup> yr, where the time axis starts, to ~260 W m<sup>-2</sup> over ~2.4 Myr.
+  (a) Upward heat flux components: radiogenic heating (magenta, ~0.2 W m<sup>-2</sup>), net interior flux (dashed orange), net atmospheric flux (solid, grey/white), outgoing longwave radiation (OLR, red), and absorbed stellar flux (ASF, dashed blue, ~226 to ~227 W m<sup>-2</sup>). Tidal heating (dark yellow) is zero in this run. The net fluxes decline from ~2 &times; 10<sup>5</sup> W m<sup>-2</sup> at 10<sup>3</sup> yr, where the time axis starts, to ~265 W m<sup>-2</sup> over ~2.4 Myr.
   (b) Surface partial pressures: at the start of the time axis the total surface pressure (dashed) is ~140 bar and O<sub>2</sub> (yellow-green, ~55 bar) is the largest species; O<sub>2</sub> collapses within the first ~2 &times; 10<sup>4</sup> yr as the surface cools. CO<sub>2</sub> (orange) holds ~38-63 bar; H<sub>2</sub>O (blue) rises from ~4 bar to ~290 bar as it exsolves during solidification. CO (gold) falls from ~39 bar to ~15 bar and H<sub>2</sub> (green) rises from ~0.4 bar to ~31 bar.
   (c) Surface temperature (solid) declining from ~3000 K to ~1740 K at termination; the magma temperature (dashed orange) starts near 4100 K on this axis.
-  (d) Surface gas mole fractions: O<sub>2</sub> (yellow-green) is the largest species at the start of the axis (~39%) and collapses; CO<sub>2</sub> (orange) then dominates, peaking near 61%, with CO (gold) at up to ~39%; H<sub>2</sub>O (blue) rises to dominate late, crossing CO<sub>2</sub> around 9 &times; 10<sup>5</sup> yr and reaching ~77%.
-  (e) Mantle evolution: the dashed purple line marks the core mass fraction (0.325); the rheological front (orange) starts at the core-mantle boundary in radius (~0.48 of the planet radius, above the mass-fraction reference) and propagates outward as the mantle solidifies; the global melt fraction (dotted) decreases from 1.0 to 0.05.
+  (d) Surface gas mole fractions: O<sub>2</sub> (yellow-green) is the largest species at the start of the axis (~39%) and collapses. CO (gold) peaks near 39% at ~8 &times; 10<sup>3</sup> yr. CO<sub>2</sub> (orange) is the largest species from ~2 &times; 10<sup>3</sup> yr and peaks near 61% at ~7 &times; 10<sup>4</sup> yr. H<sub>2</sub>O (blue) overtakes CO<sub>2</sub> around 9 &times; 10<sup>5</sup> yr and reaches ~77%.
+  (e) Mantle evolution: the dashed purple line marks the core mass fraction (0.325); the rheological front (orange) stays at the core-mantle boundary in radius (~0.48 of the planet radius, above the mass-fraction reference) until ~3 &times; 10<sup>5</sup> yr, when the global melt fraction is ~0.5, and then moves outward to ~0.97 of the planet radius by 10<sup>6</sup> yr; the global melt fraction (dotted) decreases from 1.0 to 0.05.
   (f) Volatile partitioning into the interior: H<sub>2</sub>O (blue) starts almost fully dissolved in the melt (~99.6%) and falls to ~45% at the &Phi; = 5% termination, the residual melt still retaining much of the water. CO<sub>2</sub> (orange) is far less soluble, starting at ~15% interior and dropping to ~0.5%.</figcaption>
 </figure>
 
 ### Thermal evolution (a, c)
 
-The planet starts fully molten, with a surface temperature
+The planet starts fully molten. At t = 0, before the time axis of the figure starts at 10$^3$ yr, it has a surface temperature
 T$_\mathrm{s}$ $\approx$ 3100 K and a magma temperature near 4300 K.
 The magma ocean radiates through a thick atmosphere, with the net
-interior and atmospheric fluxes reaching ~3 $\times$ 10$^5$ W m$^{-2}$ initially
-(a). Radiogenic heating (magenta) provides a constant ~0.2 W m$^{-2}$
+interior and atmospheric fluxes reaching ~3 $\times$ 10$^5$ W m$^{-2}$ in the first
+years (a). Radiogenic heating (magenta) provides a constant ~0.2 W m$^{-2}$
 baseline, negligible compared to the interior cooling flux. The absorbed
 stellar flux (ASF, dashed blue) is ~226 W m$^{-2}$ at 1 AU
 (instellation F$_\mathrm{ins}$ $\approx$ 1005 W m$^{-2}$ at 50 Myr,
@@ -144,8 +143,8 @@ reduced by the geometry factor, Bond albedo, and zenith angle).
 The surface temperature (c, solid) decreases from ~3100 K to
 ~1740 K at termination over ~2.4 Myr; the magma temperature (dashed
 orange) tracks above it, starting near 4300 K. The decline slows after
-~10$^5$ yr, when the melt fraction has dropped to ~0.67 and latent
-heat release buffers the cooling. At termination the net interior and
+~10$^5$ yr, when the melt fraction has dropped to ~0.67, which is
+consistent with latent heat release that buffers the cooling. At termination the net interior and
 atmospheric fluxes have fallen to ~265 W m$^{-2}$ (OLR ~490 W m$^{-2}$,
 absorbed stellar flux ~227 W m$^{-2}$).
 
@@ -154,8 +153,8 @@ absorbed stellar flux ~227 W m$^{-2}$).
 The atmosphere passes through three compositional stages as the mantle
 solidifies:
 
-1. **Superheated initial state** (t $\lesssim$ 2 $\times$ 10$^3$ yr): at the fully
-   molten, superheated initial condition the atmosphere holds
+1. **Superheated initial state** (t $\lesssim$ 2 $\times$ 10$^3$ yr, until CO$_2$ overtakes O$_2$ in
+   mole fraction): at the fully molten, superheated initial condition (t = 0) the atmosphere holds
    ~180 bar and O$_2$ is its largest species (~52 mol%,
    ~95 bar), next to CO$_2$ (~43 bar) and CO (~39 bar).
    This O$_2$ collapses as the surface cools below ~2900 K, falling below
@@ -163,9 +162,9 @@ solidifies:
    partial pressure by ~10$^5$ yr.
 
 2. **CO$_2$-dominated phase** (~2 $\times$ 10$^3$ to ~9 $\times$ 10$^5$ yr): as O$_2$
-   collapses, CO$_2$ becomes the dominant species. Its mole fraction peaks
-   near 61% around 7 $\times$ 10$^4$ yr, where the partial pressure is
-   ~61 bar and CO holds another ~31%; the partial
+   collapses, CO$_2$ becomes the dominant species. The CO$_2$ mole fraction peaks
+   near 61% around 7 $\times$ 10$^4$ yr, where the CO$_2$ partial pressure is
+   ~61 bar and CO is ~31 mol%. The CO$_2$ partial
    pressure then rises to a broad maximum of ~63 bar
    near 2 $\times$ 10$^5$ yr (b, d). H$_2$O begins at only ~4 bar, with
    nearly all water dissolved in the silicate melt (~99.6% interior at the
@@ -194,9 +193,10 @@ center pressure = 339 GPa.
 
 In (e), the dashed purple line is drawn at the core mass fraction
 (0.325). The rheological front (orange), defined as the radius where
-$\Phi$ = 0.4, starts at the core-mantle boundary in radius (~0.48 of the
-planet radius, above the mass-fraction reference) and propagates outward
-as the mantle crystallizes from the base up. The global melt fraction (dotted)
+$\Phi$ = 0.4, stays at the core-mantle boundary in radius (~0.48 of the
+planet radius, above the mass-fraction reference) until ~3 $\times$ 10$^5$ yr,
+when the global melt fraction is ~0.5. It then moves outward, to ~0.87 of
+the planet radius at 4 $\times$ 10$^5$ yr and ~0.97 at 10$^6$ yr. The global melt fraction (dotted)
 decreases from 1.0 to 0.05, at which point the run terminates.
 
 In (f), H$_2$O (blue) starts with nearly all of its mass dissolved in the
