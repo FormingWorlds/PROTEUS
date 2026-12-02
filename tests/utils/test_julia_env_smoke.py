@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -46,6 +47,7 @@ cli.start.main(['-c', sys.argv[2]])
 
 _HOOK_RUN = """
 import sys
+import time
 from proteus.utils.helper import UpdateStatusfile
 from proteus.utils.julia_env import register_status_hook
 
@@ -233,6 +235,7 @@ def test_the_installed_juliacall_registers_one_exit_function_the_search_finds():
 
 _STOP_WORKER = """
 import sys
+import time
 import proteus.proteus
 from proteus.inference import runner
 from proteus.utils import julia_env
@@ -308,6 +311,45 @@ def test_the_run_of_the_julia_atexit_hooks_runs_them_and_flushes(tmp_path):
     assert (tmp_path / 'hook').read_text() == 'ran'
     assert res.stdout.index('julia-out') < res.stdout.index('hook True')
     assert 'julia-err' in res.stderr
+
+
+_CLOSED_PIPE_RUN = """
+import os, sys, time
+import proteus
+from juliacall import Main
+
+Main.seval('print(stdout, "julia-out"); print(stderr, "julia-err-tail")')
+print('ready', file=sys.stderr, flush=True)
+while not os.path.exists(sys.argv[1]):
+    time.sleep(0.05)
+"""
+
+
+def test_a_closed_stdout_at_exit_still_flushes_julia_stderr(tmp_path):
+    """With 2 Julia threads, a stdout pipe that its reader closed before the exit makes the
+    flush of Julia's stdout fail at exit; the flush of Julia's stderr still runs and the
+    exit of PROTEUS prints no traceback."""
+    err, go = tmp_path / 'stderr.txt', tmp_path / 'go'
+    with err.open('w') as stderr:
+        proc = subprocess.Popen(
+            [sys.executable, '-c', _CLOSED_PIPE_RUN, str(go)],
+            env=_env('PYTHON_JULIACALL_THREADS'),
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+        )
+        try:
+            for _ in range(1000):
+                if 'ready' in err.read_text() or proc.poll() is not None:
+                    break
+                time.sleep(0.1)
+            proc.stdout.close()
+            go.touch()
+            proc.wait(timeout=100)
+        finally:
+            proc.kill()
+    text = err.read_text()
+    assert 'julia-err-tail' in text
+    assert '_run_julia_atexit_hooks' not in text, text[-2000:]
 
 
 _END_RUN = """
