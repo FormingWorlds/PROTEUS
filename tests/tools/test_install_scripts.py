@@ -2708,9 +2708,10 @@ def test_install_sh_goes_on_when_cvode_works(tmp_path, marker):
 @pytest.mark.parametrize(
     ('os_name', 'machine', 'stops'),
     [('macos', 'x86_64', True), ('macos', 'arm64', False), ('debian', 'x86_64', False)],
+    ids=['intel-macos', 'apple-silicon', 'linux-x86_64'],
 )
 def test_install_sh_stops_early_on_an_intel_macos_python(tmp_path, os_name, machine, stops):
-    """An x86_64 Python on macOS stops before any build: jaxlib has no Intel macOS build of 0.10.x."""
+    """An x86_64 Python on macOS stops before the Julia step: jaxlib has no x86_64 macOS 0.10.x."""
     marker = 'jaxlib, which PROTEUS requires, has no Intel macOS build'
     lines = (Path(__file__).resolve().parents[2] / 'install.sh').read_text().splitlines()
     keys = ('info "Python: $python_version', marker, 'phase 2 "Julia"')
@@ -2718,19 +2719,24 @@ def test_install_sh_stops_early_on_an_intel_macos_python(tmp_path, os_name, mach
     assert [len(a) for a in at] == [1, 1, 1] and at[0] < at[1] < at[2], at
     block = _install_sh_block(marker)
     probe = re.search(r'"\$\((python3 -c .+?)\)"', block).group(1)
-    real = subprocess.run(['bash', '-c', probe], capture_output=True, text=True)
+    path = f'{Path(sys.executable).parent}{os.pathsep}{os.environ["PATH"]}'
+    real = subprocess.run(
+        ['bash', '-c', probe], capture_output=True, text=True, env={**os.environ, 'PATH': path}
+    )
     assert real.stdout.strip() == platform.machine(), (probe, real)
     _write_stub(tmp_path, 'python3', f'#!/usr/bin/env bash\necho {machine}\n')
-    snippet = (
-        f'OS={os_name}\ndie() {{ echo "DIE: $1" >&2; exit 1; }}\n' + block + 'echo REACHED\n'
-    )
+    snippet = f'OS={os_name}\ndie() {{ echo "DIE: $1" >&2; exit 1; }}\n{block}echo REACHED\n'
     env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
     res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
 
     expected = (1, False) if stops else (0, True)
     assert (res.returncode, 'REACHED' in res.stdout) == expected, res
-    named = f'{tmp_path}/python3 is x86_64'
-    assert ('DIE:' in res.stderr and named in res.stderr) == stops, res
+    named = [
+        'DIE: PROTEUS needs an arm64 Python',
+        f'{tmp_path}/python3 is x86_64',
+        'Miniforge3-Darwin-arm64.sh',
+    ]
+    assert [n in res.stderr for n in named] == [stops] * 3, res
 
 
 @pytest.mark.unit
