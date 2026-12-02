@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from proteus.config._atmos_clim import (
     surf_state_to_int,
@@ -15,6 +17,7 @@ from proteus.config._atmos_clim import (
     valid_rayleigh,
     valid_surface_skin,
 )
+from proteus.utils.data import SPECTRAL_FILE_FOLDERS
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -530,6 +533,64 @@ def test_the_default_spectral_file_is_proudspire_64_and_is_served():
     for clim in (AtmosClim(), cfg.atmos_clim):
         assert (clim.spectral_group, clim.spectral_bands) == ('Proudspire', '64')
     assert 'Proudspire/64' in SPECTRAL_FILE_FOLDERS
+
+
+_SERVED = [f.split('/') for f in SPECTRAL_FILE_FOLDERS]
+
+
+@pytest.mark.unit
+@settings(derandomize=True, max_examples=40, deadline=None)
+@given(
+    group=st.sampled_from(sorted({g for g, _ in _SERVED}) + ['MyGroup']),
+    bands=st.one_of(
+        st.sampled_from(sorted({b for _, b in _SERVED})),
+        st.text(max_size=4),
+        st.integers(-1, 4096),
+        st.booleans(),
+        st.floats(allow_nan=True, allow_infinity=True),
+    ),
+)
+@example(group='Proudspire', bands='64')
+@example(group='Proudspire', bands='')
+@example(group='Proudspire', bands=True)
+@example(group='Honeyside', bands=float('nan'))
+def test_any_spectral_file_setting_is_kept_or_stops_with_its_fix(group, bands):
+    """Over any TOML value of spectral_bands, an empty string fails at read, and any other
+    value reads as its string and, with no file present, stops with the fix of its case."""
+    import tempfile
+
+    import tomlkit
+
+    from proteus.atmos_clim.common import require_spfile_path
+    from proteus.config import read_config_object
+
+    root = Path(__file__).parents[2]
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg_path = Path(tmp) / 'cfg.toml'
+        table = tomlkit.table()
+        table['spectral_group'], table['spectral_bands'] = group, bands
+        doc = tomlkit.parse((root / 'input' / 'minimal.toml').read_text())
+        doc['atmos_clim'] = table
+        cfg_path.write_text(tomlkit.dumps(doc))
+        if bands == '':
+            with pytest.raises(ValueError, match='Invalid configuration'):
+                read_config_object(cfg_path)
+            return
+        cfg = read_config_object(cfg_path)
+        assert (cfg.atmos_clim.spectral_group, cfg.atmos_clim.spectral_bands) == (
+            group,
+            str(bands),
+        )
+        dirs = {'fwl': tmp, 'output': str(Path(tmp) / 'out')}
+        with pytest.raises(FileNotFoundError) as exc:
+            require_spfile_path(dirs, cfg)
+    msg = str(exc.value)
+    if [group, str(bands)] in _SERVED:
+        assert 'proteus get spectral' in msg
+    elif group != 'MyGroup':
+        assert f'{group} has no {bands!s}-band file in the manifest' in msg
+    else:
+        assert 'No manifest declares this group and band count' in msg
 
 
 @pytest.mark.unit
