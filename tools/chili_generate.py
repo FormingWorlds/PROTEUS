@@ -142,8 +142,10 @@ PROTOCOL_STOP = {
 }
 
 # Settings of the submitted runs that neither the tutorial configs nor the PROTEUS defaults
-# hold: the separation buoyancy against the solid and the Dayspring 48 spectral file.
+# hold: the separation buoyancy against the solid, the Dayspring 48 spectral file and the
+# AGNI solution tolerance of 0.15.
 RUN_SETTINGS = {
+    'atmos_clim.agni.solution_rtol': 0.15,
     'atmos_clim.spectral_bands': '48',
     'atmos_clim.spectral_group': 'Dayspring',
     'interior_energetics.aragog.separation_buoyancy': 'solid',
