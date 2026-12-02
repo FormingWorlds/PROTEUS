@@ -463,19 +463,14 @@ def test_the_proteus_console_script_keeps_its_exit_code_with_2_threads(tmp_path,
         assert 'RAD_DIR: not set' in res.stdout
 
 
-_FORTRAN = """subroutine w() bind(C, name="w")
+_FORTRAN = """subroutine w(n) bind(C, name="w")
+  use iso_c_binding, only: c_int
+  integer(c_int), value :: n
   open(unit=11, file="fort-unit.txt")
   write(11, *) "fortran-unit-tail"
   write(6, *) "fortran-stdout-tail"
   write(0, *) "fortran-stderr-tail"
-end subroutine
-
-subroutine s() bind(C, name="s")
-  open(unit=11, file="fort-unit.txt")
-  write(11, *) "fortran-unit-tail"
-  write(6, *) "fortran-stdout-tail"
-  write(0, *) "fortran-stderr-tail"
-  stop
+  if (n /= 0) stop
 end subroutine
 """
 
@@ -486,20 +481,26 @@ import proteus
 from proteus.utils.julia_env import JULIA_EXIT_NOTE
 
 print(JULIA_EXIT_NOTE, file=sys.stderr, flush=True)
+def gfortran_copies():
+    rows = [r.split() for r in open('/proc/self/maps')]
+    return {tuple(r[3:5]) for r in rows if len(r) == 6 and 'libgfortran' in r[5].rsplit('/')[-1]}
+
+before = gfortran_copies()
 libc = ctypes.CDLL(None)
 fortran = ctypes.CDLL(sys.argv[1])
+print('libgfortran copies mapped by the load:', len(gfortran_copies() - before), file=sys.stderr)
 if sys.argv[2] == 'later_exit':
     libc.on_exit(ctypes.cast(libc._exit, ctypes.c_void_p), None)
 libc.fopen.restype = ctypes.c_void_p
 libc.fprintf(ctypes.c_void_p(libc.fopen(b'c-file.txt', b'w')), b'c-file-tail')
-fortran.s() if sys.argv[2] == 'stop' else fortran.w()
+fortran.w(sys.argv[2] == 'stop')
 """
 
 
 @pytest.fixture(scope='module')
 def fortran_lib(tmp_path_factory):
-    """A shared library whose routines write Fortran units 11, 6 and 0 without a flush;
-    ``s`` then ends the process with STOP."""
+    """A shared library whose routine ``w(n)`` writes Fortran units 11, 6 and 0 without a
+    flush, then ends the process with STOP when ``n`` is not 0."""
     if shutil.which('gfortran') is None:
         pytest.skip('needs gfortran')
     folder = tmp_path_factory.mktemp('fortran')
@@ -519,7 +520,8 @@ def test_c_and_fortran_buffers_survive_the_exit_with_2_julia_threads_on_linux(
     """With 2 Julia threads the process ends by ``_exit``; unflushed data of a C FILE and of
     Fortran units 11, 6 and 0 still reach their files at the end of Python and at a Fortran
     STOP. A ``_exit`` registered after the import of PROTEUS runs before the flush and must
-    lose them, which shows that the flush runs at the C exit."""
+    lose them, which shows that the flush runs at the C exit. The library must bind to a
+    libgfortran mapped at the import: a STOP flushes only those copies."""
     with (tmp_path / 'stdout.txt').open('w') as out, (tmp_path / 'stderr.txt').open('w') as err:
         res = subprocess.run(
             [sys.executable, '-c', _NATIVE_RUN, str(fortran_lib), end],
@@ -535,8 +537,9 @@ def test_c_and_fortran_buffers_survive_the_exit_with_2_julia_threads_on_linux(
     }
     assert res.returncode == 0, text['stderr.txt'][-2000:]
     assert '_exit after the Python shutdown' in text['stderr.txt']
+    assert 'libgfortran copies mapped by the load: 0' in text['stderr.txt']
     kept = end != 'later_exit'
     assert (text['c-file.txt'] == 'c-file-tail') is kept
     assert ('fortran-unit-tail' in text['fort-unit.txt']) is kept
     assert ('fortran-stdout-tail' in text['stdout.txt']) is kept
-    assert 'fortran-stderr-tail' in text['stderr.txt']
+    assert ('fortran-stderr-tail' in text['stderr.txt']) is kept

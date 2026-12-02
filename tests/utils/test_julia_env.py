@@ -6,6 +6,7 @@ import os
 import signal
 import sys
 from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -425,7 +426,7 @@ def test_system_configuration_logs_the_thread_and_exit_notes(note, exit_note):
 def _exit_swap(monkeypatch, threads, found, juliacall='loaded', ends=True):
     """Run `exit_with_julia_atexit_hooks_only` with a set thread count, search result,
     juliacall state ('loaded', None in sys.modules, or 'absent') and result of the end by
-    ``_exit`` after the Python shutdown."""
+    ``_exit`` after the Python shutdown, which must come before the flush registration."""
     if juliacall == 'loaded':
         monkeypatch.setitem(sys.modules, 'juliacall', MagicMock())
     elif juliacall is None:
@@ -436,8 +437,14 @@ def _exit_swap(monkeypatch, threads, found, juliacall='loaded', ends=True):
     monkeypatch.setattr(je, '_julia_thread_count', MagicMock(return_value=threads))
     search = MagicMock(return_value=found)
     monkeypatch.setattr(je, '_juliacall_exit_functions', search)
-    monkeypatch.setattr(je, '_exit_after_python_shutdown', MagicMock(return_value=ends))
-    monkeypatch.setattr(je, '_register_native_flush_handlers', MagicMock())
+    flush = MagicMock()
+
+    def end():
+        assert not flush.called, 'flush handlers registered before the on_exit _exit'
+        return ends
+
+    monkeypatch.setattr(je, '_exit_after_python_shutdown', MagicMock(side_effect=end))
+    monkeypatch.setattr(je, '_register_native_flush_handlers', flush)
     with (
         patch.object(je.atexit, 'unregister') as unregister,
         patch.object(je.atexit, 'register') as register,
@@ -741,11 +748,13 @@ def _native_libs(monkeypatch, broken=()):
 
 
 def _maps(tmp_path, *paths):
-    """A maps file with one line per (inode, path), a path of None giving an anonymous map."""
+    """A maps file with one line per (inode, path[, device]), a path of None giving an
+    anonymous map; the device is 08:01 when not given."""
     maps = tmp_path / 'maps'
     lines = [
-        b'7f00-7f01 r-xp 0 08:01 %d' % inode + (b' ' + path if path else b'')
-        for inode, path in paths
+        b'7f00-7f01 r-xp 0 %s %d' % ((*p[2:], b'08:01')[0], p[0])
+        + (b' ' + p[1] if p[1] else b'')
+        for p in paths
     ]
     maps.write_bytes(b'\n'.join(lines) + b'\n')
     return str(maps)
@@ -810,3 +819,43 @@ def test_the_native_flush_skips_what_it_cannot_load_or_read(monkeypatch, tmp_pat
     libs, handlers = _native_libs(monkeypatch)
     je._register_native_flush_handlers(str(tmp_path / 'absent'))
     assert handlers == [(libs[None].fflush, None, None)]
+
+
+def test_the_native_flush_keys_each_libgfortran_by_device_and_inode(monkeypatch, tmp_path):
+    """One inode on 2 devices is 2 copies; 2 paths to one device and inode are 1 copy."""
+    libs, handlers = _native_libs(monkeypatch)
+    maps = _maps(
+        tmp_path,
+        (5, b'/a/libgfortran.so.5', b'08:01'),
+        (5, b'/b/libgfortran.so.5', b'08:02'),
+        (6, b'/c/libgfortran.so.5'),
+        (6, b'/d/libgfortran.so.5'),
+    )
+    je._register_native_flush_handlers(maps)
+    assert sorted(k for k in libs if k) == [f'/{x}/libgfortran.so.5' for x in 'abc']
+    assert handlers == [(libs[None].fflush, None, None)] + [
+        (libs[f'/{x}/libgfortran.so.5']._gfortran_flush_i4, None, None) for x in 'abc'
+    ]
+
+
+def test_a_failing_native_flush_registration_warns_and_does_not_raise(
+    monkeypatch, tmp_path, recwarn
+):
+    """When the C library cannot be opened for the flush registration, a warning names the
+    error and the import of PROTEUS, which calls the registration, goes on."""
+    monkeypatch.setattr(je.ctypes, 'CDLL', MagicMock(side_effect=OSError('no C library')))
+    try:
+        je._register_native_flush_handlers(_maps(tmp_path, (1, b'/a/libgfortran.so.5')))
+    except OSError as exc:
+        raise AssertionError(f'the registration raised {exc!r}') from exc
+    texts = [str(w.message) for w in recwarn if w.category is RuntimeWarning]
+    assert any('C and Fortran output' in t and 'no C library' in t for t in texts), texts
+
+
+def test_a_reload_keeps_the_set_of_registered_native_flush_handlers(monkeypatch):
+    """The module source run again in its own namespace, as a reload does, keeps the set, so
+    the registration at exit from before a reload adds no handler a second time."""
+    monkeypatch.setattr(je, '_NATIVE_FLUSH', {'libc'})
+    namespace = dict(vars(je))
+    exec(compile(Path(je.__file__).read_text(), je.__file__, 'exec'), namespace)
+    assert namespace['_NATIVE_FLUSH'] is je._NATIVE_FLUSH
