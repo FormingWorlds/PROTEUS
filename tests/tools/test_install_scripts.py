@@ -2734,6 +2734,25 @@ def test_install_sh_stops_early_on_an_intel_macos_python(tmp_path, os_name, mach
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('os_name', ['macos', 'debian'])
+def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name):
+    """An arm64 Python with an x86_64 Julia stops; on macOS the only fix offered is an arm64 Julia."""
+    _write_stub(tmp_path, 'python3', '#!/usr/bin/env bash\necho arm64\n')
+    julia = _write_stub(tmp_path, 'julia', '#!/usr/bin/env bash\necho -n x86_64\n')
+    snippet = (
+        f'OS={os_name}\nPYTHON_JULIAPKG_EXE={julia}\nfail() {{ echo "FAIL: $1" >&2; }}\n'
+        'warn() { echo "WARN: $1" >&2; }\ndie() { echo "DIE: $1" >&2; exit 1; }\n'
+        + _install_sh_block('norm_arch() {')
+    )
+    env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
+    res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
+
+    assert res.returncode == 1 and 'DIE: Python and Julia CPU architectures' in res.stderr, res
+    assert 'install a Julia matching Python (arm64)' in res.stderr, res.stderr
+    assert ('use a Python matching Julia' in res.stderr) == (os_name != 'macos'), res.stderr
+
+
+@pytest.mark.unit
 def test_pyproject_keeps_morrigan_out_of_mandatory_dependencies():
     """Morrigan is an optional extra, pinned once by version.
 
