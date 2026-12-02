@@ -614,11 +614,13 @@ def _page_steps(name):
 
 
 def _conda_create(page_steps):
-    return next(
+    found = [
         s
         for s in page_steps
-        if s.command.startswith('conda create -n proteus --override-channels')
-    )
+        if s.command.startswith('conda create') and 'conda-forge' in s.command
+    ]
+    assert len(found) == 1, [s.command for s in found]
+    return found[0]
 
 
 def test_conda_route_activates_afresh_after_the_installer():
