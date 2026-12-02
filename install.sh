@@ -1107,6 +1107,11 @@ if [ "$py_major" -ne "$REQUIRED_PYTHON_MAJOR" ] || [ "$py_minor" -ne "$REQUIRED_
 fi
 info "Python: $python_version ($(which python3))"
 
+# jaxlib, which PROTEUS requires, has no Intel macOS build of the 0.10 releases.
+if [ "$OS" = "macos" ] && [ "$(python3 -c 'import platform; print(platform.machine())')" = "x86_64" ]; then
+    die "PROTEUS needs an arm64 Python on macOS; $(which python3) is x86_64. Intel Macs are not supported; on Apple Silicon, use a native arm64 conda-forge env (miniforge)."
+fi
+
 # Check system dependencies
 missing_deps=()
 

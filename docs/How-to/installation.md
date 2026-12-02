@@ -7,8 +7,8 @@ before you run it: the installer checks for Julia and does not install it.
 
 !!! info "Prerequisites"
     - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Linux ARM64 is not
-      tested. Intel macOS is not supported: jaxlib, which the interior solver needs, has
-      no Intel macOS build of the 0.10 releases PROTEUS requires.
+      tested. Intel macOS is not supported: jaxlib, a required dependency, has no Intel
+      macOS build of the 0.10 releases PROTEUS requires, and `install.sh` stops there.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
