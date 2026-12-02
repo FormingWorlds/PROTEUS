@@ -373,7 +373,7 @@ class Struct:
     module: str
         Module for solving the planet's interior structure. Choices: 'dummy', 'spider', 'zalmoxis'.
     zalmoxis: Zalmoxis
-        Zalmoxis parameters, read with the zalmoxis and dummy structures.
+        Zalmoxis parameters.
     core_frac_mode: str
         How core_frac is interpreted. 'radius': fraction of planet radius.
         'mass': mass fraction, of planet.mass_tot with module = 'dummy' and of

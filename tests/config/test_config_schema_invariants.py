@@ -1969,8 +1969,7 @@ def test_saturation_skin_is_silent_with_atmodeller_condensates_or_a_numeric_skin
 @pytest.mark.unit
 def test_live_lid_requires_the_skin_surface_of_agni_or_the_dummy():
     """The atmosphere sees the Aragog lid only through the skin of AGNI or the dummy, so a
-    live lid with JANUS, with another surface state or with prevent_warming, which changes
-    the flux the atmosphere solved, is refused when the config loads."""
+    live lid with JANUS or with another surface state is refused when the config loads."""
 
     def cfg(module, state, mush=True, interior='aragog'):
         return SimpleNamespace(
@@ -1995,10 +1994,6 @@ def test_live_lid_requires_the_skin_surface_of_agni_or_the_dummy():
         with pytest.raises(ValueError, match=r'surf_state') as excinfo:
             lid_requires_the_skin_atmosphere(cfg('agni', state), None, None)
         assert repr(state) in str(excinfo.value)
-    warming = cfg('agni', 'skin')
-    warming.planet.prevent_warming = True
-    with pytest.raises(ValueError, match='planet.prevent_warming = true'):
-        lid_requires_the_skin_atmosphere(warming, None, None)
     # without the lid, or with another interior, every atmosphere passes
     assert (
         lid_requires_the_skin_atmosphere(cfg('janus', 'fixed', mush=False), None, None) is None

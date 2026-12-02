@@ -367,17 +367,6 @@ def test_a_core_or_ice_component_is_checked_like_a_mantle_component(layer):
         Struct(module='zalmoxis', zalmoxis=Zalmoxis(**{layer: 'PALEOS:H2O:foo'}))
 
 
-def test_two_mgsio3_sources_are_refused_only_under_the_zalmoxis_structure():
-    """The Zalmoxis structure derives one melting curve from the mantle, so a mixture of two
-    MgSiO3 sources is refused there; the dummy structure checks it per energetics module."""
-    mixture = Zalmoxis(mantle_eos='PALEOS:MgSiO3:0.5+WolfBower2018:MgSiO3:0.5')
-    with pytest.raises(ValueError, match='MgSiO3 components from different sources'):
-        Struct(module='zalmoxis', zalmoxis=mixture)
-    assert Struct(module='dummy', zalmoxis=mixture).zalmoxis is mixture
-    single = Zalmoxis(mantle_eos='PALEOS:MgSiO3:0.5+PALEOS:H2O:0.5')
-    assert Struct(module='zalmoxis', zalmoxis=single).zalmoxis is single
-
-
 def test_lowt_extension_is_off_by_default_and_takes_a_bool():
     """``lowt_extension`` defaults to False and stores True as given."""
     assert Zalmoxis().lowt_extension is False

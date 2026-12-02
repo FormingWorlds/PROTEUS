@@ -830,17 +830,16 @@ def planet_fO2_source_compat(instance, attribute, value):
             '"user_constant".'
         )
 
-    if fO2_source == 'from_O_budget':
-        if instance.outgas.module == 'dummy':
-            raise ValueError(
-                'planet.fO2_source = "from_O_budget" requires an '
-                'outgassing backend with an authoritative-O '
-                'implementation. outgas.module = "dummy" has no '
-                'chemistry to invert against. Switch outgas.module to '
-                '"calliope" or '
-                '"atmodeller", or set fO2_source back to '
-                '"user_constant".'
-            )
+    if fO2_source == 'from_O_budget' and instance.outgas.module == 'dummy':
+        raise ValueError(
+            'planet.fO2_source = "from_O_budget" requires an '
+            'outgassing backend with an authoritative-O '
+            'implementation. outgas.module = "dummy" has no '
+            'chemistry to invert against. Switch outgas.module to '
+            '"calliope" or '
+            '"atmodeller", or set fO2_source back to '
+            '"user_constant".'
+        )
 
     if fO2_source == 'from_O_budget':
         import warnings
