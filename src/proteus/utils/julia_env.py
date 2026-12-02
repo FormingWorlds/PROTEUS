@@ -145,12 +145,14 @@ def _run_julia_atexit_hooks():
 
 
 def _register_native_flush_handlers(maps: str = '/proc/self/maps'):
-    """Register ``fflush`` and each loaded libgfortran's unit flush as C exit handlers.
+    """Register ``fcloseall`` and each loaded libgfortran's unit flush as C exit handlers.
 
     Registered with ``__cxa_atexit`` after the ``on_exit`` handler of
     `_exit_after_python_shutdown`, they run before that ``_exit`` and flush the C streams
     and every unit of each libgfortran (``_gfortran_flush_i4(NULL)``); the Fortran handlers
-    come last, so they run first, as in a normal exit. Each libgfortran is opened with
+    come last, so they run first, as in a normal exit. ``fcloseall`` is the C stream
+    clean-up that glibc's ``exit`` runs, so it waits for a stream lock only where ``exit``
+    does; ``fflush(NULL)`` locks on every version. Each libgfortran is opened with
     ``RTLD_NOLOAD | RTLD_NODELETE``: only a copy that is mapped already, kept mapped to the
     end, so a handler never points into an unloaded library. Each copy is registered once,
     by device and inode. A copy that is not loaded or lacks the symbol, and a maps file that
@@ -165,7 +167,7 @@ def _register_native_flush_handlers(maps: str = '/proc/self/maps'):
     fields = []
     with suppress(OSError), open(maps, 'rb') as lines:
         fields = [line.split(maxsplit=5) for line in lines]
-    targets = [('libc', None, 'fflush')] + [
+    targets = [('libc', None, 'fcloseall')] + [
         ((f[3], f[4]), os.fsdecode(f[5].strip()), '_gfortran_flush_i4')
         for f in fields
         if len(f) == 6 and os.path.basename(f[5].strip()).startswith(b'libgfortran')
