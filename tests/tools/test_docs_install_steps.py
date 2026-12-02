@@ -594,22 +594,30 @@ def test_committed_substitutions_match_the_install_page(capsys, tab, table, clon
 
 
 def test_conda_route_activates_afresh_after_the_installer():
-    """The conda tab loads the installer's variables: no reactivation of the active env."""
+    """The conda tab activates the environment afresh after the installer, to load its variables."""
     page = (_REPO_ROOT / 'docs' / 'How-to' / 'installation.md').read_text(encoding='utf-8')
     plan, _ = steps.select_steps(steps.parse_page(page), 'conda-forge (no root rights)')
     cmds = [s.command for s in plan]
     create = next(c for c in cmds if c.startswith('conda create -n proteus'))
-    assert (
-        'netcdf-fortran' in create and cmds[cmds.index(create) + 1] == 'conda activate proteus'
-    )
+    assert cmds[cmds.index(create) + 1] == 'conda activate proteus'
     after = cmds[cmds.index('bash install.sh') + 1 :]
-    assert after and all(
-        'conda deactivate && conda activate proteus' in c for c in after if 'activate' in c
-    )
-    manual = (_REPO_ROOT / 'docs' / 'How-to' / 'manual_installation.md').read_text(
-        encoding='utf-8'
-    )
-    assert create in manual
+    assert 'conda deactivate && conda activate proteus' in after
+    assert 'conda activate proteus' not in after
+
+
+def test_conda_route_line_is_the_same_on_both_install_pages():
+    """Both install pages give the conda-forge line and the macOS compiler export."""
+    pages = [
+        (_REPO_ROOT / 'docs' / 'How-to' / name).read_text(encoding='utf-8')
+        for name in ('installation.md', 'manual_installation.md')
+    ]
+    plan, _ = steps.select_steps(steps.parse_page(pages[0]), 'conda-forge (no root rights)')
+    create = next(s.command for s in plan if s.command.startswith('conda create -n proteus'))
+    assert '--override-channels -c conda-forge' in create
+    assert 'netcdf-fortran' in create
+    for page in pages:
+        assert create in page
+        assert 'export CC=gcc CXX=g++' in page
 
 
 def test_install_page_tabs_and_verification_commands_parse_into_plans():
