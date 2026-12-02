@@ -5,9 +5,10 @@ control each step, follow the manual procedure below. These steps cover the
 same ground as the installer script.
 
 !!! info "Prerequisites"
-    - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Intel macOS and
-      Linux ARM64 are not tested; the Linux Miniconda commands below download the
-      x86_64 installer.
+    - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Linux ARM64 is not
+      tested; the Linux Miniconda commands below download the x86_64 installer. Intel
+      macOS is not supported: jaxlib, which the interior solver needs, has no Intel macOS
+      build of the 0.10 releases PROTEUS requires.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git with SSH key configured ([GitHub SSH setup](https://docs.github.com/en/authentication/connecting-to-github-with-ssh))
