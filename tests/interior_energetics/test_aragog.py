@@ -6147,8 +6147,9 @@ def test_solver_environment_log_names_the_configured_integrator(
     assert '<unset>' not in lines[0].split('| aragog.backend=')[1]
 
     caplog.clear()
-    mod._maybe_log_solver_environment(config)
-    monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
-    monkeypatch.delenv('PROTEUS_CI_NIGHTLY')
-    mod._maybe_log_solver_environment(config)
+    with caplog.at_level(logging.INFO, logger=mod.log.name):
+        mod._maybe_log_solver_environment(config)
+        monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
+        monkeypatch.delenv('PROTEUS_CI_NIGHTLY')
+        mod._maybe_log_solver_environment(config)
     assert not [r for r in caplog.records if 'aragog diag: machine=' in r.getMessage()]
