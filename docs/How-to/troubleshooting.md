@@ -410,7 +410,7 @@ At a normal exit with 1 Julia thread, Julia runs its exit hooks and then the fin
 
 On Linux, the process then ends at once with the exit code that Python sets. The remaining steps of the C library exit do not run, since Julia tasks that still run at that point can crash the process. The log names the way Julia ends and counts the default and the interactive threads, for example `Julia exit        Base._atexit, _exit after the Python shutdown (Julia threads: 3)` for 2 default threads and 1 interactive thread. On macOS, the line ends after `Base._atexit`.
 
-On macOS, the C library has no such step. A Julia task that still runs when the process exits can then crash the process after the run has written its output and its final status. The exit code is then not 0, although the status file shows how the run ended. PROTEUS and the modules it calls start no Julia tasks that run on after their call, so only tasks of your own can cause this, for example from `Threads.@spawn` in your script. To avoid a false failure:
+On macOS, the C library has no such step. A Julia task that still runs when the process exits can then crash the process after the run has written its output and its final status. The exit code is then not 0, although the status file shows how the run ended. This happens only while a Julia task still runs at exit, for example one that your script starts with `Threads.@spawn` and does not wait for. To avoid a false failure:
 
 - Wait for each of your Julia tasks before your script ends, with `wait(task)` or `fetch(task)`.
 - Or run with 1 Julia thread.
