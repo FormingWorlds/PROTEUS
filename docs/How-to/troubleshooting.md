@@ -32,7 +32,7 @@ step-by-step guide or the advice below,
 | Slow Zenodo downloads | [Data downloads](#data-download-errors-or-slow-zenodo-downloads) |
 | `libudev.so.1` not found | [libudev](#libudevso1-not-found) |
 | `OpenSSL_jll` / Julia error | [Julia compatibility](#julia-compatibility-error) |
-| Exit code 138 (macOS) after a run has finished, or `Julia threads     1` in the log | [Julia threads and signals](#julia-threads-and-signals) |
+| Exit code 138 (macOS) after a run has finished, a process that does not end after its run, a crash at exit after a Julia task, or `Julia threads     1` or `Julia exit` in the log | [Julia threads and signals](#julia-threads-and-signals) |
 | A run on SLURM keeps status 1 after `scancel` or the time limit | [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals) |
 | `PythonCall ... is required but does not seem to be installed` / `failed to find source of parent package` | [Julia depot with no packages](#julia-depot-with-no-packages) |
 | `could not load library ".../.juliaup/bin/../lib/julia/sys.so"`, or pytest exits with code 1 and prints nothing | [Julia system image not found](#julia-system-image-not-found) |
@@ -62,7 +62,7 @@ The flag intercepts itself in `sys.argv` *before* any heavy imports, sets `JAX_E
 
 Do not enable by default; the flag has a small per-step cost. Use only when a config shows noise-floor divergence between launches.
 
-For broader convergence problems,see [stabilising simulations](stabilise_run.md).
+For broader convergence problems, see [stabilising simulations](stabilise_run.md).
 
 ### The CMB closure check of Aragog fails {#the-cmb-closure-check-of-aragog-fails}
 
@@ -406,17 +406,30 @@ To run Julia with more threads, set `PYTHON_JULIACALL_THREADS`. PROTEUS then set
 - The temporary folder `proteus_*` of the run stays in `$TMPDIR`.
 - A program that the run started, such as SPIDER, can keep running after the run has stopped, and it does not react to SIGTERM or Ctrl-C. Stop it with `kill -KILL <pid>`.
 
-At a normal exit with 1 Julia thread, Julia runs its exit hooks and then the finalizers of the Julia objects that still exist. With more than 1 thread, this full exit routine can leave the process waiting forever after the run has ended. PROTEUS therefore lets Julia run only its exit hooks, among them the one that records the status. The finalizers of Julia objects do not run, so a Julia file that is still open at exit loses the data it has not written yet. Python then shuts down as usual: it runs its `atexit` functions, frees its objects and keeps its exit code.
+On SLURM, start a single run in which Julia handles the signals with `exec`, not `srun`; see [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals).
 
-On Linux, the process then ends at once with the exit code that Python sets. The remaining steps of the C library exit do not run, since Julia tasks that still run at that point can crash the process. The log names the way Julia ends and counts the default and the interactive threads, for example `Julia exit        Base._atexit, _exit after the Python shutdown (Julia threads: 3)` for 2 default threads and 1 interactive thread. On macOS, the line ends after `Base._atexit`.
+#### A process that does not end after its run {#julia-exit}
 
-On macOS, the C library has no such step. A Julia task that still runs when the process exits can then crash the process after the run has written its output and its final status. The exit code is then not 0, although the status file shows how the run ended. This can happen while a Julia task still runs at exit, for example one that your script starts with `Threads.@spawn` and does not wait for. To avoid a false failure:
+At a normal exit with 1 Julia thread, Julia runs its exit hooks (functions registered with `atexit` in Julia, such as the one that records the status) and then the finalizers of the Julia objects that still exist (the functions that free an object, for example close its file). With more than 1 thread, this full exit routine can leave the process waiting forever after the run has ended. PROTEUS therefore lets Julia run only its exit hooks. The finalizers do not run, so data that is not written yet is lost from a Julia file that is still open at exit, and from a Python object, such as an open Python file, that only a Julia object holds. Python then shuts down as usual: it runs its `atexit` functions, frees the objects that it holds and keeps its exit code. Python `atexit` functions registered after the import of PROTEUS run before the Julia exit hooks; those registered before it run after them.
+
+On Linux, PROTEUS flushes the buffered output of C and Fortran code, such as SOCRATES, right after the Julia exit hooks, and ends the process with `_exit` and the exit code that Python sets once Python has shut down. The C exit handlers registered before the import of PROTEUS and the destructors of the shared libraries do not run, and C or Fortran output written after the flush is lost. C exit handlers registered after the import, for example by a library that the run loads, still run.
+
+The `Julia exit` line of the log names the way Julia ends and counts the default and the interactive threads:
+
+| Line in the log | Meaning |
+|---|---|
+| `Julia exit        Base._atexit, _exit after the Python shutdown (Julia threads: 3)` | Linux with 2 default threads and 1 interactive thread: Julia runs its exit hooks only, and the process ends with `_exit`. |
+| `Julia exit        Base._atexit (Julia threads: 3)` | The same on macOS, and on Linux when the C library does not register `on_exit`: the C library exit is not changed. |
+| `Julia exit        juliacall jl_atexit_hook (Julia threads: 1)` | 1 thread: Julia ends with its full exit routine. |
+| `Julia exit        juliacall jl_atexit_hook (Julia threads: 3)` or `(Julia threads: unknown)` | PROTEUS could not replace the exit of juliacall and prints a warning that names the cause. The process can wait forever at exit. |
+
+#### A crash at exit after a Julia task {#julia-task-at-exit}
+
+A Julia task that still runs when the process exits, for example one that your script starts with `Threads.@spawn` and does not wait for, can crash the C library exit. The crash comes after the run has written its output and its final status. On Linux, `_exit` skips the steps of the C library exit where this crash happens, except the C exit handlers registered after the import of PROTEUS. On macOS, the C library exit is not changed, so the crash can happen: the exit code then shows a crash, not the code that the run set, although the status file shows how the run ended. To avoid a false failure:
 
 - Wait for each of your Julia tasks before your script ends, with `wait(task)` or `fetch(task)`.
 - Or run with 1 Julia thread.
 - Read the status file of the run, not the exit code, to see whether the run finished.
-
-On SLURM, start a single run in which Julia handles the signals with `exec`, not `srun`; see [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals).
 
 ---
 
