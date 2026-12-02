@@ -154,7 +154,8 @@ def _register_native_flush_handlers(maps: str = '/proc/self/maps'):
     ``RTLD_NOLOAD | RTLD_NODELETE``: only a copy that is mapped already, kept mapped to the
     end, so a handler never points into an unloaded library. Each copy is registered once,
     by device and inode. A copy that is not loaded or lacks the symbol, and a maps file that
-    cannot be read, are skipped; a C library that cannot be opened gives a warning.
+    cannot be read, are skipped and tried again on the next call; a warning names a C stream
+    flush that is not registered.
 
     Parameters
     ----------
@@ -169,25 +170,23 @@ def _register_native_flush_handlers(maps: str = '/proc/self/maps'):
         for f in fields
         if len(f) == 6 and os.path.basename(f[5].strip()).startswith(b'libgfortran')
     ]
-    try:
-        libc = ctypes.CDLL(None)
-        mode = os.RTLD_NOLOAD | os.RTLD_NODELETE
-    except Exception as exc:
-        warnings.warn(
-            f'C and Fortran output can be lost at exit, since its flush is not registered: '
-            f'{exc!r:.200}',
-            RuntimeWarning,
-            stacklevel=2,
-        )
-        return
+    mode = os.RTLD_NOLOAD | os.RTLD_NODELETE
     for key, path, name in targets:
         if key in _NATIVE_FLUSH:
             continue
         with suppress(Exception):
+            libc = ctypes.CDLL(None)
             lib = libc if path is None else ctypes.CDLL(path, mode=mode)
             handler = ctypes.cast(getattr(lib, name), ctypes.c_void_p)
             if libc.__cxa_atexit(handler, None, None) == 0:
                 _NATIVE_FLUSH.add(key)
+    if 'libc' not in _NATIVE_FLUSH:
+        warnings.warn(
+            'C and Fortran output can be lost at exit, since the flush of the C streams is '
+            'not registered',
+            RuntimeWarning,
+            stacklevel=2,
+        )
 
 
 def _exit_after_python_shutdown() -> bool:
