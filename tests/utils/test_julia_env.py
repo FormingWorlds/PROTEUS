@@ -436,9 +436,8 @@ def _exit_swap(monkeypatch, threads, found, juliacall='loaded', ends=True):
     monkeypatch.setattr(je, '_julia_thread_count', MagicMock(return_value=threads))
     search = MagicMock(return_value=found)
     monkeypatch.setattr(je, '_juliacall_exit_functions', search)
-    monkeypatch.setattr(
-        je, '_exit_after_python_shutdown', MagicMock(return_value=ends), raising=False
-    )
+    monkeypatch.setattr(je, '_exit_after_python_shutdown', MagicMock(return_value=ends))
+    monkeypatch.setattr(je, '_flush_c_and_fortran_output_at_exit', MagicMock(), raising=False)
     with (
         patch.object(je.atexit, 'unregister') as unregister,
         patch.object(je.atexit, 'register') as register,
@@ -460,7 +459,14 @@ def test_more_than_one_julia_thread_replaces_the_exit_function_of_juliacall(
     done, _, unregister, register = _exit_swap(monkeypatch, threads, [old], ends=ends)
     assert done is True
     unregister.assert_called_once_with(old)
-    register.assert_called_once_with(je._run_julia_atexit_hooks, ends)
+    flush = je._flush_c_and_fortran_output_at_exit
+    hooks = (
+        [call(flush), call(je._run_julia_atexit_hooks)]
+        if ends
+        else [call(je._run_julia_atexit_hooks)]
+    )
+    assert register.call_args_list == hooks
+    assert flush.call_count == int(ends)
     je._exit_after_python_shutdown.assert_called_once_with()
     after = ', _exit after the Python shutdown' if ends else ''
     assert (
@@ -666,8 +672,8 @@ def _libc(monkeypatch, platform, on_exit=0):
     cdll = MagicMock(side_effect=on_exit) if isinstance(on_exit, Exception) else None
     cdll = cdll or MagicMock(return_value=libc)
     monkeypatch.setattr(je.sys, 'platform', platform)
-    monkeypatch.setattr(je.ctypes, 'CDLL', cdll, raising=False)
-    monkeypatch.setattr(je.ctypes, 'cast', lambda f, t: ('cast', f, t), raising=False)
+    monkeypatch.setattr(je.ctypes, 'CDLL', cdll)
+    monkeypatch.setattr(je.ctypes, 'cast', lambda f, t: ('cast', f, t))
     return libc, cdll
 
 
@@ -700,71 +706,115 @@ def test_no_on_exit_leaves_the_c_exit_as_it_is(monkeypatch, platform, on_exit):
         cdll.assert_not_called()
 
 
-@pytest.mark.parametrize('native', [True, False])
-def test_the_julia_exit_flushes_c_and_fortran_output_only_when_asked(monkeypatch, native):
-    """The run of the Julia atexit hooks flushes the C and Fortran output after the Julia
-    hooks only when the process ends by ``_exit``."""
+def test_the_julia_exit_flushes_stdout_and_stderr_each_on_its_own(monkeypatch):
+    """The run of the Julia atexit hooks runs ``Base._atexit`` and then flushes each of
+    Julia's stdout and stderr in its own try, so a failing stdout keeps the stderr flush."""
     juliacall = MagicMock()
     monkeypatch.setitem(sys.modules, 'juliacall', juliacall)
-    flush = MagicMock(side_effect=lambda: juliacall.Main.seval.assert_called_once())
-    monkeypatch.setattr(je, '_flush_c_and_fortran_output', flush, raising=False)
-    je._run_julia_atexit_hooks(native)
-    juliacall.Main.seval.assert_called_once()
-    assert flush.call_count == int(native)
+    je._run_julia_atexit_hooks()
+    code = juliacall.Main.seval.call_args.args[0]
+    assert code.startswith('Base._atexit(Int32(0));')
+    assert 'for io in (stdout, stderr) try flush(io) catch end end' in code
+
+
+_GFORTRAN_FLAGS = je.os.RTLD_NOLOAD | je.os.RTLD_NODELETE
 
 
 def _native_libs(monkeypatch, broken=()):
-    """A C library and libgfortran copies; a path in ``broken`` fails to load (OSError) or,
-    with the suffix ``nosym``, has no flush symbol."""
-    libs = {}
+    """The C library and libgfortran copies; a path in ``broken`` is not loaded (OSError)
+    and a path ending in ``nosym.so`` has no flush symbol. ``__cxa_atexit`` records the
+    handlers in the order of registration."""
+    libs, handlers = {}, []
 
-    def cdll(path):
+    def cdll(path, mode=None):
         if path in broken:
             raise OSError(path)
-        spec = (
-            ['fflush'] if path is None or path.endswith('nosym.so') else ['_gfortran_flush_i4']
-        )
-        return libs.setdefault(path, MagicMock(spec=spec))
+        if path is None:
+            spec = ['fflush', '__cxa_atexit']
+        else:
+            assert mode == _GFORTRAN_FLAGS
+            spec = [] if path.endswith('nosym.so') else ['_gfortran_flush_i4']
+        lib = libs.setdefault(path, MagicMock(spec=spec))
+        if path is None:
+            lib.__cxa_atexit.side_effect = lambda f, arg, dso: (
+                handlers.append((f, arg, dso)) or 0
+            )
+        return lib
 
-    monkeypatch.setattr(je.ctypes, 'CDLL', MagicMock(side_effect=cdll), raising=False)
-    return libs
+    monkeypatch.setattr(je.ctypes, 'CDLL', MagicMock(side_effect=cdll))
+    monkeypatch.setattr(je.ctypes, 'cast', lambda f, t: f)
+    monkeypatch.setattr(je, '_NATIVE_FLUSH', set(), raising=False)
+    return libs, handlers
 
 
-def test_the_native_flush_flushes_c_and_each_loaded_libgfortran_once(monkeypatch, tmp_path):
-    """``fflush(NULL)`` flushes every C stream; ``_gfortran_flush_i4(NULL)`` flushes every
-    unit of each libgfortran in the maps, each path once; other lines are not opened."""
+def _maps(tmp_path, *paths):
+    """A maps file with one line per (inode, path), a path of None giving an anonymous map."""
     maps = tmp_path / 'maps'
-    maps.write_text(
-        '7f00-7f01 r-xp 0 08:01 1 /usr/lib/libgfortran.so.5\n'
-        '7f01-7f02 r--p 0 08:01 1 /usr/lib/libgfortran.so.5\n'
-        '7f02-7f03 r-xp 0 08:01 2 /env/lib/libgfortran.so.5.0.0\n'
-        '7f03-7f04 r-xp 0 08:01 3 /usr/lib/libm.so.6\n'
-        '7f04-7f05 rw-p 0 00:00 0\n'
+    lines = [
+        b'7f00-7f01 r-xp 0 08:01 %d' % inode + (b' ' + path if path else b'')
+        for inode, path in paths
+    ]
+    maps.write_bytes(b'\n'.join(lines) + b'\n')
+    return str(maps)
+
+
+def test_the_native_flush_registers_fortran_handlers_after_the_c_flush(monkeypatch, tmp_path):
+    """``fflush`` and each libgfortran's ``_gfortran_flush_i4`` are the C exit handlers,
+    with a NULL argument and a NULL DSO handle; each libgfortran (device and inode) once,
+    after ``fflush``, so the Fortran units are flushed first, as in a normal exit."""
+    libs, handlers = _native_libs(monkeypatch)
+    maps = _maps(
+        tmp_path,
+        (1, b'/usr/lib/libgfortran.so.5'),
+        (1, b'/usr/lib/libgfortran.so.5'),
+        (2, b'/env/lib/libgfortran.so.5.0.0'),
+        (3, b'/usr/lib/libm.so.6'),
+        (4, b'/opt/libgfortran-build/libx.so'),
+        (0, None),
     )
-    libs = _native_libs(monkeypatch)
-    je._flush_c_and_fortran_output(str(maps))
-    libs[None].fflush.assert_called_once_with(None)
+    je._flush_c_and_fortran_output_at_exit(maps)
+    assert handlers == [
+        (libs[None].fflush, None, None),
+        (libs['/env/lib/libgfortran.so.5.0.0']._gfortran_flush_i4, None, None),
+        (libs['/usr/lib/libgfortran.so.5']._gfortran_flush_i4, None, None),
+    ]
     assert sorted(k for k in libs if k) == [
         '/env/lib/libgfortran.so.5.0.0',
         '/usr/lib/libgfortran.so.5',
     ]
-    for path in ('/env/lib/libgfortran.so.5.0.0', '/usr/lib/libgfortran.so.5'):
-        libs[path]._gfortran_flush_i4.assert_called_once_with(None)
+
+
+def test_a_later_libgfortran_is_registered_once_on_the_next_call(monkeypatch, tmp_path):
+    """A second call registers only a libgfortran loaded since the first one."""
+    libs, handlers = _native_libs(monkeypatch)
+    je._flush_c_and_fortran_output_at_exit(_maps(tmp_path, (1, b'/a/libgfortran.so.5')))
+    later = _maps(tmp_path, (1, b'/a/libgfortran.so.5'), (2, b'/b/libgfortran.so.5'))
+    je._flush_c_and_fortran_output_at_exit(later)
+    assert handlers[3:] == []
+    assert handlers == [
+        (libs[None].fflush, None, None),
+        (libs['/a/libgfortran.so.5']._gfortran_flush_i4, None, None),
+        (libs['/b/libgfortran.so.5']._gfortran_flush_i4, None, None),
+    ]
 
 
 def test_the_native_flush_skips_what_it_cannot_load_or_read(monkeypatch, tmp_path):
-    """A libgfortran that fails to load or has no flush symbol is skipped and the next one
-    is still flushed; without a maps file only the C streams are flushed."""
-    maps = tmp_path / 'maps'
-    maps.write_text(
-        '1-2 r-xp 0 0:0 1 /a/libgfortran.so\n'
-        '1-2 r-xp 0 0:0 2 /b/libgfortran-nosym.so\n'
-        '1-2 r-xp 0 0:0 3 /c/libgfortran.so\n'
+    """A libgfortran that is not loaded or has no flush symbol is skipped and the next one
+    is still registered; a path that is not UTF-8 is read; without a maps file only the C
+    streams are flushed."""
+    libs, handlers = _native_libs(monkeypatch, broken={'/a/libgfortran.so'})
+    maps = _maps(
+        tmp_path,
+        (1, b'/a/libgfortran.so'),
+        (2, b'/b/libgfortran-nosym.so'),
+        (3, b'/c/j\xf6rg/libgfortran.so'),
     )
-    libs = _native_libs(monkeypatch, broken={'/a/libgfortran.so'})
-    je._flush_c_and_fortran_output(str(maps))
-    libs['/c/libgfortran.so']._gfortran_flush_i4.assert_called_once_with(None)
-    libs = _native_libs(monkeypatch)
-    je._flush_c_and_fortran_output(str(tmp_path / 'absent'))
-    libs[None].fflush.assert_called_once_with(None)
-    assert list(libs) == [None]
+    je._flush_c_and_fortran_output_at_exit(maps)
+    path = je.os.fsdecode(b'/c/j\xf6rg/libgfortran.so')
+    assert handlers == [
+        (libs[None].fflush, None, None),
+        (libs[path]._gfortran_flush_i4, None, None),
+    ]
+    libs, handlers = _native_libs(monkeypatch)
+    je._flush_c_and_fortran_output_at_exit(str(tmp_path / 'absent'))
+    assert handlers == [(libs[None].fflush, None, None)]

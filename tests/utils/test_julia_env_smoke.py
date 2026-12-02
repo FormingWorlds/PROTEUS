@@ -48,7 +48,6 @@ cli.start.main(['-c', sys.argv[2]])
 
 _HOOK_RUN = """
 import sys
-import time
 from proteus.utils.helper import UpdateStatusfile
 from proteus.utils.julia_env import register_status_hook
 
@@ -228,7 +227,6 @@ def test_the_installed_juliacall_registers_one_exit_function_the_search_finds():
 
 _STOP_WORKER = """
 import sys
-import time
 import proteus.proteus
 from proteus.inference import runner
 from proteus.utils import julia_env
@@ -329,12 +327,14 @@ def test_a_closed_stdout_at_exit_still_flushes_julia_stderr(tmp_path):
                 if 'ready' in err.read_text() or proc.poll() is not None:
                     break
                 time.sleep(0.1)
+            assert 'ready' in err.read_text(), err.read_text()[-2000:]
             proc.stdout.close()
             go.touch()
             proc.wait(timeout=100)
         finally:
             proc.kill()
     text = err.read_text()
+    assert proc.returncode == 0, text[-2000:]
     assert 'julia-err-tail' in text
     assert '_run_julia_atexit_hooks' not in text, text[-2000:]
 
@@ -467,36 +467,39 @@ _FORTRAN = """subroutine w() bind(C, name="w")
   open(unit=11, file="fort-unit.txt")
   write(11, *) "fortran-unit-tail"
   write(6, *) "fortran-stdout-tail"
+  write(0, *) "fortran-stderr-tail"
+end subroutine
+
+subroutine s() bind(C, name="s")
+  open(unit=11, file="fort-unit.txt")
+  write(11, *) "fortran-unit-tail"
+  write(6, *) "fortran-stdout-tail"
+  write(0, *) "fortran-stderr-tail"
+  stop
 end subroutine
 """
 
-_NATIVE_WRITES = """
-import ctypes, os, sys
+# A process with 2 Julia threads that writes unflushed C and Fortran data, then ends
+_NATIVE_RUN = """
+import ctypes, sys
+import proteus
+from proteus.utils.julia_env import JULIA_EXIT_NOTE
+
+print(JULIA_EXIT_NOTE, file=sys.stderr, flush=True)
 libc = ctypes.CDLL(None)
+fortran = ctypes.CDLL(sys.argv[1])
+if sys.argv[2] == 'later_exit':
+    libc.on_exit(ctypes.cast(libc._exit, ctypes.c_void_p), None)
 libc.fopen.restype = ctypes.c_void_p
 libc.fprintf(ctypes.c_void_p(libc.fopen(b'c-file.txt', b'w')), b'c-file-tail')
-ctypes.CDLL(sys.argv[1]).w()
-"""
-
-_NATIVE_FLUSH_RUN = """
-from proteus.utils import julia_env as je
-maps = '/proc/self/maps'
-if sys.platform == 'darwin':
-    libc._dyld_get_image_name.restype = ctypes.c_char_p
-    maps = 'maps.txt'
-    with open(maps, 'w') as out:
-        for i in range(libc._dyld_image_count()):
-            out.write('0-0 r-xp 0 0:0 0 ' + libc._dyld_get_image_name(i).decode() + '\\n')
-if sys.argv[2] == 'flush':
-    je._flush_c_and_fortran_output(maps)
-os._exit(0)
+fortran.s() if sys.argv[2] == 'stop' else fortran.w()
 """
 
 
 @pytest.fixture(scope='module')
 def fortran_lib(tmp_path_factory):
-    """A shared library whose routine ``w`` writes Fortran unit 11 and unit 6 without a
-    flush."""
+    """A shared library whose routines write Fortran units 11, 6 and 0 without a flush;
+    ``s`` then ends the process with STOP."""
     if shutil.which('gfortran') is None:
         pytest.skip('needs gfortran')
     folder = tmp_path_factory.mktemp('fortran')
@@ -508,59 +511,32 @@ def fortran_lib(tmp_path_factory):
     return lib
 
 
-def _native_outputs(folder):
-    def read(name):
-        path = folder / name
-        return path.read_text().strip() if path.exists() else ''
-
-    return {
-        'c_file': read('c-file.txt'),
-        'fortran_unit': read('fort-unit.txt'),
-        'fortran_stdout': 'fortran-stdout-tail' in read('stdout.txt'),
-    }
-
-
-def _native_run(folder, script, *args):
-    folder.mkdir()
-    with (folder / 'stdout.txt').open('w') as out:
+@pytest.mark.skipif(sys.platform != 'linux', reason='on_exit of glibc ends the process')
+@pytest.mark.parametrize('end', ['python', 'stop', 'later_exit'])
+def test_c_and_fortran_buffers_survive_the_exit_with_2_julia_threads_on_linux(
+    tmp_path, fortran_lib, end
+):
+    """With 2 Julia threads the process ends by ``_exit``; unflushed data of a C FILE and of
+    Fortran units 11, 6 and 0 still reach their files at the end of Python and at a Fortran
+    STOP. A ``_exit`` registered after the import of PROTEUS runs before the flush and must
+    lose them, which shows that the flush runs at the C exit."""
+    with (tmp_path / 'stdout.txt').open('w') as out, (tmp_path / 'stderr.txt').open('w') as err:
         res = subprocess.run(
-            [sys.executable, '-c', script, *args],
+            [sys.executable, '-c', _NATIVE_RUN, str(fortran_lib), end],
             env=_env('PYTHON_JULIACALL_THREADS'),
-            cwd=folder,
+            cwd=tmp_path,
             stdout=out,
-            stderr=subprocess.PIPE,
-            text=True,
+            stderr=err,
             timeout=100,
         )
-    assert res.returncode == 0, res.stderr[-2000:]
-    return _native_outputs(folder)
-
-
-@pytest.mark.parametrize('mode', ['flush', 'none'])
-def test_the_native_flush_writes_c_and_fortran_buffers_before_a_bare_exit(
-    tmp_path, fortran_lib, mode
-):
-    """Unflushed data of a C FILE, of a Fortran file unit and of Fortran unit 6 to a file
-    reach their files when the flush runs before ``os._exit``; without it all 3 are lost,
-    which shows that the check can tell them apart."""
-    out = _native_run(
-        tmp_path / mode, _NATIVE_WRITES + _NATIVE_FLUSH_RUN, str(fortran_lib), mode
-    )
-    kept = mode == 'flush'
-    assert out['c_file'] == ('c-file-tail' if kept else '')
-    assert out['fortran_unit'] == ('fortran-unit-tail' if kept else '')
-    assert out['fortran_stdout'] is kept
-
-
-@pytest.mark.skipif(sys.platform != 'linux', reason='on_exit of glibc ends the process')
-def test_c_and_fortran_buffers_survive_the_exit_with_2_julia_threads_on_linux(
-    tmp_path, fortran_lib
-):
-    """With 2 Julia threads the process ends by ``_exit`` after the Python shutdown; the
-    unflushed data of a C FILE, of a Fortran file unit and of Fortran unit 6 to a file
-    still reach their files."""
-    script = 'import proteus\n' + _NATIVE_WRITES
-    out = _native_run(tmp_path / 'exit', script, str(fortran_lib))
-    assert out['c_file'] == 'c-file-tail'
-    assert out['fortran_unit'] == 'fortran-unit-tail'
-    assert out['fortran_stdout'] is True
+    text = {
+        n: (tmp_path / n).read_text() if (tmp_path / n).exists() else ''
+        for n in ('c-file.txt', 'fort-unit.txt', 'stdout.txt', 'stderr.txt')
+    }
+    assert res.returncode == 0, text['stderr.txt'][-2000:]
+    assert '_exit after the Python shutdown' in text['stderr.txt']
+    kept = end != 'later_exit'
+    assert (text['c-file.txt'] == 'c-file-tail') is kept
+    assert ('fortran-unit-tail' in text['fort-unit.txt']) is kept
+    assert ('fortran-stdout-tail' in text['stdout.txt']) is kept
+    assert 'fortran-stderr-tail' in text['stderr.txt']
