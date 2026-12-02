@@ -166,7 +166,8 @@ def test_every_chili_config_stops_only_by_the_protocol_rule():
 
 def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     """The 5 cases and the 9 grid configs set separation_buoyancy 'solid', the buoyancy form of the
-    submitted runs; the PROTEUS default 'mixture' changes their mush numbers. The generated key sits at the indent of its table."""
+    submitted runs; the PROTEUS default 'mixture' changes their mush numbers.
+    The generated key sits at the indent of its table."""
     gen = _load_generator()
     assert gen.RUN_SETTINGS['interior_energetics.aragog.separation_buoyancy'] == 'solid'
     files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
@@ -200,20 +201,20 @@ def test_every_chili_config_writes_each_run_setting(dotted):
         gen.generate_case('tr1e')
 
 
-def test_tutorials_write_the_settings_of_their_reference_runs():
+def test_tutorials_and_chili_runs_keep_their_settings():
     """Both tutorials write Proudspire 64 and solution_rtol 0.03, the settings of their reference
-    runs, where the CHILI configs take the submitted values of RUN_SETTINGS."""
-    gen = _load_generator()
+    runs; RUN_SETTINGS holds the values of the submitted CHILI runs."""
     for name in ('tutorial_earth', 'tutorial_venus'):
-        atmos = tomllib.loads((REPO / 'input' / 'tutorials' / f'{name}.toml').read_text())
-        atmos = atmos['atmos_clim']
-        got = (
-            atmos['spectral_group'],
-            atmos['spectral_bands'],
-            atmos['agni'].get('solution_rtol'),
-        )
+        path = REPO / 'input' / 'tutorials' / f'{name}.toml'
+        a = tomllib.loads(path.read_text())['atmos_clim']
+        got = (a['spectral_group'], a['spectral_bands'], a['agni'].get('solution_rtol'))
         assert got == ('Proudspire', '64', 0.03), name
-    assert gen.RUN_SETTINGS['atmos_clim.agni.solution_rtol'] != 0.03
+    assert _load_generator().RUN_SETTINGS == {
+        'atmos_clim.agni.solution_rtol': 0.15,
+        'atmos_clim.spectral_bands': '48',
+        'atmos_clim.spectral_group': 'Dayspring',
+        'interior_energetics.aragog.separation_buoyancy': 'solid',
+    }
 
 
 @pytest.mark.parametrize(

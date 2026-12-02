@@ -105,8 +105,7 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
   Proudspire 64-band correlated-k opacities, a conductive skin layer at the
   surface, and real-gas corrections. The config sets the AGNI solution
   tolerance `solution_rtol = 0.03`, the relative tolerance of the atmosphere
-  solution; a smaller value is stricter (see the
-  [atmosphere reference](../Reference/config/atmosphere.md)).
+  solution (see the [atmosphere reference](../Reference/config/atmosphere.md)).
 - **Escape**: ZEPHYRUS computes energy-limited mass loss at 30% efficiency,
   distributing the bulk escape rate across elements proportionally.
 
