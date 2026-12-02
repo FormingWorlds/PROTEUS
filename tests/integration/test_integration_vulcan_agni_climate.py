@@ -33,8 +33,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 RUN_NIGHTLY_SMOKE = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 
 # AGNI ends a solve once the flux residual is within solution_atol + solution_rtol |F|, so
-# solving a converged state again moves T only within that band: 0.15 K was measured for
-# this case, on the same struct with and without reloading the snapshot. 1 K keeps margin.
+# solving a converged state again moves T only within that band: at solution_rtol 3e-2 this
+# case moves 0.66 K with Proudspire 64 and 0.15 K with Honeyside 48. 1 K keeps margin.
 ATOL_FIXED_POINT_K = 1.0
 
 # Swapping the H2O and CO2 abundances moves this banded climate by about 27 K, far outside
@@ -85,6 +85,7 @@ def _make_snapshot(tmpdir: str):
     cfg = runner.config
     cfg.atmos_clim.module = 'agni'
     cfg.atmos_clim.agni.spectral_file = None  # banded, built from FWL_DATA
+    cfg.atmos_clim.agni.solution_rtol = 3e-2  # at 0.15 the snapshot is accepted before balance
     cfg.atmos_clim.rayleigh = False
     cfg.atmos_clim.agni.solve_energy = True
     cfg.atmos_clim.agni.chemistry = 'none'
@@ -241,12 +242,15 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
     # The chemistry changed the composition, and AGNI solved the climate with it: CO, absent
     # from the snapshot, is a few per cent in both VULCAN and the coupled climate
     species = [str(sp) for sp in chem['species']]
+    on_agni = [species.index(gas) for gas in snap['gases'] if gas in species]
     co_vulcan = chem['x_gas'][:, species.index('CO')]
-    co_on_agni = interp_logp(chem['p'] / 10.0, co_vulcan, coupled['p'])  # Pa on both
+    # AGNI holds only its own gases, so VULCAN's CO is renormalised over them
+    co_norm = co_vulcan / chem['x_gas'][:, on_agni].sum(axis=1)
+    co_on_agni = interp_logp(chem['p'] / 10.0, co_norm, coupled['p'])  # Pa on both
     assert snap['x'][:, snap['gases'].index('CO')].max() == 0.0
     assert co_vulcan.max() > 1e-2
-    # renormalised over AGNI's gases, which leaves out VULCAN's radicals (below 1e-4 here)
-    np.testing.assert_allclose(coupled['co'], co_on_agni, rtol=1e-3)
+    # measured up to 2.6e-6 (interpolation order); the radicals left out are 4.7e-5 or more
+    np.testing.assert_allclose(coupled['co'], co_on_agni, rtol=1e-5)
 
     # VULCAN saved the temperature it is steady for, from before the last update; the
     # coupled climate (floored, on VULCAN's layers) differs from it by that update's change
