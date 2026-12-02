@@ -33,6 +33,7 @@ from proteus.data import (
 from proteus.utils.constants import gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
+    atomic_target,
     format_subyear_time,
     mol_to_ele,
     multiple,
@@ -1540,6 +1541,8 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') ->
     """Write the AGNI atmosphere struct to the NetCDF file ``data/<time><suffix>``.
 
     The default suffix names an atmosphere snapshot; another keeps that snapshot intact.
+    The file is written through a temporary name (`atomic_target`), so a write that
+    fails leaves no file under that name for a resume to open.
     """
 
     # Only a successfully allocated struct can be used.
@@ -1550,7 +1553,10 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') ->
     # Write the file
     ncdf_path = os.path.join(dirs['output'], 'data', format_subyear_time(time) + suffix)
     log.debug(f'Write AGNI atmosphere to {ncdf_path}')
-    jl.AGNI.save.write_ncdf(atmos, ncdf_path)
+    with atomic_target(ncdf_path) as partial:
+        if not jl.AGNI.save.write_ncdf(atmos, partial):
+            safe_rm(partial)
+            log.warning(f'AGNI wrote no atmosphere file {ncdf_path}')
 
 
 def run_agni(
