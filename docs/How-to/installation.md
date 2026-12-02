@@ -4,6 +4,8 @@ The fastest way to get a working PROTEUS installation is the unified installer
 script. It handles SOCRATES, AGNI, all Python submodules, environment variables,
 and reference data downloads in a single command. You install Julia yourself
 before you run it: the installer checks for Julia and does not install it.
+Step 1 has a tab for each system; use the conda-forge tab when you have no root
+rights or no compiler on the system.
 
 !!! info "Prerequisites"
     - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Intel macOS and
@@ -11,8 +13,8 @@ before you run it: the installer checks for Julia and does not install it.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
-    - With the conda-forge route of step 1, conda-forge supplies `make`, `wget` and Git;
-      on Linux only `curl` comes from the system, on macOS also the Xcode command line tools
+    - With the conda-forge route of step 1, conda-forge supplies `make`, `wget` and Git.
+      From the system you need `curl` (Linux) or the Xcode command line tools (macOS)
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -51,13 +53,16 @@ Install the required system libraries for your platform. See the
 
 === "conda-forge (no root rights)"
 
-    Install nothing here: the compilers, NetCDF, `make`, `cmake` and `git` come from
-    conda-forge into the conda environment of PROTEUS, which you make in
-    [step 3](#3-clone-proteus-and-set-up-python-environment). On Linux, this route needs
-    no root rights and no compiler on the system; only `curl` (with CA certificates)
-    must be there, to download Miniforge and Julia. The nightly CI runs it on a bare
-    Ubuntu 24.04 container. On macOS, install the Xcode command line tools as well
-    (`xcode-select --install`): the build of SOCRATES uses the libraries of their SDK.
+    conda-forge supplies the compilers, NetCDF, `make`, `cmake` and `git` in the conda
+    environment of PROTEUS, which you make in
+    [step 3](#3-clone-proteus-and-set-up-python-environment). From the system you need
+    only:
+
+    - On Linux: `curl` with CA certificates, to download Miniforge and Julia. No root
+      rights and no compiler are needed. The nightly CI runs this route on a bare Ubuntu
+      24.04 container.
+    - On macOS: the Xcode command line tools (`xcode-select --install`), since the build
+      of SOCRATES expects their SDK.
 
 **Compute clusters**: use the dedicated guides instead
 ([Kapteyn](kapteyn_cluster_guide.md),
@@ -280,7 +285,7 @@ phases.
 
 ## 5. Verify and run
 
-After the installer finishes, activate the environment and run the
+After the installer finishes, activate the environment afresh and run the
 quick-start test:
 
 ```console
@@ -288,9 +293,10 @@ conda deactivate && conda activate proteus
 proteus start --offline -c input/dummy.toml
 ```
 
-Conda loads the environment variables that the installer stores in the environment
-only when it activates the environment, and activating the environment that is
-already active does not load them: hence `conda deactivate` first.
+The installer stores `FWL_DATA` and the other variables in the conda environment.
+Conda loads them when it activates the environment, and does not load them again
+when the environment is already active, so run `conda deactivate` first. With an
+environment of another name, use the line that the installer prints at its end.
 
 If this produces output in `output/run_<timestamp>_xxxx/`, your installation is working.
 See the [Quick start tutorial](../Tutorials/quick_start_dummy.md) for a guided walkthrough.
