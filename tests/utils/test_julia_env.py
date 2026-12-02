@@ -728,7 +728,7 @@ def test_the_julia_exit_flushes_stdout_and_stderr_each_on_its_own(monkeypatch):
 
 def _flush_of(lib, path):
     """The flush function that the registration takes from ``lib`` (None when absent)."""
-    return getattr(lib, 'fflush' if path is None else '_gfortran_flush_i4', None)
+    return getattr(lib, 'fcloseall' if path is None else '_gfortran_flush_i4', None)
 
 
 def _native_libs(monkeypatch, broken=(), fails=()):
@@ -742,7 +742,7 @@ def _native_libs(monkeypatch, broken=(), fails=()):
         if path in broken:
             raise OSError(path)
         if path is None:
-            spec = ['fflush', '__cxa_atexit']
+            spec = ['fcloseall', '__cxa_atexit']
         else:
             assert mode == je.os.RTLD_NOLOAD | je.os.RTLD_NODELETE
             spec = [] if path.endswith('nosym.so') else ['_gfortran_flush_i4']
@@ -775,9 +775,10 @@ def _maps(tmp_path, *paths):
 
 
 def test_the_native_flush_registers_fortran_handlers_after_the_c_flush(monkeypatch, tmp_path):
-    """``fflush`` and each libgfortran's ``_gfortran_flush_i4`` are the C exit handlers,
-    with a NULL argument and a NULL DSO handle; each libgfortran (device and inode) once,
-    after ``fflush``, so the Fortran units are flushed first, as in a normal exit."""
+    """``fcloseall`` (the C stream clean-up that ``exit`` runs, with its locking) and each
+    libgfortran's ``_gfortran_flush_i4`` are the C exit handlers, with a NULL argument and
+    a NULL DSO handle; each libgfortran (device and inode) once, after ``fcloseall``, so
+    the Fortran units are flushed first, as in a normal exit."""
     libs, handlers = _native_libs(monkeypatch)
     maps = _maps(
         tmp_path,
@@ -790,7 +791,7 @@ def test_the_native_flush_registers_fortran_handlers_after_the_c_flush(monkeypat
     )
     je._register_native_flush_handlers(maps)
     assert handlers == [
-        (libs[None].fflush, None, None),
+        (libs[None].fcloseall, None, None),
         (libs['/usr/lib/libgfortran.so.5']._gfortran_flush_i4, None, None),
         (libs['/env/lib/libgfortran.so.5.0.0']._gfortran_flush_i4, None, None),
     ]
@@ -808,7 +809,7 @@ def test_a_later_libgfortran_is_registered_once_on_the_next_call(monkeypatch, tm
     je._register_native_flush_handlers(later)
     assert je._NATIVE_FLUSH == {'libc', (b'08:01', b'1'), (b'08:01', b'2')}
     assert handlers == [
-        (libs[None].fflush, None, None),
+        (libs[None].fcloseall, None, None),
         (libs['/a/libgfortran.so.5']._gfortran_flush_i4, None, None),
         (libs['/b/libgfortran.so.5']._gfortran_flush_i4, None, None),
     ]
@@ -828,12 +829,12 @@ def test_the_native_flush_skips_what_it_cannot_load_or_read(monkeypatch, tmp_pat
     je._register_native_flush_handlers(maps)
     path = je.os.fsdecode(b'/c/j\xf6rg/libgfortran.so')
     assert handlers == [
-        (libs[None].fflush, None, None),
+        (libs[None].fcloseall, None, None),
         (libs[path]._gfortran_flush_i4, None, None),
     ]
     libs, handlers = _native_libs(monkeypatch)
     je._register_native_flush_handlers(str(tmp_path / 'absent'))
-    assert handlers == [(libs[None].fflush, None, None)]
+    assert handlers == [(libs[None].fcloseall, None, None)]
 
 
 def test_the_native_flush_keys_each_libgfortran_by_device_and_inode(monkeypatch, tmp_path):
@@ -848,7 +849,7 @@ def test_the_native_flush_keys_each_libgfortran_by_device_and_inode(monkeypatch,
     )
     je._register_native_flush_handlers(maps)
     assert sorted(k for k in libs if k) == [f'/{x}/libgfortran.so.5' for x in 'abc']
-    assert handlers == [(libs[None].fflush, None, None)] + [
+    assert handlers == [(libs[None].fcloseall, None, None)] + [
         (libs[f'/{x}/libgfortran.so.5']._gfortran_flush_i4, None, None) for x in 'abc'
     ]
 
@@ -866,7 +867,7 @@ def test_a_c_library_that_cannot_be_opened_warns_and_a_later_call_registers(
     libs, handlers = _native_libs(monkeypatch)
     je._register_native_flush_handlers(maps)
     assert handlers == [
-        (libs[None].fflush, None, None),
+        (libs[None].fcloseall, None, None),
         (libs['/a/libgfortran.so.5']._gfortran_flush_i4, None, None),
     ]
 
@@ -888,7 +889,7 @@ def test_a_refused_libgfortran_handler_stays_out_and_is_tried_again(
 
 
 def test_a_refused_c_flush_handler_warns(monkeypatch, tmp_path):
-    """When ``__cxa_atexit`` refuses the ``fflush`` handler, a warning names the loss; the
+    """When ``__cxa_atexit`` refuses the ``fcloseall`` handler, a warning names the loss; the
     libgfortran handlers are still registered."""
     libs, handlers = _native_libs(monkeypatch, fails={None})
     with pytest.warns(RuntimeWarning, match='C and Fortran output can be lost at exit'):
@@ -906,4 +907,4 @@ def test_a_reload_keeps_the_set_of_registered_native_flush_handlers(monkeypatch,
     exec(compile(Path(je.__file__).read_text(), je.__file__, 'exec'), namespace)
     namespace['_register_native_flush_handlers'](_maps(tmp_path))
     assert namespace['_NATIVE_FLUSH'] is je._NATIVE_FLUSH
-    assert handlers == [(libs[None].fflush, None, None)]
+    assert handlers == [(libs[None].fcloseall, None, None)]
