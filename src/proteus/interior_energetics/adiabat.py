@@ -593,14 +593,31 @@ def load_paleos_melting_curves(config: Config) -> tuple[Callable, Callable]:
         )
 
     mushy_zone_factor = float(config.interior_struct.zalmoxis.mushy_zone_factor)
+    energetics = getattr(config, 'interior_energetics', None)
+    scale = float(getattr(energetics, 'paleos_melt_scale', 1.0))
     liquidus = get_melting_curve_function('PALEOS-liquidus')
+    if scale != 1.0:
+        # Both curves move together: the solidus is derived from the scaled
+        # liquidus below, so the mushy zone keeps its shape.
+        liquidus = _scaled_curve(liquidus, scale)
     solidus = derive_solidus_from_liquidus(liquidus, mushy_zone_factor)
 
     log.debug(
-        'Mantle melting curves for the adiabat: PALEOS liquidus, solidus = %.2f x liquidus',
+        'Mantle melting curves for the adiabat: %.4f x PALEOS liquidus, '
+        'solidus = %.2f x liquidus',
+        scale,
         mushy_zone_factor,
     )
     return solidus, liquidus
+
+
+def _scaled_curve(curve: Callable, scale: float) -> Callable:
+    """Melting curve whose temperature is `scale` times that of `curve`."""
+
+    def scaled(pressure):
+        return scale * curve(pressure)
+
+    return scaled
 
 
 def load_melting_curves(config: Config) -> tuple[Callable, Callable]:
