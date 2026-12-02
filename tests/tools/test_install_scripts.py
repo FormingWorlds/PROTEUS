@@ -72,6 +72,7 @@ See also:
 from __future__ import annotations
 
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -90,6 +91,7 @@ from helpers import (
     tree_snapshot,
 )
 from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1249,7 +1251,7 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     )
     # The default Aragog and Zalmoxis JAX solvers run on jax and equinox, so they are mandatory:
     # jax and jaxlib 0.10.x from 0.10.2, the tested release, on every platform.
-    reqs = {r.name: r for r in map(Requirement, deps)}
+    reqs = {canonicalize_name(r.name): r for r in map(Requirement, deps)}
     assert len(reqs) == len(deps), 'a mandatory dependency is listed twice'
     versions = ['0.9.2', '0.10.1', '0.10.2', '0.10.3', '0.10.9', '0.11.0', '0.12.1', '1.0.0']
     for name in ('jax', 'jaxlib'):
@@ -2708,18 +2710,27 @@ def test_install_sh_goes_on_when_cvode_works(tmp_path, marker):
     [('macos', 'x86_64', True), ('macos', 'arm64', False), ('debian', 'x86_64', False)],
 )
 def test_install_sh_stops_early_on_an_intel_macos_python(tmp_path, os_name, machine, stops):
-    """An x86_64 Python on macOS stops in phase 1: jaxlib has no Intel macOS build of 0.10.x."""
+    """An x86_64 Python on macOS stops before any build: jaxlib has no Intel macOS build of 0.10.x."""
     marker = 'jaxlib, which PROTEUS requires, has no Intel macOS build'
-    assert marker in (Path(__file__).resolve().parents[2] / 'install.sh').read_text()
+    lines = (Path(__file__).resolve().parents[2] / 'install.sh').read_text().splitlines()
+    keys = ('info "Python: $python_version', marker, 'phase 2 "Julia"')
+    at = [[i for i, ln in enumerate(lines) if key in ln] for key in keys]
+    assert [len(a) for a in at] == [1, 1, 1] and at[0] < at[1] < at[2], at
+    block = _install_sh_block(marker)
+    probe = re.search(r'"\$\((python3 -c .+?)\)"', block).group(1)
+    real = subprocess.run(['bash', '-c', probe], capture_output=True, text=True)
+    assert real.stdout.strip() == platform.machine(), (probe, real)
     _write_stub(tmp_path, 'python3', f'#!/usr/bin/env bash\necho {machine}\n')
-    snippet = f'OS={os_name}\ndie() {{ echo "DIE: $1" >&2; exit 1; }}\n'
-    snippet += _install_sh_block(marker) + 'echo REACHED\n'
+    snippet = (
+        f'OS={os_name}\ndie() {{ echo "DIE: $1" >&2; exit 1; }}\n' + block + 'echo REACHED\n'
+    )
     env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
     res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
 
     expected = (1, False) if stops else (0, True)
     assert (res.returncode, 'REACHED' in res.stdout) == expected, res
-    assert ('DIE:' in res.stderr and 'arm64' in res.stderr) == stops, res.stderr
+    named = f'{tmp_path}/python3 is x86_64'
+    assert ('DIE:' in res.stderr and named in res.stderr) == stops, res
 
 
 @pytest.mark.unit
