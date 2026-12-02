@@ -550,7 +550,7 @@ def test_init_stellar_spectrum_calls_janus_utilities_in_order(
 # ---------------------------------------------------------------------------
 
 
-def test_write_atmos_ncdf_uses_subyear_time_convention():
+def test_write_atmos_ncdf_uses_subyear_time_convention(tmp_path):
     """The JANUS writer builds ``<output>/data/<format_subyear_time(time)>_atm.nc`` and calls
     ``atm.write_ncdf()`` with it.
 
@@ -561,15 +561,39 @@ def test_write_atmos_ncdf_uses_subyear_time_convention():
     regression to whole-year ``%.0f`` naming would round this to 1001.
     """
     atm = MagicMock()
-    dirs = {'output': '/tmp/run'}
+    dirs = {'output': str(tmp_path)}
 
     write_atmos_ncdf(atm, dirs, 1000.7)
 
-    atm.write_ncdf.assert_called_once_with('/tmp/run/data/1000p700_atm.nc')
+    atm.write_ncdf.assert_called_once_with(str(tmp_path / 'data' / '1000p700_atm.nc.partial'))
     # A regression to whole-year rounding would have produced 1001_atm.nc.
     assert '1001_atm.nc' not in str(atm.write_ncdf.call_args)
     # Discrimination on the directory: the file lands under data/, not output/.
-    assert atm.write_ncdf.call_args.args[0].endswith('/data/1000p700_atm.nc')
+    assert atm.write_ncdf.call_args.args[0].endswith('/data/1000p700_atm.nc.partial')
+
+
+def test_write_atmos_ncdf_leaves_no_snapshot_when_the_janus_write_fails(tmp_path):
+    """A JANUS write that fails part way leaves no file under the snapshot name and keeps an
+    earlier complete snapshot of that name; the error still stops the run."""
+    (tmp_path / 'data').mkdir()
+    final = tmp_path / 'data' / '1000p700_atm.nc'
+
+    def write_part_then_fail(path):
+        with open(path, 'wb') as fh:
+            fh.write(b'part')
+        raise OSError('NetCDF: HDF error')
+
+    atm = MagicMock()
+    atm.write_ncdf.side_effect = write_part_then_fail
+    with pytest.raises(OSError, match='HDF error'):
+        write_atmos_ncdf(atm, {'output': str(tmp_path)}, 1000.7)
+    assert list((tmp_path / 'data').iterdir()) == []
+
+    final.write_bytes(b'complete')
+    with pytest.raises(OSError, match='HDF error'):
+        write_atmos_ncdf(atm, {'output': str(tmp_path)}, 1000.7)
+    assert final.read_bytes() == b'complete'
+    assert [p.name for p in (tmp_path / 'data').iterdir()] == ['1000p700_atm.nc']
 
 
 @pytest.mark.unit
