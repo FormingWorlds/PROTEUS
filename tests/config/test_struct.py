@@ -304,13 +304,15 @@ class TestMeltingDirWithPaleos:
     ],
 )
 @pytest.mark.parametrize('module', ['zalmoxis', 'dummy'])
-def test_two_mgsio3_sources_are_rejected_at_load(mantle, rejected, module):
+@pytest.mark.parametrize(
+    'melting_dir', ['Monteux-600', None], ids=['melting-dir', 'no-melting-dir']
+)
+def test_two_mgsio3_sources_are_rejected_at_load(mantle, rejected, module, melting_dir):
     """A mixture with MgSiO3 components of different keys has no single melting curve,
-    so the Zalmoxis structure rejects it, naming both; one key repeated is one material.
-    The dummy structure leaves the check to the energetics (Config validator)."""
-    kwargs = dict(
-        module=module, zalmoxis=Zalmoxis(mantle_eos=mantle), melting_dir='Monteux-600'
-    )
+    so the Zalmoxis structure rejects it, naming both, with or without melting_dir; one key
+    repeated is one material. The dummy structure leaves the check to the energetics
+    (Config validator)."""
+    kwargs = dict(module=module, zalmoxis=Zalmoxis(mantle_eos=mantle), melting_dir=melting_dir)
     if rejected and module == 'zalmoxis':
         with pytest.raises(ValueError, match='MgSiO3 components from different sources') as exc:
             Struct(**kwargs)
