@@ -51,6 +51,8 @@ description. The codes are:
 | 14 | Completed: net flux is small (radiative equilibrium) |
 | 15 | Completed: atmosphere escaped |
 | 16 | Completed: planet disintegrated |
+| 17 | Completed: satellite escaped |
+| 18 | Completed: satellite disintegrated |
 | 20 | Error: configuration |
 | 21 | Error: interior module |
 | 22 | Error: atmosphere module |
@@ -60,6 +62,8 @@ description. The codes are:
 | 26 | Error: tidal module |
 | 27 | Error: outgassing module |
 | 28 | Error: escape module |
+| 29 | Completed: planet evaporated |
+| 30 | Error: killed for memory (written by the Slurm job script) |
 
 ## Helpfile columns
 
@@ -157,7 +161,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `T_surf` | `K` | global surface temperature | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py`<br>`atmos_clim/wrapper.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus"; interior_energetics.module = "boundary"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, plot, utils |
-| `T_magma` | `K` | global outgassing temperature | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog"; interior_struct.module = "zalmoxis" | atmos_clim, interior_energetics, interior_struct, main loop, outgas, plot, utils |
+| `T_magma` | `K` | global outgassing temperature | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog"; interior_struct.module = "zalmoxis" | atmos_clim, interior_chem, interior_energetics, interior_struct, main loop, outgas, plot, utils |
 | `lid_weight` | `1` | weight of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim, interior_energetics, outgas |
 | `lid_conductance` | `W m-2 K-1` | conductance of the Aragog sub-grid lid | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | atmos_clim |
 | `lid_delta` | `m` | thickness of the Aragog sub-grid lid; 0 without the lid, read with lid_weight | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; giant impact, interior_energetics.module = "aragog" | outgas |
@@ -306,6 +310,14 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `fO2_vapourise_shift_IW_derived` | `log10 bar` | rock-vapour IW offset | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
 | `O_res` | `kg` | O mass-balance residual | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
+| `a_fe_max_mantle` | `1` | Fe-metal activity of the tested cell (base or largest) | `interior_chem/redox.py` | always | interior_energetics |
+| `a_fe_max_cell_mantle` | `1` | index of the tested cell (-1: none tested) | `interior_chem/redox.py` | always |   |
+| `fO2_shift_IW_mantle` | `log10 bar` | tracked-melt-redox surface Delta-IW | `interior_chem/redox.py` | always | interior_chem, outgas |
+| `fe_metal_kg_mantle` | `kg` | cumulative Fe metal formed in the mantle | `interior_chem/redox.py` | always |   |
+| `ferric_frac_mantle` | `1` | global melt Fe3+/FeT from the tracker | `interior_chem/redox.py` | always | interior_chem |
+| `n_fe_metal_mantle` | `mol` | cumulative Fe metal formed in the mantle | `interior_chem/redox.py` | always | interior_chem |
+| `n_fe_metal_step_mantle` | `mol` | Fe metal formed on this step | `interior_chem/redox.py` | always |   |
+| `tau_metal_mantle` | `yr` | convective delivery time to the metal cell (-1: not evaluated) | `interior_chem/redox.py` | always |   |
 | `M_vol_initial` | `kg` | bulk volatile inventory baseline | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `esc_kg_cumulative` | `kg` | cumulative mass lost to space (escape + impact stripping) | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `M_desiccated` | `kg` | element mass removed at desiccation without escape | `escape/wrapper.py`<br>`outgas/wrapper.py` | always | outgas |
@@ -881,6 +893,17 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `C_kg_condensed` | `kg` | mass in condensed phases at the surface | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | outgas, utils |
 | `N_kg_condensed` | `kg` | mass in condensed phases at the surface | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | outgas, utils |
 | `S_kg_condensed` | `kg` | mass in condensed phases at the surface | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | outgas, utils |
+
+### Outgassing call of the step
+
+| Column | Unit | Description | Producer | Written when | Read by |
+|---|---|---|---|---|---|
+| `outgas_called` | `1` | 1 if an outgassing solve ran in the step, else 0 | `outgas/atmodeller.py`<br>`outgas/wrapper.py`<br>`proteus.py` | always; outgas.module = "atmodeller" | outgas |
+
+### Lid seal
+
+| Column | Unit | Description | Producer | Written when | Read by |
+|---|---|---|---|---|---|
 | `seal_active` | `1` | whether the lid seal holds the melt inventory | `outgas/lid_seal.py` | always | outgas |
 | `seal_path` | `1` | crust a closed seal reads: 0 open, 1 mesh crust, 2 sub-grid lid | `outgas/lid_seal.py` | always | outgas |
 | `seal_t_close` | `yr` | time the seal last closed | `outgas/lid_seal.py` | always | main loop, outgas |

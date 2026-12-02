@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import numbers
 import warnings
 
 from attrs import define, field
@@ -38,11 +39,31 @@ _STEP_CAP_OFF = -1.0
 _STEP_CAP_FIELDS = ('phi_step_cap', 'temperature_step_cap', 'entropy_step_cap')
 
 
+def _finite_number(instance, attribute, value):
+    """Require a finite real number; refuse a bool, a string, NaN and inf."""
+    try:
+        valid = isinstance(value, numbers.Real) and not isinstance(value, bool)
+        valid = valid and math.isfinite(value)
+    except OverflowError:
+        valid = False
+    if not valid:
+        raise ValueError(f'`{attribute.name}` must be a finite number, got {value!r}')
+
+
+def _number_as_float(value):
+    """Store a real number, NumPy included, as a Python float; leave the rest to the validator."""
+    if isinstance(value, numbers.Real) and not isinstance(value, bool):
+        try:
+            return float(value)
+        except OverflowError:
+            return value
+    return value
+
+
 def _gt0_or_unset(instance, attribute, value):
-    """Allow the unset sentinel; otherwise require a positive value."""
-    if value == _TOL_UNSET:
-        return
-    if value <= 0:
+    """Allow the unset sentinel; otherwise require a finite number above 0."""
+    _finite_number(instance, attribute, value)
+    if value != _TOL_UNSET and value <= 0:
         raise ValueError(f'`{attribute.name}` must be greater than 0, got {value}')
 
 
@@ -212,7 +233,9 @@ class Spider:
     # Sentinel -1 means "not set". A positive value is copied to the
     # top-level rtol in Interior.__attrs_post_init__ and emits a
     # DeprecationWarning. The validator allows -1 as a pass-through.
-    tolerance_rel: float = field(default=-1.0)
+    tolerance_rel: float | int = field(
+        default=-1.0, converter=_number_as_float, validator=_finite_number
+    )
 
     # Material-property smoothing width for the phase-boundary blend.
     # Passed to SPIDER as ``-matprop_smooth_width`` and to Aragog's
@@ -1150,14 +1173,22 @@ class Interior:
     # Unified ODE tolerance for SPIDER and Aragog; num_tolerance is a deprecated alias.
     # The sentinel default tells "unset" apart from an explicit value equal to the
     # default; __attrs_post_init__ resolves it per module.
-    rtol: float = field(default=_TOL_UNSET, validator=_gt0_or_unset)
+    rtol: float | int = field(
+        default=_TOL_UNSET, converter=_number_as_float, validator=_gt0_or_unset
+    )
     """Relative numerical tolerance for the interior ODE solver.
     SPIDER: -ts_sundials_rtol (used internally via atol_sf scaling).
-    Aragog: scipy solve_ivp rtol. The deprecated aliases num_tolerance and
+    Aragog: rtol of SUNDIALS CVODE, the default integrator; of scipy solve_ivp only
+    with [interior_energetics.aragog].solver_method 'radau' or 'bdf'. The deprecated aliases num_tolerance and
     [interior_energetics.spider].tolerance_rel copy into this field.
     Resolves to 1e-8 for Aragog and 1e-10 for SPIDER when left unset.
     With interior_struct.module = 'spider' it also sets the relative tolerance
-    of the secant solve for the interior radius."""
+    of the secant solve for the interior radius. Aragog with CVODE: a call that takes its
+    maximum number of CVODE steps without reaching its end (CV_TOO_MUCH_WORK) is
+    retried with a larger step budget and a looser rtol, then with a halved step;
+    the looser rtol is at most 2 times this value at 1e-10 or below, and at most
+    10 times above it, so a value of 2e-10 or 5e-10 can retry at 1e-9 or looser.
+    Must be a finite number above 0."""
 
     atol: float = field(default=1e-10, validator=gt(0))
     """Absolute numerical tolerance for the interior ODE solver.
@@ -1168,7 +1199,9 @@ class Interior:
 
     # Deprecated alias for rtol. Emits DeprecationWarning when set to a
     # positive value; will be removed in a future release.
-    num_tolerance: float = field(default=_TOL_UNSET, validator=_gt0_or_unset)
+    num_tolerance: float | int = field(
+        default=_TOL_UNSET, converter=_number_as_float, validator=_gt0_or_unset
+    )
 
     trans_conduction: bool = field(default=True)
     trans_convection: bool = field(default=True)

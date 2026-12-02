@@ -2,7 +2,9 @@
 # This file should not depend on too many other files, as this can cause circular import issues
 from __future__ import annotations
 
+import contextlib
 import glob
+import itertools
 import logging
 import math
 import os
@@ -553,6 +555,57 @@ def safe_rm(fpath: str):
             log.warning("Cannot remove unhandled path '%s'" % fpath)
 
 
+def _fsync(path: str, best_effort: bool = False) -> None:
+    """Flush a file or directory to storage; with ``best_effort`` an OSError is ignored."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        if not best_effort:
+            raise
+
+
+@contextlib.contextmanager
+def atomic_target(path: str):
+    """Yield a temporary path next to ``path``; move the file written there to ``path``.
+
+    The temporary path is ``path + '.partial'`` in the same directory, so ``os.replace``
+    moves the finished file into place in one step. When the writing process fails or is
+    stopped, a reader of ``path`` sees the earlier file or the complete new one, never a
+    partial write. The new file is flushed with ``fsync`` before the move and its
+    directory after it (where the file system allows), so its data reach the file system
+    before the name points to it, and a crash of the machine leaves the earlier or the
+    complete new file as far as the file system honours ``fsync`` (on macOS ``fsync``
+    does not empty the write cache of the drive). A temporary file left by an earlier
+    crash is removed first. When the block raises, the temporary file
+    is removed and the error propagates; when the block writes no file, ``path`` is left
+    as it was.
+
+    Parameters
+    ----------
+    path : str
+        Final file path.
+
+    Yields
+    ------
+    str
+        Temporary path to write the file to.
+    """
+    partial = path + '.partial'
+    safe_rm(partial)
+    try:
+        yield partial
+        if os.path.isfile(partial):
+            _fsync(partial)
+            os.replace(partial, path)
+            _fsync(os.path.dirname(os.path.abspath(path)), best_effort=True)
+    finally:
+        safe_rm(partial)
+
+
 STATUS_COMMENTS = {
     # No readable status file (STATUS_MISSING)
     -1: 'Unknown (no readable status file)',
@@ -580,6 +633,7 @@ STATUS_COMMENTS = {
     26: 'Error (Tides/orbit model)',
     27: 'Error (Outgassing model)',
     28: 'Error (Escape model)',
+    30: 'Error (killed for memory)',
 }
 
 
@@ -593,27 +647,38 @@ def CommentFromStatus(status: int):
     return 'UNHANDLED STATUS (%d)' % status
 
 
+_STATUS_WRITES = itertools.count()
+
+
 def UpdateStatusfile(dirs: dict, status: int):
     """
-    Update the status file with the current state of the program
+    Update the status file with the current state of the program. Once a stop signal is
+    recorded (`julia_env.STOP_SIGNAL`), every write records 25, so a later termination
+    check or error site cannot hide the stop. The new file replaces the old one in one
+    rename, so a reader (a stop handler, the grid manager) always finds a status. A stop
+    recorded during a write that `julia_env.sigterm_held` does not hold, whose exception a
+    finalizer dropped, is written as 25 after it.
     """
+    from proteus.utils import julia_env
 
-    # Path to status file
-    stsfold = os.path.abspath(dirs['output'])
-    stsfile = os.path.join(stsfold, 'status')
+    stopped = julia_env.STOP_SIGNAL is not None
+    if stopped:
+        status = 25
 
-    # Does the folder exist?
-    if not os.path.exists(stsfold):
-        os.makedirs(stsfold)
-
-    # Does the status file exist?
-    safe_rm(stsfile)
-
-    # Write status file
-    with open(stsfile, 'x') as hdl:
-        hdl.write('%d\n' % status)
-        desc = CommentFromStatus(status)
-        hdl.write('%s\n' % desc)
+    stsfile = os.path.join(os.path.abspath(dirs['output']), 'status')
+    os.makedirs(os.path.dirname(stsfile), exist_ok=True)
+    # A stop handler can write the status inside this write, so each write has its own file
+    tmp = f'{stsfile}.{os.getpid()}.{next(_STATUS_WRITES)}.tmp'
+    try:
+        with open(tmp, 'w') as hdl:
+            hdl.write('%d\n%s\n' % (status, CommentFromStatus(status)))
+        os.replace(tmp, stsfile)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    if not stopped and julia_env.STOP_SIGNAL is not None and not julia_env._writing:
+        UpdateStatusfile(dirs, 25)
 
 
 # Status of a run with no readable status file.

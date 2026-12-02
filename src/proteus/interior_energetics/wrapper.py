@@ -34,6 +34,7 @@ from proteus.utils.constants import (
     vol_element_list,
 )
 from proteus.utils.helper import MissingDataError, UpdateStatusfile, energetics_eos_key
+from proteus.utils.julia_env import exit_if_stopped
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -2777,6 +2778,7 @@ def run_interior(
             UpdateStatusfile(dirs, 21)
             raise
         except RuntimeError as e:
+            exit_if_stopped()
             interior_o.aragog_fail_count += 1
             cause = _aragog_failure_cause(e)
             log.warning(
@@ -2937,6 +2939,17 @@ def run_interior(
             log.info('    F_tidal    = %.2e W m-2' % float(hf_row['F_tidal']))
         if config.interior_energetics.heat_radiogenic:
             log.info('    F_radio    = %.2e W m-2' % float(hf_row['F_radio']))
+
+    # Melt redox tracking (no-op unless planet.fO2_source = 'from_mantle_redox'), after
+    # the T_magma clamping so its fO2 uses the T_magma the outgassing uses.
+    from proteus.interior_chem.redox import store_profile_snapshot, update_melt_redox
+
+    update_melt_redox(interior_o, hf_row, config, dt=float(sim_time) - float(hf_row['Time']))
+
+    # Store the fO2 profile and tracker state with this step's output (Aragog: in
+    # its _int.nc; SPIDER: a _redox.nc every step, as resume can land on any JSON).
+    if write_data or config.interior_energetics.module == 'spider':
+        store_profile_snapshot(config, dirs, sim_time, interior_o, hf_row)
 
     # Actual time step size.
     # Use SPIDER's actual sim_time (read from 'time_years' inside the JSON,

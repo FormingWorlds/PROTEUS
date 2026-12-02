@@ -1139,6 +1139,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "interior_chem",
         "interior_energetics",
         "interior_struct",
         "main loop",
@@ -3740,6 +3741,135 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "a_fe_max_mantle",
+      "unit": "1",
+      "description": "Fe-metal activity of the tested cell (base or largest)",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "a_fe_max_cell_mantle",
+      "unit": "1",
+      "description": "index of the tested cell (-1: none tested)",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "fO2_shift_IW_mantle",
+      "unit": "log10 bar",
+      "description": "tracked-melt-redox surface Delta-IW",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_chem",
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "fe_metal_kg_mantle",
+      "unit": "kg",
+      "description": "cumulative Fe metal formed in the mantle",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "ferric_frac_mantle",
+      "unit": "1",
+      "description": "global melt Fe3+/FeT from the tracker",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_chem"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "n_fe_metal_mantle",
+      "unit": "mol",
+      "description": "cumulative Fe metal formed in the mantle",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_chem"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "n_fe_metal_step_mantle",
+      "unit": "mol",
+      "description": "Fe metal formed on this step",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "tau_metal_mantle",
+      "unit": "yr",
+      "description": "convective delivery time to the metal cell (-1: not evaluated)",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
         }
       ],
       "consumers": [],
@@ -22256,10 +22386,35 @@
       "consumers_possible": []
     },
     {
+      "name": "outgas_called",
+      "unit": "1",
+      "description": "1 if an outgassing solve ran in the step, else 0",
+      "group": "Outgassing call of the step",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/atmodeller.py",
+          "condition": "outgas.module = \"atmodeller\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "seal_active",
       "unit": "1",
       "description": "whether the lid seal holds the melt inventory",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22276,7 +22431,7 @@
       "name": "seal_path",
       "unit": "1",
       "description": "crust a closed seal reads: 0 open, 1 mesh crust, 2 sub-grid lid",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22293,7 +22448,7 @@
       "name": "seal_t_close",
       "unit": "yr",
       "description": "time the seal last closed",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22311,7 +22466,7 @@
       "name": "seal_Tmagma_close",
       "unit": "K",
       "description": "T_magma of the closing chemistry solve",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22328,7 +22483,7 @@
       "name": "seal_phi_close",
       "unit": "1",
       "description": "global melt fraction of the closing step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22345,7 +22500,7 @@
       "name": "seal_xtal_kg",
       "unit": "kg",
       "description": "crystals formed since closure, under front trapping",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22362,7 +22517,7 @@
       "name": "seal_tl_kg",
       "unit": "kg",
       "description": "melt trapped in those crystals",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22379,7 +22534,7 @@
       "name": "seal_delta",
       "unit": "m",
       "description": "crust thickness the seal reads",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22394,7 +22549,7 @@
       "name": "seal_phi_top",
       "unit": "1",
       "description": "melt fraction of the top mesh cell",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22409,7 +22564,7 @@
       "name": "seal_crust_rate",
       "unit": "kg yr-1",
       "description": "melt mass reaching the crust over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22424,7 +22579,7 @@
       "name": "seal_volc_capped",
       "unit": "1",
       "description": "whether crust_rate dt was cut to the melt mass",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22439,7 +22594,7 @@
       "name": "seal_open_kg",
       "unit": "kg",
       "description": "sealed mass returned to the melt on an opening step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22456,7 +22611,7 @@
       "name": "seal_leak_kg_cum",
       "unit": "kg",
       "description": "mass leaked to the atmosphere since the run began",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22473,7 +22628,7 @@
       "name": "H2O_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22490,7 +22645,7 @@
       "name": "H2O_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22507,7 +22662,7 @@
       "name": "CO2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22524,7 +22679,7 @@
       "name": "CO2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22541,7 +22696,7 @@
       "name": "O2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22558,7 +22713,7 @@
       "name": "O2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22575,7 +22730,7 @@
       "name": "H2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22592,7 +22747,7 @@
       "name": "H2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22609,7 +22764,7 @@
       "name": "CH4_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22626,7 +22781,7 @@
       "name": "CH4_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22643,7 +22798,7 @@
       "name": "CO_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22660,7 +22815,7 @@
       "name": "CO_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22677,7 +22832,7 @@
       "name": "N2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22694,7 +22849,7 @@
       "name": "N2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22711,7 +22866,7 @@
       "name": "NH3_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22728,7 +22883,7 @@
       "name": "NH3_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22745,7 +22900,7 @@
       "name": "S2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22762,7 +22917,7 @@
       "name": "S2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22779,7 +22934,7 @@
       "name": "SO2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22796,7 +22951,7 @@
       "name": "SO2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22813,7 +22968,7 @@
       "name": "H2S_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22830,7 +22985,7 @@
       "name": "H2S_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22847,7 +23002,7 @@
       "name": "He_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22865,7 +23020,7 @@
       "name": "He_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -22882,7 +23037,7 @@
       "name": "Ne_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22900,7 +23055,7 @@
       "name": "Ne_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -22917,7 +23072,7 @@
       "name": "Ar_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22935,7 +23090,7 @@
       "name": "Ar_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -22952,7 +23107,7 @@
       "name": "Kr_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22970,7 +23125,7 @@
       "name": "Kr_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -22987,7 +23142,7 @@
       "name": "Xe_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -23005,7 +23160,7 @@
       "name": "Xe_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -23022,7 +23177,7 @@
       "name": "H2O_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23037,7 +23192,7 @@
       "name": "CO2_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23052,7 +23207,7 @@
       "name": "CO_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23067,7 +23222,7 @@
       "name": "CH4_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23082,7 +23237,7 @@
       "name": "N2_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23097,7 +23252,7 @@
       "name": "S2_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23112,7 +23267,7 @@
       "name": "He_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23127,7 +23282,7 @@
       "name": "Ne_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23142,7 +23297,7 @@
       "name": "Ar_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23157,7 +23312,7 @@
       "name": "Kr_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23172,7 +23327,7 @@
       "name": "Xe_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -23187,7 +23342,7 @@
       "name": "H_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -23205,7 +23360,7 @@
       "name": "H_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23220,7 +23375,7 @@
       "name": "H_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23235,7 +23390,7 @@
       "name": "O_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -23253,7 +23408,7 @@
       "name": "O_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23268,7 +23423,7 @@
       "name": "O_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23283,7 +23438,7 @@
       "name": "C_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -23301,7 +23456,7 @@
       "name": "C_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23316,7 +23471,7 @@
       "name": "C_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23331,7 +23486,7 @@
       "name": "N_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -23349,7 +23504,7 @@
       "name": "N_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23364,7 +23519,7 @@
       "name": "N_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23379,7 +23534,7 @@
       "name": "S_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -23397,7 +23552,7 @@
       "name": "S_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23412,7 +23567,7 @@
       "name": "S_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23427,7 +23582,7 @@
       "name": "He_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23442,7 +23597,7 @@
       "name": "He_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23457,7 +23612,7 @@
       "name": "Ne_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23472,7 +23627,7 @@
       "name": "Ne_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23487,7 +23642,7 @@
       "name": "Ar_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23502,7 +23657,7 @@
       "name": "Ar_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23517,7 +23672,7 @@
       "name": "Kr_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23532,7 +23687,7 @@
       "name": "Kr_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23547,7 +23702,7 @@
       "name": "Xe_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23562,7 +23717,7 @@
       "name": "Xe_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {

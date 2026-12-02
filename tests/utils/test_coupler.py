@@ -23,14 +23,20 @@ Fixtures from conftest.py:
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import io
 import json
 import logging
 import math
 import os
 import re
 import shutil
+import signal
+import subprocess
 import sys
 import tempfile
+import traceback
 import types
 from datetime import datetime
 from unittest.mock import MagicMock, patch
@@ -78,6 +84,7 @@ from proteus.utils.coupler import (
     set_directories,
     variable_is_logarithmic,
 )
+from proteus.utils.helper import format_subyear_time
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -4544,6 +4551,47 @@ def test_remove_excess_files_without_spectra(monkeypatch):
 # =============================================================================
 
 
+@pytest.fixture(autouse=True)
+def _snapshot_check_in_process(monkeypatch):
+    """Each test starts and ends with an empty cache of snapshot check results, and the check
+    script runs in this process (exit code and printed lines as from the child), with the
+    command and options of the child asserted; every other command runs as usual. The
+    stand-in is the fixture value, and its ``last`` holds the result of the last check. The
+    real child is tested in test_snapshot_check_child.py, and so is every real truncated
+    HDF5 file: netCDF4 can abort the process that opens one."""
+    real_run = subprocess.run
+    options = {'capture_output': True, 'stdin': subprocess.DEVNULL}
+
+    def run(cmd, *args, **kwargs):
+        if coupler_mod._NETCDF_PROBE not in cmd:
+            return real_run(cmd, *args, **kwargs)
+        run.env = kwargs.pop('env', None)
+        assert list(cmd[:4]) == [sys.executable, '-P', '-c', coupler_mod._NETCDF_PROBE], cmd
+        assert len(cmd) == 5 and not args, (cmd, args)
+        assert kwargs == {**options, 'timeout': coupler_mod._PROBE_TIMEOUT}, kwargs
+        out, err = io.StringIO(), io.StringIO()
+        with monkeypatch.context() as m:
+            m.setattr(sys, 'argv', ['-c', *cmd[4:]])
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    exec(cmd[3], {'__name__': '__main__'})
+                    code = 0
+                except SystemExit as exc:
+                    code = exc.code or 0
+                except Exception as exc:
+                    err.write(''.join(traceback.format_exception_only(exc)))
+                    code = 1
+        run.last = subprocess.CompletedProcess(
+            cmd, code, out.getvalue().encode(), err.getvalue().encode()
+        )
+        return run.last
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    coupler_mod._probe_netcdf.cache_clear()
+    yield run
+    coupler_mod._probe_netcdf.cache_clear()
+
+
 def _write_valid_nc(path: str) -> str:
     """Create a minimal, valid netCDF file at ``path``."""
     from netCDF4 import Dataset
@@ -4600,12 +4648,12 @@ def test_select_resumable_snapshot_keeps_complete_latest(tmp_path):
 
 @pytest.mark.unit
 def test_select_resumable_snapshot_falls_back_on_corrupt_atm(tmp_path):
-    """A truncated latest _atm.nc trims to the prior pair and deletes both halves.
+    """A truncated latest _atm.nc trims to the prior pair; the truncated half is kept aside.
 
     The interior half being intact must not save the step: the atmosphere
-    half is required, so the row is dropped and both 30_*.nc files are
-    deleted so the modules' latest-file globs land on time 20 and the
-    archive sweep cannot pick them up.
+    half is required, so the row is dropped. Neither 30_*.nc name is left for
+    the modules' latest-file globs: the readable interior half is deleted and
+    the truncated atmosphere half keeps its bytes as ``.incomplete``.
     """
     data = tmp_path / 'data'
     data.mkdir()
@@ -4619,7 +4667,7 @@ def test_select_resumable_snapshot_falls_back_on_corrupt_atm(tmp_path):
 
     assert dropped == [30]
     assert int(out.iloc[-1]['Time']) == 20
-    assert not (data / '30_atm.nc.incomplete').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
     assert not (data / '30_int.nc.incomplete').exists()
     assert not (data / '30_atm.nc').exists()
     assert not (data / '30_int.nc').exists()
@@ -4646,10 +4694,9 @@ def test_select_resumable_snapshot_falls_back_on_corrupt_int(tmp_path):
     assert not (data / '30p000_zalmoxis.dat').exists()
     assert (data / '20p000_zalmoxis.dat').exists()
     assert (data / '10p000_zalmoxis.dat').exists()
-    # Both halves of the incomplete pair are deleted (symmetry with the
-    # corrupt-atm case): a stray valid 30_atm.nc must not be left for the
-    # atmosphere module's latest-file glob to pick up against a missing 30_int.
-    assert not (data / '30_int.nc.incomplete').exists()
+    # Neither half keeps its name: the valid 30_atm.nc is deleted, so the latest-file
+    # glob cannot pick it up, and the truncated 30_int.nc keeps its bytes aside.
+    assert (data / '30_int.nc.incomplete').read_bytes() == b'not a valid netcdf file'
     assert not (data / '30_atm.nc.incomplete').exists()
     assert not (data / '30_int.nc').exists()
     assert not (data / '30_atm.nc').exists()
@@ -4901,6 +4948,7 @@ def test_snapshot_readable_dispatches_json_and_netcdf(tmp_path):
 
     assert _snapshot_readable(good_json) is True
     assert _snapshot_readable(bad_json) is False
+    assert _snapshot_time(bad_json) is None
     assert _snapshot_readable(str(tmp_path / 'missing.json')) is False
     # netCDF dispatch unchanged.
     assert _snapshot_readable(good_nc) is True
@@ -4951,9 +4999,9 @@ def test_select_resumable_snapshot_falls_back_on_corrupt_spider_json(tmp_path):
 
     assert dropped == [30]
     assert int(out.iloc[-1]['Time']) == 20
-    # The incomplete latest half is deleted so SPIDER's latest-json glob
-    # lands on time 20, not the truncated 30.json.
-    assert not (data / '30.json.incomplete').exists()
+    # The truncated latest half keeps its bytes under a name SPIDER's latest-json
+    # glob does not match, so the glob lands on time 20.
+    assert (data / '30.json.incomplete').read_bytes() == b'{"data": {"S": [1.0, 2.'
     assert not (data / '30.json').exists()
 
 
@@ -6510,3 +6558,833 @@ def test_lid_seal_columns_read_as_zero_on_resume_of_an_older_run(tmp_path):
     for key in seal:
         assert (hf[key] == 0.0).all(), key
     assert hf['H2O_kg_solid'].iloc[-1] > 0.0
+
+
+# --- snapshot files after the kept row (a crash after the last helpfile row) ---
+
+
+def _snapshot_dir(tmp_path, row_times):
+    """Data dir with a complete Aragog/AGNI snapshot pair for each helpfile row."""
+    data = tmp_path / 'data'
+    data.mkdir(exist_ok=True)
+    for t in row_times:
+        _write_valid_nc(str(data / f'{t}_int.nc'))
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+    return data
+
+
+def test_select_resumable_snapshot_quarantines_a_truncated_atm_after_the_last_row(tmp_path):
+    """A write that failed one step after the last row leaves a truncated _atm.nc with no row; the
+    resume repeats that step and would open it. The selector moves it aside with its bytes, keeps
+    the complete interior file of that step and every row."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_valid_nc(str(data / '30_int.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert dropped == []
+    assert out['Time'].tolist() == [10.0, 20.0]
+    assert not (data / '30_atm.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert _netcdf_readable(str(data / '30_int.nc'))
+    assert _netcdf_readable(str(data / '20_atm.nc'))
+
+
+@pytest.mark.parametrize(
+    ('module', 'name'),
+    [('aragog', '30p500_int.nc'), ('spider', '31.json')],
+    ids=['aragog_netcdf', 'spider_json'],
+)
+def test_select_resumable_snapshot_quarantines_a_truncated_interior_after_the_last_row(
+    tmp_path, module, name
+):
+    """An unreadable interior snapshot after the last row is moved aside for either writer, and a
+    truncated file of the same name before the kept row stays where it is."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (10, 20):
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+        if module == 'spider':
+            (data / f'{t}.json').write_text(json.dumps({'time_years': float(t)}))
+        else:
+            _write_valid_nc(str(data / f'{t}_int.nc'))
+    (data / name).write_bytes(b'{"trunc')
+    before = '15.json' if module == 'spider' else '15_int.nc'
+    (data / before).write_bytes(b'{"trunc')
+
+    out, dropped = select_resumable_snapshot(
+        str(tmp_path), _hf_times([10, 20]), interior_module=module
+    )
+
+    assert (dropped, out['Time'].tolist()) == ([], [10.0, 20.0])
+    assert not (data / name).exists()
+    assert (data / f'{name}.incomplete').read_bytes() == b'{"trunc'
+    assert (data / before).read_bytes() == b'{"trunc'
+
+
+def test_select_resumable_snapshot_keeps_files_of_the_kept_row_and_readable_orphans(tmp_path):
+    """The scan leaves the kept row's readable files, a readable file after the last row and a
+    non-snapshot file alone, and moves the unreadable whole-year form of a kept-row name. The
+    kept row 32253599.41785 yr names its files 32253599p418, which parse 1.5e-4 yr later."""
+    t_row = 32253599.41785314
+    data = tmp_path / 'data'
+    data.mkdir()
+    _write_valid_nc(str(data / '10_int.nc'))
+    _write_valid_nc(str(data / '10_atm.nc'))
+    _write_valid_nc(str(data / '32253599p418_int.nc'))
+    _write_valid_nc(str(data / '32253599p418_atm.nc'))
+    _write_corrupt_nc(str(data / '32253599_atm.nc'))
+    _write_valid_nc(str(data / '32257599p418_int.nc'))
+    (data / 'notes_atm.nc').write_bytes(b'x')
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, t_row]))
+
+    assert dropped == []
+    assert out['Time'].tolist() == [10.0, t_row]
+    assert sorted(p.name for p in data.iterdir()) == [
+        '10_atm.nc',
+        '10_int.nc',
+        '32253599_atm.nc.incomplete',
+        '32253599p418_atm.nc',
+        '32253599p418_int.nc',
+        '32257599p418_int.nc',
+        'notes_atm.nc',
+    ]
+
+
+def test_select_resumable_snapshot_quarantines_orphans_after_a_dropped_row(tmp_path):
+    """When the last row is dropped (truncated atmosphere), its readable half is deleted, its
+    truncated half and an unreadable file further on are moved aside, measured from the row
+    that is kept."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+
+    assert dropped == [30]
+    assert out['Time'].tolist() == [10.0, 20.0]
+    assert not (data / '30_atm.nc').exists() and not (data / '30_int.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert not (data / '30_int.nc.incomplete').exists()
+    assert (data / '35_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+
+
+def test_resume_atmosphere_file_for_the_repeated_step_is_not_the_truncated_one(tmp_path):
+    """After the selector, the atmosphere file AGNI looks up for the repeated step (the first step
+    after the kept row) does not exist, so init_agni_atmos falls back to a complete file."""
+    from proteus.utils.helper import list_snapshot_times, snapshot_path_for_time
+
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_corrupt_nc(str(data / '24p500_atm.nc'))
+
+    select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert not os.path.exists(snapshot_path_for_time(str(data), 24.5, '_atm.nc'))
+    assert list_snapshot_times(str(data), '_atm.nc') == [10.0, 20.0]
+    latest = snapshot_path_for_time(str(data), 20.0, '_atm.nc')
+    assert _netcdf_readable(latest)
+
+
+def _run_that(fail, suffix='', before=None):
+    """subprocess.run stand-in that raises ``fail`` for a command whose last argument ends in
+    ``suffix`` (every command by default), after calling ``before``; other commands run as
+    usual. It records the timeout it was given."""
+    real_run = subprocess.run
+
+    def run(cmd, *args, **kwargs):
+        run.timeout = kwargs.get('timeout')
+        if not cmd[-1].endswith(suffix):
+            return real_run(cmd, *args, **kwargs)
+        if before:
+            before()
+        raise fail
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ('how', 'cause'),
+    [('timeout', 'did not finish'), ('launch', 'could not start'), ('import', 'exited with 1')],
+    ids=['probe_times_out', 'probe_cannot_start', 'probe_cannot_import_netcdf4'],
+)
+def test_a_snapshot_check_that_cannot_answer_stops_the_resume(
+    tmp_path, monkeypatch, how, cause
+):
+    """A check that times out, cannot start its child or ends with another exit code (here a
+    failed import) raises an error that names the file and the cause, instead of reading a
+    good snapshot as unreadable."""
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+    if how == 'timeout':
+        run = _run_that(subprocess.TimeoutExpired(cmd='python', timeout=120))
+        monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    elif how == 'launch':
+        monkeypatch.setattr(coupler_mod.subprocess, 'run', _run_that(OSError('fork failed')))
+    else:
+        monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', 'import no_such_module_for_the_probe')
+
+    with pytest.raises(coupler_mod.SnapshotCheckError, match=cause) as err:
+        _netcdf_readable(valid)
+    assert valid in str(err.value)
+    if how == 'timeout':
+        assert run.timeout == 120
+
+
+def test_a_failed_snapshot_check_moves_and_deletes_nothing(tmp_path, monkeypatch):
+    """When the check of a good row times out, the resume stops; the files of the dropped newer
+    row and the truncated file after the last row keep their names and bytes."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    run = _run_that(subprocess.TimeoutExpired(cmd='python', timeout=120), '20_atm.nc')
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='20_atm.nc'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_a_second_quarantine_of_the_same_name_keeps_the_earlier_bytes(tmp_path):
+    """A run that stops twice at the same step leaves a truncated file of the same name twice; the
+    second quarantine takes the next free name, so the bytes of both crashes are kept."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    (data / '30_atm.nc.incomplete.1').write_bytes(b'second crash')
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+
+    select_resumable_snapshot(str(tmp_path), _hf_times([10, 20]))
+
+    assert not (data / '30_atm.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'first crash'
+    assert (data / '30_atm.nc.incomplete.1').read_bytes() == b'second crash'
+    assert (data / '30_atm.nc.incomplete.2').read_bytes() == b'not a valid netcdf file'
+
+
+def test_a_failed_check_of_an_unprobed_candidate_still_moves_nothing(tmp_path, monkeypatch):
+    """The walk keeps row 20 on 20_int.nc and 20_atm.nc after row 20.5 fails; a check that cannot
+    answer on 20_int.nc, met first when the quarantine asks for its recorded time, stops the
+    resume with every file in place instead of reading the file as belonging to row 20.5."""
+    from netCDF4 import Dataset
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for name in ('10_int.nc', '10_atm.nc', '20_atm.nc', '20p500_int.nc'):
+        _write_valid_nc(str(data / name))
+    with Dataset(str(data / '20_int.nc'), 'w') as ds:
+        ds.createVariable('time', 'f8', ())
+        ds.variables['time'].assignValue(20.0)
+    _write_corrupt_nc(str(data / '20p500_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    run = _run_that(subprocess.TimeoutExpired(cmd='python', timeout=120), '/20_int.nc')
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='20_int.nc'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20.0, 20.5]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_a_failed_check_in_the_orphan_scan_puts_back_the_dropped_row(tmp_path, monkeypatch):
+    """Row 30 is dropped (truncated atmosphere) and its halves are moved by the walk; a check that
+    cannot answer on the orphan 35_atm.nc puts them back and moves nothing."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    run = _run_that(subprocess.TimeoutExpired(cmd='python', timeout=120), '35_atm.nc')
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    with pytest.raises(coupler_mod.SnapshotCheckError, match='35_atm.nc'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+_CRASH_NAMES = [
+    n for n in ('SIGABRT', 'SIGSEGV', 'SIGBUS', 'SIGILL', 'SIGFPE') if hasattr(signal, n)
+]
+
+
+@pytest.mark.parametrize(
+    ('sig', 'unreadable'),
+    [(name, True) for name in _CRASH_NAMES] + [('SIGKILL', False), ('SIGTERM', False)],
+)
+def test_only_a_crash_of_the_check_reads_as_unreadable(tmp_path, monkeypatch, sig, unreadable):
+    """A child that aborts or crashes on the file (each crash signal the platform defines) reads
+    it as unreadable; a child killed from outside (out of memory, a scheduler) says nothing about
+    the file, so the resume stops. The child's exit status is given directly: a child that
+    signals itself depends on the signal handling it inherits (an ignored SIGTERM lets it exit
+    0)."""
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+
+    def run(cmd, *args, **kwargs):
+        out = b'snapshot check: netCDF4 imported\n'
+        return subprocess.CompletedProcess(cmd, -getattr(signal, sig), out, b'')
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    if unreadable:
+        try:
+            answer = _netcdf_readable(valid)
+        except coupler_mod.SnapshotCheckError as exc:
+            pytest.fail(f'a crash on the file gave no answer: {exc}')
+        assert answer is False
+    else:
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='signal'):
+            _netcdf_readable(valid)
+
+
+@pytest.mark.parametrize(
+    ('printed', 'readable'),
+    [
+        (b'', None),
+        (b'snapshot check: netCDF4 imported\n', False),
+        (b'snapshot check: netCDF4 imported\nsnapshot check: file opened\n', True),
+    ],
+    ids=['before_the_import', 'while_opening', 'after_the_open'],
+)
+def test_the_lines_of_an_aborted_check_decide_the_answer(
+    tmp_path, monkeypatch, printed, readable
+):
+    """A check child that aborts (SIGABRT) after a clean open has read the file, one that aborts
+    after the import only reads it as unreadable, and one that printed nothing gives no answer,
+    so the resume stops."""
+
+    def run(cmd, *args, **kwargs):
+        return subprocess.CompletedProcess(cmd, -signal.SIGABRT, printed, b'')
+
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    valid = _write_valid_nc(str(tmp_path / 'ok.nc'))
+    if readable is None:
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='before netCDF4 was imported'):
+            _netcdf_readable(valid)
+    else:
+        assert _netcdf_readable(valid) is readable
+
+
+@pytest.mark.parametrize(
+    't_row', [32253599.41785314, 32253599.40041], ids=['rounds_up', 'rounds_down']
+)
+def test_an_unreadable_file_under_a_kept_row_name_is_moved_aside(tmp_path, caplog, t_row):
+    """An unreadable atmosphere file under the kept row's own sub-year name is moved aside whether
+    the name rounds up or down from the row time, with the kept-row-name warning; the readable
+    whole-year files keep the row."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    sub = format_subyear_time(t_row)
+    for name in ('10_int.nc', '10_atm.nc', '32253599_atm.nc', f'{sub}_int.nc'):
+        _write_valid_nc(str(data / name))
+    _write_corrupt_nc(str(data / f'{sub}_atm.nc'))
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+        out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, t_row]))
+
+    assert (dropped, out['Time'].tolist()) == ([], [10.0, t_row])
+    assert not (data / f'{sub}_atm.nc').exists()
+    assert (data / f'{sub}_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    moved = [r.getMessage() for r in caplog.records if 'moved the unreadable' in r.getMessage()]
+    assert len(moved) == 1
+    assert 'written under a name of the kept row' in moved[0]
+    assert 'after the kept row' not in moved[0]
+
+
+def test_an_interrupt_during_the_walk_puts_back_the_dropped_row(tmp_path, monkeypatch):
+    """A Ctrl-C while the walk checks an older row, after it moved the halves of a dropped newer
+    row aside, puts those halves back before the interrupt propagates."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    monkeypatch.setattr(
+        coupler_mod.subprocess, 'run', _run_that(KeyboardInterrupt(), '20_int.nc')
+    )
+    with pytest.raises(KeyboardInterrupt):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_a_dropped_row_keeps_an_earlier_quarantined_file_and_its_unreadable_half(tmp_path):
+    """A resume that drops row 30 meets a 30_atm.nc.incomplete kept by an earlier resume. The
+    walk moves the row's halves to free names, keeps the unreadable interior half with its
+    bytes and deletes only the readable atmosphere half; the earlier file is untouched."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    _write_valid_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+
+    assert (dropped, out['Time'].tolist()) == ([30], [10.0, 20.0])
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'first crash'
+    assert (data / '30_int.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert sorted(p.name for p in data.glob('30*')) == [
+        '30_atm.nc.incomplete',
+        '30_int.nc.incomplete',
+    ]
+
+
+def test_a_failed_selection_keeps_an_earlier_quarantined_file(tmp_path):
+    """With no resumable row the walk puts back what it moved; a 30_atm.nc.incomplete kept by an
+    earlier resume keeps its bytes, and both halves of row 30 are back under their names."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    _write_valid_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+
+    with pytest.raises(RuntimeError, match='No complete'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([30]))
+
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_a_rollback_does_not_overwrite_a_file_that_took_the_original_name(
+    tmp_path, monkeypatch, caplog
+):
+    """The walk moved the halves of row 30 aside; a check that cannot answer on the orphan
+    35_atm.nc rolls back after a new 30_int.nc appeared. The rollback leaves the new file and
+    keeps the moved one under its .incomplete name, so no bytes are lost."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+
+    def write_meanwhile():
+        (data / '30_int.nc').write_bytes(b'written meanwhile')
+
+    run = _run_that(
+        subprocess.TimeoutExpired(cmd='python', timeout=120), '35_atm.nc', write_meanwhile
+    )
+    monkeypatch.setattr(coupler_mod.subprocess, 'run', run)
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+        with pytest.raises(coupler_mod.SnapshotCheckError, match='35_atm.nc'):
+            select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+
+    warning = 'Resume: 30_int.nc exists again; kept the moved file as 30_int.nc.incomplete'
+    assert warning in [r.getMessage() for r in caplog.records]
+    assert (data / '30_int.nc').read_bytes() == b'written meanwhile'
+    assert (data / '30_int.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+    assert _netcdf_readable(str(data / '30_atm.nc'))
+    assert (data / '35_atm.nc').read_bytes() == b'not a valid netcdf file'
+
+
+def test_a_rewritten_snapshot_is_checked_again(tmp_path):
+    """The check result is cached per file version. A file rewritten in place with garbage of the
+    same size and its old modification time is checked again and reads as unreadable."""
+    path = _write_valid_nc(str(tmp_path / '30_atm.nc'))
+    st = os.stat(path)
+    assert _netcdf_readable(path) is True
+
+    with open(path, 'wb') as fh:
+        fh.write(b'x' * st.st_size)
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    assert (os.stat(path).st_size, os.stat(path).st_mtime_ns) == (st.st_size, st.st_mtime_ns)
+
+    assert _netcdf_readable(path) is False
+
+
+def test_the_resume_warnings_name_why_each_file_moved(tmp_path, caplog):
+    """Row 30 is dropped: its readable interior half is deleted (one info line) and its
+    truncated atmosphere half is kept with the dropped-row warning; the truncated 35_atm.nc
+    after the kept row gets the after-the-kept-row warning."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+
+    with caplog.at_level(logging.INFO, logger='fwl.proteus.utils.coupler'):
+        select_resumable_snapshot(str(tmp_path), _hf_times([10, 20, 30]))
+
+    text = [r.getMessage() for r in caplog.records if 'Resume:' in r.getMessage()]
+    assert (
+        'Resume: kept the unreadable snapshot 30_atm.nc of a dropped row as 30_atm.nc.incomplete'
+        in text
+    )
+    assert 'Resume: deleted 1 readable snapshot file(s) of the dropped rows' in text
+    after = [m for m in text if m.startswith('Resume: moved the unreadable snapshot 35_atm.nc')]
+    assert len(after) == 1
+    assert 'written after the kept row' in after[0]
+    assert 'under a name of the kept row' not in after[0]
+
+
+@pytest.mark.parametrize(
+    ('module', 'suffix'),
+    [
+        ('aragog', '_int.nc'),
+        ('spider', '.json'),
+        ('SPIDER', '.json'),
+        ('dummy', None),
+        (' Dummy ', None),
+        ('boundary', None),
+        ('unknown_module', '_int.nc'),
+    ],
+)
+def test_interior_snapshot_suffix_of_each_module(module, suffix):
+    """Each interior module maps to its snapshot suffix, whatever the case and spaces of the
+    name; the dummy and boundary interiors write none and an unknown name takes Aragog's. The
+    candidate names of a row carry that suffix."""
+    assert coupler_mod._interior_snapshot_suffix(module) == suffix
+    netcdf = ['10p000_int.nc', '10.000_int.nc', '10_int.nc']
+    expected = {None: [], '.json': ['10.json'], '_int.nc': netcdf}[suffix]
+    assert coupler_mod._interior_snapshot_names(10.0, module) == expected
+
+
+@pytest.mark.parametrize(
+    ('stderr', 'tail'),
+    [
+        ('first line\nthe real error\n\n', 'exited with 5: the real error'),
+        ('', 'exited with 5'),
+    ],
+    ids=['last_line_with_text', 'no_stderr'],
+)
+def test_a_failed_check_names_the_last_error_line_of_the_child(
+    tmp_path, monkeypatch, stderr, tail
+):
+    """A check child that exits with an unexpected code is reported with the last line of its
+    error output that holds text, and with nothing after the code when it printed none."""
+    probe = f'import sys\nsys.stderr.write({stderr!r})\nsys.exit(5)\n'
+    monkeypatch.setattr(coupler_mod, '_NETCDF_PROBE', probe)
+    with pytest.raises(coupler_mod.SnapshotCheckError) as err:
+        _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc')))
+    assert str(err.value).endswith(tail)
+
+
+def test_a_replaced_snapshot_with_the_same_times_is_checked_again(tmp_path, monkeypatch):
+    """A file replaced by another one (a new inode) with the same size, modification and status
+    times is checked again instead of taking the cached answer of the earlier file."""
+    path = _write_valid_nc(str(tmp_path / '30_atm.nc'))
+    real_stat = os.stat
+    first = real_stat(path)
+    assert _netcdf_readable(path) is True
+    with open(path, 'wb') as fh:
+        fh.write(b'x' * first.st_size)
+
+    def stat(p, *args, **kwargs):
+        st = real_stat(p, *args, **kwargs)
+        if str(p) != path:
+            return st
+        return types.SimpleNamespace(
+            st_mode=st.st_mode,
+            st_size=first.st_size,
+            st_mtime_ns=first.st_mtime_ns,
+            st_ctime_ns=first.st_ctime_ns,
+            st_ino=first.st_ino + 1,
+        )
+
+    monkeypatch.setattr(coupler_mod.os, 'stat', stat)
+    assert _netcdf_readable(path) is False
+
+
+@pytest.mark.parametrize(
+    ('module', 'locked_name'),
+    [('aragog', '20_atm.nc'), ('spider', '20.json')],
+    ids=['netcdf_snapshot', 'spider_json'],
+)
+def test_a_file_the_system_refuses_to_read_stops_the_resume(tmp_path, module, locked_name):
+    """A complete snapshot that the run may not read (a permission error, a positive errno) says
+    nothing about its content, for a netCDF file and for SPIDER's JSON: the check and the
+    recorded-time lookup raise instead of reading it as unreadable, so the resume stops with
+    every file in place instead of dropping the row and deleting its readable other half."""
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (10, 20):
+        _write_valid_nc(str(data / f'{t}_atm.nc'))
+        if module == 'spider':
+            (data / f'{t}.json').write_text(json.dumps({'time_years': float(t)}))
+        else:
+            _write_valid_nc(str(data / f'{t}_int.nc'))
+    locked = data / locked_name
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    locked.chmod(0)
+    try:
+        if os.access(locked, os.R_OK):
+            pytest.skip('this user or file system reads a file of mode 0')
+        for check in (_snapshot_readable, _snapshot_time):
+            with pytest.raises(coupler_mod.SnapshotCheckError, match='Permission denied'):
+                check(str(locked))
+        with pytest.raises(coupler_mod.SnapshotCheckError, match=locked_name):
+            select_resumable_snapshot(
+                str(tmp_path), _hf_times([10, 20]), interior_module=module
+            )
+    finally:
+        locked.chmod(0o644)
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+def test_an_unreadable_file_is_found_in_a_run_folder_with_a_bracket_in_its_name(tmp_path):
+    """A run folder named run[1] (a glob character class) holds a truncated atmosphere file after
+    the kept row; the scan finds it and moves it aside like in any other folder."""
+    root = tmp_path / 'run[1]'
+    root.mkdir()
+    data = _snapshot_dir(root, (10, 20))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+
+    select_resumable_snapshot(str(root), _hf_times([10, 20]))
+
+    assert not (data / '30_atm.nc').exists()
+    assert (data / '30_atm.nc.incomplete').read_bytes() == b'not a valid netcdf file'
+
+
+def _check_with_stub(monkeypatch, tmp_path, exc):
+    """Check a snapshot whose netCDF4 open raises ``exc`` (a stub module); return the stub."""
+    dataset = MagicMock(side_effect=exc)
+    monkeypatch.setitem(sys.modules, 'netCDF4', types.SimpleNamespace(Dataset=dataset))
+    (tmp_path / '30_atm.nc').write_bytes(b'x')
+    return dataset
+
+
+@pytest.mark.parametrize(
+    'exc',
+    [
+        OSError(-101, 'NetCDF: HDF error'),
+        OSError(-51, 'NetCDF: Unknown file format'),
+        OSError('no errno'),
+        RuntimeError('NetCDF: Not a valid ID'),
+        ValueError('bad header'),
+        UnicodeDecodeError('utf-8', b'\xff', 0, 1, 'invalid start byte'),
+    ],
+    ids=[
+        'hdf5_error',
+        'unknown_format',
+        'oserror_without_errno',
+        'netcdf_runtime',
+        'value',
+        'name_in_the_file_does_not_decode',
+    ],
+)
+def test_the_check_script_reads_a_file_error_as_unreadable(
+    monkeypatch, tmp_path, _snapshot_check_in_process, exc
+):
+    """An error netCDF4 raises for the content of a file (a negative or no errno, a RuntimeError
+    or ValueError, a name in the file that does not decode) ends the check script with the
+    unreadable exit code, after the import line and without the open line."""
+    dataset = _check_with_stub(monkeypatch, tmp_path, exc)
+    try:
+        answer = _netcdf_readable(str(tmp_path / '30_atm.nc'))
+    except coupler_mod.SnapshotCheckError as err:
+        pytest.fail(f'a content error gave no answer: {err}')
+    assert answer is False
+    dataset.assert_called_once_with(str(tmp_path / '30_atm.nc'))
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED]
+
+
+def test_the_check_script_prints_both_lines_after_a_clean_open(
+    monkeypatch, tmp_path, _snapshot_check_in_process
+):
+    """A file that opens and closes cleanly ends the check script with exit 0 after the import
+    line and the open line, in that order."""
+    _check_with_stub(monkeypatch, tmp_path, None)
+    assert _netcdf_readable(str(tmp_path / '30_atm.nc')) is True
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED, coupler_mod._PROBE_OPENED]
+
+
+@pytest.mark.parametrize(
+    'exc',
+    [
+        OSError(errno.EACCES, 'Permission denied'),
+        MemoryError(),
+        UnicodeEncodeError('utf-8', 'x', 0, 1, 'surrogates not allowed'),
+        RecursionError('maximum recursion depth exceeded'),
+        KeyError('x'),
+    ],
+    ids=['permission', 'memory', 'path_encoding', 'recursion', 'other'],
+)
+def test_the_check_script_raises_an_error_that_says_nothing_about_the_file(
+    monkeypatch, tmp_path, _snapshot_check_in_process, exc
+):
+    """A system refusal, a lack of memory, a path that does not encode, a recursion error or
+    any other error says nothing about the content of the file: the check script raises it
+    (exit 1 with the error named, so the resume stops) instead of reading the file as
+    unreadable."""
+    dataset = _check_with_stub(monkeypatch, tmp_path, exc)
+    with pytest.raises(
+        coupler_mod.SnapshotCheckError, match=f'exited with 1: {type(exc).__name__}'
+    ):
+        _netcdf_readable(str(tmp_path / '30_atm.nc'))
+    dataset.assert_called_once_with(str(tmp_path / '30_atm.nc'))
+    printed = _snapshot_check_in_process.last.stdout.decode().splitlines()
+    assert printed == [coupler_mod._PROBE_IMPORTED]
+
+
+def test_an_interior_file_of_a_dropped_row_does_not_back_an_earlier_row(tmp_path):
+    """Rows 20.0001 and 20.0004 share the interior name 20p000_int.nc (no recorded time); the
+    atmosphere file 20p000_atm.nc records 20.0001, so row 20.0004 is dropped and takes the
+    interior file with it. Row 20.0001 may not keep that file, which is deleted with the
+    dropped row; the resume goes back to row 10 and its files stay."""
+    data = _snapshot_dir(tmp_path, (10,))
+    _write_valid_nc(str(data / '20p000_int.nc'))
+    _write_timed_nc(str(data / '20p000_atm.nc'), 20.0001)
+
+    out, dropped = select_resumable_snapshot(str(tmp_path), _hf_times([10, 20.0001, 20.0004]))
+
+    assert (out['Time'].tolist(), dropped) == ([10.0], [20, 20])
+    assert sorted(p.name for p in data.iterdir()) == ['10_atm.nc', '10_int.nc']
+
+
+def _fault_scene(root):
+    """Rows 10, 20 and 30 in ``root``: row 30 holds a readable interior and a truncated
+    atmosphere half and keeps a 30_atm.nc.incomplete of an earlier resume, a truncated
+    35_atm.nc follows, and rows 20 and 30 have a Zalmoxis structure copy."""
+    root.mkdir()
+    data = _snapshot_dir(root, (10, 20))
+    (data / '20p000_zalmoxis.dat').write_bytes(b'kept structure')
+    (data / '30p000_zalmoxis.dat').write_bytes(b'dropped structure')
+    _write_valid_nc(str(data / '30_int.nc'))
+    _write_corrupt_nc(str(data / '30_atm.nc'))
+    (data / '30_atm.nc.incomplete').write_bytes(b'first crash')
+    _write_corrupt_nc(str(data / '35_atm.nc'))
+    return data
+
+
+def _files(data):
+    """Name and bytes of each file in ``data``."""
+    return {p.name: p.read_bytes() for p in data.iterdir()}
+
+
+def _resume_counting(monkeypatch, root, name, calls=(), after=False):
+    """Resume ``root`` with ``coupler_mod.<name>`` failing on the given call numbers (from 1):
+    an OSError instead of the call, or with ``after`` the call and then a KeyboardInterrupt.
+    Return the stand-in, which counts the calls."""
+    module = coupler_mod.os if name == 'replace' else coupler_mod
+    real = getattr(module, name)
+
+    def fake(*args, **kwargs):
+        fake.n += 1
+        if fake.n not in calls:
+            return real(*args, **kwargs)
+        if after:
+            real(*args, **kwargs)
+            raise KeyboardInterrupt
+        raise OSError(errno.EIO, f'injected fault at call {fake.n}')
+
+    fake.n = 0
+    with monkeypatch.context() as m:
+        m.setattr(module, name, fake)
+        select_resumable_snapshot(str(root), _hf_times([10, 20, 30]))
+    return fake
+
+
+@pytest.mark.parametrize('after', [False, True], ids=['rename_fails', 'interrupt_after_rename'])
+def test_a_rename_fault_at_any_point_of_the_resume_leaves_the_start_state(
+    tmp_path, monkeypatch, caplog, after
+):
+    """A rename that fails at any point of the walk or of the moves after the kept row (a full
+    disk), or an interrupt just after a rename, stops the resume with every file under its
+    first name and bytes: the renames before it, and the one done, are put back and nothing is
+    deleted."""
+    renames = _resume_counting(monkeypatch, _fault_scene(tmp_path / 'ref').parent, 'replace').n
+    assert renames >= 2  # 30_atm.nc in the walk and the orphan 35_atm.nc
+
+    for k in range(1, renames + 1):
+        data = _fault_scene(tmp_path / f'k{k}')
+        start = _files(data)
+        fault = pytest.raises(OSError, match=f'injected fault at call {k}$')
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+            with pytest.raises(KeyboardInterrupt) if after else fault:
+                _resume_counting(monkeypatch, data.parent, 'replace', {k}, after)
+        assert _files(data) == start, f'fault at rename {k} of {renames}'
+        assert not [r.getMessage() for r in caplog.records if 'Resume:' in r.getMessage()]
+
+
+def test_a_failed_rename_back_keeps_the_file_under_its_incomplete_name(
+    tmp_path, monkeypatch, caplog
+):
+    """A rename fault starts the put-back; when a rename back fails as well, that file keeps its
+    .incomplete name and bytes with a warning, the other files go back and the first fault is
+    raised."""
+    renames = _resume_counting(monkeypatch, _fault_scene(tmp_path / 'ref').parent, 'replace').n
+    cases = [(k, j) for k in range(2, renames + 1) for j in range(k + 1, 2 * k)]
+    assert cases
+
+    for k, j in cases:
+        data = _fault_scene(tmp_path / f'k{k}j{j}')
+        start = _files(data)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.utils.coupler'):
+            with pytest.raises(OSError, match=f'injected fault at call {k}$'):
+                _resume_counting(monkeypatch, data.parent, 'replace', {k, j})
+        after = _files(data)
+        stuck = [n for n in start if n not in after]
+        assert len(stuck) == 1, (k, j, stuck)
+        kept = [n for n in after if n not in start]
+        assert len(kept) == 1 and kept[0].startswith(stuck[0] + '.incomplete')
+        assert after[kept[0]] == start[stuck[0]]
+        assert any('could not put back' in r.getMessage() for r in caplog.records)
+
+
+def test_a_delete_fault_leaves_a_state_a_second_resume_completes(tmp_path, monkeypatch):
+    """A delete that fails at any point leaves the kept rows and every unreadable file untouched,
+    and a second resume without a fault ends in the same folder as one clean resume."""
+    clean = _fault_scene(tmp_path / 'ref')
+    deletes = _resume_counting(monkeypatch, clean.parent, 'safe_rm').n
+    end = _files(clean)
+    assert deletes >= 2  # the readable 30_int.nc and 30p000_zalmoxis.dat
+
+    for k in range(1, deletes + 1):
+        data = _fault_scene(tmp_path / f'k{k}')
+        start = _files(data)
+        with pytest.raises(OSError, match=f'injected fault at call {k}$'):
+            _resume_counting(monkeypatch, data.parent, 'safe_rm', {k})
+        after = _files(data)
+        for name in ('10_int.nc', '10_atm.nc', '20_int.nc', '20_atm.nc', '20p000_zalmoxis.dat'):
+            assert after[name] == start[name], (k, name)
+        for name in ('30_atm.nc', '30_atm.nc.incomplete', '35_atm.nc'):
+            held = [after[n] for n in after if n == name or n.startswith(name + '.incomplete')]
+            assert start[name] in held, (k, name)
+
+        _resume_counting(monkeypatch, data.parent, 'safe_rm')
+        assert _files(data) == end, f'fault at delete {k} of {deletes}'
+
+
+def test_the_check_child_runs_without_hdf5_file_locking(
+    tmp_path, monkeypatch, _snapshot_check_in_process
+):
+    """The check child gets the environment of the run with HDF5 file locking off, also when the
+    run sets locking on, so a complete file that another process holds open is read, not refused
+    as unreadable."""
+    monkeypatch.setenv('HDF5_USE_FILE_LOCKING', 'TRUE')
+    monkeypatch.setenv('PROTEUS_TEST_MARKER', 'kept')
+    assert _netcdf_readable(_write_valid_nc(str(tmp_path / 'ok.nc'))) is True
+    assert _snapshot_check_in_process.env == {**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'}
+    assert _snapshot_check_in_process.env['PROTEUS_TEST_MARKER'] == 'kept'
+
+
+@pytest.mark.parametrize(
+    'exc',
+    [FileNotFoundError(errno.ENOENT, 'gone'), OSError(errno.ESTALE, 'stale file handle')],
+    ids=['vanished', 'stale_mount'],
+)
+def test_a_snapshot_whose_stat_fails_gives_no_answer(tmp_path, monkeypatch, exc):
+    """A file that passes the existence test but whose stat fails (removed meanwhile, a stale
+    network mount) gives no answer: the check raises SnapshotCheckError naming the file."""
+    path = str(tmp_path / '30_atm.nc')
+    monkeypatch.setattr(coupler_mod.os.path, 'isfile', lambda p: True)
+    monkeypatch.setattr(coupler_mod.os, 'stat', MagicMock(side_effect=exc))
+    try:
+        _netcdf_readable(path)
+    except coupler_mod.SnapshotCheckError as err:
+        assert path in str(err)
+    except OSError as err:
+        pytest.fail(f'the stat failure left the check as a raw OSError: {err!r}')
+    else:
+        pytest.fail('the check answered for a file it could not stat')
+
+
+def test_a_snapshot_the_run_cannot_open_after_the_check_gives_no_answer(tmp_path, monkeypatch):
+    """A file the check child reads but this process cannot open (another process holds an HDF5
+    lock on it) gives no answer when its recorded time is read, instead of counting as a file
+    that records no time and so belongs to any row."""
+    path = str(tmp_path / '100_int.nc')
+    monkeypatch.setattr(coupler_mod, '_netcdf_readable', lambda p: True)
+    monkeypatch.setattr(
+        'netCDF4.Dataset', MagicMock(side_effect=OSError(-101, 'NetCDF: HDF error'))
+    )
+    try:
+        recorded = _snapshot_time(path)
+    except coupler_mod.SnapshotCheckError as err:
+        assert path in str(err)
+    else:
+        pytest.fail(f'the failed open read as a recorded time of {recorded!r}')
