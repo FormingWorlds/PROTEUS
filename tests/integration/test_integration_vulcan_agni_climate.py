@@ -186,8 +186,11 @@ def _read_nc(path, *names):
 
 
 @pytest.mark.physics_invariant
-# The number of climate updates varies from run to run (2 or 3 seen on CI), so the limit
-# covers a third update (a 3-update run took 433 s on CI)
+# Coverage tracing slows the Python integration loop of VULCAN 23 to 37 times; other tests
+# cover every proteus line and branch that this call runs
+@pytest.mark.no_cover
+# The step count and the number of climate updates depend on the CPU (2 to 4 updates seen
+# on CI); the longest CI run without coverage took 258 s
 @pytest.mark.timeout(1200)
 @pytest.mark.skipif(
     not RUN_NIGHTLY_SMOKE,
