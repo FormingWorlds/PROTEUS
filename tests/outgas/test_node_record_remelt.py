@@ -275,3 +275,43 @@ def test_melting_crystals_in_the_mush_give_their_share_to_the_pore_melt():
     )
     assert later.released_kg['CO2'] > 0.5 * (0.3 * 4.0e17 + 0.25 * 8.0e17)
     assert drained.trapped('CO2') == pytest.approx(before - later.released_kg['CO2'], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_a_mush_node_that_partly_remelts_gains_the_porosity_its_melting_adds():
+    """A mush node at x = 0.2 holds the porosity 0.217 when its melt cannot
+    drain. Warming to 0.45 raises the solver porosity to 0.476, and the pore
+    melt rises with it, so the volatiles of the melted crystals dissolve into
+    the new melt too; a pore melt left at 0.217 would hold them at 2.2 times
+    the concentration. A node drained below its porosity gains the same
+    porosity, 0.259, and stays below the solver's."""
+    phi = melt_volume_fraction(np.array([0.2, 0.45]), 4000.0, 3600.0)
+    for kw, x_start in ((_stiff_kwargs(3), 0.4), (_mesh_kwargs(3, melt_visc=0.1), 0.4)):
+        record, _ = advance_record(
+            None, time_prev=0.0, time_now=1.0, melt_fraction=np.array([x_start, 1.0, 1.0]), **kw
+        )
+        record, _ = advance_record(
+            record, time_prev=1.0, time_now=1.0e4, melt_fraction=np.array([0.2, 1.0, 1.0]), **kw
+        )
+        record.crystal['CO2'] = np.array([8.0e17, 0.0, 0.0])
+        warm, _ = advance_record(
+            record,
+            time_prev=1.0e4,
+            time_now=1.0e4 + 1.0e-9,
+            melt_fraction=np.array([0.45, 1.0, 1.0]),
+            **kw,
+        )
+        gained = warm.psi[0] - record.psi[0]
+        assert gained == pytest.approx(phi[1] - phi[0], rel=1e-6)
+        assert warm.psi[0] <= phi[1] * (1.0 + 1e-12)
+        assert warm.pore['CO2'][0] == pytest.approx((0.25 / 0.8) * 8.0e17, rel=1e-6)
+    assert record.psi[0] < 0.5 * phi[0]  # the second node drained below its porosity
+    stiff = advance_record(
+        None,
+        time_prev=0.0,
+        time_now=1.0,
+        melt_fraction=np.array([0.2, 1.0, 1.0]),
+        **_stiff_kwargs(3),
+    )[0]
+    assert stiff.psi[0] == pytest.approx(phi[0], rel=1e-12)
+    assert phi[1] / phi[0] > 2.0

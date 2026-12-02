@@ -4,7 +4,7 @@ The layer scheme drains the pore melt of a node over each coupling step and
 holds it to the solver porosity, taken linear in time within the step. A node
 that freezes within a few steps then keeps what the continuous problem gives:
 pore melt that drains at its own relative rate, held to a porosity that falls
-linearly in time, whose crystallised part keeps ``D`` times the concentration
+linearly in time, or along a path of linear pieces, whose crystallised part keeps ``D`` times the concentration
 of the melt it grew from and passes the rest of its volatiles on. This module
 integrates that problem with SciPy's LSODA, with no coupling step and no
 sub-step, for the validation cases of ``tests/outgas/test_node_record.py`` and
@@ -49,30 +49,56 @@ def kept_share(
     in the pore melt and in those crystals at the floor, over the volatiles
     buried at the start [1].
     """
-    slope = porosity / duration
-    t_stop = duration * (1.0 - floor / porosity)
-    grown = partition * (entry - porosity) / entry
-    t, melt, pore, crystal = 0.0, porosity, 1.0 - grown, grown
-    capped = slope > rate_of(porosity) * porosity
-    for _ in range(1000):
-        if t >= t_stop * (1.0 - 1.0e-12):
-            return pore + crystal
-        if capped:
-            t, pore, crystal = _capped(
-                rate_of, porosity, slope, partition, (t, t_stop), pore, crystal, rtol
-            )
-            melt, capped = porosity - slope * t, False
+    path = [(0.0, porosity), (duration, 0.0)]
+    return kept_share_path(rate_of, path, floor, entry, partition, rtol)
+
+
+def kept_share_path(
+    rate_of: Callable[[float], float],
+    path: list[tuple[float, float]],
+    floor: float,
+    entry: float,
+    partition: float = 0.0,
+    rtol: float = 1.0e-10,
+) -> float:
+    """:func:`kept_share` for a porosity linear between the points of ``path``.
+
+    ``path`` lists (time [s], porosity [1]) in time order, the porosity not
+    rising and reaching ``floor`` within the last piece.
+    """
+    p0 = path[0][1]
+    grown = partition * (entry - p0) / entry
+    melt, pore, crystal = p0, 1.0 - grown, grown
+    for (ta, pa), (tb, pb) in zip(path[:-1], path[1:]):
+        slope = (pa - pb) / (tb - ta)
+        stop = tb if pb > floor else ta + (pa - floor) / slope
+
+        def bound(t, ta=ta, pa=pa, slope=slope):
+            return pa - slope * (t - ta)
+
+        t = ta
+        capped = melt >= pa * (1.0 - 1.0e-12) and slope > rate_of(pa) * pa
+        melt = min(melt, pa)
+        for _ in range(1000):
+            if t >= stop * (1.0 - 1.0e-12):
+                break
+            if capped:
+                t, pore, crystal = _capped(
+                    rate_of, bound, slope, partition, (t, stop), pore, crystal, rtol
+                )
+                melt, capped = bound(t), False
+            else:
+                t, melt, pore = _free(rate_of, bound, (t, stop), melt, pore, rtol)
+                capped = True
         else:
-            t, melt, pore = _free(rate_of, porosity, slope, (t, t_stop), melt, pore, rtol)
-            capped = True
-    raise RuntimeError('the drainage reference switched regimes 1000 times')
+            raise RuntimeError('the drainage reference switched regimes 1000 times')
+        if pb <= floor:
+            return pore + crystal
+    raise ValueError('the porosity path does not reach the floor')
 
 
-def _capped(rate_of, porosity, slope, partition, span, pore, crystal, rtol):
+def _capped(rate_of, bound, slope, partition, span, pore, crystal, rtol):
     """Integrate while the pore melt is the porosity; stop where the melt drains faster."""
-
-    def bound(t):
-        return porosity - slope * t
 
     def rhs(t, y):
         p = bound(t)
@@ -90,7 +116,7 @@ def _capped(rate_of, porosity, slope, partition, span, pore, crystal, rtol):
     return float(sol.t[-1]), float(sol.y[0, -1]), float(sol.y[1, -1])
 
 
-def _free(rate_of, porosity, slope, span, melt, pore, rtol):
+def _free(rate_of, bound, span, melt, pore, rtol):
     """Integrate while the pore melt lies below the porosity; stop where they meet."""
 
     def rhs(t, y):
@@ -98,7 +124,7 @@ def _free(rate_of, porosity, slope, span, melt, pore, rtol):
         return [-r * y[0], -r * y[1]]
 
     def meets(t, y):
-        return y[0] - (porosity - slope * t)
+        return y[0] - bound(t)
 
     meets.terminal, meets.direction = True, 1
     sol = solve_ivp(

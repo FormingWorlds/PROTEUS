@@ -145,6 +145,8 @@ def _hf_all(time: float = 1.0e4, phi: float = _PHI_PREV) -> pd.DataFrame:
 # The two upper nodes in the mush at melt fractions of 0.2 and 0.4, the rest
 # liquid; the asymmetry keeps a per-node remelt apart from a global one.
 _X_FREEZE = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.2, 0.4])
+# Just below the transition at 0.5: a node there enters the mush at the end of its step.
+_X_ENTRY = 0.5 * (1.0 - 1.0e-9)
 
 
 @pytest.mark.physics_invariant
@@ -327,16 +329,18 @@ def _freezing_profiles(step_yr: float, substeps: int):
     """Times [yr] and melt fractions of a mantle frozen one node at a time from the base.
 
     A first step finds the mantle molten and the next puts the base node into
-    the mush at a melt fraction of 0.3. Each node then freezes over ``step_yr``
-    in ``substeps`` coupling steps, along which its solver porosity falls
-    linearly in time to zero, and the node above it enters the mush at 0.3 in
-    the last of them. The flag marks the steps that end with a node frozen.
+    the mush just below the transition, at ``_X_ENTRY``, at the end of the
+    step. Each node then freezes over ``step_yr`` in ``substeps`` coupling
+    steps, along which its solver porosity falls linearly in time to zero, and
+    the node above it enters the mush in the same way at the end of the last
+    of them, so it drains from then on whatever the step. The flag marks the
+    steps that end with a node frozen.
     """
     rho_s, rho_l = _node_densities()
-    entry = np.where(np.arange(_N) == 0, 0.3, 1.0)
+    entry = np.where(np.arange(_N) == 0, _X_ENTRY, 1.0)
     out = [(step_yr, np.ones(_N), True), (2.0 * step_yr, entry, True)]
     for k in range(_N):
-        phi0 = float(melt_volume_fraction(0.3, rho_s[k], rho_l[k]))
+        phi0 = float(melt_volume_fraction(_X_ENTRY, rho_s[k], rho_l[k]))
         for j in range(1, substeps + 1):
             x = np.ones(_N)
             x[:k] = 0.0
@@ -344,7 +348,7 @@ def _freezing_profiles(step_yr: float, substeps: int):
                 mass_fraction_of_volume(phi0 * (1.0 - j / substeps), rho_l[k], rho_s[k])
             )
             if j == substeps and k + 1 < _N:
-                x[k + 1] = 0.3
+                x[k + 1] = _X_ENTRY
             out.append(((k + 2) * step_yr + j * step_yr / substeps, x, j == substeps))
     return out
 
@@ -383,14 +387,17 @@ def _freeze_bottom_up(config, step_yr: float = 1.0e4, substeps: int = 1):
     return np.array(crystallised), np.array(layers), np.array(bound)
 
 
-def _drained_reference(config, step_yr: float, partition: float) -> np.ndarray:
+def _drained_reference(
+    config, step_yr: float, partition: float, rate_scale: float = 1.0
+) -> np.ndarray:
     """Water the mantle of ``_freezing_profiles`` traps, its nodes drained continuously [kg].
 
     Each node buries ``C F m`` in its pore melt on entry, at ``F = 0.5``, its
     crystals grown while liquid take ``D C m (1 - F)``, and it locks the share
     of its pore water the continuous drainage of ``tests/helpers`` keeps as its
-    porosity falls from that of x = 0.3 to zero over ``step_yr``, with pore
-    crystals that keep ``partition`` times the melt's concentration. Returns the
+    porosity falls from that of ``_X_ENTRY`` to zero over ``step_yr``, with pore
+    crystals that keep ``partition`` times the melt's concentration and a
+    drainage rate scaled by ``rate_scale``. Returns the
     cumulative trapped water at each step that ends with a node frozen, the
     pore water of the node then in the mush included.
     """
@@ -415,11 +422,11 @@ def _drained_reference(config, step_yr: float, partition: float) -> np.ndarray:
                 melt_visc,
                 buoyancy='mixture',
             )
-            return min(float(w) * area[k] / volume[k], 1.0 / tau)
+            return rate_scale * min(float(w) * area[k] / volume[k], 1.0 / tau)
 
         share = kept_share(
             rate_of,
-            float(melt_volume_fraction(0.3, rho_s[k], rho_l[k])),
+            float(melt_volume_fraction(_X_ENTRY, rho_s[k], rho_l[k])),
             step_yr * secs_per_year,
             config.outgas.trap_phi_min,
             float(melt_volume_fraction(0.5, rho_s[k], rho_l[k])),
@@ -442,8 +449,9 @@ def test_undrained_mush_traps_the_front_schemes_no_drainage_bound(validation_plo
     it as it crystallises, so the two agree once every node has frozen.
 
     Cross-check against the continuous drainage: with a melt of 0.1 Pa s each
-    node drains while its solver porosity falls from that of x = 0.3 to zero
-    over 1e4 yr, the melt that crystallises in its pores passing its water to
+    node enters the mush at the end of a step, just below the transition, and
+    drains while its solver porosity falls from there to zero over 1e4 yr, the
+    melt that crystallises in its pores passing its water to
     the melt left, and the mantle traps what the continuous drainage of every
     node keeps, whether each node freezes in 1 coupling step or in 4. The
     tolerance of 5e-3 covers the sub-steps of one step per node.
@@ -457,16 +465,17 @@ def test_undrained_mush_traps_the_front_schemes_no_drainage_bound(validation_plo
     assert x_stiff[-1] == pytest.approx(1.0, rel=1e-12)
     assert stiff[-1] == pytest.approx(bound[-1], rel=1e-10)
     assert bound[-1] == pytest.approx(total, rel=1e-12)
-    # Discrimination: the nodes' own entry melt fraction, 0.3, for phi_c, and
-    # a scheme without the crystals' share.
+    # Discrimination: a trapped melt fraction of 0.3 in place of phi_c, and a
+    # scheme without the crystals' share.
     assert abs(stiff[-1] - (_D_H2O + 0.3 * (1.0 - _D_H2O)) * _C_H2O * _M_MANTLE) > 0.3 * total
     assert abs(stiff[-1] - 0.5 * (1.0 - _D_H2O) * _C_H2O * _M_MANTLE) > 1e-3 * total
     np.testing.assert_allclose(drained, reference, rtol=5e-3, atol=1e-6 * total)
     np.testing.assert_allclose(drained_4, reference, rtol=5e-3, atol=1e-6 * total)
     assert _D_H2O * _C_H2O * _M_MANTLE < drained[-1] < 0.9 * stiff[-1]
-    # Discrimination: pore crystals that kept their melt's concentration.
-    held = _drained_reference(config, 1.0e4, 1.0)
-    assert held[-1] > 1.2 * reference[-1]
+    # Discrimination: a drainage rate off by 2, as a permeability or a matrix
+    # time off by 2 would give, traps 27 % less.
+    fast = _drained_reference(config, 1.0e4, _D_H2O, rate_scale=2.0)
+    assert fast[-1] < 0.8 * reference[-1]
     # The last node's pore melt drains out at the surface with nothing entering
     # the mush after it, so the final step is a net return.
     assert drained[-1] < drained[-2]
@@ -558,13 +567,14 @@ def test_the_chemistry_dissolves_into_the_ocean_melt_alone():
     row = dict(hf_row, Time=3.0e4, Phi_global=float(np.mean(x)), H2O_kg_liquid=liquid)
     before = row['H2O_kg_trapped']
     run_trapping(config, row, pd.DataFrame([hf_row]), interior)
+    # The node's total, as the melt cannot drain: pore crystals grown in the step stay there.
     c_ocean = liquid / (0.75 * _M_MANTLE)
-    assert interior.trap_record.pore['H2O'][5] == pytest.approx(
-        c_ocean * 0.5 * _M_NODE, rel=1e-12
-    )
+    rec = interior.trap_record
+    node5 = rec.pore['H2O'][5] + rec.crystal['H2O'][5]
+    assert node5 == pytest.approx(c_ocean * (0.5 + 0.5 * _D_H2O) * _M_NODE, rel=1e-12)
     c_global = liquid / (0.825 * _M_MANTLE)
 
-    assert abs(interior.trap_record.pore['H2O'][5] - c_global * 0.5 * _M_NODE) > 0.05 * (
+    assert abs(node5 - c_global * (0.5 + 0.5 * _D_H2O) * _M_NODE) > 0.05 * (
         row['H2O_kg_trapped'] - before
     )
 

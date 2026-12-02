@@ -129,6 +129,7 @@ class Drainage:
     matrix_speed: float  # largest melt flux per area at the end [m s-1]
     tracer: np.ndarray | None = None  # carried quantity per node volume, afterwards
     kept: np.ndarray | None = None  # of it, taken into crystals grown in the pores
+    left: np.ndarray | None = None  # of it, times node volume, out of the layer tops
 
 
 def melt_volume_fraction(
@@ -343,9 +344,12 @@ def _rates(psi, tracer, layers, fluxes, volume, room, dt):
     """Rates of change of the pore melt and what it carries over ``dt``.
 
     The fluxes leave each node at the concentration of the melt it holds.
+    Returns the rates, the melt volume flux out of the layer tops [m3 s-1] and
+    the carried flux out of them, per quantity [carried quantity times m3 s-1].
     """
     rate = np.zeros_like(psi)
     t_rate = None if tracer is None else np.zeros_like(tracer)
+    t_out = None if tracer is None else np.zeros(tracer.shape[0])
     returned = 0.0
     for layer, (q, _) in zip(layers, fluxes):
         p = psi[layer]
@@ -359,7 +363,8 @@ def _rates(psi, tracer, layers, fluxes, volume, room, dt):
             out = q * conc
             into = np.concatenate((np.zeros((carried.shape[0], 1)), out[:, :-1]), axis=1)
             t_rate[:, layer] = (into - out) / volume[layer]
-    return rate, t_rate, returned
+            t_out += out[:, -1]
+    return rate, t_rate, returned, t_out
 
 
 def drain_mush_layers(
@@ -394,7 +399,8 @@ def drain_mush_layers(
     quantity, times the concentration of the crystallised melt, which the
     crystals take: ``Drainage.kept``. Every flux is counted once leaving one
     node and once entering the next, so melt and tracer are conserved to
-    rounding.
+    rounding. ``Drainage.left`` sums the tracer flux out of the layer tops, so
+    a column with no open layer returns exactly nothing.
 
     Raises
     ------
@@ -407,10 +413,11 @@ def drain_mush_layers(
     end = np.ones(psi.size) if porosity is None else np.asarray(porosity, dtype=float)
     end = np.clip(end, 0.0, 1.0)
     start = end if porosity_start is None else np.clip(porosity_start, 0.0, 1.0)
-    kept, share = None, None
+    kept, share, left = None, None, None
     if tracer is not None:
         tracer = np.array(tracer, dtype=float, copy=True)
         kept = np.zeros_like(tracer)
+        left = np.zeros(tracer.shape[0])
         if keep is not None:
             share = np.maximum(np.asarray(keep, dtype=float).ravel(), 0.0)
     known = np.isfinite(psi)
@@ -445,9 +452,11 @@ def drain_mush_layers(
             _bound_at(start, end, elapsed / duration),
             _bound_at(start, end, min((elapsed + dt) / duration, 1.0)),
         )
-        psi, tracer, out, limited = _substep(psi, tracer, column, fluxes, bounds, dt)
+        psi, tracer, out, t_out, limited = _substep(psi, tracer, column, fluxes, bounds, dt)
         psi, tracer, kept = _crystallise(psi, tracer, kept, bounds[1], members, share)
         returned += out
+        if left is not None:
+            left += t_out
         t_darcy[members & limited] += dt
         t_matrix[members & ~limited] += dt
         elapsed += dt
@@ -467,6 +476,7 @@ def drain_mush_layers(
         matrix_speed=matrix_speed,
         tracer=tracer,
         kept=kept,
+        left=left,
     )
 
 
@@ -476,22 +486,27 @@ def _substep(psi, tracer, column, fluxes, bounds, dt):
     The first stage takes the fluxes of ``psi`` against the porosity bound at
     the start of the sub-step, the second those of the trial state, held to
     the bound at its end, against that bound. Returns the pore melt, the
-    carried mass, the melt volume that left the layers [m3] and the nodes
-    their own permeability limited in the first stage.
+    carried mass, the melt volume that left the layers [m3], the carried
+    quantity that left them, per quantity, and the nodes their own
+    permeability limited in the first stage.
     """
     layers, volume = column[0], column[1]
-    rate1, t_rate1, out1 = _rates(psi, tracer, layers, fluxes, volume, bounds[0], dt)
+    rate1, t_rate1, out1, t_out1 = _rates(psi, tracer, layers, fluxes, volume, bounds[0], dt)
     limited = np.zeros(psi.size, dtype=bool)
     for layer, (_, perc) in zip(layers, fluxes):
         limited[layer] = perc
     trial = np.minimum(np.clip(psi + dt * rate1, 0.0, 1.0), bounds[1])
     t_trial = None if tracer is None else np.maximum(tracer + dt * t_rate1, 0.0)
     fluxes2 = _layer_fluxes(trial, *column)
-    rate2, t_rate2, out2 = _rates(trial, t_trial, layers, fluxes2, volume, bounds[1], dt)
+    rate2, t_rate2, out2, t_out2 = _rates(
+        trial, t_trial, layers, fluxes2, volume, bounds[1], dt
+    )
     psi = np.clip(psi + 0.5 * dt * (rate1 + rate2), 0.0, 1.0)
+    t_out = None
     if tracer is not None:
         tracer = np.maximum(tracer + 0.5 * dt * (t_rate1 + t_rate2), 0.0)
-    return psi, tracer, 0.5 * dt * (out1 + out2), limited
+        t_out = 0.5 * dt * (t_out1 + t_out2)
+    return psi, tracer, 0.5 * dt * (out1 + out2), t_out, limited
 
 
 def node_array(values, n: int, name: str) -> np.ndarray:

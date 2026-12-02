@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from _layer_reference import kept_share
+from _layer_reference import kept_share_path
 
 from proteus.outgas.compaction import BRANCH_DARCY, BRANCH_GUARD, BRANCH_MATRIX, darcy_velocity
 from proteus.outgas.layer_drainage import (
@@ -99,8 +99,9 @@ def test_node_enters_drains_and_traps_less_than_the_transition():
     """A node crossing the transition drains until it reaches the floor.
 
     The node enters with the pore melt of the transition, whose mass fraction
-    is exactly ``rfront_loc``; it drains over the steps it spends in the mush
-    and is trapped with less. The record passed in is left untouched.
+    is exactly ``rfront_loc``; it drains from its entry time within the entry
+    step and over the steps it spends in the mush, and is trapped with less.
+    The record passed in is left untouched.
     """
     n = 6
     kw = _mesh_kwargs(n, melt_visc=1.0)
@@ -114,15 +115,16 @@ def test_node_enters_drains_and_traps_less_than_the_transition():
     )
     assert entry.n_entered == 1
     assert record.phase[0] == PHASE_MUSH
-    at_transition = mass_fraction_of_volume(record.psi[:1], _RHO_L, _RHO_S)[0]
+    at_transition = mass_fraction_of_volume(record.psi_entry[:1], _RHO_L, _RHO_S)[0]
     assert at_transition == pytest.approx(0.5, rel=1e-12)
+    assert record.psi[0] < record.psi_entry[0]  # drained after entering in the step
     kept = record.copy()
     drained, _ = advance_record(
         record, time_prev=1.0e4, time_now=2.0e4, melt_fraction=x[2], **kw
     )
     # The step returns a new record and leaves the one it was given as it was.
     np.testing.assert_array_equal(record.psi, kept.psi)
-    assert drained.psi_entry[0] == pytest.approx(kept.psi[0], rel=1e-12)
+    assert drained.psi_entry[0] == pytest.approx(kept.psi_entry[0], rel=1e-12)
     assert drained.psi[0] < kept.psi[0]
     record, floor = advance_record(
         drained, time_prev=2.0e4, time_now=3.0e4, melt_fraction=x[3], **kw
@@ -496,12 +498,12 @@ def test_a_matrix_limited_node_traps_the_closed_form_share_of_its_melt(validatio
         record, time_prev=0.0, time_now=100.0, melt_fraction=x, **vol, **kw
     )
     # The pore melt buries C F m; crystals grown while the node was liquid take
-    # D C m (1 - F) from the ocean.
-    locked = float(record.pore['H2O'][-1])
+    # D C m (1 - F) from the ocean. It drains for the last 2e-4 yr of the step.
+    locked = 1.0e-3 * 0.5 * 1.0e23
     crystals = d_h2o * 1.0e-3 * 0.5 * 1.0e23
-    assert locked == pytest.approx(1.0e-3 * 0.5 * 1.0e23, rel=1e-12)
     assert entry.buried_kg['H2O'] == pytest.approx(locked + crystals, rel=1e-12)
-    times, kept, moved = [0.0], [1.0], entry.buried_kg['H2O']
+    assert float(record.pore['H2O'][-1]) == pytest.approx(locked, rel=1e-8)
+    times, kept, moved = [0.0], [1.0], entry.moved_kg['H2O']
     t_prev, t_end = 100.0, 100.0 + 3.0 * tau
     while x[-1] > 0.0:
         t_now = min(t_prev + 2.0e4, t_end)
@@ -577,7 +579,8 @@ def _freeze_top_node(n_steps: int, d_h2o: float, **overrides):
     record, _ = advance_record(
         record, time_prev=0.0, time_now=1.0, melt_fraction=x, **vol, **kw
     )
-    buried, grown = float(record.pore['H2O'][-1]), float(record.crystal['H2O'][-1])
+    # The burial C F m at F = 0.5, and the crystals grown while liquid, D C m (1 - F).
+    buried, grown = 1.0e-3 * 0.5 * 1.0e23, d_h2o * 1.0e-3 * 0.5 * 1.0e23
     for k in range(1, n_steps + 1):
         x[-1] = float(mass_fraction_of_volume(phi0 * (1.0 - k / n_steps), _RHO_L, _RHO_S))
         record, step = advance_record(
@@ -603,7 +606,9 @@ def test_a_node_freezing_within_a_step_keeps_what_the_continuous_drainage_keeps(
     1000 yr locks the same share of its water whether it freezes in 1, 2, 4,
     16 or 64 coupling steps. Its pore melt drains at its own rate, the
     porosity caps it, and the melt that crystallises in its pores passes all
-    but D = 0.0017 of its water to the melt left. The scheme holds the cap
+    but D = 0.0017 of its water to the melt left. It enters the mush 5/7 of
+    the way through a 1-yr step, so the reference starts with the 2/7 yr in
+    which its porosity falls from the transition to x = 0.3. The scheme holds the cap
     linear in time within each step; the tolerance of 5e-3 covers the 2.4e-3
     of its ten sub-steps when one step spans the whole freezing.
     """
@@ -620,13 +625,12 @@ def test_a_node_freezing_within_a_step_keeps_what_the_continuous_drainage_keeps(
         w = float(darcy_velocity(f, _GRAIN, _DRHO, _G, melt_visc, buoyancy='mixture'))
         return min(w * area[-1] / volume[-1], 1.0 / tau)
 
-    reference = dict(
-        porosity=float(melt_volume_fraction(0.3, _RHO_S, _RHO_L)),
-        duration=1.0e3 * secs_per_year,
-        floor=0.01,
-        entry=float(melt_volume_fraction(0.5, _RHO_S, _RHO_L)),
-    )
-    exact = kept_share(rate_of, partition=d_h2o, **reference)
+    # It enters 5/7 of the way through its 1-yr entry step and drains from there.
+    psi_t, phi0 = (float(melt_volume_fraction(x, _RHO_S, _RHO_L)) for x in (0.5, 0.3))
+    entered = (2.0 / 7.0) * secs_per_year
+    path = [(0.0, psi_t), (entered, phi0), (entered + 1.0e3 * secs_per_year, 0.0)]
+    reference = dict(path=path, floor=0.01, entry=psi_t)
+    exact = kept_share_path(rate_of, partition=d_h2o, **reference)
     for k, (share, step) in zip(steps, runs):
         assert step.exited.tolist() == [5], k
         assert share == pytest.approx(exact, rel=5e-3), k
@@ -634,11 +638,11 @@ def test_a_node_freezing_within_a_step_keeps_what_the_continuous_drainage_keeps(
     assert 0.3 < exact < 0.7
     # Discrimination: crystals that kept the concentration of the melt they grow
     # from would leave the water with the crystallised melt.
-    held = kept_share(rate_of, partition=1.0, **reference)
+    held = kept_share_path(rate_of, partition=1.0, **reference)
     assert held > 1.3 * exact
     # The pore crystals keep D of the water of the melt they grow from.
     bare, _ = _freeze_top_node(64, 0.0, melt_visc=melt_visc, mush_visc=mush_visc)
-    gain = exact - kept_share(rate_of, partition=0.0, **reference)
+    gain = exact - kept_share_path(rate_of, partition=0.0, **reference)
     assert gain > 1.0e-4
     assert kept[-1] - bare == pytest.approx(gain, rel=0.1)
 
@@ -686,11 +690,17 @@ def test_each_store_takes_the_settled_burial_of_its_transition():
         record, time_prev=1.0, time_now=1.0e3, melt_fraction=x, **vol, **kw
     )
     assert new.crystal['H2O'][0] == pytest.approx(d * c * m * 0.3, rel=1e-12)
-    assert new.pore['H2O'][1] == pytest.approx(c * f * m, rel=1e-12)
-    assert new.crystal['H2O'][1] == pytest.approx(d * c * m * 0.3, rel=1e-12)
+    # Within the step node 1 crystallises from the porosity of x = 0.5 to that of
+    # 0.3; those crystals take D times the pore melt's share of the burial.
+    psi_t, psi_e = melt_volume_fraction(np.array([0.5, 0.3]), _RHO_S, _RHO_L)
+    share = (psi_t - psi_e) / psi_t
+    assert new.pore['H2O'][1] == pytest.approx(c * f * m * (1.0 - d * share), rel=1e-12)
+    assert new.crystal['H2O'][1] == pytest.approx(
+        d * c * m * 0.3 + d * c * f * m * share, rel=1e-12
+    )
     assert new.crystal['H2O'][2] == pytest.approx(c * f * m + d * c * m * 0.4, rel=1e-12)
     assert new.trapped('H2O') == pytest.approx(step.buried_kg['H2O'], rel=1e-12)
-    # Discrimination: a pore burial of (1 - D) C F m is 8.5e16 kg short.
+    # Discrimination: crystals taking D of the whole burial leave 5.2e16 kg less.
     assert abs(new.pore['H2O'][1] - (1.0 - d) * c * f * m) > 1.0e-4 * c * f * m
     assert new.crystal['H2O'][3] == pytest.approx(0.0, abs=0.0)
 
@@ -745,7 +755,7 @@ def test_a_burial_draws_on_the_melt_the_same_step_returns():
 def test_crystals_grown_in_the_pores_keep_the_partition_coefficient_times_the_pore_melt():
     """A node that cannot drain enters the mush at x = 0.4 and cools to 0.2.
 
-    The crystals that grow in its pores keep D times the concentration of the
+    From its burial on entry, the crystals that grow in its pores keep D times the concentration of the
     melt they grow from, which the water the crystallising melt passes on
     raises: at D = 0.5 they take 0.35 of the pore water, within 3 % of the
     fractional crystallisation law ``1 - (psi / psi_entry)^D``; at D = 1 they
@@ -766,7 +776,8 @@ def test_crystals_grown_in_the_pores_keep_the_partition_coefficient_times_the_po
         record, _ = advance_record(
             record, time_prev=1.0, time_now=2.0, melt_fraction=x, **vol, **kw
         )
-        pore, crystal = float(record.pore['H2O'][-1]), float(record.crystal['H2O'][-1])
+        # The burial C F m, and the crystals grown while liquid, D C m (1 - F).
+        pore, crystal = 1.0e-3 * 0.5 * 1.0e23, d * 1.0e-3 * 0.5 * 1.0e23
         x[-1] = 0.2
         record, _ = advance_record(
             record, time_prev=2.0, time_now=3.0, melt_fraction=x, **vol, **kw

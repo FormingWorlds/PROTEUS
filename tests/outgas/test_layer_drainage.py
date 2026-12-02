@@ -449,6 +449,24 @@ def test_tracer_moves_with_the_melt_and_is_conserved():
     # The top node started untagged, so the tagged share of what left is below one.
     assert left < melt_left
     assert np.all(out.tracer >= 0.0)
+    # The flux out of the top counts what left, to rounding.
+    assert out.left[0] == pytest.approx(left, rel=1e-12)
+    # Without an open layer nothing leaves, exactly, while the porosity cap
+    # crystallises part of the melt in place.
+    held = drain_mush_layers(
+        psi0,
+        [],
+        volume,
+        area,
+        lambda p, idx: 0.1 * p**2,
+        np.zeros(2),
+        5.0,
+        tracer=tracer0,
+        porosity=np.array([0.1, 0.1]),
+        keep=np.array([0.5]),
+    )
+    assert held.left[0] == pytest.approx(0.0, abs=0.0)
+    assert held.kept[0, 0] > 0.0
 
 
 @pytest.mark.physics_invariant
