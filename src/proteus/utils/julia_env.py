@@ -20,7 +20,7 @@ import signal
 import sys
 import types
 import warnings
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 # The line `print_system_configuration` logs when 1 thread runs instead of JULIA_NUM_THREADS
 JULIA_THREADS_NOTE = ''
@@ -129,14 +129,35 @@ def _julia_thread_count() -> int:
     )
 
 
-def _run_julia_atexit_hooks():
+def _run_julia_atexit_hooks(native: bool = False):
     """Run the Julia atexit hooks and flush Julia's stdout and stderr, each on its own, so
-    a closed stdout does not stop the flush of stderr."""
+    a closed stdout does not stop the flush of stderr. With ``native`` (the process ends by
+    ``_exit``) the C and Fortran output is flushed after them."""
     import juliacall
 
     juliacall.Main.seval(
         'Base._atexit(Int32(0)); for io in (stdout, stderr) try flush(io) catch end end'
     )
+    if native:
+        _flush_c_and_fortran_output()
+
+
+def _flush_c_and_fortran_output(maps: str = '/proc/self/maps'):
+    """Flush the C streams and the units of each loaded libgfortran, which ``_exit`` skips.
+
+    ``_gfortran_flush_i4(NULL)`` flushes every unit of that libgfortran. A libgfortran that
+    fails to load or lacks the symbol, and a maps file that cannot be read, are skipped.
+    """
+    ctypes.CDLL(None).fflush(None)
+    try:
+        with open(maps) as lines:
+            fields = [line.split(maxsplit=5) for line in lines]
+    except OSError:
+        return
+    paths = {f[5].strip() for f in fields if len(f) == 6 and 'libgfortran' in f[5]}
+    for path in sorted(paths):
+        with suppress(Exception):
+            ctypes.CDLL(path)._gfortran_flush_i4(None)
 
 
 def _exit_after_python_shutdown() -> bool:
@@ -170,13 +191,14 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     that Python then waits on forever when it frees a juliacall object. With more than 1
     thread, juliacall's exit function is replaced by `_run_julia_atexit_hooks` (the hook of
     `register_status_hook` among them), and on Linux `_exit_after_python_shutdown` ends the
-    process after the Python teardown. The finalizers of live Julia objects do not run, so a
-    Julia file still open at exit, and a Python object that only a Julia object holds, lose
-    the data they have not written. Python atexit functions registered between the import of
-    juliacall and this call run after the Julia hooks. The replacement is marked on the
-    juliacall module, so a second call or a reload of this module keeps it. Sets
-    ``JULIA_EXIT_NOTE``. Without a loaded juliacall nothing happens; a failing thread query
-    or search keeps juliacall's exit with a warning, so the import does not fail here.
+    process after the Python teardown, with the C and Fortran output flushed in the
+    callback. The finalizers of live Julia objects do not run, so a Julia file still open
+    at exit, and a Python object that only a Julia object holds, lose the data they have
+    not written. Python atexit functions registered between the import of juliacall and
+    this call run after the Julia hooks. The replacement is marked on the juliacall module,
+    so a second call or a reload of this module keeps it. Sets ``JULIA_EXIT_NOTE``. Without
+    a loaded juliacall nothing happens; a failing thread query or search keeps juliacall's
+    exit with a warning, so the import does not fail here.
 
     Returns
     -------
@@ -211,9 +233,10 @@ def exit_with_julia_atexit_hooks_only() -> bool:
         )
         return False
     if len(found) == 1:
+        ends = _exit_after_python_shutdown()
         atexit.unregister(found[0])
-        atexit.register(_run_julia_atexit_hooks)
-        after = ', _exit after the Python shutdown' if _exit_after_python_shutdown() else ''
+        atexit.register(_run_julia_atexit_hooks, ends)
+        after = ', _exit after the Python shutdown' if ends else ''
         JULIA_EXIT_NOTE = f'Julia exit        Base._atexit{after} (Julia threads: {threads})'
         setattr(juliacall, _EXIT_MARK, JULIA_EXIT_NOTE)
         return True
