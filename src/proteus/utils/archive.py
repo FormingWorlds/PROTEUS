@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import glob
+import hashlib
 import logging
 import os
 import shutil
@@ -30,8 +31,9 @@ def _same_content(tar: str, member: tarfile.TarInfo, path: str) -> bool:
         archive.extractfile(member) as old,
         open(path, 'rb') as new,
     ):
-        return all(
-            chunk == new.read(len(chunk)) for chunk in iter(lambda: old.read(1 << 20), b'')
+        return (
+            hashlib.file_digest(old, 'sha256').digest()
+            == hashlib.file_digest(new, 'sha256').digest()
         )
 
 
