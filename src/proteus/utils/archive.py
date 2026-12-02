@@ -23,21 +23,39 @@ def _tarfile_from_dir(dir: str) -> str:
     return os.path.join(dir, f'{name}.tar')
 
 
+def _same_content(tar: str, member: tarfile.TarInfo, path: str) -> bool:
+    """Whether the loose file at `path` holds the bytes of the archived `member`."""
+    with (
+        tarfile.open(tar) as archive,
+        archive.extractfile(member) as old,
+        open(path, 'rb') as new,
+    ):
+        return all(
+            chunk == new.read(len(chunk)) for chunk in iter(lambda: old.read(1 << 20), b'')
+        )
+
+
 def _move_into_tar(dir: str, files: list[str]) -> str:
     """Add `files` to the tar file in `dir`, creating it if missing, then remove them.
 
-    A file whose last archived copy has the same size and modification time is not
-    added again: a resume unpacks files with their archived modification time, so
-    the unchanged ones go back into the tar only once.
+    A file whose last archived copy has the same size, modification time and content
+    is not added again: a resume unpacks files with their archived modification time,
+    so the unchanged ones go back into the tar only once. The content is compared
+    because the tar keeps whole seconds, so a rewrite within one second can match.
     """
     tar = _tarfile_from_dir(dir)
     with tarfile.open(tar, 'a') as tar_file:
         archived = {m.name: m for m in tar_file.getmembers()}
 
         def changed(info):
-            """Leave out a file whose last archived copy has its size and mtime."""
+            """Leave out a file whose last archived copy has its size, mtime and bytes."""
             last = archived.get(info.name)
-            if info.isfile() and last and (last.size, last.mtime) == (info.size, info.mtime):
+            if (
+                info.isfile()
+                and last
+                and (last.size, last.mtime) == (info.size, info.mtime)
+                and _same_content(tar, last, os.path.join(dir, info.name))
+            ):
                 return None
             return info
 

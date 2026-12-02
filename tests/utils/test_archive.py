@@ -724,6 +724,31 @@ def test_archive_old_then_extract_restores_every_snapshot(tmp_path):
     }
 
 
+def test_archive_old_keeps_a_same_size_rewrite_within_the_same_second(tmp_path):
+    """A snapshot rewritten with other bytes of the same size and the same whole-second
+    modification time, as within one second on a file system with whole-second times,
+    goes into the tar again, and the unpack gives the new bytes. A second archive of
+    the unchanged rewrite adds no third copy.
+
+    Discrimination: comparing only size and modification time leaves the rewrite out,
+    and the unpack gives back the old bytes.
+    """
+    snapshot = tmp_path / '50.json'
+    snapshot.write_text('t=50.2', encoding='utf-8')
+    os.utime(snapshot, (1000, 1000))
+    archive_mod.archive_old(str(tmp_path), before=50.5)
+    snapshot.write_text('t=50.7', encoding='utf-8')
+    os.utime(snapshot, (1000, 1000))
+    archive_mod.archive_old(str(tmp_path), before=50.5)
+    archive_mod.extract(str(tmp_path))
+    os.utime(snapshot, (1000, 1000))
+    archive_mod.archive_old(str(tmp_path), before=50.5)
+
+    assert _tar_member_counts(tmp_path / f'{tmp_path.name}.tar') == Counter({'50.json': 2})
+    archive_mod.extract(str(tmp_path), remove_tar=True)
+    assert snapshot.read_text(encoding='utf-8') == 't=50.7'
+
+
 # ---------------------------------------------------------------------------
 # _snapshot_time (shared timestamped-snapshot predicate)
 # ---------------------------------------------------------------------------
