@@ -28,8 +28,9 @@ JULIA_THREADS_NOTE = ''
 JULIA_EXIT_NOTE = ''
 # attribute of the juliacall module that holds JULIA_EXIT_NOTE once the exit is replaced
 _EXIT_MARK = '_proteus_julia_exit_note'
-# 'libc' and the (device, inode) of each libgfortran whose flush is a C exit handler
-_NATIVE_FLUSH = set()
+# 'libc' and the (device, inode) of each libgfortran whose flush is a C exit handler; a
+# reload keeps the set, since the handlers stay registered
+_NATIVE_FLUSH = globals().get('_NATIVE_FLUSH', set())
 
 _status_hook = None
 
@@ -153,7 +154,7 @@ def _register_native_flush_handlers(maps: str = '/proc/self/maps'):
     ``RTLD_NOLOAD | RTLD_NODELETE``: only a copy that is mapped already, kept mapped to the
     end, so a handler never points into an unloaded library. Each copy is registered once,
     by device and inode. A copy that is not loaded or lacks the symbol, and a maps file that
-    cannot be read, are skipped.
+    cannot be read, are skipped; a C library that cannot be opened gives a warning.
 
     Parameters
     ----------
@@ -168,8 +169,17 @@ def _register_native_flush_handlers(maps: str = '/proc/self/maps'):
         for f in fields
         if len(f) == 6 and os.path.basename(f[5].strip()).startswith(b'libgfortran')
     ]
-    libc = ctypes.CDLL(None)
-    mode = os.RTLD_NOLOAD | os.RTLD_NODELETE
+    try:
+        libc = ctypes.CDLL(None)
+        mode = os.RTLD_NOLOAD | os.RTLD_NODELETE
+    except Exception as exc:
+        warnings.warn(
+            f'C and Fortran output can be lost at exit, since its flush is not registered: '
+            f'{exc!r:.200}',
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return
     for key, path, name in targets:
         if key in _NATIVE_FLUSH:
             continue
