@@ -1208,11 +1208,9 @@ if ! "$PYTHON_JULIAPKG_EXE" --startup-file=no -e 'println("ok")' &>/dev/null; th
 fi
 info "Julia: OK"
 
-# juliacall loads Julia into the Python process via dlopen, so Python and Julia
-# must share a CPU architecture. The common Apple Silicon mix-up is an x86_64
-# (Intel/Rosetta) conda Python with a native arm64 Julia, which resolves the
-# Julia environment in a subprocess but then fails to embed with "incompatible
-# architecture". Catch it here rather than after the full submodule install.
+# juliacall loads Julia into the Python process via dlopen, so Python and Julia must share a CPU
+# architecture; a mismatch fails to embed with "incompatible architecture" after the full install.
+# On macOS the Python is arm64 here (an x86_64 one stopped above), so the fix is an arm64 Julia.
 norm_arch() { case "$1" in arm64|aarch64) echo arm ;; x86_64|amd64) echo x86 ;; *) echo "$1" ;; esac; }
 py_arch=$(python3 -c "import platform; print(platform.machine())" 2>/dev/null || true)
 jl_arch=$("$PYTHON_JULIAPKG_EXE" --startup-file=no -e 'print(String(Sys.ARCH))' 2>/dev/null || true)
@@ -1220,9 +1218,8 @@ jl_arch=$("$PYTHON_JULIAPKG_EXE" --startup-file=no -e 'print(String(Sys.ARCH))' 
 case "$(norm_arch "$py_arch") $(norm_arch "$jl_arch")" in
     "arm x86"|"x86 arm")
         fail "Python ($py_arch) and Julia ($jl_arch) are built for different CPU architectures."
-        warn "juliacall loads Julia into the Python process, so the two must match. Either:"
-        warn "  - use a Python matching Julia ($jl_arch): on Apple Silicon, a native arm64"
-        warn "    conda-forge env (miniforge), which also provides OpenSSL >= 3.5; or"
+        warn "juliacall loads Julia into the Python process, so the two must match."
+        [ "$OS" = "macos" ] || warn "  - use a Python matching Julia ($jl_arch); or"
         warn "  - install a Julia matching Python ($py_arch) via juliaup."
         die "Python and Julia CPU architectures do not match."
         ;;
