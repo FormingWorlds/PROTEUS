@@ -433,7 +433,6 @@ def _exit_swap(monkeypatch, threads, found, juliacall='loaded', ends=True):
     else:
         monkeypatch.delitem(sys.modules, 'juliacall', raising=False)
     monkeypatch.setattr(je, 'JULIA_EXIT_NOTE', '')
-    monkeypatch.setattr(je, '_exit_replaced', False)
     monkeypatch.setattr(je, '_julia_thread_count', MagicMock(return_value=threads))
     search = MagicMock(return_value=found)
     monkeypatch.setattr(je, '_juliacall_exit_functions', search)
@@ -510,20 +509,6 @@ def test_no_loaded_juliacall_leaves_the_exit_as_it_is(monkeypatch, recwarn, juli
     assert not [w for w in recwarn if w.category is RuntimeWarning]
 
 
-def test_a_second_call_keeps_the_replacement_without_a_warning(monkeypatch, recwarn):
-    """A second call, as in a reload of proteus, finds no exit function of juliacall since the
-    first call removed it; it registers nothing, keeps the note and gives no warning."""
-    done, *_ = _exit_swap(monkeypatch, 3, [MagicMock()])
-    note = je.JULIA_EXIT_NOTE
-    monkeypatch.setattr(je, '_juliacall_exit_functions', MagicMock(return_value=[]))
-    with patch.object(je.atexit, 'register') as register:
-        again = je.exit_with_julia_atexit_hooks_only()
-    assert done is True and again is True
-    register.assert_not_called()
-    assert je.JULIA_EXIT_NOTE == note
-    assert not [w for w in recwarn if w.category is RuntimeWarning]
-
-
 def test_the_search_finds_only_the_exit_function_of_juliacall(monkeypatch):
     """The search takes a function by its module and qualified name, and no other object;
     an object whose attribute access would call Julia is never asked for its name."""
@@ -550,38 +535,35 @@ def test_the_search_finds_only_the_exit_function_of_juliacall(monkeypatch):
     assert je._juliacall_exit_functions() == [at_jl_exit]
 
 
-def test_a_reload_keeps_the_replacement_without_a_warning(monkeypatch, recwarn):
-    """A reload of the module resets its state; the call after it finds no exit function of
-    juliacall, since the first call removed it, and still reads as replaced, without a
-    warning and with the note of the replacement."""
+def test_a_second_call_or_reload_keeps_the_replacement_without_a_warning(monkeypatch, recwarn):
+    """A second call, also after a reload of the module that resets its note, reads the
+    replacement from the mark on juliacall: it searches and registers nothing, keeps the
+    note and gives no warning."""
     done, *_ = _exit_swap(monkeypatch, 3, [MagicMock()])
     note = je.JULIA_EXIT_NOTE
-    monkeypatch.setattr(je, '_exit_replaced', False)
     monkeypatch.setattr(je, 'JULIA_EXIT_NOTE', '')
-    monkeypatch.setattr(je, '_juliacall_exit_functions', MagicMock(return_value=[]))
+    search = MagicMock(return_value=[])
+    monkeypatch.setattr(je, '_juliacall_exit_functions', search)
     with patch.object(je.atexit, 'register') as register:
         again = je.exit_with_julia_atexit_hooks_only()
-    assert done is True and again is True
+    assert done is True
+    assert again is True
+    search.assert_not_called()
     register.assert_not_called()
     assert je.JULIA_EXIT_NOTE == note
     assert not [w for w in recwarn if w.category is RuntimeWarning]
 
 
-@pytest.mark.parametrize('step', ['thread_count', 'search'])
-def test_a_failing_julia_query_keeps_juliacall_and_warns(monkeypatch, step):
+@pytest.mark.parametrize('name', ['_julia_thread_count', '_juliacall_exit_functions'])
+def test_a_failing_julia_query_keeps_juliacall_and_warns(monkeypatch, name):
     """When the thread query or the search raises, import of proteus goes on: juliacall's
     exit stays, a warning names the error, and the note gives no thread count."""
     monkeypatch.setitem(sys.modules, 'juliacall', MagicMock())
     monkeypatch.setattr(je, 'JULIA_EXIT_NOTE', '')
-    monkeypatch.setattr(je, '_exit_replaced', False)
     monkeypatch.setattr(je, '_julia_thread_count', MagicMock(return_value=3))
     monkeypatch.setattr(je, '_juliacall_exit_functions', MagicMock(return_value=[MagicMock()]))
     failing = MagicMock(side_effect=RuntimeError('julia says no'))
-    monkeypatch.setattr(
-        je,
-        {'thread_count': '_julia_thread_count', 'search': '_juliacall_exit_functions'}[step],
-        failing,
-    )
+    monkeypatch.setattr(je, name, failing)
     with (
         pytest.warns(RuntimeWarning, match='julia says no'),
         patch.object(je.atexit, 'unregister') as unregister,

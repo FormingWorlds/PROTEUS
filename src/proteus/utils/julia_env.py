@@ -26,8 +26,6 @@ from contextlib import contextmanager
 JULIA_THREADS_NOTE = ''
 # The line `print_system_configuration` logs for the way Julia ends at exit
 JULIA_EXIT_NOTE = ''
-# True once the exit function of juliacall is replaced
-_exit_replaced = False
 # attribute of the juliacall module that holds JULIA_EXIT_NOTE once the exit is replaced
 _EXIT_MARK = '_proteus_julia_exit_note'
 
@@ -145,22 +143,22 @@ def _exit_after_python_shutdown() -> bool:
     """On Linux, end the process with ``_exit`` once Python has shut down.
 
     glibc ``on_exit`` calls the handler with the exit status of the process, so ``_exit``
-    keeps the exit code that Python sets. It runs after the Python teardown and before the
-    exit handlers registered earlier and the destructors of the C libraries, where Julia
-    tasks that still run can crash the process.
+    keeps the exit code that Python sets. It runs after the Python teardown and after the C
+    exit handlers registered later, and skips those registered earlier and the destructors
+    of the shared libraries, steps that Julia tasks still running can crash.
 
     Returns
     -------
     bool
         True when the handler is registered. False on macOS, and with a C library that has
-        no ``on_exit`` (musl) or does not register it.
+        no ``on_exit`` (musl), does not register it or fails the call.
     """
     if not sys.platform.startswith('linux'):
         return False
     try:
         libc = ctypes.CDLL(None)
         return libc.on_exit(ctypes.cast(libc._exit, ctypes.c_void_p), None) == 0
-    except (AttributeError, OSError):
+    except Exception:
         return False
 
 
@@ -168,27 +166,24 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     """With more than 1 Julia thread, end Julia at exit with its atexit hooks only.
 
     juliacall ends Julia with ``jl_atexit_hook``, which runs the atexit hooks and the
-    finalizers and then suspends the other Julia threads. A thread can stop while it holds a
-    lock of the method tables; Python then waits on that lock forever when it frees a
-    juliacall object at exit. With more than 1 thread, the exit function of juliacall is
-    replaced by one that runs the Julia atexit hooks (the hook of `register_status_hook`
-    among them) and flushes Julia's stdout and stderr, and on Linux the process ends after
-    the Python teardown (`_exit_after_python_shutdown`). The finalizers of live Julia
-    objects do not run, so a Julia file still open at exit loses the data it has not
-    written yet. Python atexit functions registered between the import of juliacall and
-    this call run after the Julia hooks. With 1 thread no other thread can hold the lock,
-    and juliacall's exit stays. Sets ``JULIA_EXIT_NOTE``; a second call keeps the replacement, also after a
-    reload of this module, since the replacement is also marked on the juliacall module.
-    Without a loaded juliacall (a stubbed pipeline) nothing happens. When the thread query
-    or the search raises, juliacall's exit stays and a warning names the error, so the
-    import of PROTEUS does not fail on this step.
+    finalizers and then suspends the other Julia threads; a suspended thread can hold a lock
+    that Python then waits on forever when it frees a juliacall object. With more than 1
+    thread, juliacall's exit function is replaced by `_run_julia_atexit_hooks` (the hook of
+    `register_status_hook` among them), and on Linux `_exit_after_python_shutdown` ends the
+    process after the Python teardown. The finalizers of live Julia objects do not run, so a
+    Julia file still open at exit, and a Python object that only a Julia object holds, lose
+    the data they have not written. Python atexit functions registered between the import of
+    juliacall and this call run after the Julia hooks. The replacement is marked on the
+    juliacall module, so a second call or a reload of this module keeps it. Sets
+    ``JULIA_EXIT_NOTE``. Without a loaded juliacall nothing happens; a failing thread query
+    or search keeps juliacall's exit with a warning, so the import does not fail here.
 
     Returns
     -------
     bool
-        True when the exit function is replaced, now or by an earlier call. False with 1
-        thread or without a loaded juliacall, and with a warning when the exit function of
-        juliacall is not found exactly once or the query of Julia fails.
+        True when the exit function is replaced, now or before. False otherwise; a warning
+        names the cause when the query fails or, with more than 1 thread, the exit function
+        of juliacall is not found exactly once.
 
     Notes
     -----
@@ -196,14 +191,12 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     PythonCall PR 763 (https://github.com/JuliaPy/PythonCall.jl/pull/763), which makes the
     same change.
     """
-    global JULIA_EXIT_NOTE, _exit_replaced
-    if _exit_replaced:
-        return True
+    global JULIA_EXIT_NOTE
     juliacall = sys.modules.get('juliacall')
     if juliacall is None:
         return False
-    if _EXIT_MARK in vars(juliacall):  # replaced before a reload of this module
-        JULIA_EXIT_NOTE, _exit_replaced = vars(juliacall)[_EXIT_MARK], True
+    if _EXIT_MARK in vars(juliacall):  # replaced by an earlier call, also before a reload
+        JULIA_EXIT_NOTE = vars(juliacall)[_EXIT_MARK]
         return True
     try:
         threads = _julia_thread_count()
@@ -221,7 +214,6 @@ def exit_with_julia_atexit_hooks_only() -> bool:
         atexit.unregister(found[0])
         atexit.register(_run_julia_atexit_hooks)
         after = ', _exit after the Python shutdown' if _exit_after_python_shutdown() else ''
-        _exit_replaced = True
         JULIA_EXIT_NOTE = f'Julia exit        Base._atexit{after} (Julia threads: {threads})'
         setattr(juliacall, _EXIT_MARK, JULIA_EXIT_NOTE)
         return True
