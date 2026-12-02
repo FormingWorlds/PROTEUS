@@ -12,7 +12,8 @@ same ground as the installer script.
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
     - With the build tools from conda-forge (step 2), conda-forge supplies `make`, `wget`
-      and Git; only `curl` comes from the system
+      and Git for the steps after it; on macOS the Xcode command line tools must be there
+      as well
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -99,17 +100,17 @@ conda activate proteus
     Without root rights or a compiler on the system, make the environment with the
     build tools of conda-forge instead of the line above. On macOS, the Xcode command
     line tools (`xcode-select --install`) must be there as well, since the build of
-    SOCRATES links against their SDK. The builds of steps 5 and 6
+    SOCRATES uses the libraries of their SDK. The builds of steps 5 and 6
     then find the compilers, NetCDF, `make` and `cmake` in the active environment; this
     is the [conda-forge route](installation.md#1-system-packages) of the quick installation:
 
     ```console
-    conda create -n proteus -c conda-forge python=3.12 binutils make gfortran netcdf-fortran cmake gxx git unzip wget
+    conda create -n proteus --override-channels -c conda-forge python=3.12 binutils make gfortran netcdf-fortran cmake gxx git unzip wget
     conda activate proteus
     ```
 
-    On macOS, also run `export CC=gcc CXX=g++` in that terminal before step 6, so that
-    CMake builds FastChem with the compilers of the environment and not with the clang
+    On macOS, also run `export CC=gcc CXX=g++` in each terminal where you build, from
+    step 6 on, so that CMake builds FastChem with the compilers of the environment and not with the clang
     of the system.
 
 ## 3. Install Julia

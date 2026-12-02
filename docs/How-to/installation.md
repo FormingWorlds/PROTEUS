@@ -12,7 +12,7 @@ before you run it: the installer checks for Julia and does not install it.
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
     - With the conda-forge route of step 1, conda-forge supplies `make`, `wget` and Git;
-      only `curl` comes from the system
+      on Linux only `curl` comes from the system, on macOS also the Xcode command line tools
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -57,7 +57,7 @@ Install the required system libraries for your platform. See the
     no root rights and no compiler on the system; only `curl` (with CA certificates)
     must be there, to download Miniforge and Julia. The nightly CI runs it on a bare
     Ubuntu 24.04 container. On macOS, install the Xcode command line tools as well
-    (`xcode-select --install`): the build of SOCRATES links against their SDK.
+    (`xcode-select --install`): the build of SOCRATES uses the libraries of their SDK.
 
 **Compute clusters**: use the dedicated guides instead
 ([Kapteyn](kapteyn_cluster_guide.md),
@@ -122,7 +122,7 @@ and keep it active for the next steps:
 === "conda-forge (no root rights)"
 
     ```console
-    conda create -n proteus -c conda-forge python=3.12 binutils make gfortran netcdf-fortran cmake gxx git unzip wget
+    conda create -n proteus --override-channels -c conda-forge python=3.12 binutils make gfortran netcdf-fortran cmake gxx git unzip wget
     conda activate proteus
     ```
 
@@ -130,9 +130,10 @@ and keep it active for the next steps:
     PROTEUS into this environment.
 
     !!! note "macOS"
-        On macOS, also name the compilers of the environment for C and C++, in the
-        terminal where you run the installer. Otherwise CMake builds FastChem with the
-        clang of the system, which rejects the OpenMP flags that CMake finds:
+        On macOS, also name the compilers of the environment for C and C++, in each
+        terminal where you run the installer or rebuild a module. Otherwise CMake builds
+        FastChem with the clang of the system, which rejects the OpenMP flags that CMake
+        finds:
 
         ```console
         export CC=gcc CXX=g++
@@ -283,14 +284,13 @@ After the installer finishes, activate the environment and run the
 quick-start test:
 
 ```console
-conda activate proteus
+conda deactivate && conda activate proteus
 proteus start --offline -c input/dummy.toml
 ```
 
-Conda loads the environment variables of an environment when it activates it,
-and activating the environment that is already active does not load them. If an
-environment of your own was active when you ran the installer, run
-`conda deactivate` first; the installer prints the exact line at its end.
+Conda loads the environment variables that the installer stores in the environment
+only when it activates the environment, and activating the environment that is
+already active does not load them: hence `conda deactivate` first.
 
 If this produces output in `output/run_<timestamp>_xxxx/`, your installation is working.
 See the [Quick start tutorial](../Tutorials/quick_start_dummy.md) for a guided walkthrough.

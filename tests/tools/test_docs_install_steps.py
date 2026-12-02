@@ -618,7 +618,7 @@ def test_install_page_tabs_and_verification_commands_parse_into_plans():
     all_steps = steps.parse_page(page_text)
     ubuntu_steps, _ = steps.select_steps(all_steps, 'Debian / Ubuntu')
     ubuntu_cmds = [s.command for s in ubuntu_steps]
-    assert 'conda activate proteus' in ubuntu_cmds
+    assert 'conda deactivate && conda activate proteus' in ubuntu_cmds
     assert 'proteus start --offline -c input/dummy.toml' in ubuntu_cmds
     for tab in ('macOS (Homebrew)', 'Fedora / RHEL'):
         tab_steps, _ = steps.select_steps(all_steps, tab)
