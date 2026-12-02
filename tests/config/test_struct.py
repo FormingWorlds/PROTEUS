@@ -367,11 +367,6 @@ def test_a_core_or_ice_component_is_checked_like_a_mantle_component(layer):
         Struct(module='zalmoxis', zalmoxis=Zalmoxis(**{layer: 'PALEOS:H2O:foo'}))
 
 
-def test_zalmoxis_structure_without_its_section_loads():
-    """The MgSiO3-source check needs the Zalmoxis section and skips when it is absent."""
-    assert Struct(module='zalmoxis', zalmoxis=None).zalmoxis is None
-
-
 def test_lowt_extension_is_off_by_default_and_takes_a_bool():
     """``lowt_extension`` defaults to False and stores True as given."""
     assert Zalmoxis().lowt_extension is False

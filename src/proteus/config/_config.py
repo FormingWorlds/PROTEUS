@@ -291,8 +291,7 @@ def check_accretion_interior_compatibility(instance, attribute, value):
             + ". Use interior_energetics.module = 'aragog' (or 'dummy' for a test)."
         )
 
-    struct_module = getattr(getattr(instance, 'interior_struct', None), 'module', None)
-    if struct_module == 'spider':
+    if instance.interior_struct.module == 'spider':
         raise ValueError(
             f"accretion.module = '{instance.accretion.module}' cannot run with "
             "interior_struct.module = 'spider': SPIDER structure solve does not "
@@ -480,7 +479,7 @@ def lid_seal_requirements(instance, attribute, value):
             f'not "{instance.escape.reservoir}": a held step applies unfractionated escape.'
         )
     zalmoxis = instance.interior_struct.module == 'zalmoxis'
-    if zalmoxis and not getattr(instance.interior_struct.zalmoxis, 'dry_mantle', True):
+    if zalmoxis and not instance.interior_struct.zalmoxis.dry_mantle:
         raise ValueError(
             'outgas.lid_seal.enabled = true cannot be combined with '
             'interior_struct.zalmoxis.dry_mantle = false: the structure reads the melt '
@@ -491,7 +490,7 @@ def lid_seal_requirements(instance, attribute, value):
 def prevent_desaturation_warns_without_condensates(instance, attribute, value):
     """prevent_desaturation holds nothing unless atmodeller forms condensates."""
     outgas = instance.outgas
-    if getattr(outgas, 'prevent_desaturation', False) is not True:
+    if outgas.prevent_desaturation is not True:
         return
     if outgas.module != 'atmodeller':
         log.warning(
@@ -526,9 +525,8 @@ def saturation_skin_warns_without_condensates(instance, attribute, value):
 
 def lowt_extension_requires_aragog(instance, attribute, value):
     """The low-temperature solid extension is run only with the Aragog interior."""
-    zalmoxis = getattr(instance.interior_struct, 'zalmoxis', None)
     interior = instance.interior_energetics.module
-    if getattr(zalmoxis, 'lowt_extension', False) is True and interior != 'aragog':
+    if instance.interior_struct.zalmoxis.lowt_extension is True and interior != 'aragog':
         why = (
             'the extension gives the solid P-S table more entropy nodes than the melt table'
             if interior == 'spider'
@@ -546,8 +544,8 @@ def lowt_extension_requires_ps_tables(instance, attribute, value):
     from proteus.utils.helper import energetics_eos_key, lowt_extension_unsupported
 
     struct = instance.interior_struct
-    zalmoxis = getattr(struct, 'zalmoxis', None)
-    if getattr(zalmoxis, 'lowt_extension', False) is not True:
+    zalmoxis = struct.zalmoxis
+    if zalmoxis.lowt_extension is not True:
         return
     if struct.module not in ('zalmoxis', 'dummy'):
         raise ValueError(
@@ -592,21 +590,21 @@ def lid_requires_the_skin_atmosphere(instance, attribute, value):
             'interior_energetics.aragog.lid_mush_base = true needs atmos_clim.surf_state = '
             f"'skin', got {atm.surf_state!r}: only the skin carries the lid to the atmosphere."
         )
-    fixed_flux = getattr(getattr(atm, 'dummy', None), 'fixed_flux', -1.0)
+    fixed_flux = atm.dummy.fixed_flux
     if atm.module == 'dummy' and fixed_flux > 0:
         raise ValueError(
             'interior_energetics.aragog.lid_mush_base = true cannot be used with '
             f'atmos_clim.dummy.fixed_flux = {fixed_flux!r}: the fixed-flux dummy returns its '
             'flux without the skin, so the lid does not reach the atmosphere.'
         )
-    if getattr(getattr(instance, 'planet', None), 'prevent_warming', False):
+    if instance.planet.prevent_warming:
         raise ValueError(
             'interior_energetics.aragog.lid_mush_base = true cannot be used with '
             'planet.prevent_warming = true: prevent_warming raises F_atm to at least 1e-8 W m-2 '
             'and keeps T_magma from rising, so the two parts of the lid surface would lose a flux '
             'that the atmosphere did not solve.'
         )
-    if getattr(atm, 'surface_d', None) == 'saturation':
+    if atm.surface_d == 'saturation':
         raise ValueError(
             'interior_energetics.aragog.lid_mush_base = true cannot be used with '
             "atmos_clim.surface_d = 'saturation': that skin has no thickness while no condensate "
@@ -728,7 +726,7 @@ def dummy_struct_mantle_eos(instance, attribute, value):
     from proteus.utils.helper import energetics_eos_key
 
     struct = instance.interior_struct
-    if struct.module != 'dummy' or struct.zalmoxis is None:
+    if struct.module != 'dummy':
         return
     if value.module not in ('spider', 'aragog'):
         return
@@ -833,8 +831,7 @@ def planet_fO2_source_compat(instance, attribute, value):
         )
 
     if fO2_source == 'from_O_budget':
-        outgas_module = getattr(instance.outgas, 'module', None)
-        if outgas_module == 'dummy':
+        if instance.outgas.module == 'dummy':
             raise ValueError(
                 'planet.fO2_source = "from_O_budget" requires an '
                 'outgassing backend with an authoritative-O '
@@ -848,8 +845,8 @@ def planet_fO2_source_compat(instance, attribute, value):
     if fO2_source == 'from_O_budget':
         import warnings
 
-        fO2_shift_IW = getattr(instance.outgas, 'fO2_shift_IW', None)
-        if fO2_shift_IW is not None and fO2_shift_IW != 0.0:
+        fO2_shift_IW = instance.outgas.fO2_shift_IW
+        if fO2_shift_IW != 0.0:
             warnings.warn(
                 'outgas.fO2_shift_IW = %.3f is set but '
                 'planet.fO2_source = "from_O_budget" derives the buffer '
