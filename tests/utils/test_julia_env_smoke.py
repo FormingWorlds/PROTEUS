@@ -340,7 +340,8 @@ def test_a_closed_stdout_at_exit_still_flushes_julia_stderr(tmp_path):
 
 
 _END_RUN = """
-import atexit, os, sys
+import atexit, os, signal, sys
+signal.pthread_sigmask(signal.SIG_UNBLOCK, {{signal.SIGINT}})
 log = os.open(os.environ['LOG'], os.O_WRONLY | os.O_CREAT | os.O_APPEND)
 atexit.register(os.write, log, b'early;')
 hooks = (sys.excepthook, sys.exit, atexit.register)
@@ -370,7 +371,7 @@ _ENDS = {
     'raise_system_exit': ('raise SystemExit(5)', 5),
     'builtin_exit': ('exit(3)', 3),
     'caught_sys_exit': ('try:\n    sys.exit(3)\nexcept SystemExit:\n    pass', 0),
-    'keyboard_interrupt': ('raise KeyboardInterrupt', None),
+    'keyboard_interrupt': ('raise KeyboardInterrupt', -signal.SIGINT),
     'sys_exit_300': ('sys.exit(300)', 300 % 256),
     'sys_exit_text': ('sys.exit("bye")', 1),
     'pytest_failure': (_PYTEST_END, 1),
@@ -383,9 +384,9 @@ _ENDS = {
 def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, threads):
     """A script that uses PROTEUS leaves with the exit code that Python sets, with 1 and with
     2 Julia threads: 0, 1 for an exception, the code of SystemExit however it is raised,
-    and for KeyboardInterrupt the code of plain Python started the same way (SIGINT, or 130
-    when the parent blocks SIGINT). PROTEUS changes no Python exit hook; every atexit
-    callback runs once and the teardown of the modules runs."""
+    and SIGINT for KeyboardInterrupt, as in plain Python. The script unblocks SIGINT, which
+    the parent can block. PROTEUS changes no Python exit hook; every atexit callback runs
+    once and the teardown of the modules runs."""
     body, code = _ENDS[end]
     script = tmp_path / 'script.py'
     script.write_text(_END_RUN.format(end=body))
@@ -399,10 +400,6 @@ def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, thr
         'FAILING': str(failing),
         'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1',
     }
-    if code is None:
-        plain = [sys.executable, '-c', 'raise KeyboardInterrupt']
-        code = subprocess.run(plain, env=env, capture_output=True, timeout=100).returncode
-        assert code in (-signal.SIGINT, 128 + signal.SIGINT)
     res = _run([sys.executable, str(script)], env)
     assert res.returncode == code, res.stderr[-2000:]
     assert log.read_text() == 'same;late;early;teardown;'
