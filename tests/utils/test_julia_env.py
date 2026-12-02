@@ -437,7 +437,7 @@ def _exit_swap(monkeypatch, threads, found, juliacall='loaded', ends=True):
     search = MagicMock(return_value=found)
     monkeypatch.setattr(je, '_juliacall_exit_functions', search)
     monkeypatch.setattr(je, '_exit_after_python_shutdown', MagicMock(return_value=ends))
-    monkeypatch.setattr(je, '_flush_c_and_fortran_output_at_exit', MagicMock(), raising=False)
+    monkeypatch.setattr(je, '_flush_c_and_fortran_output_at_exit', MagicMock())
     with (
         patch.object(je.atexit, 'unregister') as unregister,
         patch.object(je.atexit, 'register') as register,
@@ -453,8 +453,9 @@ def test_more_than_one_julia_thread_replaces_the_exit_function_of_juliacall(
 ):
     """With more than 1 Julia thread, the one exit function of juliacall is unregistered,
     the run of the Julia atexit hooks is registered in its place and the end by ``_exit``
-    after the Python shutdown is set where the C library has it; the note names both and
-    the threads."""
+    after the Python shutdown is set where the C library has it, with the C and Fortran
+    flush registered now and again after the Julia hooks; the note names both and the
+    threads."""
     old = MagicMock()
     done, _, unregister, register = _exit_swap(monkeypatch, threads, [old], ends=ends)
     assert done is True
@@ -743,7 +744,7 @@ def _native_libs(monkeypatch, broken=()):
 
     monkeypatch.setattr(je.ctypes, 'CDLL', MagicMock(side_effect=cdll))
     monkeypatch.setattr(je.ctypes, 'cast', lambda f, t: f)
-    monkeypatch.setattr(je, '_NATIVE_FLUSH', set(), raising=False)
+    monkeypatch.setattr(je, '_NATIVE_FLUSH', set())
     return libs, handlers
 
 
@@ -775,8 +776,8 @@ def test_the_native_flush_registers_fortran_handlers_after_the_c_flush(monkeypat
     je._flush_c_and_fortran_output_at_exit(maps)
     assert handlers == [
         (libs[None].fflush, None, None),
-        (libs['/env/lib/libgfortran.so.5.0.0']._gfortran_flush_i4, None, None),
         (libs['/usr/lib/libgfortran.so.5']._gfortran_flush_i4, None, None),
+        (libs['/env/lib/libgfortran.so.5.0.0']._gfortran_flush_i4, None, None),
     ]
     assert sorted(k for k in libs if k) == [
         '/env/lib/libgfortran.so.5.0.0',

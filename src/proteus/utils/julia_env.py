@@ -28,6 +28,8 @@ JULIA_THREADS_NOTE = ''
 JULIA_EXIT_NOTE = ''
 # attribute of the juliacall module that holds JULIA_EXIT_NOTE once the exit is replaced
 _EXIT_MARK = '_proteus_julia_exit_note'
+# 'libc' and the (device, inode) of each libgfortran whose flush is a C exit handler
+_NATIVE_FLUSH = set()
 
 _status_hook = None
 
@@ -129,35 +131,59 @@ def _julia_thread_count() -> int:
     )
 
 
-def _run_julia_atexit_hooks(native: bool = False):
-    """Run the Julia atexit hooks and flush Julia's stdout and stderr, each on its own, so
-    a closed stdout does not stop the flush of stderr. With ``native`` (the process ends by
-    ``_exit``) the C and Fortran output is flushed after them."""
+def _run_julia_atexit_hooks():
+    """Run the Julia atexit hooks, then flush Julia's stdout and stderr each on its own.
+
+    A closed stdout then does not stop the flush of stderr.
+    """
     import juliacall
 
     juliacall.Main.seval(
         'Base._atexit(Int32(0)); for io in (stdout, stderr) try flush(io) catch end end'
     )
-    if native:
-        _flush_c_and_fortran_output()
 
 
-def _flush_c_and_fortran_output(maps: str = '/proc/self/maps'):
-    """Flush the C streams and the units of each loaded libgfortran, which ``_exit`` skips.
+def _flush_c_and_fortran_output_at_exit(maps: str = '/proc/self/maps'):
+    """Register ``fflush`` and each loaded libgfortran's unit flush as C exit handlers.
 
-    ``_gfortran_flush_i4(NULL)`` flushes every unit of that libgfortran. A libgfortran that
-    fails to load or lacks the symbol, and a maps file that cannot be read, are skipped.
+    Registered with ``__cxa_atexit`` after the ``on_exit`` handler of
+    `_exit_after_python_shutdown`, they run before that ``_exit`` on every path through
+    ``exit()``, a Fortran STOP among them, and flush the C streams and every unit of each
+    libgfortran (``_gfortran_flush_i4(NULL)``); the Fortran handlers come last, so they run
+    first, as in a normal exit. The handlers are the C functions themselves with a NULL
+    argument. Each libgfortran is opened with ``RTLD_NOLOAD | RTLD_NODELETE``: only a copy
+    that is mapped already, which then stays mapped to the end, so the NULL DSO handle
+    never leaves a handler in an unloaded library. Each copy is registered once by device
+    and inode, also when a later call finds it. A copy that is not loaded (a replaced file)
+    or lacks the symbol, and a maps file that cannot be read, are skipped.
+
+    Parameters
+    ----------
+    maps : str
+        The memory map of the process, in the format of ``/proc/self/maps``.
     """
-    ctypes.CDLL(None).fflush(None)
     try:
-        with open(maps) as lines:
+        with open(maps, 'rb') as lines:
             fields = [line.split(maxsplit=5) for line in lines]
     except OSError:
-        return
-    paths = {f[5].strip() for f in fields if len(f) == 6 and 'libgfortran' in f[5]}
-    for path in sorted(paths):
+        fields = []
+    targets = [('libc', None, 'fflush')] + [
+        ((f[3], f[4]), os.fsdecode(f[5].strip()), '_gfortran_flush_i4')
+        for f in fields
+        if len(f) == 6 and os.path.basename(f[5].strip()).startswith(b'libgfortran')
+    ]
+    libc = ctypes.CDLL(None)
+    mode = os.RTLD_NOLOAD | os.RTLD_NODELETE
+    for key, path, name in targets:
+        if key in _NATIVE_FLUSH:
+            continue
         with suppress(Exception):
-            ctypes.CDLL(path)._gfortran_flush_i4(None)
+            lib = libc if path is None else ctypes.CDLL(path, mode=mode)
+            if (
+                libc.__cxa_atexit(ctypes.cast(getattr(lib, name), ctypes.c_void_p), None, None)
+                == 0
+            ):
+                _NATIVE_FLUSH.add(key)
 
 
 def _exit_after_python_shutdown() -> bool:
@@ -191,8 +217,8 @@ def exit_with_julia_atexit_hooks_only() -> bool:
     that Python then waits on forever when it frees a juliacall object. With more than 1
     thread, juliacall's exit function is replaced by `_run_julia_atexit_hooks` (the hook of
     `register_status_hook` among them), and on Linux `_exit_after_python_shutdown` ends the
-    process after the Python teardown, with the C and Fortran output flushed in the
-    callback. The finalizers of live Julia objects do not run, so a Julia file still open
+    process after the Python teardown, with the C and Fortran output flushed by the C exit
+    handlers of `_flush_c_and_fortran_output_at_exit`. The finalizers of live Julia objects do not run, so a Julia file still open
     at exit, and a Python object that only a Julia object holds, lose the data they have
     not written. Python atexit functions registered between the import of juliacall and
     this call run after the Julia hooks. The replacement is marked on the juliacall module,
@@ -234,8 +260,11 @@ def exit_with_julia_atexit_hooks_only() -> bool:
         return False
     if len(found) == 1:
         ends = _exit_after_python_shutdown()
+        if ends:  # now for the copies loaded, at exit for those loaded during the run
+            _flush_c_and_fortran_output_at_exit()
+            atexit.register(_flush_c_and_fortran_output_at_exit)
         atexit.unregister(found[0])
-        atexit.register(_run_julia_atexit_hooks, ends)
+        atexit.register(_run_julia_atexit_hooks)
         after = ', _exit after the Python shutdown' if ends else ''
         JULIA_EXIT_NOTE = f'Julia exit        Base._atexit{after} (Julia threads: {threads})'
         setattr(juliacall, _EXIT_MARK, JULIA_EXIT_NOTE)
