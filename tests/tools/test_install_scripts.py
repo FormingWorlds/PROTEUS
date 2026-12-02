@@ -89,6 +89,7 @@ from helpers import (
     install_git_guard,
     tree_snapshot,
 )
+from packaging.requirements import Requirement
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1223,8 +1224,6 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     reproducible. Re-adding either to ``[project] dependencies`` would force
     every PROTEUS user to pull a GPL-3.0 package the core does not need.
     """
-    from packaging.requirements import Requirement
-
     repo_root = Path(__file__).resolve().parents[2]
     data = tomllib.loads((repo_root / 'pyproject.toml').read_text(encoding='utf-8'))
 
@@ -1240,23 +1239,23 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     extras = data['project']['optional-dependencies']
     # Membership, not exact-list: an extra may gain a second requirement
     # later (e.g. a transitive pin) without this guard going stale.
-    # atmodeller 2.x needs a new PROTEUS wrapper, so the extra admits 1.0.2 and no 2.x release.
+    # atmodeller 2.x needs a new PROTEUS wrapper, so the extra admits 1.x from 1.0.2 and no 2.x.
     atmo = [r for r in map(Requirement, extras.get('atmodeller', [])) if r.name == 'atmodeller']
-    assert len(atmo) == 1, f'atmodeller extra: {extras.get("atmodeller")!r}'
-    assert atmo[0].specifier.contains('1.0.2'), atmo[0]
-    assert not any(atmo[0].specifier.contains(v) for v in ('1.0.1', '2.0.0', '2.1.0')), atmo[0]
+    assert len(atmo) == 1 and atmo[0].marker is None, extras.get('atmodeller')
+    versions = ['1.0.1', '1.0.2', '1.9.0', '2.0.0', '2.1.0', '3.0.0']
+    assert list(atmo[0].specifier.filter(versions)) == ['1.0.2', '1.9.0'], atmo[0]
     assert any(r.startswith('fwl-vulcan>=26.11.18') for r in extras.get('vulcan', [])), (
         f'vulcan extra must keep its pin, got {extras.get("vulcan")!r}'
     )
-    # The default Aragog solver runs on jax and equinox, so they are mandatory and held to the
-    # validated combination: jax/jaxlib 0.10.x from 0.10.2 (lineax 0.1.1 needs >= 0.10.0).
-    reqs = {Requirement(d).name: Requirement(d) for d in deps}
+    # The default Aragog and Zalmoxis JAX solvers run on jax and equinox, so they are mandatory:
+    # jax and jaxlib 0.10.x from 0.10.2, the tested release, on every platform.
+    reqs = {r.name: r for r in map(Requirement, deps)}
+    assert len(reqs) == len(deps), 'a mandatory dependency is listed twice'
+    versions = ['0.9.2', '0.10.1', '0.10.2', '0.10.3', '0.10.9', '0.11.0', '0.12.1', '1.0.0']
     for name in ('jax', 'jaxlib'):
-        spec = reqs[name].specifier
-        assert spec.contains('0.10.2'), (name, spec)
-        assert not any(spec.contains(v) for v in ('0.9.2', '0.10.1', '0.11.0', '0.12.1')), (
-            name,
-            spec,
+        assert reqs[name].marker is None, reqs[name]
+        assert list(reqs[name].specifier.filter(versions)) == ['0.10.2', '0.10.3', '0.10.9'], (
+            reqs[name]
         )
     assert 'equinox==0.13.8' in deps, (
         'equinox must be a mandatory dependency for the default Aragog jax solver; '
@@ -2701,6 +2700,26 @@ def test_install_sh_goes_on_when_cvode_works(tmp_path, marker):
     assert res.returncode == 0, res.stderr
     assert 'WARN' not in res.stderr
     assert 'REACHED' in res.stdout
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('os_name', 'machine', 'stops'),
+    [('macos', 'x86_64', True), ('macos', 'arm64', False), ('debian', 'x86_64', False)],
+)
+def test_install_sh_stops_early_on_an_intel_macos_python(tmp_path, os_name, machine, stops):
+    """An x86_64 Python on macOS stops in phase 1: jaxlib has no Intel macOS build of 0.10.x."""
+    marker = 'jaxlib, which PROTEUS requires, has no Intel macOS build'
+    assert marker in (Path(__file__).resolve().parents[2] / 'install.sh').read_text()
+    _write_stub(tmp_path, 'python3', f'#!/usr/bin/env bash\necho {machine}\n')
+    snippet = f'OS={os_name}\ndie() {{ echo "DIE: $1" >&2; exit 1; }}\n'
+    snippet += _install_sh_block(marker) + 'echo REACHED\n'
+    env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
+    res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
+
+    expected = (1, False) if stops else (0, True)
+    assert (res.returncode, 'REACHED' in res.stdout) == expected, res
+    assert ('DIE:' in res.stderr and 'arm64' in res.stderr) == stops, res.stderr
 
 
 @pytest.mark.unit
