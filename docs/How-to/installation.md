@@ -129,6 +129,15 @@ and keep it active for the next steps:
     The installer of step 4 then builds SOCRATES and AGNI with these tools and installs
     PROTEUS into this environment.
 
+    !!! note "macOS"
+        On macOS, also name the compilers of the environment for C and C++, in the
+        terminal where you run the installer. Otherwise CMake builds FastChem with the
+        clang of the system, which rejects the OpenMP flags that CMake finds:
+
+        ```console
+        export CC=gcc CXX=g++
+        ```
+
 Then clone PROTEUS:
 
 ```console

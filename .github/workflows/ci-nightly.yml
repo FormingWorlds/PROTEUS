@@ -804,6 +804,7 @@ jobs:
             conda activate proteus
             for t in gfortran nf-config cmake make g++; do which -a "$t"; done
             cd "$HOME/PROTEUS"
+            proteus doctor
             { cat input/minimal.toml; printf "\n[params.stop.iters]\n    minimum = 1\n    maximum = 2\n"; } > /tmp/conda-route/install_check.toml
             proteus start --offline -c /tmp/conda-route/install_check.toml
           ' 2>&1 | tee /tmp/conda-route/install_check.log

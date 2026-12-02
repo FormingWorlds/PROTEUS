@@ -108,6 +108,10 @@ conda activate proteus
     conda activate proteus
     ```
 
+    On macOS, also run `export CC=gcc CXX=g++` in that terminal before step 6, so that
+    CMake builds FastChem with the compilers of the environment and not with the clang
+    of the system.
+
 ## 3. Install Julia
 
 Some PROTEUS modules (AGNI, LovePy, Obliqua) are written in Julia. Install via
