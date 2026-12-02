@@ -1223,6 +1223,8 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     reproducible. Re-adding either to ``[project] dependencies`` would force
     every PROTEUS user to pull a GPL-3.0 package the core does not need.
     """
+    from packaging.requirements import Requirement
+
     repo_root = Path(__file__).resolve().parents[2]
     data = tomllib.loads((repo_root / 'pyproject.toml').read_text(encoding='utf-8'))
 
@@ -1238,21 +1240,24 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     extras = data['project']['optional-dependencies']
     # Membership, not exact-list: an extra may gain a second requirement
     # later (e.g. a transitive pin) without this guard going stale.
-    assert any(r.startswith('atmodeller>=1.0.2') for r in extras.get('atmodeller', [])), (
-        f'atmodeller extra must keep its pin, got {extras.get("atmodeller")!r}'
-    )
+    # atmodeller 2.x needs a new PROTEUS wrapper, so the extra admits 1.0.2 and no 2.x release.
+    atmo = [r for r in map(Requirement, extras.get('atmodeller', [])) if r.name == 'atmodeller']
+    assert len(atmo) == 1, f'atmodeller extra: {extras.get("atmodeller")!r}'
+    assert atmo[0].specifier.contains('1.0.2'), atmo[0]
+    assert not any(atmo[0].specifier.contains(v) for v in ('1.0.1', '2.0.0', '2.1.0')), atmo[0]
     assert any(r.startswith('fwl-vulcan>=26.11.18') for r in extras.get('vulcan', [])), (
         f'vulcan extra must keep its pin, got {extras.get("vulcan")!r}'
     )
-    # The default Aragog interior solver runs on JAX and its modules are
-    # equinox Modules, so the jax/equinox stack must stay MANDATORY, not be
-    # gated behind the optional atmodeller extra. The pinned equinox build
-    # targets a jax API that changed in 0.10, which is why jax/jaxlib are held
-    # <0.10; the pin is the combination the Aragog numerics are validated
-    # against. Lifting any of these would break a standard run.
-    assert 'jax<0.10' in deps and 'jaxlib<0.10' in deps, (
-        'jax/jaxlib must stay pinned <0.10 for the default Aragog jax solver'
-    )
+    # The default Aragog solver runs on jax and equinox, so they are mandatory and held to the
+    # validated combination: jax/jaxlib 0.10.x from 0.10.2 (lineax 0.1.1 needs >= 0.10.0).
+    reqs = {Requirement(d).name: Requirement(d) for d in deps}
+    for name in ('jax', 'jaxlib'):
+        spec = reqs[name].specifier
+        assert spec.contains('0.10.2'), (name, spec)
+        assert not any(spec.contains(v) for v in ('0.9.2', '0.10.1', '0.11.0', '0.12.1')), (
+            name,
+            spec,
+        )
     assert 'equinox==0.13.8' in deps, (
         'equinox must be a mandatory dependency for the default Aragog jax solver; '
         'it was previously pulled only transitively via atmodeller'
