@@ -11,6 +11,8 @@ same ground as the installer script.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
+    - With the build tools from conda-forge (step 2), conda-forge supplies `make`, `wget`
+      and Git; only `curl` comes from the system
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -95,7 +97,9 @@ conda activate proteus
 
 !!! tip "Build tools from conda-forge"
     Without root rights or a compiler on the system, make the environment with the
-    build tools of conda-forge instead of the line above. The builds of steps 5 and 6
+    build tools of conda-forge instead of the line above. On macOS, the Xcode command
+    line tools (`xcode-select --install`) must be there as well, since the build of
+    SOCRATES links against their SDK. The builds of steps 5 and 6
     then find the compilers, NetCDF, `make` and `cmake` in the active environment; this
     is the [conda-forge route](installation.md#1-system-packages) of the quick installation:
 

@@ -11,6 +11,8 @@ before you run it: the installer checks for Julia and does not install it.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
+    - With the conda-forge route of step 1, conda-forge supplies `make`, `wget` and Git;
+      only `curl` comes from the system
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -51,9 +53,11 @@ Install the required system libraries for your platform. See the
 
     Install nothing here: the compilers, NetCDF, `make`, `cmake` and `git` come from
     conda-forge into the conda environment of PROTEUS, which you make in
-    [step 3](#3-clone-proteus-and-set-up-python-environment). This route needs no root
-    rights and no compiler on the system; only `curl` must be there, to download
-    Miniforge and Julia. The nightly CI runs it on a bare Ubuntu 24.04 container.
+    [step 3](#3-clone-proteus-and-set-up-python-environment). On Linux, this route needs
+    no root rights and no compiler on the system; only `curl` (with CA certificates)
+    must be there, to download Miniforge and Julia. The nightly CI runs it on a bare
+    Ubuntu 24.04 container. On macOS, install the Xcode command line tools as well
+    (`xcode-select --install`): the build of SOCRATES links against their SDK.
 
 **Compute clusters**: use the dedicated guides instead
 ([Kapteyn](kapteyn_cluster_guide.md),
