@@ -132,10 +132,13 @@ def _julia_thread_count() -> int:
 
 
 def _run_julia_atexit_hooks():
-    """Run the Julia atexit hooks and flush Julia's stdout and stderr."""
+    """Run the Julia atexit hooks and flush Julia's stdout and stderr, each on its own, so
+    a closed stdout does not stop the flush of stderr."""
     import juliacall
 
-    juliacall.Main.seval('Base._atexit(Int32(0)); flush(stdout); flush(stderr)')
+    juliacall.Main.seval(
+        'Base._atexit(Int32(0)); for io in (stdout, stderr) try flush(io) catch end end'
+    )
 
 
 def _exit_after_python_shutdown() -> bool:
