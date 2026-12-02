@@ -6126,11 +6126,8 @@ def test_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
 def test_solver_environment_log_names_the_configured_integrator(
     solver_method, logged, monkeypatch, caplog, config_dummy
 ):
-    """The nightly environment log names the integrator of a real Config.
-
-    The line once read a field that does not exist and printed `<unset>` for every
-    run; each of the three methods must now appear by the name Aragog runs it under.
-    """
+    """The nightly environment log names the integrator of a real Config, by the name
+    Aragog runs it under, once per process and only in the nightly CI."""
     from proteus.config import read_config_object
     from proteus.interior_energetics import aragog as mod
 
@@ -6148,3 +6145,10 @@ def test_solver_environment_log_names_the_configured_integrator(
     assert len(lines) == 1
     assert f'solver={logged} ' in lines[0]
     assert '<unset>' not in lines[0].split('| aragog.backend=')[1]
+
+    caplog.clear()
+    mod._maybe_log_solver_environment(config)
+    monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
+    monkeypatch.delenv('PROTEUS_CI_NIGHTLY')
+    mod._maybe_log_solver_environment(config)
+    assert not [r for r in caplog.records if 'aragog diag: machine=' in r.getMessage()]
