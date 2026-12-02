@@ -12,13 +12,19 @@ import copy
 import functools
 from pathlib import Path
 
+from proteus.config import (
+    UnknownConfigKeyError,
+    find_key_problems,
+    format_orphan_message,
+    read_config,
+    structure_config,
+)
+
 INPUT_DIR = Path(__file__).parents[2] / 'input'
 
 
 @functools.cache
 def _raw_config(base: str) -> dict:
-    from proteus.config import read_config
-
     return read_config(INPUT_DIR / f'{base}.toml')
 
 
@@ -51,13 +57,6 @@ def make_config(overrides: dict | None = None, base: str = 'dummy'):
     ValueError
         A validator refuses the resulting config.
     """
-    from proteus.config import (
-        UnknownConfigKeyError,
-        find_key_problems,
-        format_orphan_message,
-        structure_config,
-    )
-
     raw = copy.deepcopy(_raw_config(base))
     for key, value in (overrides or {}).items():
         *parents, leaf = key.split('.')

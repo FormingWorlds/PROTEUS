@@ -20,9 +20,9 @@ from proteus.config import Config, UnknownConfigKeyError, read_config_object
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
-ARAGOG_UNDER_DUMMY = {
+ARAGOG_ON_ZALMOXIS = {
     'interior_energetics.module': 'aragog',
-    'interior_struct.melting_dir': 'Monteux-600',
+    'interior_struct.module': 'zalmoxis',
 }
 
 
@@ -49,7 +49,7 @@ def test_derived_value_follows_the_overrides():
     dummy interior in dummy.toml.
     """
     assert make_config().interior_energetics.rtol == pytest.approx(1e-10, rel=0)
-    config = make_config(ARAGOG_UNDER_DUMMY)
+    config = make_config(ARAGOG_ON_ZALMOXIS)
     assert config.interior_energetics.module == 'aragog'
     assert config.interior_energetics.rtol == pytest.approx(1e-8, rel=0)
 
@@ -77,15 +77,13 @@ def test_each_call_returns_an_independent_config():
         ({'params.dt.minimum': 0.0}, 'minimum'),
         ({'params.stop.time.maximum': 500.0}, 'bigger than'),
         ({'interior_energetics.module': 'magma'}, 'module'),
-        ({'interior_energetics.module': 'aragog'}, 'melting_dir'),
     ],
-    ids=['bound', 'cross-field', 'unknown-choice', 'aragog-without-melting-curves'],
+    ids=['bound', 'cross-field', 'unknown-choice'],
 )
 def test_refused_values_raise(overrides, match):
     """A value the config file could not hold fails in the builder, not later in the test.
 
-    A stop time of 500 yr is below the default minimum of 1e3 yr; Aragog under the
-    dummy structure needs melting curves.
+    A stop time of 500 yr is below the default minimum of 1e3 yr.
     """
     with pytest.raises(ValueError, match=match):
         make_config(overrides)
@@ -96,7 +94,7 @@ def test_refused_values_raise(overrides, match):
 @pytest.mark.parametrize(
     ('key', 'named'),
     [
-        ('interior_energetics.paleos_melt_scale', 'paleos_melt_scale'),
+        ('interior_energetics.no_such_field', 'no_such_field'),
         ('params.dt.maximum.value', 'params.dt.maximum.value'),
         ('escpe.module', 'escpe'),
     ],
