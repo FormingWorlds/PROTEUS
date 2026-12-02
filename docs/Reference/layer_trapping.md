@@ -15,9 +15,10 @@ Symbols used here:
 `drain_mush_layers` in `outgas/layer_drainage.py` holds the pore melt of every mush node to the solver porosity:
 
 - The bound starts at the porosity of the previous step's melt fraction, taken with this step's phase-boundary densities, and ends at this step's porosity. Between the two it is linear in time.
-- Pore melt beyond the bound crystallises at the start of the step, after each sub-step against the bound at its end, and at the end of the step. A node drains from the step after the one in which it enters the mush, so the first crystallisation includes the melt that crystallised between the transition and the end of its entry step.
+- Pore melt beyond the bound crystallises at the start of the step, after each sub-step against the bound at its end, and at the end of the step.
+- A node that enters the mush from above drains from its entry time, interpolated within the step on its melt fraction (`drain_entries` in `outgas/node_entry.py`), after it has buried its pore melt. Its bound runs linear in time from the transition at its entry to this step's porosity. The step is split at the entry times, and over each piece the nodes that have entered drain as mush layers of their own: open where the node above is liquid or has not entered yet, held where it is solid or in the mush of an earlier step.
 - The crystals keep $D_Z$ times the concentration of the melt they grow from. `_drain` in `outgas/node_record.py` moves that mass from the node's pore store to its crystal store, which does not drain. The rest of the volatiles stays in the pore melt that is left.
-- Crystallised melt does not rejoin the pore melt. A rising porosity opens pore space that melt from below can fill; the crystals that melt give their share of the crystal store back to the pore melt ([Remelting node by node](#remelting-node-by-node)).
+- Crystallised melt does not rejoin the pore melt within a step. A rising porosity opens pore space that melt from below can fill; at the end of the step the crystals that melt give their share of the crystal store back to the pore melt, which grows by the porosity they add ([Remelting node by node](#remelting-node-by-node)).
 - Nodes of a sealed or held mush layer do not drain, but crystallise to the bound at the start and the end of the step.
 
 ## Sub-steps
@@ -39,11 +40,11 @@ The node masses are Aragog's cell masses, rescaled so that they sum to $M_\mathr
 
 ## Returns, escape and desiccation
 
-Every mass the record returns to the melt, by a remelting node or by pore melt that drains back to the ocean, is written to `trap_kg_returned`, also on a step that buries more than it returns. On a step with a return, the escape floor is off and a desiccated planet is checked again. The floor empties an element whose reachable mass falls below `outgas.mass_thresh`; on a step that resupplies the melt it would delete the return whenever the return is small, so the result would depend on how many steps the return takes. A remelt and a drainage return resupply the melt alike, so the floor is off for both. `trap_branch = 7` marks a net return by remelting nodes, as a diagnostic only.
+Every mass the record returns to the melt, by a remelting node or by pore melt that drains back to the ocean, is written to `trap_kg_returned`, also on a step that buries more than it returns. The drainage return is the flux of each species out of the tops of the open mush layers, summed over the sub-steps (`Drainage.left`), not the difference of the stores before and after, so a sealed or held mush returns exactly 0 kg. On a step with a return, the escape floor is off and a desiccated planet is checked again. The floor empties an element whose reachable mass falls below `outgas.mass_thresh`; on a step that resupplies the melt it would delete the return whenever the return is small, so the result would depend on how many steps the return takes. A remelt and a drainage return resupply the melt alike, so the floor is off for both. `trap_branch = 7` marks a net return by remelting nodes, as a diagnostic only.
 
 ## Remelting node by node
 
-A node that becomes liquid again returns everything trapped at it to the melt. A liquid or mush node whose melt fraction rises from $x_0$ to $x$ melts the share $(x - x_0)/(1 - x_0)$ of its crystals, and that share of its crystal store goes with the new melt. A liquid node returns it to the ocean, so a liquid node at $x = 1$ holds nothing. A mush node puts it into its pore melt, which drains. Nodes that stay solid keep theirs, even when the global melt fraction rises. A solid node that re-enters the mush from below makes its new pore melt from its own locked material and buries nothing new from the ocean. The burial ledger of the front scheme is not used in this mode.
+A node that becomes liquid again returns everything trapped at it to the melt. A liquid or mush node whose melt fraction rises from $x_0$ to $x$ melts the share $(x - x_0)/(1 - x_0)$ of its crystals, and that share of its crystal store goes with the new melt. A liquid node returns it to the ocean, so a liquid node at $x = 1$ holds nothing. A mush node puts it into its pore melt, which grows by the porosity the melting adds, $\phi(x) - \phi(x_0)$, up to the solver porosity, and drains. Nodes that stay solid keep theirs, even when the global melt fraction rises. A solid node that re-enters the mush from below makes its new pore melt from its own locked material and buries nothing new from the ocean. The burial ledger of the front scheme is not used in this mode.
 
 ## The ocean melt the chemistry sees
 
@@ -71,8 +72,9 @@ The trapping columns have one meaning in both modes. For `"layers"` they read as
 
 ## Limits
 
-- A node drains from the step after the one in which it enters the mush. A node that crosses the transition early in a long step therefore drains less in that step than it would in shorter steps. The validation cases put every entry at the end of a step.
+- In the step a node enters the mush, a mush layer of an earlier step below it drains to the ocean on its own; the melt that layer passes up reaches the entering node from the next step on.
+- The pore melt is held at $\min(\psi, \phi)$: melt that drained below the solver porosity does not crystallise until the porosity falls to it. This is the most drainage the porosity allows, so the trapped share is a lower bound in this respect.
 - The bound is linear in time between the step ends; the solver's own path within the step is not known.
-- Melt that crystallised does not melt back into the pore melt when the porosity rises again; the pore space it leaves fills only with melt from below.
+- Within a step, melt that crystallised does not melt back into the pore melt when the porosity rises again; the pore space it leaves fills only with melt from below, and the porosity the step's melting adds joins the pore melt at its end.
 - With `params.dt.mushy_maximum` set, the interior time step is capped while `params.stop.solid.phi_crit` < `Phi_global` < `params.dt.mushy_upper`, and not below that band. Many nodes can then cross the floor in one step, which the record follows only at that step's resolution.
 - Before the record starts, the code knows no earlier melt fraction per node. The crystals grown in the step before it are not counted.

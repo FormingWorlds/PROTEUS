@@ -342,7 +342,7 @@ Each node is classified at every step from its melt fraction $x$ and the melt vo
 - **mush**: $x < \Phi_c$ and $\phi >$ `outgas.trap_phi_min`, so the pore melt leaves only by drainage;
 - **solid**: $\phi \le$ `outgas.trap_phi_min`; the pore melt left in the node is locked.
 
-A contiguous set of nodes in one phase state is a liquid, mush or solid layer. A node that enters the mush from above starts with the pore melt of the transition, whose mass fraction is exactly $\Phi_c$.
+A contiguous set of nodes in one phase state is a liquid, mush or solid layer. A node that enters the mush from above starts with the pore melt of the transition, whose mass fraction is exactly $\Phi_c$, and drains from the time it crosses the transition, interpolated within the coupling step.
 
 ### Drainage
 

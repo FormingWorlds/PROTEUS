@@ -90,6 +90,7 @@ Each case below has the same layout: why the check exists, what it tests, how we
 The drainage tests also check these rules, which have no published reference:
 
 - the melt of a column plus what left through its top is conserved, and every pore melt stays between 0 and 1;
+- what a column passes out of its top is counted from the flux there, `Drainage.left`, so a column with no open layer returns exactly nothing while its melt crystallises;
 - the volatiles leave each node at the concentration of the melt it holds, so a column of uniform concentration keeps it as it drains;
 - pore melt beyond the solver's own melt fraction of the node crystallises in place: its crystals keep $D$ times the melt's concentration, with $D$ the crystal/melt partition coefficient, and the melt left carries the rest of the volatiles, so a node drained for long keeps the crystals' share alone;
 - melt that crystallised stays crystalline, so a node drained over one step or over two halves ends with the same pore melt and volatiles;
