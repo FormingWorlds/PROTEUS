@@ -722,7 +722,7 @@ jobs:
   # ============================================================
   # Conda route: the commands of the tab "conda-forge (no root
   # rights)" of docs/How-to/installation.md on a bare Ubuntu 24.04
-  # container, then a 2-iteration AGNI + SOCRATES run in a new shell.
+  # container, then minimal.toml to 1000 yr with AGNI and SOCRATES in a new shell.
   # The plan job reads the page on the runner, since the container
   # has no Python.
   # ============================================================
@@ -795,8 +795,9 @@ jobs:
           set -o pipefail
           bash -e /tmp/conda-route/install_steps.sh 2>&1 | tee /tmp/conda-route/install_full.log
 
-      - name: Run AGNI and SOCRATES in a new shell
+      - name: Run minimal.toml to the default 1000 yr minimum time with AGNI and SOCRATES in a new shell
         # Only the conda init of the page and conda activate: no variable of the install shell.
+        # The loop limit ends the run once the default minimum time of 1000 yr is reached.
         run: |
           env -i HOME="$HOME" PATH=/usr/bin:/bin bash -i -c '
             set -e
