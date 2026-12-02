@@ -719,13 +719,9 @@ jobs:
           overwrite: true
           retention-days: 30
 
-  # ============================================================
-  # Conda route: the commands of the tab "conda-forge (no root
-  # rights)" of docs/How-to/installation.md on a bare Ubuntu 24.04
-  # container, then minimal.toml to 1000 yr with AGNI and SOCRATES in a new shell.
-  # The plan job reads the page on the runner, since the container
-  # has no Python.
-  # ============================================================
+  # Conda route: the tab "conda-forge (no root rights)" of installation.md on a bare
+  # ubuntu:24.04 container, then minimal.toml to 1000 yr in a new shell; the plan job
+  # reads the page on the runner, since the container has no Python.
   conda-route-plan:
     name: Conda route plan
     runs-on: ubuntu-24.04
