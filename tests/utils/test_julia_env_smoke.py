@@ -482,8 +482,11 @@ from proteus.utils.julia_env import JULIA_EXIT_NOTE
 
 print(JULIA_EXIT_NOTE, file=sys.stderr, flush=True)
 def gfortran_copies():
-    rows = [r.split() for r in open('/proc/self/maps')]
-    return {tuple(r[3:5]) for r in rows if len(r) == 6 and 'libgfortran' in r[5].rsplit('/')[-1]}
+    rows = [r.split(maxsplit=5) for r in open('/proc/self/maps', 'rb')]
+    return {
+        tuple(r[3:5]) for r in rows
+        if len(r) == 6 and r[5].strip().rsplit(b'/')[-1].startswith(b'libgfortran')
+    }
 
 before = gfortran_copies()
 libc = ctypes.CDLL(None)
@@ -525,7 +528,9 @@ def test_c_and_fortran_buffers_survive_the_exit_with_2_julia_threads_on_linux(
     with (tmp_path / 'stdout.txt').open('w') as out, (tmp_path / 'stderr.txt').open('w') as err:
         res = subprocess.run(
             [sys.executable, '-c', _NATIVE_RUN, str(fortran_lib), end],
-            env=_env('PYTHON_JULIACALL_THREADS'),
+            env={
+                k: v for k, v in _env('PYTHON_JULIACALL_THREADS').items() if 'GFORTRAN' not in k
+            },
             cwd=tmp_path,
             stdout=out,
             stderr=err,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import signal
 import sys
+import types
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import MagicMock, call, patch
@@ -520,7 +521,8 @@ def test_no_loaded_juliacall_leaves_the_exit_as_it_is(monkeypatch, recwarn, juli
 
 def test_the_search_finds_only_the_exit_function_of_juliacall(monkeypatch):
     """The search takes a function by its module and qualified name, and no other object;
-    an object whose attribute access would call Julia is never asked for its name."""
+    an object whose attribute access would call Julia is never asked for its name. It
+    returns every match, so the caller sees 2 functions as 2."""
 
     def at_jl_exit():
         pass
@@ -542,6 +544,10 @@ def test_the_search_finds_only_the_exit_function_of_juliacall(monkeypatch):
         je.gc, 'get_objects', lambda: [other, elsewhere, proxy, at_jl_exit, len]
     )
     assert je._juliacall_exit_functions() == [at_jl_exit]
+    twin = types.FunctionType(at_jl_exit.__code__, {}, 'at_jl_exit')
+    twin.__module__, twin.__qualname__ = 'juliacall', 'init.<locals>.at_jl_exit'
+    monkeypatch.setattr(je.gc, 'get_objects', lambda: [at_jl_exit, proxy, twin])
+    assert je._juliacall_exit_functions() == [at_jl_exit, twin]
 
 
 def test_a_second_call_or_reload_keeps_the_replacement_without_a_warning(monkeypatch, recwarn):
@@ -720,10 +726,16 @@ def test_the_julia_exit_flushes_stdout_and_stderr_each_on_its_own(monkeypatch):
     assert 'for io in (stdout, stderr) try flush(io) catch end end' in code
 
 
-def _native_libs(monkeypatch, broken=()):
+def _flush_of(lib, path):
+    """The flush function that the registration takes from ``lib`` (None when absent)."""
+    return getattr(lib, 'fflush' if path is None else '_gfortran_flush_i4', None)
+
+
+def _native_libs(monkeypatch, broken=(), fails=()):
     """The C library and libgfortran copies; a path in ``broken`` is not loaded (OSError)
     and a path ending in ``nosym.so`` has no flush symbol. ``__cxa_atexit`` records the
-    handlers in the order of registration."""
+    handlers in the order of registration, and returns 1 for the handler of a path in
+    ``fails`` (None for the C library)."""
     libs, handlers = {}, []
 
     def cdll(path, mode=None):
@@ -737,7 +749,9 @@ def _native_libs(monkeypatch, broken=()):
         lib = libs.setdefault(path, MagicMock(spec=spec))
         if path is None:
             lib.__cxa_atexit.side_effect = lambda f, arg, dso: (
-                handlers.append((f, arg, dso)) or 0
+                1
+                if any(f is _flush_of(libs.get(p), p) for p in fails)
+                else handlers.append((f, arg, dso)) or 0
             )
         return lib
 
@@ -792,6 +806,7 @@ def test_a_later_libgfortran_is_registered_once_on_the_next_call(monkeypatch, tm
     je._register_native_flush_handlers(_maps(tmp_path, (1, b'/a/libgfortran.so.5')))
     later = _maps(tmp_path, (1, b'/a/libgfortran.so.5'), (2, b'/b/libgfortran.so.5'))
     je._register_native_flush_handlers(later)
+    assert je._NATIVE_FLUSH == {'libc', (b'08:01', b'1'), (b'08:01', b'2')}
     assert handlers == [
         (libs[None].fflush, None, None),
         (libs['/a/libgfortran.so.5']._gfortran_flush_i4, None, None),
@@ -838,24 +853,57 @@ def test_the_native_flush_keys_each_libgfortran_by_device_and_inode(monkeypatch,
     ]
 
 
-def test_a_failing_native_flush_registration_warns_and_does_not_raise(
+def test_a_c_library_that_cannot_be_opened_warns_and_a_later_call_registers(
+    monkeypatch, tmp_path
+):
+    """When the C library cannot be opened, nothing is registered, a warning names the
+    loss and the import of PROTEUS goes on; a later call registers the handlers."""
+    maps = _maps(tmp_path, (1, b'/a/libgfortran.so.5'))
+    libs, handlers = _native_libs(monkeypatch, broken={None})
+    with pytest.warns(RuntimeWarning, match='C and Fortran output can be lost at exit'):
+        je._register_native_flush_handlers(maps)
+    assert je._NATIVE_FLUSH == set()
+    libs, handlers = _native_libs(monkeypatch)
+    je._register_native_flush_handlers(maps)
+    assert handlers == [
+        (libs[None].fflush, None, None),
+        (libs['/a/libgfortran.so.5']._gfortran_flush_i4, None, None),
+    ]
+
+
+def test_a_refused_libgfortran_handler_stays_out_and_is_tried_again(
     monkeypatch, tmp_path, recwarn
 ):
-    """When the C library cannot be opened for the flush registration, a warning names the
-    error and the import of PROTEUS, which calls the registration, goes on."""
-    monkeypatch.setattr(je.ctypes, 'CDLL', MagicMock(side_effect=OSError('no C library')))
-    try:
-        je._register_native_flush_handlers(_maps(tmp_path, (1, b'/a/libgfortran.so.5')))
-    except OSError as exc:
-        raise AssertionError(f'the registration raised {exc!r}') from exc
-    texts = [str(w.message) for w in recwarn if w.category is RuntimeWarning]
-    assert any('C and Fortran output' in t and 'no C library' in t for t in texts), texts
-
-
-def test_a_reload_keeps_the_set_of_registered_native_flush_handlers(monkeypatch):
-    """The module source run again in its own namespace, as a reload does, keeps the set, so
-    the registration at exit from before a reload adds no handler a second time."""
+    """A libgfortran whose handler ``__cxa_atexit`` refuses stays out of the set, with no
+    warning, and the next call registers it."""
+    maps = _maps(tmp_path, (1, b'/a/libgfortran.so.5'))
+    _native_libs(monkeypatch, fails={'/a/libgfortran.so.5'})
+    je._register_native_flush_handlers(maps)
+    assert je._NATIVE_FLUSH == {'libc'}
+    assert not [w for w in recwarn if w.category is RuntimeWarning]
+    libs, handlers = _native_libs(monkeypatch)
     monkeypatch.setattr(je, '_NATIVE_FLUSH', {'libc'})
+    je._register_native_flush_handlers(maps)
+    assert handlers == [(libs['/a/libgfortran.so.5']._gfortran_flush_i4, None, None)]
+
+
+def test_a_refused_c_flush_handler_warns(monkeypatch, tmp_path):
+    """When ``__cxa_atexit`` refuses the ``fflush`` handler, a warning names the loss; the
+    libgfortran handlers are still registered."""
+    libs, handlers = _native_libs(monkeypatch, fails={None})
+    with pytest.warns(RuntimeWarning, match='C and Fortran output can be lost at exit'):
+        je._register_native_flush_handlers(_maps(tmp_path, (1, b'/a/libgfortran.so.5')))
+    assert je._NATIVE_FLUSH == {(b'08:01', b'1')}
+    assert handlers == [(libs['/a/libgfortran.so.5']._gfortran_flush_i4, None, None)]
+
+
+def test_a_reload_keeps_the_set_of_registered_native_flush_handlers(monkeypatch, tmp_path):
+    """The module source run again in its own namespace, as a reload does, keeps the set, so
+    the registration from before a reload adds no handler a second time."""
+    libs, handlers = _native_libs(monkeypatch)
+    je._register_native_flush_handlers(_maps(tmp_path))
     namespace = dict(vars(je))
     exec(compile(Path(je.__file__).read_text(), je.__file__, 'exec'), namespace)
+    namespace['_register_native_flush_handlers'](_maps(tmp_path))
     assert namespace['_NATIVE_FLUSH'] is je._NATIVE_FLUSH
+    assert handlers == [(libs[None].fflush, None, None)]
