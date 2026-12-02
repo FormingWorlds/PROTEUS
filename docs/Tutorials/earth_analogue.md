@@ -47,7 +47,7 @@ is the value of the protocol for models with a constant luminosity. Radiogenic h
 | Mantle composition (CHILI: BSE) | MgSiO$_3$ (PALEOS equation of state) |
 | Stellar mass | 1 M$_\odot$ |
 | Starting stellar age | 50 Myr |
-| Stellar track and spectrum (CHILI: Baraffe et al. 2015 track, blackbody spectrum) | Spada tracks, solar spectrum |
+| Stellar track and spectrum (CHILI: Baraffe et al. (2015) track, blackbody spectrum) | Spada tracks, solar spectrum |
 | Instellation at the start (CHILI: 920 W m$^{-2}$ for a constant luminosity) | ~1005 W m$^{-2}$ |
 | Radiogenic heating (CHILI baseline: none) | On |
 | Semi-major axis | 1 AU |
@@ -104,7 +104,9 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
 - **Atmosphere**: AGNI solves the radiative-convective equilibrium with
   Proudspire 64-band correlated-k opacities, a conductive skin layer at the
   surface, and real-gas corrections. The config sets the AGNI solution
-  tolerance `solution_rtol = 0.03`.
+  tolerance `solution_rtol = 0.03`, the relative tolerance of the atmosphere
+  solution; a smaller value is stricter (see the
+  [atmosphere reference](../Reference/config/atmosphere.md)).
 - **Escape**: ZEPHYRUS computes energy-limited mass loss at 30% efficiency,
   distributing the bulk escape rate across elements proportionally.
 
@@ -134,7 +136,7 @@ The planet starts fully molten. At t = 0, before the time axis of the figure sta
 T$_\mathrm{s}$ $\approx$ 3100 K and a magma temperature near 4300 K.
 The magma ocean radiates through a thick atmosphere, with the net
 interior and atmospheric fluxes reaching ~3 $\times$ 10$^5$ W m$^{-2}$ in the first
-years (a). Radiogenic heating (magenta) provides a constant ~0.2 W m$^{-2}$
+year, before the axis of (a) starts. Radiogenic heating (magenta) provides a constant ~0.2 W m$^{-2}$
 baseline, negligible compared to the interior cooling flux. The absorbed
 stellar flux (ASF, dashed blue) is ~226 W m$^{-2}$ at 1 AU
 (instellation F$_\mathrm{ins}$ $\approx$ 1005 W m$^{-2}$ at 50 Myr,
@@ -164,7 +166,7 @@ solidifies:
 2. **CO$_2$-dominated phase** (~2 $\times$ 10$^3$ to ~9 $\times$ 10$^5$ yr): as O$_2$
    collapses, CO$_2$ becomes the dominant species. The CO$_2$ mole fraction peaks
    near 61% around 7 $\times$ 10$^4$ yr, where the CO$_2$ partial pressure is
-   ~61 bar and CO is ~31 mol%. The CO$_2$ partial
+   ~61 bar and CO is ~30 mol%. The CO$_2$ partial
    pressure then rises to a broad maximum of ~63 bar
    near 2 $\times$ 10$^5$ yr (b, d). H$_2$O begins at only ~4 bar, with
    nearly all water dissolved in the silicate melt (~99.6% interior at the
@@ -227,8 +229,8 @@ to ~0.5%.
 
 **See also:** [Model description](../Explanations/model.md) | [Coupling loop](../Explanations/coupling_loop.md) | [Configuration reference](../Reference/config/params.md) | [Output format](../Reference/output.md)
 
- [^cite-lichtenberg2026]: Lichtenberg, T., Schaefer, L., Krissansen-Totton, J., et al., *[Coupled atmosHere Interior modeL Intercomparison (CHILI): Protocol Version 1.0](https://doi.org/10.3847/PSJ/ae593b)*, The Planetary Science Journal, 7, 108, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7..108L/abstract).
+ [^cite-lichtenberg2026]: Lichtenberg, T., Schaefer, L., Krissansen-Totton, J., et al., *[Coupled atmospHere Interior modeL Intercomparison (CHILI): Protocol Version 1.0](https://doi.org/10.3847/PSJ/ae593b)*, The Planetary Science Journal, 7, 108, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7..108L/abstract).
 
  [^cite-spada2013]: Spada, F., Demarque, P., Kim, Y.C. & Sills, A., *[The radius discrepancy in low-mass stars: single versus binaries](https://doi.org/10.1088/0004-637X/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
 
-[^cite-baraffe2015]: I. Baraffe, D. Homeier, F. Allard, G. Chabrier, *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015.
+[^cite-baraffe2015]: I. Baraffe, D. Homeier, F. Allard, G. Chabrier, *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015. [SciX](https://scixplorer.org/abs/2015A%26A...577A..42B/abstract).

@@ -166,8 +166,7 @@ def test_every_chili_config_stops_only_by_the_protocol_rule():
 
 def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     """The 5 cases and the 9 grid configs set separation_buoyancy 'solid', the buoyancy form of the
-    submitted runs; the PROTEUS default 'mixture' changes their mush numbers. A case cannot set its
-    own value, and the generated key sits at the indent of its table."""
+    submitted runs; the PROTEUS default 'mixture' changes their mush numbers. The generated key sits at the indent of its table."""
     gen = _load_generator()
     assert gen.RUN_SETTINGS['interior_energetics.aragog.separation_buoyancy'] == 'solid'
     files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
@@ -180,12 +179,9 @@ def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     for name in gen.CASE_DELTAS:
         text = (REPO / 'input' / 'chili' / 'intercomp' / f'{name}.toml').read_text()
         assert '\n        separation_buoyancy = "solid"\n' in text, name
-    gen.CASE_DELTAS['tr1e']['set']['interior_energetics.aragog.separation_buoyancy'] = 'mixture'
-    with pytest.raises(ValueError, match=r'tr1e: .*separation_buoyancy'):
-        gen.generate_case('tr1e')
 
 
-@pytest.mark.parametrize('dotted', list(_load_generator().RUN_SETTINGS))
+@pytest.mark.parametrize('dotted', _load_generator().RUN_SETTINGS)
 def test_every_chili_config_writes_each_run_setting(dotted):
     """The 5 cases and the 9 grid configs write each RUN_SETTINGS value in the file itself, so a
     PROTEUS default with the same value cannot hide a missing pin, and no case can set its own."""
@@ -204,20 +200,20 @@ def test_every_chili_config_writes_each_run_setting(dotted):
         gen.generate_case('tr1e')
 
 
-def test_every_chili_config_keeps_the_dayspring_48_spectral_file():
-    """The 5 cases and the 9 grid configs keep Dayspring 48, the spectral file of the submitted
-    runs, while the tutorials they come from take the PROTEUS default Proudspire 64."""
+def test_tutorials_write_the_settings_of_their_reference_runs():
+    """Both tutorials write Proudspire 64 and solution_rtol 0.03, the settings of their reference
+    runs, where the CHILI configs take the submitted values of RUN_SETTINGS."""
     gen = _load_generator()
-    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
-    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
-    assert len(files) == 14
-    for path in files:
-        atmos = _read_config(str(path)).atmos_clim
-        assert (atmos.spectral_group, atmos.spectral_bands) == ('Dayspring', '48'), path.name
-    tutorial = _read_config(
-        str(REPO / 'input' / 'tutorials' / 'tutorial_earth.toml')
-    ).atmos_clim
-    assert (tutorial.spectral_group, tutorial.spectral_bands) == ('Proudspire', '64')
+    for name in ('tutorial_earth', 'tutorial_venus'):
+        atmos = tomllib.loads((REPO / 'input' / 'tutorials' / f'{name}.toml').read_text())
+        atmos = atmos['atmos_clim']
+        got = (
+            atmos['spectral_group'],
+            atmos['spectral_bands'],
+            atmos['agni'].get('solution_rtol'),
+        )
+        assert got == ('Proudspire', '64', 0.03), name
+    assert gen.RUN_SETTINGS['atmos_clim.agni.solution_rtol'] != 0.03
 
 
 @pytest.mark.parametrize(
