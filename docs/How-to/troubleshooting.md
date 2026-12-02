@@ -14,6 +14,10 @@ step-by-step guide or the advice below,
 | `Aragog retry ladder exhausted` / T_core jumps >1500 K on coupled runs | [Numerically fragile coupled runs](#numerically-fragile-coupled-runs) |
 | `Aragog CMB closure check failed (CMBClosureError)` | [The CMB closure check of Aragog fails](#the-cmb-closure-check-of-aragog-fails) |
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
+| `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Resume: ... exists again; kept the moved file as ...` or `Resume: could not put back ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -125,6 +129,43 @@ Either run the configuration again from `t = 0`, or check out the PROTEUS versio
 `proteus observe` and `proteus offchem` are held to a smaller set of columns, because reading a stored run to synthesise an observation or run offline chemistry touches only a small part of the schema. An archived run stays postprocessable after a schema addition it never used, and stops only when a column those commands actually read is absent. When that happens, the practical remedy for a run that is expensive or no longer possible to reproduce is the second one: check out the PROTEUS version the run was launched with and postprocess it under that version. Re-running from `t = 0` under current code does not reproduce the archived run, it produces a different one.
 
 To keep a long run resumable across an upgrade, note the PROTEUS version it was launched with and stay on it until the run finishes.
+
+### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}
+
+A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` or `<time>_int.nc`, from which the run can continue at that time. The time in the name is in years, with `p` for the decimal point: `32257599p418` is t = 32257599.418 yr. A resume prints a warning when it moves a snapshot aside, that is, renames it to a name ending in `.incomplete`:
+
+```console
+Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept row at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
+```
+
+A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open.
+
+A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the run folder) whose interior and atmosphere snapshots both open. This row is the kept row. A helpfile row after the kept row is dropped: its snapshot files that open and belong to that row are deleted (a file that records the time of another row stays where it is), and each file that does not open is renamed to `<name>.incomplete` with the warning `Resume: kept the unreadable snapshot ... of a dropped row`. A snapshot written after the kept row that has no helpfile row belongs to no row, and the resumed run repeats that step and would read it. The resume therefore:
+
+- renames each such file that does not open to `<name>.incomplete`, with one warning per file (`written after the kept row`);
+- renames an unreadable file under a name of the kept row in the same way (`written under a name of the kept row`);
+- leaves a readable file where it is;
+- uses the next free name (`.incomplete.1`, `.incomplete.2`, ...) when a file with the `.incomplete` name exists from an earlier resume.
+
+The renamed file keeps its bytes. Delete it when you no longer need it. When `params.out.archive_mod` is set, the run packs the files of `data/` into `data/data.tar` at its end, the `.incomplete` files too, and each resume unpacks them from the archive again: delete such a file from the archive as well.
+
+The resume deletes files only after every move has succeeded. When it stops before that, for example on a failed rename or an interrupt, every file it moved is back under its name and no file is deleted. A moved file keeps its `.incomplete` name when a new file took its name meanwhile (warning `Resume: ... exists again`) or when the rename back fails (warning `Resume: could not put back`). When a delete fails, the resume stops with that error after the moves; fix the cause the error names and resume again: the next resume drops the same rows and deletes the rest of their files.
+
+The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. What to do depends on the cause the error names:
+
+| Cause in the error | What to do |
+|---|---|
+| `crashed ... before netCDF4 was imported`, or `exited with` and an import error | The Python environment of the run is at fault, not the file. Check that `python -P -c "from netCDF4 import Dataset"` works with the Python and the environment variables of the run, fix it, and resume again. Do not move the file: the next file fails in the same way. |
+| `Permission denied` | The file system refused the read (a permission error), for example after a change of owner or mode. Fix the access to the file and resume again. Do not move the file. |
+| `did not finish in 120 s`, `could not start`, `stopped by signal`, or `exited with` and `MemoryError` (for example when the machine runs out of memory) | A slow or loaded machine or file system can cause this. Resume again unchanged. When it returns for the same file at every resume, see the last row. |
+| `exited with` and `OSError: [Errno 22] Invalid argument` or `OSError: [Errno 7] Argument list too long` | A netCDF3 file with a damaged header can give these errors. The PROTEUS writers write netCDF4 files, so the current PROTEUS did not write such a file. Follow the last row. |
+| `opens in the check but not in the run` | Another process holds the file open for writing (an HDF5 file lock), for example a second run or a program that edits files in the same folder. Stop that process and resume again. Do not move the file. |
+| `exited with` or `failed:` and another error | No cause is known for these errors. Resume again unchanged, and do not move the file. When the error returns for the same file at every resume, see the last row. |
+| A damaged netCDF3 header, or a time-out, a signal or another `exited with` or `failed:` error that returns for the same file at every resume | Copy the run folder first. Then move that file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume continues from an earlier row: it deletes the readable other half of that row and its `<time>_zalmoxis.dat`, and the row leaves the helpfile. If a different file then fails with the same cause, the fault is not in the files: put the moved file back and resume on a less loaded machine. A file that is also in the archive of the run (`data/data.tar`) can come back from it at the next resume. |
+
+A file of full length whose data were lost after it was written, for example one with a zeroed tail, can still open, and the resume cannot detect this. When the zeroed part holds the time that an interior snapshot records, the resume reads that time as 0. For a row after t = 0 and below about 2.5 Gyr, it then drops the row, deletes the readable other half and leaves the damaged file under its name. Above about 2.5 Gyr, where every snapshot is matched to its row by name alone, it keeps the row and the run continues from the damaged file. After a known loss of data, for example a disk fault, copy the run folder first, then move the damaged file out of the `data/` folder and resume again.
+
+The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial`, flush it to the storage (`fsync`) and rename it when it is complete. A write that fails or is stopped in the run process therefore leaves no partly written file under a snapshot name, and after a crash of the machine (a power loss) the name holds the earlier or the complete new file, as far as the file system honours `fsync`. A `.partial` file left by a run that was killed during a write can be deleted, from `data/data.tar` as well. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
