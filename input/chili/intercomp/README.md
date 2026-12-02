@@ -36,7 +36,7 @@ delta tables, `PROTOCOL_FO2_SHIFT_IW`, `PROTOCOL_STOP` or
 commit the result. The standalone grid configs under
 `input/tutorials/chili_grid/` are not generated: they hold the
 protocol's oxygen fugacity, inventories and stop rule and the
-separation buoyancy by hand, and the grid specs here take the stop rule
+`RUN_SETTINGS` values by hand, and the grid specs here take the stop rule
 from `earth.toml` and `venus.toml`.
 `tests/tools/test_chili_generate.py` fails CI on any drift between the
 tutorials, these files, and the standalone grid configs.

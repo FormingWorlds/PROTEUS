@@ -71,7 +71,7 @@ def test_generated_cases_match_tutorials_outside_their_deltas():
     lockstep: a physics field changed in only one of the two surfaces
     appears here as an undeclared difference. The nominal cases also pin
     the boundary from the other side: they differ from their tutorial in
-    the output path, the redox state and the stop rule only, and the redox
+    the output path, the redox state, the stop rule and RUN_SETTINGS only, and the redox
     state differs in every case.
     """
     gen = _load_generator()

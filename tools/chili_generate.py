@@ -8,7 +8,7 @@ of the protocol, except the redox state, which they set to IW+2, and the
 stop rule. This script derives every case config from them by applying
 only the deltas listed in ``CASE_DELTAS`` below, the protocol's redox
 state and stop rule, and ``RUN_SETTINGS``, the settings of the submitted
-runs that differ from the PROTEUS defaults, so the generated cases and
+runs that differ from the tutorial configs, so the generated cases and
 the tutorials cannot drift apart in any other field; the grid specs
 sweep the ``GRID_AXES``. The standalone grid configs under
 ``input/tutorials/chili_grid/`` are not generated and hold the protocol
@@ -56,8 +56,8 @@ TUTORIALS = os.path.join(ROOT, 'input', 'tutorials')
 OUTDIR = os.path.join(ROOT, 'input', 'chili', 'intercomp')
 
 # Per-case deltas applied on top of the tutorial base config. Keys are dotted config
-# paths; every path listed here, and the redox state and stop rule that ``case_deltas``
-# adds for all cases, is exempt from the equality contract with the tutorial base.
+# paths; every path listed here, and the redox state, stop rule and ``RUN_SETTINGS`` that
+# ``case_deltas`` adds for all cases, is exempt from the equality contract with the tutorial base.
 CASE_DELTAS: dict[str, dict] = {
     # Nominal cases: the tutorials at the protocol's redox state, written
     # to the intercomparison output folders.
@@ -141,9 +141,7 @@ PROTOCOL_STOP = {
     'params.stop.clock.enabled': False,
 }
 
-# Settings of the submitted runs that neither the tutorial configs nor the PROTEUS defaults
-# hold: the separation buoyancy against the solid, the Dayspring 48 spectral file and the
-# AGNI solution tolerance of 0.15.
+# Settings of the submitted runs that differ from the tutorial configs.
 RUN_SETTINGS = {
     'atmos_clim.agni.solution_rtol': 0.15,
     'atmos_clim.spectral_bands': '48',
@@ -248,7 +246,7 @@ def case_deltas(name: str) -> dict:
     Raises
     ------
     ValueError
-        If the case lists a redox state, a stop key or a buoyancy of its own.
+        If the case lists a redox state, a stop key or a ``RUN_SETTINGS`` key of its own.
     """
     deltas = CASE_DELTAS[name]['set']
     protocol = {

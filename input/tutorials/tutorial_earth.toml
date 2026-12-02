@@ -9,7 +9,7 @@
 # Star: Sun at 50 Myr (Spada tracks, solar spectrum)
 # Orbit: 1 AU, no tides
 # Interior: Aragog + Zalmoxis (PALEOS EOS)
-# Atmosphere: AGNI (correlated-k, Dayspring 48 bands)
+# Atmosphere: AGNI (correlated-k, Proudspire 64 bands)
 # Outgassing: CALLIOPE (C-H-O equilibrium, IW+2)
 # Escape: ZEPHYRUS (energy-limited, 30% efficiency)
 #
