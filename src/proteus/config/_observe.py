@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 
 from attrs import define, field
-from attrs.validators import gt, in_, lt
+from attrs.validators import ge, gt, in_, le, lt
 
 from ._converters import none_if_none
 
@@ -44,6 +44,83 @@ def valid_stellar_spectrum(instance, attribute, value):
         raise FileNotFoundError(f'observe.stellar_spectrum: no file at {value!r}')
 
 
+PANDEXO_INSTRUMENTS = (
+    'MIRI LRS',
+    'NIRISS SOSS',
+    'NIRSpec G140M',
+    'NIRSpec G140H',
+    'NIRSpec G235M',
+    'NIRSpec G235H',
+    'NIRSpec G395M',
+    'NIRSpec G395H',
+    'NIRSpec Prism',
+    'NIRCam F322W2',
+    'NIRCam F444W',
+)
+
+
+def valid_instruments(instance, attribute, value):
+    """Require a non-empty list of distinct JWST mode names that PandExo knows."""
+    if not isinstance(value, list) or len(value) == 0:
+        raise ValueError(f'observe.pandexo.instruments must be a non-empty list, got {value!r}')
+    unknown = [v for v in value if v not in PANDEXO_INSTRUMENTS]
+    if unknown:
+        raise ValueError(
+            f'observe.pandexo.instruments: unknown {unknown}; choose from {PANDEXO_INSTRUMENTS}'
+        )
+    if len(set(value)) != len(value):
+        raise ValueError(f'observe.pandexo.instruments lists a mode twice: {value}')
+
+
+@define
+class Pandexo:
+    """Parameters for the JWST noise model of PandExo.
+
+    PandExo takes the synthetic spectrum and the stellar spectrum of the run and
+    returns the spectrum binned to each instrument mode with its 1-sigma error.
+
+    Attributes
+    ----------
+    instruments: list[str]
+        JWST modes to simulate, by their PandExo names, e.g. 'MIRI LRS', 'NIRSpec Prism'.
+    star_mag: float
+        Apparent magnitude of the star in the band of `ref_wave`, which sets the photon count.
+    ref_wave: float
+        Wavelength of the band of `star_mag` [um]: 1.25 for J, 1.60 for H, 2.22 for K.
+    n_occultations: int
+        Number of transits (or eclipses) observed and combined.
+    baseline: float
+        Time observed out of transit or eclipse, as a fraction of its duration.
+    noise_floor: float
+        Lowest error per spectral point [ppm]; 0 means no floor.
+    sat_level: float
+        Highest fill of a detector pixel before PandExo shortens the integration [% full well].
+    seed: int | None
+        Seed of the noisy draw of each spectrum; 'none' draws a new realisation each run.
+
+    Note
+    ----
+    Needs the pandexo.engine package and the Pandeia data: the environment variables
+    pandeia_refdata, PSF_DIR and PYSYN_CDBS must point at it.
+    """
+
+    instruments: list[str] = field(factory=lambda: ['MIRI LRS'], validator=valid_instruments)
+    star_mag: float = field(default=8.0, validator=(gt(-2), lt(25)))
+    ref_wave: float = field(default=2.22, validator=(gt(0.5), lt(5)))
+    n_occultations: int = field(default=1, validator=ge(1))
+    baseline: float = field(default=1.0, validator=gt(0))
+    noise_floor: float = field(default=0.0, validator=ge(0))
+    sat_level: float = field(default=80.0, validator=(gt(0), le(100)))
+    seed: int | None = field(default=0, converter=none_if_none)
+
+    @seed.validator
+    def _seed_is_int(self, attribute, value):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            raise ValueError(
+                f"observe.pandexo.seed must be an integer or 'none', got {value!r}"
+            )
+
+
 @define
 class Observe:
     """Synthetic observations.
@@ -63,7 +140,9 @@ class Observe:
     remove_one_gas: bool
         If True, generate additional leave-one-out spectra with each gas removed.
     stellar_spectrum: str
-        Spectrum that continues the run's stellar spectrum past its end for the eclipse depth: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.
+        Spectrum that continues the run's stellar spectrum past its end for the eclipse depth and the telescope noise: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.
+    noise: str
+        Telescope noise model applied to the synthetic spectra: 'none' or 'pandexo'.
     """
 
     module: str | None = field(
@@ -79,5 +158,16 @@ class Observe:
     stellar_spectrum: str | None = field(
         default='none', converter=none_if_none, validator=valid_stellar_spectrum
     )
+    noise: str | None = field(
+        default='none', validator=in_((None, 'pandexo')), converter=none_if_none
+    )
 
     petitRADTRANS: PetitRADTRANS = field(factory=PetitRADTRANS)
+    pandexo: Pandexo = field(factory=Pandexo)
+
+    @noise.validator
+    def _noise_needs_spectra(self, attribute, value):
+        if value is not None and self.module is None:
+            raise ValueError(
+                f"observe.noise = '{value}' needs the synthetic spectra of observe.module"
+            )

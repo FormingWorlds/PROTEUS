@@ -56,6 +56,7 @@
       "consumers": [
         "accretion",
         "escape",
+        "observe",
         "orbit",
         "plot",
         "star"
@@ -130,6 +131,7 @@
         }
       ],
       "consumers": [
+        "observe",
         "orbit",
         "plot"
       ],
@@ -3237,6 +3239,7 @@
       "consumers": [
         "atmos_clim",
         "escape",
+        "observe",
         "orbit",
         "plot"
       ],

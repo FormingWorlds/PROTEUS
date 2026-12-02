@@ -96,11 +96,11 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `semimajorax` | `m` | semi-major axis | `accretion/wrapper.py`<br>`orbit/orbit.py`<br>`orbit/parameterized.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true | accretion, escape, orbit, plot, star |
+| `semimajorax` | `m` | semi-major axis | `accretion/wrapper.py`<br>`orbit/orbit.py`<br>`orbit/parameterized.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true | accretion, escape, observe, orbit, plot, star |
 | `sma_dot_planet` | `m s-1` | semi-major axis derivative | `orbit/orbit.py`<br>`orbit/satellite.py` | orbit.evolve = true; orbit.satellite = true |   |
 | `separation` | `m` | time-averaged separation | `orbit/wrapper.py` | always | orbit, plot, utils |
 | `perihelion` | `m` | lowest point in orbit | `orbit/wrapper.py` | always | orbit |
-| `orbital_period` | `s` | orbital duration | `orbit/wrapper.py` | always | orbit, plot |
+| `orbital_period` | `s` | orbital duration | `orbit/wrapper.py` | always | observe, orbit, plot |
 | `eccentricity` | `1` | orbital eccentricity | `accretion/wrapper.py`<br>`orbit/orbit.py`<br>`orbit/parameterized.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true | accretion, escape, orbit, plot, star |
 | `ecc_dot_planet` | `1 s-1` | eccentricity derivative | `orbit/orbit.py`<br>`orbit/satellite.py` | orbit.evolve = true; orbit.satellite = true |   |
 | `dEdt_orb` | `W` | orbital energy rate of a prescribed track | `orbit/parameterized.py` | always | orbit |
@@ -285,7 +285,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `p_obs` | `bar` | transit pressure level | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim |
-| `R_obs` | `m` | transit radius | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, escape, orbit, plot |
+| `R_obs` | `m` | transit radius | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, escape, observe, orbit, plot |
 | `T_obs` | `K` | transit temperature | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, escape |
 | `g_obs` | `m s-2` | transit gravity | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim |
 | `rho_obs` | `kg m-3` | transit bulk density | `atmos_clim/wrapper.py` | always |   |

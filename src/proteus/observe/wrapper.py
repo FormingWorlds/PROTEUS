@@ -100,5 +100,10 @@ def run_observe(hf_row: dict, config: Config, dirs: dict[str, str]):
     # Synthetic spectra
     calc_synthetic_spectra(hf_row, config, dirs)
 
-    # Telescope simulators go here
-    # TODO: add telescope simulators
+    # Telescope noise
+    if config.observe.noise == 'pandexo':
+        from proteus.observe.pandexo import observe_with_pandexo
+
+        spectrum_type = _get_observe_spectrum_type(config)
+        kinds = ['transit', 'eclipse'] if spectrum_type == 'both' else [spectrum_type]
+        observe_with_pandexo(hf_row, config, dirs, _get_observe_sources(config), kinds)

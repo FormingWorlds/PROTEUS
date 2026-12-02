@@ -358,3 +358,30 @@ def test_calc_synthetic_spectra_eclipse_only(monkeypatch):
 
     assert transit_mock.call_count == 0
     assert eclipse_mock.call_count == 3
+
+
+@pytest.mark.parametrize(
+    'spectrum_type, kinds',
+    [('both', ['transit', 'eclipse']), ('transit', ['transit']), ('eclipse', ['eclipse'])],
+)
+@patch('proteus.observe.wrapper.calc_synthetic_spectra')
+def test_run_observe_adds_pandexo_noise_for_each_kind(mock_calc, spectrum_type, kinds):
+    """With observe.noise = 'pandexo' the noise runs after the spectra, for the kinds written."""
+    config = _make_config(atmos_clim_module='dummy', spectrum_type=spectrum_type)
+    config.observe.noise = 'pandexo'
+    with patch('proteus.observe.pandexo.observe_with_pandexo') as mock_noise:
+        run_observe({}, config, _make_dirs())
+    mock_calc.assert_called_once()
+    # 'profile' is skipped with a dummy atmosphere, as for the spectra themselves.
+    mock_noise.assert_called_once_with({}, config, _make_dirs(), ['outgas', 'offchem'], kinds)
+
+
+@patch('proteus.observe.wrapper.calc_synthetic_spectra')
+def test_run_observe_without_noise_does_not_import_pandexo(mock_calc):
+    """With observe.noise unset only the spectra are made."""
+    config = _make_config()
+    config.observe.noise = None
+    with patch('proteus.observe.pandexo.observe_with_pandexo') as mock_noise:
+        run_observe({}, config, _make_dirs())
+    mock_calc.assert_called_once()
+    mock_noise.assert_not_called()
