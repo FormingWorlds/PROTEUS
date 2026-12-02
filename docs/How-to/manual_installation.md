@@ -12,7 +12,8 @@ same ground as the installer script.
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
     - With the build tools from conda-forge (step 2), conda-forge supplies `make`, `wget`
-      and Git for the steps after it. On macOS you also need the Xcode command line tools
+      and Git for the steps after it. From the system you need `curl` (Linux) or the Xcode
+      command line tools (macOS)
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -85,6 +86,9 @@ or [miniforge](https://github.com/conda-forge/miniforge) installed yet:
     rm ~/miniconda3/miniconda.sh
     ```
 
+On Linux without `wget`, use the 2 lines of the "macOS (Homebrew)" tab: they also work
+on Linux.
+
 !!! note "Install miniconda/miniforge in your personal directory"
     Installing miniconda/miniforge in your personal directory gives you full control over your environment and is recommended even on clusters (see the cluster guides: [Kapteyn](kapteyn_cluster_guide.md), [Habrok](habrok_cluster_guide.md), [Snellius](snellius_cluster_guide.md), [Cambridge IoA](ioa_cluster_guide.md)). 
 
@@ -100,8 +104,7 @@ conda activate proteus
     build tools of conda-forge instead of the line above. The builds of steps 5 and 6
     then find the compilers, NetCDF, `make` and `cmake` in the active environment. This
     is the [conda-forge route](installation.md#1-system-packages) of the quick
-    installation. Without `wget`, install Miniforge with the 2 lines of the "macOS
-    (Homebrew)" tab above, which also work on Linux.
+    installation.
 
     ```console
     conda create -n proteus --override-channels -c conda-forge python=3.12 binutils make gfortran netcdf-fortran cmake gxx git unzip wget
@@ -111,7 +114,7 @@ conda activate proteus
     On macOS, 2 more things apply:
 
     - The Xcode command line tools (`xcode-select --install`) must be there, since the
-      build of SOCRATES expects their SDK.
+      build of SOCRATES expects their SDK (software development kit).
     - In each terminal where you build, from step 6 on, run `export CC=gcc CXX=g++`.
       Then CMake builds FastChem with the compilers of the environment, not with the
       clang of the system.

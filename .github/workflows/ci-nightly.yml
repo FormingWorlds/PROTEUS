@@ -798,7 +798,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/fwl-data-cache"
           ln -sfn "$GITHUB_WORKSPACE/fwl-data-cache" "$HOME/FWL_DATA"
-          echo "Outside the page: CONDA_ALWAYS_YES=true; ~/FWL_DATA links to a cached folder (restored key: $RESTORED_KEY), saved after a complete run." >> "$GITHUB_STEP_SUMMARY"
+          echo "Outside the page: CONDA_ALWAYS_YES=true; ~/FWL_DATA links to a cached folder (restored key: $RESTORED_KEY), saved after a complete run unless the key matched exactly." >> "$GITHUB_STEP_SUMMARY"
           cd "$HOME"
           bash /tmp/conda-route/install_steps.sh 2>&1 | tee /tmp/conda-route/install_full.log
 

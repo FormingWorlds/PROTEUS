@@ -58,11 +58,12 @@ Install the required system libraries for your platform. See the
     [step 3](#3-clone-proteus-and-set-up-python-environment). From the system you need
     only:
 
-    - On Linux: `curl` with CA certificates, to download Miniforge and Julia. No root
-      rights and no compiler are needed. The nightly CI runs this route on a bare Ubuntu
-      24.04 container.
+    - On Linux: `curl` with CA certificates (the root certificates with which `curl`
+      checks HTTPS sites), to download Miniforge and Julia. No root rights are needed,
+      and no compiler on the system: the nightly CI runs this route on a bare Ubuntu
+      24.04 container without compilers.
     - On macOS: the Xcode command line tools (`xcode-select --install`), since the build
-      of SOCRATES expects their SDK.
+      of SOCRATES expects their SDK (software development kit).
 
 **Compute clusters**: use the dedicated guides instead
 ([Kapteyn](kapteyn_cluster_guide.md),
@@ -121,8 +122,9 @@ shell. Open a new terminal afterwards, so that `conda` is on your `PATH`.
 !!! note "Install miniconda/miniforge in your personal directory"
     Installing miniconda/miniforge in your personal directory gives you full control over your environment and is recommended even on clusters (see the cluster guides: [Kapteyn](kapteyn_cluster_guide.md), [Habrok](habrok_cluster_guide.md), [Snellius](snellius_cluster_guide.md), [Cambridge IoA](ioa_cluster_guide.md)). 
 
-With the conda-forge route of step 1, make the environment with the build tools now
-and keep it active for the next steps:
+If you chose the conda-forge tab in step 1, make the environment with the build tools
+now and keep it active for the next steps. On the other tabs, skip this: the installer
+of step 4 sets up the environment (see the note "Conda environment" there).
 
 === "conda-forge (no root rights)"
 
@@ -285,7 +287,7 @@ phases.
 
 ## 5. Verify and run
 
-After the installer finishes, activate the environment afresh and run the
+After the installer finishes, activate the environment again and run the
 quick-start test:
 
 ```console
@@ -295,8 +297,9 @@ proteus start --offline -c input/dummy.toml
 
 The installer stores `FWL_DATA` and the other variables in the conda environment.
 Conda loads them when it activates the environment, and does not load them again
-when the environment is already active, so run `conda deactivate` first. With an
-environment of another name, use the line that the installer prints at its end.
+when the environment is already active, so run `conda deactivate` first. If your
+environment has another name than `proteus`, copy the activation command from the
+"Next steps" at the end of the installer output.
 
 If this produces output in `output/run_<timestamp>_xxxx/`, your installation is working.
 See the [Quick start tutorial](../Tutorials/quick_start_dummy.md) for a guided walkthrough.
