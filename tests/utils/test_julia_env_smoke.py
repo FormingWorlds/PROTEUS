@@ -327,39 +327,86 @@ os.write(log, b'same;' if hooks == (sys.excepthook, sys.exit, atexit.register) e
 {end}
 """
 
+_PYTEST_END = (
+    'import runpy\n'
+    'sys.argv = ["pytest", "-q", "-p", "no:cacheprovider", os.environ["FAILING"]]\n'
+    'runpy.run_module("pytest", run_name="__main__")'
+)
+
 _ENDS = {
     'success': ('pass', 0),
     'exception': ('raise ValueError("x")', 1),
+    'exception_own_hook': ('sys.excepthook = lambda *a: None\nraise ValueError("x")', 1),
     'sys_exit': ('sys.exit(7)', 7),
-    'cli_usage_error': ('from proteus.cli import cli\ncli(["no-such-command"])', 2),
+    'raise_system_exit': ('raise SystemExit(5)', 5),
+    'builtin_exit': ('exit(3)', 3),
+    'caught_sys_exit': ('try:\n    sys.exit(3)\nexcept SystemExit:\n    pass', 0),
     'keyboard_interrupt': ('raise KeyboardInterrupt', -signal.SIGINT),
+    'sys_exit_300': ('sys.exit(300)', 300 % 256),
+    'sys_exit_text': ('sys.exit("bye")', 1),
+    'pytest_failure': (_PYTEST_END, 1),
+    'cli_usage_error': ('from proteus.cli import cli\ncli(["no-such-command"])', 2),
 }
 
 
 @pytest.mark.parametrize('end', _ENDS)
 @pytest.mark.parametrize('threads', ['1', '2'])
-def test_the_exit_keeps_the_exit_code_and_ends_before_the_teardown_with_2_threads(
-    tmp_path, end, threads
-):
-    """A script that uses PROTEUS leaves with the exit code that Python sets: 0, 1 for an
-    exception, the code of sys.exit (also from the CLI) and SIGINT for KeyboardInterrupt.
-    Every atexit callback runs once, before and after the import of PROTEUS. With 2 Julia
-    threads the process ends before the module teardown; with 1 thread
-    PROTEUS changes no exit hook and the teardown runs."""
+def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, threads):
+    """A script that uses PROTEUS leaves with the exit code that Python sets, with 1 and with
+    2 Julia threads: 0, 1 for an exception, the code of SystemExit however it is raised,
+    and SIGINT for KeyboardInterrupt. PROTEUS changes no Python exit hook; every atexit
+    callback runs once and the teardown of the modules runs."""
     body, code = _ENDS[end]
     script = tmp_path / 'script.py'
     script.write_text(_END_RUN.format(end=body))
+    failing = tmp_path / 'failing' / 'test_failing.py'
+    failing.parent.mkdir()
+    failing.write_text('def test_failing():\n    assert 1 == 2\n')
     log = tmp_path / 'log'
     env = _env('PYTHON_JULIACALL_THREADS') | {
         'PYTHON_JULIACALL_THREADS': threads,
         'LOG': str(log),
+        'FAILING': str(failing),
+        'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1',
     }
     res = subprocess.run(
         [sys.executable, str(script)], env=env, capture_output=True, text=True, timeout=100
     )
     assert res.returncode == code, res.stderr[-2000:]
-    expected = 'late;early;' if threads == '2' else 'same;late;early;teardown;'
-    assert log.read_text() == expected
+    assert log.read_text() == 'same;late;early;teardown;'
+
+
+_BUSY_RUN = """
+import time
+import proteus
+from juliacall import Main
+
+Main.seval(
+    'for k in 1:3; Threads.@spawn while true; '
+    'f = eval(Expr(:->, :x, Expr(:call, :+, :x, rand(1:10^9)))); '
+    'Base.invokelatest(f, 1); end; end'
+)
+time.sleep(0.3)
+KEEP = [Main.seval('Ref(1)') for _ in range(200)]
+"""
+
+
+@pytest.mark.timeout(400)
+@pytest.mark.skipif(sys.platform != 'linux', reason='on_exit of glibc ends the process')
+def test_julia_tasks_that_still_run_at_exit_end_the_process_with_0_on_linux():
+    """With 4 Julia threads, 3 Julia tasks that compile code until the process ends do not
+    crash the exit on Linux: glibc ends the process with its exit code right after the
+    Python teardown. Without that end, most such exits crash in the C library exit."""
+    env = _env('PYTHON_JULIACALL_THREADS') | {'PYTHON_JULIACALL_THREADS': '4'}
+    for _ in range(3):
+        res = subprocess.run(
+            [sys.executable, '-c', _BUSY_RUN],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert res.returncode == 0, res.stderr[-2000:]
 
 
 _CONSOLE = Path(sys.executable).with_name('proteus')

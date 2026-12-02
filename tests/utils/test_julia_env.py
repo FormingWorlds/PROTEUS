@@ -422,9 +422,10 @@ def test_system_configuration_logs_the_thread_and_exit_notes(note, exit_note):
     assert len(lines) == 8 + bool(note) + bool(exit_note)
 
 
-def _exit_swap(monkeypatch, threads, found, juliacall='loaded'):
-    """Run `exit_with_julia_atexit_hooks_only` with a set thread count, search result and
-    juliacall state ('loaded', None in sys.modules, or 'absent')."""
+def _exit_swap(monkeypatch, threads, found, juliacall='loaded', ends=True):
+    """Run `exit_with_julia_atexit_hooks_only` with a set thread count, search result,
+    juliacall state ('loaded', None in sys.modules, or 'absent') and result of the end by
+    ``_exit`` after the Python shutdown."""
     if juliacall == 'loaded':
         monkeypatch.setitem(sys.modules, 'juliacall', MagicMock())
     elif juliacall is None:
@@ -436,7 +437,9 @@ def _exit_swap(monkeypatch, threads, found, juliacall='loaded'):
     monkeypatch.setattr(je, '_julia_thread_count', MagicMock(return_value=threads))
     search = MagicMock(return_value=found)
     monkeypatch.setattr(je, '_juliacall_exit_functions', search)
-    monkeypatch.setattr(je, '_record_exit_codes', MagicMock())
+    monkeypatch.setattr(
+        je, '_exit_after_python_shutdown', MagicMock(return_value=ends), raising=False
+    )
     with (
         patch.object(je.atexit, 'unregister') as unregister,
         patch.object(je.atexit, 'register') as register,
@@ -445,20 +448,26 @@ def _exit_swap(monkeypatch, threads, found, juliacall='loaded'):
     return done, search, unregister, register
 
 
+@pytest.mark.parametrize('ends', [True, False])
 @pytest.mark.parametrize('threads', [2, 3])
 def test_more_than_one_julia_thread_replaces_the_exit_function_of_juliacall(
-    monkeypatch, threads
+    monkeypatch, threads, ends
 ):
-    """With more than 1 Julia thread, the one exit function of juliacall is unregistered and
-    the end of the process is registered with the record of the exit code; the note names
-    that and the threads."""
+    """With more than 1 Julia thread, the one exit function of juliacall is unregistered,
+    the run of the Julia atexit hooks is registered in its place and the end by ``_exit``
+    after the Python shutdown is set where the C library has it; the note names both and
+    the threads."""
     old = MagicMock()
-    done, _, unregister, register = _exit_swap(monkeypatch, threads, [old])
+    done, _, unregister, register = _exit_swap(monkeypatch, threads, [old], ends=ends)
     assert done is True
     unregister.assert_called_once_with(old)
-    register.assert_called_once_with(je._end_process)
-    je._record_exit_codes.assert_called_once_with()
-    assert je.JULIA_EXIT_NOTE == f'Julia exit        Base._atexit (Julia threads: {threads})'
+    register.assert_called_once_with(je._run_julia_atexit_hooks)
+    je._exit_after_python_shutdown.assert_called_once_with()
+    after = ', _exit after the Python shutdown' if ends else ''
+    assert (
+        je.JULIA_EXIT_NOTE
+        == f'Julia exit        Base._atexit{after} (Julia threads: {threads})'
+    )
 
 
 def test_one_julia_thread_keeps_the_exit_function_of_juliacall(monkeypatch, recwarn):
@@ -468,6 +477,7 @@ def test_one_julia_thread_keeps_the_exit_function_of_juliacall(monkeypatch, recw
     search.assert_not_called()
     unregister.assert_not_called()
     register.assert_not_called()
+    je._exit_after_python_shutdown.assert_not_called()
     assert not [w for w in recwarn if w.category is RuntimeWarning]
     assert je.JULIA_EXIT_NOTE == 'Julia exit        juliacall jl_atexit_hook (Julia threads: 1)'
 
@@ -481,6 +491,7 @@ def test_an_exit_function_not_found_once_keeps_juliacall_and_warns(monkeypatch, 
     assert done is False
     unregister.assert_not_called()
     register.assert_not_called()
+    je._exit_after_python_shutdown.assert_not_called()
     assert je.JULIA_EXIT_NOTE == 'Julia exit        juliacall jl_atexit_hook (Julia threads: 3)'
 
 
@@ -494,6 +505,7 @@ def test_no_loaded_juliacall_leaves_the_exit_as_it_is(monkeypatch, recwarn, juli
     search.assert_not_called()
     unregister.assert_not_called()
     register.assert_not_called()
+    je._exit_after_python_shutdown.assert_not_called()
     assert je.JULIA_EXIT_NOTE == ''
     assert not [w for w in recwarn if w.category is RuntimeWarning]
 
@@ -779,3 +791,38 @@ def test_the_end_runs_every_step_once_and_exits_with_the_recorded_code(
     steps.exit.assert_called_once_with(
         128 + signal.SIGINT if code is KeyboardInterrupt else code
     )
+
+
+def _libc(monkeypatch, platform, on_exit=0):
+    """Set the platform and a C library whose ``on_exit`` returns ``on_exit``; None gives a
+    library without it, an exception a library that fails to load."""
+    libc = MagicMock(spec=['_exit'] + ([] if on_exit is None else ['on_exit']))
+    if on_exit is not None:
+        libc.on_exit.return_value = on_exit
+    cdll = MagicMock(side_effect=on_exit) if isinstance(on_exit, Exception) else None
+    cdll = cdll or MagicMock(return_value=libc)
+    monkeypatch.setattr(je.sys, 'platform', platform)
+    monkeypatch.setattr(je.ctypes, 'CDLL', cdll, raising=False)
+    return libc, cdll
+
+
+def test_glibc_ends_the_process_with_exit_after_the_python_shutdown(monkeypatch):
+    """On Linux the exit handler of the C library is ``_exit`` itself, which on_exit calls
+    with the exit status of the process."""
+    libc, cdll = _libc(monkeypatch, 'linux')
+    monkeypatch.setattr(je.ctypes, 'cast', lambda f, t: ('cast', f, t))
+    assert je._exit_after_python_shutdown() is True
+    cdll.assert_called_once_with(None)
+    libc.on_exit.assert_called_once_with(('cast', libc._exit, je.ctypes.c_void_p), None)
+
+
+@pytest.mark.parametrize(
+    'platform, on_exit', [('darwin', 0), ('linux', None), ('linux', 1), ('linux', OSError())]
+)
+def test_no_on_exit_leaves_the_c_exit_as_it_is(monkeypatch, platform, on_exit):
+    """macOS has no on_exit and is not asked; a C library without it (musl), one that does
+    not register the handler, or one that fails to load leaves the exit as it is."""
+    libc, cdll = _libc(monkeypatch, platform, on_exit)
+    assert je._exit_after_python_shutdown() is False
+    if platform == 'darwin':
+        cdll.assert_not_called()
