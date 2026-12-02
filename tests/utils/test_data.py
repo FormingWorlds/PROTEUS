@@ -2412,10 +2412,8 @@ def test_get_sufficient_agni_downloads_group_and_bands_when_no_spectral_file(mon
 
     # Proudspire 2048 post-processing file + the resolved group/bands file.
     assert spectral_calls == [('Proudspire', '2048'), ('Frostflow', '256')]
-    # Discrimination: confirm the resolved group/bands entry came second
-    # (the Proudspire 2048 post-processing download always runs first); a
-    # regression that swapped the call order or replayed Proudspire 2048 twice
-    # would still produce a 2-element list but break this pin.
+    # The resolved entry comes second, after the Proudspire 2048 download; a swapped
+    # order or a repeated Proudspire 2048 call keeps 2 entries but fails this pin.
     assert spectral_calls[-1] == ('Frostflow', '256')
 
 

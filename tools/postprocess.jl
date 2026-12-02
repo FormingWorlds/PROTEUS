@@ -1,9 +1,8 @@
 #!/usr/bin/env -S julia
 
-# This Julia script post-processes PROTEUS output data with a high resolution radiative
-# transfer configuration (using AGNI, so you must install it first). By default it uses
-# the Proudspire 2048 spectral file to do this. The resultant data are stored in a new
-# file called ppr.nc, in the PROTEUS run output folder.
+# Post-processes PROTEUS output with high-resolution radiative transfer in AGNI (install it
+# first), by default with the Proudspire 2048 spectral file. The result goes to ppr.nc in
+# the PROTEUS run output folder.
 
 # Activate environment
 # Assuming that this file is in PROTEUS/tools/
