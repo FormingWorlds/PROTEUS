@@ -25,7 +25,7 @@ from proteus.interior_energetics.aragog_phase import (
     check_solver_buoyancy,
 )
 from proteus.interior_energetics.common import Interior_t
-from proteus.utils.helper import format_subyear_time
+from proteus.utils.helper import atomic_target, format_subyear_time
 
 jax.config.update('jax_enable_x64', True)
 
@@ -347,60 +347,58 @@ class AragogJAXRunner:
         phi = np.asarray(eos.melt_fraction(P, S))
         rho = np.asarray(eos.density(P, S))
 
-        fpath = os.path.join(output_dir, 'data', format_subyear_time(time) + '_int.nc')
-        ds = nc.Dataset(fpath, mode='w')
-        ds.description = 'Aragog JAX entropy solver output'
+        final = os.path.join(output_dir, 'data', format_subyear_time(time) + '_int.nc')
+        with atomic_target(final) as fpath, nc.Dataset(fpath, mode='w') as ds:
+            ds.description = 'Aragog JAX entropy solver output'
 
-        n_stag = len(np.asarray(S))
-        n_basic = len(np.asarray(mesh.radii_basic))
-        ds.createDimension('staggered', n_stag)
-        ds.createDimension('basic', n_basic)
+            n_stag = len(np.asarray(S))
+            n_basic = len(np.asarray(mesh.radii_basic))
+            ds.createDimension('staggered', n_stag)
+            ds.createDimension('basic', n_basic)
 
-        def _add(name, data, dim, units=''):
-            v = ds.createVariable(name, np.float64, (dim,))
-            v[:] = np.asarray(data)
-            v.units = units
+            def _add(name, data, dim, units=''):
+                v = ds.createVariable(name, np.float64, (dim,))
+                v[:] = np.asarray(data)
+                v.units = units
 
-        _add('entropy_s', S, 'staggered', 'J/kg/K')
-        _add('temp_s', T, 'staggered', 'K')
-        _add('phi_s', phi, 'staggered', '')
-        _add('radius_s', np.asarray(mesh.radii_stag) / 1e3, 'staggered', 'km')
-        _add('pres_s', np.asarray(P) / 1e9, 'staggered', 'GPa')
-        _add('radius_b', np.asarray(mesh.radii_basic) / 1e3, 'basic', 'km')
-        _add('density_s', rho, 'staggered', 'kg m-3')
-        _add('mass_s', rho * np.asarray(mesh.volume), 'staggered', 'kg')
+            _add('entropy_s', S, 'staggered', 'J/kg/K')
+            _add('temp_s', T, 'staggered', 'K')
+            _add('phi_s', phi, 'staggered', '')
+            _add('radius_s', np.asarray(mesh.radii_stag) / 1e3, 'staggered', 'km')
+            _add('pres_s', np.asarray(P) / 1e9, 'staggered', 'GPa')
+            _add('radius_b', np.asarray(mesh.radii_basic) / 1e3, 'basic', 'km')
+            _add('density_s', rho, 'staggered', 'kg m-3')
+            _add('mass_s', rho * np.asarray(mesh.volume), 'staggered', 'kg')
 
-        # Viscosity (compute from phase evaluator)
-        from aragog.jax.phase import evaluate_phase
+            # Viscosity (compute from phase evaluator)
+            from aragog.jax.phase import evaluate_phase
 
-        props = evaluate_phase(self._eos_jax, self._params_jax, P, S)
-        _add(
-            'log10visc_s',
-            np.log10(np.maximum(np.asarray(props.viscosity), 1e-10)),
-            'staggered',
-            'Pa s',
-        )
+            props = evaluate_phase(self._eos_jax, self._params_jax, P, S)
+            _add(
+                'log10visc_s',
+                np.log10(np.maximum(np.asarray(props.viscosity), 1e-10)),
+                'staggered',
+                'Pa s',
+            )
 
-        # Heat flux and heating (recompute from full flux computation)
-        from aragog.jax.phase import compute_fluxes
+            # Heat flux and heating (recompute from full flux computation)
+            from aragog.jax.phase import compute_fluxes
 
-        flux_out = compute_fluxes(
-            S,
-            time,
-            self._eos_jax,
-            self._params_jax,
-            self._mesh_jax,
-            jnp.asarray(self._last_heating),
-        )
-        _add('Ftotal_b', np.asarray(flux_out.heat_flux), 'basic', 'W m-2')
-        _add('Htotal_s', np.asarray(flux_out.heating), 'staggered', 'W kg-1')
+            flux_out = compute_fluxes(
+                S,
+                time,
+                self._eos_jax,
+                self._params_jax,
+                self._mesh_jax,
+                jnp.asarray(self._last_heating),
+            )
+            _add('Ftotal_b', np.asarray(flux_out.heat_flux), 'basic', 'W m-2')
+            _add('Htotal_s', np.asarray(flux_out.heating), 'staggered', 'W kg-1')
 
-        ds.createVariable('time', np.float64)
-        ds['time'][0] = float(time)
-        ds['time'].units = 'yr'
+            ds.createVariable('time', np.float64)
+            ds['time'][0] = float(time)
+            ds['time'].units = 'yr'
 
-        vol = np.asarray(mesh.volume)
-        ds.createVariable('phi_global', np.float64)
-        ds['phi_global'][0] = float(np.dot(phi, vol) / vol.sum())
-
-        ds.close()
+            vol = np.asarray(mesh.volume)
+            ds.createVariable('phi_global', np.float64)
+            ds['phi_global'][0] = float(np.dot(phi, vol) / vol.sum())
