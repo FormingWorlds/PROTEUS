@@ -4,8 +4,9 @@ The fastest way to get a working PROTEUS installation is the unified installer
 script. It handles SOCRATES, AGNI, all Python submodules, environment variables,
 and reference data downloads in a single command. You install Julia yourself
 before you run it: the installer checks for Julia and does not install it.
-Step 1 has a tab for each system; use the conda-forge tab when you have no root
-rights or no compiler on the system.
+Step 1 has a tab for each system. On Linux, use the conda-forge tab when you have no
+root rights or no compiler on the system; on macOS, that tab needs the Xcode command
+line tools.
 
 !!! info "Prerequisites"
     - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Intel macOS and
@@ -14,7 +15,8 @@ rights or no compiler on the system.
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
     - With the conda-forge route of step 1, conda-forge supplies `make`, `wget` and Git.
-      From the system you need `curl` (Linux) or the Xcode command line tools (macOS)
+      From the system you need `curl` (Linux) or the Xcode command line tools (macOS).
+      CI tests this route on Linux only
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -59,9 +61,9 @@ Install the required system libraries for your platform. See the
     only:
 
     - On Linux: `curl` with CA certificates (the root certificates with which `curl`
-      checks HTTPS sites), to download Miniforge and Julia. No root rights are needed,
-      and no compiler on the system: the nightly CI runs this route on a bare Ubuntu
-      24.04 container without compilers.
+      checks HTTPS sites), to download Miniforge and Julia. The route needs no root
+      rights. It also needs no compiler on the system: the nightly CI runs it on a bare
+      Ubuntu 24.04 container without compilers.
     - On macOS: the Xcode command line tools (`xcode-select --install`), since the build
       of SOCRATES expects their SDK (software development kit).
 

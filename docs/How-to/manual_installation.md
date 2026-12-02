@@ -13,7 +13,8 @@ same ground as the installer script.
     - Git
     - With the build tools from conda-forge (step 2), conda-forge supplies `make`, `wget`
       and Git for the steps after it. From the system you need `curl` (Linux) or the Xcode
-      command line tools (macOS)
+      command line tools (macOS). CI tests this route only through the quick installation,
+      on Linux
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -33,7 +34,10 @@ configuration, some steps may differ. If you run into problems, check the
 
 ## 1. System pre-configuration
 
-Install the required system packages for your platform before proceeding.
+Install the required system packages for your platform before proceeding. Without
+root rights, or without a compiler on the system, skip them and use the conda-forge tip
+of [step 2](#2-set-up-a-python-environment), which supplies the build tools; on macOS,
+that route still needs the Xcode command line tools.
 
 **Local machine** (laptop/desktop): follow the
 [Local machine guide](local_machine_guide.md).
@@ -101,7 +105,8 @@ conda activate proteus
 
 !!! tip "Build tools from conda-forge"
     With no root rights, or no compiler on the system, make the environment with the
-    build tools of conda-forge instead of the line above. The builds of steps 5 and 6
+    build tools of conda-forge: run the 2 lines below instead of the 2 lines above, not
+    both. The builds of steps 5 and 6
     then find the compilers, NetCDF, `make` and `cmake` in the active environment. This
     is the [conda-forge route](installation.md#1-system-packages) of the quick
     installation.
