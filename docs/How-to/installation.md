@@ -4,6 +4,9 @@ The fastest way to get a working PROTEUS installation is the unified installer
 script. It handles SOCRATES, AGNI, all Python submodules, environment variables,
 and reference data downloads in a single command. You install Julia yourself
 before you run it: the installer checks for Julia and does not install it.
+Step 1 has a tab for each system. On Linux, use the conda-forge tab when you have no
+root rights or no compiler on the system; on macOS, that tab needs the Xcode command
+line tools.
 
 !!! info "Prerequisites"
     - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Intel macOS and
@@ -11,6 +14,9 @@ before you run it: the installer checks for Julia and does not install it.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
+    - With the conda-forge route of step 1, conda-forge supplies `make`, `wget` and Git.
+      From the system you need `curl` (Linux) or the Xcode command line tools (macOS).
+      CI tests this route on Linux only
     - Internet connection for initial setup and data downloads
     - Allow ~60 minutes for a full installation including all submodules
 
@@ -46,6 +52,20 @@ Install the required system libraries for your platform. See the
     ```console
     sudo dnf install gcc-gfortran gcc-c++ netcdf-fortran-devel make curl wget git cmake unzip
     ```
+
+=== "conda-forge (no root rights)"
+
+    conda-forge supplies the compilers, NetCDF, `make`, `cmake` and `git` in the conda
+    environment of PROTEUS, which you make in
+    [step 3](#3-clone-proteus-and-set-up-python-environment). From the system you need
+    only:
+
+    - On Linux: `curl` with CA certificates (the root certificates with which `curl`
+      checks HTTPS sites), to download Miniforge and Julia. The route needs no root
+      rights. It also needs no compiler on the system: the nightly CI runs it on a bare
+      Ubuntu 24.04 container without compilers.
+    - On macOS: the Xcode command line tools (`xcode-select --install`), since the build
+      of SOCRATES expects their SDK (software development kit).
 
 **Compute clusters**: use the dedicated guides instead
 ([Kapteyn](kapteyn_cluster_guide.md),
@@ -103,6 +123,30 @@ shell. Open a new terminal afterwards, so that `conda` is on your `PATH`.
 
 !!! note "Install miniconda/miniforge in your personal directory"
     Installing miniconda/miniforge in your personal directory gives you full control over your environment and is recommended even on clusters (see the cluster guides: [Kapteyn](kapteyn_cluster_guide.md), [Habrok](habrok_cluster_guide.md), [Snellius](snellius_cluster_guide.md), [Cambridge IoA](ioa_cluster_guide.md)). 
+
+If you chose the conda-forge tab in step 1, make the environment with the build tools
+now and keep it active for the next steps. On the other tabs, skip this: the installer
+of step 4 sets up the environment (see the note "Conda environment" there).
+
+=== "conda-forge (no root rights)"
+
+    ```console
+    conda create -n proteus --override-channels -c conda-forge python=3.12 binutils make gfortran netcdf-fortran cmake gxx git unzip wget
+    conda activate proteus
+    ```
+
+    The installer of step 4 then builds SOCRATES and AGNI with these tools and installs
+    PROTEUS into this environment.
+
+    !!! note "macOS"
+        On macOS, also name the compilers of the environment for C and C++, in each
+        terminal where you run the installer or rebuild a module. Otherwise CMake builds
+        FastChem with the clang of the system, which rejects the OpenMP flags that CMake
+        finds:
+
+        ```console
+        export CC=gcc CXX=g++
+        ```
 
 Then clone PROTEUS:
 
@@ -245,18 +289,19 @@ phases.
 
 ## 5. Verify and run
 
-After the installer finishes, activate the environment and run the
+After the installer finishes, activate the environment again and run the
 quick-start test:
 
 ```console
-conda activate proteus
+conda deactivate && conda activate proteus
 proteus start --offline -c input/dummy.toml
 ```
 
-Conda loads the environment variables of an environment when it activates it,
-and activating the environment that is already active does not load them. If an
-environment of your own was active when you ran the installer, run
-`conda deactivate` first; the installer prints the exact line at its end.
+The installer stores `FWL_DATA` and the other variables in the conda environment.
+Conda loads them when it activates the environment, and does not load them again
+when the environment is already active, so run `conda deactivate` first. If your
+environment has another name than `proteus`, copy the activation command from the
+"Next steps" at the end of the installer output.
 
 If this produces output in `output/run_<timestamp>_xxxx/`, your installation is working.
 See the [Quick start tutorial](../Tutorials/quick_start_dummy.md) for a guided walkthrough.
