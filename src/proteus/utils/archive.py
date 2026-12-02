@@ -280,6 +280,29 @@ def extract_latest(dir: str, count: int = RESUME_SNAPSHOT_TIMES) -> None:
         _extract_missing(tar_file, dir, lambda n: times[n] is None or times[n] >= latest[0])
 
 
+def extract_names(dir: str, names) -> None:
+    """
+    Extract the archived files called `names` from the tar file in `dir`, leaving the tar file whole.
+
+    A name that is already loose in `dir` keeps its loose copy, and a name the tar file does not hold is passed over.
+
+    Arguments
+    ---------
+    dir : str
+        The directory holding the tar file.
+    names : iterable of str
+        File names inside the tar file.
+    """
+
+    dir = os.path.abspath(dir)
+    if not archive_exists(dir, ignore_warnings=True):
+        return
+
+    wanted = set(names)
+    with tarfile.open(_tarfile_from_dir(dir), 'r') as tar_file:
+        _extract_missing(tar_file, dir, lambda n: n in wanted)
+
+
 def update(dir: str) -> None:
     """
     Create and/or update a data file archive.
