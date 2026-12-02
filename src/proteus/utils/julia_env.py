@@ -151,8 +151,8 @@ def _register_native_flush_handlers(maps: str = '/proc/self/maps'):
     `_exit_after_python_shutdown`, they run before that ``_exit`` and flush the C streams
     and every unit of each libgfortran (``_gfortran_flush_i4(NULL)``); the Fortran handlers
     come last, so they run first, as in a normal exit. ``fcloseall`` is the C stream
-    clean-up that glibc's ``exit`` runs, so it waits for a stream lock only where ``exit``
-    does; ``fflush(NULL)`` locks on every version. Each libgfortran is opened with
+    clean-up that glibc's ``exit`` runs (flush, then unbuffer each stream), so it waits for
+    a stream lock only where ``exit`` does. Each libgfortran is opened with
     ``RTLD_NOLOAD | RTLD_NODELETE``: only a copy that is mapped already, kept mapped to the
     end, so a handler never points into an unloaded library. Each copy is registered once,
     by device and inode. A copy that is not loaded or lacks the symbol, and a maps file that

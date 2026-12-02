@@ -775,10 +775,9 @@ def _maps(tmp_path, *paths):
 
 
 def test_the_native_flush_registers_fortran_handlers_after_the_c_flush(monkeypatch, tmp_path):
-    """``fcloseall`` (the C stream clean-up that ``exit`` runs, with its locking) and each
-    libgfortran's ``_gfortran_flush_i4`` are the C exit handlers, with a NULL argument and
-    a NULL DSO handle; each libgfortran (device and inode) once, after ``fcloseall``, so
-    the Fortran units are flushed first, as in a normal exit."""
+    """``fcloseall`` and each libgfortran's ``_gfortran_flush_i4`` are the C exit handlers,
+    with a NULL argument and a NULL DSO handle; each libgfortran (device and inode) once,
+    after ``fcloseall``, so the Fortran units are flushed first, as in a normal exit."""
     libs, handlers = _native_libs(monkeypatch)
     maps = _maps(
         tmp_path,
