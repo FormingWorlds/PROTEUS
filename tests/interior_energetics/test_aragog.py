@@ -6116,3 +6116,35 @@ def test_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
         np.testing.assert_allclose(
             ds['density_s'][:], np.linspace(5000.0, 3000.0, 6), rtol=1e-15
         )
+
+
+@pytest.mark.parametrize(
+    ('solver_method', 'logged'),
+    [('cvode', 'CVODE'), ('bdf', 'BDF'), ('radau', 'Radau')],
+    ids=['cvode', 'scipy-bdf', 'scipy-radau'],
+)
+def test_solver_environment_log_names_the_configured_integrator(
+    solver_method, logged, monkeypatch, caplog, config_dummy
+):
+    """The nightly environment log names the integrator of a real Config.
+
+    The line once read a field that does not exist and printed `<unset>` for every
+    run; each of the three methods must now appear by the name Aragog runs it under.
+    """
+    from proteus.config import read_config_object
+    from proteus.interior_energetics import aragog as mod
+
+    config = read_config_object(config_dummy)
+    config.interior_energetics.aragog.solver_method = solver_method
+    monkeypatch.setenv('PROTEUS_CI_NIGHTLY', '1')
+    monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
+
+    with caplog.at_level(logging.INFO, logger=mod.log.name):
+        mod._maybe_log_solver_environment(config)
+
+    lines = [
+        r.getMessage() for r in caplog.records if 'aragog diag: machine=' in r.getMessage()
+    ]
+    assert len(lines) == 1
+    assert f'solver={logged} ' in lines[0]
+    assert '<unset>' not in lines[0].split('| aragog.backend=')[1]

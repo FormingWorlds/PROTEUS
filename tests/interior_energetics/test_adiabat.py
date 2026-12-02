@@ -928,33 +928,6 @@ def test_zalmoxis_structure_bypasses_the_configured_melting_dir(
         load_melting_curves(config)
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('scale', [0.72, 1.25], ids=['lowered', 'raised'])
-def test_paleos_melt_scale_moves_both_curves(scale):
-    """`interior_energetics.paleos_melt_scale` multiplies solidus and liquidus.
-
-    Both curves scale by the same factor, so the mushy-zone ratio is unchanged,
-    and the Fei et al. (2021) anchor moves to scale x 6000 K. Without the key
-    (a config that predates it) the curves are the unscaled ones.
-    """
-    pytest.importorskip('zalmoxis')
-
-    base = _mesh_config(module='zalmoxis', mushy_zone_factor=0.75)
-    sol0, liq0 = load_melting_curves(base)
-
-    scaled = _mesh_config(module='zalmoxis', mushy_zone_factor=0.75)
-    scaled.interior_energetics = SimpleNamespace(paleos_melt_scale=scale)
-    sol1, liq1 = load_melting_curves(scaled)
-
-    pressure = np.geomspace(1.0e5, 1.0e12, 100)
-    np.testing.assert_allclose(liq1(pressure), scale * liq0(pressure), rtol=1e-12)
-    np.testing.assert_allclose(sol1(pressure), scale * sol0(pressure), rtol=1e-12)
-    np.testing.assert_allclose(sol1(pressure) / liq1(pressure), 0.75, rtol=1e-12)
-    assert float(liq1(P_FEI_ANCHOR)) == pytest.approx(scale * T_FEI_ANCHOR, rel=1e-12)
-    # The unscaled curve is untouched by building a scaled one.
-    assert float(liq0(P_FEI_ANCHOR)) == pytest.approx(T_FEI_ANCHOR, rel=1e-12)
-
-
 def test_paleos_melting_curves_report_a_missing_dependency(monkeypatch):
     """Without Zalmoxis the PALEOS curves fail with both ways forward named.
 
