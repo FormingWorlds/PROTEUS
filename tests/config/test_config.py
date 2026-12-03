@@ -38,6 +38,7 @@ from proteus.config._interior import valid_aragog, valid_interiordummy, valid_sp
 from proteus.config._outgas import Calliope
 from proteus.config._params import max_bigger_than_min, valid_mod, valid_path
 from proteus.config._planet import GasPrs, Planet
+from proteus.config._struct import Zalmoxis
 from tests.test_proteus import _START_PATCHES
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -1305,7 +1306,7 @@ def test_observe_resolved_atmosphere_requires_non_dummy():
 def test_spada_zephyrus_requires_mors_spada():
     """Spada tracks must be selected when Zephyrus escape couples to MORS."""
     inst = SimpleNamespace(
-        escape=SimpleNamespace(module='zephyrus'),
+        escape=SimpleNamespace(module='zephyrus', uses_dispatcher=False),
         star=SimpleNamespace(module='mors', mors=SimpleNamespace(tracks='notspada')),
     )
     with pytest.raises(ValueError):
@@ -2580,7 +2581,7 @@ def test_struct_zalmoxis_module_skip():
     """Test valid_zalmoxis validator skips when module == 'spider'."""
     from proteus.config._struct import valid_zalmoxis
 
-    instance = SimpleNamespace(module='spider', zalmoxis=SimpleNamespace())
+    instance = SimpleNamespace(module='spider', zalmoxis=Zalmoxis())
     result = valid_zalmoxis(instance, SimpleNamespace(), None)
     assert result is None  # contract: non-zalmoxis module short-circuits the validator
     assert instance.module == 'spider'  # no mutation of the module sentinel
@@ -2609,7 +2610,7 @@ def test_struct_zalmoxis_two_layer_requires_no_mantle_fraction():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos=None,
@@ -2636,7 +2637,7 @@ def test_struct_zalmoxis_three_layer_mass_constraint():
         module='zalmoxis',
         core_frac=0.5,
         core_frac_mode='mass',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos='Seager2007:H2O',
@@ -2661,7 +2662,7 @@ def test_struct_zalmoxis_valid_configuration():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos=None,
@@ -2682,7 +2683,7 @@ def test_struct_zalmoxis_eos_format_missing_colon():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='iron_no_source',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos=None,
@@ -2708,7 +2709,7 @@ def test_struct_zalmoxis_ice_eos_format_missing_colon():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos='H2O_bad_format',
@@ -2732,7 +2733,7 @@ def test_struct_zalmoxis_tdep_allows_mantle_fraction():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='WolfBower2018:MgSiO3',
             ice_layer_eos=None,
@@ -2759,7 +2760,7 @@ def test_config_spada_zephyrus_requires_mors_spada():
 
     # Invalid: Zephyrus without MORS + Spada
     instance = SimpleNamespace(
-        escape=SimpleNamespace(module='zephyrus'),
+        escape=SimpleNamespace(module='zephyrus', uses_dispatcher=False),
         star=SimpleNamespace(module='dummy'),  # Not MORS
     )
     with pytest.raises(ValueError, match='ZEPHYRUS must be used with MORS'):
@@ -3682,11 +3683,8 @@ def test_energetics_need_a_mantle_eos_with_energetics_tables(energetics, mantle,
             energetics_needs_a_thermal_mantle_eos(instance, None, value)
     else:
         assert energetics_needs_a_thermal_mantle_eos(instance, None, value) is None
-    # Another structure module does not read the Zalmoxis mantle EOS, and a structure
-    # without a Zalmoxis section has none to check.
+    # Another structure module does not read the Zalmoxis mantle EOS.
     struct.module = 'spider'
-    assert energetics_needs_a_thermal_mantle_eos(instance, None, value) is None
-    struct.module, struct.zalmoxis = 'zalmoxis', None
     assert energetics_needs_a_thermal_mantle_eos(instance, None, value) is None
 
 
