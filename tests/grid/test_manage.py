@@ -2817,7 +2817,7 @@ def test_write_config_files_cross_field_rules_checked_when_a_case_is_read(
         table = toml.load(case)['interior_energetics']
         with pytest.raises(ValueError, match=error):
             Interior(
-                **{k: v for k, v in table.items() if k != 'aragog'},
+                **{k: v for k, v in table.items() if not isinstance(v, dict)},
                 aragog=Aragog(**table['aragog']),
             )
         return

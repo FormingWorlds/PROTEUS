@@ -220,8 +220,8 @@ def test_lid_seal_refuses_a_derived_phi_open_at_or_above_one():
     assert _seal(phi_close=0.95, phi_open=phi_open).phi_open_value == phi_open
 
 
-def test_lid_seal_validator_reads_a_missing_zalmoxis_table_as_dry():
-    """A Struct built in code with no zalmoxis table counts as a dry mantle."""
+def test_lid_seal_validator_reads_dry_mantle_only_with_the_zalmoxis_structure():
+    """A wet Zalmoxis mantle is refused under the Zalmoxis structure and ignored otherwise."""
     from types import SimpleNamespace
 
     from proteus.config._config import lid_seal_requirements
@@ -235,16 +235,20 @@ def test_lid_seal_validator_reads_a_missing_zalmoxis_table_as_dry():
             stop=SimpleNamespace(solid=SimpleNamespace(freeze_volatiles=False))
         ),
         escape=SimpleNamespace(module='zephyrus', effective_reservoir='outgas'),
-        interior_struct=SimpleNamespace(module='zalmoxis', zalmoxis=None),
+        interior_struct=SimpleNamespace(
+            module='zalmoxis', zalmoxis=SimpleNamespace(dry_mantle=True)
+        ),
     )
     assert lid_seal_requirements(inst, None, None) is None
     bare = SimpleNamespace(
         outgas=SimpleNamespace(), interior_energetics=SimpleNamespace(module='spider')
     )
     assert lid_seal_requirements(bare, None, None) is None  # no seal table: nothing to check
-    inst.interior_struct.zalmoxis = SimpleNamespace(dry_mantle=False)
+    inst.interior_struct.zalmoxis.dry_mantle = False
     with pytest.raises(ValueError, match='dry_mantle'):
         lid_seal_requirements(inst, None, None)
+    inst.interior_struct.module = 'dummy'
+    assert lid_seal_requirements(inst, None, None) is None
 
 
 def test_lid_seal_accepts_the_limits_and_both_regimes():

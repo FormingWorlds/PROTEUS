@@ -135,6 +135,11 @@ Shared fixtures live in `tests/conftest.py`:
 - `config_earth`, `config_minimal`, `config_dummy`: paths to test configs. Use
   `config_dummy` for a smoke test; a run of `config_minimal` takes about 1 h of
   CPU time, so tests load that file and do not run it
+- `make_config` in `tests/helpers/_config_builder.py`: a real `Config` from a
+  file under `input/` (default `dummy.toml`) with dotted-key overrides, for
+  example `make_config({'params.dt.maximum': 1e5})`. It checks the keys and runs
+  the validators as for a config file. Use it for every config or config section
+  a test needs
 - `tmp_path`: pytest built-in for temporary directories
 
 ### Optional dependencies
