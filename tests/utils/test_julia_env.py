@@ -717,13 +717,19 @@ def test_no_on_exit_leaves_the_c_exit_as_it_is(monkeypatch, platform, on_exit):
 
 def test_the_julia_exit_flushes_stdout_and_stderr_each_on_its_own(monkeypatch):
     """The run of the Julia atexit hooks runs ``Base._atexit`` and then flushes each of
-    Julia's stdout and stderr in its own try, so a failing stdout keeps the stderr flush."""
-    juliacall = MagicMock()
-    monkeypatch.setitem(sys.modules, 'juliacall', juliacall)
+    Julia's stdout and stderr in its own try, so a failing stdout keeps the stderr flush;
+    after that, and only then, the calling thread unblocks SIGINT."""
+    calls = MagicMock()
+    monkeypatch.setitem(sys.modules, 'juliacall', calls.juliacall)
+    monkeypatch.setattr(je.signal, 'pthread_sigmask', calls.sigmask)
     je._run_julia_atexit_hooks()
-    code = juliacall.Main.seval.call_args.args[0]
+    code = calls.juliacall.Main.seval.call_args.args[0]
     assert code.startswith('Base._atexit(Int32(0));')
     assert 'for io in (stdout, stderr) try flush(io) catch end end' in code
+    assert calls.mock_calls == [
+        call.juliacall.Main.seval(code),
+        call.sigmask(signal.SIG_UNBLOCK, {signal.SIGINT}),
+    ]
 
 
 def _flush_of(lib, path):
