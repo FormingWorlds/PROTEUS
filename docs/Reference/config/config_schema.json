@@ -9447,7 +9447,7 @@
       "class": "Agni",
       "type": "float or int",
       "accepts_none": false,
-      "default": "0.03",
+      "default": "0.003",
       "choices": null,
       "bounds": [
         {

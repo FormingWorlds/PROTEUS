@@ -2996,36 +2996,44 @@ def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):
 
 
 @pytest.mark.physics_invariant
-def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_2_and_outside_at_0_15():
+def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2():
     """The stored profile that the skin balance Validation plot draws keeps its own numbers:
-    51 levels with rising pressure, the stored bound equal to 51^(3/4) (0.5 W m-2 + 3e-2 c_max)
-    recomputed from the stored fluxes, the profile at rtol 3e-2 inside it and the one at 0.15
-    outside it; each profile passes AGNI's acceptance test at its own tolerance. The 2 costs
-    are pinned, so a different norm or residual vector fails."""
+    51 levels with rising pressure, the stored bound equal to 51^(3/4) (0.5 W m-2 + 3e-3 c_max)
+    recomputed from the stored fluxes, the profile at rtol 3e-3 inside it and the ones at 3e-2
+    and 0.15 outside it; each profile passes AGNI's acceptance test at its own tolerance and
+    the looser ones fail it at 3e-3. The 3 costs are pinned, so a different norm or residual
+    vector fails."""
     path = Path(__file__).parents[1] / 'data' / 'agni_skin_balance' / 'profile_honeyside48.json'
     data = json.loads(path.read_text())
     strict = np.asarray(data['flux_over_F_t'])
-    loose = np.asarray(data['flux_over_F_t_rtol015'])
-    assert len(data['p_Pa']) == len(strict) == len(loose) == 51
+    loose = {
+        3e-2: np.asarray(data['flux_over_F_t_rtol3e2']),
+        0.15: np.asarray(data['flux_over_F_t_rtol015']),
+    }
+    assert len(data['p_Pa']) == len(strict) == 51
+    assert all(len(prof) == 51 for prof in loose.values())
     assert np.all(np.diff(data['p_Pa']) > 0)
     c_max = np.max(np.abs(strict[-4:]))
-    bound = 51**0.75 * (0.5 / data['F_t_W_m2'] + 3e-2 * c_max)
+    bound = 51**0.75 * (0.5 / data['F_t_W_m2'] + 3e-3 * c_max)
     assert bound == pytest.approx(data['bound_over_F_t'], abs=2e-6)
-    assert np.max(np.abs(strict - 1)) < bound < np.max(np.abs(loose - 1))
+    assert np.max(np.abs(strict - 1)) < bound
+    assert all(bound < np.max(np.abs(prof - 1)) for prof in loose.values())
     # AGNI's own test: the 4-norm of [flux differences, bottom flux - F_t] below atol + rtol
-    # c_max; each profile passes at its tolerance and the 0.15 one fails at 3e-2.
+    # c_max; each profile passes at its tolerance and the looser ones fail at 3e-3.
     atol = 0.5 / data['F_t_W_m2']
 
     def threshold(prof, rtol):
         return atol + rtol * np.max(np.abs(prof[-4:]))
 
-    cost_strict, cost_loose = (
-        np.linalg.norm(np.append(np.diff(prof), prof[-1] - 1), 4) for prof in (strict, loose)
-    )
-    assert cost_strict == pytest.approx(0.0174965482, rel=1e-7)
-    assert cost_loose == pytest.approx(0.1514834657, rel=1e-7)
-    assert cost_strict < threshold(strict, 3e-2)
-    assert threshold(loose, 3e-2) < cost_loose < threshold(loose, 0.15)
+    def cost(prof):
+        return np.linalg.norm(np.append(np.diff(prof), prof[-1] - 1), 4)
+
+    assert cost(strict) == pytest.approx(0.0003273091168, rel=1e-7)
+    assert cost(loose[3e-2]) == pytest.approx(0.0298149071, rel=1e-7)
+    assert cost(loose[0.15]) == pytest.approx(0.144012376, rel=1e-7)
+    assert cost(strict) < threshold(strict, 3e-3)
+    for rtol, prof in loose.items():
+        assert threshold(prof, 3e-3) < cost(prof) < threshold(prof, rtol)
 
 
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):

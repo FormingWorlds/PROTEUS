@@ -296,7 +296,7 @@ class Agni:
         default=0.5, converter=_number_as_float, validator=[_finite_positive, gt(0)]
     )
     solution_rtol: float | int = field(
-        default=3e-2, converter=_number_as_float, validator=[_finite_positive, gt(0)]
+        default=3e-3, converter=_number_as_float, validator=[_finite_positive, gt(0)]
     )
     surf_roughness: float = field(default=1e-3, validator=gt(0))
     surf_windspeed: float = field(default=2.0, validator=gt(0))
