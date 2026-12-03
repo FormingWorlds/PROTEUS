@@ -2,7 +2,7 @@
 
 The weekly digest is a short post that tells the developers of the PROTEUS ecosystem (PROTEUS and its module repositories) what changed. It lists the pull requests merged since the last digest, the open pull requests that need review, and the new releases. For a repository without pull requests, it reads the commits to the default branch instead. Developers read it at the start of their weekly meeting on Tuesday, so a change that alters model results, or that every user must act on, does not stay hidden in a long list of pull requests.
 
-A GitHub Actions workflow in this repository writes the digest. A live run deposits it as the artifact `digest-live` (a file set of the run, kept 90 days), and a workflow in another repository copies it from there, for example into the issue of the weekly meeting. The workflow posts nothing itself. This page is for people who run or change the workflow. It explains what the workflow does, how to make a dry run (a run that writes the digest and deposits nothing), how to switch the deposit on or off, what a copy workflow can rely on, and what to do when a run is red.
+The weekly meeting workflow `weekly-dev-meeting.yml` of Interra-Project/collaboration writes the digest every Monday with the scripts in `tools/digest/` of this repository, and posts it on the issue of the meeting. The workflow in this repository runs the same scripts, but only when you start it by hand. A live run of it deposits the digest as the artifact `digest-live` (a file set of the run, kept 90 days), from which a workflow in another repository can copy it. It posts nothing itself. This page is for people who run or change the workflow. It explains what the workflow does, how to make a dry run (a run that writes the digest and deposits nothing), how to switch the deposit on or off, what a copy workflow can rely on, and what to do when a run is red.
 
 A language model drafts the text from the collected data. A script checks every entry before anything is deposited: each pull request, release, commit, number and config key in an entry must come from the collected data.
 
@@ -21,7 +21,7 @@ A dry run puts the line **Dry run: not posted.** before this summary. After the 
 
 ## What the workflow does
 
-The workflow is `.github/workflows/weekly-digest.yml`, with its scripts in `tools/digest/`. It runs every Monday at 22:23 UTC (23:23 in Amsterdam in winter, 00:23 on Tuesday in summer). You can also start it by hand. It has 3 jobs, shown in the Actions tab as `Collect pull requests, releases and facts`, `Draft the entries` and `Check, render and deposit`. This page calls them the collect job, the draft job and the check job (its job id in the workflow is `publish`). The check job checks the draft, renders it, and deposits it only in a live run. It uploads its files as the artifact `digest`, a file set that you can download from the run page; this artifact is not the publication. A scheduled run and a manual run with the box **Deposit the live digest** ticked and no window share one queue: a run waits while another runs, and a new run cancels a run that waits. Every other manual run runs on its own and cannot cancel a waiting scheduled run.
+The workflow is `.github/workflows/weekly-digest.yml`, with its scripts in `tools/digest/`. It has no schedule: you start it by hand. It has 3 jobs, shown in the Actions tab as `Collect pull requests, releases and facts`, `Draft the entries` and `Check, render and deposit`. This page calls them the collect job, the draft job and the check job (its job id in the workflow is `publish`). The check job checks the draft, renders it, and deposits it only in a live run. It uploads its files as the artifact `digest`, a file set that you can download from the run page; this artifact is not the publication. Manual runs with the box **Deposit the live digest** ticked and no window share one queue: a run waits while another runs, and a new run cancels a run that waits. Every other manual run runs on its own and cannot cancel a waiting live run.
 
 A digest covers a window of time. The window starts where the window of the last live digest ended. `collect.py` lists the artifacts `digest-live` of this repository and keeps those that are not expired and whose run is a successful scheduled or manual run of this workflow on `main` of this repository. It reads the window end from `digest.json` in each of them, only when the file says `live: true` and the end is not later than the last update of its run, and takes the latest window end. Anybody who can open a pull request can upload an artifact with that name, so the run is checked, not the name. An artifact whose list entry names another branch or another repository is dropped before its run is read. `collect.py` reads at most 10 pages of 100 artifacts. The run fails when the list answers 404, when the download of a candidate from a trusted run answers 404, or when the 10th page is full, so that artifacts stay unread.
 
@@ -135,7 +135,7 @@ The check prints each failure as one line, `FAIL` and a quoted JSON string, so e
 - The model text is escaped, so any markdown in it shows as plain text.
 - In an entry outside "Changes that affect your results", the config, column and dependency facts follow the label Settings:, and the dataset facts follow the label Data:.
 - An empty fact value shows as (empty), a null or missing one as (none), and a value of only `|` or backtick characters as (not shown).
-- The title is the date of the Tuesday of the week (Monday to Sunday, Amsterdam time) in which the window ends. The scheduled Monday run takes the next day. A run from Tuesday to Sunday takes the Tuesday that is already past, the meeting of its own week.
+- The title is the date of the Tuesday of the week (Monday to Sunday, Amsterdam time) in which the window ends. A run on a Monday takes the next day. A run from Tuesday to Sunday takes the Tuesday that is already past, the meeting of its own week.
 - A body longer than 65,536 characters stops the run.
 
 ### Deposit it once
@@ -145,7 +145,7 @@ The deposit step runs only in a live run, a run that is allowed to deposit (see 
 - the deposit is switched on;
 - the run is on the branch `main`;
 - the window is not back-dated;
-- the run is scheduled, or its box **Deposit the live digest** is ticked;
+- its box **Deposit the live digest** is ticked;
 - the draft passes `check.py`;
 - the body is not a dry run;
 - the final body links only to the collected pull requests, releases, commits and docs pages, the run, the repositories and the profiles of the authors, and mentions nobody.
@@ -159,7 +159,6 @@ The deposit step runs only in a live run, a run that is allowed to deposit (see 
 | Rerun of failed jobs or of all jobs of any run | Dry run: nothing deposited |
 | Manual run on another branch with the box ticked | Dry run: nothing deposited |
 | Second manual live run for the same meeting | Nothing deposited |
-| Manual run on a Monday before the scheduled run | It takes the title of the scheduled run, which then deposits nothing; the next window starts at the end of the manual run, so no pull request is left out |
 
 A skipped deposit gives a notice annotation on the run page, and the run stays green. To recover a live run that failed, start a new manual run with the box **Deposit the live digest** ticked and no window, not a rerun.
 
@@ -217,7 +216,7 @@ The draft step needs the `claude` command line and either a signed-in `claude` s
 `publish` in `tools/digest/repos.toml` controls the deposit:
 
 - `publish = false`: every run is a dry run.
-- `publish = true`: the scheduled run deposits. A manual run on `main` deposits only when its box **Deposit the live digest** is ticked and no window is given. A rerun and a run on another branch are dry runs.
+- `publish = true`: a manual run on `main` deposits only when its box **Deposit the live digest** is ticked and no window is given. A rerun and a run on another branch are dry runs.
 
 To switch the deposit on:
 
@@ -288,7 +287,7 @@ What a digest can miss:
 - Only the 4 PALEOS datasets have tracked registries. For the other datasets, the DOIs and the file lists are compared, not the md5 sums.
 - The commits of a window over `max_commits` are not read. The post summary gives their number for each repository, but the model does not see them.
 - A commit that a digest reported and that is then rewritten on the default branch (a force push or a rebase of published history) gets a new commit id. It appears again in the digest of the window of its new commit date.
-- A commit to a repository without pull requests whose commit date is before the window start, but that reaches the default branch after it, is in no scheduled digest: for example a commit made before the run and pushed after it, or the commits of a side branch that a merge commit brings in. A back-dated run with an earlier start reads it when it is among the newest `max_commits` commits of that window, and a back-dated run never deposits.
+- A commit to a repository without pull requests whose commit date is before the window start, but that reaches the default branch after it, is in no live digest: for example a commit made before the run and pushed after it, or the commits of a side branch that a merge commit brings in. A back-dated run with an earlier start reads it when it is among the newest `max_commits` commits of that window, and a back-dated run never deposits.
 - A docs page is checked once, when the data is collected; a page that the docs deployment removes later stays linked.
 - Only pull requests whose base is the default branch of their repository are read, merged or open. A pull request closed without a merge does not appear.
 - An open pull request counts only when it was updated after the window start.

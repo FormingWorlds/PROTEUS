@@ -29,6 +29,7 @@ MAX_FACTS = 4
 DATA_KINDS = ('dataset', 'dataset file', LIST_KIND)
 MAX_DOCS = 5
 GITHUB = 'https://github.com/'
+MEETING_REPO = 'Interra-Project/collaboration'  # its weekly-dev-meeting.yml posts the digest
 VALUE_CHARS = 60
 BODY_LIMIT = 65536
 LINK_RE = re.compile(r'\[((?:\\.|[^\\\[\]])*)\]\(([^()\s]*)\)')
@@ -211,7 +212,7 @@ def allowed_urls(data: dict, run_url: str, bots: list[str]) -> list[str]:
     return (
         [i['url'] for i in items]
         + [run_url]
-        + [GITHUB + r for r in data['repos']]
+        + [GITHUB + r for r in [*data['repos'], MEETING_REPO]]
         + [
             GITHUB + i['author']
             for i in items
@@ -287,7 +288,9 @@ def render_body(
         'Additions and changes from across the ecosystem that affect more than one project. '
         'This is a selection, not a complete change list.',
         '',
-        f'This digest is written automatically by a workflow in [{link_text(home)}]({link_url(GITHUB + home)}) from '
+        'This digest is written automatically by the meeting workflow `weekly-dev-meeting.yml` of '
+        f'[{link_text(MEETING_REPO)}]({link_url(GITHUB + MEETING_REPO)}) with the scripts of '
+        f'[{link_text(home)}]({link_url(GITHUB + home)}) from '
         'merged pull requests, open pull requests, releases and the commits of repositories '
         'without pull requests; check the linked items before you act on it.',
         '',

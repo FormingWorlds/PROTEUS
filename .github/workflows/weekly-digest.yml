@@ -5,8 +5,6 @@ name: Weekly ecosystem digest
 # the published digest that other repositories copy. No job has a write permission.
 
 on:
-  schedule:
-    - cron: '23 22 * * 1'
   workflow_dispatch:
     inputs:
       since:
@@ -27,7 +25,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: weekly-digest-${{ (github.event_name == 'schedule' || (inputs.post && !inputs.since && !inputs.until)) && 'live' || github.run_id }}
+  group: weekly-digest-${{ (inputs.post && !inputs.since && !inputs.until) && 'live' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
