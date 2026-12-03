@@ -5904,11 +5904,11 @@ def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_las
     solver.set_initial_entropy.side_effect = lambda S: calls.entropy(list(S))
     heat = object()  # the heat content before, passed through unchanged
 
-    def _before(s):
-        calls.before(s)
+    def _before(io, s):
+        calls.before(io, s)
         return heat
 
-    core_balance.end_heat_content.side_effect = _before
+    core_balance.heat_before_update.side_effect = _before
     core_balance.book_core_across_update.side_effect = lambda *a: calls.book(*a)
     config = MagicMock()
     stages = ['structure', 'solver', 'refresh']
@@ -5936,7 +5936,7 @@ def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_las
         if stored is not None:
             assert calls.entropy.call_args.args[0] == pytest.approx(_S_SNAP)
         if 'book' in expected:
-            assert calls.before.call_args.args == (solver,)
+            assert calls.before.call_args.args == (interior_o, solver)
             assert calls.book.call_args.args == (interior_o, solver, heat)
     assert calls.book.call_count == 0  # the last pass booked nothing
 

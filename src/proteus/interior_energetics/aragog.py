@@ -1073,7 +1073,7 @@ class AragogRunner:
         core_bc = config.interior_energetics.aragog.core_bc
         before = aragog_core.core_state(solver) if core_bc == 'core_module' else None
         if core_bc == 'energy_balance':
-            heat_before = aragog_core_balance.end_heat_content(solver)
+            heat_before = aragog_core_balance.heat_before_update(interior_o, solver)
         solver.reset()
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.

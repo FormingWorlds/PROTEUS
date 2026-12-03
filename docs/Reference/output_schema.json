@@ -2833,13 +2833,17 @@
     {
       "name": "step_dE_impact_core_J",
       "unit": "J",
-      "description": "giant-impact core heat: the T_core lift under the refitted profile, on the first kept row after the impact; computed only with core_bc = core_module, 0 otherwise",
+      "description": "giant-impact core heat on the first kept row after the impact: with core_bc = core_module the T_core lift under the refitted profile; with core_bc = energy_balance the change of core_C_eff * T_cmb_node from the end of the landing step to the start of the next call, the structure update of that call included; 0 otherwise",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog_core.py",
           "condition": "interior_energetics.module = \"aragog\", interior_energetics.aragog.core_bc = \"core_module\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/aragog_core_balance.py",
+          "condition": "interior_energetics.module = \"aragog\", interior_energetics.aragog.core_bc = \"energy_balance\""
         },
         {
           "file": "src/proteus/proteus.py",
@@ -2875,7 +2879,7 @@
     {
       "name": "step_dE_struct_core_J",
       "unit": "J",
-      "description": "change of the core heat content across the structure updates since the last kept interior call, positive when the heat content rises; with core_bc = core_module the core keeps its mass and total entropy, and as the rule keeps entropy and the heat content is an energy, with an inner core the term also holds the latent and gravitational energy of the mass that freezes or melts at the update, which the rule does not put into the core, and the change of the reference from which each budget counts that energy; with core_bc = energy_balance the change of core_C_eff * T_cmb_node; 0 otherwise",
+      "description": "change of the core heat content across the structure updates since the last kept interior call, positive when the heat content rises; with core_bc = core_module the core keeps its mass and total entropy, and as the rule keeps entropy and the heat content is an energy, with an inner core the term also holds the latent and gravitational energy of the mass that freezes or melts at the update, which the rule does not put into the core, and the change of the reference from which each budget counts that energy; with core_bc = energy_balance the change of core_C_eff * T_cmb_node, except at the update after an impact (step_dE_impact_core_J); 0 otherwise",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [

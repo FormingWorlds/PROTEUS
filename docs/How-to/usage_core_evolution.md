@@ -176,10 +176,13 @@ solver against its CMB flux; it does not check the size of a booked term.
 
 With `core_bc = "energy_balance"` the core has no temperature of its own: its
 heat content is `core_C_eff` times the temperature of the CMB basic node, and
-the ledger columns `core_C_eff`, `step_dE_core_J`, `step_dE_struct_core_J` and
-`E_core_residual_frac` are filled. A structure update carries the mantle entropy
-by mass parcel onto the new mesh, so the node temperature changes with the CMB
-pressure; `step_dE_struct_core_J` books that change. Every other column of this
+the ledger columns `core_C_eff`, `step_dE_core_J`, `step_dE_struct_core_J`,
+`step_dE_impact_core_J` and `E_core_residual_frac` are filled. A structure update
+carries the mantle entropy by mass parcel onto the new mesh, so the node
+temperature changes with the CMB pressure; `step_dE_struct_core_J` books that
+change. A giant-impact re-melt also changes the node temperature. The structure
+update after the impact books the re-melt and its own change together in
+`step_dE_impact_core_J`. Every other column of this
 table except `T_cmb` and `T_cmb_node` is zero in every `core_bc` mode other
 than `core_module`, and so are the other columns that the
 [output reference](../Reference/output.md) marks as computed only with

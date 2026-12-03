@@ -10,7 +10,9 @@ Invariants checked:
   carried entropy, positive under compression and negative under expansion;
 - an update that moves nothing books exactly 0;
 - the core ledger closes over a call, an update and a call with the booked heat, and
-  misses by the booked heat without it.
+  misses by the booked heat without it;
+- after a giant-impact re-melt the update books the change from the end of the landing
+  step as impact heat, and the ledger closes over the impact.
 """
 
 from __future__ import annotations
@@ -201,6 +203,7 @@ def test_core_ledger_closes_with_the_booked_update_and_not_without_it():
     scale = sum(abs(r['step_dE_F_cmb_J']) for r in (first, second)) + abs(booked)
     assert first['core_C_eff'] == pytest.approx(_C_CORE * _TFAC * _M_CORE, rel=1e-15)
     assert first['step_dE_struct_core_J'] == 0.0
+    assert first['step_dE_impact_core_J'] == second['step_dE_impact_core_J'] == 0.0
     assert booked > 0.0  # compression
     assert _ledger([first, second]) == pytest.approx([0.0, 0.0], abs=1e-12 * scale)
     # The jump is in step_dE_core_J, so the row without its booking misses by it.
@@ -222,3 +225,50 @@ def test_first_call_measures_from_its_own_start():
     assert interior_o._core_heat_end == pytest.approx(
         acb.core_heat_content(solver, _state(2450.0)), rel=1e-15
     )
+
+
+@pytest.mark.physics_invariant
+def test_update_after_a_remelt_books_the_impact_and_the_ledger_closes():
+    """Two re-melts drop the solution before one update: the update books the change
+    from the end of the landing step to its start state in ``step_dE_impact_core_J``,
+    none in ``step_dE_struct_core_J``, and the ledger closes over the impact."""
+    solver = _solver(columns=[_state(2500.0)])
+    interior_o = SimpleNamespace(aragog_solver=solver)
+    first = _call(solver, interior_o, _state(2500.0), _state(2450.0), 100.0)
+    landing = acb.end_heat_content(solver)
+    for _ in range(2):  # the second re-melt finds no solution and keeps the first heat
+        acb.hold_heat_for_remelt(interior_o, solver)
+        solver._solution = None
+    _update(solver, _P_NEW, _state(2600.0))  # re-melted and compressed
+    acb.book_core_across_update(interior_o, solver, acb.heat_before_update(interior_o, solver))
+    second = _call(solver, interior_o, _state(2600.0), _state(2580.0), 200.0)
+
+    impact = second['step_dE_impact_core_J']
+    s_node = 2600.0 - 0.5 * _DR * _DSDR
+    expected = _C_CORE * _TFAC * _M_CORE * _t_node(_P_NEW, s_node) - landing
+    assert impact == pytest.approx(expected, rel=1e-12)
+    # The re-melt alone (at the old pressure) misses the compression part by over 5 %.
+    remelt_only = _C_CORE * _TFAC * _M_CORE * _t_node(_P_OLD, s_node) - landing
+    assert abs(impact / remelt_only - 1.0) > 0.05
+    assert impact > 0.0
+    assert second['step_dE_struct_core_J'] == 0.0
+    scale = sum(abs(r['step_dE_F_cmb_J']) for r in (first, second)) + abs(impact)
+    assert _ledger([first, second]) == pytest.approx([0.0, 0.0], abs=1e-12 * scale)
+    unbooked = _ledger([first, {**second, 'step_dE_impact_core_J': 0.0}])
+    assert unbooked[-1] == pytest.approx(impact, rel=1e-9)
+    assert interior_o._core_heat_pre_impact is None
+    assert interior_o._core_impact_heat == 0.0
+
+
+@pytest.mark.physics_invariant
+def test_update_without_a_remelt_measures_from_the_end_of_the_solution():
+    """With no re-melt held, the update measures from the end of the last solution, and
+    a re-melt before any solution holds nothing."""
+    end = _state(2400.0)
+    solver = _solver(columns=[_state(2450.0), end])
+    interior_o = SimpleNamespace()
+    assert acb.heat_before_update(interior_o, solver) == acb.core_heat_content(solver, end)
+    empty = _solver()
+    acb.hold_heat_for_remelt(interior_o, empty)
+    assert interior_o._core_heat_pre_impact is None
+    assert acb.heat_before_update(interior_o, empty) is None
