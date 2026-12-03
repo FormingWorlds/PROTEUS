@@ -35,6 +35,7 @@ configuration, some steps may differ. If you run into problems, check the
 
 Install the required system libraries for your platform. See the
 [Local machine guide](local_machine_guide.md) for detailed instructions.
+The 4 tabs are alternative routes: choose one, and follow the same tab in the later steps.
 
 === "macOS (Homebrew)"
 
@@ -137,9 +138,22 @@ shell. Open a new terminal afterwards, so that `conda` is on your `PATH`.
 !!! note "Install miniconda/miniforge in your personal directory"
     Installing miniconda/miniforge in your personal directory gives you full control over your environment and is recommended even on clusters (see the cluster guides: [Kapteyn](kapteyn_cluster_guide.md), [Habrok](habrok_cluster_guide.md), [Snellius](snellius_cluster_guide.md), [Cambridge IoA](ioa_cluster_guide.md)). 
 
-If you chose the conda-forge tab in step 1, make the environment with the build tools
-now and keep it active for the next steps. On the other tabs, skip this: the installer
-of step 4 sets up the environment (see the note "Conda environment" there).
+Only the conda-forge route makes its environment here, with the build tools, and keeps it
+active for the next steps. The other routes skip this: step 1 installed the build tools on
+the system, and the installer of step 4 sets up the environment (see the note "Conda
+environment" there).
+
+=== "macOS (Homebrew)"
+
+    Skip this: Homebrew installed the build tools in step 1.
+
+=== "Debian / Ubuntu"
+
+    Skip this: the system packages of step 1 hold the build tools.
+
+=== "Fedora / RHEL"
+
+    Skip this: the system packages of step 1 hold the build tools.
 
 === "conda-forge (no root rights)"
 
