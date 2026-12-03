@@ -217,7 +217,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `Phi_global` | `1` | mantle melt mass-fraction | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | accretion, interior_energetics, interior_struct, main loop, outgas, plot, utils |
 | `Phi_global_vol` | `1` | mantle melt volume-fraction | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
 | `RF_depth` | `1` | depth of rheological front | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | interior_energetics, plot |
-| `M_core` | `kg` | dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "spider"; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | interior_energetics, interior_struct |
+| `M_core` | `kg` | dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "spider"; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | interior_energetics, interior_struct, outgas |
 | `M_mantle` | `kg` | dry mass of mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, interior_struct, outgas |
 | `M_core_target` | `kg` | core mass target of the Zalmoxis structure; 0 with another structure module | `accretion/wrapper.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "zalmoxis" | accretion, interior_struct |
 | `M_core_solve` | `kg` | core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics |
@@ -888,6 +888,24 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `N_kg_condensed` | `kg` | mass in condensed phases at the surface | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | outgas, utils |
 | `S_kg_condensed` | `kg` | mass in condensed phases at the surface | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | outgas, utils |
 
+### Core split
+
+| Column | Unit | Description | Producer | Written when | Read by |
+|---|---|---|---|---|---|
+| `H_kg_core` | `kg` | mass in the core | not statically attributed | see below |   |
+| `H_kg_bulk` | `kg` | bulk mass the split divided | not statically attributed | see below |   |
+| `H_core_split_oor` | `1` | 1 if its partition law ran outside its data range | not statically attributed | see below |   |
+| `C_kg_core` | `kg` | mass in the core | not statically attributed | see below |   |
+| `C_kg_bulk` | `kg` | bulk mass the split divided | not statically attributed | see below |   |
+| `C_core_split_oor` | `1` | 1 if its partition law ran outside its data range | not statically attributed | see below |   |
+| `N_kg_core` | `kg` | mass in the core | not statically attributed | see below |   |
+| `N_kg_bulk` | `kg` | bulk mass the split divided | not statically attributed | see below |   |
+| `N_core_split_oor` | `1` | 1 if its partition law ran outside its data range | not statically attributed | see below |   |
+| `S_kg_core` | `kg` | mass in the core | not statically attributed | see below |   |
+| `S_kg_bulk` | `kg` | bulk mass the split divided | not statically attributed | see below |   |
+| `S_core_split_oor` | `1` | 1 if its partition law ran outside its data range | not statically attributed | see below |   |
+| `core_split_done` | `1` | 1 once the core split has run | `outgas/core_split.py` | always | outgas |
+
 ### Outgassing call of the step
 
 | Column | Unit | Description | Producer | Written when | Read by |
@@ -1268,6 +1286,21 @@ Each iteration carries the previous row forward and overwrites only the columns 
 |---|---|---|---|---|---|
 | `runtime` | `s` | Simulation wall-clock runtime | `proteus.py` | always | utils |
 
+### Columns without a statically attributed producer
+
+- `H_kg_core` (kg)
+- `H_kg_bulk` (kg)
+- `H_core_split_oor` (1)
+- `C_kg_core` (kg)
+- `C_kg_bulk` (kg)
+- `C_core_split_oor` (1)
+- `N_kg_core` (kg)
+- `N_kg_bulk` (kg)
+- `N_core_split_oor` (1)
+- `S_kg_core` (kg)
+- `S_kg_bulk` (kg)
+- `S_core_split_oor` (1)
+
 ### Reads with computed keys
 
 A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the accessed column names in advance, these read sites are not attributed to specific columns in the table above.
@@ -1279,10 +1312,25 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/outgas/atmodeller.py::_populate_volatile_element_reservoirs`: `dynamic key f'{sp}_kg_{r}'` (touches <species>_kg_<reservoir>)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key key` (touches <element>_kg_total)
+- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_total`
+- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_core`
+- `src/proteus/outgas/core_split.py::check_core_ledger`: `template <el>_kg_core`
+- `src/proteus/outgas/core_split.py::check_core_ledger`: `template <el>_kg_condensed`
+- `src/proteus/outgas/core_split.py::check_core_ledger` (2 sites): `template <el>_kg_total`
+- `src/proteus/outgas/core_split.py::check_core_ledger` (2 sites): `template <el>_kg_bulk`
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
+
+### Writes with computed keys
+
+A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
+
+- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_bulk`
+- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_core`
+- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_total`
+- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_core_split_oor`
 <!-- END GENERATED: helpfile-matrix -->
 
 ## Synthetic observation CSV columns

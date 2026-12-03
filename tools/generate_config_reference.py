@@ -205,11 +205,15 @@ def build_targets(schema: dict) -> list:
 def check_all_options(schema: dict) -> list[str]:
     """Two-way key comparison between the schema and input/all_options.toml."""
 
+    schema_keys = {f['path'] for f in schema['fields']}
+
     def flatten(data: dict, prefix: str = '') -> set[str]:
         out: set[str] = set()
         for key, value in data.items():
             path = f'{prefix}.{key}' if prefix else key
-            if isinstance(value, dict):
+            if (
+                isinstance(value, dict) and path not in schema_keys
+            ):  # a table-valued field is one key
                 out |= flatten(value, path)
             else:
                 out.add(path)
@@ -217,7 +221,6 @@ def check_all_options(schema: dict) -> list[str]:
 
     with open(ALL_OPTIONS, 'rb') as fh:
         file_keys = flatten(tomllib.load(fh))
-    schema_keys = {f['path'] for f in schema['fields']}
     excused = set(ALL_OPTIONS_EXCEPTIONS)
 
     problems = []

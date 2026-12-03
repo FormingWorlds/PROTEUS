@@ -4230,6 +4230,118 @@
       "group_qualifier": null
     },
     {
+      "path": "planet.core_split.enabled",
+      "toml_section": "planet.core_split",
+      "class": "CoreSplit",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Split the bulk inventory at the start of the run.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.core_split.elements",
+      "toml_section": "planet.core_split",
+      "class": "CoreSplit",
+      "type": "list",
+      "accepts_none": false,
+      "default": "['H', 'C', 'N', 'S']",
+      "choices": null,
+      "bounds": null,
+      "description": "Elements split between core and mantle, a subset of H, C, N and S.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.core_split.P_eq",
+      "toml_section": "planet.core_split",
+      "class": "CoreSplit",
+      "type": "float",
+      "accepts_none": false,
+      "default": "60.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Pressure of the metal-silicate equilibrium [GPa].",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.core_split.T_eq",
+      "toml_section": "planet.core_split",
+      "class": "CoreSplit",
+      "type": "float",
+      "accepts_none": false,
+      "default": "4000.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Temperature of the metal-silicate equilibrium [K].",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.core_split.dIW",
+      "toml_section": "planet.core_split",
+      "class": "CoreSplit",
+      "type": "float",
+      "accepts_none": false,
+      "default": "-1.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Oxygen fugacity of the metal-silicate equilibrium relative to the iron-wustite buffer [log10 units].",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.core_split.laws",
+      "toml_section": "planet.core_split",
+      "class": "CoreSplit",
+      "type": "dict",
+      "accepts_none": false,
+      "default": "{}",
+      "choices": null,
+      "bounds": null,
+      "description": "Partition law of an element by its registered CALLIOPE name; an element not listed takes the CALLIOPE default law.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.core_split.law_file",
+      "toml_section": "planet.core_split",
+      "class": "CoreSplit",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Partition table (CALLIOPE TOML) whose laws replace the default law of each split element it holds; ``laws`` takes precedence; \"none\" for the packaged laws only.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "planet.fO2_source",
       "toml_section": "planet",
       "class": "Planet",
@@ -14002,6 +14114,19 @@
       "doc": "The high-eccentricity law circularises at fixed orbital angular momentum, which can only shrink the orbit, so its final semi-major axis must not exceed the initial one, orbit.semimajoraxis."
     },
     {
+      "validator": "planet_core_split_compat",
+      "module": "_config.py",
+      "attached_to": [
+        "planet"
+      ],
+      "touches": [
+        "accretion.module",
+        "interior_struct.module",
+        "interior_struct.zalmoxis.core_eos"
+      ],
+      "doc": "Refuse the core split with a setup that cannot hold its result."
+    },
+    {
       "validator": "planet_fO2_source_compat",
       "module": "_config.py",
       "attached_to": [
@@ -14135,6 +14260,17 @@
         "orbit.module"
       ],
       "doc": "Interior tidal heating requires an tides module to be enabled."
+    },
+    {
+      "validator": "_laws",
+      "module": "_core_split.py",
+      "attached_to": [
+        "planet.core_split.laws"
+      ],
+      "touches": [
+        "elements"
+      ],
+      "doc": "Refuse a law for an element the split does not hold, or a law name that is not text."
     },
     {
       "validator": "valid_escapedummy",
