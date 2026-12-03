@@ -2225,8 +2225,7 @@ def test_limits_and_query_details():
     assert render.BODY_LIMIT == 65536
     assert 'after: $cursor' in collect.POSTS_QUERY
     text, _ = _jobs()
-    triggers = text.split('\non:\n', 1)[1].split('\n\n', 1)[0]
-    assert 'workflow_dispatch:' in triggers and 'schedule' not in triggers
+    assert 'workflow_dispatch:' in text and 'schedule:' not in text and 'cron:' not in text
     assert 'cancel-in-progress: false' in text
 
 
