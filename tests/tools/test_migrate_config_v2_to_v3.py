@@ -175,6 +175,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_chem.vulcan.conv_step',
         'atmos_chem.vulcan.dt_min',
         'atmos_chem.vulcan.dttry',
+        'atmos_chem.vulcan.escape_bc',  # default false keeps the zero-flux top boundary
         'atmos_chem.vulcan.flux_atol',
         'atmos_chem.vulcan.mtol',
         'atmos_chem.vulcan.mtol_conv',
@@ -189,6 +190,33 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_chem.vulcan.yconv_min',
         # Inert while escape.hill_clamp is pinned off for migrated configs.
         'escape.hill_clamp_frac',
+        # ZEPHYRUS dispatcher settings: inert under the energy-limited scheme
+        # that the escape.zephyrus.scheme override pins.
+        'escape.zephyrus.P_photo',
+        'escape.zephyrus.T_exo',
+        'escape.zephyrus.T_anchor_decades',
+        'escape.zephyrus.T_exo_mode',
+        'escape.zephyrus.base_method',
+        'escape.zephyrus.base_out_of_range',
+        'escape.zephyrus.cool_atomic',
+        'escape.zephyrus.cool_co2_band',
+        'escape.zephyrus.cool_o_finestructure',
+        'escape.zephyrus.cool_recombination',
+        'escape.zephyrus.efficiency_mode',
+        'escape.zephyrus.fractionate',
+        'escape.zephyrus.gate',
+        'escape.zephyrus.hydrostatic_levels_max',
+        'escape.zephyrus.hydrostatic_levels_min',
+        'escape.zephyrus.hydrostatic_rtol',
+        'escape.zephyrus.kappa_photo',
+        'escape.zephyrus.kn_crit',
+        'escape.zephyrus.kn_hysteresis',
+        'escape.zephyrus.kzz',
+        'escape.zephyrus.lambda_crit',
+        'escape.zephyrus.nozzle_temperature',
+        'escape.zephyrus.photon_limit',
+        'escape.zephyrus.recombination_limit',
+        'escape.zephyrus.residual_mode',
         # The per-step escape cap and its step floor apply at their measured
         # defaults, so a migrated config needs no explicit value for either.
         'escape.step_dt_floor_frac',
@@ -249,21 +277,26 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.boundary.activation_energy',
         'interior_energetics.boundary.atm_heat_capacity',
         'interior_energetics.boundary.atm_heat_capacity_const',
-        'interior_energetics.boundary.creep_parameter',
-        'interior_energetics.boundary.critical_rayleigh_number',
-        'interior_energetics.boundary.dynamic_viscosity',
-        'interior_energetics.boundary.logging',
-        'interior_energetics.boundary.nusselt_exponent',
-        'interior_energetics.boundary.silicate_density',
         'interior_energetics.boundary.core_bulk',
         'interior_energetics.boundary.core_density',
         'interior_energetics.boundary.core_shear',
+        'interior_energetics.boundary.creep_parameter',
+        'interior_energetics.boundary.critical_rayleigh_number',
+        'interior_energetics.boundary.dynamic_viscosity',
+        'interior_energetics.boundary.include_core_heat_capacity',
+        'interior_energetics.boundary.logging',
+        'interior_energetics.boundary.melt_model',
+        'interior_energetics.boundary.nusselt_exponent',
+        'interior_energetics.boundary.sensible_heat',
+        'interior_energetics.boundary.silicate_density',
         'interior_energetics.boundary.silicate_heat_capacity',
         'interior_energetics.boundary.thermal_conductivity',
         'interior_energetics.boundary.thermal_diffusivity',
         'interior_energetics.boundary.thermal_expansivity',
+        'interior_energetics.boundary.tidal_viscosity',
         'interior_energetics.boundary.viscosity_activation_temp',
         'interior_energetics.boundary.viscosity_model',
+        'interior_energetics.boundary.viscosity_phi',
         'interior_energetics.boundary.viscosity_prefactor',
         'interior_energetics.const_Cp',
         'interior_energetics.const_S_ref',
@@ -474,6 +507,27 @@ _REVIEWED_NEUTRAL = frozenset(
         'params.stop.solid.freeze_volatiles',
         'planet.delta_T_super',
         'planet.fO2_source',
+        # Default 0.1 is the value previously hard-coded in the redox
+        # tracker, so a migrated 2.0 config keeps its existing behaviour.
+        'planet.interior_chem.ferric_fraction_initial',
+        # Read only under from_mantle_redox, which no 2.0 config can select,
+        # and its default True is the tracker's previous unconditional step.
+        'planet.interior_chem.metal_saturation',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.partition_coefficients',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.redox_dV_eos',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.fO2_pressure_term',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.metal_saturation_cell',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.metal_saturation_relaxation',
+        # Read only under from_mantle_redox, which no 2.0 config can select.
+        'planet.interior_chem.feo_volume',
+        # Acts only when a_fe_max_mantle > 0, i.e. under from_mantle_redox,
+        # which no 2.0 config can select; a migrated config is unaffected.
+        'params.dt.afe_max_rel_change',
         'planet.f_accretion',
         'planet.f_differentiation',
         'planet.tcenter_init',
@@ -621,11 +675,29 @@ def test_hill_clamp_override_reproduces_unclipped_2_0_escape():
     config keeps its 2.0 escape rates rather than silently gaining the bound.
     """
     assert mig.OVERRIDES['escape.hill_clamp'] is False
-    # The live 3.0 default is the opposite; that difference is what the pin
-    # exists to bridge, so it is asserted here too.
-    from proteus.config._escape import Escape
+    # The live 3.0 default under the pinned energy-limited scheme is the
+    # opposite; that difference is what the pin exists to bridge.
+    from proteus.config._escape import Escape, Zephyrus
 
-    assert Escape(module='zephyrus').hill_clamp is True
+    assert (
+        Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')).effective_hill_clamp is True
+    )
+
+
+def test_scheme_override_reproduces_energy_limited_2_0_escape():
+    """2.0 computed energy-limited escape only; the 3.0 default is the dispatcher.
+
+    The override pins the energy-limited scheme, under which the reservoir and
+    the tidal factor resolve to the 2.0 defaults, so a migrated config keeps
+    its 2.0 escape rates.
+    """
+    from proteus.config._escape import Escape, Zephyrus
+
+    assert mig.OVERRIDES['escape.zephyrus.scheme'] == 'el'
+    assert Escape(module='zephyrus').uses_dispatcher is True
+    pinned = Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el'))
+    assert pinned.uses_dispatcher is False
+    assert (pinned.effective_reservoir, pinned.zephyrus.effective_tidal) == ('outgas', False)
 
 
 def test_bol_scale_window_override_reproduces_unwindowed_2_0_scaling():
@@ -751,7 +823,7 @@ def _minimal_spider_v2():
 def test_spider_interior_split_and_renames():
     """The interior splits cleanly and the SPIDER renames map correctly."""
     flat, _ = _translate(_minimal_spider_v2())
-    assert flat['config_version'] == '3.0'
+    assert flat['config_version'] == '3.1'
     assert flat['interior_struct.module'] == 'spider'
     assert flat['interior_struct.core_frac_mode'] == 'radius'
     assert flat['interior_struct.core_frac'] == pytest.approx(0.55)
@@ -1054,7 +1126,7 @@ def test_grid_axis_renames():
         'delivery.elements.SH_ratio': {'method': 'direct', 'values': [1, 2]},
     }
     out, report = mig.translate_grid(grid)
-    assert out['config_version'] == '3.0'
+    assert out['config_version'] == '3.1'
     assert 'planet.elements.H_budget' in out
     assert 'planet.elements.S_budget' in out
     assert 'outgas.fO2_shift_IW' in out  # unchanged axis

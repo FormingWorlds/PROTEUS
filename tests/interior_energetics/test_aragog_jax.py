@@ -188,8 +188,8 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
     Contract from ``aragog_jax.py:224-230``: when diffrax reports failure
     (typically a max_steps exhaustion in the kvaerno3 path or an
     optx.Newton blow-up in the implicit_euler path), the dispatcher must
-    raise RuntimeError so the upstream wrapper's retry ladder can engage
-    instead of silently producing nonsense output.
+    raise RuntimeError so the wrapper skips the step instead of silently
+    producing nonsense output.
 
     Verifies:
     - ``solve_entropy`` mocked to return ``success=False`` triggers
@@ -216,7 +216,9 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
     # Sentinel: confirm interior_o._last_entropy is not set before the call.
     interior_o._last_entropy = None
     with patch('aragog.jax.solver.solve_entropy', return_value=failed_result):
-        with pytest.raises(RuntimeError, match=r'JAX Aragog solver failed.*t_final.*steps'):
+        with pytest.raises(
+            RuntimeError, match=r'JAX Aragog solver failed.*t_final.*steps.*skips this step\.$'
+        ):
             runner.run_solver(
                 {'F_atm': 1e5, 'Time': 1.0e3},
                 interior_o,
@@ -555,3 +557,51 @@ def test_run_solver_ends_a_step_short_of_an_impact_on_the_impact(tmp_path):
     assert short < t_impact
     assert sim_time == t_impact
     assert written == [t_impact]
+
+
+def _jax_writer_runner(n=4):
+    """AragogJAXRunner with the EOS, mesh and solver state that ``_write_ncdf`` reads."""
+    runner = AragogJAXRunner.__new__(AragogJAXRunner)
+    runner._eos_jax = SimpleNamespace(
+        temperature=lambda P, S: np.linspace(4000.0, 3000.0, n),
+        melt_fraction=lambda P, S: np.linspace(1.0, 0.5, n),
+        density=lambda P, S: np.linspace(5000.0, 3000.0, n),
+    )
+    runner._mesh_jax = SimpleNamespace(
+        P_stag=np.linspace(1.0e11, 1.0e5, n),
+        radii_stag=np.linspace(3.6e6, 6.3e6, n),
+        radii_basic=np.linspace(3.5e6, 6.371e6, n + 1),
+        volume=np.full(n, 1.0e19),
+    )
+    runner._params_jax = None
+    runner._last_heating = np.zeros(n)
+    return runner, SimpleNamespace(S_final=np.linspace(3100.0, 3000.0, n))
+
+
+def test_jax_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
+    """A JAX interior snapshot write that fails after several variables (the viscosity step)
+    leaves no file under ``data/<time>_int.nc``; a complete write leaves the readable file and
+    its mass column (density times cell volume)."""
+    from netCDF4 import Dataset
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    runner, result = _jax_writer_runner()
+    with patch('aragog.jax.phase.evaluate_phase', side_effect=RuntimeError('phase failed')):
+        with pytest.raises(RuntimeError, match='phase failed'):
+            runner._write_ncdf(str(tmp_path), 500.0, result)
+    assert list(data.iterdir()) == []
+
+    props = SimpleNamespace(viscosity=np.full(4, 1.0e2))
+    fluxes = SimpleNamespace(heat_flux=np.full(5, 1.0e3), heating=np.zeros(4))
+    with (
+        patch('aragog.jax.phase.evaluate_phase', return_value=props),
+        patch('aragog.jax.phase.compute_fluxes', return_value=fluxes),
+    ):
+        runner._write_ncdf(str(tmp_path), 500.0, result)
+    assert [p.name for p in data.iterdir()] == ['500p000_int.nc']
+    with Dataset(str(data / '500p000_int.nc')) as ds:
+        np.testing.assert_allclose(
+            ds['mass_s'][:], np.linspace(5000.0, 3000.0, 4) * 1.0e19, rtol=1e-15
+        )
+        assert float(ds['phi_global'][0]) == pytest.approx(0.75, rel=1e-15)

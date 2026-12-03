@@ -828,6 +828,7 @@
       ],
       "consumers": [
         "interior_energetics",
+        "interior_struct",
         "utils"
       ],
       "consumers_possible": []
@@ -918,6 +919,126 @@
       ],
       "consumers": [
         "interior_struct"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "struct_core_T_used",
+      "unit": "1",
+      "description": "1 when the last Zalmoxis solve set its core temperature from the core temperature table, else 0",
+      "group": "Planet structure",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_struct/zalmoxis.py",
+          "condition": "interior_struct.module = \"zalmoxis\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics",
+        "interior_struct"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "struct_core_T_excess",
+      "unit": "1",
+      "description": "largest distance of a core node of that solve beyond the core temperature table, as a fraction of its pressure range",
+      "group": "Planet structure",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_struct/zalmoxis.py",
+          "condition": "interior_struct.module = \"zalmoxis\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "struct_ref_time",
+      "unit": "yr",
+      "description": "time of the last structure update, the reference of the structure triggers; before the first, the time of the initial condition",
+      "group": "Planet structure",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "struct_ref_T_magma",
+      "unit": "K",
+      "description": "T_magma at the last structure update, the reference of the dT/T trigger; before the first, T_magma after the initial condition",
+      "group": "Planet structure",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "struct_ref_Phi",
+      "unit": "1",
+      "description": "Phi_global at the last structure update, the reference of the dPhi trigger; before the first, Phi_global after the initial condition",
+      "group": "Planet structure",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "struct_ref_w_H2O_liquid",
+      "unit": "1",
+      "description": "dissolved H2O mass fraction of the mantle at the last structure update, the reference of the composition trigger",
+      "group": "Planet structure",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "struct_ref_w_H2_liquid",
+      "unit": "1",
+      "description": "dissolved H2 mass fraction of the mantle at the last structure update, the reference of the composition trigger",
+      "group": "Planet structure",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
       ],
       "consumers_possible": []
     },
@@ -1018,6 +1139,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "interior_chem",
         "interior_energetics",
         "interior_struct",
         "main loop",
@@ -1171,7 +1293,22 @@
     {
       "name": "lid_F_open",
       "unit": "W m-2",
-      "description": "flux of the open part 1 - w of the surface",
+      "description": "start flux of the open part 1 - w, per open area",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_F_resid",
+      "unit": "W m-2",
+      "description": "residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning",
       "group": "Temperatures",
       "origin": "literal",
       "producers": [
@@ -1181,7 +1318,7 @@
         }
       ],
       "consumers": [
-        "interior_energetics"
+        "atmos_clim"
       ],
       "consumers_possible": []
     },
@@ -1195,6 +1332,57 @@
         {
           "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_weight_max",
+      "unit": "1",
+      "description": "largest weight of the Aragog sub-grid lid over the accepted states of the step",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "giant impact, interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "lid_slope_guard",
+      "unit": "1",
+      "description": "slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "T_magma_clipped",
+      "unit": "1",
+      "description": "1 where the step clipped a rise of T_magma, else 0",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "always"
         }
       ],
       "consumers": [],
@@ -1273,6 +1461,7 @@
         }
       ],
       "consumers": [
+        "escape",
         "interior_energetics",
         "interior_struct",
         "star"
@@ -1441,6 +1630,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "interior_energetics",
         "plot",
         "utils"
@@ -1562,6 +1752,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "plot",
         "star"
       ],
@@ -1936,7 +2127,7 @@
     {
       "name": "M_core",
       "unit": "kg",
-      "description": "dry mass of core; with Zalmoxis the mass inside R_core, with the mantle silicate between M_core_solve and R_core",
+      "description": "dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core",
       "group": "Planet interior properties",
       "origin": "literal",
       "producers": [
@@ -2031,7 +2222,7 @@
     {
       "name": "M_core_solve",
       "unit": "kg",
-      "description": "core mass of the last accepted Zalmoxis solve; 0 with another structure module",
+      "description": "core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module",
       "group": "Planet interior properties",
       "origin": "literal",
       "producers": [
@@ -2042,6 +2233,24 @@
       ],
       "consumers": [
         "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "M_dissolved_target",
+      "unit": "kg",
+      "description": "dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module)",
+      "group": "Planet interior properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_struct/zalmoxis.py",
+          "condition": "interior_struct.module = \"zalmoxis\""
+        }
+      ],
+      "consumers": [
+        "interior_energetics",
+        "interior_struct"
       ],
       "consumers_possible": []
     },
@@ -2824,6 +3033,10 @@
           "condition": "interior_energetics.module = \"aragog\""
         },
         {
+          "file": "src/proteus/interior_energetics/boundary.py",
+          "condition": "interior_energetics.module = \"boundary\""
+        },
+        {
           "file": "src/proteus/interior_energetics/spider.py",
           "condition": "interior_energetics.module = \"spider\""
         }
@@ -2883,6 +3096,7 @@
         }
       ],
       "consumers": [
+        "escape",
         "main loop",
         "star"
       ],
@@ -2903,6 +3117,75 @@
       "consumers": [
         "observe",
         "star"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "star_inst_time",
+      "unit": "yr",
+      "description": "time of the last update of the stellar radius, temperature and fluxes",
+      "group": "Host star properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "star_spec_time",
+      "unit": "yr",
+      "description": "time of the last update of the stellar spectrum",
+      "group": "Host star properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim",
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "star_spec_age",
+      "unit": "yr",
+      "description": "star age of that spectrum",
+      "group": "Host star properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "star_spec_dist",
+      "unit": "m",
+      "description": "flux-weighted star-planet distance that spectrum is scaled to; 0 before the first",
+      "group": "Host star properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -3145,6 +3428,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -3187,6 +3474,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -3264,6 +3555,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -3306,6 +3601,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -3341,6 +3640,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -3354,6 +3657,7 @@
         }
       ],
       "consumers": [
+        "outgas",
         "utils"
       ],
       "consumers_possible": []
@@ -3458,6 +3762,135 @@
         {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "a_fe_max_mantle",
+      "unit": "1",
+      "description": "Fe-metal activity of the tested cell (base or largest)",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "a_fe_max_cell_mantle",
+      "unit": "1",
+      "description": "index of the tested cell (-1: none tested)",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "fO2_shift_IW_mantle",
+      "unit": "log10 bar",
+      "description": "tracked-melt-redox surface Delta-IW",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_chem",
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "fe_metal_kg_mantle",
+      "unit": "kg",
+      "description": "cumulative Fe metal formed in the mantle",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "ferric_frac_mantle",
+      "unit": "1",
+      "description": "global melt Fe3+/FeT from the tracker",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_chem"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "n_fe_metal_mantle",
+      "unit": "mol",
+      "description": "cumulative Fe metal formed in the mantle",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_chem"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "n_fe_metal_step_mantle",
+      "unit": "mol",
+      "description": "Fe metal formed on this step",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "tau_metal_mantle",
+      "unit": "yr",
+      "description": "convective delivery time to the metal cell (-1: not evaluated)",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_chem/redox.py",
+          "condition": "always"
         }
       ],
       "consumers": [],
@@ -3880,6 +4313,10 @@
         {
           "file": "src/proteus/outgas/atmodeller.py",
           "condition": "outgas.module = \"atmodeller\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/wrapper.py",
@@ -4393,6 +4830,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -4537,6 +4978,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -4691,6 +5136,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -4706,6 +5155,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -4728,6 +5178,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -4797,6 +5251,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -4943,6 +5401,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -5094,6 +5556,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -5109,6 +5575,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -5131,6 +5598,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -5200,6 +5671,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -5346,6 +5821,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -5497,6 +5976,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -5512,6 +5995,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -5534,6 +6018,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -5607,6 +6095,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -5771,6 +6263,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -5933,6 +6429,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -5948,6 +6448,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -5974,6 +6475,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -6043,6 +6548,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -6189,6 +6698,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -6340,6 +6853,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -6355,6 +6872,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -6377,6 +6895,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -6446,6 +6968,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -6592,6 +7118,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -6743,6 +7273,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -6758,6 +7292,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -6780,6 +7315,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -6849,6 +7388,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -6995,6 +7538,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -7146,6 +7693,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -7161,6 +7712,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -7183,6 +7735,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -7252,6 +7808,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -7398,6 +7958,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -7549,6 +8113,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -7564,6 +8132,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -7586,6 +8155,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -7655,6 +8228,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -7801,6 +8378,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -7952,6 +8533,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -7967,6 +8552,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -7989,6 +8575,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -8058,6 +8648,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -8204,6 +8798,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -8355,6 +8953,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -8370,6 +8972,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -8392,6 +8995,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -8461,6 +9068,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -8607,6 +9218,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -8758,6 +9373,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -8773,6 +9392,7 @@
       "consumers": [
         "atmos_chem",
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -8795,6 +9415,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -8864,6 +9488,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -9016,6 +9644,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -9030,6 +9662,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -9180,6 +9813,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -9194,6 +9831,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -9216,6 +9854,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -9285,6 +9927,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -9437,6 +10083,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -9451,6 +10101,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -9601,6 +10252,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -9615,6 +10270,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -9637,6 +10293,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -9706,6 +10366,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -9858,6 +10522,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -9872,6 +10540,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -10022,6 +10691,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -10036,6 +10709,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -10058,6 +10732,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -10127,6 +10805,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -10279,6 +10961,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -10293,6 +10979,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -10443,6 +11130,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -10457,6 +11148,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -10479,6 +11171,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -10548,6 +11244,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -10700,6 +11400,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -10714,6 +11418,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -10864,6 +11569,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -10878,6 +11587,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -10900,6 +11610,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -10969,6 +11683,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -11095,6 +11813,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -11225,6 +11947,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -11239,6 +11965,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -11261,6 +11988,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -11330,6 +12061,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -11456,6 +12191,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -11586,6 +12325,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -11600,6 +12343,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -11622,6 +12366,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -11691,6 +12439,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -11823,6 +12575,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -11833,6 +12589,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -11970,6 +12727,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -11984,6 +12745,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -12006,6 +12768,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -12075,6 +12841,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -12207,6 +12977,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -12217,6 +12991,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -12354,6 +13129,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -12368,6 +13147,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -12390,6 +13170,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -12459,6 +13243,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -12591,6 +13379,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -12601,6 +13393,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -12738,6 +13531,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -12752,6 +13549,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -12774,6 +13572,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -12843,6 +13645,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -12975,6 +13781,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -12985,6 +13795,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -13122,6 +13933,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -13136,6 +13951,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -13158,6 +13974,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -13227,6 +14047,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -13353,6 +14177,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -13483,6 +14311,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -13497,6 +14329,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -13519,6 +14352,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -13588,6 +14425,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -13714,6 +14555,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -13844,6 +14689,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -13858,6 +14707,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -13880,6 +14730,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -13949,6 +14803,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -14081,6 +14939,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -14091,6 +14953,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -14228,6 +15091,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -14242,6 +15109,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -14264,6 +15132,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -14333,6 +15205,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -14459,6 +15335,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -14589,6 +15469,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -14603,6 +15487,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -14625,6 +15510,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -14694,6 +15583,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -14826,6 +15719,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -14836,6 +15733,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -14973,6 +15871,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -14987,6 +15889,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -15009,6 +15912,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15078,6 +15985,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15204,6 +16115,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15334,6 +16249,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -15348,6 +16267,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -15370,6 +16290,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15439,6 +16363,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15565,6 +16493,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15695,6 +16627,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -15709,6 +16645,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -15731,6 +16668,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15800,6 +16741,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -15926,6 +16871,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16056,6 +17005,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -16070,6 +17023,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -16092,6 +17046,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16161,6 +17119,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16293,6 +17255,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -16303,6 +17269,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -16440,6 +17407,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -16454,6 +17425,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -16476,6 +17448,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16545,6 +17521,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16671,6 +17651,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16801,6 +17785,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -16815,6 +17803,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -16837,6 +17826,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -16906,6 +17899,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17032,6 +18029,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17162,6 +18163,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -17176,6 +18181,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -17198,6 +18204,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17267,6 +18277,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17393,6 +18407,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17523,6 +18541,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -17537,6 +18559,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -17559,6 +18582,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17628,6 +18655,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17754,6 +18785,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17884,6 +18919,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -17898,6 +18937,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -17920,6 +18960,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -17989,6 +19033,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -18121,6 +19169,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -18131,6 +19183,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -18268,6 +19321,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -18282,6 +19339,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -18304,6 +19362,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -18373,6 +19435,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -18499,6 +19565,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -18629,6 +19699,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -18643,6 +19717,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -18665,6 +19740,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -18734,6 +19813,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -18866,6 +19949,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -18876,6 +19963,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -19013,6 +20101,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -19027,6 +20119,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -19049,6 +20142,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19118,6 +20215,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19244,6 +20345,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19374,6 +20479,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -19388,6 +20497,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -19410,6 +20520,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19479,6 +20593,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19605,6 +20723,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19735,6 +20857,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -19749,6 +20875,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -19771,6 +20898,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19840,6 +20971,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -19966,6 +21101,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20096,6 +21235,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -20110,6 +21253,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -20132,6 +21276,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20201,6 +21349,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20327,6 +21479,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20457,6 +21613,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -20471,6 +21631,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -20493,6 +21654,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20562,6 +21727,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20688,6 +21857,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20818,6 +21991,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -20832,6 +22009,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "escape",
         "outgas"
       ],
       "consumers_possible": []
@@ -20854,6 +22032,10 @@
         {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/lavatmos.py",
@@ -20933,6 +22115,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -20947,6 +22133,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -21093,6 +22280,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -21107,6 +22298,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -21253,6 +22445,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -21267,6 +22463,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -21409,6 +22606,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -21423,6 +22624,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -21565,6 +22767,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/lavatmos.py",
           "condition": "outgas.vapourise = true"
         },
@@ -21579,6 +22785,7 @@
       ],
       "consumers": [
         "accretion",
+        "escape",
         "interior_struct",
         "outgas",
         "plot",
@@ -21753,6 +22960,10 @@
           "condition": "outgas.module = \"atmodeller\""
         },
         {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -21808,10 +23019,35 @@
       "consumers_possible": []
     },
     {
+      "name": "outgas_called",
+      "unit": "1",
+      "description": "1 if an outgassing solve ran in the step, else 0",
+      "group": "Outgassing call of the step",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/atmodeller.py",
+          "condition": "outgas.module = \"atmodeller\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "seal_active",
       "unit": "1",
       "description": "whether the lid seal holds the melt inventory",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21828,7 +23064,7 @@
       "name": "seal_path",
       "unit": "1",
       "description": "crust a closed seal reads: 0 open, 1 mesh crust, 2 sub-grid lid",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21845,7 +23081,7 @@
       "name": "seal_t_close",
       "unit": "yr",
       "description": "time the seal last closed",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21863,7 +23099,7 @@
       "name": "seal_Tmagma_close",
       "unit": "K",
       "description": "T_magma of the closing chemistry solve",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21880,7 +23116,7 @@
       "name": "seal_phi_close",
       "unit": "1",
       "description": "global melt fraction of the closing step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21897,7 +23133,7 @@
       "name": "seal_xtal_kg",
       "unit": "kg",
       "description": "crystals formed since closure, under front trapping",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21914,7 +23150,7 @@
       "name": "seal_tl_kg",
       "unit": "kg",
       "description": "melt trapped in those crystals",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21931,7 +23167,7 @@
       "name": "seal_delta",
       "unit": "m",
       "description": "crust thickness the seal reads",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21946,7 +23182,7 @@
       "name": "seal_phi_top",
       "unit": "1",
       "description": "melt fraction of the top mesh cell",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21961,7 +23197,7 @@
       "name": "seal_crust_rate",
       "unit": "kg yr-1",
       "description": "melt mass reaching the crust over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21976,7 +23212,7 @@
       "name": "seal_volc_capped",
       "unit": "1",
       "description": "whether crust_rate dt was cut to the melt mass",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -21991,7 +23227,7 @@
       "name": "seal_open_kg",
       "unit": "kg",
       "description": "sealed mass returned to the melt on an opening step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22008,7 +23244,7 @@
       "name": "seal_leak_kg_cum",
       "unit": "kg",
       "description": "mass leaked to the atmosphere since the run began",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "literal",
       "producers": [
         {
@@ -22025,7 +23261,7 @@
       "name": "H2O_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22042,7 +23278,7 @@
       "name": "H2O_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22059,7 +23295,7 @@
       "name": "CO2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22076,7 +23312,7 @@
       "name": "CO2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22093,7 +23329,7 @@
       "name": "O2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22110,7 +23346,7 @@
       "name": "O2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22127,7 +23363,7 @@
       "name": "H2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22144,7 +23380,7 @@
       "name": "H2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22161,7 +23397,7 @@
       "name": "CH4_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22178,7 +23414,7 @@
       "name": "CH4_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22195,7 +23431,7 @@
       "name": "CO_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22212,7 +23448,7 @@
       "name": "CO_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22229,7 +23465,7 @@
       "name": "N2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22246,7 +23482,7 @@
       "name": "N2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22263,7 +23499,7 @@
       "name": "NH3_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22280,7 +23516,7 @@
       "name": "NH3_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22297,7 +23533,7 @@
       "name": "S2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22314,7 +23550,7 @@
       "name": "S2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22331,7 +23567,7 @@
       "name": "SO2_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22348,7 +23584,7 @@
       "name": "SO2_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22365,7 +23601,7 @@
       "name": "H2S_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_sealed",
       "producers": [
         {
@@ -22382,7 +23618,7 @@
       "name": "H2S_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_mol_sealed",
       "producers": [
         {
@@ -22399,7 +23635,7 @@
       "name": "He_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22417,7 +23653,7 @@
       "name": "He_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -22434,7 +23670,7 @@
       "name": "Ne_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22452,7 +23688,7 @@
       "name": "Ne_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -22469,7 +23705,7 @@
       "name": "Ar_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22487,7 +23723,7 @@
       "name": "Ar_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -22504,7 +23740,7 @@
       "name": "Kr_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22522,7 +23758,7 @@
       "name": "Kr_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -22539,7 +23775,7 @@
       "name": "Xe_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22557,7 +23793,7 @@
       "name": "Xe_mol_sealed",
       "unit": "mol",
       "description": "number held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_mol_sealed",
       "producers": [
         {
@@ -22574,7 +23810,7 @@
       "name": "H2O_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22589,7 +23825,7 @@
       "name": "CO2_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22604,7 +23840,7 @@
       "name": "CO_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22619,7 +23855,7 @@
       "name": "CH4_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22634,7 +23870,7 @@
       "name": "N2_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22649,7 +23885,7 @@
       "name": "S2_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22664,7 +23900,7 @@
       "name": "He_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22679,7 +23915,7 @@
       "name": "Ne_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22694,7 +23930,7 @@
       "name": "Ar_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22709,7 +23945,7 @@
       "name": "Kr_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22724,7 +23960,7 @@
       "name": "Xe_kg_eq",
       "unit": "kg",
       "description": "dissolved equilibrium of the sealed reservoir",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<gas>_kg_eq",
       "producers": [
         {
@@ -22739,7 +23975,7 @@
       "name": "H_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22757,7 +23993,7 @@
       "name": "H_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -22772,7 +24008,7 @@
       "name": "H_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -22787,7 +24023,7 @@
       "name": "O_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22805,7 +24041,7 @@
       "name": "O_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -22820,7 +24056,7 @@
       "name": "O_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -22835,7 +24071,7 @@
       "name": "C_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22853,7 +24089,7 @@
       "name": "C_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -22868,7 +24104,7 @@
       "name": "C_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -22883,7 +24119,7 @@
       "name": "N_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22901,7 +24137,7 @@
       "name": "N_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -22916,7 +24152,7 @@
       "name": "N_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -22931,7 +24167,7 @@
       "name": "S_kg_sealed",
       "unit": "kg",
       "description": "mass held under the closed crust",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_sealed",
       "producers": [
         {
@@ -22949,7 +24185,7 @@
       "name": "S_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -22964,7 +24200,7 @@
       "name": "S_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -22979,7 +24215,7 @@
       "name": "He_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -22994,7 +24230,7 @@
       "name": "He_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23009,7 +24245,7 @@
       "name": "Ne_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23024,7 +24260,7 @@
       "name": "Ne_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23039,7 +24275,7 @@
       "name": "Ar_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23054,7 +24290,7 @@
       "name": "Ar_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23069,7 +24305,7 @@
       "name": "Kr_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23084,7 +24320,7 @@
       "name": "Kr_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -23099,7 +24335,7 @@
       "name": "Xe_kg_leak_tau",
       "unit": "kg",
       "description": "sealed mass leaked by relaxation over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_tau",
       "producers": [
         {
@@ -23114,7 +24350,7 @@
       "name": "Xe_kg_leak_volc",
       "unit": "kg",
       "description": "sealed mass leaked by volcanism over the step",
-      "group": "Quantities for each element",
+      "group": "Lid seal",
       "origin": "<element>_kg_leak_volc",
       "producers": [
         {
@@ -27766,6 +29002,10 @@
           "condition": "escape.module = \"boreas\""
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "escape.module = \"dummy\""
         },
@@ -27807,6 +29047,10 @@
           "condition": "escape.module = \"boreas\""
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "escape.module = \"dummy\""
         },
@@ -27816,6 +29060,7 @@
         }
       ],
       "consumers": [
+        "atmos_chem",
         "atmos_clim",
         "escape",
         "orbit",
@@ -27908,6 +29153,10 @@
           "condition": "escape.module = \"boreas\""
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -27943,6 +29192,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -27956,6 +29209,7 @@
         }
       ],
       "consumers": [
+        "atmos_chem",
         "escape",
         "plot"
       ],
@@ -27977,6 +29231,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -27990,6 +29248,7 @@
         }
       ],
       "consumers": [
+        "atmos_chem",
         "escape",
         "plot"
       ],
@@ -28011,6 +29270,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28024,6 +29287,7 @@
         }
       ],
       "consumers": [
+        "atmos_chem",
         "escape",
         "plot"
       ],
@@ -28045,6 +29309,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28058,6 +29326,7 @@
         }
       ],
       "consumers": [
+        "atmos_chem",
         "escape",
         "plot"
       ],
@@ -28079,6 +29348,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28092,6 +29365,7 @@
         }
       ],
       "consumers": [
+        "atmos_chem",
         "escape",
         "plot"
       ],
@@ -28111,6 +29385,10 @@
         {
           "file": "src/proteus/escape/common.py",
           "condition": "escape enabled"
+        },
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
         },
         {
           "file": "src/proteus/escape/wrapper.py",
@@ -28147,6 +29425,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28179,6 +29461,10 @@
         {
           "file": "src/proteus/escape/common.py",
           "condition": "escape enabled"
+        },
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
         },
         {
           "file": "src/proteus/escape/wrapper.py",
@@ -28215,6 +29501,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28247,6 +29537,10 @@
         {
           "file": "src/proteus/escape/common.py",
           "condition": "escape enabled"
+        },
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
         },
         {
           "file": "src/proteus/escape/wrapper.py",
@@ -28283,6 +29577,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28315,6 +29613,10 @@
         {
           "file": "src/proteus/escape/common.py",
           "condition": "escape enabled"
+        },
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
         },
         {
           "file": "src/proteus/escape/wrapper.py",
@@ -28351,6 +29653,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28383,6 +29689,10 @@
         {
           "file": "src/proteus/escape/common.py",
           "condition": "escape enabled"
+        },
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
         },
         {
           "file": "src/proteus/escape/wrapper.py",
@@ -28419,6 +29729,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28451,6 +29765,10 @@
         {
           "file": "src/proteus/escape/common.py",
           "condition": "escape enabled"
+        },
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
         },
         {
           "file": "src/proteus/escape/wrapper.py",
@@ -28487,6 +29805,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28519,6 +29841,10 @@
         {
           "file": "src/proteus/escape/common.py",
           "condition": "escape enabled"
+        },
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
         },
         {
           "file": "src/proteus/escape/wrapper.py",
@@ -28555,6 +29881,10 @@
           "condition": "escape enabled"
         },
         {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        },
+        {
           "file": "src/proteus/escape/wrapper.py",
           "condition": "always"
         },
@@ -28570,6 +29900,222 @@
       "consumers": [
         "escape",
         "plot"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_regime",
+      "unit": "1",
+      "description": "dispatcher regime code, see escape.dispatcher.REGIME_CODES, 0 if not set",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_rate_branch",
+      "unit": "1",
+      "description": "code of the branch that set the rate, 0 if not set",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_kn_sonic",
+      "unit": "1",
+      "description": "Knudsen number at the sonic point, -1 if not evaluated",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_lambda",
+      "unit": "1",
+      "description": "restricted Jeans parameter at the launch level, -1 if not evaluated",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_T_exo",
+      "unit": "K",
+      "description": "exobase temperature of the hydrostatic branch, -1 if not evaluated",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_T_esc_neutral",
+      "unit": "K",
+      "description": "neutral escape temperature at the exobase, -1 if not evaluated",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_T_esc_plasma",
+      "unit": "K",
+      "description": "plasma escape temperature at the exobase, -1 if not evaluated",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_f_ion_exo",
+      "unit": "1",
+      "description": "ionization fraction at the exobase, -1 if not evaluated",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_efficiency",
+      "unit": "1",
+      "description": "escape efficiency of the energy-limited wind, -1 if not evaluated",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_T_wind",
+      "unit": "K",
+      "description": "wind temperature of the hydrodynamic branch, -1 if not evaluated",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_base_clamp_dex",
+      "unit": "1",
+      "description": "decades between the wind base and the level used",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_profile_source",
+      "unit": "1",
+      "description": "column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_flags",
+      "unit": "1",
+      "description": "dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/dispatcher.py",
+          "condition": "escape.module = \"zephyrus\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_graphite_kg",
+      "unit": "kg",
+      "description": "carbon escape left as graphite over a frozen mantle",
+      "group": "Atmospheric escape",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/fractionated_debit.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
       ],
       "consumers_possible": []
     },

@@ -3,7 +3,9 @@ from __future__ import annotations
 import functools
 import logging
 import os
+import shutil
 import sys
+import tempfile
 import time
 from collections.abc import Mapping
 from datetime import datetime
@@ -31,12 +33,18 @@ from proteus.interior_struct.common import solvus_radius
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
     CleanDir,
-    MissingReferenceData,
     PrintHalfSeparator,
     PrintSeparator,
+    ReadStatus,
     UpdateStatusfile,
     is_write_snapshot,
     multiple,
+)
+from proteus.utils.julia_env import (
+    exit_if_stopped,
+    register_status_hook,
+    run_was_stopped,
+    sigterm_held,
 )
 from proteus.utils.logs import (
     GetCurrentLogfileIndex,
@@ -77,18 +85,63 @@ ATMOS_STALL_MAX = 150
 AGNI_DEADLOCK_MAX = 3
 
 
-def _status_on_missing_eos(start):
-    """Write status 20 when missing reference data or a refused resume stops ``start``,
-    wherever it is raised (the mesh check of a resume runs in the first interior step)."""
-    from proteus.interior_energetics.resume_laws import ResumeSeparationLawError
+def _status_on_exit(start):
+    """Record why ``start`` stopped when it raises, so the run does not read as running:
+    25 for a stop (`run_was_stopped`: an interrupt, a requested exit or SIGTERM), 20 for any
+    other error. When the exception is not itself a stop, a stop that a solver dropped or
+    that came during this write then ends the process with 128 + signal. Only a running
+    status is replaced: a stop code the raise site wrote is kept, and a check that stops
+    the run before its first status leaves the output folder alone."""
 
     @functools.wraps(start)
     def wrapper(self, *args, **kwargs):
+        register_status_hook(self.directories['output'])
         try:
             return start(self, *args, **kwargs)
-        except (MissingReferenceData, ResumeSeparationLawError):
-            UpdateStatusfile(self.directories, 20)
+        except BaseException as exc:
+            with sigterm_held():
+                if ReadStatus(self.directories['output']) in (0, 1):
+                    UpdateStatusfile(self.directories, 25 if run_was_stopped(exc) else 20)
+            if not isinstance(exc, (KeyboardInterrupt, SystemExit)):
+                exit_if_stopped()
             raise
+
+    return wrapper
+
+
+def _run_temp_dir(start):
+    """Give ``start`` its own temporary folder as ``directories['temp']`` and remove it after.
+
+    The folder comes from `tempfile.mkdtemp` under ``$TMPDIR``, so runs sharing
+    a node never collide and other users cannot read it. It is removed whether
+    the run ends or fails. With DEBUG logging the output folder is used and kept.
+    After the run, ``directories['temp']`` is the output folder, as outside a run.
+    """
+
+    @functools.wraps(start)
+    def wrapper(self, *args, **kwargs):
+        if self.config.params.out.logging == 'DEBUG':
+            return start(self, *args, **kwargs)
+
+        log = logging.getLogger('fwl.' + __name__)
+        temp = tempfile.mkdtemp(prefix='proteus_')
+        self.directories['temp'] = temp + '/'
+        try:
+            return start(self, *args, **kwargs)
+        except BaseException as exc:
+            clean_exit = isinstance(exc, SystemExit) and not exc.code
+            if not clean_exit and os.path.isdir(temp) and os.listdir(temp):
+                log.warning(
+                    f'Removing temporary files in {temp}; set params.out.logging = '
+                    "'DEBUG' to keep them in the output folder"
+                )
+            raise
+        finally:
+            self.directories['temp'] = self.directories['output']
+            try:
+                shutil.rmtree(temp)
+            except OSError as exc:
+                log.warning(f'Could not remove temporary folder {temp}: {exc}')
 
     return wrapper
 
@@ -247,10 +300,6 @@ class Proteus:
 
         # Giant impacts scheduled for this run, empty when accretion is off
         self.impact_events: list = []
-
-        # Time at which star was last updated
-        self.sspec_prev = -np.inf  # spectrum
-        self.sinst_prev = -np.inf  # instellation and radius
 
         # State at which structure was last re-computed via Zalmoxis
         self.last_struct_time = -np.inf
@@ -476,6 +525,77 @@ class Proteus:
         self.hf_row['age_star'] += t_end - self.hf_row['Time']
         self.hf_row['Time'] = t_end
 
+    def _run_stellar_step(self) -> bool:
+        """Update the stellar quantities and the spectrum when their time intervals have passed.
+
+        The row keeps the times of the last updates and the star age and distance of the
+        last spectrum, so a resumed run computes that spectrum again and updates at the same
+        rows as a run that goes through in one go. Returns whether the spectrum changed.
+        """
+        from proteus.star.wrapper import (
+            flux_weighted_distance,
+            update_stellar_quantities,
+            write_spectrum,
+        )
+
+        log = logging.getLogger('fwl.' + __name__)
+
+        # Stellar quantities are also updated when the time-step is clamped.
+        if (
+            self.loops['total'] == 0
+            or getattr(self.interior_o, 'timestep_clamped', False)
+            or abs(self.hf_row['Time'] - self.hf_row['star_inst_time'])
+            > self.config.params.dt.starinst
+        ):
+            self.hf_row['star_inst_time'] = self.hf_row['Time']
+            update_stellar_quantities(
+                self.hf_row, self.config, stellar_track=self.stellar_track
+            )
+
+        # A resumed run has no spectrum yet; a helpfile without its distance gets a new one.
+        if self.star_wl is None and self.hf_row['star_spec_dist'] > 0:
+            log.info(
+                'Restoring the stellar spectrum of t = %g yr', self.hf_row['star_spec_time']
+            )
+            self.star_wl, self.star_fl = self._stellar_spectrum()
+
+        if self.star_wl is not None and (
+            abs(self.hf_row['Time'] - self.hf_row['star_spec_time'])
+            <= self.config.params.dt.starspec
+        ):
+            log.info('Updated spectrum not required')
+            return False
+
+        log.info('Updating stellar spectrum')
+        self.hf_row['star_spec_time'] = self.hf_row['Time']
+        self.hf_row['star_spec_age'] = self.hf_row['age_star']
+        self.hf_row['star_spec_dist'] = flux_weighted_distance(self.hf_row)
+        self.star_wl, self.star_fl = self._stellar_spectrum()
+        write_spectrum(self.star_wl, self.star_fl, self.hf_row, self.directories['output'])
+        return True
+
+    def _stellar_spectrum(self):
+        """Stellar spectrum at the row's `star_spec_age` [yr] and `star_spec_dist` [m].
+
+        Returns the wavelengths [nm] and fluxes [erg s-1 cm-2 nm-1] at the top of an
+        atmosphere at that distance, the flux-weighted one that F_ins and F_xuv use, so the
+        spectrum and the scalar fluxes derived from the same star agree on an eccentric orbit.
+        """
+        from proteus.star.wrapper import get_new_spectrum, scale_spectrum_to_toa
+
+        wl, fl = get_new_spectrum(
+            self.hf_row['star_spec_age'],
+            self.config,
+            # Variables needed for mors.spada
+            star_struct_modern=self.star_struct,
+            star_props_modern=self.star_props,
+            # Variables needed for mors.baraffe
+            stellar_track=self.stellar_track,
+            modern_wl=self.star_modern_wl,
+            modern_fl=self.star_modern_fl,
+        )
+        return wl, scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
+
     def _run_escape_step(self) -> bool:
         """Run escape and record the element mass it removed for the Zalmoxis target.
 
@@ -510,6 +630,7 @@ class Proteus:
             self.interior_o.dt,
             atmosphere_only=frozen,
             interior_o=self.interior_o,
+            atmos_o=self.atmos_o,
         )
         debit_escaped_mass(self.config, self.hf_row, kg_before - readable_total(self.hf_row))
         return True
@@ -605,7 +726,8 @@ class Proteus:
                     self.config.params.stop.solid.phi_crit,
                 )
 
-    @_status_on_missing_eos
+    @_run_temp_dir
+    @_status_on_exit
     def start(self, *, resume: bool = False, offline: bool = False):
         """Start PROTEUS simulation.
 
@@ -669,17 +791,13 @@ class Proteus:
 
         #   stellar spectrum and evolution
         from proteus.star.wrapper import (
-            flux_weighted_distance,
-            get_new_spectrum,
             init_star,
-            scale_spectrum_to_toa,
             update_stellar_mass,
-            update_stellar_quantities,
-            write_spectrum,
         )
 
         #   other utilities
         from proteus.utils.coupler import (
+            ESCAPE_NOT_EVALUATED_KEYS,
             CreateHelpfileFromDict,
             CreateLockFile,
             ExtendHelpfile,
@@ -720,7 +838,6 @@ class Proteus:
         start_time = datetime.now()
         self.config.params.resume = resume
         self.config.params.offline = offline
-        UpdateStatusfile(self.directories, 0)
 
         # Clean output directory if starting fresh
         if not self.config.params.resume:
@@ -729,6 +846,7 @@ class Proteus:
             CleanDir(self.directories['output/observe'])
             CleanDir(self.directories['output/offchem'])
             CleanDir(self.directories['output/plots'])
+        UpdateStatusfile(self.directories, 0)
 
         # Get next logfile path
         logindex = 1 + GetCurrentLogfileIndex(self.directories['output'])
@@ -769,13 +887,9 @@ class Proteus:
         from proteus.interior_energetics import resume_laws
 
         if self.config.params.resume:
-            try:
-                resume_laws.check_resume_separation_laws(
-                    self.config, self.config_path, self.directories['output']
-                )
-            except resume_laws.ResumeSeparationLawError:
-                UpdateStatusfile(self.directories, 20)
-                raise
+            resume_laws.check_resume_separation_laws(
+                self.config, self.config_path, self.directories['output']
+            )
 
         # Write config to output directory, for future reference. Record the
         # resolved (not raw) step caps. A resolved 0.0 means the cap is off,
@@ -858,6 +972,8 @@ class Proteus:
 
             # Create an empty initial row for helpfile
             self.hf_row = ZeroHelpfileRow()
+            for key in ESCAPE_NOT_EVALUATED_KEYS:
+                self.hf_row[key] = -1.0
 
             # Stellar mass
             update_stellar_mass(self.hf_row, self.config)
@@ -985,14 +1101,8 @@ class Proteus:
             # Read helpfile from disk. A run written before the output schema
             # gained columns stops here, rather than continuing from a row that
             # is missing those keys. A helpfile that cannot be loaded at all
-            # stops the same way: either leaves the run dead, and a run that
-            # dies without recording it reads as still running to anything
-            # polling the output directory.
-            try:
-                self.hf_all = ReadHelpfileFromCSV(self.directories['output'])
-            except Exception:
-                UpdateStatusfile(self.directories, 20)
-                raise
+            # stops the same way.
+            self.hf_all = ReadHelpfileFromCSV(self.directories['output'])
 
             # Drop any column the stored helpfile carries that the current
             # schema no longer defines. Without this, a row from a retired
@@ -1006,13 +1116,11 @@ class Proteus:
 
             # Check length
             if len(self.hf_all) <= self.loops['init_loops'] + 1:
-                UpdateStatusfile(self.directories, 20)
                 raise RuntimeError('Simulation is too short to be resumed')
 
-            # Extract archived data files before choosing a resume point, so
-            # the loose per-iteration snapshots are present on disk.
-            log.debug('Extracting archived data files')
-            self.extract_archives()
+            # Unpack the latest snapshots and the runtime files before choosing a
+            # resume point; the older snapshots stay in the archive.
+            archive.extract_latest(self.directories['output/data'])
             self._require_paleos_tables()
 
             # Resume from the latest snapshot pair that is complete and belongs
@@ -1036,11 +1144,16 @@ class Proteus:
                     dropped_snapshots,
                 )
                 if len(self.hf_all) <= self.loops['init_loops'] + 1:
-                    UpdateStatusfile(self.directories, 20)
                     raise RuntimeError(
                         'Simulation is too short to be resumed after dropping '
                         'incomplete trailing snapshots'
                     )
+
+            # A wet-mantle helpfile from before M_dissolved_target needs it before M_planet.
+            if self.config.interior_struct.module == 'zalmoxis':
+                from proteus.interior_struct.zalmoxis import restore_dissolved_target
+
+                restore_dissolved_target(self.config, self.hf_all)
 
             # Get last row from helpfile dataframe
             self.hf_row = self.hf_all.iloc[-1].to_dict()
@@ -1088,8 +1201,23 @@ class Proteus:
             stale = self.hf_row.get('atm_levels_stale', 0.0)
             self.atmos_o.levels_stale_iters = int(stale) if np.isfinite(stale) else 0
 
+            # Escape runs before the first climate solve, so give it the column
+            # the uninterrupted run would hold, not the isothermal stand-in.
+            from proteus.atmos_clim.escape_profile import restore_escape_profile
+
+            restore_escape_profile(
+                self.atmos_o, self.config, self.hf_all, self.directories['output']
+            )
+
             # Interior initial condition
             self.interior_o.ic = 2
+
+            # Melt-redox tracker state stored with the resume row's snapshot
+            from proteus.interior_chem.redox import restore_tracker_state
+
+            restore_tracker_state(
+                self.config, self.directories, self.hf_row['Time'], self.interior_o
+            )
 
             # Restore tides data
             if self.config.orbit.module is not None:
@@ -1154,33 +1282,24 @@ class Proteus:
                     self.directories['spider_liquidus_ps'] = liquidus_ps
                 log.info('Restored spider_eos_dir: %s', eos_dir_restored)
 
-            # Initialize structure-update sentinels from last helpfile row
-            self.last_struct_time = self.hf_row.get('Time', 0.0)
-            self.last_struct_Tmagma = self.hf_row.get('T_magma', np.inf)
-            self.last_struct_Phi = self.hf_row.get('Phi_global', np.inf)
+            # Structure-update triggers: the references of the last update, stored in the row.
+            # A helpfile written before they were stored falls back to the row itself.
+            from proteus.interior_energetics.wrapper import restore_structure_trigger_state
+
+            refs = restore_structure_trigger_state(self.hf_row, self.directories)
+            if refs is None:
+                refs = (
+                    self.hf_row.get('Time', 0.0),
+                    self.hf_row.get('T_magma', np.inf),
+                    self.hf_row.get('Phi_global', np.inf),
+                )
+            self.last_struct_time, self.last_struct_Tmagma, self.last_struct_Phi = refs
 
             if (
                 self.config.interior_struct.module == 'zalmoxis'
                 and self.config.interior_energetics.module == 'aragog'
             ):
-                try:
-                    self._resync_zalmoxis_mesh()
-                except Exception:
-                    UpdateStatusfile(self.directories, 20)
-                    raise
-
-            # Arm the resume-settling structure-re-solve guard. The resumed
-            # interior relaxes thermally over the first loops and would
-            # otherwise fire repeated dynamic structure re-solves that recompute
-            # the same converged radius at a large wall cost. The guard (in
-            # interior_energetics/wrapper.py) suppresses dT/T-only re-solves once
-            # the radius has converged, within this window. Only the resume path
-            # arms it, so a fresh run's re-solve cadence is unchanged.
-            from proteus.interior_energetics.wrapper import (
-                _RESUME_STRUCT_SETTLE_LOOPS,
-            )
-
-            self.directories['_resume_struct_settle_loops'] = _RESUME_STRUCT_SETTLE_LOOPS
+                self._resync_zalmoxis_mesh()
 
         log.info(' ')
 
@@ -1201,13 +1320,8 @@ class Proteus:
         # Rebuild the mass and orbit that impacts before a resume point already
         # applied. Runs after the timeline is resolved, so a re-run dynamical
         # model still selects its body against the configured planet.
-        try:
-            restore_accretion_state(self)
-            change = volatile_mass_change(self.hf_row) if resume else 0.0
-        except Exception:
-            # A refused resume records its stop, so the run does not read as running.
-            UpdateStatusfile(self.directories, 20)
-            raise
+        restore_accretion_state(self)
+        change = volatile_mass_change(self.hf_row) if resume else 0.0
         if change != 0.0 and not tracks_volatile_mass(self.config):
             log.info(
                 'M_volatile_change = %.3e kg is carried over but only the Zalmoxis '
@@ -1243,6 +1357,7 @@ class Proteus:
             _initstr = ' '.join(f'{k}={v:.3f}' for k, v in _t_init.items())
             log.info('[INIT_TIMING] %s', _initstr)
         while not self.finished_both:
+            exit_if_stopped()
             # Determine whether this iteration is a data-write snapshot.
             # Conditions that are individually sufficient:
             #   1. iteration count matches write_mod, or
@@ -1354,13 +1469,6 @@ class Proteus:
                     _t_mod['structure'] = time.perf_counter() - _t0
                 # gc.collect() already called inside update_structure_from_interior()
 
-                # Count down the resume-settling structure-re-solve window once
-                # per loop. When it reaches zero the guard disengages and the
-                # normal dynamic re-solve cadence resumes. Only ever armed on the
-                # resume path, so a fresh run never decrements (the key is absent).
-                if self.directories.get('_resume_struct_settle_loops', 0) > 0:
-                    self.directories['_resume_struct_settle_loops'] -= 1
-
             ############### / INTERIOR AND STRUCTURE
 
             ############### VOLATILE TRAPPING
@@ -1396,57 +1504,7 @@ class Proteus:
             PrintHalfSeparator()
             log.info('Stellar flux management...')
             _t0_stellar = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-            update_stellar_spectrum = False
-
-            # Ensure stellar quantities are updated when time-step is clamped.
-            if getattr(self.interior_o, 'timestep_clamped', False):
-                self.sinst_prev = -np.inf
-
-            # Calculate new instellation and radius
-            if (
-                abs(self.hf_row['Time'] - self.sinst_prev) > self.config.params.dt.starinst
-            ) or (self.loops['total'] == 0):
-                self.sinst_prev = self.hf_row['Time']
-
-                update_stellar_quantities(
-                    self.hf_row, self.config, stellar_track=self.stellar_track
-                )
-
-            if (
-                abs(self.hf_row['Time'] - self.sspec_prev) > self.config.params.dt.starspec
-            ) or (self.loops['total'] == 0):
-                self.sspec_prev = self.hf_row['Time']
-                update_stellar_spectrum = True
-
-                # Get the new spectrum using the appropriate module
-                log.info('Updating stellar spectrum')
-                self.star_wl, self.star_fl = get_new_spectrum(
-                    # Required variables
-                    self.hf_row['age_star'],
-                    self.config,
-                    # Variables needed for mors.spada
-                    star_struct_modern=self.star_struct,
-                    star_props_modern=self.star_props,
-                    # Variables needed for mors.baraffe
-                    stellar_track=self.stellar_track,
-                    modern_wl=self.star_modern_wl,
-                    modern_fl=self.star_modern_fl,
-                )
-
-                # Scale fluxes from 1 AU to TOA. This uses the same orbital
-                # average as F_ins and F_xuv, so the spectrum and the scalar
-                # fluxes derived from the same star agree on an eccentric orbit.
-                self.star_fl = scale_spectrum_to_toa(
-                    self.star_fl, flux_weighted_distance(self.hf_row)
-                )
-
-                # Save spectrum to file
-                write_spectrum(
-                    self.star_wl, self.star_fl, self.hf_row, self.directories['output']
-                )
-
-            else:
-                log.info('Updated spectrum not required')
+            update_stellar_spectrum = self._run_stellar_step()
 
             if _IT_TIMING_ENABLED:
                 _t_mod['stellar'] = time.perf_counter() - _t0_stellar
@@ -1481,6 +1539,7 @@ class Proteus:
             # Handle volatile exchange
             log.info('Solving for atmosphere composition...')
             first_iter = self.init_stage
+            self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
             if self.desiccated:
                 # no volatiles
                 run_desiccated(self.directories, self.config, self.hf_row, first_iter)
@@ -1651,12 +1710,23 @@ class Proteus:
                 self.interior_o.ic = 2
 
             # Update full helpfile
+            from proteus.interior_energetics.wrapper import store_structure_trigger_state
+
+            store_structure_trigger_state(
+                self.hf_row,
+                self.directories,
+                (self.last_struct_time, self.last_struct_Tmagma, self.last_struct_Phi),
+            )
             if self.loops['total'] > 1:
                 # append row
                 self.hf_all = ExtendHelpfile(self.hf_all, self.hf_row)
             else:
                 # first iter => generate new HF from dict
                 self.hf_all = CreateHelpfileFromDict(self.hf_row)
+
+            from proteus.outgas.fo2_warnings import check_fo2_warnings
+
+            check_fo2_warnings(self.config, self.hf_all)
 
             # Write helpfile to disk (gated by is_snapshot, which
             # combines write_mod iteration check and dt_write time check)
@@ -1694,17 +1764,7 @@ class Proteus:
             ):
                 log.info('Updating archive of model output data')
                 _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-                # pack new timestamped snapshots into data.tar, keeping the
-                # originals loose; the fixed-name runtime files and EOS table
-                # directories are left out so they are not re-appended (and so
-                # duplicated) on every archive cycle
-                archive.update(
-                    self.directories['output/data'], remove_files=False, snapshots_only=True
-                )
-                # prune archived snapshots older than the cutoff; fixed-name
-                # runtime files needed by the interior modules (mesh and EOS
-                # hand-off files) stay in place
-                archive.remove_old(self.directories['output/data'], self.hf_row['Time'] * 0.99)
+                archive.archive_old(self.directories['output/data'], self.hf_row['Time'] * 0.99)
                 if _IT_TIMING_ENABLED:
                     _t_mod['archive'] = time.perf_counter() - _t0
 
@@ -1746,6 +1806,7 @@ class Proteus:
         # Ensure the final atmosphere state is on disk, since it won't always happen to
         # be written on the last iteration of the model.
         write_atmosphere_snapshot(self.atmos_o, self.config, self.directories, self.hf_row)
+        exit_if_stopped()
 
         # Run offline chemistry
         # at the snapshots set by atmos_chem.times
@@ -1783,7 +1844,7 @@ class Proteus:
         # Archive the folder ./output/data/, and remove files
         if self.config.params.out.archive_mod is not None:
             log.info('Archiving output data into tar files')
-            archive.update(self.directories['output/data'], remove_files=True)
+            archive.update(self.directories['output/data'])
 
         # Stop time and model duration
         print_stoptime(start_time)
@@ -1809,7 +1870,7 @@ class Proteus:
         """
         Pack data files in subfolders of the output directory into archival tar files
         """
-        archive.create(self.directories['output/data'], remove_files=True)
+        archive.create(self.directories['output/data'])
 
     def observe(self):
         # Load data from helpfile. Read it before unpacking the archive, so a
@@ -1867,20 +1928,21 @@ class Proteus:
         WriteHelpfileToCSV(self.directories['output'], self.hf_all)
         return True
 
-    def _postprocess_chemistry(self, hf_all):
+    def _postprocess_chemistry(self, hf_all, network_compiled: bool = False):
         """Run atmospheric chemistry at the snapshots set by `atmos_chem.times`.
 
         The one chemistry stage for the end of a run and for `proteus offchem`.
         Snapshots in the data archive are unpacked first, and snapshots without
         an atmosphere (after desiccation) are left out by `run_chemistry`.
+        With ``network_compiled``, VULCAN uses the network compiled already.
         """
         from proteus.atmos_chem.wrapper import run_chemistry
 
         if archive.archive_exists(self.directories['output/data'], ignore_warnings=True):
             self.extract_archives()
-        return run_chemistry(self.directories, self.config, hf_all)
+        return run_chemistry(self.directories, self.config, hf_all, network_compiled)
 
-    def offline_chemistry(self):
+    def offline_chemistry(self, network_compiled: bool = False):
         # Load data from helpfile. Read it before unpacking the archive, so a
         # run this cannot postprocess is left archived as it was found.
         from proteus.utils.coupler import (
@@ -1901,7 +1963,7 @@ class Proteus:
             raise Exception('Simulation is too short to be postprocessed')
 
         # Run offline chemistry at atmos_chem.times, whatever atmos_chem.mode is
-        result = self._postprocess_chemistry(hf_all)
+        result = self._postprocess_chemistry(hf_all, network_compiled)
 
         # Refresh the chemistry plot
         if result is not None:

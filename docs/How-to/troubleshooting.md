@@ -12,7 +12,12 @@ step-by-step guide or the advice below,
 | Error / symptom | Section |
 |---|---|
 | `Aragog retry ladder exhausted` / T_core jumps >1500 K on coupled runs | [Numerically fragile coupled runs](#numerically-fragile-coupled-runs) |
+| `Aragog CMB closure check failed (CMBClosureError)` | [The CMB closure check of Aragog fails](#the-cmb-closure-check-of-aragog-fails) |
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
+| `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `Resume: ... exists again; kept the moved file as ...` or `Resume: could not put back ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
 | `Resume refused: the interior snapshot ... holds a mesh of` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -27,7 +32,10 @@ step-by-step guide or the advice below,
 | Slow Zenodo downloads | [Data downloads](#data-download-errors-or-slow-zenodo-downloads) |
 | `libudev.so.1` not found | [libudev](#libudevso1-not-found) |
 | `OpenSSL_jll` / Julia error | [Julia compatibility](#julia-compatibility-error) |
+| Exit code 138 (macOS) after a run has finished, or `Julia threads     1` in the log | [Julia threads and signals](#julia-threads-and-signals) |
+| A run on SLURM keeps status 1 after `scancel` or the time limit | [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals) |
 | `PythonCall ... is required but does not seem to be installed` / `failed to find source of parent package` | [Julia depot with no packages](#julia-depot-with-no-packages) |
+| `could not load library ".../.juliaup/bin/../lib/julia/sys.so"`, or pytest exits with code 1 and prints nothing | [Julia system image not found](#julia-system-image-not-found) |
 | PETSc fails on Apple Silicon | [PETSc Apple Silicon](#petsc-compilation-fails-on-apple-silicon) |
 | `x86-pad-for-align` / SOCRATES | [SOCRATES compilation](#errors-during-the-socrates-compilation) |
 | `libcrypto.3.dylib` not found | [netCDF error](#python-netcdf-library-error) |
@@ -39,7 +47,7 @@ step-by-step guide or the advice below,
 
 ### Numerically fragile coupled runs {#numerically-fragile-coupled-runs}
 
-Some coupled atmosphere-interior-outgassing configurations occasionally fail with messages such as `RuntimeError: Aragog retry ladder exhausted` or with warnings about T_core jumping >1500 K despite Aragog reporting `status=0`. The same config may succeed on one launch and fail on the next.
+Some coupled atmosphere-interior-outgassing configurations occasionally fail with messages such as `proteus.interior_energetics.aragog.RetryLadderExhaustedError: Aragog retry ladder exhausted` or with warnings about T_core jumping >1500 K despite Aragog reporting `status=0`. The same config may succeed on one launch and fail on the next.
 
 The cause is sub-1e-7 floating-point noise in JAX/XLA reduction order that compounds through Aragog's tight tolerances and lands the solver on a wrong P-S branch within ~15 iterations.
 
@@ -55,6 +63,40 @@ The flag intercepts itself in `sys.argv` *before* any heavy imports, sets `JAX_E
 Do not enable by default; the flag has a small per-step cost. Use only when a config shows noise-floor divergence between launches.
 
 For broader convergence problems,see [stabilising simulations](stabilise_run.md).
+
+### The CMB closure check of Aragog fails {#the-cmb-closure-check-of-aragog-fails}
+
+With `interior_energetics.aragog.core_bc = "energy_balance"`, `"gradient"` or `"core_module"`, Aragog checks the heat budget at the core-mantle boundary (CMB) after each call; `"quasi_steady"` and `"bower2018"` have no such check. With `"energy_balance"` or `"gradient"`, the change of the core heat in the call must match the heat that crossed the CMB. With `"core_module"`, the CMB node must follow the change of the core top. A miss above the bound of the check gives a warning. A miss above 10 times that bound, or a slope (dT/dS)_P of the CMB node that is not finite and positive, raises `CMBClosureError`.
+
+PROTEUS then logs `Aragog CMB closure check failed (CMBClosureError) #n/3` with the message of Aragog. It keeps the interior state of the previous step for this step, sets the energy columns of the call to 0, and goes on with the other modules. Three failed Aragog calls in a row stop the run. The retry ladder does not run for this error.
+
+What to check, by the message of Aragog:
+
+- `node slope (dT/dS)_P = ...`: the CMB node is in a part of the P-S tables where the temperature does not rise with entropy, or the slope there is not a number. Compare the temperature or entropy in the message with the range of the tables at the CMB pressure.
+- `ledger miss ... is above 10x the solver bound`: in this call, the change of the core heat and the heat that crossed the CMB differ (the miss) by more than 10 times the bound of the check (the solver bound of the message). The bound is the sum of 3 errors:
+    - the error that the solver tolerance allows at the CMB node,
+    - the error of the tabulated slope there,
+    - the error of the time integral of the CMB heat.
+
+    The first error is the error that the CVODE local error test allows in each step of the call, summed over the steps. The bound is a worst case for these 3 errors only. It does not include the error that builds up in the solve from one step to the next. With `"energy_balance"` and the bottom of the mantle in the mush (the partly molten layer), that error can take the miss above 10 times the bound: see [A run that stops in the mush with energy_balance](#a-run-that-stops-in-the-mush-with-energy-balance). In other cases, a miss above 10 times the bound points to the closure at the CMB.
+
+#### A run that stops in the mush with energy_balance {#a-run-that-stops-in-the-mush-with-energy-balance}
+
+With `core_bc = "energy_balance"`, the check can stop a run while the bottom of the mantle is in the mush (the partly molten layer). This happens at the Aragog default `interior_energetics.rtol = 1e-8`. `rtol` is the relative tolerance of CVODE, the default Aragog integrator from the SUNDIALS library. In the mush the solve itself then misses the heat balance at the CMB ([aragog issue 138](https://github.com/FormingWorlds/aragog/issues/138)). In the runs of that issue, the 8 starts that stopped at 1e-8 all reached the end at `rtol = 1e-10`.
+
+For a run whose CMB heat history matters, set in the config file:
+
+```toml
+[interior_energetics]
+    rtol = 1e-10
+```
+
+The runs of aragog issue 138 show the effect and the cost:
+
+- At 1e-10, those starts took 2 to 3 times the solver steps of the same starts at 1e-8. In that measurement, the starts at 1e-8 reach the end only because each call that the check refused was solved once more from its start state at 1e-10 ([aragog issue 138](https://github.com/FormingWorlds/aragog/issues/138)).
+- At 1e-9, a replayed call (a call that stopped at 1e-8, solved again from its start state) still failed the check in 1 of 4 starts.
+
+A call that takes its maximum number of CVODE steps without reaching its end (`CV_TOO_MUCH_WORK`) is retried by the retry ladder, first with a larger step budget and a looser `rtol`, then with a halved step. The looser `rtol` has an upper limit: at most 2 times the value you set when that value is 1e-10 or below, and at most 10 times above 1e-10. The runs of aragog issue 138 at 1e-10 needed no such retry, so the limit does not change them; it keeps a stiff retry within 2 times the `rtol` you set. The limit applies only at 1e-10 or below: a value above 1e-10, for example 2e-10 or 5e-10, keeps the factors 2, 5 and 10, so its retries can reach 1e-9 or looser. Set exactly `rtol = 1e-10`. The `rtol` row of the [interior configuration reference](../Reference/config/interior.md) states the same limit.
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
@@ -87,6 +129,43 @@ Either run the configuration again from `t = 0`, or check out the PROTEUS versio
 `proteus observe` and `proteus offchem` are held to a smaller set of columns, because reading a stored run to synthesise an observation or run offline chemistry touches only a small part of the schema. An archived run stays postprocessable after a schema addition it never used, and stops only when a column those commands actually read is absent. When that happens, the practical remedy for a run that is expensive or no longer possible to reproduce is the second one: check out the PROTEUS version the run was launched with and postprocess it under that version. Re-running from `t = 0` under current code does not reproduce the archived run, it produces a different one.
 
 To keep a long run resumable across an upgrade, note the PROTEUS version it was launched with and stay on it until the run finishes.
+
+### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}
+
+A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` or `<time>_int.nc`, from which the run can continue at that time. The time in the name is in years, with `p` for the decimal point: `32257599p418` is t = 32257599.418 yr. A resume prints a warning when it moves a snapshot aside, that is, renames it to a name ending in `.incomplete`:
+
+```console
+Resume: moved the unreadable snapshot 32257599p418_atm.nc, written after the kept row at t = 3.225360e+07 yr, to 32257599p418_atm.nc.incomplete
+```
+
+A run that stops while it writes a snapshot, for example on a fault of the file system, can leave a file that does not open.
+
+A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the run folder) whose interior and atmosphere snapshots both open. This row is the kept row. A helpfile row after the kept row is dropped: its snapshot files that open and belong to that row are deleted (a file that records the time of another row stays where it is), and each file that does not open is renamed to `<name>.incomplete` with the warning `Resume: kept the unreadable snapshot ... of a dropped row`. A snapshot written after the kept row that has no helpfile row belongs to no row, and the resumed run repeats that step and would read it. The resume therefore:
+
+- renames each such file that does not open to `<name>.incomplete`, with one warning per file (`written after the kept row`);
+- renames an unreadable file under a name of the kept row in the same way (`written under a name of the kept row`);
+- leaves a readable file where it is;
+- uses the next free name (`.incomplete.1`, `.incomplete.2`, ...) when a file with the `.incomplete` name exists from an earlier resume.
+
+The renamed file keeps its bytes. Delete it when you no longer need it. When `params.out.archive_mod` is set, the run packs the files of `data/` into `data/data.tar` at its end, the `.incomplete` files too, and each resume unpacks them from the archive again: delete such a file from the archive as well.
+
+The resume deletes files only after every move has succeeded. When it stops before that, for example on a failed rename or an interrupt, every file it moved is back under its name and no file is deleted. A moved file keeps its `.incomplete` name when a new file took its name meanwhile (warning `Resume: ... exists again`) or when the rename back fails (warning `Resume: could not put back`). When a delete fails, the resume stops with that error after the moves; fix the cause the error names and resume again: the next resume drops the same rows and deletes the rest of their files.
+
+The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. What to do depends on the cause the error names:
+
+| Cause in the error | What to do |
+|---|---|
+| `crashed ... before netCDF4 was imported`, or `exited with` and an import error | The Python environment of the run is at fault, not the file. Check that `python -P -c "from netCDF4 import Dataset"` works with the Python and the environment variables of the run, fix it, and resume again. Do not move the file: the next file fails in the same way. |
+| `Permission denied` | The file system refused the read (a permission error), for example after a change of owner or mode. Fix the access to the file and resume again. Do not move the file. |
+| `did not finish in 120 s`, `could not start`, `stopped by signal`, or `exited with` and `MemoryError` (for example when the machine runs out of memory) | A slow or loaded machine or file system can cause this. Resume again unchanged. When it returns for the same file at every resume, see the last row. |
+| `exited with` and `OSError: [Errno 22] Invalid argument` or `OSError: [Errno 7] Argument list too long` | A netCDF3 file with a damaged header can give these errors. The PROTEUS writers write netCDF4 files, so the current PROTEUS did not write such a file. Follow the last row. |
+| `opens in the check but not in the run` | Another process holds the file open for writing (an HDF5 file lock), for example a second run or a program that edits files in the same folder. Stop that process and resume again. Do not move the file. |
+| `exited with` or `failed:` and another error | No cause is known for these errors. Resume again unchanged, and do not move the file. When the error returns for the same file at every resume, see the last row. |
+| A damaged netCDF3 header, or a time-out, a signal or another `exited with` or `failed:` error that returns for the same file at every resume | Copy the run folder first. Then move that file out of the `data/` folder and resume again. When the file is a snapshot of a helpfile row, the resume continues from an earlier row: it deletes the readable other half of that row and its `<time>_zalmoxis.dat`, and the row leaves the helpfile. If a different file then fails with the same cause, the fault is not in the files: put the moved file back and resume on a less loaded machine. A file that is also in the archive of the run (`data/data.tar`) can come back from it at the next resume. |
+
+A file of full length whose data were lost after it was written, for example one with a zeroed tail, can still open, and the resume cannot detect this. When the zeroed part holds the time that an interior snapshot records, the resume reads that time as 0. For a row after t = 0 and below about 2.5 Gyr, it then drops the row, deletes the readable other half and leaves the damaged file under its name. Above about 2.5 Gyr, where every snapshot is matched to its row by name alone, it keeps the row and the run continues from the damaged file. After a known loss of data, for example a disk fault, copy the run folder first, then move the damaged file out of the `data/` folder and resume again.
+
+The AGNI and JANUS atmosphere writers and the Aragog interior writers write each snapshot under the temporary name `<name>.partial`, flush it to the storage (`fsync`) and rename it when it is complete. A write that fails or is stopped in the run process therefore leaves no partly written file under a snapshot name, and after a crash of the machine (a power loss) the name holds the earlier or the complete new file, as far as the file system honours `fsync`. A `.partial` file left by a run that was killed during a write can be deleted, from `data/data.tar` as well. The SPIDER interior writes its JSON snapshot itself, without the temporary name, so a truncated SPIDER file is covered by the move aside above.
 
 ### Resume stops: no Zalmoxis structure file matches the row {#resume-stops-no-zalmoxis-structure-file-matches-the-row}
 
@@ -279,6 +358,28 @@ LD_LIBRARY_PATH="" "$PYTHON_JULIAPKG_EXE" --project=AGNI -e 'using Pkg; Pkg.inst
 
 A project that you set yourself with `PYTHON_JULIAPKG_PROJECT` needs the same command; the installer leaves it alone.
 
+### Julia system image not found {#julia-system-image-not-found}
+
+`import proteus`, `import juliacall` or a run with AGNI stops with `could not load library ".../.juliaup/bin/../lib/julia/sys.so"`, or pytest exits with code 1 and prints nothing. This happens in some shells, not all. juliapkg has recorded the juliaup launcher (`~/.juliaup/bin/julia`) as the Julia program, and juliacall looks for the Julia system image (`sys.so`) next to it, where there is none. Julia then ends the Python process, so there is no Python traceback.
+
+Point juliacall at the real Julia program and at the Julia project of your Python environment. Set both variables together, because juliacall refuses one without the other, in the shell before any PROTEUS, AGNI or test command:
+
+```console
+export PYTHON_JULIACALL_EXE="$(julia --startup-file=no -e 'print(joinpath(Sys.BINDIR, "julia"))')"
+export PYTHON_JULIACALL_PROJECT="$(python -c 'import juliapkg; print(juliapkg.project())')"
+```
+
+The first line asks Julia, through the launcher, for the path of the program it runs, for example `~/.julia/juliaup/julia-1.13.1+0.x64.linux.gnu/bin/julia`. The second prints the Julia project that juliacall uses for the active Python environment, which is `$CONDA_PREFIX/julia_env` in a conda environment. Run both with the `proteus` environment active.
+
+To keep the values in every new shell, store them in the environment and activate it again:
+
+```console
+conda env config vars set -n proteus PYTHON_JULIACALL_EXE="$PYTHON_JULIACALL_EXE" PYTHON_JULIACALL_PROJECT="$PYTHON_JULIACALL_PROJECT"
+conda deactivate && conda activate proteus
+```
+
+Set them again after a Julia update, since the path of the program changes with the version. Where juliacall starts Julia without them, leave both unset.
+
 ### Julia compatibility error {#julia-compatibility-error}
 
 There are incompatibilities between Python and some versions of Julia. PROTEUS runs on Julia **1.13.x**: `install.sh` stops when it finds no Julia 1.13, and `proteus doctor` warns on any other version. The one exception: when the import of PROTEUS fails on `OpenSSL_jll` because Python links an OpenSSL older than 3.5, `install.sh` binds Julia 1.11 if juliaup holds that channel; run `conda install -c conda-forge 'openssl>=3.5'` first to use 1.13. Obliqua, the tides module, installs only on 1.11 or 1.13. Newer releases are untested and may fail when juliacall resolves shared libraries.
@@ -292,6 +393,20 @@ juliaup add 1.13
 conda env config vars set -n proteus PYTHON_JULIAPKG_EXE="$(julia +1.13 --startup-file=no -e 'print(joinpath(Sys.BINDIR, "julia"))')"
 conda deactivate && conda activate proteus
 ```
+
+### Julia threads and signals {#julia-threads-and-signals}
+
+A run on macOS can end with exit code 138 (SIGBUS) when the process exits, after the run has written its output. This happens with more than 1 Julia thread and the Julia signal handlers off. Handlers off is the default of juliacall, the package that runs Julia inside the Python process of PROTEUS.
+
+PROTEUS therefore starts Julia with 1 thread: when `JULIA_NUM_THREADS` asks for more, PROTEUS sets `PYTHON_JULIACALL_THREADS=1` before it starts Julia and logs `Julia threads     1 (JULIA_NUM_THREADS=... not used; ...)`. A script that imports `juliacall` before `proteus` keeps the Julia threads it started with.
+
+To run Julia with more threads, set `PYTHON_JULIACALL_THREADS`. PROTEUS then sets `PYTHON_JULIACALL_HANDLE_SIGNALS=yes`, unless you set it yourself. Julia, not Python, then handles SIGTERM (the request to stop from SLURM and from `kill`) and Ctrl-C:
+
+- The run stops with a Julia backtrace. A Julia exit hook records status 25 (died, or exit requested by user) when the status was 0 (started) or 1 (running).
+- The temporary folder `proteus_*` of the run stays in `$TMPDIR`.
+- A program that the run started, such as SPIDER, can keep running after the run has stopped, and it does not react to SIGTERM or Ctrl-C. Stop it with `kill -KILL <pid>`.
+
+On SLURM, start a single run in which Julia handles the signals with `exec`, not `srun`; see [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals).
 
 ---
 

@@ -2,7 +2,9 @@
 # This file should not depend on too many other files, as this can cause circular import issues
 from __future__ import annotations
 
+import contextlib
 import glob
+import itertools
 import logging
 import math
 import os
@@ -22,14 +24,7 @@ from proteus.utils.constants import (
 log = logging.getLogger('fwl.' + __name__)
 
 
-class MissingReferenceData(Exception):
-    """Marks an error raised because reference data the run needs is missing.
-
-    ``Proteus.start`` writes status 20 when such an error stops the run.
-    """
-
-
-class MissingDataError(FileNotFoundError, MissingReferenceData):
+class MissingDataError(FileNotFoundError):
     """A reference data file or table the run needs is not on disk."""
 
 
@@ -340,16 +335,21 @@ def snapshot_path_for_time(data_dir: str, time: float, suffix: str) -> str:
         Path to the existing snapshot. When no form exists, the ``p``
         sub-year path is returned so the caller reports a consistent name.
     """
-    subyear = os.path.join(data_dir, format_subyear_time(time) + suffix)
-    if os.path.exists(subyear):
-        return subyear
-    dotform = os.path.join(data_dir, '%.3f%s' % (time, suffix))
-    if os.path.exists(dotform):
-        return dotform
-    wholeyear = os.path.join(data_dir, '%.0f%s' % (time, suffix))
-    if os.path.exists(wholeyear):
-        return wholeyear
-    return subyear
+    names = snapshot_names_for_time(time, suffix)
+    for name in names:
+        path = os.path.join(data_dir, name)
+        if os.path.exists(path):
+            return path
+    return os.path.join(data_dir, names[0])
+
+
+def snapshot_names_for_time(time: float, suffix: str) -> list[str]:
+    """Return the snapshot filenames a time can take, in the order :func:`snapshot_path_for_time` probes them: the ``p`` sub-year form, the dot-decimal sub-year form, and the whole-year form."""
+    return [
+        format_subyear_time(time) + suffix,
+        '%.3f%s' % (time, suffix),
+        '%.0f%s' % (time, suffix),
+    ]
 
 
 def list_snapshot_times(directory: str, suffix: str, prefix: str = '') -> list[float]:
@@ -533,23 +533,6 @@ def natural_sort(lst):
     return sorted(lst, key=alphanum_key)
 
 
-def create_tmp_folder():
-    """Create a folder for temporary files"""
-
-    # Try $TMPDIR environment variable used on e.g. Habrok
-    tmp_dir = os.environ.get('TMPDIR')
-    if (not tmp_dir) or (not os.path.isdir(tmp_dir)):
-        tmp_dir = '/tmp'
-
-    # Append random name to /tmp
-    tmp_dir = tmp_dir + '/proteus_%d/' % np.random.randint(int(1e12), int(1e13 - 1))
-
-    # Make empty
-    safe_rm(tmp_dir)
-    os.makedirs(tmp_dir)
-    return tmp_dir
-
-
 def safe_rm(fpath: str):
     """
     Safely remove a file or folder
@@ -577,89 +560,133 @@ def safe_rm(fpath: str):
             log.warning("Cannot remove unhandled path '%s'" % fpath)
 
 
+def _fsync(path: str, best_effort: bool = False) -> None:
+    """Flush a file or directory to storage; with ``best_effort`` an OSError is ignored."""
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        if not best_effort:
+            raise
+
+
+@contextlib.contextmanager
+def atomic_target(path: str):
+    """Yield a temporary path next to ``path``; move the file written there to ``path``.
+
+    The temporary path is ``path + '.partial'`` in the same directory, so ``os.replace``
+    moves the finished file into place in one step. When the writing process fails or is
+    stopped, a reader of ``path`` sees the earlier file or the complete new one, never a
+    partial write. The new file is flushed with ``fsync`` before the move and its
+    directory after it (where the file system allows), so its data reach the file system
+    before the name points to it, and a crash of the machine leaves the earlier or the
+    complete new file as far as the file system honours ``fsync`` (on macOS ``fsync``
+    does not empty the write cache of the drive). A temporary file left by an earlier
+    crash is removed first. When the block raises, the temporary file
+    is removed and the error propagates; when the block writes no file, ``path`` is left
+    as it was.
+
+    Parameters
+    ----------
+    path : str
+        Final file path.
+
+    Yields
+    ------
+    str
+        Temporary path to write the file to.
+    """
+    partial = path + '.partial'
+    safe_rm(partial)
+    try:
+        yield partial
+        if os.path.isfile(partial):
+            _fsync(partial)
+            os.replace(partial, path)
+            _fsync(os.path.dirname(os.path.abspath(path)), best_effort=True)
+    finally:
+        safe_rm(partial)
+
+
+STATUS_COMMENTS = {
+    # No readable status file (STATUS_MISSING)
+    -1: 'Unknown (no readable status file)',
+    # Running cases
+    0: 'Started',
+    1: 'Running',
+    # Successful cases
+    10: 'Completed (solidified)',
+    11: 'Completed (maximum clock runtime)',
+    12: 'Completed (maximum iterations)',
+    13: 'Completed (target time)',
+    14: 'Completed (net flux is small)',
+    15: 'Completed (volatiles escaped)',
+    16: 'Completed (planet disintegrated)',
+    17: 'Completed (satellite escaped)',
+    18: 'Completed (satellite disintegrated)',
+    29: 'Completed (planet evaporated)',
+    # Error cases
+    20: 'Error (generic case, or configuration issue)',
+    21: 'Error (Interior model)',
+    22: 'Error (Atmosphere model)',
+    23: 'Error (Stellar evolution model)',
+    24: 'Error (Kinetics model)',
+    25: 'Error (died, or exit requested by user)',
+    26: 'Error (Tides/orbit model)',
+    27: 'Error (Outgassing model)',
+    28: 'Error (Escape model)',
+    30: 'Error (killed for memory)',
+}
+
+
 def CommentFromStatus(status: int):
     """
     Convert status number into comment string
     """
-    desc = ''
-    match status:
-        # Running cases
-        case 0:
-            desc = 'Started'
-        case 1:
-            desc = 'Running'
-        # Successful cases
-        case 10:
-            desc = 'Completed (solidified)'
-        case 11:
-            desc = 'Completed (maximum clock runtime)'
-        case 12:
-            desc = 'Completed (maximum iterations)'
-        case 13:
-            desc = 'Completed (target time)'
-        case 14:
-            desc = 'Completed (net flux is small)'
-        case 15:
-            desc = 'Completed (volatiles escaped)'
-        case 16:
-            desc = 'Completed (planet disintegrated)'
-        case 17:
-            desc = 'Completed (satellite escaped)'
-        case 18:
-            desc = 'Completed (satellite disintegrated)'
-        # Error cases
-        case 20:
-            desc = 'Error (generic case, or configuration issue)'
-        case 21:
-            desc = 'Error (Interior model)'
-        case 22:
-            desc = 'Error (Atmosphere model)'
-        case 23:
-            desc = 'Error (Stellar evolution model)'
-        case 24:
-            desc = 'Error (Kinetics model)'
-        case 25:
-            desc = 'Error (died, or exit requested by user)'
-        case 26:
-            desc = 'Error (Tides/orbit model)'
-        case 27:
-            desc = 'Error (Outgassing model)'
-        case 28:
-            desc = 'Error (Escape model)'
-        case 29:
-            desc = 'Completed (planet evaporated)'
-        # Default case
-        case _:
-            desc = 'UNHANDLED STATUS (%d)' % status
-            log.warning('Unhandled model status (%d) selected' % status)
-    return desc
+    if status in STATUS_COMMENTS:
+        return STATUS_COMMENTS[status]
+    log.warning('Unhandled model status (%d) selected' % status)
+    return 'UNHANDLED STATUS (%d)' % status
+
+
+_STATUS_WRITES = itertools.count()
 
 
 def UpdateStatusfile(dirs: dict, status: int):
     """
-    Update the status file with the current state of the program
+    Update the status file with the current state of the program. Once a stop signal is
+    recorded (`julia_env.STOP_SIGNAL`), every write records 25, so a later termination
+    check or error site cannot hide the stop. The new file replaces the old one in one
+    rename, so a reader (a stop handler, the grid manager) always finds a status. A stop
+    recorded during a write that `julia_env.sigterm_held` does not hold, whose exception a
+    finalizer dropped, is written as 25 after it.
     """
+    from proteus.utils import julia_env
 
-    # Path to status file
-    stsfold = os.path.abspath(dirs['output'])
-    stsfile = os.path.join(stsfold, 'status')
+    stopped = julia_env.STOP_SIGNAL is not None
+    if stopped:
+        status = 25
 
-    # Does the folder exist?
-    if not os.path.exists(stsfold):
-        os.makedirs(stsfold)
+    stsfile = os.path.join(os.path.abspath(dirs['output']), 'status')
+    os.makedirs(os.path.dirname(stsfile), exist_ok=True)
+    # A stop handler can write the status inside this write, so each write has its own file
+    tmp = f'{stsfile}.{os.getpid()}.{next(_STATUS_WRITES)}.tmp'
+    try:
+        with open(tmp, 'w') as hdl:
+            hdl.write('%d\n%s\n' % (status, CommentFromStatus(status)))
+        os.replace(tmp, stsfile)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+    if not stopped and julia_env.STOP_SIGNAL is not None and not julia_env._writing:
+        UpdateStatusfile(dirs, 25)
 
-    # Does the status file exist?
-    safe_rm(stsfile)
 
-    # Write status file
-    with open(stsfile, 'x') as hdl:
-        hdl.write('%d\n' % status)
-        desc = CommentFromStatus(status)
-        hdl.write('%s\n' % desc)
-
-
-# Status written by PROTEUS before its output folder is cleaned, and never
-# rewritten until the main loop starts.
+# Status of a run with no readable status file.
 STATUS_MISSING = -1
 
 
@@ -673,9 +700,7 @@ def ReadStatus(out_abs: Path | str) -> int:
     Returns
     ----------
     - int: The status code, or `STATUS_MISSING` when no readable status file
-      exists. A missing file is itself diagnostic: PROTEUS deletes the status
-      it writes at start-up when it cleans the output folder, and does not
-      write another until the main loop begins.
+      exists (missing, empty or unparsable).
     """
     try:
         with open(Path(out_abs) / 'status', 'r') as f:

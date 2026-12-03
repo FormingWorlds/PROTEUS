@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import types
@@ -1307,8 +1308,9 @@ class _FakeProteusPost:
         self.ran_observe = False
         type(self).instances.append(self)
 
-    def offline_chemistry(self):
+    def offline_chemistry(self, network_compiled=False):
         self.ran_offchem = True
+        self.network_compiled = network_compiled
 
     def observe(self):
         self.ran_observe = True
@@ -1330,6 +1332,133 @@ def test_offchem_invokes_offline_chemistry(monkeypatch, tmp_path):
     assert _FakeProteusPost.instances[0].ran_offchem is True
     # Discrimination: observe path must NOT have fired
     assert _FakeProteusPost.instances[0].ran_observe is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('compiled', [False, True], ids=['default', 'network_compiled'])
+def test_offchem_network_compiled_flag_reaches_offline_chemistry(
+    monkeypatch, tmp_path, compiled
+):
+    """The hidden --network-compiled flag, which the grid dispatcher passes, reaches
+    offline_chemistry; without it the run compiles the network itself."""
+    cfg = tmp_path / 'cfg.toml'
+    cfg.write_text('# stub\n')
+    _FakeProteusPost.instances = []
+    monkeypatch.setattr(cli, 'Proteus', _FakeProteusPost)
+    monkeypatch.setattr(cli, 'setup_logger', lambda *a, **k: None)
+
+    res = runner.invoke(cli.offchem, ['-c', str(cfg)] + (['--network-compiled'] * compiled))
+
+    assert res.exit_code == 0
+    assert _FakeProteusPost.instances[0].network_compiled is compiled
+    assert '--network-compiled' not in runner.invoke(cli.offchem, ['--help']).output
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'args',
+    [[], ['-c', 'CFG', '-g', 'GRID'], ['-c', 'CFG', '--slurm']],
+    ids=['neither', 'config_and_grid', 'slurm_without_grid'],
+)
+def test_offchem_refuses_a_wrong_combination_of_options(monkeypatch, tmp_path, args):
+    """offchem takes one config (-c) or one grid folder (-g), and --slurm only with -g;
+    any other combination is a usage error, and neither a run nor a grid starts."""
+    cfg = tmp_path / 'cfg.toml'
+    cfg.write_text('# stub\n')
+    args = [{'CFG': str(cfg), 'GRID': str(tmp_path)}.get(a, a) for a in args]
+    grids = []
+    _FakeProteusPost.instances = []
+    monkeypatch.setattr(cli, 'Proteus', _FakeProteusPost)
+    monkeypatch.setattr('proteus.grid.offchem.offchem_grid', lambda *a: grids.append(a) or [])
+
+    res = runner.invoke(cli.offchem, args)
+
+    assert res.exit_code == 2
+    assert 'Usage' in res.output
+    assert _FakeProteusPost.instances == []
+    assert grids == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('slurm', [False, True], ids=['local', 'slurm'])
+def test_offchem_grid_runs_the_grid_folder_with_its_log_there(monkeypatch, tmp_path, slurm):
+    """-g hands the resolved grid folder and --slurm to offchem_grid, logs to offchem.log
+    in that folder, and builds no single-run Proteus."""
+    calls, logs = [], []
+    _FakeProteusPost.instances = []
+    monkeypatch.setattr(cli, 'Proteus', _FakeProteusPost)
+    monkeypatch.setattr(cli, 'setup_logger', lambda **k: logs.append(k['logpath']))
+    monkeypatch.setattr(
+        'proteus.grid.offchem.offchem_grid', lambda g, s: calls.append((g, s)) or []
+    )
+
+    res = runner.invoke(cli.offchem, ['-g', str(tmp_path)] + (['--slurm'] * slurm))
+
+    assert res.exit_code == 0
+    assert calls == [(tmp_path.resolve(), slurm)]
+    assert logs == [os.path.join(tmp_path.resolve(), 'offchem.log')]
+    assert _FakeProteusPost.instances == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'outcome,expected,traceback',
+    [
+        (
+            ['case_000001', 'case_000004'],
+            'Chemistry failed for case_000001, case_000004',
+            False,
+        ),
+        (
+            ValueError('case_000002: atmos_chem.module is none'),
+            'case_000002: atmos_chem',
+            False,
+        ),
+        (
+            EnvironmentError('VULCAN module is missing. Fix: x'),
+            'VULCAN module is missing',
+            False,
+        ),
+        (FileNotFoundError('VULCAN network file not found'), 'network file not found', False),
+        (
+            RuntimeError('element C not conserved'),
+            'Chemistry of the grid stopped: element C not conserved',
+            True,
+        ),
+    ],
+    ids=[
+        'failed_cases',
+        'refused_grid',
+        'vulcan_missing',
+        'network_file_missing',
+        'unexpected',
+    ],
+)
+def test_offchem_grid_exits_non_zero_naming_the_cases(
+    monkeypatch, tmp_path, caplog, outcome, expected, traceback
+):
+    """Failed cases, a refused grid and a VULCAN install problem end the command with
+    exit code 1 and an error on the log that names the problem, without a traceback; an
+    unexpected error, such as one from compiling the VULCAN network, also reaches the
+    log, with its traceback."""
+
+    def fake_grid(grid, slurm):
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(cli, 'setup_logger', lambda **k: None)
+    monkeypatch.setattr('proteus.grid.offchem.offchem_grid', fake_grid)
+
+    with caplog.at_level(logging.ERROR, logger='fwl'):
+        res = runner.invoke(cli.offchem, ['-g', str(tmp_path)])
+
+    assert res.exit_code == 1
+    assert isinstance(res.exception, SystemExit)
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    assert expected in errors[0].getMessage()
+    assert (errors[0].exc_info is not None) is traceback
 
 
 @pytest.mark.unit
@@ -1420,7 +1549,7 @@ def test_cli_does_not_convert_unrelated_value_errors(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, 'Proteus', boom)
 
     cfg = tmp_path / 'cfg.toml'
-    cfg.write_text('config_version = "3.0"\n')
+    cfg.write_text('config_version = "3.1"\n')
 
     res = runner.invoke(cli.cli, ['start', '-c', str(cfg), '--offline'])
     assert res.exit_code != 0
@@ -1456,7 +1585,7 @@ def test_grid_reports_an_unknown_key_in_the_base_config_cleanly(tmp_path, monkey
 
     grid_toml = tmp_path / 'run.grid.toml'
     grid_toml.write_text(
-        'config_version = "3.0"\n'
+        'config_version = "3.1"\n'
         'output = "cli_typo_grid"\n'
         'symlink = ""\n'
         f'ref_config = "{base_path}"\n'
@@ -4385,3 +4514,149 @@ def test_grid_analyse_takes_a_grid_folder_and_needs_c_or_o(monkeypatch, tmp_path
     assert res.exit_code == 2
     assert '-o' in res.output
     assert len(calls) == 2
+
+
+def test_start_records_status_25_on_sigterm(monkeypatch, tmp_path):
+    """SLURM sends SIGTERM at the time limit and on scancel. Under `proteus start` it ends
+    the run through the status guard of `Proteus.start`, which records status 25, with exit
+    code 143; without the handler the signal would end Python before the guard runs.
+    The stub calls the installed handler instead of sending a real SIGTERM, because with
+    PYTHON_JULIACALL_HANDLE_SIGNALS=yes (as in CI) Julia takes the signal and ends pytest."""
+    from proteus.proteus import _status_on_exit
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    cfg = tmp_path / 'stub.toml'
+    cfg.write_text('# stub\n')
+
+    class FakeProteus:
+        def __init__(self, config_path):
+            self.directories = {'output': str(tmp_path)}
+
+        @_status_on_exit
+        def start(self, resume, offline):
+            UpdateStatusfile(self.directories, 1)
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
+    monkeypatch.setattr(cli, 'Proteus', FakeProteus)
+    monkeypatch.setattr('proteus.utils.julia_env.julia_handles_signals', lambda: False)
+    # Without the handler under test, the stub calls this one and the run keeps status 1.
+    signal.signal(signal.SIGTERM, lambda *_: None)
+    res = CliRunner().invoke(cli.start, ['-c', str(cfg)])
+    assert ReadStatus(tmp_path) == 25
+    assert res.exit_code == 128 + signal.SIGTERM == 143
+
+
+def _signal_in_status_write(monkeypatch, signum, status):
+    """Send ``signum`` to this process inside the first write of ``status``; return the
+    statuses written."""
+    import proteus.utils.helper as helper
+
+    real, written = helper.CommentFromStatus, []
+
+    def comment(code):
+        written.append(code)
+        if code == status and written.count(status) == 1:
+            signal.raise_signal(signum)
+        return real(code)
+
+    monkeypatch.setattr(helper, 'CommentFromStatus', comment)
+    return written
+
+
+def _start_stub(monkeypatch, tmp_path, run):
+    """Invoke `proteus start` on a stub whose guarded `start` calls ``run(directories)``
+    with ``tmp_path`` as the output folder, under the Python stop handlers."""
+    from proteus.proteus import _status_on_exit
+
+    cfg = tmp_path / 'stub.toml'
+    cfg.write_text('# stub\n')
+
+    class FakeProteus:
+        def __init__(self, config_path):
+            self.directories = {'output': str(tmp_path)}
+
+        @_status_on_exit
+        def start(self, resume, offline):
+            run(self.directories)
+
+    monkeypatch.setattr(cli, 'Proteus', FakeProteus)
+    monkeypatch.setattr('proteus.utils.julia_env.julia_handles_signals', lambda: False)
+    return CliRunner().invoke(cli.start, ['-c', str(cfg)])
+
+
+@pytest.mark.usefixtures('signals_unblocked')
+@pytest.mark.parametrize('signame, code', [('SIGTERM', 143), ('SIGINT', 1)])
+def test_a_second_sigterm_during_the_status_write_keeps_status_25(
+    monkeypatch, tmp_path, signame, code
+):
+    """At a SLURM time limit srun and slurmstepd both send SIGTERM, and Ctrl-C can come
+    twice. A second signal while the handler writes 25 must not stop that write. Click
+    reports a KeyboardInterrupt as Aborted, exit code 1."""
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    signum = getattr(signal, signame)
+
+    def run(directories):
+        UpdateStatusfile(directories, 1)
+        signal.raise_signal(signum)
+
+    written = _signal_in_status_write(monkeypatch, signum, 25)
+    res = _start_stub(monkeypatch, tmp_path, run)
+    assert written == [1, 25]
+    assert ReadStatus(tmp_path) == 25
+    assert res.exit_code == code
+
+
+def test_a_stop_that_a_solver_drops_still_records_status_25(monkeypatch, tmp_path):
+    """CVODE can drop the SystemExit that the SIGTERM handler raises in its callback and
+    report a failed step; the run then ends with an error of its own. The handler stays
+    installed and records the stop, so the run reads as stopped (25), not failed (20), and
+    the process exits with 143 as for any SIGTERM."""
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    def run(directories):
+        UpdateStatusfile(directories, 1)
+        try:
+            signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        except SystemExit:
+            pass
+        raise RuntimeError('CVODE step failed')
+
+    res = _start_stub(monkeypatch, tmp_path, run)
+    assert res.exit_code == 143
+    assert ReadStatus(tmp_path) == 25
+
+
+def test_a_stop_dropped_after_the_last_check_ends_proteus_start(monkeypatch, tmp_path):
+    """A stop dropped after the last check of `Proteus.start` (a finalizer in the final
+    plots) ends `proteus start` with 128 + signal after `start` returns, and keeps the final
+    status."""
+    from proteus.utils import julia_env
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    def run(directories):
+        UpdateStatusfile(directories, 10)
+        julia_env.STOP_SIGNAL = signal.SIGTERM
+
+    res = _start_stub(monkeypatch, tmp_path, run)
+    assert res.exit_code == 143
+    assert ReadStatus(tmp_path) == 10
+
+
+@pytest.mark.usefixtures('signals_unblocked')
+def test_a_sigterm_during_the_error_status_write_ends_with_143(monkeypatch, tmp_path):
+    """A SIGTERM while the status guard writes 20 for an error lets that write finish,
+    is recorded, and then ends the process with 143."""
+    from proteus.utils import julia_env
+    from proteus.utils.helper import ReadStatus, UpdateStatusfile
+
+    def run(directories):
+        UpdateStatusfile(directories, 1)
+        raise RuntimeError('solver failed')
+
+    written = _signal_in_status_write(monkeypatch, signal.SIGTERM, 20)
+    res = _start_stub(monkeypatch, tmp_path, run)
+    assert written == [1, 20]
+    assert ReadStatus(tmp_path) == 20
+    assert julia_env.STOP_SIGNAL == signal.SIGTERM
+    assert res.exit_code == 143

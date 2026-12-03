@@ -59,7 +59,7 @@ Each module is maintained in its own repository and can be used as a standalone 
 
 [Zalmoxis](https://proteus-framework.org/Zalmoxis/) computes the hydrostatic equilibrium structure of a differentiated planet (metallic core + silicate mantle + volatile envelope). Given a total planet mass, bulk composition, and surface temperature, Zalmoxis integrates the equations of hydrostatic equilibrium inward from the surface using a tabulated equation of state (EOS), returning radial profiles of pressure, density, temperature, and gravitational acceleration. It also computes the core radius, mantle mass, and surface gravity.
 
-Zalmoxis supports several EOS backends, including the PALEOS MgSiO$_3$ tables and the Wolf & Bower (2018) [^cite-wolf2018] parameterisation. The PALEOS mantle EOS comes in two forms: `PALEOS:MgSiO3` solves the structure on the unified table and derives the solidus from the liquidus with a fixed mushy-zone factor (by default the Stixrude 2014 solidus-to-liquidus ratio, applied to the PALEOS liquidus), while `PALEOS-2phase:MgSiO3` uses separate solid and liquid tables for the latent-heat entropy gap across the melting curve and derives the solidus from the liquidus with the same mushy-zone factor. Both are detailed in the [interior configuration reference](../Reference/config/interior.md). The structure solution is used by PROTEUS to initialise the planet's radius and to dynamically update the structure during the simulation when the interior thermal state changes (see [Structure-interior coupling](#structure-interior-coupling) below).
+Zalmoxis supports several EOS backends, including the PALEOS MgSiO$_3$ tables and the Wolf & Bower (2018) [^cite-wolf2018] parameterisation. The PALEOS mantle EOS comes in two forms: `PALEOS:MgSiO3` solves the structure on the unified table and derives the solidus from the liquidus with a fixed mushy-zone factor (by default the solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014], applied to the PALEOS liquidus), while `PALEOS-2phase:MgSiO3` uses separate solid and liquid tables for the latent-heat entropy gap across the melting curve and derives the solidus from the liquidus with the same mushy-zone factor. Both are detailed in the [interior configuration reference](../Reference/config/interior.md). The structure solution is used by PROTEUS to initialise the planet's radius and to dynamically update the structure during the simulation when the interior thermal state changes (see [Structure-interior coupling](#structure-interior-coupling) below).
 
 Config section: `[interior_struct]`. Reference: [Interior configuration](../Reference/config/interior.md).
 
@@ -107,7 +107,15 @@ Config section: `[star]`. Reference: [Star and orbit configuration](../Reference
 
 The escape module computes atmospheric mass loss rates driven by the stellar XUV flux.
 
-**[ZEPHYRUS](https://github.com/FormingWorlds/ZEPHYRUS)** (Python) implements energy-limited escape, computing a bulk mass loss rate from the XUV flux, planet mass, and XUV absorption radius. The bulk rate is then distributed across elements proportionally to their atmospheric abundance (unfractionated escape). ZEPHYRUS also provides a tidal correction factor for planets in close-in orbits.
+**[ZEPHYRUS](https://github.com/FormingWorlds/ZEPHYRUS)** (Python) has two schemes, chosen with `escape.zephyrus.scheme`.
+
+The default, `dispatcher`, decides the escape regime of each state and returns a rate for each element. It reads the atmosphere column of the last converged climate solve and chooses among boil-off of a weakly bound envelope, a hydrodynamic wind (energy-limited, recombination-limited, or photon-limited), hydrostatic Jeans escape from the exobase, and Roche-lobe overflow through the inner Lagrange point. A diffusion closure then splits the bulk rate over the elements, so light elements escape faster than heavy ones. ZEPHYRUS weighs argon and neon as $^{36}$Ar and $^{20}$Ne, the isotopes its diffusion coefficients are published for, while PROTEUS uses the standard atomic weights, so PROTEUS converts at the interface. Under Jeans escape it keeps the number of atoms of each element (11% more argon mass, 0.9% more neon mass), and for a wind it keeps the bulk mass rate, which an energy or photon budget sets, and converts only the split between the elements. The argon escape itself is still computed for $^{36}$Ar. The ZEPHYRUS documentation describes each regime and its criteria. PROTEUS records the regime, the Knudsen number at the sonic point, the exobase temperature and both escape temperatures, the ionisation fraction at the exobase, the efficiency of the energy-limited wind (the fitted value under `efficiency_mode = "caldiroli"`), the wind temperature, and the source of the atmosphere column in the helpfile (columns `esc_regime` to `esc_profile_source`, `esc_efficiency`, and `esc_T_wind`). The flags the dispatcher raises, such as `hydrostatic_lower_limit`, are stored as bits of `esc_flags`, and `proteus.escape.dispatcher.decode_flags` turns a value back into their names. The atmospheric reservoir is then debited element by element (`escape.reservoir = "pxuv"`). Once the mantle has solidified, no outgassing step re-forms the gases, so each gas loses its share of the escaping elements directly. Oxygen, hydrogen, nitrogen, and sulfur left behind form O$_2$, H$_2$, N$_2$, and S$_2$. Carbon left without a partner gas condenses as graphite (`C_kg_condensed`). Rock vapour keeps its mass, so the step cap and the escaping shares then count only the elements the gases can lose.
+
+The `el` scheme is energy-limited escape alone: a bulk rate from the XUV flux, planet mass, and XUV absorption radius at `escape.zephyrus.Pxuv`, distributed across the elements in proportion to their abundance in the reservoir (unfractionated escape). Configs that must reproduce earlier results, such as the CHILI intercomparison cases, set it explicitly. The lid seal (`outgas.lid_seal`) requires it, because a held step scales the atmosphere uniformly.
+
+Both schemes can apply the tidal reduction of the escape barrier for close-in planets (`escape.zephyrus.tidal`, on by default under the dispatcher).
+
+The dispatcher places its XUV wind base near a nanobar for hydrogen, so the default top of the climate column is $10^{-10}$ bar (`atmos_clim.p_top`). With 50 levels, the radius of the photosphere that the escape rates use agrees within 0.3% with 30 and 80 levels on an H$_2$O and CO$_2$ atmosphere. Conductive heat transport in AGNI (`atmos_clim.agni.conduction`, on by default) improves the stability of the temperature of the optically thin upper atmosphere, above about $10^{-4}$ bar. That temperature still depends on the number of levels, so the hydrostatic branch starts its thermosphere from the mean temperature of the top three pressure decades (`escape.zephyrus.T_anchor_decades`). A hot hydrogen envelope can be too weakly bound for a hydrostatic column to exist at all. Its photospheric radius then grows with the number of levels, and so does the boil-off rate, while the boil-off verdict holds.
 
 Config section: `[escape]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 
@@ -115,12 +123,20 @@ Config section: `[escape]`. Reference: [Escape and outgassing configuration](../
 
 The outgassing module computes the thermodynamic equilibrium partitioning of volatiles between the atmosphere, silicate melt, and solid mantle.
 
-**[CALLIOPE](https://proteus-framework.org/CALLIOPE/)** (Python) solves for the equilibrium partial pressures and dissolved volatile concentrations given the mantle temperature, melt fraction, and total element inventories for H, C, N, S, and O [^cite-bower2019]. It uses parameterised solubility laws and an fO2 buffer (configurable as an IW offset) to compute the redox state [^cite-nicholls2024]. CALLIOPE handles the full set of major volcanic gases (H$_2$O, CO$_2$, H$_2$, CO, N$_2$, SO$_2$, S$_2$, CH$_4$).
+**[CALLIOPE](https://proteus-framework.org/CALLIOPE/)** (Python) solves for the equilibrium partial pressures and dissolved volatile concentrations given the mantle temperature, melt fraction, and total element inventories for H, C, N, S, and O, as in Bower et al. (2019)[^cite-bower2019]. It uses parameterised solubility laws and an oxygen fugacity (fO$_2$) buffer to compute the redox state, as in Nicholls et al. (2024)[^cite-nicholls2024]; the fO$_2$ is set as an offset from the iron-wüstite (IW) buffer. CALLIOPE handles the full set of major volcanic gases (H$_2$O, CO$_2$, H$_2$, CO, N$_2$, SO$_2$, S$_2$, CH$_4$).
 
-**[atmodeller](https://github.com/djbower/atmodeller)** (Python/JAX) is an alternative outgassing module that uses a real-gas equation of state and a more detailed thermochemical treatment [^cite-bower2025]. atmodeller provides an independent cross-check on CALLIOPE for the same volatile partitioning problem. Each solve may take up to `outgas.atmodeller.solver_multistart` attempts, a failed start being perturbed and tried again; a solve in which no attempt converges stops the run with an error, rather than writing the solver's start guess to the helpfile.
-When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas remains, atmodeller solves for a pure O$_2$ atmosphere: at the IW buffer offset under `planet.fO2_source = "user_constant"`, and against the O budget under `"from_O_budget"`. CALLIOPE also keeps a pure O$_2$ atmosphere at the buffer offset in this case, but each module uses its own parameterisation of the IW buffer, so at the same offset and temperature the two give different O$_2$ pressures (log fO$_2$ differs by up to 0.30 dex between 1500 and 4000 K). Under `"from_O_budget"` with the O budget also at or below the threshold, atmodeller skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation.
+**[atmodeller](https://github.com/djbower/atmodeller)** (Python/JAX) is an alternative outgassing module that uses a real-gas equation of state and a more detailed thermochemical treatment, described by Bower et al. (2025)[^cite-bower2025]. atmodeller provides an independent cross-check on CALLIOPE for the same volatile partitioning problem. Each solve may take up to `outgas.atmodeller.solver_multistart` attempts, a failed start being perturbed and tried again; a solve in which no attempt converges stops the run with an error, rather than writing the solver's start guess to the helpfile.
+When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas remains, atmodeller solves for a pure O$_2$ atmosphere: at the IW buffer offset under `planet.fO2_source = "user_constant"`, and against the O budget under `"from_O_budget"`. CALLIOPE also keeps a pure O$_2$ atmosphere at the buffer offset in this case. Under `"from_O_budget"` with the O budget also at or below the threshold, atmodeller skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation.
 
-**[LavAtmos](https://github.com/FormingWorlds/LavAtmos)** (Python) is an optional addition, enabled with `outgas.vapourise = true`, that computes the thermodynamic vapourisation equilibrium of the surface melt [^cite-vanbuchem2023] and adds the resulting rock-vapour species to the volatile outgassing [^cite-vanbuchem2025]. Vapourisation is a distinct process from outgassing. It uses the FastChem equilibrium chemistry solver and requires [ThermoEngineLite](https://github.com/FormingWorlds/ThermoEngineLite) for melt thermodynamics. 
+Both modules evaluate the IW buffer of Hirschmann (2021)[^cite-hirschmann2021] at 1 bar and at the magma temperature `T_magma`, raised to `outgas.T_floor` where it is lower. The fit is calibrated from 1000 K to 3000 K. It has one branch for face-centred cubic iron and one for hexagonal close-packed (hcp) iron. A difference of 1 dex is a factor of 10 in fO$_2$.
+
+- From 1000 K to 8100 K, the two modules give the same O$_2$ pressure; above 3000 K both extrapolate the fit.
+- Below 1000 K, CALLIOPE extrapolates the fit and atmodeller uses a separate buffer, 0.10 dex lower at 800 K.
+- Above about 8150 K, atmodeller takes the hcp branch and gives a value at least 42 dex lower, more at higher temperature; CALLIOPE stays on the cubic branch.
+
+Outside the calibrated range, PROTEUS logs a warning once per run: at the first outgassing step above 3000 K, and with CALLIOPE also at the first below 1000 K. The input configurations start above 3000 K, so the warning on the hot side is expected in most runs. With `planet.fO2_source = "user_constant"`, the Zalmoxis structure and `interior_struct.zalmoxis.dry_mantle = true`, PROTEUS also warns when the oxygen that the fixed fO$_2$ derives rises by more than 0.1 % of the mantle mass while the structure is solved again during the run: that oxygen leaves the mantle at the next structure solve. A wet mantle is not covered by this check.
+
+**[LavAtmos](https://github.com/FormingWorlds/LavAtmos)** (Python) is an optional addition, enabled with `outgas.vapourise = true`, that computes the thermodynamic vapourisation equilibrium of the surface melt, as in van Buchem et al. (2023)[^cite-vanbuchem2023], and adds the resulting rock-vapour species to the volatile outgassing, as in van Buchem et al. (2025)[^cite-vanbuchem2025]. Vapourisation is a distinct process from outgassing. It uses the FastChem equilibrium chemistry solver and requires [ThermoEngineLite](https://github.com/FormingWorlds/ThermoEngineLite) for melt thermodynamics. 
 
 **[LavAtmos](https://github.com/FormingWorlds/LavAtmos)** (Python) is an optional addition, enabled with `outgas.vapourise = true`, that computes the thermodynamic vapourisation equilibrium of the surface melt [^cite-vanbuchem2023] and adds the resulting rock-vapour species to the volatile outgassing [^cite-vanbuchem2025]. Vapourisation is a distinct process from outgassing. It uses the FastChem equilibrium chemistry solver and requires [ThermoEngineLite](https://github.com/FormingWorlds/ThermoEngineLite) for melt thermodynamics. 
 
@@ -188,8 +204,8 @@ Some notable consequences of step 3:
 
     | Column | Meaning | Units |
     |---|---|---|
-    | `fO2_vapourise_derived` | **Absolute** fO2 of the combined atmosphere: the FastChem O2 mixing ratio times the total pressure `P_vol + P_vap`. Zero means 1 bar of O2. | log$_{10}$ bar |
-    | `fO2_vapourise_shift_IW_derived` | **Relative** to the iron-wustite buffer at `T_magma`: `fO2_vapourise_derived - IW(T_magma)`. Zero means "exactly on the buffer", so it moves as `T_magma` evolves, even at fixed absolute fO2. | dex |
+    | `fO2_vapourise_derived` | **Absolute** fO2 of the combined atmosphere: the FastChem O$_2$ mixing ratio times the total pressure `P_vol + P_vap`. Zero means 1 bar of O$_2$. | log$_{10}$ bar |
+    | `fO2_vapourise_shift_IW_derived` | **Relative** to the IW buffer of `outgas.lavatmos.fO2_buffer_model` at `T_magma`, by default that of O'Neill & Eggins (2002)[^cite-oneill2002]: `fO2_vapourise_derived - IW(T_magma)`. Zero means "exactly on the buffer", so it moves as `T_magma` evolves, even at fixed absolute fO2. | dex |
 
     The absolute value is fed back to LavAtmos as the fO2 initial guess for the next iteration's LavAtmos call.
 
@@ -199,7 +215,7 @@ Some notable consequences of step 3:
 ### Whole-planet mass is not conserved when vapourisation is enabled
 
 - **Rock vapour is added to the atmosphere without being removed from the interior.** The vapourised rock mass is accumulated into `M_vaps` and enters `M_atm`, but no matching mass is subtracted from the interior: `M_int`, `M_mantle`.
-- **Rock-vapour elements dilute the escape outflow but are not depleted by it.**  Rock-forming elements take part in the unfractionated escape partitioning and reduce the escape rate available to H/C/N/O/S. This applies when `escape.reservoir = "outgas"`, where the partitioning weights are atmospheric masses. With `escape.reservoir = "bulk"` the rock-forming whole-planet totals are reset to zero on every outgassing step, so they carry no weight and do not dilute the outflow.
+- **Rock-vapour elements dilute the escape outflow but are not depleted by it.**  Rock-forming elements take part in the unfractionated escape partitioning and reduce the escape rate available to H/C/N/O/S. This applies when `escape.reservoir = "outgas"`, where the partitioning weights are atmospheric masses. Under `escape.reservoir = "pxuv"` the dispatcher sets each element's rate, and a solidified mantle keeps the rock-vapour gases at their masses. With `escape.reservoir = "bulk"` the rock-forming whole-planet totals are reset to zero on every outgassing step, so they carry no weight and do not dilute the outflow.
 
 `utils.coupler.assert_mass_conservation` therefore checks two things separately. `M_atm <= M_planet` is enforced under `outgas.vapourise = false`. `M_vol_atm` equals the sum of the per-species atmospheric masses; rock vapour is excluded from `M_vol_atm` by definition.
 
@@ -328,7 +344,7 @@ so the planet keeps the mass its initial condition gives it; add an
 
 ---
 
-### Structure-interior coupling
+## Structure-interior coupling
 
 The structure and interior modules serve complementary roles.
 The *interior* module (SPIDER or Aragog) evolves the mantle temperature and melt fraction in time, while the *structure* module (Zalmoxis) solves for the hydrostatic equilibrium of the planet given a temperature profile and equation of state.
@@ -336,12 +352,56 @@ The *interior* module (SPIDER or Aragog) evolves the mantle temperature and melt
 When `interior_struct.module = 'zalmoxis'` and `interior_struct.zalmoxis.update_interval > 0`, PROTEUS can dynamically recompute the planetary structure during a simulation.
 Structure updates are governed by a hybrid trigger that combines physics-based criteria with timing constraints:
 
-- **Floor** (`update_min_interval`): minimum time between updates, preventing excessive recomputation during rapid cooling.
-- **Ceiling** (`update_interval`): maximum time between updates, guaranteeing periodic recomputation.
+- **Floor** (`update_min_interval`): minimum time between updates, preventing excessive recomputation during rapid cooling. Every trigger below waits for it, the recovery included. Only mesh convergence skips it: the extra re-solves, spaced by `mesh_convergence_interval`, that follow an update whose mesh shift was limited to `mesh_max_shift`.
+- **Ceiling** (`update_interval`): the time since the last structure update after which PROTEUS starts a new update. Each re-solve in the time loop restarts this count, also a failed one or one whose radius increase PROTEUS rejects; a failed one-time baseline solve at the start of the time loop does not. On resume the count continues from the last update before the stop, which the helpfile row stores (`struct_ref_time`). PROTEUS checks it once per time step, so in a run with no failed or rejected re-solve the gap between 2 updates can exceed the ceiling by up to 1 time step.
 - **Temperature trigger** (`update_dtmagma_frac`): fires when the relative change in mantle surface temperature since the last update exceeds the threshold.
 - **Melt fraction trigger** (`update_dphi_abs`): fires when the absolute change in global melt fraction since the last update exceeds the threshold.
+- **Recovery** (`update_stale_ceiling`): a failed re-solve keeps the previous structure, which is then called stale. If no other trigger fires, a new re-solve starts once this time has passed since the last re-solve attempt; the other triggers can start one sooner, after the floor. On resume the last attempt before the stop counts, as the helpfile row stores it. It has an effect only when `update_stale_ceiling` is smaller than `update_interval`, because the ceiling re-solves first otherwise. It does nothing while no re-solve has failed.
 
 Setting `update_interval = 0` disables dynamic updates entirely; the structure is computed only at initialisation.
+
+## The core temperature in the structure solve
+
+Which temperature does Zalmoxis give the core when it solves the structure? The core follows an adiabat through the core-mantle boundary (CMB) temperature. A hotter core is less dense, so this temperature sets part of the core radius and the central pressure.
+
+PROTEUS gives every Zalmoxis solve that has a mantle temperature profile a core temperature table: pressure and temperature pairs on a core adiabat. The mantle keeps the temperature profile of the interior module. The table follows one of 2 cores:
+
+- The live core: the Aragog core with `interior_energetics.aragog.core_bc = "core_module"`, at its own core temperature.
+- A Gaussian core: a core density profile fitted to the core mass, core radius, central pressure and CMB pressure of the last structure. Its constant expansion coefficient and heat capacity come from `interior_energetics.aragog.core_module.alpha` and `.c_p`; PROTEUS reads these 2 values for every `core_bc` and also with SPIDER.
+
+| Solve | Core | Temperature of the adiabat at the CMB |
+|---|---|---|
+| Structure update, Aragog with `core_bc = "core_module"` | live core | the live core temperature |
+| Structure update, any other `core_bc`, or SPIDER | Gaussian core | `T_cmb` of the last output row |
+| Start of the run | Gaussian core | the deepest mantle temperature |
+| After a giant impact | Gaussian core | `T_cmb` of the last output row (the core temperature before the impact) |
+
+When the last output row has no positive `T_cmb`, the 2 solves that read it, a structure update with the Gaussian core and the solve after a giant impact, take the deepest mantle temperature. When the previous structure cannot be sampled, the start-up solve and the solve after an impact without a positive `T_cmb` get no core table.
+
+The solves at the start of the run and after a giant impact have a mantle temperature profile, and so a core table, only with `planet.temperature_mode = "liquidus_super"` and an interior module other than SPIDER.
+
+Zalmoxis reads the table at the pressure of each core node. Past the ends of the table it extrapolates linearly from the end interval.
+
+For example, at the first structure update (102 yr) of a 1 Earth-mass planet with `core_bc = "energy_balance"`, the table makes the core radius 0.74 % larger and the central pressure 4.4 % lower than with the whole core at the temperature of the deepest mantle node.
+
+### When the core table stops a solve or a run, and when it is ignored
+
+- A solve stops when a core node lies past the table by more than 0.1 of the table pressure range. It also stops when the Zalmoxis result lacks one of its 2 core table outputs, `core_T_used` and `core_T_max_excess`. What PROTEUS does next depends on the solve:
+    - At a structure update, PROTEUS keeps the previous structure. After 8 failed structure updates in a row, the run stops.
+    - At the start of the run and after a giant impact, Zalmoxis solves the structure twice: first with its own temperature guess and no core table, then on the mantle temperature profile with the core table. When the second solve stops, PROTEUS keeps a structure solved without the core table: the first solve or, in the start-up loop that iterates the structure with the outgassing, a new solve on the temperature guess.
+- The run stops when PROTEUS cannot build the core table, for example when the Gaussian core cannot be fitted to the last structure. PROTEUS builds the table before the solve, so this error keeps no earlier structure.
+- The run stops when a core temperature of an accepted solve differs from the table temperature at the node pressure by more than a relative 1e-9, or is not finite, not positive or rises outward.
+- A core equation of state (EOS) that does not depend on temperature ignores the table; `struct_core_T_used` is then 0.
+
+### Limits of the core temperature table
+
+- **Heat content at an update.** With a `core_bc` other than `"core_module"`, the table takes the `T_cmb` of the row before the update. The update then changes the core heat content, and no output column books that change (`step_dE_struct_core_J` is 0).
+- **Constant expansion coefficient.** The table is the adiabat of a core with a constant expansion coefficient and heat capacity (`interior_energetics.aragog.core_module.alpha` and `.c_p`). Against the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026] through the same CMB temperature, its centre is 20 % colder at 1 Earth mass, 30 % hotter at 3 Earth masses and 73 % hotter at 4 Earth masses. At the first structure update of a run with `core_bc = "energy_balance"`, a solve on the isentrope moves the planet radius by up to 0.18 %, the core radius by up to 0.6 % and the central pressure by up to 2.8 % at 1 to 4 Earth masses ([measured values](../Validation/interior_struct/core_temperature.md#what-the-table-does-not-include)). The structure solve and the core energy budget do not use the PALEOS isentrope.
+- **After a giant impact.** The structure solve after an impact takes the core temperature before the impact. A full re-melt of the mantle then raises the core temperature of the energy budget, and the structure keeps the colder core until the next structure solve. In the measured run, a solve at the raised temperature gives a core radius up to 0.10 % larger ([measured values](../Validation/interior_struct/core_temperature.md#what-the-table-does-not-include)).
+
+**Where this is checked.** [The core table gives the structure of 2 independent paths](../Validation/interior_struct/core_temperature.md).
+
+**Try it.** [The core temperature of the structure solve](../Tutorials/core_table.md) runs a planet with both `core_bc` settings and reads the core of each structure update.
 
 ## Time evolution vs equilibrium
 
@@ -358,7 +418,10 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 
  [^cite-lichtenberg2021]: Lichtenberg, T., Bower, D.J., Hammond, M., et al., *[Vertically resolved magma ocean-protoatmosphere evolution: H2, H2O, CO2, CH4, CO, O2, and N2 as primary absorbers](https://doi.org/10.1029/2020JE006711)*, Journal of Geophysical Research: Planets, 126, e2020JE006711, 2021. [SciX](https://scixplorer.org/abs/2021JGRE..12606711L/abstract).
 
- [^cite-wolf2018]: Wolf, A.S. & Bower, D.J., *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO3 melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
+[^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
+[^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO$_2$ and MoO$_3$ in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).
+[^cite-stixrude2014]: L. Stixrude, *[Melting in super-earths](https://doi.org/10.1098/rsta.2013.0076)*, Philosophical Transactions of the Royal Society A, 372, 20130076, 2014. [SciX](https://scixplorer.org/abs/2014RSPTA.37230076S/abstract).
+[^cite-wolf2018]: Wolf, A.S. & Bower, D.J., *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO3 melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
 
  [^cite-bower2018]: Bower, D.J., Sanan, P. & Wolf, A.S., *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
 
@@ -379,3 +442,5 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
  [^cite-noack2020]: Noack, L. & Lasbleis, M., *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
 
  [^cite-kimura2025]: Kimura, T., Hoshino, H., Kokubo, E., Matsumoto, Y. & Ikoma, M., *[Semi-analytical model for the dynamical evolution of planetary systems via giant impacts](https://doi.org/10.3847/1538-4357/ade992)*, The Astrophysical Journal, 989, 109, 2025.
+
+[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026.

@@ -13,16 +13,21 @@ if TYPE_CHECKING:
     from proteus.config import Config
 
 from proteus.atmos_clim.common import (
+    LID_RESID_WARN,
     Atmos_t,
     LevelsSource,
+    LidOpenFluxError,
+    check_lid_inputs,
     clip_radius_to_hill,
     lid_open_flux,
+    lid_open_residual,
     require_spfile_path,
 )
+from proteus.atmos_clim.escape_profile import store_escape_profile
 from proteus.atmos_clim.surface_skin import effective_surf_state
 from proteus.star.wrapper import flux_weighted_distance
 from proteus.utils.constants import const_R, gas_list
-from proteus.utils.helper import UpdateStatusfile, safe_rm
+from proteus.utils.helper import UpdateStatusfile
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -221,6 +226,15 @@ def realign_xuv_gravity(hf_row: dict, radius: float):
         hf_row['g_xuv'] = gravity * (r_int / radius) ** 2
 
 
+def lid_or_stop(dirs: dict, fn, hf_row: dict):
+    """``fn(hf_row)`` for :func:`check_lid_inputs` or :func:`lid_open_flux`; a refusal writes status 22."""
+    try:
+        return fn(hf_row)
+    except LidOpenFluxError:
+        UpdateStatusfile(dirs, 22)
+        raise
+
+
 def run_atmosphere(
     atmos_o: Atmos_t,
     config: Config,
@@ -264,6 +278,7 @@ def run_atmosphere(
     """
 
     log.info('Solving atmosphere...')
+    lid_or_stop(dirs, check_lid_inputs, hf_row)
 
     # Update bond albedo
     if config.atmos_clim.albedo_pl > 1.0e-9:
@@ -344,7 +359,6 @@ def run_atmosphere(
 
         # Run AGNI
         # Initialise atmosphere struct
-        spfile_path = os.path.join(dirs['output'], 'runtime.sf')
         no_atm = bool(atmos_o._atm is None)
         if no_atm or update_stellar_spectrum:
             log.debug('Initialise new atmosphere struct')
@@ -355,16 +369,16 @@ def run_atmosphere(
                 if not config.params.resume:
                     hf_row['T_surf'] = hf_row['T_magma']
             else:
-                # Remove old spectral file if it exists
-                safe_rm(spfile_path)
-                safe_rm(spfile_path + '_k')
-
-                # deallocate old atmosphere
                 deallocate_atmos(atmos_o._atm)
 
-            # allocate new
-            # Only the first build can match another run's spectral file.
-            atmos_o._atm = init_agni_atmos(dirs, config, hf_row, use_cache=no_atm)
+            # The spectrum of the last update, not the newest file: a resumed run keeps
+            # the files of the rows it dropped. Only the first build can use the cache.
+            star_file = os.path.join(
+                dirs['output'], 'data', '%d.sflux' % hf_row['star_spec_time']
+            )
+            atmos_o._atm = init_agni_atmos(
+                dirs, config, hf_row, use_cache=no_atm, star_file=star_file
+            )
 
             # Check allocation was ok
             if not bool(atmos_o._atm.is_alloc):
@@ -395,6 +409,7 @@ def run_atmosphere(
     # (not persisted to helpfile). AGNI sets this from its Newton solver;
     # JANUS / dummy / transparent always succeed and default to True.
     atmos_o.converged = bool(atm_output.pop('agni_converged', True))
+    store_escape_profile(atmos_o, config, hf_row)
 
     # Store variables common to `hf_row` and `atm_output`
     for key in atm_output.keys():
@@ -432,7 +447,16 @@ def run_atmosphere(
     # Copy special cases
     hf_row['rho_obs'] = 3 * hf_row['M_planet'] / (4 * pi * hf_row['R_obs'] ** 3)
     hf_row['F_net'] = hf_row['F_int'] - hf_row['F_atm']
-    hf_row['lid_F_open'] = lid_open_flux(hf_row)
+    hf_row['lid_F_open'] = lid_or_stop(dirs, lid_open_flux, hf_row)
+    hf_row['lid_F_resid'] = lid_open_residual(hf_row)
+    if not abs(hf_row['lid_F_resid']) <= LID_RESID_WARN:  # 0 without a live lid; NaN warns
+        log.warning(
+            'Lid open part: atmosphere residual %.4g W m-2 per total area at t = %.6e yr '
+            '(above %g W m-2 or not finite): the atmosphere flux and the skin balance of the call differ',
+            hf_row['lid_F_resid'],
+            float(hf_row.get('Time', float('nan'))),
+            LID_RESID_WARN,
+        )
     hf_row['bond_albedo'] = atm_output['albedo']
 
     # Calculate bolometric observables (measured at infinite distance)

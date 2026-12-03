@@ -17,8 +17,9 @@ Testing standards:
 from __future__ import annotations
 
 import math
+import os
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pandas as pd
 import pytest
@@ -501,8 +502,147 @@ def test_run_atmosphere_keeps_the_column_janus_solved():
     assert run_janus.call_args.args[0] is seed
     assert atmos_o._atm is seed
     assert atmos_o._atm_janus_last is solved
-    # Without a lid the open-surface flux the interior takes is F_atm.
+    # Without a lid the open-surface flux the interior takes is F_atm, with no residual part.
     assert hf_row['lid_F_open'] == pytest.approx(100.0, rel=1e-15)
+    assert hf_row.get('lid_F_resid') == 0.0
+
+
+def _janus_lid_call(tmp_path, F_atm, janus=None, **cols):
+    """``run_atmosphere`` on a JANUS column from an earlier call, under a live lid; ``cols``
+    replace columns of the row and ``janus`` the JANUS call."""
+    config = SimpleNamespace(
+        atmos_clim=SimpleNamespace(
+            module='janus',
+            albedo_pl=0.0,
+            rayleigh=False,
+            cloud_enabled=False,
+            surf_state='fixed',
+            surface_d=0.01,  # m
+            surface_k=2.0,  # W m-1 K-1
+        ),
+        interior_energetics=SimpleNamespace(module='aragog'),
+    )
+    hf_row = {
+        'T_magma': 1450.0,
+        'M_planet': 6.0e24,
+        'R_obs': 6.4e6,
+        'F_int': 120.0,
+        'F_atm': F_atm,
+        'axial_period': 86400.0,
+        'atm_kg_per_mol': 0.029,
+        'T_surf': 900.0,
+        'R_int': 6.371e6,
+        'R_star': 6.96e8,
+        'F_olr': 200.0,
+        'F_sct': 100.0,
+        'F_ins': 1361.0,
+        'separation': 1.5e11,
+        'semimajorax': 1.5e11,
+        'eccentricity': 0.0,
+        'lid_weight': 0.3,
+        'lid_conductance': 4.0,
+        'lid_T_base': 1400.0,
+        'lid_T_node': 1500.0,
+        'boundary_layer_thickness': 0.01,
+        'boundary_layer_conductivity': 2.0,
+        **cols,
+    }
+    atmos_o = Atmos_t()
+    atmos_o._atm = object()  # a column from an earlier call: no init, no spectral file
+    out = tmp_path / 'out'
+    out.mkdir()
+    if janus is None:
+        janus = MagicMock(return_value=(object(), {'albedo': 0.2, 'F_atm': F_atm}))
+    with patch('proteus.atmos_clim.janus.RunJANUS', janus):
+        atmos_wrapper.run_atmosphere(
+            atmos_o,
+            config,
+            {'output': str(out)},
+            {'total': 5},
+            [1.0],
+            [1.0],
+            False,
+            None,
+            hf_row,
+        )
+    return hf_row
+
+
+def test_run_atmosphere_writes_status_22_for_an_open_flux_that_is_not_finite(tmp_path):
+    """Under a live lid, an atmosphere flux that is not finite stops the call with status 22
+    in the run's status file."""
+    from proteus.atmos_clim.common import LidOpenFluxError
+
+    with pytest.raises(LidOpenFluxError, match='not finite'):
+        _janus_lid_call(tmp_path, math.nan)
+    status = tmp_path / 'out' / 'status'
+    assert status.is_file()
+    assert status.read_text().splitlines()[0] == '22'
+
+
+@pytest.mark.parametrize(
+    ('key', 'value'),
+    [('lid_T_node', math.nan), ('lid_weight', math.nan), ('lid_T_base', math.nan)],
+    ids=['node', 'weight', 'base'],
+)
+def test_run_atmosphere_writes_status_22_before_the_call_for_a_lid_column_not_finite(
+    tmp_path, key, value
+):
+    """Under a live lid, a node temperature or a lid weight that is not finite stops with
+    status 22 before the atmosphere call reads the lid."""
+    from proteus.atmos_clim.common import LidOpenFluxError
+
+    janus = MagicMock(return_value=(object(), {'albedo': 0.2, 'F_atm': 7.0}))
+    with pytest.raises(LidOpenFluxError, match='not finite'):
+        _janus_lid_call(tmp_path, 7.0, janus=janus, **{key: value})
+    status = tmp_path / 'out' / 'status'
+    assert status.is_file()
+    assert status.read_text().splitlines()[0] == '22'
+    assert janus.call_count == 0
+
+
+def test_run_atmosphere_writes_the_open_part_and_its_residual_under_a_live_lid(
+    tmp_path, caplog
+):
+    """Under a live lid the call writes the start value of the open part and its residual
+    ``F_atm - B`` per total area with B the skin balance of the call, and logs a warning
+    when the residual is above ``LID_RESID_WARN``, not below it."""
+    from proteus.atmos_clim.common import (
+        LID_RESID_WARN,
+        lid_boundary,
+        lid_open_flux,
+        lid_open_residual,
+    )
+
+    with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.wrapper'):
+        hf_row = _janus_lid_call(tmp_path, 7.0)
+    d, k, T_melt = lid_boundary(hf_row)
+    B = k / d * (T_melt - hf_row['T_surf'])
+    want = 7.0 - B
+    assert hf_row.get('lid_F_resid') == pytest.approx(want, rel=1e-12)
+    assert hf_row['lid_F_resid'] == lid_open_residual(hf_row)
+    assert hf_row['lid_F_open'] == lid_open_flux(hf_row)
+    assert abs(want) > 1e3
+    assert sum('atmosphere residual' in r.getMessage() for r in caplog.records) == 1
+    caplog.clear()
+    with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.wrapper'):
+        second = tmp_path / 'second'
+        second.mkdir()
+        hf_row = _janus_lid_call(second, B + 0.5)
+    assert hf_row['lid_F_resid'] == pytest.approx(0.5, rel=1e-6)
+    assert LID_RESID_WARN == pytest.approx(1.0)
+    assert not any('atmosphere residual' in r.getMessage() for r in caplog.records)
+
+
+def test_run_atmosphere_warns_on_a_residual_that_is_not_finite(tmp_path, caplog):
+    """A NaN residual of the open-part start value is reported like one above the bound."""
+    with (
+        patch.object(atmos_wrapper, 'lid_open_residual', return_value=math.nan),
+        caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.wrapper'),
+    ):
+        hf_row = _janus_lid_call(tmp_path, 7.0)
+    assert math.isnan(hf_row['lid_F_resid'])
+    assert sum('atmosphere residual' in r.getMessage() for r in caplog.records) == 1
 
 
 @pytest.mark.unit
@@ -549,20 +689,35 @@ class _StopAfterInit(Exception):
 
 
 @pytest.mark.parametrize(
-    ('first_build', 'use_cache'),
-    [(True, True), (False, False)],
-    ids=['first-build-uses-cache', 'spectrum-update-bypasses-it'],
+    ('first_build', 'resume', 'use_cache'),
+    [
+        (True, False, True),
+        (False, False, False),
+        (True, True, True),
+        (False, True, False),
+    ],
+    ids=[
+        'first-build-uses-cache',
+        'spectrum-update-bypasses-it',
+        'resumed-first-build-takes-the-restored-spectrum',
+        'spectrum-update-after-a-resume-takes-its-own-spectrum',
+    ],
 )
 def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
-    tmp_path, first_build, use_cache
+    tmp_path, first_build, resume, use_cache
 ):
     """The first AGNI build of a run may use the spectral-file cache, because
     its stellar spectrum can match another run's. A rebuild after a spectrum
     update may not: its spectrum depends on when this run's adaptive timestep
     reached the update, so a cache entry for it would never be read.
+
+    Every build takes the spectrum of the last update in its row (t = 1200.7 yr,
+    file 1200.sflux), not the newest file, which a row that a resume dropped may
+    have written.
     """
     atmos_o = Atmos_t()
-    atmos_o._atm = None if first_build else object()
+    previous = None if first_build else object()
+    atmos_o._atm = previous
     config = SimpleNamespace(
         atmos_clim=SimpleNamespace(
             module='agni',
@@ -575,28 +730,29 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
             agni=SimpleNamespace(verbosity=0),
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
-        params=SimpleNamespace(resume=False),
+        params=SimpleNamespace(resume=resume),
     )
-    hf_row = {'T_magma': 1800.0, 'T_surf': 0.0}
-    # A rebuild removes the previous prepared file first.
-    (tmp_path / 'runtime.sf').write_text('from the previous spectrum', encoding='utf-8')
+    hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7}
 
     seen = {}
+    dirs = {'output': str(tmp_path), 'fwl': str(tmp_path)}
 
-    def _init(_dirs, _config, _hf_row, use_cache=True):
+    def _init(_dirs, _config, _hf_row, star_file, use_cache=True):
+        seen['run'] = (_dirs, _config, _hf_row) == (dirs, config, hf_row)
         seen['use_cache'] = use_cache
+        seen['star_file'] = star_file and os.path.relpath(star_file, tmp_path / 'data')
         raise _StopAfterInit
 
     with (
         patch('proteus.atmos_clim.agni.activate_julia'),
-        patch('proteus.atmos_clim.agni.deallocate_atmos'),
+        patch('proteus.atmos_clim.agni.deallocate_atmos') as deallocate,
         patch('proteus.atmos_clim.agni.init_agni_atmos', side_effect=_init),
         pytest.raises(_StopAfterInit),
     ):
         atmos_wrapper.run_atmosphere(
             atmos_o,
             config,
-            {'output': str(tmp_path), 'fwl': str(tmp_path)},
+            dirs,
             {'total': 0 if first_build else 7},
             [1.0],
             [1.0],
@@ -605,10 +761,9 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
             hf_row,
         )
 
-    assert seen == {'use_cache': use_cache}
-    # Edge case: the first build keeps a prepared file already on disk, which a
-    # resume relies on; a rebuild removes it so the new spectrum is inserted.
-    assert (tmp_path / 'runtime.sf').exists() == first_build
+    assert seen == {'run': True, 'use_cache': use_cache, 'star_file': '1200.sflux'}
+    # A rebuild frees the struct it replaces; the first build has none to free.
+    assert [c.args for c in deallocate.call_args_list] == ([] if first_build else [(previous,)])
 
 
 # ---------------------------------------------------------------------------
@@ -1162,7 +1317,7 @@ def test_run_atmosphere_clips_a_carried_radius_from_an_unclipped_row():
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
-        escape=SimpleNamespace(hill_clamp=True, hill_clamp_frac=1.0),
+        escape=SimpleNamespace(effective_hill_clamp=True, hill_clamp_frac=1.0),
     )
     hf_row = {
         'T_magma': 1800.0,
@@ -1268,7 +1423,7 @@ def test_run_atmosphere_does_not_place_gravity_from_a_radius_that_is_not_a_numbe
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
-        escape=SimpleNamespace(hill_clamp=hill_clamp, hill_clamp_frac=1.0),
+        escape=SimpleNamespace(effective_hill_clamp=hill_clamp, hill_clamp_frac=1.0),
     )
     hf_row = {
         'T_magma': 1800.0,
@@ -1370,7 +1525,7 @@ def test_run_atmosphere_keeps_a_level_the_bound_does_not_move():
             surface_k=2.0,  # W m-1 K-1
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
-        escape=SimpleNamespace(hill_clamp=True, hill_clamp_frac=1.0),
+        escape=SimpleNamespace(effective_hill_clamp=True, hill_clamp_frac=1.0),
     )
     hf_row = {
         'T_magma': 1800.0,

@@ -24,7 +24,7 @@
 # ----------------------------------------------------
 
 # Config file format version (must match the PROTEUS version you are running)
-config_version = "3.0"
+config_version = "3.1"
 
 # Code execution, outputs, time-stepping, convergence
 [params]
@@ -60,6 +60,7 @@ config_version = "3.0"
         scale_decr            = 0.8          # shrink factor on rejected adaptive step
         window                = 3            # lookback window for adaptive comparison [steps]
         max_growth_factor     = 0.0          # cap on dt growth ratio between consecutive steps; 0 = disabled
+        afe_max_rel_change    = 0.03         # max relative change of the Fe-metal activity a_Fe between steps (from_mantle_redox); 0 = disabled
         mushy_maximum         = 1.0e6        # max dt [yr] while stop.solid.phi_crit < Phi < mushy_upper (0 = disabled); caps steps through the mushy band so the integrator resolves the solidification front rather than overstepping it
         mushy_upper           = 0.99         # mushy regime upper bound (melt fraction)
         evection_maximum      = 'none'       # ceiling dt [yr] while hf_row['in_evection_band']/['near_evection_band'] ('none' = disabled, must be >0 otherwise); used directly until rate history exists, then only as an upper bound on the rate-based cap below
@@ -144,7 +145,7 @@ config_version = "3.0"
     f_differentiation         = 0.50         # differentiation heat retention [0-1] (accretion only)
 
     # Redox and oxygen budget
-    fO2_source                = "user_constant"  # user_constant | from_O_budget (authoritative O accounting)
+    fO2_source                = "user_constant"  # user_constant | from_O_budget (authoritative O accounting) | from_mantle_redox (tracked Fe3+/Fe2+, requires interior_energetics.module = spider | aragog)
 
     # Initial volatile inventory
     volatile_mode             = 'elements'   # set volatile inventory by: 'elements' | 'gas_prs'
@@ -152,6 +153,17 @@ config_version = "3.0"
 
     # Cooling constraint
     prevent_warming           = false        # require monotonic cooling
+
+    # Melt-redox tracker (only read when fO2_source = "from_mantle_redox")
+    [planet.interior_chem]
+        ferric_fraction_initial = 0.1        # initial melt Fe3+/FeT seeding the redox tracker, in (0,1)
+        metal_saturation      = false        # react a supersaturated melt to Fe-metal equilibrium (redox Step 9); false (default): crystallisation partitioning only, a_Fe not evaluated, no metal
+        partition_coefficients = "mgsio3"    # redox-tracker Fe2+/Fe3+ solid/melt D: mgsio3 (bridgmanite, Cpx/Opx; Schaefer+2024 Tables S1, 3) | bulk_BSE (bulk D of the Schaefer+2024 layers) | mgsio3_kd (mgsio3 with the bridgmanite/post-perovskite Fe-Mg K_D(P, T) of Dragulet & Stixrude for Fe2+ at P >= 22 GPa)
+        redox_dV_eos          = "keane_table" # melt EOS of the FeO -> FeO1.5 volume change in the redox pressure term: deng2020 (Deng+2020 BM4, to 6500 K and 136 GPa) | keane_table (Keane + Deng thermal table, 1 bar - 4 TPa, 1000 - 20000 K; extrapolated beyond the Deng FPMD). Only read when metal_saturation or fO2_pressure_term = true
+        feo_volume            = "komabayashi2014"  # liquid FeO volume of the metal-saturation pressure term: komabayashi2014 (Schaefer+2024 Eq 11 text) | lange_carmichael (Schaefer+2024 archived code). Only read when metal_saturation = true
+        metal_saturation_cell = "base"       # cell tested for metal saturation: base (deepest melt cell, Schaefer+2024) | max_afe (largest a_Fe). Only read when metal_saturation = true
+        metal_saturation_relaxation = "none" # rate of the metal step: none (equilibrium within the step, Schaefer+2024) | convective_transit (fraction 1 - exp(-dt/tau) per step, tau = mixing-length transit time from the top of the melt to the metal cell; Aragog only). Only read when metal_saturation = true
+        fO2_pressure_term     = true         # add int(dV dP) to the radial fO2 profile (diagnostic) without the metal step; false: profile at 1 bar; always on with metal_saturation = true
 
     # Element abundances (used when volatile_mode = 'elements')
     [planet.elements]
@@ -400,7 +412,7 @@ config_version = "3.0"
         update_dw_comp_abs    = 0.05         # composition trigger: relative change in dissolved H2O/H2 mass fraction
         update_interval       = 1e9          # time-cadence ceiling [yr]; the large default leaves refreshes to the dphi/dtmagma/dw triggers; 0 = init only
         update_min_interval   = 0            # min time between updates [yr]
-        update_stale_ceiling  = 2.5e4        # max time since last successful re-solve [yr]; 0 = disabled
+        update_stale_ceiling  = 2.5e4        # recovery after a failed re-solve: re-solve once this time [yr] has passed since the last attempt, if no other trigger fires; 0 = disabled
         mesh_max_shift        = 0.05         # max fractional radius shift per update
         mesh_convergence_interval = 10.0     # convergence time after mesh update [yr]
 
@@ -543,9 +555,9 @@ config_version = "3.0"
         top_cell_dt_rel_dT            = 0.08     # relative surface-temperature change allowance in the mushy regime (phi_s[-1] >= 0.40); in (0, 0.15]
         top_cell_dt_rel_dT_solid      = 0.08     # relative surface-temperature change allowance at a fully solid top cell (phi_s[-1] = 0); in (0, top_cell_dt_rel_dT]
 
-        # Core evolution, read when core_bc = "core_module": the CMB radius and pressure come
-        # from the mesh and the central density and length scale from fits to the interior
-        # structure, so only material and model choices appear here.
+        # Core evolution, read when core_bc = "core_module"; alpha and c_p also set the Gaussian core of
+        # a Zalmoxis solve with a core temperature table and no live core (SPIDER, other core_bc).
+        # The CMB radius, pressure, central density and length scale come from the mesh and fits.
         [interior_energetics.aragog.core_module]
             alpha                  = 1.35e-5   # core thermal expansion coefficient [K-1]
             c_p                    = 840.0     # core specific heat capacity [J kg-1 K-1]
@@ -565,7 +577,7 @@ config_version = "3.0"
             layer_k_mix            = 1.0e7     # eddy diffusivity of shell mixing [m2 s-1]
             layer_g_mix            = 1.0e-3    # reference superadiabatic gradient of shell mixing, fraction of the CMB adiabatic gradient
             f_ohm                  = 1.0       # ohmic fraction of the dissipation in the field-strength scaling
-            ra_crit_cmb            = 450.0     # critical Rayleigh number of the mantle-side CMB boundary layer that sets the core-mantle heat flux
+            ra_crit_cmb            = "phase"   # critical Rayleigh number of the mantle-side CMB boundary layer that sets the core-mantle heat flux: "phase" (450 while the bottom cell is liquid, Thiriet et al. 2019 eq. 16 while solid, blended by a tanh of its melt fraction that is 0.05 and 0.95 at rfront_loc -+ rfront_wid/2), "eq16", or a number, e.g. 450
             flux_geometry          = "const_flux"  # field-strength efficiency geometry: const_flux | zero_outer
 
     # SPIDER-only parameters
@@ -584,13 +596,14 @@ config_version = "3.0"
 
     # Boundary backend (Schaefer+2016 0-D box model with prescribed solidus/liquidus)
     [interior_energetics.boundary]
-        T_solidus                 = 1420.0       # mantle solidus [K]
-        T_liquidus                = 2020.0       # mantle liquidus [K]
+        melt_model                = "linear"     # melt fraction from T_p against the constants below in one layer ("linear"), or from a mantle adiabat against the tabulated melting curves, with the mantle split into shells ("adiabat")
+        T_solidus                 = 1420.0       # mantle solidus [K]; read only when melt_model = "linear"
+        T_liquidus                = 2020.0       # mantle liquidus [K]; read only when melt_model = "linear"
         critical_rayleigh_number  = 1100.0       # critical Rayleigh number for onset of convection
         nusselt_exponent          = 0.33         # Nusselt-Rayleigh scaling exponent
         silicate_heat_capacity    = 1200.0       # silicate heat capacity [J/kg/K]
-        atm_heat_capacity         = 1.7e4        # fallback atmosphere heat capacity [J/kg/K]
-        atm_heat_capacity_const   = true         # use the constant fallback heat capacity above
+        atm_heat_capacity         = 1.7e4        # atmosphere heat capacity [J/kg/K]; the fallback before the first atmosphere solve when atm_heat_capacity_const = false
+        atm_heat_capacity_const   = true         # true: constant atm_heat_capacity; false: layer-mass-weighted mean of the last atmosphere solve
         core_shear                = 1.0e9        # core shear modulus [Pa]
         core_bulk                 = 1.0e12       # core bulk modulus [Pa]
         thermal_conductivity      = 4.2          # thermal conductivity [W/m/K]
@@ -602,6 +615,10 @@ config_version = "3.0"
         creep_parameter           = 26.0         # Arrhenius creep parameter
         viscosity_prefactor       = 2.4e-4       # VFT magma-ocean prefactor [Pa s]
         viscosity_activation_temp = 4600.0       # VFT magma-ocean activation temperature [K]
+        include_core_heat_capacity = false       # add core_heatcap * M_core to the heat capacity, as the dummy does (times dT_cmb/dT_p with melt_model = "adiabat")
+        sensible_heat             = "molten"     # linear model, partly molten mantle: sensible heat of the molten part ("molten") or the whole mantle ("whole", as the dummy); the adiabat model always takes the whole mantle
+        tidal_viscosity           = "boundary"   # viscosity handed to the tides modules: own viscosity_model ("boundary") or the dummy's Kervazo+21 rheology ("kervazo")
+        viscosity_phi             = "global"     # melt fraction behind the convective viscosity: mantle average ("global") or the top of the mantle on the adiabat ("top", needs melt_model = "adiabat")
         logging                   = false        # write Boundary diagnostic CSVs
 
 # ----------------------------------------------------
@@ -715,7 +732,7 @@ config_version = "3.0"
     spectral_bands            = "48"         # wavenumber bands in k-table
     spectral_cache            = "none"       # reuse prepared spectral files across runs with the same star; none = off
     num_levels                = 50           # vertical atmosphere levels (min 15)
-    p_top                     = 1.0e-6       # top-of-atmosphere pressure [bar]
+    p_top                     = 1.0e-10      # top-of-atmosphere pressure [bar]
     p_obs                     = "none"       # observation pressure level [bar] (transit radius)
     overlap_method            = "ee"         # gas overlap: ro | rorr | ee (equivalent extinction)
 
@@ -739,7 +756,7 @@ config_version = "3.0"
         # Physics switches
         solve_energy          = true         # iterative energy-conserving T(p) profile
         convection            = true         # convective adjustment (MLT)
-        conduction            = false        # conductive heat transport (Fourier)
+        conduction            = true         # conductive heat transport (Fourier)
         sens_heat             = true         # sensible heat flux at surface
         rainout               = true         # volatile condensation and evaporation
         oceans                = true         # surface liquid water oceans
@@ -815,16 +832,42 @@ config_version = "3.0"
 # Atmospheric escape
 [escape]
     module                    = "zephyrus"   # zephyrus | dummy | boreas | none
-    reservoir                 = "outgas"     # reservoir setting escaping composition
-    hill_clamp                = true         # limit the XUV level to the Hill radius
+    reservoir                 = "none"       # escaping composition: pxuv | outgas | bulk; none: pxuv under the dispatcher, outgas otherwise
+    hill_clamp                = "none"       # limit the XUV level to the Hill radius: true | false; none: off under the dispatcher, on otherwise
     hill_clamp_frac           = 1.0          # fraction of the Hill radius used as that limit
     step_max_frac             = 0.25         # largest share of the reservoir one step may remove
     step_dt_floor_frac        = 1e-3         # how far below dt.minimum a capped step may shorten the next
 
     [escape.zephyrus]
-        Pxuv                  = 5e-5         # XUV opacity pressure level [bar]
+        scheme                = "dispatcher" # dispatcher (escape regime per state) | el (energy-limited)
+        Pxuv                  = 5e-5         # XUV opacity pressure level [bar], for el and base_method = fixed_pressure
         efficiency            = 0.1          # escape efficiency
-        tidal                 = false        # tidal contribution
+        tidal                 = "none"       # tidal reduction of the escape barrier: true | false; none: on under the dispatcher, off under el
+        base_method           = "lopez"      # dispatcher wind base: lopez | fixed_pressure
+        base_out_of_range     = "clamp"      # wind base above the profile top: clamp | extend
+        P_photo               = 0.02         # photospheric level [bar]
+        kappa_photo           = 1e-2         # grey photospheric opacity [m2 kg-1]
+        kn_crit               = 1.0          # sonic-point Knudsen number of the hydrodynamic/hydrostatic switch
+        kn_hysteresis         = 1.5          # widening of that threshold on the side of the previous step; 1 = none
+        gate                  = "neutral"    # exosphere stability test: neutral | plasma
+        efficiency_mode       = "fixed"      # fixed | caldiroli (experimental, not for production runs)
+        T_exo_mode            = "prescribed" # exobase temperature: prescribed | thermostat (experimental, not for production runs)
+        T_exo                 = 1000.0       # prescribed exobase temperature [K]
+        cool_atomic           = true         # atomic line cooling of the wind
+        cool_co2_band         = true         # CO2 15 micron band cooling of the wind
+        cool_o_finestructure  = true         # O fine-structure cooling of the wind
+        cool_recombination    = true         # recombination cooling of the wind
+        fractionate           = true         # split the rate over the elements by diffusion
+        nozzle_temperature    = "photospheric" # L1 overflow temperature: photospheric | wind
+        residual_mode         = "off"        # bolometric rate past the boil-off threshold: off | luminosity_capped
+        photon_limit          = true         # cap the wind at one ion per absorbed photon
+        recombination_limit   = true         # admit the recombination-limited wind rate
+        lambda_crit           = 20.0         # restricted Jeans parameter below which boil-off applies
+        kzz                   = 300.0        # eddy diffusion coefficient [m2 s-1]
+        T_anchor_decades      = 3.0          # top decades of the column the thermosphere temperature averages over
+        hydrostatic_levels_min = 200         # first quadrature grid of the diffusion supply
+        hydrostatic_levels_max = 3200        # refinement ceiling, at least 4 x the minimum
+        hydrostatic_rtol      = 0.01         # relative change at which the refinement stops
 
     [escape.dummy]
         rate                  = 0.0          # bulk escape rate [kg s-1]
@@ -926,6 +969,7 @@ config_version = "3.0"
         network               = "SNCHO"      # chemical network: CHO | NCHO | SNCHO
         ini_mix               = "profile"    # initial mixing ratios: profile | outgas | previous
         fix_surf              = false        # hold surface mixing ratios fixed
+        escape_bc             = false        # PROTEUS escape as top boundary (needs fix_surf)
         make_funs             = true         # generate reaction network functions
 
         # Processes
