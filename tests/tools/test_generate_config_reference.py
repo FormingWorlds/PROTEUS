@@ -269,6 +269,23 @@ def test_check_all_options_catches_drift_both_directions(schema, monkeypatch, tm
     assert any('missing from input/all_options.toml' in p for p in problems)
 
 
+def test_check_all_options_takes_a_table_valued_field_as_one_key(schema, monkeypatch, tmp_path):
+    """Error contract: a field whose value is a table (planet.core_split.laws) counts as
+    present when the file sets it, empty or not; a key inside it is not a schema field, so
+    it is not reported, while a table that is not a field is still searched for keys."""
+    assert 'planet.core_split.laws' in {f['path'] for f in schema['fields']}
+    text = (_gcr.ALL_OPTIONS).read_text()
+    monkeypatch.setattr(_gcr, 'ALL_OPTIONS', tmp_path / 'all_options.toml')
+    for laws in ('{}', '{ S = "suer2017_eq7" }'):
+        _gcr.ALL_OPTIONS.write_text(re.sub(r'(?m)^(\s*laws\s*=\s*)\{\}', rf'\g<1>{laws}', text))
+        assert f'laws                  = {laws}' in _gcr.ALL_OPTIONS.read_text()
+        assert _gcr.check_all_options(schema) == []
+    _gcr.ALL_OPTIONS.write_text(re.sub(r'(?m)^\s*laws\s*=.*\n', '', text))
+    assert _gcr.check_all_options(schema) == [
+        'schema field "planet.core_split.laws" is missing from input/all_options.toml'
+    ]
+
+
 def test_section_table_and_choices_dedup(schema):
     """The rendered table carries one row per field, folds bounds into the
     description, and does not repeat a hand-written trailing 'Choices:'

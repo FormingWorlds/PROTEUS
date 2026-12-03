@@ -205,6 +205,16 @@ config_version = "3.1"
         CH4                   = 0.0
         CO                    = 0.0
 
+    # Split of the bulk H, C, N, S between core and mantle at core formation
+    [planet.core_split]
+        enabled               = false        # budgets of [planet.elements] are the bulk when true
+        elements              = ["H", "C", "N", "S"]  # subset of H, C, N, S
+        P_eq                  = 60.0         # metal-silicate equilibrium pressure [GPa]
+        T_eq                  = 4000.0       # metal-silicate equilibrium temperature [K]
+        dIW                   = -1.0         # oxygen fugacity relative to iron-wustite [log10]
+        laws                  = {}           # element = CALLIOPE law name, replaces the default
+        law_file              = "none"       # CALLIOPE partition table, or "none"
+
 # ----------------------------------------------------
 
 # Stellar model and parameters
