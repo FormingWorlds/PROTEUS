@@ -259,10 +259,9 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
     rel_change = np.max(np.abs(t_on_vulcan - chem['tmp']) / chem['tmp'])
     assert rel_change == pytest.approx(rel_dt[-1], rel=1e-6)
 
-    # Radiative-convective equilibrium: the net upward flux is the same at every height. The
-    # converged AGNI states of this case hold it to 2e-5 (snapshot) and 5e-4 (coupled) of
-    # its value; 1e-2 bounds both, while a climate left unsolved for a new composition
-    # carries the change in absorbed flux as a divergence
+    # Radiative-convective equilibrium: the same net upward flux at every height, held to 2e-5
+    # (snapshot) and 5e-4 (coupled) of its value; 1e-2 bounds both, while a climate left
+    # unsolved for a new composition carries the change in absorbed flux as a divergence
     f_net = coupled['fl_tot']
     assert (f_net.max() - f_net.min()) <= 1e-2 * abs(f_net.mean())
     assert f_net.mean() > 0  # the interior loses heat through this atmosphere
