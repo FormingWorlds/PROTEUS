@@ -80,7 +80,6 @@ def test_outgas_atmodeller_and_star_mors_both_round_trip_through_schema():
 
     o = Outgas(module='atmodeller')
     assert o.module == 'atmodeller'
-    # Atmodeller default solver parameters round-trip.
     # An invalid outgas module rejects.
     with pytest.raises(ValueError, match=r'(?i)module'):
         Outgas(module='not_a_real_outgas_backend')

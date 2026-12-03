@@ -85,8 +85,11 @@ def test_from_o_budget_writes_the_offset_against_calliope_iw():
     assert abs(row['O_res']) <= 1e-12 * totals['O']
 
 
-def test_a_solve_that_did_not_converge_raises_and_writes_nothing():
-    """checked_solution.success False raises with T and Phi named; the row keeps its values."""
+def test_a_solve_that_did_not_converge_raises_and_keeps_the_surface_pressure():
+    """checked_solution.success False raises with T and Phi named; P_surf keeps its value.
+
+    The species and element columns are set to 0 before the solve, and the raise stops the run.
+    """
     T = 2500.0
     out = _h_output(T, _IW(T, 2.0), success=False)
     row = _row(T, H=element_totals(out)['H'])

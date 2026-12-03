@@ -94,9 +94,7 @@ def test_aragog_atmodeller_two_timesteps(proteus_multi_timestep_run):
         # interior_struct=dummy (the aragog.py:642 else-branch).
         interior_struct__melting_dir='Monteux-600',
         outgas__module='atmodeller',
-        # Basic solver + single restart amortise the JAX compile cost;
-        # both basic and robust paths exercise the same PROTEUS-side
-        # wrapper.
+        # A single start keeps the JAX compile cost low.
         outgas__atmodeller__solver_multistart=1,
     )
 

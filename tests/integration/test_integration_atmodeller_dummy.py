@@ -173,8 +173,3 @@ def test_atmodeller_dummy_two_timesteps(proteus_multi_timestep_run, scenario):
     stability = validate_stability(hf, max_temp=1e6, max_pressure=1e10)
     assert stability['temps_stable'], 'temperature instability detected'
     assert stability['pressures_stable'], 'pressure instability detected'
-
-
-# ---------------------------------------------------------------------------
-# Error-contract path per tests/AGENTS.md.
-# ---------------------------------------------------------------------------
