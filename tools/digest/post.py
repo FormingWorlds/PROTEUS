@@ -31,7 +31,7 @@ from render import allowed_urls, scan_body
 
 
 def live_event(event: str, post_input: bool) -> bool:
-    """True for a run with the post box ticked, or with event ``schedule`` (the workflow has none)."""
+    """True when the post box is ticked or the event is ``schedule``."""
     return event == 'schedule' or post_input
 
 
