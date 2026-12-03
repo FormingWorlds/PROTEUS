@@ -196,7 +196,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `F_net` | `W m-2` | flux difference F_int-F_atm | `atmos_clim/wrapper.py` | always |   |
 | `F_olr` | `W m-2` | outgoing longwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
 | `F_sct` | `W m-2` | outgoing shortwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
-| `F_ins` | `W m-2` | incoming instellation flux | `star/wrapper.py` | always | atmos_clim, escape, plot, star |
+| `F_ins` | `W m-2` | incoming instellation flux | `star/wrapper.py` | always | atmos_clim, escape, observe, plot, star |
 | `F_xuv` | `W m-2` | incoming XUV radiation flux | `star/wrapper.py` | always | escape, star |
 | `bol_scale` | `1` | bolometric scaling factor | `star/wrapper.py` | always | star |
 | `tau_atm_TOA` | `1` | optical depth at TOA, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
@@ -1335,25 +1335,22 @@ always the wavelength grid; subsequent columns are depth values in ppm:
 
 | Column | Description |
 |--------|-------------|
-| `Wavelength/um` | Wavelength \[μm\] on a log-spaced grid |
-| `None/ppm` | Baseline depth \[ppm\] — all detected line species included |
-| `<SPECIES>_removed/ppm` | Depth \[ppm\] with `<SPECIES>` removed (one column per line species found in the gas mixture) |
+| `Wavelength/um` | Wavelength [μm] on a log-spaced grid |
+| `None/ppm` | Baseline depth [ppm] — all detected line species included |
+| `<SPECIES>_removed/ppm` | Depth [ppm] with `<SPECIES>` removed (one column per line species found in the gas mixture) |
 
 The number of `*_removed` columns varies depending on which species have
 opacity tables present in `$FWL_DATA/prt/input_data` and exceed the
 `clip_vmr` threshold at the time of the calculation.
 
-The `plot_spectra` diagnostic overlays all columns on a two-panel figure:
-the upper panel shows transit depths, the lower shows eclipse depths.
-The baseline (`None/ppm`) is drawn in black; each removed-species line is
-coloured by species identity.
+The `plot_spectra` diagnostic draws the baseline (`None/ppm`) of the transit and
+the eclipse in the top two panels, and in the bottom panel, per species, the
+baseline minus its `<SPECIES>_removed/ppm` column.
 
 <figure markdown="span">
-  ![Example synthetic spectrum: transit and eclipse depth with per-species overlays](../assets/example_spectrum.png)
-  <figcaption><b>Example <code>plot_spectra</code> output.</b>
-  Upper panel: primary transit depth \[ppm\]. Lower panel: secondary eclipse depth \[ppm\].
-  The black line is the baseline (all species present); coloured lines show the spectrum
-  with each gas removed in turn.</figcaption>
+  ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum.avif#only-light){ width="90%" }
+  ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum_dark.avif#only-dark){ width="90%" }
+  <figcaption><strong>Example <code>plot_spectra</code> output</strong> for a rocky planet around L 98-59 at 2 Gyr, all depths in ppm. Top: transit depth. Middle: eclipse depth. Bottom: transit depth that each gas adds, the full spectrum minus the spectrum without that gas.</figcaption>
 </figure>
 
 ## Diagnostic plots

@@ -1755,6 +1755,7 @@
       "consumers": [
         "atmos_clim",
         "escape",
+        "observe",
         "plot",
         "star"
       ],

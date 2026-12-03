@@ -141,7 +141,7 @@ With `observe.noise = "pandexo"`, [PandExo](https://natashabatalha.github.io/Pan
 spectrum a JWST mode would record: binned to the mode, with its 1-sigma error
 and one noisy draw. It runs the STScI Pandeia engine, so it needs the
 `pandexo` extra and the Pandeia data; the
-[postprocessing page](../../How-to/usage_postprocessing.md#jwst-noise-with-pandexo)
+[synthetic observations page](../../How-to/usage_observations.md#jwst-noise-with-pandexo)
 gives the setup and the output files.
 
 <!-- BEGIN GENERATED: config-table [observe.pandexo] -->
@@ -169,4 +169,4 @@ Cross-field constraints enforced when the config file loads:
 
 ---
 
-**See also:** [Model description](../../Explanations/model.md) | [Output format](../../Reference/output.md) | [Postprocessing](../../How-to/usage_postprocessing.md)
+**See also:** [Model description](../../Explanations/model.md) | [Output format](../../Reference/output.md) | [Synthetic observations](../../How-to/usage_observations.md)
