@@ -586,3 +586,17 @@ def test_sample_from_grid_scores_unscored_statuses_as_j_does(monkeypatch, tmp_pa
     assert data.loc[unscored, 's_0'].isna().all()
     # the scored cases are exact matches, so their chi2 is 0 and J = 10
     assert data.loc[~unscored, 'y'].tolist() == pytest.approx([10.0, 10.0])
+
+
+def test_init_sample_count_follows_init_samps_n_workers_and_grid(monkeypatch, tmp_path):
+    """init_samps when at least 1; n_workers when below 1 or absent; None with a grid,
+    whatever init_samps holds, as create_init then reads the grid."""
+    base = {'init_grid': 'none', 'n_workers': 4}
+    assert init_mod.init_sample_count(base | {'init_samps': 12}) == 12
+    assert init_mod.init_sample_count(base | {'init_samps': -1}) == 4
+    assert init_mod.init_sample_count(base | {'init_samps': 0}) == 4
+    assert init_mod.init_sample_count(base) == 4
+    monkeypatch.setattr(
+        init_mod, 'get_proteus_directories', lambda name: {'output': str(tmp_path / name)}
+    )
+    assert init_mod.init_sample_count(base | {'init_grid': 'g', 'init_samps': 'none'}) is None

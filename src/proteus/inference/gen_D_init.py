@@ -58,13 +58,8 @@ def create_init(config):
         ValueError: If an explicit sample count is requested but < 2.
     """
 
-    # validate options
     init_grid = grid_directory(config)
-    init_samps = None
-    if init_grid is None:
-        init_samps = int(config['init_samps'])
-        if init_samps < 1:
-            init_samps = int(config['n_workers'])
+    init_samps = init_sample_count(config)
 
     # create new initial guess data by sampling bounds
     if init_samps:
@@ -102,6 +97,14 @@ def create_init(config):
         )
 
     return n_init
+
+
+def init_sample_count(config: dict) -> int | None:
+    """Random initial samples: `init_samps`, or `n_workers` below 1; None for a grid."""
+    if grid_directory(config) is not None:
+        return None
+    n = int(config.get('init_samps') or 0)
+    return n if n >= 1 else int(config['n_workers'])
 
 
 def grid_directory(config: dict) -> str | None:

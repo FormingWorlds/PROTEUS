@@ -40,7 +40,7 @@ from proteus.inference.correlation import (
     validate_correlation,
 )
 from proteus.inference.failures import ABORT_ON_FAILURE_ENV, summarise_failures
-from proteus.inference.gen_D_init import create_init
+from proteus.inference.gen_D_init import create_init, init_sample_count
 from proteus.inference.noise import apply_noise
 from proteus.inference.objective import (
     SPECTRAL_CACHE_ENV,
@@ -493,13 +493,8 @@ def run_inference(config):
     )
 
     # One GP per observable in the optimisation, instead of one GP of the objective
-    # Random initial samples as create_init counts them; None for a grid
-    n_init = None
-    if str(config.get('init_grid', 'none')).lower().strip() == 'none':
-        n_init = int(config.get('init_samps') or 0)
-        n_init = n_init if n_init >= 1 else int(config.get('n_workers', 1))
     config['bo_per_observable'] = validate_bo_per_observable(
-        config.get('bo_per_observable'), n_init, len(config['parameters'])
+        config.get('bo_per_observable'), init_sample_count(config), len(config['parameters'])
     )
 
     # How each worker runs its evaluations, validated before the output folder is emptied.
