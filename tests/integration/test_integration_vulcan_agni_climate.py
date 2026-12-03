@@ -75,7 +75,7 @@ def _hf_row():
 
 
 def _make_snapshot(tmpdir: str):
-    """Solve and write one banded AGNI atmosphere snapshot, as the evolution writes one.
+    """Solve and write one banded AGNI snapshot in the evolution's format, at a tight tolerance.
 
     Returns the directories, the configuration, the helpfile row and the snapshot profiles:
     layer pressures [Pa] and temperatures [K], gas names and mixing ratios [layer, gas].
