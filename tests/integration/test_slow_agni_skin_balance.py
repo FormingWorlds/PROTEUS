@@ -6,7 +6,7 @@ https://doi.org/10.1093/mnras/stae2772, Eq. 11 and 18). AGNI accepts a solve whe
 4-norm of its n = num_levels + 1 flux residuals is below atol + rtol c_max. F_i - F_t is a sum
 of at most n residuals (the flux differences below level i and F_bottom - F_t), so by Hoelder's
 inequality |F_i - F_t| < n^(3/4) (atol + rtol c_max) at every level. The test asserts this
-bound and AGNI's acceptance value itself, with rtol fixed at 3e-2, on the first-row solve of
+bound and AGNI's acceptance value itself, with rtol fixed at 3e-3, on the first-row solve of
 a state at 4168 K and 154 bar, and that PROTEUS hands AGNI the skin, the boundary condition
 and the planet of the helpfile row. It checks the acceptance contract of the default and
 the mapping, not the accuracy of the solve. `_write_profile()` writes the stored profile that
@@ -41,7 +41,7 @@ RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 
 # Relative tolerance the bound is built from: the PROTEUS default, fixed here so that a
 # looser default fails the test instead of widening its bound.
-RTOL_BOUND = 3e-2
+RTOL_BOUND = 3e-3
 # p of the p-norm AGNI accepts on (cost_exponent, 4 at the AGNI pin; PROTEUS passes none).
 COST_EXPONENT = 4.0
 
@@ -188,12 +188,12 @@ def _acceptance(flux, F_t, atol, rtol=RTOL_BOUND):
 )
 def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(validation_plot):
     """Nicholls et al. 2025 Eq. 11 and 18: every level of a column accepted at the default
-    tolerance carries F_t to within n^(3/4) (atol + 3e-2 c_max), on a bound column whose skin,
+    tolerance carries F_t to within n^(3/4) (atol + 3e-3 c_max), on a bound column whose skin,
     boundary condition and planet come from the helpfile row."""
     state = _solve()
     bound = _bound(state['flux'], state['n'], state['atol'])
-    # Acceptance at rtol 3e-2 and atol 0.5 holds c_max below 1.093 F_t + 1.6 W m-2.
-    assert bound < 0.63 * state['F_t']
+    # Acceptance at rtol 3e-3 and atol 0.5 holds c_max below 1.0086 F_t + 1.43 W m-2.
+    assert bound < 0.06 * state['F_t']
     excess = np.abs(state['flux'] - state['F_t'])
     assert np.all(excess < bound), (np.max(excess) / state['F_t'], bound / state['F_t'])
     cost, threshold = _acceptance(state['flux'], state['F_t'], state['atol'])
@@ -205,14 +205,15 @@ def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(vali
 
 
 def _figure():
-    """Stored F_i / F_t profiles at rtol 3e-2 and 0.15 against pressure, with the bound."""
+    """Stored F_i / F_t profiles at rtol 3e-3, 3e-2 and 0.15 against pressure, with the bound."""
     data = json.loads(PROFILE.read_text())
     p_bar = np.asarray(data['p_Pa']) / 1e5
     bound = data['bound_over_F_t']
     fig, ax = plt.subplots(figsize=(6, 4.5))
-    ax.axvspan(1 - bound, 1 + bound, alpha=0.15, label='Bound at rtol 3e-2')
+    ax.axvspan(1 - bound, 1 + bound, alpha=0.15, label='Bound at rtol 3e-3')
     ax.axvline(1.0, ls=':', lw=1, color='0.5', label='$F_i = F_t$')
-    ax.plot(data['flux_over_F_t'], p_bar, label='rtol 3e-2 (default)')
+    ax.plot(data['flux_over_F_t'], p_bar, label='rtol 3e-3 (default)')
+    ax.plot(data['flux_over_F_t_rtol3e2'], p_bar, '-.', label='rtol 3e-2')
     ax.plot(data['flux_over_F_t_rtol015'], p_bar, '--', label='rtol 0.15')
     ax.set_xlim(0.0, 3.5)
     ax.set_yscale('log')
@@ -236,17 +237,22 @@ def _assert_legend_clear(fig):
 
 
 def _write_profile(path=PROFILE):
-    """Solve at rtol 3e-2 and 0.15 and write the stored profile; the 0.15 one must lie outside."""
-    ref, lax = (_solve(rtol) for rtol in (RTOL_BOUND, 0.15))
-    np.testing.assert_allclose(lax['p'], ref['p'], rtol=1e-9)
-    assert np.max(np.abs(lax['flux'] - lax['F_t'])) > _bound(ref['flux'], ref['n'], ref['atol'])
+    """Solve at rtol 3e-3, 3e-2 and 0.15 and write the stored profile; the 3e-2 and 0.15
+    ones must lie outside the bound."""
+    ref, mid, lax = (_solve(rtol) for rtol in (RTOL_BOUND, 3e-2, 0.15))
+    for other in (mid, lax):
+        np.testing.assert_allclose(other['p'], ref['p'], rtol=1e-9)
+        excess = np.max(np.abs(other['flux'] - other['F_t']))
+        assert excess > _bound(ref['flux'], ref['n'], ref['atol'])
     rec = {
         'provenance': f'_write_profile of this test on {os.uname().sysname} '
-        f'{os.uname().machine}, Honeyside 48, first-row solve at solution_rtol 3e-2 and 0.15',
+        f'{os.uname().machine}, Honeyside 48, first-row solve at solution_rtol 3e-3, 3e-2 '
+        'and 0.15',
         'F_t_W_m2': round(ref['F_t'], 3),
         'bound_over_F_t': round(_bound(ref['flux'], ref['n'], ref['atol']) / ref['F_t'], 6),
         'p_Pa': [float(f'{x:.6g}') for x in ref['p']],
         'flux_over_F_t': [round(x, 6) for x in (ref['flux'] / ref['F_t']).tolist()],
+        'flux_over_F_t_rtol3e2': [round(x, 6) for x in (mid['flux'] / mid['F_t']).tolist()],
         'flux_over_F_t_rtol015': [round(x, 6) for x in (lax['flux'] / lax['F_t']).tolist()],
     }
     body = ',\n'.join(f'{json.dumps(k)}: {json.dumps(v)}' for k, v in rec.items())

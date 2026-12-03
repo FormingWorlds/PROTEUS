@@ -1199,7 +1199,7 @@ def test_a_config_file_with_the_lid_and_the_fixed_flux_dummy_is_refused_at_load(
 @given(st.floats(min_value=5e-324, allow_nan=False, allow_infinity=False))
 @example(5e-324)
 @example(1.7976931348623157e308)
-@example(3e-2)
+@example(3e-3)
 def test_agni_solution_rtol_keeps_every_finite_positive_number(rtol):
     """Every finite float above 0 is a valid AGNI relative tolerance and is kept unchanged;
     its negative is refused."""

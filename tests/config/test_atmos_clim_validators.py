@@ -519,16 +519,16 @@ def test_surf_state_to_int_maps_the_effective_state():
 
 
 @pytest.mark.unit
-def test_agni_solution_rtol_defaults_to_3e_2():
-    """The AGNI relative tolerance defaults to 3e-2, not the looser 0.15, which
-    accepts solves of a hot, thick atmosphere far off the flux balance with the
+def test_agni_solution_rtol_defaults_to_3e_3():
+    """The AGNI relative tolerance defaults to 3e-3, not the looser 3e-2 or 0.15, which
+    accept solves of a hot, thick atmosphere far off the flux balance with the
     conductive skin. `input/all_options.toml` states the default."""
     from proteus.config import read_config_object
     from proteus.config._atmos_clim import Agni
 
-    assert Agni().solution_rtol == pytest.approx(3e-2, rel=1e-12)
+    assert Agni().solution_rtol == pytest.approx(3e-3, rel=1e-12)
     cfg = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
-    assert cfg.atmos_clim.agni.solution_rtol == pytest.approx(3e-2, rel=1e-12)
+    assert cfg.atmos_clim.agni.solution_rtol == pytest.approx(3e-3, rel=1e-12)
 
 
 @pytest.mark.unit
@@ -578,7 +578,7 @@ def _all_options_with(tmp_path, key, value):
     """all_options.toml with the AGNI tolerance `key` set to the TOML text `value`."""
     src = (Path(__file__).parents[2] / 'input' / 'all_options.toml').read_text()
     old = {
-        'solution_rtol': 'solution_rtol         = 3e-2',
+        'solution_rtol': 'solution_rtol         = 3e-3',
         'solution_atol': 'solution_atol         = 0.5',
     }[key]
     assert src.count(old) == 1
