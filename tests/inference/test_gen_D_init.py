@@ -25,7 +25,7 @@ pytest.importorskip('gpytorch')
 
 import proteus.inference.gen_D_init as init_mod  # noqa: E402
 from proteus.inference.failures import ProteusRunFailure  # noqa: E402
-from proteus.inference.objective import LOG_FLOOR_DEX  # noqa: E402
+from proteus.inference.objective import BAD_OBJ_VALUE, LOG_FLOOR_DEX  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -121,6 +121,7 @@ def test_create_init_routes_to_sample_from_grid(monkeypatch, tmp_path):
         params,
         observables,
         grid_dir,
+        failure_codes=(),
         sigma=None,
         correlation=None,
         loss=None,
@@ -128,6 +129,7 @@ def test_create_init_routes_to_sample_from_grid(monkeypatch, tmp_path):
     ):
         observed['grid_dir'] = grid_dir
         observed['loss'] = loss
+        observed['failure_codes'] = failure_codes
         return 6
 
     monkeypatch.setattr(init_mod, 'sample_from_grid', fake_sample_from_grid)
@@ -137,12 +139,13 @@ def test_create_init_routes_to_sample_from_grid(monkeypatch, tmp_path):
         'output': 'out',
         'parameters': {'planet.mass_tot': [0.7, 3.0]},
         'observables': {'R_obs': 1.0},
-        'failure_codes': [],
+        'failure_codes': [11],
         'loss': ('student-t', 4.0),
     }
 
     assert init_mod.create_init(config) == 6
     assert observed['loss'] == ('student-t', 4.0)
+    assert observed['failure_codes'] == [11]
     # The grid dir is the (possibly relocated) output root joined with the grid
     # name. The full path rules out ignoring the grid name or a hard-coded
     # <proteus>/output root.
@@ -288,6 +291,7 @@ def test_sample_from_grid_scores_with_observable_correlation(monkeypatch, tmp_pa
     pd.DataFrame([{'T_obs': 450.0, 'R_obs': 7.0e6}]).to_csv(
         case / 'runtime_helpfile.csv', sep=' ', index=False
     )
+    (case / 'status').write_text('13\n')
     (case / 'init_coupler.toml').write_text(
         toml.dumps({'planet': {'mass_tot': 1.0}}), encoding='utf-8'
     )
@@ -522,6 +526,7 @@ def test_sample_from_grid_writes_the_compared_observables(monkeypatch, tmp_path)
         pd.DataFrame([{'R_obs': r, 'P_surf': p}]).to_csv(
             case / 'runtime_helpfile.csv', sep=' ', index=False
         )
+        (case / 'status').write_text('13\n')
         (case / 'init_coupler.toml').write_text(
             toml.dumps({'planet': {'mass_tot': 1.0 + i}}), encoding='utf-8'
         )
@@ -542,3 +547,42 @@ def test_sample_from_grid_writes_the_compared_observables(monkeypatch, tmp_path)
     assert data['s_0'].tolist() == pytest.approx([9.0e6, 9.5e6], rel=1e-12)
     assert data['s_1'][0] == pytest.approx(2.0, rel=1e-12)  # log10(100), not 100
     assert data['s_1'][1] == pytest.approx(math.log10(50.0) - LOG_FLOOR_DEX, rel=1e-12)
+
+
+def test_sample_from_grid_scores_unscored_statuses_as_j_does(monkeypatch, tmp_path):
+    """Grid cases on an error, status 29, a status in failure_codes or no status file get
+    BAD_OBJ_VALUE and NaN observables, as J scores such runs; the others are scored. Every
+    case matches the target, so only the status can set them apart."""
+    grid_dir, output_dir = tmp_path / 'grid', tmp_path / 'output'
+    output_dir.mkdir(parents=True)
+    statuses = [10, 11, 29, 25, None, 13]
+    for i, status in enumerate(statuses):
+        case = grid_dir / f'case_{i}'
+        case.mkdir(parents=True)
+        pd.DataFrame([{'R_obs': 1.0, 'P_surf': 1.0e5}]).to_csv(
+            case / 'runtime_helpfile.csv', sep=' ', index=False
+        )
+        (case / 'init_coupler.toml').write_text(
+            toml.dumps({'planet': {'mass_tot': 1.0 + i}}), encoding='utf-8'
+        )
+        if status is not None:
+            (case / 'status').write_text(f'{status}\n')
+    monkeypatch.setattr(
+        init_mod, 'get_proteus_directories', lambda _output: {'output': str(output_dir)}
+    )
+    n = init_mod.sample_from_grid(
+        output='ignored',
+        params={'planet.mass_tot': [0.0, 10.0]},
+        observables={'R_obs': 1.0},
+        grid_dir=str(grid_dir),
+        failure_codes=[11],
+        sigma={'R_obs': 0.1},
+        with_observables=True,
+    )
+    data = pd.read_csv(output_dir / 'init.csv')
+    assert n == 6
+    unscored = data['y'] == BAD_OBJ_VALUE
+    assert list(unscored) == [False, True, True, True, True, False]
+    assert data.loc[unscored, 's_0'].isna().all()
+    # the scored cases are exact matches, so their chi2 is 0 and J = 10
+    assert data.loc[~unscored, 'y'].tolist() == pytest.approx([10.0, 10.0])

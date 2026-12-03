@@ -17,10 +17,12 @@ from scipy.stats.qmc import Halton
 
 from proteus.inference.correlation import CorrelationWhitener
 from proteus.inference.objective import (
+    BAD_OBJ_VALUE,
     child_timeout_s,
     eval_obj,
     observable_row,
     prot_builder,
+    unscored_status,
 )
 from proteus.inference.transforms import normalize_parameters
 from proteus.inference.utils import save_dataset_csv
@@ -29,7 +31,7 @@ from proteus.utils.coupler import (
     get_proteus_directories,
     read_helpfile_table,
 )
-from proteus.utils.helper import recursive_get
+from proteus.utils.helper import ReadStatus, recursive_get
 
 # Use double precision for all tensor computations
 dtype = torch.double
@@ -92,6 +94,7 @@ def create_init(config):
             config['parameters'],
             config['observables'],
             init_grid,
+            failure_codes=config['failure_codes'],
             sigma=config.get('sigma'),
             correlation=config.get('correlation'),
             loss=config.get('loss'),
@@ -114,6 +117,7 @@ def sample_from_grid(
     params: dict,
     observables: dict,
     grid_dir: str,
+    failure_codes: list[int] = (),
     sigma: dict | None = None,
     correlation: dict | None = None,
     loss: tuple[str, float] | None = None,
@@ -124,7 +128,9 @@ def sample_from_grid(
     Reads `case_*` directories in `grid_dir`, extracts parameter values from
     each `init_coupler.toml`, computes objective values from the final row of
     each `runtime_helpfile.csv`, normalizes inputs to [0, 1], and writes
-    `init.csv` to the inference output directory.
+    `init.csv` to the inference output directory. A case whose status file gives no fit
+    quality under the rule of `J` (`unscored_status`) is scored BAD_OBJ_VALUE with NaN
+    observables, as `J` scores a failed or excluded run.
 
     Parameters
     ----------
@@ -132,6 +138,8 @@ def sample_from_grid(
     - params (dict): Parameter bounds used for normalization.
     - observables (dict): Target observables used for objective evaluation.
     - grid_dir (str): Directory containing `case_*` precomputed runs.
+    - failure_codes (list[int]): PROTEUS status codes that complete normally but
+      that this study excludes from the fit.
     - sigma (dict | None): Uncertainty of each observable, passed to `eval_obj`.
     - correlation (dict | None): Correlations between the observable uncertainties.
     - loss (tuple[str, float] | None): Objective name and parameter, passed to `eval_obj`; None for chi-squared.
@@ -154,6 +162,7 @@ def sample_from_grid(
     cases = sorted(grid_path.glob('case_*'))
     helps = []
     confs = []
+    statuses = []
     for c in cases:
         # Data
         try:
@@ -165,6 +174,7 @@ def sample_from_grid(
         # Config
         with open(c / 'init_coupler.toml', 'r') as f:
             confs.append(toml.load(f))
+        statuses.append(ReadStatus(c))
 
     if cases and not helps:
         raise HelpfileFormatError(
@@ -203,10 +213,17 @@ def sample_from_grid(
         # Get values of OUTPUT observables from grid point data (list of floats)
         obs_y = helps[i].iloc[-1][observables.keys()].T
 
-        # Evaluate objective and store (float)
+        # Evaluate objective and store (float); a case J would not score gets its score
+        if unscored_status(statuses[i], failure_codes) is not None:
+            Y[i] = BAD_OBJ_VALUE
+            S[i] = float('nan')
+            continue
         Y[i] = eval_obj(obs_y, observables, sigma, whitener, loss)
         S[i] = observable_row(obs_y, observables, sigma)
 
+    n_unscored = int((Y == BAD_OBJ_VALUE).sum())
+    if n_unscored:
+        log.info(f'    {n_unscored} grid cases failed or ended on an excluded status')
     log.info(f'Generated initial dataset with {nsamp} points in {dims}-dim space')
 
     # Save dataset for use in BO pipeline
