@@ -6092,3 +6092,64 @@ def test_run_solver_builds_the_row_with_the_skin_thickness_in_effect(tmp_path):
 
     assert captured['surface_d'] == pytest.approx(5.9, rel=1e-12)
     assert abs(captured['surface_d'] - 0.01) > 1.0  # not the config value
+
+
+def test_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
+    """An Aragog interior snapshot write that fails part way (here a missing output field after
+    seven variables) leaves no file under ``data/<time>_int.nc``, so a resume cannot open a
+    truncated interior state; a complete write puts the readable file there."""
+    from netCDF4 import Dataset
+
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    broken = _snapshot_output()
+    del broken.rho_stag
+    with pytest.raises(AttributeError, match='rho_stag'):
+        AragogRunner._write_output_ncdf(str(tmp_path), 2512.69358, broken)
+    assert list(data.iterdir()) == []
+
+    AragogRunner._write_output_ncdf(str(tmp_path), 2512.69358, _snapshot_output())
+    assert [p.name for p in data.iterdir()] == ['2512p694_int.nc']
+    with Dataset(str(data / '2512p694_int.nc')) as ds:
+        np.testing.assert_allclose(
+            ds['density_s'][:], np.linspace(5000.0, 3000.0, 6), rtol=1e-15
+        )
+
+
+@pytest.mark.parametrize(
+    ('solver_method', 'logged'),
+    [('cvode', 'CVODE'), ('bdf', 'BDF'), ('radau', 'Radau')],
+    ids=['cvode', 'scipy-bdf', 'scipy-radau'],
+)
+def test_solver_environment_log_names_the_configured_integrator(
+    solver_method, logged, monkeypatch, caplog, config_dummy
+):
+    """The nightly environment log names the integrator of a real Config, by the name
+    Aragog runs it under, once per process and only in the nightly CI."""
+    from proteus.config import read_config_object
+    from proteus.interior_energetics import aragog as mod
+
+    config = read_config_object(config_dummy)
+    config.interior_energetics.aragog.solver_method = solver_method
+    monkeypatch.setenv('PROTEUS_CI_NIGHTLY', '1')
+    monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
+
+    with caplog.at_level(logging.INFO, logger=mod.log.name):
+        mod._maybe_log_solver_environment(config)
+
+    lines = [
+        r.getMessage() for r in caplog.records if 'aragog diag: machine=' in r.getMessage()
+    ]
+    assert len(lines) == 1
+    assert f'solver={logged} ' in lines[0]
+    assert '<unset>' not in lines[0].split('| aragog.backend=')[1]
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=mod.log.name):
+        mod._maybe_log_solver_environment(config)
+        monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
+        monkeypatch.delenv('PROTEUS_CI_NIGHTLY')
+        mod._maybe_log_solver_environment(config)
+    assert not [r for r in caplog.records if 'aragog diag: machine=' in r.getMessage()]

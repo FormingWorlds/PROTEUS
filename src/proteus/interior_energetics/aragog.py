@@ -67,6 +67,7 @@ from proteus.utils.data import (
 )
 from proteus.utils.helper import MissingDataError, energetics_eos_key, generates_paleos_tables
 from proteus.utils.helper import (
+    atomic_target,
     format_subyear_time,
     parse_subyear_time,
     snapshot_path_for_time,
@@ -450,7 +451,7 @@ def _maybe_log_solver_environment(config: Config) -> None:
         cfg = config.interior_energetics.aragog
         log.info(
             'aragog diag: machine=%s system=%s cpu=%s | jax=%s backend=%s devices=%s '
-            'JAX_PLATFORMS=%s XLA_FLAGS=%s | aragog.backend=%s ode_method=%s '
+            'JAX_PLATFORMS=%s XLA_FLAGS=%s | aragog.backend=%s solver=%s '
             'atol_T=%s rtol=%s surface_bc=%s core_bc=%s',
             platform.machine(),
             platform.system(),
@@ -461,7 +462,7 @@ def _maybe_log_solver_environment(config: Config) -> None:
             os.environ.get('JAX_PLATFORMS', '<unset>'),
             os.environ.get('XLA_FLAGS', '<unset>'),
             cfg.backend,
-            getattr(cfg, 'ode_method', '<unset>'),
+            ode_solver_name(config),
             cfg.atol_temperature_equivalent,
             config.interior_energetics.rtol,
             config.interior_energetics.surface_bc_mode,
@@ -3417,8 +3418,8 @@ class AragogRunner:
             value fixed at solver setup; a resume rebuilds the same mesh from
             it. None writes nothing.
         """
-        fpath = os.path.join(output_dir, 'data', format_subyear_time(time) + '_int.nc')
-        with nc.Dataset(fpath, mode='w') as ds:
+        final = os.path.join(output_dir, 'data', format_subyear_time(time) + '_int.nc')
+        with atomic_target(final) as fpath, nc.Dataset(fpath, mode='w') as ds:
             ds.description = 'Aragog entropy solver output'
 
             n_stag = len(out.S_final)

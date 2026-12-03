@@ -355,7 +355,7 @@ def _build_run_config(*, hill_clamp=False):
         ),
         planet=SimpleNamespace(prevent_warming=False),
         escape=SimpleNamespace(
-            xuv_defined_by_radius=False, hill_clamp=hill_clamp, hill_clamp_frac=1.0
+            xuv_defined_by_radius=False, effective_hill_clamp=hill_clamp, hill_clamp_frac=1.0
         ),
     )
 
@@ -457,6 +457,45 @@ def test_run_janus_gobs_inverse_square_of_robs(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+def test_run_janus_integrates_heights_without_a_snapshot(monkeypatch, tmp_path):
+    """Without a snapshot, R_obs comes from heights integrated with gravity.
+
+    The JANUS solver leaves heights from dz = -dp/rho, which omit gravity and run about g times too high. Writing a snapshot integrates them, so a step that writes none must integrate them too. Here the solver's heights are ten times the integrated ones, and R_obs must follow the integrated ones.
+    """
+    pytest.importorskip('janus.utils.height')
+    R_int = 6.371e6
+    z_true = 8.0e4  # m
+    solved_atm = _build_run_atm(g_surf=9.81, z_obs_height=10.0 * z_true, stale_grav=9.81)
+    solved_atm.planet_mass = 5.97e24
+    solved_atm.planet_radius = R_int
+    solved_atm.write_ncdf = lambda path: pytest.fail('no snapshot on this step')
+    calls = []
+
+    def fake_integrate(atm, mass, radius):
+        calls.append((mass, radius))
+        z = np.array([0.0, 0.5 * z_true, z_true])
+        return z, np.zeros(4), False
+
+    monkeypatch.setattr('janus.modules.MCPA', lambda *a, **kw: solved_atm)
+    monkeypatch.setattr('janus.utils.height.integrate_heights', fake_integrate)
+    monkeypatch.setattr(janus_mod, 'UpdateStateAtm', lambda *a, **kw: None)
+    monkeypatch.setattr(
+        janus_mod, 'get_oarr_from_parr', lambda p_arr, o_arr, val: (0, o_arr[-1])
+    )
+    hf_row = {'Time': 100.0, 'R_int': R_int, 'gravity': 9.81, 'p_xuv': 1e-3, 'T_surf': 1400.0}
+    dirs = {'output': str(tmp_path), 'temp': str(tmp_path)}
+
+    solved, output = RunJANUS(
+        SimpleNamespace(), dirs, _build_run_config(), hf_row, None, write_data=False
+    )
+
+    assert calls == [(5.97e24, R_int)]
+    assert output['R_obs'] == pytest.approx(R_int + z_true, rel=1e-12)
+    np.testing.assert_allclose(solved.z, [0.0, 0.5 * z_true, z_true], rtol=1e-15)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_run_janus_failed_hydrostatic_falls_back_to_surface_values(monkeypatch, tmp_path):
     """A failed hydrostatic integration leaves the heights unusable, so the
     XUV-level outputs fall back to the surface values instead of dividing by a
@@ -550,7 +589,7 @@ def test_init_stellar_spectrum_calls_janus_utilities_in_order(
 # ---------------------------------------------------------------------------
 
 
-def test_write_atmos_ncdf_uses_subyear_time_convention():
+def test_write_atmos_ncdf_uses_subyear_time_convention(tmp_path):
     """The JANUS writer builds ``<output>/data/<format_subyear_time(time)>_atm.nc`` and calls
     ``atm.write_ncdf()`` with it.
 
@@ -561,15 +600,39 @@ def test_write_atmos_ncdf_uses_subyear_time_convention():
     regression to whole-year ``%.0f`` naming would round this to 1001.
     """
     atm = MagicMock()
-    dirs = {'output': '/tmp/run'}
+    dirs = {'output': str(tmp_path)}
 
     write_atmos_ncdf(atm, dirs, 1000.7)
 
-    atm.write_ncdf.assert_called_once_with('/tmp/run/data/1000p700_atm.nc')
+    atm.write_ncdf.assert_called_once_with(str(tmp_path / 'data' / '1000p700_atm.nc.partial'))
     # A regression to whole-year rounding would have produced 1001_atm.nc.
     assert '1001_atm.nc' not in str(atm.write_ncdf.call_args)
     # Discrimination on the directory: the file lands under data/, not output/.
-    assert atm.write_ncdf.call_args.args[0].endswith('/data/1000p700_atm.nc')
+    assert atm.write_ncdf.call_args.args[0].endswith('/data/1000p700_atm.nc.partial')
+
+
+def test_write_atmos_ncdf_leaves_no_snapshot_when_the_janus_write_fails(tmp_path):
+    """A JANUS write that fails part way leaves no file under the snapshot name and keeps an
+    earlier complete snapshot of that name; the error still stops the run."""
+    (tmp_path / 'data').mkdir()
+    final = tmp_path / 'data' / '1000p700_atm.nc'
+
+    def write_part_then_fail(path):
+        with open(path, 'wb') as fh:
+            fh.write(b'part')
+        raise OSError('NetCDF: HDF error')
+
+    atm = MagicMock()
+    atm.write_ncdf.side_effect = write_part_then_fail
+    with pytest.raises(OSError, match='HDF error'):
+        write_atmos_ncdf(atm, {'output': str(tmp_path)}, 1000.7)
+    assert list((tmp_path / 'data').iterdir()) == []
+
+    final.write_bytes(b'complete')
+    with pytest.raises(OSError, match='HDF error'):
+        write_atmos_ncdf(atm, {'output': str(tmp_path)}, 1000.7)
+    assert final.read_bytes() == b'complete'
+    assert [p.name for p in (tmp_path / 'data').iterdir()] == ['1000p700_atm.nc']
 
 
 @pytest.mark.unit

@@ -15,7 +15,7 @@ from proteus.atmos_clim.surface_skin import (
     effective_surf_state,
 )
 from proteus.utils.constants import vap_list, vol_list, gas_list
-from proteus.utils.helper import UpdateStatusfile, format_subyear_time
+from proteus.utils.helper import UpdateStatusfile, atomic_target, format_subyear_time
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -151,7 +151,8 @@ def UpdateStateAtm(atm, config: Config, hf_row: dict, tropopause):
 def write_atmos_ncdf(atm, dirs: dict, time: float):
     """Write the JANUS atmosphere object to a timestamped NetCDF file.
 
-    Uses the internal `write_ncdf` function inside JANUS.
+    Uses the internal `write_ncdf` function inside JANUS, through a temporary name
+    (`atomic_target`), so a write that fails leaves no file under the snapshot name.
 
     Arguments
     ----------
@@ -164,7 +165,8 @@ def write_atmos_ncdf(atm, dirs: dict, time: float):
     """
     nc_fpath = os.path.join(dirs['output'], 'data', format_subyear_time(time) + '_atm.nc')
     log.debug(f'Write JANUS atmosphere to {nc_fpath}')
-    atm.write_ncdf(nc_fpath)
+    with atomic_target(nc_fpath) as partial:
+        atm.write_ncdf(partial)
 
 
 def _solve_janus(atm, dirs, config, hf_row, hf_all):
@@ -289,6 +291,13 @@ def RunJANUS(
     # Save atm data to disk, as NetCDF, if requested
     if write_data:
         write_atmos_ncdf(atm, dirs, time)
+    else:
+        # The solver's heights omit gravity. write_ncdf integrates them on snapshot steps.
+        from janus.utils.height import integrate_heights
+
+        atm.z, atm.zl, atm.height_error = integrate_heights(
+            atm, atm.planet_mass, atm.planet_radius
+        )
 
     # Check for NaNs
     if not np.isfinite(atm.net_flux).all():

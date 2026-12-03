@@ -23,6 +23,7 @@ from helpers import PROTEUS_ROOT
 from proteus import Proteus
 from proteus.config import Config, read_config, read_config_object, structure_config
 from proteus.config._config import (
+    CURRENT_CONFIG_VERSION,
     instmethod_dummy,
     instmethod_evolve,
     janus_escape_atmosphere,
@@ -37,6 +38,7 @@ from proteus.config._interior import valid_aragog, valid_interiordummy, valid_sp
 from proteus.config._outgas import Calliope
 from proteus.config._params import max_bigger_than_min, valid_mod, valid_path
 from proteus.config._planet import GasPrs, Planet
+from proteus.config._struct import Zalmoxis
 from tests.test_proteus import _START_PATCHES
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -286,8 +288,8 @@ def _set_path(node, keys, value):
             "interior_energetics.aragog.solver_method: 'solver_method' must be in "
             "('cvode', 'radau', 'bdf') (got 'rk4')",
         ),
-        (['planet', 'mass_tot'], 'heavy', 'planet.mass_tot: could not convert string'),
-        (['outgas', 'fO2_shift_IW'], [1], 'outgas.fO2_shift_IW: float() argument'),
+        (['planet', 'mass_tot'], 'heavy', "planet.mass_tot: must be a number, got 'heavy'"),
+        (['outgas', 'fO2_shift_IW'], [1], 'outgas.fO2_shift_IW: must be a number, got [1]'),
     ],
     ids=['depth1', 'depth2', 'depth3', 'depth2_type', 'depth2_list'],
 )
@@ -564,6 +566,19 @@ def test_read_config_object_reports_each_bad_value_on_its_own_line(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'keys', [['escape', 'zephyrus', 'P_photo'], ['escape', 'zephyrus', 'Pxuv']]
+)
+def test_a_boolean_is_refused_for_a_float_setting(tmp_path, keys):
+    """``P_photo = true`` is refused, where a cast would have read it as 1 bar."""
+    with pytest.raises(ValueError) as excinfo:
+        read_config_object(
+            _write_variant(tmp_path, 'bad.toml', lambda raw: _set_path(raw, keys, True))
+        )
+    assert f'{".".join(keys)}: must be a number, got True' in str(excinfo.value)
+
+
+@pytest.mark.unit
 def test_read_config_object_names_the_list_index_of_a_bad_element(tmp_path):
     """A bad element of a list value is named by its index in the key path."""
 
@@ -574,7 +589,7 @@ def test_read_config_object_names_the_list_index_of_a_bad_element(tmp_path):
         read_config_object(_write_variant(tmp_path, 'bad.toml', _bad))
     lines = [row.strip() for row in str(excinfo.value).splitlines()]
     assert any(
-        row.startswith('accretion.morrigan.masses[1]: could not convert string')
+        row.startswith("accretion.morrigan.masses[1]: must be a number, got 'x'")
         for row in lines
     ), lines
 
@@ -620,7 +635,7 @@ def test_valid_config_version_rejects_old():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    with pytest.raises(ValueError, match='config_version = "3.0"'):
+    with pytest.raises(ValueError, match='config_version = "3.1"'):
         valid_config_version(instance, SimpleNamespace(), '2.0')
 
     # Discrimination: the rejection path must not mutate the input instance.
@@ -640,7 +655,7 @@ def test_valid_config_version_accepts_current():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    result = valid_config_version(instance, SimpleNamespace(), '3.0')
+    result = valid_config_version(instance, SimpleNamespace(), '3.1')
     assert result is None  # contract: validator returns None silently on accepted version
     assert vars(instance) == {}  # validator must not mutate the input instance
 
@@ -1291,7 +1306,7 @@ def test_observe_resolved_atmosphere_requires_non_dummy():
 def test_spada_zephyrus_requires_mors_spada():
     """Spada tracks must be selected when Zephyrus escape couples to MORS."""
     inst = SimpleNamespace(
-        escape=SimpleNamespace(module='zephyrus'),
+        escape=SimpleNamespace(module='zephyrus', uses_dispatcher=False),
         star=SimpleNamespace(module='mors', mors=SimpleNamespace(tracks='notspada')),
     )
     with pytest.raises(ValueError):
@@ -1303,6 +1318,28 @@ def test_spada_zephyrus_requires_mors_spada():
     # tracks) would fail this second invocation.
     inst.star.mors.tracks = 'spada'
     assert spada_zephyrus(inst, None, None) is None
+
+
+@pytest.mark.unit
+def test_spada_zephyrus_only_warns_under_the_dispatcher(caplog):
+    """The dispatcher runs without the Spada tracks, with a warning.
+
+    Boil-off and Jeans escape need no XUV flux, so the dispatcher stays
+    meaningful under a star model without one; energy-limited escape does
+    not, and keeps the hard requirement.
+    """
+    import logging
+
+    inst = SimpleNamespace(
+        escape=SimpleNamespace(module='zephyrus', uses_dispatcher=True),
+        star=SimpleNamespace(module='dummy'),
+    )
+    with caplog.at_level(logging.WARNING):
+        assert spada_zephyrus(inst, None, None) is None
+    assert 'Spada' in caplog.text
+    inst.escape.uses_dispatcher = False
+    with pytest.raises(ValueError, match='Spada'):
+        spada_zephyrus(inst, None, None)
 
 
 @pytest.mark.unit
@@ -2544,7 +2581,7 @@ def test_struct_zalmoxis_module_skip():
     """Test valid_zalmoxis validator skips when module == 'spider'."""
     from proteus.config._struct import valid_zalmoxis
 
-    instance = SimpleNamespace(module='spider', zalmoxis=SimpleNamespace())
+    instance = SimpleNamespace(module='spider', zalmoxis=Zalmoxis())
     result = valid_zalmoxis(instance, SimpleNamespace(), None)
     assert result is None  # contract: non-zalmoxis module short-circuits the validator
     assert instance.module == 'spider'  # no mutation of the module sentinel
@@ -2573,7 +2610,7 @@ def test_struct_zalmoxis_two_layer_requires_no_mantle_fraction():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos=None,
@@ -2600,7 +2637,7 @@ def test_struct_zalmoxis_three_layer_mass_constraint():
         module='zalmoxis',
         core_frac=0.5,
         core_frac_mode='mass',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos='Seager2007:H2O',
@@ -2625,7 +2662,7 @@ def test_struct_zalmoxis_valid_configuration():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos=None,
@@ -2646,7 +2683,7 @@ def test_struct_zalmoxis_eos_format_missing_colon():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='iron_no_source',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos=None,
@@ -2672,7 +2709,7 @@ def test_struct_zalmoxis_ice_eos_format_missing_colon():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos='H2O_bad_format',
@@ -2696,7 +2733,7 @@ def test_struct_zalmoxis_tdep_allows_mantle_fraction():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='WolfBower2018:MgSiO3',
             ice_layer_eos=None,
@@ -2723,7 +2760,7 @@ def test_config_spada_zephyrus_requires_mors_spada():
 
     # Invalid: Zephyrus without MORS + Spada
     instance = SimpleNamespace(
-        escape=SimpleNamespace(module='zephyrus'),
+        escape=SimpleNamespace(module='zephyrus', uses_dispatcher=False),
         star=SimpleNamespace(module='dummy'),  # Not MORS
     )
     with pytest.raises(ValueError, match='ZEPHYRUS must be used with MORS'):
@@ -3348,6 +3385,54 @@ def test_no_input_toml_uses_bare_interior_section():
     assert len(toml_files) > 0
 
 
+def _tracked_run_configs():
+    """Run configs the repository ships: tracked TOMLs that state config_version and are no grid file."""
+    import subprocess
+
+    try:
+        tracked = subprocess.run(
+            ['git', 'ls-files', '-z', '--', '*.toml'],
+            cwd=PROTEUS_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split('\0')
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    out = []
+    for rel in tracked:
+        if not rel.endswith('.toml'):
+            continue
+        text = (PROTEUS_ROOT / rel).read_text(encoding='utf-8')
+        if re.search(r'^config_version\s*=', text, re.MULTILINE) and not re.search(
+            r'^\s*ref_config\s*=', text, re.MULTILINE
+        ):
+            out.append(rel)
+    return sorted(out)
+
+
+_RUN_CONFIGS = _tracked_run_configs()
+
+
+@pytest.mark.unit
+def test_the_repository_ships_run_configs():
+    """Guard for the check below: an empty list would let it pass without loading anything."""
+    if not (PROTEUS_ROOT / '.git').exists():
+        pytest.skip('not a git checkout')
+    assert len(_RUN_CONFIGS) > 10
+    assert 'input/all_options.toml' in _RUN_CONFIGS
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('rel', _RUN_CONFIGS)
+def test_every_shipped_run_config_loads(rel):
+    """Every run config in the repository loads under the current format, so a file the format refuses cannot ship unnoticed."""
+    obj = read_config_object(PROTEUS_ROOT / rel)
+    assert obj.config_version == CURRENT_CONFIG_VERSION
+    # The file states the version itself, so it is not read as an older format.
+    assert read_config(PROTEUS_ROOT / rel)['config_version'] == CURRENT_CONFIG_VERSION
+
+
 # ============================================================================
 # Parameterized orbital migration schema
 # ============================================================================
@@ -3479,7 +3564,7 @@ def test_planet_config_parses_on_the_current_schema(path):
 
     raw = read_config(path)
 
-    assert raw['config_version'] == '3.0'
+    assert raw['config_version'] == '3.1'
     assert 'interior' not in raw
 
     block = raw.get('orbit', {}).get('parameterized')
@@ -3598,11 +3683,8 @@ def test_energetics_need_a_mantle_eos_with_energetics_tables(energetics, mantle,
             energetics_needs_a_thermal_mantle_eos(instance, None, value)
     else:
         assert energetics_needs_a_thermal_mantle_eos(instance, None, value) is None
-    # Another structure module does not read the Zalmoxis mantle EOS, and a structure
-    # without a Zalmoxis section has none to check.
+    # Another structure module does not read the Zalmoxis mantle EOS.
     struct.module = 'spider'
-    assert energetics_needs_a_thermal_mantle_eos(instance, None, value) is None
-    struct.module, struct.zalmoxis = 'zalmoxis', None
     assert energetics_needs_a_thermal_mantle_eos(instance, None, value) is None
 
 
@@ -3765,3 +3847,25 @@ def test_an_interrupted_write_leaves_the_previous_file_whole(tmp_path):
         cfg.write(str(out))
     assert out.read_bytes() == before
     assert [f.name for f in tmp_path.iterdir()] == ['init_coupler.toml']
+
+
+@pytest.mark.unit
+def test_default_config_with_a_dummy_star_loads_and_warns(caplog):
+    """The default dispatcher runs with a non-MORS star; the config loads with a warning.
+
+    A full Config with the default escape and a dummy star constructs, while
+    the same Config under the energy-limited scheme is refused.
+    """
+    import logging
+
+    from proteus.config import Config
+    from proteus.config._escape import Escape, Zephyrus
+    from proteus.config._star import Star, StarDummy
+
+    star = Star(module='dummy', dummy=StarDummy(calculate_radius=True))
+    with caplog.at_level(logging.WARNING):
+        cfg = Config(star=star)
+    assert cfg.escape.uses_dispatcher is True
+    assert 'Spada' in caplog.text
+    with pytest.raises(ValueError, match='Spada'):
+        Config(star=star, escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')))
