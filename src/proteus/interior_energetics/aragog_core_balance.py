@@ -25,10 +25,8 @@ def core_capacity(solver) -> float:
 def core_heat_content(solver, state) -> float:
     """Heat content [J] of the energy_balance core for one solver state vector.
 
-    The CMB node entropy is the bottom cell entropy ``state[0]`` extrapolated half a
-    basic spacing down with the CMB gradient ``state[n_stag]``; its temperature is
-    evaluated at the CMB pressure on the solver's own CMB node evaluator, with the
-    mesh the solver is on.
+    The node entropy is the bottom cell entropy extrapolated half a basic spacing down
+    with the CMB gradient, at the CMB pressure of the mesh the solver is on.
     """
     s_node = float(state[0]) - 0.5 * float(solver._cmb_dr_cmb) * float(state[solver._n_stag])
     ev = solver._cmb_node_phase

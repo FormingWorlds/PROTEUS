@@ -1071,12 +1071,11 @@ class AragogRunner:
         AragogRunner._refresh_entropy_eos(config, interior_o)
         solver = interior_o.aragog_solver
         core_bc = config.interior_energetics.aragog.core_bc
-        core_module = core_bc == 'core_module'
-        before = aragog_core.core_state(solver) if core_module else None
+        before = aragog_core.core_state(solver) if core_bc == 'core_module' else None
         if core_bc == 'energy_balance':
             heat_before = aragog_core_balance.end_heat_content(solver)
         solver.reset()
-        if core_module:
+        if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:
                 refit_core_at_reset(hf_row, interior_o, solver)
@@ -2598,8 +2597,7 @@ class AragogRunner:
             )
 
             core_bc = self._config.interior_energetics.aragog.core_bc
-            core_module = core_bc == 'core_module'
-            if core_module:
+            if core_bc == 'core_module':
                 aragog_core.write_core_columns(self, output, out, interior_o)
             elif core_bc == 'energy_balance':
                 aragog_core_balance.write_core_columns(output, interior_o)
@@ -2615,14 +2613,8 @@ class AragogRunner:
                         self._config.interior_energetics, 'write_flux_diagnostics', False
                     ),
                     T_surf_coupled=hf_row.get('T_surf'),
-                    dSdr_cmb=cmb_gradient_state(
-                        interior_o.aragog_solver,
-                        self._config.interior_energetics.aragog.core_bc,
-                    ),
-                    T_core=aragog_core.core_temperature_state(
-                        interior_o.aragog_solver,
-                        self._config.interior_energetics.aragog.core_bc,
-                    ),
+                    dSdr_cmb=cmb_gradient_state(solver, core_bc),
+                    T_core=aragog_core.core_temperature_state(solver, core_bc),
                     mesh_surface_pressure=mesh_surface_pressure_state(interior_o.aragog_solver),
                     core_profile=aragog_core.frozen_profile(interior_o),
                 )
@@ -2636,7 +2628,7 @@ class AragogRunner:
                 discard_snapshot(dirs['output'], written)
             raise
         # The core ledger state and the stored profiles move with a call that returned.
-        if core_module:
+        if core_bc == 'core_module':
             aragog_core.commit_core_call(interior_o, out)
         elif core_bc == 'energy_balance':
             aragog_core_balance.commit_core_call(interior_o)
