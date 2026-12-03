@@ -191,14 +191,17 @@ def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(vali
     tolerance carries F_t to within n^(3/4) (atol + 3e-3 c_max), on a bound column whose skin,
     boundary condition and planet come from the helpfile row."""
     state = _solve()
-    bound = _bound(state['flux'], state['n'], state['atol'])
-    # Acceptance at rtol 3e-3 and atol 0.5 holds c_max below 1.0086 F_t + 1.43 W m-2.
-    assert bound < 0.06 * state['F_t']
-    excess = np.abs(state['flux'] - state['F_t'])
-    assert np.all(excess < bound), (np.max(excess) / state['F_t'], bound / state['F_t'])
     cost, threshold = _acceptance(state['flux'], state['F_t'], state['atol'])
     print(f'AGNI acceptance: cost {cost:.6g} W m-2, threshold {threshold:.6g} W m-2')
     assert cost < threshold
+    bound = _bound(state['flux'], state['n'], state['atol'])
+    excess = np.abs(state['flux'] - state['F_t'])
+    assert np.all(excess < bound), (np.max(excess) / state['F_t'], bound / state['F_t'])
+    # The deepest 4 levels are at most 4 residuals from F_t, so acceptance holds c_max below
+    # (F_t + k atol) / (1 - k rtol), k = 4^(3/4): 1.0086 F_t + 1.43 W m-2 at 3e-3.
+    k = 4 ** (1 - 1 / COST_EXPONENT)
+    c_cap = (state['F_t'] + k * state['atol']) / (1 - k * RTOL_BOUND)
+    assert np.max(np.abs(state['flux'][-4:])) < c_cap
 
     _assert_legend_clear(_figure())
     validation_plot(_figure, 'atmos_clim_agni_skin_balance')

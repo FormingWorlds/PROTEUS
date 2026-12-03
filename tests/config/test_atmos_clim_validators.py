@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -577,13 +578,10 @@ def test_agni_solution_atol_refuses_a_value_that_is_not_a_finite_positive_number
 def _all_options_with(tmp_path, key, value):
     """all_options.toml with the AGNI tolerance `key` set to the TOML text `value`."""
     src = (Path(__file__).parents[2] / 'input' / 'all_options.toml').read_text()
-    old = {
-        'solution_rtol': 'solution_rtol         = 3e-3',
-        'solution_atol': 'solution_atol         = 0.5',
-    }[key]
-    assert src.count(old) == 1
+    new, count = re.subn(rf'(?m)^(\s*){key}\s*=\s*[^\s#]+', rf'\g<1>{key} = {value}', src)
+    assert count == 1
     path = tmp_path / 'cfg.toml'
-    path.write_text(src.replace(old, f'{key:<22}= {value}'))
+    path.write_text(new)
     return path
 
 

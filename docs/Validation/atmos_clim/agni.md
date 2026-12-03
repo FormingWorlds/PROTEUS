@@ -18,7 +18,7 @@ AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one valu
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_equals_blackbody_emission` | Stefan-Boltzmann law, CODATA 2018 constant 5.670374419e-8 W m-2 K-4 | Transparent grey-gas solve returns `F_olr` = sigma T_surf^4 at 1000, 1500, 2000 and 3000 K (rel=1e-5) |
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_scales_with_surface_emissivity` | Kirchhoff's law: emissivity 1 minus the albedo | A surface of albedo 0.3 under a transparent column (optical depth 0) emits 0.7 sigma T_surf^4 at the top of the atmosphere and at the surface boundary (rel=1e-9) |
 | `test_integration_agni_transparent_limit::test_transparent_banded_olr_recovers_blackbody_emission` | Stefan-Boltzmann law, evaluated through the spectral file and the SOCRATES two-stream solver | The banded transparent solve recovers sigma T_surf^4 from 1000 K to 3000 K. The largest residual measured across that range is 8.1e-5 relative, and the test admits 5e-4 |
-| `test_slow_agni_skin_balance::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound` | Nicholls et al. (2025)[^cite-nicholls2025] Eq. 11 and 18, with the acceptance rule of the AGNI solver | Every level flux of the first-row solve at 4168 K and 154 bar lies within 51^(3/4) (atol + 3e-3 c_max) of the skin flux F_t, and AGNI's acceptance value is below atol + 3e-3 c_max; stored solve: top flux 1.0000 F_t, largest level difference 0.0004 F_t, against a bound of 0.057 F_t |
+| `test_slow_agni_skin_balance::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound` | Nicholls et al. (2025)[^cite-nicholls2025] Eq. 11 and 18, with the acceptance rule of the AGNI solver | Every level flux of the first-row solve at 4168 K and 154 bar lies within 51^(3/4) (atol + 3e-3 c_max) of the skin flux F_t, and AGNI's acceptance value is below atol + 3e-3 c_max; stored solve: top flux 1.0000 F_t, largest level difference 0.00045 F_t, against a bound of 0.057 F_t |
 
 ## Black-body emission of a grey-gas transparent column
 
@@ -87,14 +87,14 @@ AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one valu
 
 ## Energy balance of a hot, thick column
 
-**Why this check exists.** AGNI accepts a temperature profile when its flux residuals are small against the solver tolerance `solution_rtol`. With a loose tolerance, AGNI can accept a column whose top flux $F_\mathrm{atm}$ is several times the skin flux $F_t$, and then the atmosphere and the interior disagree on the heat that crosses the surface. The test fails at a default tolerance of 3e-2 or 0.15, and when PROTEUS hands AGNI a skin conductivity, skin thickness, planet or boundary condition other than those of the helpfile row.
+**Why this check exists.** AGNI accepts a temperature profile when its flux residuals are small against the solver tolerance `solution_rtol`. With a loose tolerance, AGNI can accept a column whose top flux $F_\mathrm{atm}$ is more than twice the skin flux $F_t$ (2.54 $F_t$ at 0.15), and then the atmosphere and the interior disagree on the heat that crosses the surface. The test fails at a default tolerance of 3e-2 or 0.15, and when PROTEUS hands AGNI a skin conductivity, skin thickness, planet or boundary condition other than those of the helpfile row.
 
 **What it tests.** The test solves one hot, thick atmosphere the way PROTEUS solves the first row of a run, and checks that the accepted profile carries the skin flux to within the acceptance bound defined below. The set-up:
 
 - State: magma temperature $T_m$ = 4168 K and surface pressure 154 bar, mostly CO$_2$, CO and O$_2$, from a later row of a `minimal.toml` run, after 462 years.
 - Surface: a conductive skin (`surf_state = 'skin'`); the surface starts at $T_m$, as on the first row of a run.
 - Start: an isothermal first guess and the first-row solver settings.
-- Atmosphere: the Honeyside spectral file with 48 bands ([Spectral files](../../Reference/data.md#spectral-files)), no stellar flux, and the default solver settings with 50 layers.
+- Atmosphere: the Honeyside spectral file with 48 bands ([Spectral files](../../Reference/data.md#spectral-files)), no stellar flux, and the default solver settings with 50 layers, from the default top pressure `p_top` of 1e-10 bar to the surface.
 
 The test checks that every layer is gravitationally bound, which is the AGNI flag for a layer whose gas the planet holds. It then compares the net upward flux $F_i$ at each of the 51 levels with $F_t$. It also checks the value that AGNI uses to accept a profile, the 4-norm defined below, against its threshold at 3e-3. At a tolerance of 3e-2, AGNI accepts a profile of the same state with a top flux of 1.31 $F_t$, and at 0.15 one with a top flux of 2.54 $F_t$. Both differences, 0.31 and 1.54 $F_t$, are outside the acceptance bound at 3e-3, 0.057 $F_t$.
 
@@ -113,15 +113,15 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 ![Net flux over skin flux against pressure for a hot, thick column accepted at rtol 3e-3, 3e-2 and 0.15](../../assets/validation/atmos_clim_agni_skin_balance.svg#only-light){ width="80%" }
 ![Net flux over skin flux against pressure for a hot, thick column accepted at rtol 3e-3, 3e-2 and 0.15](../../assets/validation/atmos_clim_agni_skin_balance_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the flux ratio $F_i / F_t$, and the y-axis the pressure in bar, with the surface at the bottom. The dotted line at 1 is exact balance; the shaded band is the acceptance bound at rtol 3e-3. The solid line is a stored solve at the default 3e-3, made on macOS: its top flux is 1.0000 $F_t$, and its largest difference from $F_t$ is 0.0004 $F_t$, at 1.2 bar. The dash-dotted line is a stored solve of the same state at 3e-2, and the dashed line one at 0.15, for context. Their largest differences from $F_t$ are at the top level, 1e-10 bar: 1.31 $F_t$ at 3e-2 and 2.54 $F_t$ at 0.15. The test asserts the bound on its own solve, which the plot does not draw; a unit test checks that the stored lines lie inside and outside the band. A pass means that every level of the solid line stays inside the band.
+**How to read the plot.** The x-axis is the flux ratio $F_i / F_t$, and the y-axis the pressure in bar, with the surface at the bottom. The dotted line at 1 is exact balance; the shaded band is the acceptance bound at rtol 3e-3. The solid line is a stored solve at the default 3e-3, made on macOS: its top flux is 1.0000 $F_t$, and its largest difference from $F_t$ is 0.00045 $F_t$, at 1.2 bar. The dash-dotted line is a stored solve of the same state at 3e-2, and the dashed line one at 0.15, for context. The test asserts the bound on its own solve, which the plot does not draw; a unit test checks that the stored lines lie inside and outside the band. A pass means that every level of the solid line stays inside the band.
 
 **Known limit.**
 
-- The acceptance bound is not tight: at the default tolerance AGNI can accept a level flux that differs from $F_t$ by up to 5.7 % of the largest net flux of the 4 deepest levels, 5.7 % of $F_t$ here. The stored solve at 3e-3 differs by at most 0.04 %.
-- Only 3e-2 and 0.15 were measured to fail; a default between 3e-3 and 3e-2 is not shown to fail.
-- At 3e-3 the first solve attempt for this state converged on the macOS machine that made the stored profile. AGNI stops an attempt after 900 s of wall time, so on a slower machine the first attempt can end otherwise, and the accepted profile can differ.
+- The acceptance bound is not tight: at the default tolerance AGNI can accept a level flux that differs from $F_t$ by up to 5.7 % of the largest net flux of the 4 deepest levels, 5.7 % of $F_t$ here. The stored solve at 3e-3 differs by at most 0.045 %.
+- Only 3e-2 and 0.15 were measured to fail; a default between 3e-3 and 3e-2 is not shown to fail. The failure at 3e-2 is not certain on another set-up: with `p_top` at 1e-6 bar, a solve of this state at 3e-2 converged on its second attempt with a top flux of 1.01 $F_t$.
+- AGNI stops an attempt after 900 s of wall time, so on a slower machine the first attempt can end otherwise, and the accepted profile can differ.
 - With the surface starting at $T_m$, the skin flux check cannot tell $T_m$ from the surface temperature. The unit tests of `lid_boundary` in `tests/atmos_clim/test_common.py` check the magma temperature handed to AGNI.
-- The case checks 1 state, with the Honeyside spectral file of 48 bands. In a coupled run each solve after the first starts from the profile of the previous row; no test checks those solves.
+- The case checks 1 state, with the Honeyside spectral file of 48 bands. In a coupled run each solve after the first starts from the profile of the previous row; no test checks those solves. The convergence rate and the run time at 3e-3 are not measured in a coupled run.
 
 ??? info "Test details"
     - Reference: Nicholls et al. (2025) Eq. 11 and 18 (numbered as in the arXiv version 2412.11987v1, p. 4), and the acceptance rule of AGNI (`src/solver/energy.jl`).
@@ -142,7 +142,7 @@ The energy-balance test also asserts that:
 - every layer is gravitationally bound, and the gravity at every level equals $G M_\mathrm{int}/r^2$ within 1 %, with $G$ the gravitational constant, $M_\mathrm{int}$ the interior mass and $r$ the radius of the level;
 - `F_atm` equals the flux of the top level, and the AGNI skin flux equals the one from the helpfile row;
 - $F_t$ lies between 1e4 and 1e6 W m$^{-2}$;
-- the bound is below 0.06 $F_t$: acceptance at rtol 3e-3 and atol 0.5 W m$^{-2}$ keeps $c_\mathrm{max}$ below 1.0086 $F_t$ + 1.43 W m$^{-2}$, so with $F_t$ above 1e4 W m$^{-2}$ the bound cannot be larger.
+- $c_\mathrm{max}$ is below 1.0086 $F_t$ + 1.43 W m$^{-2}$, the largest value that acceptance at rtol 3e-3 and atol 0.5 W m$^{-2}$ allows; this follows from the acceptance value and checks the derivation, which keeps the bound below 0.06 $F_t$ for $F_t$ above 1e4 W m$^{-2}$.
 
 A unit test checks that each stored profile passes AGNI's acceptance test at its own tolerance and lies inside or outside the bound, and another one that `_solve_energy` hands AGNI the configured `solution_atol` and `solution_rtol`.
 
