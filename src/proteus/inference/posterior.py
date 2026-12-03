@@ -109,6 +109,7 @@ def with_grid_cases(config: dict, cases: pd.DataFrame) -> pd.DataFrame:
         config['sigma'],
         config.get('correlation'),
         config.get('loss'),
+        config.get('failure_codes', []),
     )
     log.info(f'    adding {len(grid_cases)} cases of the initial grid {grid}')
     return pd.concat([cases, grid_cases], ignore_index=True)

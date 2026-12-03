@@ -742,6 +742,20 @@ def _validate_upper_limits(observables: dict, upper_limits) -> list[str]:
     return list(upper_limits)
 
 
+def unscored_status(status: int, failure_codes) -> str | None:
+    """Why a run that ended on `status` gets no fit quality, or None for a run to score.
+
+    CATEGORY_FAILURE for an error status (20 to 28, e.g. 25 when stopped via the keepalive
+    file), a run that never reached the main loop (0, 1), or no readable status;
+    CATEGORY_EXCLUDED for a normal completion in `failure_codes` or ALWAYS_EXCLUDED_STATUSES.
+    """
+    if 20 <= status <= 28 or status in (0, 1, STATUS_MISSING):
+        return CATEGORY_FAILURE
+    if status in failure_codes or status in ALWAYS_EXCLUDED_STATUSES:
+        return CATEGORY_EXCLUDED
+    return None
+
+
 def J(
     x: torch.Tensor,
     parameters: list[str],
@@ -807,17 +821,9 @@ def J(
         # Parameters the simulator cannot integrate are expected in a wide box.
         return out(_handle_unscored(failure, output))
 
-    # A clean exit on an error status (e.g. 25, stopped via the keepalive file),
-    # one that never reached the main loop (0, 1), or with no readable status.
-    failed = (20 <= sim_status <= 28) or (sim_status in (0, 1, STATUS_MISSING))
-
-    # Runs that completed normally on an outcome this study does not fit
-    # against, in `failure_codes` or in ALWAYS_EXCLUDED_STATUSES.
-    excluded = (not failed) and (
-        sim_status in failure_codes or sim_status in ALWAYS_EXCLUDED_STATUSES
-    )
-
-    if failed or excluded:
+    category = unscored_status(sim_status, failure_codes)
+    if category is not None:
+        failed = category == CATEGORY_FAILURE
         _, out_abs = run_output_dir(output, worker, iter)
         failure = ProteusRunFailure(
             reason=(
@@ -832,7 +838,7 @@ def J(
             status=sim_status,
             log_path=find_run_logfile(out_abs),
             parameters=raw,
-            category=CATEGORY_FAILURE if failed else CATEGORY_EXCLUDED,
+            category=category,
         )
         return out(_handle_unscored(failure, output))
 

@@ -20,11 +20,12 @@ from scipy.stats import gaussian_kde
 
 from proteus.inference.correlation import CorrelationWhitener
 from proteus.inference.failures import read_failure_records
-from proteus.inference.objective import BAD_OBJ_VALUE, EPS_CLIP, eval_obj
+from proteus.inference.objective import BAD_OBJ_VALUE, EPS_CLIP, eval_obj, unscored_status
 from proteus.inference.plot import dpi, fmt
 from proteus.inference.transforms import normalize_parameters, unnormalize_parameters
 from proteus.inference.utils import case_parameters, get_obs
 from proteus.utils.coupler import variable_is_logarithmic
+from proteus.utils.helper import ReadStatus
 from proteus.utils.plot import get_label
 
 log = logging.getLogger('fwl.' + __name__)
@@ -104,11 +105,14 @@ def collect_grid_observables(
     sigma: dict | None = None,
     correlation: dict | None = None,
     loss: tuple[str, float] | None = None,
+    failure_codes=(),
 ) -> pd.DataFrame:
     """The rows of `collect_case_observables` for the `case_*` runs of an initial grid.
 
     Each row has worker -1, its position among the readable cases as `iter`, the folder name
-    as `case`, and the folder as `path`, where `case_parameters` reads its config.
+    as `case`, and the folder as `path`, where `case_parameters` reads its config. A case is
+    `excluded` when its status file gives no fit quality under the rule of `J`
+    (`unscored_status` with `failure_codes`).
     """
     whitener = None if correlation is None else CorrelationWhitener(list(obs), correlation)
     rows = []
@@ -120,7 +124,7 @@ def collect_grid_observables(
                     'worker': -1,
                     'iter': len(rows),
                     'case': case.name,
-                    'excluded': False,
+                    'excluded': unscored_status(ReadStatus(case), failure_codes) is not None,
                     'path': str(case),
                     **scored,
                 }

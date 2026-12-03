@@ -1969,3 +1969,19 @@ def test_validate_sigma_checks_upper_limits():
             objective_mod.validate_sigma(obs, sig, upper_limits=bad)
     with pytest.raises(ValueError, match='need \\[sigma\\]'):
         objective_mod.validate_sigma(obs, None, upper_limits=['C/O_atm'])
+
+
+def test_unscored_status_calls_errors_and_missing_statuses_failures():
+    """Errors (20 to 28), runs that never reached the main loop (0, 1) and a missing status
+    (-1) are failures, also when a study lists them in failure_codes."""
+    for status in (20, 25, 28, 0, 1, -1):
+        assert objective_mod.unscored_status(status, []) == objective_mod.CATEGORY_FAILURE
+    assert objective_mod.unscored_status(25, [25]) == objective_mod.CATEGORY_FAILURE
+
+
+def test_unscored_status_excludes_listed_completions_and_scores_the_rest():
+    """A completion in failure_codes and status 29 are excluded; other completions are scored."""
+    assert objective_mod.unscored_status(11, [11]) == objective_mod.CATEGORY_EXCLUDED
+    assert objective_mod.unscored_status(29, []) == objective_mod.CATEGORY_EXCLUDED
+    assert objective_mod.unscored_status(11, []) is None
+    assert objective_mod.unscored_status(13, [11]) is None

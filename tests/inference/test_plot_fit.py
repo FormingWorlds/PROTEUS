@@ -527,3 +527,39 @@ def test_posterior_legend_names_the_best_fit_sum_by_objective(loss, label):
     best = [t for t in texts if t.startswith('best fit')]
     assert best == [f'best fit ({label}), dotted on diagonal']
     assert ('χ²' in best[0]) == (loss is None)
+
+
+def test_collect_grid_observables_excludes_cases_as_j_does(tmp_path):
+    """Each grid case is excluded by its status file under the rule of J: an error, a missing
+    status, status 29 and a status in `failure_codes` are left out; other completions stay.
+    All cases match the target, so only the status can exclude them."""
+    statuses = {
+        'case_000': 10,
+        'case_001': 11,
+        'case_002': 29,
+        'case_003': 25,
+        'case_004': None,
+        'case_005': 13,
+    }
+    for name, status in statuses.items():
+        case = tmp_path / name
+        case.mkdir()
+        pd.DataFrame([{'R_obs': 6.4e6, 'P_surf': 1.0e5}]).to_csv(
+            case / 'runtime_helpfile.csv', sep=' ', index=False
+        )
+        if status is not None:
+            (case / 'status').write_text(f'{status}\n')
+    rows = plot_fit_mod.collect_grid_observables(
+        tmp_path, {'R_obs': 6.4e6}, {'R_obs': 1.0e5}, failure_codes=[11]
+    )
+    # every case scores the same J, so only the status can tell them apart
+    assert rows['J'].nunique() == 1
+    excluded = dict(zip(rows['case'], rows['excluded'], strict=True))
+    assert excluded == {
+        'case_000': False,
+        'case_001': True,
+        'case_002': True,
+        'case_003': True,
+        'case_004': True,
+        'case_005': False,
+    }

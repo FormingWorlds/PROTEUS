@@ -470,11 +470,12 @@ def test_observables_objective_applies_upper_limits(monkeypatch, no_hyperfit):
 # ---------------------------------------------------------------------------
 
 
-def _write_run(case, core_frac, R_obs):
-    """One finished run: a single-row helpfile and the config it ran with."""
+def _write_run(case, core_frac, R_obs, status=13):
+    """One finished run: a single-row helpfile, the config it ran with, and its status."""
     import toml
 
     case.mkdir(parents=True)
+    (case / 'status').write_text(f'{status}\n')
     pd.DataFrame([{'R_obs': R_obs, 'P_surf': 1.0e5}]).to_csv(
         case / 'runtime_helpfile.csv', sep=' ', index=False
     )
@@ -550,3 +551,19 @@ def test_per_observable_posterior_without_a_grid_keeps_the_worker_cases(tmp_path
     out = post.with_grid_cases(config | {'init_grid': 'none'}, cases)
     assert out is cases
     assert list(out['case']) == ['w0_i0']
+
+
+def test_per_observable_posterior_leaves_out_grid_cases_on_an_unscored_status(
+    tmp_path, monkeypatch
+):
+    """A grid case that completed on a status in `failure_codes` is excluded, as J excludes
+    a worker run, even where its observables match the target exactly."""
+    from proteus.inference.plot_fit import collect_case_observables
+
+    study, grid, config = _grid_study(tmp_path, monkeypatch)
+    _write_run(grid / 'case_003', 0.5, 6.4e6, status=11)
+    cases = collect_case_observables(study, config['observables'], config['sigma'])
+    out = post.with_grid_cases(config | {'failure_codes': [11]}, cases)
+    excluded = out.set_index('case')['excluded']
+    assert excluded['case_003']
+    assert not excluded[['w0_i0', 'case_000', 'case_001']].any()
