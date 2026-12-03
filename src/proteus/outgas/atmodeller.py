@@ -167,21 +167,21 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     constrained_elements = (
         ('H', 'C', 'N', 'S', 'O') if fO2_source == 'from_O_budget' else ('H', 'C', 'N', 'S')
     )
-    for element in constrained_elements + tuple(noble_gases):
-        total = float(hf_row.get(f'{element}_kg_total', 0.0))
+    totals = {
+        e: float(hf_row.get(f'{e}_kg_total', 0.0))
+        for e in constrained_elements + tuple(noble_gases)
+    }
+    for element, total in totals.items():
         if not np.isfinite(total):
             raise ValueError(
                 f'{element}_kg_total is not finite ({total}) at the atmodeller call'
             )
-    mass_constraints = {}
-    for element in constrained_elements:
-        if (kg := float(hf_row.get(f'{element}_kg_total', 0.0))) > config.outgas.mass_thresh:
-            mass_constraints[element] = kg
-    for gas in noble_gases:
-        if (kg := float(hf_row.get(f'{gas}_kg_total', 0.0))) / eval_gas_mmw(
-            gas
-        ) > NOBLE_MOL_FLOOR:
-            mass_constraints[gas] = kg
+    mass_constraints = {
+        e: totals[e] for e in constrained_elements if totals[e] > config.outgas.mass_thresh
+    }
+    mass_constraints |= {
+        g: totals[g] for g in noble_gases if totals[g] / eval_gas_mmw(g) > NOBLE_MOL_FLOOR
+    }
     active = [sp for sp, els in species_elements.items() if els <= set(mass_constraints)]
 
     M_planet = float(hf_row.get('M_planet', 1.0 * M_earth))
