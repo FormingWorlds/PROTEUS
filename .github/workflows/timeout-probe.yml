@@ -1,0 +1,18 @@
+name: Timeout probe
+on:
+  push:
+    branches: [tl/ci-mamba-shards-off]
+    paths: ['.github/workflows/timeout-probe.yml', '.github/actions/timeout-probe/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - id: slow
+        uses: ./.github/actions/timeout-probe
+        timeout-minutes: 1
+      - if: always()
+        run: echo "slow step outcome ${{ steps.slow.outcome }}"
