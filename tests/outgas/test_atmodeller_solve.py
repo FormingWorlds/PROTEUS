@@ -155,6 +155,20 @@ def test_the_model_is_built_once_and_updated_for_the_next_state():
 
 
 @pytest.mark.parametrize(
+    ('field', 'value'), [('eos_H2O', 'H2O_zhang09'), ('solubility_H2O', 'H2O_basalt_dixon95')]
+)
+def test_a_changed_eos_or_solubility_law_builds_a_new_model(field, value):
+    """The species names stay the same, so the cache key must hold the EOS and the law."""
+    T = 2500.0
+    out = _h_output(T, _IW(T, 2.0))
+    model, config, H = FakeModel(out, out), _config(), element_totals(out)['H']
+    _run(config, _row(T, H=H), model)
+    setattr(config.outgas.atmodeller, field, value)
+    _run(config, _row(T, H=H), model)
+    assert len(model.parameters) == 2 and model.updates == []
+
+
+@pytest.mark.parametrize(
     ('change', 'match'),
     [
         ({'pressure': 50.0}, 'P_surf'),
