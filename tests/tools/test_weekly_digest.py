@@ -2225,7 +2225,9 @@ def test_limits_and_query_details():
     assert render.BODY_LIMIT == 65536
     assert 'after: $cursor' in collect.POSTS_QUERY
     text, _ = _jobs()
-    assert "cron: '23 22 * * 1'" in text and 'cancel-in-progress: false' in text
+    triggers = text.split('\non:\n', 1)[1].split('\n\n', 1)[0]
+    assert 'workflow_dispatch:' in triggers and 'schedule' not in triggers
+    assert 'cancel-in-progress: false' in text
 
 
 def test_collect_main_prints_no_empty_line(tmp_path, monkeypatch, capsys):
@@ -2455,8 +2457,8 @@ def test_workflow_dry_runs_cannot_cancel_a_live_run():
     """Only live runs share a concurrency group; each dry run has its own."""
     text, _ = _jobs()
     assert (
-        "group: weekly-digest-${{ (github.event_name == 'schedule' || (inputs.post && "
-        "!inputs.since && !inputs.until)) && 'live' || github.run_id }}" in text
+        "group: weekly-digest-${{ (inputs.post && !inputs.since && !inputs.until) && 'live' "
+        '|| github.run_id }}' in text
     )
 
 
@@ -3277,13 +3279,17 @@ def test_collect_main_reads_no_pull_request_state(tmp_path, monkeypatch):
     assert 'still_open' not in json.loads(out.read_text())
 
 
-def test_intro_links_the_repository_of_the_workflow():
-    """The sentence that names the workflow links its repository, like every other repository."""
+def test_intro_names_the_meeting_workflow_and_links_both_repositories():
+    """The intro names the meeting workflow that writes the digest and the scripts it runs."""
     body, _ = _render(_draft(_entry()), live=True)
     assert (
-        'a workflow in [FormingWorlds/PROTEUS](https://github.com/FormingWorlds/PROTEUS) from'
-        in body
+        'by the meeting workflow `weekly-dev-meeting.yml` of [Interra-Project/collaboration]'
+        '(https://github.com/Interra-Project/collaboration) with the scripts of '
+        '[FormingWorlds/PROTEUS](https://github.com/FormingWorlds/PROTEUS) from' in body
     )
+    data = _data()
+    body, _ = render.render_body(data, _draft(_entry()), True, 'https://run', [])
+    assert render.scan_body(body, render.allowed_urls(data, 'https://run', []), []) == []
 
 
 def test_collect_counts_the_left_out_docs_pages_per_site(monkeypatch):
