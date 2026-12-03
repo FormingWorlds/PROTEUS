@@ -2,9 +2,9 @@
 Integration test: calliope vs atmodeller at the same initial condition.
 
 Runs PROTEUS twice from an identical IC, swapping only the outgas backend
-between calliope (Fischer 2011 IW buffer by default, fsolve-based, ideal
-gas) and atmodeller (Hirschmann composite buffer, JAX-based, ideal gas
-where the EOS options are toggled off). The CALLIOPE
+between calliope (fsolve-based, ideal gas) and atmodeller (JAX-based, ideal
+gas where the EOS options are switched off); both get the Hirschmann IW buffer
+that PROTEUS passes (``IW_BUFFER``). The CALLIOPE
 ``cross_backend_comparison`` docs page (Fig. 3, Fig. 4 bar 2) reports that
 with the Fischer default the two backends agree to within ~0.16 dex in
 ΔIW at Earth-like inputs and below ~0.3 dex in magnitude across the
@@ -112,9 +112,9 @@ def _per_element_closure(hf_row, rel: float = 2e-2) -> None:
 def test_calliope_atmodeller_cross_consistency(proteus_multi_timestep_run, scenario):
     """Same IC, two backends, factor-of-3 P_surf agreement across fO2 axis.
 
-    For each scenario, run PROTEUS twice: once with outgas=calliope (Fischer
-    2011 buffer by default) and once with outgas=atmodeller (Hirschmann
-    composite). Compare the final surface pressure of both runs.
+    For each scenario, run PROTEUS twice, with outgas=calliope and with
+    outgas=atmodeller, both on the Hirschmann IW buffer that PROTEUS passes.
+    Compare the final surface pressure of both runs.
 
     Verifies per scenario:
     - Both runs complete and produce >= 2 helpfile rows.
