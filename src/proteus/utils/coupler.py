@@ -28,6 +28,7 @@ import pandas as pd
 from proteus.utils import julia_env
 from proteus.utils.constants import (
     condensate_density,
+    core_split_elements,
     element_list,
     gas_list,
     noble_gases,
@@ -1367,6 +1368,13 @@ def GetHelpfileKeys():
     for e in vol_element_list:
         keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
 
+    # Core split: element mass put into the core at core formation, and the bulk it came from
+    for e in core_split_elements:
+        keys.append(e + '_kg_core')           # mass in the core [kg]
+        keys.append(e + '_kg_bulk')           # bulk mass the split divided [kg]
+        keys.append(e + '_core_split_oor')    # 1 if its partition law ran outside its data range [1]
+    keys.append('core_split_done')  # 1 once the core split has run [1]
+
     # Outgassing call of the step
     keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
 
@@ -1994,6 +2002,24 @@ def GetHelpfileTrappingKeys():
     return [k for k in GetHelpfileKeys() if k.startswith('trap_') or k.endswith('_kg_trapped')]
 
 
+def GetHelpfileCoreSplitKeys():
+    """
+    Helpfile columns written by the core split (``planet.core_split``).
+
+    A run without the split holds zero in every one of them, which is also what a run
+    written before they existed holds. `ReadHelpfileFromCSV` therefore reads them as zero,
+    and such a run resumes as before; a resume with the split on refuses a row whose
+    ``core_split_done`` is not 1.
+
+    Returns
+    -------
+    list of str
+        Column names, all of which are also in `GetHelpfileKeys()`.
+    """
+    suffixes = ('_kg_core', '_kg_bulk', '_core_split_oor')
+    return [e + s for e in core_split_elements for s in suffixes] + ['core_split_done']
+
+
 def GetHelpfileLidSealKeys():
     """
     Helpfile columns written by the lid seal (``outgas.lid_seal``).
@@ -2133,6 +2159,7 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     condensed_keys |= {c + '_cd_kg' for c in condensate_density.keys()}
     zero_fill = (
         RESUMABLE_ZERO_FILL_KEYS
+        | set(GetHelpfileCoreSplitKeys())
         | set(GetHelpfileTrappingKeys())
         | set(GetHelpfileLidSealKeys())
         | condensed_keys

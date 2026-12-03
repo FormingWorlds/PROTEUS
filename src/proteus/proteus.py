@@ -1165,6 +1165,10 @@ class Proteus:
             )
             log.info('')
 
+            from proteus.outgas.core_split import check_resume
+
+            check_resume(self.config, self.hf_row)
+
             # Check if the planet is desiccated
             self.desiccated = check_desiccation(self.config, self.hf_row)
 

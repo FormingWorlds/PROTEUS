@@ -115,8 +115,10 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
     # from the delivery parameters. This is needed by ALL outgas modules,
     # not just CALLIOPE, because the element budgets drive the mass balance.
     from proteus.outgas.calliope import calc_target_masses
+    from proteus.outgas.core_split import apply_core_split
 
     calc_target_masses(dirs, config, hf_row)
+    apply_core_split(config, hf_row)
 
     # Pre-populate O_kg_total from user budget (whole-planet O accounting,
     # issue #677). Stashes the user-supplied value as O_kg_user so the IC

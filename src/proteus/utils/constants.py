@@ -173,6 +173,9 @@ soluble_gases = ['H2O', 'CO2', 'CO', 'CH4', 'N2', 'S2', *noble_gases]
 vol_element_list = ['H', 'O', 'C', 'N', 'S']
 vap_element_list = ['Si', 'Mg', 'Fe', 'Na', 'Al', 'Ti', 'Ca', 'K', 'V']
 
+# Elements the core split can put into the core (planet.core_split)
+core_split_elements = ['H', 'C', 'N', 'S']
+
 # Construct element list from all three sources (with duplicates removed)
 element_list = list(dict.fromkeys(vol_element_list + vap_element_list + noble_gases))
 

@@ -6,6 +6,7 @@ from attr.validators import ge, gt, in_, lt, optional
 from attrs import define, field
 
 from ._converters import none_if_none
+from ._core_split import CoreSplit
 
 
 @define
@@ -454,6 +455,8 @@ class Planet:
         Element abundance parameters (used when volatile_mode = 'elements').
     gas_prs: GasPrs
         Partial pressure parameters (used when volatile_mode = 'gas_prs').
+    core_split: CoreSplit
+        Split of the bulk volatile inventory between core and mantle at core formation.
     fO2_source: str
         How the chemistry solver treats atmospheric fO2.
 
@@ -537,6 +540,7 @@ class Planet:
     volatile_reservoir: str = field(default='mantle', validator=in_(('mantle', 'mantle+core')))
     elements: Elements = field(factory=Elements)
     gas_prs: GasPrs = field(factory=GasPrs)
+    core_split: CoreSplit = field(factory=CoreSplit)
 
     # fO2 source (class docstring); compatibility with
     # interior_energetics.module is checked at the Config level, below.

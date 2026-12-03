@@ -81,6 +81,7 @@ def parse_schema() -> list[dict]:
         'element_list': (list(element_list), 'element'),
         'vol_list': (list(constants.vol_list), 'gas'),
         'vol_element_list': (list(constants.vol_element_list), 'element'),
+        'core_split_elements': (list(constants.core_split_elements), 'element'),
         'noble_gases': (list(constants.noble_gases), 'element'),
         'soluble_gases': (list(constants.soluble_gases), 'gas'),
         'condensate_density': (list(constants.condensate_density), 'condensate'),

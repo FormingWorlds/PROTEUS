@@ -660,6 +660,38 @@ def planet_mass_valid(instance, attribute, value):
         raise ValueError('The total planet mass must be < 20 M_earth')
 
 
+def planet_core_split_compat(instance, attribute, value):
+    """Refuse the core split with a setup that cannot hold its result.
+
+    The split needs element budgets (not partial pressures), the Zalmoxis structure (the
+    core mass of the split), a typed core EOS without a CoreAlloy part (the split alone
+    sets the core composition), and no accretion (impacts would deliver unsplit volatiles).
+    """
+    if not value.core_split.enabled:
+        return
+    if value.volatile_mode != 'elements':
+        raise ValueError(
+            "planet.core_split.enabled = true needs planet.volatile_mode = 'elements', not "
+            f'{value.volatile_mode!r}: the split divides element budgets'
+        )
+    if instance.interior_struct.module != 'zalmoxis':
+        raise ValueError(
+            "planet.core_split.enabled = true needs interior_struct.module = 'zalmoxis', not "
+            f'{instance.interior_struct.module!r}'
+        )
+    if 'CoreAlloy:' in instance.interior_struct.zalmoxis.core_eos:
+        raise ValueError(
+            'planet.core_split.enabled = true sets the core composition itself; remove the '
+            f'CoreAlloy part of interior_struct.zalmoxis.core_eos '
+            f'{instance.interior_struct.zalmoxis.core_eos!r}'
+        )
+    if instance.accretion.module is not None:
+        raise ValueError(
+            'planet.core_split.enabled = true does not take impacts: set accretion.module = '
+            f"'none', not {instance.accretion.module!r}"
+        )
+
+
 def planet_oxygen_mode_explicit(instance, attribute, value):
     """Validate O_mode in planet.elements.
 
@@ -1004,6 +1036,7 @@ class Config:
         factory=Planet,
         validator=(
             planet_mass_valid,
+            planet_core_split_compat,
             planet_oxygen_mode_explicit,
             planet_fO2_source_compat,
             planet_liquidus_super_needs_tables,
