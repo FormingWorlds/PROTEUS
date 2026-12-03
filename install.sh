@@ -426,6 +426,7 @@ fix_julia_111_for_openssl() {
 python_arch() { python3 -c 'import platform; print(platform.machine())' 2>/dev/null || true; }
 julia_arch() { "${PYTHON_JULIAPKG_EXE:-julia}" --startup-file=no -e 'print(String(Sys.ARCH))' 2>/dev/null || true; }
 norm_arch() { case "$1" in arm64|aarch64) echo arm ;; x86_64|amd64) echo x86 ;; *) echo "$1" ;; esac; }
+arch_differs() { case "$(norm_arch "$1") $(norm_arch "$2")" in "arm x86"|"x86 arm") return 0 ;; esac; return 1; }
 # Advice for a Python/Julia CPU mismatch ($1 Python arch, $2 Julia arch). On macOS the Python is
 # arm64 by then (an x86_64 one stops at the Python check), so the only fix is an arm64 Julia.
 arch_mismatch_advice() {
@@ -456,14 +457,13 @@ verify_proteus_import() {
         local py jl
         py=$(python_arch)
         jl=$(julia_arch)
-        case "$(norm_arch "$py") $(norm_arch "$jl")" in
-            "arm x86"|"x86 arm")
-                warn "Python ($py) and Julia ($jl) are built for different CPU architectures."
-                arch_mismatch_advice "$py" "$jl" ;;
-            *)
-                warn "A compiled library in the env is built for another CPU architecture (see above)."
-                warn "Recreate the proteus env from a conda native to this machine and re-run install.sh." ;;
-        esac
+        if arch_differs "$py" "$jl"; then
+            warn "Python ($py) and Julia ($jl) are built for different CPU architectures."
+            arch_mismatch_advice "$py" "$jl"
+        else
+            warn "Python (${py:-unknown}) and Julia (${jl:-unknown}) are not an arm/x86 pair; the error above names the library built for another CPU architecture."
+            warn "Reinstall the package of that library, or remove the env (conda env remove -n ${CONDA_DEFAULT_ENV:-proteus}) and run install.sh again from a conda native to this machine."
+        fi
         die "PROTEUS Python package failed to import. The full error is above."
     fi
     if printf '%s' "$import_log" | grep -qiE 'libmpi|PMPI_|ompi_|mpich|Symbol not found' \
@@ -1233,13 +1233,11 @@ info "Julia: OK"
 py_arch=$(python_arch)
 jl_arch=$(julia_arch)
 # Only flag a recognized arm-vs-x86 mismatch; an unrecognized arch fails open.
-case "$(norm_arch "$py_arch") $(norm_arch "$jl_arch")" in
-    "arm x86"|"x86 arm")
-        fail "Python ($py_arch) and Julia ($jl_arch) are built for different CPU architectures."
-        arch_mismatch_advice "$py_arch" "$jl_arch"
-        die "Python and Julia CPU architectures do not match."
-        ;;
-esac
+if arch_differs "$py_arch" "$jl_arch"; then
+    fail "Python ($py_arch) and Julia ($jl_arch) are built for different CPU architectures."
+    arch_mismatch_advice "$py_arch" "$jl_arch"
+    die "Python and Julia CPU architectures do not match."
+fi
 
 # ===================================================================
 # Phase 3: Environment variables

@@ -2656,7 +2656,7 @@ def _install_sh_function(*names: str) -> str:
     """The shipped shell functions ``names`` of ``install.sh``, each to its closing brace."""
     text = (Path(__file__).resolve().parents[2] / 'install.sh').read_text()
     found = [
-        re.search(rf'^{n}\(\) \{{(?: .*\}}|\n.*?^\}})\n', text, re.M | re.S) for n in names
+        re.search(rf'^{n}\(\) \{{(?: [^\n]*\}}|\n.*?^\}})\n', text, re.M | re.S) for n in names
     ]
     assert all(found), [n for n, m in zip(names, found) if not m]
     return ''.join(m.group(0) for m in found)
