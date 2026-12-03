@@ -1434,7 +1434,7 @@ class Interior:
             rtol_set = True
 
         # --- spider.tolerance_rel -> rtol ---
-        spider_tol = float(getattr(self.spider, 'tolerance_rel', _TOL_UNSET))
+        spider_tol = float(self.spider.tolerance_rel)
         if spider_tol > 0:
             if rtol_set and spider_tol != self.rtol:
                 raise ValueError(
