@@ -461,8 +461,17 @@ verify_proteus_import() {
             warn "Python ($py) and Julia ($jl) are built for different CPU architectures."
             arch_mismatch_advice "$py" "$jl"
         else
-            warn "Python (${py:-unknown}) and Julia (${jl:-unknown}) do not differ in CPU family, or one is unknown, so the Python/Julia pair is not the cause."
-            warn "Reinstall the package that holds the library the error above names, for the CPU architecture of this machine."
+            if [ -z "$py" ] || [ -z "$jl" ]; then
+                local unread=Julia
+                [ -n "$py" ] || unread=Python
+                [ -n "$py$jl" ] || unread="Python and Julia"
+                warn "Could not read the $unread architecture, so the Python/Julia pair cannot be ruled out."
+            elif [ "$(norm_arch "$py")" = "$(norm_arch "$jl")" ]; then
+                warn "Python ($py) and Julia ($jl) share a CPU family, so the Python/Julia pair is not the cause."
+            else
+                warn "Python ($py) and Julia ($jl) are not both of a known CPU family, so the Python/Julia pair cannot be ruled out."
+            fi
+            warn "Reinstall the package that holds the library the error above names, for the CPU architecture of this machine, then re-run install.sh."
         fi
         die "PROTEUS Python package failed to import. The full error is above."
     fi
@@ -1128,8 +1137,8 @@ fi
 info "Python: $python_version ($(which python3))"
 
 # jaxlib, which PROTEUS requires, has no Intel macOS build of the 0.10 releases.
-if [ "$OS" = "macos" ] && [ "$(python3 -c 'import platform; print(platform.machine())')" = "x86_64" ]; then
-    die "PROTEUS needs an arm64 Python on macOS; $(which python3) is x86_64. Intel Macs are not supported. On Apple Silicon, install Miniforge3-Darwin-arm64.sh (not the uname -m form, which gives x86_64 under Rosetta) into a new folder and run install.sh again from it."
+if [ "$OS" = "macos" ] && [ "$(norm_arch "$(python_arch)")" = "x86" ]; then
+    die "PROTEUS needs an arm64 Python on macOS; $(which python3) is $(python_arch). Intel Macs are not supported. On Apple Silicon, install Miniforge3-Darwin-arm64.sh (not the uname -m form, which gives x86_64 under Rosetta) into a new folder and run install.sh again from it."
 fi
 
 # Check system dependencies
