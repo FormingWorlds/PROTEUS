@@ -44,6 +44,7 @@ DOMAIN_LISTS = {
     'vap_element_list',
     'condensate_density',
     'VOLATILE_EOS_MAP',
+    'core_split_elements',
 }
 
 # Backend functions whose returned dict the area wrapper merges into hf_row.

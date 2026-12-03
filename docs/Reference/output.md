@@ -865,7 +865,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `H_kg_atm` | `kg` | mass outgassed to atmosphere | `accretion/wrapper.py`<br>`outgas/atmodeller.py`<br>`outgas/binodal.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; h2 binodal enabled; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | accretion, escape, interior_struct, outgas, plot, utils |
 | `H_kg_solid` | `kg` | mass in solid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
 | `H_kg_liquid` | `kg` | mass in liquid mantle | `outgas/atmodeller.py`<br>`outgas/binodal.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lid_seal.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; h2 binodal enabled; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
-| `H_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
+| `H_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/core_split.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
 | `O_kg_atm` | `kg` | mass outgassed to atmosphere | `accretion/wrapper.py`<br>`outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | accretion, escape, interior_struct, outgas, plot, utils |
 | `O_kg_solid` | `kg` | mass in solid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
 | `O_kg_liquid` | `kg` | mass in liquid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lid_seal.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
@@ -873,15 +873,15 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `C_kg_atm` | `kg` | mass outgassed to atmosphere | `accretion/wrapper.py`<br>`outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | accretion, escape, interior_struct, outgas, plot, utils |
 | `C_kg_solid` | `kg` | mass in solid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
 | `C_kg_liquid` | `kg` | mass in liquid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lid_seal.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
-| `C_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
+| `C_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/core_split.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
 | `N_kg_atm` | `kg` | mass outgassed to atmosphere | `accretion/wrapper.py`<br>`outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | accretion, escape, interior_struct, outgas, plot, utils |
 | `N_kg_solid` | `kg` | mass in solid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
 | `N_kg_liquid` | `kg` | mass in liquid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lid_seal.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
-| `N_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
+| `N_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/core_split.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
 | `S_kg_atm` | `kg` | mass outgassed to atmosphere | `accretion/wrapper.py`<br>`outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | accretion, escape, interior_struct, outgas, plot, utils |
 | `S_kg_solid` | `kg` | mass in solid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
 | `S_kg_liquid` | `kg` | mass in liquid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lid_seal.py`<br>`outgas/trapping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
-| `S_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
+| `S_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/calliope.py`<br>`outgas/core_split.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
 | `H_kg_condensed` | `kg` | mass in condensed phases at the surface | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | outgas, utils |
 | `O_kg_condensed` | `kg` | mass in condensed phases at the surface | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | outgas, utils |
 | `C_kg_condensed` | `kg` | mass in condensed phases at the surface | `outgas/atmodeller.py`<br>`outgas/fractionated_debit.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | outgas, utils |
@@ -892,18 +892,18 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `H_kg_core` | `kg` | mass in the core | not statically attributed | see below |   |
-| `H_kg_bulk` | `kg` | bulk mass the split divided | not statically attributed | see below |   |
-| `H_core_split_oor` | `1` | 1 if its partition law ran outside its data range | not statically attributed | see below |   |
-| `C_kg_core` | `kg` | mass in the core | not statically attributed | see below |   |
-| `C_kg_bulk` | `kg` | bulk mass the split divided | not statically attributed | see below |   |
-| `C_core_split_oor` | `1` | 1 if its partition law ran outside its data range | not statically attributed | see below |   |
-| `N_kg_core` | `kg` | mass in the core | not statically attributed | see below |   |
-| `N_kg_bulk` | `kg` | bulk mass the split divided | not statically attributed | see below |   |
-| `N_core_split_oor` | `1` | 1 if its partition law ran outside its data range | not statically attributed | see below |   |
-| `S_kg_core` | `kg` | mass in the core | not statically attributed | see below |   |
-| `S_kg_bulk` | `kg` | bulk mass the split divided | not statically attributed | see below |   |
-| `S_core_split_oor` | `1` | 1 if its partition law ran outside its data range | not statically attributed | see below |   |
+| `H_kg_core` | `kg` | mass in the core | `outgas/core_split.py` | always | outgas |
+| `H_kg_bulk` | `kg` | bulk mass the split divided | `outgas/core_split.py` | always | outgas |
+| `H_core_split_oor` | `1` | 1 if its partition law ran outside its data range | `outgas/core_split.py` | always |   |
+| `C_kg_core` | `kg` | mass in the core | `outgas/core_split.py` | always | outgas |
+| `C_kg_bulk` | `kg` | bulk mass the split divided | `outgas/core_split.py` | always | outgas |
+| `C_core_split_oor` | `1` | 1 if its partition law ran outside its data range | `outgas/core_split.py` | always |   |
+| `N_kg_core` | `kg` | mass in the core | `outgas/core_split.py` | always | outgas |
+| `N_kg_bulk` | `kg` | bulk mass the split divided | `outgas/core_split.py` | always | outgas |
+| `N_core_split_oor` | `1` | 1 if its partition law ran outside its data range | `outgas/core_split.py` | always |   |
+| `S_kg_core` | `kg` | mass in the core | `outgas/core_split.py` | always | outgas |
+| `S_kg_bulk` | `kg` | bulk mass the split divided | `outgas/core_split.py` | always | outgas |
+| `S_core_split_oor` | `1` | 1 if its partition law ran outside its data range | `outgas/core_split.py` | always |   |
 | `core_split_done` | `1` | 1 once the core split has run | `outgas/core_split.py` | always | outgas |
 
 ### Outgassing call of the step
@@ -1286,21 +1286,6 @@ Each iteration carries the previous row forward and overwrites only the columns 
 |---|---|---|---|---|---|
 | `runtime` | `s` | Simulation wall-clock runtime | `proteus.py` | always | utils |
 
-### Columns without a statically attributed producer
-
-- `H_kg_core` (kg)
-- `H_kg_bulk` (kg)
-- `H_core_split_oor` (1)
-- `C_kg_core` (kg)
-- `C_kg_bulk` (kg)
-- `C_core_split_oor` (1)
-- `N_kg_core` (kg)
-- `N_kg_bulk` (kg)
-- `N_core_split_oor` (1)
-- `S_kg_core` (kg)
-- `S_kg_bulk` (kg)
-- `S_core_split_oor` (1)
-
 ### Reads with computed keys
 
 A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the accessed column names in advance, these read sites are not attributed to specific columns in the table above.
@@ -1312,25 +1297,10 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/outgas/atmodeller.py::_populate_volatile_element_reservoirs`: `dynamic key f'{sp}_kg_{r}'` (touches <species>_kg_<reservoir>)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key key` (touches <element>_kg_total)
-- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_total`
-- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_core`
-- `src/proteus/outgas/core_split.py::check_core_ledger`: `template <el>_kg_core`
-- `src/proteus/outgas/core_split.py::check_core_ledger`: `template <el>_kg_condensed`
-- `src/proteus/outgas/core_split.py::check_core_ledger` (2 sites): `template <el>_kg_total`
-- `src/proteus/outgas/core_split.py::check_core_ledger` (2 sites): `template <el>_kg_bulk`
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
-
-### Writes with computed keys
-
-A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
-
-- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_bulk`
-- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_core`
-- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_kg_total`
-- `src/proteus/outgas/core_split.py::apply_core_split`: `template <el>_core_split_oor`
 <!-- END GENERATED: helpfile-matrix -->
 
 ## Synthetic observation CSV columns

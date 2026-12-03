@@ -22238,6 +22238,10 @@
           "condition": "outgas.module = \"calliope\""
         },
         {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
         },
@@ -22564,6 +22568,10 @@
           "condition": "outgas.module = \"calliope\""
         },
         {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
         },
@@ -22723,6 +22731,10 @@
         {
           "file": "src/proteus/outgas/calliope.py",
           "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
         },
         {
           "file": "src/proteus/outgas/dummy.py",
@@ -22886,6 +22898,10 @@
           "condition": "outgas.module = \"calliope\""
         },
         {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/dummy.py",
           "condition": "outgas.module = \"dummy\""
         },
@@ -23025,8 +23041,15 @@
       "description": "mass in the core",
       "group": "Core split",
       "origin": "<element>_kg_core",
-      "producers": [],
-      "consumers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -23035,8 +23058,15 @@
       "description": "bulk mass the split divided",
       "group": "Core split",
       "origin": "<element>_kg_bulk",
-      "producers": [],
-      "consumers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -23045,7 +23075,12 @@
       "description": "1 if its partition law ran outside its data range",
       "group": "Core split",
       "origin": "<element>_core_split_oor",
-      "producers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
       "consumers": [],
       "consumers_possible": []
     },
@@ -23055,8 +23090,15 @@
       "description": "mass in the core",
       "group": "Core split",
       "origin": "<element>_kg_core",
-      "producers": [],
-      "consumers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -23065,8 +23107,15 @@
       "description": "bulk mass the split divided",
       "group": "Core split",
       "origin": "<element>_kg_bulk",
-      "producers": [],
-      "consumers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -23075,7 +23124,12 @@
       "description": "1 if its partition law ran outside its data range",
       "group": "Core split",
       "origin": "<element>_core_split_oor",
-      "producers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
       "consumers": [],
       "consumers_possible": []
     },
@@ -23085,8 +23139,15 @@
       "description": "mass in the core",
       "group": "Core split",
       "origin": "<element>_kg_core",
-      "producers": [],
-      "consumers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -23095,8 +23156,15 @@
       "description": "bulk mass the split divided",
       "group": "Core split",
       "origin": "<element>_kg_bulk",
-      "producers": [],
-      "consumers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -23105,7 +23173,12 @@
       "description": "1 if its partition law ran outside its data range",
       "group": "Core split",
       "origin": "<element>_core_split_oor",
-      "producers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
       "consumers": [],
       "consumers_possible": []
     },
@@ -23115,8 +23188,15 @@
       "description": "mass in the core",
       "group": "Core split",
       "origin": "<element>_kg_core",
-      "producers": [],
-      "consumers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -23125,8 +23205,15 @@
       "description": "bulk mass the split divided",
       "group": "Core split",
       "origin": "<element>_kg_bulk",
-      "producers": [],
-      "consumers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -23135,7 +23222,12 @@
       "description": "1 if its partition law ran outside its data range",
       "group": "Core split",
       "origin": "<element>_core_split_oor",
-      "producers": [],
+      "producers": [
+        {
+          "file": "src/proteus/outgas/core_split.py",
+          "condition": "always"
+        }
+      ],
       "consumers": [],
       "consumers_possible": []
     },
@@ -31136,78 +31228,6 @@
       "kind": "read",
       "reason": "dynamic key key",
       "function": "calc_surface_pressures_atmodeller"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "read",
-      "reason": "template <el>_kg_total",
-      "function": "apply_core_split"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "write",
-      "reason": "template <el>_kg_bulk",
-      "function": "apply_core_split"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "write",
-      "reason": "template <el>_kg_core",
-      "function": "apply_core_split"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "write",
-      "reason": "template <el>_kg_total",
-      "function": "apply_core_split"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "read",
-      "reason": "template <el>_kg_core",
-      "function": "apply_core_split"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "write",
-      "reason": "template <el>_core_split_oor",
-      "function": "apply_core_split"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "read",
-      "reason": "template <el>_kg_core",
-      "function": "check_core_ledger"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "read",
-      "reason": "template <el>_kg_condensed",
-      "function": "check_core_ledger"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "read",
-      "reason": "template <el>_kg_total",
-      "function": "check_core_ledger"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "read",
-      "reason": "template <el>_kg_bulk",
-      "function": "check_core_ledger"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "read",
-      "reason": "template <el>_kg_total",
-      "function": "check_core_ledger"
-    },
-    {
-      "file": "src/proteus/outgas/core_split.py",
-      "kind": "read",
-      "reason": "template <el>_kg_bulk",
-      "function": "check_core_ledger"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",

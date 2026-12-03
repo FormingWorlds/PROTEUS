@@ -78,6 +78,15 @@ _DROP_PREFIXES = (
 # decision: pin it (OVERRIDES) or certify it neutral (add it here).
 _REVIEWED_NEUTRAL = frozenset(
     {
+        # Core split: enabled defaults to false, so the budgets stay the mantle and
+        # atmosphere inventory and the other split fields are never read.
+        'planet.core_split.enabled',
+        'planet.core_split.elements',
+        'planet.core_split.P_eq',
+        'planet.core_split.T_eq',
+        'planet.core_split.dIW',
+        'planet.core_split.laws',
+        'planet.core_split.law_file',
         # Solid-phase volatile trapping. Inert on a migrated config:
         # trap_mode defaults to 'none', so the partition coefficients and
         # the front parameters are never read and behaviour is unchanged.
