@@ -7,6 +7,7 @@ This page checks how the atmodeller wrapper, `proteus.outgas.atmodeller`, splits
 | Test id | Reference | Source page | Scope |
 |---|---|---|---|
 | `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox` | Mass conservation of each element (conservation law) | n/a (conservation law) | 15 real atmodeller 2.1.1 solves with the default settings, at 1500 to 3500 K and IW-2, IW and IW+2: each solve converges, and for H, C, N and S the gas, melt and condensed masses sum to the budget of the input row within relative 1e-6. |
+| `tests/outgas/test_atmodeller_validation.py::test_o2_target_is_calliope_iw_from_500_to_12000_k` | Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')` | n/a (identity with the CALLIOPE buffer) | 27 real solves at 500 to 12000 K and IW-2, IW and IW+2: the O2 activity that the wrapper passes is CALLIOPE's IW at 1 bar plus the offset to 1e-12 dex, and each solve converges. atmodeller's own Hirschmann buffer equals CALLIOPE's at 1000 to 8148 K to 1e-12 dex. |
 | `tests/outgas/test_atmodeller.py::test_water_split_matches_closed_form_mass_fractions` | IUPAC atomic masses (https://iupac.qmul.ac.uk/AtWt/); the per-element mass fraction of a molecule is an analytic identity | n/a (closed form) | Pins the species-to-element mass split for water: the oxygen mass fraction of H2O is `m_O / (2 m_H + m_O) = 0.88809` and the hydrogen fraction is the complement `0.11191`. A discrimination guard rules out a naive equal (0.5/0.5) split. Also pins mass conservation (the split sums back to the species mass) and that the helper writes the reservoir split (`{e}_kg_atm`) but not the escape-owned `{e}_kg_total`. |
 
 ## Element budgets close on real solves
@@ -31,6 +32,31 @@ This page checks how the atmodeller wrapper, `proteus.outgas.atmodeller`, splits
     - Reference: mass conservation of each element (conservation law).
     - Tolerance: relative 1e-6 on each element budget, at each of the 15 states.
     - Test id: `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox`
+    - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
+
+## One IW buffer for CALLIOPE and atmodeller
+
+**Why this check exists.** The oxygen fugacity sets the speciation of H, C, N and S in the atmosphere. If atmodeller used a different iron-wustite (IW) buffer than CALLIOPE, the same `outgas.fO2_shift_IW` would give a different atmosphere with each module, and `fO2_shift_IW_derived` would not compare between them.
+
+**What it tests.** The wrapper computes the O2 fugacity with CALLIOPE, `OxygenFugacity('hirschmann')` at 1 bar plus the offset, and passes it to atmodeller as a fixed O2 activity. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings and an H budget of $1.6\times10^{20}$ kg, at 9 temperatures from 500 to 12000 K, among them 8148 and 8149 K, and at IW-2, IW and IW+2. It checks:
+
+- that the O2 activity passed to atmodeller differs from CALLIOPE's value by less than $10^{-12}$ dex;
+- that each solve converges and gives a surface pressure above 0 (the wrapper then holds the solved O2 activity to the target to $10^{-6}$ dex);
+- that atmodeller's own `IronWustiteBufferHirschmann` at 1 bar differs from CALLIOPE's buffer by less than $10^{-12}$ dex at 1000 to 8148 K.
+
+**How we know the right answer.** Both codes take the buffer from Hirschmann (2021)[^cite-hirschmann2021]. The passed activity must be the CALLIOPE value itself.
+
+**Why it matters.** The 2 buffers are not equal everywhere. Below 1000 K they differ by up to 0.51 dex (0.18 dex at 700 K). Above 8148 K atmodeller's own buffer falls by 42 dex at 8149 K and by 66 dex at 12000 K. Because the wrapper passes CALLIOPE's value, a coupled run gets the same buffer with either outgassing module at every temperature.
+
+![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target.svg#only-light){ width="80%" }
+![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The solid line is CALLIOPE's IW buffer at 1 bar and the dashed line is atmodeller's own buffer. The circles are the O2 targets that the wrapper passed at IW (offset 0). A pass means that each circle sits on the solid line. The dashed line leaves the solid line above 8148 K; the 0.5 dex difference below 1000 K is too small to see at this scale.
+
+??? info "Test details"
+    - Reference: Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')`.
+    - Tolerance: 1e-12 dex on each passed target and on the 2 buffers at 1000 to 8148 K.
+    - Test id: `tests/outgas/test_atmodeller_validation.py::test_o2_target_is_calliope_iw_from_500_to_12000_k`
     - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
 
 ## Element mass fractions of water
@@ -91,3 +117,5 @@ For each gas species, the atmodeller output gives the conserved constraint `tota
 `total_mass - dissolved_mass` equals `gas_mass` only while no gas species holds a solid-phase reservoir. When the 2 differ by more than 1 kg and a relative 1e-6, the wrapper keeps `gas_mass` and logs a warning (`tests/outgas/test_from_o_budget_atmodeller.py::test_solver_gas_mass_is_authoritative_over_total_minus_dissolved`).
 
 When the output omits `gas_mass`, the wrapper takes `total_mass - dissolved_mass` (`tests/outgas/test_from_o_budget_atmodeller.py::test_noble_gas_passed_as_mass_constraint_and_uses_total_mass_output`). Without `total_mass` too, it takes the column mass $p A / g$ from the partial pressure $p$, the surface area $A$ and the gravity $g$, and logs a warning (`tests/outgas/test_atmodeller.py::test_atm_mass_falls_back_to_thin_atm_recon_when_gas_mass_absent`). This column mass misweights a species whose molar mass differs from the mean molar mass.
+
+[^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021.

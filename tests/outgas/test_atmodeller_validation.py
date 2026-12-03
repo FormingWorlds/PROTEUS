@@ -8,6 +8,8 @@ See ``docs/Validation/outgas/atmodeller.md``.
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import attrs
 import numpy as np
 import pytest
@@ -75,3 +77,59 @@ def test_element_budgets_close_across_temperature_and_redox(validation_plot):
         return fig
 
     validation_plot(figure, 'outgas_atmodeller_element_closure')
+
+
+_T_IW = (500.0, 1000.0, 2000.0, 4000.0, 8000.0, 8148.0, 8149.0, 10000.0, 12000.0)
+
+
+@pytest.mark.physics_invariant
+def test_o2_target_is_calliope_iw_from_500_to_12000_k(validation_plot):
+    """Every solve at 500-12000 K and IW-2 to IW+2 gets CALLIOPE's Hirschmann IW at 1 bar
+    plus the offset as its O2 activity, within 1e-12 dex, and converges; the wrapper then
+    holds the solved O2 activity to the target within 1e-6 dex.
+
+    atmodeller's own Hirschmann buffer equals CALLIOPE's at 1000-8148 K, so the targets
+    agree with it there; the plot shows where the two buffers part.
+    """
+    import atmodeller.parameters as ap
+    from atmodeller.thermodata._redox_buffers import IronWustiteBufferHirschmann
+    from calliope.oxygen_fugacity import OxygenFugacity
+
+    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
+
+    iw = OxygenFugacity('hirschmann')
+    target = np.zeros((len(_SHIFT), len(_T_IW)))
+    for i, shift in enumerate(_SHIFT):
+        config = _default_config(shift)
+        config.outgas.T_floor = _T_IW[0]
+        for j, T in enumerate(_T_IW):
+            row = make_row(T, H=_BUDGET['H'])
+            spy = patch.object(ap, 'FixedActivityConstraint', wraps=ap.FixedActivityConstraint)
+            with spy as k:
+                calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
+            target[i, j] = np.log10(k.call_args_list[0].args[0])  # the wrapper's call
+            assert target[i, j] == pytest.approx(iw(T, shift), abs=1e-12)
+            assert row['P_surf'] > 0.0
+    own = IronWustiteBufferHirschmann()
+    T_fine = np.linspace(500.0, 12000.0, 231)
+    own_iw = np.array([float(own.log10_fugacity(T, 1.0)) for T in T_fine])
+    calliope_iw = np.array([iw(T, 0.0) for T in T_fine])
+    both = (T_fine >= 1000.0) & (T_fine <= 8148.0)
+    np.testing.assert_allclose(own_iw[both], calliope_iw[both], rtol=0, atol=1e-12)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 3.8))
+        ax.plot(T_fine, calliope_iw, label='CALLIOPE IW')
+        ax.plot(T_fine, own_iw, '--', label='atmodeller IW')
+        ax.plot(_T_IW, target[1], 'o', mfc='none', ms=6, label='passed target')
+        ax.set_xlabel('Magma temperature [K]')
+        ax.set_ylabel('log$_{10}$ fO$_2$ at IW [bar]')
+        legend = ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5))
+        fig.tight_layout()
+        fig.canvas.draw()
+        assert legend.get_window_extent().x0 > ax.get_window_extent().x1  # no text on a line
+        return fig
+
+    validation_plot(figure, 'outgas_atmodeller_iw_target')
