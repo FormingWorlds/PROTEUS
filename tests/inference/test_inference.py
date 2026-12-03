@@ -1112,3 +1112,20 @@ def test_infer_keys_match_the_config_keys_table_of_the_how_to():
     documented = {k.strip('[]') for row in rows for k in re.findall(r'`([^`]+)`', row)}
     assert documented == set(inference_mod.INFER_KEYS)
     assert len(documented) > 25  # the table was found and read, not an empty slice
+
+
+def test_objective_label_names_the_objective_as_the_log_reports_it():
+    """Relative without sigma, chi-squared with it and a correlation suffix; a robust loss
+    replaces the whole label, correlation included."""
+    base = {'loss': None, 'sigma': None, 'correlation': {}}
+    assert inference_mod.objective_label(base) == 'relative'
+    chi2 = base | {'sigma': {'R_obs': 1.0}, 'correlation': {'a': {'b': 0.5}}}
+    assert inference_mod.objective_label(chi2) == 'chi-squared, correlated'
+    shared = chi2 | {'correlate_ratios': True}
+    assert inference_mod.objective_label(shared) == 'chi-squared, correlated (shared elements)'
+    assert (
+        inference_mod.objective_label(chi2 | {'loss': ('huber', 1.345)}) == 'Huber (k = 1.345)'
+    )
+    assert inference_mod.objective_label(chi2 | {'loss': ('student-t', 4.0)}) == (
+        'Student-t (dof = 4)'
+    )

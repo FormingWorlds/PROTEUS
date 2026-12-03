@@ -414,32 +414,22 @@ def observable_correlation(config: dict) -> dict | None:
 
 
 # Entry point for inference scheme, providing infererence-config dict
-def run_inference(config):
-    """Run the full asynchronous Bayesian inference workflow.
-
-    This function prepares output directories, validates and snapshots the
-    reference configuration, creates initial samples, executes the asynchronous
-    BO loop, writes checkpoint outputs, and generates diagnostic/result plots.
+def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
+    """Check and normalise the inference config before the output folder is emptied.
 
     Parameters
     ----------
-    - config (dict): Parsed inference configuration dictionary.
+    - config (dict): Inference config, updated in place with the validated values.
+    - dirs (dict): PROTEUS directories, from `get_proteus_directories`.
 
     Returns
     ----------
-    - None
+    - tuple[bool, bool]: `spectral_cache` and `abort_on_failure`.
     """
-
-    # As given, so that copy.infer.toml reruns the same study (sigma in dex, noise drawn again)
-    given = copy.deepcopy(config)
-    validate_keys(config)
-
-    # dictionary of directories
-    dirs = get_proteus_directories(config['output'])
-
     # Everything that can be rejected from the config alone is rejected here,
     # because the next step empties the output folder and a study re-run after
     # a typo would otherwise destroy the previous study's results.
+    validate_keys(config)
     if config['n_workers'] >= os.cpu_count():
         raise RuntimeError(f'Not enough CPU cores for {config["n_workers"]} workers')
 
@@ -479,8 +469,9 @@ def run_inference(config):
     # Optional true value of each parameter, for studies of a known simulation
     config['truth'] = validate_truth(config['parameters'], config.get('truth'))
 
-    # Optional early stop once the best objective stops improving
     config['acqf'] = validate_acqf(config['acqf'])
+
+    # Optional early stop once the best objective stops improving
     config['patience'] = validate_patience(config.get('patience', 0))
 
     # Posterior samples from the GP surrogate; on by default with [sigma]
@@ -499,6 +490,74 @@ def run_inference(config):
 
     # How each worker runs its evaluations, validated before the output folder is emptied.
     set_dispatch(config.get('dispatch'), config.get('runner_max_jobs'))
+
+    return spectral_cache, abort_on_failure
+
+
+def objective_label(config: dict) -> str:
+    """Name of the objective of a validated config, as the study log reports it."""
+    if config['loss'] is not None:
+        name, param = config['loss']
+        return {
+            'huber': f'Huber (k = {param:g})',
+            'student-t': f'Student-t (dof = {param:g})',
+        }[name]
+    label = 'chi-squared' if config['sigma'] else 'relative'
+    if config['correlation']:
+        shared = config.get('correlate_ratios')
+        label += ', correlated (shared elements)' if shared else ', correlated'
+    return label
+
+
+def log_study_setup(config: dict, n_init: int) -> None:
+    """Log the settings of the optimisation, once the initial samples exist."""
+    log.info('Optimisation config:')
+    log.info(f'    workers       = {config["n_workers"]}')
+    log.info(f'    init samples  = {n_init}')
+    log.info(f'    optim steps   = {config["n_steps"]}')
+    if config['patience']:
+        log.info(f'    patience      = {config["patience"]} evaluations')
+    log.info(f'    kernel        = {config["kernel"]}')
+    log.info(f'    acquisition   = {config["acqf"]}')
+    log.info(
+        '    surrogate     = '
+        + ('one GP per observable' if config['bo_per_observable'] else 'one GP of J')
+    )
+    log.info(f'    dispatch      = {dispatch_mode()}')
+    log.info(f'    objective     = {objective_label(config)}')
+    log.info(f'    posterior     = {config["posterior_samples"] or "off"} samples')
+    if config['posterior_samples']:
+        log.info(f'    per-observable posterior = {config["posterior_per_observable"]}')
+    if config.get('noise'):
+        log.info(f'    noise         = Gaussian, seed {config["noise_seed"]}')
+        for k, v in config['observables'].items():
+            log.info(f'        {k:16s} {config["observables_true"][k]:.5g} -> {v:.5g}')
+    log.info(' ')
+
+
+def run_inference(config):
+    """Run the full asynchronous Bayesian inference workflow.
+
+    This function prepares output directories, validates and snapshots the
+    reference configuration, creates initial samples, executes the asynchronous
+    BO loop, writes checkpoint outputs, and generates diagnostic/result plots.
+
+    Parameters
+    ----------
+    - config (dict): Parsed inference configuration dictionary.
+
+    Returns
+    ----------
+    - None
+    """
+
+    # As given, so that copy.infer.toml reruns the same study (sigma in dex, noise drawn again)
+    given = copy.deepcopy(config)
+
+    # dictionary of directories
+    dirs = get_proteus_directories(config['output'])
+
+    spectral_cache, abort_on_failure = validate_config(config, dirs)
 
     # Create output directory
     safe_rm(dirs['output'])
@@ -564,41 +623,7 @@ def run_inference(config):
     # Maximum number of evaluations during inference (offset by initial evaluations)
     max_len = max(int(config['n_steps']), 1) + n_init
 
-    log.info('Optimisation config:')
-    log.info(f'    workers       = {config["n_workers"]}')
-    log.info(f'    init samples  = {n_init}')
-    log.info(f'    optim steps   = {config["n_steps"]}')
-    if config['patience']:
-        log.info(f'    patience      = {config["patience"]} evaluations')
-    log.info(f'    kernel        = {config["kernel"]}')
-    log.info(f'    acquisition   = {config["acqf"]}')
-    log.info(
-        '    surrogate     = '
-        + ('one GP per observable' if config['bo_per_observable'] else 'one GP of J')
-    )
-    log.info(f'    dispatch      = {dispatch_mode()}')
-    objective = 'chi-squared' if config['sigma'] else 'relative'
-    if config['correlation']:
-        objective += (
-            ', correlated (shared elements)'
-            if config.get('correlate_ratios')
-            else ', correlated'
-        )
-    if config['loss'] is not None:
-        name, param = config['loss']
-        objective = {
-            'huber': f'Huber (k = {param:g})',
-            'student-t': f'Student-t (dof = {param:g})',
-        }[name]
-    log.info(f'    objective     = {objective}')
-    log.info(f'    posterior     = {config["posterior_samples"] or "off"} samples')
-    if config['posterior_samples']:
-        log.info(f'    per-observable posterior = {config["posterior_per_observable"]}')
-    if config.get('noise'):
-        log.info(f'    noise         = Gaussian, seed {config["noise_seed"]}')
-        for k, v in config['observables'].items():
-            log.info(f'        {k:16s} {config["observables_true"][k]:.5g} -> {v:.5g}')
-    log.info(' ')
+    log_study_setup(config, n_init)
     t_0 = time.perf_counter()
 
     # Execute the parallel BO process
