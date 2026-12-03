@@ -406,9 +406,10 @@ def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, thr
     """A script that uses PROTEUS leaves with the exit code that Python sets, with 1 and with
     2 Julia threads: 0, 1 for an exception, the code of SystemExit however it is raised,
     and SIGINT for KeyboardInterrupt, as in plain Python. A SIGINT that is pending but
-    blocked at a normal exit leaves the exit code as it is and prints nothing. The script unblocks SIGINT, which
-    the parent can block, and runs with the thread caps of proteus.cli. PROTEUS changes no
-    Python exit hook; every atexit callback runs once and the teardown of the modules runs."""
+    blocked at a normal exit leaves the exit code as it is and prints nothing. The script
+    unblocks SIGINT, which the parent can block, and runs with the thread caps of proteus.cli.
+    PROTEUS changes no Python exit hook; every atexit callback runs once and the teardown of
+    the modules runs."""
     body, code = _ENDS[end]
     script = tmp_path / 'script.py'
     script.write_text(_END_RUN.format(end=body))
