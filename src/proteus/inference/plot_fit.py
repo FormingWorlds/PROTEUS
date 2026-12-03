@@ -441,6 +441,32 @@ def _mass_levels(Z: np.ndarray, masses=(0.95, 0.68)) -> list[float]:
     return [z[np.searchsorted(c, m)] for m in masses]
 
 
+def _density_1d(U: np.ndarray, g: np.ndarray) -> np.ndarray | None:
+    """Reflected KDE of U (n, 1) on the grid g, or None where the grid cannot resolve it:
+    a posterior narrower than the grid spacing, or one that gaussian_kde rejects."""
+    try:
+        dens = _reflected_kde(U, g[:, None])
+    except (np.linalg.LinAlgError, ValueError):
+        return None
+    if not np.isfinite(dens).all() or (dens > 0.05 * dens.max()).sum() < 3:
+        return None
+    return dens
+
+
+def _density_2d(U: np.ndarray, g: np.ndarray) -> tuple[np.ndarray, list[float]] | None:
+    """Reflected KDE of U (n, 2) on the g x g grid and its 95 and 68% levels, or None where
+    the grid cannot resolve the posterior, so that the two levels coincide."""
+    G0, G1 = np.meshgrid(g, g)
+    try:
+        Z = _reflected_kde(U, np.column_stack([G0.ravel(), G1.ravel()])).reshape(G0.shape)
+    except (np.linalg.LinAlgError, ValueError):
+        return None
+    if not np.isfinite(Z).all() or Z.max() <= 0:
+        return None
+    l95, l68 = _mass_levels(Z)
+    return (Z, [l95, l68]) if l95 < l68 else None
+
+
 def _padded(bounds, log_axis: bool, frac: float = 0.03) -> tuple[float, float]:
     """Axis limits a few percent beyond the bounds, so points on a bound stay visible."""
     lo, hi = bounds
@@ -565,6 +591,8 @@ def plot_result_posterior(
     ).numpy()
     tv = [truth[k] for k in keys] if truth is not None else None
     red = WONG['vermillion']
+    lo, med, hi = np.percentile(samples[keys].to_numpy(), [2.5, 50, 97.5], axis=0)
+    unresolved = []
 
     with plt.rc_context(OBS_STYLE | {'font.size': 9}):
         fig, axs = plt.subplots(n, n, figsize=(11, 11), squeeze=False)
@@ -574,32 +602,49 @@ def plot_result_posterior(
                 ax.set_visible(False)
                 continue
             if i == j:
-                dens = _reflected_kde(Up[:, [j]], g[:, None])
-                ax.fill_between(grid[:, j], dens, color=POST_FILLS[1], lw=0)
-                ax.plot(grid[:, j], dens, color=WONG['blue'], lw=1.2)
+                dens = _density_1d(Up[:, [j]], g)
+                if dens is None:
+                    unresolved.append(keys[j])
+                    ax.axvline(med[j], color=WONG['blue'], lw=1.2)
+                else:
+                    ax.fill_between(grid[:, j], dens, color=POST_FILLS[1], lw=0)
+                    ax.plot(grid[:, j], dens, color=WONG['blue'], lw=1.2)
+                    ax.set_ylim(0, dens.max() * 1.1)
                 ax.axvline(best[j], color='k', lw=0.8, ls=':')
                 if tv is not None:
                     ax.axvline(tv[j], color=red, lw=1.2)
-                ax.set_ylim(0, dens.max() * 1.1)
                 ax.set_yticks([])
             else:
-                G0, G1 = np.meshgrid(g, g)
-                Z = _reflected_kde(Up[:, [j, i]], np.column_stack([G0.ravel(), G1.ravel()]))
-                Z = Z.reshape(G0.shape)
-                l95, l68 = _mass_levels(Z)
-                RX, RY = np.meshgrid(grid[:, j], grid[:, i])
-                ax.contourf(
-                    RX, RY, Z, levels=[l95, l68, Z.max() * 1.01], colors=POST_FILLS, zorder=1
-                )
-                ax.contour(
-                    RX,
-                    RY,
-                    Z,
-                    levels=[l95, l68],
-                    colors=WONG['blue'],
-                    linewidths=[0.6, 0.9],
-                    zorder=2,
-                )
+                density = _density_2d(Up[:, [j, i]], g)
+                if density is None:
+                    unresolved.append(f'{keys[j]} vs {keys[i]}')
+                    err = [[[med[k] - lo[k]], [hi[k] - med[k]]] for k in (j, i)]
+                    ax.errorbar(
+                        med[j],
+                        med[i],
+                        xerr=err[0],
+                        yerr=err[1],
+                        fmt='o',
+                        ms=3,
+                        color=WONG['blue'],
+                        lw=0.9,
+                        zorder=2,
+                    )
+                else:
+                    Z, levels = density
+                    RX, RY = np.meshgrid(grid[:, j], grid[:, i])
+                    ax.contourf(
+                        RX, RY, Z, levels=[*levels, Z.max() * 1.01], colors=POST_FILLS, zorder=1
+                    )
+                    ax.contour(
+                        RX,
+                        RY,
+                        Z,
+                        levels=levels,
+                        colors=WONG['blue'],
+                        linewidths=[0.6, 0.9],
+                        zorder=2,
+                    )
                 s = scored & init
                 ax.scatter(
                     X[s, j], X[s, i], s=10, marker='s', fc='none', ec='0.55', lw=0.5, zorder=3
@@ -617,6 +662,11 @@ def plot_result_posterior(
                 )
             _posterior_axes(ax, i, j, keys, pars)
 
+        if unresolved:
+            log.warning(
+                f'Posterior too narrow for the {POST_GRID}-point density grid in '
+                f'{", ".join(unresolved)}; drawn as its median and 95% range'
+            )
         _posterior_legend(fig, n_init, len(y) - n_init, 10 ** -y.max(), tv is not None, loss)
         fig.subplots_adjust(
             left=0.08, right=0.97, bottom=0.07, top=0.97, wspace=0.07, hspace=0.07

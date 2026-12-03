@@ -563,3 +563,49 @@ def test_collect_grid_observables_excludes_cases_as_j_does(tmp_path):
         'case_004': True,
         'case_005': False,
     }
+
+
+@pytest.mark.parametrize(
+    'narrow, expected',
+    [('both', 'a, a vs b, b'), ('b', 'a vs b, b')],
+    ids=['narrow-posterior', 'constant-parameter'],
+)
+def test_plot_result_posterior_draws_unresolved_panels_without_contours(
+    tmp_path, monkeypatch, caplog, narrow, expected
+):
+    """A posterior narrower than the density grid, or constant in one parameter, made the
+    95 and 68% levels coincide and matplotlib raise; such a panel is drawn as the median and
+    named in one warning, while a resolved parameter keeps its density."""
+    import torch
+
+    monkeypatch.setattr(plot_fit_mod, 'POST_GRID', 30)
+    (tmp_path / 'plots').mkdir()
+    rng = np.random.default_rng(0)
+    pars = {'a': [0.0, 1.0], 'b': [0.0, 1.0]}
+    wide = 0.5 + 0.1 * rng.standard_normal(2000)
+    samples = pd.DataFrame(
+        {
+            'a': 0.7 + 1e-4 * rng.standard_normal(2000) if narrow == 'both' else wide,
+            'b': 0.25 + 1e-4 * rng.standard_normal(2000) if narrow == 'both' else 0.3,
+        }
+    )
+    X = torch.tensor(rng.random((20, 2)), dtype=torch.double)
+    Y = torch.tensor(-rng.random((20, 1)), dtype=torch.double)
+    with caplog.at_level('WARNING', logger='fwl.proteus.inference.plot_fit'):
+        plot_fit_mod.plot_result_posterior(samples, {'X': X, 'Y': Y}, 10, pars, None, tmp_path)
+    assert (tmp_path / 'plots' / f'result_posterior.{plot_fit_mod.fmt}').stat().st_size > 10_000
+    warnings = [r.getMessage() for r in caplog.records if 'too narrow' in r.getMessage()]
+    assert warnings == [
+        f'Posterior too narrow for the {plot_fit_mod.POST_GRID}-point density grid in '
+        f'{expected}; drawn as its median and 95% range'
+    ]
+
+
+def test_density_2d_resolves_a_wide_posterior_and_not_a_narrow_one():
+    """The levels of a posterior of sd 0.1 are distinct; at sd 1e-4 the grid cannot hold
+    them apart and _density_2d returns None instead of levels that make contourf raise."""
+    rng = np.random.default_rng(0)
+    g = np.linspace(0, 1, 60)
+    wide = plot_fit_mod._density_2d(0.5 + 0.1 * rng.standard_normal((2000, 2)), g)
+    assert wide is not None and wide[1][0] < wide[1][1]
+    assert plot_fit_mod._density_2d(0.5 + 1e-4 * rng.standard_normal((2000, 2)), g) is None
