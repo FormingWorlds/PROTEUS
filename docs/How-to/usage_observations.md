@@ -166,7 +166,7 @@ and does two things with it:
 
 ## JWST noise with PandExo
 
-With `observe.noise = "pandexo"`, PROTEUS passes each noise-free spectrum to [PandExo](https://natashabatalha.github.io/PandExo/) (Batalha et al. 2017, PASP 129, 064501). PandExo runs the STScI Pandeia engine for each chosen JWST mode and returns the spectrum binned to that mode, with its 1-sigma error.
+With `observe.noise = "pandexo"`, PROTEUS passes each noise-free spectrum to [PandExo](https://natashabatalha.github.io/PandExo/) (Batalha et al. 2017[^cite-batalha2017]). PandExo runs the STScI Pandeia engine for each chosen JWST mode and returns the spectrum binned to that mode, with its 1-sigma error.
 
 !!! info "JWST only for now"
     PandExo is the only noise model implemented, so only JWST modes are available. Other telescopes may follow.
@@ -208,14 +208,11 @@ PROTEUS takes the occultation duration as that of a central transit on a circula
 | `Error/ppm` | 1-sigma error [ppm] |
 | `Noisy/ppm` | One random draw of the depth with that error [ppm], seeded by `observe.pandexo.seed` |
 
-**From PandExo errors to a realistic spectrum.** The files have one point per detector pixel column (372 for MIRI LRS, 3330 for NIRSpec G395H), with photon and detector noise only: about 200 to 300 ppm per point for one transit of L 98-59 (K about 7), falling as 1/√`n_occultations` without limit. Real data also carry systematic noise that does not average away, so:
-
-1. Bin to the resolution you would analyse, for example R = 100 for G395H and R = 50 for MIRI LRS, weighting each point by 1/error².
-2. Add a systematic term to each binned error. For MIRI LRS, Bouwman et al. (2023, PASP 135, 038002) found about 50 ppm at 7 to 8 μm and R = 50 in one transit, consistent with about 25 ppm of systematic noise. For NIRSpec G395H, JWST COMPASS (arXiv:2511.18196) found real errors 5 to 12 % above PandExo's for seven small planets.
-
-`observe.pandexo.noise_floor` is no substitute: PandExo applies it per pixel column, where the errors are usually already above a realistic floor.
+**From PandExo errors to a realistic spectrum.** The files have one point per detector pixel column, with photon and detector noise only, so the errors are large per point and keep falling with more occultations. Before comparing with real data, consider how to bin the points and how much systematic noise to allow for; published JWST spectra of similar targets are a good guide. `observe.pandexo.noise_floor` is applied by PandExo per pixel column, so it has little effect at this sampling.
 
 **Reference models.** A blackbody planet is a useful comparison for an eclipse spectrum: depth `(R_obs / R_star)^2 * pi * B(T) / F_star`, with `F_star` the flux at the stellar surface. For a tidally locked planet with zero albedo, two temperatures bracket the options: full redistribution, `T_star * sqrt(R_star / (2 a))`, and a bare-rock dayside without redistribution, `T_star * sqrt(R_star / a) * (2/3)^(1/4)`.
+
+[^cite-batalha2017]: Batalha, N.E., Mandell, A., Pontoppidan, K., et al., *[PandExo: A Community Tool for Transiting Exoplanet Science with JWST & HST](https://doi.org/10.1088/1538-3873/aa65b0)*, Publications of the Astronomical Society of the Pacific, 129, 064501, 2017.
 
 ---
 
