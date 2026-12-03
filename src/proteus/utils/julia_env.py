@@ -135,13 +135,16 @@ def _julia_thread_count() -> int:
 def _run_julia_atexit_hooks():
     """Run the Julia atexit hooks, then flush Julia's stdout and stderr each on its own.
 
-    A closed stdout then does not stop the flush of stderr.
+    A closed stdout then does not stop the flush of stderr. The main thread then unblocks
+    SIGINT, so the SIGINT with which Python ends after a KeyboardInterrupt reaches it and
+    ends the process, and not Julia's signal thread, which does not end it.
     """
     import juliacall
 
     juliacall.Main.seval(
         'Base._atexit(Int32(0)); for io in (stdout, stderr) try flush(io) catch end end'
     )
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
 
 
 def _register_native_flush_handlers(maps: str = '/proc/self/maps'):
