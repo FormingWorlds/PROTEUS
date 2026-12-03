@@ -30,9 +30,6 @@ from proteus.inference.utils import get_kernel
 dtype = torch.double
 log = logging.getLogger('fwl.' + __name__)
 
-# Acquisition functions with a version that takes the objective of the observables
-OBSERVABLE_ACQFS = ('LogEI', 'LogPI', 'UCB')
-
 # Hyperparameter attempts per observable GP, each with its noise learned
 OBSERVABLE_GP_ATTEMPTS = 3
 
@@ -158,7 +155,7 @@ class ObservableSurrogate:
 
         Parameters
         ----------
-        - name (str): One of OBSERVABLE_ACQFS.
+        - name (str): One of ACQFS (`proteus.inference.utils`).
         - model (ModelListGP): GPs from `fit`.
         - best (float): Best objective value of the scored runs.
         - X_pending (torch.Tensor | None): Points other workers are evaluating, shape (n, d).
@@ -180,22 +177,18 @@ class ObservableSurrogate:
             return qUpperConfidenceBound(
                 model, beta=2.0, objective=objective, X_pending=X_pending
             )
-        raise ValueError(
-            f'Acquisition {name!r} has no per-observable version; use one of {OBSERVABLE_ACQFS}'
-        )
+        raise ValueError(f'Unsupported acquisition function: {name}')
 
 
-def validate_bo_per_observable(flag, acqf: str, n_init: int | None = None, d: int = 0) -> bool:
-    """Check `bo_per_observable`: a bool, default false, with an acquisition that supports it
-    and, when `n_init` random initial samples are drawn, more of them than the `d` parameters.
+def validate_bo_per_observable(flag, n_init: int | None = None, d: int = 0) -> bool:
+    """Check `bo_per_observable`: a bool, default false, and, when `n_init` random initial
+    samples are drawn, more of them than the `d` parameters.
     Each observable GP needs d + 1 scored runs (`fit_gp`); until failed or excluded runs leave
     that many, a step uses the GP of the objective instead (`BO.active_surrogate`)."""
     if flag is None:
         return False
     if not isinstance(flag, bool):
         raise ValueError(f'bo_per_observable must be true or false, got {flag!r}')
-    if flag and acqf not in OBSERVABLE_ACQFS:
-        raise ValueError(f'bo_per_observable needs acqf in {OBSERVABLE_ACQFS}, got {acqf!r}')
     if flag and n_init is not None and n_init < d + 1:
         raise ValueError(
             f'bo_per_observable needs init_samps of at least {d + 1} for {d} parameters, '

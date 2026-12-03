@@ -26,6 +26,7 @@ from proteus.inference.objective import (  # noqa: E402
     eval_obj,
     observable_row,
 )
+from proteus.inference.utils import ACQFS  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -176,33 +177,31 @@ def test_acquisition_through_the_objective_prefers_the_target(acqf):
     assert Y.max().item() < objective(_rows(np.array([[0.4, 0.6]]))).item() - 1
 
 
-def test_acquisition_without_a_per_observable_version_raises():
-    """Thompson sampling has no version through the objective, so it is refused by name."""
+def test_surrogate_acquisition_refuses_an_unknown_name():
+    """An acquisition name outside ACQFS is refused by name, as get_acqf refuses it."""
     surrogate = comp.ObservableSurrogate(comp.ObservableObjective(TARGET, SIGMA), 'RBF')
-    with pytest.raises(ValueError, match="'TS'"):
+    with pytest.raises(ValueError, match='Unsupported acquisition function: TS'):
         surrogate.acqf('TS', None, 0.0)
-    assert 'TS' not in comp.OBSERVABLE_ACQFS
+    assert 'TS' not in ACQFS
 
 
 def test_validate_bo_per_observable():
-    """Absent is false; a bool passes with an acquisition that supports it; anything else raises."""
-    assert comp.validate_bo_per_observable(None, 'TS') is False
-    assert comp.validate_bo_per_observable(True, 'LogEI') is True
-    assert comp.validate_bo_per_observable(False, 'TS') is False
+    """Absent is false; a bool passes; anything else raises."""
+    assert comp.validate_bo_per_observable(None) is False
+    assert comp.validate_bo_per_observable(True) is True
+    assert comp.validate_bo_per_observable(False) is False
     with pytest.raises(ValueError, match='true or false'):
-        comp.validate_bo_per_observable('yes', 'LogEI')
-    with pytest.raises(ValueError, match='acqf'):
-        comp.validate_bo_per_observable(True, 'TS')
+        comp.validate_bo_per_observable('yes')
 
 
 def test_validate_bo_per_observable_needs_more_initial_samples_than_parameters():
     """Each observable GP needs d + 1 scored runs: 6 initial samples pass for 5 parameters, 5 do
     not; a grid (n_init None) and the flag off are not checked here."""
-    assert comp.validate_bo_per_observable(True, 'LogEI', 6, 5) is True
+    assert comp.validate_bo_per_observable(True, 6, 5) is True
     with pytest.raises(ValueError, match='at least 6 for 5 parameters, got 5'):
-        comp.validate_bo_per_observable(True, 'LogEI', 5, 5)
-    assert comp.validate_bo_per_observable(True, 'LogEI', None, 5) is True
-    assert comp.validate_bo_per_observable(False, 'LogEI', 3, 5) is False
+        comp.validate_bo_per_observable(True, 5, 5)
+    assert comp.validate_bo_per_observable(True, None, 5) is True
+    assert comp.validate_bo_per_observable(False, 3, 5) is False
 
 
 def test_observable_objective_reproduces_eval_obj_with_a_correlated_upper_limit():

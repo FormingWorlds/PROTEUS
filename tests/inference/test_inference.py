@@ -385,6 +385,8 @@ def test_validate_reference_config_rejects_a_faulty_reference_file(tmp_path):
             ValueError,
             "correlate_ratios must be true or false, got 'false'",
         ),
+        # Thompson sampling was removed; an old config would otherwise fail after its initial runs.
+        ({'planet.mass_tot': [0.7, 3.0]}, {'acqf': 'TS'}, ValueError, 'acqf must be one of'),
     ],
     ids=[
         'misspelt_parameter',
@@ -393,6 +395,7 @@ def test_validate_reference_config_rejects_a_faulty_reference_file(tmp_path):
         'abort_on_failure_string',
         'abort_on_failure_int',
         'correlate_ratios_string',
+        'removed_acquisition',
     ],
 )
 def test_run_inference_validates_reference_config_before_emptying_output(

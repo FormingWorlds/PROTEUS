@@ -273,14 +273,26 @@ def print_results(D, logs, config, output, n_init):
     return in_path
 
 
+# Acquisition functions, each with a version for one GP per observable
+ACQFS = ('LogEI', 'LogPI', 'UCB')
+
+
+def validate_acqf(name) -> str:
+    """Check `acqf` at start, so a wrong name does not stop the study after its initial runs.
+
+    Raises:
+        ValueError: If it is not one of ACQFS.
+    """
+    if name not in ACQFS:
+        raise ValueError(f'acqf must be one of {ACQFS}, got {name!r}')
+    return name
+
+
 def get_acqf(name: str, gp: SingleTaskGP, best: float, X_pending: torch.Tensor | None = None):
     """Build the acquisition function.
 
-    Supports 'UCB', 'LogEI', 'LogPI' and 'TS' acquisition functions.
+    Supports the acquisition functions of ACQFS.
     See docs: https://botorch.readthedocs.io/en/latest/acquisition.html
-
-    'TS' is Thompson sampling: the maximum of one function drawn from the GP. Each call
-    draws anew, so workers spread out without `X_pending`; `best` is unused.
 
     With `X_pending`, each becomes its Monte Carlo version, which scores a
     candidate jointly with the points other workers are still evaluating, so a
@@ -322,10 +334,6 @@ def get_acqf(name: str, gp: SingleTaskGP, best: float, X_pending: torch.Tensor |
         from botorch.acquisition.analytic import LogProbabilityOfImprovement
 
         return LogProbabilityOfImprovement(gp, best_f=best)
-    elif name == 'TS':
-        from botorch.acquisition.thompson_sampling import PathwiseThompsonSampling
-
-        return PathwiseThompsonSampling(gp)
     else:
         raise ValueError(f'Unsupported acquisition function: {name}')
 

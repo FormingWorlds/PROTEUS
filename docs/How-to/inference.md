@@ -285,7 +285,7 @@ With `patience = N` (default 0, off), the study stops earlier, once `N` evaluati
 
 With `bo_per_observable = true` (default `false`), each optimisation step fits one GP per observable instead of one GP to `J`, as the [posterior](#posterior-samples) does by default. The acquisition scores a candidate by the objective `J` of joint draws from these GPs, as in the Bayesian optimisation of composite functions of Astudillo & Frazier (2019)[^cite-astudillo2019].
 
-- `acqf` must be `LogEI`, `LogPI` or `UCB`, each in its Monte Carlo form.
+- The acquisition `acqf` is used in its Monte Carlo form.
 - `init_samps` must be larger than the number of parameters.
 - A run that failed or was excluded enters no GP. Each observable's GP needs one more scored run than there are parameters; until the scored runs reach that number, for example after failed initial runs, a step fits the single GP of `J` instead and says so in the log.
 - An observable compared in log10 enters its GP at no less than 3 dex below its target, so a run without that species (a ratio of zero, as for an escaped atmosphere) counts as far off. Only a non-finite value is left out of that observable's GP.
@@ -300,7 +300,6 @@ It is used to evaluate the *potential* value of sampling a candidate particular 
 * `UCB`: upper confidence bound
 * `LogEI`: logarithm of the expected improvement
 * `LogPI`: logarithm of the probability of improvement
-* `TS`: Thompson sampling: the maximum of one function drawn from the GP posterior; each worker draws its own, so the workers spread out without the batch forms below
 
 While other workers have runs in progress, `UCB`, `LogEI` and `LogPI` switch to their Monte Carlo batch forms so that they do not propose the same points. BoTorch has no batch form of LogPI, so `LogPI` then uses the plain probability of improvement, which is flatter far from the best point; `LogEI` is usually preferred if you have several workers.
 
