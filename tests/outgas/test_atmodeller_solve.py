@@ -85,6 +85,17 @@ def test_from_o_budget_writes_the_offset_against_calliope_iw():
     assert abs(row['O_res']) <= 1e-12 * totals['O']
 
 
+def test_from_o_budget_writes_the_o_residual_of_the_solve():
+    """O_res is the O mass the solve holds minus the O budget, within the closure tolerance."""
+    T = 3000.0
+    out = _h_output(T, _IW(T, -1.3))
+    totals = element_totals(out)
+    row = _row(T, H=totals['H'], O=totals['O'] * (1.0 + 1e-7))
+    _run(_config('from_O_budget'), row, FakeModel(out))
+    assert row['O_res'] == pytest.approx(-1e-7 * totals['O'], rel=1e-6)
+    assert row['O_kg_total'] == totals['O'] * (1.0 + 1e-7)
+
+
 def test_a_solve_that_did_not_converge_raises_and_keeps_the_surface_pressure():
     """checked_solution.success False raises with T and Phi named; P_surf keeps its value.
 
@@ -128,6 +139,13 @@ def test_a_noble_gas_below_the_mole_floor_stays_out_of_the_solve(gas):
     assert row[f'{gas}_mol_total'] == pytest.approx(0.5 * NOBLE_MOL_FLOOR, rel=1e-12)
 
 
+def test_totals_below_their_thresholds_are_not_constrained():
+    """An element at or below mass_thresh and a noble gas below the mole floor stay out."""
+    row = _row(2500.0, H=1e20, C=0.5e8, Ar=0.5 * NOBLE_MOL_FLOOR * molar_mass('Ar'))
+    _, k_spy = _run(_config(), row, FakeModel())
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H'}
+
+
 def test_a_noble_gas_above_the_floor_is_solved_and_keeps_its_escape_total():
     """Above the floor the noble gas is a mass constraint; its kg_total stays the escape-owned value."""
     T = 2500.0
@@ -151,8 +169,10 @@ def test_the_model_is_built_once_and_updated_for_the_next_state():
     _run(_config(), _row(T1, H=H), model)
     _run(_config(), _row(T2, 0.8, H=H), model)
     assert len(model.parameters) == 1
+    assert [kind for kind, _ in model.updates] == ['state', 'constraints']
     (_, state), (_, constraints) = model.updates
     assert state['temperature'] == T2 and state['mantle_melt_fraction'] == 0.8
+    assert constraints['activity_constraints'] is not None
     target = np.log10(constraints['activity_constraints']['O2_g'].activity)
     assert float(target) == pytest.approx(_IW(T2, 2.0), abs=1e-12)
     assert constraints['mass_constraints'] == {'H': H}

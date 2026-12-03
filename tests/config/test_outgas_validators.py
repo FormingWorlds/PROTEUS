@@ -429,6 +429,8 @@ def test_atmodeller_solver_mode_is_ignored_with_a_warning():
     ):
         a = Atmodeller(solver_mode='robust')
     assert a.solver_mode is None
-    with warnings.catch_warnings():
-        warnings.simplefilter('error')
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter('always')
         Atmodeller()
+        Atmodeller(solver_mode='none')
+    assert seen == []
