@@ -32,14 +32,13 @@ pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
 RUN_NIGHTLY_SMOKE = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 
-# AGNI ends a solve once the flux residual is within solution_atol + solution_rtol |F|, so
-# solving a converged state again moves T only within that band: 0.15 K was measured for
-# this case, on the same struct with and without reloading the snapshot. 1 K keeps margin.
-ATOL_FIXED_POINT_K = 1.0
+# The snapshot is solved to a tight tolerance and the update re-solves it at the defaults; the
+# largest shift seen over all levels is about 0.002 K (level 25), a margin of about 50.
+ATOL_FIXED_POINT_K = 0.1
 
-# Swapping the H2O and CO2 abundances moves this banded climate by about 27 K, far outside
+# Swapping the H2O and CO2 abundances moves this banded climate by about 35 K, far outside
 # the fixed-point tolerance, so a composition that never reached AGNI would fail the test.
-MIN_COMPOSITION_RESPONSE_K = 10.0 * ATOL_FIXED_POINT_K
+MIN_COMPOSITION_RESPONSE_K = 10.0
 
 
 def _stellar_spectrum(n_points: int = 2000, t_star: float = 5772.0):
@@ -76,7 +75,7 @@ def _hf_row():
 
 
 def _make_snapshot(tmpdir: str):
-    """Solve and write one banded AGNI atmosphere snapshot, as the evolution writes one.
+    """Solve and write one banded AGNI snapshot in the evolution's format, at a tight tolerance.
 
     Returns the directories, the configuration, the helpfile row and the snapshot profiles:
     layer pressures [Pa] and temperatures [K], gas names and mixing ratios [layer, gas].
@@ -111,8 +110,12 @@ def _make_snapshot(tmpdir: str):
 
     activate_julia(dirs, 0)
     star_file = os.path.join(dirs['output'], 'data', '%d.sflux' % hf_row['Time'])
-    atmos = init_agni_atmos(dirs, cfg, hf_row, star_file)
-    atmos, output = run_agni(atmos, 0, dirs, cfg, hf_row, write_data=True)
+    # Only the snapshot is solved tightly, so that it is a fixed point of the update
+    tight = copy.deepcopy(cfg)
+    tight.atmos_clim.agni.solution_rtol = 1e-4
+    tight.atmos_clim.agni.solution_atol = 0.01
+    atmos = init_agni_atmos(dirs, tight, hf_row, star_file)
+    atmos, output = run_agni(atmos, 0, dirs, tight, hf_row, write_data=True)
     assert output['agni_converged'], 'the snapshot climate must converge'
     hf_row['F_atm'] = output['F_atm']
     gases = [str(g) for g in atmos.gas_names]
@@ -142,12 +145,13 @@ def test_climate_update_with_the_snapshot_composition_returns_the_snapshot(snaps
     """Given the snapshot's own composition, the climate update returns the snapshot climate.
 
     Physical scenario: a 10 bar H2O-CO2-H2 atmosphere over a 1500 K surface, solved by AGNI
-    with banded radiation as the evolution solves it. Chemistry that leaves the composition
-    as it was must leave the climate as it was: the snapshot is a fixed point of the update.
+    with banded radiation to a tight tolerance; the update re-solves it at the default solver
+    tolerances. Chemistry that leaves the composition as it was must leave the climate as it
+    was: the snapshot is a fixed point of the update.
 
-    Invariant: the snapshot is a fixed point of the climate update, within the convergence
-    band of AGNI. The update must also respond to the composition, so the same update with
-    the H2O and CO2 abundances swapped must move the temperature by far more than that.
+    Invariant: the snapshot is a fixed point of the climate update, within ATOL_FIXED_POINT_K.
+    The update must also respond to the composition, so the same update with the H2O and CO2
+    abundances swapped must move the temperature by far more than that.
     """
     dirs, cfg, hf_row, snap = snapshot
     climate = SnapshotClimate(dirs, cfg, hf_row)
@@ -164,9 +168,8 @@ def test_climate_update_with_the_snapshot_composition_returns_the_snapshot(snaps
     finally:
         climate.close()
 
-    # Fixed point: the snapshot climate comes back within AGNI's convergence band
     np.testing.assert_allclose(t_same, snap['tmp'], rtol=0, atol=ATOL_FIXED_POINT_K)
-    # Discrimination: the update responds to the composition far beyond that band
+    # Discrimination: the update responds to the composition far beyond that tolerance
     assert np.max(np.abs(t_swapped - snap['tmp'])) > MIN_COMPOSITION_RESPONSE_K
     # VULCAN receives AGNI's temperature, floored, on AGNI's layers in dyn cm-2 (x10 from Pa)
     np.testing.assert_allclose(update.p, snap['p'] * 10.0, rtol=1e-12)
@@ -255,10 +258,9 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
     rel_change = np.max(np.abs(t_on_vulcan - chem['tmp']) / chem['tmp'])
     assert rel_change == pytest.approx(rel_dt[-1], rel=1e-6)
 
-    # Radiative-convective equilibrium: the net upward flux is the same at every height. The
-    # converged AGNI states of this case hold it to 3e-3 (snapshot) and 5e-4 (coupled) of
-    # its value; 1e-2 bounds both, while a climate left unsolved for a new composition
-    # carries the change in absorbed flux as a divergence
+    # Radiative-convective equilibrium: the same net upward flux at every height, within 1e-2
+    # of its value; a climate left unsolved for a new composition carries the change in
+    # absorbed flux as a divergence
     f_net = coupled['fl_tot']
     assert (f_net.max() - f_net.min()) <= 1e-2 * abs(f_net.mean())
     assert f_net.mean() > 0  # the interior loses heat through this atmosphere
