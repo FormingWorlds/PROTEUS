@@ -117,9 +117,8 @@ def test_o2_target_is_calliope_iw_from_500_to_12000_k(validation_plot):
     calliope_iw = np.array([iw(T, 0.0) for T in T_fine])
     both = (T_fine >= 1000.0) & (T_fine <= 8148.0)
     np.testing.assert_allclose(own_iw[both], calliope_iw[both], rtol=0, atol=1e-12)
-    gap = {T: float(own.log10_fugacity(T, 1.0)) - iw(T, 0.0) for T in (300.0, 500.0, 700.0)}
-    gap |= {T: float(own.log10_fugacity(T, 1.0)) - iw(T, 0.0) for T in (8149.0, 12000.0)}
     ref = {300.0: -1.50, 500.0: -0.505, 700.0: -0.180, 8149.0: -42.44, 12000.0: -66.32}
+    gap = {T: float(own.log10_fugacity(T, 1.0)) - iw(T, 0.0) for T in ref}
     assert gap == pytest.approx(ref, abs=0.005), gap  # the differences the docs give
 
     def figure():

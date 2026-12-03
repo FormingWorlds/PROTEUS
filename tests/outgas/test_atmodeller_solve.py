@@ -93,12 +93,13 @@ def test_a_solve_that_did_not_converge_raises_and_keeps_the_surface_pressure():
     T = 2500.0
     out = _h_output(T, _IW(T, 2.0), success=False)
     row = _row(T, H=element_totals(out)['H'])
-    row['P_surf'] = -1.0
+    row['P_surf'] = row['H2O_bar'] = row['H_kg_atm'] = -1.0
     with pytest.raises(
         RuntimeError, match=r'did not converge at T_magma = 2500 K, Phi = 1.000'
     ):
         _run(_config(), row, FakeModel(out))
     assert row['P_surf'] == -1.0
+    assert row['H2O_bar'] == row['H_kg_atm'] == 0.0
 
 
 def test_no_melt_builds_the_network_without_dissolved_species():
@@ -168,7 +169,8 @@ def test_a_changed_eos_or_solubility_law_builds_a_new_model(field, value):
     _run(config, _row(T, H=H), model)
     setattr(config.outgas.atmodeller, field, value)
     _run(config, _row(T, H=H), model)
-    assert len(model.parameters) == 2 and model.updates == []
+    assert len(model.parameters) == 2
+    assert model.updates == []
 
 
 @pytest.mark.parametrize(
