@@ -8,6 +8,7 @@ See ``docs/Validation/outgas/atmodeller.md``.
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import patch
 
 import attrs
@@ -133,3 +134,149 @@ def test_o2_target_is_calliope_iw_from_500_to_12000_k(validation_plot):
         return fig
 
     validation_plot(figure, 'outgas_atmodeller_iw_target')
+
+
+_V102 = Path(__file__).parent / 'fixtures' / 'atmodeller_1.0.2_states.csv'
+_GASES = ('H2O', 'H2', 'O2', 'CO', 'CO2', 'CH4', 'N2', 'H3N', 'S2', 'O2S', 'H2S')
+_SOL_HO = {'H2O': 'H2O_peridotite_sossi23', 'H2': 'H2_basalt_hirschmann12'}
+_SOL_C = {
+    'CO2': 'CO2_basalt_dixon95',
+    'CO': 'CO_basalt_yoshioka19',
+    'CH4': 'CH4_basalt_ardia13',
+}
+_SOL_NS = {'N2': 'N2_basalt_dasgupta22', 'S2': 'S2_basalt_boulliung23'}
+_NETS = {
+    'HO': (_GASES[:3], _SOL_HO),
+    'HCO': (_GASES[:6], _SOL_HO | _SOL_C),
+    'HCNSO': (_GASES, _SOL_HO | _SOL_C | _SOL_NS),
+}
+
+
+def _solve_211(net, phi):
+    """Partial pressures [bar] and dissolved masses [kg] of one state of the 1.0.2 fixture."""
+    from atmodeller import (
+        ChemicalSpecies,
+        EquilibriumModel,
+        IronWustiteBuffer,
+        Parameters,
+        Planet,
+        ReservoirSpecies,
+        SolverParameters,
+        get_solubility_models,
+    )
+
+    sol = get_solubility_models()
+    gases, laws = _NETS[net]
+    planet = Planet.from_species(
+        tuple(ChemicalSpecies.create_gas(g) for g in gases),
+        planet_mass=5.972e24,
+        core_mass_fraction=0.325,
+        mantle_melt_fraction=phi,
+        surface_radius=6.371e6,
+        temperature=3000.0,
+        silicate_melt_species=tuple(
+            ReservoirSpecies.create_dissolved(g, solubility=sol[k]) for g, k in laws.items()
+        ),
+    )
+    budget = {'H': 1.55e20, 'C': 1.0e20, 'N': 3.0e18, 'S': 5.0e19}
+    params = Parameters(
+        planet,
+        activity_constraints={'O2_g': IronWustiteBuffer(2.0)},
+        mass_constraints={el: kg for el, kg in budget.items() if el in net},
+        solver_parameters=SolverParameters(
+            atol=1e-10, rtol=1e-10, max_steps=1024, max_starts=50
+        ),
+    )
+    out = EquilibriumModel(params).solve_with_default()
+    assert bool(np.all(out.checked_solution.success)), (net, phi)
+    d = out.to_dict(to_numpy=True)
+    got = {
+        f'p_{k}': float(np.ravel(v)[0])
+        for k, v in d['gas']['species']['partial_pressure'].items()
+    }
+    melt = d['silicate_melt']['species']['mass']
+    return got | {f'm_{k}': float(np.ravel(v)[0]) for k, v in melt.items()}
+
+
+@pytest.mark.slow
+def test_change_from_atmodeller_1_0_2_is_the_documented_one(validation_plot):
+    """At 3000 K and IW+2, on HO, HCO and HCNSO networks with melt fractions 0.2 and 1.0,
+    every partial pressure and dissolved mass of a species without S moves by less than 1 %
+    from atmodeller 1.0.2, and the S2 partial pressure falls by 1-10 % while the dissolved S2
+    rises (the sulfate solubility fix of 2.1.0). Values below 1e-12 bar or 1 kg are not compared.
+    """
+    rows = np.genfromtxt(
+        _V102,
+        delimiter=',',
+        dtype=None,
+        encoding='utf-8',
+        names=True,
+        skip_header=4,
+        deletechars='',
+    )
+    change = {}
+    for row in rows:
+        net, phi = str(row['network']), float(row['phi'])
+        got = _solve_211(net, phi)
+        for col in rows.dtype.names[2:]:
+            old = float(row[col])
+            if np.isnan(old):
+                continue
+            new = got[col]
+            if max(abs(old), abs(new)) < (1e-12 if col.startswith('p_') else 1.0):
+                continue
+            change[(net, phi, col)] = (new - old) / old
+    no_s = {k: v for k, v in change.items() if 'S' not in k[2]}
+    assert max(abs(v) for v in no_s.values()) < 0.01, max(
+        no_s.items(), key=lambda kv: abs(kv[1])
+    )
+    for phi in (0.2, 1.0):
+        assert -0.10 < change[('HCNSO', phi, 'p_S2_g')] < -0.01
+        assert change[('HCNSO', phi, 'm_S2_d')] > 0.0
+
+    def figure():
+        import matplotlib.pyplot as plt
+        from matplotlib.lines import Line2D
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.4))
+        x = {g: i for i, g in enumerate(_GASES)}
+        for i, net in enumerate(_NETS):
+            for j, phi in enumerate((0.2, 1.0)):
+                pts = [
+                    (x[k[2][2:-2]] + 0.12 * (2 * j - 1), 100 * v)
+                    for k, v in change.items()
+                    if k[0] == net and k[1] == phi and k[2].startswith('p_')
+                ]
+                ax.plot(
+                    *zip(*pts),
+                    'os^'[i],
+                    mfc='none' if j else None,
+                    ms=5,
+                    color=f'C{i}',
+                    ls='none',
+                )
+        ax.axhspan(-1.0, 1.0, alpha=0.2, lw=0)
+        ax.fill_between(
+            [x['S2'] - 0.35, x['S2'] + 0.35], -10.0, -1.0, alpha=0.2, lw=0, color='C3'
+        )
+        names = [g.replace('H3N', 'NH3').replace('O2S', 'SO2') for g in _GASES]
+        ax.set_xticks(range(len(_GASES)), names)
+        ax.set_ylabel('Change [%]')
+        ax.set_ylim(-11.0, 2.0)
+        ax.set_yticks([-10, -5, 0])
+        handles = [
+            Line2D([], [], marker='os^'[i], ls='none', color=f'C{i}', label=net)
+            for i, net in enumerate(_NETS)
+        ]
+        handles.append(
+            Line2D([], [], marker='o', mfc='none', ls='none', color='0.5', label='melt 1.0')
+        )
+        legend = fig.legend(
+            handles=handles, loc='lower center', ncols=4, bbox_to_anchor=(0.5, 0.0)
+        )
+        fig.tight_layout(rect=(0, 0.1, 1, 1))
+        fig.canvas.draw()
+        assert legend.get_window_extent().y1 < ax.get_window_extent().y0  # no text on a marker
+        return fig
+
+    validation_plot(figure, 'outgas_atmodeller_change_from_1_0_2')

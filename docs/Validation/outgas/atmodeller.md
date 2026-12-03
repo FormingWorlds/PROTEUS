@@ -8,6 +8,7 @@ This page checks how the atmodeller wrapper, `proteus.outgas.atmodeller`, splits
 |---|---|---|---|
 | `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox` | Mass conservation of each element (conservation law) | n/a (conservation law) | 15 real atmodeller 2.1.1 solves with the default settings, at 1500 to 3500 K and IW-2, IW and IW+2: each solve converges, and for H, C, N and S the gas, melt and condensed masses sum to the budget of the input row within relative 1e-6. |
 | `tests/outgas/test_atmodeller_validation.py::test_o2_target_is_calliope_iw_from_500_to_12000_k` | Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')` | n/a (identity with the CALLIOPE buffer) | 27 real solves at 500 to 12000 K and IW-2, IW and IW+2: the O2 activity that the wrapper passes is CALLIOPE's IW at 1 bar plus the offset to 1e-12 dex, and each solve converges. atmodeller's own Hirschmann buffer equals CALLIOPE's at 1000 to 8148 K to 1e-12 dex. |
+| `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` | atmodeller 1.0.2 results of the same states (stored); the atmodeller changelog for the cause of each change | n/a (documented change) | 6 standalone atmodeller 2.1.1 solves at 3000 K and IW+2: each partial pressure and dissolved mass of a species without S changes by less than 1 % from 1.0.2; the S2 partial pressure falls by 1 to 10 % and the dissolved S2 rises. |
 | `tests/outgas/test_atmodeller.py::test_water_split_matches_closed_form_mass_fractions` | IUPAC atomic masses (https://iupac.qmul.ac.uk/AtWt/); the per-element mass fraction of a molecule is an analytic identity | n/a (closed form) | Pins the species-to-element mass split for water: the oxygen mass fraction of H2O is `m_O / (2 m_H + m_O) = 0.88809` and the hydrogen fraction is the complement `0.11191`. A discrimination guard rules out a naive equal (0.5/0.5) split. Also pins mass conservation (the split sums back to the species mass) and that the helper writes the reservoir split (`{e}_kg_atm`) but not the escape-owned `{e}_kg_total`. |
 
 ## Element budgets close on real solves
@@ -57,6 +58,45 @@ This page checks how the atmodeller wrapper, `proteus.outgas.atmodeller`, splits
     - Reference: Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')`.
     - Tolerance: 1e-12 dex on each passed target and on the 2 buffers at 1000 to 8148 K.
     - Test id: `tests/outgas/test_atmodeller_validation.py::test_o2_target_is_calliope_iw_from_500_to_12000_k`
+    - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
+
+## Change from atmodeller 1.0.2
+
+**Why this check exists.** The wrapper moves from atmodeller 1.0.2 to 2.1.1, so a run gives a different atmosphere from the same inputs. This case states how large the change is and which change in atmodeller causes it, so a difference between an old and a new run has a known source.
+
+**What it tests.** The test solves 6 states with atmodeller 2.1.1 directly, the way the stored 1.0.2 results were made: an Earth-mass planet at 3000 K and IW+2, melt fractions 0.2 and 1.0, and 3 networks (HO; HCO; HCNSO with N2, NH3, S2, SO2 and H2S) with the default solubility laws of the wrapper. The budgets are $1.55\times10^{20}$ kg of H, $10^{20}$ kg of C, $3\times10^{18}$ kg of N and $5\times10^{19}$ kg of S. The 1.0.2 values are in `tests/outgas/fixtures/atmodeller_1.0.2_states.csv`, from atmodeller 1.0.2 at https://github.com/FormingWorlds/atmodeller/commit/77e81aac5147bad7eec727fba5b299e055db2d4d . Values below $10^{-12}$ bar or 1 kg are not compared. The test checks:
+
+- that each partial pressure and dissolved mass of a species without S changes by less than 1 %;
+- that the S2 partial pressure of the HCNSO network falls by 1 to 10 %, and that the dissolved S2 rises.
+
+**How we know the right answer.** The atmodeller changelog (https://github.com/ExPlanetology/atmodeller/blob/v2.1.1/CHANGELOG.md) gives 2 changes that act on these states:
+
+- 2.1.0, Fixed: the sulfate solubility laws of Boulliung and Wood gave a third of the dissolved sulfur. With the fix, the dissolved sulfur rises by up to 3 times above about FMQ+1, where sulfate dominates, so less S stays in the gas.
+- 2.0.0, Added: explicit phases (gas, silicate melt, silicate solid, metal and pure condensates), with mole fractions, activities and optional activity models.
+
+The S bound comes from the first change. The 1 % bound for the other species is the measured size of the remaining change; it fits the second change, but atmodeller 2 has no option to switch the new melt description off, so this attribution is by elimination. The gas chemistry and the IW buffer are not part of the change: without solubility laws the HO network gives the same result in 1.0.2 and 2.1.0 to a relative $3.1\times10^{-14}$, over the same 18 temperature, melt and oxygen settings.
+
+Over 54 states (the 3 networks at 1000, 1800 and 3000 K, melt fractions 0.2 and 1.0, and O by budget, IW-2 or IW+2), all converge in both versions, and the largest relative changes are:
+
+| Network | Partial pressure | Dissolved mass |
+|---|---|---|
+| HO | 0.30 % (H2, 3000 K, IW+2) | 0.048 % (H2, 1800 K) |
+| HCO | 0.60 % (CH4, 3000 K, IW+2) | 0.44 % (CH4, 1800 K) |
+| HCNSO | 8.1 % (S2, 3000 K, IW+2) | 7.4 % (S2, 3000 K, IW+2) |
+
+atmodeller 2.1.0 and 2.1.1 give the same result for all 54 states to a relative $6.4\times10^{-14}$.
+
+**Why it matters.** The partial pressures set the surface pressure and the composition that the climate module receives. The S2 change of up to 8 % moves sulfur from the atmosphere into the melt in oxidised runs.
+
+![Relative change of each partial pressure from atmodeller 1.0.2 to 2.1.1 at 3000 K and IW+2](../../assets/validation/outgas_atmodeller_change_from_1_0_2.svg#only-light){ width="80%" }
+![Relative change of each partial pressure from atmodeller 1.0.2 to 2.1.1 at 3000 K and IW+2](../../assets/validation/outgas_atmodeller_change_from_1_0_2_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** Each marker is the relative change of one partial pressure in one of the 6 states. The marker shape gives the network; a filled marker is the melt fraction 0.2 and a hollow marker the melt fraction 1.0. The grey band is the bound of $\pm$1 % for species without S, and the green band at S2 is the S2 bound of -10 to -1 %. A pass means that each marker of a species without S is in the grey band and each S2 marker is in the green band.
+
+??? info "Test details"
+    - Reference: atmodeller 1.0.2 results of the same states, stored in `tests/outgas/fixtures/atmodeller_1.0.2_states.csv`; the atmodeller changelog, https://github.com/ExPlanetology/atmodeller/blob/v2.1.1/CHANGELOG.md .
+    - Tolerance: relative change below 1 % for species without S; S2 partial pressure change from -10 % to -1 %, dissolved S2 change above 0.
+    - Test id: `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` (marked `slow`; it runs in the nightly tier).
     - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
 
 ## Element mass fractions of water
