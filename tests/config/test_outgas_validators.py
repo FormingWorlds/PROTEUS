@@ -352,6 +352,20 @@ def test_atmodeller_refuses_a_key_its_species_does_not_have(field, key):
 
 
 @pytest.mark.unit
+def test_atmodeller_key_check_is_skipped_without_atmodeller(monkeypatch):
+    """Without an importable atmodeller the key check is skipped; the run stops at its import."""
+    import sys
+
+    from proteus.config._outgas import Atmodeller, Outgas
+
+    monkeypatch.setitem(sys.modules, 'atmodeller', None)  # import raises ImportError
+    with pytest.raises(ImportError):
+        import atmodeller  # noqa: F401
+    out = Outgas(module='atmodeller', atmodeller=Atmodeller(eos_N2='N2_nonsense'))
+    assert out.atmodeller.eos_N2 == 'N2_nonsense'
+
+
+@pytest.mark.unit
 @pytest.mark.timeout(120)
 def test_atmodeller_accepts_every_key_of_each_species():
     """Each species takes every EOS and solubility key atmodeller lists for its Hill name."""
