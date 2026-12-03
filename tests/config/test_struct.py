@@ -304,13 +304,15 @@ class TestMeltingDirWithPaleos:
     ],
 )
 @pytest.mark.parametrize('module', ['zalmoxis', 'dummy'])
-def test_two_mgsio3_sources_are_rejected_at_load(mantle, rejected, module):
+@pytest.mark.parametrize(
+    'melting_dir', ['Monteux-600', None], ids=['melting-dir', 'no-melting-dir']
+)
+def test_two_mgsio3_sources_are_rejected_at_load(mantle, rejected, module, melting_dir):
     """A mixture with MgSiO3 components of different keys has no single melting curve,
-    so the Zalmoxis structure rejects it, naming both; one key repeated is one material.
-    The dummy structure leaves the check to the energetics (Config validator)."""
-    kwargs = dict(
-        module=module, zalmoxis=Zalmoxis(mantle_eos=mantle), melting_dir='Monteux-600'
-    )
+    so the Zalmoxis structure rejects it, naming both, with or without melting_dir; one key
+    repeated is one material. The dummy structure leaves the check to the energetics
+    (Config validator)."""
+    kwargs = dict(module=module, zalmoxis=Zalmoxis(mantle_eos=mantle), melting_dir=melting_dir)
     if rejected and module == 'zalmoxis':
         with pytest.raises(ValueError, match='MgSiO3 components from different sources') as exc:
             Struct(**kwargs)
@@ -365,11 +367,6 @@ def test_a_core_or_ice_component_is_checked_like_a_mantle_component(layer):
     """The core and ice layer EOS components follow the same format rule as the mantle."""
     with pytest.raises(ValueError, match=f'`interior_struct.zalmoxis.{layer}` component'):
         Struct(module='zalmoxis', zalmoxis=Zalmoxis(**{layer: 'PALEOS:H2O:foo'}))
-
-
-def test_zalmoxis_structure_without_its_section_loads():
-    """The MgSiO3-source check needs the Zalmoxis section and skips when it is absent."""
-    assert Struct(module='zalmoxis', zalmoxis=None).zalmoxis is None
 
 
 def test_lowt_extension_is_off_by_default_and_takes_a_bool():

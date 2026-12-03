@@ -355,7 +355,7 @@ def _build_run_config(*, hill_clamp=False):
         ),
         planet=SimpleNamespace(prevent_warming=False),
         escape=SimpleNamespace(
-            xuv_defined_by_radius=False, hill_clamp=hill_clamp, hill_clamp_frac=1.0
+            xuv_defined_by_radius=False, effective_hill_clamp=hill_clamp, hill_clamp_frac=1.0
         ),
     )
 
@@ -453,6 +453,45 @@ def test_run_janus_gobs_inverse_square_of_robs(monkeypatch, tmp_path):
     assert output['T_xuv'] == pytest.approx(500.0, rel=1e-12)
     assert output['g_xuv'] == pytest.approx(g_obs_expected, rel=1e-10)
     assert output['g_xuv'] != pytest.approx(g_surf, rel=1e-3)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_run_janus_integrates_heights_without_a_snapshot(monkeypatch, tmp_path):
+    """Without a snapshot, R_obs comes from heights integrated with gravity.
+
+    The JANUS solver leaves heights from dz = -dp/rho, which omit gravity and run about g times too high. Writing a snapshot integrates them, so a step that writes none must integrate them too. Here the solver's heights are ten times the integrated ones, and R_obs must follow the integrated ones.
+    """
+    pytest.importorskip('janus.utils.height')
+    R_int = 6.371e6
+    z_true = 8.0e4  # m
+    solved_atm = _build_run_atm(g_surf=9.81, z_obs_height=10.0 * z_true, stale_grav=9.81)
+    solved_atm.planet_mass = 5.97e24
+    solved_atm.planet_radius = R_int
+    solved_atm.write_ncdf = lambda path: pytest.fail('no snapshot on this step')
+    calls = []
+
+    def fake_integrate(atm, mass, radius):
+        calls.append((mass, radius))
+        z = np.array([0.0, 0.5 * z_true, z_true])
+        return z, np.zeros(4), False
+
+    monkeypatch.setattr('janus.modules.MCPA', lambda *a, **kw: solved_atm)
+    monkeypatch.setattr('janus.utils.height.integrate_heights', fake_integrate)
+    monkeypatch.setattr(janus_mod, 'UpdateStateAtm', lambda *a, **kw: None)
+    monkeypatch.setattr(
+        janus_mod, 'get_oarr_from_parr', lambda p_arr, o_arr, val: (0, o_arr[-1])
+    )
+    hf_row = {'Time': 100.0, 'R_int': R_int, 'gravity': 9.81, 'p_xuv': 1e-3, 'T_surf': 1400.0}
+    dirs = {'output': str(tmp_path), 'temp': str(tmp_path)}
+
+    solved, output = RunJANUS(
+        SimpleNamespace(), dirs, _build_run_config(), hf_row, None, write_data=False
+    )
+
+    assert calls == [(5.97e24, R_int)]
+    assert output['R_obs'] == pytest.approx(R_int + z_true, rel=1e-12)
+    np.testing.assert_allclose(solved.z, [0.0, 0.5 * z_true, z_true], rtol=1e-15)
 
 
 @pytest.mark.unit

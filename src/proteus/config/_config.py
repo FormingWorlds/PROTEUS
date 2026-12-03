@@ -24,10 +24,21 @@ log = logging.getLogger('fwl.' + __name__)
 
 
 def spada_zephyrus(instance, attribute, value):
-    """ZEPHYRUS escape requires the MORS star module with the Spada evolution tracks."""
+    """ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks.
+
+    Energy-limited escape needs the XUV flux those tracks provide, so the "el"
+    scheme requires them. The dispatcher stays meaningful without XUV (boil-off
+    and Jeans escape do not need it), so it only warns.
+    """
     if (instance.escape.module == 'zephyrus') and not (
         (instance.star.module == 'mors') and (instance.star.mors.tracks == 'spada')
     ):
+        if instance.escape.uses_dispatcher:
+            log.warning(
+                'ZEPHYRUS without MORS and the Spada tracks: the XUV-driven escape '
+                'branches see the XUV flux of the configured star model.'
+            )
+            return
         raise ValueError('ZEPHYRUS must be used with MORS and the Spada evolution tracks')
 
 
@@ -184,10 +195,23 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.0'
+CURRENT_CONFIG_VERSION = '3.1'
 
 
 def valid_config_version(instance, attribute, value):
+    """Refuse a config file written for another format version.
+
+    A 3.0 file is refused with the migration command, because 3.1 changed two defaults that a 3.0 file relies on without stating them: the escape scheme (energy-limited to the ZEPHYRUS dispatcher, which brings its own reservoir, Hill clip, and tidal defaults) and ``atmos_clim.p_top`` (1e-6 to 1e-10 bar).
+    """
+    if value == '3.0':
+        raise ValueError(
+            'Config file version "3.0" predates the escape dispatcher defaults of '
+            f'version "{CURRENT_CONFIG_VERSION}". Translate it with '
+            '`python tools/migrate_config_v3_0_to_v3_1.py <file>`, which sets '
+            'escape.zephyrus.scheme = "el" and '
+            'atmos_clim.p_top = 1e-6 where the file leaves them unset. '
+            'See docs/How-to/config.md, "Format versions".'
+        )
     if value != CURRENT_CONFIG_VERSION:
         raise ValueError(
             f'Config file version "{value}" is not compatible with this version of PROTEUS '
@@ -291,8 +315,7 @@ def check_accretion_interior_compatibility(instance, attribute, value):
             + ". Use interior_energetics.module = 'aragog' (or 'dummy' for a test)."
         )
 
-    struct_module = getattr(getattr(instance, 'interior_struct', None), 'module', None)
-    if struct_module == 'spider':
+    if instance.interior_struct.module == 'spider':
         raise ValueError(
             f"accretion.module = '{instance.accretion.module}' cannot run with "
             "interior_struct.module = 'spider': SPIDER structure solve does not "
@@ -480,13 +503,14 @@ def lid_seal_requirements(instance, attribute, value):
             'outgas.lid_seal.enabled = true requires outgas.module = "calliope", not '
             f'"{instance.outgas.module}": the leak rebuilds the pressures as CALLIOPE does.'
         )
-    if instance.escape.reservoir not in ('outgas', 'bulk'):
+    if instance.escape.effective_reservoir not in ('outgas', 'bulk'):
         raise ValueError(
-            'outgas.lid_seal.enabled = true requires escape.reservoir = "outgas" or "bulk", '
-            f'not "{instance.escape.reservoir}": a held step applies unfractionated escape.'
+            'outgas.lid_seal.enabled = true requires unfractionated escape, '
+            f'not escape.reservoir = "{instance.escape.effective_reservoir}": a held step scales the '
+            'atmosphere uniformly. With ZEPHYRUS, set escape.zephyrus.scheme = "el".'
         )
     zalmoxis = instance.interior_struct.module == 'zalmoxis'
-    if zalmoxis and not getattr(instance.interior_struct.zalmoxis, 'dry_mantle', True):
+    if zalmoxis and not instance.interior_struct.zalmoxis.dry_mantle:
         raise ValueError(
             'outgas.lid_seal.enabled = true cannot be combined with '
             'interior_struct.zalmoxis.dry_mantle = false: the structure reads the melt '
@@ -497,7 +521,7 @@ def lid_seal_requirements(instance, attribute, value):
 def prevent_desaturation_warns_without_condensates(instance, attribute, value):
     """prevent_desaturation holds nothing unless atmodeller forms condensates."""
     outgas = instance.outgas
-    if getattr(outgas, 'prevent_desaturation', False) is not True:
+    if outgas.prevent_desaturation is not True:
         return
     if outgas.module != 'atmodeller':
         log.warning(
@@ -532,9 +556,8 @@ def saturation_skin_warns_without_condensates(instance, attribute, value):
 
 def lowt_extension_requires_aragog(instance, attribute, value):
     """The low-temperature solid extension is run only with the Aragog interior."""
-    zalmoxis = getattr(instance.interior_struct, 'zalmoxis', None)
     interior = instance.interior_energetics.module
-    if getattr(zalmoxis, 'lowt_extension', False) is True and interior != 'aragog':
+    if instance.interior_struct.zalmoxis.lowt_extension is True and interior != 'aragog':
         why = (
             'the extension gives the solid P-S table more entropy nodes than the melt table'
             if interior == 'spider'
@@ -552,8 +575,8 @@ def lowt_extension_requires_ps_tables(instance, attribute, value):
     from proteus.utils.helper import energetics_eos_key, lowt_extension_unsupported
 
     struct = instance.interior_struct
-    zalmoxis = getattr(struct, 'zalmoxis', None)
-    if getattr(zalmoxis, 'lowt_extension', False) is not True:
+    zalmoxis = struct.zalmoxis
+    if zalmoxis.lowt_extension is not True:
         return
     if struct.module not in ('zalmoxis', 'dummy'):
         raise ValueError(
@@ -598,21 +621,21 @@ def lid_requires_the_skin_atmosphere(instance, attribute, value):
             'interior_energetics.aragog.lid_mush_base = true needs atmos_clim.surf_state = '
             f"'skin', got {atm.surf_state!r}: only the skin carries the lid to the atmosphere."
         )
-    fixed_flux = getattr(getattr(atm, 'dummy', None), 'fixed_flux', -1.0)
+    fixed_flux = atm.dummy.fixed_flux
     if atm.module == 'dummy' and fixed_flux > 0:
         raise ValueError(
             'interior_energetics.aragog.lid_mush_base = true cannot be used with '
             f'atmos_clim.dummy.fixed_flux = {fixed_flux!r}: the fixed-flux dummy returns its '
             'flux without the skin, so the lid does not reach the atmosphere.'
         )
-    if getattr(getattr(instance, 'planet', None), 'prevent_warming', False):
+    if instance.planet.prevent_warming:
         raise ValueError(
             'interior_energetics.aragog.lid_mush_base = true cannot be used with '
             'planet.prevent_warming = true: prevent_warming raises F_atm to at least 1e-8 W m-2 '
             'and keeps T_magma from rising, so the two parts of the lid surface would lose a flux '
             'that the atmosphere did not solve.'
         )
-    if getattr(atm, 'surface_d', None) == 'saturation':
+    if atm.surface_d == 'saturation':
         raise ValueError(
             'interior_energetics.aragog.lid_mush_base = true cannot be used with '
             "atmos_clim.surface_d = 'saturation': that skin has no thickness while no condensate "
@@ -734,7 +757,7 @@ def dummy_struct_mantle_eos(instance, attribute, value):
     from proteus.utils.helper import energetics_eos_key
 
     struct = instance.interior_struct
-    if struct.module != 'dummy' or struct.zalmoxis is None:
+    if struct.module != 'dummy':
         return
     if value.module not in ('spider', 'aragog'):
         return
@@ -838,24 +861,22 @@ def planet_fO2_source_compat(instance, attribute, value):
             '"user_constant".'
         )
 
-    if fO2_source == 'from_O_budget':
-        outgas_module = getattr(instance.outgas, 'module', None)
-        if outgas_module == 'dummy':
-            raise ValueError(
-                'planet.fO2_source = "from_O_budget" requires an '
-                'outgassing backend with an authoritative-O '
-                'implementation. outgas.module = "dummy" has no '
-                'chemistry to invert against. Switch outgas.module to '
-                '"calliope" or '
-                '"atmodeller", or set fO2_source back to '
-                '"user_constant".'
-            )
+    if fO2_source == 'from_O_budget' and instance.outgas.module == 'dummy':
+        raise ValueError(
+            'planet.fO2_source = "from_O_budget" requires an '
+            'outgassing backend with an authoritative-O '
+            'implementation. outgas.module = "dummy" has no '
+            'chemistry to invert against. Switch outgas.module to '
+            '"calliope" or '
+            '"atmodeller", or set fO2_source back to '
+            '"user_constant".'
+        )
 
     if fO2_source == 'from_O_budget':
         import warnings
 
-        fO2_shift_IW = getattr(instance.outgas, 'fO2_shift_IW', None)
-        if fO2_shift_IW is not None and fO2_shift_IW != 0.0:
+        fO2_shift_IW = instance.outgas.fO2_shift_IW
+        if fO2_shift_IW != 0.0:
             warnings.warn(
                 'outgas.fO2_shift_IW = %.3f is set but '
                 'planet.fO2_source = "from_O_budget" derives the buffer '
@@ -1026,7 +1047,7 @@ class Config:
     observe: Observe = field(factory=Observe, validator=(observe_resolved_atmosphere,))
 
     config_version: str = field(
-        default='3.0',
+        default=CURRENT_CONFIG_VERSION,
         validator=(
             valid_config_version,
             check_module_dependencies,

@@ -719,6 +719,127 @@ jobs:
           overwrite: true
           retention-days: 30
 
+  # Conda route: the tab "conda-forge (no root rights)" of installation.md on a bare
+  # ubuntu:24.04 container, then minimal.toml to 1000 yr in a new shell; the plan job
+  # reads the page on the runner, since the container has no Python.
+  conda-route-plan:
+    name: Conda route plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      data-hash: ${{ steps.data.outputs.hash }}
+    env:
+      PAGE: docs/How-to/installation.md
+      TAB: conda-forge (no root rights)
+      SUBSTITUTIONS: .github/docs-install-conda-substitutions.toml
+    steps:
+      - uses: actions/checkout@v6
+      - name: Hash the data manifests for the cache key of the install job
+        id: data
+        run: |
+          hash='${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}'
+          test -n "$hash"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+      - name: Write the commands of the page
+        run: |
+          mkdir -p plan
+          python3 tools/docs_install_steps.py "$PAGE" --tab "$TAB" --substitutions "$SUBSTITUTIONS" \
+            --format script --timing /tmp/conda-route/install_timing.tsv > plan/install_steps.sh
+          bash -n plan/install_steps.sh
+          python3 tools/docs_install_steps.py "$PAGE" --tab "$TAB" --substitutions "$SUBSTITUTIONS" \
+            --format table >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: conda-route-plan
+          path: plan
+
+  conda-route-install:
+    name: Conda route install (bare ubuntu:24.04)
+    needs: conda-route-plan
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Not part of the page: a runner has no terminal to confirm the conda create of the page.
+      CONDA_ALWAYS_YES: "true"
+    steps:
+      - name: Prepare the bare image
+        # Not part of the page: curl to download Miniforge and Julia, zstd for the data cache.
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends curl ca-certificates zstd > /dev/null
+          for t in git gcc g++ gfortran make cmake nf-config python3 ssh; do
+            if command -v "$t"; then echo "::error::$t is on the bare image"; exit 1; fi
+          done
+          echo "Machine preparation outside the page: apt-get install curl ca-certificates zstd" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/download-artifact@v6
+        with:
+          name: conda-route-plan
+          path: /tmp/conda-route
+
+      - name: Restore the data folder of the installer
+        # Not part of the page: the data cache of the docs install jobs.
+        id: data-cache
+        continue-on-error: true
+        uses: actions/cache/restore@v5
+        with:
+          path: fwl-data-cache
+          key: docs-install-data-v1-${{ needs.conda-route-plan.outputs.data-hash }}
+          restore-keys: |
+            docs-install-data-v1-
+
+      - name: Run the commands of the page
+        env:
+          RESTORED_KEY: ${{ steps.data-cache.outputs.cache-matched-key || 'none' }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/fwl-data-cache"
+          ln -sfn "$GITHUB_WORKSPACE/fwl-data-cache" "$HOME/FWL_DATA"
+          echo "Outside the page: CONDA_ALWAYS_YES=true; ~/FWL_DATA links to a cached folder (restored key: $RESTORED_KEY), saved after a complete run unless the key matched exactly." >> "$GITHUB_STEP_SUMMARY"
+          cd "$HOME"
+          bash /tmp/conda-route/install_steps.sh 2>&1 | tee /tmp/conda-route/install_full.log
+
+      - name: Run minimal.toml to the default 1000 yr minimum time with AGNI and SOCRATES in a new shell
+        # Only the conda init of the page and conda activate: no variable of the install shell.
+        # The loop limit ends the run once the default minimum time of 1000 yr is reached.
+        run: |
+          env -i HOME="$HOME" PATH=/usr/bin:/bin bash -i -c '
+            set -e
+            conda activate proteus
+            for t in gfortran nf-config cmake make g++; do which -a "$t"; done
+            cd "$HOME/PROTEUS"
+            proteus doctor
+            python tools/check_further_modules.py --root "$HOME/PROTEUS"
+            { cat input/minimal.toml; printf "\n[params.out]\n    path = \"conda_route_check\"\n[params.stop.iters]\n    minimum = 1\n    maximum = 2\n"; } > /tmp/conda-route/install_check.toml
+            proteus start --offline -c /tmp/conda-route/install_check.toml
+            status="$(head -n 2 output/conda_route_check/status | tr "\n" " ")"
+            echo "Run status: $status"
+            test "${status%% *}" = 12
+          ' 2>&1 | tee /tmp/conda-route/install_check.log
+
+      - name: Save the data folder of the installer
+        # Only after a complete run and without an exact key hit: a partial folder is never saved.
+        if: success() && steps.data-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: fwl-data-cache
+          key: ${{ steps.data-cache.outputs.cache-primary-key }}
+
+      - name: Keep the logs
+        if: always()
+        run: cp "$HOME"/PROTEUS/install_*.log /tmp/conda-route/ || true
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: conda-route-install
+          path: /tmp/conda-route
+          if-no-files-found: warn
+
   # ============================================================
   # Status job: enforces "any tier failure = nightly fails".
   # Reads the conclusion of each prior job from the ``needs``
@@ -730,7 +851,7 @@ jobs:
   # ============================================================
   nightly-status:
     name: Nightly status
-    needs: [unit-tier, integration-tier, slow-tier, coverage-aggregate]
+    needs: [unit-tier, integration-tier, slow-tier, coverage-aggregate, conda-route-install]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -740,12 +861,15 @@ jobs:
           INT='${{ needs.integration-tier.result }}'
           SLOW='${{ needs.slow-tier.result }}'
           AGG='${{ needs.coverage-aggregate.result }}'
+          CONDA='${{ needs.conda-route-install.result }}'
           echo "unit-tier: $UNIT"
           echo "integration-tier: $INT"
           echo "slow-tier: $SLOW"
           echo "coverage-aggregate: $AGG"
+          echo "conda-route-install: $CONDA"
           if [ "$UNIT" != "success" ] || [ "$INT" != "success" ] || \
-             [ "$SLOW" != "success" ] || [ "$AGG" != "success" ]; then
+             [ "$SLOW" != "success" ] || [ "$AGG" != "success" ] || \
+             [ "$CONDA" != "success" ]; then
             echo "::error::Nightly tier reported non-success; failing overall"
             exit 1
           fi
