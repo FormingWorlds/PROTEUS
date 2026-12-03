@@ -20,12 +20,8 @@ pytest.importorskip('gpytorch')
 
 import proteus.inference.composite as comp  # noqa: E402
 from proteus.inference.correlation import CorrelationWhitener  # noqa: E402
-from proteus.inference.objective import (  # noqa: E402
-    BAD_OBJ_VALUE,
-    Sigma,
-    eval_obj,
-    observable_row,
-)
+from proteus.inference.loss import Sigma, eval_obj, observable_row  # noqa: E402
+from proteus.inference.objective import BAD_OBJ_VALUE  # noqa: E402
 from proteus.inference.utils import ACQFS  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]

@@ -16,11 +16,10 @@ import torch
 from scipy.stats.qmc import Halton
 
 from proteus.inference.correlation import CorrelationWhitener
+from proteus.inference.loss import eval_obj, observable_row
 from proteus.inference.objective import (
     BAD_OBJ_VALUE,
     child_timeout_s,
-    eval_obj,
-    observable_row,
     prot_builder,
     unscored_status,
 )

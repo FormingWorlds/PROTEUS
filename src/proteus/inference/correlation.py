@@ -1,4 +1,4 @@
-"""Correlated observable uncertainties for the chi-squared in `objective.eval_obj`."""
+"""Correlated observable uncertainties for the chi-squared in `loss.eval_obj`."""
 
 from __future__ import annotations
 

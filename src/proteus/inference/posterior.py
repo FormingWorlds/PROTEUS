@@ -23,7 +23,8 @@ from proteus.inference.composite import (
     fit_gp,
 )
 from proteus.inference.gen_D_init import grid_directory
-from proteus.inference.objective import BAD_OBJ_VALUE, observable_values
+from proteus.inference.loss import observable_values
+from proteus.inference.objective import BAD_OBJ_VALUE
 from proteus.inference.plot_fit import collect_grid_observables
 from proteus.inference.transforms import normalize_parameters, unnormalize_parameters
 from proteus.inference.utils import case_parameters, get_kernel

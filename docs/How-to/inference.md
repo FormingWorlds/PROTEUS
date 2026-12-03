@@ -35,6 +35,7 @@ The system performs Bayesian optimization to infer planet parameters by:
     | `BO.py`            | Single BO step implementation                                         |
     | `composite.py`     | Functionality for one GP per observable                               |
     | `objective.py`     | PROTEUS interface and objective function                              |
+    | `loss.py`          | Fit quality of the observables: losses, upper limits, sigma check     |
     | `correlation.py`   | Correlated observable uncertainties                                   |
     | `noise.py`         | Simulated noise on the observables (`noise = true`)                   |
     | `posterior.py`     | Posterior samples from the GP surrogate                               |

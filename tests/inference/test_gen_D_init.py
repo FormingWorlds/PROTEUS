@@ -25,7 +25,8 @@ pytest.importorskip('gpytorch')
 
 import proteus.inference.gen_D_init as init_mod  # noqa: E402
 from proteus.inference.failures import ProteusRunFailure  # noqa: E402
-from proteus.inference.objective import BAD_OBJ_VALUE, LOG_FLOOR_DEX  # noqa: E402
+from proteus.inference.loss import LOG_FLOOR_DEX  # noqa: E402
+from proteus.inference.objective import BAD_OBJ_VALUE  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 

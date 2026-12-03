@@ -193,7 +193,7 @@ def test_is_element_ratio_needs_two_elements_and_the_atm_suffix(name, expected):
 def test_validate_correlation_allows_at_most_one_correlated_upper_limit():
     """One upper limit may have coefficients and a zero coefficient does not count; two
     correlated limits are refused, as they would need a multivariate normal CDF."""
-    from proteus.inference.objective import validate_sigma
+    from proteus.inference.loss import validate_sigma
 
     obs = {'R_obs': 7.0e6, 'T_obs': 600.0, 'C/O_atm': 0.1, 'S/O_atm': 0.05}
     given = {'R_obs': 1.0e5, 'T_obs': 20.0, 'C/O_atm': '0.1 dex', 'S/O_atm': '0.1 dex'}

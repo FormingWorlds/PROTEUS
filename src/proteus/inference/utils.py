@@ -21,7 +21,8 @@ from gpytorch.constraints.constraints import GreaterThan
 from gpytorch.kernels import MaternKernel, RBFKernel
 from gpytorch.priors.torch_priors import LogNormalPrior
 
-from proteus.inference.objective import BAD_OBJ_VALUE, EPS_CLIP, eval_obj
+from proteus.inference.loss import EPS_CLIP, eval_obj
+from proteus.inference.objective import BAD_OBJ_VALUE
 from proteus.inference.transforms import unnormalize_parameters
 from proteus.utils.constants import gas_list
 from proteus.utils.coupler import read_helpfile_table

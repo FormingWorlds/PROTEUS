@@ -42,6 +42,7 @@ from proteus.inference.correlation import (
 )
 from proteus.inference.failures import ABORT_ON_FAILURE_ENV, summarise_failures
 from proteus.inference.gen_D_init import create_init, init_sample_count
+from proteus.inference.loss import validate_sigma
 from proteus.inference.noise import apply_noise
 from proteus.inference.objective import (
     SPECTRAL_CACHE_ENV,
@@ -51,7 +52,6 @@ from proteus.inference.objective import (
     prot_builder,
     set_child_timeout,
     set_dispatch,
-    validate_sigma,
     worker_spectral_cache,
 )
 from proteus.inference.posterior import (

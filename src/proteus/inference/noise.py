@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 
 from proteus.inference.correlation import CorrelationWhitener
-from proteus.inference.objective import Sigma, compared_in_log, observable_space
+from proteus.inference.loss import Sigma, compared_in_log, observable_space
 
 
 def noisy_observables(

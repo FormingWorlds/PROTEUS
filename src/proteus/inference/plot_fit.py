@@ -15,7 +15,8 @@ import pandas as pd
 
 from proteus.inference.correlation import CorrelationWhitener
 from proteus.inference.failures import read_failure_records
-from proteus.inference.objective import EPS_CLIP, eval_obj, unscored_status
+from proteus.inference.loss import EPS_CLIP, eval_obj
+from proteus.inference.objective import unscored_status
 from proteus.inference.plot import dpi, fmt
 from proteus.inference.utils import case_parameters, get_obs
 from proteus.utils.coupler import variable_is_logarithmic

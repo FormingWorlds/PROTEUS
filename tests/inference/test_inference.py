@@ -31,13 +31,8 @@ import proteus.inference.inference as inference_mod  # noqa: E402
 from proteus.config import UnknownConfigKeyError  # noqa: E402
 from proteus.inference.failures import ABORT_ON_FAILURE_ENV  # noqa: E402
 from proteus.inference.posterior import DEFAULT_POSTERIOR_SAMPLES  # noqa: E402
-from proteus.inference.objective import (  # noqa: E402
-    _CHILD_TIMEOUT_ENV as CHILD_TIMEOUT_ENV,
-)
-from proteus.inference.objective import (  # noqa: E402
-    SPECTRAL_CACHE_DIR,
-    SPECTRAL_CACHE_ENV,
-)
+from proteus.inference.objective import _CHILD_TIMEOUT_ENV as CHILD_TIMEOUT_ENV  # noqa: E402
+from proteus.inference.objective import SPECTRAL_CACHE_DIR, SPECTRAL_CACHE_ENV  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -874,7 +869,7 @@ def test_run_inference_passes_the_loss_to_the_workers(
 def test_validate_objective_refuses_a_robust_loss_with_a_correlated_upper_limit():
     """Chi-2 takes a correlated upper limit; Student-t and Huber take only limits correlated with
     none."""
-    from proteus.inference.objective import Sigma
+    from proteus.inference.loss import Sigma
 
     sigma = Sigma({'T_obs': 20.0, 'C/O_atm': 0.02, 'R_obs': 1e5}, upper=['C/O_atm'])
     paired = {'T_obs': {'C/O_atm': 0.4}}

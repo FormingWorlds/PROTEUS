@@ -17,8 +17,8 @@ import pytest
 pytest.importorskip('torch')
 
 import proteus.inference.noise as noise_mod  # noqa: E402
+from proteus.inference.loss import validate_sigma  # noqa: E402
 from proteus.inference.noise import apply_noise, noisy_observables  # noqa: E402
-from proteus.inference.objective import validate_sigma  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 

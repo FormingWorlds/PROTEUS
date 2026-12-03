@@ -21,7 +21,8 @@ import torch  # noqa: E402
 
 import proteus.inference.composite as comp  # noqa: E402
 import proteus.inference.posterior as post  # noqa: E402
-from proteus.inference.objective import BAD_OBJ_VALUE, eval_obj, log_warp  # noqa: E402
+from proteus.inference.loss import eval_obj, log_warp  # noqa: E402
+from proteus.inference.objective import BAD_OBJ_VALUE  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -442,7 +443,7 @@ def test_validate_posterior_per_observable_rejects(flag, n, match):
 def test_observables_objective_applies_upper_limits(monkeypatch, no_hyperfit):
     """With C/O an upper limit, J from the observable GPs follows eval_obj with that limit:
     a point whose C/O lies far below the target scores like a match on C/O."""
-    from proteus.inference.objective import Sigma
+    from proteus.inference.loss import Sigma
 
     config = _observable_config()
     config['sigma'] = Sigma(config['sigma'], upper=['C/O_atm'])

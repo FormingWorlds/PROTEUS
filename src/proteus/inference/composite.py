@@ -19,12 +19,8 @@ from botorch.models.transforms import Normalize, Standardize
 from gpytorch.mlls import ExactMarginalLogLikelihood
 
 from proteus.inference.correlation import CorrelationWhitener
-from proteus.inference.objective import (
-    BAD_OBJ_VALUE,
-    objective_from_observables,
-    observable_space,
-    upper_mask,
-)
+from proteus.inference.loss import objective_from_observables, observable_space, upper_mask
+from proteus.inference.objective import BAD_OBJ_VALUE
 from proteus.inference.utils import get_kernel
 
 dtype = torch.double
