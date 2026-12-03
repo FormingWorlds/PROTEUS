@@ -20,7 +20,7 @@ pytest.importorskip('atmodeller')
 from proteus.config._outgas import Atmodeller  # noqa: E402
 from tests.outgas._atmodeller_fake import make_config, make_row  # noqa: E402
 
-pytestmark = [pytest.mark.reference_pinned, pytest.mark.timeout(900)]
+pytestmark = [pytest.mark.slow, pytest.mark.reference_pinned, pytest.mark.timeout(900)]
 
 _T = (1500.0, 2000.0, 2500.0, 3000.0, 3500.0)
 _SHIFT = (-2.0, 0.0, 2.0)
@@ -204,7 +204,6 @@ def _solve_211(net, phi):
     return got | {f'm_{k}': float(np.ravel(v)[0]) for k, v in melt.items()}
 
 
-@pytest.mark.slow
 def test_change_from_atmodeller_1_0_2_is_the_documented_one(validation_plot):
     """At 3000 K and IW+2, on HO, HCO and HCNSO networks with melt fractions 0.2 and 1.0,
     every partial pressure and dissolved mass of a species without S moves by less than 1 %
