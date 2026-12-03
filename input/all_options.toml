@@ -697,7 +697,7 @@ config_version = "3.1"
         solubility_CO         = "CO_basalt_yoshioka19"       # none | CO_basalt_yoshioka19 | CO_basalt_armstrong15
         solubility_CH4        = "CH4_basalt_ardia13"         # none | CH4_basalt_ardia13
         # H2S, NH3: included as gas-only species (no solubility laws available yet)
-        # Real gas EOS per species ("none" = ideal gas; keys of NH3 and SO2 use H3N and O2S)
+        # Real gas EOS per species ("none" = ideal gas, 7 % too high a pressure at 2 kbar; keys of NH3 and SO2 use H3N and O2S)
         eos_H2O               = "none"       # none | H2O_cork_holland98 | H2O_zhang09
         eos_CO2               = "none"       # none | CO2_cork_holland98 | CO2_zhang09
         eos_H2                = "none"       # none | H2_chabrier21 | H2_zhang09

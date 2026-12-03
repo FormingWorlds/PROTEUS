@@ -43,7 +43,7 @@ pinned commit.
 
 ### Further modules
 
-`bash install.sh` sets up atmodeller, VULCAN, Morrigan and Obliqua. In `pyproject.toml`, atmodeller, VULCAN and Morrigan are package extras with a version floor. The installer clones atmodeller at the commit under `[tool.proteus.modules.atmodeller]`; the table above gives the commit of Obliqua. LovePy follows the branch under `[tool.proteus.modules.lovepy]`.
+`bash install.sh` sets up atmodeller, VULCAN, Morrigan and Obliqua. In `pyproject.toml`, VULCAN and Morrigan are package extras with a version floor, and atmodeller is a package extra pinned to one version. The installer clones atmodeller at the commit under `[tool.proteus.modules.atmodeller]`; the table above gives the commit of Obliqua. LovePy follows the branch under `[tool.proteus.modules.lovepy]`.
 
 <!-- BEGIN OPTIONAL_TABLE -->
 | Module | Role | Pin | Docs |
