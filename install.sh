@@ -461,8 +461,8 @@ verify_proteus_import() {
             warn "Python ($py) and Julia ($jl) are built for different CPU architectures."
             arch_mismatch_advice "$py" "$jl"
         else
-            warn "Python (${py:-unknown}) and Julia (${jl:-unknown}) are not an arm/x86 pair; the error above names the library built for another CPU architecture."
-            warn "Reinstall the package of that library, or remove the env (conda env remove -n ${CONDA_DEFAULT_ENV:-proteus}) and run install.sh again from a conda native to this machine."
+            warn "Python (${py:-unknown}) and Julia (${jl:-unknown}) do not differ in CPU family, or one is unknown, so the Python/Julia pair is not the cause."
+            warn "Reinstall the package that holds the library the error above names, for the CPU architecture of this machine."
         fi
         die "PROTEUS Python package failed to import. The full error is above."
     fi
