@@ -88,7 +88,7 @@ The 5 asserted differences are values of the 2 codes, computed once and pinned; 
 
 The S bound comes from the first change. The HCNSO_sulfide network has no sulfate part, so the first change does not act on it: its S species change by less than 1 %, as the other species do. The 1 % bound for the other species is the measured size of the remaining change; it fits the second change, but atmodeller 2 has no option to switch the new melt description off, so this attribution is by elimination. In the HCNSO states of the test, H2S and SO2 fall by 1.3 to 1.7 % at melt fraction 0.2 and by about 4 % at melt fraction 1.0; the test does not assert them.
 
-**Why it matters.** The partial pressures set the surface pressure and the composition that the climate module receives. With an S2 law that has a sulfate part, the S2 change of up to 8 % in the test states moves sulfur from the atmosphere into the melt in oxidised runs. With the default S2 law, every species changes by less than 1 %.
+**Why it matters.** The partial pressures set the surface pressure and the composition that the climate module receives. With an S2 law that has a sulfate part, the S2 change of up to 8 % in the test states moves sulfur from the atmosphere into the melt in oxidised runs. With the default S2 law, every species of the test states changes by less than 1 %.
 
 ![Relative change of each partial pressure from atmodeller 1.0.2 to 2.1.1 at 3000 K and IW+2](../../assets/validation/outgas_atmodeller_change_from_1_0_2.svg#only-light){ width="80%" }
 ![Relative change of each partial pressure from atmodeller 1.0.2 to 2.1.1 at 3000 K and IW+2](../../assets/validation/outgas_atmodeller_change_from_1_0_2_dark.svg#only-dark){ width="80%" }
