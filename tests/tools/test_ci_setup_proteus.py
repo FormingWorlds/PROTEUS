@@ -18,11 +18,23 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 ROOT = Path(__file__).resolve().parents[2]
 ACTION = ROOT / '.github/actions/setup-proteus/action.yml'
 CALL = './.github/actions/setup-proteus'
-# A full-data setup can download FWL_DATA: 28.2 min was the slowest one in 100 nightlies.
+# A full-data setup can download FWL_DATA inside the action, so it gets more time.
 SETUP_MINUTES = {'false': 30, 'true': 50}
 _SOLVE = re.compile(
     r'(?<![\w-])(?:mamba|micromamba|conda)\s+(?:env\s+)?(?:install|create|update)\b'
 )
+
+
+def _job_minutes(job: dict) -> int | None:
+    """Smallest job limit: the integer, or the default and matrix values of an expression."""
+    cap = job.get('timeout-minutes')
+    if cap is None or type(cap) is int:
+        return cap
+    include = (job.get('strategy') or {}).get('matrix', {}).get('include') or []
+    values = re.findall(r'\|\|\s*(\d+)', cap) + [
+        e['job_minutes'] for e in include if 'job_minutes' in e
+    ]
+    return min(int(v) for v in values)
 
 
 def test_solve_pattern_matches_solves_only():
@@ -54,12 +66,9 @@ def test_mamba_solve_steps_run_with_sharded_repodata_off():
         'Install conda dependencies (Linux)',
         'Install conda dependencies (macOS)',
     } <= names, names
-    off = {
-        s.get('name')
-        for s in solve
-        if (s.get('env') or {}).get('MAMBA_USE_SHARDED_REPODATA') == 'false'
-    }
-    assert off == names
+    assert all(
+        (s.get('env') or {}).get('MAMBA_USE_SHARDED_REPODATA') == 'false' for s in solve
+    ), names
 
 
 def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
@@ -73,14 +82,10 @@ def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
                 if str(step.get('uses', '')).rstrip('/').split('@')[0] != CALL:
                     continue
                 found.append((path.name, job_id))
-                limit = SETUP_MINUTES[str((step.get('with') or {}).get('full-data', 'false'))]
-                minutes, cap = step.get('timeout-minutes'), job.get('timeout-minutes')
-                if (
-                    type(minutes) is not int
-                    or minutes != limit
-                    or (type(cap) is int and minutes >= cap)
-                ):
-                    bad.append((path.name, job_id, minutes, limit, cap))
+                data = str((step.get('with') or {}).get('full-data', 'false')).lower()
+                minutes, cap = step.get('timeout-minutes'), _job_minutes(job)
+                if minutes != SETUP_MINUTES.get(data) or (cap is not None and minutes >= cap):
+                    bad.append((path.name, job_id, minutes, data, cap))
     assert len({f for f, _ in found}) >= 4, found
     assert len(found) == text_calls, (found, text_calls)
     assert not bad, bad
