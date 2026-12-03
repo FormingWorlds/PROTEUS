@@ -61,6 +61,18 @@ assert register_status_hook(last)
 
 
 _STRIPPED = ('PYTHON_JULIACALL_THREADS', 'PYTHON_JULIACALL_HANDLE_SIGNALS', 'JULIA_NUM_THREADS')
+# The thread caps that proteus.cli writes into os.environ; with them a child of a PROTEUS
+# process starts no BLAS or OpenMP helper thread that leaves SIGINT unblocked.
+_THREAD_CAPS = dict.fromkeys(
+    (
+        'OMP_NUM_THREADS',
+        'MKL_NUM_THREADS',
+        'OPENBLAS_NUM_THREADS',
+        'NUMEXPR_NUM_THREADS',
+        'VECLIB_MAXIMUM_THREADS',
+    ),
+    '1',
+)
 
 
 def _run(args, env, timeout=100):
@@ -363,6 +375,14 @@ _PYTEST_END = (
     'runpy.run_module("pytest", run_name="__main__")'
 )
 
+# A SIGINT sent to the main thread while it blocks SIGINT, still pending at the exit.
+_PENDING_SIGINT = (
+    'import threading\n'
+    'signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})\n'
+    'signal.pthread_kill(threading.get_ident(), signal.SIGINT)\n'
+    'assert signal.SIGINT in signal.sigpending()\n'
+)
+
 _ENDS = {
     'success': ('pass', 0),
     'exception': ('raise ValueError("x")', 1),
@@ -376,6 +396,8 @@ _ENDS = {
     'sys_exit_text': ('sys.exit("bye")', 1),
     'pytest_failure': (_PYTEST_END, 1),
     'cli_usage_error': ('from proteus.cli import cli\ncli(["no-such-command"])', 2),
+    'pending_sigint_sys_exit_0': (_PENDING_SIGINT + 'sys.exit(0)', 0),
+    'pending_sigint_builtin_exit': (_PENDING_SIGINT + 'exit(3)', 3),
 }
 
 
@@ -384,9 +406,10 @@ _ENDS = {
 def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, threads):
     """A script that uses PROTEUS leaves with the exit code that Python sets, with 1 and with
     2 Julia threads: 0, 1 for an exception, the code of SystemExit however it is raised,
-    and SIGINT for KeyboardInterrupt, as in plain Python. The script unblocks SIGINT, which
-    the parent can block. PROTEUS changes no Python exit hook; every atexit callback runs
-    once and the teardown of the modules runs."""
+    and SIGINT for KeyboardInterrupt, as in plain Python. A SIGINT that is pending but
+    blocked at a normal exit leaves the exit code as it is. The script unblocks SIGINT, which
+    the parent can block, and runs with the thread caps of proteus.cli. PROTEUS changes no
+    Python exit hook; every atexit callback runs once and the teardown of the modules runs."""
     body, code = _ENDS[end]
     script = tmp_path / 'script.py'
     script.write_text(_END_RUN.format(end=body))
@@ -395,6 +418,7 @@ def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, thr
     failing.write_text('def test_failing():\n    assert 1 == 2\n')
     log = tmp_path / 'log'
     env = _env('PYTHON_JULIACALL_THREADS') | {
+        **_THREAD_CAPS,
         'PYTHON_JULIACALL_THREADS': threads,
         'LOG': str(log),
         'FAILING': str(failing),
