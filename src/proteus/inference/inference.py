@@ -8,6 +8,7 @@ from __future__ import annotations
 
 # system libraries
 import copy
+import difflib
 import logging
 import math
 import os
@@ -140,6 +141,59 @@ def parameter_bounds(parameters: dict) -> dict[str, tuple[float, float]]:
             )
         bounds[key] = (low, high)
     return bounds
+
+
+# Top-level keys of an inference config; any other key is refused at start
+INFER_KEYS = frozenset(
+    {
+        'abort_on_failure',
+        'acqf',
+        'bo_per_observable',
+        'child_timeout_s',
+        'correlate_ratios',
+        'correlation',
+        'dispatch',
+        'failure_codes',
+        'huber_k',
+        'init_grid',
+        'init_samps',
+        'kernel',
+        'logging',
+        'n_steps',
+        'n_workers',
+        'noise',
+        'noise_seed',
+        'objective',
+        'observables',
+        'output',
+        'parameters',
+        'patience',
+        'posterior_per_observable',
+        'posterior_samples',
+        'ref_config',
+        'runner_max_jobs',
+        'seed',
+        'sigma',
+        'spectral_cache',
+        'student_t_dof',
+        'truth',
+        'upper_limits',
+    }
+)
+
+
+def validate_keys(config: dict) -> None:
+    """Refuse a key that is not in INFER_KEYS, which would otherwise be ignored silently.
+
+    Raises:
+        ValueError: Naming each unknown key, with the closest known key where one is near.
+    """
+    lines = []
+    for key in sorted(set(config) - INFER_KEYS):
+        near = difflib.get_close_matches(key, INFER_KEYS, n=1)
+        lines.append(f'{key!r}' + (f' (did you mean {near[0]!r}?)' if near else ''))
+    if lines:
+        raise ValueError('Unknown keys in the inference config: ' + ', '.join(lines))
 
 
 def validate_patience(patience) -> int:
@@ -378,6 +432,7 @@ def run_inference(config):
 
     # As given, so that copy.infer.toml reruns the same study (sigma in dex, noise drawn again)
     given = copy.deepcopy(config)
+    validate_keys(config)
 
     # dictionary of directories
     dirs = get_proteus_directories(config['output'])

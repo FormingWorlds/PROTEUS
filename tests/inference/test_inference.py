@@ -790,6 +790,7 @@ def test_run_inference_validates_and_derives_correlation_tables(monkeypatch, tmp
         'observables': {'R_obs': 6.0e6, 'C/O_atm': 0.62},
     }
     single['sigma'] = {'R_obs': 1.0e5, 'C/O_atm': 0.1}
+    del single['loss']  # set by the run above; a config as read from a file has no such key
     with pytest.raises(RuntimeError, match='stop after validation'):
         inference_mod.run_inference(single)
     assert single['correlation'] == {}
@@ -1074,7 +1075,42 @@ def test_run_inference_sets_posterior_samples_before_emptying_output(monkeypatch
     assert previous.read_text(encoding='utf-8') == 'x_0,y\n0.5,1.0\n'
 
     del config['posterior_samples']
+    del config['loss']  # set by the run above; a config as read from a file has no such key
     config['sigma'] = {'R_obs': 1.0e5}
     with pytest.raises(RuntimeError, match='stop after validation'):
         inference_mod.run_inference(config)
     assert config['posterior_samples'] == DEFAULT_POSTERIOR_SAMPLES
+
+
+def test_validate_keys_names_each_unknown_key_with_the_closest_known_one():
+    """Misspelled keys stop the study with the nearest valid name; a key with no near
+    valid name is named alone; every known key passes."""
+    with pytest.raises(ValueError) as exc:
+        inference_mod.validate_keys({'seed': 1, 'noize': True, 'upper_limit': ['C/O_atm']})
+    assert str(exc.value) == (
+        "Unknown keys in the inference config: 'noize' (did you mean 'noise'?), "
+        "'upper_limit' (did you mean 'upper_limits'?)"
+    )
+    with pytest.raises(ValueError, match=r"'zzz'$"):
+        inference_mod.validate_keys({'zzz': 1})
+    assert inference_mod.validate_keys(dict.fromkeys(inference_mod.INFER_KEYS)) is None
+
+
+def test_run_inference_refuses_an_unknown_key_before_emptying_output(monkeypatch, tmp_path):
+    """A misspelled key is refused before the output folder of an earlier study is emptied."""
+    config, previous = _validation_study(monkeypatch, tmp_path, observables={'R_obs': 6.0e6})
+    config['noize'] = True
+    with pytest.raises(ValueError, match="'noize' \\(did you mean 'noise'\\?\\)"):
+        inference_mod.run_inference(config)
+    assert previous.read_text(encoding='utf-8') == 'x_0,y\n0.5,1.0\n'
+
+
+def test_infer_keys_match_the_config_keys_table_of_the_how_to():
+    """INFER_KEYS holds exactly the keys of the "Config keys" table in the inference how-to,
+    so a documented key is never refused and an accepted key is documented."""
+    doc = Path(__file__).parents[2] / 'docs' / 'How-to' / 'inference.md'
+    table = doc.read_text(encoding='utf-8').split('### Config keys')[1].split('\n\n')[1]
+    rows = [line.split('|')[1] for line in table.splitlines()[2:]]
+    documented = {k.strip('[]') for row in rows for k in re.findall(r'`([^`]+)`', row)}
+    assert documented == set(inference_mod.INFER_KEYS)
+    assert len(documented) > 25  # the table was found and read, not an empty slice

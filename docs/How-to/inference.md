@@ -60,6 +60,17 @@ An example configuration file is available at `input/inference/example.infer.tom
 
 `spectral_cache`, `abort_on_failure` and `correlate_ratios` take only a TOML `true` or `false`; any other value stops the study at start, before its output folder is emptied.
 
+A key that is not in the table below also stops the study at start, with the closest valid key where one is near, so a misspelled key is not ignored.
+
+With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the rest of the study: evaluations return in the order the workers finish, the GPs then propose other points, and the posterior moves with them. Two studies with the same `seed` agree only in their initial samples.
+
+!!! note "Changes for studies set up with an earlier version"
+    - Failed and excluded runs no longer enter the GP. The acquisition still avoids their points.
+    - Each worker seeds its own torch generator with `seed + 1 +` its worker number, so a study proposes other points than an earlier one with the same `seed`.
+    - The cases of an `init_grid` are scored by their status file, as worker runs are: an error, status 29, a status in `failure_codes` or no status file leaves a case out of the fit.
+    - The element budgets `C_budget`, `N_budget`, `O_budget` and `S_budget` are sampled in log10, as `H_budget` is, so a lower bound of 0 is refused.
+    - A key that is not in the table below stops the study at start.
+
 ### Config keys
 
 | Key | Default | Meaning |
