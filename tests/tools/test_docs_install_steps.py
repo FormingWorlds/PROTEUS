@@ -846,3 +846,28 @@ def test_unclosed_console_fence_raises_structural_error(tmp_path, capsys):
     assert out.returncode == 2
     assert 'never closed' in out.stderr
     assert 'line 1' in out.stderr
+
+
+def test_arm64_miniforge_installer_stays_on_macos():
+    """The Miniforge3-Darwin-arm64.sh commands sit in a macOS note or tab, never in a Linux plan;
+    each install page also gives Linux the uname form at column 0."""
+    for name, macos in (
+        ('installation.md', (None, 'note')),
+        ('manual_installation.md', ('macOS (Homebrew)', None)),
+    ):
+        page_steps = _page_steps(name)
+        arm = [
+            (s.tab, s.admonition)
+            for s in page_steps
+            if 'Miniforge3-Darwin-arm64.sh' in s.command
+        ]
+        assert arm == [macos] * 2, (name, arm)
+        linux = [
+            (s.tab, s.admonition)
+            for s in page_steps
+            if 'Miniforge3-$(uname)-$(uname -m).sh' in s.command
+        ]
+        assert linux == [(None, None)] * 2, (name, linux)
+    for tab in ('Debian / Ubuntu', _CONDA_TAB):
+        plan, _ = steps.select_steps(_page_steps('installation.md'), tab)
+        assert not [s.command for s in plan if 'Darwin' in s.command], tab
