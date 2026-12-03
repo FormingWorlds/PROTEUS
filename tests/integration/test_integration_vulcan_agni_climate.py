@@ -145,9 +145,9 @@ def test_climate_update_with_the_snapshot_composition_returns_the_snapshot(snaps
     """Given the snapshot's own composition, the climate update returns the snapshot climate.
 
     Physical scenario: a 10 bar H2O-CO2-H2 atmosphere over a 1500 K surface, solved by AGNI
-    with banded radiation to a tight tolerance; the update re-solves it at the solver
-    tolerances of the evolution. Chemistry that leaves the composition as it was must leave
-    the climate as it was: the snapshot is a fixed point of the update.
+    with banded radiation to a tight tolerance; the update re-solves it at the default solver
+    tolerances. Chemistry that leaves the composition as it was must leave the climate as it
+    was: the snapshot is a fixed point of the update.
 
     Invariant: the snapshot is a fixed point of the climate update, within ATOL_FIXED_POINT_K.
     The update must also respond to the composition, so the same update with the H2O and CO2
@@ -168,7 +168,6 @@ def test_climate_update_with_the_snapshot_composition_returns_the_snapshot(snaps
     finally:
         climate.close()
 
-    # Fixed point: the snapshot climate comes back within ATOL_FIXED_POINT_K
     np.testing.assert_allclose(t_same, snap['tmp'], rtol=0, atol=ATOL_FIXED_POINT_K)
     # Discrimination: the update responds to the composition far beyond that tolerance
     assert np.max(np.abs(t_swapped - snap['tmp'])) > MIN_COMPOSITION_RESPONSE_K
@@ -259,9 +258,9 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
     rel_change = np.max(np.abs(t_on_vulcan - chem['tmp']) / chem['tmp'])
     assert rel_change == pytest.approx(rel_dt[-1], rel=1e-6)
 
-    # Radiative-convective equilibrium: the same net upward flux at every height, held to 2e-5
-    # (snapshot) and 5e-4 (coupled) of its value; 1e-2 bounds both, while a climate left
-    # unsolved for a new composition carries the change in absorbed flux as a divergence
+    # Radiative-convective equilibrium: the same net upward flux at every height, within 1e-2
+    # of its value; a climate left unsolved for a new composition carries the change in
+    # absorbed flux as a divergence
     f_net = coupled['fl_tot']
     assert (f_net.max() - f_net.min()) <= 1e-2 * abs(f_net.mean())
     assert f_net.mean() > 0  # the interior loses heat through this atmosphere
