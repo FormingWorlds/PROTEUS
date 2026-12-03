@@ -2,7 +2,7 @@
 # The Earth analogue of input/tutorials/tutorial_earth.toml at 1.5 AU, under a grey (dummy)
 # atmosphere so that a run takes minutes, with 4e18 kg of N and outgas.trap_mode = "layers".
 
-config_version = "3.0"
+config_version = "3.1"
 
 [params.out]
     path    = "tutorial_layer_trapping"
@@ -115,10 +115,12 @@ config_version = "3.0"
 [atmos_clim]
     module   = "dummy"
     rayleigh = false
+    p_top    = 1e-6
     [atmos_clim.dummy]
         gamma = 0.8
 
 [escape]
     module = "zephyrus"
     [escape.zephyrus]
+        scheme     = "el"
         efficiency = 0.3
