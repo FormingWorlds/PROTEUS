@@ -42,7 +42,8 @@ The system performs Bayesian optimization to infer planet parameters by:
     | `failures.py`      | Functions for handling failing simulations                            |
     | `transforms.py`    | Functions for transforming and scaling variables                      |
     | `plot.py`          | Performance plots and per-sample results                              |
-    | `plot_fit.py`      | Best fit plots, posterior corner plot                                 |
+    | `plot_fit.py`      | Best fit plots                                                        |
+    | `plot_posterior.py`| Posterior corner plot                                                 |
     | `utils.py`         | Helper functions for inference scheme                                 |
 
 ## Configuration

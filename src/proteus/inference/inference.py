@@ -20,6 +20,7 @@ import torch
 
 import proteus.inference.plot as plotBO
 import proteus.inference.plot_fit as plot_fit
+import proteus.inference.plot_posterior as plot_posterior
 
 # proteus libraries
 from proteus.config import (
@@ -686,7 +687,7 @@ def run_inference(config):
     # Last, so that a failed GP fit here cannot cost the outputs above
     if config['posterior_samples']:
         samples = write_posterior(config, D_final, dirs['output'], cases)
-        plot_fit.plot_result_posterior(
+        plot_posterior.plot_result_posterior(
             samples,
             D_final,
             n_init,
