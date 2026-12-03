@@ -5989,6 +5989,8 @@ class TestJuliaDepot:
         text = INSTALL_SH.read_text()
         before = text[text.index('\nsetup_conda_env\n') : text.index('\nsetup_julia_depot\n')]
         calls = [ln for ln in before.splitlines() if '"$PYTHON_JULIAPKG_EXE" ' in ln]
+        if '$(julia_arch)' in before:
+            calls += [ln for ln in text.splitlines() if ln.startswith('julia_arch() {')]
         assert len(calls) == 2
         assert all('--startup-file=no' in ln for ln in calls)
 
