@@ -2781,7 +2781,7 @@ def test_import_check_arch_advice_fits_the_platform(tmp_path, os_name):
         '#!/usr/bin/env bash\ncase "$*" in *"import proteus"*) '
         'echo "dlopen: incompatible architecture" >&2; exit 1 ;; *) echo arm64 ;; esac\n',
     )
-    julia = _write_stub(tmp_path, 'julia', '#!/usr/bin/env bash\necho -n x86_64\n')
+    julia = _write_stub(tmp_path, 'julia-x86', '#!/usr/bin/env bash\necho -n x86_64\n')
     snippet = (
         f'set -euo pipefail\nOS={os_name}\nPYTHON_JULIAPKG_EXE={julia}\n'
         'info() { :; }\nfail() { echo "FAIL: $1" >&2; }\nwarn() { echo "WARN: $1" >&2; }\n'
