@@ -1599,6 +1599,11 @@ class Proteus:
                 closure_rtol=self.config.outgas.solver_rtol,
             )
 
+            from proteus.outgas.core_split import check_core_ledger
+
+            prev_row = None if self.init_stage else self.hf_all.iloc[-1].to_dict()
+            check_core_ledger(self.config, self.hf_row, prev_row)
+
             # P_surf = P_vol + P_vap, and P_vap == 0 when rock
             # vapourisation is disabled. Cheap end-of-outgas guardrail against
             # a code path updating P_surf without keeping the partial

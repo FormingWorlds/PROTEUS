@@ -112,3 +112,47 @@ def check_resume(config: Config, hf_row: dict) -> None:
             f'the core split (core_split_done = {done!r} in its last helpfile row). Resume it '
             'with the split off, or start the run again with the split on.'
         )
+
+
+def check_core_ledger(config: Config, hf_row: dict, prev_row: dict | None) -> None:
+    """Assert the core split ledger on a row at the end of an iteration.
+
+    Per element of the split: after the init stage (``prev_row`` given), ``<e>_kg_core``
+    equals the value of the previous row, since nothing moves mass into or out of the core
+    after the split. On a row without escape, trapping or a held condensate of the element,
+    ``<e>_kg_total == <e>_kg_bulk - <e>_kg_core`` holds exactly, as the split wrote it and
+    nothing else writes these totals; with any of them the totals move on purpose.
+
+    Parameters
+    ----------
+    config : Config
+        Configuration of the run.
+    hf_row : dict
+        Helpfile row at the end of the iteration.
+    prev_row : dict or None
+        Previous helpfile row after the init stage, None during it.
+
+    Raises
+    ------
+    RuntimeError
+        A core mass that changed after the init stage, or a total that is not bulk minus
+        core on a row where nothing else writes it.
+    """
+    if not config.planet.core_split.enabled:
+        return
+    from proteus.outgas.trapping import trapping_active
+
+    no_loss = float(hf_row.get('esc_kg_cumulative', 0.0)) == 0.0 and not trapping_active(config)
+    for el in core_split_elements:
+        core = hf_row[el + '_kg_core']
+        if prev_row is not None and core != prev_row[el + '_kg_core']:
+            raise RuntimeError(
+                f'{el}_kg_core changed after the core split: {prev_row[el + "_kg_core"]!r} '
+                f'to {core!r} kg'
+            )
+        held = float(hf_row.get(el + '_kg_condensed', 0.0)) != 0.0
+        if no_loss and not held and hf_row[el + '_kg_total'] != hf_row[el + '_kg_bulk'] - core:
+            raise RuntimeError(
+                f'{el}_kg_total {hf_row[el + "_kg_total"]!r} kg is not bulk minus core '
+                f'({hf_row[el + "_kg_bulk"]!r} - {core!r} kg) on a row without escape'
+            )
