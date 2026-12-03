@@ -95,6 +95,23 @@ def _dark_background() -> bool:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5
 
 
+def cycle_hues(exclude=()) -> list[tuple[float, float, float]]:
+    """Return the colours of the active colour cycle that differ from the excluded ones.
+
+    The neutral colour of the style is always excluded, as it draws the models.
+    Falls back to the neutral colour when no hue is left.
+    """
+    neutral = np.array(style_neutral())
+    refs = [neutral, *(np.array(to_rgb(c)) for c in exclude)]
+    cycle = plt.rcParams['axes.prop_cycle'].by_key().get('color', [])
+    hues = [
+        to_rgb(c)
+        for c in cycle
+        if all(np.abs(np.array(to_rgb(c)) - ref).max() > 0.1 for ref in refs)
+    ]
+    return hues or [tuple(neutral)]
+
+
 def _gas_styles(gases: list[str]) -> list[tuple[tuple[float, float, float], str]]:
     """Return a (colour, line style) pair per gas.
 
@@ -104,14 +121,7 @@ def _gas_styles(gases: list[str]) -> list[tuple[tuple[float, float, float], str]
     """
     dark = _dark_background()
     fixed = {g: to_rgb(GAS_COLOURS[g][dark]) for g in gases if g in GAS_COLOURS}
-    neutral = np.array(style_neutral())
-    taken = [np.array(c) for c in fixed.values()]
-    cycle = plt.rcParams['axes.prop_cycle'].by_key().get('color', [])
-    hues = [
-        to_rgb(c)
-        for c in cycle
-        if all(np.abs(np.array(to_rgb(c)) - ref).max() > 0.1 for ref in [neutral, *taken])
-    ] or [tuple(neutral)]
+    hues = cycle_hues(exclude=fixed.values())
     dashes = ['-', '--', ':', '-.']
     styles, k = [], 0
     for gas in gases:
@@ -124,7 +134,7 @@ def _gas_styles(gases: list[str]) -> list[tuple[tuple[float, float, float], str]
 
 
 @contextmanager
-def _spectra_style(style: str | None):
+def spectra_style(style: str | None):
     """Draw inside the proteus-mpl ``style`` when it is installed, else the active style.
 
     ``None`` keeps the active style. The matplotlib settings are restored on exit.
@@ -219,7 +229,7 @@ def plot_spectra(
     df_transit = _in_range(df_transit, wlmin, wlmax)
     df_eclipse = _in_range(df_eclipse, wlmin, wlmax)
 
-    with _spectra_style(style):
+    with spectra_style(style):
         return _draw_and_save(
             df_transit, df_eclipse, wlmin, wlmax, output_dir, source, plot_format
         )

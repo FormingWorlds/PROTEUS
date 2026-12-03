@@ -1377,5 +1377,6 @@ PROTEUS generates diagnostic plots at intervals controlled by
 | `plot_orbit` | Semi-major axis and eccentricity evolution |
 | `plot_population` | Mass-radius diagram with exoplanet population overlay |
 | `plot_visual` | Rendered disk image of planet and star |
-| `plot_spectra` | Transit and eclipse depth spectra (baseline + per-species removed overlays) |
+| `plot_spectra` | Transit and eclipse depth spectra and the depth from each gas |
+| `plot_observed` | Simulated JWST transit and eclipse spectra with PandExo errors, binned per mode (`observe.noise = "pandexo"`) |
 | `plot_chem_atmosphere` | Atmospheric chemical species mixing ratios |

@@ -166,7 +166,7 @@ and does two things with it:
 
 ## JWST noise with PandExo
 
-With `observe.noise = "pandexo"`, PROTEUS passes each noise-free spectrum to [PandExo](https://natashabatalha.github.io/PandExo/) (Batalha et al. 2017[^cite-batalha2017]). PandExo runs the STScI Pandeia engine for each chosen JWST mode and returns the spectrum binned to that mode, with its 1-sigma error.
+With `observe.noise = "pandexo"`, PROTEUS passes each noise-free spectrum to [PandExo](https://natashabatalha.github.io/PandExo/) (Batalha et al. 2017 [^cite-batalha2017]). PandExo runs the STScI Pandeia engine for each chosen JWST mode and returns the spectrum binned to that mode, with its 1-sigma error.
 
 !!! info "JWST only for now"
     PandExo is the only noise model implemented, so only JWST modes are available. Other telescopes may follow.
@@ -207,6 +207,14 @@ PROTEUS takes the occultation duration as that of a central transit on a circula
 | `Depth/ppm` | Model depth binned to the mode [ppm] |
 | `Error/ppm` | 1-sigma error [ppm] |
 | `Noisy/ppm` | One random draw of the depth with that error [ppm], seeded by `observe.pandexo.seed` |
+
+At the end of the run, `plot_observed` draws the PandExo spectra of each mode, binned for display (R = 100, and R = 50 for MIRI LRS; the `resolution` argument of `plot_observed` changes it) with 1/error² weights, over the noise-free depth binned the same way. It is saved as `plots/plot_observed_<source>.<fmt>`, and `proteus plot -c <config> observed` draws it again.
+
+<figure markdown="span">
+  ![Simulated NIRSpec G395H and MIRI LRS spectra with PandExo errors](../assets/example_observed.avif#only-light){ width="90%" }
+  ![Simulated NIRSpec G395H and MIRI LRS spectra with PandExo errors](../assets/example_observed_dark.avif#only-dark){ width="90%" }
+  <figcaption><strong>Example <code>plot_observed</code> output</strong> for the planet of the spectrum above, with 4 transits and 4 eclipses per mode, MIRI LRS binned to R = 30. Points: one noisy draw with its PandExo error, photon and detector noise only. Line: the noise-free depth. Error bars that run past the axes belong to the noisiest bins at the red end of MIRI LRS.</figcaption>
+</figure>
 
 **From PandExo errors to a realistic spectrum.** The files have one point per detector pixel column, with photon and detector noise only, so the errors are large per point and keep falling with more occultations. Before comparing with real data, consider how to bin the points and how much systematic noise to allow for; published JWST spectra of similar targets are a good guide. `observe.pandexo.noise_floor` is applied by PandExo per pixel column, so it has little effect at this sampling.
 

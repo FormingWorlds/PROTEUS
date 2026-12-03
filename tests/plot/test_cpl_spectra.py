@@ -230,9 +230,9 @@ def test_spectra_style_applies_proteus_mpl_and_restores_the_settings():
     """
     pytest.importorskip('proteus_mpl')
     before = matplotlib.rcParams['axes.facecolor']
-    with spectra_mod._spectra_style('light'):
+    with spectra_mod.spectra_style('light'):
         inside = matplotlib.colors.to_hex(matplotlib.rcParams['axes.facecolor'])
-    with spectra_mod._spectra_style(None):
+    with spectra_mod.spectra_style(None):
         kept = matplotlib.rcParams['axes.facecolor']
 
     assert inside.lower() == '#f2f5f7'
@@ -244,7 +244,7 @@ def test_spectra_style_without_proteus_mpl_keeps_the_active_style(monkeypatch, c
     """Without proteus-mpl the plot is drawn in the active style and the fall-back is logged."""
     monkeypatch.setitem(__import__('sys').modules, 'proteus_mpl', None)
     before = matplotlib.rcParams['axes.facecolor']
-    with caplog.at_level('INFO'), spectra_mod._spectra_style('dark'):
+    with caplog.at_level('INFO'), spectra_mod.spectra_style('dark'):
         inside = matplotlib.rcParams['axes.facecolor']
 
     assert inside == before
