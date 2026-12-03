@@ -849,25 +849,22 @@ def test_unclosed_console_fence_raises_structural_error(tmp_path, capsys):
 
 
 def test_arm64_miniforge_installer_stays_on_macos():
-    """The Miniforge3-Darwin-arm64.sh commands sit in a macOS note or tab, never in a Linux plan;
-    each install page also gives Linux the uname form at column 0."""
-    for name, macos in (
-        ('installation.md', (None, 'note')),
-        ('manual_installation.md', ('macOS (Homebrew)', None)),
-    ):
+    """The Miniforge3-Darwin-arm64.sh commands sit in a macOS note or tab and in no plan of another
+    tab; the Linux uname form sits in a note or at column 0, never in a tab."""
+    pages = {
+        'installation.md': ((None, 'note'), (None, None)),
+        'manual_installation.md': (('macOS (Homebrew)', None), (None, 'note')),
+    }
+    for name, (macos, linux) in pages.items():
         page_steps = _page_steps(name)
-        arm = [
-            (s.tab, s.admonition)
-            for s in page_steps
-            if 'Miniforge3-Darwin-arm64.sh' in s.command
-        ]
-        assert arm == [macos] * 2, (name, arm)
-        linux = [
-            (s.tab, s.admonition)
-            for s in page_steps
-            if 'Miniforge3-$(uname)-$(uname -m).sh' in s.command
-        ]
-        assert linux == [(None, None)] * 2, (name, linux)
-    for tab in ('Debian / Ubuntu', _CONDA_TAB):
-        plan, _ = steps.select_steps(_page_steps('installation.md'), tab)
-        assert not [s.command for s in plan if 'Darwin' in s.command], tab
+
+        def where(needle, page_steps=page_steps):
+            return [(s.tab, s.admonition) for s in page_steps if needle in s.command]
+
+        assert where('Miniforge3-Darwin-arm64.sh') == [macos] * 2, name
+        assert where('Miniforge3-$(uname)-$(uname -m).sh') == [linux] * 2, name
+        tabs = {s.tab for s in page_steps} - {None, 'macOS (Homebrew)'}
+        assert len(tabs) >= 2, (name, tabs)
+        for tab in tabs:
+            plan, _ = steps.select_steps(page_steps, tab)
+            assert not [s.command for s in plan if 'Darwin' in s.command], (name, tab)

@@ -2652,15 +2652,23 @@ def _install_sh_block(marker: str) -> str:
     return '\n'.join(lines[start:end]) + '\n'
 
 
-_ARCH_HELPERS = '# CPU architecture of Python and of the Julia PROTEUS uses'
-
-
-def _install_sh_function(name: str) -> str:
-    """The shipped shell function ``name`` of ``install.sh``, up to its closing brace."""
+def _install_sh_function(*names: str) -> str:
+    """The shipped shell functions ``names`` of ``install.sh``, each to its closing brace."""
     text = (Path(__file__).resolve().parents[2] / 'install.sh').read_text()
-    found = re.search(rf'^{name}\(\) \{{\n.*?^\}}\n', text, re.M | re.S)
-    assert found, f'{name}() is not a function of install.sh'
-    return found.group(0)
+    found = [
+        re.search(rf'^{n}\(\) \{{(?: .*\}}|\n.*?^\}})\n', text, re.M | re.S) for n in names
+    ]
+    assert all(found), [n for n, m in zip(names, found) if not m]
+    return ''.join(m.group(0) for m in found)
+
+
+_ARCH_HELPERS = (
+    'python_arch',
+    'julia_arch',
+    'norm_arch',
+    'arch_differs',
+    'arch_mismatch_advice',
+)
 
 
 def _run_install_block(tmp_path, marker: str, *, exit_code: int):
@@ -2763,7 +2771,7 @@ def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name):
     snippet = (
         f'OS={os_name}\nPYTHON_JULIAPKG_EXE={julia}\nfail() {{ echo "FAIL: $1" >&2; }}\n'
         'warn() { echo "WARN: $1" >&2; }\ndie() { echo "DIE: $1" >&2; exit 1; }\n'
-        + _install_sh_block(_ARCH_HELPERS)
+        + _install_sh_function(*_ARCH_HELPERS)
         + _install_sh_block('py_arch=$(python_arch)')
     )
     env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
@@ -2776,26 +2784,37 @@ def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('os_name', 'julia_arch', 'julia_fix'),
-    [('macos', 'x86_64', True), ('debian', 'x86_64', True), ('macos', 'arm64', False)],
-    ids=['macos-mismatch', 'linux-mismatch', 'same-arch'],
+    ('os_name', 'py', 'jl', 'differ'),
+    [
+        ('macos', 'arm64', 'x86_64', True),
+        ('debian', 'aarch64', 'x86_64', True),
+        ('debian', 'x86_64', 'aarch64', True),
+        ('macos', 'arm64', 'aarch64', False),
+        ('macos', 'arm64', '', False),
+    ],
+    ids=[
+        'macos-mismatch',
+        'linux-arm-python',
+        'linux-x86-python',
+        'same-family',
+        'julia-unread',
+    ],
 )
-def test_import_check_arch_advice_fits_the_cause(tmp_path, os_name, julia_arch, julia_fix):
-    """An import that fails on 'incompatible architecture' names a Julia fix only when Python and
-    Julia differ (on macOS only an arm64 Julia); with equal arches the env is to be rebuilt."""
+def test_import_check_arch_advice_fits_the_cause(tmp_path, os_name, py, jl, differ):
+    """An import that fails on 'incompatible architecture' names a Julia fix only for an arm/x86
+    pair (on macOS only an arm64 Julia); otherwise it names both arches and the env as the fix."""
     _write_stub(
         tmp_path,
         'python3',
         '#!/usr/bin/env bash\ncase "$*" in *"import proteus"*) '
-        'echo "dlopen: incompatible architecture" >&2; exit 1 ;; *) echo arm64 ;; esac\n',
+        f'echo "dlopen: incompatible architecture" >&2; exit 1 ;; *) echo {py} ;; esac\n',
     )
-    julia = _write_stub(tmp_path, 'julia-stub', f'#!/usr/bin/env bash\necho -n {julia_arch}\n')
+    julia = _write_stub(tmp_path, 'julia-stub', f"#!/usr/bin/env bash\necho -n '{jl}'\n")
     snippet = (
         f'set -euo pipefail\nOS={os_name}\nPYTHON_JULIAPKG_EXE={julia}\n'
         'info() { :; }\nfail() { echo "FAIL: $1" >&2; }\nwarn() { echo "WARN: $1" >&2; }\n'
         'die() { echo "DIE: $1" >&2; exit 1; }\n'
-        + _install_sh_block(_ARCH_HELPERS)
-        + _install_sh_function('verify_proteus_import')
+        + _install_sh_function(*_ARCH_HELPERS, 'verify_proteus_import')
         + 'verify_proteus_import\n'
     )
     env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
@@ -2804,10 +2823,13 @@ def test_import_check_arch_advice_fits_the_cause(tmp_path, os_name, julia_arch, 
     assert (
         res.returncode == 1 and 'DIE: PROTEUS Python package failed to import' in res.stderr
     ), res
-    assert ('install a Julia matching Python (arm64)' in res.stderr) == julia_fix, res.stderr
-    linux_fix = julia_fix and os_name != 'macos'
-    assert ('use a Python matching Julia (x86_64)' in res.stderr) == linux_fix, res.stderr
-    assert ('Recreate the proteus env' in res.stderr) == (not julia_fix), res.stderr
+    named = f'Python ({py}) and Julia ({jl}) are built for different CPU architectures'
+    assert (named in res.stderr) == differ, res.stderr
+    assert (f'install a Julia matching Python ({py})' in res.stderr) == differ, res.stderr
+    linux_fix = differ and os_name != 'macos'
+    assert (f'use a Python matching Julia ({jl})' in res.stderr) == linux_fix, res.stderr
+    other = f'Python ({py}) and Julia ({jl or "unknown"}) are not an arm/x86 pair'
+    assert (other in res.stderr and 'conda env remove -n' in res.stderr) == (not differ), res
 
 
 @pytest.mark.unit
