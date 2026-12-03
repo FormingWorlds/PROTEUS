@@ -86,9 +86,9 @@ bash tools/get_prt.sh
 ## Alternative outgassing (atmodeller)
 
 The installer sets atmodeller up automatically as an editable clone in `Atmodeller/`.
-[atmodeller](https://github.com/djbower/atmodeller) is an alternative to
+[atmodeller](https://github.com/ExPlanetology/atmodeller) is an alternative to
 CALLIOPE, selected with `outgas.module = "atmodeller"`. The clone comes from
-[FormingWorlds/atmodeller](https://github.com/FormingWorlds/atmodeller) at the
+[ExPlanetology/atmodeller](https://github.com/ExPlanetology/atmodeller) at the
 commit that `pyproject.toml` pins under `[tool.proteus.modules.atmodeller]`.
 `bash tools/get_atmodeller.sh --force` replaces whatever is in `Atmodeller/`
 with a new clone, also a folder with files that is not a git clone.
@@ -105,7 +105,7 @@ pip install "fwl-proteus[atmodeller]"
 ```
 
 !!! warning "License"
-    atmodeller is distributed under the GPL-3.0 license; review its terms
+    atmodeller is distributed under the Apache-2.0 license; review its terms
     before installing.
 
 ## Rock vapours (LavAtmos + ThermoEngineLite)

@@ -1223,7 +1223,7 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     must instead live in ``[project.optional-dependencies]`` under its own
     extra, keeping the published version pins so the optional install is
     reproducible. Re-adding either to ``[project] dependencies`` would force
-    every PROTEUS user to pull a GPL-3.0 package the core does not need.
+    every PROTEUS user to pull a package the core does not need.
     """
     repo_root = Path(__file__).resolve().parents[2]
     data = tomllib.loads((repo_root / 'pyproject.toml').read_text(encoding='utf-8'))

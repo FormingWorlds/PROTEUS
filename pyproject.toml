@@ -95,7 +95,7 @@ changelog = "https://github.com/FormingWorlds/PROTEUS/releases"
 [project.optional-dependencies]
 # Physics extras: pip install "fwl-proteus[<extra>]" takes them from PyPI; bash install.sh sets
 # up atmodeller, vulcan and morrigan as editable clones with tools/get_<name>.sh.
-# atmodeller and vulcan are licensed GPL-3.0; morrigan is Apache-2.0.
+# vulcan is licensed GPL-3.0; atmodeller and morrigan are Apache-2.0.
 
 # atmodeller: alternative outgassing module (Bower+2025, ApJ 995:59), selected via
 # outgas.module = "atmodeller", also installable editable via tools/get_atmodeller.sh.

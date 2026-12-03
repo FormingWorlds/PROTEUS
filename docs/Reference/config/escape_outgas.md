@@ -196,7 +196,7 @@ behaviour.
     `bash install.sh` sets atmodeller up as an editable clone in `Atmodeller/`;
     the default outgassing module is `calliope`. To set it up by hand, run
     `bash tools/get_atmodeller.sh`, or install from PyPI with
-    `pip install "fwl-proteus[atmodeller]"`. atmodeller is GPL-3.0 licensed;
+    `pip install "fwl-proteus[atmodeller]"`. atmodeller is Apache-2.0 licensed;
     review its terms before installing. See
     [atmodeller setup](../../How-to/optionalmodules_installation.md#alternative-outgassing-atmodeller).
 

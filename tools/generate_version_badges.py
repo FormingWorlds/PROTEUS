@@ -106,7 +106,7 @@ OPTIONAL = [
     ),
     (
         'atmodeller',
-        'Alternative outgassing module (GPL-3.0)',
+        'Alternative outgassing module (Apache-2.0)',
         None,
         'blue',
         None,
@@ -192,17 +192,19 @@ def _optional_pin_from_extra(extras: dict, extra_key: str, dist_name: str):
 
     Reads the requirement for ``dist_name`` from
     ``[project.optional-dependencies].<extra_key>`` and turns its ``>=X``
-    floor into a shields.io badge value and a PyPI release link, so the
+    floor or ``==X`` pin into a shields.io badge value and a PyPI release link, so the
     optional badge tracks the single pyproject pin. Returns ``(None, None)``
     if the extra or floor cannot be resolved.
     """
     for req in extras.get(extra_key, []):
         if req.split('>')[0].split('=')[0].split('[')[0].strip() != dist_name:
             continue
-        match = re.search(r'>=([0-9.]+)', req)
+        match = re.search(r'(>=|==)([0-9.]+)', req)
         if match:
-            ver = match.group(1)
-            return f'>={ver}', f'https://pypi.org/project/{dist_name}/{ver}/'
+            op, ver = match.groups()
+            return (
+                ver if op == '==' else f'>={ver}'
+            ), f'https://pypi.org/project/{dist_name}/{ver}/'
         return 'any', f'https://pypi.org/project/{dist_name}/'
     return None, None
 
