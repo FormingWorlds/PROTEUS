@@ -1224,3 +1224,28 @@ def test_bo_step_falls_back_to_the_gp_of_j_while_an_observable_is_short():
     assert x.shape == (1, 2)
     assert ((x >= 0) & (x <= 1)).all()
     assert y is row
+
+
+def test_fit_model_makes_ten_hyperparameter_attempts(monkeypatch):
+    """botorch makes 10 hyperparameter fits for the objective GP; a settings dict passed
+    as `kwargs=` is ignored by botorch and gives its default of 5."""
+    from botorch.exceptions.errors import ModelFittingError
+    from linear_operator.utils.errors import NotPSDError
+
+    calls = []
+
+    def failing_optimizer(mll, **kwargs):
+        calls.append(1)
+        raise NotPSDError('forced failure')
+
+    real_fit = bo_mod.fit_gpytorch_mll
+    monkeypatch.setattr(
+        bo_mod,
+        'fit_gpytorch_mll',
+        lambda mll, **kw: real_fit(mll, optimizer=failing_optimizer, **kw),
+    )
+    X = torch.rand(8, 2, generator=torch.Generator().manual_seed(0), dtype=torch.double)
+    Y = -((X - 0.5) ** 2).sum(dim=1, keepdim=True)
+    with pytest.raises(ModelFittingError):
+        bo_mod.fit_model(X, Y, bo_mod.get_kernel('RBF', 2))
+    assert len(calls) == 10

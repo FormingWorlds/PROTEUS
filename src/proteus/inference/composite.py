@@ -54,7 +54,9 @@ def fit_gp(X, Y, kernel: str, seed: int | None, Yvar, attempts: int) -> SingleTa
     )
     fit_gpytorch_mll(
         ExactMarginalLogLikelihood(gp.likelihood, gp),
-        kwargs={'pick_best_of_all_attempts': True, 'max_attempts': attempts},
+        # Retries on failure only: keeping the best of all attempts made a fit at
+        # 400 to 500 points 5 to 60 times slower
+        max_attempts=attempts,
     )
     return gp.eval()
 

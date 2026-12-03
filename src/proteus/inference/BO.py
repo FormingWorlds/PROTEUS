@@ -212,7 +212,9 @@ def fit_model(X, Y, k, surrogate=None, S=None):
     )
     fit_gpytorch_mll(
         ExactMarginalLogLikelihood(gp.likelihood, gp),
-        kwargs={'pick_best_of_all_attempts': True, 'max_attempts': 10},
+        # Retries on failure only: keeping the best of all attempts made a fit at
+        # 400 to 500 points 5 to 60 times slower
+        max_attempts=10,
     )
     return gp
 

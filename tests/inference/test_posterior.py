@@ -139,8 +139,9 @@ def test_fit_surrogate_leaves_failed_evaluations_out(no_hyperfit):
     Y[:5] = BAD_OBJ_VALUE
     gp = post.fit_surrogate(X, Y, 'MAT3/2', seed=0)
     assert gp.train_inputs[0].shape[0] == 35
-    # fitted as the BO steps fit theirs: best of 10 restarts
-    assert no_hyperfit[0]['kwargs'] == {'pick_best_of_all_attempts': True, 'max_attempts': 10}
+    # fitted as the BO steps fit theirs: up to 10 attempts
+    assert 'pick_best_of_all_attempts' not in no_hyperfit[0]
+    assert no_hyperfit[0]['max_attempts'] == 10
     # the GP mean stays near the scored values, not near -20
     assert post.gp_mean(gp, X[5:10]).min().item() > -5.0
 
@@ -181,8 +182,9 @@ def test_fit_surrogate_uses_botorch_default_lbfgs(no_hyperfit):
     X, Y = _study_data()
     post.fit_surrogate(X, Y, 'MAT3/2', seed=0)
     assert 'optimizer' not in no_hyperfit[0]
-    # still the best of 10 restarts, as before the optimizer change
-    assert no_hyperfit[0]['kwargs'] == {'pick_best_of_all_attempts': True, 'max_attempts': 10}
+    # still up to 10 attempts, as before the optimizer change
+    assert 'pick_best_of_all_attempts' not in no_hyperfit[0]
+    assert no_hyperfit[0]['max_attempts'] == 10
 
 
 def test_fit_surrogate_refuses_too_few_scored_evaluations(no_hyperfit):
@@ -397,7 +399,7 @@ def test_observables_objective_matches_eval_obj_of_the_observables(monkeypatch, 
     assert chi2[0] < 2
     assert chi2_ref[1:].min() > 50  # the other points are poor fits
     # one GP per observable, each with one hyperparameter attempt
-    assert [c['kwargs']['max_attempts'] for c in no_hyperfit] == [1, 1, 1]
+    assert [c['max_attempts'] for c in no_hyperfit] == [1, 1, 1]
 
 
 def test_write_posterior_per_observable_peaks_at_the_target(tmp_path, monkeypatch, no_hyperfit):

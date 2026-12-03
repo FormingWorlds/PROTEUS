@@ -238,3 +238,29 @@ def test_observable_objective_reproduces_eval_obj_with_an_upper_limit():
     assert objective(rows)[0] > objective(rows)[2] + 1
     two_sided = comp.ObservableObjective(TARGET, SIGMA)(rows)
     assert (objective(rows) - two_sided).abs().max() > 0.1
+
+
+@pytest.mark.parametrize('attempts', [1, 3, 10])
+def test_fit_gp_passes_its_attempts_to_botorch(monkeypatch, attempts):
+    """botorch makes exactly `attempts` hyperparameter fits; a settings dict passed as
+    `kwargs=` is ignored by botorch and gives its default of 5 for every value here."""
+    from botorch.exceptions.errors import ModelFittingError
+    from linear_operator.utils.errors import NotPSDError
+
+    calls = []
+
+    def failing_optimizer(mll, **kwargs):
+        calls.append(1)
+        raise NotPSDError('forced failure')
+
+    real_fit = comp.fit_gpytorch_mll
+    monkeypatch.setattr(
+        comp,
+        'fit_gpytorch_mll',
+        lambda mll, **kw: real_fit(mll, optimizer=failing_optimizer, **kw),
+    )
+    X = torch.rand(8, 2, generator=torch.Generator().manual_seed(0), dtype=torch.double)
+    Y = (X**2).sum(dim=1, keepdim=True)
+    with pytest.raises(ModelFittingError):
+        comp.fit_gp(X, Y, 'RBF', 0, None, attempts)
+    assert len(calls) == attempts
