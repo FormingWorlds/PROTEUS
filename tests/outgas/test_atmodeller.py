@@ -40,7 +40,6 @@ from tests.outgas._atmodeller_fake import (
     solved,
 )
 
-# Do not importorskip atmodeller at module scope: the cache test needs only the wrapper.
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 _IW = OxygenFugacity('hirschmann')
@@ -56,28 +55,6 @@ def _o2(shift: float = 0.0, kg: float = 1.0e10) -> tuple[float, float]:
 def atm():
     """Skip without atmodeller; the wrapper builds real species and parameters."""
     return pytest.importorskip('atmodeller')
-
-
-def test_model_cache_builds_once_per_species_network():
-    """A model is built once per signature and reused; another network gets its own model."""
-    from proteus.outgas.atmodeller import _MODEL_CACHE, _cached_model
-
-    _MODEL_CACHE.clear()
-    builds = []
-
-    def build():
-        builds.append(1)
-        return object()
-
-    full, reduced = ('H2O', 'CO2', 'O2'), ('H2O', 'O2')
-    m1 = _cached_model(full, build)
-    assert _cached_model(full, build) is m1 and len(builds) == 1
-    m3 = _cached_model(reduced, build)
-    assert m3 is not m1 and len(builds) == 2
-    assert _cached_model(full, build) is m1 and len(builds) == 2
-    empty = _cached_model((), build)
-    assert empty is not m1 and _cached_model((), build) is empty and len(builds) == 3
-    _MODEL_CACHE.clear()
 
 
 # Gas species of each redox scenario: (partial pressure [bar], gas [kg], dissolved [kg]).

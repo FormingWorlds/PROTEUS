@@ -54,37 +54,9 @@ _SPECIES_ELEMENTS = {
     'O2': set(),
 }
 
-# One EquilibriumModel per signature (species, constraint keys, solver settings).
+# One EquilibriumModel per signature (species, EOS and solubility law of each, constraint keys,
+# solver settings); atmodeller keeps its compiled solver through update_state/update_constraints.
 _MODEL_CACHE: dict = {}
-
-
-def _cached_model(signature: tuple, build):
-    """Return the cached model for ``signature``, building it once on a miss.
-
-    Parameters
-    ----------
-    signature : tuple
-        Hashable identity of the network and its constraint and solver structure.
-    build : callable
-        Zero-argument factory that constructs the model; called only on a cache
-        miss so the JIT solver compiles once per distinct network.
-
-    Returns
-    -------
-    object
-        The cached model instance for this signature.
-
-    Notes
-    -----
-    atmodeller compiles the solver on the first solve of a model and keeps it through
-    ``update_state`` and ``update_constraints``, so a later solve of the same network costs
-    no compile. The cache holds one entry per active species set.
-    """
-    model = _MODEL_CACHE.get(signature)
-    if model is None:
-        model = build()
-        _MODEL_CACHE[signature] = model
-    return model
 
 
 def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
@@ -251,7 +223,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         )
 
     eos_models, solubility_models = get_eos_models(), get_solubility_models()
-    gas, melt, cond = [], [], []
+    gas, melt, cond, physics = [], [], [], []
     for sp in active:
         name = _ATMODELLER_NAME.get(sp, sp)
         eos = getattr(atm_config, f'eos_{sp}')
@@ -260,6 +232,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         )
         law = f'{sp}_basalt_jambon86' if sp in noble_gases else None
         law = getattr(atm_config, f'solubility_{sp}') if sp in _SOLUBLE else law
+        physics.append((sp, eos, law))
         # atmodeller refuses a dissolved species without melt.
         if law and Phi_global > 0:
             melt.append(
@@ -272,12 +245,12 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
 
     log10_fO2 = _o2_log10_fugacity(config, hf_row, T_magma)
     activity = {} if log10_fO2 is None else {'O2_g': FixedActivityConstraint(10.0**log10_fO2)}
-    solver = (
-        config.outgas.solver_atol,
-        config.outgas.solver_rtol,
-        atm_config.solver_max_steps,
-        atm_config.solver_multistart,
-    )
+    solver = {
+        'atol': config.outgas.solver_atol,
+        'rtol': config.outgas.solver_rtol,
+        'max_steps': atm_config.solver_max_steps,
+        'max_starts': atm_config.solver_multistart,
+    }
     state = {
         'planet_mass': M_planet,
         'core_mass_fraction': config.interior_struct.core_frac,
@@ -286,34 +259,29 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         'temperature': T_magma,
     }
 
-    def build():
-        planet = Planet.from_species(
-            tuple(gas), silicate_melt_species=tuple(melt), condensates=tuple(cond), **state
-        )
-        atol, rtol, max_steps, max_starts = solver
-        params = SolverParameters(
-            atol=atol, rtol=rtol, max_steps=max_steps, max_starts=max_starts
-        )
-        return EquilibriumModel(
-            Parameters(
-                planet,
-                activity_constraints=activity,
-                mass_constraints=mass_constraints,
-                solver_parameters=params,
-            )
-        )
-
     signature = (
         tuple(x.name for x in gas)
         + tuple(x.data.name for x in melt)
         + tuple(x.name for x in cond),
+        tuple(physics),
         tuple(mass_constraints),
         tuple(activity),
-        solver,
+        tuple(solver.values()),
     )
-    cached = signature in _MODEL_CACHE
-    model = _cached_model(signature, build)
-    if cached:
+    model = _MODEL_CACHE.get(signature)
+    if model is None:
+        planet = Planet.from_species(
+            tuple(gas), silicate_melt_species=tuple(melt), condensates=tuple(cond), **state
+        )
+        model = _MODEL_CACHE[signature] = EquilibriumModel(
+            Parameters(
+                planet,
+                activity_constraints=activity,
+                mass_constraints=mass_constraints,
+                solver_parameters=SolverParameters(**solver),
+            )
+        )
+    else:
         model = model.update_state(**state).update_constraints(
             mass_constraints=mass_constraints, activity_constraints=activity or None
         )
