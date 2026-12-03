@@ -159,3 +159,16 @@ def test_optional_table_atmodeller_row_and_no_backends():
     assert f'-{short_ref}-' in row
     assert f'[GitHub]({repo_url})' in row
     assert 'djbower' not in row
+
+
+@pytest.mark.parametrize(
+    'req,label', [('atmodeller==2.1.1', '2.1.1'), ('atmodeller>=1.0.2', '>=1.0.2')]
+)
+def test_optional_pin_reads_an_exact_pin_and_a_floor(req, label):
+    """An extra pinned with ``==X`` shows the version X and links its release, as a floor does."""
+    version = label.removeprefix('>=')
+    link = f'https://pypi.org/project/atmodeller/{version}/'
+    assert _gvb._optional_pin_from_extra({'atmodeller': [req]}, 'atmodeller', 'atmodeller') == (
+        label,
+        link,
+    )
