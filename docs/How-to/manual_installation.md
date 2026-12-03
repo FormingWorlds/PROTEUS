@@ -71,8 +71,8 @@ or [miniforge](https://github.com/conda-forge/miniforge) installed yet:
 === "macOS (Homebrew)"
 
     ```console
-    curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
-    bash Miniforge3-$(uname)-$(uname -m).sh
+    curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Darwin-arm64.sh"
+    bash Miniforge3-Darwin-arm64.sh
     ```
 
 === "Debian / Ubuntu"

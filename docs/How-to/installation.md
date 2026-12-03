@@ -107,8 +107,18 @@ juliaup add 1.13
 
 Python **3.12** is required, and is installed via
 [miniforge](https://github.com/conda-forge/miniforge) or
-[miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install). If you have neither yet, install miniforge
-(the same two commands on macOS and Linux):
+[miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install). If you have neither yet, install miniforge.
+
+!!! note "macOS: use the arm64 installer"
+    Name the arm64 installer in full. Under Rosetta, `uname -m` prints `x86_64`, so
+    the Linux commands below would install an x86_64 conda.
+
+    ```console
+    curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Darwin-arm64.sh"
+    bash Miniforge3-Darwin-arm64.sh
+    ```
+
+On Linux:
 
 ```console
 curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
