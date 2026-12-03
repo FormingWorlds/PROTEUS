@@ -66,6 +66,7 @@ jobs:
         # generator only collects tests, it never runs them, so the
         # integration-tier data set is not needed.
         uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
         with:
           full-data: 'false'
 

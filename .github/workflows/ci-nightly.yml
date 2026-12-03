@@ -55,6 +55,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
         with:
           full-data: 'true'
 
@@ -88,6 +89,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
         with:
           # No unit or smoke test here needs full-data-only datasets. The real-module
           # smoke tests (CALLIOPE outgassing, atmodeller noble gas) keep
@@ -181,6 +183,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
         with:
           full-data: 'true'
       - name: Run integration tier (not slow)
@@ -380,6 +383,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
         with:
           full-data: 'true'
       - name: Run slow shard
