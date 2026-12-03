@@ -1240,11 +1240,11 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     extras = data['project']['optional-dependencies']
     # Membership, not exact-list: an extra may gain a second requirement
     # later (e.g. a transitive pin) without this guard going stale.
-    # atmodeller 2.x needs a new PROTEUS wrapper, so the extra admits 1.x from 1.0.2 and no 2.x.
+    # The wrapper is written for the atmodeller 2.1.1 interface, so the extra admits that release only.
     atmo = [r for r in map(Requirement, extras.get('atmodeller', [])) if r.name == 'atmodeller']
     assert len(atmo) == 1 and atmo[0].marker is None, extras.get('atmodeller')
-    versions = ['1.0.1', '1.0.2', '1.9.0', '2.0.0', '2.1.0', '3.0.0']
-    assert list(atmo[0].specifier.filter(versions)) == ['1.0.2', '1.9.0'], atmo[0]
+    versions = ['1.0.2', '2.0.0', '2.1.0', '2.1.1', '2.1.2', '3.0.0']
+    assert list(atmo[0].specifier.filter(versions)) == ['2.1.1'], atmo[0]
     assert any(r.startswith('fwl-vulcan>=26.11.18') for r in extras.get('vulcan', [])), (
         f'vulcan extra must keep its pin, got {extras.get("vulcan")!r}'
     )
@@ -1258,10 +1258,10 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
         assert list(reqs[name].specifier.filter(versions)) == ['0.10.2', '0.10.3', '0.10.9'], (
             reqs[name]
         )
-    # lineax 0.1.1 leaves an atmodeller cross-check case unconverged on macOS; 0.1.0 is tested
+    # lineax 0.1.1 is the release the JAX solvers and atmodeller 2.1.1 are tested with
     assert 'lineax' in reqs and reqs['lineax'].marker is None, reqs.get('lineax')
-    lineax = ['0.0.8', '0.1.0', '0.1.1', '0.2.0']
-    assert list(reqs['lineax'].specifier.filter(lineax)) == ['0.1.0'], reqs['lineax']
+    lineax = ['0.0.8', '0.1.0', '0.1.1', '0.1.2', '0.2.0']
+    assert list(reqs['lineax'].specifier.filter(lineax)) == ['0.1.1'], reqs['lineax']
     assert 'equinox==0.13.8' in deps, (
         'equinox must be a mandatory dependency for the default Aragog jax solver; '
         'it was previously pulled only transitively via atmodeller'
@@ -5092,7 +5092,7 @@ def _obliqua_site(tmp_path: Path) -> dict:
 
 @pytest.mark.unit
 def test_atmodeller_single_pin_in_pyproject():
-    """Verify the atmodeller extra floor and the pinned url and ref in pyproject.toml."""
+    """Verify the exact atmodeller extra pin and the pinned url and ref in pyproject.toml."""
     repo_root = Path(__file__).resolve().parents[2]
     data = tomllib.loads((repo_root / 'pyproject.toml').read_text(encoding='utf-8'))
     deps = data['project']['dependencies']
@@ -5100,11 +5100,10 @@ def test_atmodeller_single_pin_in_pyproject():
         'atmodeller is not a mandatory dependency'
     )
     extras = data['project']['optional-dependencies']
-    assert any(r.startswith('atmodeller>=') for r in extras.get('atmodeller', [])), (
-        'atmodeller extra keeps floor'
-    )
+    pin = extras.get('atmodeller', [])
+    assert len(pin) == 1 and re.fullmatch(r'atmodeller==\d+\.\d+\.\d+', pin[0]), pin
     table = data['tool']['proteus']['modules']['atmodeller']
-    assert table['url'] == 'https://github.com/FormingWorlds/atmodeller.git'
+    assert table['url'] == 'https://github.com/ExPlanetology/atmodeller.git'
     assert re.fullmatch(r'[0-9a-f]{40}', table['ref'])
 
 
