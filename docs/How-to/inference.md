@@ -62,8 +62,6 @@ An example configuration file is available at `input/inference/example.infer.tom
 
 `spectral_cache`, `abort_on_failure` and `correlate_ratios` take only a TOML `true` or `false`; any other value stops the study at start, before its output folder is emptied.
 
-A key that is not in the table below also stops the study at start, with the closest valid key where one is near, so a misspelled key is not ignored.
-
 With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the rest of the study: evaluations return in the order the workers finish, the GPs then propose other points, and the posterior moves with them. Two studies with the same `seed` agree only in their initial samples.
 
 !!! note "Changes for studies set up with an earlier version"
