@@ -14,8 +14,6 @@ Testing standards:
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
 
 pytest.importorskip('atmodeller')
@@ -23,28 +21,18 @@ pytest.importorskip('calliope')  # the wrapper module imports calliope constants
 
 from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
 from proteus.utils.constants import element_list, gas_list, noble_gases
+from tests.outgas._atmodeller_fake import make_config
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
 
 def _atmodeller_config():
-    """MagicMock config exercising the atmodeller backend, C-H-O-N-S plus He."""
-    config = MagicMock()
-    ac = config.outgas.atmodeller
-    for name in ('H2O', 'CO2', 'H2', 'N2', 'S2', 'CO', 'CH4'):
-        setattr(ac, f'solubility_{name}', None)
-    for name in ('H2O', 'CO2', 'H2', 'CH4', 'CO'):
-        setattr(ac, f'eos_{name}', None)
-    ac.include_condensates = False
-    ac.solver_mode = 'robust'
-    ac.solver_max_steps = 256
-    ac.solver_multistart = 20
+    """Config of the atmodeller wrapper for C-H-O-N-S plus He, ideal gases, no reactive law."""
+    config = make_config(shift=0.0)
+    config.outgas.atmodeller.solubility_H2O = None
+    config.outgas.atmodeller.solver_max_steps = 256
+    config.outgas.atmodeller.solver_multistart = 20
     config.outgas.mass_thresh = 1e10
-    config.outgas.solver_atol = 1e-6
-    config.outgas.solver_rtol = 1e-4
-    config.outgas.fO2_shift_IW = 0.0
-    config.outgas.T_floor = 1200.0
-    config.planet.fO2_source = 'user_constant'
     config.interior_struct.core_frac = 0.325
     return config
 

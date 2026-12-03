@@ -350,13 +350,13 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `n_impacts_applied` | `1` | count of giant impacts applied | `accretion/wrapper.py` | always | accretion, interior_energetics |
 | `f_remelt` | `1` | largest melt mass fraction a giant impact re-melted on this row, 0 without one | `interior_energetics/wrapper.py`<br>`proteus.py` | always | interior_energetics, main loop |
 | `M_volatile_change` | `kg` | cumulative element mass added to the Zalmoxis target : delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation | `interior_struct/common.py` | interior_struct.module = "zalmoxis" | interior_struct |
-| `C_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, plot |
+| `C_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, outgas, plot |
 | `C_cd_kg` | `kg` | condensed mass | `outgas/atmodeller.py`<br>`outgas/fractionated_debit.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | atmos_clim, outgas, plot |
-| `S_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, plot |
+| `S_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, outgas, plot |
 | `S_cd_kg` | `kg` | condensed mass | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | atmos_clim, outgas, plot |
-| `H2O_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, plot |
+| `H2O_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, outgas, plot |
 | `H2O_cd_kg` | `kg` | condensed mass | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | atmos_clim, outgas, plot |
-| `H2O4S_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, plot |
+| `H2O4S_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, outgas, plot |
 | `H2O4S_cd_kg` | `kg` | condensed mass | `outgas/atmodeller.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | atmos_clim, outgas, plot |
 | `H2O_kg_trapped` | `kg` | mass trapped in the solid mantle | `outgas/trapping.py` | always | outgas |
 | `CO2_kg_trapped` | `kg` | mass trapped in the solid mantle | `outgas/trapping.py` | always | outgas |
@@ -1277,8 +1277,8 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
-- `src/proteus/outgas/atmodeller.py::_populate_volatile_element_reservoirs`: `dynamic key f'{sp}_kg_{r}'` (touches <species>_kg_<reservoir>)
-- `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key key` (touches <element>_kg_total)
+- `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
+- `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)

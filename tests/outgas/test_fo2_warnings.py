@@ -285,26 +285,21 @@ def test_baseline_is_the_first_finite_row_and_a_gap_row_keeps_the_crossing(caplo
         ('calliope', 999.9, 1),
         ('calliope', 1000.0, 0),
         ('atmodeller', 3000.1, 1),
-        ('atmodeller', 999.9, 0),
+        ('atmodeller', 3000.0, 0),
+        ('atmodeller', 999.9, 1),
+        ('atmodeller', 1000.0, 0),
     ],
-    ids=[
-        'calliope_hot',
-        'calliope_top_edge',
-        'calliope_cold',
-        'calliope_bottom_edge',
-        'atmodeller_hot',
-        'atmodeller_cold_has_low_branch',
-    ],
+    ids=lambda v: str(v),
 )
 def test_buffer_warning_at_the_range_edges(caplog, module, T, n):
-    """The buffer warns outside 1000-3000 K for calliope and above 3000 K for atmodeller; edges are inside."""
+    """The buffer warns outside 1000-3000 K for both modules; the edges are inside."""
     assert BUFFER_T_RANGE_K[module][1] == pytest.approx(3000.0, rel=0)
     _, n_t = _run(_config(module=module), _rows([0.0, 0.0], T=[2000.0, T]), caplog)
     assert n_t == n
     if n:
         assert 'Hirschmann (2021, GCA 313, 74)' in caplog.text
         assert f'{max(T, 700.0):.1f} K' in caplog.text
-        assert ('1000-3000 K' if module == 'calliope' else '(at most 3000 K)') in caplog.text
+        assert '1000-3000 K' in caplog.text
 
 
 @pytest.mark.physics_invariant
@@ -381,36 +376,6 @@ def test_calliope_without_a_named_default_buffer_skips_the_check_with_one_line(
         _run(_config(module='atmodeller'), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1]
         == 1
     )
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('T', [1000.0, 1250.0, 2000.0, 3000.0, 4000.0, 6000.0, 8100.0])
-def test_calliope_default_buffer_equals_atmodeller_from_1000_k(T):
-    """Both modules evaluate the Hirschmann (2021) IW at 1 bar from 1000 K to 8100 K."""
-    from calliope.oxygen_fugacity import OxygenFugacity
-
-    pytest.importorskip('atmodeller')
-    from atmodeller.thermodata import IronWustiteBuffer
-
-    atm = float(IronWustiteBuffer().log10_fugacity_buffer(T, 1.0))
-    assert OxygenFugacity()(T) == pytest.approx(atm, rel=1e-12, abs=1e-12)
-    assert BUFFER_T_RANGE_K['calliope'][0] == pytest.approx(1000.0, rel=0)
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(('T', 'diff'), [(800.0, -0.1013), (8200.0, -42.745)])
-def test_outside_1000_to_8100_k_the_two_buffers_differ(T, diff):
-    """Below 1000 K atmodeller uses its low-temperature buffer, above about 8150 K the hcp iron
-    branch of the 2021 fit, at least 42 dex lower; CALLIOPE extrapolates the fcc/bcc branch."""
-    from calliope.oxygen_fugacity import OxygenFugacity
-
-    pytest.importorskip('atmodeller')
-    from atmodeller.thermodata import IronWustiteBuffer
-
-    atm = float(IronWustiteBuffer().log10_fugacity_buffer(T, 1.0))
-    calliope = OxygenFugacity()(T)
-    assert atm - calliope == pytest.approx(diff, abs=1e-3)
-    assert atm < calliope
 
 
 @pytest.mark.physics_invariant

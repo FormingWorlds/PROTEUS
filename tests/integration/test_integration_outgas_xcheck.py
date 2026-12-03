@@ -139,7 +139,6 @@ def test_calliope_atmodeller_cross_consistency(proteus_multi_timestep_run, scena
         proteus_multi_timestep_run,
         'atmodeller',
         scenario,
-        outgas__atmodeller__solver_mode='basic',
         outgas__atmodeller__solver_multistart=1,
     )
 

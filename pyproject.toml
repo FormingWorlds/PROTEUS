@@ -55,12 +55,12 @@ dependencies = [
     # start-up check (#133), the liquid EOS table (#79) and the JAX path for unified PALEOS (#78).
     "fwl-zalmoxis>=26.11.22",
     # Aragog, the Zalmoxis JAX structure solve and atmodeller run on JAX and equinox, tested with
-    # equinox 0.13.8, jax/jaxlib 0.10.2 and lineax 0.1.0; the bounds also admit later 0.10 patches.
+    # equinox 0.13.8, jax/jaxlib 0.10.2 and lineax 0.1.1; the bounds also admit later 0.10 patches.
     # Lift a bound only after the Aragog and Zalmoxis numerics are compared on the new release.
     "jax>=0.10.2,<0.11",
     "jaxlib>=0.10.2,<0.11",
     "equinox==0.13.8",
-    "lineax>=0.1.0,<0.1.1",  # 0.1.1: an atmodeller case (oxidising_IWp4) fails to converge on macOS
+    "lineax>=0.1.1,<0.1.2",
     "cmcrameri",
     # Pinned >=0.9.35: 0.9.33-0.9.34 mis-resolve the PythonCall.jl dev-path on
     # conda envs, and 0.9.35 restores resolution by registered version.
@@ -99,8 +99,8 @@ changelog = "https://github.com/FormingWorlds/PROTEUS/releases"
 
 # atmodeller: alternative outgassing module (Bower+2025, ApJ 995:59), selected via
 # outgas.module = "atmodeller", also installable editable via tools/get_atmodeller.sh.
-# Held below 2.0: the PROTEUS wrapper uses the 1.x interface.
-atmodeller = ["atmodeller>=1.0.2,<2"]
+# The PROTEUS wrapper uses the 2.1 interface (EquilibriumModel.solve_with_default).
+atmodeller = ["atmodeller==2.1.1"]
 # vulcan: atmospheric photochemistry module, selected via
 # atmos_chem.module = "vulcan". The wheel holds the package only; VULCAN
 # runs from the clone that tools/get_vulcan.sh sets up.
@@ -284,8 +284,8 @@ ref = "c9a3fd4301c7008291d4f4921506d36b6288f8ca"
 [tool.proteus.modules.atmodeller]
 # Volatile outgassing module selected by outgas.module = "atmodeller".
 # Cloned and installed editable by tools/get_atmodeller.sh.
-url = "https://github.com/FormingWorlds/atmodeller.git"
-ref = "77e81aac5147bad7eec727fba5b299e055db2d4d"
+url = "https://github.com/ExPlanetology/atmodeller.git"
+ref = "f00e09ddbdf01360448f14f067c8c198d55c3615"
 
 # VULCAN has no entry here on purpose: like fwl-aragog and fwl-zalmoxis,
 # it is a single-source PyPI package. tools/get_vulcan.sh checks out the

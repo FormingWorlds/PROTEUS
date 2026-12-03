@@ -85,6 +85,7 @@ ALL_OPTIONS_EXCEPTIONS: dict[str, str] = {
     'interior_energetics.spider.tolerance_rel': (
         'deprecated alias for interior_energetics.rtol, which the reference sets'
     ),
+    'outgas.atmodeller.solver_mode': 'deprecated and ignored; atmodeller 2 has one solver',
 }
 
 GENERATED_NOTE = (

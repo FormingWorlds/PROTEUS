@@ -97,7 +97,6 @@ def test_aragog_atmodeller_two_timesteps(proteus_multi_timestep_run):
         # Basic solver + single restart amortise the JAX compile cost;
         # both basic and robust paths exercise the same PROTEUS-side
         # wrapper.
-        outgas__atmodeller__solver_mode='basic',
         outgas__atmodeller__solver_multistart=1,
     )
 

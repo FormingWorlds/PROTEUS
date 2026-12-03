@@ -13,10 +13,13 @@ from __future__ import annotations
 
 import re
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
-from proteus.utils.constants import element_mmw
+from proteus.utils.constants import element_mmw, noble_gases
+
+_GASES = ('H2O', 'CO2', 'H2', 'CH4', 'CO', 'N2', 'NH3', 'S2', 'SO2', 'H2S', 'O2', *noble_gases)
 
 
 def _formula(name: str) -> dict[str, int]:
@@ -106,11 +109,16 @@ class FakeOutput:
         return self.data
 
 
+class Stop(Exception):
+    """Raised by a :class:`FakeModel` without outputs at its solve; :func:`run` absorbs it."""
+
+
 class FakeModel:
     """``EquilibriumModel`` that records its build and updates and returns fixed outputs.
 
     Call the instance as the class: ``patch('atmodeller.EquilibriumModel', new=FakeModel(out))``.
-    Each solve returns the next output of ``outputs`` (the last one repeats).
+    Each solve returns the next output of ``outputs`` (the last one repeats); without
+    outputs the solve raises :class:`Stop`, for a test of the network and constraints only.
     """
 
     def __init__(self, *outputs: FakeOutput):
@@ -132,6 +140,62 @@ class FakeModel:
         return self
 
     def solve_with_default(self):
-        out = self.outputs[min(self.solves, len(self.outputs) - 1)]
         self.solves += 1
-        return out
+        if not self.outputs:
+            raise Stop
+        return self.outputs[min(self.solves, len(self.outputs)) - 1]
+
+
+def make_config(source: str = 'user_constant', shift: float = 2.0, condensates: bool = False):
+    """MagicMock config with every atmodeller field the wrapper reads (H2O soluble only)."""
+    config = MagicMock()
+    config.outgas.module = 'atmodeller'
+    config.outgas.fO2_shift_IW = shift
+    config.outgas.T_floor = 1200.0
+    config.outgas.mass_thresh = 1e8
+    config.outgas.solver_atol = 1e-6
+    config.outgas.solver_rtol = 1e-4
+    atm = config.outgas.atmodeller
+    atm.solver_max_steps = 1024
+    atm.solver_multistart = 10
+    atm.include_condensates = condensates
+    for gas in ('H2O', 'CO2', 'H2', 'N2', 'S2', 'CO', 'CH4'):
+        setattr(atm, f'solubility_{gas}', None)
+    atm.solubility_H2O = 'H2O_peridotite_sossi23'
+    for gas in _GASES:
+        setattr(atm, f'eos_{gas}', None)
+    config.planet.fO2_source = source
+    config.interior_struct.core_frac = 0.55
+    return config
+
+
+def make_row(T: float = 2500.0, phi: float = 1.0, **kg) -> dict:
+    """Helpfile row with planet state and element totals [kg] (others 0)."""
+    row = {
+        'M_planet': 5.97e24,
+        'R_int': 6.371e6,
+        'T_magma': T,
+        'Phi_global': phi,
+        'gravity': 9.81,
+    }
+    for el in ('H', 'C', 'N', 'S', 'O', *noble_gases):
+        row[f'{el}_kg_total'] = float(kg.get(el, 0.0))
+    return row
+
+
+def run(config, row, model):
+    """Run the wrapper with ``model`` as EquilibriumModel; return the Planet and Parameters spies."""
+    import atmodeller
+
+    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
+
+    planet = patch.object(
+        atmodeller.Planet, 'from_species', side_effect=atmodeller.Planet.from_species
+    )
+    params = patch('atmodeller.Parameters', side_effect=atmodeller.Parameters)
+    with patch('atmodeller.EquilibriumModel', new=model), planet as p_spy, params as k_spy:
+        try:
+            calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
+        except Stop:
+            pass
+    return p_spy, k_spy

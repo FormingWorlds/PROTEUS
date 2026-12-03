@@ -4299,6 +4299,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4344,6 +4345,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4385,6 +4387,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4426,6 +4429,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -30990,13 +30994,13 @@
     {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
-      "reason": "dynamic key f'{sp}_kg_{r}'",
-      "function": "_populate_volatile_element_reservoirs"
+      "reason": "dynamic key k",
+      "function": "calc_surface_pressures_atmodeller"
     },
     {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
-      "reason": "dynamic key key",
+      "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
     },
     {

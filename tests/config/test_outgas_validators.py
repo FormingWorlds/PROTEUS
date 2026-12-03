@@ -85,6 +85,7 @@ def test_outgas_custom_solver_params():
 
 
 @pytest.mark.unit
+@pytest.mark.timeout(120)  # module 'atmodeller' imports atmodeller (about 20 s) to check keys
 def test_outgas_prevent_desaturation_defaults_off_and_toggles():
     """Condensates may re-vapourise by default; the flag turns that off."""
     from proteus.config._outgas import Outgas
@@ -335,6 +336,7 @@ _ATM_GASES = ('H2O', 'CO2', 'H2', 'CH4', 'CO', 'N2', 'NH3', 'S2', 'SO2', 'H2S', 
 @pytest.mark.parametrize(
     'key', ['H2O_nonsense', 'CO2_cork_holland91', 'h2o_peridotite_sossi23']
 )
+@pytest.mark.timeout(120)
 def test_atmodeller_refuses_a_key_its_species_does_not_have(field, key):
     """With module = 'atmodeller' an unknown key, or a key of another species, is refused at load."""
     pytest.importorskip('atmodeller')
@@ -346,6 +348,7 @@ def test_atmodeller_refuses_a_key_its_species_does_not_have(field, key):
 
 
 @pytest.mark.unit
+@pytest.mark.timeout(120)
 def test_atmodeller_accepts_every_key_of_each_species():
     """Each species takes every EOS and solubility key atmodeller lists for its Hill name."""
     atmodeller = pytest.importorskip('atmodeller')

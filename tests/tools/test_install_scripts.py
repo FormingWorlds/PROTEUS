@@ -2250,7 +2250,7 @@ CLONE_CASES = (
         'get_atmodeller.sh',
         (),
         '{root}/Atmodeller.tmp.<pid>',
-        'git@github.com:FormingWorlds/atmodeller.git',
+        'git@github.com:ExPlanetology/atmodeller.git',
         1,
     ),
     ('get_socrates.sh', (), '{root}/socrates', 'git@github.com:FormingWorlds/SOCRATES.git', 1),

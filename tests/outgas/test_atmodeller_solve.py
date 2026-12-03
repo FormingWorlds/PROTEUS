@@ -12,81 +12,29 @@ See ``docs/How-to/testing.md``.
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock, patch
-
 import numpy as np
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
 
 from tests.outgas._atmodeller_fake import FakeModel, element_totals, molar_mass, solved
+from tests.outgas._atmodeller_fake import make_config as _config
+from tests.outgas._atmodeller_fake import make_row as _row
+from tests.outgas._atmodeller_fake import run as _run
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 atmodeller = pytest.importorskip('atmodeller')
 
-from proteus.outgas.atmodeller import (  # noqa: E402
-    NOBLE_MOL_FLOOR,
-    _o2_log10_fugacity,
-    calc_surface_pressures_atmodeller,
-)
+from proteus.outgas.atmodeller import NOBLE_MOL_FLOOR, _o2_log10_fugacity  # noqa: E402
 from proteus.utils.constants import noble_gases  # noqa: E402
 
 _IW = OxygenFugacity('hirschmann')
-_GASES = ('H2O', 'CO2', 'H2', 'CH4', 'CO', 'N2', 'NH3', 'S2', 'SO2', 'H2S', 'O2', *noble_gases)
-
-
-def _config(source: str = 'user_constant', shift: float = 2.0):
-    """MagicMock config with every atmodeller field the wrapper reads."""
-    config = MagicMock()
-    config.outgas.module = 'atmodeller'
-    config.outgas.fO2_shift_IW = shift
-    config.outgas.T_floor = 1200.0
-    config.outgas.mass_thresh = 1e8
-    config.outgas.solver_atol = 1e-6
-    config.outgas.solver_rtol = 1e-4
-    atm = config.outgas.atmodeller
-    atm.solver_max_steps = 1024
-    atm.solver_multistart = 10
-    atm.include_condensates = False
-    for gas in ('H2O', 'CO2', 'H2', 'N2', 'S2', 'CO', 'CH4'):
-        setattr(atm, f'solubility_{gas}', None)
-    atm.solubility_H2O = 'H2O_peridotite_sossi23'
-    for gas in _GASES:
-        setattr(atm, f'eos_{gas}', None)
-    config.planet.fO2_source = source
-    config.interior_struct.core_frac = 0.55
-    return config
-
-
-def _row(T: float = 2500.0, phi: float = 1.0, **kg) -> dict:
-    """Helpfile row with planet state and element totals [kg] (others 0)."""
-    row = {
-        'M_planet': 5.97e24,
-        'R_int': 6.371e6,
-        'T_magma': T,
-        'Phi_global': phi,
-        'gravity': 9.81,
-    }
-    for el in ('H', 'C', 'N', 'S', 'O', *noble_gases):
-        row[f'{el}_kg_total'] = float(kg.get(el, 0.0))
-    return row
 
 
 def _h_output(T: float, log10_fO2: float, **kw):
     """Fake H-O solve at ``T`` with the O2 activity at ``log10_fO2``."""
     gas = {'H2O': (40.0, 2.0e20), 'H2': (4.0, 1.0e19), 'O2': (10.0**log10_fO2, 1.0e12)}
     return solved(gas, melt={'H2O': 5.0e19}, **kw)
-
-
-def _run(config, row, model, **spies):
-    """Run the wrapper with ``model`` as EquilibriumModel and spies on Planet and Parameters."""
-    planet = patch.object(
-        atmodeller.Planet, 'from_species', side_effect=atmodeller.Planet.from_species
-    )
-    params = patch('atmodeller.Parameters', side_effect=atmodeller.Parameters)
-    with patch('atmodeller.EquilibriumModel', new=model), planet as p_spy, params as k_spy:
-        calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
-    return p_spy, k_spy
 
 
 @pytest.mark.parametrize('T', [700.0, 2500.0, 8148.0, 8200.0, 12000.0])
@@ -153,7 +101,7 @@ def test_a_solve_that_did_not_converge_raises_and_writes_nothing():
 def test_no_melt_builds_the_network_without_dissolved_species():
     """At Phi_global = 0 the network has no dissolved species (atmodeller refuses them without melt)."""
     T = 2500.0
-    out = solved({'H2O': (40.0, 2.0e20), 'O2': (10.0 ** _IW(T, 2.0), 1.0e12)})
+    out = _h_output(T, _IW(T, 2.0))
     for phi, n_melt in ((0.0, 0), (0.4, 1)):
         p_spy, _ = _run(_config(), _row(T, phi, H=element_totals(out)['H']), FakeModel(out))
         kwargs = p_spy.call_args.kwargs
@@ -179,7 +127,8 @@ def test_a_noble_gas_below_the_mole_floor_stays_out_of_the_solve(gas):
 def test_a_noble_gas_above_the_floor_is_solved_and_keeps_its_escape_total():
     """Above the floor the noble gas is a mass constraint; its kg_total stays the escape-owned value."""
     T = 2500.0
-    gas = {'H2O': (40.0, 2.0e20), 'O2': (10.0 ** _IW(T, 2.0), 1.0e12), 'Ar': (1e-3, 4.0e15)}
+    gas = {'H2O': (40.0, 2.0e20), 'H2': (4.0, 1.0e19), 'O2': (10.0 ** _IW(T, 2.0), 1.0e12)}
+    gas['Ar'] = (1e-3, 4.0e15)
     out = solved(gas, melt={'H2O': 5.0e19, 'Ar': 1.0e15})
     totals = element_totals(out)
     row = _row(T, H=totals['H'], Ar=totals['Ar'])

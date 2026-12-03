@@ -20,9 +20,6 @@ chemistry:
   volatile budget; exercises the upper-oxidation branch and a higher P_surf
   regime than the nominal Earth anchor.
 
-Per ``tests/AGENTS.md``, the file also includes a sibling
-error-contract test that exercises the atmodeller solver_mode validator.
-
 Invariants asserted per scenario:
 - Per-element mass closure ``atm + liquid + solid == total`` for H, C, N, S, O
   at the final row (conservation invariant; tests/AGENTS.md, Discriminating values).
@@ -104,7 +101,6 @@ def test_atmodeller_dummy_two_timesteps(proteus_multi_timestep_run, scenario):
         outgas__module='atmodeller',
         outgas__fO2_shift_IW=scenario.fO2_shift_IW,
         planet__elements__H_budget=scenario.H_budget,
-        outgas__atmodeller__solver_mode='basic',
         outgas__atmodeller__solver_multistart=1,
     )
 
@@ -182,44 +178,3 @@ def test_atmodeller_dummy_two_timesteps(proteus_multi_timestep_run, scenario):
 # ---------------------------------------------------------------------------
 # Error-contract path per tests/AGENTS.md.
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.integration
-def test_atmodeller_solver_mode_validator_rejects_unknown_mode():
-    """Atmodeller ``solver_mode`` schema validator rejects modes outside
-    the documented {robust, basic} enum.
-
-    Contract from ``src/proteus/config/_outgas.py:108-111``:
-        ``solver_mode`` must be in ``('robust', 'basic')``.
-
-    Verifies:
-    - ``solver_mode='unknown'`` raises ValueError at attrs validator time,
-      BEFORE any module dispatch or hf_row write.
-    - The known-good values ``'robust'`` and ``'basic'`` round-trip without
-      raising, so a regression that broke the validator into raising on
-      every input would be caught.
-    - A non-atmodeller module ({calliope, dummy}) accepts any solver_mode
-      value because the validator is bound to the Atmodeller dataclass
-      field itself, not gated on the outgas module. Confirm both halves
-      of that contract: the field rejects invalid values regardless of
-      whether atmodeller is the active backend.
-    """
-    from proteus.config._outgas import Atmodeller
-
-    with pytest.raises(ValueError, match=r'(?i)solver_mode'):
-        Atmodeller(solver_mode='unknown')
-
-    # Discrimination: confirm the known-good values DO NOT raise.
-    ok_robust = Atmodeller(solver_mode='robust')
-    ok_basic = Atmodeller(solver_mode='basic')
-    assert ok_robust.solver_mode == 'robust'
-    assert ok_basic.solver_mode == 'basic'
-
-    # Discrimination: confirm the validator is not gated on the outer
-    # outgas module (the field itself enforces). Constructing with a
-    # different known-good value here is the negative half of the
-    # gating contract.
-    ok_default = Atmodeller()
-    assert ok_default.solver_mode in ('robust', 'basic'), (
-        f'default solver_mode unexpectedly outside enum: {ok_default.solver_mode!r}'
-    )
