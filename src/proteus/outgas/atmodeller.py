@@ -54,10 +54,7 @@ _SPECIES_ELEMENTS = {
     'O2': set(),
 }
 
-# One EquilibriumModel per signature (species, constraint keys, solver settings). atmodeller
-# compiles the solver on the first solve of a model and keeps it through update_state and
-# update_constraints, so a later solve of the same network costs no compile. The cache holds
-# one entry per active species set (a handful over a run as elements cross the threshold).
+# One EquilibriumModel per signature (species, constraint keys, solver settings).
 _MODEL_CACHE: dict = {}
 
 
@@ -76,6 +73,12 @@ def _cached_model(signature: tuple, build):
     -------
     object
         The cached model instance for this signature.
+
+    Notes
+    -----
+    atmodeller compiles the solver on the first solve of a model and keeps it through
+    ``update_state`` and ``update_constraints``, so a later solve of the same network costs
+    no compile. The cache holds one entry per active species set.
     """
     model = _MODEL_CACHE.get(signature)
     if model is None:
