@@ -134,7 +134,7 @@ class ObservableSurrogate:
         return ModelListGP(*gps)
 
     def short_observables(self, X: torch.Tensor, Y: torch.Tensor, S: torch.Tensor) -> dict:
-        """Usable runs of each observable with fewer than its GP needs (d + 1, see `fit_gp`),
+        """Usable runs of each observable with fewer than its GP needs (d + 1, see `check_gp_size`),
         by name; empty when `fit` can run. X, Y and S as in `fit`."""
         need = X.shape[-1] + 1
         counts = {n: int(_usable(Y, S, j).sum()) for j, n in enumerate(self.objective.names)}
