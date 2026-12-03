@@ -149,7 +149,13 @@ _NETS = {
     'HO': (_GASES[:3], _SOL_HO),
     'HCO': (_GASES[:6], _SOL_HO | _SOL_C),
     'HCNSO': (_GASES, _SOL_HO | _SOL_C | _SOL_NS),
+    'HCNSO_sulfide': (
+        _GASES,
+        _SOL_HO | _SOL_C | _SOL_NS | {'S2': 'S2_sulfide_basalt_boulliung23'},
+    ),
 }
+
+_NETS_PLOT = ('HO', 'HCO', 'HCNSO')
 
 
 def _solve_211(net, phi):
@@ -203,7 +209,9 @@ def test_change_from_atmodeller_1_0_2_is_the_documented_one(validation_plot):
     """At 3000 K and IW+2, on HO, HCO and HCNSO networks with melt fractions 0.2 and 1.0,
     every partial pressure and dissolved mass of a species without S moves by less than 1 %
     from atmodeller 1.0.2, and the S2 partial pressure falls by 1-10 % while the dissolved S2
-    rises (the sulfate solubility fix of 2.1.0). Values below 1e-12 bar or 1 kg are not compared.
+    rises (the sulfate solubility fix of 2.1.0). With the default sulfide-only S2 law
+    (HCNSO_sulfide), which the fix does not touch, every species moves by less than 1 %.
+    Values below 1e-12 bar or 1 kg are not compared.
     """
     rows = np.genfromtxt(
         _V102,
@@ -233,6 +241,8 @@ def test_change_from_atmodeller_1_0_2_is_the_documented_one(validation_plot):
     for phi in (0.2, 1.0):
         assert -0.10 < change[('HCNSO', phi, 'p_S2_g')] < -0.01
         assert change[('HCNSO', phi, 'm_S2_d')] > 0.0
+    sulfide = {k: v for k, v in change.items() if k[0] == 'HCNSO_sulfide'}
+    assert len(sulfide) > 30 and max(map(abs, sulfide.values())) < 0.01, sulfide
 
     def figure():
         import matplotlib.pyplot as plt
@@ -240,7 +250,7 @@ def test_change_from_atmodeller_1_0_2_is_the_documented_one(validation_plot):
 
         fig, ax = plt.subplots(figsize=(6.4, 4.4))
         x = {g: i for i, g in enumerate(_GASES)}
-        for i, net in enumerate(_NETS):
+        for i, net in enumerate(_NETS_PLOT):
             for j, phi in enumerate((0.2, 1.0)):
                 pts = [
                     (x[k[2][2:-2]] + 0.12 * (2 * j - 1), 100 * v)
@@ -266,7 +276,7 @@ def test_change_from_atmodeller_1_0_2_is_the_documented_one(validation_plot):
         ax.set_yticks([-10, -5, 0])
         handles = [
             Line2D([], [], marker='os^'[i], ls='none', color=f'C{i}', label=net)
-            for i, net in enumerate(_NETS)
+            for i, net in enumerate(_NETS_PLOT)
         ]
         handles.append(
             Line2D([], [], marker='o', mfc='none', ls='none', color='0.5', label='melt 1.0')
