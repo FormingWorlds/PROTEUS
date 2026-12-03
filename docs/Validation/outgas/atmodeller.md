@@ -51,9 +51,14 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 - that atmodeller's own `IronWustiteBufferHirschmann` at 1 bar differs from CALLIOPE's buffer by less than $10^{-12}$ dex at 1000 to 8148 K;
 - that atmodeller's own buffer is lower than CALLIOPE's by 1.50, 0.505 and 0.180 dex at 300, 500 and 700 K, and by 42.44 and 66.32 dex at 8149 and 12000 K, each to 0.005 dex.
 
-**How we know the right answer.** Both codes take the buffer from Hirschmann (2021)[^cite-hirschmann2021]. The passed activity must be the CALLIOPE value itself.
+**How we know the right answer.** Both codes take the buffer from Hirschmann (2021)[^cite-hirschmann2021]. The passed activity must be the CALLIOPE value itself. atmodeller's own buffer differs from CALLIOPE's in 2 temperature ranges:
 
-**Why it matters.** The 2 buffers are not equal everywhere. Below 1000 K atmodeller's own buffer changes to another form, while CALLIOPE extrapolates the 2021 fit below its calibrated range of 1000 to 3000 K. atmodeller's buffer is then lower, and the difference grows as the temperature falls: 0.18 dex at 700 K, 0.51 dex at 500 K and 1.5 dex at 300 K. Above 8148 K atmodeller's own buffer changes to the branch of hexagonal close-packed iron: it falls by 42 dex at 8149 K and by 66 dex at 12000 K. Because the wrapper passes CALLIOPE's value, a coupled run gets the same buffer with either outgassing module at every temperature.
+- below 1000 K it changes to another form (its class `IronWustiteBufferHirschmann08`), while CALLIOPE extrapolates the 2021 fit below its calibrated range of 1000 to 3000 K; atmodeller's buffer is then lower, and the difference grows as the temperature falls;
+- above 8148 K it changes to the branch of hexagonal close-packed iron.
+
+The 5 asserted differences are values of the 2 codes, computed once and pinned; no third source gives them.
+
+**Why it matters.** Because the wrapper passes CALLIOPE's value, a coupled run gets the same buffer with either outgassing module at every temperature. With atmodeller's own buffer, the O2 fugacity of a run would be lower by 0.18 dex at 700 K and by 42 dex at 8149 K.
 
 ![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target.svg#only-light){ width="80%" }
 ![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target_dark.svg#only-dark){ width="80%" }
@@ -83,17 +88,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 
 The S bound comes from the first change. The HCNSO_sulfide network has no sulfate part, so the first change does not act on it: its S species change by less than 1 %, as the other species do. The 1 % bound for the other species is the measured size of the remaining change; it fits the second change, but atmodeller 2 has no option to switch the new melt description off, so this attribution is by elimination. In the HCNSO states of the test, H2S and SO2 fall by 1.3 to 1.7 % at melt fraction 0.2 and by about 4 % at melt fraction 1.0; the test does not assert them.
 
-A wider set of 54 states, which the test does not run, gives the size of the change outside the 8 test states. It is a one-off measurement with both versions: the 3 networks, each at 18 settings (1000, 1800 and 3000 K, melt fractions 0.2 and 1.0, and O by budget, IW-2 or IW+2). All converge in both versions, and the largest changes relative to the 1.0.2 value are:
-
-| Network | Partial pressure | Dissolved mass |
-|---|---|---|
-| HO | 0.30 % (H2, 3000 K, IW+2) | 0.048 % (H2, 1800 K) |
-| HCO | 0.60 % (CH4, 3000 K, IW+2) | 0.44 % (CH4, 1800 K) |
-| HCNSO | 8.1 % (S2, 3000 K, IW+2) | 8.0 % (S2, 3000 K, IW+2) |
-
-atmodeller 2.1.0 and 2.1.1 give the same result for all 54 states to a relative $6.4\times10^{-14}$. With the default S2 law (HCNSO_sulfide), the same 18 settings give a largest change of 0.62 % (CH4 partial pressure, 1800 K, melt fraction 0.2, IW+2); the largest S2 change is 0.36 %. The gas chemistry and the IW buffer are not part of the change: without solubility laws the HO network gives the same result in 1.0.2 and 2.1.0 to a relative $3.1\times10^{-14}$, over the same 18 settings. The settings stop at IW+2; above it the sulfate part holds more of the dissolved sulfur, so the change can be larger there, and it is not measured.
-
-**Why it matters.** The partial pressures set the surface pressure and the composition that the climate module receives. With an S2 law that has a sulfate part, the S2 change of up to 8 % at IW+2 moves sulfur from the atmosphere into the melt in oxidised runs. With the default S2 law, every species changes by less than 1 %.
+**Why it matters.** The partial pressures set the surface pressure and the composition that the climate module receives. With an S2 law that has a sulfate part, the S2 change of up to 8 % in the test states moves sulfur from the atmosphere into the melt in oxidised runs. With the default S2 law, every species changes by less than 1 %.
 
 ![Relative change of each partial pressure from atmodeller 1.0.2 to 2.1.1 at 3000 K and IW+2](../../assets/validation/outgas_atmodeller_change_from_1_0_2.svg#only-light){ width="80%" }
 ![Relative change of each partial pressure from atmodeller 1.0.2 to 2.1.1 at 3000 K and IW+2](../../assets/validation/outgas_atmodeller_change_from_1_0_2_dark.svg#only-dark){ width="80%" }
@@ -106,4 +101,4 @@ atmodeller 2.1.0 and 2.1.1 give the same result for all 54 states to a relative 
     - Test id: `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` (the file runs in the slow tier of the nightly CI).
     - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
 
-[^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021.
+[^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
