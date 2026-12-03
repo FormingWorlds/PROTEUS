@@ -2759,6 +2759,7 @@ def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name):
     snippet = (
         f'OS={os_name}\nPYTHON_JULIAPKG_EXE={julia}\nfail() {{ echo "FAIL: $1" >&2; }}\n'
         'warn() { echo "WARN: $1" >&2; }\ndie() { echo "DIE: $1" >&2; exit 1; }\n'
+        + _install_sh_functions('arch_mismatch_advice')
         + _install_sh_block('norm_arch() {')
     )
     env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}

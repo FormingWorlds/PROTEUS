@@ -422,6 +422,14 @@ fix_julia_111_for_openssl() {
     note_agni_julia_version "$SCRIPT_DIR/AGNI"
 }
 
+# Fix for a Python/Julia CPU mismatch ($1 Python arch, $2 Julia arch). On macOS the Python is
+# arm64 by then (an x86_64 one stops at the Python check), so the only fix is an arm64 Julia.
+arch_mismatch_advice() {
+    warn "juliacall loads Julia into the Python process, so the two must match."
+    [ "$OS" = "macos" ] || warn "  - use a Python matching Julia ($2); or"
+    warn "  - install a Julia matching Python ($1) via juliaup."
+}
+
 # Verify that "import proteus" works. The import is the first place the Julia
 # bridge is loaded, so it surfaces environment problems the pip installs do not.
 # Capture the error (the old check discarded it), and self-heal the known conda
@@ -442,8 +450,8 @@ verify_proteus_import() {
     # An architecture mismatch between Python and Julia cannot be self-healed.
     if printf '%s' "$import_log" | grep -qi 'incompatible architecture'; then
         warn "Python and Julia are built for different CPU architectures (see above)."
-        warn "On Apple Silicon, install a native arm64 conda (e.g. miniforge), recreate"
-        warn "the proteus env, and re-run install.sh."
+        arch_mismatch_advice "$(python3 -c 'import platform; print(platform.machine())' 2>/dev/null || true)" \
+            "$("${PYTHON_JULIAPKG_EXE:-julia}" --startup-file=no -e 'print(String(Sys.ARCH))' 2>/dev/null || true)"
         die "PROTEUS Python package failed to import. The full error is above."
     fi
     if printf '%s' "$import_log" | grep -qiE 'libmpi|PMPI_|ompi_|mpich|Symbol not found' \
@@ -1210,7 +1218,6 @@ info "Julia: OK"
 
 # juliacall loads Julia into the Python process via dlopen, so Python and Julia must share a CPU
 # architecture; a mismatch fails to embed with "incompatible architecture" after the full install.
-# On macOS the Python is arm64 here (an x86_64 one stopped above), so the fix is an arm64 Julia.
 norm_arch() { case "$1" in arm64|aarch64) echo arm ;; x86_64|amd64) echo x86 ;; *) echo "$1" ;; esac; }
 py_arch=$(python3 -c "import platform; print(platform.machine())" 2>/dev/null || true)
 jl_arch=$("$PYTHON_JULIAPKG_EXE" --startup-file=no -e 'print(String(Sys.ARCH))' 2>/dev/null || true)
@@ -1218,9 +1225,7 @@ jl_arch=$("$PYTHON_JULIAPKG_EXE" --startup-file=no -e 'print(String(Sys.ARCH))' 
 case "$(norm_arch "$py_arch") $(norm_arch "$jl_arch")" in
     "arm x86"|"x86 arm")
         fail "Python ($py_arch) and Julia ($jl_arch) are built for different CPU architectures."
-        warn "juliacall loads Julia into the Python process, so the two must match."
-        [ "$OS" = "macos" ] || warn "  - use a Python matching Julia ($jl_arch); or"
-        warn "  - install a Julia matching Python ($py_arch) via juliaup."
+        arch_mismatch_advice "$py_arch" "$jl_arch"
         die "Python and Julia CPU architectures do not match."
         ;;
 esac
