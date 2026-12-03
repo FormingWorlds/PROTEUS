@@ -2763,23 +2763,41 @@ def test_install_sh_stops_early_on_an_intel_macos_python(tmp_path, os_name, mach
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('os_name', ['macos', 'debian'])
-def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name):
-    """An arm64 Python with an x86_64 Julia stops; on macOS the only fix offered is an arm64 Julia."""
-    _write_stub(tmp_path, 'python3', '#!/usr/bin/env bash\necho arm64\n')
-    julia = _write_stub(tmp_path, 'julia', '#!/usr/bin/env bash\necho -n x86_64\n')
+@pytest.mark.parametrize(
+    ('os_name', 'py', 'jl', 'stops'),
+    [
+        ('macos', 'arm64', 'x86_64', True),
+        ('debian', 'arm64', 'x86_64', True),
+        ('macos', 'arm64', 'aarch64', False),
+        ('debian', 'x86_64', '', False),
+        ('debian', 'riscv64', 'x86_64', False),
+    ],
+    ids=['macos-mismatch', 'linux-mismatch', 'same-family', 'julia-unread', 'unknown-family'],
+)
+def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name, py, jl, stops):
+    """Only an arm/x86 pair stops, and on macOS the only fix offered is an arm64 Julia; an equal,
+    unread or unknown arch goes on."""
+    _write_stub(tmp_path, 'python3', f'#!/usr/bin/env bash\necho {py}\n')
+    julia = _write_stub(tmp_path, 'julia', f"#!/usr/bin/env bash\necho -n '{jl}'\n")
+    block = _install_sh_block('py_arch=$(python_arch)')
+    assert block.rstrip().endswith('fi') and 'die "Python and Julia CPU architectures' in block
     snippet = (
         f'OS={os_name}\nPYTHON_JULIAPKG_EXE={julia}\nfail() {{ echo "FAIL: $1" >&2; }}\n'
         'warn() { echo "WARN: $1" >&2; }\ndie() { echo "DIE: $1" >&2; exit 1; }\n'
         + _install_sh_function(*_ARCH_HELPERS)
-        + _install_sh_block('py_arch=$(python_arch)')
+        + block
+        + 'echo REACHED\n'
     )
     env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
     res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
 
-    assert res.returncode == 1 and 'DIE: Python and Julia CPU architectures' in res.stderr, res
-    assert 'install a Julia matching Python (arm64)' in res.stderr, res.stderr
-    assert ('use a Python matching Julia' in res.stderr) == (os_name != 'macos'), res.stderr
+    assert (res.returncode, 'REACHED' in res.stdout) == ((1, False) if stops else (0, True)), (
+        res
+    )
+    assert ('DIE: Python and Julia CPU architectures' in res.stderr) == stops, res.stderr
+    assert (f'install a Julia matching Python ({py})' in res.stderr) == stops, res.stderr
+    linux_fix = stops and os_name != 'macos'
+    assert ('use a Python matching Julia' in res.stderr) == linux_fix, res.stderr
 
 
 @pytest.mark.unit
@@ -2791,6 +2809,8 @@ def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name):
         ('debian', 'x86_64', 'aarch64', True),
         ('macos', 'arm64', 'aarch64', False),
         ('macos', 'arm64', '', False),
+        ('debian', 'x86_64', 'x86_64', False),
+        ('macos', '', 'x86_64', False),
     ],
     ids=[
         'macos-mismatch',
@@ -2798,6 +2818,8 @@ def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name):
         'linux-x86-python',
         'same-family',
         'julia-unread',
+        'same-arch',
+        'python-unread',
     ],
 )
 def test_import_check_arch_advice_fits_the_cause(tmp_path, os_name, py, jl, differ):
@@ -2828,8 +2850,14 @@ def test_import_check_arch_advice_fits_the_cause(tmp_path, os_name, py, jl, diff
     assert (f'install a Julia matching Python ({py})' in res.stderr) == differ, res.stderr
     linux_fix = differ and os_name != 'macos'
     assert (f'use a Python matching Julia ({jl})' in res.stderr) == linux_fix, res.stderr
-    other = f'Python ({py}) and Julia ({jl or "unknown"}) are not an arm/x86 pair'
-    assert (other in res.stderr and 'conda env remove -n' in res.stderr) == (not differ), res
+    other = (
+        f'Python ({py or "unknown"}) and Julia ({jl or "unknown"}) do not differ in CPU family'
+    )
+    assert (other in res.stderr) == (not differ), res.stderr
+    assert ('Reinstall the package that holds the library' in res.stderr) == (not differ), (
+        res.stderr
+    )
+    assert 'conda env remove' not in res.stderr, res.stderr
 
 
 @pytest.mark.unit
