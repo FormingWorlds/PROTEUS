@@ -7416,3 +7416,36 @@ def test_a_snapshot_the_run_cannot_open_after_the_check_gives_no_answer(tmp_path
         assert path in str(err)
     else:
         pytest.fail(f'the failed open read as a recorded time of {recorded!r}')
+
+
+@pytest.mark.unit
+def test_a_helpfile_without_the_core_split_columns_resumes_them_as_zero(tmp_path):
+    """A run written before the core split columns resumes with them at zero.
+
+    Zero is what a run without the split holds in each of the 13 columns, so such a run
+    resumes as before; another missing state column still stops the read.
+    """
+    from proteus.utils.coupler import (
+        GetHelpfileCoreSplitKeys,
+        GetHelpfileKeys,
+        ReadHelpfileFromCSV,
+    )
+
+    keys = GetHelpfileCoreSplitKeys()
+    assert len(keys) == len(set(keys)) == 13
+    assert set(keys) <= set(GetHelpfileKeys())
+    assert {'H_kg_core', 'S_kg_bulk', 'C_core_split_oor', 'core_split_done'} <= set(keys)
+
+    row = ZeroHelpfileRow()
+    row['H_kg_total'] = 2.5e21
+    for key in keys:
+        del row[key]
+    pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert all(loaded[key].iloc[-1] == 0.0 for key in keys)
+    assert loaded['H_kg_total'].iloc[-1] == pytest.approx(2.5e21, rel=1e-12)
+
+    del row['T_surf']
+    pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    with pytest.raises(Exception, match='physical state'):
+        ReadHelpfileFromCSV(str(tmp_path))
