@@ -637,7 +637,7 @@ def observable_values(sim_dict, tru_dict, sigma=None) -> list[float]:
     """
     sim_vals, tru_vals, _ = observable_space(sim_dict, tru_dict, sigma)
     out = []
-    for k, s, t in zip(sim_dict.keys(), sim_vals, tru_vals):
+    for k, s, t in zip(sim_dict.keys(), sim_vals, tru_vals, strict=True):
         if not math.isfinite(float(sim_dict[k])):
             out.append(float('nan'))
         elif compared_in_log(k, sigma):
@@ -678,12 +678,8 @@ def validate_sigma(observables: dict, sigma: dict | None, upper_limits=None) -> 
             observable whose value is not positive, or if `upper_limits` is not a list of
             distinct observable names or is given without sigma.
     """
-    upper = _validate_upper_limits(observables, upper_limits)
+    upper = _validate_upper_limits(observables, upper_limits, sigma)
     if sigma is None:
-        if upper:
-            raise ValueError(
-                'upper_limits need [sigma]: sigma sets how sharply a limit cuts off'
-            )
         return None
 
     missing = sorted(set(observables) - set(sigma))
@@ -726,8 +722,8 @@ def validate_sigma(observables: dict, sigma: dict | None, upper_limits=None) -> 
     return Sigma(out, dex_log, upper)
 
 
-def _validate_upper_limits(observables: dict, upper_limits) -> list[str]:
-    """Names in the config's `upper_limits` list, checked against the observables."""
+def _validate_upper_limits(observables: dict, upper_limits, sigma) -> list[str]:
+    """Names in the config's `upper_limits` list, checked against the observables and sigma."""
     if upper_limits is None:
         return []
     if not isinstance(upper_limits, list) or not all(isinstance(k, str) for k in upper_limits):
@@ -739,6 +735,8 @@ def _validate_upper_limits(observables: dict, upper_limits) -> list[str]:
         raise ValueError(f'upper_limits names that are not observables: {unknown}')
     if len(set(upper_limits)) != len(upper_limits):
         raise ValueError(f'upper_limits names an observable twice: {upper_limits}')
+    if upper_limits and sigma is None:
+        raise ValueError('upper_limits need [sigma]: sigma sets how sharply a limit cuts off')
     return list(upper_limits)
 
 

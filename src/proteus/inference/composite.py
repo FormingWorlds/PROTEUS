@@ -134,18 +134,8 @@ class ObservableSurrogate:
         return ModelListGP(*gps)
 
     def short_observables(self, X: torch.Tensor, Y: torch.Tensor, S: torch.Tensor) -> dict:
-        """Observables with fewer usable runs than their GP needs (d + 1, see `fit_gp`).
-
-        Parameters
-        ----------
-        - X (torch.Tensor): Evaluated inputs in the unit cube, shape (n, d).
-        - Y (torch.Tensor): Objective values, shape (n, 1); BAD_OBJ_VALUE marks unscored runs.
-        - S (torch.Tensor): Observables, shape (n, m), NaN where a run has no usable value.
-
-        Returns
-        ----------
-        - dict: Number of usable runs of each such observable, by name; empty when `fit` can run.
-        """
+        """Usable runs of each observable with fewer than its GP needs (d + 1, see `fit_gp`),
+        by name; empty when `fit` can run. X, Y and S as in `fit`."""
         need = X.shape[-1] + 1
         counts = {n: int(_usable(Y, S, j).sum()) for j, n in enumerate(self.objective.names)}
         return {n: c for n, c in counts.items() if c < need}

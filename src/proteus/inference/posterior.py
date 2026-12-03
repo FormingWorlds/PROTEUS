@@ -31,7 +31,7 @@ DEFAULT_POSTERIOR_SAMPLES = 2000
 N_PROPOSAL = 1_000_000  # uniform proposal draws
 BATCH = 50_000  # proposals per GP call
 
-# Proposal refinement (optional): extra rounds near the best-weighted draws while the
+# Proposal refinement: extra rounds near the best-weighted draws while the
 # effective sample size is below the samples asked for; ADAPT_ROUNDS = 0 turns it off
 ADAPT_ROUNDS = 5
 ADAPT_PROPOSAL = 200_000  # draws per refined round

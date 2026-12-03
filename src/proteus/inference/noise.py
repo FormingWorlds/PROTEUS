@@ -27,7 +27,7 @@ def noisy_observables(
     noisy = {k: float(10**v if compared_in_log(k, sigma) else v) for k, v in zip(keys, y)}
     scale = {k: noisy[k] / observables[k] if compared_in_log(k, sigma) else 1.0 for k in keys}
     noisy.update({k: observables[k] for k in upper})
-    scale.update({k: 1.0 for k in upper})
+    scale.update(dict.fromkeys(upper, 1.0))
     return noisy, Sigma(
         {k: sigma[k] * scale[k] for k in keys}, getattr(sigma, 'log', ()), upper
     )

@@ -463,6 +463,6 @@ def case_parameters(directory, cases: pd.DataFrame, keys: list) -> np.ndarray:
             if isinstance(p, str)
             else workers / f'w_{w}' / f'i_{i}' / 'init_coupler.toml'
         )
-        for w, i, p in zip(cases['worker'], cases['iter'], paths)
+        for w, i, p in zip(cases['worker'], cases['iter'], paths, strict=True)
     ]
     return np.array([[float(recursive_get(c, k.split('.'))) for k in keys] for c in confs])
