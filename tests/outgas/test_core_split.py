@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from proteus.config._core_split import CoreSplit
@@ -249,3 +250,130 @@ def test_core_ledger_with_the_split_off_checks_nothing():
     """With the split off a row without the split columns passes."""
     off = SimpleNamespace(planet=SimpleNamespace(core_split=CoreSplit()))
     check_core_ledger(off, {}, {})
+
+
+# Core and mantle mass of the last init pass of tutorial_core_table.toml with the split on
+RUN_M_CORE, RUN_M_MANTLE = 3.2827e24, 2.6736e24
+# Suer et al. 2023, Table 1, planet column (60 GPa): (D_H, D_S) oxidized IW-1 and reduced IW-4
+TABLE1_D = {'oxidized': {'H': 30.0, 'S': 173.0}, 'reduced': {'H': 100.0, 'S': 10.0}}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_core_share_follows_the_single_stage_balance_at_table1_partition(
+    tmp_path, validation_plot
+):
+    """The core share of H and S at the Table 1 planet D values is the single-stage balance.
+
+    Reference: Suer et al. 2023, Front. Earth Sci. 11:1159412, Eqs. 8 and 9 (PDF p. 4) and
+    Table 1 (PDF p. 5): share = D F / (D F + 1 - F) with F = M_core / (M_core + M_mantle),
+    at the core and mantle mass of the structure solve. Discrimination: F from the config
+    core_frac (0.325 by mass, not the structure) and a swapped F both move the mantle part
+    of each element by more than 40 % (45 % to 153 %).
+    """
+    f = RUN_M_CORE / (RUN_M_CORE + RUN_M_MANTLE)
+    assert f == pytest.approx(0.551, abs=5e-4)
+    sweep = np.logspace(-1.0, 3.0, 9)
+    shares = {}
+    for case, d in [*TABLE1_D.items(), *((f'D={x:.3g}', {'H': x, 'S': x}) for x in sweep)]:
+        row = dict(_row(), M_core=RUN_M_CORE, M_mantle=RUN_M_MANTLE)
+        sub = tmp_path / case.replace('=', '_')
+        sub.mkdir()
+        apply_core_split(_config(elements=['H', 'S'], law_file=_law_file(sub, d)), row)
+        for el, value in d.items():
+            share = value * f / (value * f + 1.0 - f)
+            assert row[f'{el}_kg_core'] / BULK[el] == pytest.approx(share, rel=1e-12)
+            assert row[f'{el}_kg_total'] == BULK[el] - row[f'{el}_kg_core']
+            mantle = (1.0 - f) / (
+                value * f + 1.0 - f
+            )  # what stays for the mantle and atmosphere
+            assert row[f'{el}_kg_total'] / BULK[el] == pytest.approx(mantle, rel=1e-9)
+            shares[case, el] = row[f'{el}_kg_core'] / BULK[el]
+    for case, d in TABLE1_D.items():
+        for el, value in d.items():
+            for wrong_f in (0.325, 1.0 - f):
+                wrong = (1.0 - wrong_f) / (value * wrong_f + 1.0 - wrong_f)
+                assert abs(wrong / (1.0 - shares[case, el]) - 1.0) > 0.4, (case, el, wrong_f)
+    assert shares['reduced', 'S'] < shares['oxidized', 'H'] < shares['reduced', 'H']
+
+    d_line = np.logspace(-1.0, 3.0, 30)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 3.6))
+        ax.semilogx(
+            d_line,
+            d_line * f / (d_line * f + 1.0 - f),
+            '-',
+            label='mass balance',
+        )
+        ax.semilogx(
+            sweep,
+            [shares[f'D={x:.3g}', 'H'] for x in sweep],
+            'o',
+            label='core split',
+        )
+        for case, marker in (('oxidized', 's'), ('reduced', 'D')):
+            d = TABLE1_D[case]
+            ax.semilogx(
+                list(d.values()),
+                [shares[case, el] for el in d],
+                marker,
+                label=f'Table 1 {case}',
+            )
+        ax.set_xlabel('Partition coefficient $D$')
+        ax.set_ylabel('Core share')
+        ax.set_ylim(0.0, 1.05)
+        ax.minorticks_off()
+        ax.set_xticks([0.1, 1.0, 10.0, 100.0, 1000.0], ['0.1', '1', '10', '100', '1000'])
+        ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0), borderaxespad=0.0)
+        fig.tight_layout()
+        _assert_legend_clear(fig)
+        return fig
+
+    validation_plot(figure, 'outgas_core_split_single_stage')
+
+
+def _assert_legend_clear(fig):
+    """No legend box holds a vertex of a plotted line or marker, in display coordinates."""
+    fig.canvas.draw()
+    for ax in fig.axes:
+        boxes = [leg.get_window_extent() for leg in (ax.get_legend(),) if leg is not None]
+        for line in ax.get_lines():
+            xy = ax.transData.transform(np.column_stack(line.get_data()))
+            for b in boxes:
+                inside = (
+                    (b.x0 <= xy[:, 0])
+                    & (xy[:, 0] <= b.x1)
+                    & (b.y0 <= xy[:, 1])
+                    & (xy[:, 1] <= b.y1)
+                )
+                assert not inside.any(), line.get_label()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize('case', ['no element', 'D = 0'])
+def test_split_that_moves_nothing_leaves_every_budget_bit_identical(tmp_path, case):
+    """With no element split, or with D = 0 for all (log10 D = -400 underflows to 0), each
+    total stays the budget of the pass bit for bit and the core columns are 0.
+
+    Reference: identity with the budgets of the pass, which a run with the split off keeps
+    (validation cases V-S2 and V-S11 of the core split).
+    """
+    split = {'elements': []}
+    if case == 'D = 0':
+        path = tmp_path / 'laws.toml'
+        _law_file(tmp_path, {el: 1.0 for el in BULK})
+        path.write_text(path.read_text().replace('a = 0.0', 'a = -400.0'))
+        assert path.read_text().count('a = -400.0') == len(BULK)
+        split = {'law_file': str(path)}
+    row = _row()
+    before = dict(row)
+    apply_core_split(_config(**split), row)
+    for el, m in BULK.items():
+        assert row[f'{el}_kg_core'] == 0.0
+        assert row[f'{el}_kg_total'] == m == before[f'{el}_kg_total']
+        assert row[f'{el}_kg_bulk'] == m
+    assert {k: row[k] for k in before} == before
