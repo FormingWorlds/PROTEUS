@@ -398,6 +398,48 @@ def test_run_atmosphere_carries_over_a_filled_column_that_converged(tmp_path):
     assert atmos_o.converged is False
 
 
+def test_run_atmosphere_keeps_the_escape_column_of_the_last_physical_solve(tmp_path):
+    """A filled column that converged must not become the escape column: the flux
+    check marks it not converged before the column is stored, so the column of
+    the last physical solve stays in place and is not current."""
+    atmos_o, hf_row = _atmos(), _row()
+    config = _config()
+    config.escape = SimpleNamespace(uses_dispatcher=True)
+    columns = iter([{'solve': 'physical'}, {'solve': 'filled'}])
+
+    def run(out):
+        with (
+            patch(
+                'proteus.atmos_clim.agni.update_agni_atmos', side_effect=lambda a, *_, **__: a
+            ),
+            patch('proteus.atmos_clim.agni.run_agni', return_value=(atmos_o._atm, dict(out))),
+            patch(
+                'proteus.atmos_clim.escape_profile._agni_column',
+                side_effect=lambda _: next(columns),
+            ),
+            patch.object(atmos_wrapper, 'clip_radius_to_hill', side_effect=lambda c, r, x: x),
+        ):
+            atmos_wrapper.run_atmosphere(
+                atmos_o,
+                config,
+                {'output': str(tmp_path)},
+                {'total': 5},
+                [1.0],
+                [1.0],
+                False,
+                None,
+                hf_row,
+            )
+
+    run(_solve(243.93))
+    assert atmos_o.escape_profile == {'solve': 'physical'}
+    assert atmos_o.escape_profile_current is True
+    run(_solve(-130.0, True, FILLED, F_olr=64.0))
+    assert atmos_o.converged is False
+    assert atmos_o.escape_profile == {'solve': 'physical'}
+    assert atmos_o.escape_profile_current is False
+
+
 def test_run_atmosphere_keeps_the_input_surface_under_a_fixed_surface(tmp_path):
     """Under a fixed surface the AGNI input is T_surf = T_magma, and a carried
     row keeps that input rather than the column's surface."""
