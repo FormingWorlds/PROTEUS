@@ -8,7 +8,7 @@ Usage::
 ``decide`` prints ``live=true`` or ``live=false`` for ``$GITHUB_OUTPUT``; it is false
 off the default branch and in a rerun. ``deposit``
 repeats every guard (posting switched on, a run on the default branch, a window that
-is not back-dated, a scheduled run or a ticked post box, a draft that passes the
+is not back-dated, a ticked post box, a draft that passes the
 check, a body that is not a dry run, a body whose links all come from
 ``render.allowed_urls`` and that mentions nobody), then writes ``digest.json`` and
 ``digest.md`` to DIR, which the workflow uploads as ``digest-live``. It deposits
@@ -31,14 +31,14 @@ from render import allowed_urls, scan_body
 
 
 def live_event(event: str, post_input: bool) -> bool:
-    """True for a scheduled run or a manual run with the post box ticked."""
+    """True for a run with the post box ticked, or with event ``schedule`` (the workflow has none)."""
     return event == 'schedule' or post_input
 
 
 def decide(
     settings: dict, event: str, post_input: bool, backdated: bool, ref: str, attempt: str
 ) -> bool:
-    """True only for a first attempt on main of a scheduled or confirmed live run with posting on.
+    """True only for a first attempt on main of a confirmed live run with posting on.
 
     A run off main or a rerun deposits nothing, so its body is rendered as a dry run.
     """
