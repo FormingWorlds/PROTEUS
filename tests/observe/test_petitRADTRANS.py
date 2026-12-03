@@ -90,6 +90,13 @@ def _import_backend(monkeypatch: pytest.MonkeyPatch):
     return module
 
 
+def _write_helpfile(outdir: Path, times, f_ins) -> None:
+    """Helpfile with only the columns the stellar rescaling reads: Time [yr], F_ins [W m-2]."""
+    pd.DataFrame({'Time': times, 'F_ins': f_ins}).to_csv(
+        Path(outdir) / 'runtime_helpfile.csv', sep='\t', index=False
+    )
+
+
 def _make_config(
     *,
     line_opacity_mode: str = 'c-k',
@@ -993,6 +1000,97 @@ def test_transit_depth_raises_for_unknown_source_before_parse(monkeypatch, tmp_p
     assert sys.modules['petitRADTRANS.radtrans'].Radtrans.call_count == 0
 
 
+def test_instellation_ratio_matches_the_file_time(monkeypatch, tmp_path):
+    """The ratio takes the instellation of the last helpfile row at or before the time in
+    the name of the latest .sflux file, the first row for the -1.sflux backup, and refuses
+    a zero instellation.
+
+    The helpfile instellation falls at every row, so a row one step early or late, or the
+    inverse ratio, gives a different number.
+    """
+    mod = _import_backend(monkeypatch)
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    _write_helpfile(tmp_path, [0.0, 1.0, 50.0, 100.0], [4000.0, 3000.0, 2000.0, 1000.0])
+    now = {'F_ins': 1000.0}
+
+    (data_dir / '-1.sflux').write_text('400 1\n500 1\n')
+    assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.25, rel=1e-12)
+    (data_dir / '60.sflux').write_text('400 1\n500 1\n')
+    assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.5, rel=1e-12)
+    (data_dir / '100.sflux').write_text('400 1\n500 1\n')
+    assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(1.0, rel=1e-12)
+
+    with pytest.raises(ValueError, match='F_ins'):
+        mod._instellation_ratio(str(tmp_path), {'F_ins': 0.0})
+
+
+def test_eclipse_depth_rescales_an_old_stellar_spectrum_to_the_current_star(
+    monkeypatch, tmp_path
+):
+    """A stellar spectrum written when the instellation was twice today's is halved before
+    it divides the planet flux, so the eclipse depth doubles.
+
+    The file was written at t = 1 yr with F_ins = 2000 W m-2; at the step observed the
+    star has faded to 1000 W m-2. Taken as written the depth would be half the true one,
+    and with the inverse ratio a quarter.
+    """
+    mod = _import_backend(monkeypatch)
+    monkeypatch.setattr(mod, 'prt_gases', ('H2',))
+    monkeypatch.setattr(mod, 'prt_rayleigh_species', set())
+    monkeypatch.setattr(mod, 'prt_cia_species', ())
+    monkeypatch.setattr(mod, 'eval_gas_mmw', lambda gas: 2e-3)
+    monkeypatch.setattr(mod, '_get_input_data_path', lambda _dirs: str(tmp_path))
+    monkeypatch.setattr(mod, '_prioritize_broadest_coverage_species', lambda s, _p: list(s))
+    monkeypatch.setattr(mod, '_get_supported_line_species', lambda g, _p: [])
+    fake_atm = {
+        'pl': np.array([1.0e5, 1.0e4]),
+        'tmpl': np.array([300.0, 200.0]),
+        'rl': np.array([7.0e6, 7.1e6]),
+        'p': np.array([1.0e5, 1.0e4]),
+        'r': np.array([7.0e6, 7.1e6]),
+        'g': np.array([10.0, 11.0]),
+    }
+    monkeypatch.setattr(mod, '_get_atm_profile', lambda *_a, **_k: fake_atm)
+
+    class FakeRadtrans:
+        def __init__(self, **kwargs):
+            pass
+
+        def calculate_flux(self, **kwargs):
+            return np.array([1.0e-4, 2.0e-4]), np.array([1.0, 2.0]), None
+
+    monkeypatch.setattr(sys.modules['petitRADTRANS.radtrans'], 'Radtrans', FakeRadtrans)
+
+    (tmp_path / 'observe').mkdir()
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    (data_dir / '1.sflux').write_text('wl flux\n400 30\n3000 30\n')
+    _write_helpfile(tmp_path, [0.0, 1.0, 1.0e9], [2000.0, 2000.0, 1000.0])
+    hf_row = {
+        'Time': 1.0e9,
+        'R_star': 7.0e8,
+        'T_star': 3000.0,
+        'separation': 7.0e8,
+        'semimajorax': 7.0e8,
+        'eccentricity': 0.0,
+        'R_int': 7.0e6,
+        'H2_vmr': 1.0,
+        'F_ins': 1000.0,
+    }
+    config = _make_config(remove_one_gas=False)
+    result = mod.eclipse_depth(
+        hf_row, config, 'outgas', {'fwl': str(tmp_path), 'output': str(tmp_path)}
+    )
+
+    # Planet fluxes of 1 and 2 over a 30 erg cm-2 s-1 nm-1 file halved to 15, which is
+    # 1.5e8 erg cm-2 s-1 cm-1, times (7.0e8 / 7.0e10)^2, in ppm.
+    np.testing.assert_allclose(result[:, 1], [6.6666667e-07, 1.3333333e-06], rtol=1e-6)
+    # Discrimination guard: the file taken as written gives half these depths.
+    as_written = np.array([1.0, 2.0]) / 3.0e8 * (7.0e8 / 7.0e10) ** 2 * 1e6
+    assert np.all(np.abs(result[:, 1] / as_written - 1.0) > 0.5)
+
+
 def test_eclipse_depth_returns_none_when_atmosphere_missing(monkeypatch, tmp_path):
     """A time step whose atmosphere could not be read yields no eclipse spectrum, and
     the bail-out precedes any opacity loading, mirroring the transit path.
@@ -1262,6 +1360,7 @@ def test_eclipse_depth_offchem_uses_latest_sflux_and_writes_output(monkeypatch, 
     data_dir.mkdir(parents=True)
     (data_dir / '1.sflux').write_text('wl flux\n400 1\n500 2\n600 3\n3000 3\n')
     (data_dir / '42.sflux').write_text('wl flux\n400 10\n500 20\n600 30\n3000 30\n')
+    _write_helpfile(tmp_path, [0.0, 1.0, 42.0], [1000.0, 1000.0, 1000.0])
 
     fake_atm = {
         'pl': np.array([1.0e5, 1.0e4]),
@@ -1299,6 +1398,7 @@ def test_eclipse_depth_offchem_uses_latest_sflux_and_writes_output(monkeypatch, 
         'semimajorax': 7.0e8,
         'eccentricity': 0.0,
         'R_int': 7.0e6,
+        'F_ins': 1000.0,
     }
 
     dirs = {'fwl': str(tmp_path), 'output': str(tmp_path)}
@@ -1623,6 +1723,7 @@ def test_eclipse_depth_divides_by_the_stellar_surface_flux(monkeypatch, tmp_path
     # the transfer. The table rises below 600 nm so that a wavelength mapping that put the
     # targets below it would read 10 instead and move the depths.
     (data_dir / '1.sflux').write_text('wl flux\n400 10\n500 20\n600 30\n3000 30\n')
+    _write_helpfile(tmp_path, [0.0, 1.0], [1000.0, 1000.0])
 
     fake_atm = {
         'pl': np.array([1.0e5, 1.0e4]),
@@ -1655,6 +1756,7 @@ def test_eclipse_depth_divides_by_the_stellar_surface_flux(monkeypatch, tmp_path
         'semimajorax': 10.0 * R_star / (1.0 - ecc**2) ** 0.25,
         'eccentricity': ecc,
         'R_int': 7.0e6,
+        'F_ins': 1000.0,
     }
 
     config = _make_config(include_cia=False, include_rayleigh=False, remove_one_gas=False)

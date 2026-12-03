@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
+import pandas as pd
 from scipy.interpolate import PchipInterpolator
 
-from proteus.observe.common import stellar_spectrum
+from proteus.observe.common import latest_sflux_path, stellar_spectrum
 from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_stellar_surface
 from proteus.utils.constants import (
     prt_cia_species,
@@ -405,6 +406,30 @@ def _load_stellar_toa_flux(
     return stellar_flux * 1.0e7  # erg cm-2 s-1 nm-1 -> erg cm-2 s-1 cm-1
 
 
+def _instellation_ratio(outdir: str, hf_row: dict) -> float:
+    """Instellation now over that when the latest ``.sflux`` file was written [1].
+
+    The star module writes a spectrum only every ``params.dt.starspec`` years, while the
+    instellation ``F_ins`` [W m-2] follows the stellar luminosity and the orbit at every
+    step. Scaling the file by this ratio brings it to the star and orbit of `hf_row`. The
+    file's time is its name [yr]; its instellation is that of the last helpfile row at or
+    before that time, or of the first row for the ``-1.sflux`` backup.
+    """
+    t_file = float(latest_sflux_path(outdir).stem)
+    hf_all = pd.read_csv(
+        Path(outdir) / 'runtime_helpfile.csv', sep=r'\s+', usecols=['Time', 'F_ins']
+    )
+    earlier = hf_all[hf_all['Time'] <= t_file]
+    f_then = float(earlier['F_ins'].iloc[-1] if len(earlier) else hf_all['F_ins'].iloc[0])
+    f_now = float(hf_row['F_ins'])
+    if not (f_then > 0 and f_now > 0):
+        raise ValueError(
+            f'Cannot rescale the stellar spectrum: F_ins is {f_then} W m-2 at its time '
+            f'{t_file:g} yr and {f_now} W m-2 now'
+        )
+    return f_now / f_then
+
+
 def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str]):
     """
     Computes the transit depth spectrum using petitRADTRANS.
@@ -633,6 +658,9 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
     prs, tmp, vmrs = _interpolate_prt_profiles(prs, tmp, vmrs, n_points=100)
 
     star_cache: dict = {}
+    lum_ratio = _instellation_ratio(outdir, hf_row)
+    if abs(lum_ratio - 1.0) > 1.0e-3:
+        log.info(f'Stellar spectrum rescaled by {lum_ratio:.4f} to the current instellation')
 
     def _compute_eclipse_column(
         gases_local: list[str],
@@ -676,9 +704,10 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
             extension=config.observe.stellar_spectrum,
             cache=star_cache,
         )
-        # Undo the distance the stored spectrum was scaled to; this assumes the orbit has not
-        # moved since the file was written, which holds exactly only for a fixed orbit.
-        stellar_surface_flux = scale_spectrum_to_stellar_surface(stellar_toa_flux, sep, Rs)
+        # Bring the stored spectrum to the current star and orbit, then undo the distance.
+        stellar_surface_flux = scale_spectrum_to_stellar_surface(
+            stellar_toa_flux * lum_ratio, sep, Rs
+        )
         depth_local = (
             np.array(planet_flux_local, dtype=float)
             / stellar_surface_flux
