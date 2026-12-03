@@ -34,17 +34,19 @@ log = logging.getLogger('fwl.' + __name__)
 OBSERVABLE_GP_ATTEMPTS = 3
 
 
-def fit_gp(X, Y, kernel: str, seed: int | None, Yvar, attempts: int) -> SingleTaskGP:
-    """GP on X in the unit cube; Yvar None learns the noise, seed None keeps the torch state."""
+def check_gp_size(n: int, d: int) -> None:
+    """Refuse a GP of n training points in d parameters below the d + 1 that constrain it."""
+    if n < d + 1:
+        raise ValueError(f'{n} scored evaluations cannot constrain a GP in {d} parameters')
+
+
+def fit_gp(X, Y, covar_module, Yvar, attempts: int) -> SingleTaskGP:
+    """GP on X in the unit cube with the given kernel module; Yvar None learns the noise."""
     d = X.shape[-1]
-    if len(X) < d + 1:
-        raise ValueError(f'{len(X)} scored evaluations cannot constrain a GP in {d} parameters')
-    if seed is not None:
-        torch.manual_seed(seed)
     gp = SingleTaskGP(
         train_X=X,
         train_Y=Y,
-        covar_module=get_kernel(kernel, d),
+        covar_module=covar_module,
         train_Yvar=Yvar,
         input_transform=Normalize(d=d),
         outcome_transform=Standardize(m=1),
@@ -128,9 +130,11 @@ class ObservableSurrogate:
             if int(ok.sum()) < int(scored.sum()):
                 log.debug(f'GP of {name}: {int(ok.sum())} of {int(scored.sum())} scored runs')
             try:
-                gps.append(fit_gp(X[ok], S[ok][:, [j]], self.kernel, None, None, self.attempts))
+                check_gp_size(int(ok.sum()), X.shape[-1])
             except ValueError as err:
                 raise ValueError(f'GP of observable {name!r}: {err}') from err
+            kernel = get_kernel(self.kernel, X.shape[-1])
+            gps.append(fit_gp(X[ok], S[ok][:, [j]], kernel, None, self.attempts))
         return ModelListGP(*gps)
 
     def short_observables(self, X: torch.Tensor, Y: torch.Tensor, S: torch.Tensor) -> dict:

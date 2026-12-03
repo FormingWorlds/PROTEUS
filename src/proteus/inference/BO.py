@@ -13,12 +13,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import torch
-from botorch.fit import fit_gpytorch_mll
-from botorch.models import SingleTaskGP
-from botorch.models.transforms import Normalize, Standardize
 from botorch.optim import optimize_acqf
-from gpytorch.mlls import ExactMarginalLogLikelihood
 
+from proteus.inference.composite import fit_gp
 from proteus.inference.objective import BAD_OBJ_VALUE
 from proteus.inference.utils import get_acqf, get_kernel
 
@@ -201,22 +198,7 @@ def fit_model(X, Y, k, surrogate=None, S=None):
     if surrogate is not None:
         return surrogate.fit(X, Y, S)
     X_fit, Y_fit = scored_evaluations(X, Y)
-    d = X.shape[-1]
-    gp = SingleTaskGP(
-        train_X=X_fit,
-        train_Y=Y_fit,
-        covar_module=k,
-        train_Yvar=torch.full_like(Y_fit, GP_NOISE),
-        input_transform=Normalize(d=d),
-        outcome_transform=Standardize(m=1),
-    )
-    fit_gpytorch_mll(
-        ExactMarginalLogLikelihood(gp.likelihood, gp),
-        # Retries on failure only: keeping the best of all attempts made a fit at
-        # 400 to 500 points 5 to 60 times slower
-        max_attempts=10,
-    )
-    return gp
+    return fit_gp(X_fit, Y_fit, k, torch.full_like(Y_fit, GP_NOISE), 10)
 
 
 def build_acqf(name, model, best, X_pending=None, surrogate=None):

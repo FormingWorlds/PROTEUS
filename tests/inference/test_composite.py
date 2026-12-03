@@ -261,5 +261,5 @@ def test_fit_gp_passes_its_attempts_to_botorch(monkeypatch, attempts):
     X = torch.rand(8, 2, generator=torch.Generator().manual_seed(0), dtype=torch.double)
     Y = (X**2).sum(dim=1, keepdim=True)
     with pytest.raises(ModelFittingError):
-        comp.fit_gp(X, Y, 'RBF', 0, None, attempts)
+        comp.fit_gp(X, Y, comp.get_kernel('RBF', 2), None, attempts)
     assert len(calls) == attempts

@@ -33,6 +33,7 @@ pytest.importorskip('botorch')
 pytest.importorskip('gpytorch')
 
 import proteus.inference.BO as bo_mod  # noqa: E402
+import proteus.inference.composite as comp_mod  # noqa: E402
 from proteus.inference.composite import ObservableObjective, ObservableSurrogate  # noqa: E402
 
 from ._bo_helpers import make_quadratic_objective  # noqa: E402
@@ -55,6 +56,9 @@ class _DummyGP:
         self.likelihood = object()
         # Short lengthscales: every parameter relevant, none drawn at random
         self.covar_module = type('K', (), {'lengthscale': torch.full((1, 8), 0.5)})()
+
+    def eval(self):
+        return self
 
     def posterior(self, xs):
         class _Posterior:
@@ -109,9 +113,9 @@ def test_bo_step_raises_for_unknown_acquisition(monkeypatch):
     'Unsupported acquisition function' rather than silently dispatching to
     a default.
     """
-    monkeypatch.setattr(bo_mod, 'SingleTaskGP', lambda **kwargs: _DummyGP())
-    monkeypatch.setattr(bo_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
-    monkeypatch.setattr(bo_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
+    monkeypatch.setattr(comp_mod, 'SingleTaskGP', lambda **kwargs: _DummyGP())
+    monkeypatch.setattr(comp_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
+    monkeypatch.setattr(comp_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
 
     D = {
         'X': torch.tensor([[0.1]], dtype=torch.double),
@@ -149,9 +153,9 @@ def test_bo_step_ucb_path_computes_distance(monkeypatch):
     evaluated ``y`` at that candidate, and the minimum distance to any
     other worker's busy point (used by the diversity-aware scheduler).
     """
-    monkeypatch.setattr(bo_mod, 'SingleTaskGP', lambda **kwargs: _DummyGP())
-    monkeypatch.setattr(bo_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
-    monkeypatch.setattr(bo_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
+    monkeypatch.setattr(comp_mod, 'SingleTaskGP', lambda **kwargs: _DummyGP())
+    monkeypatch.setattr(comp_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
+    monkeypatch.setattr(comp_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
     pending = []
     monkeypatch.setattr(
         bo_mod, 'get_acqf', lambda *args, X_pending=None: pending.append(X_pending)
@@ -301,9 +305,9 @@ def test_init_locs_returns_batch_candidates(monkeypatch):
     Each call gets the candidates chosen before it as pending points.
     """
     monkeypatch.setattr(bo_mod, 'get_kernel', lambda *args, **kwargs: object())
-    monkeypatch.setattr(bo_mod, 'SingleTaskGP', lambda **kwargs: _DummyGP())
-    monkeypatch.setattr(bo_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
-    monkeypatch.setattr(bo_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
+    monkeypatch.setattr(comp_mod, 'SingleTaskGP', lambda **kwargs: _DummyGP())
+    monkeypatch.setattr(comp_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
+    monkeypatch.setattr(comp_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
     pending = []
     monkeypatch.setattr(
         bo_mod, 'get_acqf', lambda *args, X_pending=None: pending.append(X_pending)
@@ -491,9 +495,9 @@ def test_init_locs_propagates_acqf_to_log_pi(monkeypatch):
         return object()
 
     monkeypatch.setattr(bo_mod, 'get_kernel', lambda *a, **kw: object())
-    monkeypatch.setattr(bo_mod, 'SingleTaskGP', lambda **kw: _DummyGP())
-    monkeypatch.setattr(bo_mod, 'ExactMarginalLogLikelihood', lambda _l, _g: object())
-    monkeypatch.setattr(bo_mod, 'fit_gpytorch_mll', lambda *a, **kw: None)
+    monkeypatch.setattr(comp_mod, 'SingleTaskGP', lambda **kw: _DummyGP())
+    monkeypatch.setattr(comp_mod, 'ExactMarginalLogLikelihood', lambda _l, _g: object())
+    monkeypatch.setattr(comp_mod, 'fit_gpytorch_mll', lambda *a, **kw: None)
     monkeypatch.setattr(bo_mod, 'get_acqf', _mock_get_acqf)
 
     results = [
@@ -559,9 +563,9 @@ def _patched_bo_step_deps(monkeypatch, candidate=0.8):
 
     Leaves the busy-point handling under test as the only live logic.
     """
-    monkeypatch.setattr(bo_mod, 'SingleTaskGP', lambda **kwargs: _DummyGP())
-    monkeypatch.setattr(bo_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
-    monkeypatch.setattr(bo_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
+    monkeypatch.setattr(comp_mod, 'SingleTaskGP', lambda **kwargs: _DummyGP())
+    monkeypatch.setattr(comp_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
+    monkeypatch.setattr(comp_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
     monkeypatch.setattr(bo_mod, 'get_acqf', lambda *args, **kwargs: object())
     monkeypatch.setattr(
         bo_mod,
@@ -924,10 +928,10 @@ def _spy_gp_and_acquisition(monkeypatch, candidate):
         seen['avoid'] = avoid
         return torch.tensor([[candidate]], dtype=torch.double)
 
-    monkeypatch.setattr(bo_mod, 'SingleTaskGP', _gp)
+    monkeypatch.setattr(comp_mod, 'SingleTaskGP', _gp)
     monkeypatch.setattr(bo_mod, 'get_kernel', lambda *args, **kwargs: object())
-    monkeypatch.setattr(bo_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
-    monkeypatch.setattr(bo_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
+    monkeypatch.setattr(comp_mod, 'ExactMarginalLogLikelihood', lambda _lik, _gp: object())
+    monkeypatch.setattr(comp_mod, 'fit_gpytorch_mll', lambda *args, **kwargs: None)
     monkeypatch.setattr(bo_mod, 'get_acqf', _acqf)
     monkeypatch.setattr(bo_mod, 'optimize_acqf_logged', _optimize)
     monkeypatch.setattr(bo_mod, 'plot_iter', lambda **kwargs: None)
@@ -1024,7 +1028,7 @@ def test_failed_run_no_longer_pulls_gp_mean_down_near_best_point():
 def test_bo_step_and_init_locs_fit_with_botorch_default_lbfgs(monkeypatch):
     """Both GP fits use botorch's default L-BFGS: no torch optimizer is passed."""
     calls = []
-    monkeypatch.setattr(bo_mod, 'fit_gpytorch_mll', lambda *a, **kw: calls.append(kw))
+    monkeypatch.setattr(comp_mod, 'fit_gpytorch_mll', lambda *a, **kw: calls.append(kw))
     monkeypatch.setattr(bo_mod, 'plot_iter', lambda **kw: None)
     g = torch.Generator().manual_seed(0)
     X = torch.rand(8, 2, generator=g, dtype=torch.double)
@@ -1213,9 +1217,9 @@ def test_fit_model_makes_ten_hyperparameter_attempts(monkeypatch):
         calls.append(1)
         raise NotPSDError('forced failure')
 
-    real_fit = bo_mod.fit_gpytorch_mll
+    real_fit = comp_mod.fit_gpytorch_mll
     monkeypatch.setattr(
-        bo_mod,
+        comp_mod,
         'fit_gpytorch_mll',
         lambda mll, **kw: real_fit(mll, optimizer=failing_optimizer, **kw),
     )

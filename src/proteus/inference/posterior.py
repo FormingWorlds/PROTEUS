@@ -16,12 +16,17 @@ import torch
 from botorch.models import SingleTaskGP
 
 from proteus.inference.BO import GP_NOISE
-from proteus.inference.composite import ObservableObjective, ObservableSurrogate, fit_gp
+from proteus.inference.composite import (
+    ObservableObjective,
+    ObservableSurrogate,
+    check_gp_size,
+    fit_gp,
+)
 from proteus.inference.gen_D_init import grid_directory
 from proteus.inference.objective import BAD_OBJ_VALUE, observable_values
 from proteus.inference.plot_fit import collect_grid_observables
 from proteus.inference.transforms import normalize_parameters, unnormalize_parameters
-from proteus.inference.utils import case_parameters
+from proteus.inference.utils import case_parameters, get_kernel
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -67,7 +72,9 @@ def fit_surrogate(X: torch.Tensor, Y: torch.Tensor, kernel: str, seed: int) -> S
     """Fit a GP to the scored evaluations, as BO_step does."""
     scored = Y[:, 0] > BAD_OBJ_VALUE
     X, Y = X[scored], Y[scored]
-    return fit_gp(X, Y, kernel, seed, torch.full_like(Y, GP_NOISE), 10)
+    check_gp_size(len(X), X.shape[-1])
+    torch.manual_seed(seed)
+    return fit_gp(X, Y, get_kernel(kernel, X.shape[-1]), torch.full_like(Y, GP_NOISE), 10)
 
 
 def observables_objective(config: dict, directory, cases: pd.DataFrame):
