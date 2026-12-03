@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import pandas as pd
 from scipy.interpolate import PchipInterpolator
 
 from proteus.observe.common import latest_sflux_path, stellar_spectrum
@@ -416,9 +415,9 @@ def _instellation_ratio(outdir: str, hf_row: dict) -> float:
     before that time, or of the first row for the ``-1.sflux`` backup.
     """
     t_file = float(latest_sflux_path(outdir).stem)
-    hf_all = pd.read_csv(
-        Path(outdir) / 'runtime_helpfile.csv', sep=r'\s+', usecols=['Time', 'F_ins']
-    )
+    from proteus.utils.coupler import read_helpfile_table
+
+    hf_all = read_helpfile_table(Path(outdir) / 'runtime_helpfile.csv', min_rows=1)
     earlier = hf_all[hf_all['Time'] <= t_file]
     f_then = float(earlier['F_ins'].iloc[-1] if len(earlier) else hf_all['F_ins'].iloc[0])
     f_now = float(hf_row['F_ins'])
