@@ -377,9 +377,8 @@ _PYTEST_END = (
 
 # A SIGINT sent to the main thread while it blocks SIGINT, still pending at the exit.
 _PENDING_SIGINT = (
-    'import threading\n'
     'signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})\n'
-    'signal.pthread_kill(threading.get_ident(), signal.SIGINT)\n'
+    'signal.raise_signal(signal.SIGINT)\n'
     'assert signal.SIGINT in signal.sigpending()\n'
 )
 
@@ -407,7 +406,7 @@ def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, thr
     """A script that uses PROTEUS leaves with the exit code that Python sets, with 1 and with
     2 Julia threads: 0, 1 for an exception, the code of SystemExit however it is raised,
     and SIGINT for KeyboardInterrupt, as in plain Python. A SIGINT that is pending but
-    blocked at a normal exit leaves the exit code as it is. The script unblocks SIGINT, which
+    blocked at a normal exit leaves the exit code as it is and prints nothing. The script unblocks SIGINT, which
     the parent can block, and runs with the thread caps of proteus.cli. PROTEUS changes no
     Python exit hook; every atexit callback runs once and the teardown of the modules runs."""
     body, code = _ENDS[end]
@@ -426,6 +425,8 @@ def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, thr
     }
     res = _run([sys.executable, str(script)], env)
     assert res.returncode == code, res.stderr[-2000:]
+    if end.startswith('pending_sigint'):
+        assert res.stderr == ''
     assert log.read_text() == 'same;late;early;teardown;'
 
 
