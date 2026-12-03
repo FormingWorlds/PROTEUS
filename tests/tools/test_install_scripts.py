@@ -2652,6 +2652,13 @@ def _install_sh_block(marker: str) -> str:
     return '\n'.join(lines[start:end]) + '\n'
 
 
+def _install_sh_functions(*names: str) -> str:
+    """The shipped shell functions ``names`` of ``install.sh`` that exist, each to its closing brace."""
+    text = (Path(__file__).resolve().parents[2] / 'install.sh').read_text()
+    found = (re.search(rf'^{n}\(\) \{{\n.*?^\}}\n', text, re.M | re.S) for n in names)
+    return ''.join(m.group(0) for m in found if m)
+
+
 def _run_install_block(tmp_path, marker: str, *, exit_code: int):
     """Run one ``install.sh`` block with ``warn`` and ``die`` printing WARN and DIE, and stubs."""
     (tmp_path / 'tools').mkdir()
@@ -2760,6 +2767,34 @@ def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name):
     assert res.returncode == 1 and 'DIE: Python and Julia CPU architectures' in res.stderr, res
     assert 'install a Julia matching Python (arm64)' in res.stderr, res.stderr
     assert ('use a Python matching Julia' in res.stderr) == (os_name != 'macos'), res.stderr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('os_name', ['macos', 'debian'])
+def test_import_check_arch_advice_fits_the_platform(tmp_path, os_name):
+    """An import that fails on 'incompatible architecture' gives the advice of the Julia check:
+    on macOS only an arm64 Julia, since an x86_64 Python stopped earlier."""
+    _write_stub(
+        tmp_path,
+        'python3',
+        '#!/usr/bin/env bash\ncase "$*" in *"import proteus"*) '
+        'echo "dlopen: incompatible architecture" >&2; exit 1 ;; *) echo arm64 ;; esac\n',
+    )
+    julia = _write_stub(tmp_path, 'julia', '#!/usr/bin/env bash\necho -n x86_64\n')
+    snippet = (
+        f'set -euo pipefail\nOS={os_name}\nPYTHON_JULIAPKG_EXE={julia}\n'
+        'info() { :; }\nfail() { echo "FAIL: $1" >&2; }\nwarn() { echo "WARN: $1" >&2; }\n'
+        'die() { echo "DIE: $1" >&2; exit 1; }\n'
+        + _install_sh_functions('arch_mismatch_advice', 'verify_proteus_import')
+        + 'verify_proteus_import\necho REACHED\n'
+    )
+    env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
+    res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
+
+    assert res.returncode == 1 and 'REACHED' not in res.stdout, res
+    assert 'install a Julia matching Python (arm64)' in res.stderr, res.stderr
+    assert ('use a Python matching Julia (x86_64)' in res.stderr) == (os_name != 'macos'), res
+    assert 'recreate' not in res.stderr, res.stderr
 
 
 @pytest.mark.unit
