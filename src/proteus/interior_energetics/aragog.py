@@ -451,7 +451,7 @@ def _maybe_log_solver_environment(config: Config) -> None:
         cfg = config.interior_energetics.aragog
         log.info(
             'aragog diag: machine=%s system=%s cpu=%s | jax=%s backend=%s devices=%s '
-            'JAX_PLATFORMS=%s XLA_FLAGS=%s | aragog.backend=%s ode_method=%s '
+            'JAX_PLATFORMS=%s XLA_FLAGS=%s | aragog.backend=%s solver=%s '
             'atol_T=%s rtol=%s surface_bc=%s core_bc=%s',
             platform.machine(),
             platform.system(),
@@ -462,7 +462,7 @@ def _maybe_log_solver_environment(config: Config) -> None:
             os.environ.get('JAX_PLATFORMS', '<unset>'),
             os.environ.get('XLA_FLAGS', '<unset>'),
             cfg.backend,
-            getattr(cfg, 'ode_method', '<unset>'),
+            ode_solver_name(config),
             cfg.atol_temperature_equivalent,
             config.interior_energetics.rtol,
             config.interior_energetics.surface_bc_mode,
