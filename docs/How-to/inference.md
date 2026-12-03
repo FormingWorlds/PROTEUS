@@ -212,7 +212,7 @@ u^2                   for |u| <= k
 2 k |u| - k^2         for |u| >  k,     u = (sim - true) / sigma
 ```
 
-with `huber_k = k` (default 1.345). Within `k` sigma it is the chi-squared; beyond, a residual grows linearly. That bounds the pull of an outlier less strongly than a Student-t.
+with `huber_k = k` (default 1.345), the loss of Huber (1964)[^cite-huber1964]. Within `k` sigma it is the chi-squared; beyond, a residual grows linearly. That bounds the pull of an outlier less strongly than a Student-t.
 
 Both can be combined with `[correlation]` or `correlate_ratios`: the loss then applies to the whitened residuals `z = R^(-1/2) u`.
 
@@ -236,7 +236,7 @@ The table does not change the optimisation. It adds a True column to the results
 
 #### Noisy observables
 
-The observables of a simulation are noiseless, so the truth sits at the peak of the likelihood. With `noise = true` (needs `[sigma]`), each observable is replaced by one Gaussian draw around it, as a real observation would give. The added noise is also correlated as in `[correlation]` or `correlate_ratios`. `noise_seed` (default `seed`) chooses the noise draw. The log lists both the noise-free and the noisy values. Over many draws, the 90 % posterior intervals should hold the truth in about 90 % of cases.
+The observables of a simulation are noiseless, so the truth sits at the peak of the likelihood. With `noise = true` (needs `[sigma]`), each observable is replaced by one Gaussian draw around it, as a real observation would give. The added noise is also correlated as in `[correlation]` or `correlate_ratios`. `noise_seed` (default `seed`) chooses the noise draw. The log lists both the noise-free and the noisy values. With the chi-squared objective, over many draws, the 90 % posterior intervals should hold the truth in about 90 % of cases. The Student-t and Huber objectives assume wider errors than Gaussian noise has, so their intervals hold the truth more often than that.
 
 ### Posterior samples
 
@@ -272,7 +272,7 @@ With `patience = N` (default 0, off), the study stops earlier, once `N` evaluati
 
 ### One GP per observable
 
-With `bo_per_observable = true` (default `false`), each optimisation step fits one GP per observable instead of one GP to `J`, as the [posterior](#posterior-samples) does by default. The acquisition scores a candidate by the objective `J` of joint draws from these GPs. 
+With `bo_per_observable = true` (default `false`), each optimisation step fits one GP per observable instead of one GP to `J`, as the [posterior](#posterior-samples) does by default. The acquisition scores a candidate by the objective `J` of joint draws from these GPs, as in the Bayesian optimisation of composite functions of Astudillo & Frazier (2019)[^cite-astudillo2019].
 
 - `acqf` must be `LogEI`, `LogPI` or `UCB`, each in its Monte Carlo form.
 - `init_samps` must be larger than the number of parameters.
@@ -386,3 +386,6 @@ runner_max_jobs = 0      # replace the process after this many simulations; 0 ke
 ```
 
 Set `runner_max_jobs` to a positive number to constrain how long any one process is kept.
+
+[^cite-astudillo2019]: R. Astudillo, P. I. Frazier, *[Bayesian Optimization of Composite Functions](https://proceedings.mlr.press/v97/astudillo19a.html)*, Proceedings of the 36th International Conference on Machine Learning, PMLR 97, 354-363, 2019. [arXiv](https://arxiv.org/abs/1906.01537).
+[^cite-huber1964]: P. J. Huber, *[Robust Estimation of a Location Parameter](https://doi.org/10.1214/aoms/1177703732)*, The Annals of Mathematical Statistics, 35, 73-101, 1964.
