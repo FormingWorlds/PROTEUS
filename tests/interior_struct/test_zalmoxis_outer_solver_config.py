@@ -341,15 +341,20 @@ def _structure_target(
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_the_core_does_not_move_with_an_oxygen_inventory_that_the_buffer_derives(monkeypatch):
-    """With a fixed fO2 the outgassing derives the oxygen: 2.117e23 kg over a hot magma ocean
-    at IW+4, 3.15e21 kg when it has cooled. The planet target falls by the oxygen, and the
-    core stays at 0.325 of the planet without its kept volatiles (H and C, 7.43e20 kg): the
-    mantle alone gives and takes the oxygen. With core_frac itself as the fraction the core
-    would differ by 0.325 of the oxygen change, 6.8e22 kg."""
-    hot_planet, hot_core, _ = _structure_target(monkeypatch, _BUFFERED)
+@pytest.mark.parametrize('outgas', ['calliope', 'atmodeller'])
+@pytest.mark.parametrize('fO2_source', ['user_constant', 'from_mantle_redox'])
+def test_the_core_does_not_move_with_an_oxygen_inventory_that_the_buffer_derives(
+    monkeypatch, outgas, fO2_source
+):
+    """With a fixed fO2, set by the config or by the melt redox state, the outgassing derives
+    the oxygen: 2.117e23 kg over a hot magma ocean at IW+4, 3.15e21 kg when it has cooled.
+    The planet target falls by the oxygen, and the core stays at 0.325 of the planet without
+    its kept volatiles (H and C, 7.43e20 kg): the mantle alone gives and takes the oxygen.
+    With core_frac itself as the fraction the core would differ by 0.325 of the oxygen
+    change, 6.8e22 kg."""
+    hot_planet, hot_core, _ = _structure_target(monkeypatch, _BUFFERED, outgas, fO2_source)
     cool_planet, cool_core, _ = _structure_target(
-        monkeypatch, {**_BUFFERED, 'O_kg_total': 3.15e21}
+        monkeypatch, {**_BUFFERED, 'O_kg_total': 3.15e21}, outgas, fO2_source
     )
     expected = 0.325 * (M_earth - 7.43e20)
     assert hot_core == pytest.approx(expected, rel=1e-14)
