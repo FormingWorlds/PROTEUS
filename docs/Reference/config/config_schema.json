@@ -13388,6 +13388,41 @@
       "group_qualifier": null
     },
     {
+      "path": "observe.stellar_spectrum",
+      "toml_section": "observe",
+      "class": "Observe",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Spectrum that continues the run's stellar spectrum past its end for the eclipse depth and the telescope noise: wavelength [nm] and flux [erg s-1 cm-2 nm-1] at any distance, scaled to the run's spectrum where both overlap. 'none' continues with a Planck curve at the stellar temperature.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "observe.noise",
+      "toml_section": "observe",
+      "class": "Observe",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": [
+        null,
+        "pandexo"
+      ],
+      "bounds": null,
+      "description": "Telescope noise model applied to the synthetic spectra: 'none' or 'pandexo'.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "observe.petitRADTRANS.line_opacity_mode",
       "toml_section": "observe.petitRADTRANS",
       "class": "PetitRADTRANS",
@@ -13448,6 +13483,176 @@
       "choices": null,
       "bounds": null,
       "description": "Suppress petitRADTRANS stdout/stderr during Radtrans initialization.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "observe.pandexo.instruments",
+      "toml_section": "observe.pandexo",
+      "class": "Pandexo",
+      "type": "list",
+      "accepts_none": false,
+      "default": "['MIRI LRS']",
+      "choices": null,
+      "bounds": null,
+      "description": "JWST modes to simulate, by their PandExo names, e.g. 'MIRI LRS', 'NIRSpec Prism'.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "observe.pandexo.star_mag",
+      "toml_section": "observe.pandexo",
+      "class": "Pandexo",
+      "type": "float",
+      "accepts_none": false,
+      "default": "8.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": -2
+        },
+        {
+          "op": "<",
+          "value": 25
+        }
+      ],
+      "description": "Apparent magnitude of the star in the band of `ref_wave`, which sets the photon count.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "observe.pandexo.ref_wave",
+      "toml_section": "observe.pandexo",
+      "class": "Pandexo",
+      "type": "float",
+      "accepts_none": false,
+      "default": "2.22",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0.5
+        },
+        {
+          "op": "<",
+          "value": 5
+        }
+      ],
+      "description": "Wavelength of the band of `star_mag` [um]: 1.25 for J, 1.60 for H, 2.22 for K.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "observe.pandexo.n_occultations",
+      "toml_section": "observe.pandexo",
+      "class": "Pandexo",
+      "type": "int",
+      "accepts_none": false,
+      "default": "1",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 1
+        }
+      ],
+      "description": "Number of transits (or eclipses) observed and combined.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "observe.pandexo.baseline",
+      "toml_section": "observe.pandexo",
+      "class": "Pandexo",
+      "type": "float",
+      "accepts_none": false,
+      "default": "1.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Time observed out of transit or eclipse, as a fraction of its duration.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "observe.pandexo.noise_floor",
+      "toml_section": "observe.pandexo",
+      "class": "Pandexo",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        }
+      ],
+      "description": "Lowest error per spectral point [ppm]; 0 means no floor.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "observe.pandexo.sat_level",
+      "toml_section": "observe.pandexo",
+      "class": "Pandexo",
+      "type": "float",
+      "accepts_none": false,
+      "default": "80.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 100
+        }
+      ],
+      "description": "Highest fill of a detector pixel before PandExo shortens the integration [% full well].",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "observe.pandexo.seed",
+      "toml_section": "observe.pandexo",
+      "class": "Pandexo",
+      "type": "int or none",
+      "accepts_none": true,
+      "default": "0",
+      "choices": null,
+      "bounds": null,
+      "description": "Seed of the noisy draw of each spectrum; 'none' draws a new realisation each run.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

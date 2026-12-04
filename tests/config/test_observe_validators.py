@@ -122,3 +122,95 @@ def test_observe_spectrum_type_validator():
 
     with pytest.raises((ValueError, TypeError)):
         Observe(spectrum_type='invalid')
+
+
+def test_observe_stellar_spectrum_accepts_existing_file_and_none(tmp_path, monkeypatch):
+    """Observe.stellar_spectrum takes 'none' or a file path, with ~ and environment
+    variables expanded before the check; the path is kept as written."""
+    from proteus.config._observe import Observe
+
+    spectrum = tmp_path / 'star.txt'
+    spectrum.write_text('# WL(nm) Flux\n500 1\n')
+    monkeypatch.setenv('STAR_DIR', str(tmp_path))
+
+    assert Observe().stellar_spectrum is None
+    assert Observe(stellar_spectrum='none').stellar_spectrum is None
+    assert Observe(stellar_spectrum=str(spectrum)).stellar_spectrum == str(spectrum)
+    assert Observe(stellar_spectrum='$STAR_DIR/star.txt').stellar_spectrum == (
+        '$STAR_DIR/star.txt'
+    )
+
+
+def test_observe_stellar_spectrum_rejects_missing_file(tmp_path):
+    """A stellar_spectrum path with no file fails when the config loads, before a run
+    reaches the synthetic observations, and names the key."""
+    from proteus.config._observe import Observe
+
+    missing = tmp_path / 'absent.txt'
+    with pytest.raises(FileNotFoundError, match='observe.stellar_spectrum'):
+        Observe(stellar_spectrum=str(missing))
+    with pytest.raises(FileNotFoundError, match='observe.stellar_spectrum'):
+        Observe(stellar_spectrum=str(tmp_path))  # a folder is not a spectrum file
+    assert not missing.exists()
+
+
+@pytest.mark.unit
+def test_observe_noise_accepts_none_and_pandexo_with_spectra():
+    """Observe.noise is off by default and takes 'pandexo' only with a spectrum module."""
+    from proteus.config._observe import Observe
+
+    assert Observe().noise is None
+    assert Observe(module='petitRADTRANS', noise='pandexo').noise == 'pandexo'
+    with pytest.raises(ValueError, match='needs the synthetic spectra'):
+        Observe(noise='pandexo')
+    with pytest.raises((ValueError, TypeError)):
+        Observe(module='petitRADTRANS', noise='pandeia')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'instruments',
+    [[], 'MIRI LRS', ['MIRI LRS', 'MIRI LRS'], ['WFC3 G141'], ['miri lrs']],
+    ids=['empty', 'not-a-list', 'duplicate', 'hst-mode', 'wrong-case'],
+)
+def test_pandexo_instruments_rejects_bad_lists(instruments):
+    """Pandexo.instruments must be a non-empty list of distinct JWST mode names."""
+    from proteus.config._observe import Pandexo
+
+    with pytest.raises(ValueError, match='observe.pandexo.instruments'):
+        Pandexo(instruments=instruments)
+    assert Pandexo(instruments=['MIRI LRS', 'NIRSpec G395H']).instruments[1] == 'NIRSpec G395H'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'field, good, bad',
+    [
+        ('star_mag', 12.5, 30.0),
+        ('ref_wave', 1.25, 0.0),
+        ('n_occultations', 3, 0),
+        ('baseline', 0.5, 0.0),
+        ('noise_floor', 25.0, -1.0),
+        ('sat_level', 100.0, 101.0),
+    ],
+)
+def test_pandexo_numeric_bounds(field, good, bad):
+    """Each Pandexo number accepts a value in range and refuses one just outside."""
+    from proteus.config._observe import Pandexo
+
+    assert getattr(Pandexo(**{field: good}), field) == good
+    with pytest.raises((ValueError, TypeError)):
+        Pandexo(**{field: bad})
+
+
+@pytest.mark.unit
+def test_pandexo_seed_takes_an_integer_or_none():
+    """The seed of the noisy draw is an integer, or 'none' for a new draw each run."""
+    from proteus.config._observe import Pandexo
+
+    assert Pandexo().seed == 0
+    assert Pandexo(seed='none').seed is None
+    assert Pandexo(seed=42).seed == 42
+    for bad in (1.5, True, 'seven'):
+        with pytest.raises(ValueError, match='seed'):
+            Pandexo(seed=bad)

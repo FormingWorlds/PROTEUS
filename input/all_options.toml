@@ -1016,9 +1016,21 @@ config_version = "3.1"
     remove_one_gas            = true         # generate additional leave-one-out spectra (one gas removed per run)
     clip_vmr                  =  1e-8        # minimum VMR for inclusion
     reference_pressure        = 10           # used to calculate the synthetic spectrum [bar]
+    stellar_spectrum          = "none"       # spectrum file [nm, erg/s/cm2/nm] that continues the run's star past its end; none = Planck curve
+    noise                     = "none"       # telescope noise on the spectra: none | pandexo
 
     [observe.petitRADTRANS]
         line_opacity_mode     = 'c-k'        # opacity treatment: 'c-k' (correlated-k) or 'lbl' (line-by-line).
         include_rayleigh      = true         # include Rayleigh scattering contributions.
         include_cia           = true         # include collision-induced absorption contributions.
         silent                = true        # suppress petitRADTRANS stdout/stderr during Radtrans initialization
+
+    [observe.pandexo]
+        instruments           = ["MIRI LRS"] # JWST modes by PandExo name, e.g. "NIRSpec Prism", "NIRSpec G395H"
+        star_mag              = 8.0          # apparent stellar magnitude in the band of ref_wave
+        ref_wave              = 2.22         # band of star_mag [um]: 1.25 J, 1.60 H, 2.22 K
+        n_occultations        = 1            # transits or eclipses observed
+        baseline              = 1.0          # out-of-occultation time / occultation duration
+        noise_floor           = 0.0          # lowest error per spectral point [ppm]
+        sat_level             = 80.0         # detector fill limit [% full well]
+        seed                  = 0            # seed of the noisy draw; "none" for a new draw each run

@@ -96,11 +96,11 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `semimajorax` | `m` | semi-major axis | `accretion/wrapper.py`<br>`orbit/orbit.py`<br>`orbit/parameterized.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true | accretion, escape, orbit, plot, star |
+| `semimajorax` | `m` | semi-major axis | `accretion/wrapper.py`<br>`orbit/orbit.py`<br>`orbit/parameterized.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true | accretion, escape, observe, orbit, plot, star |
 | `sma_dot_planet` | `m s-1` | semi-major axis derivative | `orbit/orbit.py`<br>`orbit/satellite.py` | orbit.evolve = true; orbit.satellite = true |   |
 | `separation` | `m` | time-averaged separation | `orbit/wrapper.py` | always | orbit, plot, utils |
 | `perihelion` | `m` | lowest point in orbit | `orbit/wrapper.py` | always | orbit |
-| `orbital_period` | `s` | orbital duration | `orbit/wrapper.py` | always | orbit, plot |
+| `orbital_period` | `s` | orbital duration | `orbit/wrapper.py` | always | observe, orbit, plot |
 | `eccentricity` | `1` | orbital eccentricity | `accretion/wrapper.py`<br>`orbit/orbit.py`<br>`orbit/parameterized.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true | accretion, escape, orbit, plot, star |
 | `ecc_dot_planet` | `1 s-1` | eccentricity derivative | `orbit/orbit.py`<br>`orbit/satellite.py` | orbit.evolve = true; orbit.satellite = true |   |
 | `dEdt_orb` | `W` | orbital energy rate of a prescribed track | `orbit/parameterized.py` | always | orbit |
@@ -196,7 +196,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `F_net` | `W m-2` | flux difference F_int-F_atm | `atmos_clim/wrapper.py` | always |   |
 | `F_olr` | `W m-2` | outgoing longwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
 | `F_sct` | `W m-2` | outgoing shortwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
-| `F_ins` | `W m-2` | incoming instellation flux | `star/wrapper.py` | always | atmos_clim, escape, plot, star |
+| `F_ins` | `W m-2` | incoming instellation flux | `star/wrapper.py` | always | atmos_clim, escape, observe, plot, star |
 | `F_xuv` | `W m-2` | incoming XUV radiation flux | `star/wrapper.py` | always | escape, star |
 | `bol_scale` | `1` | bolometric scaling factor | `star/wrapper.py` | always | star |
 | `tau_atm_TOA` | `1` | optical depth at TOA, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
@@ -285,7 +285,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `p_obs` | `bar` | transit pressure level | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim |
-| `R_obs` | `m` | transit radius | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, escape, orbit, plot |
+| `R_obs` | `m` | transit radius | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, escape, observe, orbit, plot |
 | `T_obs` | `K` | transit temperature | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, escape |
 | `g_obs` | `m s-2` | transit gravity | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim |
 | `rho_obs` | `kg m-3` | transit bulk density | `atmos_clim/wrapper.py` | always |   |
@@ -1335,25 +1335,22 @@ always the wavelength grid; subsequent columns are depth values in ppm:
 
 | Column | Description |
 |--------|-------------|
-| `Wavelength/um` | Wavelength \[μm\] on a log-spaced grid |
-| `None/ppm` | Baseline depth \[ppm\] — all detected line species included |
-| `<SPECIES>_removed/ppm` | Depth \[ppm\] with `<SPECIES>` removed (one column per line species found in the gas mixture) |
+| `Wavelength/um` | Wavelength [μm] on a log-spaced grid |
+| `None/ppm` | Baseline depth [ppm] — all detected line species included |
+| `<SPECIES>_removed/ppm` | Depth [ppm] with `<SPECIES>` removed (one column per line species found in the gas mixture) |
 
 The number of `*_removed` columns varies depending on which species have
 opacity tables present in `$FWL_DATA/prt/input_data` and exceed the
 `clip_vmr` threshold at the time of the calculation.
 
-The `plot_spectra` diagnostic overlays all columns on a two-panel figure:
-the upper panel shows transit depths, the lower shows eclipse depths.
-The baseline (`None/ppm`) is drawn in black; each removed-species line is
-coloured by species identity.
+The `plot_spectra` diagnostic draws the baseline (`None/ppm`) of the transit and
+the eclipse in the top two panels, and in the bottom panel, per species, the
+baseline minus its `<SPECIES>_removed/ppm` column.
 
 <figure markdown="span">
-  ![Example synthetic spectrum: transit and eclipse depth with per-species overlays](../assets/example_spectrum.png)
-  <figcaption><b>Example <code>plot_spectra</code> output.</b>
-  Upper panel: primary transit depth \[ppm\]. Lower panel: secondary eclipse depth \[ppm\].
-  The black line is the baseline (all species present); coloured lines show the spectrum
-  with each gas removed in turn.</figcaption>
+  ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum.avif#only-light){ width="90%" }
+  ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum_dark.avif#only-dark){ width="90%" }
+  <figcaption><strong>Example <code>plot_spectra</code> output</strong> for a rocky planet around L 98-59 at 2 Gyr, all depths in ppm. Top: transit depth. Middle: eclipse depth. Bottom: transit depth that each gas adds, the full spectrum minus the spectrum without that gas.</figcaption>
 </figure>
 
 ## Diagnostic plots
@@ -1380,5 +1377,6 @@ PROTEUS generates diagnostic plots at intervals controlled by
 | `plot_orbit` | Semi-major axis and eccentricity evolution |
 | `plot_population` | Mass-radius diagram with exoplanet population overlay |
 | `plot_visual` | Rendered disk image of planet and star |
-| `plot_spectra` | Transit and eclipse depth spectra (baseline + per-species removed overlays) |
+| `plot_spectra` | Transit and eclipse depth spectra and the depth from each gas |
+| `plot_observed` | Simulated JWST transit and eclipse spectra with PandExo errors, binned per mode (`observe.noise = "pandexo"`) |
 | `plot_chem_atmosphere` | Atmospheric chemical species mixing ratios |
