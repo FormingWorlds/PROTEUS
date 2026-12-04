@@ -26,6 +26,7 @@ _T = (1500.0, 2000.0, 2500.0, 3000.0, 3500.0)
 _SHIFT = (-2.0, 0.0, 2.0)
 # Element budgets [kg]: H of about one Earth ocean; C, N and S of the order of the bulk silicate Earth.
 _BUDGET = {'H': 1.6e20, 'C': 1.0e20, 'N': 4.0e18, 'S': 3.0e20}
+_PLOT_FLOOR = 1e-12
 _CLOSURE_RTOL = 1e-6  # the closure the wrapper requires on every solve of a run
 
 
@@ -64,8 +65,9 @@ def test_element_budgets_close_across_temperature_and_redox(validation_plot):
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6.4, 3.8))
-        for el, e in err.items():
-            ax.semilogy(_T, e.max(axis=0), marker='o', ms=4, label=el)
+        # round-off differs per platform, so the committed plot draws it at the floor
+        worst = np.maximum(np.max([e.max(axis=0) for e in err.values()], axis=0), _PLOT_FLOOR)
+        ax.semilogy(_T, worst, marker='o', ms=4, label='largest of H, C, N, S')
         ax.axhline(_CLOSURE_RTOL, color='0.5', ls='--', lw=1, label='tolerance')
         ax.set_xlabel('Magma temperature [K]')
         ax.set_ylabel('Closure error')

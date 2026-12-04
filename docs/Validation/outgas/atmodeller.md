@@ -32,7 +32,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 ![Relative closure error of the H, C, N and S budgets against magma temperature](../../assets/validation/outgas_atmodeller_element_closure.svg#only-light){ width="80%" }
 ![Relative closure error of the H, C, N and S budgets against magma temperature](../../assets/validation/outgas_atmodeller_element_closure_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Each line is one element. Each point is the largest relative closure error of the 3 oxygen fugacities at that temperature. The dashed line is the tolerance $10^{-6}$. A pass means that every point is below the dashed line.
+**How to read the plot.** Each point is the largest relative closure error of the 4 elements and the 3 oxygen fugacities at that temperature. An error below $10^{-12}$ is drawn at $10^{-12}$, because its value is round-off and differs between machines. The dashed line is the tolerance $10^{-6}$. A pass means that every point is below the dashed line.
 
 ??? info "Test details"
     - Reference: mass conservation of each element (conservation law).
