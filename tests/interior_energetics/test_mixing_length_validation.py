@@ -312,8 +312,14 @@ def test_the_tool_restamps_only_the_named_cases(tmp_path):
         before = {k: data[k] for k in data.files}
     new = pd.DataFrame(rng.random((5, 3)), columns=TOOL.COLUMNS)
     new.to_csv(tmp_path / 'm1p5_default' / 'runtime_helpfile.csv', sep='\t', index=False)
+    # A case not named must not be read again, even when its folder has changed.
+    new.to_csv(tmp_path / 'm1p5_uniform' / 'runtime_helpfile.csv', sep='\t', index=False)
     argv = [str(tmp_path), str(npz), '--commit', 'c' * 40, '--aragog', 'd' * 40]
     assert TOOL.main([*argv, '--cases', 'm1p5_default']) == 0
+    (tmp_path / 'm1p5').mkdir()
+    new.to_csv(tmp_path / 'm1p5' / 'runtime_helpfile.csv', sep='\t', index=False)
+    with pytest.raises(SystemExit):  # only a case of the tool can be stored
+        TOOL.main([*argv, '--cases', 'm1p5'])
     with np.load(npz) as data:
         kept = [k for k in before if not k.startswith('m1p5_default.')]
         assert all(np.array_equal(data[k], before[k]) for k in kept)
