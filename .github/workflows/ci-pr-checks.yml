@@ -121,6 +121,7 @@ jobs:
 
       - name: Set up PROTEUS environment
         uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
         with:
           full-data: 'false'
 
@@ -565,6 +566,7 @@ jobs:
 
       - name: Set up PROTEUS environment
         uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
         with:
           full-data: 'false'
 
