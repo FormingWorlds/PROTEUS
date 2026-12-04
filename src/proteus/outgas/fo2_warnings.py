@@ -79,12 +79,17 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
     before = rise[:-1][np.isfinite(rise[:-1])]
     if not rise[-1] > O_RISE_WARN_FRAC or (before.size and before[-1] > O_RISE_WARN_FRAC):
         return
+    if config.planet.fO2_source == 'from_mantle_redox':
+        shift = _column(hf_all.get('fO2_shift_IW_mantle'), len(hf_all))[-1]
+        source = 'fO2_shift_IW_mantle = %+.2f of the melt redox state' % shift
+    else:
+        source = 'outgas.fO2_shift_IW = %+.2f' % config.outgas.fO2_shift_IW
     log.warning(
-        'Oxygen derived by the fixed fO2 (outgas.fO2_shift_IW = %+.2f) rose by %.3e kg since '
+        'Oxygen derived by the fixed fO2 (%s) rose by %.3e kg since '
         'the first finite row, %.2f %% of the mantle mass of that row (%.3e kg); with '
         'interior_struct.zalmoxis.dry_mantle = true all of it is outside the structure mass, '
         'and the mantle loses that mass at the next structure solve.',
-        config.outgas.fO2_shift_IW,
+        source,
         moved,
         100.0 * rise[-1],
         mantle[base],

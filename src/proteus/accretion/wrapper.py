@@ -667,6 +667,9 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
             )
         )
     impactor_rock = max(impactor_rock, 0.0)
+    _check_impact_split(
+        config, event.mass_delta, impactor_rock, delivered, impactor_lost, rock_tol
+    )
     config.planet.mass_tot += impactor_rock / M_earth
 
     # Record accreted rock and impact counts in the helpfile so resumed runs
@@ -924,6 +927,37 @@ def _impactor_volatile_content(config, hf_all, event: ImpactEvent, hf_row=None) 
                 content[e] = event.M_impactor * ppmw / 1.0e6
 
     return content
+
+
+def _check_impact_split(
+    config, mass_delta: float, rock: float, delivered: dict, lost: dict, tol: float
+) -> None:
+    """Refuse an impact split that loses mass or credits oxygen the outgassing derives.
+
+    The rock, the delivered volatiles and the lost impactor volatiles [kg] must add up to
+    the impact mass ``mass_delta`` within ``tol`` [kg]. Where the outgassing derives
+    ``O_kg_total`` from a fixed fO2, delivered oxygen must be in the rock: the next
+    outgassing call replaces the O budget, so oxygen credited to it leaves the ledger.
+
+    Raises
+    ------
+    RuntimeError
+        If either condition fails; nothing has moved yet.
+    """
+    from proteus.outgas.wrapper import outgassing_derives_o_kg_total
+
+    if outgassing_derives_o_kg_total(config) and delivered.get('O', 0.0) != 0.0:
+        raise RuntimeError(
+            f'impact credits {delivered["O"]:.6e} kg of delivered oxygen to O_kg_total, '
+            f'which the outgassing derives under planet.fO2_source = '
+            f'{config.planet.fO2_source!r}; that oxygen belongs to the rock'
+        )
+    total = rock + sum(delivered.values()) + sum(lost.values())
+    if not abs(total - mass_delta) <= tol:
+        raise RuntimeError(
+            f'impact split does not close: rock {rock:.6e} kg + delivered and lost '
+            f'volatiles = {total:.6e} kg against the impact mass {mass_delta:.6e} kg'
+        )
 
 
 def _partition_impactor_content(

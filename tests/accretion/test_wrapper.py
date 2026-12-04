@@ -1009,6 +1009,57 @@ def test_impactor_oxygen_counts_as_rock_when_the_fO2_sets_the_o_budget(
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('fO2_source', ['user_constant', 'from_O_budget', 'from_mantle_redox'])
+def test_a_dry_impactor_adds_only_rock_under_every_fO2_source(monkeypatch, fO2_source):
+    """An impactor without volatiles adds its whole mass, 6.4e23 kg, as rock under every
+    fO2 source: the split check passes with nothing delivered or lost, and the oxygen and
+    hydrogen budgets keep their values to the last bit."""
+    from proteus.accretion.wrapper import apply_impact
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    handler = _impact_handler(accretion=_impact_accretion())
+    handler.config.planet.fO2_source = fO2_source
+    handler.config.outgas.module = 'calliope'
+    handler.hf_row.update(O_kg_total=1.0e21, O_kg_atm=5.0e20, H_kg_total=1.0e20)
+    event = _impact_event()
+    apply_impact(handler, event)
+    assert handler.hf_row['M_accreted_rock'] == pytest.approx(event.mass_delta, rel=1e-15)
+    assert event.mass_delta == pytest.approx(6.4e23, rel=1e-12)
+    assert handler.hf_row['O_kg_total'] == 1.0e21
+    assert handler.hf_row['H_kg_total'] == 1.0e20
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_close():
+    """A split that credits 1e19 kg of delivered oxygen to the budget the outgassing derives
+    is refused under user_constant and from_mantle_redox, and accepted under from_O_budget,
+    where the budget is an input. A split 2 tolerances short of the impact mass is refused
+    under every source; one within the tolerance is accepted."""
+    from proteus.accretion.wrapper import _check_impact_split
+
+    def cfg(source):
+        return SimpleNamespace(
+            planet=SimpleNamespace(fO2_source=source), outgas=SimpleNamespace(module='calliope')
+        )
+
+    credited = {'H': 4.0e19, 'O': 1.0e19}
+    lost = {'H': 1.0e19}
+    rock = 1.0e23 - 6.0e19
+    for source in ('user_constant', 'from_mantle_redox'):
+        with pytest.raises(RuntimeError, match='belongs to the rock'):
+            _check_impact_split(cfg(source), 1.0e23, rock, credited, lost, 1.0e12)
+    _check_impact_split(cfg('from_O_budget'), 1.0e23, rock, credited, lost, 1.0e12)
+    for source in ('user_constant', 'from_O_budget', 'from_mantle_redox'):
+        with pytest.raises(RuntimeError, match='does not close'):
+            _check_impact_split(cfg(source), 1.0e23, rock - 2.0e12, {'H': 5.0e19}, lost, 1.0e12)
+        _check_impact_split(cfg(source), 1.0e23, rock - 0.5e12, {'H': 5.0e19}, lost, 1.0e12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_delivered_oxygen_stays_in_the_dry_anchor_of_the_dummy_structure(monkeypatch):
     """With the dummy structure mass_tot is the whole anchor: delivered O
     joins the rock there, since the outgassing would drop it from the budget."""

@@ -464,15 +464,15 @@ def condensed_mass_withheld(config: Config, hf_row: dict, *, initial: bool):
 def outgassing_derives_o_kg_total(config: Config) -> bool:
     """Whether each outgassing call derives ``O_kg_total`` from the melt fO2.
 
-    CALLIOPE and atmodeller derive the O budget from the fixed fO2 under
-    ``planet.fO2_source = 'user_constant'``; ``O_mode = 'ic_chemistry'``
-    requires that source at config load. The dummy outgassing derives an empty
-    ``O_kg_total`` only in the init stage and otherwise keeps it as given, and
-    ``from_O_budget`` takes the O budget as input.
+    CALLIOPE and atmodeller derive the O budget from a fixed fO2: the config offset
+    ``outgas.fO2_shift_IW`` under ``planet.fO2_source = 'user_constant'``, or the offset
+    of the melt redox state ``fO2_shift_IW_mantle`` under ``'from_mantle_redox'``. The
+    dummy outgassing derives an empty ``O_kg_total`` only in the init stage and otherwise
+    keeps it as given, and ``from_O_budget`` takes the O budget as input.
     """
-    return (
-        config.outgas.module in ('calliope', 'atmodeller')
-        and config.planet.fO2_source == 'user_constant'
+    return config.outgas.module in ('calliope', 'atmodeller') and config.planet.fO2_source in (
+        'user_constant',
+        'from_mantle_redox',
     )
 
 
