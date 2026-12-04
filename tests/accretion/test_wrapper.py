@@ -1439,22 +1439,26 @@ def test_match_planet_step_zero_without_history_falls_back_to_hf_row():
 
 # Whether each outgassing module derives O_kg_total from a fixed fO2 every call.
 _DERIVES_O_KG_TOTAL = {'calliope': True, 'atmodeller': True, 'dummy': False}
+# The fO2 sources that fix the fO2, so that the outgassing derives the O budget.
+_FIXED_FO2 = {'user_constant', 'from_mantle_redox'}
 
 
 @pytest.mark.unit
 def test_every_outgassing_module_has_a_stated_oxygen_rule():
-    """Only CALLIOPE and atmodeller at a fixed fO2 derive the O budget; the dummy
-    outgassing and from_O_budget keep it as given. A module added to the config
-    fails here until it is classified. The rule never reads O_mode, so the
-    planet has no elements section."""
+    """Only CALLIOPE and atmodeller at a fixed fO2 (user_constant or from_mantle_redox)
+    derive the O budget; the dummy outgassing and from_O_budget keep it as given. A module
+    or fO2 source added to the config fails here until it is classified. The rule never
+    reads O_mode, so the planet has no elements section."""
     import attrs
 
     from proteus.config._outgas import Outgas
+    from proteus.config._planet import Planet
     from proteus.outgas.wrapper import outgassing_derives_o_kg_total
 
     modules = set(attrs.fields(Outgas).module.validator.options)
     assert modules == set(_DERIVES_O_KG_TOTAL)
-    sources = ('user_constant', 'from_O_budget')
+    sources = tuple(attrs.fields(Planet).fO2_source.validator._validators[0].options)
+    assert set(sources) == set(_FIXED_FO2) | {'from_O_budget'}
     rule = {
         (m, f): outgassing_derives_o_kg_total(
             SimpleNamespace(
@@ -1465,9 +1469,7 @@ def test_every_outgassing_module_has_a_stated_oxygen_rule():
         for f in sources
     }
     assert rule == {
-        (m, f): _DERIVES_O_KG_TOTAL[m] and f == 'user_constant'
-        for m in modules
-        for f in sources
+        (m, f): _DERIVES_O_KG_TOTAL[m] and f in _FIXED_FO2 for m in modules for f in sources
     }
 
 
