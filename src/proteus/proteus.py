@@ -756,7 +756,7 @@ class Proteus:
         from proteus.atmos_clim import run_atmosphere
         from proteus.atmos_clim.common import Atmos_t
         from proteus.atmos_clim.surface_skin import update_surface_skin
-        from proteus.atmos_clim.wrapper import write_atmosphere_snapshot
+        from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
         #    interior
         from proteus.interior_energetics.common import Interior_t
@@ -1191,12 +1191,9 @@ class Proteus:
                     self.hf_row['seal_t_close'],
                 )
 
-            # Restore the count of consecutive unresolved atmosphere solves, so
-            # a run that stalls is not handed a fresh allowance by every
-            # resume. Absent in helpfiles written before the column existed,
-            # which read as a run that has not stalled.
-            stale = self.hf_row.get('atm_levels_stale', 0.0)
-            self.atmos_o.levels_stale_iters = int(stale) if np.isfinite(stale) else 0
+            # Restore the atmosphere counts, so a run that stalls is not handed a
+            # fresh allowance by every resume.
+            restore_atmos_counts(self.atmos_o, self.hf_row)
 
             # Escape runs before the first climate solve, so give it the column
             # the uninterrupted run would hold, not the isothermal stand-in.

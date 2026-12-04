@@ -978,6 +978,10 @@ def CreateLockFile(output_dir: str):
 # Other columns carry physical state, where zero is invalid; see ReadHelpfileFromCSV.
 RESUMABLE_ZERO_FILL_KEYS = frozenset(
     {
+        # zero is a row with the fluxes of its own solve
+        'atm_fluxes_carried',
+        # zero is no column since the last converged solve that could not set the energy balance
+        'atm_nonphysical_iters',
         'boundary_layer_conductivity',
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
@@ -1174,8 +1178,10 @@ def GetHelpfileKeys():
         'tau_atm_surface',  # optical depth at surface, at ref wavelength [1]
         'atm_Ra_max',      # maximum Rayleigh number across levels [1]
         'atm_t_conv_over_t_rad',  # convective vs radiative timescale ratio [1]
-        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected, 0 no solve [1]
+        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve [1]
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
+        'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
+        'atm_fluxes_carried',  # 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve [1]
         'F_tidal',          # tidal heat flux arising at surface [W m-2]
         'F_radio',          # radiogenic heat flux arising at surface [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]

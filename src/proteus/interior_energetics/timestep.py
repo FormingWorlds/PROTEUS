@@ -590,21 +590,26 @@ def next_step(
                     dt_sfinc,
                 )
 
-            if speed_up:
+            # A row that took its fluxes from the last converged solve cannot show that
+            # the flux settled, so the step is held rather than grown on it.
+            carried = 'atm_fluxes_carried' in hf_all.columns
+            if speed_up and carried and hf_all['atm_fluxes_carried'].iloc[-1] == 1.0:
+                dtswitch = dtprev
+                log.info(
+                    'Time-stepping intent: hold (fluxes carried from the last converged solve)'
+                )
+            elif speed_up:
                 dtswitch = dtprev * sfinc_effective
                 log.info('Time-stepping intent: speed up')
+                # A real speed-up uses up the gentler window after a slow-down.
+                if interior_o is not None and interior_o.dt_hysteresis_remaining > 0:
+                    interior_o.dt_hysteresis_remaining -= 1
             else:
                 dtswitch = dtprev * dt_sfdec
                 log.info('Time-stepping intent: slow down')
                 # Arm the hysteresis timer on every slow-down.
                 if interior_o is not None:
                     interior_o.dt_hysteresis_remaining = int(config.params.dt.hysteresis_iters)
-
-            # Decrement hysteresis counter (applies to both speed_up
-            # and slow_down branches; the arming above would have
-            # already reset the counter on a slow-down).
-            if interior_o is not None and interior_o.dt_hysteresis_remaining > 0 and speed_up:
-                interior_o.dt_hysteresis_remaining -= 1
 
             # Do not allow step size to exceed predicted point of termination
             if config.params.stop.solid.enabled:

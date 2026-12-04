@@ -5393,6 +5393,11 @@ def test_read_helpfile_from_csv_loads_legacy_helpfile_with_zero_filled_columns(t
     loaded = ReadHelpfileFromCSV(str(tmp_path))
     assert 'n_impacts_applied' in loaded.columns
     assert (loaded['n_impacts_applied'] == 0.0).all()
+    # written before the count of columns that could not set the energy balance
+    assert 'atm_nonphysical_iters' not in open(fixture_path).readline().split()
+    assert (loaded['atm_nonphysical_iters'] == 0.0).all()
+    assert 'atm_fluxes_carried' not in open(fixture_path).readline().split()
+    assert (loaded['atm_fluxes_carried'] == 0.0).all()
 
 
 def _write_timed_nc(path: str, time: float | None) -> str:
