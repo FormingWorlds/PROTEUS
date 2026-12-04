@@ -13,6 +13,8 @@ guide pages.
 
 ## macOS
 
+PROTEUS runs on Macs with Apple Silicon only. Intel Macs, and an x86_64 Python under Rosetta on Apple Silicon, are not supported; see the prerequisites in the [installation guide](installation.md).
+
 1. Open the terminal and install the Xcode developer tools:
 
     ```console
@@ -38,7 +40,7 @@ guide pages.
         [Troubleshooting](troubleshooting.md#petsc-compilation-fails-on-apple-silicon)
         page for details.
 
-4. Install [miniforge](https://github.com/conda-forge/miniforge) (recommended for Apple Silicon):
+4. Install [miniforge](https://github.com/conda-forge/miniforge) with its arm64 installer:
 
     ```console
     curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Darwin-arm64.sh"
