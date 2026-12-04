@@ -114,7 +114,6 @@ num_levels = 40
 chemistry = "none"
 solve_energy = true
 solution_atol = 0.5
-solution_rtol = 0.15
 overlap_method = "ee"
 condensation = false
 real_gas = false
