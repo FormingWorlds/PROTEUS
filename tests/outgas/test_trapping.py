@@ -713,6 +713,22 @@ def test_chemistry_cannot_redissolve_what_the_mantle_has_buried():
     assert stale['H_kg_total'] == pytest.approx(2.0e20, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
+def test_the_melt_redox_source_derives_the_oxygen_total_too():
+    """Under ``fO2_source = 'from_mantle_redox'`` the chemistry holds the fO2 at the offset of
+    the melt redox state, so it writes the oxygen total as under ``'user_constant'``. The
+    closure check skips that total: a row whose oxygen total is 10 % above its reservoirs
+    passes, and the same row fails when oxygen is held to the closure."""
+    redox = SimpleNamespace(planet=SimpleNamespace(fO2_source='from_mantle_redox'))
+    assert derived_total_elements(redox) == ('O',)
+    row = _hf_row(M_planet=6.0e24, M_atm=0.0, M_vol_atm=0.0)
+    row['O_kg_total'] = 1.1 * row['O_kg_liquid']
+    kw = dict(check_element_closure=True, require_atm_le_planet=False)
+    assert_mass_conservation(row, derived_elements=derived_total_elements(redox), **kw)
+    with pytest.raises(RuntimeError, match='closure failed for O'):
+        assert_mass_conservation(row, **kw)
+
+
 def test_the_oxygen_total_is_the_whole_planets_under_either_fo2_source():
     """Holding the oxygen fugacity at a fixed buffer offset requires the
     chemistry to move oxygen, so under ``fO2_source = 'user_constant'`` it
