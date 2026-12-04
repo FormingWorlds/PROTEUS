@@ -8,9 +8,10 @@ of at most n residuals (the flux differences below level i and F_bottom - F_t), 
 inequality |F_i - F_t| < n^(3/4) (atol + rtol c_max) at every level. The test asserts this
 bound and AGNI's acceptance value itself, with rtol fixed at 3e-3, on the first-row solve of
 a state at 4168 K and 154 bar, and that PROTEUS hands AGNI the skin, the boundary condition
-and the planet of the helpfile row. It checks the acceptance contract of the default and
-the mapping, not the accuracy of the solve. `_write_profile()` writes the stored profile that
-the plot draws; call it with the repository root and tests/helpers on sys.path.
+and the planet of the helpfile row. It also asserts that every level is within 1e-2 F_t of
+F_t and of the stored profile; this limit comes from measured solves, not from the bound.
+`_write_profile()` writes the stored profile that the plot draws; call it with the repository
+root and tests/helpers on sys.path.
 """
 
 from __future__ import annotations
@@ -47,9 +48,11 @@ RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 RTOL_BOUND = 3e-3
 # p of the p-norm AGNI accepts on (cost_exponent, 4 at the AGNI pin; PROTEUS passes none).
 COST_EXPONENT = 4.0
-# Largest |F_i / F_t - 1| at any level; provisional until measured on Linux and macOS.
+# Largest |F_i / F_t - 1| at any level: measured 2.8e-3 on Linux and 4.5e-4 on macOS at 3e-3;
+# the stored solve at 3e-2 has 0.31.
 FLUX_BALANCE_LIMIT = 1e-2
-# Largest difference of the live F_i / F_t from the stored profile; provisional as above.
+# Largest difference of the live F_i / F_t from the stored profile the plot draws: measured
+# 2.3e-3 on Linux and 4.8e-7 on macOS, where the stored profile was made.
 STORED_PROFILE_LIMIT = 1e-2
 
 # Row at t = 462 yr of a minimal.toml run with Honeyside 48 (magma ocean, 154 bar).
@@ -195,8 +198,9 @@ def _acceptance(flux, F_t, atol, rtol=RTOL_BOUND):
 )
 def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(validation_plot):
     """Nicholls et al. 2025 Eq. 11 and 18: every level of a column accepted at the default
-    tolerance carries F_t to within n^(3/4) (atol + 3e-3 c_max), on a bound column whose skin,
-    boundary condition and planet come from the helpfile row."""
+    tolerance carries F_t to within n^(3/4) (atol + 3e-3 c_max) and to within 1e-2 F_t, and
+    lies within 1e-2 of the stored profile, on a bound column whose skin, boundary condition and
+    planet come from the helpfile row."""
     state = _solve()
     cost, threshold = _acceptance(state['flux'], state['F_t'], state['atol'])
     print(f'AGNI acceptance: cost {cost:.6g} W m-2, threshold {threshold:.6g} W m-2')
@@ -226,12 +230,13 @@ def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(vali
 
 
 def _figure():
-    """Stored F_i / F_t profiles at rtol 3e-3, 3e-2 and 0.15 against pressure, with the bound."""
+    """Stored F_i / F_t profiles at rtol 3e-3, 3e-2 and 0.15 against pressure, with the bound
+    (left), and F_i / F_t - 1 of the 3e-3 profile with the bound and the test limit (right)."""
     data = json.loads(PROFILE.read_text())
     p_bar = np.asarray(data['p_Pa']) / 1e5
     bound = data['bound_over_F_t']
-    fig, ax = plt.subplots(figsize=(6, 4.5))
-    ax.axvspan(1 - bound, 1 + bound, alpha=0.15, label='Bound at rtol 3e-3')
+    fig, (ax, ax_dev) = plt.subplots(1, 2, figsize=(9, 4.8), sharey=True)
+    ax.axvspan(1 - bound, 1 + bound, alpha=0.15)
     ax.axvline(1.0, ls=':', lw=1, color='0.5', label='$F_i = F_t$')
     ax.plot(data['flux_over_F_t'], p_bar, label='rtol 3e-3 (default)')
     ax.plot(data['flux_over_F_t_rtol3e2'], p_bar, '-.', label='rtol 3e-2')
@@ -241,19 +246,37 @@ def _figure():
     ax.invert_yaxis()
     ax.set_xlabel('Flux ratio $F_i / F_t$')
     ax.set_ylabel('Pressure [bar]')
-    ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.15), ncol=2)
-    fig.tight_layout()
+    ax_dev.axvspan(-bound, bound, alpha=0.15, label='Bound at rtol 3e-3')
+    for sign in (-1, 1):
+        ax_dev.axvline(
+            sign * FLUX_BALANCE_LIMIT,
+            ls='--',
+            lw=1,
+            color='C3',
+            label='Test limit' if sign > 0 else None,
+        )
+    ax_dev.axvline(0.0, ls=':', lw=1, color='0.5')
+    ax_dev.plot(np.asarray(data['flux_over_F_t']) - 1, p_bar, color='C0')
+    ax_dev.set_xscale('symlog', linthresh=1e-5)
+    ax_dev.set_xlim(-0.1, 0.1)
+    ax_dev.set_xticks([-1e-2, -1e-4, 0, 1e-4, 1e-2])
+    ax_dev.minorticks_off()
+    ax_dev.set_xlabel('$F_i / F_t - 1$ at rtol 3e-3 (linear within $\\pm$1e-5)')
+    handles = [h for axis in (ax, ax_dev) for h in axis.get_legend_handles_labels()[0]]
+    labels = [lab for axis in (ax, ax_dev) for lab in axis.get_legend_handles_labels()[1]]
+    fig.legend(handles, labels, loc='lower center', ncol=3)
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
     return fig
 
 
 def _assert_legend_clear(fig):
-    """Assert that the legend overlaps neither the axes nor the x label and tick labels;
+    """Assert that the legend overlaps neither axes nor their x labels and tick labels;
     close the figure."""
     fig.canvas.draw()
-    ax = fig.axes[0]
-    box = ax.get_legend().get_window_extent()
-    for artist in (ax, ax.xaxis.label, *ax.get_xticklabels()):
-        assert not box.overlaps(artist.get_window_extent()), artist
+    box = fig.legends[0].get_window_extent()
+    for ax in fig.axes:
+        for artist in (ax, ax.xaxis.label, *ax.get_xticklabels()):
+            assert not box.overlaps(artist.get_window_extent()), artist
     plt.close(fig)
 
 

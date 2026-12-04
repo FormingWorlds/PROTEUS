@@ -96,7 +96,7 @@ AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one valu
 - Start: an isothermal first guess and the first-row solver settings.
 - Atmosphere: the Honeyside spectral file with 48 bands ([Spectral files](../../Reference/data.md#spectral-files)), no stellar flux, and the default solver settings with 50 layers, from the default top pressure `p_top` of 1e-10 bar to the surface.
 
-The test checks that every layer is gravitationally bound, which is the AGNI flag for a layer whose gas the planet holds. It then compares the net upward flux $F_i$ at each of the 51 levels with $F_t$. It also checks the value that AGNI uses to accept a profile, the 4-norm defined below, against its threshold at 3e-3. At a tolerance of 3e-2, AGNI accepts a profile of the same state with a top flux of 1.31 $F_t$, and at 0.15 one with a top flux of 2.54 $F_t$. Both differences, 0.31 and 1.54 $F_t$, are outside the acceptance bound at 3e-3, 0.057 $F_t$.
+The test checks that every layer is gravitationally bound, which is the AGNI flag for a layer whose gas the planet holds. It then compares the net upward flux $F_i$ at each of the 51 levels with $F_t$. It also checks the value that AGNI uses to accept a profile, the 4-norm defined below, against its threshold at 3e-3. Every $F_i$ must lie within 1e-2 $F_t$ of $F_t$, and the profile within 1e-2 of the stored solve that the plot draws (in units of $F_t$). This limit comes from 2 measured solves at 3e-3, not from the bound: 0.0028 $F_t$ in the nightly run on Linux and 0.00045 $F_t$ on macOS. At a tolerance of 3e-2, AGNI accepts a profile of the same state with a top flux of 1.31 $F_t$, and at 0.15 one with a top flux of 2.54 $F_t$. Both differences, 0.31 and 1.54 $F_t$, are outside the acceptance bound at 3e-3, 0.057 $F_t$.
 
 **How we know the right answer.** In radiative-convective equilibrium every level carries the same net flux. At the surface, a skin of conductivity $k$ and thickness $d$ carries $F_t = k\,(T_m - T_s)/d$, with $T_s$ the surface temperature (Nicholls et al. 2025[^cite-nicholls2025], Eq. 11 and 18 of the arXiv version).
 
@@ -113,11 +113,12 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 ![Net flux over skin flux against pressure for a hot, thick column accepted at rtol 3e-3, 3e-2 and 0.15](../../assets/validation/atmos_clim_agni_skin_balance.svg#only-light){ width="80%" }
 ![Net flux over skin flux against pressure for a hot, thick column accepted at rtol 3e-3, 3e-2 and 0.15](../../assets/validation/atmos_clim_agni_skin_balance_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the flux ratio $F_i / F_t$, and the y-axis the pressure in bar, with the surface at the bottom. The dotted line at 1 is exact balance; the shaded band is the acceptance bound at rtol 3e-3. The solid line is a stored solve at the default 3e-3, made on macOS: its top flux is 1.0000 $F_t$, and its largest difference from $F_t$ is 0.00045 $F_t$, at 1.2 bar. The dash-dotted line is a stored solve of the same state at 3e-2, and the dashed line one at 0.15, for context. The test asserts the bound on its own solve, which the plot does not draw; a unit test checks that the stored lines lie inside and outside the band. A pass means that every level of the solid line stays inside the band.
+**How to read the plot.** In the left panel, the x-axis is the flux ratio $F_i / F_t$, and the y-axis the pressure in bar, with the surface at the bottom. The dotted line at 1 is exact balance; the shaded band is the acceptance bound at rtol 3e-3. The solid line is a stored solve at the default 3e-3, made on macOS: its top flux is 1.0000 $F_t$, and its largest difference from $F_t$ is 0.00045 $F_t$, at 1.2 bar. The dash-dotted line is a stored solve of the same state at 3e-2, and the dashed line one at 0.15, for context. The right panel shows $F_i / F_t - 1$ of the solid line on a symmetric log scale, linear between -1e-5 and 1e-5, with the same band and the test limit of 1e-2 as red dashed lines. The plot draws the stored solve; the test solves the column again and asserts that its profile lies within 1e-2 of the stored one, so the solid line stands for the solve of the test. A pass means that every level of the solve stays between the red dashed lines.
 
 **Known limit.**
 
 - The acceptance bound is not tight: at the default tolerance AGNI can accept a level flux that differs from $F_t$ by up to 5.7 % of the largest absolute net flux of the 4 deepest levels plus 9.5 W m$^{-2}$, 5.7 % of $F_t$ here. The stored solve at 3e-3 differs by at most 0.045 %.
+- At the same tolerance, the solve on Linux accepts another profile than the one on macOS: its largest difference from $F_t$ is 0.28 %, against 0.045 %, and it differs from the stored profile by up to 0.23 % of $F_t$. Both are inside the acceptance rule; the test limit of 1 % holds both.
 - Only 3e-2 and 0.15 were measured to fail; a default between 3e-3 and 3e-2 is not shown to fail. The failure at 3e-2 is not certain on another set-up: with `p_top` at 1e-6 bar, a solve of this state at 3e-2 converged on its second attempt with a top flux of 1.01 $F_t$ (measured once, not by a test; `tests/data/agni_skin_balance/rtol_series.csv`).
 - The threshold is `solution_atol` + `solution_rtol` $c_\mathrm{max}$, so the atol term is the larger one below $c_\mathrm{max}$ = atol/rtol, about 167 W m$^{-2}$ at the defaults. Late columns near equilibrium with the interior carry such small fluxes; there the change of `solution_rtol` does little, and this case, with $F_t$ = 1.9e5 W m$^{-2}$, does not validate that regime.
 - AGNI stops an attempt after 900 s of wall time, so on a slower machine the first attempt can end otherwise, and the accepted profile can differ.
@@ -126,7 +127,7 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 ??? info "Test details"
     - Reference: Nicholls et al. (2025) Eq. 11 and 18 (numbered as in the arXiv version 2412.11987v1, p. 4), and the acceptance rule of AGNI (`src/solver/energy.jl`).
-    - Tolerance: $|F_i - F_t| < 51^{3/4}\,(0.5\ \mathrm{W\,m^{-2}} + 3\times10^{-3}\,c_\mathrm{max})$ at every level, and AGNI's acceptance value below $0.5\ \mathrm{W\,m^{-2}} + 3\times10^{-3}\,c_\mathrm{max}$.
+    - Tolerance: $|F_i - F_t| < 51^{3/4}\,(0.5\ \mathrm{W\,m^{-2}} + 3\times10^{-3}\,c_\mathrm{max})$ at every level, and AGNI's acceptance value below $0.5\ \mathrm{W\,m^{-2}} + 3\times10^{-3}\,c_\mathrm{max}$; $|F_i / F_t - 1| < 10^{-2}$ at every level, and $|F_i / F_t|$ within $10^{-2}$ of the stored profile.
     - Test id: `tests/integration/test_slow_agni_skin_balance.py::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_skin_balance.py --validation-plots`
     - Tier: slow, timeout 3600 s; the unit tier checks the consistency of the stored file with `tests/atmos_clim/test_agni.py::test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2`.
@@ -158,6 +159,6 @@ no closed-form reference at the conditions PROTEUS runs. The banded case builds 
 FWL_DATA and skips when that file is absent.
 
 ## Last verified
-2026-12-03
+2026-12-04
 
 [^cite-nicholls2025]: H. Nicholls, R. T. Pierrehumbert, T. Lichtenberg, L. Soucasse, S. Smeets, *[Convective shutdown in the atmospheres of lava worlds](https://doi.org/10.1093/mnras/stae2772)*, Monthly Notices of the Royal Astronomical Society, 536, 2957-2971, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.536.2957N/abstract).
