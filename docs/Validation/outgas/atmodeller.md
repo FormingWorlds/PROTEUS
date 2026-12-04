@@ -20,13 +20,13 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 
 **Why this check exists.** The wrapper gives atmodeller one mass constraint for each element and writes the solved masses of each reservoir to the helpfile. If a budget is lost between the helpfile row and the constraint, or if a reservoir column misses a phase, the element budgets drift from one step to the next without an error message.
 
-**What it tests.** The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default `outgas.atmodeller` settings, which include condensates. The states are a grid of 6 magma temperatures, 1000 to 3500 K, and 3 oxygen fugacities, IW-2, IW and IW+2. The budgets are $1.6\times10^{20}$ kg of H, $10^{20}$ kg of C, $4\times10^{18}$ kg of N and $3\times10^{20}$ kg of S. For each solve and each element $e$, the test checks:
+**What it tests.** The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default `outgas.atmodeller` settings, which include condensates. The states are a grid of 6 magma temperatures, 1000 to 3500 K, and 3 oxygen fugacities, IW-2, IW and IW+2. Every state has a melt fraction of 1, also at 1000 K, where a run has little or no melt; the 1000 K states are in the grid because graphite forms in them. The budgets are $1.6\times10^{20}$ kg of H, $10^{20}$ kg of C, $4\times10^{18}$ kg of N and $3\times10^{20}$ kg of S. For each solve and each element $e$, the test checks:
 
 - that the solve converges and gives a surface pressure above 0;
 - that $|m_{e,\rm atm} + m_{e,\rm liquid} + m_{e,\rm condensed} - M_e| / M_e < 10^{-6}$, with the reservoir masses from the helpfile columns `{e}_kg_atm`, `{e}_kg_liquid` and `{e}_kg_condensed`, and the budget $M_e$ from `{e}_kg_total` of the input row;
-- that in at least 1 state graphite holds more than half of the C budget, so that the condensed column takes part in the sum. At 1000 K graphite holds 88 % of the C budget at IW-2 and 28 % at IW; in the other states the condensed masses are below $10^{-24}$ of each budget.
+- that in at least 1 state graphite holds more than half of the C budget, so that the condensed column takes part in the sum. At 1000 K graphite holds 87 % of the C budget at IW-2 and 94 % at IW; in the other states the condensed masses are below $10^{-24}$ of each budget.
 
-**How we know the right answer.** Mass is conserved for each element, so the sum over the reservoirs must equal the budget. A converged solve meets this to much better than the tolerance: the measured errors are between $1.3\times10^{-16}$ and $7.6\times10^{-15}$, a few units of the rounding error of the budgets.
+**How we know the right answer.** Mass is conserved for each element, so the sum over the reservoirs must equal the budget. A converged solve meets this to much better than the tolerance: the measured errors are between $1.3\times10^{-16}$ and $7.6\times10^{-15}$, at most 34 times the double-precision rounding unit $2.2\times10^{-16}$.
 
 **Why it matters.** The escape step and the next outgassing step read these columns. The wrapper checks closure against the constraint it passes to atmodeller on every solve of a run, with the same tolerance 1e-6, and raises an error when it fails. This test compares with the budget of the input row instead, so it also fails when a budget is lost before the solve.
 
