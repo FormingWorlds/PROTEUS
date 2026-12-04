@@ -975,6 +975,8 @@ def _oxygen_impact(monkeypatch, fO2_source, outgas, structure='zalmoxis', frac=0
     [
         ('user_constant', 'calliope', 0.5, True),
         ('user_constant', 'atmodeller', 0.0, True),
+        ('from_mantle_redox', 'calliope', 0.5, True),
+        ('from_mantle_redox', 'atmodeller', 0.0, True),
         ('from_O_budget', 'calliope', 0.5, False),
         ('user_constant', 'dummy', 0.5, False),
     ],
@@ -982,13 +984,16 @@ def _oxygen_impact(monkeypatch, fO2_source, outgas, structure='zalmoxis', frac=0
 def test_impactor_oxygen_counts_as_rock_when_the_fO2_sets_the_o_budget(
     monkeypatch, fO2_source, outgas, frac, o_rock
 ):
-    """Under a fixed fO2 with an outgassing solver, delivered O is rock: it
-    enters neither the baseline credit nor the volatile column. The O lost
-    with the impactor atmosphere leaves in every case, so mass closes."""
+    """Under a fixed fO2 with an outgassing solver, set by the config or by the melt
+    redox state, delivered O is rock: it enters neither the baseline credit nor the
+    volatile column, where the next outgassing call would replace it with the derived
+    budget. The O lost with the impactor atmosphere leaves in every case, so mass closes."""
     from proteus.utils.constants import M_earth
 
     handler, event, h, o = _oxygen_impact(monkeypatch, fO2_source, outgas, frac=frac)
     kept = 1.0 - 0.5 * frac
+    rock = event.mass_delta - h - o + (kept * o if o_rock else 0.0)
+    assert handler.hf_row['M_accreted_rock'] == pytest.approx(rock, rel=1e-12)
     strip = frac * (5.0e20 + 5.0e19)
     delivered = kept * h + (0.0 if o_rock else kept * o)
     gain = (handler.config.planet.mass_tot - 1.0) * M_earth
