@@ -249,15 +249,17 @@ def test_the_dip_measure_counts_consecutive_rows_after_10_kyr():
 
 def test_the_stored_runs_hold_every_case_and_name_their_commits():
     """Each case of the tool is stored with its 3 columns of equal length, and the file names
-    the PROTEUS and aragog commits of the runs."""
+    the PROTEUS and aragog commits of the runs of each case."""
     for case in TOOL.CASES:
         frame = _case(case)
         # Each run starts with 3 rows at t = 0; time then grows in every row.
         assert len(frame) > 100 and np.all(frame.Time[:3] == 0), case
         assert np.all(np.diff(frame.Time[2:]) > 0), case
-    assert re.fullmatch(
-        r'PROTEUS commit [0-9a-f]{40}, aragog commit [0-9a-f]{40}', TOOL.read_source(DATA)
-    )
+    for case in (None, *TOOL.CASES):
+        assert re.fullmatch(
+            r'PROTEUS commit [0-9a-f]{40}, aragog commit [0-9a-f]{40}',
+            TOOL.read_source(DATA, case),
+        ), case
 
 
 def test_the_stored_15_earth_mass_config_leaves_the_mixing_length_to_the_default():
@@ -294,3 +296,31 @@ def test_the_tool_stores_every_case_and_reads_it_back(tmp_path):
     for case, frame in want.items():
         pd.testing.assert_frame_equal(TOOL.read_case(npz, case), frame, check_exact=True)
     assert TOOL.read_source(npz) == f'PROTEUS commit {"a" * 40}, aragog commit {"b" * 40}'
+
+
+def test_the_tool_restamps_only_the_named_cases(tmp_path):
+    """With --cases, main replaces the arrays of the named cases and stores their commits with
+    them; every other array of the file stays bitwise equal, and so does the file's source."""
+    rng = np.random.default_rng(2)
+    for case in TOOL.CASES:
+        (tmp_path / case).mkdir()
+        frame = pd.DataFrame(rng.random((4, 3)), columns=TOOL.COLUMNS)
+        frame.to_csv(tmp_path / case / 'runtime_helpfile.csv', sep='\t', index=False)
+    npz = tmp_path / 'cmb.npz'
+    TOOL.main([str(tmp_path), str(npz), '--commit', 'a' * 40, '--aragog', 'b' * 40])
+    with np.load(npz) as data:
+        before = {k: data[k] for k in data.files}
+    new = pd.DataFrame(rng.random((5, 3)), columns=TOOL.COLUMNS)
+    new.to_csv(tmp_path / 'm1p5_default' / 'runtime_helpfile.csv', sep='\t', index=False)
+    argv = [str(tmp_path), str(npz), '--commit', 'c' * 40, '--aragog', 'd' * 40]
+    assert TOOL.main([*argv, '--cases', 'm1p5_default']) == 0
+    with np.load(npz) as data:
+        kept = [k for k in before if not k.startswith('m1p5_default.')]
+        assert all(np.array_equal(data[k], before[k]) for k in kept)
+    pd.testing.assert_frame_equal(TOOL.read_case(npz, 'm1p5_default'), new, check_exact=True)
+    assert TOOL.read_source(npz) == f'PROTEUS commit {"a" * 40}, aragog commit {"b" * 40}'
+    assert TOOL.read_source(npz, 'm1p5_uniform') == TOOL.read_source(npz)
+    assert (
+        TOOL.read_source(npz, 'm1p5_default')
+        == f'PROTEUS commit {"c" * 40}, aragog commit {"d" * 40}'
+    )
