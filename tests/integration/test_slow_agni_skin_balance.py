@@ -48,7 +48,7 @@ RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 RTOL_BOUND = 3e-3
 # p of the p-norm AGNI accepts on (cost_exponent, 4 at the AGNI pin; PROTEUS passes none).
 COST_EXPONENT = 4.0
-# Largest |F_i / F_t - 1| at any level: measured 2.8e-3 on Linux and 4.5e-4 on macOS at 3e-3;
+# Largest |F_i / F_t - 1| at any level: measured 2.8e-3 and 3.9e-3 on Linux, 4.5e-4 on macOS, at 3e-3;
 # every stored solve at 3e-2 or 0.15 is 0.0276 or more. Solves at 1e-2 on macOS gave 0.0080
 # and 0.0087, so this limit does not tell a default of 1e-2 from 3e-3.
 FLUX_BALANCE_LIMIT = 1e-2
