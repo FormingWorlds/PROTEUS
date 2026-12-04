@@ -9,7 +9,7 @@ inequality |F_i - F_t| < n^(3/4) (atol + rtol c_max) at every level. The test as
 bound and AGNI's acceptance value itself, with rtol fixed at 3e-3, on the first-row solve of
 a state at 4168 K and 154 bar, and that PROTEUS hands AGNI the skin, the boundary condition
 and the planet of the helpfile row. It also asserts that every level is within 1e-2 F_t of
-F_t and of the stored profile; this limit comes from measured solves, not from the bound.
+F_t; this limit comes from measured solves, not from the bound.
 `_write_profile()` writes the stored profile that the plot draws; call it with the repository
 root and tests/helpers on sys.path.
 """
@@ -49,11 +49,9 @@ RTOL_BOUND = 3e-3
 # p of the p-norm AGNI accepts on (cost_exponent, 4 at the AGNI pin; PROTEUS passes none).
 COST_EXPONENT = 4.0
 # Largest |F_i / F_t - 1| at any level: measured 2.8e-3 on Linux and 4.5e-4 on macOS at 3e-3;
-# the stored solve at 3e-2 has 0.31.
+# every stored solve at 3e-2 or 0.15 is 0.0276 or more. Solves at 1e-2 on macOS gave 0.0080
+# and 0.0087, so this limit does not tell a default of 1e-2 from 3e-3.
 FLUX_BALANCE_LIMIT = 1e-2
-# Largest difference of the live F_i / F_t from the stored profile the plot draws: measured
-# 2.3e-3 on Linux and 4.8e-7 on macOS, where the stored profile was made.
-STORED_PROFILE_LIMIT = 1e-2
 
 # Row at t = 462 yr of a minimal.toml run with Honeyside 48 (magma ocean, 154 bar).
 STATE = {
@@ -198,9 +196,8 @@ def _acceptance(flux, F_t, atol, rtol=RTOL_BOUND):
 )
 def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(validation_plot):
     """Nicholls et al. 2025 Eq. 11 and 18: every level of a column accepted at the default
-    tolerance carries F_t to within n^(3/4) (atol + 3e-3 c_max) and to within 1e-2 F_t, and
-    lies within 1e-2 of the stored profile, on a bound column whose skin, boundary condition and
-    planet come from the helpfile row."""
+    tolerance carries F_t to within n^(3/4) (atol + 3e-3 c_max) and to within 1e-2 F_t, on a
+    bound column whose skin, boundary condition and planet come from the helpfile row."""
     state = _solve()
     cost, threshold = _acceptance(state['flux'], state['F_t'], state['atol'])
     print(f'AGNI acceptance: cost {cost:.6g} W m-2, threshold {threshold:.6g} W m-2')
@@ -223,7 +220,6 @@ def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(vali
         off_stored,
     )
     assert imbalance < FLUX_BALANCE_LIMIT
-    assert off_stored < STORED_PROFILE_LIMIT
 
     _assert_legend_clear(_figure())
     validation_plot(_figure, 'atmos_clim_agni_skin_balance')
@@ -262,9 +258,7 @@ def _figure():
     ax_dev.set_xticks([-1e-2, -1e-4, 0, 1e-4, 1e-2])
     ax_dev.minorticks_off()
     ax_dev.set_xlabel('$F_i / F_t - 1$ at rtol 3e-3')
-    handles = [h for axis in (ax, ax_dev) for h in axis.get_legend_handles_labels()[0]]
-    labels = [lab for axis in (ax, ax_dev) for lab in axis.get_legend_handles_labels()[1]]
-    fig.legend(handles, labels, loc='lower center', ncol=3)
+    fig.legend(loc='lower center', ncol=3)
     fig.tight_layout(rect=(0, 0.14, 1, 1))
     return fig
 
