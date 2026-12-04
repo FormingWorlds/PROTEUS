@@ -2995,9 +2995,9 @@ def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):
     assert captured_kwargs['conv_rtol'] == pytest.approx(7e-3, rel=1e-12)
 
 
-@pytest.mark.physics_invariant
 def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2():
-    """The stored profile that the skin balance Validation plot draws keeps its own numbers:
+    """Data consistency of the stored profile that the skin balance Validation plot draws; it
+    calls no PROTEUS or AGNI code. The file keeps its own numbers:
     51 levels with rising pressure, the stored bound equal to 51^(3/4) (0.5 W m-2 + 3e-3 c_max)
     recomputed from the stored fluxes, the profile at rtol 3e-3 inside it and the ones at 3e-2
     and 0.15 outside it; each profile passes AGNI's acceptance test at its own tolerance and

@@ -87,7 +87,7 @@ AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one valu
 
 ## Energy balance of a hot, thick column
 
-**Why this check exists.** AGNI accepts a temperature profile when its flux residuals are small against the solver tolerance `solution_rtol`. With a loose tolerance, AGNI can accept a column whose top flux $F_\mathrm{atm}$ is more than twice the skin flux $F_t$ (2.54 $F_t$ at 0.15), and then the atmosphere and the interior disagree on the heat that crosses the surface. The test fails at a default tolerance of 3e-2 or 0.15, and when PROTEUS hands AGNI a skin conductivity, skin thickness, planet or boundary condition other than those of the helpfile row.
+**Why this check exists.** AGNI accepts a temperature profile when its flux residuals are small against the solver tolerance `solution_rtol`. With a loose tolerance, AGNI can accept a column whose top flux $F_\mathrm{atm}$ is more than twice the skin flux $F_t$ (2.54 $F_t$ at 0.15), and then the atmosphere and the interior disagree on the heat that crosses the surface. With the stored solves of this set-up, the test fails at a default tolerance of 3e-2 or 0.15 (see the known limits below). It also fails when PROTEUS hands AGNI a skin conductivity, skin thickness, planet or boundary condition other than those of the helpfile row.
 
 **What it tests.** The test solves one hot, thick atmosphere the way PROTEUS solves the first row of a run, and checks that the accepted profile carries the skin flux to within the acceptance bound defined below. The set-up:
 
@@ -104,9 +104,9 @@ A solver stops before exact equilibrium, so the test takes the largest differenc
 
 - AGNI forms $n$ = 51 residuals: the flux change across each of the 50 layers, and the gap between the flux at the lowest level and $F_t$.
 - It takes their 4-norm, the 4th root of the sum of their 4th powers.
-- It accepts the profile when this norm is below `solution_atol` plus `solution_rtol` times $c_\mathrm{max}$, the largest net flux of the 4 deepest levels.
+- It accepts the profile when this norm is below `solution_atol` plus `solution_rtol` times $c_\mathrm{max}$, the largest absolute net flux of the 4 deepest levels.
 
-The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A sum of $m \le n$ numbers is at most $m^{3/4}$ times their 4-norm (Hölder's inequality). So $|F_i - F_t| < n^{3/4}\,(\mathrm{atol} + \mathrm{rtol}\,c_\mathrm{max})$ at every level. The test puts rtol = 3e-3 into this bound, which gives 0.057 $F_t$ here. The bound is a property of the acceptance rule: the case checks what the default tolerance allows and that PROTEUS passes it on, not how close the profile is to the exact equilibrium.
+The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A sum of $m \le n$ numbers is at most $m^{3/4}$ times their 4-norm (Hölder's inequality). So $|F_i - F_t| < n^{3/4}\,(\mathrm{atol} + \mathrm{rtol}\,c_\mathrm{max})$ at every level. The test puts rtol = 3e-3 and atol = 0.5 W m$^{-2}$ into this bound, which gives 0.057 $c_\mathrm{max}$ + 9.5 W m$^{-2}$, or 0.057 $F_t$ here. The bound is a property of the acceptance rule: the case checks what the default tolerance allows and that PROTEUS passes it on, not how close the profile is to the exact equilibrium.
 
 **Why it matters.** $F_\mathrm{atm}$ is the heat loss that the interior module takes for the next time step, and the first rows of a run are hot and thick, like this state.
 
@@ -117,18 +117,19 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 **Known limit.**
 
-- The acceptance bound is not tight: at the default tolerance AGNI can accept a level flux that differs from $F_t$ by up to 5.7 % of the largest net flux of the 4 deepest levels, 5.7 % of $F_t$ here. The stored solve at 3e-3 differs by at most 0.045 %.
-- Only 3e-2 and 0.15 were measured to fail; a default between 3e-3 and 3e-2 is not shown to fail. The failure at 3e-2 is not certain on another set-up: with `p_top` at 1e-6 bar, a solve of this state at 3e-2 converged on its second attempt with a top flux of 1.01 $F_t$.
+- The acceptance bound is not tight: at the default tolerance AGNI can accept a level flux that differs from $F_t$ by up to 5.7 % of the largest absolute net flux of the 4 deepest levels plus 9.5 W m$^{-2}$, 5.7 % of $F_t$ here. The stored solve at 3e-3 differs by at most 0.045 %.
+- Only 3e-2 and 0.15 were measured to fail; a default between 3e-3 and 3e-2 is not shown to fail. The failure at 3e-2 is not certain on another set-up: with `p_top` at 1e-6 bar, a solve of this state at 3e-2 converged on its second attempt with a top flux of 1.01 $F_t$ (measured once, not by a test; `tests/data/agni_skin_balance/rtol_series.csv`).
+- The threshold is `solution_atol` + `solution_rtol` $c_\mathrm{max}$, so the atol term is the larger one below $c_\mathrm{max}$ = atol/rtol, about 167 W m$^{-2}$ at the defaults. Late columns near equilibrium with the interior carry such small fluxes; there the change of `solution_rtol` does little, and this case, with $F_t$ = 1.9e5 W m$^{-2}$, does not validate that regime.
 - AGNI stops an attempt after 900 s of wall time, so on a slower machine the first attempt can end otherwise, and the accepted profile can differ.
 - With the surface starting at $T_m$, the skin flux check cannot tell $T_m$ from the surface temperature. The unit tests of `lid_boundary` in `tests/atmos_clim/test_common.py` check the magma temperature handed to AGNI.
-- The case checks 1 state, with the Honeyside spectral file of 48 bands. In a coupled run each solve after the first starts from the profile of the previous row; no test checks those solves. In 5 runs of `input/minimal.toml` at the default tolerance on one Mac Studio, which differ only by a relative change of 1e-10 to 5e-10 in `H_budget`, every run reached a solid mantle, 10 of 455 AGNI solves needed a second attempt, and the time at a melt fraction of 0.05 differed by 6e-5 of its mean. The runs took 105 to 182 min; the run time depends on the load of the machine, which was not held fixed.
+- The case checks 1 state, with the Honeyside spectral file of 48 bands. In a coupled run each solve after the first starts from the profile of the previous row; no test checks those solves. In 5 runs of `input/minimal.toml` at the default tolerance on one Mac Studio, which differ only by a relative change of 1e-10 to 5e-10 in `planet.elements.H_budget` (the hydrogen inventory, 0.5 Earth oceans), every run reached a solid mantle, 10 of 455 AGNI solves needed a second attempt, and the time at a melt fraction of 0.05 differed by 6e-5 of its mean. The runs took 105 to 182 min; the run time depends on the load of the machine, which was not held fixed. These numbers were measured once, not by a test; `tests/data/agni_skin_balance/minimal_perturbed_runs.csv` holds them.
 
 ??? info "Test details"
     - Reference: Nicholls et al. (2025) Eq. 11 and 18 (numbered as in the arXiv version 2412.11987v1, p. 4), and the acceptance rule of AGNI (`src/solver/energy.jl`).
     - Tolerance: $|F_i - F_t| < 51^{3/4}\,(0.5\ \mathrm{W\,m^{-2}} + 3\times10^{-3}\,c_\mathrm{max})$ at every level, and AGNI's acceptance value below $0.5\ \mathrm{W\,m^{-2}} + 3\times10^{-3}\,c_\mathrm{max}$.
     - Test id: `tests/integration/test_slow_agni_skin_balance.py::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_skin_balance.py --validation-plots`
-    - Tier: slow, timeout 3600 s; the stored profile is checked in the unit tier by `tests/atmos_clim/test_agni.py::test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2`.
+    - Tier: slow, timeout 3600 s; the unit tier checks the consistency of the stored file with `tests/atmos_clim/test_agni.py::test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2`.
 
 ## Coverage
 
@@ -144,7 +145,7 @@ The energy-balance test also asserts that:
 - $F_t$ lies between 1e4 and 1e6 W m$^{-2}$;
 - $c_\mathrm{max}$ is below 1.0086 $F_t$ + 1.43 W m$^{-2}$, the largest value that acceptance at rtol 3e-3 and atol 0.5 W m$^{-2}$ allows; this follows from the acceptance value and checks the derivation, which keeps the bound below 0.06 $F_t$ for $F_t$ above 1e4 W m$^{-2}$.
 
-A unit test checks that each stored profile passes AGNI's acceptance test at its own tolerance and lies inside or outside the bound, and another one that `_solve_energy` hands AGNI the configured `solution_atol` and `solution_rtol`.
+A unit test checks that the stored file is consistent, without a solve: the acceptance value of each stored profile, computed from the stored fluxes, is below the threshold of its own tolerance, and each profile lies inside or outside the bound, and another one that `_solve_energy` hands AGNI the configured `solution_atol` and `solution_rtol`.
 
 ## Scope and limits
 

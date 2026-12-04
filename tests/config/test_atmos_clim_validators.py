@@ -533,46 +533,20 @@ def test_agni_solution_rtol_defaults_to_3e_3():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('key', ['solution_atol', 'solution_rtol'])
 @pytest.mark.parametrize(
-    'rtol',
+    'bad',
     [True, False, 0, 0.0, -0.0, -1e-3, float('nan'), float('inf'), float('-inf'), '0.03', None],
-    ids=[
-        'true',
-        'false',
-        'int_zero',
-        'zero',
-        'negative_zero',
-        'negative',
-        'nan',
-        'inf',
-        'negative_inf',
-        'string',
-        'none',
-    ],
+    ids=repr,
 )
-def test_agni_solution_rtol_refuses_a_value_that_is_not_a_finite_positive_number(rtol):
+def test_agni_tolerance_refuses_a_value_that_is_not_a_finite_positive_number(key, bad):
     """A bool would act as a tolerance of 1 and `inf` would accept every solve; the
-    constructor refuses both, and zero, negative, NaN and non-numbers. A TOML file is
-    converted to float before this check, so a TOML `true` there reads as 1.0."""
-    from proteus.config._atmos_clim import Agni
-
-    with pytest.raises(ValueError, match='solution_rtol') as err:
-        Agni(solution_rtol=rtol)
-    assert repr(rtol) in str(err.value)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    'atol', [True, float('nan'), float('inf'), 0.0, -0.5, '0.5', None], ids=repr
-)
-def test_agni_solution_atol_refuses_a_value_that_is_not_a_finite_positive_number(atol):
-    """A bool would act as a tolerance of 1 W m-2 and `inf` would accept every solve; the
     constructor refuses both, and zero, negative, NaN and non-numbers."""
     from proteus.config._atmos_clim import Agni
 
-    with pytest.raises(ValueError, match='solution_atol') as err:
-        Agni(solution_atol=atol)
-    assert f'got {atol!r}' in str(err.value)
+    with pytest.raises(ValueError, match=key) as err:
+        Agni(**{key: bad})
+    assert f'got {bad!r}' in str(err.value)
 
 
 def _all_options_with(tmp_path, key, value):
@@ -591,6 +565,7 @@ def _all_options_with(tmp_path, key, value):
     [
         ('solution_rtol', 'true', 'True'),
         ('solution_rtol', '"0.03"', "'0.03'"),
+        ('solution_rtol', 'inf', 'inf'),
         ('solution_atol', 'true', 'True'),
         ('solution_atol', '"0.5"', "'0.5'"),
         ('solution_atol', 'inf', 'inf'),

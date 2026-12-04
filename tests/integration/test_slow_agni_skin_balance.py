@@ -16,6 +16,7 @@ the plot draws; call it with the repository root and tests/helpers on sys.path.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 from pathlib import Path
@@ -37,6 +38,8 @@ from tests.integration.test_integration_agni_transparent_limit import _stellar_s
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
+log = logging.getLogger(__name__)
+
 RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 
 # Relative tolerance the bound is built from: the PROTEUS default, fixed here so that a
@@ -44,6 +47,10 @@ RUN_NIGHTLY = os.environ.get('PROTEUS_CI_NIGHTLY', '0') == '1'
 RTOL_BOUND = 3e-3
 # p of the p-norm AGNI accepts on (cost_exponent, 4 at the AGNI pin; PROTEUS passes none).
 COST_EXPONENT = 4.0
+# Largest |F_i / F_t - 1| at any level; provisional until measured on Linux and macOS.
+FLUX_BALANCE_LIMIT = 1e-2
+# Largest difference of the live F_i / F_t from the stored profile; provisional as above.
+STORED_PROFILE_LIMIT = 1e-2
 
 # Row at t = 462 yr of a minimal.toml run with Honeyside 48 (magma ocean, 154 bar).
 STATE = {
@@ -202,6 +209,17 @@ def test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound(vali
     k = 4 ** (1 - 1 / COST_EXPONENT)
     c_cap = (state['F_t'] + k * state['atol']) / (1 - k * RTOL_BOUND)
     assert np.max(np.abs(state['flux'][-4:])) < c_cap
+    # The bound above allows 0.057 F_t; this checks the balance of the accepted profile itself.
+    ratio = state['flux'] / state['F_t']
+    imbalance = np.max(np.abs(ratio - 1))
+    off_stored = np.max(np.abs(ratio - json.loads(PROFILE.read_text())['flux_over_F_t']))
+    log.info(
+        'skin balance: max |F_i/F_t - 1| %.6e, max |F_i/F_t - stored| %.6e',
+        imbalance,
+        off_stored,
+    )
+    assert imbalance < FLUX_BALANCE_LIMIT
+    assert off_stored < STORED_PROFILE_LIMIT
 
     _assert_legend_clear(_figure())
     validation_plot(_figure, 'atmos_clim_agni_skin_balance')
