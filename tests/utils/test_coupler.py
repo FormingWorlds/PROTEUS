@@ -3989,6 +3989,11 @@ def test_print_citation_covers_module_specific_citations(monkeypatch):
         # Exact membership: the name list is matched whole, so a longer name
         # built on the same stem falls through to the linear default.
         ('P_surf', True, 'P_surface'),
+        # Element budgets, set as X/H, ppmw, kg or FeO wt%, span orders of magnitude
+        ('planet.elements.C_budget', True, 'planet.elements.C_budgets'),
+        ('planet.elements.N_budget', True, 'planet.elements.N_budgets'),
+        ('planet.elements.O_budget', True, 'planet.elements.O_budgets'),
+        ('planet.elements.S_budget', True, 'planet.elements.S_budgets'),
         # Composition suffix: the deciding token is the '_vmr' substring.
         ('X_vmr', True, 'X_vmol'),
         # Partial-pressure suffix: the deciding token is the '_bar' substring.
@@ -5388,6 +5393,11 @@ def test_read_helpfile_from_csv_loads_legacy_helpfile_with_zero_filled_columns(t
     loaded = ReadHelpfileFromCSV(str(tmp_path))
     assert 'n_impacts_applied' in loaded.columns
     assert (loaded['n_impacts_applied'] == 0.0).all()
+    # written before the count of columns that could not set the energy balance
+    assert 'atm_nonphysical_iters' not in open(fixture_path).readline().split()
+    assert (loaded['atm_nonphysical_iters'] == 0.0).all()
+    assert 'atm_fluxes_carried' not in open(fixture_path).readline().split()
+    assert (loaded['atm_fluxes_carried'] == 0.0).all()
 
 
 def _write_timed_nc(path: str, time: float | None) -> str:

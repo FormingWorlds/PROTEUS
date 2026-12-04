@@ -2097,6 +2097,25 @@ def test_check_atmosphere_deadlock_resets_when_interior_state_moved(tmp_path):
     assert p.agni_deadlock_count != 1  # guard: reset happened
 
 
+def test_check_atmosphere_deadlock_resets_on_a_carried_flux_with_a_moving_interior(tmp_path):
+    """A column that cannot set the energy balance takes the F_atm of the last
+    converged solve, so 2 rows hold the same F_atm. With the interior still
+    moving, that is not a deadlock: the counter resets, it does not count up."""
+    p = _make_deadlock_proteus(
+        tmp_path,
+        converged=False,
+        hf_all=pd.DataFrame([{'F_atm': 243.93, 'T_magma': 4086.71, 'Phi_global': 0.98}]),
+        hf_row={'F_atm': 243.93, 'T_magma': 4086.47, 'Phi_global': 0.98},
+    )
+    p.agni_deadlock_count = 2
+    p._check_atmosphere_deadlock()
+    assert p.agni_deadlock_count == 0
+    # control: the same carried flux on a frozen interior counts up
+    p.hf_row['T_magma'] = p.hf_all['T_magma'].iloc[-1]
+    p._check_atmosphere_deadlock()
+    assert p.agni_deadlock_count == 1
+
+
 def test_check_atmosphere_deadlock_increments_when_interior_frozen(tmp_path, caplog):
     """When AGNI fails AND (T_magma, Phi_global, F_atm) all match the
     previous row to bit-exactness (T, Phi) or 1e-6 relative (F), the
@@ -2418,6 +2437,26 @@ def test_atmos_stall_max_is_the_value_the_run_actually_uses(tmp_path):
     with patch('proteus.proteus.UpdateStatusfile') as mock_update:
         q._check_atmosphere_deadlock()
     mock_update.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ('stored', 'expected'),
+    [(2.0, 2), (0.0, 0), (float('nan'), 0)],
+    ids=['two_flagged', 'none', 'unreadable'],
+)
+def test_proteus_resume_restores_the_count_of_flagged_columns(tmp_path, stored, expected):
+    """A resume (every job of a chain) keeps the count of columns that could not
+    set the energy balance, so the stop at the third is not handed a fresh start."""
+    p = _make_proteus_instance(tmp_path)
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    df = _make_hf_df()
+    df['atm_nonphysical_iters'] = [0.0, 0.0, 0.0, 0.0, stored]
+    _resume_with_patches(p, df)
+    assert p.atmos_o.nonphysical_iters == expected
+
+    q = _make_proteus_instance(tmp_path)
+    _resume_with_patches(q, _make_hf_df())
+    assert q.atmos_o.nonphysical_iters == 0
 
 
 @pytest.mark.unit

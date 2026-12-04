@@ -11,7 +11,6 @@ from __future__ import annotations
 import csv
 import functools
 import logging
-import math
 import subprocess
 
 import pandas as pd
@@ -27,38 +26,9 @@ pytest.importorskip('gpytorch')
 
 import proteus.inference.failures as failures_mod  # noqa: E402
 import proteus.inference.objective as objective_mod  # noqa: E402
-from proteus.inference.correlation import CorrelationWhitener  # noqa: E402
+from proteus.inference.loss import log_warp  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
-
-
-def test_log_warp_monotonic_decreasing_in_squared_distance():
-    """``log_warp(sq_dist)`` returns -log10(sq_dist + 1e-10): values
-    closer to the target (sq_dist near 0) score higher than distant
-    ones. Discrimination: a regression that flipped the sign would
-    invert the ranking; a regression that dropped the offset 1e-10
-    would diverge at sq_dist=0.
-    """
-    near = torch.tensor([1e-4], dtype=torch.double)
-    far = torch.tensor([1.0], dtype=torch.double)
-    score_near = objective_mod.log_warp(near)
-    score_far = objective_mod.log_warp(far)
-    # Closer (smaller sq_dist) -> larger score
-    assert score_near.item() > score_far.item()
-    # Scale guards: -log10(1e-4) ~ 4, -log10(1.0) ~ 0
-    assert 3 < score_near.item() < 5
-    assert -0.5 < score_far.item() < 0.5
-
-
-def test_log_warp_finite_at_exact_zero():
-    """``log_warp(0.0)`` does not diverge: the 1e-10 offset guarantees
-    finite output. Discrimination: a regression that removed the offset
-    would emit -inf, which would NaN-poison downstream BO maths.
-    """
-    val = objective_mod.log_warp(torch.tensor([0.0], dtype=torch.double))
-    assert torch.isfinite(val).all()
-    # Expected ~ -log10(1e-10) = 10
-    assert 9 < val.item() < 11
 
 
 def test_update_toml_updates_nested_keys(tmp_path):
@@ -371,268 +341,6 @@ def test_run_proteus_raises_on_missing_observable(monkeypatch, tmp_path):
     )
     assert obs['P_surf'] == pytest.approx(1.0)
     assert status == objective_mod.STATUS_MISSING
-
-
-@pytest.mark.physics_invariant
-def test_eval_obj_mixes_log_and_linear_variables(monkeypatch):
-    """``eval_obj`` evaluates log-relative residuals for log-scaled
-    observables and linear-relative residuals for linear ones, then
-    returns ``-log10(sum_sq + 1e-10)``. The mixed-mode arithmetic is the
-    point of this test: log and linear contributions enter the sum
-    using different normalisations.
-    """
-    monkeypatch.setattr(objective_mod, 'variable_is_logarithmic', lambda key: key == 'P_surf')
-
-    sim = {'P_surf': 1e-6, 'R_obs': 2.0}
-    tru = {'P_surf': 1e-5, 'R_obs': 1.0}
-
-    value = objective_mod.eval_obj(sim, tru)
-
-    expected_sq = ((1.0 - (-6.0 / -5.0)) ** 2) + ((1.0 - 2.0 / 1.0) ** 2)
-    expected = -torch.log10(torch.tensor([[expected_sq + 1e-10]], dtype=torch.double))
-    assert value.item() == pytest.approx(expected.item())
-    # Discrimination: treating P_surf as linear (1e-6 vs 1e-5, residual 0.9)
-    # gives a very different objective from log mode (-6/-5 = 1.2, residual
-    # 0.04). Pin against that wrong-mode value.
-    sim_lin = {'P_surf': 1e-6, 'R_obs': 2.0}
-    expected_sq_wrong = ((1.0 - 1e-6 / 1e-5) ** 2) + ((1.0 - 2.0 / 1.0) ** 2)
-    expected_wrong = -torch.log10(
-        torch.tensor([[expected_sq_wrong + 1e-10]], dtype=torch.double)
-    )
-    assert abs(value.item() - expected_wrong.item()) > 0.1
-    # Boundedness guard: the objective is -log10(sum_sq + 1e-10), finite for
-    # any sum_sq >= 0, so NaN or inf means a regression.
-    assert torch.isfinite(value).all()
-    # Identical sim == tru produces sum_sq = 0, hence -log10(1e-10) = 10.
-    value_match = objective_mod.eval_obj(sim_lin, sim_lin)
-    assert value_match.item() == pytest.approx(10.0, rel=1e-6)
-
-
-def test_eval_obj_handles_zero_true_value():
-    """Zero-valued observables should use an EPS_CLIP offset denominator
-    to avoid division-by-zero.
-
-    Discrimination: a denominator of exactly 0.0 would produce +inf or NaN;
-    the EPS_CLIP offset must make the result finite.
-    """
-    sim = {'R_obs': 2.0}
-    tru = {'R_obs': 0.0}
-
-    value = objective_mod.eval_obj(sim, tru)
-
-    denom = 0.0 + objective_mod.EPS_CLIP
-    expected_sq = (1.0 - 2.0 / denom) ** 2
-    expected = -torch.log10(
-        torch.tensor([[expected_sq + objective_mod.EPS_CLIP]], dtype=torch.double)
-    )
-    assert value.item() == pytest.approx(expected.item())
-    # Without EPS_CLIP the result would be +inf or NaN; finite output
-    # is the key contract of the zero-denominator guard.
-    assert torch.isfinite(value).all()
-
-
-@pytest.mark.physics_invariant
-def test_eval_obj_sigma_matched_by_key_not_order(monkeypatch):
-    """With ``sigma``, each residual is divided by the uncertainty of the
-    same observable, looked up by name, so a ``sigma`` dict listed in a
-    different order than the observables gives the same chi-squared.
-    A missing entry is rejected rather than silently misaligned.
-    """
-    monkeypatch.setattr(objective_mod, 'variable_is_logarithmic', lambda key: False)
-
-    sim = {'R_obs': 7.0e6, 'T_obs': 450.0}
-    tru = {'R_obs': 6.0e6, 'T_obs': 400.0}
-    # Listed in the reverse order of `sim`. The two sigmas differ by 2e4, so
-    # pairing them by position instead of by name changes the result.
-    sigma = {'T_obs': 25.0, 'R_obs': 5.0e5}
-
-    value = objective_mod.eval_obj(sim, tru, sigma)
-
-    # (1e6 / 5e5)^2 + (50 / 25)^2 = 4 + 4 = 8
-    expected_sq = 8.0
-    assert value.item() == pytest.approx(-math.log10(expected_sq + 1e-10))
-    # Order guard: pairing by position gives (1e6/25)^2 + (50/5e5)^2 = 1.6e9,
-    # an objective about 8.3 lower.
-    wrong_sq = (1.0e6 / 25.0) ** 2 + (50.0 / 5.0e5) ** 2
-    assert abs(value.item() + math.log10(wrong_sq)) > 5.0
-    # Relative-error guard: the default objective gives (1/6)^2 + (1/8)^2,
-    # which differs from the chi-squared result.
-    assert abs(value.item() - objective_mod.eval_obj(sim, tru).item()) > 1.0
-
-    # Limit input: sim == tru gives zero chi-squared, hence -log10(1e-10) = 10.
-    assert objective_mod.eval_obj(tru, tru, sigma).item() == pytest.approx(10.0, rel=1e-6)
-
-    # Error contract: an observable without a sigma is named in the error.
-    with pytest.raises(KeyError, match='T_obs'):
-        objective_mod.eval_obj(sim, tru, {'R_obs': 5.0e5})
-
-
-@pytest.mark.physics_invariant
-def test_eval_obj_sigma_converted_to_dex_for_log_observables():
-    """For an observable compared in log space, ``sigma`` is given in the
-    observable's own units and converted to dex as sigma / (x ln 10). A
-    model one sigma above the target then scores chi-squared of about one,
-    as it does for a linear observable.
-    """
-    # atm_kg_per_mol is log-scaled, R_obs linear (utils.coupler).
-    tru = {'atm_kg_per_mol': 0.02, 'R_obs': 6.0e6}
-    sigma = {'atm_kg_per_mol': 0.002, 'R_obs': 1.0e5}
-    # A factor-of-two miss on the log observable, sim exact on the linear one,
-    # so the log term is the whole chi-squared.
-    sim = {'atm_kg_per_mol': 0.04, 'R_obs': 6.0e6}
-
-    value = objective_mod.eval_obj(sim, tru, sigma)
-
-    sig_dex = 0.002 / (0.02 * math.log(10.0))
-    expected_sq = (math.log10(2.0) / sig_dex) ** 2  # ~48.0
-    assert value.item() == pytest.approx(-math.log10(expected_sq + 1e-10), rel=1e-9)
-    # Unit guard: using sigma unconverted (as if already in dex) gives
-    # (0.301 / 0.002)^2 ~ 2.3e4, an objective ~2.7 lower.
-    wrong_raw = (math.log10(2.0) / 0.002) ** 2
-    assert abs(value.item() + math.log10(wrong_raw)) > 2.0
-    # Space guard: a linear comparison gives (0.02 / 0.002)^2 = 100, ~0.3 lower.
-    wrong_lin = (0.02 / 0.002) ** 2
-    assert abs(value.item() + math.log10(wrong_lin)) > 0.2
-
-    # Small-sigma limit, where the first-order conversion is accurate: one
-    # sigma above the target on each observable gives chi-squared of 2.
-    small = {'atm_kg_per_mol': 2.0e-5, 'R_obs': 1.0e5}
-    one_up = {k: tru[k] + small[k] for k in tru}
-    chi2 = 10 ** (-objective_mod.eval_obj(one_up, tru, small).item())
-    # Exact for R_obs; ln(1.001)/0.001 = 0.9995 for the log term, hence 2e-3 rel.
-    assert chi2 == pytest.approx(2.0, rel=2e-3)
-    assert chi2 < 2.0  # a symmetric dex sigma overstates the upward distance
-
-
-def _chi2(sim, tru, sigma, correlation=None):
-    """Chi-squared from `eval_obj`, undoing its -log10 warp (exact while chi2 >> 1e-10)."""
-    whitener = None if correlation is None else CorrelationWhitener(list(tru), correlation)
-    return 10 ** (-objective_mod.eval_obj(sim, tru, sigma, whitener).item())
-
-
-@pytest.mark.physics_invariant
-def test_eval_obj_correlation_matches_bivariate_chi_squared(monkeypatch):
-    """Two correlated observables give (u1^2 - 2 rho u1 u2 + u2^2) / (1 - rho^2),
-    with u = (sim - true) / sigma, whatever order they are listed in.
-    """
-    monkeypatch.setattr(objective_mod, 'variable_is_logarithmic', lambda key: False)
-    tru = {'R_obs': 6.0e6, 'T_obs': 400.0}
-    sigma = {'R_obs': 5.0e5, 'T_obs': 25.0}
-    sim = {'R_obs': 7.0e6, 'T_obs': 450.0}  # u = (2, 2)
-    corr = {'R_obs': {'T_obs': 0.6}}
-
-    # (4 - 4.8 + 4) / 0.64 = 5; ignoring rho gives 8, flipping its sign 20.
-    assert _chi2(sim, tru, sigma, corr) == pytest.approx(5.0, rel=1e-9)
-    assert _chi2(sim, tru, sigma) == pytest.approx(8.0, rel=1e-9)
-    # Residuals and pair listed in reverse order.
-    sim_rev = {'T_obs': 450.0, 'R_obs': 7.0e6}
-    assert _chi2(sim_rev, tru, sigma, {'T_obs': {'R_obs': 0.6}}) == pytest.approx(5.0, rel=1e-9)
-    # rho = 0 reproduces the independent chi-squared.
-    assert _chi2(sim, tru, sigma, {'R_obs': {'T_obs': 0.0}}) == pytest.approx(8.0, rel=1e-9)
-    # A residual against the correlation, u = (2, -2), costs more: (4 + 4.8 + 4) / 0.64.
-    anti = {'R_obs': 7.0e6, 'T_obs': 350.0}
-    assert _chi2(anti, tru, sigma, corr) == pytest.approx(20.0, rel=1e-9)
-
-    with pytest.raises(ValueError, match='needs sigma'):
-        objective_mod.eval_obj(sim, tru, None, CorrelationWhitener(list(tru), corr))
-
-
-@pytest.mark.physics_invariant
-def test_eval_obj_correlation_kept_for_log_observables():
-    """A log-space observable's sigma is converted to dex, its correlation used unchanged."""
-    # atm_kg_per_mol is log-scaled, R_obs linear (utils.coupler).
-    tru = {'atm_kg_per_mol': 0.02, 'R_obs': 6.0e6}
-    sigma = {'atm_kg_per_mol': 2.0e-5, 'R_obs': 1.0e5}
-    # One sigma above the target on both, so u = (1, 1) exactly.
-    sim = {'atm_kg_per_mol': 0.02 * 10 ** (2.0e-5 / (0.02 * math.log(10.0))), 'R_obs': 6.1e6}
-
-    chi2 = _chi2(sim, tru, sigma, {'atm_kg_per_mol': {'R_obs': -0.5}})
-
-    assert chi2 == pytest.approx((1 + 1 + 1) / (1 - 0.25), rel=1e-9)  # 4
-    assert abs(chi2 - 2.0) > 0.5  # rho ignored
-
-
-def test_eval_obj_compares_element_ratios_in_log_only_with_sigma():
-    """Without sigma C/O_atm stays linear, as before; with sigma it is compared in dex."""
-    tru, sim = {'C/O_atm': 0.5}, {'C/O_atm': 0.25}
-
-    # Linear relative residual 1 - 0.25/0.5 = 0.5; a log one would be 1 - 2 = -1.
-    assert _chi2(sim, tru, None) == pytest.approx(0.25, rel=1e-6)
-
-    # Log: (log10 0.5) / (0.05 / (0.5 ln 10)) = 6.93, so chi2 = 48.0; linear would give 25.
-    expected = (math.log10(2.0) * 0.5 * math.log(10.0) / 0.05) ** 2
-    chi2 = _chi2(sim, tru, {'C/O_atm': 0.05})
-    assert chi2 == pytest.approx(expected, rel=1e-9)
-    assert abs(chi2 - 25.0) > 20.0
-
-
-def test_validate_sigma_accepts_complete_table_and_rejects_bad_entries():
-    """``validate_sigma`` returns the uncertainties as floats when every
-    observable has one, passes None through, and refuses a table with a
-    missing, unknown, non-positive or non-finite entry, or a log-scaled
-    observable whose value cannot be converted to dex.
-    """
-    obs = {'R_obs': 6.0e6, 'atm_kg_per_mol': 0.02}
-
-    out = objective_mod.validate_sigma(obs, {'atm_kg_per_mol': 1, 'R_obs': 1.0e5})
-    assert out == {'atm_kg_per_mol': pytest.approx(1.0), 'R_obs': pytest.approx(1.0e5)}
-    assert all(isinstance(v, float) for v in out.values())
-    # No table selects the relative-difference objective.
-    assert objective_mod.validate_sigma(obs, None) is None
-
-    with pytest.raises(ValueError, match='atm_kg_per_mol'):
-        objective_mod.validate_sigma(obs, {'R_obs': 1.0e5})
-    with pytest.raises(ValueError, match='not observables.*T_obs'):
-        objective_mod.validate_sigma(obs, {'R_obs': 1.0e5, 'atm_kg_per_mol': 1e-3, 'T_obs': 5})
-    for bad in (0.0, -1.0e5, float('nan'), float('inf')):
-        with pytest.raises(ValueError, match="sigma for 'R_obs'"):
-            objective_mod.validate_sigma(obs, {'R_obs': bad, 'atm_kg_per_mol': 1e-3})
-    # A zero target on a log-scaled observable has no finite dex conversion.
-    with pytest.raises(ValueError, match='log space'):
-        objective_mod.validate_sigma(
-            {'R_obs': 6.0e6, 'atm_kg_per_mol': 0.0}, {'R_obs': 1.0e5, 'atm_kg_per_mol': 1e-3}
-        )
-    # The same zero on a linear observable is fine: no conversion is made.
-    lin = objective_mod.validate_sigma({'R_obs': 0.0}, {'R_obs': 1.0e5})
-    assert lin['R_obs'] == pytest.approx(1.0e5)
-
-
-def test_validate_sigma_takes_dex_strings_for_log_compared_observables():
-    """'0.1 dex' is used as exactly 0.1 dex: a simulated C/O 0.1 dex above the
-    target gives chi2 = 1 (J = 0) and 0.2 dex below gives chi2 = 4. Dex on a linearly
-    compared observable, and strings that are not '<number> dex', are refused."""
-    obs = {'R_obs': 6.0e6, 'C/O_atm': 0.33}
-    out = objective_mod.validate_sigma(obs, {'R_obs': 1.0e5, 'C/O_atm': ' 0.1 dex '})
-    assert out['C/O_atm'] == pytest.approx(0.1 * 0.33 * math.log(10.0))
-    sim = {'R_obs': 6.0e6, 'C/O_atm': 0.33 * 10**0.1}
-    J = objective_mod.eval_obj(sim, obs, sigma=out).item()
-    assert J == pytest.approx(0.0, abs=1e-9)
-    # Two sigma off in dex gives chi2 = 4, not 2 (a missing square) or 1 (no scaling)
-    sim['C/O_atm'] = 0.33 * 10**-0.2
-    J = objective_mod.eval_obj(sim, obs, sigma=out).item()
-    assert J == pytest.approx(-math.log10(4.0), abs=1e-9)
-
-    with pytest.raises(ValueError, match="'R_obs' is compared linearly"):
-        objective_mod.validate_sigma(obs, {'R_obs': '0.1 dex', 'C/O_atm': '0.1 dex'})
-    for bad in ('abc dex', '0.1 bar', '-0.1 dex', '0 dex', 'nan dex'):
-        with pytest.raises(ValueError, match="sigma for 'C/O_atm'"):
-            objective_mod.validate_sigma(obs, {'R_obs': 1.0e5, 'C/O_atm': bad})
-
-
-def test_validate_sigma_warns_when_a_linear_sigma_converts_poorly_to_dex(caplog):
-    """A linear sigma above 30 % of a log-compared value logs a warning that suggests
-    dex; 20 %, a dex entry and a large sigma on a linear observable do not."""
-    obs = {'R_obs': 6.0e6, 'C/O_atm': 0.5}
-    logger = 'fwl.proteus.inference.objective'
-    with caplog.at_level('WARNING', logger=logger):
-        objective_mod.validate_sigma(obs, {'R_obs': 4.0e6, 'C/O_atm': 0.1})
-        objective_mod.validate_sigma(obs, {'R_obs': 1.0e5, 'C/O_atm': '0.3 dex'})
-    assert caplog.records == []
-    with caplog.at_level('WARNING', logger=logger):
-        objective_mod.validate_sigma(obs, {'R_obs': 1.0e5, 'C/O_atm': 0.2})
-    messages = [r.getMessage() for r in caplog.records]
-    assert len(messages) == 1
-    assert "sigma for 'C/O_atm' is 40% of its value" in messages[0]
 
 
 def test_prot_builder_unnormalizes_and_calls_J(monkeypatch):
@@ -1619,8 +1327,7 @@ def test_J_reports_a_clean_exit_failure_with_only_the_swept_values(
     # objective can return for a real match, whose ceiling is -log10(EPS_CLIP).
     assert value.item() < 0
     assert (
-        objective_mod.BAD_OBJ_VALUE
-        < -objective_mod.log_warp(torch.zeros((1, 1), dtype=torch.double)).item()
+        objective_mod.BAD_OBJ_VALUE < -log_warp(torch.zeros((1, 1), dtype=torch.double)).item()
     )
 
     reported = '\n'.join(record.getMessage() for record in caplog.records)
@@ -1635,3 +1342,55 @@ def test_J_reports_a_clean_exit_failure_with_only_the_swept_values(
     assert [r['status'] for r in recorded] == [25]
     assert recorded[0]['planet.mass_tot'] == pytest.approx(3.25)
     assert 'params.out.path' not in recorded[0]
+
+
+@pytest.mark.physics_invariant
+def test_J_with_observables_appends_the_compared_observables(monkeypatch, tmp_path):
+    """with_observables appends the run's observables in target order after J, and NaN for a
+    run that failed, which still scores BAD_OBJ_VALUE."""
+    monkeypatch.setattr(
+        objective_mod, 'get_proteus_directories', lambda _path: {'output': str(tmp_path)}
+    )
+    monkeypatch.setenv(failures_mod.ABORT_ON_FAILURE_ENV, '0')
+    tru = {'R_obs': 9.25e6, 'P_surf': 100.0}
+    # Returned in the other order, so a row in dict order would swap them
+    monkeypatch.setattr(
+        objective_mod, 'run_proteus', lambda **_kwargs: ({'P_surf': 10.0, 'R_obs': 9.0e6}, 13)
+    )
+    kwargs = dict(
+        x=torch.tensor([[0.5]], dtype=torch.double),
+        parameters=['planet.mass_tot'],
+        true_observables=tru,
+        worker=0,
+        iter=0,
+        output='dummy_output',
+        ref_config='reference.toml',
+    )
+    out = objective_mod.J(**kwargs, with_observables=True)
+    plain = objective_mod.J(**kwargs)
+    assert out.shape == (1, 3) and plain.shape == (1, 1)
+    assert out[0, 0].item() == pytest.approx(plain.item(), rel=1e-12)
+    assert out[0, 1:].tolist() == pytest.approx([9.0e6, 1.0], rel=1e-12)
+
+    monkeypatch.setattr(
+        objective_mod, 'run_proteus', lambda **_kwargs: ({'P_surf': 10.0, 'R_obs': 9.0e6}, 25)
+    )
+    failed = objective_mod.J(**kwargs, with_observables=True)
+    assert failed[0, 0].item() == pytest.approx(objective_mod.BAD_OBJ_VALUE)
+    assert torch.isnan(failed[0, 1:]).all()
+
+
+def test_unscored_status_calls_errors_and_missing_statuses_failures():
+    """Errors (20 to 28), runs that never reached the main loop (0, 1) and a missing status
+    (-1) are failures, also when a study lists them in failure_codes."""
+    for status in (20, 25, 28, 0, 1, -1):
+        assert objective_mod.unscored_status(status, []) == objective_mod.CATEGORY_FAILURE
+    assert objective_mod.unscored_status(25, [25]) == objective_mod.CATEGORY_FAILURE
+
+
+def test_unscored_status_excludes_listed_completions_and_scores_the_rest():
+    """A completion in failure_codes and status 29 are excluded; other completions are scored."""
+    assert objective_mod.unscored_status(11, [11]) == objective_mod.CATEGORY_EXCLUDED
+    assert objective_mod.unscored_status(29, []) == objective_mod.CATEGORY_EXCLUDED
+    assert objective_mod.unscored_status(11, []) is None
+    assert objective_mod.unscored_status(13, [11]) is None

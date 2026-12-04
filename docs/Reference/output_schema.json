@@ -1856,7 +1856,7 @@
     {
       "name": "atm_converged",
       "unit": "1",
-      "description": "atmosphere solve outcome: +1 converged, -1 rejected, 0 no solve",
+      "description": "atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -1865,7 +1865,9 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "atmos_clim"
+      ],
       "consumers_possible": []
     },
     {
@@ -1881,7 +1883,42 @@
         }
       ],
       "consumers": [
-        "main loop"
+        "atmos_clim"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_nonphysical_iters",
+      "unit": "1",
+      "description": "columns that could not set the energy balance since the last converged solve",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "atmos_clim"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "atm_fluxes_carried",
+      "unit": "1",
+      "description": "1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve",
+      "group": "Planet energy fluxes",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/atmos_clim/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "interior_energetics",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -3402,6 +3439,7 @@
         }
       ],
       "consumers": [
+        "atmos_clim",
         "plot"
       ],
       "consumers_possible": []
