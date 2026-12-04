@@ -12,7 +12,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 
 | Test id | Reference | Source page | Scope |
 |---|---|---|---|
-| `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox` | Mass conservation of each element (conservation law) | n/a (conservation law) | 15 real atmodeller 2.1.1 solves with the default settings, at 1500 to 3500 K and IW-2, IW and IW+2: each solve converges, and for H, C, N and S the gas, melt and condensed masses sum to the budget of the input row within relative 1e-6. |
+| `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox` | Mass conservation of each element (conservation law) | n/a (conservation law) | 18 real atmodeller 2.1.1 solves with the default settings, at 1000 to 3500 K and IW-2, IW and IW+2: each solve converges, for H, C, N and S the gas, melt and condensed masses sum to the budget of the input row within relative 1e-6, and in at least 1 state graphite holds more than half of the C budget. |
 | `tests/outgas/test_atmodeller_validation.py::test_o2_target_is_calliope_iw_from_500_to_12000_k` | Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')` | n/a (identity with the CALLIOPE buffer) | 27 real solves at 500 to 12000 K and IW-2, IW and IW+2: the O2 activity that the wrapper passes is CALLIOPE's IW at 1 bar plus the offset to 1e-12 dex, and each solve converges. atmodeller's own Hirschmann buffer equals CALLIOPE's at 1000 to 8148 K to 1e-12 dex, and differs from it by the documented amounts at 300 to 700 K and above 8148 K to 0.005 dex. |
 | `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` | atmodeller 1.0.2 results of the same states (stored); the atmodeller changelog for the cause of each change | n/a (documented change) | 8 standalone atmodeller 2.1.1 solves at 3000 K and IW+2: each partial pressure and dissolved mass of a species without S changes by less than 1 % from 1.0.2; with `S2_basalt_boulliung23` the S2 partial pressure falls by 1 to 10 % and the dissolved S2 rises; with the default S2 law every species changes by less than 1 %. |
 
@@ -20,12 +20,13 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 
 **Why this check exists.** The wrapper gives atmodeller one mass constraint for each element and writes the solved masses of each reservoir to the helpfile. If a budget is lost between the helpfile row and the constraint, or if a reservoir column misses a phase, the element budgets drift from one step to the next without an error message.
 
-**What it tests.** The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default `outgas.atmodeller` settings, which include condensates. The states are a grid of 5 magma temperatures, 1500 to 3500 K, and 3 oxygen fugacities, IW-2, IW and IW+2. The budgets are $1.6\times10^{20}$ kg of H, $10^{20}$ kg of C, $4\times10^{18}$ kg of N and $3\times10^{20}$ kg of S. For each solve and each element $e$, the test checks:
+**What it tests.** The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default `outgas.atmodeller` settings, which include condensates. The states are a grid of 6 magma temperatures, 1000 to 3500 K, and 3 oxygen fugacities, IW-2, IW and IW+2. The budgets are $1.6\times10^{20}$ kg of H, $10^{20}$ kg of C, $4\times10^{18}$ kg of N and $3\times10^{20}$ kg of S. For each solve and each element $e$, the test checks:
 
 - that the solve converges and gives a surface pressure above 0;
-- that $|m_{e,\rm atm} + m_{e,\rm liquid} + m_{e,\rm condensed} - M_e| / M_e < 10^{-6}$, with the reservoir masses from the helpfile columns `{e}_kg_atm`, `{e}_kg_liquid` and `{e}_kg_condensed`, and the budget $M_e$ from `{e}_kg_total` of the input row.
+- that $|m_{e,\rm atm} + m_{e,\rm liquid} + m_{e,\rm condensed} - M_e| / M_e < 10^{-6}$, with the reservoir masses from the helpfile columns `{e}_kg_atm`, `{e}_kg_liquid` and `{e}_kg_condensed`, and the budget $M_e$ from `{e}_kg_total` of the input row;
+- that in at least 1 state graphite holds more than half of the C budget, so that the condensed column takes part in the sum. At 1000 K graphite holds 88 % of the C budget at IW-2 and 28 % at IW; in the other states the condensed masses are below $10^{-24}$ of each budget.
 
-**How we know the right answer.** Mass is conserved for each element, so the sum over the reservoirs must equal the budget. A converged solve meets this to much better than the tolerance: the measured errors are between $10^{-15}$ and $10^{-14}$.
+**How we know the right answer.** Mass is conserved for each element, so the sum over the reservoirs must equal the budget. A converged solve meets this to much better than the tolerance: the measured errors are between $1.3\times10^{-16}$ and $7.6\times10^{-15}$, a few units of the rounding error of the budgets.
 
 **Why it matters.** The escape step and the next outgassing step read these columns. The wrapper checks closure against the constraint it passes to atmodeller on every solve of a run, with the same tolerance 1e-6, and raises an error when it fails. This test compares with the budget of the input row instead, so it also fails when a budget is lost before the solve.
 
@@ -36,7 +37,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 
 ??? info "Test details"
     - Reference: mass conservation of each element (conservation law).
-    - Tolerance: relative 1e-6 on each element budget, at each of the 15 states.
+    - Tolerance: relative 1e-6 on each element budget, at each of the 18 states; C in graphite above half of the C budget in at least 1 state.
     - Test id: `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox`
     - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
 

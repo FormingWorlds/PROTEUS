@@ -22,11 +22,11 @@ from tests.outgas._atmodeller_fake import make_config, make_row  # noqa: E402
 
 pytestmark = [pytest.mark.slow, pytest.mark.reference_pinned, pytest.mark.timeout(900)]
 
-_T = (1500.0, 2000.0, 2500.0, 3000.0, 3500.0)
+_T = (1000.0, 1500.0, 2000.0, 2500.0, 3000.0, 3500.0)  # graphite forms at 1000 K, IW-2
 _SHIFT = (-2.0, 0.0, 2.0)
 # Element budgets [kg]: H of about one Earth ocean; C, N and S of the order of the bulk silicate Earth.
 _BUDGET = {'H': 1.6e20, 'C': 1.0e20, 'N': 4.0e18, 'S': 3.0e20}
-_PLOT_FLOOR = 1e-12
+_PLOT_FLOOR = 1e-12  # relative closure error drawn at this value when smaller (round-off)
 _CLOSURE_RTOL = 1e-6  # the closure the wrapper requires on every solve of a run
 
 
@@ -40,8 +40,9 @@ def _default_config(shift):
 
 @pytest.mark.physics_invariant
 def test_element_budgets_close_across_temperature_and_redox(validation_plot):
-    """Over 1500-3500 K and IW-2 to IW+2 every solve converges, and for H, C, N and S
-    the gas, melt and condensed masses sum to the budget within relative 1e-6.
+    """Over 1000-3500 K and IW-2 to IW+2 every solve converges, and for H, C, N and S
+    the gas, melt and condensed masses sum to the budget within relative 1e-6; in at least
+    one state graphite holds more than half of the C budget.
 
     The sums use the helpfile columns the wrapper writes and the budgets of the input row,
     so a budget lost between the row and the solver constraints also fails.
@@ -49,6 +50,7 @@ def test_element_budgets_close_across_temperature_and_redox(validation_plot):
     from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
 
     err = {el: np.zeros((len(_SHIFT), len(_T))) for el in _BUDGET}
+    cond_C = 0.0
     for i, shift in enumerate(_SHIFT):
         config = _default_config(shift)
         for j, T in enumerate(_T):
@@ -58,20 +60,24 @@ def test_element_budgets_close_across_temperature_and_redox(validation_plot):
             for el, kg in _BUDGET.items():
                 held = sum(row[f'{el}_kg_{r}'] for r in ('atm', 'liquid', 'condensed'))
                 err[el][i, j] = abs(held - kg) / kg
+            cond_C = max(cond_C, row['C_kg_condensed'] / _BUDGET['C'])
     worst = {el: float(e.max()) for el, e in err.items()}
     assert all(w < _CLOSURE_RTOL for w in worst.values()), worst
+    assert cond_C > 0.5, cond_C
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6.4, 3.8))
         # round-off differs per platform, so the committed plot draws it at the floor
-        worst = np.maximum(np.max([e.max(axis=0) for e in err.values()], axis=0), _PLOT_FLOOR)
-        ax.semilogy(_T, worst, marker='o', ms=4, label='largest of H, C, N, S')
+        plot_y = np.maximum(np.max([e.max(axis=0) for e in err.values()], axis=0), _PLOT_FLOOR)
+        ax.semilogy(
+            _T, plot_y, marker='o', ms=4, label='largest of H, C, N, S\n(at 1e-12 if smaller)'
+        )
         ax.axhline(_CLOSURE_RTOL, color='0.5', ls='--', lw=1, label='tolerance')
         ax.set_xlabel('Magma temperature [K]')
         ax.set_ylabel('Closure error')
-        ax.set_ylim(1e-16, 1e-4)
+        ax.set_ylim(1e-13, 1e-4)
         ax.minorticks_off()
         legend = ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5))
         fig.tight_layout()
