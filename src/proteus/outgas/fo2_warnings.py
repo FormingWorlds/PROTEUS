@@ -2,10 +2,10 @@
 
 Both checks read the helpfile after a row is appended and change nothing.
 
-- With ``planet.fO2_source = 'user_constant'``, CALLIOPE and atmodeller derive the oxygen
-  inventory from the fO2, and the Zalmoxis structure target does not keep it
-  (``_structure_target_masses``): oxygen outside the structure leaves the mantle mass of the
-  next structure solve. A rise of ``O_kg_total`` since the first finite row above
+- With ``planet.fO2_source = 'user_constant'`` or ``'from_mantle_redox'``, CALLIOPE and
+  atmodeller derive the oxygen inventory from the fO2, and the Zalmoxis structure target
+  does not keep it (``_structure_target_masses``): oxygen outside the structure leaves the
+  mantle mass of the next structure solve. A rise of ``O_kg_total`` since the first finite row above
   ``O_RISE_WARN_FRAC`` of the mantle mass of that row warns once per crossing, when the
   structure is solved again during the run (``zalmoxis.update_interval > 0``, or an impact),
   with ``zalmoxis.dry_mantle = true`` only. The baseline structure solve of a start other than
