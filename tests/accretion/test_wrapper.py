@@ -1064,8 +1064,8 @@ def test_a_dry_impactor_adds_only_rock_under_every_fO2_source(monkeypatch, fO2_s
     apply_impact(handler, event)
     assert handler.hf_row['M_accreted_rock'] == pytest.approx(event.mass_delta, rel=1e-15)
     assert event.mass_delta == pytest.approx(6.4e23, rel=1e-12)
-    assert handler.hf_row['O_kg_total'] == 1.0e21
-    assert handler.hf_row['H_kg_total'] == 1.0e20
+    assert handler.hf_row['O_kg_total'] == pytest.approx(1.0e21, abs=0.0)
+    assert handler.hf_row['H_kg_total'] == pytest.approx(1.0e20, abs=0.0)
 
 
 @pytest.mark.unit
