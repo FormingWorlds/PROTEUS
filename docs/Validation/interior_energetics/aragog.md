@@ -39,7 +39,7 @@ The table lists the 4 `reference_pinned` tests of this page.
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_cmb_flux_coupled_on_every_mesh` | Heat leaves a hot core under a convecting mantle; the same result on every mesh | `constant` on 4 meshes: at most 2 dips in a row, no step of $T_\mathrm{cmb}$ below -10 K after 2 kyr, $T_\mathrm{cmb}$ at 100 kyr within 25 K. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_nearest_length_decouples_on_80_nodes_and_on_the_3000_m_cell_only` | The same requirement, shown not met by `nearest` | `nearest` on 3 meshes: dips for more than 10 kyr on 2 meshes, none on the finest. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on` | As the first case | `constant` with the rheology on, against `nearest`. | 2026-11-14 |
-| `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default` | A run of the same configuration that sets `constant` in its file | 1.5 Earth masses: $T_\mathrm{cmb}$ at 300 kyr within 1 K of 5199.9 K on the uniform mesh; on both meshes no row with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row. | 2026-11-14 |
+| `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default` | A run of the same configuration that sets `constant` in its file | 1.5 Earth masses: $T_\mathrm{cmb}$ at 300 kyr within 1 K of 5195.6 K on the uniform mesh; on both meshes no row with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row. | 2026-12-04 |
 
 ## The constant length keeps the heat flux out of the core on every mesh
 
@@ -202,14 +202,14 @@ The test fails if the run under the default does not reach, within 1 K, the $T_\
 
 **What it tests.**
 The configuration `tools/verification/mixing_length/planet_1p5_earth.toml`: 1.5 Earth masses, 80 nodes and the melt-solid mixture viscosity for melt separation (`separation_viscosity = "mixture"`), run for 300 kyr without `mixing_length` in its configuration, so under the default mixing length. The file does not set every setting: of the 45 Aragog settings, counted with those of its `rheology` and `core_module` tables, it sets 14, and the others, among them those of the rheology and of the core module, take their defaults.
-On the uniform mesh, $T_\mathrm{cmb}$ at 300 kyr must be 5199.9 K within 1 K.
+On the uniform mesh, $T_\mathrm{cmb}$ at 300 kyr must be 5195.6 K within 1 K.
 On both meshes, the uniform one and the default one with the 3000 m CMB cell, no row may have $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$, and no 3 consecutive rows may be dips after 10 kyr.
 The test does not bound the steps of $T_\mathrm{cmb}$ between rows in this case.
 
 **How we know the right answer.**
-The reference is a run of the same configuration that sets `mixing_length = "constant"` in its file; it reaches 5199.9 K at 300 kyr.
+The reference is a run of the same configuration that sets `mixing_length = "constant"` in its file; it reaches 5195.6 K at 300 kyr.
 This run is not stored; the test holds only its value at 300 kyr.
-The run under the default reaches 5199.88 K on the uniform mesh, and 5206.63 K on the default mesh; the test bounds only the uniform mesh.
+The run under the default reaches 5195.61 K on the uniform mesh, and 5203.37 K on the default mesh; the test bounds only the uniform mesh.
 
 **Why it matters.**
 A configuration without the key must give the same result as one that sets `constant`.
@@ -220,18 +220,18 @@ A configuration without the key must give the same result as one that sets `cons
 **How to read the plot.**
 The x-axis is the time in kyr, and the y-axis $T_\mathrm{cmb}$ in K.
 The 2 lines are the uniform and the default mesh.
-The dot at 300 kyr marks 5199.9 K, the value of the reference run on the uniform mesh.
+The dot at 300 kyr marks 5195.6 K, the value of the reference run on the uniform mesh.
 A pass means that the uniform line ends on the dot.
 
 **Known limit.**
 The steps of $T_\mathrm{cmb}$ between rows are not a measure of the heat flux in this run, so the 10 K bound of the first case does not apply.
-After 2 kyr, $T_\mathrm{cmb}$ falls by up to 46 K per kyr; between the rows nearest 95 and 105 kyr it falls by 2.5 K per kyr on the uniform mesh and 2.1 K per kyr on the default mesh, while single steps there range from 1.7 to 2.6 K per kyr; the rows are up to 4000 yr apart.
-So after 2 kyr, 28 steps on the uniform mesh and 29 on the default mesh fall by more than 10 K.
-The largest, -39.7 K on the uniform mesh and -39.8 K on the default mesh, comes at 3.6 kyr, where the rows are 860 yr apart.
-$F_\mathrm{cmb}$ is at least 666 W m$^{-2}$ at each of these steps, and about 13,500 W m$^{-2}$ at the largest, so the heat flux is kept.
+After 2 kyr, $T_\mathrm{cmb}$ falls by up to 147 K per kyr; between the rows nearest 95 and 105 kyr it falls by 2.6 K per kyr on both meshes, while single steps there range from 2.5 to 2.7 K per kyr; the rows are up to 4000 yr apart.
+So after 2 kyr, 32 steps on each mesh fall by more than 10 K.
+The largest, -154.4 K on the uniform mesh and -154.7 K on the default mesh, comes at 2.7 kyr, where the rows are 1050 yr apart.
+$F_\mathrm{cmb}$ is at least 652 W m$^{-2}$ at each of these steps, and between 38,000 and 40,400 W m$^{-2}$ at the largest, so the heat flux is kept.
 
 ??? info "Test details"
-    - Reference: a run of the same configuration that sets `constant` in its file: $T_\mathrm{cmb}$ = 5199.9 K at 300 kyr.
+    - Reference: a run of the same configuration that sets `constant` in its file: $T_\mathrm{cmb}$ = 5195.6 K at 300 kyr.
     - Tolerance: 1 K at 300 kyr on the uniform mesh; on both meshes 0 rows with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row after 10 kyr.
     - Test id: `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_mixing_length_validation.py --validation-plots`

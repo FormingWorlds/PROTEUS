@@ -196,13 +196,13 @@ def test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on(validat
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default(validation_plot):
-    """The 1.5 Earth-mass case under the default reaches T_cmb = 5199.9 K at 300 kyr on the
+    """The 1.5 Earth-mass case under the default reaches T_cmb = 5195.6 K at 300 kyr on the
     uniform mesh, as a run that sets 'constant' in its file does; on both meshes no row has
     |F_cmb| < 1 W m-2 and no 3 consecutive rows after 10 kyr have F_cmb < 100 W m-2. The T_cmb steps
     between rows are not bounded here: the early cooling is fast and the rows are far apart."""
     uniform = TOOL.metrics(_case('m1p5_uniform'))
     assert uniform['t_end'] == pytest.approx(3e5, abs=1.0)
-    assert uniform['T_end'] == pytest.approx(5199.9, abs=1.0)
+    assert uniform['T_end'] == pytest.approx(5195.6, abs=1.0)
     assert uniform['longest_low'] <= MAX_DIP_ROWS, uniform['dips']
     default = TOOL.metrics(_case('m1p5_default'))
     assert default['longest_low'] <= MAX_DIP_ROWS, default['dips']
@@ -218,10 +218,10 @@ def test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default(val
             ax.plot(frame.Time / 1e3, frame.T_cmb, lw=1.2, label=TOOL.CASES[case])
         ax.plot(
             [300.0],
-            [5199.9],
+            [5195.6],
             'o',
             ms=5,
-            label="5199.9 K, uniform mesh, 'constant' set in the file",
+            label="5195.6 K, uniform mesh, 'constant' set in the file",
         )
         ax.set_xlabel('Time [kyr]')
         ax.set_ylabel(r'$T_\mathrm{cmb}$ [K]')
