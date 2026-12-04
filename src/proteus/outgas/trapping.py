@@ -459,8 +459,9 @@ def trapping_active(config: Config) -> bool:
 def derived_total_elements(config: Config) -> tuple[str, ...]:
     """Elements whose whole-planet total the chemistry recomputes each step.
 
-    Oxygen under ``planet.fO2_source = 'user_constant'`` is the only case.
-    Holding the oxygen fugacity at a fixed buffer offset requires the chemistry
+    Oxygen under ``planet.fO2_source = 'user_constant'`` or ``'from_mantle_redox'`` is
+    the only case. Holding the oxygen fugacity at a buffer offset, from the config or
+    from the melt redox state, requires the chemistry
     to move oxygen, so ``O_kg_total`` is an output of the solve rather than a
     conserved budget the escape chain debits; ``outgas/common.py`` says as much
     where it lists the ``_kg_total`` slot as escape-owned for every element
@@ -471,10 +472,13 @@ def derived_total_elements(config: Config) -> tuple[str, ...]:
     Trapping still treats oxygen like every other element around a solve: the
     trapped oxygen is taken out before it and added back to the total the
     chemistry writes, so ``O_kg_total`` is the whole planet's oxygen under
-    either source. The per-element closure is not asserted for it, because the
+    every source. The per-element closure is not asserted for it, because the
     chemistry total closes only to the solver's own convention.
     """
-    if getattr(getattr(config, 'planet', None), 'fO2_source', '') == 'user_constant':
+    if getattr(getattr(config, 'planet', None), 'fO2_source', '') in (
+        'user_constant',
+        'from_mantle_redox',
+    ):
         return ('O',)
     return ()
 

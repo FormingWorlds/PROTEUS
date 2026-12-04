@@ -666,9 +666,10 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
                 else "the planet's own composition at the time of impact."
             )
         )
+    split_tol = max(-impactor_rock, 0.0) + 1e-12 * event.mass_delta
     impactor_rock = max(impactor_rock, 0.0)
     _check_impact_split(
-        config, event.mass_delta, impactor_rock, delivered, impactor_lost, rock_tol
+        config, event.mass_delta, impactor_rock, delivered, impactor_lost, split_tol
     )
     config.planet.mass_tot += impactor_rock / M_earth
 
@@ -935,7 +936,8 @@ def _check_impact_split(
     """Refuse an impact split that loses mass or credits oxygen the outgassing derives.
 
     The rock, the delivered volatiles and the lost impactor volatiles [kg] must add up to
-    the impact mass ``mass_delta`` within ``tol`` [kg]. Where the outgassing derives
+    the impact mass ``mass_delta`` within ``tol`` [kg]: the rock clamped to zero plus
+    1e-12 of the impact mass for round-off. Where the outgassing derives
     ``O_kg_total`` from a fixed fO2, delivered oxygen must be in the rock: the next
     outgassing call replaces the O budget, so oxygen credited to it leaves the ledger.
 
