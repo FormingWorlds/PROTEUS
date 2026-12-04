@@ -33,6 +33,22 @@ FILLED_LOOPS = (8, 9, 14, 15, 16)
 F_ATM_FILLED = -130.0  # W m-2, the net flux of the filled steam column
 
 
+def last_intent_per_loop(log_text: str) -> dict[int, str]:
+    """Return the last time-step decision of each coupling loop of a PROTEUS log.
+
+    A loop that keeps its previous interior state after a failed interior step logs a
+    second decision; the step takes the last one.
+    """
+    lines = log_text.splitlines()
+    loop, last = None, {}
+    for i, line in enumerate(lines):
+        if 'Loop counters' in line:
+            loop = int(lines[i + 2].split()[-3])  # columns: current, init, maximum
+        elif 'Time-stepping intent: ' in line and loop is not None:
+            last[loop] = line.split('intent: ')[1]
+    return last
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
@@ -127,15 +143,9 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
             dt_cfg = p.config.params.dt
             floor = dt_cfg.minimum + dt_cfg.minimum_rel * rows.at[r, 'Time']
             assert dt[r] <= max(dt[r - 1], floor) * (1.0 + 1e-12)
-    # The step decision that reads row r is logged in loop r + 1; the stop loop logs the last
-    # one. Align from the end, since the first loops log more than one decision.
-    log_text = (out / 'proteus_00.log').read_text()
-    intents = [
-        ln.split('intent: ')[1]
-        for ln in log_text.splitlines()
-        if 'Time-stepping intent: ' in ln
-    ]
-    reads = {r: intents[len(intents) - len(rows) + r] for r in range(len(rows))}
+    # The step decision that reads row r is the last one of loop r + 1; the stop loop logs one
+    last = last_intent_per_loop((out / 'proteus_00.log').read_text())
+    reads = {r: last[r + 1] for r in range(len(rows))}
     held = [r for r, intent in reads.items() if intent.startswith('hold')]
     assert held and set(held) <= set(carried)  # holds occur, and only on carried rows
     assert all(reads[r].startswith(('hold', 'slow down')) for r in carried)
