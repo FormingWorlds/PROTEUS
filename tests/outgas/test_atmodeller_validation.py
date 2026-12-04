@@ -35,12 +35,12 @@ def _default_config(shift):
     defaults = Atmodeller()
     for f in attrs.fields(Atmodeller):
         setattr(config.outgas.atmodeller, f.name, getattr(defaults, f.name))
-    config.outgas.T_floor = _T[0]  # make_config clips T_magma at 1200 K
+    config.outgas.T_floor = _T[0]  # make_config sets 1200 K
     return config
 
 
 @pytest.mark.physics_invariant
-def test_element_budgets_close_across_temperature_and_redox(validation_plot, caplog):
+def test_element_budgets_close_across_temperature_and_redox(validation_plot):
     """Over 1000-3500 K and IW-2 to IW+2 every solve converges, and for H, C, N and S
     the gas, melt and condensed masses sum to the budget within relative 1e-6; in at least
     one state graphite holds more than half of the C budget.
@@ -54,6 +54,7 @@ def test_element_budgets_close_across_temperature_and_redox(validation_plot, cap
     cond_C = 0.0
     for i, shift in enumerate(_SHIFT):
         config = _default_config(shift)
+        assert config.outgas.T_floor <= min(_T)  # else the wrapper clips T_magma up
         for j, T in enumerate(_T):
             row = make_row(T, **_BUDGET)
             calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
@@ -65,7 +66,6 @@ def test_element_budgets_close_across_temperature_and_redox(validation_plot, cap
     worst = {el: float(e.max()) for el, e in err.items()}
     assert all(w < _CLOSURE_RTOL for w in worst.values()), worst
     assert cond_C > 0.5, cond_C
-    assert 'clipped' not in caplog.text  # each state is solved at its own temperature
 
     def figure():
         import matplotlib.pyplot as plt
