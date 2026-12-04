@@ -3778,22 +3778,27 @@ def test_resumed_struct_starts_from_the_profile_of_the_carried_struct(monkeypatc
 
 
 @pytest.mark.unit
-def test_load_stored_profile_lets_agni_interpolate_another_level_count(monkeypatch, tmp_path):
+@pytest.mark.parametrize('nlev', [3, 15], ids=['file-has-more', 'file-has-fewer'])
+def test_load_stored_profile_lets_agni_interpolate_another_level_count(
+    monkeypatch, tmp_path, nlev
+):
     """A file with another number of levels than the struct is interpolated by AGNI.
 
     The cell values cannot be copied one to one, so AGNI's loader puts the file profile
-    onto the grid of the struct, and the struct keeps its own grid.
+    onto the grid of the struct, and the struct keeps its own grid. The file has 12 levels.
     """
     fake_agni, carried, _, path, _ = _resume_case(monkeypatch, tmp_path)
+    assert len(carried.p) == 12
     loaded = []
     fake_agni.setpt.fromncdf_b = lambda atmos, p: loaded.append((atmos, p))
-    smaller = _ProfileAtmosphere([1.0e2, 1.0e4, 1.0e6], [1500.0, 1500.0, 1500.0])
+    grid = [float(x) for x in np.logspace(2, 6, nlev)]
+    other = _ProfileAtmosphere(grid, [1500.0] * nlev)
 
-    agni_mod._load_stored_profile(smaller, path)
+    agni_mod._load_stored_profile(other, path)
 
-    assert loaded == [(smaller, path)]
-    assert smaller.p == [1.0e2, 1.0e4, 1.0e6]
-    assert smaller.tmp == [1500.0, 1500.0, 1500.0]
+    assert loaded == [(other, path)]
+    assert other.p == grid
+    assert other.tmp == [1500.0] * nlev
 
 
 @pytest.mark.unit
