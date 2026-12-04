@@ -2,18 +2,19 @@
 
 ## What this page checks
 
-This page checks the dispatch of the atmospheric loss of a giant impact in `src/proteus/accretion/wrapper.py`. For each impact, the wrapper passes the collision to a loss law in ZEPHYRUS and gets back the eroded fraction of the atmosphere. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If the dispatch is wrong, an impact strips the wrong fraction of the atmosphere. Each pinned case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case. The dispatch contract tests after them check the interface without a published reference.
+This page checks the dispatch of the atmospheric loss of a giant impact in `src/proteus/accretion/wrapper.py`. For each impact, the wrapper passes the collision to a loss law in ZEPHYRUS and gets back the eroded fraction of the atmosphere. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If the dispatch is wrong, an impact strips the wrong fraction of the atmosphere. Each pinned case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case. The dispatch contract tests after them check the interface without a published reference. One more case checks where the oxygen of an impactor goes when the outgassing derives the oxygen budget from the mantle redox state.
 
 ## Source under test
 `src/proteus/accretion/wrapper.py` (the impact atmosphere-loss dispatch:
-`_impact_loss_fraction` with `accretion.atmloss_module = "zephyrus"`).
+`_impact_loss_fraction` with `accretion.atmloss_module = "zephyrus"`; the impact ledger: `apply_impact`).
 
 ## Reference-pinned tests
 
 | Test ID | Reference | What is pinned | Last comparison |
 |---|---|---|---|
-| `test_wrapper::test_zephyrus_loss_module_evaluates_the_kegerreis_law` | Kegerreis et al. (2020), ApJL 901, L31 (doi:10.3847/2041-8213/abb5fb), Eqn. 1 | The eroded atmosphere fraction the dispatch obtains from `zephyrus.collision.mass_loss` when `atmloss_law = 'kegerreis2020'` for an impact record of two identical Earth-like bodies head-on at their mutual escape speed, where the law collapses to `X = 0.64 * 0.5**0.325 = 0.510911`, pinned to `rel=1e-4`. Two asymmetric events (a half-radius impactor at one eighth the target mass, `b = 0.3`) pin the fraction on both sides of the target/impactor mass assignment (`0.2675` and `0.5258`, `rel=2e-3`), so a dispatch that interchanged the event's target and impactor fields would fail both absolute pins rather than survive as a permutation. | 2026-10-09 |
-| `test_wrapper::test_roche2026_oracle_row_through_impact_loss_fraction` | Roche et al. (2026), arXiv:2610.06077 (doi:10.5281/zenodo.23192423), Set A oracle row 1 | The eroded atmosphere fraction returned by `_impact_loss_fraction` for `atmloss_law = 'roche2026'` matches the authors' scaling-law calculation ($X_\mathrm{atm,calc} = 0.562213$) within $5 \times 10^{-5}$ absolute tolerance for an impact record with $v_c = 19.27$ km/s, $b = 0.3, M_t^\mathrm{tot} = 1.007 M_\oplus$, refractory $M_t^r = 0.997 M_\oplus, M_i = 0.249 M_\oplus, R_t = 1.017 R_\oplus, R_i = 0.675 R_\oplus$, and running atmospheric fraction $f_\mathrm{atm} = 0.01002$; the authors' value evaluates nominal grid values $\gamma = 0.2, v/v_\mathrm{esc} = 2.0$ while the dispatch derives them from body masses and contact speed ($v/v_\mathrm{esc} = 2.000434, \gamma = 0.200014$), producing a residual of $-1.47 \times 10^{-5}$. | 2026-10-09 |
+| `test_wrapper::test_zephyrus_loss_module_evaluates_the_kegerreis_law` | Kegerreis et al. (2020)[^cite-kegerreis2020] Eqn. 1 | The eroded atmosphere fraction the dispatch obtains from `zephyrus.collision.mass_loss` when `atmloss_law = 'kegerreis2020'` for an impact record of two identical Earth-like bodies head-on at their mutual escape speed, where the law collapses to `X = 0.64 * 0.5**0.325 = 0.510911`, pinned to `rel=1e-4`. Two asymmetric events (a half-radius impactor at one eighth the target mass, `b = 0.3`) pin the fraction on both sides of the target/impactor mass assignment (`0.2675` and `0.5258`, `rel=2e-3`), so a dispatch that interchanged the event's target and impactor fields would fail both absolute pins rather than survive as a permutation. | 2026-10-09 |
+| `test_wrapper::test_roche2026_oracle_row_through_impact_loss_fraction` | Roche et al. (2026)[^cite-roche2026], Set A oracle row 1 (data: doi:10.5281/zenodo.23192423) | The eroded atmosphere fraction returned by `_impact_loss_fraction` for `atmloss_law = 'roche2026'` matches the authors' scaling-law calculation ($X_\mathrm{atm,calc} = 0.562213$) within $5 \times 10^{-5}$ absolute tolerance for an impact record with $v_c = 19.27$ km/s, $b = 0.3, M_t^\mathrm{tot} = 1.007 M_\oplus$, refractory $M_t^r = 0.997 M_\oplus, M_i = 0.249 M_\oplus, R_t = 1.017 R_\oplus, R_i = 0.675 R_\oplus$, and running atmospheric fraction $f_\mathrm{atm} = 0.01002$; the authors' value evaluates nominal grid values $\gamma = 0.2, v/v_\mathrm{esc} = 2.0$ while the dispatch derives them from body masses and contact speed ($v/v_\mathrm{esc} = 2.000434, \gamma = 0.200014$), producing a residual of $-1.47 \times 10^{-5}$. | 2026-10-09 |
+| `test_slow_accretion_oxygen_ledger::test_the_oxygen_of_an_impactor_goes_into_the_rock` | Mass conservation of the impact | With `planet.fO2_source = "from_mantle_redox"`, one dummy impact of 0.01 Earth masses with 1000 ppmw oxygen and no atmosphere loss: the accreted rock equals the impact mass to `rel=1e-12`, the impactor oxygen in the rock equals 5.972e19 kg to `rel=1e-6`, and `O_kg_total` moves across the impact by less than 1 % of that oxygen. | 2026-12-05 |
 
 ## Kegerreis et al. (2020) loss law
 
@@ -33,7 +34,7 @@ This page checks the dispatch of the atmospheric loss of a giant impact in `src/
 **How to read the plot.** The x-axis is the impactor over target mass, for 2 bodies of equal density that collide at the mutual escape speed of 2 Earth twins. The y-axis is the atmospheric loss fraction $X$. The lines are `_impact_loss_fraction` with the Kegerreis law for impact parameter $b$ = 0 (solid) and 0.3 (dashed), as context. The filled circles are the asserted values for 2 Earth twins (ratio 1, $b$ = 0) and a half-radius impactor (ratio 1/8, $b$ = 0.3). The diamond is this impact with exchanged masses and the same radii, at ratio 1/8; the cross is the direct `zephyrus.collision.mass_loss` value for the twins. The hollow squares are the pinned values 0.510911, 0.2675 and 0.5258, with relative tolerances of 1e-4 for the twins and 2e-3 for the others. A pass means that each circle and the diamond sit in their squares, and the cross on the twin circle.
 
 ??? info "Test details"
-    - Reference: Kegerreis et al. (2020), ApJL 901, L31 (doi:10.3847/2041-8213/abb5fb), Eqn. 1.
+    - Reference: Kegerreis et al. (2020) Eqn. 1.
     - Tolerance: relative 1e-4 on 0.510911; relative 2e-3 on 0.2675 and 0.5258.
     - Test id: `tests/accretion/test_wrapper.py::test_zephyrus_loss_module_evaluates_the_kegerreis_law`
     - Command: `pytest -m reference_pinned tests/accretion/test_wrapper.py --validation-plots`
@@ -58,6 +59,31 @@ This page checks the dispatch of the atmospheric loss of a giant impact in `src/
     - Tolerance: absolute 5e-5 on 0.562213; the Kegerreis law and the interchanged dispatch more than 0.10 away.
     - Test id: `tests/accretion/test_wrapper.py::test_roche2026_oracle_row_through_impact_loss_fraction`
     - Command: `pytest -m reference_pinned tests/accretion/test_wrapper.py --validation-plots`
+
+## Oxygen of an impactor under from_mantle_redox
+
+**Why this check exists.** With `planet.fO2_source = "from_mantle_redox"`, the outgassing sets the oxygen fugacity from the redox state of the melt and derives the oxygen budget `O_kg_total` from it at every call. Oxygen that an impact adds to that budget is replaced at the next call and leaves the mass ledger. The impactor oxygen must go into the accreted rock instead.
+
+**What it tests.** A short Earth run with one dummy impact of 0.01 Earth masses (5.972e22 kg) that carries 1000 ppmw oxygen (5.972e19 kg), with no atmosphere loss. The test checks 3 things across the impact:
+
+1. The accreted rock `M_accreted_rock` equals the impact mass to a relative 1e-12. Rock without the impactor oxygen misses the impact mass by 1e-3 of it.
+2. The oxygen in the rock, the rock minus the impact mass without its oxygen, equals 5.972e19 kg to a relative 1e-6.
+3. `O_kg_total` moves across the impact by less than 1 % of the impactor oxygen.
+
+**How we know the right answer.** Mass conservation: with no atmosphere loss, the whole impact mass stays in the planet. The outgassing derives `O_kg_total` from the fixed fugacity, so the only place left for the impactor oxygen is the rock. When the impactor oxygen goes into `O_kg_total` instead, the same run gives a rock of 5.966028e22 kg, the impact mass less its oxygen, and `O_kg_total` changes by -2.96e16 kg at the impact: the 5.972e19 kg of impactor oxygen leaves the ledger.
+
+**Why it matters.** Every impact under `from_mantle_redox` delivers its oxygen this way. If the oxygen leaves the ledger, the planet mass and the core mass target of the structure solve that follow from it are wrong.
+
+![Impactor oxygen in the accreted rock and in the oxygen budget across one impact](../../assets/validation/accretion_wrapper_oxygen_ledger.svg#only-light){ width="80%" }
+![Impactor oxygen in the accreted rock and in the oxygen budget across one impact](../../assets/validation/accretion_wrapper_oxygen_ledger_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The y-axis is the impactor oxygen in units of 1e19 kg. The left bar is the oxygen in the accreted rock, the right bar is the change of `O_kg_total` across the impact. The dashed line is the oxygen of the impactor, 5.972e19 kg. A pass means that the left bar reaches the line and the right bar stays at 0.
+
+??? info "Test details"
+    - Reference: mass conservation of the impact (no published table).
+    - Tolerance: relative 1e-12 on the rock mass; relative 1e-6 on the oxygen in the rock; 1 % of the impactor oxygen on the change of `O_kg_total`.
+    - Test id: `tests/integration/test_slow_accretion_oxygen_ledger.py::test_the_oxygen_of_an_impactor_goes_into_the_rock`
+    - Command: `pytest -m reference_pinned tests/integration/test_slow_accretion_oxygen_ledger.py --validation-plots`
 
 ## Dispatch contract tests
 
@@ -121,3 +147,6 @@ the warning uses the neutral header `Roche et al. (2026) law:` and omits both th
 extrapolation note and tail; when out-of-range parameter flags, clamps, or the $f_\mathrm{atm}$
 flag are present, the warning reports `Roche et al. (2026) law outside its fitted range:`
 with the extrapolation note `(log10 f_atm extrapolation)` and appends the extrapolation tail.
+
+[^cite-kegerreis2020]: Kegerreis, J.A., Eke, V.R., Catling, D.C., Massey, R.J., Teodoro, L.F.A. & Zahnle, K.J., *[Atmospheric erosion by giant impacts onto terrestrial planets: a scaling law for any speed, angle, mass, and density](https://doi.org/10.3847/2041-8213/abb5fb)*, The Astrophysical Journal Letters, 901, L31, 2020.
+[^cite-roche2026]: Roche, M.J., Lock, S.J., Carter, P.J. & Leinhardt, Z.M., *Giant impacts preferentially remove low-mass atmospheres: a generalised scaling law for impact-driven atmospheric loss*, accepted to The Astrophysical Journal Letters, arXiv:2610.06077, 2026.
