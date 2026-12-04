@@ -232,12 +232,7 @@ def _interpolate_prt_profiles(
 def _init_radtrans(radtrans_cls, config: Config, **kwargs):
     """Construct a Radtrans object, optionally silencing its console output."""
 
-    prt_config = getattr(config.observe, 'petitRADTRANS', None)
-    silent = getattr(prt_config, 'silent', None)
-    if silent is None:
-        silent = getattr(config.observe, 'silent_petitradtrans', False)
-
-    if silent:
+    if config.observe.petitRADTRANS.silent:
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             return radtrans_cls(**kwargs)
     return radtrans_cls(**kwargs)

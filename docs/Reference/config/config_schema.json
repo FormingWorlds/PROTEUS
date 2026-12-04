@@ -13942,7 +13942,8 @@
       ],
       "touches": [
         "accretion.module",
-        "interior_energetics.module"
+        "interior_energetics.module",
+        "interior_struct.module"
       ],
       "doc": "Reject accretion runs on an interior that cannot apply an impact."
     },
@@ -14088,7 +14089,8 @@
       ],
       "touches": [
         "atmos_clim",
-        "interior_energetics"
+        "interior_energetics",
+        "planet.prevent_warming"
       ],
       "doc": "A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy."
     },
@@ -14102,7 +14104,7 @@
         "escape.effective_reservoir",
         "interior_energetics.module",
         "interior_struct.module",
-        "interior_struct.zalmoxis",
+        "interior_struct.zalmoxis.dry_mantle",
         "outgas.module",
         "outgas.vapourise",
         "params.stop.solid.freeze_volatiles"
@@ -14117,7 +14119,7 @@
       ],
       "touches": [
         "interior_energetics.module",
-        "interior_struct"
+        "interior_struct.zalmoxis.lowt_extension"
       ],
       "doc": "The low-temperature solid extension is run only with the Aragog interior."
     },
@@ -14214,7 +14216,8 @@
       ],
       "touches": [
         "interior_energetics.module",
-        "outgas",
+        "outgas.fO2_shift_IW",
+        "outgas.module",
         "planet.elements.O_mode",
         "planet.fO2_source",
         "planet.volatile_mode"
@@ -14300,6 +14303,7 @@
       ],
       "touches": [
         "escape.module",
+        "escape.uses_dispatcher",
         "star.module",
         "star.mors.tracks"
       ],
@@ -14624,9 +14628,11 @@
         "core_frac_mode",
         "module",
         "zalmoxis.core_eos",
+        "zalmoxis.global_miscibility",
         "zalmoxis.ice_layer_eos",
         "zalmoxis.mantle_eos",
-        "zalmoxis.mantle_mass_fraction"
+        "zalmoxis.mantle_mass_fraction",
+        "zalmoxis.mushy_zone_factor"
       ],
       "doc": "Validate Zalmoxis EOS format strings and reject unsupported miscibility options."
     }
