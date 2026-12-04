@@ -50,8 +50,19 @@ from proteus.interior_energetics.wrapper import (
 pytestmark = [
     pytest.mark.unit,
     pytest.mark.timeout(30),
-    pytest.mark.usefixtures('_no_core_table'),
+    pytest.mark.usefixtures('_no_core_table', 'remelt_core_hold'),
 ]
+
+
+@pytest.fixture
+def remelt_core_hold(monkeypatch):
+    """Stub the energy_balance core heat read of a re-melt, which the stand-in solvers
+    cannot answer; test_aragog_core_balance.py tests it."""
+    from proteus.interior_energetics import aragog_core_balance
+
+    hold = MagicMock()
+    monkeypatch.setattr(aragog_core_balance, 'hold_heat_for_remelt', hold)
+    return hold
 
 
 PROTEUS_ROOT = Path(__file__).resolve().parents[2]
@@ -7464,6 +7475,34 @@ def test_aragog_remelt_books_the_jump_from_the_end_of_step_profile():
     assert hf_row['step_dE_impact_J'] == pytest.approx(
         6 * 1300.0 * _FakeAragogSolver._HEAT_PER_ENTROPY
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('core_bc, holds', [('energy_balance', 1), ('quasi_steady', 0)])
+def test_an_energy_balance_remelt_holds_the_core_heat_before_the_solution_is_dropped(
+    remelt_core_hold, core_bc, holds
+):
+    """The energy_balance re-melt hands the landing-step solution to the core heat hold
+    before it drops the solution; another core boundary holds nothing."""
+    solver = _FakeAragogSolver(cooled_profile=np.full(6, 2600.0))
+    landing = solver._solution
+    interior_o = SimpleNamespace(
+        aragog_solver=solver, _last_entropy=np.full(6, 2400.0), impact_reset=False
+    )
+    seen = []
+    remelt_core_hold.side_effect = lambda io, sv: seen.append(sv._solution)
+    config = _remelt_config('aragog')
+    config.interior_energetics.aragog.core_bc = core_bc
+
+    with patch(
+        'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
+        side_effect=lambda cfg, io, outdir, row: np.full(6, 3900.0),
+    ):
+        remelt_mantle({'output': '/tmp/out'}, config, {}, interior_o)
+
+    assert remelt_core_hold.call_args_list == [((interior_o, solver),)] * holds
+    assert seen == [landing] * holds
+    assert solver._solution is None
 
 
 @pytest.mark.unit

@@ -2255,6 +2255,11 @@ def _remelt_aragog(
         if T_core_pre is None:  # a re-melt before this one dropped the solution
             T_core_pre = getattr(solver, '_T_core_init', None)
 
+    if config.interior_energetics.aragog.core_bc == 'energy_balance':
+        from proteus.interior_energetics.aragog_core_balance import hold_heat_for_remelt
+
+        hold_heat_for_remelt(interior_o, solver)
+
     # Drop cooled trajectory and CMB gradient before rebuilding initial conditions.
     # This prevents hot-starting from obsolete profiles or restoring cooled fields.
     solver._solution = None
