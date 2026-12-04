@@ -1,5 +1,5 @@
-# The first-row solve of tests/integration/test_slow_agni_skin_balance.py at the default solution_rtol 3e-3, with the solver code of PROTEUS e1dc18c1f47c899155cb0ec2dbc55ef85835204b (the source column names the run), from the log line 'skin balance: max |F_i/F_t - 1| ..., max |F_i/F_t - stored| ...' of the test; measured once per row, no test reads this file. max_dev_over_F_t: largest |F_i - F_t| / F_t over the levels; max_dev_from_stored: largest |F_i / F_t - stored flux_over_F_t| over the levels.
-platform,machine,source,max_dev_over_F_t,max_dev_from_stored
-macOS,Mac Studio (Apple M1 Ultra),local run of the test with --log-cli-level=INFO,4.453789e-04,4.827039e-07
-Linux,GitHub runner ubuntu-latest,nightly https://github.com/FormingWorlds/PROTEUS/actions/runs/47284852168 job 'Slow tier (agni / ubuntu-latest)',2.770719e-03,2.325719e-03
-Linux,GitHub runner ubuntu-latest,nightly https://github.com/FormingWorlds/PROTEUS/actions/runs/47314053058 job 'Slow tier (agni / ubuntu-latest)',3.880451e-03,3.435451e-03
+# The first-row solve of tests/integration/test_slow_agni_skin_balance.py at the default solution_rtol 3e-3, from the log line 'skin balance: max |F_i/F_t - 1| ..., max |F_i/F_t - stored| ...' of the test; commit: PROTEUS commit of the run; measured once per row, no test reads this file. max_dev_over_F_t: largest |F_i - F_t| / F_t over the levels; max_dev_from_stored: largest |F_i / F_t - stored flux_over_F_t| over the levels.
+platform,machine,commit,source,max_dev_over_F_t,max_dev_from_stored
+macOS,Mac Studio (Apple M1 Ultra),e1dc18c1f47c899155cb0ec2dbc55ef85835204b,local run of the test with --log-cli-level=INFO,4.453789e-04,4.827039e-07
+Linux,GitHub runner ubuntu-latest,e1dc18c1f47c899155cb0ec2dbc55ef85835204b,nightly https://github.com/FormingWorlds/PROTEUS/actions/runs/47284852168 job 'Slow tier (agni / ubuntu-latest)',2.770719e-03,2.325719e-03
+Linux,GitHub runner ubuntu-latest,99c3cc7b2e44321ee10525ce989f49f83cbb57b0,nightly https://github.com/FormingWorlds/PROTEUS/actions/runs/47314053058 job 'Slow tier (agni / ubuntu-latest)',3.880451e-03,3.435451e-03
