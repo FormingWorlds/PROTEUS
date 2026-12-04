@@ -1010,7 +1010,9 @@ def test_impactor_oxygen_counts_as_rock_when_the_fO2_sets_the_o_budget(
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('fO2_source', ['user_constant', 'from_O_budget', 'from_mantle_redox'])
-def test_a_split_that_loses_mass_stops_the_impact_before_anything_moves(monkeypatch, fO2_source):
+def test_a_split_that_loses_mass_stops_the_impact_before_anything_moves(
+    monkeypatch, fO2_source
+):
     """A partition that loses 1e-9 of the impact mass of delivered hydrogen, far below the
     1e-6 of the planet mass that bounds the negative-rock clamp, stops the impact through
     ``apply_impact``: the planet mass and the accreted rock keep their values."""
@@ -1032,7 +1034,9 @@ def test_a_split_that_loses_mass_stops_the_impact_before_anything_moves(monkeypa
     handler = _impact_handler(accretion=acc)
     handler.config.planet.fO2_source = fO2_source
     handler.config.outgas.module = 'calliope'
-    handler.hf_row.update(O_kg_total=1.0e21, O_kg_atm=5.0e20, H_kg_total=1.0e20, H_kg_atm=5.0e19)
+    handler.hf_row.update(
+        O_kg_total=1.0e21, O_kg_atm=5.0e20, H_kg_total=1.0e20, H_kg_atm=5.0e19
+    )
     mass_tot = handler.config.planet.mass_tot
     with pytest.raises(RuntimeError, match='does not close'):
         aw.apply_impact(handler, event)
