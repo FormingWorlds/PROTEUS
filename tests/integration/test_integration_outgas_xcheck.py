@@ -135,7 +135,7 @@ def test_calliope_atmodeller_cross_consistency(proteus_multi_timestep_run, scena
     first-call ~15-30 s with JAX compile then ~5 s thereafter).
     """
     runner_c = _run_with_backend(proteus_multi_timestep_run, 'calliope', scenario)
-    # Robust mode: the basic Newton solve leaves oxidising_IWp4 unconverged with lineax 0.1.1.
+    # Robust mode: whether one basic Newton solve converges at oxidising_IWp4 depends on the stack.
     runner_a = _run_with_backend(
         proteus_multi_timestep_run,
         'atmodeller',
