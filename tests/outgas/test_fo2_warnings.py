@@ -151,6 +151,23 @@ def test_oxygen_warning_names_values_and_the_mass_outside_the_structure(caplog):
 
 
 @pytest.mark.physics_invariant
+def test_oxygen_warning_names_the_offset_of_the_melt_redox_source(caplog):
+    """Under from_mantle_redox the fixed fO2 is the offset of the melt redox state in the
+    last row (IW-1.50 here), not outgas.fO2_shift_IW (+2.00 in the config): the warning
+    names that offset and its column, and the config value nowhere."""
+    rows = _rows([0.0, 0.02])
+    rows['fO2_shift_IW_mantle'] = [-0.75, -1.5]
+    assert _run(_config(source='from_mantle_redox'), rows, caplog)[0] == 1
+    assert 'fO2_shift_IW_mantle = -1.50' in caplog.text
+    assert 'fO2_shift_IW = +2.00' not in caplog.text
+    assert f'rose by {0.02 * M_MANTLE:.3e} kg' in caplog.text
+    caplog.clear()
+    assert _run(_config(), rows, caplog)[0] == 1
+    assert 'outgas.fO2_shift_IW = +2.00' in caplog.text
+    assert 'fO2_shift_IW_mantle' not in caplog.text
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'config',
     [
