@@ -89,7 +89,7 @@ AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one valu
 
 **Why this check exists.** AGNI accepts a temperature profile when its flux residuals are small against the solver tolerance `solution_rtol`. With a loose tolerance, AGNI can accept a column whose top flux $F_\mathrm{atm}$ is more than twice the skin flux $F_t$ (2.54 $F_t$ at 0.15), and then the atmosphere and the interior disagree on the heat that crosses the surface. With the stored solves of this set-up, the test fails at a default tolerance of 3e-2 or 0.15 (see the known limits below). It also fails when PROTEUS hands AGNI a skin conductivity, skin thickness, planet or boundary condition other than those of the helpfile row.
 
-**What it tests.** The test solves one hot, thick atmosphere the way PROTEUS solves the first row of a run, and checks that the accepted profile carries the skin flux to within the acceptance bound defined below. The set-up:
+**What it tests.** The test solves one hot, thick atmosphere the way PROTEUS solves the first row of a run, and checks that the accepted profile carries the skin flux to within the acceptance bound defined below, and to within 1e-2 $F_t$. The set-up:
 
 - State: magma temperature $T_m$ = 4168 K and surface pressure 154 bar, mostly CO$_2$, CO and O$_2$, from a later row of a `minimal.toml` run, after 462 years.
 - Surface: a conductive skin (`surf_state = 'skin'`); the surface starts at $T_m$, as on the first row of a run.
@@ -106,14 +106,14 @@ A solver stops before exact equilibrium, so the test takes the largest differenc
 - It takes their 4-norm, the 4th root of the sum of their 4th powers.
 - It accepts the profile when this norm is below `solution_atol` plus `solution_rtol` times $c_\mathrm{max}$, the largest absolute net flux of the 4 deepest levels.
 
-The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A sum of $m \le n$ numbers is at most $m^{3/4}$ times their 4-norm (Hölder's inequality). So $|F_i - F_t| < n^{3/4}\,(\mathrm{atol} + \mathrm{rtol}\,c_\mathrm{max})$ at every level. The test puts rtol = 3e-3 and atol = 0.5 W m$^{-2}$ into this bound, which gives 0.057 $c_\mathrm{max}$ + 9.5 W m$^{-2}$, or 0.057 $F_t$ here. The bound is a property of the acceptance rule: the case checks what the default tolerance allows and that PROTEUS passes it on, not how close the profile is to the exact equilibrium.
+The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A sum of $m \le n$ numbers is at most $m^{3/4}$ times their 4-norm (Hölder's inequality). So $|F_i - F_t| < n^{3/4}\,(\mathrm{atol} + \mathrm{rtol}\,c_\mathrm{max})$ at every level. The test puts rtol = 3e-3 and atol = 0.5 W m$^{-2}$ into this bound, which gives 0.057 $c_\mathrm{max}$ + 9.5 W m$^{-2}$, or 0.057 $F_t$ here. The bound is a property of the acceptance rule: it shows what the default tolerance allows. The limit of 1e-2 on the balance itself comes from measured solves, not from the rule.
 
 **Why it matters.** $F_\mathrm{atm}$ is the heat loss that the interior module takes for the next time step, and the first rows of a run are hot and thick, like this state.
 
 ![Net flux over skin flux against pressure for a hot, thick column accepted at rtol 3e-3, 3e-2 and 0.15](../../assets/validation/atmos_clim_agni_skin_balance.svg#only-light){ width="80%" }
 ![Net flux over skin flux against pressure for a hot, thick column accepted at rtol 3e-3, 3e-2 and 0.15](../../assets/validation/atmos_clim_agni_skin_balance_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** In the left panel, the x-axis is the flux ratio $F_i / F_t$, and the y-axis the pressure in bar, with the surface at the bottom. The dotted line at 1 is exact balance; the shaded band is the acceptance bound at rtol 3e-3. The solid line is a stored solve at the default 3e-3, made on macOS: its top flux is 1.0000 $F_t$, and its largest difference from $F_t$ is 0.00045 $F_t$, at 1.2 bar. The dash-dotted line is a stored solve of the same state at 3e-2, and the dashed line one at 0.15, for context. The right panel shows $F_i / F_t - 1$ of the solid line on a symmetric log scale, linear between -1e-5 and 1e-5, with the same band and the test limit of 1e-2 as red dashed lines. The plot draws the stored solve; the test solves the column again and asserts that its profile lies within 1e-2 of the stored one, so the solid line stands for the solve of the test. A pass means that every level of the solve stays between the red dashed lines.
+**How to read the plot.** In the left panel, the x-axis is the flux ratio $F_i / F_t$, and the y-axis the pressure in bar, with the surface at the bottom. The dotted line at 1 is exact balance; the shaded band is the acceptance bound at rtol 3e-3. The solid line is a stored solve at the default 3e-3, made on macOS: its top flux is 1.0000 $F_t$, and its largest difference from $F_t$ is 0.00045 $F_t$, at 1.2 bar. The dash-dotted line is a stored solve of the same state at 3e-2, and the dashed line one at 0.15, for context. The right panel shows $F_i / F_t - 1$ of the solid line on a symmetric log scale, linear between -1e-5 and 1e-5, with the same band and the test limit of 1e-2 as dashed lines. The plot draws the stored solve; the test solves the column again and asserts that its profile lies within 1e-2 of the stored one, so the solid line stands for the solve of the test. A pass means that every level of the solve stays between the dashed lines.
 
 **Known limit.**
 
@@ -152,8 +152,9 @@ A unit test checks that the stored file is consistent, without a solve: the acce
 
 The transparent cases constrain the surface boundary condition, the band
 integration and the flux plumbing. The energy-balance case constrains what the
-default tolerance of the energy-conserving solver allows, at 1 state; it does
-not measure how close an accepted profile is to the exact equilibrium. No case
+default tolerance of the energy-conserving solver allows, and the flux balance
+of the accepted profile to 1e-2 of the skin flux, at 1 state; it does not check
+the temperature profile itself. No case
 constrains the treatment of gas opacity, convection or condensation, which have
 no closed-form reference at the conditions PROTEUS runs. The banded case builds its spectral file from
 FWL_DATA and skips when that file is absent.

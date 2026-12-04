@@ -261,7 +261,7 @@ def _figure():
     ax_dev.set_xlim(-0.1, 0.1)
     ax_dev.set_xticks([-1e-2, -1e-4, 0, 1e-4, 1e-2])
     ax_dev.minorticks_off()
-    ax_dev.set_xlabel('$F_i / F_t - 1$ at rtol 3e-3 (linear within $\\pm$1e-5)')
+    ax_dev.set_xlabel('$F_i / F_t - 1$ at rtol 3e-3')
     handles = [h for axis in (ax, ax_dev) for h in axis.get_legend_handles_labels()[0]]
     labels = [lab for axis in (ax, ax_dev) for lab in axis.get_legend_handles_labels()[1]]
     fig.legend(handles, labels, loc='lower center', ncol=3)
