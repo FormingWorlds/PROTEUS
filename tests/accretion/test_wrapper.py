@@ -1009,6 +1009,47 @@ def test_impactor_oxygen_counts_as_rock_when_the_fO2_sets_the_o_budget(
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'fO2_source, o_in_core',
+    [('user_constant', True), ('from_mantle_redox', True), ('from_O_budget', False)],
+)
+def test_the_core_takes_its_fraction_of_the_impactor_oxygen_in_the_rock(
+    monkeypatch, fO2_source, o_in_core
+):
+    """When the outgassing derives the O budget, the impactor oxygen is rock and the core
+    takes core_frac of it with the rest of the rock; under from_O_budget the oxygen is a
+    volatile and the core takes none of it. With no atmosphere loss the core grows by
+    core_frac x (impact mass - H), or core_frac x (impact mass - H - O), to round-off."""
+    from proteus.accretion.wrapper import apply_impact
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    acc = _impact_accretion(atmloss_module='constant', atmloss_frac=0.0, H=1000.0, O=8000.0)
+    handler = _impact_handler(accretion=acc, structure='zalmoxis')
+    handler.config.planet.fO2_source = fO2_source
+    handler.config.outgas.module = 'calliope'
+    handler.config.outgas.mass_thresh = 1.0
+    handler.config.interior_struct.core_frac = 0.325
+    handler.hf_row.update(
+        M_vol_initial=1.0e20,
+        O_kg_total=1.0e21,
+        O_kg_atm=5.0e20,
+        H_kg_total=1.0e20,
+        H_kg_atm=5.0e19,
+        M_core_target=1.9e24,
+    )
+    event = _impact_event()
+    apply_impact(handler, event)
+    h, o = event.M_impactor * 1000.0e-6, event.M_impactor * 8000.0e-6
+    rock = event.mass_delta - h - (0.0 if o_in_core else o)
+    assert handler.hf_row['M_accreted_rock'] == pytest.approx(rock, rel=1e-14)
+    # 0.325 x O is 1.66e21 kg, 8e-3 of the core growth, so dropping it misses by far.
+    assert handler.hf_row['M_core_target'] - 1.9e24 == pytest.approx(0.325 * rock, rel=1e-14)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('fO2_source', ['user_constant', 'from_O_budget', 'from_mantle_redox'])
 def test_a_split_that_loses_mass_stops_the_impact_before_anything_moves(
     monkeypatch, fO2_source
