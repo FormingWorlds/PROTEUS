@@ -253,14 +253,17 @@ and `a_f = sma_final`.
 
 ??? note "ps0d in a nutshell - Korenaga (2023)"
     Korenaga (2023) follows the lunar orbit forward in time while Earth's
-    magma ocean solidifies, and finds that the Moon recedes only to about
-    7-9 Earth radii by the end of solidification. The orbit part of that
-    model is simple: a circular orbit with zero obliquity and inclination,
-    and a fixed total angular momentum of planet spin plus satellite orbit
-    (Eqs. 58-60). ps0d uses this orbit part. It takes the tidal power from
-    the PROTEUS tides module, slows the planet spin at the rate that power
-    sets, and expands the orbit so that the total angular momentum stays
-    the same, to the tolerance of the ODE solver. The eccentricity does not
+    magma ocean solidifies. The tidal heating stays well below the heat
+    that the surface loses, so the magma ocean freezes in about 100 000
+    years, and the Moon recedes probably only to about 7-9 Earth radii
+    (5 Earth radii at the start in the reference case). The orbit part of
+    that model is simple: a circular orbit with zero obliquity and
+    inclination, and a fixed total angular momentum of planet spin plus
+    satellite orbit (Eqs. 58-60). `ps0d` uses this orbit part with the
+    tidal heating flux `F_tidal` that the interior module reports. It
+    slows the planet spin by Eq. 58 and expands the orbit so that the
+    total angular momentum stays the same, to the tolerance of the ODE
+    solver, for a planet of constant mass. The eccentricity does not
     evolve.
 
 ??? note "ps1d in a nutshell - Correia & Valente (2022)"
@@ -272,16 +275,24 @@ and `a_f = sma_final`.
 
 ??? note "ps1d_evec in a nutshell - Rufu & Canup (2020)"
     As a moon recedes by tides, the precession of its perigee slows. When
-    the precession period equals 1 year, the moon enters the evection
-    resonance with the Sun: the solar torque raises its eccentricity, and
-    angular momentum moves from the planet-moon pair to the planet's orbit
-    around the Sun. Rufu & Canup (2020) use this to test whether a giant
-    impact with high angular momentum can end near the present Earth-Moon
-    value. With a tidal Q of Earth that changes as its mantle freezes, the
-    Moon leaves the evection regime early, and the final angular momentum
-    stays well above the Earth-Moon value. ps1d_evec adds their solar terms
-    for the eccentricity and the resonance angle (Eqs. 10 and 11) to the
-    ps1d model, with tides from the PROTEUS tides module in place of their
+    the precession period equals 1 year, the moon can be captured into the
+    evection resonance with the Sun, and the solar torque raises its
+    eccentricity. Rufu & Canup (2020) ask whether this can remove the
+    excess angular momentum of a giant impact that leaves about 2 times
+    the present Earth-Moon value or more. The Moon soon leaves the
+    resonance itself, which removes little angular momentum. It then
+    enters a quasi-resonance: the resonance angle no longer librates, but
+    the solar torque still holds the eccentricity up, and angular momentum
+    moves from the Earth-Moon pair to Earth's orbit around the Sun. The
+    final angular momentum depends on when the quasi-resonance ends. When
+    Earth's tidal dissipation increases as its mantle freezes, the Moon
+    leaves the quasi-resonance early, and the final angular momentum stays
+    well above the Earth-Moon value. `ps1d_evec` adds their equations for
+    the eccentricity (Eq. 10) and the resonance angle (Eq. 11: the solar
+    forcing and the precession from the oblateness of the spinning planet)
+    to the `ps1d` model. PROTEUS applies the oscillating solar terms only
+    near the resonance (see [Evection resonance](#evection-resonance-ps1d_evec)),
+    and takes the tides from the PROTEUS tides module in place of their
     constant time-delay model.
 
 !!! warning "Satellite Love-number lookup"
@@ -344,10 +355,10 @@ table (linear in frequency, per tidal degree).
 ### Evection resonance (`ps1d_evec`)
 
 Evection resonance happens when a moon’s elongated orbit rotates at the 
-exact same speed that the central planet orbits its star.; capture into 
+exact same speed that the central planet orbits its star; capture into 
 it can pump the satellite's eccentricity well above
 what tides alone would produce. `ps1d_evec` detects proximity to the
-resonance location `a'_res` (Rufu & Canup 2020, Eq. 12) with a debounced,
+resonance location `a'_res` (Rufu & Canup 2020, below Eq. 11) with a debounced,
 hysteretic band detector (separate entry/exit margins,
 `orbit.solver.resonance_margin_enter`/`resonance_margin_exit`, avoid
 chattering at the band edge) and gates only the *oscillating* resonant
