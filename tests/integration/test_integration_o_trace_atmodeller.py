@@ -108,8 +108,9 @@ def test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset(tmp_path, valid
     """Sieverts' law sets how fast dIW falls with trace O.
 
     The law H2O_peridotite_sossi23 is 647 fH2O^(1/2) ppmw, the H2O term of Sossi et al.
-    (2023) Eq. 11. At fixed pH2, fH2O scales as fO2^(1/2), so melt O
-    scales as fO2^(1/4) and gas O as fO2^(1/2). With f_gas the gas share of O,
+    (2023) Eq. 11. At fixed pH2, fH2O scales as fO2^(1/2), so melt O scales as fO2^(1/4).
+    Gas O is CO over graphite (a_C = 1), which also scales as fO2^(1/2). With f_gas the gas
+    share of O,
     d log10 fO2 / d log10 O = 1 / (0.5 f_gas + 0.25 (1 - f_gas)), and 4 in the trace
     limit. Central differences (O x 1.01^-1, x 1.01) on the case 32 row match the formula
     within 0.5 % at the row and at 1e14 kg, and 4 within 1e-3 at 1e11 kg. A solve that
@@ -143,6 +144,8 @@ def test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset(tmp_path, valid
     limit = local(1e11)
     assert limit == pytest.approx(4.0, abs=1e-3)
     assert checks[o_row][1] < 3.5  # the gas share matters at the row
+    for row in curve.values():
+        assert row['C_cd_activity'] == pytest.approx(1.0, abs=1e-9)
 
     logs = np.log10(list(curve))
     pred = [round(predicted(r), 3) for r in curve.values()]
