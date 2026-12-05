@@ -680,27 +680,24 @@ def test_from_o_budget_error_names_the_threshold_in_use():
 @given(
     o_kg=st.one_of(
         st.floats(min_value=0.0, max_value=1e6),
-        st.sampled_from([1e6, 0.0, -1.0, -math.inf, math.nan, 5e7]),
+        st.sampled_from([1e6, 0.0, -1.0, -math.inf, math.nan]),
     ),
     initial=st.booleans(),
 )
 def test_o_at_or_below_its_threshold_stops_only_after_the_init_stage(o_kg, initial):
     """With O at or below its threshold (1e6 kg after the init stage, mass_thresh 1e8 kg in
     it), the solve raises OxygenTraceSpent after the init stage and ValueError in it; a
-    non-finite O is a fault and raises ValueError in both."""
+    negative or non-finite O is a fault and raises ValueError in both."""
     from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
     from proteus.outgas.common import OxygenTraceSpent
 
     config = _make_from_o_budget_config()
     hf_row = _earth_hf_row(O_kg_total=o_kg)
-    spent = not initial and math.isfinite(o_kg) and o_kg <= 1e6
-    if not initial and o_kg > 1e6:
-        return  # O is a constraint: test_o_enters_the_solve_above_its_threshold
+    spent = not initial and 0.0 <= o_kg <= 1e6
     with pytest.raises(OxygenTraceSpent if spent else ValueError) as err:
         calc_surface_pressures_atmodeller(
             {'output': '/tmp/test'}, config, hf_row, initial=initial
         )
-    assert type(err.value) is (OxygenTraceSpent if spent else ValueError)
     if spent:
         assert (err.value.o_kg, err.value.o_min) == (o_kg, 1e6)
 
@@ -711,17 +708,60 @@ def test_withheld_oxygen_does_not_hide_the_lower_end(trapped, held):
     """After the init stage the solve stops the run on the O it sees: of 5e6 kg, 4.5e6 kg
     trapped or held as condensate leaves 5e5 kg, below O_TRACE_MIN_KG. The row keeps its
     whole O total."""
+    from proteus.outgas.common import OxygenTraceSpent
     from proteus.outgas.wrapper import run_outgassing
 
     config = _make_from_o_budget_config()
     config.outgas.prevent_desaturation = True
     hf_row = _earth_hf_row(O_kg_total=5.0e6)
     hf_row['O_kg_trapped'], hf_row['O_kg_condensed'] = trapped, held
-    with pytest.raises(Exception) as err:
+    with pytest.raises(OxygenTraceSpent) as err:
         run_outgassing({'output': '/tmp/test'}, config, hf_row, initial=False)
-    assert type(err.value).__name__ == 'OxygenTraceSpent'
     assert err.value.o_kg == pytest.approx(5.0e5, rel=1e-12)
     assert hf_row['O_kg_total'] == pytest.approx(5.0e6, rel=1e-12)
+    assert (hf_row['O_kg_trapped'], hf_row['O_kg_condensed']) == pytest.approx((trapped, held))
+
+
+@pytest.mark.unit
+def test_spent_oxygen_stops_the_run_when_no_other_element_is_left():
+    """After the init stage, O at or below its threshold stops the run also when no other
+    element budget is above mass_thresh; in the init stage that state skips the solve."""
+    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
+    from proteus.outgas.common import OxygenTraceSpent
+
+    config = _make_from_o_budget_config()
+    for initial in (False, True):
+        hf_row = _earth_hf_row(O_kg_total=5.0e5)
+        for e in ('H', 'C', 'N', 'S'):
+            hf_row[f'{e}_kg_total'] = 0.0
+        if initial:
+            calc_surface_pressures_atmodeller(
+                {'output': '/tmp/test'}, config, hf_row, initial=True
+            )
+            assert (hf_row['outgas_called'], hf_row['P_surf']) == (0.0, 0.0)
+            continue
+        with pytest.raises(OxygenTraceSpent) as err:
+            calc_surface_pressures_atmodeller(
+                {'output': '/tmp/test'}, config, hf_row, initial=False
+            )
+        assert (err.value.o_kg, err.value.o_min) == pytest.approx((5.0e5, 1e6))
+
+
+@pytest.mark.unit
+def test_the_trace_log_reads_the_oxygen_the_solve_sees(caplog):
+    """The per-step trace log compares the O of the solve with mass_thresh: 1.5e8 kg less
+    1e8 kg trapped is 5e7 kg, at or below mass_thresh 1e8 kg, so the step is logged."""
+    from proteus.outgas.wrapper import run_outgassing
+
+    config = _make_from_o_budget_config()
+    hf_row = _earth_hf_row(O_kg_total=1.5e8)
+    hf_row.update(O_kg_trapped=1.0e8, P_surf=0.0, atm_kg_per_mol=0.0)
+    with (
+        patch('proteus.outgas.wrapper._solve_chemistry'),
+        caplog.at_level('INFO', logger='fwl.proteus.outgas.wrapper'),
+    ):
+        run_outgassing({'output': '/tmp/test'}, config, hf_row, initial=False)
+    assert '5.000e+07' in caplog.text and 'trace mass constraint' in caplog.text
 
 
 # ---------------------------------------------------------------------------

@@ -166,17 +166,24 @@ def test_o_enters_the_solve_above_its_threshold(o_kg, initial, source, thresh):
 
 def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
     """The stop writes status 19, puts the last helpfile row back as hf_row, marks the run
-    so its interior state is not written, and logs the O of the solve and its threshold."""
+    so its interior state is not written, moves aside the interior snapshot the dropped
+    step wrote, and logs the O the solve sees and its threshold."""
     import pandas as pd
 
     from proteus.outgas.common import OxygenTraceSpent
-    from proteus.utils.helper import ReadStatus
+    from proteus.utils.helper import ReadStatus, format_subyear_time
     from proteus.utils.terminate import stop_o_trace_spent
 
+    data = tmp_path / 'data'
+    data.mkdir()
+    kept, ahead = (data / (format_subyear_time(t) + '_int.nc') for t in (2.0, 3.0))
+    kept.write_bytes(b'kept')
+    ahead.write_bytes(b'ahead')
     handler = SimpleNamespace(
+        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='aragog')),
         hf_all=pd.DataFrame({'Time': [1.0, 2.0], 'O_kg_total': [5e7, 2e6]}),
         hf_row={'Time': 3.0, 'O_kg_total': 9.99e5},
-        directories={'output': str(tmp_path)},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
         finished_prev=False,
         finished_both=False,
     )
@@ -185,18 +192,20 @@ def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
     assert ReadStatus(tmp_path) == 19
     assert handler.finished_both and handler.finished_prev and handler.o_trace_stop
     assert handler.hf_row == {'Time': 2.0, 'O_kg_total': 2e6}
+    assert kept.read_bytes() == b'kept' and not ahead.exists()
+    assert (data / (ahead.name + '.incomplete')).read_bytes() == b'ahead'
     text = caplog.text
-    assert 'Escape' in text and 'from_O_budget' in text and '9.990e+05' in text
+    assert 'the solve sees' in text and 'from_O_budget' in text and '9.990e+05' in text
     assert '1.0e+06' in text
 
 
 def test_status_19_counts_as_completed():
-    """Status 19 is a completed run, with the comment that names the O escape."""
+    """Status 19 is a completed run, with the comment that names the spent O."""
     from proteus.grid.summarise import status_category
     from proteus.utils.helper import CommentFromStatus
 
     assert status_category(19) == 'Completed'
-    assert CommentFromStatus(19) == 'Completed (volatile O escaped)'
+    assert CommentFromStatus(19) == 'Completed (volatile O spent)'
 
 
 @pytest.mark.parametrize(
@@ -249,7 +258,7 @@ def test_the_floor_ledger_books_what_the_floor_deleted(case32, module, source, o
 
     # run_escape sizes its own capped step, 1e-6 relative off the logged one.
     assert hf['O_kg_floor_deleted'] == pytest.approx(2.0e3 + o_deleted, rel=1e-5)
-    assert (hf['O_kg_floor_deleted'] - 2.0e3 == 0.0) == (o_deleted == 0.0)
+    assert (hf['O_kg_floor_deleted'] > 2.0e3) == (o_deleted > 0.0)
     for e in vol_element_list:
         if e != 'O':
             assert hf.get(f'{e}_kg_floor_deleted', 0.0) == 0.0
