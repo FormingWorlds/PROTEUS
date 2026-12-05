@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import inspect
 import logging
+import struct
 import sys
+import tempfile
 import types
 from pathlib import Path
 from types import SimpleNamespace
@@ -782,6 +784,31 @@ def test_eddy_diffusivities_reach_the_numpy_and_the_jax_path(tmp_path, thermal, 
     assert jax_params.eddy_diff_thermal == pytest.approx(thermal)
     assert energy.eddy_diffusivity_chemical == pytest.approx(chemical)
     assert jax_params.eddy_diff_chemical == pytest.approx(chemical)
+
+
+@pytest.mark.unit
+@settings(max_examples=40, deadline=None)
+@given(
+    st.floats(allow_nan=True, allow_infinity=True),
+    st.floats(allow_nan=True, allow_infinity=True),
+)
+@example(0.0, -0.0)
+@example(-0.0, 0.0)
+@example(float('nan'), float('inf'))
+def test_any_float_eddy_diffusivity_reaches_both_paths_unchanged(thermal, chemical):
+    """Over every float, signed zeros, inf and NaN included, both paths hold the configured
+    eddy diffusivities bit for bit. Range checks belong to the config validator."""
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
+    ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = thermal, chemical
+    with tempfile.TemporaryDirectory() as tmp:
+        numpy_kwargs, jax_params = _numpy_and_jax_params(Path(tmp), config)
+    energy = numpy_kwargs['energy']
+    held = [energy.eddy_diffusivity_thermal, jax_params.eddy_diff_thermal]
+    held += [energy.eddy_diffusivity_chemical, jax_params.eddy_diff_chemical]
+    want = [thermal, thermal, chemical, chemical]
+    assert [struct.pack('<d', float(x)) for x in held] == [struct.pack('<d', x) for x in want]
 
 
 @pytest.mark.unit
