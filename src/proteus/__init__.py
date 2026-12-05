@@ -8,7 +8,6 @@ set_julia_threads()
 from .proteus import Proteus  # noqa: E402
 
 # The swap needs juliacall loaded, which the module-level import in proteus.py does
-# Right after juliacall registers its own exit function
 # On Linux the process then ends with _exit after the Python shutdown
 exit_with_julia_atexit_hooks_only()
 
