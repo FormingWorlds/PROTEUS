@@ -390,8 +390,8 @@ the last 2 relative distances is at most the margin in absolute value,
 and each of the 2 is at most 1.5 times the margin in absolute value.
 With the defaults, the detector uses a narrower margin to enter the band
 (`orbit.solver.resonance_margin_enter`, default 0.10) than to leave it
-(`orbit.solver.resonance_margin_exit`, default 0.50), so that it does
-not switch on and off at the band edge. Only inside the band does the
+(`orbit.solver.resonance_margin_exit`, default 0.50), to reduce
+switching on and off at the band edge. Only inside the band does the
 model apply the 2 oscillating solar terms: the `sin 2φ` term of the
 eccentricity rate (Eq. 10) and the `cos 2φ` term of the rate of the
 resonance angle φ (Eq. 11). The steady apsidal precession and the
