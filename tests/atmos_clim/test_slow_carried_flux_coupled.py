@@ -9,8 +9,10 @@ loops 11 to 13 after the converged solve of loop 10. The check must give the fil
 fluxes of the last converged solve, hold the time step on them, and stop the run with status 22
 at the third such column since the last converged solve (loop 13 on the machine of the stored
 plot). The test reads the converged rows and the time-step decisions from the run, so another
-convergence pattern of the real AGNI moves the expected rows with it. No interior step may keep
-its previous state, and the test logs |r|/bound of the CMB closure check of every Aragog call.
+convergence pattern of the real AGNI moves the expected rows with it. No Aragog call may fail,
+and every call that the CMB closure check covers must keep its miss |r| within the bound of
+the check (for a call that Aragog repeats, the refused attempt counts); the test logs
+|r|/bound of every call.
 A missing AGNI data fetch fails the test: the slow CI shard fetches it, so its absence is a
 setup fault, not a reason to skip. Runtime: about 31 minutes on the Linux CI runner and about
 35 minutes on an Apple M1 Ultra with other runs on the machine.
@@ -112,11 +114,12 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
             raise
         finally:
             led = getattr(getattr(interior_o, 'aragog_solver', None), 'cmb_ledger', None)
-            closure.append(miss_ratio(led))
-            what = 'not checked' if closure[-1] is None else f'|r|/bound = {closure[-1]:.4g}'
-            first = miss_ratio(led.get('repeat_of')) if led else None
-            if first is not None:  # the call passed only in a repeat at a tighter tolerance
-                what += f', first attempt {first:.4g}'
+            first = led.get('repeat_of', led) if led else None  # a repeat keeps the refused one
+            closure.append(None if not led or led.get('excluded') else miss_ratio(first))
+            final = miss_ratio(led)
+            what = 'not checked' if final is None else f'|r|/bound = {final:.4g}'
+            if led and 'repeat_of' in led:
+                what += f', first attempt {miss_ratio(first):.4g}'
             if led and led.get('excluded'):
                 what += ' (excluded)'
             log.info('CMB closure: call %d from t = %.6g yr, %s', len(closure), t0, what)
@@ -181,7 +184,8 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     # The step decision that reads row r is the last one of loop r + 1; the stop loop logs one
     log_text = (out / 'proteus_00.log').read_text()
     assert not errors, f'Aragog calls that failed: {errors}'
-    assert any(x is not None and np.isfinite(x) for x in closure)  # the check ran
+    checked = [x for x in closure if x is not None]
+    assert checked and all(x <= 1.0 for x in checked), f'first-attempt |r|/bound: {checked}'
     last = last_intent_per_loop(log_text)
     reads = {r: last[r + 1] for r in range(len(rows))}
     held = [r for r, intent in reads.items() if intent.startswith('hold')]
