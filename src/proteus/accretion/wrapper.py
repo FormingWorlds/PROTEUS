@@ -933,9 +933,10 @@ def _check_impact_split(content: dict, o_rock: float, delivered: dict, lost: dic
     Per element, the delivered and the lost impactor volatiles plus, for oxygen, the
     oxygen put into the rock ``o_rock`` [kg] must equal the impactor content [kg] within
     1e-12 of it, and every part must be >= 0. An element with no content, or a content
-    of exactly 0, has a tolerance of 0: its parts must all be 0. Where the rock clamps
-    to 0 (``mass_delta`` about 0), ``o_rock`` is booked nowhere; the clamp admits at most
-    ``MASS_CLOSURE_RTOL`` (1e-6) of the target plus impactor mass.
+    of exactly 0, has a tolerance of 0: its parts must all be 0. Where ``mass_delta`` is
+    below the content less ``o_rock``, the rock clamps to 0 and ``o_rock`` is booked
+    nowhere; the clamp admits at most ``MASS_CLOSURE_RTOL`` (1e-6) of the target plus
+    impactor mass.
 
     Raises
     ------
