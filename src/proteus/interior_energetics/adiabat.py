@@ -620,6 +620,29 @@ def _scaled_curve(curve: Callable, scale: float) -> Callable:
     return scaled
 
 
+def guard_melting_curves(config: Config, pres, tmp_sol, tmp_liq) -> None:
+    """Stop the run when the mesh reaches a pressure at which the melting curves are not valid.
+
+    Runs the order check and the file limit of ``melting_guard.check_temperature_path``
+    on the curves of ``melting_dir``; the PALEOS curves are not checked.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration.
+    pres, tmp_sol, tmp_liq : np.ndarray
+        Mesh pressure [Pa] and the solidus and liquidus [K] there.
+    """
+    if uses_paleos_melting_curves(config):
+        return
+    from proteus.interior_energetics.melting_guard import check_temperature_path
+    from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
+
+    name = resolve_melting_dir(config)
+    solidus_path, _ = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
+    check_temperature_path(name, solidus_path, pres, tmp_sol, tmp_liq)
+
+
 def load_melting_curves(config: Config) -> tuple[Callable, Callable]:
     """
     Load the solidus and liquidus of the mantle as functions of pressure.
@@ -864,6 +887,7 @@ class AdiabatMeltModel:
         pres = self.profile.pressure
         self.tmp_sol = evaluate_melting_curve(solidus, pres, 'solidus')
         self.tmp_liq = evaluate_melting_curve(liquidus, pres, 'liquidus')
+        guard_melting_curves(config, pres, self.tmp_sol, self.tmp_liq)
 
         self.nabla_ad = zalmoxis_nabla_ad(config, self.eos_cache, solidus, liquidus)
 

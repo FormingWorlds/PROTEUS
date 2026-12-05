@@ -3917,7 +3917,9 @@ def _configured_melting_curve(tmp_path, monkeypatch):
     monkeypatch.setattr(
         wrapper_mod,
         '_override_melting_curves_from_pt',
-        lambda eos_dir, sol_pt, liq_pt, label_prefix: calls.append((eos_dir, sol_pt, liq_pt)),
+        lambda eos_dir, sol_pt, liq_pt, label_prefix, name: (
+            calls.append((eos_dir, sol_pt, liq_pt)) or []
+        ),
     )
     return calls, str(sol), str(liq)
 

@@ -23,6 +23,14 @@ from proteus.interior_energetics.common import (
     MissingMeltingCurveError,
     _mantle_note,
 )
+from proteus.interior_energetics.melting_guard import (
+    TABLE_EDGE_LIQUIDUS,
+    TABLE_EDGE_SOLIDUS,
+    check_structure,
+    make_limit,
+    order_limit,
+    valid_to,
+)
 from proteus.interior_struct.common import solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
 from proteus.utils.constants import (
@@ -451,6 +459,9 @@ def _derive_ps_melting_curve(
           - ``max_inversion_residual_K``: maximum |T_recovered -
             T_target| over all clean inversions (excludes clipped
             points). A round-trip sanity metric.
+          - ``P_valid_to``, ``P_fault``: pressure [Pa] of the last row
+            below the T ceiling and of the first row above it (see
+            ``melting_guard.valid_to``); None when no row is above.
 
     Notes
     -----
@@ -487,6 +498,7 @@ def _derive_ps_melting_curve(
     # T_grid in P, then linearly interp T_target -> S.
     n_clip_below = 0
     n_clip_above = 0
+    above = np.zeros(len(P_clipped), dtype=bool)
     residuals = []
     S_out = np.empty_like(P_clipped)
     # Pre-find P bracket indices for efficiency
@@ -516,6 +528,7 @@ def _derive_ps_melting_curve(
         elif T_target[i] > T_col_sorted[-1]:
             S_out[i] = S_sorted[-1]
             n_clip_above += 1
+            above[i] = True
         else:
             S_out[i] = float(np.interp(T_target[i], T_col_sorted, S_sorted))
             # Round-trip residual: re-interpolate T at the recovered S.
@@ -556,6 +569,7 @@ def _derive_ps_melting_curve(
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
     }
+    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target, above)
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
         label,
@@ -572,9 +586,10 @@ def _override_melting_curves_from_pt(
     liquidus_pt_path: str,
     *,
     label_prefix: str = '',
-) -> None:
+    name: str = '',
+) -> list[dict]:
     """Replace existing P-S melting curves in ``eos_dir`` with derivations
-    from the configured P-T file.
+    from the configured P-T file, and return the pressure limits of the pair.
 
     This is the single-source-of-truth glue: regardless of whether
     the P-S melting curves were byte-copied from the WB+2018 distribution
@@ -585,6 +600,10 @@ def _override_melting_curves_from_pt(
     Sanity prints the in-grid round-trip residual, the number of clipped
     points, and the change in T_sol(135 GPa) before/after the override
     (when applicable). All warnings flow through the standard logger.
+
+    Returns the failed checks of the set ``name`` (order check, table edge of
+    each curve) as ``melting_guard.make_limit`` records; empty when the pair is
+    valid over its whole range or the phase tables are missing.
     """
     sol_target = os.path.join(eos_dir, 'solidus_P-S.dat')
     liq_target = os.path.join(eos_dir, 'liquidus_P-S.dat')
@@ -597,8 +616,9 @@ def _override_melting_curves_from_pt(
             label_prefix,
             eos_dir,
         )
-        return
+        return []
 
+    order = order_limit(name, solidus_pt_path, liquidus_pt_path)
     log.info(
         'override_melting %s: deriving P-S melting tables from %s / %s via %s + %s',
         label_prefix,
@@ -642,6 +662,14 @@ def _override_melting_curves_from_pt(
             summary_liq['n_clipped_below'],
             summary_liq['n_clipped_above'],
         )
+    limits = [] if order is None else [order]
+    for check, summary in (
+        (TABLE_EDGE_SOLIDUS, summary_sol),
+        (TABLE_EDGE_LIQUIDUS, summary_liq),
+    ):
+        if summary['P_fault'] is not None:
+            limits.append(make_limit(name, check, summary['P_valid_to'], summary['P_fault']))
+    return limits
 
 
 def _is_spider_ps_format(path: str) -> bool:
@@ -756,11 +784,12 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
         if not missing:
             log.debug('spider_eos_dir already populated at %s, reusing', existing)
             if derive_melting:
-                _override_melting_curves_from_pt(
+                dirs['melting_curve_limits'] = _override_melting_curves_from_pt(
                     existing,
                     str(sol_pt_path),
                     str(liq_pt_path),
                     label_prefix=f'reuse[{melting_dir}]',
+                    name=melting_dir,
                 )
             dirs['spider_solidus_ps'] = os.path.join(existing, 'solidus_P-S.dat')
             dirs['spider_liquidus_ps'] = os.path.join(existing, 'liquidus_P-S.dat')
@@ -827,11 +856,12 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
             if not os.path.isfile(dst):
                 shutil.copy2(src, dst)
         if derive_melting:
-            _override_melting_curves_from_pt(
+            dirs['melting_curve_limits'] = _override_melting_curves_from_pt(
                 target_dir,
                 str(sol_pt_path),
                 str(liq_pt_path),
                 label_prefix=f'fwl[{melting_dir}]',
+                name=melting_dir,
             )
         dirs['spider_eos_dir'] = target_dir
         dirs['spider_solidus_ps'] = os.path.join(target_dir, 'solidus_P-S.dat')
@@ -880,11 +910,12 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
                 if not os.path.isfile(dst):
                     shutil.copy2(src, dst)
             if derive_melting:
-                _override_melting_curves_from_pt(
+                dirs['melting_curve_limits'] = _override_melting_curves_from_pt(
                     target_dir,
                     str(sol_pt_path),
                     str(liq_pt_path),
                     label_prefix=f'spider_submodule[{melting_dir}]',
+                    name=melting_dir,
                 )
             dirs['spider_eos_dir'] = target_dir
             dirs['spider_solidus_ps'] = os.path.join(target_dir, 'solidus_P-S.dat')
@@ -2542,6 +2573,25 @@ def solve_structure(
     outdir: str,
     thermal_solve: bool = True,
 ):
+    """Solve the planet structure, then check the mantle against its melting-curve limits.
+
+    Parameters are those of ``_solve_structure``; raises
+    ``melting_guard.MeltingCurveRangeError`` when the mantle reaches a pressure at
+    which the configured melting curves are not valid.
+    """
+    result = _solve_structure(dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve)
+    check_structure(dirs, hf_row)
+    return result
+
+
+def _solve_structure(
+    dirs: dict,
+    config: Config,
+    hf_all: pd.DataFrame,
+    hf_row: dict,
+    outdir: str,
+    thermal_solve: bool = True,
+):
     """Solve for the planet structure based on the method set in the configuration file.
 
     If the structure is set by the radius, then this is trivial because the radius is used
@@ -3755,6 +3805,7 @@ def update_structure_from_interior(
         # helpfile schema, and is persisted so a resume recovers it.
         interior_o.structure_stale = False
         interior_o.write_structure_stale(dirs['output'])
+        check_structure(dirs, hf_row)
         # Per-re-solve wall-time trace logged at INFO so the
         # convergence cadence cost can be read from proteus_00.log.
         log.info(

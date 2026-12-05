@@ -308,7 +308,7 @@ def test_temperature_path_stops_where_the_solidus_passes_the_liquidus():
 
 
 def test_melt_model_runs_the_temperature_path_check(monkeypatch):
-    """MeltModel checks the curves it evaluated on the mesh before it is used."""
+    """AdiabatMeltModel checks the curves it evaluated on the mesh before it is used."""
     from types import SimpleNamespace
 
     from proteus.interior_energetics import adiabat
@@ -330,7 +330,7 @@ def test_melt_model_runs_the_temperature_path_check(monkeypatch):
     monkeypatch.setattr(
         adiabat, 'guard_melting_curves', lambda config, p, s, l: seen.update(p=p, s=s, l=l)
     )
-    adiabat.MeltModel(SimpleNamespace(), 'out', {}, None)
+    adiabat.AdiabatMeltModel(SimpleNamespace(), 'out', {}, None)
     np.testing.assert_array_equal(seen['p'], pres)
     np.testing.assert_allclose(seen['l'] - seen['s'], 600.0)
 
