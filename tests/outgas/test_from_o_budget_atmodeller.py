@@ -27,8 +27,10 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 # Skip the whole module if atmodeller isn't installed. The macOS CI
 # runner doesn't pull atmodeller (it isn't a hard dependency in

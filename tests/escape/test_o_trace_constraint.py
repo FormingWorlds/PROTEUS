@@ -20,8 +20,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
+
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -212,8 +214,10 @@ def test_other_modes_keep_the_step_of_main(case32, module, source):
     config, row = case32
     config = copy.deepcopy(config)
     config.outgas.module, config.planet.fO2_source = module, source
-    got = _step(config, row)
+    parts = {}
+    got = _step(config, row, parts=parts)
     assert {e: got[e] for e in MAIN_TOTALS} == pytest.approx(MAIN_TOTALS, rel=1e-12)
+    assert sum(parts['O']) == pytest.approx(row['O_kg_total'], rel=1e-12)  # all O left
 
 
 @pytest.mark.parametrize(
@@ -245,7 +249,7 @@ def test_the_floor_ledger_books_what_the_floor_deleted(case32, module, source, o
 
     # run_escape sizes its own capped step, 1e-6 relative off the logged one.
     assert hf['O_kg_floor_deleted'] == pytest.approx(2.0e3 + o_deleted, rel=1e-5)
-    assert (hf['O_kg_floor_deleted'] == 2.0e3) == (o_deleted == 0.0)
+    assert (hf['O_kg_floor_deleted'] - 2.0e3 == 0.0) == (o_deleted == 0.0)
     for e in vol_element_list:
         if e != 'O':
             assert hf.get(f'{e}_kg_floor_deleted', 0.0) == 0.0

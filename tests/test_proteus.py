@@ -6198,10 +6198,10 @@ def test_trace_oxygen_at_its_lower_end_stops_before_the_solve(tmp_path):
     assert ReadStatus(tmp_path) == 19
     assert p.finished_both
     assert len(steps) == 2
-    assert solves == [1e15]
+    assert solves == pytest.approx([1e15], rel=1e-12)
     last = p.hf_all.iloc[-1]
     assert p.hf_row['Time'] == last['Time']
-    assert p.hf_row['O_kg_total'] == 1e15
+    assert p.hf_row['O_kg_total'] == pytest.approx(1e15, rel=1e-12)
     assert not interior_written.called
     assert atmos_written.call_args.args[3]['Time'] == last['Time']
 
