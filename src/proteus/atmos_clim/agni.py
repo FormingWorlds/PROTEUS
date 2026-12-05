@@ -934,10 +934,8 @@ def _stored_profile_path(
     times = [t for t in list_snapshot_times(data_dir, '_atm.nc') if np.isfinite(t)]
     if not times:
         return None
-    if row_times is None:
-        rows = [hf_row['Time']]
-    else:
-        rows = sorted((t for t in row_times if np.isfinite(t)), reverse=True)
+    rows = [hf_row['Time']] if row_times is None else row_times
+    rows = sorted((t for t in rows if np.isfinite(t)), reverse=True)
     for t in rows:
         path = snapshot_path_for_time(data_dir, t, '_atm.nc')
         if os.path.exists(path):
