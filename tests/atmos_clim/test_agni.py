@@ -1092,6 +1092,7 @@ def _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, time):
     hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': time, 'star_spec_time': 100.0}
     loaded = []
     monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: loaded.append(path))
+    monkeypatch.setattr(agni_mod, '_set_guess_profile', lambda *_a: loaded.append('guess'))
     with (
         patch.object(agni_mod, 'activate_julia'),
         patch.object(agni_mod, 'update_agni_atmos', side_effect=_StopAfterBuild),
@@ -1114,7 +1115,7 @@ def test_first_build_after_a_resume_loads_the_profile_of_the_last_kept_row(
     the row time to 31 yr, so the row has no file yet. 40p000_atm.nc is a readable file
     that no row backs, as a run stopped between its atmosphere file and its helpfile row
     leaves it, and 15p000_atm.nc belongs to no row either. Without a file of a kept row,
-    the newest file is taken with a warning.
+    the guess profile is set with a warning, and no file that no row backs is loaded.
     """
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
     data = ctx.sflux.parent
@@ -1127,7 +1128,7 @@ def test_first_build_after_a_resume_loads_the_profile_of_the_last_kept_row(
     with caplog.at_level(logging.WARNING):
         loaded = _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, 31.0)
 
-    assert loaded == ['30p200_atm.nc' if kept_file else '40p000_atm.nc']
+    assert loaded == ['30p200_atm.nc' if kept_file else 'guess']
     assert ('no helpfile row' in caplog.text) is not kept_file
 
 
@@ -1145,13 +1146,14 @@ _TIMES = st.floats(0.0, 1e9, allow_nan=False).map(lambda t: round(t, 3))
     nan_at=st.none() | st.integers(0, 6),
     broken=st.sets(st.integers(0, 9)),
 )
-def test_the_seed_profile_is_the_newest_row_with_a_file_else_the_newest_file(
+def test_the_seed_profile_is_the_newest_row_with_a_file_and_never_a_file_of_no_row(
     time, rows, strays, with_rows, on_a_stray, nan_at, broken
 ):
     """Over sets of row times, row files and files of no row, some of them unreadable, the
-    seed is the file of the newest row that has one when the row times are given, else
-    the file of this row; then the newest file, and none without a file. This row can end
-    on the time of a file that no row backs. Files are chosen by name, not opened."""
+    seed is the file of the newest row that has one when the row times are given, and none
+    when no row has one; without row times, the file of this row, else the newest file.
+    None without a file. This row can end on the time of a file that no row backs. Files
+    are chosen by name, not opened."""
     if on_a_stray and strays:
         time = strays[0]
     on_disk = sorted({t for t, has in rows if has} | set(strays))
@@ -1170,8 +1172,11 @@ def test_the_seed_profile_is_the_newest_row_with_a_file_else_the_newest_file(
         assert path is None
         return
     kept = [t for t, _ in rows if t in on_disk]
+    if with_rows and not kept:
+        assert path is None
+        return
     if with_rows:
-        want = max(kept) if kept else max(on_disk)
+        want = max(kept)
     else:
         want = time if time in on_disk else max(on_disk)
     assert Path(path).name == snapshot_names_for_time(want, '_atm.nc')[0]
@@ -1452,11 +1457,18 @@ def test_init_agni_atmos_loads_the_row_matched_profile(monkeypatch, tmp_path):
 
 
 @pytest.mark.unit
-def test_init_agni_atmos_without_a_profile_file_sets_the_guess_profile(monkeypatch, tmp_path):
-    """A data folder without an '_atm.nc' file gives the guess profile and loads no file."""
+@pytest.mark.parametrize('row_times', [None, [10.0, 20.0]], ids=['no-rows', 'rows'])
+@pytest.mark.parametrize('junk', [False, True], ids=['empty', 'unparsable-name'])
+def test_init_agni_atmos_without_a_profile_file_sets_the_guess_profile(
+    monkeypatch, tmp_path, row_times, junk
+):
+    """A data folder without an '_atm.nc' file of a parsable time gives the guess profile,
+    with the row and folders passed through, and loads no file."""
     data_dir = tmp_path / 'out' / 'data'
     data_dir.mkdir(parents=True)
     (data_dir / '100.sflux').write_text('sflux', encoding='utf-8')
+    if junk:
+        (data_dir / 'backup_atm.nc').write_text('no time', encoding='utf-8')
     fake_jl = SimpleNamespace(
         AGNI=_FakeAGNI(), Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
     )
@@ -1466,7 +1478,7 @@ def test_init_agni_atmos_without_a_profile_file_sets_the_guess_profile(monkeypat
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
     monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: calls.append(path))
-    monkeypatch.setattr(agni_mod, '_set_guess_profile', lambda *_a: calls.append('guess'))
+    monkeypatch.setattr(agni_mod, '_set_guess_profile', lambda *a: calls.append(('guess', *a)))
     hf_row = {
         'boundary_layer_thickness': 0.01,  # m, written by the skin step
         'boundary_layer_conductivity': 2.0,  # W m-1 K-1
@@ -1483,9 +1495,12 @@ def test_init_agni_atmos_without_a_profile_file_sets_the_guess_profile(monkeypat
     }
     dirs = {'output': str(tmp_path / 'out'), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
 
-    init_agni_atmos(dirs, _build_greygas_config(), hf_row, _NO_STAR, row_times=[10.0, 20.0])
+    config = _build_greygas_config()
 
-    assert calls == ['guess']
+    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR, row_times=row_times)
+
+    assert len(calls) == 1
+    assert calls[0] == ('guess', atmos, hf_row, dirs, config)
 
 
 @pytest.mark.unit
