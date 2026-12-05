@@ -46,7 +46,6 @@ from proteus.atmos_clim.agni import (
     _determine_aerosols,
     _determine_condensates,
     _resolve_surface_material,
-    _stored_profile_path,
     _validate_stored_profile,
     init_agni_atmos,
     write_atmos_ncdf,
@@ -54,6 +53,7 @@ from proteus.atmos_clim.agni import (
 from proteus.atmos_clim.common import Atmos_t
 from proteus.atmos_clim.spectral_cache import cache_key
 from proteus.utils.constants import noble_gases
+from proteus.utils.coupler import select_resumable_snapshot
 from proteus.utils.helper import snapshot_names_for_time
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -1134,24 +1134,71 @@ _TIMES = st.floats(0.0, 1e9, allow_nan=False).map(lambda t: round(t, 3))
     rows=st.lists(st.tuples(_TIMES, st.booleans()), max_size=6),
     strays=st.lists(_TIMES, max_size=3),
     with_rows=st.booleans(),
+    broken=st.sets(st.integers(0, 9)),
 )
 def test_the_seed_profile_is_this_row_then_the_newest_row_with_a_file(
-    time, rows, strays, with_rows
+    time, rows, strays, with_rows, broken
 ):
-    """Over sets of row times, row files and files of no row, the seed is the file of
-    this row, else of the newest row that has one, else the newest file."""
-    row_files = {t for t, has in rows if has}
-    on_disk = row_files | set(strays)
-    if not on_disk:
-        on_disk = {time}
+    """Over sets of row times, row files and files of no row, some of them unreadable,
+    the seed is the file of this row, else of the newest row that has one, else the
+    newest file, and none without a file. Files are chosen by name, not opened."""
+    on_disk = sorted({t for t, has in rows if has} | set(strays))
     with tempfile.TemporaryDirectory() as data:
-        for t in on_disk:
-            Path(data, snapshot_names_for_time(t, '_atm.nc')[0]).write_text('')
+        for k, t in enumerate(on_disk):
+            path = Path(data, snapshot_names_for_time(t, '_atm.nc')[0])
+            if k in broken:
+                path.write_bytes(b'not a netcdf file')
+            else:
+                Dataset(path, 'w').close()
         row_times = [t for t, _ in rows] if with_rows else None
-        path = _stored_profile_path(data, time, row_times)
-    kept = {t for t, _ in rows if t in on_disk} if with_rows else set()
+        path = agni_mod._stored_profile_path(data, {'Time': time}, row_times)
+    kept = [t for t, _ in rows if t in on_disk] if with_rows else []
+    if not on_disk:
+        assert path is None
+        return
     want = time if time in on_disk else max(kept) if kept else max(on_disk)
     assert Path(path).name == snapshot_names_for_time(want, '_atm.nc')[0]
+
+
+@pytest.mark.unit
+def test_a_stop_between_the_atmosphere_file_and_its_row_resumes_from_the_kept_row(
+    monkeypatch, tmp_path
+):
+    """A run stopped after its atmosphere file of t = 24.5 yr and before the helpfile row
+    leaves a readable file that no row backs, and the resume keeps it. The repeated step
+    ends at 23 yr, so the first build after the resume seeds AGNI from the kept row."""
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    data = ctx.sflux.parent
+    for t, suffixes in (
+        (10.0, ('_int.nc', '_atm.nc')),
+        (20.0, ('_int.nc', '_atm.nc')),
+        (24.5, ('_atm.nc',)),
+    ):
+        for suffix in suffixes:
+            Dataset(data / snapshot_names_for_time(t, suffix)[0], 'w').close()
+    hf_all, dropped = select_resumable_snapshot(
+        str(ctx.output_dir), pd.DataFrame({'Time': [10.0, 20.0], 'Phi_global': [0.9, 0.9]})
+    )
+    assert dropped == [] and (data / '24p500_atm.nc').exists()
+    ctx.config.atmos_clim.module = 'agni'
+    ctx.config.atmos_clim.albedo_pl = 0.0
+    ctx.config.atmos_clim.surf_state = 'fixed'
+    ctx.config.interior_energetics = SimpleNamespace(module='aragog')
+    ctx.config.params = SimpleNamespace(resume=True)
+    hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': 23.0, 'star_spec_time': 100.0}
+    loaded = []
+    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: loaded.append(path))
+
+    with (
+        patch.object(agni_mod, 'activate_julia'),
+        patch.object(agni_mod, 'update_agni_atmos', side_effect=_StopAfterBuild),
+        pytest.raises(_StopAfterBuild),
+    ):
+        atmos_wrapper.run_atmosphere(
+            Atmos_t(), ctx.config, ctx.dirs, {'total': 56}, [1.0], [1.0], False, hf_all, hf_row
+        )
+
+    assert [Path(p).name for p in loaded] == ['20p000_atm.nc']
 
 
 @pytest.mark.unit

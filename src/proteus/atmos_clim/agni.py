@@ -886,15 +886,11 @@ def init_agni_atmos(
     if cache_store_key:
         store_in_cache(config.atmos_clim.spectral_cache, cache_store_key, io_dir)
 
-    # Set temperature profile from old NetCDF if it exists
-    nc_files = glob.glob(os.path.join(dirs['output'], 'data', '*_atm.nc'))
-    if len(nc_files) > 0:
+    # Set temperature profile from old NetCDF if it exists, else the initial guess
+    nc_path = _stored_profile_path(os.path.join(dirs['output'], 'data'), hf_row, row_times)
+    if nc_path:
         log.debug('Load NetCDF profile')
-
-        data_dir = os.path.join(dirs['output'], 'data')
-        _load_stored_profile(atmos, _stored_profile_path(data_dir, hf_row['Time'], row_times))
-
-    # Otherwise, set profile initial guess
+        _load_stored_profile(atmos, nc_path)
     else:
         _set_guess_profile(atmos, hf_row, dirs, config)
 
@@ -904,33 +900,36 @@ def init_agni_atmos(
     return atmos
 
 
-def _stored_profile_path(data_dir: str, time: float, row_times=None) -> str:
-    """Return the ``_atm.nc`` file that seeds a new struct, for a ``data_dir`` that holds one.
+def _stored_profile_path(data_dir: str, hf_row: dict, row_times=None) -> str | None:
+    """Return the ``_atm.nc`` file that seeds a new struct, or None when ``data_dir`` has none.
 
     The file of this row comes first, then the file of the newest helpfile row that has
     one: after a resume that is the last kept row, never a newer file that no row backs.
     Without either, the newest file in ``data_dir`` is taken, with a warning when
-    ``row_times`` was given.
+    ``row_times`` was given. Files are chosen by name and not opened.
 
     Parameters
     ----------
         data_dir : str
             Snapshot folder of the run.
-        time : float
-            Time of this row [yr].
+        hf_row : dict
+            This row; its ``Time`` [yr] is read when ``data_dir`` holds a file.
         row_times : iterable of float, optional
             Times of the helpfile rows written so far [yr].
 
     Returns
     -------
-        str
+        str or None
             Path of the file to load.
     """
-    for t in [time, *sorted(row_times if row_times is not None else (), reverse=True)]:
+    files = glob.glob(os.path.join(data_dir, '*_atm.nc'))
+    if not files:
+        return None
+    rows = sorted(row_times if row_times is not None else (), reverse=True)
+    for t in [hf_row['Time'], *rows]:
         path = snapshot_path_for_time(data_dir, t, '_atm.nc')
         if os.path.exists(path):
             return path
-    files = glob.glob(os.path.join(data_dir, '*_atm.nc'))
     newest = max(parse_subyear_time(os.path.basename(f).split('_')[0]) for f in files)
     path = snapshot_path_for_time(data_dir, newest, '_atm.nc')
     if row_times is not None:
