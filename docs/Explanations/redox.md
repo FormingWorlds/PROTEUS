@@ -401,7 +401,7 @@ At fixed $f$, $\Delta$IW decreases with temperature, because the IW buffer rises
 
 With CALLIOPE or atmodeller and `planet.fO2_source = "from_mantle_redox"`, as under `"user_constant"`, the oxygen budget `O_kg_total` is an output of each outgassing call, not an input. The outgassing holds the $f_{\rm O_2}$ at the surface $\Delta$IW above and derives `O_kg_total` from it. This has 2 results:
 
-- The Zalmoxis structure counts this oxygen as mantle mass. It is not one of the kept volatiles, the inventories that the structure takes off the planet mass before it applies the core fraction ([interior reference](../Reference/config/interior.md)).
+- With `zalmoxis.dry_mantle = true` (the default), the Zalmoxis structure target leaves out all of this oxygen, but the core fraction applies to the planet with it: the oxygen is not one of the kept volatiles, the inventories that the structure takes off the planet mass before it applies the core fraction ([interior reference](../Reference/config/interior.md)). With `dry_mantle = false` only the atmospheric part of the oxygen leaves the target.
 - Oxygen that a giant impact delivers goes into the accreted rock, because oxygen added to `O_kg_total` is replaced at the next call.
 
 The tracker does not take this oxygen from its iron reservoirs, and the iron of an impactor does not enter them (see "No atmospheric back-reaction" and "Giant impacts add no iron to the tracker" in [Assumptions and limitations](#assumptions-and-limitations)).
