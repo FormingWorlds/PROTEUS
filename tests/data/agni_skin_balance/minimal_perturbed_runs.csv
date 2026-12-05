@@ -1,7 +1,7 @@
-# 5 runs of input/minimal.toml at solution_rtol 3e-3 on one Mac Studio (Apple M1 Ultra), measured once, no test reads this file. Run k sets planet.elements.H_budget to 0.5 (1 + k 1e-10) Earth oceans. agni_solves: one per row; attempt2_solves: solves that needed a second attempt; t_phi005_yr: time at a melt fraction of 0.05 (linear between rows); wall_min depends on the machine load.
-k,H_budget_rel_change,status,rows,agni_solves,attempt2_solves,t_phi005_yr,wall_min
-1,1e-10,Completed (solidified),91,91,2,8.3183e+05,125.7
-2,2e-10,Completed (solidified),91,91,1,8.3181e+05,104.7
-3,3e-10,Completed (solidified),91,91,3,8.3182e+05,180.6
-4,4e-10,Completed (solidified),91,91,2,8.3179e+05,182.3
-5,5e-10,Completed (solidified),91,91,2,8.3178e+05,152.8
+# 5 runs of input/minimal.toml at solution_rtol 3e-3 (Honeyside spectral file, 48 bands) on the Habrok cluster, 1 core each on shared nodes, measured once, no test reads this file. Modules: PROTEUS 2608c734b0590f93a4a99b56c1eb916362857243, AGNI 1.15.2 (861d7a33) on Julia 1.12.5, SOCRATES c3296586, Aragog 26.11.24 (2c011f2b), Zalmoxis 26.11.22, CALLIOPE 26.11.8, ZEPHYRUS 26.11.14, MORS 26.10.6. Run k sets planet.elements.H_budget to 0.5 (1 + k 1e-10) Earth oceans. agni_solves: one per row; attempt2_solves: solves that needed a second attempt; closure_errors: CMB closure errors of Aragog; closure_misses: calls whose CMB closure ledger miss is above the solver bound and below 10 times it; max_miss_factor: the largest such miss over its bound; t_phi005_yr: time at a melt fraction of 0.05 (linear between rows); wall_min depends on the node load.
+k,H_budget_rel_change,status,rows,agni_solves,attempt2_solves,closure_errors,closure_misses,max_miss_factor,t_phi005_yr,wall_min
+1,1e-10,Completed (solidified),91,91,0,0,8,4.513,8.3181e+05,105.8
+2,2e-10,Completed (solidified),91,91,0,0,14,7.185,8.3182e+05,115.9
+3,3e-10,Completed (solidified),91,91,1,0,12,4.665,8.3183e+05,103.2
+4,4e-10,Completed (solidified),91,91,0,0,7,6.016,8.3177e+05,96.6
+5,5e-10,Completed (solidified),91,91,0,0,8,7.700,8.3186e+05,104.8
