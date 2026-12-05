@@ -3914,13 +3914,12 @@ def _configured_melting_curve(tmp_path, monkeypatch):
     liq.write_text('# liquidus\n')
     monkeypatch.setattr(data_mod, 'resolve_melting_curve_files', lambda name: (sol, liq))
     calls = []
-    monkeypatch.setattr(
-        wrapper_mod,
-        '_override_melting_curves_from_pt',
-        lambda eos_dir, sol_pt, liq_pt, label_prefix, name: (
-            calls.append((eos_dir, sol_pt, liq_pt)) or []
-        ),
-    )
+
+    def _override(eos_dir, sol_pt, liq_pt, label_prefix, name):
+        calls.append((eos_dir, sol_pt, liq_pt))
+        return [{'set': name, 'call': len(calls)}]
+
+    monkeypatch.setattr(wrapper_mod, '_override_melting_curves_from_pt', _override)
     return calls, str(sol), str(liq)
 
 
@@ -4022,8 +4021,9 @@ def test_provide_spider_eos_tables_reuses_already_populated_dir(tmp_path, monkey
     dirs = {'spider_eos_dir': str(eos_dir)}
     _provide_spider_eos_tables(config, str(tmp_path), dirs)
 
-    # The configured curves replace the P-S curves of the reused set.
+    # The configured curves replace the P-S curves of the reused set; their limits are kept.
     assert calls == [(str(eos_dir), sol_pt, liq_pt)]
+    assert dirs['melting_curve_limits'] == [{'set': 'Monteux-600', 'call': 1}]
 
     # The reuse path sets the two melting-curve paths.
     assert dirs['spider_solidus_ps'] == str(eos_dir / 'solidus_P-S.dat')
@@ -5709,8 +5709,29 @@ def test_provide_spider_eos_tables_spider_submodule_fallback(tmp_path, monkeypat
     # dirs updated with the new paths.
     assert dirs['spider_eos_dir'] == str(target)
     assert dirs['spider_solidus_ps'] == str(target / 'solidus_P-S.dat')
-    # The configured curves replace the copied bundle curves.
+    # The configured curves replace the copied bundle curves; their limits are kept.
     assert calls == [(str(target), sol_pt, liq_pt)]
+    assert dirs['melting_curve_limits'] == [{'set': 'Monteux-600', 'call': 1}]
+
+
+@pytest.mark.unit
+def test_provide_spider_eos_tables_keeps_the_limits_on_the_fwl_data_path(tmp_path, monkeypatch):
+    """The FWL_DATA branch stores the melting-curve limits of the derivation in dirs."""
+    from types import SimpleNamespace
+
+    from proteus.interior_energetics.wrapper import _provide_spider_eos_tables
+    from proteus.utils import data as data_mod
+
+    fwl = tmp_path / 'fwl_eos'
+    _write_complete_ps_eos_dir(str(fwl))
+    monkeypatch.setattr(data_mod, 'resolve_lookup_table_dir', lambda: fwl)
+    calls, sol_pt, liq_pt = _configured_melting_curve(tmp_path, monkeypatch)
+    config = SimpleNamespace(interior_struct=SimpleNamespace(melting_dir='Monteux-600'))
+    dirs = {}
+    _provide_spider_eos_tables(config, str(tmp_path), dirs)
+    target = tmp_path / 'data' / 'spider_eos'
+    assert calls == [(str(target), sol_pt, liq_pt)]
+    assert dirs['melting_curve_limits'] == [{'set': 'Monteux-600', 'call': 1}]
 
 
 @pytest.mark.unit
