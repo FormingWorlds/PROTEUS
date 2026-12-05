@@ -1315,13 +1315,18 @@ class Interior:
     """Thermal conductivity of solid silicate [W/m/K]. Matches SPIDER
     -solid_cond."""
 
-    # Eddy diffusivity scaling (dimensionless multiplier on MLT-derived kappa).
+    # Eddy diffusivities of the mixing-length model: a multiplier or a fixed value.
     eddy_diffusivity_thermal: float = field(default=1.0)
-    """Multiplier on the internally-computed thermal eddy diffusivity.
+    """Thermal eddy diffusivity. A positive value multiplies the mixing-length diffusivity,
+    a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0
+    sets it to 0. Aragog then raises it to kappah_floor where that floor acts, so 0 turns
+    the convective heat flux off only with kappah_floor = 0.
     SPIDER: -eddy_diffusivity_thermal (1.0 default)."""
 
     eddy_diffusivity_chemical: float = field(default=1.0)
-    """Multiplier on the internally-computed chemical eddy diffusivity.
+    """Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the
+    mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude
+    [m2 s-1] at every node, and 0 turns the mixing flux off.
     SPIDER: -eddy_diffusivity_chemical (1.0 default)."""
 
     # Constant-properties mode (SPIDER -use_const_properties parity).
