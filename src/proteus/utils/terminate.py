@@ -120,30 +120,29 @@ def stop_o_trace_spent(handler: Proteus, exc) -> None:
     """End the run with status 19 on an ``OxygenTraceSpent`` from the outgassing solve.
 
     The step that raised is dropped: ``hf_row`` returns to the last helpfile row, which
-    the end-of-run snapshots then carry. The interior snapshots the step wrote move to
-    ``.incomplete`` names, and ``o_trace_stop`` tells the end of the run not to write the
-    interior state, which is a step ahead of that row.
+    the end-of-run snapshots then carry. The interior snapshots and stellar spectra the
+    step wrote move to ``.incomplete`` names, and ``o_trace_stop`` tells the end of the
+    run not to write the interior state, which is a step ahead of that row.
     """
-    from proteus.utils.coupler import set_aside_interior_after
+    from proteus.utils.coupler import set_aside_after, set_aside_interior_after
 
     log.warning(
-        'The O budget the solve sees (the total less trapped and held condensate) is '
-        '%.3e kg, at or below %.1e kg, under planet.fO2_source = "from_O_budget"; the '
-        'run stops before the outgassing solve.',
+        'The O budget the solve sees (the total less trapped mass, and less held '
+        'condensate under outgas.prevent_desaturation) is %.3e kg, at or below %.1e kg, '
+        'under planet.fO2_source = "from_O_budget"; the run stops before the outgassing '
+        'solve.',
         exc.o_kg,
         exc.o_min,
     )
     handler.hf_row = handler.hf_all.iloc[-1].to_dict()
     handler.o_trace_stop = True
-    set_aside_interior_after(
-        handler.directories['output/data'],
-        handler.hf_row['Time'],
-        handler.config.interior_energetics.module,
-    )
     UpdateStatusfile(handler.directories, 19)
     _msg_termination('Volatile oxygen is spent')
     handler.finished_prev = True
     handler.finished_both = True
+    data, kept = handler.directories['output/data'], handler.hf_row['Time']
+    set_aside_interior_after(data, kept, handler.config.interior_energetics.module)
+    set_aside_after(data, kept, '.sflux')
 
 
 # Planet has disintegrated

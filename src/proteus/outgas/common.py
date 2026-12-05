@@ -53,7 +53,8 @@ class OxygenTraceSpent(Exception):
     """Raised by the atmodeller solve after the init stage, under
     :func:`o_is_trace_constraint`, when the O it sees is at or below its threshold.
 
-    The main loop ends the run with status 19 on the last solved row.
+    The main loop drops the step and ends the run with status 19 on the helpfile row
+    before it.
     """
 
     def __init__(self, o_kg: float, o_min: float):

@@ -7461,3 +7461,4 @@ def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
     (tmp_path / '5_int.nc').write_text('x')
     set_aside_interior_after(str(tmp_path), 1.0, 'dummy')
     assert os.listdir(tmp_path) == ['5_int.nc']
+    assert (tmp_path / '5_int.nc').read_text() == 'x'

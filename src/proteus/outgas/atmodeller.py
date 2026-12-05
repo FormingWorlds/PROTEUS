@@ -257,11 +257,10 @@ def calc_surface_pressures_atmodeller(
     Raises
     ------
     ValueError
-        If the kg total of a constrained element or a noble gas is not finite; under
-        ``planet.fO2_source = "from_O_budget"``, if the O budget is negative, or if in
-        the init stage it is at or below ``outgas.mass_thresh`` while another element
-        has a mass constraint (H, C, N or S above the threshold, or a noble gas total
-        above 0).
+        If the kg total of a constrained element or a noble gas is not finite, or if
+        under ``planet.fO2_source = "from_O_budget"`` in the init stage the O budget is
+        at or below ``outgas.mass_thresh`` while another element has a mass constraint
+        (H, C, N or S above the threshold, or a noble gas total above 0).
     OxygenTraceSpent
         Under ``planet.fO2_source = "from_O_budget"`` after the init stage, if the O the
         solve sees (the total less trapped and held condensate) is at or below
@@ -554,9 +553,7 @@ def calc_surface_pressures_atmodeller(
     if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
         o_min = element_mass_threshold(config, 'O', initial=initial)
         o_kg = float(hf_row.get('O_kg_total', 0.0))
-        if o_kg < 0.0:
-            raise ValueError(f'O_kg_total is negative ({o_kg:.3e} kg) at the atmodeller call')
-        if not initial:
+        if not initial:  # also an O the withheld masses take a round-off below 0
             raise OxygenTraceSpent(o_kg, o_min)
         if mass_constraints:
             raise ValueError(

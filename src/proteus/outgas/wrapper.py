@@ -522,6 +522,11 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             'planet.fO2_source = "from_O_budget" requires chemistry to '
             'invert against; outgas.module = "dummy" has none.'
         )
+    o_total = float(hf_row.get('O_kg_total', 0.0))
+    if fO2_source == 'from_O_budget' and o_total < 0.0:
+        raise ValueError(
+            f'O_kg_total is negative ({o_total:.3e} kg) before the outgassing solve'
+        )
 
     diw_before = float(hf_row.get('fO2_shift_IW_derived', np.nan))
     # Pre-seed the derived offset with the constraint (from_O_budget backends replace

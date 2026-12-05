@@ -2552,11 +2552,14 @@ def _unreadable_orphans(
     return orphans
 
 
-def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: str) -> None:
-    """Move the interior snapshots recorded after the kept helpfile row to ``.incomplete``.
+def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=()) -> None:
+    """Move the files ``<time><suffix>`` recorded after the kept helpfile row aside.
 
-    A run that ends on an earlier row than its last interior step (status 19) keeps no
-    snapshot that no row backs. The kept row's own names stay (`_interior_snapshot_names`).
+    A run that ends on an earlier row than its last step (status 19) keeps no such file
+    that no row backs. Each moves to the first free ``.incomplete`` name; a name in
+    ``kept_names``, a name without a finite time and a move that fails (logged) stay.
+    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) of a step less than a year
+    after the kept row is the kept row's own name, so that step's file stays under it.
 
     Parameters
     ----------
@@ -2564,23 +2567,36 @@ def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: s
         Run ``data/`` directory.
     kept_time : float
         Simulation time of the kept helpfile row [yr].
-    interior_module : str
-        Active ``interior_energetics.module``; selects the interior snapshot suffix.
+    suffix : str
+        File suffix, such as ``'_int.nc'`` or ``'.sflux'``.
+    kept_names : iterable of str, optional
+        Names of the kept row, which stay whatever time they parse to.
     """
-    suffix = _interior_snapshot_suffix(interior_module)
-    if suffix is None:
-        return
-    kept = set(_interior_snapshot_names(kept_time, interior_module))
+    kept_names = set(kept_names)
     for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
         name = os.path.basename(path)
         try:
             time = parse_subyear_time(name[: -len(suffix)])
         except ValueError:
             continue
-        if time > kept_time and name not in kept:
-            target = _incomplete_name(path)
+        if not (np.isfinite(time) and time > kept_time) or name in kept_names:
+            continue
+        target = _incomplete_name(path)
+        try:
             os.rename(path, target)
-            log.info('Interior snapshot %s is after the last row; moved to %s', name, target)
+        except OSError as exc:
+            log.warning('Could not move %s, after the last row, aside: %s', name, exc)
+            continue
+        log.info('%s is after the last row; moved to %s', name, target)
+
+
+def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: str) -> None:
+    """Move the interior snapshots recorded after the kept helpfile row aside
+    (`set_aside_after`); the kept row's own names (`_interior_snapshot_names`) stay."""
+    suffix = _interior_snapshot_suffix(interior_module)
+    if suffix is not None:
+        names = _interior_snapshot_names(kept_time, interior_module)
+        set_aside_after(data_dir, kept_time, suffix, names)
 
 
 def _incomplete_name(path: str) -> str:
