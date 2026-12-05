@@ -243,9 +243,11 @@ def exit_with_julia_atexit_hooks_only() -> bool:
 
     Notes
     -----
-    Remove this function when the lowest juliacall that ``pyproject.toml`` allows contains
-    PythonCall PR 763 (https://github.com/JuliaPy/PythonCall.jl/pull/763), which makes the
-    same change.
+    When the lowest juliacall that ``pyproject.toml`` allows contains PythonCall PR 763
+    (https://github.com/JuliaPy/PythonCall.jl/pull/763), which ends Julia with
+    ``Base._atexit`` in juliacall itself, remove the replacement of juliacall's exit
+    function. The ``_exit`` after the Python shutdown on Linux and the native flush handlers
+    stay, since PR 763 does not change the C library exit.
     """
     global JULIA_EXIT_NOTE
     juliacall = sys.modules.get('juliacall')
