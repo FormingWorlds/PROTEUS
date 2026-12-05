@@ -678,8 +678,8 @@ def _libc(monkeypatch, platform, on_exit=0):
     libc = MagicMock(spec=['_exit'] + ([] if on_exit is None else ['on_exit']))
     if on_exit is not None:
         libc.on_exit.return_value = on_exit
-    cdll = MagicMock(side_effect=on_exit) if isinstance(on_exit, Exception) else None
-    cdll = cdll or MagicMock(return_value=libc)
+    fail = on_exit if isinstance(on_exit, Exception) else None
+    cdll = MagicMock(side_effect=fail, return_value=libc)
     monkeypatch.setattr(je.sys, 'platform', platform)
     monkeypatch.setattr(je.ctypes, 'CDLL', cdll)
     monkeypatch.setattr(je.ctypes, 'cast', lambda f, t: ('cast', f, t))
