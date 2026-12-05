@@ -1047,28 +1047,66 @@ def test_a_split_that_loses_mass_stops_the_impact_before_anything_moves(
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_a_merged_mass_short_of_the_sum_within_tolerance_adds_no_rock(monkeypatch):
-    """A 1e18 kg impactor whose merged mass falls 1e18 kg short of target plus impactor,
-    inside the 1e-6 closure of the event record, adds no rock: the negative rock is clamped
-    to 0 and the split check accepts it, as for an impact mass of 0."""
+@pytest.mark.parametrize(
+    'M_merged_after, ppmw',
+    [
+        (6.0e24 - 1.0e18, dict(H=100.0)),
+        (6.0e24 + 1.0e18, dict(H=100.0)),
+        (6.0e24, dict(H=855.8167172355833, C=2627.7731899316345, O=53057.50731373655)),
+    ],
+)
+def test_an_impact_mass_at_or_below_zero_within_the_record_closure_adds_no_rock(
+    monkeypatch, M_merged_after, ppmw
+):
+    """A 1e18 kg impactor on a 6e24 kg target whose merged mass is 1e18 kg below the target,
+    equal to it, or the full sum passes the 1e-6 closure of the event record. Under
+    from_mantle_redox the impact is applied: the rock is the impact mass less the content,
+    clamped to 0, and the delivered volatiles are booked as for any impact."""
     from proteus.accretion import wrapper as aw
     from proteus.accretion.common import _check_event_physics
+    from proteus.utils.constants import M_earth
 
     monkeypatch.setattr(
         'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
     )
-    for short in (1.0e18, 0.0):
-        event = _impact_event(M_impactor=1.0e18, M_merged_after=6.0e24 + 1.0e18 - 2 * short)
-        _check_event_physics(event, 0)
-        handler = _impact_handler(accretion=_impact_accretion(H=100.0))
-        mass_tot = handler.config.planet.mass_tot
+    event = _impact_event(M_impactor=1.0e18, M_merged_after=M_merged_after)
+    _check_event_physics(event, 0)
+    handler = _impact_handler(accretion=_impact_accretion(**ppmw))
+    handler.config.planet.fO2_source = 'from_mantle_redox'
+    handler.config.outgas.module = 'calliope'
+    mass_tot = handler.config.planet.mass_tot
+    aw.apply_impact(handler, event)
+    rock = max(event.mass_delta - 1.0e12 * ppmw['H'] - 1.0e12 * ppmw.get('C', 0.0), 0.0)
+    assert handler.hf_row['M_accreted_rock'] == pytest.approx(rock, rel=1e-12, abs=1.0)
+    assert handler.config.planet.mass_tot == pytest.approx(mass_tot + rock / M_earth, rel=1e-15)
+    assert int(handler.hf_row['n_impacts_applied']) == 1
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_split_that_loses_mass_stops_an_impact_whose_rock_is_clamped(monkeypatch):
+    """With the merged mass 1e18 kg below the target the rock clamps to 0; a partition that
+    loses 1e-9 of the impact mass of delivered hydrogen still stops the impact."""
+    from proteus.accretion import wrapper as aw
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    event = _impact_event(M_impactor=1.0e18, M_merged_after=6.0e24 - 1.0e18)
+    partition = aw._partition_impactor_content
+
+    def leaky(*args, **kwargs):
+        delivered, lost = partition(*args, **kwargs)
+        delivered['H'] -= 1.0e-9 * abs(event.mass_delta)
+        return delivered, lost
+
+    monkeypatch.setattr(aw, '_partition_impactor_content', leaky)
+    handler = _impact_handler(accretion=_impact_accretion(H=1000.0))
+    mass_tot = handler.config.planet.mass_tot
+    with pytest.raises(RuntimeError, match='does not close'):
         aw.apply_impact(handler, event)
-        assert handler.hf_row['M_accreted_rock'] == pytest.approx(
-            max(event.mass_delta - 1.0e14, 0.0), rel=1e-12, abs=1.0
-        )
-        assert handler.config.planet.mass_tot == pytest.approx(
-            mass_tot + handler.hf_row['M_accreted_rock'] / 5.972e24, rel=1e-15
-        )
+    assert handler.config.planet.mass_tot == mass_tot
+    assert float(handler.hf_row.get('n_impacts_applied') or 0.0) == pytest.approx(0.0, abs=0.0)
 
 
 @pytest.mark.unit
