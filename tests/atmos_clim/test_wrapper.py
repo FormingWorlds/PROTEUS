@@ -699,8 +699,8 @@ class _StopAfterInit(Exception):
     ids=[
         'first-build-uses-cache',
         'spectrum-update-bypasses-it',
-        'resumed-first-build-takes-the-restored-spectrum',
-        'spectrum-update-after-a-resume-takes-its-own-spectrum',
+        'resumed-first-build-keeps-the-restored-surface-temperature',
+        'spectrum-update-after-a-resume-keeps-the-surface-temperature',
     ],
 )
 def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
@@ -714,6 +714,8 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
     Every build takes the spectrum of the last update in its row (t = 1200.7 yr,
     file 1200.sflux), not the newest file, which a row that a resume dropped may
     have written. Each build gets the times of the helpfile rows, to find its seed profile.
+    Only the first build of a run that does not resume sets T_surf to T_magma; a resumed
+    run keeps the T_surf of its restored row.
     """
     atmos_o = Atmos_t()
     previous = None if first_build else object()
@@ -724,7 +726,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
             albedo_pl=0.0,
             rayleigh=False,
             cloud_enabled=False,
-            surf_state='fixed',
+            surf_state='skin',  # T_surf is then set only by the first-build rule
             surface_d=0.01,  # m
             surface_k=2.0,  # W m-1 K-1
             agni=SimpleNamespace(verbosity=0),
@@ -736,12 +738,16 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
 
     seen = {}
     dirs = {'output': str(tmp_path), 'fwl': str(tmp_path)}
+    (tmp_path / 'data').mkdir()
+    for name in ('1200.sflux', '1500.sflux'):
+        (tmp_path / 'data' / name).write_text('sflux', encoding='utf-8')
 
     hf_all = pd.DataFrame({'Time': [1000.0, 1200.7]})
 
     def _init(_dirs, _config, _hf_row, star_file, use_cache=True, row_times=None):
         seen['run'] = (_dirs, _config, _hf_row) == (dirs, config, hf_row)
         seen['row_times'] = list(row_times)
+        seen['T_surf'] = _hf_row['T_surf']
         seen['use_cache'] = use_cache
         seen['star_file'] = star_file and os.path.relpath(star_file, tmp_path / 'data')
         raise _StopAfterInit
@@ -767,6 +773,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
     assert seen == {
         'run': True,
         'row_times': [1000.0, 1200.7],
+        'T_surf': 1800.0 if first_build and not resume else 0.0,
         'use_cache': use_cache,
         'star_file': '1200.sflux',
     }
