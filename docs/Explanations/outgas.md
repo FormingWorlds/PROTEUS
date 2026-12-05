@@ -87,6 +87,34 @@ You can also set an O budget, with `planet.elements.O_mode` set to `"kg"`, `"ppm
 
 **Where this is checked.** No Validation case covers the order of the steps. After each outgassing step, a runtime check tests the mass budget; see [Mass conservation](coupling_loop.md#mass-conservation).
 
+## When escape drains the oxygen budget
+
+**Question.** With `planet.fO2_source = "from_O_budget"`, the volatile oxygen sets the oxygen fugacity (fO$_2$). What happens when escape takes that oxygen below `outgas.mass_thresh`?
+
+**Short answer.** With atmodeller, the run goes on, and oxygen stays in the solve as a trace mass. The fO$_2$ then follows the small volatile oxygen budget alone and falls fast. The run stops with status 19 when escape takes the oxygen to `O_TRACE_MIN_KG` (10$^6$ kg) or below.
+
+**Why oxygen is treated apart.** For H, C, N and S, a mass below `outgas.mass_thresh` counts as gone: the escape step sets the element to its unreachable mass (the mass trapped in the solid or held as condensate), and the solve leaves it out. Under `"from_O_budget"` the solve needs the oxygen budget to find the fO$_2$, so without it the solve cannot run. For atmodeller, the escape step therefore leaves oxygen at the mass that escape left, and after the initialisation stage atmodeller keeps oxygen as a mass constraint down to `O_TRACE_MIN_KG`. In the initialisation stage the threshold for oxygen stays `outgas.mass_thresh`, so a start with too little oxygen still stops with an error.
+
+**How fast fO$_2$ falls.** In an Earth-mass case at 3700 K with an H$_2$-dominated atmosphere, the derived offset from the iron-wüstite (IW) buffer falls by 3.4 to 3.7 IW units per factor of 10 in oxygen mass near 10$^{16}$ kg, and by about 4 units per factor of 10 below 10$^{12}$ kg. At 10$^6$ kg of oxygen the offset is near IW$-$60. The surface pressure stays set by H$_2$: from 10$^{16}$ to 10$^6$ kg of oxygen it changes by less than 0.1 %.
+
+**Where this is checked.** The unit tests in `tests/escape/test_o_trace_constraint.py`, and the solves in `tests/integration/test_integration_o_trace_atmodeller.py`.
+
+### Limits of the trace-oxygen model
+
+These values are a result of the `"from_O_budget"` assumption: oxygen does not move between the volatiles and the FeO of the melt. In a magma ocean the redox state is set by the reaction FeO(melt) + ¼ O$_2$ = FeO$_{1.5}$(melt) away from the base of the ocean[^cite-deng2020]. A melt with several weight percent FeO holds far more oxygen than 10$^{16}$ kg. So a real melt would buffer the fO$_2$ long before IW$-$20. To couple the fO$_2$ to the melt, use `planet.fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
+
+- CALLIOPE keeps the floor for oxygen under `"from_O_budget"`: escape below the threshold empties the oxygen, and the next CALLIOPE solve stops the run with an error.
+- Below `O_TRACE_MIN_KG`, atmodeller 1.0.2 can fail to solve (it fails at 10$^3$ kg in a 10 Earth-mass case), so the run stops before that solve. Status 19 reads "Completed (volatile O escaped)".
+- The log gives one line per step with the derived offset and its change, a warning at the step that crosses `outgas.mass_thresh`, and a warning at the end of the run with the number of trace-oxygen rows and the lowest offset.
+
+## Mass that the escape floor removes
+
+**Question.** How much mass does the escape floor remove beyond what escape takes?
+
+**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. The escape step keeps this extra mass in the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run). So the drop of each element total is its escape share plus its floor-deleted mass, and the code checks this on every step to within 10$^{-12}$ of the element total (at least 1 kg). `O_kg_floor_deleted` stays 0 where the solve derives the oxygen total (`"user_constant"`, `"from_mantle_redox"`, and the dummy module), because the next solve writes that total again ([output reference](../Reference/output.md)).
+
+**Where this is checked.** The unit tests in `tests/escape/test_o_trace_constraint.py`.
+
 ## From species to elements
 
 **Question.** The chemistry solver returns masses of molecules. How does the code turn them into the element masses that escape and the budget use?
@@ -370,3 +398,4 @@ During a run, an $F_\mathrm{tl}$ outside 0 to 1 stops the run with an error. A f
 [^cite-sim2024]: Sim, S.J., Hirschmann, M.M. and Hier-Majumder, S., *[Volatile and trace element storage in a crystallizing martian magma ocean](https://doi.org/10.1029/2024JE008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. Eq. 6.
 [^cite-bower2018]: Bower, D.J., Sanan, P. and Wolf, A.S., *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49, 2018.
 [^cite-vanbuchem2023]: van Buchem, C.P.A., Miguel, Y., Zilinskas, M. and van Westrenen, W., *[LavAtmos: An open-source chemical equilibrium vaporization code for lava worlds](https://doi.org/10.1111/maps.13994)*, Meteoritics & Planetary Science, 58, 1149-1161, 2023.
+[^cite-deng2020]: Deng, J., Du, Z., Karki, B.B., Ghosh, D.B. and Lee, K.K.M., *[A magma ocean origin to divergent redox evolutions of rocky planetary bodies and early atmospheres](https://doi.org/10.1038/s41467-020-15757-0)*, Nature Communications, 11, 2007, 2020. Eq. 1, p. 2.
