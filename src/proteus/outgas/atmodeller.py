@@ -481,14 +481,9 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         pressure=np.nan,  # Thin-atmosphere approximation
     )
 
-    # Fugacity and mass constraints. The two paths split here:
-    #
-    # - user_constant: fO2 is buffered to the configured IW
-    #   offset and atmodeller derives the resulting O distribution.
-    #   Mass constraints cover H/C/N/S only.
-    # - from_O_budget: the user O budget is authoritative and
-    #   atmodeller back-solves for the IW offset. Mass constraints cover
-    #   all five elements; no fugacity constraint on O2_g.
+    # Fugacity and mass constraints: user_constant and from_mantle_redox buffer O2_g at an IW
+    # offset and derive the O distribution (mass constraints H/C/N/S); from_O_budget constrains
+    # all five element masses and back-solves the IW offset.
     fugacity_constraints: dict = {}
     mass_constraints: dict = {}
     for element in constrained_elements:

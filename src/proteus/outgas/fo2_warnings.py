@@ -1,18 +1,18 @@
-"""Warnings for a fixed fO2 that leaves its range of validity.
+"""Warnings for a held fO2 that leaves its range of validity.
 
 Both checks read the helpfile after a row is appended and change nothing.
 
-- With ``planet.fO2_source = 'user_constant'``, CALLIOPE and atmodeller derive the oxygen
-  inventory from the fO2, and the Zalmoxis structure target does not keep it
-  (``_structure_target_masses``): oxygen outside the structure leaves the mantle mass of the
-  next structure solve. A rise of ``O_kg_total`` since the first finite row above
+- With ``planet.fO2_source = 'user_constant'`` or ``'from_mantle_redox'``, CALLIOPE and
+  atmodeller derive the oxygen inventory from the fO2, and the Zalmoxis structure target
+  does not keep it (``_structure_target_masses``): oxygen outside the structure leaves the
+  mantle mass of the next structure solve. A rise of ``O_kg_total`` since the first finite row above
   ``O_RISE_WARN_FRAC`` of the mantle mass of that row warns once per crossing, when the
   structure is solved again during the run (``zalmoxis.update_interval > 0``, or an impact),
   with ``zalmoxis.dry_mantle = true`` only. The baseline structure solve of a start other than
   ``liquidus_super`` runs at the first evolution step and takes the rise since the first row
   (1.2e-6 of the mantle mass in a 1 M_E adiabatic start). Outside the guard: a wet mantle,
   oxygen derived before the first row and absent from its structure
-  (``zalmoxis.equilibrate_init = false``), and oxygen that escape removes and the fixed fO2
+  (``zalmoxis.equilibrate_init = false``), and oxygen that escape removes and the held fO2
   derives again, which leaves ``O_kg_total`` unchanged while ``M_volatile_change`` takes it
   from the structure.
 - The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
@@ -79,12 +79,19 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
     before = rise[:-1][np.isfinite(rise[:-1])]
     if not rise[-1] > O_RISE_WARN_FRAC or (before.size and before[-1] > O_RISE_WARN_FRAC):
         return
+    if config.planet.fO2_source == 'from_mantle_redox':
+        shift = _column(hf_all.get('fO2_shift_IW_mantle'), len(hf_all))
+        shift = shift[np.isfinite(shift)]
+        shown = '%+.2f' % shift[-1] if shift.size else 'unknown'
+        source = 'last finite fO2_shift_IW_mantle = %s of the melt redox state' % shown
+    else:
+        source = 'outgas.fO2_shift_IW = %+.2f' % config.outgas.fO2_shift_IW
     log.warning(
-        'Oxygen derived by the fixed fO2 (outgas.fO2_shift_IW = %+.2f) rose by %.3e kg since '
+        'Oxygen derived from the held fO2 (%s) rose by %.3e kg since '
         'the first finite row, %.2f %% of the mantle mass of that row (%.3e kg); with '
         'interior_struct.zalmoxis.dry_mantle = true all of it is outside the structure mass, '
         'and the mantle loses that mass at the next structure solve.',
-        config.outgas.fO2_shift_IW,
+        source,
         moved,
         100.0 * rise[-1],
         mantle[base],

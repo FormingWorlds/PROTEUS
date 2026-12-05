@@ -716,9 +716,10 @@ def assert_mass_conservation(
         guards; without trapping, desiccation empties the reservoirs and keeps
         the totals, so the closure does not hold and is not asked for.
     derived_elements : tuple of str
-        Elements whose whole-planet total the chemistry recomputes rather than
-        conserving, so the per-element reservoir closure does not apply to
-        them. Supplied by ``outgas.trapping.derived_total_elements``.
+        Elements whose total is not the sum of their reservoirs (a total the
+        chemistry derives, or the dummy oxygen), so the per-element reservoir
+        closure does not apply to them. Supplied by
+        ``outgas.trapping.derived_total_elements``.
     closure_rtol : float or None
         Relative tolerance for the per-element reservoir closure and the
         condensed-mass bound only. The
