@@ -389,8 +389,6 @@ This value is written as `fO2_shift_IW_mantle`.
 
 CALLIOPE or atmodeller uses this value instead of `outgas.fO2_shift_IW` for that coupling step. Because the interior calculation runs before outgassing, the outgassing offset always reflects the current mantle redox state.
 
-As under `user_constant`, the outgassing then derives the oxygen budget `O_kg_total` from the fixed $f_{\rm O_2}$ at every step, so that budget is an output, not an input. The Zalmoxis structure therefore counts this oxygen as mantle mass and not as a kept volatile, and oxygen delivered by a giant impact goes into the accreted rock.
-
 CALLIOPE and atmodeller themselves raise $T_{\rm magma}$ to `outgas.T_floor` before solving. Evaluating both the melt $f_{\rm O_2}$ and the buffer at $T_{\rm out}$ therefore keeps $\Delta$IW consistent with the temperature actually used downstream. When $T_{\rm out}>T_{\rm magma}$, a warning is logged.
 
 At fixed $f$, $\Delta$IW decreases with temperature, because the IW buffer rises with $T$ faster than the melt $f_{\rm O_2}$ does. The same melt can therefore lie above IW in a cool magma ocean and below it in a hot one.
@@ -398,6 +396,17 @@ At fixed $f$, $\Delta$IW decreases with temperature, because the IW buffer rises
 !!! warning "Temperature range of the IW buffer"
 
     The Hirschmann (2021) IW buffer is calibrated from 1000 to 3000 K and up to 100 GPa.
+
+### Where the oxygen budget comes from
+
+Under `planet.fO2_source = "from_mantle_redox"`, as under `"user_constant"`, the oxygen budget `O_kg_total` is an output of each outgassing call, not an input. CALLIOPE or atmodeller holds the $f_{\rm O_2}$ at the surface $\Delta$IW above and derives `O_kg_total` from it. This has 2 results:
+
+- The Zalmoxis structure counts this oxygen as mantle mass. It is not one of the kept volatiles, the inventories that the structure takes off the planet mass before it applies the core fraction ([interior reference](../Reference/config/interior.md)).
+- Oxygen that a giant impact delivers goes into the accreted rock, because oxygen added to `O_kg_total` is replaced at the next call.
+
+The tracker does not take this oxygen from its iron reservoirs, and impactor oxygen does not add to them (see "No atmospheric back-reaction" in [Assumptions and limitations](#assumptions-and-limitations)).
+
+**Where this is checked.** [Impactor oxygen goes into the accreted rock](../Validation/accretion/wrapper.md#impactor-oxygen-goes-into-the-accreted-rock).
 
 ### Radial $f_{\rm O_2}$ profile
 
@@ -418,7 +427,7 @@ $$
 
 with $P_i$ replaced by 1 bar when both options are `false`. This is the convention Schaefer et al. (2024) use for $\Delta$IW at depth. The surface $\Delta$IW passed to the outgassing always uses 1 bar.
 
-Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('hirschmann')` at 1 bar for the surface and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit. atmodeller applies its own IW buffer to the surface offset. At 1 bar that buffer equals the CALLIOPE one from 1000 to 8148 K. Below 1000 K atmodeller switches to a lower-temperature fit, which lies 0.18 log units lower at 700 K; above 8148 K it does not hold the fcc-hcp boundary and lies about 42 log units lower. With atmodeller, the outgassing therefore receives the tracker's $f_{\rm O_2}$ only from 1000 to 8148 K.
+Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('hirschmann')` at 1 bar for the surface and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit. atmodeller applies its own IW buffer to the surface offset. At 1 bar that buffer equals the CALLIOPE one from 1000 to 8148 K. Below 1000 K atmodeller switches to a lower-temperature fit, which lies 0.18 log units lower at 700 K; above 8148 K it does not hold the fcc-hcp boundary and lies 42 log units lower at 8149 K, and 54 log units lower at 10000 K. With atmodeller, the outgassing therefore receives the tracker's $f_{\rm O_2}$ only from 1000 to 8148 K.
 
 The buffer is the empirical fit of Hirschmann (2021) Table 1, the same fit as Schaefer et al.'s `IW_H21.m`:
 
@@ -549,6 +558,6 @@ This is a check of the crystallization step on their sequence, not a coupled run
 
 [^cite-dragulet2026]: Dragulet, F. & Stixrude, L., *Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths*, arXiv:2609.13527 (preprint), 2026.
 
-[^cite-deng2023]: Deng, J., Niu, H., Hu, J., Chen, M. & Stixrude, L., *Melting of MgSiO3 determined by machine learning potentials*, Physical Review B, 107, 064103, 2023.
+[^cite-deng2023]: J. Deng, H. Niu, J. Hu, M. Chen, L. Stixrude, *[Melting of MgSiO$_3$ determined by machine learning potentials](https://doi.org/10.1103/PhysRevB.107.064103)*, Physical Review B, 107, 064103, 2023. [SciX](https://scixplorer.org/abs/2023PhRvB.107f4103D/abstract).
 
 [^cite-mallmann2009]: Mallmann, G. & O'Neill, H.St.C., *The crystal/melt partitioning of V during mantle melting as a function of oxygen fugacity compared with some other elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)*, Journal of Petrology, 50, 1765-1794, 2009.
