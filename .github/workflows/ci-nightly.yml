@@ -304,10 +304,9 @@ jobs:
               tests/interior_struct/test_slow_structure_core_table.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
-          # ---- shard: agni (real AGNI grey-gas + real Aragog, the Honeyside
-          # 48 skin balance of one AGNI column, and real AGNI with Proudspire
-          # 64, one column and a coupled run; Linux-only because the macOS
-          # arm64 path is not yet validated) ----
+          # ---- shard: agni (real AGNI grey-gas + real Aragog, the Honeyside 48 skin
+          # balance of one column, Proudspire 64 one column and a coupled run;
+          # Linux-only: the macOS arm64 path is not yet validated) ----
           - shard: agni
             tier: extended
             os: ubuntu-latest
