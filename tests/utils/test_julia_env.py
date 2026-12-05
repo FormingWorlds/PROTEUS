@@ -915,7 +915,7 @@ def test_a_reload_keeps_the_set_of_registered_native_flush_handlers(monkeypatch,
     assert handlers == [(libs[None].fcloseall, None, None)]
 
 
-def test_the_pipeline_module_imports_juliacall_at_module_level():
+def test_the_package_loads_juliacall_through_the_pipeline_module_before_the_exit_swap():
     """The exit swap of the package finds juliacall's exit function only once juliacall is
     loaded, which the module-level import of proteus.proteus does before the swap."""
     import ast
@@ -924,3 +924,15 @@ def test_the_pipeline_module_imports_juliacall_at_module_level():
 
     tree = ast.parse(Path(proteus.__file__).with_name('proteus.py').read_text())
     assert any(isinstance(n, ast.ImportFrom) and n.module == 'juliacall' for n in tree.body)
+    body = ast.parse(Path(proteus.__file__).read_text()).body
+    pipeline = [
+        n.lineno for n in body if isinstance(n, ast.ImportFrom) and n.module == 'proteus'
+    ]
+    swap = [
+        n.lineno
+        for n in body
+        if isinstance(n, ast.Expr)
+        and isinstance(n.value, ast.Call)
+        and getattr(n.value.func, 'id', None) == 'exit_with_julia_atexit_hooks_only'
+    ]
+    assert len(swap) == 1 and pipeline and min(pipeline) < swap[0]
