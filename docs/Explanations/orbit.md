@@ -501,17 +501,10 @@ Orbital and rotational state feed three physical stopping conditions
 ---
 
 **See also:** [Model description](model.md) | [Star and orbit configuration](../Reference/config/star_orbit.md) | [Execution and output configuration](../Reference/config/params.md) | [Validation: orbit](../Validation/orbit/orbit.md)
-
- [^cite-vandijk2026]: van Dijk, M.R., Nicholls, H. & Lichtenberg, T., *[Onset of Habitable Conditions on the Hadean Earth Set by Feedback between Tides and Greenhouse Forcing](https://doi.org/10.3847/PSJ/ae5928)*, The Planetary Science Journal, 7, 94, 2026.
-
- [^cite-nicholls2025lovepy]: Nicholls, H., Guimond, C.M., Hay, H.C.F.C., Chatterjee, R.D., Lichtenberg, T. & Pierrehumbert, R.T., *[Self-limited tidal heating and prolonged magma oceans in the L 98-59 system](https://doi.org/10.1093/mnras/staf1167)*, Monthly Notices of the Royal Astronomical Society, 541, 2566-2584, 2025.
-
- [^cite-driscoll2015]: Driscoll, P. & Barnes, R., *[Tidal Heating of Earth-like Exoplanets around M Stars: Thermal, Magnetic, and Orbital Evolutions](https://doi.org/10.1089/ast.2015.1325)*, Astrobiology, 15, 739, 2015.
-
- [^cite-correia2022]: Correia, A.C.M. & Valente, E.F.S., *[A simple model to study tides in moons](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 27, 2022.
-
- [^cite-korenaga2023]: Korenaga, J., *[Rapid tidal dissipation explains the extended lunar magma ocean](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023.
-
- [^cite-rufu2020]: Rufu, R. & Canup, R.M., *[Evection resonance as a possible cause for lunar inclination](https://doi.org/10.1029/2019JE006312)*, Journal of Geophysical Research: Planets, 125, e2019JE006312, 2020.
-
-[^cite-postolec2026]: Postolec, E., Lichtenberg, T., Teske, J.K., Nicholls, H., Attia, M., Piette, A., Dang, L., Wallack, N.L., Plotnykov, M., McGinty, A., Boucher, S., Peng, B. & Valencia, D., *[Evolutionary pathways toward survival of a thick CO2- or SO2-rich atmosphere on the lava world TOI-561 b](https://doi.org/10.48550/arXiv.2609.03144)*, submitted to The Astrophysical Journal, arXiv:2609.03144, 2026.
+[^cite-vandijk2026]: M. R. van Dijk, H. Nicholls, T. Lichtenberg, *[Onset of Habitable Conditions on the Hadean Earth Set by Feedback between Tides and Greenhouse Forcing](https://doi.org/10.3847/PSJ/ae5928)*, The Planetary Science Journal, 7, 94, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7...94V/abstract).
+[^cite-nicholls2025lovepy]: H. Nicholls, C. M. Guimond, H. C. F. C. Hay, R. D. Chatterjee, T. Lichtenberg, R. T. Pierrehumbert, *[Self-limited tidal heating and prolonged magma oceans in the L 98-59 system](https://doi.org/10.1093/mnras/staf1167)*, Monthly Notices of the Royal Astronomical Society, 541, 2566-2584, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.541.2566N/abstract).
+[^cite-driscoll2015]: P. E. Driscoll, R. Barnes, *[Tidal Heating of Earth-like Exoplanets around M Stars: Thermal, Magnetic, and Orbital Evolutions](https://doi.org/10.1089/ast.2015.1325)*, Astrobiology, 15, 739-760, 2015. [SciX](https://scixplorer.org/abs/2015AsBio..15..739D/abstract).
+[^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).
+[^cite-postolec2026]: E. Postolec, T. Lichtenberg, J. K. Teske, H. Nicholls, M. Attia, A. Piette, L. Dang, N. L. Wallack, M. Plotnykov, A. McGinty, S. Boucher, B. Peng, D. Valencia, *[Evolutionary pathways toward survival of a thick CO$_2$- or SO$_2$-rich atmosphere on the lava world TOI-561 b](https://doi.org/10.48550/arXiv.2609.03144)*, arXiv:2609.03144, submitted to The Astrophysical Journal, 2026. [SciX](https://scixplorer.org/abs/2026arXiv260903144P/abstract).
+[^cite-korenaga2023]: J. Korenaga, *[Rapid solidification of Earth's magma ocean limits early lunar recession](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023. [SciX](https://scixplorer.org/abs/2023Icar..40015564K/abstract).
+[^cite-rufu2020]: R. Rufu, R. M. Canup, *[Tidal Evolution of the Evection Resonance/Quasi-Resonance and the Angular Momentum of the Earth-Moon System](https://doi.org/10.1029/2019JE006312)*, Journal of Geophysical Research: Planets, 125, e2019JE006312, 2020. [SciX](https://scixplorer.org/abs/2020JGRE..12506312R/abstract).

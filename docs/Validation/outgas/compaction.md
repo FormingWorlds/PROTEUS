@@ -113,7 +113,5 @@ A front is entered at a porosity near `interior_energetics.rfront_loc`. Up to a 
 `test_drainage_is_limited_by_the_slower_of_the_two_processes` pins the
 matrix-limited case to its closed form `phi_c exp(-t_res / tau_s)` at
 `rel=1e-6`.
-
-[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018.
-
-[^cite-mckenzie1984]: D. McKenzie, *[The generation and compaction of partially molten rock](https://doi.org/10.1093/petrology/25.3.713)*, Journal of Petrology, 25, 713-765, 1984.
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
+[^cite-mckenzie1984]: D. McKenzie, *[The Generation and Compaction of Partially Molten Rock](https://doi.org/10.1093/petrology/25.3.713)*, Journal of Petrology, 25, 713-765, 1984. [SciX](https://scixplorer.org/abs/1984JPet...25..713M/abstract).

@@ -86,7 +86,5 @@ shell's adiabatic increment on every re-solve.
 steps without net cooling, each followed by the real re-solve with a stand-in
 Zalmoxis solve on a temperature-scaled adiabat, and requires `T_magma` to stay
 at its starting value; without the change it rises by 300 K.
-
-[^cite-kervazo2021]: Kervazo, M., Tobie, G., Choblet, G., Dumoulin, C. & Běhounková, M., *[Solid tides in Io's partially molten interior: Contribution of bulk dissipation](https://doi.org/10.1051/0004-6361/202039433)*, Astronomy & Astrophysics, 650, A72, 2021.
-
-[^cite-schaefer2016]: Schaefer, L., Wordsworth, R.D., Berta-Thompson, Z. & Sasselov, D., *[Predictions of the atmospheric composition of GJ 1132b](https://doi.org/10.3847/0004-637X/829/2/63)*, The Astrophysical Journal, 829, 63, 2016.
+[^cite-schaefer2016]: L. Schaefer, R. D. Wordsworth, Z. Berta-Thompson, D. Sasselov, *[Predictions of the Atmospheric Composition of GJ 1132b](https://doi.org/10.3847/0004-637X/829/2/63)*, The Astrophysical Journal, 829, 63, 2016. [SciX](https://scixplorer.org/abs/2016ApJ...829...63S/abstract).
+[^cite-kervazo2021]: M. Kervazo, G. Tobie, G. Choblet, C. Dumoulin, M. Běhounková, *[Solid tides in Io's partially molten interior. Contribution of bulk dissipation](https://doi.org/10.1051/0004-6361/202039433)*, Astronomy & Astrophysics, 650, A72, 2021. [SciX](https://scixplorer.org/abs/2021A%26A...650A..72K/abstract).
