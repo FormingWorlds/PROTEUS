@@ -1120,7 +1120,7 @@ def test_a_split_that_loses_mass_stops_an_impact_whose_rock_is_clamped(monkeypat
     'fault, named',
     [
         ('excess', 'H parts'),
-        ('transfer', 'C parts'),
+        ('transfer', 'C parts|H parts'),
         ('negative-hydrogen', 'lost H -'),
         ('negative-oxygen', 'lost O -'),
     ],
@@ -1162,7 +1162,7 @@ def test_a_split_that_creates_or_moves_mass_stops_the_impact(
     mass_tot = handler.config.planet.mass_tot
     with pytest.raises(RuntimeError, match='does not close') as err:
         aw.apply_impact(handler, event)
-    assert named in str(err.value)
+    assert all(n in str(err.value) for n in named.split('|'))
     assert handler.config.planet.mass_tot == mass_tot
     assert float(handler.hf_row.get('n_impacts_applied') or 0.0) == pytest.approx(0.0, abs=0.0)
 
@@ -1234,6 +1234,15 @@ def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_clos
         ({'H': 1.0e15}, 0.0, {'H': 1.0e15 + 1.0e9}, {'H': -1.0e9}, 'lost H -1.000000e+09 kg'),
         ({'H': 1.0e15, 'O': 3.0e14}, -1.0e9, {'H': 1.0e15}, {'O': 3.0e14 + 1.0e9}, 'rock O -1'),
         ({'H': 1.0e15}, 0.0, {'H': float('nan')}, {}, 'delivered H nan kg'),
+        (
+            {'H': 1.0e15, 'C': 2.0e14},
+            0.0,
+            {'H': 1.0e15, 'C': -5.0},
+            {'C': 2.0e14 + 5.0},
+            'delivered C -5',
+        ),
+        ({'H': 1.0e15, 'C': 2.0e14}, 0.0, {'H': 1.0e15}, {}, 'C parts 0.000000e+00 kg'),
+        ({'H': 1.0e15}, 0.0, {}, {}, 'H parts 0.000000e+00 kg'),
         ({}, 0.0, {}, {}, None),
     ],
     ids=[
@@ -1247,6 +1256,9 @@ def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_clos
         'negative-part',
         'negative-rock-oxygen',
         'nan-part',
+        'negative-delivered-part',
+        'content-element-without-parts',
+        'content-without-parts',
         'dry',
     ],
 )
