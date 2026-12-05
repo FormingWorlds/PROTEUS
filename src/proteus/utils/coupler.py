@@ -1001,6 +1001,12 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
+        # the depletion-floor ledger: zero is no mass the floor removed
+        'H_kg_floor_deleted',
+        'O_kg_floor_deleted',
+        'C_kg_floor_deleted',
+        'N_kg_floor_deleted',
+        'S_kg_floor_deleted',
         # the Aragog lid: zero is no lid, and the interior writes them at every step
         'lid_conductance',
         'lid_delta',
@@ -1298,6 +1304,11 @@ def GetHelpfileKeys():
         'M_vol_initial',    # bulk volatile inventory baseline [kg]
         'esc_kg_cumulative', # cumulative mass lost to space [kg] (escape + impact stripping)
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
+        'H_kg_floor_deleted',  # cumulative H the depletion floor removed beyond escape [kg]
+        'O_kg_floor_deleted',  # cumulative O the depletion floor removed beyond escape; 0 where outgassing derives O_kg_total or with the dummy outgassing [kg]
+        'C_kg_floor_deleted',  # cumulative C the depletion floor removed beyond escape [kg]
+        'N_kg_floor_deleted',  # cumulative N the depletion floor removed beyond escape [kg]
+        'S_kg_floor_deleted',  # cumulative S the depletion floor removed beyond escape [kg]
 
         # Loss the bulk rate asked for on this step, as a fraction of the
         # reservoir escape draws from. Values above the per-step cap mark a

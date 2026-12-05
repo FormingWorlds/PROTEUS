@@ -823,7 +823,11 @@ class Proteus:
         from proteus.utils.data import download_sufficient_data
 
         # termination criteria
-        from proteus.utils.terminate import check_termination, print_termination_criteria
+        from proteus.utils.terminate import (
+            check_o_trace_spent,
+            check_termination,
+            print_termination_criteria,
+        )
 
         # Stop before any output is touched when Aragog needs CVODE and it is missing
         if self.config.interior_energetics.module == 'aragog':
@@ -1509,6 +1513,8 @@ class Proteus:
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
             if self._run_escape_step() and _IT_TIMING_ENABLED:
                 _t_mod['escape'] = time.perf_counter() - _t0
+            if check_o_trace_spent(self):
+                break
 
             ############### / ESCAPE
 
@@ -1781,6 +1787,9 @@ class Proteus:
         # Write conditions at the end of simulation
         log.info('Writing data')
         WriteHelpfileToCSV(self.directories['output'], self.hf_all)
+        from proteus.outgas.fo2_warnings import summarise_trace_oxygen
+
+        summarise_trace_oxygen(self.config, self.hf_all)
 
         # Ensure the final interior state is on disk so resume can find it.
         # A giant-impact re-melt on the last iteration clears the solver's

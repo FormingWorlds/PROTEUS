@@ -1672,6 +1672,7 @@ def test_run_outgassing_from_O_budget_dispatches_to_atmodeller():
     config.planet.fO2_source = 'from_O_budget'
     config.interior_struct.zalmoxis.global_miscibility = False
     config.outgas.h2_binodal = False
+    config.outgas.mass_thresh = 1e16
     hf_row = {}
     for s in gas_list:
         hf_row[s + '_kg_atm'] = 0.0
@@ -1687,7 +1688,7 @@ def test_run_outgassing_from_O_budget_dispatches_to_atmodeller():
         # would silently double-solve, with the second result winning.
         with patch('proteus.outgas.calliope.calc_surface_pressures') as mock_calliope:
             run_outgassing(dirs, config, hf_row, initial=False)
-        mock_calc.assert_called_once_with(dirs, config, hf_row)
+        mock_calc.assert_called_once_with(dirs, config, hf_row, initial=False)
         mock_calliope.assert_not_called()
 
 

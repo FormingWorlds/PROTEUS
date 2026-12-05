@@ -31,6 +31,42 @@ assert set(VOLATILE_ELEMENT_STOICH) == set(vol_list), (
 # mean molar mass is zero.
 EMPTY_ATMOSPHERE_KEPT_KEYS = ('atm_kg_per_mol', *(f'{g}_vmr' for g in gas_list))
 
+# Lowest O budget atmodeller solves as a trace constraint [kg]; the run stops at it.
+O_TRACE_MIN_KG = 1.0e6
+
+
+def o_is_trace_constraint(config) -> bool:
+    """Whether O stays a mass constraint below ``outgas.mass_thresh``.
+
+    True only for atmodeller under ``planet.fO2_source = 'from_O_budget'``. There the
+    volatile O sets fO2, so escape takes O at its escape share without the depletion
+    floor of ``escape.wrapper.calc_new_elements``, and atmodeller keeps O as a mass
+    constraint down to ``O_TRACE_MIN_KG``. Any other value, of any type, gives False.
+    """
+    module = getattr(getattr(config, 'outgas', None), 'module', None)
+    source = getattr(getattr(config, 'planet', None), 'fO2_source', None)
+    return (
+        isinstance(module, str)
+        and isinstance(source, str)
+        and module == 'atmodeller'
+        and source == 'from_O_budget'
+    )
+
+
+def o_trace_spent(config, hf_row: dict) -> bool:
+    """Whether escape took a trace O budget to ``O_TRACE_MIN_KG`` or below.
+
+    Below this mass atmodeller can fail to solve, so the run stops there with status
+    19. A non-finite ``O_kg_total`` gives False: the solve reports it.
+    """
+    if not o_is_trace_constraint(config):
+        return False
+    try:
+        o_kg = float(hf_row.get('O_kg_total', 0.0))
+    except (TypeError, ValueError):
+        return False
+    return bool(o_kg <= O_TRACE_MIN_KG)
+
 
 def element_masses_from_species(species_kg: dict[str, float]) -> dict[str, float]:
     """Split per-species masses [kg] into per-element masses [kg].

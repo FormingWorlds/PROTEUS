@@ -4018,6 +4018,81 @@
       "consumers_possible": []
     },
     {
+      "name": "H_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative H the depletion floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "O_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative O the depletion floor removed beyond escape; 0 where outgassing derives O_kg_total or with the dummy outgassing",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "C_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative C the depletion floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "N_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative N the depletion floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "S_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative S the depletion floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "esc_clamp_frac",
       "unit": "1",
       "description": "requested per-step loss / escapable reservoir",
@@ -31036,6 +31111,24 @@
       "function": "reservoir_mass"
     },
     {
+      "file": "src/proteus/escape/wrapper.py",
+      "kind": "read",
+      "reason": "template <e>_kg_total",
+      "function": "book_floor_deleted"
+    },
+    {
+      "file": "src/proteus/escape/wrapper.py",
+      "kind": "read",
+      "reason": "template <e>_kg_floor_deleted",
+      "function": "book_floor_deleted"
+    },
+    {
+      "file": "src/proteus/escape/wrapper.py",
+      "kind": "write",
+      "reason": "template <e>_kg_floor_deleted",
+      "function": "book_floor_deleted"
+    },
+    {
       "file": "src/proteus/observe/petitRADTRANS.py",
       "kind": "read",
       "reason": "dynamic key key",
@@ -31050,8 +31143,8 @@
     {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
-      "reason": "dynamic key key",
-      "function": "calc_surface_pressures_atmodeller"
+      "reason": "template <element>_kg_total",
+      "function": "element_mass_constraints"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",

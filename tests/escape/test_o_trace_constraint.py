@@ -15,9 +15,13 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -78,3 +82,292 @@ def test_escape_is_credited_with_all_oxygen_that_left(case32):
     assert hf['esc_step_kg'] == pytest.approx(ESC_STEP_KG, rel=1e-3)
     assert hf['O_kg_total'] == pytest.approx(9.2018e15, rel=1e-3)
     assert hf['esc_kg_cumulative'] - cum0 == pytest.approx(drop, rel=1e-9)
+
+
+# Totals of the same step on main 6206aa99, where the floor empties O in every mode.
+MAIN_TOTALS = {
+    'H': 1.6632087943171635e19,
+    'O': 0.0,
+    'C': 3.7161112451953734e20,
+    'N': 4.017683228161328e20,
+    'S': 4.017683333926169e20,
+}
+_VALUES = st.one_of(
+    st.sampled_from(['atmodeller', 'calliope', 'dummy', 'from_O_budget', 'user_constant']),
+    st.sampled_from(['Atmodeller', 'from_O_budget ', '']),
+    st.text(max_size=20),
+    st.none(),
+    st.booleans(),
+    st.floats(allow_nan=True),
+)
+_MASSES = st.one_of(
+    st.floats(min_value=0.0, max_value=2e16),
+    st.sampled_from([1e6, 1e16, math.nan, math.inf, -math.inf, -1.0, 0.0]),
+)
+
+
+def _cfg(module, source, mass_thresh=1e16):
+    return SimpleNamespace(
+        outgas=SimpleNamespace(module=module, mass_thresh=mass_thresh),
+        planet=SimpleNamespace(fO2_source=source),
+    )
+
+
+def _step(config, row, *, parts=None):
+    from proteus.escape.wrapper import calc_new_elements
+
+    return calc_new_elements(
+        copy.deepcopy(row),
+        DT_YR,
+        config.escape.effective_reservoir,
+        min_thresh=config.outgas.mass_thresh,
+        esc_mass=ESC_STEP_KG,
+        config=config,
+        parts=parts,
+    )
+
+
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(module=_VALUES, source=_VALUES)
+@example(module='atmodeller', source='from_O_budget')
+@example(module='calliope', source='from_O_budget')
+@example(module='atmodeller', source='user_constant')
+def test_the_trace_rule_holds_only_for_atmodeller_with_the_o_budget(module, source):
+    """The predicate is a bool, true only for (atmodeller, from_O_budget), for any value."""
+    from proteus.outgas.common import o_is_trace_constraint
+
+    got = o_is_trace_constraint(_cfg(module, source))
+    assert type(got) is bool
+    assert got == (module == 'atmodeller' and source == 'from_O_budget')
+
+
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(o_kg=_MASSES, initial=st.booleans(), source=_VALUES)
+@example(o_kg=1e6, initial=False, source='from_O_budget')
+@example(o_kg=1e16, initial=False, source='from_O_budget')
+@example(o_kg=5e15, initial=True, source='from_O_budget')
+def test_o_enters_the_solve_above_its_threshold(o_kg, initial, source):
+    """O is a mass constraint above O_TRACE_MIN_KG after the init stage under the trace
+    rule and above mass_thresh otherwise; a NaN never enters, and H keeps mass_thresh."""
+    from proteus.outgas.atmodeller import element_mass_constraints
+    from proteus.outgas.common import O_TRACE_MIN_KG
+
+    trace = source == 'from_O_budget' and not initial
+    row = {'O_kg_total': o_kg, 'H_kg_total': o_kg}
+    got = element_mass_constraints(_cfg('atmodeller', source), row, 'OH', initial=initial)
+    finite_above = not math.isnan(o_kg)
+    assert ('O' in got) == (finite_above and o_kg > (O_TRACE_MIN_KG if trace else 1e16))
+    assert ('H' in got) == (finite_above and o_kg > 1e16)
+    assert all(v == o_kg for v in got.values())
+
+
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(
+    o_kg=st.one_of(_MASSES, st.text(max_size=5), st.none(), st.booleans()),
+    source=_VALUES,
+)
+@example(o_kg=1e6, source='from_O_budget')
+@example(o_kg=1.0000001e6, source='from_O_budget')
+@example(o_kg=math.nan, source='from_O_budget')
+def test_the_lower_end_is_reached_at_or_below_the_trace_minimum(o_kg, source):
+    """The run is spent at O <= O_TRACE_MIN_KG under the trace rule only; a NaN or a
+    value that is not a number is not spent (the solve reports it)."""
+    from proteus.outgas.common import O_TRACE_MIN_KG, o_trace_spent
+
+    got = o_trace_spent(_cfg('atmodeller', source), {'O_kg_total': o_kg})
+    try:
+        value = float(o_kg)
+    except (TypeError, ValueError):
+        value = math.nan
+    assert type(got) is bool
+    assert got == (source == 'from_O_budget' and value <= O_TRACE_MIN_KG)
+
+
+def test_the_lower_end_writes_status_19_and_names_its_cause(tmp_path, caplog):
+    """The stop writes status 19 and a message that names escape, from_O_budget and O."""
+    from proteus.utils.helper import ReadStatus
+    from proteus.utils.terminate import check_o_trace_spent
+
+    handler = SimpleNamespace(
+        init_stage=False,
+        config=_cfg('atmodeller', 'from_O_budget'),
+        hf_row={'O_kg_total': 9.99e5},
+        directories={'output': str(tmp_path)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    with caplog.at_level('WARNING'):
+        assert check_o_trace_spent(handler) is True
+    assert ReadStatus(tmp_path) == 19
+    assert handler.finished_both
+    text = caplog.text
+    assert 'Escape' in text and 'from_O_budget' in text and '9.990e+05' in text
+    handler.hf_row['O_kg_total'] = 1.01e6
+    handler.finished_both = False
+    assert check_o_trace_spent(handler) is False
+    handler.init_stage, handler.hf_row['O_kg_total'] = True, 0.0
+    assert check_o_trace_spent(handler) is False
+
+
+def test_status_19_counts_as_completed():
+    from proteus.grid.summarise import status_category
+    from proteus.utils.helper import CommentFromStatus
+
+    assert status_category(19) == 'Completed'
+    assert CommentFromStatus(19) == 'Completed (volatile O escaped)'
+
+
+@pytest.mark.parametrize(
+    ('module', 'source'),
+    [
+        ('atmodeller', 'user_constant'),
+        ('atmodeller', 'from_mantle_redox'),
+        ('calliope', 'user_constant'),
+        ('calliope', 'from_mantle_redox'),
+        ('calliope', 'from_O_budget'),
+    ],
+)
+def test_other_modes_keep_the_step_of_main(case32, module, source):
+    """Outside the trace rule the step gives the totals of main, O emptied by the floor."""
+    config, row = case32
+    config = copy.deepcopy(config)
+    config.outgas.module, config.planet.fO2_source = module, source
+    got = _step(config, row)
+    assert {e: got[e] for e in MAIN_TOTALS} == MAIN_TOTALS
+
+
+@pytest.mark.parametrize(
+    ('module', 'source', 'o_deleted'),
+    [
+        ('atmodeller', 'from_O_budget', 0.0),
+        ('calliope', 'from_O_budget', 9.201782685508326e15),
+        ('atmodeller', 'user_constant', 0.0),
+        ('calliope', 'from_mantle_redox', 0.0),
+        ('dummy', 'user_constant', 0.0),
+    ],
+)
+def test_the_floor_ledger_books_what_the_floor_deleted(case32, module, source, o_deleted):
+    """<E>_kg_floor_deleted holds the floor-deleted mass, 0 for an O total the outgassing
+    derives, and the drop of each total is its escape share plus that mass."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import vol_element_list
+
+    config, row = case32
+    config = copy.deepcopy(config)
+    config.outgas.module, config.planet.fO2_source = module, source
+    config.escape.module = 'dummy'
+    config.escape.dummy.rate = row['esc_rate_total']
+    hf = copy.deepcopy(row)
+    hf['O_kg_floor_deleted'] = 2.0e3  # booked on an earlier step
+    o_before = hf['O_kg_total']
+
+    run_escape(config, hf, dt=DT_YR)
+
+    # run_escape sizes its own capped step, 1e-6 relative off the logged one.
+    assert hf['O_kg_floor_deleted'] == pytest.approx(2.0e3 + o_deleted, rel=1e-5)
+    assert (hf['O_kg_floor_deleted'] == 2.0e3) == (o_deleted == 0.0)
+    for e in vol_element_list:
+        if e != 'O':
+            assert hf.get(f'{e}_kg_floor_deleted', 0.0) == 0.0
+    parts = {}
+    tgt = _step(config, row, parts=parts)
+    share, deleted = parts['O']
+    assert share + deleted == pytest.approx(o_before - tgt['O'], rel=1e-12)
+    assert share == pytest.approx(9.62762146615270e14, rel=1e-6)
+
+
+def test_the_floor_ledger_counts_each_floor_step():
+    """A molten step that tips H under the floor books the rest; a second step adds on."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.utils.constants import element_list
+
+    hf = {f'{e}_kg_atm': 0.0 for e in element_list}
+    hf.update({f'{e}_kg_total': 0.0 for e in element_list})
+    hf.update(H_kg_total=1.2e16, H_kg_atm=1.2e16, esc_kg_cumulative=0.0, M_vol_initial=1.2e16)
+    config = SimpleNamespace(
+        escape=SimpleNamespace(
+            module='dummy',
+            effective_reservoir='outgas',
+            dummy=SimpleNamespace(rate=8.0e4),
+            step_max_frac=0.25,
+            step_dt_floor_frac=1.0e-3,
+        ),
+        outgas=SimpleNamespace(module='calliope', mass_thresh=1e16, prevent_desaturation=False),
+        planet=SimpleNamespace(fO2_source='from_O_budget'),
+    )
+    run_escape(config, hf, dt=1.0e3)
+    first = hf['H_kg_floor_deleted']
+    assert hf['H_kg_total'] == 0.0
+    assert first + hf['esc_kg_cumulative'] == pytest.approx(1.2e16, rel=1e-12)
+    hf.update(H_kg_total=1.1e16, H_kg_atm=1.1e16)
+    run_escape(config, hf, dt=1.0e3)
+    assert hf['H_kg_floor_deleted'] - first == pytest.approx(
+        1.1e16 - hf['esc_step_kg'], rel=1e-12
+    )
+
+
+def test_a_share_far_below_the_total_passes_the_split_check():
+    """A share 1e-14 of the total is lost to round-off in the subtraction; the check
+    scale (1e-12 of the total, at least 1 kg) accepts it, and a missing share fails."""
+    from proteus.escape.wrapper import book_floor_deleted
+
+    total, share = 1.0e20, 1.0e6
+    hf = {'H_kg_total': total - share}
+    book_floor_deleted(None, hf, {'H': total}, {'H': (share, 0.0)}, ['H'])
+    with pytest.raises(RuntimeError, match='floor-deleted'):
+        book_floor_deleted(None, hf, {'H': total}, {'H': (share + 2e8, 0.0)}, ['H'])
+    hf = {'H_kg_total': 10.0}
+    with pytest.raises(RuntimeError, match='escape share'):
+        book_floor_deleted(None, hf, {'H': 20.0}, {'H': (8.0, 0.0)}, ['H'])
+
+
+def test_the_frozen_debit_is_checked_against_the_loss_the_gases_gave(case32):
+    """On a frozen atmosphere the check uses the loss plan_frozen_debit applied, which
+    can be smaller than the share asked for; nothing is booked as floor-deleted."""
+    from proteus.escape.wrapper import book_floor_deleted
+    from proteus.outgas.fractionated_debit import plan_frozen_debit
+    from proteus.utils.constants import element_list
+
+    config, row = case32
+    hf = copy.deepcopy(row)
+    hf['O2_kg_atm'] = hf['H2O_kg_atm'] = hf['CO2_kg_atm'] = hf['CO_kg_atm'] = 0.0
+    hf['SO2_kg_atm'] = 0.0
+    before = {e: hf[f'{e}_kg_total'] for e in element_list}
+    target = dict(before, O=before['O'] - 1e15, H=before['H'] - 1e17)
+    out = plan_frozen_debit(hf, target)
+    applied = hf['_esc_frozen_atm_kg']['applied_kg']
+    assert applied['O'] < 1e15  # the gases hold too little O to give it all
+    for e, mass in out.items():
+        hf[f'{e}_kg_total'] = mass
+    asked = {e: (before[e] - target[e], 0.0) for e in target}
+    book_floor_deleted(config, hf, before, asked, list(out), applied)
+    with pytest.raises(RuntimeError, match='O total'):
+        book_floor_deleted(config, hf, before, asked, list(out), None)
+    assert all(hf.get(f'{e}_kg_floor_deleted', 0.0) == 0.0 for e in 'HOCNS')
+
+
+@settings(max_examples=40, deadline=None, derandomize=True)
+@given(booked=st.floats(min_value=0.0, max_value=1e22), older=st.booleans())
+@example(booked=0.0, older=False)
+@example(booked=9.201782685508326e15, older=True)
+def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory, booked, older):
+    """A resumed run reads <E>_kg_floor_deleted back from its helpfile; a helpfile written
+    before the columns resumes with them at 0."""
+    import pandas as pd
+
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, ZeroHelpfileRow
+
+    out = tmp_path_factory.mktemp('resume')
+    row = ZeroHelpfileRow()
+    row['O_kg_floor_deleted'] = row['S_kg_floor_deleted'] = booked
+    if older:
+        for e in 'HOCNS':
+            del row[f'{e}_kg_floor_deleted']
+    pd.DataFrame([row]).to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
+
+    loaded = ReadHelpfileFromCSV(str(out)).iloc[-1]
+    expect = 0.0 if older else booked
+    assert loaded['O_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+    assert loaded['S_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+    assert loaded['H_kg_floor_deleted'] == 0.0
+    assert set(ReadHelpfileFromCSV(str(out)).columns) == set(GetHelpfileKeys())

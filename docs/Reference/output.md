@@ -323,6 +323,11 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `M_vol_initial` | `kg` | bulk volatile inventory baseline | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `esc_kg_cumulative` | `kg` | cumulative mass lost to space (escape + impact stripping) | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `M_desiccated` | `kg` | element mass removed at desiccation without escape | `escape/wrapper.py`<br>`outgas/wrapper.py` | always | outgas |
+| `H_kg_floor_deleted` | `kg` | cumulative H the depletion floor removed beyond escape | `escape/wrapper.py` | always |   |
+| `O_kg_floor_deleted` | `kg` | cumulative O the depletion floor removed beyond escape; 0 where outgassing derives O_kg_total or with the dummy outgassing | `escape/wrapper.py` | always |   |
+| `C_kg_floor_deleted` | `kg` | cumulative C the depletion floor removed beyond escape | `escape/wrapper.py` | always |   |
+| `N_kg_floor_deleted` | `kg` | cumulative N the depletion floor removed beyond escape | `escape/wrapper.py` | always |   |
+| `S_kg_floor_deleted` | `kg` | cumulative S the depletion floor removed beyond escape | `escape/wrapper.py` | always |   |
 | `esc_clamp_frac` | `1` | requested per-step loss / escapable reservoir | `escape/wrapper.py`<br>`proteus.py` | always | escape |
 | `esc_step_kg` | `kg` | loss applied on this step, after the cap | `escape/wrapper.py`<br>`proteus.py` | always | outgas |
 
@@ -1278,13 +1283,21 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/atmos_clim/agni.py::_validate_surface_state`: `dynamic key name` (touches T_surf, T_magma, P_surf)
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
+- `src/proteus/escape/wrapper.py::book_floor_deleted`: `template <e>_kg_total`
+- `src/proteus/escape/wrapper.py::book_floor_deleted`: `template <e>_kg_floor_deleted`
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/outgas/atmodeller.py::_populate_volatile_element_reservoirs`: `dynamic key f'{sp}_kg_{r}'` (touches <species>_kg_<reservoir>)
-- `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key key` (touches <element>_kg_total)
+- `src/proteus/outgas/atmodeller.py::element_mass_constraints`: `template <element>_kg_total`
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
+
+### Writes with computed keys
+
+A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
+
+- `src/proteus/escape/wrapper.py::book_floor_deleted`: `template <e>_kg_floor_deleted`
 <!-- END GENERATED: helpfile-matrix -->
 
 ## Synthetic observation CSV columns

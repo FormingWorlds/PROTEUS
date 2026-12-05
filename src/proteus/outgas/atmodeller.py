@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from proteus.outgas.common import O_TRACE_MIN_KG, o_is_trace_constraint
 from proteus.outgas.common import VOLATILE_ELEMENT_STOICH as _VOLATILE_ELEMENT_STOICH
 from proteus.utils.helper import eval_gas_mmw
 
@@ -205,7 +206,32 @@ def _species_output_scalar(output_dict: dict, species_key: str, field: str):
     return scalar
 
 
-def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
+def element_mass_threshold(config: Config, element: str, *, initial: bool) -> float:
+    """Mass above which an element total enters the solve as a mass constraint [kg].
+
+    ``outgas.mass_thresh``, except for O after the init stage under
+    :func:`proteus.outgas.common.o_is_trace_constraint`, where it is ``O_TRACE_MIN_KG``.
+    """
+    if element == 'O' and not initial and o_is_trace_constraint(config):
+        return O_TRACE_MIN_KG
+    return config.outgas.mass_thresh
+
+
+def element_mass_constraints(
+    config: Config, hf_row: dict, elements, *, initial: bool
+) -> dict[str, float]:
+    """Element totals above :func:`element_mass_threshold`, as solve mass constraints [kg]."""
+    out = {}
+    for element in elements:
+        mass_kg = float(hf_row.get(f'{element}_kg_total', 0.0))
+        if mass_kg > element_mass_threshold(config, element, initial=initial):
+            out[element] = mass_kg
+    return out
+
+
+def calc_surface_pressures_atmodeller(
+    dirs: dict, config: Config, hf_row: dict, *, initial: bool = False
+):
     """Compute volatile partitioning using atmodeller.
 
     Solves for chemical equilibrium between the magma ocean and
@@ -221,6 +247,11 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         PROTEUS configuration object.
     hf_row : dict
         Current helpfile row (modified in place).
+    initial : bool
+        Whether this is an init-stage call. After the init stage, under
+        :func:`proteus.outgas.common.o_is_trace_constraint`, O stays a mass
+        constraint above ``O_TRACE_MIN_KG`` instead of ``outgas.mass_thresh``:
+        escape can take the O budget that sets fO2 below the threshold.
 
     Raises
     ------
@@ -486,11 +517,9 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     # all five element masses and back-solves the IW offset.
     fugacity_constraints: dict = {}
     mass_constraints: dict = {}
-    for element in constrained_elements:
-        key = f'{element}_kg_total'
-        mass_kg = float(hf_row.get(key, 0.0))
-        if mass_kg > config.outgas.mass_thresh:
-            mass_constraints[element] = mass_kg
+    mass_constraints.update(
+        element_mass_constraints(config, hf_row, constrained_elements, initial=initial)
+    )
 
     # Noble gas mass constraints. A noble gas is included on any positive
     # inventory, matching the active-species selection above, so a trace noble

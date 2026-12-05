@@ -107,17 +107,19 @@ def test_empty_constraints_user_constant_solves_o2_only():
     assert hf_row['O_kg_total'] == pytest.approx(hf_row['O_kg_atm'], rel=1e-12)
 
 
-def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
-    """Under from_O_budget with O also at or below the threshold no model is built, the
+@pytest.mark.parametrize(('o_kg', 'initial'), [(5e7, True), (5e5, False)])
+def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere(o_kg, initial):
+    """Under from_O_budget with O also below its threshold no model is built, the
     atmosphere left from an earlier call is replaced by an empty one with its vmrs kept,
-    and the derived IW offset and the O residual are undefined."""
+    and the derived IW offset and the O residual are undefined. The O threshold is
+    outgas.mass_thresh in the init stage and O_TRACE_MIN_KG after it."""
     config = _make_user_constant_config(2.0)
     config.planet.fO2_source = 'from_O_budget'
     hf_row = _empty_row()
     hf_row.update(
         {f'{s}_{f}': 1.0 for s in vol_list + noble_gases for f in _CALLIOPE_SPECIES_FIELDS}
     )
-    totals = {'H': 1e7, 'C': 2e7, 'N': 3e7, 'S': 4e7, 'O': 5e7,
+    totals = {'H': 1e7, 'C': 2e7, 'N': 3e7, 'S': 4e7, 'O': o_kg,
               'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
     hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
     hf_row.update(
@@ -127,7 +129,9 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
     hf_row.update({f'{e}_kg_{r}': 7.0e18 for e in 'HCNOS' for r in ('atm', 'liquid')})
     with patch('atmodeller.EquilibriumModel') as em:
         try:
-            calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row)
+            calc_surface_pressures_atmodeller(
+                {'output': '/tmp/test'}, config, hf_row, initial=initial
+            )
         except ValueError as e:
             pytest.fail(f'from_O_budget with no budget above the threshold must return: {e}')
     em.assert_not_called()

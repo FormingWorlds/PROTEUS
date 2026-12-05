@@ -6136,3 +6136,42 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
     assert stop.value.code == 128 + signum
     assert seen[:-1] == [1] * (n - 1) and seen[-1] == (True, signum, 25)
     assert ReadStatus(tmp_path) == 25
+
+
+@pytest.mark.unit
+def test_trace_oxygen_at_its_lower_end_stops_before_the_solve(tmp_path):
+    """Under from_O_budget with atmodeller, escape that takes O to O_TRACE_MIN_KG or
+    below ends the run with status 19, and that step calls no outgassing solve."""
+    from proteus.outgas.common import O_TRACE_MIN_KG
+    from proteus.utils.helper import ReadStatus
+
+    p = _make_resume_main_loop_proteus(tmp_path)
+    p.config.outgas.module = 'atmodeller'
+    p.config.planet.fO2_source = 'from_O_budget'
+    p.config.outgas.mass_thresh = 1e16
+    p.config.outgas.T_floor = 0.0
+    p.config.params.out.plot_mod = None
+    p.config.params.out.archive_mod = None
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['O_kg_total'] = 1e15
+    solves, steps = [], []
+
+    def _escape():
+        steps.append(1)
+        p.hf_row['O_kg_total'] = 1e15 if len(steps) == 1 else 0.9 * O_TRACE_MIN_KG
+        return True
+
+    with patch.object(p, '_run_escape_step', side_effect=_escape):
+        _run_resumed_loop_until_stop(
+            p,
+            hf_df,
+            lambda *a, **k: None,
+            lambda *a, **k: None,
+            terminate_after=10,
+            fake_outgas=lambda *a, **k: solves.append(p.hf_row['O_kg_total']),
+        )
+
+    assert ReadStatus(tmp_path) == 19
+    assert p.finished_both
+    assert len(steps) == 2
+    assert solves == [1e15]
