@@ -21,6 +21,7 @@ Functions tested:
 
 from __future__ import annotations
 
+import dataclasses
 import inspect
 import logging
 import struct
@@ -33,6 +34,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import numpy as np
 import pytest
+from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT
 from aragog.jax.phase import PhaseParams
 from aragog.solver.entropy_solver import EntropySolver
 from hypothesis import example, given, settings
@@ -763,14 +765,15 @@ def _numpy_and_jax_params(tmp_path, config):
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'thermal, chemical',
-    [(0.37, 2.5), (-1.0e-3, -0.2)],
-    ids=['scaled_eddy_diffusivities', 'fixed_eddy_diffusivities'],
+    [(0.37, 2.5), (-1.0e-3, -0.2), (2, -3), (np.float64(0.37), np.float64(-0.2))],
+    ids=['scaled', 'fixed', 'int', 'numpy_float64'],
 )
 def test_eddy_diffusivities_reach_the_numpy_and_the_jax_path(tmp_path, thermal, chemical):
     """The configured thermal and chemical eddy diffusivities reach the numpy energy
     parameters and the JAX PhaseParams unchanged. A positive value scales the mixing-length
     diffusivity and a negative value sets a fixed one, so the 2 cases cover both branches
-    of the Aragog flux; each value differs from the default 1.0 and from the other."""
+    of the Aragog flux; each value differs from the default 1.0 and from the other. An int
+    or a NumPy float from the config reaches both paths as a Python float."""
     config = _make_aragog_config(struct_module='spider')
     ie = config.interior_energetics
     ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
@@ -784,20 +787,22 @@ def test_eddy_diffusivities_reach_the_numpy_and_the_jax_path(tmp_path, thermal, 
     assert jax_params.eddy_diff_thermal == pytest.approx(thermal)
     assert energy.eddy_diffusivity_chemical == pytest.approx(chemical)
     assert jax_params.eddy_diff_chemical == pytest.approx(chemical)
+    held = (energy.eddy_diffusivity_thermal, energy.eddy_diffusivity_chemical)
+    held += (jax_params.eddy_diff_thermal, jax_params.eddy_diff_chemical)
+    assert [type(x) for x in held] == [float] * 4
 
 
 @pytest.mark.unit
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=40, deadline=None, derandomize=True)
 @given(
-    st.floats(allow_nan=True, allow_infinity=True),
-    st.floats(allow_nan=True, allow_infinity=True),
+    st.floats(allow_nan=False, allow_infinity=False),
+    st.floats(allow_nan=False, allow_infinity=False),
 )
 @example(0.0, -0.0)
 @example(-0.0, 0.0)
-@example(float('nan'), float('inf'))
 def test_any_float_eddy_diffusivity_reaches_both_paths_unchanged(thermal, chemical):
-    """Over every float, signed zeros, inf and NaN included, both paths hold the configured
-    eddy diffusivities bit for bit. Range checks belong to the config validator."""
+    """Over every finite float, signed zeros included, both paths hold the configured eddy
+    diffusivities bit for bit. The config refuses NaN and the infinities."""
     config = _make_aragog_config(struct_module='spider')
     ie = config.interior_energetics
     ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
@@ -891,7 +896,11 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         0.0,
     )
     assert solid.rheology.enabled and jax_params.rheology.enabled
-    # A new PhaseParams field fails here until it is compared above or set by the builder.
+    # Set from a builder constant, or left at the Aragog default (PROTEUS has no such field).
+    assert (jax_params.bottom_up_grav_sep, jax_params.phase_smoothing_width) == (True, 0.01)
+    assert jax_params.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
+    assert energy.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
+    # A new PhaseParams argument or stored field fails here until it is handled above.
     compared = {'phi_rheo', 'phi_width', 'viscosity_solid', 'viscosity_liquid', 'grain_size'}
     compared |= {'k_solid', 'k_liquid', 'matprop_smooth_width', 'conduction', 'convection'}
     compared |= {
@@ -902,8 +911,12 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         'kappah_floor',
     }
     compared |= {'phase_smoothing', 'separation_viscosity', 'separation_buoyancy', 'rheology'}
-    builder_set = {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
-    assert set(inspect.signature(PhaseParams).parameters) == compared | builder_set
+    compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
+    compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
+    handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    present = set(inspect.signature(PhaseParams).parameters)
+    present |= {f.name for f in dataclasses.fields(PhaseParams)}
+    assert sorted(present ^ handled) == []
 
 
 @pytest.mark.unit
