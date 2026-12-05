@@ -1161,12 +1161,14 @@ def test_the_seed_profile_is_this_row_then_the_newest_row_with_a_file(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('step_end', [23.0, 24.5], ids=['shorter-step', 'same-step'])
 def test_a_stop_between_the_atmosphere_file_and_its_row_resumes_from_the_kept_row(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, step_end
 ):
     """A run stopped after its atmosphere file of t = 24.5 yr and before the helpfile row
-    leaves a readable file that no row backs, and the resume keeps it. The repeated step
-    ends at 23 yr, so the first build after the resume seeds AGNI from the kept row."""
+    leaves a readable file that no row backs, and the resume keeps it. Whether the repeated
+    step ends before it or on it, the first build after the resume seeds AGNI from the kept
+    row."""
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
     data = ctx.sflux.parent
     for t, suffixes in (
@@ -1185,7 +1187,7 @@ def test_a_stop_between_the_atmosphere_file_and_its_row_resumes_from_the_kept_ro
     ctx.config.atmos_clim.surf_state = 'fixed'
     ctx.config.interior_energetics = SimpleNamespace(module='aragog')
     ctx.config.params = SimpleNamespace(resume=True)
-    hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': 23.0, 'star_spec_time': 100.0}
+    hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': step_end, 'star_spec_time': 100.0}
     loaded = []
     monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: loaded.append(path))
 
