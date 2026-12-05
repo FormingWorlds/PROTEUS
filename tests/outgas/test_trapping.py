@@ -734,11 +734,13 @@ def test_the_melt_redox_source_derives_the_oxygen_total_too():
 
 @pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])
 @pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox', 'from_O_budget'])
-def test_the_closure_skips_oxygen_only_where_the_outgassing_derives_it(module, source):
-    """The closure check skips the oxygen total exactly when the outgassing derives it.
-
-    CALLIOPE and atmodeller derive it under a held buffer offset; the dummy outgassing keeps
-    it as given, so its oxygen is held to the closure under every source."""
+def test_the_closure_skips_oxygen_where_the_chemistry_derives_it_or_the_dummy_ties_it_to_no_budget(
+    module, source
+):
+    """The closure check skips the oxygen total where CALLIOPE or atmodeller derive it under a
+    held buffer offset, and for the dummy outgassing, whose oxygen reservoirs are the
+    stoichiometric O of its species and are not tied to the total. The accretion and structure
+    rule ``outgassing_derives_o_kg_total`` stays false for the dummy."""
     from proteus.outgas.wrapper import outgassing_derives_o_kg_total
 
     cfg = SimpleNamespace(
@@ -746,7 +748,39 @@ def test_the_closure_skips_oxygen_only_where_the_outgassing_derives_it(module, s
     )
     derives = module != 'dummy' and source != 'from_O_budget'
     assert outgassing_derives_o_kg_total(cfg) is derives
-    assert derived_total_elements(cfg) == (('O',) if derives else ())
+    assert derived_total_elements(cfg) == (('O',) if derives or module == 'dummy' else ())
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+def test_the_dummy_oxygen_reservoirs_pass_the_closure_with_a_user_oxygen_budget(source):
+    """The dummy outgassing builds its O reservoirs from the O of H2O, CO2 and SO2 and keeps
+    a user O budget as given, so the two differ by construction; the closure passes on its real
+    output. A leak in another element still stops it, so the check stays on."""
+    from unittest.mock import MagicMock
+
+    from proteus.outgas.dummy import calc_surface_pressures_dummy
+    from proteus.utils.constants import element_list, vol_gas_list
+
+    row = {'T_magma': 3000.0, 'Phi_global': 0.5, 'gravity': 9.81, 'R_int': 6.371e6}
+    row.update({f'{e}_kg_total': 0.0 for e in element_list})
+    row.update(H_kg_total=1e20, C_kg_total=1e19, N_kg_total=1e18, S_kg_total=1e17)
+    row['O_kg_total'] = 1e18  # user budget, far below the stoichiometric O of the species
+    calc_surface_pressures_dummy({'output': '/tmp/test'}, MagicMock(), row, initial=False)
+    o_reservoirs = row['O_kg_atm'] + row['O_kg_liquid']
+    assert row['O_kg_total'] == 1e18 and o_reservoirs > 100 * row['O_kg_total']
+
+    cfg = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source=source), outgas=SimpleNamespace(module='dummy')
+    )
+    row.update(
+        M_planet=6.0e24, M_atm=0.0, M_vol_atm=sum(row[f'{g}_kg_atm'] for g in vol_gas_list)
+    )
+    kw = dict(check_element_closure=True, require_atm_le_planet=False)
+    assert_mass_conservation(row, derived_elements=derived_total_elements(cfg), **kw)
+    row['H_kg_liquid'] *= 1.1
+    with pytest.raises(RuntimeError, match='closure failed for H'):
+        assert_mass_conservation(row, derived_elements=derived_total_elements(cfg), **kw)
 
 
 def test_the_oxygen_total_is_the_whole_planets_under_either_fo2_source():
