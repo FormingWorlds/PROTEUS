@@ -168,6 +168,7 @@ def dispatch_script(
 
 {env}export cfgs={shlex.quote(cfgdir)} logs={shlex.quote(logdir)} cases={shlex.quote(casedir or '')}
 export stop_at=$(( $(date +%s) + {last_start_s} )) stop="${{TMPDIR:-/tmp}}/${{SLURM_JOB_ID}}_stop"
+export status30={shlex.quote(STATUS_COMMENTS[30])} status25={shlex.quote(STATUS_COMMENTS[25])}
 
 # The early signal or a scancel: start no new case, send SIGTERM on to the running ones.
 # After a scancel or at the walltime, Slurm signals the cases itself and this scancel fails.
@@ -204,9 +205,9 @@ if [ -n "$cases" ]; then
             echo "$1 ended without a final status"
             mkdir -p "$cases/$1"
             if grep -q "^srun: error: .*: task [0-9]*: Out Of Memory" "$logs/$1.log"; then
-                printf "30\\n{STATUS_COMMENTS[30]}\\n" > "$cases/$1/status"
+                printf "%s\\n%s\\n" 30 "$status30" > "$cases/$1/status"
             else
-                printf "25\\n{STATUS_COMMENTS[25]}\\n" > "$cases/$1/status"
+                printf "%s\\n%s\\n" 25 "$status25" > "$cases/$1/status"
             fi
             exit 1 ;;
     esac
