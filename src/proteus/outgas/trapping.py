@@ -459,24 +459,25 @@ def trapping_active(config: Config) -> bool:
 def derived_total_elements(config: Config) -> tuple[str, ...]:
     """Elements whose whole-planet total the chemistry recomputes each step.
 
-    Oxygen under ``planet.fO2_source = 'user_constant'`` or ``'from_mantle_redox'`` is
-    the only case. Holding the oxygen fugacity at a buffer offset, from the config or
-    from the melt redox state, requires the chemistry
-    to move oxygen, so ``O_kg_total`` is an output of the solve rather than a
+    Oxygen is the only case, where ``outgas.wrapper.outgassing_derives_o_kg_total`` holds:
+    CALLIOPE and atmodeller under ``planet.fO2_source = 'user_constant'`` or
+    ``'from_mantle_redox'``. Holding the oxygen fugacity at a buffer offset requires the
+    chemistry to move oxygen, so ``O_kg_total`` is an output of the solve rather than a
     conserved budget the escape chain debits; ``outgas/common.py`` says as much
     where it lists the ``_kg_total`` slot as escape-owned for every element
     except O. Under ``'from_O_budget'`` the wrapper restores the authoritative
-    budget after the copy, so oxygen is conserved state there and is absent
-    from this tuple.
+    budget after the copy, and the dummy outgassing keeps the oxygen total as given,
+    so oxygen is conserved state there and is absent from this tuple.
 
     Trapping still treats oxygen like every other element around a solve: the
     trapped oxygen is taken out before it and added back to the total the
     chemistry writes, so ``O_kg_total`` is the whole planet's oxygen under
-    every source. The per-element closure is not asserted for it, because the
-    chemistry total closes only to the solver's own convention.
+    every source. The per-element closure is not asserted for derived oxygen, because
+    the chemistry total closes only to the solver's own convention.
     """
-    source = getattr(getattr(config, 'planet', None), 'fO2_source', '')
-    return ('O',) if source in ('user_constant', 'from_mantle_redox') else ()
+    from proteus.outgas.wrapper import outgassing_derives_o_kg_total
+
+    return ('O',) if outgassing_derives_o_kg_total(config) else ()
 
 
 def withhold_trapped_mass(hf_row: dict) -> None:
