@@ -35,6 +35,8 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pandas as pd
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
 
@@ -44,6 +46,7 @@ from proteus.atmos_clim.agni import (
     _determine_aerosols,
     _determine_condensates,
     _resolve_surface_material,
+    _stored_profile_path,
     _validate_stored_profile,
     init_agni_atmos,
     write_atmos_ncdf,
@@ -51,6 +54,7 @@ from proteus.atmos_clim.agni import (
 from proteus.atmos_clim.common import Atmos_t
 from proteus.atmos_clim.spectral_cache import cache_key
 from proteus.utils.constants import noble_gases
+from proteus.utils.helper import snapshot_names_for_time
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1118,6 +1122,36 @@ def test_first_build_after_a_resume_loads_the_profile_of_the_last_kept_row(
 
     assert [Path(p).name for p in loaded] == ['30p200_atm.nc' if kept_file else '40p000_atm.nc']
     assert ('no helpfile row' in caplog.text) is not kept_file
+
+
+_TIMES = st.floats(0.0, 1e9, allow_nan=False).map(lambda t: round(t, 3))
+
+
+@pytest.mark.unit
+@settings(max_examples=300, deadline=None)
+@given(
+    time=_TIMES,
+    rows=st.lists(st.tuples(_TIMES, st.booleans()), max_size=6),
+    strays=st.lists(_TIMES, max_size=3),
+    with_rows=st.booleans(),
+)
+def test_the_seed_profile_is_this_row_then_the_newest_row_with_a_file(
+    time, rows, strays, with_rows
+):
+    """Over sets of row times, row files and files of no row, the seed is the file of
+    this row, else of the newest row that has one, else the newest file."""
+    row_files = {t for t, has in rows if has}
+    on_disk = row_files | set(strays)
+    if not on_disk:
+        on_disk = {time}
+    with tempfile.TemporaryDirectory() as data:
+        for t in on_disk:
+            Path(data, snapshot_names_for_time(t, '_atm.nc')[0]).write_text('')
+        row_times = [t for t, _ in rows] if with_rows else None
+        path = _stored_profile_path(data, time, row_times)
+    kept = {t for t, _ in rows if t in on_disk} if with_rows else set()
+    want = time if time in on_disk else max(kept) if kept else max(on_disk)
+    assert Path(path).name == snapshot_names_for_time(want, '_atm.nc')[0]
 
 
 @pytest.mark.unit
