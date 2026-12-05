@@ -439,9 +439,9 @@ The `Julia exit` line of the log names the way Julia ends and counts the default
 
 If a process waits at exit:
 
-1. Read the file `status` in the output folder of the run. A code from 10 to 18 or 29 (`Completed`) or from 20 to 28 (`Error`) is final: the run has ended, and the wait comes after its end. With a code of 0 or 1, the run has not written a final status, and this section does not apply.
+1. Read the file `status` in the output folder of the run. A code from 10 to 18 or 29 (`Completed`) or from 20 to 28 (`Error`) is final: the run has ended, and the wait comes after its end. This section covers a run with a final code. A code of 0 or 1, or no readable `status` file, means that the run has written no final code; no test covers a wait at exit in that case.
 2. With a final code, end the process with `kill -TERM <pid>`, and with `kill -KILL <pid>` if it does not end. Output that a C or Fortran library still holds in a buffer can be lost.
-3. To avoid the wait, run with 1 Julia thread: set `PYTHON_JULIACALL_THREADS=1` and do not give the Python option `-X juliacall-threads` with a value above 1, since PROTEUS reads that option first.
+3. To avoid the wait, run with 1 Julia thread: set `PYTHON_JULIACALL_THREADS=1` and do not give the Python option `-X juliacall-threads` with a value that asks for more than 1 thread (such as `2`, `auto` or `1,1`), since PROTEUS reads that option first.
 4. Report the wait in an issue on the PROTEUS repository, with the `Julia exit` line of the log, any warning of PROTEUS about the Julia exit, the operating system, and the Julia and juliacall versions.
 
 #### Output at the end of a run on Linux {#julia-exit-output}
