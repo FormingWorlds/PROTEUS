@@ -846,3 +846,43 @@ def test_unclosed_console_fence_raises_structural_error(tmp_path, capsys):
     assert out.returncode == 2
     assert 'never closed' in out.stderr
     assert 'line 1' in out.stderr
+
+
+def test_arm64_miniforge_installer_stays_on_macos():
+    """The Miniforge3-Darwin-arm64.sh commands sit in a macOS note or tab and in no plan of another
+    tab; the Linux uname form sits in a note or at column 0, never in a tab. On the local machine
+    guide, which has a section per platform, the arm64 form is under macOS and the uname form
+    under the Linux sections only."""
+    pages = {
+        'installation.md': ((None, 'note'), (None, None)),
+        'manual_installation.md': (('macOS (Homebrew)', None), (None, 'note')),
+    }
+    for name, (macos, linux) in pages.items():
+        page_steps = _page_steps(name)
+
+        def where(needle, page_steps=page_steps):
+            return [(s.tab, s.admonition) for s in page_steps if needle in s.command]
+
+        assert where('Miniforge3-Darwin-arm64.sh') == [macos] * 2, name
+        assert where('Miniforge3-$(uname)-$(uname -m).sh') == [linux] * 2, name
+        tabs = {s.tab for s in page_steps} - {None, 'macOS (Homebrew)'}
+        assert len(tabs) >= 2, (name, tabs)
+        for tab in tabs:
+            plan, _ = steps.select_steps(page_steps, tab)
+            assert not [s.command for s in plan if 'Darwin' in s.command], (name, tab)
+    guide = _page_steps('local_machine_guide.md')
+    lines = (_REPO_ROOT / 'docs' / 'How-to' / 'local_machine_guide.md').read_text().splitlines()
+
+    def heading(step):
+        return next(ln for ln in reversed(lines[: step.line]) if ln.startswith('## '))
+
+    def under(needle):
+        return [heading(s) for s in guide if needle in s.command]
+
+    assert under('Miniforge3-Darwin-arm64.sh') == ['## macOS'] * 2
+    assert under('Miniforge3-$(uname)-$(uname -m).sh') == [
+        '## Debian / Ubuntu Linux',
+        '## Debian / Ubuntu Linux',
+        '## Fedora / RedHat Linux',
+        '## Fedora / RedHat Linux',
+    ]
