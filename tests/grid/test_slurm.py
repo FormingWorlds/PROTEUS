@@ -444,7 +444,8 @@ def test_a_status_text_reaches_the_status_file_unchanged(tmp_path, monkeypatch, 
     )
     files = [tmp_path / 'my grid' / f'case_{i:06d}' / 'status' for i in range(2)]
     status = {i: f.read_text() if f.exists() else None for i, f in enumerate(files)}
-    assert status == {0: f'30\n{text} 30\n', 1: f'25\n{text} 25\n'}
+    assert status[0] == f'30\n{text} 30\n'
+    assert status[1] == f'25\n{text} 25\n'
 
 
 def _default_sigterm() -> None:

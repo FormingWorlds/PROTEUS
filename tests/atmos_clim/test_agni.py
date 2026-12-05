@@ -35,8 +35,6 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
 
@@ -55,6 +53,10 @@ from proteus.atmos_clim.spectral_cache import cache_key
 from proteus.utils.constants import noble_gases
 from proteus.utils.coupler import select_resumable_snapshot
 from proteus.utils.helper import snapshot_names_for_time
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 

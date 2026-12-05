@@ -620,7 +620,7 @@ def init_agni_atmos(
             temporary folder.
         row_times : iterable of float or None
             Times of the helpfile rows written so far [yr]; the seed profile is then
-            the file of the newest row that has one.
+            the file of the newest row that has one, or the guess profile without one.
 
     Returns
     ----------
@@ -911,11 +911,10 @@ def _stored_profile_path(
 ) -> str | None:
     """Return the ``_atm.nc`` file that seeds a new struct, or None when ``data_dir`` has none.
 
-    With ``row_times``, the file of the newest helpfile row that has one: after a resume
-    that is the last kept row, never a file that no row backs, also when the repeated
-    step ends on its time. Without ``row_times``, the file of this row. Else the newest
-    file in ``data_dir``, with a warning when ``row_times`` was given. Files are chosen
-    by name and not opened.
+    With ``row_times``, the file of the newest helpfile row that has one, else None with
+    a warning: after a resume that is the last kept row, never a file that no row backs,
+    also when the repeated step ends on its time. Without ``row_times``, the file of this
+    row, else the newest file in ``data_dir``. Files are chosen by name and not opened.
 
     Parameters
     ----------
@@ -932,7 +931,7 @@ def _stored_profile_path(
         str or None
             Path of the file to load.
     """
-    times = list_snapshot_times(data_dir, '_atm.nc')
+    times = [t for t in list_snapshot_times(data_dir, '_atm.nc') if np.isfinite(t)]
     if not times:
         return None
     if row_times is None:
@@ -943,10 +942,10 @@ def _stored_profile_path(
         path = snapshot_path_for_time(data_dir, t, '_atm.nc')
         if os.path.exists(path):
             return path
-    path = snapshot_path_for_time(data_dir, times[-1], '_atm.nc')
     if row_times is not None:
-        log.warning('Atmosphere: no helpfile row has a profile file; loading %s', path)
-    return path
+        log.warning('Atmosphere: no helpfile row has a profile file; setting the guess profile')
+        return None
+    return snapshot_path_for_time(data_dir, times[-1], '_atm.nc')
 
 
 def _load_stored_profile(atmos, nc_path: str):
