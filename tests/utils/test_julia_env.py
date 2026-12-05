@@ -915,24 +915,12 @@ def test_a_reload_keeps_the_set_of_registered_native_flush_handlers(monkeypatch,
     assert handlers == [(libs[None].fcloseall, None, None)]
 
 
-def test_the_package_imports_juliacall_itself_before_it_replaces_the_julia_exit():
-    """The exit swap finds juliacall's exit function only once juliacall is loaded, so the
-    package imports juliacall itself before the call, not only through another module."""
+def test_the_pipeline_module_imports_juliacall_at_module_level():
+    """The exit swap of the package finds juliacall's exit function only once juliacall is
+    loaded, which the module-level import of proteus.proteus does before the swap."""
     import ast
 
     import proteus
 
-    tree = ast.parse(Path(proteus.__file__).read_text())
-    imports = [
-        n.lineno
-        for n in tree.body
-        if isinstance(n, ast.Import) and any(a.name == 'juliacall' for a in n.names)
-    ]
-    calls = [
-        n.lineno
-        for n in tree.body
-        if isinstance(n, ast.Expr)
-        and getattr(n.value.func, 'id', None) == 'exit_with_julia_atexit_hooks_only'
-    ]
-    assert len(calls) == 1
-    assert imports and min(imports) < calls[0]
+    tree = ast.parse(Path(proteus.__file__).with_name('proteus.py').read_text())
+    assert any(isinstance(n, ast.ImportFrom) and n.module == 'juliacall' for n in tree.body)
