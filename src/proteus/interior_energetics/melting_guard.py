@@ -28,7 +28,6 @@ log = logging.getLogger('fwl.' + __name__)
 ORDER_CHECK = 'order check, solidus above liquidus'
 TABLE_EDGE_SOLIDUS = 'table edge, solidus above the EOS temperature ceiling'
 TABLE_EDGE_LIQUIDUS = 'table edge, liquidus above the EOS temperature ceiling'
-FILE_LIMIT = 'file limit'
 LIMITS_FILE = 'melting_curve_limits.json'
 _warned_records = set()
 
@@ -111,7 +110,7 @@ def file_limit(name: str, solidus_path) -> dict | None:
             record,
         )
         return None
-    return make_limit(name, FILE_LIMIT, limit, None)
+    return make_limit(name, 'file limit', limit, None)
 
 
 def check_limits(limits, P_max: float) -> None:
@@ -222,8 +221,5 @@ def check_temperature_path(name: str, solidus_path, pres, tmp_sol, tmp_liq) -> N
     pres = np.asarray(pres, dtype=float)
     order = np.argsort(pres)
     v, fault = valid_to(pres[order], (np.asarray(tmp_sol) > np.asarray(tmp_liq))[order])
-    limits = [] if fault is None else [make_limit(name, ORDER_CHECK, v, fault)]
-    lim = file_limit(name, solidus_path)
-    if lim is not None:
-        limits.append(lim)
-    check_limits(limits, float(np.max(pres)))
+    order_lim = None if fault is None else make_limit(name, ORDER_CHECK, v, fault)
+    check_limits(filter(None, (order_lim, file_limit(name, solidus_path))), float(np.max(pres)))
