@@ -630,6 +630,7 @@ class Proteus:
             self.interior_o.dt,
             atmosphere_only=frozen,
             interior_o=self.interior_o,
+            atmos_o=self.atmos_o,
         )
         debit_escaped_mass(self.config, self.hf_row, kg_before - readable_total(self.hf_row))
         return True
@@ -755,7 +756,7 @@ class Proteus:
         from proteus.atmos_clim import run_atmosphere
         from proteus.atmos_clim.common import Atmos_t
         from proteus.atmos_clim.surface_skin import update_surface_skin
-        from proteus.atmos_clim.wrapper import write_atmosphere_snapshot
+        from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
         #    interior
         from proteus.interior_energetics.common import Interior_t
@@ -796,6 +797,7 @@ class Proteus:
 
         #   other utilities
         from proteus.utils.coupler import (
+            ESCAPE_NOT_EVALUATED_KEYS,
             CreateHelpfileFromDict,
             CreateLockFile,
             ExtendHelpfile,
@@ -967,6 +969,8 @@ class Proteus:
 
             # Create an empty initial row for helpfile
             self.hf_row = ZeroHelpfileRow()
+            for key in ESCAPE_NOT_EVALUATED_KEYS:
+                self.hf_row[key] = -1.0
 
             # Stellar mass
             update_stellar_mass(self.hf_row, self.config)
@@ -1187,12 +1191,17 @@ class Proteus:
                     self.hf_row['seal_t_close'],
                 )
 
-            # Restore the count of consecutive unresolved atmosphere solves, so
-            # a run that stalls is not handed a fresh allowance by every
-            # resume. Absent in helpfiles written before the column existed,
-            # which read as a run that has not stalled.
-            stale = self.hf_row.get('atm_levels_stale', 0.0)
-            self.atmos_o.levels_stale_iters = int(stale) if np.isfinite(stale) else 0
+            # Restore the atmosphere counts, so a run that stalls is not handed a
+            # fresh allowance by every resume.
+            restore_atmos_counts(self.atmos_o, self.hf_row)
+
+            # Escape runs before the first climate solve, so give it the column
+            # the uninterrupted run would hold, not the isothermal stand-in.
+            from proteus.atmos_clim.escape_profile import restore_escape_profile
+
+            restore_escape_profile(
+                self.atmos_o, self.config, self.hf_all, self.directories['output']
+            )
 
             # Interior initial condition
             self.interior_o.ic = 2

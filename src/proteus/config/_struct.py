@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from attrs import define, field
-from attrs.validators import ge, gt, in_, le, lt, optional
+from attrs.validators import ge, gt, in_, le, lt
 
 from proteus.utils.constants import PALEOS_EOS_PREFIXES, TDEP_EOS_PREFIXES
 
@@ -21,7 +21,7 @@ def valid_zalmoxis(instance, attribute, value):
     # `global_miscibility` needs the H2-silicate binodal handoff (Zalmoxis tracker #64),
     # not yet implemented. Reject it for every structure module: only the zalmoxis
     # structure writes the solvus that the main loop and SPIDER read.
-    if getattr(instance.zalmoxis, 'global_miscibility', False):
+    if instance.zalmoxis.global_miscibility:
         raise ValueError(
             '`interior_struct.zalmoxis.global_miscibility = true` is not yet usable: '
             'it requires the H2-silicate binodal handoff on the Zalmoxis side '
@@ -87,7 +87,7 @@ def valid_zalmoxis(instance, attribute, value):
 
     _log = _logging.getLogger('fwl.' + __name__)
     # mushy_zone_factor scales the derived solidus only for the PALEOS EOS family
-    mzf = getattr(instance.zalmoxis, 'mushy_zone_factor', 0.8)
+    mzf = instance.zalmoxis.mushy_zone_factor
     layer_eos = [core_eos, mantle_eos, ice_layer_eos]
     if mzf < 1.0 and not any(e and e.startswith(PALEOS_EOS_PREFIXES) for e in layer_eos):
         _log.warning(
@@ -372,8 +372,8 @@ class Struct:
         the init stage ends and then kept.
     module: str
         Module for solving the planet's interior structure. Choices: 'dummy', 'spider', 'zalmoxis'.
-    zalmoxis: Zalmoxis or None
-        Zalmoxis parameters if module is 'zalmoxis'.
+    zalmoxis: Zalmoxis
+        Zalmoxis parameters.
     core_frac_mode: str
         How core_frac is interpreted. 'radius': fraction of planet radius.
         'mass': mass fraction, of planet.mass_tot with module = 'dummy' and of
@@ -403,10 +403,7 @@ class Struct:
         default='zalmoxis',
         validator=in_((None, 'dummy', 'spider', 'zalmoxis')),
     )
-    zalmoxis: Optional[Zalmoxis] = field(
-        factory=Zalmoxis,
-        validator=optional(valid_zalmoxis),
-    )
+    zalmoxis: Zalmoxis = field(factory=Zalmoxis, validator=valid_zalmoxis)
 
     core_density = field(default='self')
     core_heatcap = field(default='self')
@@ -440,7 +437,7 @@ class Struct:
         # curves from PALEOS; energetics_eos_key rejects two MgSiO3 sources.
         from proteus.utils.helper import energetics_eos_key, generates_paleos_tables
 
-        if self.module == 'zalmoxis' and self.zalmoxis is not None:
+        if self.module == 'zalmoxis':
             energetics_eos_key(self.zalmoxis.mantle_eos)
         if self.melting_dir is not None and generates_paleos_tables(self):
             import logging as _logging

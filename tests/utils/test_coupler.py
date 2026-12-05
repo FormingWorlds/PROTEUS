@@ -3989,6 +3989,11 @@ def test_print_citation_covers_module_specific_citations(monkeypatch):
         # Exact membership: the name list is matched whole, so a longer name
         # built on the same stem falls through to the linear default.
         ('P_surf', True, 'P_surface'),
+        # Element budgets, set as X/H, ppmw, kg or FeO wt%, span orders of magnitude
+        ('planet.elements.C_budget', True, 'planet.elements.C_budgets'),
+        ('planet.elements.N_budget', True, 'planet.elements.N_budgets'),
+        ('planet.elements.O_budget', True, 'planet.elements.O_budgets'),
+        ('planet.elements.S_budget', True, 'planet.elements.S_budgets'),
         # Composition suffix: the deciding token is the '_vmr' substring.
         ('X_vmr', True, 'X_vmol'),
         # Partial-pressure suffix: the deciding token is the '_bar' substring.
@@ -5200,6 +5205,34 @@ def test_a_helpfile_missing_physical_state_is_refused_not_zero_filled():
 
 
 @pytest.mark.unit
+def test_a_helpfile_without_the_escape_diagnostics_resumes_them_as_not_evaluated(tmp_path):
+    """A run written before the dispatcher columns resumes them as "not evaluated".
+
+    The six diagnostics that write -1 when the dispatcher did not evaluate them
+    read back as -1, not as a zero that would look like a value; the codes and
+    the flag bits read back as 0, which is their "not set".
+    """
+    from proteus.utils.coupler import (
+        ESCAPE_NOT_EVALUATED_KEYS,
+        RESUMABLE_ZERO_FILL_KEYS,
+        ReadHelpfileFromCSV,
+    )
+
+    assert ESCAPE_NOT_EVALUATED_KEYS <= RESUMABLE_ZERO_FILL_KEYS
+    row = ZeroHelpfileRow()
+    escape_keys = [k for k in row if k.startswith('esc_') and k in RESUMABLE_ZERO_FILL_KEYS]
+    for key in escape_keys:
+        del row[key]
+    pd.DataFrame([row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+
+    loaded = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1]
+    for key in escape_keys:
+        want = -1.0 if key in ESCAPE_NOT_EVALUATED_KEYS else 0.0
+        assert loaded[key] == pytest.approx(want, abs=0.0), key
+    assert {'esc_regime', 'esc_flags', 'esc_kn_sonic'} <= set(escape_keys)
+
+
+@pytest.mark.unit
 def test_a_helpfile_without_m_desiccated_resumes_with_nothing_booked(tmp_path):
     """M_desiccated is a ledger: a helpfile written before the column resumes with it at zero."""
     from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV
@@ -5360,6 +5393,11 @@ def test_read_helpfile_from_csv_loads_legacy_helpfile_with_zero_filled_columns(t
     loaded = ReadHelpfileFromCSV(str(tmp_path))
     assert 'n_impacts_applied' in loaded.columns
     assert (loaded['n_impacts_applied'] == 0.0).all()
+    # written before the count of columns that could not set the energy balance
+    assert 'atm_nonphysical_iters' not in open(fixture_path).readline().split()
+    assert (loaded['atm_nonphysical_iters'] == 0.0).all()
+    assert 'atm_fluxes_carried' not in open(fixture_path).readline().split()
+    assert (loaded['atm_fluxes_carried'] == 0.0).all()
 
 
 def _write_timed_nc(path: str, time: float | None) -> str:

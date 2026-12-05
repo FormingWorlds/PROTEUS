@@ -1323,7 +1323,7 @@ def _make_combo_toml(combo, tmp_path):
     """Render a TOML string for a given module combo, writing to tmp_path."""
     outgas, ie, ac, achem, escape, star, orbit, struct = combo
     parts = [
-        'config_version = "3.0"',
+        'config_version = "3.1"',
         '[orbit]',
         '    semimajoraxis = 1.0',
         f'    module = "{orbit}"' if orbit is not None else '    module = "none"',
@@ -1369,7 +1369,7 @@ def test_module_cross_product_either_validates_or_raises_clearly(tmp_path):
     Additional guards:
     - Every accepted Config must round-trip the (outgas, interior, atmos)
       module names through structuring; a silent module-rename is a bug.
-    - Every accepted Config must validate config_version == "3.0".
+    - Every accepted Config must validate config_version == "3.1".
     - Acceptance count must be > 0 and rejection count must be > 0; if
       every combo accepts the validators are too loose; if every combo
       rejects the test surface is broken.
@@ -1420,7 +1420,7 @@ def test_module_cross_product_either_validates_or_raises_clearly(tmp_path):
             assert cfg.outgas.module == combo[0]
             assert cfg.interior_energetics.module == combo[1]
             assert cfg.atmos_clim.module == combo[2]
-            assert cfg.config_version == '3.0'
+            assert cfg.config_version == '3.1'
         except permitted as e:
             rejected += 1
             msg = str(e)
@@ -1534,17 +1534,13 @@ def test_prevent_desaturation_warns_with_atmodeller_condensates_off(caplog):
 @pytest.mark.unit
 def test_prevent_desaturation_accepted_with_atmodeller_condensates_or_when_off(caplog):
     """The flag is accepted silently with atmodeller and condensates on, and any
-    outgassing setup is accepted while the flag is off, including a config that never
-    declared it."""
+    outgassing setup is accepted while the flag is off."""
     on = _desaturation_config('atmodeller', True, prevent=True)
     with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
         assert prevent_desaturation_warns_without_condensates(on, None, None) is None
     assert not any('prevent_desaturation' in r.getMessage() for r in caplog.records)
     off = _desaturation_config('calliope', False, prevent=False)
     assert prevent_desaturation_warns_without_condensates(off, None, None) is None
-    undeclared = _make_config_instance(**{'outgas.module': 'calliope'})
-    assert not hasattr(undeclared.outgas, 'prevent_desaturation')
-    assert prevent_desaturation_warns_without_condensates(undeclared, None, None) is None
 
 
 @pytest.mark.parametrize(
@@ -1790,7 +1786,7 @@ LOWT_ACCEPTED_MANTLES = [
 def test_lowt_extension_ps_tables_property_refuses_exactly_the_unsupported_cases():
     """Over any structure module, mantle EOS and switch value, the check refuses exactly the switch
     set to True with a structure other than zalmoxis or dummy or with a mantle whose energetics key
-    is PALEOS-API or -highres, and a missing Zalmoxis section passes; every mantle of both lists
+    is PALEOS-API or -highres; every mantle of both lists
     runs with zalmoxis and dummy and the switch on."""
     hypothesis = pytest.importorskip('hypothesis')
     example, given, settings = hypothesis.example, hypothesis.given, hypothesis.settings
@@ -1805,27 +1801,20 @@ def test_lowt_extension_ps_tables_property_refuses_exactly_the_unsupported_cases
     mantles = st.sampled_from(LOWT_REFUSED_MANTLES + LOWT_ACCEPTED_MANTLES)
 
     @settings(max_examples=400, deadline=None)
-    @given(modules, mantles, lowt_values, st.booleans())
-    @example('spider', 'PALEOS:MgSiO3', 1, True)
-    @example('spider', 'PALEOS:MgSiO3', 1.0, True)
-    @example('spider', 'PALEOS:MgSiO3', 'true', True)
-    @example('spider', 'PALEOS:MgSiO3', True, False)
-    @example('dummy', 'PALEOS:MgSiO3', True, True)
-    @example('zalmoxis', 'PALEOS-API:MgSiO3', 1, True)
-    def _check(module, mantle, lowt, has_section):
-        _decide(module, mantle, lowt, has_section)
+    @given(modules, mantles, lowt_values)
+    @example('spider', 'PALEOS:MgSiO3', 1)
+    @example('spider', 'PALEOS:MgSiO3', 1.0)
+    @example('spider', 'PALEOS:MgSiO3', 'true')
+    @example('dummy', 'PALEOS:MgSiO3', True)
+    @example('zalmoxis', 'PALEOS-API:MgSiO3', 1)
+    def _check(module, mantle, lowt):
+        _decide(module, mantle, lowt)
 
-    def _decide(module, mantle, lowt, has_section):
+    def _decide(module, mantle, lowt):
         zalmoxis = SimpleNamespace(lowt_extension=lowt, mantle_eos=mantle)
-        cfg = SimpleNamespace(
-            interior_struct=SimpleNamespace(
-                module=module, zalmoxis=zalmoxis if has_section else None
-            )
-        )
-        refused = (
-            has_section
-            and lowt is True
-            and (module not in ('zalmoxis', 'dummy') or mantle in LOWT_REFUSED_MANTLES)
+        cfg = SimpleNamespace(interior_struct=SimpleNamespace(module=module, zalmoxis=zalmoxis))
+        refused = lowt is True and (
+            module not in ('zalmoxis', 'dummy') or mantle in LOWT_REFUSED_MANTLES
         )
         if refused:
             with pytest.raises(ValueError, match='lowt_extension = true'):
@@ -1840,7 +1829,7 @@ def test_lowt_extension_ps_tables_property_refuses_exactly_the_unsupported_cases
     _check()
     for module in ('zalmoxis', 'dummy'):
         for mantle in LOWT_REFUSED_MANTLES + LOWT_ACCEPTED_MANTLES:
-            _decide(module, mantle, True, True)
+            _decide(module, mantle, True)
 
 
 @pytest.mark.unit
@@ -1984,10 +1973,16 @@ def test_live_lid_requires_the_skin_surface_of_agni_or_the_dummy():
 
     def cfg(module, state, mush=True, interior='aragog'):
         return SimpleNamespace(
-            atmos_clim=SimpleNamespace(module=module, surf_state=state),
+            atmos_clim=SimpleNamespace(
+                module=module,
+                surf_state=state,
+                surface_d=0.01,
+                dummy=SimpleNamespace(fixed_flux=-1.0),
+            ),
             interior_energetics=SimpleNamespace(
                 module=interior, aragog=SimpleNamespace(lid_mush_base=mush)
             ),
+            planet=SimpleNamespace(prevent_warming=False),
         )
 
     for module in ('agni', 'dummy'):
@@ -2055,11 +2050,17 @@ def test_live_lid_on_a_saturation_skin_is_refused():
 
     def cfg(surface_d, delta_on):
         return SimpleNamespace(
-            atmos_clim=SimpleNamespace(module='agni', surf_state='skin', surface_d=surface_d),
+            atmos_clim=SimpleNamespace(
+                module='agni',
+                surf_state='skin',
+                surface_d=surface_d,
+                dummy=SimpleNamespace(fixed_flux=-1.0),
+            ),
             interior_energetics=SimpleNamespace(
                 module='aragog',
                 aragog=SimpleNamespace(lid_mush_base=True, lid_delta_on=delta_on),
             ),
+            planet=SimpleNamespace(prevent_warming=False),
         )
 
     for delta_on in (None, 0.02):

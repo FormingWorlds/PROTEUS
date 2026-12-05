@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import glob
+import hashlib
 import logging
 import os
 import shutil
@@ -23,21 +24,41 @@ def _tarfile_from_dir(dir: str) -> str:
     return os.path.join(dir, f'{name}.tar')
 
 
+def _same_content(tar: str, member: tarfile.TarInfo, path: str) -> bool:
+    """Whether the loose file at `path` holds the bytes of the archived `member`."""
+    with (
+        tarfile.open(tar) as archive,
+        archive.extractfile(member) as old,
+        open(path, 'rb') as new,
+    ):
+        return (
+            hashlib.file_digest(old, 'sha256').digest()
+            == hashlib.file_digest(new, 'sha256').digest()
+        )
+
+
 def _move_into_tar(dir: str, files: list[str]) -> str:
     """Add `files` to the tar file in `dir`, creating it if missing, then remove them.
 
-    A file whose last archived copy has the same size and modification time is not
-    added again: a resume unpacks files with their archived modification time, so
-    the unchanged ones go back into the tar only once.
+    A file whose last archived copy has the same size, modification time and content
+    is not added again: a resume unpacks files with their archived modification time,
+    so the unchanged ones go back into the tar only once. The content is compared
+    because two writes within the time resolution of the file system get the same
+    modification time.
     """
     tar = _tarfile_from_dir(dir)
     with tarfile.open(tar, 'a') as tar_file:
         archived = {m.name: m for m in tar_file.getmembers()}
 
         def changed(info):
-            """Leave out a file whose last archived copy has its size and mtime."""
+            """Leave out a file whose last archived copy has its size, mtime and bytes."""
             last = archived.get(info.name)
-            if info.isfile() and last and (last.size, last.mtime) == (info.size, info.mtime):
+            if (
+                info.isfile()
+                and last
+                and (last.size, last.mtime) == (info.size, info.mtime)
+                and _same_content(tar, last, os.path.join(dir, info.name))
+            ):
                 return None
             return info
 
@@ -278,6 +299,29 @@ def extract_latest(dir: str, count: int = RESUME_SNAPSHOT_TIMES) -> None:
         times = {n: _snapshot_time(n) for n in tar_file.getnames()}
         latest = sorted({t for t in times.values() if t is not None})[-count:]
         _extract_missing(tar_file, dir, lambda n: times[n] is None or times[n] >= latest[0])
+
+
+def extract_names(dir: str, names) -> None:
+    """
+    Extract the archived files called `names` from the tar file in `dir`, leaving the tar file whole.
+
+    A name that is already loose in `dir` keeps its loose copy, and a name the tar file does not hold is passed over.
+
+    Arguments
+    ---------
+    dir : str
+        The directory holding the tar file.
+    names : iterable of str
+        File names inside the tar file.
+    """
+
+    dir = os.path.abspath(dir)
+    if not archive_exists(dir, ignore_warnings=True):
+        return
+
+    wanted = set(names)
+    with tarfile.open(_tarfile_from_dir(dir), 'r') as tar_file:
+        _extract_missing(tar_file, dir, lambda n: n in wanted)
 
 
 def update(dir: str) -> None:

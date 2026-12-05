@@ -295,6 +295,40 @@ def test_extract_latest_unpacks_runtime_files_and_latest_snapshots(tmp_path):
     assert (data_dir / 'data.tar').read_bytes() == tar_bytes
 
 
+def test_extract_names_unpacks_only_the_names_asked_for(tmp_path):
+    """Only the named files are unpacked, the tar is left as it was, and a name the tar does not hold is passed over."""
+    data_dir = tmp_path / 'data'
+    files = _archived_run(data_dir)
+    tar_bytes = (data_dir / 'data.tar').read_bytes()
+    wanted = ['9_atm.nc', '1000p500_int.nc']
+
+    archive_mod.extract_names(str(data_dir), wanted + ['5_atm.nc'])
+
+    assert _loose_files(data_dir) == {n: files[n] for n in wanted}
+    assert (data_dir / 'data.tar').read_bytes() == tar_bytes
+
+
+def test_extract_names_keeps_a_loose_copy(tmp_path):
+    """A loose file is newer than its archived copy, so unpacking its name leaves it as it is."""
+    data_dir = tmp_path / 'data'
+    _archived_run(data_dir)
+    (data_dir / '9_atm.nc').write_bytes(b'newer')
+
+    archive_mod.extract_names(str(data_dir), ['9_atm.nc', '10_atm.nc'])
+
+    assert (data_dir / '9_atm.nc').read_bytes() == b'newer'
+    assert (data_dir / '10_atm.nc').read_bytes() == b'10_atm.nc content'
+
+
+def test_extract_names_without_an_archive_does_nothing(tmp_path, caplog):
+    """A data folder without a tar file gains no file and logs no warning."""
+    (tmp_path / 'data').mkdir()
+    with caplog.at_level('WARNING'):
+        archive_mod.extract_names(str(tmp_path / 'data'), ['9_atm.nc'])
+    assert list((tmp_path / 'data').iterdir()) == []
+    assert caplog.text == ''
+
+
 def test_final_archive_after_resume_stores_changed_files_only(tmp_path):
     """After a resume, the end-of-run archive adds the files that changed and
     skips the unpacked ones that did not, and a full unpack gives back the
@@ -722,6 +756,27 @@ def test_archive_old_then_extract_restores_every_snapshot(tmp_path):
         '200_int.nc': 't=200',
         '300_int.nc': 't=300',
     }
+
+
+def test_archive_old_keeps_a_same_size_rewrite_with_the_same_mtime(tmp_path):
+    """A snapshot rewritten with other bytes of the same size and the same modification
+    time, as two writes within the time resolution of the file system get, goes into
+    the tar again, and the unpack gives the new bytes.
+
+    Discrimination: comparing only size and modification time leaves the rewrite out,
+    and the unpack gives back the old bytes.
+    """
+    snapshot = tmp_path / '50.json'
+    snapshot.write_text('t=50.2', encoding='utf-8')
+    os.utime(snapshot, (1000, 1000))
+    archive_mod.archive_old(str(tmp_path), before=50.5)
+    snapshot.write_text('t=50.7', encoding='utf-8')
+    os.utime(snapshot, (1000, 1000))
+    archive_mod.archive_old(str(tmp_path), before=50.5)
+
+    assert _tar_member_counts(tmp_path / f'{tmp_path.name}.tar') == Counter({'50.json': 2})
+    archive_mod.extract(str(tmp_path), remove_tar=True)
+    assert snapshot.read_text(encoding='utf-8') == 't=50.7'
 
 
 # ---------------------------------------------------------------------------

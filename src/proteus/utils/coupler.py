@@ -978,8 +978,27 @@ def CreateLockFile(output_dir: str):
 # Other columns carry physical state, where zero is invalid; see ReadHelpfileFromCSV.
 RESUMABLE_ZERO_FILL_KEYS = frozenset(
     {
+        # zero is a row with the fluxes of its own solve
+        'atm_fluxes_carried',
+        # zero is no column since the last converged solve that could not set the energy balance
+        'atm_nonphysical_iters',
         'boundary_layer_conductivity',
+        # the escape dispatcher: zero is a row it did not set
+        'esc_base_clamp_dex',
+        'esc_efficiency',
+        'esc_f_ion_exo',
+        'esc_flags',
+        'esc_graphite_kg',
         'esc_kg_cumulative',
+        'esc_kn_sonic',
+        'esc_lambda',
+        'esc_profile_source',
+        'esc_rate_branch',
+        'esc_regime',
+        'esc_T_esc_neutral',
+        'esc_T_esc_plasma',
+        'esc_T_exo',
+        'esc_T_wind',
         'f_remelt',
         # the Aragog lid: zero is no lid, and the interior writes them at every step
         'lid_conductance',
@@ -1022,6 +1041,22 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         # Melt-redox offset: rewritten by update_melt_redox every step before the
         # outgassing reads it, so a stored value is never read back.
         'fO2_shift_IW_mantle',
+    }
+)
+
+# Escape diagnostics that use -1 for "not evaluated". A run starts with them at -1, and a
+# resumed run whose helpfile predates them reads them as -1. Must match the keys that
+# escape.dispatcher._no_escape sets to -1.
+ESCAPE_NOT_EVALUATED_KEYS = frozenset(
+    {
+        'esc_efficiency',
+        'esc_f_ion_exo',
+        'esc_kn_sonic',
+        'esc_lambda',
+        'esc_T_esc_neutral',
+        'esc_T_esc_plasma',
+        'esc_T_exo',
+        'esc_T_wind',
     }
 )
 
@@ -1143,8 +1178,10 @@ def GetHelpfileKeys():
         'tau_atm_surface',  # optical depth at surface, at ref wavelength [1]
         'atm_Ra_max',      # maximum Rayleigh number across levels [1]
         'atm_t_conv_over_t_rad',  # convective vs radiative timescale ratio [1]
-        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected, 0 no solve [1]
+        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve [1]
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
+        'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
+        'atm_fluxes_carried',  # 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve [1]
         'F_tidal',          # tidal heat flux arising at surface [W m-2]
         'F_radio',          # radiogenic heat flux arising at surface [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]
@@ -1167,7 +1204,7 @@ def GetHelpfileKeys():
 
         # Core evolution diagnostic keys for core_module mode
         'core_r_icb',           # inner-core boundary radius; computed only with core_bc = core_module, 0 otherwise [m]
-        'core_C_eff',           # core effective heat capacity incl. nucleation terms; computed only with core_bc = core_module, 0 otherwise [J K-1]
+        'core_C_eff',           # core effective heat capacity incl. nucleation terms with core_bc = core_module, core_heatcap * tfac_core_avg * M_core of the solver with core_bc = energy_balance, 0 otherwise [J K-1]
         'core_dynamo_margin',   # entropy margin for dynamo action; computed only with core_bc = core_module, 0 otherwise [W K-1]
         'core_B_rms',           # rms field (CHR09; superadiabatic reference flux, 0 when subadiabatic); computed only with core_bc = core_module, 0 otherwise [T]
         'core_regime',          # crystallisation code: 0 fully liquid, 1 freezing from the centre outwards, 4 fully frozen; 2 (from the top) and 3 (snow) do not appear, Aragog ends the run at such a state; computed only with core_bc = core_module, 0 otherwise [1]
@@ -1192,17 +1229,17 @@ def GetHelpfileKeys():
         'step_dE_compression_J',  # per-call structure-re-solve compression work [J] (diagnostic)
         'step_dE_state_heat_J',  # per-call entropy-transported heat content change [J]
         'step_dE_impact_J',  # giant-impact re-melt heat injection [J] (both residual sides)
-        'step_dE_impact_core_J',  # giant-impact core heat: the T_core lift under the refitted profile, on the first kept row after the impact; computed only with core_bc = core_module, 0 otherwise [J]
+        'step_dE_impact_core_J',  # giant-impact core heat on the first kept row after the impact: with core_bc = core_module the T_core lift under the refitted profile; with core_bc = energy_balance the change of core_C_eff * T_cmb_node from the end of the landing step to the start of the next call, the structure update of that call included; 0 otherwise [J]
         'step_dE_impact_core_refit_J',  # giant-impact core refit content change at the pre-impact T_core (the added iron's heat from the profile reference), on the first kept row after the impact; computed only with core_bc = core_module, 0 otherwise [J]
-        'step_dE_struct_core_J',  # change of the core heat content across the structure updates since the last kept interior call (core mass and total entropy kept), positive when the heat content rises; the rule keeps entropy and the heat content is an energy, so with an inner core the term also holds the latent and gravitational energy of the mass that freezes or melts at the update, which the rule does not put into the core, and the change of the reference from which each budget counts that energy; computed only with core_bc = core_module, 0 otherwise [J]
+        'step_dE_struct_core_J',  # change of the core heat content across the structure updates since the last kept interior call, positive when the heat content rises; with core_bc = core_module the core keeps its mass and total entropy, and as the rule keeps entropy and the heat content is an energy, with an inner core the term also holds the latent and gravitational energy of the mass that freezes or melts at the update, which the rule does not put into the core, and the change of the reference from which each budget counts that energy; with core_bc = energy_balance the change of core_C_eff * T_cmb_node, except at the update after an impact (step_dE_impact_core_J); 0 otherwise [J]
         'E_state_heat_cons_J',  # cumulative sum of step_dE_state_heat_J across rows [J]
         'dE_predicted_cons_J',  # cumulative sum of boundary fluxes + live-density step_dE_Q_*_J [J]
         'E_residual_cons_J',    # E_state_heat_cons_J - dE_predicted_cons_J [J]
         'E_residual_cons_frac', # E_residual_cons_J / max(|E_state_heat_cons_J|, 1 J) [1]
         'solver_residual_J',    # cumulative entropy-ODE LHS-RHS residual [J]
-        'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module, 0 otherwise [J]
-        'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module, 0 otherwise [J]
-        'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module, 0 otherwise [1]
+        'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
+        'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
+        'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module or energy_balance, 0 otherwise [1]
         'Cp_eff',           # effective mantle heat capacity [J kg-1 K-1]
 
         # Host star properties
@@ -1387,6 +1424,20 @@ def GetHelpfileKeys():
     keys.append('esc_rate_total')       # bulk escape rate [kg s-1]
     for e in element_list:
         keys.append('esc_rate_' + e)    # escape rate of each element [kg s-1]
+    keys.append('esc_regime')           # dispatcher regime code, see escape.dispatcher.REGIME_CODES, 0 if not set [1]
+    keys.append('esc_rate_branch')      # code of the branch that set the rate, 0 if not set [1]
+    keys.append('esc_kn_sonic')         # Knudsen number at the sonic point, -1 if not evaluated [1]
+    keys.append('esc_lambda')           # restricted Jeans parameter at the launch level, -1 if not evaluated [1]
+    keys.append('esc_T_exo')            # exobase temperature of the hydrostatic branch, -1 if not evaluated [K]
+    keys.append('esc_T_esc_neutral')    # neutral escape temperature at the exobase, -1 if not evaluated [K]
+    keys.append('esc_T_esc_plasma')     # plasma escape temperature at the exobase, -1 if not evaluated [K]
+    keys.append('esc_f_ion_exo')        # ionization fraction at the exobase, -1 if not evaluated [1]
+    keys.append('esc_efficiency')       # escape efficiency of the energy-limited wind, -1 if not evaluated [1]
+    keys.append('esc_T_wind')           # wind temperature of the hydrodynamic branch, -1 if not evaluated [K]
+    keys.append('esc_base_clamp_dex')   # decades between the wind base and the level used [1]
+    keys.append('esc_profile_source')   # column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set [1]
+    keys.append('esc_flags')            # dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set [1]
+    keys.append('esc_graphite_kg')      # carbon escape left as graphite over a frozen mantle [kg]
 
     # Climate quantities
     keys.append('P_surf_clim')          # total surface pressure, after rainout [bar]
@@ -1443,7 +1494,7 @@ def _finite_abs_sum(values) -> float:
 
 
 def _populate_core_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
-    """Fill the cumulative core ledger of ``new_row`` in place (Aragog core_module).
+    """Fill the cumulative Aragog core ledger of ``new_row`` in place.
 
     ``E_core_residual_J`` accumulates ``step_dE_core_J + step_dE_F_cmb_J`` minus the
     booked terms ``step_dE_impact_core_J``, ``step_dE_impact_core_refit_J`` and
@@ -2107,14 +2158,17 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     if fillable:
         log.warning(
             'Helpfile predates %d column(s) in the current schema, and they are read '
-            'as zero for the rest of this run: %s. Zero is exact for a column that '
-            'resets every step; for one that accumulates, any history from before '
-            'this column existed is not recoverable.',
+            'as zero for the rest of this run, except the escape diagnostics %s, read '
+            'as -1 (not evaluated): %s. Zero is exact for a column that resets every '
+            'step. For one that accumulates, any history from before this column '
+            'existed is not recoverable.',
             len(fillable),
+            ', '.join(sorted(ESCAPE_NOT_EVALUATED_KEYS)),
             ', '.join(sorted(fillable)),
         )
-        zeros_fillable = pd.DataFrame(0.0, index=hf_all.index, columns=fillable)
-        hf_all = pd.concat([hf_all, zeros_fillable], axis=1)
+        fill = {k: -1.0 if k in ESCAPE_NOT_EVALUATED_KEYS else 0.0 for k in fillable}
+        filled = pd.DataFrame(fill, index=hf_all.index, columns=fillable)
+        hf_all = pd.concat([hf_all, filled], axis=1)
 
     backfill = [k for k in GetHelpfileDiagnosticKeys() if k not in hf_all.columns]
     if backfill:
@@ -2435,13 +2489,11 @@ def _atm_snapshot_names(time: float) -> list[str]:
     The dot-decimal form (``'884.700_atm.nc'``) and the whole-year form
     (``'884_atm.nc'``) are accepted as fallbacks.
     """
+    from proteus.utils.helper import snapshot_names_for_time
+
     if time < 0.0:
         raise ValueError(f'Negative time {time} cannot be formatted as filename')
-    return [
-        format_subyear_time(time) + '_atm.nc',
-        '%.3f_atm.nc' % time,
-        '%.0f_atm.nc' % time,
-    ]
+    return snapshot_names_for_time(time, '_atm.nc')
 
 
 def _unreadable_orphans(
@@ -2722,6 +2774,10 @@ def variable_is_logarithmic(varname: str) -> bool:
         'eccentricity',
         'params.stop.time.maximum',
         'planet.elements.H_budget',
+        'planet.elements.C_budget',
+        'planet.elements.S_budget',
+        'planet.elements.N_budget',
+        'planet.elements.O_budget',
         'orbit.semimajoraxis',
         'atm_kg_per_mol',
     ):

@@ -34,7 +34,7 @@ structure from a core mass fraction instead of the fixed planet radius and core
 radius fraction of the protocol, with the MgSiO$_3$ equation of state of PALEOS
 for the mantle, where the protocol names a bulk silicate Earth (BSE)
 composition. The star follows the Spada tracks with the
-solar spectrum, where the protocol asks for the Baraffe et al. (2015)[^cite-baraffe2015] track
+solar spectrum, where the protocol asks for the Baraffe et al. (2015) [^cite-baraffe2015] track
 with a blackbody spectrum for models that evolve the stellar luminosity. The
 instellation is ~1005 W m$^{-2}$ at the start; the 920 W m$^{-2}$ of Table 2
 is the value of the protocol for models with a constant luminosity. Radiogenic heating is on
@@ -61,8 +61,8 @@ is the value of the protocol for models with a constant luminosity. Radiogenic h
 The planet starts fully molten and cools through a magma ocean stage.
 Volatiles partition between the atmosphere and silicate melt as the mantle
 solidifies. The atmosphere is solved at each timestep
-using correlated-k radiative transfer (AGNI). Atmospheric escape is
-energy-limited (ZEPHYRUS, 30% efficiency).
+using correlated-k radiative transfer (AGNI). Atmospheric escape comes from
+the ZEPHYRUS escape regime dispatcher, at 30% heating efficiency.
 
 ## Running the simulation
 
@@ -106,8 +106,9 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
   surface, and real-gas corrections. The config sets the AGNI solution
   tolerance `solution_rtol = 0.03`, the relative tolerance of the atmosphere
   solution (see the [atmosphere reference](../Reference/config/atmosphere.md)).
-- **Escape**: ZEPHYRUS computes energy-limited mass loss at 30% efficiency,
-  distributing the bulk escape rate across elements proportionally.
+- **Escape**: the ZEPHYRUS dispatcher selects the escape regime at each step
+  from the atmosphere column and returns a mass loss rate for each element,
+  at 30% heating efficiency where the rate is energy-limited.
 
 ## Results
 
@@ -205,7 +206,7 @@ interior melt (~99.6%) and falls to ~45% at the $\Phi$ = 5% termination.
 Because water is highly incompatible, the shrinking melt stays water-rich
 even at low melt fraction; the remaining water is released to the
 atmosphere only as crystallization completes. CO$_2$ (orange) is far less
-soluble in silicate melt, starting at ~15% interior and dropping
+soluble in silicate melt, starting at ~14% interior and dropping
 to ~0.5%.
 
 ## Next steps
@@ -232,4 +233,4 @@ to ~0.5%.
 
  [^cite-spada2013]: Spada, F., Demarque, P., Kim, Y.C. & Sills, A., *[The radius discrepancy in low-mass stars: single versus binaries](https://doi.org/10.1088/0004-637X/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
 
-[^cite-baraffe2015]: I. Baraffe, D. Homeier, F. Allard, G. Chabrier, *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015. [SciX](https://scixplorer.org/abs/2015A%26A...577A..42B/abstract).
+ [^cite-baraffe2015]: Baraffe, I., Homeier, D., Allard, F. & Chabrier, G., *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015. [SciX](https://scixplorer.org/abs/2015A%26A...577A..42B/abstract).

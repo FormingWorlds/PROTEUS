@@ -1,4 +1,6 @@
-# Config file for inference scheme
+#### Config file for inference scheme
+
+### General parameters
 
 # Set seed for reproducibility
 seed = 42
@@ -13,11 +15,11 @@ output = "bayesopt_infer_se_mat12_lei_5_100/"
 ref_config = "input/inference/example.toml"
 
 # Method for initialising the inference scheme (one of these must be 'none')
-init_samps = 3                                     # Number of random samples if starting from scratch.
-init_grid  = 'none'                                # Path pre-computed grid (relative to PROTEUS output folder)
+init_samps = 6                                     # Number of random samples if init_grid = 'none'
+init_grid  = 'none'                                # Path to pre-computed grid (relative to PROTEUS output folder)
 
 # Completion codes to exclude from the fit. Evaporated (29) is always excluded.
-failure_codes = [11, ] # solidified (10), escaped (15), max_runtime (11)
+failure_codes = [11, ] # e.g. solidified (10), max_runtime (11), escaped (15)
 
 # Stop the whole inference run at the first simulation that fails.
 # Simulations already running finish first.
@@ -32,28 +34,46 @@ spectral_cache = true
 dispatch        = "subprocess"
 runner_max_jobs = 0
 
-# Parameters for Bayesian optimisation
+### Parameters for Bayesian Optimisation
+
 n_workers  = 5                                    # Number of parallel workers
 kernel     = "MAT1/2"                             # Kernel type for GP, "RBF" | "MAT1/2" | "MAT3/2" | "MAT5/2"
 acqf       = "LogEI"                              # Acquisition function, "UCB" | "LogEI" | "LogPI"
-n_steps    = 100                                  # Total number of evaluations (i.e. BO steps)
+n_steps    = 100                                  # Evaluations after the initial samples
 patience   = 0                                    # Stop after this many evaluations without improvement; 0 is off
+# bo_per_observable = true                        # One GP per observable instead of one GP of the objective; acqf "LogEI" | "LogPI" | "UCB", init_samps > number of parameters; default false
+# objective     = "student-t"                     # "chi-2" (default) | "student-t" | "huber" ; needs [sigma]
+# student_t_dof = 4                               # Degrees of freedom of "student-t", default 4
+# huber_k       = 1.345                           # Threshold of "huber" in sigma, default 1.345
+# posterior_samples = 2000                        # Posterior samples from the GP at the end; needs [sigma], default 2000 with it, 0 is off
+# posterior_per_observable = true                 # Posterior from one GP per observable; false fits one GP to the objective; default true
+# noise = true                                    # Add one Gaussian draw of [sigma] to the observables, for tests on simulated data; default false
+# noise_seed = 42                                 # Seed of that draw, default seed
 
-# Parameters to optimize (with bounds)
+### Observable settings
+
+# Upper-limit observables (non-detections): the value is the limit. Needs [sigma].
+# upper_limits = ["S/O_atm"]
+
+# Derive [correlation] for the ratio observables (e.g. "C/O_atm") from the elements they share,
+# assuming the same dex error for every element. Needs [sigma], equal in dex for every ratio.
+# correlate_ratios = true
+
+### Parameters to optimize
+
 [parameters]
 # "interior_energetics.boundary.T_p_0"   = [2500.0,  4000.0]
-# "planet.mass_tot"           = [1.0,     4.0]
+# "planet.mass_tot"         = [1.0,     4.0]
 "interior_struct.core_frac" = [0.3,     0.7]
 "outgas.fO2_shift_IW"       = [-4.0,    4.0]
-"planet.elements.H_budget"= [1e3,     2e4]        # Hppmw
-"planet.elements.C_budget"= [0.1,     4.0]        # C/H
-"planet.elements.S_budget"= [0.1,     4.0]        # S/H
+"planet.elements.H_budget"  = [1e3,     2e4]        # Hppmw
+"planet.elements.C_budget"  = [0.1,     4.0]        # C/H
+"planet.elements.S_budget"  = [0.1,     4.0]        # S/H
 
 
-# Target observables to match by optimisation...
+### Target observables to match by optimisation
 
-# helpfile: /data/hen28/Projects/PROTEUS/output/bayesopt_se/runtime_helpfile.csv
-# extracted at index: 24, time: 2.000e+09 years
+# Values from the final row of the reference run: python tools/extract_inference_truths.py <this file>
 [observables]
 "R_obs" = 9.2533288845e+06
 "T_obs" = 4.0923645346e+02
@@ -64,7 +84,7 @@ patience   = 0                                    # Stop after this many evaluat
 "O/H_atm" = 2.7986395281e+00
 
 # Optional 1-sigma uncertainty of each observable, in the same units as the observable.
-# Observables that are compared in log-space also take a string in dex, e.g., "0.1 dex".
+# Any observable also takes a string in dex, e.g. "0.1 dex", which compares it in log10.
 # [sigma]
 # "R_obs" = 1.0e5
 # "T_obs" = 20.0
@@ -75,15 +95,13 @@ patience   = 0                                    # Stop after this many evaluat
 # "O/H_atm" = "0.1 dex"
 
 # Optional correlation coefficient between the uncertainties of two observables, between (-1, 1).
-# Needs [sigma].
+# Needs [sigma]. Or set correlate_ratios (Observable settings above).
 # [correlation.R_obs]
 # "g_obs" = -0.4
 
-# Or, derive the correlations of the abundance-ratio observables (e.g. "C/O_atm") from the elements they share,
-# assuming the same dex error for every element. Needs [sigma], equal in dex for every ratio.
-# correlate_ratios = true
+### Optional truth values of each parameter
 
-# Optional true value of each parameter, when the observables above came from a simulation with known parameters.
+# Used when the observables above came from a simulation with known parameters.
 # [truth]
 # "interior_struct.core_frac" = 0.5
 # "outgas.fO2_shift_IW"       = 0.0
