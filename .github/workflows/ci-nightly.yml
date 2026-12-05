@@ -264,7 +264,9 @@ jobs:
             files: >-
               tests/integration/test_slow_accretion_resume.py
               tests/integration/test_slow_accretion_partial_remelt.py
-          # macOS keeps all seven files in one shard: it has 5 concurrent runner slots.
+              tests/integration/test_slow_accretion_oxygen_ledger.py
+          # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test, in 1 shard (5 concurrent runner slots).
+          # The ledger test checks the booking of impactor oxygen, and src/proteus/accretion has no platform branch, so the Linux run covers it.
           - shard: aragog
             tier: critical
             os: macos-latest

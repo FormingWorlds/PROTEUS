@@ -1245,7 +1245,7 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     assert len(atmo) == 1 and atmo[0].marker is None, extras.get('atmodeller')
     versions = ['1.0.1', '1.0.2', '1.9.0', '2.0.0', '2.1.0', '3.0.0']
     assert list(atmo[0].specifier.filter(versions)) == ['1.0.2', '1.9.0'], atmo[0]
-    assert any(r.startswith('fwl-vulcan>=26.11.18') for r in extras.get('vulcan', [])), (
+    assert 'fwl-vulcan>=26.12.2' in extras.get('vulcan', []), (
         f'vulcan extra must keep its pin, got {extras.get("vulcan")!r}'
     )
     # The default Aragog and Zalmoxis JAX solvers run on jax and equinox, so they are mandatory:
