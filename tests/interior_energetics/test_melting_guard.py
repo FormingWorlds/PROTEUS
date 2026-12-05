@@ -12,10 +12,12 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.interior_energetics import melting_guard as mg
+
+hypothesis = pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -110,6 +112,7 @@ def test_order_limit_accepts_equal_curves(tmp_path):
     """Equal solidus and liquidus (mushy_zone_factor 1.0) are legal: no limit."""
     sol, liq = _grid_pair(tmp_path, offset=0.0)
     assert mg.order_limit('equal', sol, liq) is None
+    assert mg.order_limit('equal', liq, liq) is None
 
 
 def test_check_limits_passes_at_and_raises_above_the_valid_pressure():
