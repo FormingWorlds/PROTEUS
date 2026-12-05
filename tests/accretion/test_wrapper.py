@@ -1051,17 +1051,18 @@ def test_a_split_that_loses_mass_stops_the_impact_before_anything_moves(
     'M_merged_after, ppmw',
     [
         (6.0e24 - 1.0e18, dict(H=100.0)),
-        (6.0e24 + 1.0e18, dict(H=100.0)),
         (6.0e24, dict(H=855.8167172355833, C=2627.7731899316345, O=53057.50731373655)),
+        (6.0e24 + 1.0e18, dict(H=100.0)),
     ],
+    ids=['below-target', 'equal-to-target', 'full-sum'],
 )
-def test_an_impact_mass_at_or_below_zero_within_the_record_closure_adds_no_rock(
+def test_an_impact_within_the_record_closure_books_the_impact_mass_less_the_content_as_rock(
     monkeypatch, M_merged_after, ppmw
 ):
     """A 1e18 kg impactor on a 6e24 kg target whose merged mass is 1e18 kg below the target,
-    equal to it, or the full sum passes the 1e-6 closure of the event record. Under
-    from_mantle_redox the impact is applied: the rock is the impact mass less the content,
-    clamped to 0, and the delivered volatiles are booked as for any impact."""
+    equal to it (oxygen into the rock clamped to 0), or the full sum passes the 1e-6 closure
+    of the event record. Under from_mantle_redox the rock is the impact mass less the
+    content, clamped to 0, and the delivered hydrogen is booked as for any impact."""
     from proteus.accretion import wrapper as aw
     from proteus.accretion.common import _check_event_physics
     from proteus.utils.constants import M_earth
@@ -1075,7 +1076,11 @@ def test_an_impact_mass_at_or_below_zero_within_the_record_closure_adds_no_rock(
     handler.config.planet.fO2_source = 'from_mantle_redox'
     handler.config.outgas.module = 'calliope'
     mass_tot = handler.config.planet.mass_tot
+    handler.hf_row['H_kg_total'] = h_total = 1.0e20
     aw.apply_impact(handler, event)
+    assert handler.hf_row['H_kg_total'] == pytest.approx(
+        h_total + 1.0e12 * ppmw['H'], rel=1e-12
+    )
     rock = max(event.mass_delta - 1.0e12 * ppmw['H'] - 1.0e12 * ppmw.get('C', 0.0), 0.0)
     assert handler.hf_row['M_accreted_rock'] == pytest.approx(rock, rel=1e-12, abs=1.0)
     assert handler.config.planet.mass_tot == pytest.approx(mass_tot + rock / M_earth, rel=1e-15)
@@ -1177,8 +1182,8 @@ def test_a_dry_impactor_adds_only_rock_under_every_fO2_source(monkeypatch, fO2_s
 def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_close():
     """A split that credits 1e19 kg of delivered oxygen to the budget the outgassing derives
     is refused under user_constant and from_mantle_redox, and accepted under from_O_budget,
-    where the budget is an input. A split 2 tolerances (1.2e8 kg of 6e19 kg) short of the
-    content is refused under every source; one within the tolerance is accepted."""
+    where the budget is an input. Per element, parts 12 tolerances (1.2e8 kg of 1e19 kg)
+    below or above the content are refused, parts 0.3 tolerance off are accepted."""
     from proteus.accretion.wrapper import _check_impact_split
 
     def cfg(source):
@@ -1186,16 +1191,64 @@ def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_clos
             planet=SimpleNamespace(fO2_source=source), outgas=SimpleNamespace(module='calliope')
         )
 
-    credited = {'H': 4.0e19, 'O': 1.0e19}
+    content = {'H': 5.0e19, 'O': 1.0e19}
     lost = {'H': 1.0e19}
     for source in ('user_constant', 'from_mantle_redox'):
         with pytest.raises(RuntimeError, match='belongs to the rock'):
-            _check_impact_split(cfg(source), 6.0e19, 0.0, credited, lost)
-    _check_impact_split(cfg('from_O_budget'), 6.0e19, 0.0, credited, lost)
+            _check_impact_split(cfg(source), content, 0.0, {'H': 4.0e19, 'O': 1.0e19}, lost)
+    _check_impact_split(cfg('from_O_budget'), content, 0.0, {'H': 4.0e19, 'O': 1.0e19}, lost)
     for source in ('user_constant', 'from_O_budget', 'from_mantle_redox'):
+        for miss in (-1.2e8, 1.2e8):
+            with pytest.raises(RuntimeError, match='O parts'):
+                _check_impact_split(cfg(source), content, 1.0e19 + miss, {'H': 4.0e19}, lost)
+        for miss in (-3.0e6, 3.0e6):
+            _check_impact_split(cfg(source), content, 1.0e19 + miss, {'H': 4.0e19}, lost)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'content, o_rock, delivered, lost, closes',
+    [
+        ({'H': 1.0e15, 'N': 0.0}, 0.0, {'H': 1.0e15}, {}, True),
+        ({'H': 1.0e15, 'N': 0.0}, 0.0, {'H': 1.0e15}, {'N': 5.0e-324}, False),
+        ({'H': 1.0e15}, 0.0, {'H': 1.0e15}, {'C': 1.0}, False),
+        ({'H': 1.0e15, 'C': 2.0e14}, 0.0, {'H': 1.0e15}, {'C': 2.0e14}, True),
+        ({'H': 1.0e15}, 0.0, {}, {'H': 1.0e15}, True),
+        ({'H': 1.0e15, 'O': 3.0e14}, 3.0e14, {'H': 1.0e15}, {}, True),
+        ({'H': 1.0e15}, 3.0e14, {'H': 1.0e15}, {}, False),
+        ({'H': 1.0e15}, 0.0, {'H': 1.0e15 + 1.0e9}, {'H': -1.0e9}, False),
+        ({'H': 1.0e15}, 0.0, {'H': float('nan')}, {}, False),
+        ({}, 0.0, {}, {}, True),
+    ],
+    ids=[
+        'zero-content-zero-parts',
+        'zero-content-subnormal-part',
+        'part-without-content',
+        'element-only-lost',
+        'element-only-delivered',
+        'oxygen-in-the-rock',
+        'rock-oxygen-without-content',
+        'negative-part',
+        'nan-part',
+        'dry',
+    ],
+)
+def test_the_impact_split_closes_each_element(content, o_rock, delivered, lost, closes):
+    """Each element closes on its own: a content of 0 or an absent element allows only parts
+    of exactly 0, a negative or NaN part is refused, and an element may be only delivered,
+    only lost, or, for oxygen, only in the rock."""
+    from proteus.accretion.wrapper import _check_impact_split
+
+    cfg = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source='from_O_budget'),
+        outgas=SimpleNamespace(module='calliope'),
+    )
+    if closes:
+        _check_impact_split(cfg, content, o_rock, delivered, lost)
+    else:
         with pytest.raises(RuntimeError, match='does not close'):
-            _check_impact_split(cfg(source), 6.0e19, 1.0e19 - 1.2e8, {'H': 4.0e19}, lost)
-        _check_impact_split(cfg(source), 6.0e19, 1.0e19 - 3.0e7, {'H': 4.0e19}, lost)
+            _check_impact_split(cfg, content, o_rock, delivered, lost)
 
 
 @pytest.mark.unit

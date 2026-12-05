@@ -667,7 +667,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
             )
         )
     impactor_rock = max(impactor_rock, 0.0)
-    _check_impact_split(config, sum(content.values()), o_rock, delivered, impactor_lost)
+    _check_impact_split(config, content, o_rock, delivered, impactor_lost)
     config.planet.mass_tot += impactor_rock / M_earth
 
     # Record accreted rock and impact counts in the helpfile so resumed runs
@@ -928,15 +928,16 @@ def _impactor_volatile_content(config, hf_all, event: ImpactEvent, hf_row=None) 
 
 
 def _check_impact_split(
-    config, content: float, o_rock: float, delivered: dict, lost: dict
+    config, content: dict, o_rock: float, delivered: dict, lost: dict
 ) -> None:
-    """Refuse an impact split that loses mass or credits oxygen the outgassing derives.
+    """Refuse an impact split that loses or creates mass or credits derived oxygen.
 
-    The delivered and the lost impactor volatiles and the oxygen put into the rock
-    ``o_rock`` [kg] must add up to the impactor volatile content ``content`` [kg] within
-    1e-12 of it, whatever the impact mass. Where the outgassing derives
-    ``O_kg_total`` from a fixed fO2, delivered oxygen must be in the rock: the next
-    outgassing call replaces the O budget, so oxygen credited to it leaves the ledger.
+    Per element, the delivered and the lost impactor volatiles plus, for oxygen, the
+    oxygen put into the rock ``o_rock`` [kg] must equal the impactor content [kg] within
+    1e-12 of it, and every part must be >= 0. An element with no content, or a content
+    of exactly 0, has a tolerance of 0: its parts must all be 0. Where the outgassing
+    derives ``O_kg_total`` from a fixed fO2, delivered oxygen must be in the rock: the
+    next outgassing call replaces the O budget, so oxygen credited to it leaves the ledger.
 
     Raises
     ------
@@ -951,11 +952,23 @@ def _check_impact_split(
             f'which the outgassing derives under planet.fO2_source = '
             f'{config.planet.fO2_source!r}; that oxygen belongs to the rock'
         )
-    total = o_rock + sum(delivered.values()) + sum(lost.values())
-    if not abs(total - content) <= 1e-12 * content:
+    total: dict[str, float] = {}
+    for part in (delivered, lost, {'O': o_rock} if o_rock else {}):
+        for e, m in part.items():
+            total[e] = total.get(e, 0.0) + m if m >= 0.0 else float('nan')
+    bad = [
+        e
+        for e in sorted(set(total) | set(content))
+        if not abs(total.get(e, 0.0) - content.get(e, 0.0)) <= 1e-12 * content.get(e, 0.0)
+    ]
+    if bad:
         raise RuntimeError(
-            f'impact split does not close: delivered, lost and rock oxygen = {total:.6e} kg '
-            f'against the impactor volatile content {content:.6e} kg'
+            'impact split does not close: '
+            + ', '.join(
+                f'{e} parts {total.get(e, 0.0):.6e} kg against content '
+                f'{content.get(e, 0.0):.6e} kg'
+                for e in bad
+            )
         )
 
 
