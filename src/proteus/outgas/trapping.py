@@ -475,12 +475,8 @@ def derived_total_elements(config: Config) -> tuple[str, ...]:
     every source. The per-element closure is not asserted for it, because the
     chemistry total closes only to the solver's own convention.
     """
-    if getattr(getattr(config, 'planet', None), 'fO2_source', '') in (
-        'user_constant',
-        'from_mantle_redox',
-    ):
-        return ('O',)
-    return ()
+    source = getattr(getattr(config, 'planet', None), 'fO2_source', '')
+    return ('O',) if source in ('user_constant', 'from_mantle_redox') else ()
 
 
 def withhold_trapped_mass(hf_row: dict) -> None:

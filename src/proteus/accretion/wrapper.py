@@ -666,7 +666,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
                 else "the planet's own composition at the time of impact."
             )
         )
-    split_tol = max(-impactor_rock, 0.0) + 1e-12 * event.mass_delta
+    split_tol = max(-impactor_rock, 0.0) + 1e-12 * abs(event.mass_delta)
     impactor_rock = max(impactor_rock, 0.0)
     _check_impact_split(
         config, event.mass_delta, impactor_rock, delivered, impactor_lost, split_tol
