@@ -361,19 +361,26 @@ def test_dispatch_script_starts_no_case_after_the_last_start_time(tmp_path):
 def test_a_case_killed_for_memory_gets_status_30_and_other_kills_25(tmp_path):
     """srun reports a case the kernel killed for memory in the case log; the script then
     writes status 30 instead of the 25 of any other case that ended without a final status.
-    A line that only mentions memory, not in srun's form, does not count. Both cases fail
-    the job, and a case that finished keeps its own status."""
+    A line that only mentions memory, an srun error line for another exit, or a memory line
+    that is not in srun's exact form, does not count. Both cases fail the job, and a case
+    that finished keeps its own status."""
     oom = 'srun: error: tcn7: task 0: Out Of Memory'
-    # srun stand-in: run the case, then report a kill for memory as srun does for case 0
+    exited = 'srun: error: tcn7: task 0: Exited with exit code 1'
+    # srun stand-in: run the case, then report its end as srun does: a kill for memory
+    # for exit 137, the exit code for any other failure
     srun = _SRUN.replace(
-        'exec "$@"', f'"$@"; c=$?; [ $c -eq 137 ] && echo "{oom}" >&2; exit $c'
+        'exec "$@"',
+        f'"$@"; c=$?; if [ $c -eq 137 ]; then echo "{oom}" >&2; elif [ $c -ne 0 ]; then '
+        'echo "srun: error: tcn7: task 0: Exited with exit code $c" >&2; fi; exit $c',
     )
     fakecase = (
         'n=$(basename "$1" .toml); out="$(dirname "$(dirname "$1")")/$n"\n'
         'mkdir -p "$out"; echo 1 > "$out/status"\n'
         'case "$n" in\n'
         '  case_000000) kill -9 $$ ;;\n'
-        '  case_000001) echo "the case ran Out Of Memory in a log line"; exit 1 ;;\n'
+        '  case_000001) echo "the case ran Out Of Memory in a log line"\n'
+        '    echo "note: srun: error: tcn7: task 0: Out Of Memory"\n'
+        '    echo "srun: error: tcn7: Out Of Memory"; exit 1 ;;\n'
         'esac\n'
         'printf "10\\nCompleted\\n" > "$out/status"\n'
     )
@@ -396,6 +403,7 @@ def test_a_case_killed_for_memory_gets_status_30_and_other_kills_25(tmp_path):
     assert status[1] == ['25', 'Error (died, or exit requested by user)']
     assert status[2][0] == '10'
     assert oom in (tmp_path / 'my grid' / 'logs' / 'case_000000.log').read_text()
+    assert exited in (tmp_path / 'my grid' / 'logs' / 'case_000001.log').read_text()
 
 
 def _default_sigterm() -> None:
