@@ -913,3 +913,26 @@ def test_a_reload_keeps_the_set_of_registered_native_flush_handlers(monkeypatch,
     namespace['_register_native_flush_handlers'](_maps(tmp_path))
     assert namespace['_NATIVE_FLUSH'] is je._NATIVE_FLUSH
     assert handlers == [(libs[None].fcloseall, None, None)]
+
+
+def test_the_package_imports_juliacall_itself_before_it_replaces_the_julia_exit():
+    """The exit swap finds juliacall's exit function only once juliacall is loaded, so the
+    package imports juliacall itself before the call, not only through another module."""
+    import ast
+
+    import proteus
+
+    tree = ast.parse(Path(proteus.__file__).read_text())
+    imports = [
+        n.lineno
+        for n in tree.body
+        if isinstance(n, ast.Import) and any(a.name == 'juliacall' for a in n.names)
+    ]
+    calls = [
+        n.lineno
+        for n in tree.body
+        if isinstance(n, ast.Expr)
+        and getattr(n.value.func, 'id', None) == 'exit_with_julia_atexit_hooks_only'
+    ]
+    assert len(calls) == 1
+    assert imports and min(imports) < calls[0]
