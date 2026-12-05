@@ -185,7 +185,7 @@ def test_oxygen_warning_names_the_last_finite_offset_of_the_melt_redox_source(
     if offsets is not None:
         rows['fO2_shift_IW_mantle'] = offsets
     assert _run(_config(source='from_mantle_redox'), rows, caplog)[0] == 1
-    assert f'fO2_shift_IW_mantle = {shown}' in caplog.text
+    assert f'last finite fO2_shift_IW_mantle = {shown}' in caplog.text
     assert 'nan' not in caplog.text and 'inf' not in caplog.text
 
 

@@ -83,7 +83,7 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
         shift = _column(hf_all.get('fO2_shift_IW_mantle'), len(hf_all))
         shift = shift[np.isfinite(shift)]
         shown = '%+.2f' % shift[-1] if shift.size else 'unknown'
-        source = 'fO2_shift_IW_mantle = %s of the melt redox state' % shown
+        source = 'last finite fO2_shift_IW_mantle = %s of the melt redox state' % shown
     else:
         source = 'outgas.fO2_shift_IW = %+.2f' % config.outgas.fO2_shift_IW
     log.warning(
