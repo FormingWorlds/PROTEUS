@@ -371,3 +371,29 @@ def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory, booked, older)
     assert loaded['S_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
     assert loaded['H_kg_floor_deleted'] == 0.0
     assert set(ReadHelpfileFromCSV(str(out)).columns) == set(GetHelpfileKeys())
+
+
+def test_the_end_of_run_summary_counts_the_solved_trace_rows(caplog):
+    """The summary counts solved rows at or below mass_thresh, gives the first time and the
+    lowest offset, and stays silent outside the trace rule or without such a row."""
+    import pandas as pd
+
+    from proteus.outgas.fo2_warnings import summarise_trace_oxygen
+
+    hf_all = pd.DataFrame(
+        {
+            'Time': [1.0, 2.0, 3.0, 4.0, 5.0],
+            'O_kg_total': [2e16, 9e15, 5e15, 1e15, 8e14],
+            'outgas_called': [1.0, 1.0, 0.0, 1.0, 1.0],
+            'fO2_shift_IW_derived': [-19.0, -20.2, -99.0, -23.7, -24.1],
+        }
+    )
+    with caplog.at_level('WARNING'):
+        summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all)
+    assert '3 solved rows from t = 2.000000e+00 yr' in caplog.text
+    assert 'IW-24.10' in caplog.text
+    caplog.clear()
+    summarise_trace_oxygen(_cfg('calliope', 'from_O_budget'), hf_all)
+    summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all.iloc[:1])
+    summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all.iloc[:0])
+    assert caplog.text == ''
