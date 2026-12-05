@@ -13,6 +13,7 @@ Related documentation:
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import math
@@ -444,3 +445,73 @@ def test_a_step_without_a_solve_does_not_reach_the_trace_stop(case32, branch):
             run_desiccated({'output': '/tmp/test'}, config, hf, False)
     assert not solve.called
     assert hf['O_kg_total'] <= 5.0e5
+
+
+def test_the_stop_moves_aside_a_spectrum_newer_than_the_kept_one(tmp_path):
+    """The kept row reads the spectrum of its star_spec_time (400 yr); a spectrum the
+    dropped step wrote in the kept row's whole year (500.9 yr, 500.sflux) moves aside."""
+    import pandas as pd
+
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (-1, 400, 500):
+        (data / f'{t}.sflux').write_text(str(t))
+    handler = SimpleNamespace(
+        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='dummy')),
+        hf_all=pd.DataFrame({'Time': [500.6], 'star_spec_time': [400.0]}),
+        hf_row={'Time': 500.9, 'star_spec_time': 500.9},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert sorted(f.name for f in data.iterdir()) == [
+        '-1.sflux',
+        '400.sflux',
+        '500.sflux.incomplete',
+    ]
+    assert handler.hf_row['star_spec_time'] == pytest.approx(400.0)
+
+
+@pytest.mark.parametrize('sealed', [True, False])
+def test_the_lid_seal_step_stops_the_run_only_where_it_solves(case32, sealed):
+    """With a spent O budget, a closed seal runs no solve and raises nothing; an open seal
+    solves and the solve stops the run."""
+    import proteus.outgas.atmodeller as atm
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.outgas.lid_seal import run_lid_seal_step
+
+    config, row = case32
+    hf = copy.deepcopy(row)
+    hf['O_kg_total'] = 5.0e5
+    stop = pytest.raises(OxygenTraceSpent) if not sealed else contextlib.nullcontext()
+    with (
+        patch(
+            'proteus.outgas.lid_seal.closure_state',
+            return_value=(1e9 if sealed else 0.0, 0.0, 1),
+        ),
+        patch('proteus.outgas.lid_seal.leak_step'),
+        patch('proteus.outgas.lid_seal.assert_sealed_row'),
+        patch.object(
+            atm,
+            'calc_surface_pressures_atmodeller',
+            wraps=atm.calc_surface_pressures_atmodeller,
+        ) as solve,
+        stop,
+    ):
+        run_lid_seal_step(
+            {'output': '/tmp/test'},
+            config,
+            hf,
+            SimpleNamespace(impact_reset=False),
+            sealed,
+            hf_all=None,
+            first_iter=False,
+            init_stage=False,
+            dt=DT_YR,
+        )
+    assert solve.call_count == int(not sealed)
+    assert hf['O_kg_total'] == pytest.approx(5.0e5, rel=1e-12)

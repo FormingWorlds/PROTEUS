@@ -726,6 +726,21 @@ def test_withheld_oxygen_does_not_hide_the_lower_end(trapped, held):
 
 
 @pytest.mark.unit
+def test_withheld_oxygen_far_above_the_total_is_an_error():
+    """Held condensate twice the O total is an accounting fault, not spent O: the
+    outgassing step raises ValueError, and the row keeps its O total."""
+    from proteus.outgas.wrapper import run_outgassing
+
+    config = _make_from_o_budget_config()
+    config.outgas.prevent_desaturation = True
+    hf_row = _earth_hf_row(O_kg_total=5.0e6)
+    hf_row['O_kg_condensed'] = 1.0e7
+    with pytest.raises(ValueError, match='withheld'):
+        run_outgassing({'output': '/tmp/test'}, config, hf_row, initial=False)
+    assert hf_row['O_kg_total'] == pytest.approx(5.0e6, rel=1e-12)
+
+
+@pytest.mark.unit
 def test_spent_oxygen_stops_the_run_when_no_other_element_is_left():
     """After the init stage, O at or below its threshold stops the run also when no other
     element budget is above mass_thresh (the init stage skips the solve there:
