@@ -1561,14 +1561,9 @@ class Proteus:
                     self.directories, self.config, self.hf_row, first_iter
                 )
 
-                # Issue #677 IC consistency check. Fires once at the first
-                # outgas call (subsequent init_stage calls find the sentinel
-                # set to -1 and skip). Compares the user-supplied O_budget
-                # against CALLIOPE's equilibrium-derived O_kg_total; hard-
-                # fails on >50% divergence. Skipped when O_mode='ic_chemistry'
-                # or when planet.fO2_source != 'user_constant' (a derived
-                # fO2 makes the user O budget authoritative, so there is
-                # no divergence).
+                # Issue #677: once, at the first outgas call, compare the user O budget with the
+                # derived O_kg_total and stop above 50 % divergence (not with ic_chemistry or
+                # from_O_budget, where the user budget is the input).
                 from proteus.outgas.wrapper import check_ic_oxygen_budget
 
                 check_ic_oxygen_budget(self.config, self.hf_row)

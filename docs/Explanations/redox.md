@@ -83,7 +83,7 @@ It carries three pieces of state between steps:
         5. Update $n^{2+}$, $n^{3+}$, $f$ and $R$ ([step 5](#5-update-the-reservoirs-and-redox-ratio)) and set $\phi_i^{\rm prev}\leftarrow\phi_i$.
     5. **With `metal_saturation = true`:** run the metal step in one melt cell (module docstring of `interior_chem/redox.py`).
     6. Evaluate the radial $\log_{10}f_{\rm O_2}$ profile at each melt cell's $T_i$, at 1 bar or, with the pressure term, at $P_i$, and store the index of the uppermost melt cell (diagnostic only).
-    7. Set $T_{\rm out}=\max(T_{\rm magma},T_{\rm floor})$. Evaluate the surface $f_{\rm O_2}$ from $R$ at $T_{\rm out}$ and 1 bar, then $\Delta{\rm IW}$ relative to the Hirschmann (2021) buffer.
+    7. Set $T_{\rm out}=\max(T_{\rm magma},T_{\rm floor})$. Evaluate the surface $f_{\rm O_2}$ from $R$ at $T_{\rm out}$ and 1 bar, then $\Delta{\rm IW}$ relative to the Hirschmann (2021)[^cite-hirschmann2021] buffer.
     8. Write `ferric_frac_mantle` and `fO2_shift_IW_mantle` to the helpfile. CALLIOPE or atmodeller then uses $\Delta{\rm IW}$ as the outgassing $f_{\rm O_2}$ constraint; CALLIOPE applies it to the same Hirschmann (2021) buffer.
 
 <figure markdown="span">
@@ -258,7 +258,7 @@ with the exchange parameters of first-principles molecular dynamics and thermody
 | Bridgmanite | $22\leq P<180$ GPa | $-19.66\pm10.90$ | $-12.04\pm3.28$ | $0.53\pm0.05$ | 23-140 GPa, 3000-6000 K | Dragulet & Stixrude (2024)[^cite-dragulet2024], Fig. 4 |
 | Post-perovskite | $P\geq180$ GPa | $122\pm64$ | $12.9\pm11.2$ | $0.52\pm0.09$ | 156-603 GPa, 6000-10000 K | Dragulet & Stixrude (2026)[^cite-dragulet2026], Eq. 8 |
 
-The phase changes at the 180 GPa bridgmanite-post-perovskite-melt triple point that the 2026 study takes from Deng et al. (2023). Both studies find $K_D$ independent of $X_{\rm Fe}$, so one value serves the whole MgSiO$_3$-FeSiO$_3$ join. The cell temperature is clamped into the fitted range, for bridgmanite extended to 6500 K because the 2026 study evaluates the 2024 fit at the triple point and quotes $K_D=0.057$ there; the fit gives that value at about 6430 K, a temperature inferred here, not stated in the study. Post-perovskite above 603 GPa takes the 603 GPa value. A run that clamps a crystallising cell logs a warning once. At 4000 K bridgmanite gives $K_D\approx0.29$ at 25 GPa and 0.049 at 136 GPa.
+The phase changes at the 180 GPa bridgmanite-post-perovskite-melt triple point that the 2026 study takes from Deng et al. (2023)[^cite-deng2023]. Both studies find $K_D$ independent of $X_{\rm Fe}$, so one value serves the whole MgSiO$_3$-FeSiO$_3$ join. The cell temperature is clamped into the fitted range, for bridgmanite extended to 6500 K because the 2026 study evaluates the 2024 fit at the triple point and quotes $K_D=0.057$ there; the fit gives that value at about 6430 K, a temperature inferred here, not stated in the study. Post-perovskite above 603 GPa takes the 603 GPa value. A run that clamps a crystallising cell logs a warning once. At 4000 K bridgmanite gives $K_D\approx0.29$ at 25 GPa and 0.049 at 136 GPa.
 
 Because $K_D$ fixes cation ratios, this prescription counts the melt in the (Mg,Fe)SiO$_3$ basis: Fe$^{2+}$ as FeSiO$_3$, Fe$^{3+}$ as FeO$_{1.5}$, and the rest of the melt mass as MgSiO$_3$. Mg is not tracked; a phase of mass $m$ holds
 
@@ -397,6 +397,17 @@ At fixed $f$, $\Delta$IW decreases with temperature, because the IW buffer rises
 
     The Hirschmann (2021) IW buffer is calibrated from 1000 to 3000 K and up to 100 GPa.
 
+### Where the oxygen budget comes from
+
+With CALLIOPE or atmodeller and `planet.fO2_source = "from_mantle_redox"`, as under `"user_constant"`, the oxygen budget `O_kg_total` is an output of each outgassing call, not an input. The outgassing holds the $f_{\rm O_2}$ at the surface $\Delta$IW above and derives `O_kg_total` from it. This has 2 results:
+
+- With `zalmoxis.dry_mantle = true` (the default), the Zalmoxis structure target leaves out all of this oxygen, and the core mass does not change with it: the mantle alone gives up and takes back this oxygen. The oxygen is not one of the kept volatiles, the inventories that the structure takes off the planet mass before it applies the core fraction, and the core mass is set at `Time = 0` and at the end of the init stage and kept from then on ([interior reference](../Reference/config/interior.md)). With `dry_mantle = false` only the atmospheric part of the oxygen leaves the target.
+- Oxygen that a giant impact delivers goes into the accreted rock, because oxygen added to `O_kg_total` is replaced at the next call.
+
+The tracker does not take this oxygen from its iron reservoirs, and the iron of an impactor does not enter them (see "No atmospheric back-reaction" and "Giant impacts add no iron to the tracker" in [Assumptions and limitations](#assumptions-and-limitations)).
+
+**Where this is checked.** [Impactor oxygen goes into the accreted rock](../Validation/accretion/wrapper.md#impactor-oxygen-goes-into-the-accreted-rock).
+
 ### Radial $f_{\rm O_2}$ profile
 
 The tracker also evaluates the Hirschmann (2022) relation in every melt cell $i$, at the cell temperature $T_i$ and with the same melt redox ratio $R$, since the melt is uniform. Which pressure enters depends on two options:
@@ -416,7 +427,7 @@ $$
 
 with $P_i$ replaced by 1 bar when both options are `false`. This is the convention Schaefer et al. (2024) use for $\Delta$IW at depth. The surface $\Delta$IW passed to the outgassing always uses 1 bar.
 
-Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('hirschmann')` at 1 bar for the surface and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit.
+Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('hirschmann')` at 1 bar for the surface and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit. For atmodeller see [The IW buffer of atmodeller](#the-iw-buffer-of-atmodeller).
 
 The buffer is the empirical fit of Hirschmann (2021) Table 1, the same fit as Schaefer et al.'s `IW_H21.m`:
 
@@ -432,7 +443,7 @@ $$
 P > -18.640 + 0.04359\,T' - 5.069\times10^{-6}\,T'^2 ,
 $$
 
-where CALLIOPE holds $T'$ to 1000-4300 K. Without that hold the parabola falls below 1 bar above about 8148 K, and the 1 bar buffer would switch to the hcp set and drop by about 42 log units at 8149 K.
+where $T'$ is the temperature in K at which the boundary is evaluated; CALLIOPE holds $T'$ to 1000-4300 K. Without that hold the parabola falls below 1 bar above about 8148 K, and the 1 bar buffer would switch to the hcp set and drop by about 42 log units at 8149 K.
 
 The fit is calibrated from $10^{-4}$ to 100 GPa and from 1000 to 3000 K. Outside that range:
 
@@ -440,6 +451,10 @@ The fit is calibrated from $10^{-4}$ to 100 GPa and from 1000 to 3000 K. Outside
 - Above 3000 K, the cells are kept: the fit extrapolates smoothly in temperature. The `T_extrapolated` attribute of `dIW_H21_s` marks them (1 per extrapolated cell).
 
 The profile is diagnostic only: it is written to the interior snapshot and does not feed back into the model.
+
+### The IW buffer of atmodeller
+
+atmodeller applies its own IW buffer to the surface offset. At 1 bar that buffer equals the CALLIOPE one from 1000 to 8148 K. Below 1000 K atmodeller switches to a lower-temperature fit, which lies 0.18 log units lower at 700 K, the default `outgas.T_floor`. Above 8148 K it does not hold the boundary temperature $T'$ to 1000-4300 K, so its 1 bar buffer switches to the hcp branch and lies 42 log units lower at 8149 K and 54 log units lower at 10000 K. With atmodeller, the outgassing therefore receives the tracker's $f_{\rm O_2}$ only from 1000 to 8148 K.
 
 ## Outputs
 
@@ -497,6 +512,9 @@ Snapshots created before redox state storage was implemented cannot restore the 
 - **No atmospheric back-reaction.**  
   Oxygen exchanged with the atmosphere does not modify the melt reservoirs. The coupling is one-way: melt redox $\rightarrow$ outgassing.
 
+- **Giant impacts add no iron to the tracker.**  
+  The rock, iron and oxygen of an impactor enter the planet mass, but not the Fe$^{3+}$ and Fe$^{2+}$ reservoirs of the tracker, so the melt redox ratio after an impact holds no impactor iron. The melting of an impact still changes the reservoirs: as for any rise of the melt fraction, the remelted cells return the iron of their tracked solid to the melt ([step 2](#2-determine-newly-formed-solid) and [step 5](#5-update-the-reservoirs-and-redox-ratio)).
+
 - **Remelted solid is homogeneous.**  
   A remelting cell returns the average Fe$^{3+}$/Fe$^{2+}$ of the solid the tracker formed in it, not that of the last layer to crystallize. Solid present at the first step holds no tracked iron.
 
@@ -537,14 +555,16 @@ This is a check of the crystallization step on their sequence, not a coupled run
 
 **See also:** [Model description](model.md) | [Planet configuration](../Reference/config/planet.md) | [Output reference](../Reference/output.md) | [Coupling loop](coupling_loop.md)
 
-[^cite-schaefer2024]: Schaefer, L., Pahlevan, K. & Elkins-Tanton, L.T., *Ferric Iron Evolution During Crystallization of the Earth and Mars*, Journal of Geophysical Research: Planets, 129, e2023JE008262, 2024.
+[^cite-schaefer2024]: L. Schaefer, K. Pahlevan, L. T. Elkins-Tanton, *[Ferric Iron Evolution During Crystallization of the Earth and Mars](https://doi.org/10.1029/2023JE008262)*, Journal of Geophysical Research: Planets, 129, e2023JE008262, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908262S/abstract).
 
-[^cite-hirschmann2022]: Hirschmann, M.M., *Magma oceans, iron and chromium redox, and the origin of comparatively oxidized planetary mantles*, Geochimica et Cosmochimica Acta, 328, 221-241, 2022.
+[^cite-hirschmann2022]: M. M. Hirschmann, *[Magma oceans, iron and chromium redox, and the origin of comparatively oxidized planetary mantles](https://doi.org/10.1016/j.gca.2022.04.005)*, Geochimica et Cosmochimica Acta, 328, 221-241, 2022. [SciX](https://scixplorer.org/abs/2022GeCoA.328..221H/abstract).
 
-[^cite-hirschmann2021]: Hirschmann, M.M., *Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021.
+[^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
 
-[^cite-dragulet2024]: Dragulet, F. & Stixrude, L., *Partitioning of Iron Between (Mg,Fe)SiO3 Liquid and Bridgmanite*, Geophysical Research Letters, 51, e2023GL107979, 2024.
+[^cite-dragulet2024]: F. Dragulet, L. Stixrude, *[Partitioning of Iron Between (Mg,Fe)SiO3 Liquid and Bridgmanite](https://doi.org/10.1029/2023GL107979)*, Geophysical Research Letters, 51, e2023GL107979, 2024. [SciX](https://scixplorer.org/abs/2024GeoRL..5107979D/abstract).
 
-[^cite-dragulet2026]: Dragulet, F. & Stixrude, L., *Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths*, arXiv:2609.13527 (preprint), 2026.
+[^cite-dragulet2026]: F. Dragulet, L. Stixrude, *[Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths](https://arxiv.org/abs/2609.13527)*, arXiv:2609.13527 (preprint), 2026. [SciX](https://scixplorer.org/abs/2026arXiv260913527D/abstract).
 
-[^cite-mallmann2009]: Mallmann, G. & O'Neill, H.St.C., *The crystal/melt partitioning of V during mantle melting as a function of oxygen fugacity compared with some other elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)*, Journal of Petrology, 50, 1765-1794, 2009.
+[^cite-deng2023]: J. Deng, H. Niu, J. Hu, M. Chen, L. Stixrude, *[Melting of MgSiO$_3$ determined by machine learning potentials](https://doi.org/10.1103/PhysRevB.107.064103)*, Physical Review B, 107, 064103, 2023. [SciX](https://scixplorer.org/abs/2023PhRvB.107f4103D/abstract).
+
+[^cite-mallmann2009]: G. Mallmann, H. S. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).

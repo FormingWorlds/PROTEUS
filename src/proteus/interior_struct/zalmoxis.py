@@ -1319,7 +1319,8 @@ def _structure_target_masses(config: Config, hf_row: dict) -> tuple[float, float
     The volatile mass (O included) is the full inventory with ``dry_mantle``, else only the
     atmosphere, since the wet-mantle EOS holds the dissolved mass. The kept part holds the
     inventories that are inputs of the outgassing call; one that the call derives (O from a
-    fixed fO2, rock vapour) is mantle mass. The dissolved mass is ``<e>_kg_total -
+    held fO2, rock vapour) is not kept, so the core base keeps it while the structure target
+    leaves out its volatile part. The dissolved mass is ``<e>_kg_total -
     <e>_kg_atm`` over the elements that ``update_planet_mass`` sums into ``M_ele``, not
     below 0, and 0 with ``dry_mantle``. Element columns absent from the row count as 0.
     """

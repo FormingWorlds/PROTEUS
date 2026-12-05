@@ -411,9 +411,11 @@ class Accretion:
         Sulfur carried by each impactor [ppmw of impactor mass].
     impactor_O_ppmw: float
         Oxygen carried by each impactor [ppmw of impactor mass]. With CALLIOPE
-        or atmodeller at a fixed fO2 (``planet.fO2_source = 'user_constant'``)
-        the outgassing derives the O budget, so the delivered part counts as rock;
-        otherwise it joins the O budget.
+        or atmodeller the outgassing can hold the fO2 at an offset from the IW
+        buffer: ``outgas.fO2_shift_IW`` under ``planet.fO2_source = 'user_constant'``,
+        or ``fO2_shift_IW_mantle`` of the melt redox state under
+        ``'from_mantle_redox'``. It then derives the O budget, so the delivered part
+        counts as rock. Otherwise the delivered part joins the O budget.
     atmloss_module: str or None
         How impact atmosphere loss is computed. Choices: None (no impact
         atmosphere loss at all: the target keeps its atmosphere and a
@@ -427,24 +429,25 @@ class Accretion:
         no impact loss physics.
     atmloss_law: str
         Which erosion scaling law to evaluate when ``atmloss_module = 'zephyrus'``.
-        Choices: "roche2026" (Roche et al. 2026, arXiv:2610.06077,
+        Choices: "roche2026" (Roche et al. (2026)[^cite-roche2026],
         parameterized by impact angle, mass ratio, contact velocity, target
         mass, radius ratio, and target atmospheric fraction), "kegerreis2020"
-        (Kegerreis et al. 2020, doi:10.3847/2041-8213/abb5fb, parameterized by
+        (Kegerreis et al. (2020)[^cite-kegerreis2020], parameterized by
         impact angle, contact velocity, mass ratio, radii, and bulk densities).
         The default is "roche2026". Both laws are calibrated on H2-He
-        atmospheres (Kegerreis et al. 2020 used the HM80 equation of state;
-        Roche et al. 2026, Sect. 2.1). For atmospheres of higher mean
+        atmospheres: Kegerreis et al. (2020) used the HM80 equation of state,
+        and Roche et al. (2026) Sect. 2.1 fitted H2-He envelopes. For atmospheres of higher mean
         molecular weight (H2O, CO2, O2), the shock-driven loss is an upper
-        limit for a given envelope mass (Roche et al. 2026, Sect. 4.3).
+        limit for a given envelope mass, as Roche et al. (2026) Sect. 4.3 state.
         The law covers the immediate shock- and vapour-plume-driven loss
-        only; it neglects later thermally driven loss (an outflow driven by
-        heat from the post-impact interior, Biersteker & Schlichting 2021),
+        only; it neglects later thermally driven loss, an outflow driven by
+        heat from the post-impact interior that Biersteker & Schlichting
+        (2021)[^cite-biersteker2021] describe,
         so for primordial H2-He envelopes the total loss can be higher
-        (Roche et al. 2026, Sect. 4.1); that later loss becomes negligible
+        (Roche et al. (2026) Sect. 4.1); that later loss becomes negligible
         for envelopes of higher mean molecular weight. Conversely, envelope
         miscibility may lead to overestimating loss from massive young
-        envelopes (Roche et al. 2026, Sect. 4.1). The atmospheric mass
+        envelopes (Roche et al. (2026) Sect. 4.1). The atmospheric mass
         fraction f_atm is computed from the running planet state as the sum
         of ``<e>_kg_atm`` over ``M_planet`` across all elements including
         rock vapour. Rock vapour adds to the

@@ -1,6 +1,6 @@
 """Unit tests for ``proteus.outgas.fo2_warnings``.
 
-The warnings read the helpfile and never change it. Oxygen derived by a fixed fO2 leaves the
+The warnings read the helpfile and never change it. Oxygen derived from a held fO2 leaves the
 Zalmoxis structure mass; a rise of it above ``O_RISE_WARN_FRAC`` of the mantle since the first
 finite row warns once per crossing. The IW buffer evaluated outside its calibrated temperature
 range warns once per run on each side of the range.
@@ -41,7 +41,7 @@ from proteus.outgas.fo2_warnings import (
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 LOGGER = 'fwl.proteus.outgas.fo2_warnings'
-O_MSG = 'Oxygen derived by the fixed fO2'
+O_MSG = 'Oxygen derived from the held fO2'
 T_MSG = 'outside the calibrated temperature range'
 M_MANTLE = 3.46e25  # kg, mantle of an 8.6 M_E planet
 O0 = 1.6e23  # kg, derived O at the first row
@@ -148,6 +148,45 @@ def test_oxygen_warning_names_values_and_the_mass_outside_the_structure(caplog):
         'dry_mantle = true all of it is outside the structure mass, and the mantle loses'
         in caplog.text
     )
+
+
+@pytest.mark.physics_invariant
+def test_oxygen_warning_names_the_offset_of_the_melt_redox_source(caplog):
+    """Under from_mantle_redox the held fO2 is the offset of the melt redox state in the
+    last row (IW-1.50 here), not outgas.fO2_shift_IW (+2.00 in the config): the warning
+    names that offset and its column, and the config value nowhere."""
+    rows = _rows([0.0, 0.02])
+    rows['fO2_shift_IW_mantle'] = [-0.75, -1.5]
+    assert _run(_config(source='from_mantle_redox'), rows, caplog)[0] == 1
+    assert 'fO2_shift_IW_mantle = -1.50' in caplog.text
+    assert 'fO2_shift_IW = +2.00' not in caplog.text
+    assert f'rose by {0.02 * M_MANTLE:.3e} kg' in caplog.text
+    caplog.clear()
+    assert _run(_config(), rows, caplog)[0] == 1
+    assert 'outgas.fO2_shift_IW = +2.00' in caplog.text
+    assert 'fO2_shift_IW_mantle' not in caplog.text
+
+
+@pytest.mark.parametrize(
+    'offsets, shown',
+    [
+        ([-0.75, float('nan')], '-0.75'),
+        ([float('nan'), float('inf')], 'unknown'),
+        (None, 'unknown'),
+    ],
+    ids=['last-not-finite', 'none-finite', 'column-absent'],
+)
+def test_oxygen_warning_names_the_last_finite_offset_of_the_melt_redox_source(
+    caplog, offsets, shown
+):
+    """A non-finite offset on the last row gives the last finite one, and a column with no
+    finite value gives 'unknown'; the warning never prints nan or inf."""
+    rows = _rows([0.0, 0.02])
+    if offsets is not None:
+        rows['fO2_shift_IW_mantle'] = offsets
+    assert _run(_config(source='from_mantle_redox'), rows, caplog)[0] == 1
+    assert f'last finite fO2_shift_IW_mantle = {shown}' in caplog.text
+    assert 'nan' not in caplog.text and 'inf' not in caplog.text
 
 
 @pytest.mark.physics_invariant
