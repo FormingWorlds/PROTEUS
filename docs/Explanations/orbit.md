@@ -252,14 +252,28 @@ and `a_f = sma_final`.
 | `ps1d_evec` | Everything `ps1d` evolves, plus `evection_angle` | `ps1d` physics plus Rufu & Canup (2020)[^cite-rufu2020] evection-resonance terms | Adds a J2-driven apsidal-precession term and a resonant forcing term. See [Evection resonance](#evection-resonance-ps1d_evec) below. |
 
 ??? note "ps0d in a nutshell - Korenaga (2023)"
-    Built to explain why the Moon's magma ocean stayed molten for so
-    long: rather than solving the tidal potential in detail, it tracks
-    one number, the system's total (spin + orbital) angular momentum,
-    and lets the planet's tidal dissipation rate spend it. As the
-    planet's spin winds down, the satellite's orbit must expand to keep
-    the ledger balanced - a bookkeeping model, not a torque model, so
-    it is cheap and exactly momentum-conserving, at the cost of no
-    eccentricity evolution.
+    Korenaga (2023) follows the lunar orbit forward in time while
+    Earth's magma ocean solidifies. The tidal heating stays well below
+    the heat that the surface loses, so it does not slow the
+    solidification. In the reference case, the magma ocean stage ends in
+    about 100 000 years, when the melt fraction at the surface falls to
+    about 0.4, and the Moon moves from 5 to about 8 Earth radii. The
+    paper concludes that the Moon was probably still at only about 7 to
+    9 Earth radii at the end of solidification.
+
+    `ps0d` uses only the orbit part of that model (Eqs. 58-60): a
+    circular orbit with zero obliquity and inclination, and a fixed
+    total angular momentum L of planet spin plus satellite orbit. The
+    tidal power of Eq. 58 is the tidal heating flux `F_tidal` of the
+    interior module times the planet surface area. With
+    `interior_energetics.heat_tidal` false, the default, the `dummy`,
+    `spider` and `boundary` interior modules report `F_tidal` as zero.
+    The model slows the planet spin by Eq. 58 and expands the orbit so
+    that L stays the same, to the tolerance of the ODE solver, for a
+    planet of constant mass. Eq. 60 writes the orbital term of L with
+    the satellite mass, the `M_sat << M_planet` form; the two-body form
+    with the reduced mass gives an orbital term about 1.2% smaller for
+    Earth-Moon. The eccentricity does not evolve.
 
 ??? note "ps1d in a nutshell - Correia & Valente (2022)"
     The same Hansen-coefficient decomposition as `sp1d`, but with two
@@ -269,13 +283,41 @@ and `a_f = sma_final`.
     together, coupled through one exchange of angular momentum.
 
 ??? note "ps1d_evec in a nutshell - Rufu & Canup (2020)"
-    As a tidally-receding moon's orbit expands, its slow apsidal
-    precession can fall into step with the star's apparent yearly
-    motion - a secular resonance. Falling into that resonance is like
-    pushing a swing at just the right moment: it pumps up the moon's
-    eccentricity long after ordinary tides alone would have damped it
-    flat, which is the paper's proposed route to the Moon's present-day
-    orbital tilt.
+    As a moon recedes by tides, the precession of its perigee (the
+    closest point of its orbit) slows. When the precession period equals
+    1 year, the moon can be captured into the evection resonance with
+    the Sun, and the solar torque raises its eccentricity.
+
+    Rufu & Canup (2020) ask whether this can remove the excess angular
+    momentum of a giant impact that leaves about 2 times the present
+    Earth-Moon value or more. The Moon soon leaves the resonance itself,
+    which removes little angular momentum. It can then enter a
+    quasi-resonance. There the resonance angle no longer librates
+    (swings about one value). The solar torque still keeps the
+    eccentricity above a minimum value, and angular momentum moves from
+    the Earth-Moon pair to Earth's orbit around the Sun. The final
+    angular momentum depends on when the quasi-resonance ends. When
+    Earth's tidal dissipation increases as its mantle solidifies, the
+    Moon leaves the quasi-resonance early, and the final angular
+    momentum stays well above the Earth-Moon value.
+
+    `ps1d_evec` adds 2 equations of Rufu & Canup (2020) to the `ps1d`
+    model: the solar term of the eccentricity rate (Eq. 10) and the rate
+    of the resonance angle φ (Eq. 11). φ is the angle between the
+    perigee of the moon and the direction of the Sun, seen from the
+    planet; the helpfile stores it as `evection_angle`. Eq. 11 has 3
+    parts: the precession from the oblateness of the spinning planet,
+    the apparent motion of the Sun, and the solar forcing. The solar
+    forcing has a steady part and a part that oscillates with cos 2φ.
+    PROTEUS keeps the steady part on at all times. It applies the
+    oscillating solar terms, the cos 2φ part of Eq. 11 and the sin 2φ
+    term of Eq. 10, only inside the resonance band (see [Evection
+    resonance](#evection-resonance-ps1d_evec)). It also adds the tidal
+    part of the precession to Eq. 11. In place of the time-lag tidal
+    model of the paper, the planet tides come from the tidal module that
+    `orbit.module` sets. The satellite tides come from the Obliqua
+    lookup table (see [Satellite Love-number
+    lookup](#satellite-love-number-lookup-obliqua-only)).
 
 !!! warning "Satellite Love-number lookup"
     Both `ps1d` and `ps1d_evec` need the satellite's own Love-number spectrum as a
@@ -336,18 +378,26 @@ table (linear in frequency, per tidal degree).
 
 ### Evection resonance (`ps1d_evec`)
 
-Evection resonance happens when a moon’s elongated orbit rotates at the 
-exact same speed that the central planet orbits its star.; capture into 
-it can pump the satellite's eccentricity well above
-what tides alone would produce. `ps1d_evec` detects proximity to the
-resonance location `a'_res` (Rufu & Canup 2020, Eq. 12) with a debounced,
-hysteretic band detector (separate entry/exit margins,
-`orbit.solver.resonance_margin_enter`/`resonance_margin_exit`, avoid
-chattering at the band edge) and gates only the *oscillating* resonant
-forcing term on that detector. The secular apsidal-precession term and
-the evection angle's own evolution are always active regardless of
-band status. Setting the gate to zero decouples the resonant forcing
-term, reducing `ps1d_evec` to plain `ps1d` dynamics.
+Evection resonance happens when the perigee of a moon's orbit precesses
+with the same period as the orbit of the planet around its star. Capture
+into it can pump the satellite's eccentricity well above what tides
+alone would produce. `ps1d_evec` uses a band detector to decide when the
+satellite is in the resonance band around `a'_res`, which Rufu & Canup
+(2020) define below their Eq. 11. Here `a'` is the semi-major axis of the
+satellite divided by the Earth radius, and the relative distance is
+`(a' - a'_res) / a'_res`. The satellite is in the band when the mean of
+the last 2 relative distances is at most the margin in absolute value,
+and each of the 2 is at most 1.5 times the margin in absolute value.
+With the defaults, the detector uses a narrower margin to enter the band
+(`orbit.solver.resonance_margin_enter`, default 0.10) than to leave it
+(`orbit.solver.resonance_margin_exit`, default 0.50), to reduce
+switching on and off at the band edge. Only inside the band does the
+model apply the 2 oscillating solar terms: the `sin 2φ` term of the
+eccentricity rate (Eq. 10) and the `cos 2φ` term of the rate of the
+resonance angle φ (Eq. 11). The steady apsidal precession and the
+evolution of φ are always on. With the 2 oscillating terms off,
+`ps1d_evec` evolves the spins, the semi-major axis and the eccentricity
+with the same equations as `ps1d`.
 
 <div align="center">
 <p align="center" style="margin-top: 10px; margin-bottom: 10px;">
