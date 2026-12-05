@@ -1041,7 +1041,34 @@ def test_a_split_that_loses_mass_stops_the_impact_before_anything_moves(
     with pytest.raises(RuntimeError, match='does not close'):
         aw.apply_impact(handler, event)
     assert handler.config.planet.mass_tot == mass_tot
+    assert float(handler.hf_row.get('n_impacts_applied') or 0.0) == pytest.approx(0.0, abs=0.0)
     assert float(handler.hf_row.get('M_accreted_rock') or 0.0) == pytest.approx(0.0, abs=0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_merged_mass_short_of_the_sum_within_tolerance_adds_no_rock(monkeypatch):
+    """A 1e18 kg impactor whose merged mass falls 1e18 kg short of target plus impactor,
+    inside the 1e-6 closure of the event record, adds no rock: the negative rock is clamped
+    to 0 and the split check accepts it, as for an impact mass of 0."""
+    from proteus.accretion import wrapper as aw
+    from proteus.accretion.common import _check_event_physics
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    for short in (1.0e18, 0.0):
+        event = _impact_event(M_impactor=1.0e18, M_merged_after=6.0e24 + 1.0e18 - 2 * short)
+        _check_event_physics(event, 0)
+        handler = _impact_handler(accretion=_impact_accretion(H=100.0))
+        mass_tot = handler.config.planet.mass_tot
+        aw.apply_impact(handler, event)
+        assert handler.hf_row['M_accreted_rock'] == pytest.approx(
+            max(event.mass_delta - 1.0e14, 0.0), rel=1e-12, abs=1.0
+        )
+        assert handler.config.planet.mass_tot == pytest.approx(
+            mass_tot + handler.hf_row['M_accreted_rock'] / 5.972e24, rel=1e-15
+        )
 
 
 @pytest.mark.unit
