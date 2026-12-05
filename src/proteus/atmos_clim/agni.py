@@ -35,15 +35,17 @@ from proteus.utils.helper import (
     UpdateStatusfile,
     atomic_target,
     format_subyear_time,
+    list_snapshot_times,
     mol_to_ele,
     multiple,
-    parse_subyear_time,
     safe_rm,
     snapshot_path_for_time,
 )
 from proteus.utils.julia_common import make_log_syncer
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
@@ -593,11 +595,12 @@ def init_agni_atmos(
     star_file: str,
     use_cache: bool = True,
     io_dir: str | None = None,
-    row_times=None,
+    row_times: Iterable[float] | None = None,
 ):
     """Initialise atmosphere struct for use by AGNI.
 
-    Does not set the temperature profile.
+    Seeds the temperature profile from a stored file (see `_stored_profile_path`), or
+    sets the guess profile when the data folder has none.
 
     Parameters
     ----------
@@ -615,6 +618,9 @@ def init_agni_atmos(
         io_dir : str or None
             Folder for AGNI's working files, instead of the output folder or the run's
             temporary folder.
+        row_times : iterable of float or None
+            Times of the helpfile rows written so far [yr]; the seed profile is then
+            the file of the newest row that has one.
 
     Returns
     ----------
@@ -900,20 +906,24 @@ def init_agni_atmos(
     return atmos
 
 
-def _stored_profile_path(data_dir: str, hf_row: dict, row_times=None) -> str | None:
+def _stored_profile_path(
+    data_dir: str, hf_row: dict, row_times: Iterable[float] | None = None
+) -> str | None:
     """Return the ``_atm.nc`` file that seeds a new struct, or None when ``data_dir`` has none.
 
-    The file of this row comes first, then the file of the newest helpfile row that has
-    one: after a resume that is the last kept row, never a newer file that no row backs.
-    Without either, the newest file in ``data_dir`` is taken, with a warning when
-    ``row_times`` was given. Files are chosen by name and not opened.
+    With ``row_times``, the file of the newest helpfile row that has one: after a resume
+    that is the last kept row, never a file that no row backs, also when the repeated
+    step ends on its time. Without ``row_times``, the file of this row. Else the newest
+    file in ``data_dir``, with a warning when ``row_times`` was given. Files are chosen
+    by name and not opened.
 
     Parameters
     ----------
         data_dir : str
             Snapshot folder of the run.
         hf_row : dict
-            This row; its ``Time`` [yr] is read when ``data_dir`` holds a file.
+            This row; its ``Time`` [yr] is read when ``data_dir`` holds a file and
+            ``row_times`` is None.
         row_times : iterable of float, optional
             Times of the helpfile rows written so far [yr].
 
@@ -922,16 +932,18 @@ def _stored_profile_path(data_dir: str, hf_row: dict, row_times=None) -> str | N
         str or None
             Path of the file to load.
     """
-    files = glob.glob(os.path.join(data_dir, '*_atm.nc'))
-    if not files:
+    times = list_snapshot_times(data_dir, '_atm.nc')
+    if not times:
         return None
-    rows = sorted(row_times if row_times is not None else (), reverse=True)
-    for t in [hf_row['Time'], *rows]:
+    if row_times is None:
+        rows = [hf_row['Time']]
+    else:
+        rows = sorted((t for t in row_times if np.isfinite(t)), reverse=True)
+    for t in rows:
         path = snapshot_path_for_time(data_dir, t, '_atm.nc')
         if os.path.exists(path):
             return path
-    newest = max(parse_subyear_time(os.path.basename(f).split('_')[0]) for f in files)
-    path = snapshot_path_for_time(data_dir, newest, '_atm.nc')
+    path = snapshot_path_for_time(data_dir, times[-1], '_atm.nc')
     if row_times is not None:
         log.warning('Atmosphere: no helpfile row has a profile file; loading %s', path)
     return path

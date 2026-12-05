@@ -1081,6 +1081,28 @@ def test_spectrum_update_after_a_resume_ignores_a_newer_file_of_a_dropped_row(
     assert max(int(f.stem) for f in data.glob('*.sflux')) == 200
 
 
+def _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, time):
+    """Run the first AGNI build of a resumed run at row time ``time`` [yr] and return the
+    names of the profile files it loads."""
+    ctx.config.atmos_clim.module = 'agni'
+    ctx.config.atmos_clim.albedo_pl = 0.0
+    ctx.config.atmos_clim.surf_state = 'fixed'
+    ctx.config.interior_energetics = SimpleNamespace(module='aragog')
+    ctx.config.params = SimpleNamespace(resume=True)
+    hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': time, 'star_spec_time': 100.0}
+    loaded = []
+    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: loaded.append(path))
+    with (
+        patch.object(agni_mod, 'activate_julia'),
+        patch.object(agni_mod, 'update_agni_atmos', side_effect=_StopAfterBuild),
+        pytest.raises(_StopAfterBuild),
+    ):
+        atmos_wrapper.run_atmosphere(
+            Atmos_t(), ctx.config, ctx.dirs, {'total': 56}, [1.0], [1.0], False, hf_all, hf_row
+        )
+    return [Path(p).name for p in loaded]
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize('kept_file', [True, False], ids=['kept-row-file', 'no-kept-row-file'])
 def test_first_build_after_a_resume_loads_the_profile_of_the_last_kept_row(
@@ -1100,27 +1122,12 @@ def test_first_build_after_a_resume_loads_the_profile_of_the_last_kept_row(
         (data / '30p200_atm.nc').write_text('kept', encoding='utf-8')
     (data / '15p000_atm.nc').write_text('no row', encoding='utf-8')
     (data / '40p000_atm.nc').write_text('no row', encoding='utf-8')
-    ctx.config.atmos_clim.module = 'agni'
-    ctx.config.atmos_clim.albedo_pl = 0.0
-    ctx.config.atmos_clim.surf_state = 'fixed'
-    ctx.config.interior_energetics = SimpleNamespace(module='aragog')
-    ctx.config.params = SimpleNamespace(resume=True)
-    hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': 31.0, 'star_spec_time': 100.0}
     hf_all = pd.DataFrame({'Time': [20.0, 25.0, 30.2]})
-    loaded = []
-    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: loaded.append(path))
 
-    with (
-        patch.object(agni_mod, 'activate_julia'),
-        patch.object(agni_mod, 'update_agni_atmos', side_effect=_StopAfterBuild),
-        caplog.at_level(logging.WARNING),
-        pytest.raises(_StopAfterBuild),
-    ):
-        atmos_wrapper.run_atmosphere(
-            Atmos_t(), ctx.config, ctx.dirs, {'total': 56}, [1.0], [1.0], False, hf_all, hf_row
-        )
+    with caplog.at_level(logging.WARNING):
+        loaded = _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, 31.0)
 
-    assert [Path(p).name for p in loaded] == ['30p200_atm.nc' if kept_file else '40p000_atm.nc']
+    assert loaded == ['30p200_atm.nc' if kept_file else '40p000_atm.nc']
     assert ('no helpfile row' in caplog.text) is not kept_file
 
 
@@ -1128,20 +1135,25 @@ _TIMES = st.floats(0.0, 1e9, allow_nan=False).map(lambda t: round(t, 3))
 
 
 @pytest.mark.unit
-@settings(max_examples=300, deadline=None)
+@settings(max_examples=300, deadline=None, derandomize=True)
 @given(
     time=_TIMES,
     rows=st.lists(st.tuples(_TIMES, st.booleans()), max_size=6),
     strays=st.lists(_TIMES, max_size=3),
     with_rows=st.booleans(),
+    on_a_stray=st.booleans(),
+    nan_at=st.none() | st.integers(0, 6),
     broken=st.sets(st.integers(0, 9)),
 )
-def test_the_seed_profile_is_this_row_then_the_newest_row_with_a_file(
-    time, rows, strays, with_rows, broken
+def test_the_seed_profile_is_the_newest_row_with_a_file_else_the_newest_file(
+    time, rows, strays, with_rows, on_a_stray, nan_at, broken
 ):
-    """Over sets of row times, row files and files of no row, some of them unreadable,
-    the seed is the file of this row, else of the newest row that has one, else the
-    newest file, and none without a file. Files are chosen by name, not opened."""
+    """Over sets of row times, row files and files of no row, some of them unreadable, the
+    seed is the file of the newest row that has one when the row times are given, else
+    the file of this row; then the newest file, and none without a file. This row can end
+    on the time of a file that no row backs. Files are chosen by name, not opened."""
+    if on_a_stray and strays:
+        time = strays[0]
     on_disk = sorted({t for t, has in rows if has} | set(strays))
     with tempfile.TemporaryDirectory() as data:
         for k, t in enumerate(on_disk):
@@ -1151,12 +1163,17 @@ def test_the_seed_profile_is_this_row_then_the_newest_row_with_a_file(
             else:
                 Dataset(path, 'w').close()
         row_times = [t for t, _ in rows] if with_rows else None
+        if row_times is not None and nan_at is not None:
+            row_times.insert(nan_at, float('nan'))
         path = agni_mod._stored_profile_path(data, {'Time': time}, row_times)
-    kept = [t for t, _ in rows if t in on_disk] if with_rows else []
     if not on_disk:
         assert path is None
         return
-    want = time if time in on_disk else max(kept) if kept else max(on_disk)
+    kept = [t for t, _ in rows if t in on_disk]
+    if with_rows:
+        want = max(kept) if kept else max(on_disk)
+    else:
+        want = time if time in on_disk else max(on_disk)
     assert Path(path).name == snapshot_names_for_time(want, '_atm.nc')[0]
 
 
@@ -1182,25 +1199,9 @@ def test_a_stop_between_the_atmosphere_file_and_its_row_resumes_from_the_kept_ro
         str(ctx.output_dir), pd.DataFrame({'Time': [10.0, 20.0], 'Phi_global': [0.9, 0.9]})
     )
     assert dropped == [] and (data / '24p500_atm.nc').exists()
-    ctx.config.atmos_clim.module = 'agni'
-    ctx.config.atmos_clim.albedo_pl = 0.0
-    ctx.config.atmos_clim.surf_state = 'fixed'
-    ctx.config.interior_energetics = SimpleNamespace(module='aragog')
-    ctx.config.params = SimpleNamespace(resume=True)
-    hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': step_end, 'star_spec_time': 100.0}
-    loaded = []
-    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: loaded.append(path))
-
-    with (
-        patch.object(agni_mod, 'activate_julia'),
-        patch.object(agni_mod, 'update_agni_atmos', side_effect=_StopAfterBuild),
-        pytest.raises(_StopAfterBuild),
-    ):
-        atmos_wrapper.run_atmosphere(
-            Atmos_t(), ctx.config, ctx.dirs, {'total': 56}, [1.0], [1.0], False, hf_all, hf_row
-        )
-
-    assert [Path(p).name for p in loaded] == ['20p000_atm.nc']
+    assert _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, step_end) == [
+        '20p000_atm.nc'
+    ]
 
 
 @pytest.mark.unit
