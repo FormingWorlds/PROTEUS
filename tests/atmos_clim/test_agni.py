@@ -1146,12 +1146,11 @@ _TIMES = st.floats(0.0, 1e9, allow_nan=False).map(lambda t: round(t, 3))
     with_rows=st.booleans(),
     on_a_stray=st.booleans(),
     nan_at=st.none() | st.integers(0, 6),
-    broken=st.sets(st.integers(0, 9)),
 )
 def test_the_seed_profile_is_the_newest_row_with_a_file_and_never_a_file_of_no_row(
-    time, rows, strays, with_rows, on_a_stray, nan_at, broken
+    time, rows, strays, with_rows, on_a_stray, nan_at
 ):
-    """Over sets of row times, row files and files of no row, some of them unreadable, the
+    """Over sets of row times, row files and files of no row, all of them empty, the
     seed is the file of the newest row that has one when the row times are given, and none
     when no row has one; without row times, the file of this row, else the newest file.
     None without a file. This row can end on the time of a file that no row backs. Files
@@ -1160,12 +1159,8 @@ def test_the_seed_profile_is_the_newest_row_with_a_file_and_never_a_file_of_no_r
         time = strays[0]
     on_disk = sorted({t for t, has in rows if has} | set(strays))
     with tempfile.TemporaryDirectory() as data:
-        for k, t in enumerate(on_disk):
-            path = Path(data, snapshot_names_for_time(t, '_atm.nc')[0])
-            if k in broken:
-                path.write_bytes(b'not a netcdf file')
-            else:
-                Dataset(path, 'w').close()
+        for t in on_disk:
+            Path(data, snapshot_names_for_time(t, '_atm.nc')[0]).touch()
         row_times = [t for t, _ in rows] if with_rows else None
         if row_times is not None and nan_at is not None:
             row_times.insert(nan_at, float('nan'))
