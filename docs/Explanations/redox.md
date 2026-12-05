@@ -399,12 +399,12 @@ At fixed $f$, $\Delta$IW decreases with temperature, because the IW buffer rises
 
 ### Where the oxygen budget comes from
 
-Under `planet.fO2_source = "from_mantle_redox"`, as under `"user_constant"`, the oxygen budget `O_kg_total` is an output of each outgassing call, not an input. CALLIOPE or atmodeller holds the $f_{\rm O_2}$ at the surface $\Delta$IW above and derives `O_kg_total` from it. This has 2 results:
+With CALLIOPE or atmodeller and `planet.fO2_source = "from_mantle_redox"`, as under `"user_constant"`, the oxygen budget `O_kg_total` is an output of each outgassing call, not an input. The outgassing holds the $f_{\rm O_2}$ at the surface $\Delta$IW above and derives `O_kg_total` from it. This has 2 results:
 
 - The Zalmoxis structure counts this oxygen as mantle mass. It is not one of the kept volatiles, the inventories that the structure takes off the planet mass before it applies the core fraction ([interior reference](../Reference/config/interior.md)).
 - Oxygen that a giant impact delivers goes into the accreted rock, because oxygen added to `O_kg_total` is replaced at the next call.
 
-The tracker does not take this oxygen from its iron reservoirs, and impactor oxygen does not add to them (see "No atmospheric back-reaction" in [Assumptions and limitations](#assumptions-and-limitations)).
+The tracker does not take this oxygen from its iron reservoirs, and a giant impact does not change them (see "No atmospheric back-reaction" and "Giant impacts do not change the tracked iron" in [Assumptions and limitations](#assumptions-and-limitations)).
 
 **Where this is checked.** [Impactor oxygen goes into the accreted rock](../Validation/accretion/wrapper.md#impactor-oxygen-goes-into-the-accreted-rock).
 
@@ -427,7 +427,7 @@ $$
 
 with $P_i$ replaced by 1 bar when both options are `false`. This is the convention Schaefer et al. (2024) use for $\Delta$IW at depth. The surface $\Delta$IW passed to the outgassing always uses 1 bar.
 
-Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('hirschmann')` at 1 bar for the surface and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit. atmodeller applies its own IW buffer to the surface offset. At 1 bar that buffer equals the CALLIOPE one from 1000 to 8148 K. Below 1000 K atmodeller switches to a lower-temperature fit, which lies 0.18 log units lower at 700 K; above 8148 K it does not hold the fcc-hcp boundary and lies 42 log units lower at 8149 K, and 54 log units lower at 10000 K. With atmodeller, the outgassing therefore receives the tracker's $f_{\rm O_2}$ only from 1000 to 8148 K.
+Both offsets use CALLIOPE's Hirschmann (2021) buffer: `OxygenFugacity('hirschmann')` at 1 bar for the surface and `OxygenFugacity.hirschmann(T, P_bar)` at depth (`_iw_buffer` in `redox.py`). CALLIOPE converts the surface offset back into an absolute $f_{\rm O_2}$ with the same buffer, so the outgassing receives the tracker's $f_{\rm O_2}$ at any temperature, including outside the calibration range of the fit.
 
 The buffer is the empirical fit of Hirschmann (2021) Table 1, the same fit as Schaefer et al.'s `IW_H21.m`:
 
@@ -451,6 +451,10 @@ The fit is calibrated from $10^{-4}$ to 100 GPa and from 1000 to 3000 K. Outside
 - Above 3000 K, the cells are kept: the fit extrapolates smoothly in temperature. The `T_extrapolated` attribute of `dIW_H21_s` marks them (1 per extrapolated cell).
 
 The profile is diagnostic only: it is written to the interior snapshot and does not feed back into the model.
+
+### The IW buffer of atmodeller
+
+atmodeller applies its own IW buffer to the surface offset. At 1 bar that buffer equals the CALLIOPE one from 1000 to 8148 K. Below 1000 K atmodeller switches to a lower-temperature fit, which lies 0.18 log units lower at 700 K, the default `outgas.T_floor`. Above 8148 K it does not hold $T'$ in the fcc-hcp boundary above, and lies 42 log units lower at 8149 K and 54 log units lower at 10000 K. With atmodeller, the outgassing therefore receives the tracker's $f_{\rm O_2}$ only from 1000 to 8148 K.
 
 ## Outputs
 
@@ -507,6 +511,9 @@ Snapshots created before redox state storage was implemented cannot restore the 
 
 - **No atmospheric back-reaction.**  
   Oxygen exchanged with the atmosphere does not modify the melt reservoirs. The coupling is one-way: melt redox $\rightarrow$ outgassing.
+
+- **Giant impacts do not change the tracked iron.**  
+  The rock, iron and oxygen of an impactor enter the planet mass, but not the Fe$^{3+}$ and Fe$^{2+}$ reservoirs of the tracker. After an impact, the melt redox ratio and the surface $\Delta$IW refer to the mantle before the impact.
 
 - **Remelted solid is homogeneous.**  
   A remelting cell returns the average Fe$^{3+}$/Fe$^{2+}$ of the solid the tracker formed in it, not that of the last layer to crystallize. Solid present at the first step holds no tracked iron.

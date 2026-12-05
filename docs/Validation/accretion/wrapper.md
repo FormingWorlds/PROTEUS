@@ -1,8 +1,8 @@
-# wrapper.py Validation
+# Validation: impact atmosphere loss and impactor mass
 
 ## What this page checks
 
-This page checks 2 jobs of `src/proteus/accretion/wrapper.py` at a giant impact. First, the wrapper passes the collision to a loss law in ZEPHYRUS and gets back the eroded fraction of the atmosphere. Second, it books the mass of the impactor, its rock and its volatiles, into the planet. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If the loss dispatch is wrong, an impact strips the wrong fraction of the atmosphere; if the booking is wrong, the mass ledger of the planet after the impact is wrong. The 2 loss-law cases come first, then the case for the oxygen of an impactor. Each case says why the check exists, what it tests, how we know the right answer and why it matters, and ends with a box "Test details". The dispatch contract tests at the end check the interface without a published reference.
+This page checks 2 jobs of `src/proteus/accretion/wrapper.py` at a giant impact. First, the wrapper passes the collision to a loss law in ZEPHYRUS and gets back the eroded fraction of the atmosphere. Second, it books the mass of the impactor, its rock and its volatiles, into the planet. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If the loss dispatch is wrong, an impact strips the wrong fraction of the atmosphere; if the booking is wrong, the mass ledger of the planet after the impact is wrong. The 2 loss-law cases come first, then the case for the oxygen of an impactor; each ends with a box "Test details". The dispatch contract tests at the end check the interface without a published reference.
 
 ## Source under test
 `src/proteus/accretion/wrapper.py` (the impact atmosphere-loss dispatch:
@@ -62,14 +62,14 @@ This page checks 2 jobs of `src/proteus/accretion/wrapper.py` at a giant impact.
 
 ## Impactor oxygen goes into the accreted rock
 
-**Why this check exists.** With `planet.fO2_source = "from_mantle_redox"`, the outgassing holds the oxygen fugacity at the value that the redox state of the melt sets. It derives the oxygen budget `O_kg_total` from that fugacity at every call, so oxygen that an impact adds to `O_kg_total` is replaced at the next call. If the code books the impactor oxygen as a delivered volatile, the same run gives an accreted rock of 5.966028e22 kg, the impact mass less its oxygen. The volatile ledger `M_volatile_change` then grows by the 5.972e19 kg of impactor oxygen, while `O_kg_total` changes by only -2.96e16 kg. The ledger then counts oxygen that no volatile reservoir holds, and the structure solve puts that oxygen into the mantle.
+**Why this check exists.** With `planet.fO2_source = "from_mantle_redox"`, the outgassing holds the oxygen fugacity at the value that the redox state of the melt sets. It derives the oxygen budget `O_kg_total` from that fugacity at every call, so oxygen that an impact adds to `O_kg_total` is replaced at the next call. If the code books the impactor oxygen as a delivered volatile, the accreted rock lacks that oxygen, and the volatile ledger `M_volatile_change` counts oxygen that no volatile reservoir holds; the structure solve then puts that oxygen into the mantle.
 
 **What it tests.** A short Earth run with CALLIOPE outgassing and one dummy impact. The impactor has 0.01 Earth masses (5.972e22 kg) and carries 1000 ppmw (parts per million by weight) of oxygen, 5.972e19 kg. The impact removes no atmosphere. The test checks 2 things across the impact:
 
 1. The accreted rock `M_accreted_rock` equals the impact mass to a relative 1e-12. A rock without the impactor oxygen is short by 1e-3 of the impact mass, far outside this tolerance.
 2. `M_volatile_change` changes across the impact by less than 1e-3 of the impactor oxygen. With the oxygen booked as a volatile, it changes by all of it.
 
-**How we know the right answer.** Mass conservation: with no atmosphere loss, the whole impact mass stays in the planet. The outgassing derives `O_kg_total` from the fugacity, so no volatile reservoir keeps the impactor oxygen, and the rock is the only place left for it.
+**How we know the right answer.** Mass conservation: with no atmosphere loss, the whole impact mass stays in the planet. The outgassing derives `O_kg_total` from the fugacity, so no volatile reservoir keeps the impactor oxygen, and the rock is the only place left for it. With the impactor oxygen booked as a volatile, the same run gives an accreted rock of 5.966028e22 kg (the impact mass less its oxygen), a change of `M_volatile_change` of 5.972e19 kg and a change of `O_kg_total` of only -2.96e16 kg.
 
 **Why it matters.** Every impact under `from_mantle_redox` with CALLIOPE or atmodeller delivers its oxygen this way. The accreted rock and the volatile ledger set the mass of the next structure solve, so each must hold the mass that is really there.
 
