@@ -666,11 +666,8 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
                 else "the planet's own composition at the time of impact."
             )
         )
-    split_tol = max(-impactor_rock, 0.0) + 1e-12 * abs(event.mass_delta)
     impactor_rock = max(impactor_rock, 0.0)
-    _check_impact_split(
-        config, event.mass_delta, impactor_rock, delivered, impactor_lost, split_tol
-    )
+    _check_impact_split(config, sum(content.values()), o_rock, delivered, impactor_lost)
     config.planet.mass_tot += impactor_rock / M_earth
 
     # Record accreted rock and impact counts in the helpfile so resumed runs
@@ -931,13 +928,13 @@ def _impactor_volatile_content(config, hf_all, event: ImpactEvent, hf_row=None) 
 
 
 def _check_impact_split(
-    config, mass_delta: float, rock: float, delivered: dict, lost: dict, tol: float
+    config, content: float, o_rock: float, delivered: dict, lost: dict
 ) -> None:
     """Refuse an impact split that loses mass or credits oxygen the outgassing derives.
 
-    The rock, the delivered volatiles and the lost impactor volatiles [kg] must add up to
-    the impact mass ``mass_delta`` within ``tol`` [kg]: the rock clamped to zero plus
-    1e-12 of the impact mass for round-off. Where the outgassing derives
+    The delivered and the lost impactor volatiles and the oxygen put into the rock
+    ``o_rock`` [kg] must add up to the impactor volatile content ``content`` [kg] within
+    1e-12 of it, whatever the impact mass. Where the outgassing derives
     ``O_kg_total`` from a fixed fO2, delivered oxygen must be in the rock: the next
     outgassing call replaces the O budget, so oxygen credited to it leaves the ledger.
 
@@ -954,11 +951,11 @@ def _check_impact_split(
             f'which the outgassing derives under planet.fO2_source = '
             f'{config.planet.fO2_source!r}; that oxygen belongs to the rock'
         )
-    total = rock + sum(delivered.values()) + sum(lost.values())
-    if not abs(total - mass_delta) <= tol:
+    total = o_rock + sum(delivered.values()) + sum(lost.values())
+    if not abs(total - content) <= 1e-12 * content:
         raise RuntimeError(
-            f'impact split does not close: rock {rock:.6e} kg + delivered and lost '
-            f'volatiles = {total:.6e} kg against the impact mass {mass_delta:.6e} kg'
+            f'impact split does not close: delivered, lost and rock oxygen = {total:.6e} kg '
+            f'against the impactor volatile content {content:.6e} kg'
         )
 
 

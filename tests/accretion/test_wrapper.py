@@ -1138,8 +1138,8 @@ def test_a_dry_impactor_adds_only_rock_under_every_fO2_source(monkeypatch, fO2_s
 def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_close():
     """A split that credits 1e19 kg of delivered oxygen to the budget the outgassing derives
     is refused under user_constant and from_mantle_redox, and accepted under from_O_budget,
-    where the budget is an input. A split 2 tolerances short of the impact mass is refused
-    under every source; one within the tolerance is accepted."""
+    where the budget is an input. A split 2 tolerances (1.2e8 kg of 6e19 kg) short of the
+    content is refused under every source; one within the tolerance is accepted."""
     from proteus.accretion.wrapper import _check_impact_split
 
     def cfg(source):
@@ -1149,15 +1149,14 @@ def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_clos
 
     credited = {'H': 4.0e19, 'O': 1.0e19}
     lost = {'H': 1.0e19}
-    rock = 1.0e23 - 6.0e19
     for source in ('user_constant', 'from_mantle_redox'):
         with pytest.raises(RuntimeError, match='belongs to the rock'):
-            _check_impact_split(cfg(source), 1.0e23, rock, credited, lost, 1.0e12)
-    _check_impact_split(cfg('from_O_budget'), 1.0e23, rock, credited, lost, 1.0e12)
+            _check_impact_split(cfg(source), 6.0e19, 0.0, credited, lost)
+    _check_impact_split(cfg('from_O_budget'), 6.0e19, 0.0, credited, lost)
     for source in ('user_constant', 'from_O_budget', 'from_mantle_redox'):
         with pytest.raises(RuntimeError, match='does not close'):
-            _check_impact_split(cfg(source), 1.0e23, rock - 2.0e12, {'H': 5.0e19}, lost, 1.0e12)
-        _check_impact_split(cfg(source), 1.0e23, rock - 0.5e12, {'H': 5.0e19}, lost, 1.0e12)
+            _check_impact_split(cfg(source), 6.0e19, 1.0e19 - 1.2e8, {'H': 4.0e19}, lost)
+        _check_impact_split(cfg(source), 6.0e19, 1.0e19 - 3.0e7, {'H': 4.0e19}, lost)
 
 
 @pytest.mark.unit
