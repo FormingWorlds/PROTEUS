@@ -309,15 +309,15 @@ and `a_f = sma_final`.
     parts: the precession from the oblateness of the spinning planet,
     the apparent motion of the Sun, and the solar forcing. The solar
     forcing has a steady part and a part that oscillates with cos 2φ.
-    PROTEUS keeps the steady part on at all times and applies the
-    oscillating solar terms (the cos 2φ part of Eq. 11 and the sin 2φ
-    term of Eq. 10) only inside the resonance band (see [Evection
+    PROTEUS keeps the steady part on at all times. It applies the
+    oscillating solar terms, the cos 2φ part of Eq. 11 and the sin 2φ
+    term of Eq. 10, only inside the resonance band (see [Evection
     resonance](#evection-resonance-ps1d_evec)). It also adds the tidal
-    part of the precession to Eq. 11. The planet tides come from the
-    tides module that `orbit.module` sets, and the satellite tides from
-    the Obliqua lookup table (see [Satellite Love-number
-    lookup](#satellite-love-number-lookup-obliqua-only)), in place of
-    the time-lag tidal model of the paper.
+    part of the precession to Eq. 11. In place of the time-lag tidal
+    model of the paper, the planet tides come from the tidal module that
+    `orbit.module` sets. The satellite tides come from the Obliqua
+    lookup table (see [Satellite Love-number
+    lookup](#satellite-love-number-lookup-obliqua-only)).
 
 !!! warning "Satellite Love-number lookup"
     Both `ps1d` and `ps1d_evec` need the satellite's own Love-number spectrum as a
@@ -387,17 +387,17 @@ satellite is in the resonance band around `a'_res`, which Rufu & Canup
 satellite divided by the Earth radius, and the relative distance is
 `(a' - a'_res) / a'_res`. The satellite is in the band when the mean of
 the last 2 relative distances is at most the margin in absolute value,
-and each of the 2 is at most 1.5 times the margin in absolute value. The
-detector uses a narrower margin to enter the band
+and each of the 2 is at most 1.5 times the margin in absolute value.
+With the defaults, the detector uses a narrower margin to enter the band
 (`orbit.solver.resonance_margin_enter`, default 0.10) than to leave it
 (`orbit.solver.resonance_margin_exit`, default 0.50), so that it does
 not switch on and off at the band edge. Only inside the band does the
 model apply the 2 oscillating solar terms: the `sin 2φ` term of the
-eccentricity (Eq. 10) and the `cos 2φ` term of the rate of the resonance
-angle φ (Eq. 11). The steady apsidal precession and the evolution of φ
-are always on. With the 2 oscillating terms off, `ps1d_evec` evolves the
-spins, the semi-major axis and the eccentricity with the same equations
-as `ps1d`.
+eccentricity rate (Eq. 10) and the `cos 2φ` term of the rate of the
+resonance angle φ (Eq. 11). The steady apsidal precession and the
+evolution of φ are always on. With the 2 oscillating terms off,
+`ps1d_evec` evolves the spins, the semi-major axis and the eccentricity
+with the same equations as `ps1d`.
 
 <div align="center">
 <p align="center" style="margin-top: 10px; margin-bottom: 10px;">
