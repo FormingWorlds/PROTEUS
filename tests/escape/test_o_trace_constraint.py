@@ -18,6 +18,7 @@ import json
 import math
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -179,6 +180,8 @@ def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
     kept, ahead = (data / (format_subyear_time(t) + '_int.nc') for t in (2.0, 3.0))
     kept.write_bytes(b'kept')
     ahead.write_bytes(b'ahead')
+    for t in (-1, 2, 3):
+        (data / f'{t}.sflux').write_text(str(t))
     handler = SimpleNamespace(
         config=SimpleNamespace(interior_energetics=SimpleNamespace(module='aragog')),
         hf_all=pd.DataFrame({'Time': [1.0, 2.0], 'O_kg_total': [5e7, 2e6]}),
@@ -194,9 +197,42 @@ def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
     assert handler.hf_row == {'Time': 2.0, 'O_kg_total': 2e6}
     assert kept.read_bytes() == b'kept' and not ahead.exists()
     assert (data / (ahead.name + '.incomplete')).read_bytes() == b'ahead'
+    assert sorted(f.name for f in data.glob('*sflux*')) == [
+        '-1.sflux',
+        '2.sflux',
+        '3.sflux.incomplete',
+    ]
     text = caplog.text
     assert 'the solve sees' in text and 'from_O_budget' in text and '9.990e+05' in text
+    assert 'prevent_desaturation' in text
     assert '1.0e+06' in text
+
+
+def test_a_failed_move_does_not_hide_the_stop(tmp_path, caplog):
+    """A snapshot that cannot be moved aside is logged; status 19 and the finished flags
+    are still written."""
+    import pandas as pd
+
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.helper import ReadStatus, format_subyear_time
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    (data / (format_subyear_time(3.0) + '_int.nc')).write_bytes(b'ahead')
+    handler = SimpleNamespace(
+        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='aragog')),
+        hf_all=pd.DataFrame({'Time': [2.0], 'O_kg_total': [2e6]}),
+        hf_row={'Time': 3.0},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    with patch('os.rename', side_effect=OSError('read-only')), caplog.at_level('WARNING'):
+        stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert ReadStatus(tmp_path) == 19
+    assert handler.finished_both and handler.o_trace_stop
+    assert 'read-only' in caplog.text
 
 
 def test_status_19_counts_as_completed():
@@ -390,3 +426,21 @@ def test_the_end_of_run_summary_counts_the_solved_trace_rows(caplog):
     summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all.iloc[:1])
     summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all.iloc[:0])
     assert caplog.text == ''
+
+
+@pytest.mark.parametrize('branch', ['crystallized', 'desiccated'])
+def test_a_step_without_a_solve_does_not_reach_the_trace_stop(case32, branch):
+    """The real crystallized and desiccated steps run no atmodeller solve, so a spent O
+    budget there raises nothing."""
+    from proteus.outgas.wrapper import run_crystallized, run_desiccated
+
+    config, row = case32
+    hf = copy.deepcopy(row)
+    hf['O_kg_total'] = 5.0e5
+    with patch('proteus.outgas.atmodeller.calc_surface_pressures_atmodeller') as solve:
+        if branch == 'crystallized':
+            run_crystallized(config, hf, DT_YR)
+        else:
+            run_desiccated({'output': '/tmp/test'}, config, hf, False)
+    assert not solve.called
+    assert hf['O_kg_total'] <= 5.0e5

@@ -6169,11 +6169,10 @@ def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
         solves.append(o_kg)
 
     def _interior(*args, **kwargs):
-        data = p.directories['output/data']
-        os.makedirs(data, exist_ok=True)
+        data = Path(p.directories['output/data'])
+        data.mkdir(exist_ok=True)
         name = _interior_snapshot_names(p.hf_row['Time'] + p.interior_o.dt, interior_module)[0]
-        with open(os.path.join(data, name), 'w') as f:
-            f.write('step')
+        (data / name).write_text('step')
 
     def run(terminate_after=10):
         with patch.object(p, '_run_escape_step', side_effect=_escape):
@@ -6214,34 +6213,32 @@ def test_trace_oxygen_at_its_lower_end_stops_before_the_solve(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('spend', [True, False])
 @pytest.mark.parametrize('interior_module', ['aragog', 'spider'])
-def test_the_stop_writes_no_interior_state_after_the_last_row(tmp_path, interior_module):
+def test_the_stop_writes_no_interior_state_after_the_last_row(tmp_path, interior_module, spend):
     """On the stop, the interior snapshot of the dropped step goes to an .incomplete name,
     and with Aragog the end-of-run interior snapshot is not written; a run that ends
     normally writes it."""
     from proteus.utils.coupler import _interior_snapshot_names
     from proteus.utils.helper import ReadStatus
 
-    for spend in (True, False):
-        out = tmp_path / str(spend)
-        out.mkdir()
-        p, run, solves, steps = _trace_oxygen_loop(out, interior_module, spend=spend)
-        final = patch('proteus.interior_energetics.aragog.write_final_snapshot')
-        with final as interior_written, patch.object(p, '_save_zalmoxis_output'):
-            run(terminate_after=2)
-        data = p.directories['output/data']
-        last = p.hf_all.iloc[-1]['Time']
-        names = sorted(os.listdir(data))
-        assert (ReadStatus(out) == 19) == spend
-        assert _interior_snapshot_names(last, interior_module)[0] in names
-        dropped = _interior_snapshot_names(last + p.interior_o.dt, interior_module)[0]
-        assert (dropped + '.incomplete' in names) == spend
-        assert dropped not in names
-        assert interior_written.call_count == (interior_module == 'aragog' and not spend)
+    p, run, solves, steps = _trace_oxygen_loop(tmp_path, interior_module, spend=spend)
+    final = patch('proteus.interior_energetics.aragog.write_final_snapshot')
+    with final as interior_written, patch.object(p, '_save_zalmoxis_output'):
+        run(terminate_after=2)
+    data = p.directories['output/data']
+    last = p.hf_all.iloc[-1]['Time']
+    names = sorted(os.listdir(data))
+    assert (ReadStatus(tmp_path) == 19) == spend
+    assert _interior_snapshot_names(last, interior_module)[0] in names
+    dropped = _interior_snapshot_names(last + p.interior_o.dt, interior_module)[0]
+    assert (dropped + '.incomplete' in names) == spend
+    assert dropped not in names
+    assert interior_written.call_count == int(interior_module == 'aragog' and not spend)
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('state', ['crystallized', 'desiccated', 'sealed'])
+@pytest.mark.parametrize('state', ['crystallized', 'desiccated', 'lid_sealed'])
 def test_trace_oxygen_on_a_step_without_a_solve_does_not_stop_the_run(tmp_path, state):
     """On a crystallized or desiccated mantle, or under a closed lid seal, no solve runs,
     so O at or below O_TRACE_MIN_KG does not stop the run."""
@@ -6249,12 +6246,9 @@ def test_trace_oxygen_on_a_step_without_a_solve_does_not_stop_the_run(tmp_path, 
 
     p, run, solves, steps = _trace_oxygen_loop(tmp_path)
 
-    def _no_solve():
-        setattr(p, state if state != 'sealed' else 'lid_sealed', True)
-
-    seal = state == 'sealed'
+    seal = state == 'lid_sealed'
     with (
-        patch.object(p, '_check_crystallization', side_effect=_no_solve),
+        patch.object(p, '_check_crystallization', side_effect=lambda: setattr(p, state, True)),
         patch('proteus.outgas.lid_seal.seal_enabled', return_value=seal),
         patch('proteus.outgas.lid_seal.run_lid_seal_step', return_value=True) as sealed_step,
     ):
