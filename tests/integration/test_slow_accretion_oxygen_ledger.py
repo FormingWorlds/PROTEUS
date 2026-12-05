@@ -100,6 +100,7 @@ def impact_rows(tmp_path_factory):
     hf = runner.hf_all
     hit = np.flatnonzero(hf['n_impacts_applied'].to_numpy(float) > 0)
     assert hit.size, 'the run ended before the impact'
+    assert hit[0] > 0, 'the impact is on the first row, so no row precedes it'
     return hf.iloc[hit[0] - 1], hf.iloc[-1], hf.iloc[hit[0]]
 
 
@@ -110,13 +111,17 @@ def test_the_oxygen_of_an_impactor_goes_into_the_rock(impact_rows, validation_pl
     whole impact mass, 5.972e22 kg, and holds the 5.972e19 kg of impactor oxygen. Rock
     without that oxygen misses the impact mass by 1e-3 of it, far outside 1e-12. The
     volatile ledger M_volatile_change takes less than 1e-3 of the impactor oxygen; booked
-    as a volatile, it would take all of it."""
+    as a volatile, it would take all of it. On the impact row the oxygen total is the one
+    the outgassing derives, the sum of its atmosphere, melt and solid parts."""
     pre, last, post = impact_rows
     rock = float(last['M_accreted_rock'])
     assert rock == pytest.approx(IMPACT_MASS, rel=1e-12)
     in_rock = rock - (IMPACT_MASS - IMPACT_O)
     in_ledger = float(post['M_volatile_change']) - float(pre['M_volatile_change'])
     assert abs(in_ledger) < 1e-3 * IMPACT_O
+    # The outgassing derives the oxygen total: it is its atmosphere plus melt plus solid part.
+    parts = sum(float(post[f'O_kg_{r}']) for r in ('atm', 'liquid', 'solid'))
+    assert float(post['O_kg_total']) == pytest.approx(parts, rel=1e-12)
 
     def figure():
         import matplotlib.pyplot as plt

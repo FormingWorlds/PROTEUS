@@ -1092,7 +1092,8 @@ def test_a_split_that_loses_mass_stops_the_impact_before_anything_moves(
     'M_merged_after, ppmw',
     [
         (6.0e24 - 1.0e18, dict(H=100.0)),
-        (6.0e24, dict(H=855.8167172355833, C=2627.7731899316345, O=53057.50731373655)),
+        # Round values: any content exceeds the zero impact mass, so the rock clamps to 0.
+        (6.0e24, dict(H=100.0, C=100.0, O=100.0)),
         (6.0e24 + 1.0e18, dict(H=100.0)),
     ],
     ids=['below-target', 'equal-to-target', 'full-sum'],
