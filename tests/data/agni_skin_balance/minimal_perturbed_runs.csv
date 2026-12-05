@@ -1,0 +1,7 @@
+# 5 runs of input/minimal.toml at solution_rtol 3e-3 on one Mac Studio (Apple M1 Ultra), measured once, no test reads this file. Run k sets planet.elements.H_budget to 0.5 (1 + k 1e-10) Earth oceans. agni_solves: one per row; attempt2_solves: solves that needed a second attempt; t_phi005_yr: time at a melt fraction of 0.05 (linear between rows); wall_min depends on the machine load.
+k,H_budget_rel_change,status,rows,agni_solves,attempt2_solves,t_phi005_yr,wall_min
+1,1e-10,Completed (solidified),91,91,2,8.3183e+05,125.7
+2,2e-10,Completed (solidified),91,91,1,8.3181e+05,104.7
+3,3e-10,Completed (solidified),91,91,3,8.3182e+05,180.6
+4,4e-10,Completed (solidified),91,91,2,8.3179e+05,182.3
+5,5e-10,Completed (solidified),91,91,2,8.3178e+05,152.8
