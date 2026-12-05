@@ -21,6 +21,7 @@ Functions tested:
 
 from __future__ import annotations
 
+import inspect
 import logging
 import sys
 import types
@@ -30,6 +31,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import numpy as np
 import pytest
+from aragog.jax.phase import PhaseParams
 from aragog.solver.entropy_solver import EntropySolver
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
@@ -767,7 +769,6 @@ def test_eddy_diffusivities_reach_the_numpy_and_the_jax_path(tmp_path, thermal, 
     parameters and the JAX PhaseParams unchanged. A positive value scales the mixing-length
     diffusivity and a negative value sets a fixed one, so the 2 cases cover both branches
     of the Aragog flux; each value differs from the default 1.0 and from the other."""
-    pytest.importorskip('aragog.jax')
     config = _make_aragog_config(struct_module='spider')
     ie = config.interior_energetics
     ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
@@ -790,7 +791,6 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     defaults and from each other, so a field dropped on one path keeps a default that fails
     its comparison. The fields that reach only the numpy path (latent heat, phase transition
     width and the constant-property set) have no PhaseParams field and are not compared."""
-    pytest.importorskip('aragog.jax')
     config = _make_aragog_config(struct_module='spider')
     ie = config.interior_energetics
     ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.37, 0.11, 0.023
@@ -806,10 +806,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.aragog.rheology.enabled, ie.aragog.rheology.mlt_bottom_slope = True, 0.42
     kw, jax_params = _numpy_and_jax_params(tmp_path, config)
     energy, solid, liquid, mixed = (
-        kw['energy'],
-        kw['phase_solid'],
-        kw['phase_liquid'],
-        kw['phase_mixed'],
+        kw[k] for k in ('energy', 'phase_solid', 'phase_liquid', 'phase_mixed')
     )
 
     # (numpy value, JAX value, configured value) per shared field.
@@ -867,6 +864,19 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         0.0,
     )
     assert solid.rheology.enabled and jax_params.rheology.enabled
+    # A new PhaseParams field fails here until it is compared above or set by the builder.
+    compared = {'phi_rheo', 'phi_width', 'viscosity_solid', 'viscosity_liquid', 'grain_size'}
+    compared |= {'k_solid', 'k_liquid', 'matprop_smooth_width', 'conduction', 'convection'}
+    compared |= {
+        'grav_sep',
+        'mixing',
+        'eddy_diff_thermal',
+        'eddy_diff_chemical',
+        'kappah_floor',
+    }
+    compared |= {'phase_smoothing', 'separation_viscosity', 'separation_buoyancy', 'rheology'}
+    builder_set = {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    assert set(inspect.signature(PhaseParams).parameters) == compared | builder_set
 
 
 @pytest.mark.unit
