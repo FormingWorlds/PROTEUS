@@ -1170,18 +1170,35 @@ def test_the_seed_profile_is_the_newest_row_with_a_file_and_never_a_file_of_no_r
         if row_times is not None and nan_at is not None:
             row_times.insert(nan_at, float('nan'))
         path = agni_mod._stored_profile_path(data, {'Time': time}, row_times)
-    if not on_disk:
-        assert path is None
-        return
     kept = [t for t, _ in rows if t in on_disk]
-    if with_rows and not kept:
+    if not on_disk or (with_rows and not kept):
         assert path is None
-        return
-    if with_rows:
-        want = max(kept)
     else:
-        want = time if time in on_disk else max(on_disk)
-    assert Path(path).name == snapshot_names_for_time(want, '_atm.nc')[0]
+        want = max(kept) if with_rows else (time if time in on_disk else max(on_disk))
+        assert Path(path).name == snapshot_names_for_time(want, '_atm.nc')[0]
+
+
+@pytest.mark.unit
+def test_init_stage_rows_give_the_guess_profile_not_the_file_of_the_advanced_time(
+    tmp_path, caplog
+):
+    """Init-stage rows store t = 0 while their atmosphere file carries the advanced time,
+    so no row backs 10p000_atm.nc: the seed is the guess profile, with a warning."""
+    Dataset(tmp_path / '10p000_atm.nc', 'w').close()
+    with caplog.at_level(logging.WARNING):
+        path = agni_mod._stored_profile_path(str(tmp_path), {'Time': 10.0}, [0.0, 0.0])
+    assert path is None
+    assert 'no helpfile row' in caplog.text
+
+
+@pytest.mark.unit
+def test_profile_files_of_a_non_finite_time_never_seed(tmp_path):
+    """Files named for a NaN or infinite time are skipped: the newest file of a finite
+    time seeds the struct when this row has no file."""
+    for name in ('nan_atm.nc', 'inf_atm.nc', '10p000_atm.nc'):
+        Dataset(tmp_path / name, 'w').close()
+    path = agni_mod._stored_profile_path(str(tmp_path), {'Time': 5.0})
+    assert Path(path).name == '10p000_atm.nc'
 
 
 @pytest.mark.unit
