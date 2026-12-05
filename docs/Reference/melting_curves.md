@@ -44,25 +44,26 @@ PROTEUS reads a pair in 2 ways:
 - The **entropy path**: SPIDER and Aragog with P-S tables. PROTEUS derives the P-S curves from the P-T files with the equation of state (EOS) tables `temperature_solid.dat` and `temperature_melt.dat`.
 - The **temperature path**: the `boundary` energetics module with `melt_model = 'adiabat'`. It reads the P-T curves directly and reads no EOS table.
 
-PROTEUS checks 3 faults:
+PROTEUS checks 4 faults:
 
 | Check | Where it applies | Fault |
 |---|---|---|
 | order check | every set that `melting_dir` names | the solidus is above the liquidus at the same pressure; equal values are allowed |
 | table edge | the entropy path | the row is at or above the highest temperature of the EOS table, so its entropy is clipped to the edge of the table |
 | file limit | the temperature path, and the Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle | the row is above the stored limit of a served set, because the rows above that limit are not melting temperatures |
+| file end | every set that `melting_dir` names | the mantle is deeper than the last row of the solidus or liquidus file; beyond it the readers hold the last temperature (temperature path) or the last entropy (entropy path) |
 
 ### What happens in a run
 
 - Entropy path: after each structure solve, PROTEUS compares the highest mantle pressure with the limits. This pressure is the largest of the core-mantle boundary pressure, the deepest pressure of the mesh and, with the SPIDER structure, the deepest level of the interior profile. The limits are stored in `melting_curve_limits.json` next to the derived P-S curves, so a resumed run checks the same limits.
-- Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle: the structure solve reads the P-T curves of `melting_dir` itself, so after each solve PROTEUS also applies the order check and the file limit to the core-mantle boundary pressure.
-- Temperature path: PROTEUS compares the deepest level of its mesh with the order check and the file limit.
+- Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle: the structure solve reads the P-T curves of `melting_dir` itself, so after each solve PROTEUS also applies the order check, the file limit and the file end to the core-mantle boundary pressure.
+- Temperature path: PROTEUS compares the deepest level of its mesh with the order check, the file limit and the file end.
 
-The message of `MeltingCurveRangeError` names the set, the check, the pressure to which the set is valid (when no row is valid, the pressure of the first row), and the pressure the mantle reaches.
+The message of `MeltingCurveRangeError` names the set, the check, the pressure to which the set is valid (when no row is valid, the pressure of the first row), and the pressure the mantle reaches; for the file end it also names the file and its last pressure.
 
 ### Served sets
 
-`melting_dir` accepts the names of the served sets below, and the name of a folder in `$FWL_DATA/interior_lookup_tables/Melting_curves/`, such as the folders that the exporter writes (see [Available parametrizations](#available-parametrizations)). The served sets come with the 1 TPa EOS tables ([Zenodo 19473625](https://doi.org/10.5281/zenodo.19473625)):
+`melting_dir` accepts the names of the served sets below, and the name of a folder in `$FWL_DATA/interior_lookup_tables/Melting_curves/`, such as the folders that the exporter writes (see [Available parametrizations](#available-parametrizations)). The served sets come with the 1 TPa EOS tables ([Zenodo 19473625](https://doi.org/10.5281/zenodo.19473625)). Their files end at 999 GPa, so the file end lies beyond the limits below:
 
 | `melting_dir` | Record | Valid to | First fault |
 |---|---|---|---|
@@ -72,7 +73,7 @@ The message of `MeltingCurveRangeError` names the set, the check, the pressure t
 
 ### Where the checks do not apply
 
-- A set from a local folder gets the order check where no EOS table is read, and all checks of the entropy path.
+- A set from a local folder gets the order check and the file end where no EOS table is read, and all checks of the entropy path.
 - PROTEUS takes the PALEOS melting curves instead of `melting_dir` in 2 cases, so these checks do not apply:
     - the temperature path with the Zalmoxis structure;
     - the entropy path with a PALEOS mantle.

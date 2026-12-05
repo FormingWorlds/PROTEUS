@@ -623,7 +623,7 @@ def _scaled_curve(curve: Callable, scale: float) -> Callable:
 def guard_melting_curves(config: Config, pres, tmp_sol, tmp_liq) -> None:
     """Stop the run when the mesh reaches a pressure at which the melting curves are not valid.
 
-    Runs the order check and the file limit of ``melting_guard.check_temperature_path``
+    Runs the order check, the file limit and the file end of ``melting_guard.check_temperature_path``
     on the curves of ``melting_dir``; the PALEOS curves are not checked.
 
     Parameters
@@ -639,8 +639,8 @@ def guard_melting_curves(config: Config, pres, tmp_sol, tmp_liq) -> None:
     from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
 
     name = resolve_melting_dir(config)
-    solidus_path, _ = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
-    check_temperature_path(name, solidus_path, pres, tmp_sol, tmp_liq)
+    paths = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
+    check_temperature_path(name, paths, pres, tmp_sol, tmp_liq)
 
 
 def load_melting_curves(config: Config) -> tuple[Callable, Callable]:

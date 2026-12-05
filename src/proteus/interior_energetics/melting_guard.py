@@ -7,7 +7,8 @@ Three faults end the valid range:
 - table edge (entropy path): a row lies above the temperature ceiling of the EOS table the
   curve is mapped into, so the derived entropy is clipped to the table edge;
 - file limit (temperature path, which reads no EOS table): the stored limit of a served set
-  whose rows above it are not melting temperatures (``FILE_LIMITS``).
+  whose rows above it are not melting temperatures (``FILE_LIMITS``);
+- file end: the last row of either curve file, beyond which the readers hold the last value.
 
 The structure solve and the temperature path compare the highest pressure of the mantle with
 these limits and raise ``MeltingCurveRangeError`` beyond them. The entropy path writes its limits
@@ -28,6 +29,7 @@ log = logging.getLogger('fwl.' + __name__)
 ORDER_CHECK = 'order check, solidus above liquidus'
 TABLE_EDGE_SOLIDUS = 'table edge, solidus above the EOS temperature ceiling'
 TABLE_EDGE_LIQUIDUS = 'table edge, liquidus above the EOS temperature ceiling'
+FILE_END = 'file end'
 LIMITS_FILE = 'melting_curve_limits.json'
 _warned_records = set()
 
@@ -92,6 +94,13 @@ def order_limit(name: str, solidus_path, liquidus_path) -> dict | None:
     return None if fault is None else make_limit(name, ORDER_CHECK, v, fault)
 
 
+def end_limit(name: str, solidus_path, liquidus_path) -> dict:
+    """Return the file-end limit of a P-T pair: the lower of its 2 last pressures, and that file."""
+    ends = [(read_pt_curve(p)[0][-1], str(p)) for p in (solidus_path, liquidus_path)]
+    P_end, path = min(ends)
+    return make_limit(name, FILE_END, float(P_end), None) | {'file': path}
+
+
 def file_limit(name: str, solidus_path) -> dict | None:
     """Return the stored file limit of a served set, or None for another set or record."""
     record, limit = FILE_LIMITS.get(name, (None, None))
@@ -122,9 +131,14 @@ def check_limits(limits, P_max: float) -> None:
                 f'{lim["fault_at"] / 1e9:.1f} GPa; the mantle reaches {P_max / 1e9:.1f} GPa'
             )
         if P_max > lim['valid_to']:
+            where = (
+                f', last row at {lim["valid_to"] / 1e9:.1f} GPa in {lim["file"]}'
+                if 'file' in lim
+                else ''
+            )
             raise MeltingCurveRangeError(
                 f'melting curves {lim["set"]!r} are valid to {lim["valid_to"] / 1e9:.1f} GPa '
-                f'({lim["check"]}); the mantle reaches {P_max / 1e9:.1f} GPa'
+                f'({lim["check"]}{where}); the mantle reaches {P_max / 1e9:.1f} GPa'
             )
 
 
@@ -172,8 +186,8 @@ def read_limits(eos_dir: str | None) -> list[dict] | None:
 def structure_limits(config) -> list[dict]:
     """Limits of the ``melting_dir`` that a Zalmoxis structure with a T-dependent mantle EOS reads.
 
-    The structure solve reads the P-T curves itself (no EOS table), so the order check and the
-    file limit apply, as on the temperature path. Empty for any other structure.
+    The structure solve reads the P-T curves itself (no EOS table), so the order check, the file
+    limit and the file end apply, as on the temperature path. Empty for any other structure.
     """
     from proteus.utils.constants import TDEP_EOS_PREFIXES
     from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
@@ -186,7 +200,8 @@ def structure_limits(config) -> list[dict]:
     if not (energetics_eos_key(struct.zalmoxis.mantle_eos) or '').startswith(TDEP_EOS_PREFIXES):
         return []
     sol, liq = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
-    return [lim for lim in (order_limit(name, sol, liq), file_limit(name, sol)) if lim]
+    limits = (order_limit(name, sol, liq), file_limit(name, sol), end_limit(name, sol, liq))
+    return [lim for lim in limits if lim]
 
 
 def check_structure(dirs: dict, hf_row: dict, config) -> None:
@@ -206,15 +221,15 @@ def check_structure(dirs: dict, hf_row: dict, config) -> None:
         check_limits(limits, P)
 
 
-def check_temperature_path(name: str, solidus_path, pres, tmp_sol, tmp_liq) -> None:
-    """Check the curves of the temperature path on the mesh: the file limit and the order.
+def check_temperature_path(name: str, paths, pres, tmp_sol, tmp_liq) -> None:
+    """Check the curves of the temperature path on the mesh: the order, the file limit and the file end.
 
     Parameters
     ----------
     name : str
         Melting-curve set (``interior_struct.melting_dir``).
-    solidus_path : path-like
-        Solidus file, whose folder names the served record.
+    paths : tuple of path-like
+        Solidus and liquidus files; the solidus folder names the served record.
     pres, tmp_sol, tmp_liq : np.ndarray
         Mesh pressure [Pa] and the solidus and liquidus [K] evaluated there.
     """
@@ -222,4 +237,5 @@ def check_temperature_path(name: str, solidus_path, pres, tmp_sol, tmp_liq) -> N
     order = np.argsort(pres)
     v, fault = valid_to(pres[order], (np.asarray(tmp_sol) > np.asarray(tmp_liq))[order])
     order_lim = None if fault is None else make_limit(name, ORDER_CHECK, v, fault)
-    check_limits(filter(None, (order_lim, file_limit(name, solidus_path))), float(np.max(pres)))
+    limits = (order_lim, file_limit(name, paths[0]), end_limit(name, *paths))
+    check_limits(filter(None, limits), float(np.max(pres)))

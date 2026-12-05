@@ -27,6 +27,7 @@ from proteus.interior_energetics.melting_guard import (
     TABLE_EDGE_LIQUIDUS,
     TABLE_EDGE_SOLIDUS,
     check_structure,
+    end_limit,
     make_limit,
     order_limit,
     valid_to,
@@ -604,9 +605,9 @@ def _override_melting_curves_from_pt(
     (when applicable). All warnings flow through the standard logger.
 
     Returns the failed checks of the set ``name`` (order check, table edge of
-    each curve) as ``melting_guard.make_limit`` records, and writes them to
-    ``melting_guard.LIMITS_FILE`` in ``eos_dir`` for a resumed run; empty when
-    the pair is valid over its whole range or the phase tables are missing.
+    each curve) and its file end as ``melting_guard.make_limit`` records, and
+    writes them to ``melting_guard.LIMITS_FILE`` in ``eos_dir`` for a resumed
+    run; empty when the phase tables are missing.
     """
     sol_target = os.path.join(eos_dir, 'solidus_P-S.dat')
     liq_target = os.path.join(eos_dir, 'liquidus_P-S.dat')
@@ -672,6 +673,7 @@ def _override_melting_curves_from_pt(
     ):
         if summary['P_fault'] is not None:
             limits.append(make_limit(name, check, summary['P_valid_to'], summary['P_fault']))
+    limits.append(end_limit(name, solidus_pt_path, liquidus_pt_path))
     write_limits(eos_dir, limits)
     return limits
 
