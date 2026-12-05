@@ -33,6 +33,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pandas as pd
 import pytest
 from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
@@ -1074,6 +1075,49 @@ def test_spectrum_update_after_a_resume_ignores_a_newer_file_of_a_dropped_row(
     assert (ctx.scratch / 'runtime.sf').read_text() == 'prepared from 150.sflux'
     # The planted file is still the newest, so a pick by age would have taken it.
     assert max(int(f.stem) for f in data.glob('*.sflux')) == 200
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('kept_file', [True, False], ids=['kept-row-file', 'no-kept-row-file'])
+def test_first_build_after_a_resume_loads_the_profile_of_the_last_kept_row(
+    monkeypatch, tmp_path, caplog, kept_file
+):
+    """The first build after a resume seeds AGNI from the file of the last kept row.
+
+    The run resumes at the row of t = 30.2 yr and its interior step has already moved
+    the row time to 31 yr, so the row has no file yet. 40p000_atm.nc is a readable file
+    that no row backs, as a run stopped between its atmosphere file and its helpfile row
+    leaves it, and 15p000_atm.nc belongs to no row either. Without a file of a kept row,
+    the newest file is taken with a warning.
+    """
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    data = ctx.sflux.parent
+    if kept_file:
+        (data / '30p200_atm.nc').write_text('kept', encoding='utf-8')
+    (data / '15p000_atm.nc').write_text('no row', encoding='utf-8')
+    (data / '40p000_atm.nc').write_text('no row', encoding='utf-8')
+    ctx.config.atmos_clim.module = 'agni'
+    ctx.config.atmos_clim.albedo_pl = 0.0
+    ctx.config.atmos_clim.surf_state = 'fixed'
+    ctx.config.interior_energetics = SimpleNamespace(module='aragog')
+    ctx.config.params = SimpleNamespace(resume=True)
+    hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': 31.0, 'star_spec_time': 100.0}
+    hf_all = pd.DataFrame({'Time': [20.0, 25.0, 30.2]})
+    loaded = []
+    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: loaded.append(path))
+
+    with (
+        patch.object(agni_mod, 'activate_julia'),
+        patch.object(agni_mod, 'update_agni_atmos', side_effect=_StopAfterBuild),
+        caplog.at_level(logging.WARNING),
+        pytest.raises(_StopAfterBuild),
+    ):
+        atmos_wrapper.run_atmosphere(
+            Atmos_t(), ctx.config, ctx.dirs, {'total': 56}, [1.0], [1.0], False, hf_all, hf_row
+        )
+
+    assert [Path(p).name for p in loaded] == ['30p200_atm.nc' if kept_file else '40p000_atm.nc']
+    assert ('no helpfile row' in caplog.text) is not kept_file
 
 
 @pytest.mark.unit
