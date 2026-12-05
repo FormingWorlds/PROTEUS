@@ -1449,6 +1449,43 @@ def test_init_agni_atmos_loads_the_row_matched_profile(monkeypatch, tmp_path):
 
 
 @pytest.mark.unit
+def test_init_agni_atmos_without_a_profile_file_sets_the_guess_profile(monkeypatch, tmp_path):
+    """A data folder without an '_atm.nc' file gives the guess profile and loads no file."""
+    data_dir = tmp_path / 'out' / 'data'
+    data_dir.mkdir(parents=True)
+    (data_dir / '100.sflux').write_text('sflux', encoding='utf-8')
+    fake_jl = SimpleNamespace(
+        AGNI=_FakeAGNI(), Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
+    )
+    calls = []
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
+    monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
+    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: calls.append(path))
+    monkeypatch.setattr(agni_mod, '_set_guess_profile', lambda *_a: calls.append('guess'))
+    hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
+        'F_ins': 1000.0,
+        'albedo_pl': 0.2,
+        'T_surf': 900.0,
+        'gravity': 9.8,
+        'R_int': 6.4e6,
+        'P_surf': 1.0,
+        'axial_period': 86400.0,
+        'longitude': 0.0,
+        'latitude': 0.0,
+        'hill_radius': 6.4e8,
+    }
+    dirs = {'output': str(tmp_path / 'out'), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
+
+    init_agni_atmos(dirs, _build_greygas_config(), hf_row, _NO_STAR, row_times=[10.0, 20.0])
+
+    assert calls == ['guess']
+
+
+@pytest.mark.unit
 def test_init_agni_atmos_falls_back_to_latest_profile_mid_run(monkeypatch, tmp_path):
     """init_agni_atmos seeds AGNI from the latest profile when this row has none.
 
