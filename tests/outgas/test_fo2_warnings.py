@@ -167,6 +167,28 @@ def test_oxygen_warning_names_the_offset_of_the_melt_redox_source(caplog):
     assert 'fO2_shift_IW_mantle' not in caplog.text
 
 
+@pytest.mark.parametrize(
+    'offsets, shown',
+    [
+        ([-0.75, float('nan')], '-0.75'),
+        ([float('nan'), float('inf')], 'unknown'),
+        (None, 'unknown'),
+    ],
+    ids=['last-not-finite', 'none-finite', 'column-absent'],
+)
+def test_oxygen_warning_names_the_last_finite_offset_of_the_melt_redox_source(
+    caplog, offsets, shown
+):
+    """A non-finite offset on the last row gives the last finite one, and a column with no
+    finite value gives 'unknown'; the warning never prints nan or inf."""
+    rows = _rows([0.0, 0.02])
+    if offsets is not None:
+        rows['fO2_shift_IW_mantle'] = offsets
+    assert _run(_config(source='from_mantle_redox'), rows, caplog)[0] == 1
+    assert f'fO2_shift_IW_mantle = {shown}' in caplog.text
+    assert 'nan' not in caplog.text and 'inf' not in caplog.text
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'config',
