@@ -142,22 +142,31 @@ def test_the_trace_rule_holds_only_for_atmodeller_with_the_o_budget(module, sour
 
 
 @settings(max_examples=300, deadline=None, derandomize=True)
-@given(o_kg=_MASSES, initial=st.booleans(), source=_VALUES)
-@example(o_kg=1e6, initial=False, source='from_O_budget')
-@example(o_kg=1e16, initial=False, source='from_O_budget')
-@example(o_kg=5e15, initial=True, source='from_O_budget')
-def test_o_enters_the_solve_above_its_threshold(o_kg, initial, source):
-    """O is a mass constraint above O_TRACE_MIN_KG after the init stage under the trace
-    rule and above mass_thresh otherwise; a NaN never enters, and H keeps mass_thresh."""
+@given(
+    o_kg=_MASSES,
+    initial=st.booleans(),
+    source=_VALUES,
+    thresh=st.sampled_from([1e16, 1e6, 1e5, 1.0]),
+)
+@example(o_kg=1e6, initial=False, source='from_O_budget', thresh=1e16)
+@example(o_kg=1e16, initial=False, source='from_O_budget', thresh=1e16)
+@example(o_kg=5e15, initial=True, source='from_O_budget', thresh=1e16)
+@example(o_kg=5e5, initial=False, source='from_O_budget', thresh=1e5)
+def test_o_enters_the_solve_above_its_threshold(o_kg, initial, source, thresh):
+    """O is a mass constraint above min(mass_thresh, O_TRACE_MIN_KG) after the init stage
+    under the trace rule and above mass_thresh otherwise; a NaN never enters, and H keeps
+    mass_thresh."""
     from proteus.outgas.atmodeller import element_mass_constraints
     from proteus.outgas.common import O_TRACE_MIN_KG
 
     trace = source == 'from_O_budget' and not initial
     row = {'O_kg_total': o_kg, 'H_kg_total': o_kg}
-    got = element_mass_constraints(_cfg('atmodeller', source), row, 'OH', initial=initial)
+    cfg = _cfg('atmodeller', source, mass_thresh=thresh)
+    got = element_mass_constraints(cfg, row, 'OH', initial=initial)
     finite_above = not math.isnan(o_kg)
-    assert ('O' in got) == (finite_above and o_kg > (O_TRACE_MIN_KG if trace else 1e16))
-    assert ('H' in got) == (finite_above and o_kg > 1e16)
+    o_min = min(thresh, O_TRACE_MIN_KG) if trace else thresh
+    assert ('O' in got) == (finite_above and o_kg > o_min)
+    assert ('H' in got) == (finite_above and o_kg > thresh)
     assert all(v == o_kg for v in got.values())
 
 

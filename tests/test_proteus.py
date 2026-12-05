@@ -6138,12 +6138,11 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
     assert ReadStatus(tmp_path) == 25
 
 
-@pytest.mark.unit
-def test_trace_oxygen_at_its_lower_end_stops_before_the_solve(tmp_path):
-    """Under from_O_budget with atmodeller, escape that takes O to O_TRACE_MIN_KG or
-    below ends the run with status 19, and that step calls no outgassing solve."""
+def _trace_oxygen_loop(tmp_path):
+    """Resumed main loop with atmodeller under from_O_budget, mass_thresh 1e16 kg and an
+    escape step that takes O from 1e15 kg to 0.9 O_TRACE_MIN_KG on its 2nd call. Its
+    outgassing fake raises OxygenTraceSpent at or below O_TRACE_MIN_KG, as the solve does."""
     from proteus.outgas.common import O_TRACE_MIN_KG
-    from proteus.utils.helper import ReadStatus
 
     p = _make_resume_main_loop_proteus(tmp_path)
     p.config.outgas.module = 'atmodeller'
@@ -6161,17 +6160,66 @@ def test_trace_oxygen_at_its_lower_end_stops_before_the_solve(tmp_path):
         p.hf_row['O_kg_total'] = 1e15 if len(steps) == 1 else 0.9 * O_TRACE_MIN_KG
         return True
 
-    with patch.object(p, '_run_escape_step', side_effect=_escape):
-        _run_resumed_loop_until_stop(
-            p,
-            hf_df,
-            lambda *a, **k: None,
-            lambda *a, **k: None,
-            terminate_after=10,
-            fake_outgas=lambda *a, **k: solves.append(p.hf_row['O_kg_total']),
-        )
+    def _outgas(*args, **kwargs):
+        o_kg = p.hf_row['O_kg_total']
+        if o_kg <= O_TRACE_MIN_KG:
+            from proteus.outgas.common import OxygenTraceSpent
+
+            raise OxygenTraceSpent(o_kg, O_TRACE_MIN_KG)
+        solves.append(o_kg)
+
+    def run(terminate_after=10):
+        with patch.object(p, '_run_escape_step', side_effect=_escape):
+            _run_resumed_loop_until_stop(
+                p,
+                hf_df,
+                lambda *a, **k: None,
+                lambda *a, **k: None,
+                terminate_after=terminate_after,
+                fake_outgas=_outgas,
+            )
+
+    return p, run, solves, steps
+
+
+@pytest.mark.unit
+def test_trace_oxygen_at_its_lower_end_stops_before_the_solve(tmp_path):
+    """A solve that finds O at or below O_TRACE_MIN_KG ends the run with status 19. The
+    run ends on the last solved row: the end-of-run snapshots carry its time and its O,
+    and the interior snapshot, a step ahead of it, is not written."""
+    from proteus.utils.helper import ReadStatus
+
+    p, run, solves, steps = _trace_oxygen_loop(tmp_path)
+    final = patch('proteus.interior_energetics.aragog.write_final_snapshot')
+    atmos = patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot')
+    with final as interior_written, atmos as atmos_written:
+        run()
 
     assert ReadStatus(tmp_path) == 19
     assert p.finished_both
     assert len(steps) == 2
     assert solves == [1e15]
+    last = p.hf_all.iloc[-1]
+    assert p.hf_row['Time'] == last['Time']
+    assert p.hf_row['O_kg_total'] == 1e15
+    assert not interior_written.called
+    assert atmos_written.call_args.args[3]['Time'] == last['Time']
+
+
+@pytest.mark.unit
+def test_trace_oxygen_on_a_step_without_a_solve_does_not_stop_the_run(tmp_path):
+    """On a crystallized mantle no solve runs, so O at or below O_TRACE_MIN_KG does not
+    stop the run."""
+    from proteus.utils.helper import ReadStatus
+
+    p, run, solves, steps = _trace_oxygen_loop(tmp_path)
+
+    def _crystallized():
+        p.crystallized = True
+
+    with patch.object(p, '_check_crystallization', side_effect=_crystallized):
+        run(terminate_after=3)
+
+    assert ReadStatus(tmp_path) != 19
+    assert len(steps) == 3
+    assert solves == []

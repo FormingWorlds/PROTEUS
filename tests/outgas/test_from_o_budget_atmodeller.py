@@ -658,27 +658,35 @@ def test_total_volatile_oxygen_zero_without_o_bearing_species():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    ('initial', 'o_kg', 'names'),
-    [
-        (True, 5.0e7, ('outgas.mass_thresh', '1.0e+08 kg')),
-        (False, 1.0e6, ('O_TRACE_MIN_KG', '1.0e+06 kg')),
-    ],
-)
-def test_from_o_budget_error_names_the_threshold_in_use(initial, o_kg, names):
-    """The error names the O threshold of the stage: outgas.mass_thresh in the init stage,
-    O_TRACE_MIN_KG after it, with its value and the O budget."""
+def test_from_o_budget_error_names_the_threshold_in_use():
+    """In the init stage the error names outgas.mass_thresh, its value and the O budget."""
     from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
 
     config = _make_from_o_budget_config()
-    hf_row = _earth_hf_row(O_kg_total=o_kg)
+    hf_row = _earth_hf_row(O_kg_total=5.0e7)
     with pytest.raises(ValueError, match='from_O_budget') as err:
-        calc_surface_pressures_atmodeller(
-            {'output': '/tmp/test'}, config, hf_row, initial=initial
-        )
-    for name in names:
-        assert name in str(err.value)
-    assert f'{o_kg:.3e} kg' in str(err.value)
+        calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row, initial=True)
+    for text in ('outgas.mass_thresh', '1.0e+08 kg', '5.000e+07 kg'):
+        assert text in str(err.value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('trapped', 'held'), [(4.5e6, 0.0), (0.0, 4.5e6)])
+def test_withheld_oxygen_does_not_hide_the_lower_end(trapped, held):
+    """After the init stage the solve stops the run on the O it sees: of 5e6 kg, 4.5e6 kg
+    trapped or held as condensate leaves 5e5 kg, below O_TRACE_MIN_KG. The row keeps its
+    whole O total."""
+    from proteus.outgas.wrapper import run_outgassing
+
+    config = _make_from_o_budget_config()
+    config.outgas.prevent_desaturation = True
+    hf_row = _earth_hf_row(O_kg_total=5.0e6)
+    hf_row['O_kg_trapped'], hf_row['O_kg_condensed'] = trapped, held
+    with pytest.raises(Exception) as err:
+        run_outgassing({'output': '/tmp/test'}, config, hf_row, initial=False)
+    assert type(err.value).__name__ == 'OxygenTraceSpent'
+    assert err.value.o_kg == pytest.approx(5.0e5, rel=1e-12)
+    assert hf_row['O_kg_total'] == pytest.approx(5.0e6, rel=1e-12)
 
 
 # ---------------------------------------------------------------------------
