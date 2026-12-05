@@ -2,7 +2,7 @@
 
 ## What this page checks
 
-This page checks 2 jobs of `src/proteus/accretion/wrapper.py` at a giant impact. First, the wrapper passes the collision to a loss law in ZEPHYRUS and gets back the eroded fraction of the atmosphere. Second, it books the mass of the impactor, its rock and its volatiles, into the planet. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If the loss dispatch is wrong, an impact strips the wrong fraction of the atmosphere; if the booking is wrong, the mass ledger of the planet after the impact is wrong. The 2 loss-law cases come first, then the case for the oxygen of an impactor. Each case says why the check exists, what it tests, how we know the right answer and why it matters, and ends with a box "Test details". The dispatch contract tests at the end check the interface without a published reference.
+This page checks 2 jobs of `src/proteus/accretion/wrapper.py` at a giant impact: it passes the collision to a loss law in ZEPHYRUS and gets back the eroded fraction of the atmosphere, and it books the mass of the impactor, its rock and its volatiles, into the planet. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. A wrong loss dispatch strips the wrong fraction of the atmosphere; a wrong booking leaves a wrong mass ledger after the impact. The 2 loss-law cases come first, then the case for the oxygen of an impactor; each says why the check exists, what it tests, how we know the right answer and why it matters, and ends with a box "Test details". The dispatch contract tests at the end check the interface without a published reference.
 
 ## Source under test
 `src/proteus/accretion/wrapper.py` (the impact atmosphere-loss dispatch:
@@ -78,7 +78,7 @@ With the impactor oxygen booked as a volatile, the same run gives an accreted ro
 ![Impactor oxygen in the accreted rock and in the volatile ledger across one impact](../../assets/validation/accretion_wrapper_oxygen_ledger.svg#only-light){ width="80%" }
 ![Impactor oxygen in the accreted rock and in the volatile ledger across one impact](../../assets/validation/accretion_wrapper_oxygen_ledger_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The y-axis is oxygen mass in units of 1e19 kg. The left bar is the oxygen in the accreted rock: the rock less the impact mass without its oxygen. The right bar is the change of `M_volatile_change` across the impact. The dashed line is the oxygen of the impactor, 5.972e19 kg. A pass means that the left bar reaches the line and the right bar stays at 0. The bars show values rounded to 0.01e19 kg; the tolerances are too small to draw.
+**How to read the plot.** The y-axis is oxygen mass in units of 1e19 kg. The left bar is the oxygen in the accreted rock: `M_accreted_rock` minus 5.966028e22 kg, the impact mass without its oxygen. The right bar is the change of `M_volatile_change` across the impact. The dashed line is the oxygen of the impactor, 5.972e19 kg. A pass means that the left bar reaches the line and the right bar stays at 0. The bars show values rounded to 0.01e19 kg; the tolerances are too small to draw.
 
 **Known limit.** The run uses CALLIOPE; no coupled run checks this case with atmodeller. The case runs in the nightly tests on Linux.
 
@@ -129,7 +129,7 @@ molecular weight (H2O, CO2, O2), the shock-driven loss is an upper limit for a
 given envelope mass, as Roche et al. (2026) Sect. 4.3 state. The law covers the
 immediate shock- and vapour-plume-driven loss only. It neglects later thermally
 driven loss, an outflow driven by heat from the post-impact interior
-(Biersteker & Schlichting (2021)[^cite-biersteker2021]), so for primordial H2-He
+that Biersteker & Schlichting (2021)[^cite-biersteker2021] describe, so for primordial H2-He
 envelopes the total loss can be higher (Roche et al. (2026) Sect. 4.1); that later
 loss becomes negligible for envelopes of higher mean molecular weight. Conversely,
 envelope miscibility may lead to overestimating loss from massive young envelopes

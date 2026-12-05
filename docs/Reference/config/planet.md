@@ -54,9 +54,9 @@ ratio tracked through fractional crystallization (requires `interior_energetics.
 `spider` or `aragog`); the tracker options are in `[planet.interior_chem]`.
 
 With CALLIOPE or atmodeller under `"user_constant"` or `"from_mantle_redox"`, the oxygen that a
-giant impactor delivers is counted in the accreted rock, and the core takes
-`interior_struct.core_frac` of it with the rest of that rock; this is the model rule of both
-modes, not a result of the literature.
+giant impactor delivers is counted in the accreted rock. With the Zalmoxis structure, the core
+takes `interior_struct.core_frac` of it with the rest of that rock. This is the model rule of
+both modes, not a result of the literature.
 
 ### Melt-redox tracker `[planet.interior_chem]`
 

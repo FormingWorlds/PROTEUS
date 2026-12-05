@@ -443,7 +443,7 @@ $$
 P > -18.640 + 0.04359\,T' - 5.069\times10^{-6}\,T'^2 ,
 $$
 
-where CALLIOPE holds $T'$ to 1000-4300 K. Without that hold the parabola falls below 1 bar above about 8148 K, and the 1 bar buffer would switch to the hcp set and drop by about 42 log units at 8149 K.
+where $T'$ is the temperature in K at which the boundary is evaluated; CALLIOPE holds $T'$ to 1000-4300 K. Without that hold the parabola falls below 1 bar above about 8148 K, and the 1 bar buffer would switch to the hcp set and drop by about 42 log units at 8149 K.
 
 The fit is calibrated from $10^{-4}$ to 100 GPa and from 1000 to 3000 K. Outside that range:
 
@@ -454,7 +454,7 @@ The profile is diagnostic only: it is written to the interior snapshot and does 
 
 ### The IW buffer of atmodeller
 
-atmodeller applies its own IW buffer to the surface offset. At 1 bar that buffer equals the CALLIOPE one from 1000 to 8148 K. Below 1000 K atmodeller switches to a lower-temperature fit, which lies 0.18 log units lower at 700 K, the default `outgas.T_floor`. Above 8148 K it does not hold $T'$ to 1000-4300 K, so its 1 bar buffer switches to the hcp branch and lies 42 log units lower at 8149 K and 54 log units lower at 10000 K. With atmodeller, the outgassing therefore receives the tracker's $f_{\rm O_2}$ only from 1000 to 8148 K.
+atmodeller applies its own IW buffer to the surface offset. At 1 bar that buffer equals the CALLIOPE one from 1000 to 8148 K. Below 1000 K atmodeller switches to a lower-temperature fit, which lies 0.18 log units lower at 700 K, the default `outgas.T_floor`. Above 8148 K it does not hold the boundary temperature $T'$ to 1000-4300 K, so its 1 bar buffer switches to the hcp branch and lies 42 log units lower at 8149 K and 54 log units lower at 10000 K. With atmodeller, the outgassing therefore receives the tracker's $f_{\rm O_2}$ only from 1000 to 8148 K.
 
 ## Outputs
 
@@ -513,7 +513,7 @@ Snapshots created before redox state storage was implemented cannot restore the 
   Oxygen exchanged with the atmosphere does not modify the melt reservoirs. The coupling is one-way: melt redox $\rightarrow$ outgassing.
 
 - **Giant impacts add no iron to the tracker.**  
-  The rock, iron and oxygen of an impactor enter the planet mass, but not the Fe$^{3+}$ and Fe$^{2+}$ reservoirs of the tracker, so the melt redox ratio after an impact holds no impactor iron. The melting of an impact still changes the reservoirs: as for any rise of the melt fraction, the remelted cells return the iron of their tracked solid to the melt ([step 5](#5-update-the-reservoirs-and-redox-ratio)).
+  The rock, iron and oxygen of an impactor enter the planet mass, but not the Fe$^{3+}$ and Fe$^{2+}$ reservoirs of the tracker, so the melt redox ratio after an impact holds no impactor iron. The melting of an impact still changes the reservoirs: as for any rise of the melt fraction, the remelted cells return the iron of their tracked solid to the melt ([step 2](#2-determine-newly-formed-solid) and [step 5](#5-update-the-reservoirs-and-redox-ratio)).
 
 - **Remelted solid is homogeneous.**  
   A remelting cell returns the average Fe$^{3+}$/Fe$^{2+}$ of the solid the tracker formed in it, not that of the last layer to crystallize. Solid present at the first step holds no tracked iron.

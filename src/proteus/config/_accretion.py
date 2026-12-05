@@ -439,9 +439,9 @@ class Accretion:
         molecular weight (H2O, CO2, O2), the shock-driven loss is an upper
         limit for a given envelope mass, as Roche et al. (2026) Sect. 4.3 state.
         The law covers the immediate shock- and vapour-plume-driven loss
-        only; it neglects later thermally driven loss (an outflow driven by
-        heat from the post-impact interior; Biersteker & Schlichting
-        (2021)[^cite-biersteker2021]),
+        only; it neglects later thermally driven loss, an outflow driven by
+        heat from the post-impact interior that Biersteker & Schlichting
+        (2021)[^cite-biersteker2021] describe,
         so for primordial H2-He envelopes the total loss can be higher
         (Roche et al. (2026) Sect. 4.1); that later loss becomes negligible
         for envelopes of higher mean molecular weight. Conversely, envelope
