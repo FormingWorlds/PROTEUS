@@ -564,7 +564,12 @@ def run_atmosphere(
                 dirs['output'], 'data', '%d.sflux' % hf_row['star_spec_time']
             )
             atmos_o._atm = init_agni_atmos(
-                dirs, config, hf_row, use_cache=no_atm, star_file=star_file
+                dirs,
+                config,
+                hf_row,
+                use_cache=no_atm,
+                star_file=star_file,
+                row_times=None if hf_all is None else hf_all['Time'],
             )
 
             # Check allocation was ok

@@ -593,6 +593,7 @@ def init_agni_atmos(
     star_file: str,
     use_cache: bool = True,
     io_dir: str | None = None,
+    row_times=None,
 ):
     """Initialise atmosphere struct for use by AGNI.
 
@@ -890,16 +891,8 @@ def init_agni_atmos(
     if len(nc_files) > 0:
         log.debug('Load NetCDF profile')
 
-        # Prefer the atmosphere written for this row over the highest-time file
-        # on disk, so a resume seeds AGNI from the matched state. Fall back to
-        # the most recent file for the mid-run warm-start, where this row has
-        # no file yet.
         data_dir = os.path.join(dirs['output'], 'data')
-        nc_path = snapshot_path_for_time(data_dir, hf_row['Time'], '_atm.nc')
-        if not os.path.exists(nc_path):
-            nc_times = [parse_subyear_time(s.split('/')[-1].split('_')[0]) for s in nc_files]
-            nc_path = snapshot_path_for_time(data_dir, sorted(nc_times)[-1], '_atm.nc')
-        _load_stored_profile(atmos, nc_path)
+        _load_stored_profile(atmos, _stored_profile_path(data_dir, hf_row['Time'], row_times))
 
     # Otherwise, set profile initial guess
     else:
@@ -909,6 +902,40 @@ def init_agni_atmos(
     sync_log_files(dirs['output'])
 
     return atmos
+
+
+def _stored_profile_path(data_dir: str, time: float, row_times=None) -> str:
+    """Return the ``_atm.nc`` file that seeds a new struct, for a ``data_dir`` that holds one.
+
+    The file of this row comes first, then the file of the newest helpfile row that has
+    one: after a resume that is the last kept row, never a newer file that no row backs.
+    Without either, the newest file in ``data_dir`` is taken, with a warning when
+    ``row_times`` was given.
+
+    Parameters
+    ----------
+        data_dir : str
+            Snapshot folder of the run.
+        time : float
+            Time of this row [yr].
+        row_times : iterable of float, optional
+            Times of the helpfile rows written so far [yr].
+
+    Returns
+    -------
+        str
+            Path of the file to load.
+    """
+    for t in [time, *sorted(row_times if row_times is not None else (), reverse=True)]:
+        path = snapshot_path_for_time(data_dir, t, '_atm.nc')
+        if os.path.exists(path):
+            return path
+    files = glob.glob(os.path.join(data_dir, '*_atm.nc'))
+    newest = max(parse_subyear_time(os.path.basename(f).split('_')[0]) for f in files)
+    path = snapshot_path_for_time(data_dir, newest, '_atm.nc')
+    if row_times is not None:
+        log.warning('Atmosphere: no helpfile row has a profile file; loading %s', path)
+    return path
 
 
 def _load_stored_profile(atmos, nc_path: str):
