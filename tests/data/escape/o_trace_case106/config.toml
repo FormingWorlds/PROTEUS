@@ -575,7 +575,7 @@ tmp_minimum = 0.5
 [atmos_clim.agni]
 verbosity = 1
 surf_material = "greybody"
-chemistry = "eq"
+chemistry = "none"  # the tests run no AGNI solve; FastChem is optional
 solve_energy = true
 solution_atol = 0.5
 solution_rtol = 0.15
