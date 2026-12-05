@@ -404,7 +404,7 @@ With CALLIOPE or atmodeller and `planet.fO2_source = "from_mantle_redox"`, as un
 - The Zalmoxis structure counts this oxygen as mantle mass. It is not one of the kept volatiles, the inventories that the structure takes off the planet mass before it applies the core fraction ([interior reference](../Reference/config/interior.md)).
 - Oxygen that a giant impact delivers goes into the accreted rock, because oxygen added to `O_kg_total` is replaced at the next call.
 
-The tracker does not take this oxygen from its iron reservoirs, and a giant impact does not change them (see "No atmospheric back-reaction" and "Giant impacts do not change the tracked iron" in [Assumptions and limitations](#assumptions-and-limitations)).
+The tracker does not take this oxygen from its iron reservoirs, and the iron of an impactor does not enter them (see "No atmospheric back-reaction" and "Giant impacts add no iron to the tracker" in [Assumptions and limitations](#assumptions-and-limitations)).
 
 **Where this is checked.** [Impactor oxygen goes into the accreted rock](../Validation/accretion/wrapper.md#impactor-oxygen-goes-into-the-accreted-rock).
 
@@ -512,8 +512,8 @@ Snapshots created before redox state storage was implemented cannot restore the 
 - **No atmospheric back-reaction.**  
   Oxygen exchanged with the atmosphere does not modify the melt reservoirs. The coupling is one-way: melt redox $\rightarrow$ outgassing.
 
-- **Giant impacts do not change the tracked iron.**  
-  The rock, iron and oxygen of an impactor enter the planet mass, but not the Fe$^{3+}$ and Fe$^{2+}$ reservoirs of the tracker. After an impact, the melt redox ratio and the surface $\Delta$IW refer to the mantle before the impact.
+- **Giant impacts add no iron to the tracker.**  
+  The rock, iron and oxygen of an impactor enter the planet mass, but not the Fe$^{3+}$ and Fe$^{2+}$ reservoirs of the tracker, so the melt redox ratio after an impact holds no impactor iron. The melting of an impact still changes the reservoirs: as for any rise of the melt fraction, the remelted cells return the iron of their tracked solid to the melt ([step 5](#5-update-the-reservoirs-and-redox-ratio)).
 
 - **Remelted solid is homogeneous.**  
   A remelting cell returns the average Fe$^{3+}$/Fe$^{2+}$ of the solid the tracker formed in it, not that of the last layer to crystallize. Solid present at the first step holds no tracked iron.

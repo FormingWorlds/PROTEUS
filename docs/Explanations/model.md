@@ -134,7 +134,13 @@ Both modules evaluate the IW buffer of Hirschmann (2021)[^cite-hirschmann2021] a
 - Below 1000 K, CALLIOPE extrapolates the fit and atmodeller uses a separate buffer, 0.10 dex lower at 800 K.
 - Above about 8150 K, atmodeller takes the hcp branch and gives a value at least 42 dex lower, more at higher temperature; CALLIOPE stays on the cubic branch.
 
-Outside the calibrated range, PROTEUS logs a warning once per run: at the first outgassing step above 3000 K, and with CALLIOPE also at the first below 1000 K. The input configurations start above 3000 K, so the warning on the hot side is expected in most runs. With `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, CALLIOPE or atmodeller, the Zalmoxis structure and `interior_struct.zalmoxis.dry_mantle = true`, PROTEUS also warns when the oxygen that the fixed fO$_2$ derives rises by more than 0.1 % of the mantle mass while the structure is solved again during the run: that oxygen leaves the mantle at the next structure solve. A wet mantle is not covered by this check.
+Outside the calibrated range, PROTEUS logs a warning once per run: at the first outgassing step above 3000 K, and with CALLIOPE also at the first below 1000 K. The input configurations start above 3000 K, so the warning on the hot side is expected in most runs. PROTEUS also warns when the oxygen that the outgassing derives from the fO$_2$ rises by more than 0.1 % of the mantle mass while the structure is solved again during the run; that oxygen leaves the mantle at the next structure solve. The warning needs all of these:
+
+- `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`;
+- CALLIOPE or atmodeller as the outgassing module;
+- the Zalmoxis structure with `interior_struct.zalmoxis.dry_mantle = true`.
+
+A wet mantle is not covered by this check.
 
 **[LavAtmos](https://github.com/FormingWorlds/LavAtmos)** (Python) is an optional addition, enabled with `outgas.vapourise = true`, that computes the thermodynamic vapourisation equilibrium of the surface melt, as in van Buchem et al. (2023)[^cite-vanbuchem2023], and adds the resulting rock-vapour species to the volatile outgassing, as in van Buchem et al. (2025)[^cite-vanbuchem2025]. Vapourisation is a distinct process from outgassing. It uses the FastChem equilibrium chemistry solver and requires [ThermoEngineLite](https://github.com/FormingWorlds/ThermoEngineLite) for melt thermodynamics. 
 
