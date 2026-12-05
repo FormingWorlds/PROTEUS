@@ -2552,6 +2552,37 @@ def _unreadable_orphans(
     return orphans
 
 
+def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: str) -> None:
+    """Move the interior snapshots recorded after the kept helpfile row to ``.incomplete``.
+
+    A run that ends on an earlier row than its last interior step (status 19) keeps no
+    snapshot that no row backs. The kept row's own names stay (`_interior_snapshot_names`).
+
+    Parameters
+    ----------
+    data_dir : str
+        Run ``data/`` directory.
+    kept_time : float
+        Simulation time of the kept helpfile row [yr].
+    interior_module : str
+        Active ``interior_energetics.module``; selects the interior snapshot suffix.
+    """
+    suffix = _interior_snapshot_suffix(interior_module)
+    if suffix is None:
+        return
+    kept = set(_interior_snapshot_names(kept_time, interior_module))
+    for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
+        name = os.path.basename(path)
+        try:
+            time = parse_subyear_time(name[: -len(suffix)])
+        except ValueError:
+            continue
+        if time > kept_time and name not in kept:
+            target = _incomplete_name(path)
+            os.rename(path, target)
+            log.info('Interior snapshot %s is after the last row; moved to %s', name, target)
+
+
 def _incomplete_name(path: str) -> str:
     """First free name of ``<path>.incomplete``, ``<path>.incomplete.1``, ..."""
     target, n = path + '.incomplete', 0

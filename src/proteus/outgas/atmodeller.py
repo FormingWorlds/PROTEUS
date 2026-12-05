@@ -257,10 +257,15 @@ def calc_surface_pressures_atmodeller(
     Raises
     ------
     ValueError
-        If the kg total of a constrained element or a noble gas is not finite, or
-        if ``planet.fO2_source = "from_O_budget"``, the O budget is at or below
-        ``outgas.mass_thresh``, and another element has a mass constraint (H, C,
-        N or S above the threshold, or a noble gas total above 0).
+        If the kg total of a constrained element or a noble gas is not finite; under
+        ``planet.fO2_source = "from_O_budget"``, if the O budget is negative, or if in
+        the init stage it is at or below ``outgas.mass_thresh`` while another element
+        has a mass constraint (H, C, N or S above the threshold, or a noble gas total
+        above 0).
+    OxygenTraceSpent
+        Under ``planet.fO2_source = "from_O_budget"`` after the init stage, if the O the
+        solve sees (the total less trapped and held condensate) is at or below
+        ``element_mass_threshold``; the run then stops with status 19.
     RuntimeError
         If an element outside the solve has atmosphere or melt mass, or if an
         O2-only solve gives ``P_surf`` other than ``O2_bar``.
@@ -269,7 +274,7 @@ def calc_surface_pressures_atmodeller(
     -----
     Under ``user_constant`` with no budget above the threshold, the O2-only network
     is solved against the buffer. Under ``from_O_budget`` with no budget above the
-    threshold, no solve runs: every species column but the vmr is 0, ``P_surf`` is 0,
+    threshold in the init stage, no solve runs: every species column but the vmr is 0, ``P_surf`` is 0,
     each noble gas keeps its kg total with the matching mole total, the vmrs and
     ``atm_kg_per_mol`` keep their values as in ``run_desiccated``, and
     ``fO2_shift_IW_derived`` and ``O_res`` are NaN, and ``outgas_called`` is 0.
@@ -546,6 +551,20 @@ def calc_surface_pressures_atmodeller(
     # pipeline reads this column to compute each iteration's debit).
     target_O_kg = mass_constraints.get('O') if fO2_source == 'from_O_budget' else None
 
+    if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
+        o_min = element_mass_threshold(config, 'O', initial=initial)
+        o_kg = float(hf_row.get('O_kg_total', 0.0))
+        if o_kg < 0.0:
+            raise ValueError(f'O_kg_total is negative ({o_kg:.3e} kg) at the atmodeller call')
+        if not initial:
+            raise OxygenTraceSpent(o_kg, o_min)
+        if mass_constraints:
+            raise ValueError(
+                f'planet.fO2_source = "from_O_budget" requires hf_row["O_kg_total"] above '
+                f'outgas.mass_thresh = {o_min:.1e} kg, but it is {o_kg:.3e} kg. '
+                'Increase planet.elements.O_budget or switch to fO2_source = "user_constant".'
+            )
+
     if not mass_constraints and fO2_source == 'from_O_budget':
         log.warning('No volatile element budgets above threshold; skipping atmodeller')
         # No solve ran: the atmosphere is empty, and the derived buffer offset and the
@@ -571,18 +590,6 @@ def calc_surface_pressures_atmodeller(
         hf_row['O_res'] = float('nan')
         hf_row['outgas_called'] = 0.0  # no solve, so no buffer was evaluated
         return
-
-    if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
-        o_min = element_mass_threshold(config, 'O', initial=initial)
-        o_kg = float(hf_row.get('O_kg_total', 0.0))
-        if not initial and o_kg <= o_min:
-            raise OxygenTraceSpent(o_kg, o_min)
-        name = 'outgas.mass_thresh' if o_min == config.outgas.mass_thresh else 'O_TRACE_MIN_KG'
-        raise ValueError(
-            f'planet.fO2_source = "from_O_budget" requires hf_row["O_kg_total"] above '
-            f'{name} = {o_min:.1e} kg, but it is {o_kg:.3e} kg. '
-            'Increase planet.elements.O_budget or switch to fO2_source = "user_constant".'
-        )
 
     log.debug(
         'Atmodeller solve: T=%.0f K, Phi=%.2f, elements=%s',

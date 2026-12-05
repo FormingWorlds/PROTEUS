@@ -761,7 +761,9 @@ def test_the_trace_log_reads_the_oxygen_the_solve_sees(caplog):
         caplog.at_level('INFO', logger='fwl.proteus.outgas.wrapper'),
     ):
         run_outgassing({'output': '/tmp/test'}, config, hf_row, initial=False)
-    assert '5.000e+07' in caplog.text and 'trace mass constraint' in caplog.text
+    assert '5.000e+07' in caplog.text
+    assert 'trace mass constraint' in caplog.text
+    assert hf_row['O_kg_total'] == pytest.approx(1.5e8, rel=1e-12)
 
 
 # ---------------------------------------------------------------------------

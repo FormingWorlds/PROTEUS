@@ -146,7 +146,8 @@ def summarise_trace_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
     solve and ``O_kg_total`` at or below ``outgas.mass_thresh`` has its fO2 set by the
     volatile O alone. The warning gives the time of the first such row, their number
     and the lowest ``fO2_shift_IW_derived``, so a grid summary shows which runs ran on
-    trace O.
+    trace O. It reads the whole ``O_kg_total``; with trapped or held condensed O the
+    solve sees less, and its trace rows start earlier than the warning says.
     """
     from proteus.outgas.common import o_is_trace_constraint
 

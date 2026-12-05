@@ -107,12 +107,12 @@ def test_empty_constraints_user_constant_solves_o2_only():
     assert hf_row['O_kg_total'] == pytest.approx(hf_row['O_kg_atm'], rel=1e-12)
 
 
-@pytest.mark.parametrize(('o_kg', 'initial'), [(5e7, True), (5e5, False)])
-def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere(o_kg, initial):
+@pytest.mark.parametrize('o_kg', [5e7, 0.0])
+def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere(o_kg):
     """Under from_O_budget with O also below its threshold no model is built, the
     atmosphere left from an earlier call is replaced by an empty one with its vmrs kept,
-    and the derived IW offset and the O residual are undefined. The O threshold is
-    outgas.mass_thresh in the init stage and O_TRACE_MIN_KG after it."""
+    and the derived IW offset and the O residual are undefined. This holds in the init
+    stage; after it, the spent O stops the run (OxygenTraceSpent)."""
     config = _make_user_constant_config(2.0)
     config.planet.fO2_source = 'from_O_budget'
     hf_row = _empty_row()
@@ -130,7 +130,7 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere(o_kg, initi
     with patch('atmodeller.EquilibriumModel') as em:
         try:
             calc_surface_pressures_atmodeller(
-                {'output': '/tmp/test'}, config, hf_row, initial=initial
+                {'output': '/tmp/test'}, config, hf_row, initial=True
             )
         except ValueError as e:
             pytest.fail(f'from_O_budget with no budget above the threshold must return: {e}')
@@ -156,8 +156,8 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere(o_kg, initi
 
 
 def test_empty_from_o_budget_row_keeps_a_composition_agni_accepts(monkeypatch):
-    """The empty from_O_budget return keeps the columns run_desiccated keeps (every vmr
-    and atm_kg_per_mol), so the next AGNI call builds its composition without the
+    """The empty from_O_budget return of the init stage keeps the columns run_desiccated
+    keeps (every vmr and atm_kg_per_mol), so the next AGNI call builds its composition without the
     zero-vmr raise (status 20) and goes to transparent mode on P_surf 0."""
     agni = pytest.importorskip('proteus.atmos_clim.agni')
     from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS
@@ -172,7 +172,7 @@ def test_empty_from_o_budget_row_keeps_a_composition_agni_accepts(monkeypatch):
     status = []
     monkeypatch.setattr(agni, 'UpdateStatusfile', lambda dirs, code: status.append(code))
     with patch('atmodeller.EquilibriumModel') as em:
-        calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row)
+        calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row, initial=True)
     em.assert_not_called()
     cfg = MagicMock()
     cfg.atmos_clim.agni.chemistry = 'none'

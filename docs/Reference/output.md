@@ -53,7 +53,7 @@ description. The codes are:
 | 16 | Completed: planet disintegrated |
 | 17 | Completed: satellite escaped |
 | 18 | Completed: satellite disintegrated |
-| 19 | Completed: volatile O escaped (the O budget of the atmodeller solve is at or below its threshold under `planet.fO2_source = "from_O_budget"`) |
+| 19 | Completed: volatile O spent (the O that the atmodeller solve sees is at or below its threshold under `planet.fO2_source = "from_O_budget"`) |
 | 20 | Error: configuration |
 | 21 | Error: interior module |
 | 22 | Error: atmosphere module |

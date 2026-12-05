@@ -542,13 +542,13 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         condensed_mass_withheld(config, hf_row, initial=initial),
         trapped_mass_withheld(hf_row),
     ):
+        o_kg = float(hf_row.get('O_kg_total', 0.0))  # the O the solve sees
         _solve_chemistry(dirs, config, hf_row, initial=initial)
 
-    o_kg = float(hf_row.get('O_kg_total', 0.0))
     if not initial and o_is_trace_constraint(config) and o_kg <= config.outgas.mass_thresh:
         diw = float(hf_row.get('fO2_shift_IW_derived', np.nan))
         log.info(
-            'O_kg_total %.3e kg is at or below outgas.mass_thresh %.1e kg: atmodeller keeps '
+            'The O the solve sees, %.3e kg, is at or below outgas.mass_thresh %.1e kg: atmodeller keeps '
             'O as a trace mass constraint (from_O_budget); derived fO2 IW%+.2f, step change %+.2f',
             o_kg,
             config.outgas.mass_thresh,

@@ -900,8 +900,9 @@ def test_condensates_need_their_elements_and_their_data_range():
 def test_no_budget_left_resets_every_condensate_column_to_zero(source):
     """With no budget above threshold every condensate column reads 0.
 
-    Under ``from_O_budget`` no solve runs; under ``user_constant`` the O2-only
-    network is solved against the buffer and carries no condensate. Edge case: stale
+    Under ``from_O_budget`` no solve runs in the init stage (after it the run stops);
+    under ``user_constant`` the O2-only network is solved against the buffer and carries
+    no condensate. Edge case: stale
     values from an earlier solve, which must not survive the step and leak into the
     element closure.
     """
@@ -927,7 +928,9 @@ def test_no_budget_left_resets_every_condensate_column_to_zero(source):
 
     _MODEL_CACHE.clear()
     with patch('atmodeller.EquilibriumModel', return_value=fake_model) as model_cls:
-        calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row)
+        calc_surface_pressures_atmodeller(
+            {'output': '/tmp/test'}, config, hf_row, initial=source == 'from_O_budget'
+        )
     _MODEL_CACHE.clear()
 
     assert [hf_row[k] for k in stale] == [0.0] * len(stale)
