@@ -2,7 +2,7 @@
 
 This tutorial simulates the thermal and atmospheric evolution of an
 Earth-mass planet at 1 AU from a Sun-like star. It follows the nominal
-Earth case from the CHILI intercomparison [^cite-lichtenberg2026], with a
+Earth case from the CHILI intercomparison[^cite-lichtenberg2026], with a
 more reduced mantle (oxygen fugacity IW+2 instead of IW+4).
 
 It uses the production-quality module combination:
@@ -33,8 +33,8 @@ the following points. The oxygen fugacity is IW+2. Zalmoxis solves the interior
 structure from a core mass fraction instead of the fixed planet radius and core
 radius fraction of the protocol, with the MgSiO$_3$ equation of state of PALEOS
 for the mantle, where the protocol names a bulk silicate Earth (BSE)
-composition. The star follows the Spada tracks with the
-solar spectrum, where the protocol asks for the Baraffe et al. (2015) [^cite-baraffe2015] track
+composition. The star follows the Spada[^cite-spada2013] tracks with the
+solar spectrum, where the protocol asks for the Baraffe et al. (2015)[^cite-baraffe2015] track
 with a blackbody spectrum for models that evolve the stellar luminosity. The
 instellation is ~1005 W m$^{-2}$ at the start; the 920 W m$^{-2}$ of Table 2
 is the value of the protocol for models with a constant luminosity. Radiogenic heating is on
@@ -93,7 +93,7 @@ Monitor progress with `tail -f output/tutorial_earth/proteus_00.log`
 
 The config at `input/tutorials/tutorial_earth.toml` sets:
 
-- **Star**: Sun on Spada [^cite-spada2013] tracks starting at 50 Myr. The solar
+- **Star**: Sun on Spada tracks starting at 50 Myr. The solar
   spectrum is used for radiative transfer. Stellar luminosity, radius, and
   XUV flux evolve with age.
 - **Interior**: Aragog solves the mantle energy equation on an 80-node radial
@@ -226,5 +226,5 @@ to ~0.5%.
 
 **See also:** [Model description](../Explanations/model.md) | [Coupling loop](../Explanations/coupling_loop.md) | [Configuration reference](../Reference/config/params.md) | [Output format](../Reference/output.md)
 [^cite-lichtenberg2026]: T. Lichtenberg, L. Schaefer, J. Krissansen-Totton, Y. Miguel, D. E. Sergeev, P. Baumeister, J. Cmiel, L. J. Janssen, T. G. Nguyen, Y. Miyazaki, H. Nicholls, A. Papesh, H. Pelissard, B. Peng, J. Perez, E. Postolec, M. Sastre, A. Salvador, H. Spreeuw, A. Zorzi, T. J. Fauchez, K. Hamano, J. Leconte, M. Maurice, L. Noack, L. Soucasse, *[Coupled atmospHere Interior modeL Intercomparison (CHILI): Protocol Version 1.0: A CUISINES Intercomparison Project of Magma Ocean Models](https://doi.org/10.3847/PSJ/ae593b)*, The Planetary Science Journal, 7, 108, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7..108L/abstract).
-[^cite-baraffe2015]: I. Baraffe, D. Homeier, F. Allard, G. Chabrier, *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015. [SciX](https://scixplorer.org/abs/2015A%26A...577A..42B/abstract).
 [^cite-spada2013]: F. Spada, P. Demarque, Y.-C. Kim, A. Sills, *[The Radius Discrepancy in Low-mass Stars: Single versus Binaries](https://doi.org/10.1088/0004-637X/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
+[^cite-baraffe2015]: I. Baraffe, D. Homeier, F. Allard, G. Chabrier, *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015. [SciX](https://scixplorer.org/abs/2015A%26A...577A..42B/abstract).

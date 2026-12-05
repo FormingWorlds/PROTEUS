@@ -120,7 +120,7 @@ Monitor progress with `tail -f output/tutorial_earth_moon/proteus_00.log`
 
 The config at `input/tutorials/tutorial_earth_moon.toml` sets:
 
-- **Star**: Sun on Spada [^cite-spada2013] tracks starting at 50 Myr. The solar
+- **Star**: Sun on Spada[^cite-spada2013] tracks starting at 50 Myr. The solar
   spectrum is used for radiative transfer. Stellar luminosity, radius, and
   XUV flux evolve with age.
 - **Interior**: SPIDER solves the mantle energy equation on an 80-node radial

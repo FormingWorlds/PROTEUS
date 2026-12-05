@@ -17,7 +17,7 @@ explicit stepping approximates.
 |---|---|---|---|
 | `tests/interior_energetics/test_adiabat.py::test_integrate_adiabat_recovers_the_constant_gradient_isentrope` | Analytical limit of the isentrope `dT/dP = nabla_ad T / P` | Pins the power-law solution `T = T_top (P/P_top)^nabla_ad` over a pressure ratio of 140. Guards against an exponent that has picked up a factor of two, an adiabat that cools with depth, and a pressure-unit slip. | 2026-11-10 |
 | `tests/interior_energetics/test_adiabat.py::test_zalmoxis_gradient_is_in_the_silicate_range` | Cross-implementation: the adiabatic gradient Zalmoxis reads for its own structure adiabat, from the equation of state named by `interior_struct.zalmoxis.mantle_eos` | Confirms the gradient reaching the boundary backend is the one Zalmoxis uses, in the range silicate melt occupies (a few to a few tens of kelvin per gigapascal), falling with depth as the bulk modulus stiffens. Also confirms the solidus lies below the liquidus at every level of the tabulated curves and that both rise with depth. | 2026-11-10 |
-| `tests/interior_energetics/test_adiabat.py::test_paleos_melting_curves_follow_the_published_liquidus` | Published benchmark: Fei et al. (2021, Nat. Commun. 12, 876)[^cite-fei2021] MgSiO3 liquidus of 6000 K at 140 GPa, and the Belonoshko et al. (2005)[^cite-belonoshko2005] zero-pressure intercept of 1831 K | With the Zalmoxis structure module the melt model takes the PALEOS curves rather than a tabulated folder. Pins the liquidus at both anchors and the solidus at `mushy_zone_factor` times the liquidus. Guards against the tabulated Wolf and Bower (2018) curves leaking back in (4760 K at 140 GPa), a Pa-versus-GPa slip, and a solidus scaled by the wrong factor. | 2026-11-10 |
+| `tests/interior_energetics/test_adiabat.py::test_paleos_melting_curves_follow_the_published_liquidus` | Published benchmark: Fei et al. (2021, Nat. Commun. 12, 876)[^cite-fei2021] MgSiO3 liquidus of 6000 K at 140 GPa, and the Belonoshko et al. (2005)[^cite-belonoshko2005] zero-pressure intercept of 1831 K | With the Zalmoxis structure module the melt model takes the PALEOS curves rather than a tabulated folder. Pins the liquidus at both anchors and the solidus at `mushy_zone_factor` times the liquidus. Guards against the tabulated Wolf and Bower (2018)[^cite-wolf2018] curves leaking back in (4760 K at 140 GPa), a Pa-versus-GPa slip, and a solidus scaled by the wrong factor. | 2026-11-10 |
 
 ## Adiabatic gradient
 
@@ -27,7 +27,7 @@ $$\frac{\mathrm{d}T}{\mathrm{d}P} = \nabla_\mathrm{ad}(P,T)\,\frac{T}{P}$$
 
 down the pressure profile, with the dimensionless gradient
 $\nabla_\mathrm{ad}$ looked up from the equation-of-state tables: column 8 of
-the PALEOS tables, or the tabulated `dT/dP` of the Wolf and Bower (2018)[^cite-wolf2018] and
+the PALEOS tables, or the tabulated `dT/dP` of the Wolf and Bower (2018) and
 RTPress sets converted as $\nabla_\mathrm{ad} = (\mathrm{d}T/\mathrm{d}P)\,P/T$.
 The boundary interior module takes the same gradient through
 `zalmoxis.mixing.get_mixed_nabla_ad`, rather than re-reading the tables, so the

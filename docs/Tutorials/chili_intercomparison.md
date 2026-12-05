@@ -5,7 +5,7 @@
 
 The CHILI (Coupled atmospHere Interior modeL Intercomparison) project is a
 community benchmark that fixes shared initial and boundary conditions for
-magma ocean evolution codes [^cite-lichtenberg2026]. Its first
+magma ocean evolution codes[^cite-lichtenberg2026]. Its first
 intercomparison applies that protocol to the inner Solar System,
 modelling the primordial magma oceans of Earth and Venus.
 
@@ -39,7 +39,7 @@ The CHILI intercomparison defines three solar system test cases:
 All cases start fully molten at 50 Myr stellar age (TRAPPIST-1 &alpha;
 at 1 Gyr) with BSE composition, fO$_2$ = IW+4, and Bond albedo = 0.1. The
 protocol asks for a run until solidification, or for at most 1 Gyr, for
-the Earth and Venus cases [^cite-lichtenberg2026]. Every run on this page stops
+the Earth and Venus cases[^cite-lichtenberg2026]. Every run on this page stops
 when the melt fraction falls to 5% by mass (`params.stop.solid.phi_crit = 0.05`);
 the other stop settings below are the ones each run used, from the `init_coupler.toml`
 in its output folder. The Nominal Earth, TRAPPIST-1 e and low-H and mid-H Earth grid
@@ -134,7 +134,7 @@ Monitor progress with `tail -f output/chili_earth/proteus_00.log`
     unit tests keep the two in lockstep.
     TRAPPIST-1 &alpha; is the extreme case of the protocol, a fictitious
     lava world at 6.75 $\times$ 10$^{-4}$ AU, inside the Roche limit of
-    the star [^cite-lichtenberg2026]. PROTEUS runs this case and warns
+    the star[^cite-lichtenberg2026]. PROTEUS runs this case and warns
     during the run that the planet orbits within the Roche limit, spins
     faster than the breakup rate, and has an atmosphere beyond the Hill
     radius. The TRAPPIST-1 configs set the escape module to `none`. In
@@ -362,7 +362,7 @@ The figures show up to two PROTEUS results, and the gap between them is itself
 informative because the two come from different model configurations. The
 protocol fixes the inputs that both share: a bulk-silicate-Earth
 composition, oxygen fugacity at IW+4, a Bond albedo of 0.1, and a 50 Myr
-stellar age [^cite-lichtenberg2026]. The two differ in the interior
+stellar age[^cite-lichtenberg2026]. The two differ in the interior
 modules and in the limits of the stop rule: the submitted configs stop
 after 4.517 Gyr (6.6 and 7.55 Gyr for the TRAPPIST-1 cases) or 9000 iterations.
 All current runs shown here stop at 5% melt. Besides that, the Nominal Earth,
@@ -382,8 +382,8 @@ ZEPHYRUS and MORS. It names VULCAN for the atmospheric chemistry, set to
 run only on request (`atmos_chem.when = "manually"` in that version,
 `atmos_chem.mode = "none"` now). Its energy balance
 stop criterion is switched off. See
-Lichtenberg et al. (2026) [^cite-lichtenberg2026] and Nicholls et al.
-(2026) [^cite-nicholls2026] for further details.
+Lichtenberg et al. (2026)[^cite-lichtenberg2026] and Nicholls et al.
+(2026)[^cite-nicholls2026] for further details.
 
 The configuration documented on this page uses **Aragog** for the
 interior thermal evolution and **Zalmoxis** for the interior structure,
@@ -450,9 +450,9 @@ lies relative to the other community codes.
 
 **See also:** [Earth analogue](earth_analogue.md) | [Model description](../Explanations/model.md) | [Output format](../Reference/output.md)
 
- [^cite-lichtenberg2026]: T. Lichtenberg, L. Schaefer, J. Krissansen-Totton, Y. Miguel, D. E. Sergeev, P. Baumeister, J. Cmiel, L. J. Janssen, T. G. Nguyen, Y. Miyazaki, H. Nicholls, A. Papesh, H. Pelissard, B. Peng, J. Perez, E. Postolec, M. Sastre, A. Salvador, H. Spreeuw, A. Zorzi, T. J. Fauchez, K. Hamano, J. Leconte, M. Maurice, L. Noack, L. Soucasse, *[Coupled atmospHere Interior modeL Intercomparison (CHILI): Protocol Version 1.0: A CUISINES Intercomparison Project of Magma Ocean Models](https://doi.org/10.3847/PSJ/ae593b)*, The Planetary Science Journal, 7, 108, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7..108L/abstract).
+[^cite-lichtenberg2026]: T. Lichtenberg, L. Schaefer, J. Krissansen-Totton, Y. Miguel, D. E. Sergeev, P. Baumeister, J. Cmiel, L. J. Janssen, T. G. Nguyen, Y. Miyazaki, H. Nicholls, A. Papesh, H. Pelissard, B. Peng, J. Perez, E. Postolec, M. Sastre, A. Salvador, H. Spreeuw, A. Zorzi, T. J. Fauchez, K. Hamano, J. Leconte, M. Maurice, L. Noack, L. Soucasse, *[Coupled atmospHere Interior modeL Intercomparison (CHILI): Protocol Version 1.0: A CUISINES Intercomparison Project of Magma Ocean Models](https://doi.org/10.3847/PSJ/ae593b)*, The Planetary Science Journal, 7, 108, 2026. [SciX](https://scixplorer.org/abs/2026PSJ.....7..108L/abstract).
 
- [^cite-nicholls2026]: H. Nicholls, J. Krissansen-Totton, T. Lichtenberg, L. Schaefer, K. Hamano, M. Maurice, H. Samuel, A. Papesh, C. Ortiz-Quintana, J. Perez, Y. Miguel, D. Sergeev, P. Baumeister, S. Dash, L. Janssen, J. Keathley, A. de Larminat, E. Marcq, L. Noack, H. Pelissard, B. Peng, E. Postolec, R. Ramirez, M. Sastre, A. Zorzi, *[Coupled atmospHere Interior modeL Intercomparison (CHILI). I. Evolutionary Modelling - Primordial Magma Oceans of Earth and Venus](https://doi.org/10.48550/arXiv.2606.24757)*, arXiv:2606.24757, accepted for publication in The Planetary Science Journal, 2026. [SciX](https://scixplorer.org/abs/2026arXiv260624757N/abstract).
+[^cite-nicholls2026]: H. Nicholls, J. Krissansen-Totton, T. Lichtenberg, L. Schaefer, K. Hamano, M. Maurice, H. Samuel, A. Papesh, C. Ortiz-Quintana, J. Perez, Y. Miguel, D. Sergeev, P. Baumeister, S. Dash, L. Janssen, J. Keathley, A. de Larminat, E. Marcq, L. Noack, H. Pelissard, B. Peng, E. Postolec, R. Ramirez, M. Sastre, A. Zorzi, *[Coupled atmospHere Interior modeL Intercomparison (CHILI). I. Evolutionary Modelling - Primordial Magma Oceans of Earth and Venus](https://doi.org/10.48550/arXiv.2606.24757)*, arXiv:2606.24757, accepted for publication in The Planetary Science Journal, 2026. [SciX](https://scixplorer.org/abs/2026arXiv260624757N/abstract).
 
 [^cite-fischer2011]: R. A. Fischer, A. J. Campbell, G. A. Shofner, O. T. Lord, P. Dera, V. B. Prakapenka, *[Equation of state and phase diagram of FeO](https://doi.org/10.1016/j.epsl.2011.02.025)*, Earth and Planetary Science Letters, 304, 496-502, 2011. [SciX](https://scixplorer.org/abs/2011E%26PSL.304..496F/abstract).
 [^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO$_2$ and MoO$_3$ in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).

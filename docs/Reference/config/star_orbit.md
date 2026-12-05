@@ -29,8 +29,8 @@ See also [Model description](../../Explanations/model.md#stellar-evolution-mors)
 
 The MORS module interpolates stellar radius, effective temperature,
 luminosity, and XUV flux from pre-computed evolutionary tracks as a function
-of stellar age. Two track families are available: Spada [^cite-spada2013] (solar-type) and
-Baraffe [^cite-baraffe2015] (low-mass M-dwarfs). The `phoenix_*` parameters
+of stellar age. Two track families are available: Spada[^cite-spada2013] (solar-type) and
+Baraffe[^cite-baraffe2015] (low-mass M-dwarfs). The `phoenix_*` parameters
 are used when `spectrum_source = "phoenix"`: PHOENIX provides synthetic
 spectra on a grid of metallicity, alpha enhancement, and (optionally)
 effective temperature.

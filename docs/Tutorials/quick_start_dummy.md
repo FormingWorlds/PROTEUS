@@ -24,7 +24,7 @@ settings are:
   500 ppmw S.
 - **Star**: fixed solar luminosity (no evolution)
 - **Orbit**: 0.5 AU, no tidal heating
-- **Interior structure**: Noack & Lasbleis (2020) [^cite-noack2020] analytical
+- **Interior structure**: Noack & Lasbleis (2020)[^cite-noack2020] analytical
   scaling laws
 - **Interior energetics**: heat-capacity integrator with prescribed solidus
   (1700 K) and liquidus (2700 K)
