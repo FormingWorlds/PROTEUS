@@ -411,10 +411,11 @@ class Accretion:
         Sulfur carried by each impactor [ppmw of impactor mass].
     impactor_O_ppmw: float
         Oxygen carried by each impactor [ppmw of impactor mass]. With CALLIOPE
-        or atmodeller and an fO2 that the outgassing holds (``planet.fO2_source =
-        'user_constant'``, the config offset, or ``'from_mantle_redox'``, the offset
-        of the melt redox state), the outgassing derives the O budget, so the
-        delivered part counts as rock; otherwise it joins the O budget.
+        or atmodeller the outgassing can hold the fO2 at an offset from the IW
+        buffer: ``outgas.fO2_shift_IW`` under ``planet.fO2_source = 'user_constant'``,
+        or ``fO2_shift_IW_mantle`` of the melt redox state under
+        ``'from_mantle_redox'``. It then derives the O budget, so the delivered part
+        counts as rock. Otherwise the delivered part joins the O budget.
     atmloss_module: str or None
         How impact atmosphere loss is computed. Choices: None (no impact
         atmosphere loss at all: the target keeps its atmosphere and a

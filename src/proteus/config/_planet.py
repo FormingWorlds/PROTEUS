@@ -225,9 +225,9 @@ class InteriorChem:
         all draws of their archived 1000 km run; this follows their mean
         Fe3+/FeT.
         'mgsio3_kd': 'mgsio3', but at P >= 22 GPa the Fe2+ split follows the
-        Fe-Mg exchange coefficient K_D(P, T) of bridgmanite (Dragulet &
-        Stixrude 2024[^cite-dragulet2024]) and, at P >= 180 GPa, post-perovskite (Dragulet &
-        Stixrude 2026[^cite-dragulet2026]), recomputed every step from the cell temperature and
+        Fe-Mg exchange coefficient K_D(P, T) of bridgmanite, from Dragulet &
+        Stixrude (2024)[^cite-dragulet2024], and, at P >= 180 GPa, of post-perovskite,
+        from Dragulet & Stixrude (2026)[^cite-dragulet2026], recomputed every step from the cell temperature and
         the melt composition in the (Mg,Fe)SiO3 basis
         (``interior_chem/partitioning.py``); Fe3+ keeps the 'mgsio3' values.
         Read only when ``planet.fO2_source = 'from_mantle_redox'``; a
