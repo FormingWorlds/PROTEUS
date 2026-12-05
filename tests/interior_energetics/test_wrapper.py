@@ -4934,41 +4934,6 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
 
 
 @pytest.mark.unit
-@pytest.mark.physics_invariant
-def test_a_cmb_closure_error_on_a_carried_row_keeps_the_interior_state_and_the_carry(caplog):
-    """A CMBClosureError of the Aragog call on a row with a carried atmosphere flux keeps the
-    interior state of the row before (T_magma, Phi_global, F_int exact), leaves the carry
-    columns of the row as the atmosphere step wrote them, and names the closure check as the
-    cause."""
-    from proteus.interior_energetics.wrapper import run_interior
-
-    config = _make_run_interior_config(prevent_warming=False, module='aragog')
-    hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
-    hf_row.update(atm_converged=-1, atm_fluxes_carried=1, atm_nonphysical_iters=2, F_atm=310.5)
-    kept = ('T_magma', 'Phi_global', 'F_int', 'F_atm')
-    carry = ('atm_converged', 'atm_fluxes_carried', 'atm_nonphysical_iters')
-    before = {k: hf_row[k] for k in kept + carry}
-    interior_o = MagicMock(spec=Interior_t)
-    interior_o.ic, interior_o.dt, interior_o.aragog_fail_count = 2, 0.0, 0
-    runner_mock = MagicMock()
-    runner_mock.run_solver.side_effect = CMBClosureError(
-        'CMB closure fault in the call to t = 3.011554e+03 yr: ledger miss -9.91e+27 is above '
-        '10x the solver bound 8.32e+26 (J)'
-    )
-    with (
-        caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_energetics.wrapper'),
-        patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner_mock),
-        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
-    ):
-        run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
-    assert interior_o.aragog_fail_count == 1 and interior_o.dt == 42.0
-    assert {k: hf_row[k] for k in kept + carry} == before
-    assert 'Aragog CMB closure check failed (CMBClosureError) #1/3. Keeping previous' in (
-        caplog.text
-    )
-
-
-@pytest.mark.unit
 def test_a_failed_aragog_step_after_a_dropped_stop_ends_the_run(monkeypatch):
     """When the handler recorded a SIGTERM that CVODE dropped, the failed step ends the run
     with 128 + signal instead of keeping the previous state and going on."""
@@ -5145,10 +5110,14 @@ def test_run_interior_aragog_fallback_aborts_after_max_consecutive():
 )
 def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, cause, caplog):
     """The skip-step warning names the error class and its message; only an exhausted ladder
-    reads as a retry-ladder exhaustion. The skip itself is the same for every cause."""
+    reads as a retry-ladder exhaustion. The skip itself is the same for every cause: the row
+    keeps the interior state of the row before and the carry columns of its atmosphere step."""
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     hf_row.update(dict.fromkeys(_ARAGOG_CALL_ENERGY_KEYS, 1.0e27))
+    hf_row.update(atm_converged=-1, atm_fluxes_carried=1, atm_nonphysical_iters=2, F_atm=310.5)
+    before = {k: hf_row[k] for k in ('T_magma', 'Phi_global', 'F_int', 'F_atm')}
+    before.update((k, hf_row[k]) for k in hf_row if k.startswith('atm_'))
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic, interior_o.dt, interior_o.aragog_fail_count = 2, 0.0, 0
     runner_mock = MagicMock()
@@ -5165,6 +5134,7 @@ def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, caus
     assert interior_o.aragog_fail_count == 1
     assert interior_o.dt == 42.0
     assert all(hf_row[k] == 0.0 for k in _ARAGOG_CALL_ENERGY_KEYS)
+    assert {k: hf_row[k] for k in before} == before
 
 
 @pytest.mark.unit

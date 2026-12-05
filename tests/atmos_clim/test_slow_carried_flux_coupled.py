@@ -12,8 +12,8 @@ plot). The test reads the converged rows and the time-step decisions from the ru
 convergence pattern of the real AGNI moves the expected rows with it. No interior step may keep
 its previous state, and the test logs |r|/bound of the CMB closure check of every Aragog call.
 A missing AGNI data fetch fails the test: the slow CI shard fetches it, so its absence is a
-setup fault, not a reason to skip. Runtime: about 35 minutes on an Apple M1 Ultra with other
-runs on the machine.
+setup fault, not a reason to skip. Runtime: about 31 minutes on the Linux CI runner and about
+35 minutes on an Apple M1 Ultra with other runs on the machine.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -33,7 +33,7 @@ import pytest
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
 ROOT = Path(__file__).parents[2]
-log = logging.getLogger(__name__)
+log = logging.getLogger('fwl.' + __name__)  # also into the run log of PROTEUS
 FILLED_LOOPS = (8, 9, 11, 12, 13)
 F_ATM_FILLED = -130.0  # W m-2, the net flux of the filled steam column
 
@@ -95,7 +95,10 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
     monkeypatch.setattr(A, 'run_agni', filled)
 
     real_run_solver = AragogRunner.run_solver
-    closure = []
+    closure, errors = [], []
+
+    def miss_ratio(ledger):
+        return abs(ledger['r']) / ledger['bound'] if ledger and 'r' in ledger else None
 
     def run_solver(self, hf_row, interior_o, *args, **kwargs):
         solver = getattr(interior_o, 'aragog_solver', None)
@@ -104,19 +107,19 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         t0 = hf_row['Time']
         try:
             return real_run_solver(self, hf_row, interior_o, *args, **kwargs)
+        except Exception as exc:  # PROTEUS keeps the previous interior state or stops the run
+            errors.append((t0, repr(exc)[:200]))
+            raise
         finally:
             led = getattr(getattr(interior_o, 'aragog_solver', None), 'cmb_ledger', None)
-            closure.append(led)
-            if led is None:
-                log.info('CMB closure: call %d from t = %.6g yr, not checked', len(closure), t0)
-            else:
-                log.info(
-                    'CMB closure: call %d from t = %.6g yr, |r|/bound = %.4g%s',
-                    len(closure),
-                    t0,
-                    abs(led['r']) / led['bound'],
-                    ' (excluded)' if led['excluded'] else '',
-                )
+            closure.append(miss_ratio(led))
+            what = 'not checked' if closure[-1] is None else f'|r|/bound = {closure[-1]:.4g}'
+            first = miss_ratio(led.get('repeat_of')) if led else None
+            if first is not None:  # the call passed only in a repeat at a tighter tolerance
+                what += f', first attempt {first:.4g}'
+            if led and led.get('excluded'):
+                what += ' (excluded)'
+            log.info('CMB closure: call %d from t = %.6g yr, %s', len(closure), t0, what)
 
     monkeypatch.setattr(AragogRunner, 'run_solver', run_solver)
     p = Proteus(config_path=str(ROOT / 'input' / 'minimal.toml'))
@@ -177,7 +180,8 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
             assert dt[r] <= max(dt[r - 1], floor) * (1.0 + 1e-12)
     # The step decision that reads row r is the last one of loop r + 1; the stop loop logs one
     log_text = (out / 'proteus_00.log').read_text()
-    assert closure and 'Keeping previous interior state' not in log_text
+    assert not errors, f'Aragog calls that failed: {errors}'
+    assert any(x is not None and np.isfinite(x) for x in closure)  # the check ran
     last = last_intent_per_loop(log_text)
     reads = {r: last[r + 1] for r in range(len(rows))}
     held = [r for r, intent in reads.items() if intent.startswith('hold')]
