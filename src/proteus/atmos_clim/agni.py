@@ -600,7 +600,8 @@ def init_agni_atmos(
     """Initialise atmosphere struct for use by AGNI.
 
     Seeds the temperature profile from a stored file (see `_stored_profile_path`), or
-    sets the guess profile when the data folder has none.
+    sets the guess profile when no file qualifies: the data folder has none, or with
+    ``row_times`` no helpfile row has one.
 
     Parameters
     ----------
@@ -892,7 +893,7 @@ def init_agni_atmos(
     if cache_store_key:
         store_in_cache(config.atmos_clim.spectral_cache, cache_store_key, io_dir)
 
-    # Set temperature profile from old NetCDF if it exists, else the initial guess
+    # Profile from the stored file `_stored_profile_path` chooses, else the initial guess
     nc_path = _stored_profile_path(os.path.join(dirs['output'], 'data'), hf_row, row_times)
     if nc_path:
         log.debug('Load NetCDF profile')
@@ -914,7 +915,8 @@ def _stored_profile_path(
     With ``row_times``, the file of the newest helpfile row that has one, else None with
     a warning: after a resume that is the last kept row, never a file that no row backs,
     also when the repeated step ends on its time. Without ``row_times``, the file of this
-    row, else the newest file in ``data_dir``. Files are chosen by name and not opened.
+    row, else the newest file in ``data_dir``. Rows and files of a NaN or infinite time are
+    skipped. Files are chosen by name and not opened.
 
     Parameters
     ----------
