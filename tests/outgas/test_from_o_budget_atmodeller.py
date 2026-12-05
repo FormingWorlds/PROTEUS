@@ -22,10 +22,13 @@ Covers the dispatch logic added to ``proteus.outgas.atmodeller`` when
 from __future__ import annotations
 
 import logging
+import math
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 # Skip the whole module if atmodeller isn't installed. The macOS CI
 # runner doesn't pull atmodeller (it isn't a hard dependency in
@@ -671,6 +674,36 @@ def test_from_o_budget_error_names_the_threshold_in_use():
 
 
 @pytest.mark.unit
+@settings(max_examples=60, deadline=None, derandomize=True)
+@given(
+    o_kg=st.one_of(
+        st.floats(min_value=0.0, max_value=1e6),
+        st.sampled_from([1e6, 0.0, -1.0, -math.inf, math.nan, 5e7]),
+    ),
+    initial=st.booleans(),
+)
+def test_o_at_or_below_its_threshold_stops_only_after_the_init_stage(o_kg, initial):
+    """With O at or below its threshold (1e6 kg after the init stage, mass_thresh 1e8 kg in
+    it), the solve raises OxygenTraceSpent after the init stage and ValueError in it; a
+    non-finite O is a fault and raises ValueError in both."""
+    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
+    from proteus.outgas.common import OxygenTraceSpent
+
+    config = _make_from_o_budget_config()
+    hf_row = _earth_hf_row(O_kg_total=o_kg)
+    spent = not initial and math.isfinite(o_kg) and o_kg <= 1e6
+    if not initial and o_kg > 1e6:
+        return  # O is a constraint: test_o_enters_the_solve_above_its_threshold
+    with pytest.raises(OxygenTraceSpent if spent else ValueError) as err:
+        calc_surface_pressures_atmodeller(
+            {'output': '/tmp/test'}, config, hf_row, initial=initial
+        )
+    assert type(err.value) is (OxygenTraceSpent if spent else ValueError)
+    if spent:
+        assert (err.value.o_kg, err.value.o_min) == (o_kg, 1e6)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(('trapped', 'held'), [(4.5e6, 0.0), (0.0, 4.5e6)])
 def test_withheld_oxygen_does_not_hide_the_lower_end(trapped, held):
     """After the init stage the solve stops the run on the O it sees: of 5e6 kg, 4.5e6 kg
@@ -711,7 +744,7 @@ def test_from_o_budget_with_O_below_threshold_raises():
     hf_row = _earth_hf_row(O_kg_total=1.0)
 
     with pytest.raises(ValueError, match='from_O_budget'):
-        calc_surface_pressures_atmodeller(dirs, config, hf_row)
+        calc_surface_pressures_atmodeller(dirs, config, hf_row, initial=True)
     # Boundary discrimination: an O budget comfortably above the
     # mass_thresh of 1e8 kg on the same from_O_budget config must NOT raise.
     # The rejection is driven by the threshold, not by from_O_budget itself.

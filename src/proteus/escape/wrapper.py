@@ -478,7 +478,7 @@ def run_escape(
         log.warning(
             'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh: '
             'atmodeller keeps O as a trace mass constraint (from_O_budget). fO2 now follows '
-            'the volatile O alone; it falls by about 4 IW units per decade of O.',
+            'the volatile O alone; it falls by 3.4 to 4 IW units per decade of O.',
             before['O'],
             o_after,
         )

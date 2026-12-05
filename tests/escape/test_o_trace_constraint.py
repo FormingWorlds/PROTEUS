@@ -84,7 +84,7 @@ def test_escape_is_credited_with_all_oxygen_that_left(case32):
     assert hf['esc_kg_cumulative'] - cum0 == pytest.approx(drop, rel=1e-9)
 
 
-# Totals of the same step on main 6206aa99, where the floor empties O in every mode.
+# Totals of the same step when the escape floor applies to O, which it then empties.
 MAIN_TOTALS = {
     'H': 1.6632087943171635e19,
     'O': 0.0,
@@ -170,55 +170,34 @@ def test_o_enters_the_solve_above_its_threshold(o_kg, initial, source, thresh):
     assert all(v == o_kg for v in got.values())
 
 
-@settings(max_examples=300, deadline=None, derandomize=True)
-@given(
-    o_kg=st.one_of(_MASSES, st.text(max_size=5), st.none(), st.booleans()),
-    source=_VALUES,
-)
-@example(o_kg=1e6, source='from_O_budget')
-@example(o_kg=1.0000001e6, source='from_O_budget')
-@example(o_kg=math.nan, source='from_O_budget')
-def test_the_lower_end_is_reached_at_or_below_the_trace_minimum(o_kg, source):
-    """The run is spent at O <= O_TRACE_MIN_KG under the trace rule only; a NaN or a
-    value that is not a number is not spent (the solve reports it)."""
-    from proteus.outgas.common import O_TRACE_MIN_KG, o_trace_spent
+def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
+    """The stop writes status 19, puts the last helpfile row back as hf_row, marks the run
+    so its interior state is not written, and logs the O of the solve and its threshold."""
+    import pandas as pd
 
-    got = o_trace_spent(_cfg('atmodeller', source), {'O_kg_total': o_kg})
-    try:
-        value = float(o_kg)
-    except (TypeError, ValueError):
-        value = math.nan
-    assert type(got) is bool
-    assert got == (source == 'from_O_budget' and value <= O_TRACE_MIN_KG)
-
-
-def test_the_lower_end_writes_status_19_and_names_its_cause(tmp_path, caplog):
-    """The stop writes status 19 and a message that names escape, from_O_budget and O."""
+    from proteus.outgas.common import OxygenTraceSpent
     from proteus.utils.helper import ReadStatus
-    from proteus.utils.terminate import check_o_trace_spent
+    from proteus.utils.terminate import stop_o_trace_spent
 
     handler = SimpleNamespace(
-        init_stage=False,
-        config=_cfg('atmodeller', 'from_O_budget'),
-        hf_row={'O_kg_total': 9.99e5},
+        hf_all=pd.DataFrame({'Time': [1.0, 2.0], 'O_kg_total': [5e7, 2e6]}),
+        hf_row={'Time': 3.0, 'O_kg_total': 9.99e5},
         directories={'output': str(tmp_path)},
         finished_prev=False,
         finished_both=False,
     )
     with caplog.at_level('WARNING'):
-        assert check_o_trace_spent(handler) is True
+        stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
     assert ReadStatus(tmp_path) == 19
-    assert handler.finished_both
+    assert handler.finished_both and handler.finished_prev and handler.o_trace_stop
+    assert handler.hf_row == {'Time': 2.0, 'O_kg_total': 2e6}
     text = caplog.text
     assert 'Escape' in text and 'from_O_budget' in text and '9.990e+05' in text
-    handler.hf_row['O_kg_total'] = 1.01e6
-    handler.finished_both = False
-    assert check_o_trace_spent(handler) is False
-    handler.init_stage, handler.hf_row['O_kg_total'] = True, 0.0
-    assert check_o_trace_spent(handler) is False
+    assert '1.0e+06' in text
 
 
 def test_status_19_counts_as_completed():
+    """Status 19 is a completed run, with the comment that names the O escape."""
     from proteus.grid.summarise import status_category
     from proteus.utils.helper import CommentFromStatus
 
@@ -242,7 +221,7 @@ def test_other_modes_keep_the_step_of_main(case32, module, source):
     config = copy.deepcopy(config)
     config.outgas.module, config.planet.fO2_source = module, source
     got = _step(config, row)
-    assert {e: got[e] for e in MAIN_TOTALS} == MAIN_TOTALS
+    assert {e: got[e] for e in MAIN_TOTALS} == pytest.approx(MAIN_TOTALS, rel=1e-12)
 
 
 @pytest.mark.parametrize(

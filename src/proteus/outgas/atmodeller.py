@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.outgas.common import O_TRACE_MIN_KG, o_is_trace_constraint
+from proteus.outgas.common import O_TRACE_MIN_KG, OxygenTraceSpent, o_is_trace_constraint
 from proteus.outgas.common import VOLATILE_ELEMENT_STOICH as _VOLATILE_ELEMENT_STOICH
 from proteus.utils.helper import eval_gas_mmw
 
@@ -210,10 +210,11 @@ def element_mass_threshold(config: Config, element: str, *, initial: bool) -> fl
     """Mass above which an element total enters the solve as a mass constraint [kg].
 
     ``outgas.mass_thresh``, except for O after the init stage under
-    :func:`proteus.outgas.common.o_is_trace_constraint`, where it is ``O_TRACE_MIN_KG``.
+    :func:`proteus.outgas.common.o_is_trace_constraint`, where it is at most
+    ``O_TRACE_MIN_KG``.
     """
     if element == 'O' and not initial and o_is_trace_constraint(config):
-        return O_TRACE_MIN_KG
+        return min(config.outgas.mass_thresh, O_TRACE_MIN_KG)
     return config.outgas.mass_thresh
 
 
@@ -573,10 +574,13 @@ def calc_surface_pressures_atmodeller(
 
     if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
         o_min = element_mass_threshold(config, 'O', initial=initial)
+        o_kg = float(hf_row.get('O_kg_total', 0.0))
+        if not initial and o_kg <= o_min:
+            raise OxygenTraceSpent(o_kg, o_min)
         name = 'outgas.mass_thresh' if o_min == config.outgas.mass_thresh else 'O_TRACE_MIN_KG'
         raise ValueError(
             f'planet.fO2_source = "from_O_budget" requires hf_row["O_kg_total"] above '
-            f'{name} = {o_min:.1e} kg, but it is {float(hf_row.get("O_kg_total", 0.0)):.3e} kg. '
+            f'{name} = {o_min:.1e} kg, but it is {o_kg:.3e} kg. '
             'Increase planet.elements.O_budget or switch to fO2_source = "user_constant".'
         )
 

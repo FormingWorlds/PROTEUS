@@ -116,28 +116,25 @@ def _check_escape(handler: Proteus) -> bool:
     return False
 
 
-def check_o_trace_spent(handler: Proteus) -> bool:
-    """Stop with status 19 when escape took a trace O budget to ``O_TRACE_MIN_KG``.
+def stop_o_trace_spent(handler: Proteus, exc) -> None:
+    """End the run with status 19 on an ``OxygenTraceSpent`` from the outgassing solve.
 
-    Applies under :func:`proteus.outgas.common.o_is_trace_constraint`. Called after
-    the escape step and before the outgassing solve, which can fail below this mass,
-    so the helpfile ends at the last solved row.
+    The step that raised is dropped: ``hf_row`` returns to the last helpfile row, which
+    the end-of-run snapshots then carry, and ``o_trace_stop`` tells the end of the run
+    not to write the interior state, which is a step ahead of that row.
     """
-    from proteus.outgas.common import O_TRACE_MIN_KG, o_trace_spent
-
-    if handler.init_stage or not o_trace_spent(handler.config, handler.hf_row):
-        return False
     log.warning(
-        'Escape took O_kg_total to %.3e kg, at or below %.1e kg, under '
+        'Escape took the O budget of the solve to %.3e kg, at or below %.1e kg, under '
         'planet.fO2_source = "from_O_budget"; the run stops before the outgassing solve.',
-        float(handler.hf_row['O_kg_total']),
-        O_TRACE_MIN_KG,
+        exc.o_kg,
+        exc.o_min,
     )
+    handler.hf_row = handler.hf_all.iloc[-1].to_dict()
+    handler.o_trace_stop = True
     UpdateStatusfile(handler.directories, 19)
     _msg_termination('Volatile oxygen has escaped')
     handler.finished_prev = True
     handler.finished_both = True
-    return True
 
 
 # Planet has disintegrated
