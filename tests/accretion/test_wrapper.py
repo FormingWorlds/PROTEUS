@@ -1111,6 +1111,45 @@ def test_a_split_that_loses_mass_stops_an_impact_whose_rock_is_clamped(monkeypat
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('fault', ['excess', 'transfer', 'negative'])
+@pytest.mark.parametrize(
+    'M_merged_after', [6.0e24 + 1.0e18, 6.0e24 - 1.0e18], ids=['positive', 'clamped']
+)
+def test_a_split_that_creates_or_moves_mass_stops_the_impact(
+    monkeypatch, fault, M_merged_after
+):
+    """A partition that adds 1e-9 of the impact mass to the delivered hydrogen, moves it from
+    hydrogen to carbon, or books it as a negative carbon loss stops the impact, with the rock
+    positive or clamped to 0; the planet mass and the impact count keep their values."""
+    from proteus.accretion import wrapper as aw
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    event = _impact_event(M_impactor=1.0e18, M_merged_after=M_merged_after)
+    partition = aw._partition_impactor_content
+    dm = 1.0e-9 * abs(event.mass_delta)
+
+    def faulty(*args, **kwargs):
+        delivered, lost = partition(*args, **kwargs)
+        delivered['H'] += dm
+        if fault == 'transfer':
+            delivered['C'] -= dm
+        elif fault == 'negative':
+            lost['C'] = -dm
+        return delivered, lost
+
+    monkeypatch.setattr(aw, '_partition_impactor_content', faulty)
+    handler = _impact_handler(accretion=_impact_accretion(H=1000.0, C=500.0))
+    mass_tot = handler.config.planet.mass_tot
+    with pytest.raises(RuntimeError, match='does not close'):
+        aw.apply_impact(handler, event)
+    assert handler.config.planet.mass_tot == mass_tot
+    assert float(handler.hf_row.get('n_impacts_applied') or 0.0) == pytest.approx(0.0, abs=0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('fO2_source', ['user_constant', 'from_O_budget', 'from_mantle_redox'])
 def test_a_dry_impactor_adds_only_rock_under_every_fO2_source(monkeypatch, fO2_source):
     """An impactor without volatiles adds its whole mass, 6.4e23 kg, as rock under every
