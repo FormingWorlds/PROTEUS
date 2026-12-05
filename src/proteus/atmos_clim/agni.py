@@ -915,7 +915,9 @@ def _load_stored_profile(atmos, nc_path: str):
     """Copy the cell-centre pressures [Pa] and temperatures [K] of a file onto a new struct.
 
     `update_agni_atmos` then interpolates them onto the new grid once, as a run in one go
-    does. A file with another number of levels goes through AGNI `fromncdf!` instead.
+    does. Only the cell centres are copied: until that update, `p` holds the pressures of
+    the file and `pl` the edges of the new grid. A file with another number of levels goes
+    through AGNI `fromncdf!` instead.
 
     Parameters
     ----------
