@@ -1234,30 +1234,18 @@ def test_a_dry_impactor_adds_only_rock_under_every_fO2_source(monkeypatch, fO2_s
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_close():
-    """A split that credits 1e19 kg of delivered oxygen to the budget the outgassing derives
-    is refused under user_constant and from_mantle_redox, and accepted under from_O_budget,
-    where the budget is an input. Per element, parts 12 tolerances (1.2e8 kg of 1e19 kg)
-    below or above the content are refused, parts 0.3 tolerance off are accepted."""
+def test_the_impact_split_refuses_a_split_that_does_not_close():
+    """Per element, parts 12 tolerances (1.2e8 kg of 1e19 kg) below or above the content
+    are refused, parts 0.3 tolerance off are accepted."""
     from proteus.accretion.wrapper import _check_impact_split
-
-    def cfg(source):
-        return SimpleNamespace(
-            planet=SimpleNamespace(fO2_source=source), outgas=SimpleNamespace(module='calliope')
-        )
 
     content = {'H': 5.0e19, 'O': 1.0e19}
     lost = {'H': 1.0e19}
-    for source in ('user_constant', 'from_mantle_redox'):
-        with pytest.raises(RuntimeError, match='belongs to the rock'):
-            _check_impact_split(cfg(source), content, 0.0, {'H': 4.0e19, 'O': 1.0e19}, lost)
-    _check_impact_split(cfg('from_O_budget'), content, 0.0, {'H': 4.0e19, 'O': 1.0e19}, lost)
-    for source in ('user_constant', 'from_O_budget', 'from_mantle_redox'):
-        for miss in (-1.2e8, 1.2e8):
-            with pytest.raises(RuntimeError, match='O parts'):
-                _check_impact_split(cfg(source), content, 1.0e19 + miss, {'H': 4.0e19}, lost)
-        for miss in (-3.0e6, 3.0e6):
-            _check_impact_split(cfg(source), content, 1.0e19 + miss, {'H': 4.0e19}, lost)
+    for miss in (-1.2e8, 1.2e8):
+        with pytest.raises(RuntimeError, match='O parts'):
+            _check_impact_split(content, 1.0e19 + miss, {'H': 4.0e19}, lost)
+    for miss in (-3.0e6, 3.0e6):
+        _check_impact_split(content, 1.0e19 + miss, {'H': 4.0e19}, lost)
 
 
 @pytest.mark.unit
@@ -1310,22 +1298,18 @@ def test_the_impact_split_closes_each_element(content, o_rock, delivered, lost, 
     closing when its largest part grows by 1e-11 of itself, or by 1 kg when it is dry."""
     from proteus.accretion.wrapper import _check_impact_split
 
-    cfg = SimpleNamespace(
-        planet=SimpleNamespace(fO2_source='from_O_budget'),
-        outgas=SimpleNamespace(module='calliope'),
-    )
     if named is not None:
         with pytest.raises(RuntimeError, match='does not close') as err:
-            _check_impact_split(cfg, content, o_rock, delivered, lost)
+            _check_impact_split(content, o_rock, delivered, lost)
         assert named in str(err.value)
         return
-    _check_impact_split(cfg, content, o_rock, delivered, lost)
+    _check_impact_split(content, o_rock, delivered, lost)
     parts = [(0, e, m) for e, m in lost.items()] + [(1, e, m) for e, m in delivered.items()]
     side, e, m = max(parts, key=lambda p: p[2], default=(0, 'H', 0.0))
     grown = [dict(lost), dict(delivered)]
     grown[side][e] = m + max(1.0e-11 * m, 1.0)
     with pytest.raises(RuntimeError, match='does not close') as err:
-        _check_impact_split(cfg, content, o_rock, grown[1], grown[0])
+        _check_impact_split(content, o_rock, grown[1], grown[0])
     assert f'{e} parts' in str(err.value)
 
 

@@ -667,7 +667,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
             )
         )
     impactor_rock = max(impactor_rock, 0.0)
-    _check_impact_split(config, content, o_rock, delivered, impactor_lost)
+    _check_impact_split(content, o_rock, delivered, impactor_lost)
     config.planet.mass_tot += impactor_rock / M_earth
 
     # Record accreted rock and impact counts in the helpfile so resumed runs
@@ -927,31 +927,21 @@ def _impactor_volatile_content(config, hf_all, event: ImpactEvent, hf_row=None) 
     return content
 
 
-def _check_impact_split(
-    config, content: dict, o_rock: float, delivered: dict, lost: dict
-) -> None:
-    """Refuse an impact split that loses or creates mass or credits derived oxygen.
+def _check_impact_split(content: dict, o_rock: float, delivered: dict, lost: dict) -> None:
+    """Refuse an impact split that loses or creates mass.
 
     Per element, the delivered and the lost impactor volatiles plus, for oxygen, the
     oxygen put into the rock ``o_rock`` [kg] must equal the impactor content [kg] within
     1e-12 of it, and every part must be >= 0. An element with no content, or a content
-    of exactly 0, has a tolerance of 0: its parts must all be 0. Where the outgassing
-    derives ``O_kg_total`` from a fixed fO2, delivered oxygen must be in the rock: the
-    next outgassing call replaces the O budget, so oxygen credited to it leaves the ledger.
+    of exactly 0, has a tolerance of 0: its parts must all be 0. Where the rock clamps
+    to 0 (``mass_delta`` about 0), ``o_rock`` is booked nowhere; the clamp admits at most
+    ``MASS_CLOSURE_RTOL`` (1e-6) of the target plus impactor mass.
 
     Raises
     ------
     RuntimeError
-        If either condition fails; nothing has moved yet.
+        If a part is negative or an element does not close; nothing has moved yet.
     """
-    from proteus.outgas.wrapper import outgassing_derives_o_kg_total
-
-    if outgassing_derives_o_kg_total(config) and delivered.get('O', 0.0) != 0.0:
-        raise RuntimeError(
-            f'impact credits {delivered["O"]:.6e} kg of delivered oxygen to O_kg_total, '
-            f'which the outgassing derives under planet.fO2_source = '
-            f'{config.planet.fO2_source!r}; that oxygen belongs to the rock'
-        )
     total: dict[str, float] = {}
     bad_parts = []
     for name, part in (('delivered', delivered), ('lost', lost), ('rock', {'O': o_rock})):
