@@ -83,7 +83,7 @@ It carries three pieces of state between steps:
         5. Update $n^{2+}$, $n^{3+}$, $f$ and $R$ ([step 5](#5-update-the-reservoirs-and-redox-ratio)) and set $\phi_i^{\rm prev}\leftarrow\phi_i$.
     5. **With `metal_saturation = true`:** run the metal step in one melt cell (module docstring of `interior_chem/redox.py`).
     6. Evaluate the radial $\log_{10}f_{\rm O_2}$ profile at each melt cell's $T_i$, at 1 bar or, with the pressure term, at $P_i$, and store the index of the uppermost melt cell (diagnostic only).
-    7. Set $T_{\rm out}=\max(T_{\rm magma},T_{\rm floor})$. Evaluate the surface $f_{\rm O_2}$ from $R$ at $T_{\rm out}$ and 1 bar, then $\Delta{\rm IW}$ relative to the Hirschmann (2021) buffer.
+    7. Set $T_{\rm out}=\max(T_{\rm magma},T_{\rm floor})$. Evaluate the surface $f_{\rm O_2}$ from $R$ at $T_{\rm out}$ and 1 bar, then $\Delta{\rm IW}$ relative to the Hirschmann (2021)[^cite-hirschmann2021] buffer.
     8. Write `ferric_frac_mantle` and `fO2_shift_IW_mantle` to the helpfile. CALLIOPE or atmodeller then uses $\Delta{\rm IW}$ as the outgassing $f_{\rm O_2}$ constraint; CALLIOPE applies it to the same Hirschmann (2021) buffer.
 
 <figure markdown="span">
@@ -555,16 +555,16 @@ This is a check of the crystallization step on their sequence, not a coupled run
 
 **See also:** [Model description](model.md) | [Planet configuration](../Reference/config/planet.md) | [Output reference](../Reference/output.md) | [Coupling loop](coupling_loop.md)
 
-[^cite-schaefer2024]: Schaefer, L., Pahlevan, K. & Elkins-Tanton, L.T., *Ferric Iron Evolution During Crystallization of the Earth and Mars*, Journal of Geophysical Research: Planets, 129, e2023JE008262, 2024.
+[^cite-schaefer2024]: L. Schaefer, K. Pahlevan, L. T. Elkins-Tanton, *[Ferric Iron Evolution During Crystallization of the Earth and Mars](https://doi.org/10.1029/2023JE008262)*, Journal of Geophysical Research: Planets, 129, e2023JE008262, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908262S/abstract).
 
-[^cite-hirschmann2022]: Hirschmann, M.M., *Magma oceans, iron and chromium redox, and the origin of comparatively oxidized planetary mantles*, Geochimica et Cosmochimica Acta, 328, 221-241, 2022.
+[^cite-hirschmann2022]: M. M. Hirschmann, *[Magma oceans, iron and chromium redox, and the origin of comparatively oxidized planetary mantles](https://doi.org/10.1016/j.gca.2022.04.005)*, Geochimica et Cosmochimica Acta, 328, 221-241, 2022. [SciX](https://scixplorer.org/abs/2022GeCoA.328..221H/abstract).
 
-[^cite-hirschmann2021]: Hirschmann, M.M., *Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021.
+[^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
 
-[^cite-dragulet2024]: Dragulet, F. & Stixrude, L., *Partitioning of Iron Between (Mg,Fe)SiO3 Liquid and Bridgmanite*, Geophysical Research Letters, 51, e2023GL107979, 2024.
+[^cite-dragulet2024]: F. Dragulet, L. Stixrude, *[Partitioning of Iron Between (Mg,Fe)SiO3 Liquid and Bridgmanite](https://doi.org/10.1029/2023GL107979)*, Geophysical Research Letters, 51, e2023GL107979, 2024. [SciX](https://scixplorer.org/abs/2024GeoRL..5107979D/abstract).
 
-[^cite-dragulet2026]: Dragulet, F. & Stixrude, L., *Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths*, arXiv:2609.13527 (preprint), 2026.
+[^cite-dragulet2026]: F. Dragulet, L. Stixrude, *[Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths](https://arxiv.org/abs/2609.13527)*, arXiv:2609.13527 (preprint), 2026. [SciX](https://scixplorer.org/abs/2026arXiv260913527D/abstract).
 
 [^cite-deng2023]: J. Deng, H. Niu, J. Hu, M. Chen, L. Stixrude, *[Melting of MgSiO$_3$ determined by machine learning potentials](https://doi.org/10.1103/PhysRevB.107.064103)*, Physical Review B, 107, 064103, 2023. [SciX](https://scixplorer.org/abs/2023PhRvB.107f4103D/abstract).
 
-[^cite-mallmann2009]: Mallmann, G. & O'Neill, H.St.C., *The crystal/melt partitioning of V during mantle melting as a function of oxygen fugacity compared with some other elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)*, Journal of Petrology, 50, 1765-1794, 2009.
+[^cite-mallmann2009]: G. Mallmann, H. S. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).

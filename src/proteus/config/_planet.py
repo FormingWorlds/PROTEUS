@@ -193,7 +193,7 @@ class InteriorChem:
         Initial ferric fraction Fe3+/FeT of the melt at the first
         tracker call, in (0, 1). Seeds the global Fe3+/Fe2+ reservoirs
         (``interior_chem/redox.py``, Step 1-2 / Eq 1-3). Default 0.1,
-        the BSE-like value used by Schaefer et al. (2024). Read only
+        the BSE-like value used by Schaefer et al. (2024)[^cite-schaefer2024]. Read only
         when ``planet.fO2_source = 'from_mantle_redox'``; ignored otherwise.
         The endpoints are excluded because the tracker forms the redox
         ratio f/(1-f), which is undefined at 1 and gives log10(0) at 0.
@@ -226,8 +226,8 @@ class InteriorChem:
         Fe3+/FeT.
         'mgsio3_kd': 'mgsio3', but at P >= 22 GPa the Fe2+ split follows the
         Fe-Mg exchange coefficient K_D(P, T) of bridgmanite (Dragulet &
-        Stixrude 2024) and, at P >= 180 GPa, post-perovskite (Dragulet &
-        Stixrude 2026), recomputed every step from the cell temperature and
+        Stixrude 2024[^cite-dragulet2024]) and, at P >= 180 GPa, post-perovskite (Dragulet &
+        Stixrude 2026[^cite-dragulet2026]), recomputed every step from the cell temperature and
         the melt composition in the (Mg,Fe)SiO3 basis
         (``interior_chem/partitioning.py``); Fe3+ keeps the 'mgsio3' values.
         Read only when ``planet.fO2_source = 'from_mantle_redox'``; a
@@ -241,7 +241,7 @@ class InteriorChem:
         term with ``metal_saturation`` or ``fO2_pressure_term`` True, the
         equilibrium only with ``metal_saturation`` True; otherwise the choice
         has no effect.
-        'deng2020': the Deng et al. (2020) fourth-order
+        'deng2020': the Deng et al. (2020)[^cite-deng2020] fourth-order
         Birch-Murnaghan fit as constructed by Schaefer et al. (2024), valid to
         6500 K and 136 GPa.
         'keane_table' (default): a Keane cold curve with the Deng et al. (2020)
@@ -256,11 +256,11 @@ class InteriorChem:
         Liquid FeO volume in the pressure term of the Fe-disproportionation
         equilibrium (Schaefer et al. 2024 Eqs 11-12, ``interior_chem/eos_deng.py``):
         'komabayashi2014' (default), as the paper text states;
-        'lange_carmichael', the Lange & Carmichael (1987) volume with a Murnaghan
+        'lange_carmichael', the Lange & Carmichael (1987)[^cite-lange1987] volume with a Murnaghan
         compression used in Schaefer et al.'s archived code
         (``deltaGFeOFeO15_Deng.m``), needed to reproduce their metal results. It
         gives a larger FeO volume at depth, so metal is more favourable there.
-        Liquid Fe is Komabayashi (2014) in both. The fO2 profile does not use it.
+        Liquid Fe is Komabayashi (2014)[^cite-komabayashi2014] in both. The fO2 profile does not use it.
         Read only with ``metal_saturation`` True.
     metal_saturation_cell: str
         Melt cell in which the metal-saturation step (``interior_chem/redox.py``
@@ -282,7 +282,7 @@ class InteriorChem:
         Whether the radial fO2 profile (Schaefer et al. 2024 Eq 13 at each melt
         cell's T and P, ``interior_chem/redox.py`` Step 10a) carries the
         pressure term int(dV dP) of FeO + 1/4 O2 = FeO1.5 from ``redox_dV_eos``,
-        and its Delta-IW the Hirschmann (2021) IW buffer at the cell pressure.
+        and its Delta-IW the Hirschmann (2021)[^cite-hirschmann2021] IW buffer at the cell pressure.
         Default True; False evaluates the profile at 1 bar. With
         ``metal_saturation`` True the term is always included and this option
         has no effect. The profile is a diagnostic: it
