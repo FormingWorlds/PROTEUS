@@ -62,7 +62,7 @@ This page checks 2 jobs of `src/proteus/accretion/wrapper.py` at a giant impact.
 
 ## Impactor oxygen goes into the accreted rock
 
-**Why this check exists.** With `planet.fO2_source = "from_mantle_redox"`, the outgassing holds the oxygen fugacity at the value that the redox state of the melt sets. It derives the oxygen budget `O_kg_total` from that fugacity at every call, so oxygen that an impact adds to `O_kg_total` is replaced at the next call. If the code books the impactor oxygen as a delivered volatile, the accreted rock lacks that oxygen, and the volatile ledger `M_volatile_change` counts oxygen that no volatile reservoir holds; the structure solve then puts that oxygen into the mantle.
+**Why this check exists.** With `planet.fO2_source = "from_mantle_redox"`, the outgassing holds the oxygen fugacity at the value that the redox state of the melt sets. It derives the oxygen budget `O_kg_total` from that fugacity at every call, so oxygen that an impact adds to `O_kg_total` is replaced at the next call. The code therefore books the impactor oxygen as accreted rock, not as a delivered volatile. This case checks that booking rule in a coupled run.
 
 **What it tests.** A short Earth run with CALLIOPE outgassing and one dummy impact. The impactor has 0.01 Earth masses (5.972e22 kg) and carries 1000 ppmw (parts per million by weight) of oxygen, 5.972e19 kg. The impact removes no atmosphere. The test checks 2 things across the impact:
 
@@ -71,9 +71,9 @@ This page checks 2 jobs of `src/proteus/accretion/wrapper.py` at a giant impact.
 
 With the impactor oxygen booked as a volatile, the same run gives an accreted rock of 5.966028e22 kg (the impact mass less its oxygen), a change of `M_volatile_change` of 5.972e19 kg and a change of `O_kg_total` of only -2.96e16 kg.
 
-**How we know the right answer.** Mass conservation: with no atmosphere loss, the whole impact mass stays in the planet. The outgassing derives `O_kg_total` from the fugacity, so no volatile reservoir keeps the impactor oxygen, and the rock is the only place left for it.
+**How we know the right answer.** The answer is the booking rule of the model, not a published result. Both bookings conserve mass: with the oxygen booked as a volatile, `M_volatile_change` holds it and the structure solve still receives the full impact mass. The rule changes 2 things. The core takes `interior_struct.core_frac` of the impactor oxygen with the rest of the rock, and the desiccation baseline `M_vol_initial` gets no credit for oxygen that the next call replaces. The core share is the model rule for an impactor with the core fraction of the target, not a result of the literature.
 
-**Why it matters.** Every impact under `from_mantle_redox` with CALLIOPE or atmodeller delivers its oxygen this way. The accreted rock and the volatile ledger set the mass of the next structure solve, so each must hold the mass that is really there.
+**Why it matters.** Every impact under `from_mantle_redox` with CALLIOPE or atmodeller delivers its oxygen this way. The accreted rock sets the core mass that the impact adds, and the volatile ledger sets the baseline of the desiccation check.
 
 ![Impactor oxygen in the accreted rock and in the volatile ledger across one impact](../../assets/validation/accretion_wrapper_oxygen_ledger.svg#only-light){ width="80%" }
 ![Impactor oxygen in the accreted rock and in the volatile ledger across one impact](../../assets/validation/accretion_wrapper_oxygen_ledger_dark.svg#only-dark){ width="80%" }
@@ -83,7 +83,7 @@ With the impactor oxygen booked as a volatile, the same run gives an accreted ro
 **Known limit.** The run uses CALLIOPE; no coupled run checks this case with atmodeller. The case runs in the nightly tests on Linux.
 
 ??? info "Test details"
-    - Reference: mass conservation of the impact (no published table).
+    - Reference: the impact booking rule of the model (no published table).
     - Tolerance: relative 1e-12 on the rock mass; 1e-3 of the impactor oxygen on the change of `M_volatile_change`.
     - Test id: `tests/integration/test_slow_accretion_oxygen_ledger.py::test_the_oxygen_of_an_impactor_goes_into_the_rock`
     - Command: `pytest -m reference_pinned tests/integration/test_slow_accretion_oxygen_ledger.py --validation-plots`
