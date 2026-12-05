@@ -533,6 +533,118 @@ def test_extract_keeps_an_absolute_folder_member_inside_the_data_folder(tmp_path
     assert not (data_dir / '.unpacking').exists()
 
 
+def _symlink_member(name, target):
+    member = tarfile.TarInfo(name)
+    member.type = tarfile.SYMTYPE
+    member.linkname = target
+    return member
+
+
+def test_extract_skips_a_loose_member_the_filter_would_refuse(tmp_path):
+    """A link member that points outside the data folder and is loose already is
+    not unpacked, so the filter does not judge it, and the missing file next to it
+    is unpacked."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    source = tmp_path / 'source.dat'
+    source.write_bytes(b'atmosphere')
+    with tarfile.open(data_dir / 'data.tar', 'w') as tar_file:
+        tar_file.addfile(_symlink_member('evil', '../../etc'))
+        tar_file.add(source, arcname='g.nc')
+    source.unlink()
+    os.symlink('../../etc', data_dir / 'evil')
+
+    archive_mod.extract(str(data_dir))
+
+    assert (data_dir / 'g.nc').read_bytes() == b'atmosphere'
+    assert os.readlink(data_dir / 'evil') == '../../etc'
+    assert sorted(os.listdir(data_dir)) == ['data.tar', 'evil', 'g.nc']
+
+
+def test_extract_refuses_a_link_that_leaves_the_data_folder_after_the_rename(tmp_path):
+    """A link that stays inside the hidden unpack folder but points outside the data
+    folder from its place after the rename is refused, and nothing is written."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    with tarfile.open(data_dir / 'data.tar', 'w') as tar_file:
+        tar_file.addfile(_symlink_member('x/l', '../../.unpacking/y'))
+
+    with pytest.raises(tarfile.LinkOutsideDestinationError):
+        archive_mod.extract(str(data_dir))
+
+    assert sorted(os.listdir(data_dir)) == ['data.tar']
+
+
+def test_extract_refuses_a_chain_of_links_that_leaves_the_data_folder(tmp_path):
+    """Each link alone stays inside the data folder by its name, but through the link
+    unpacked before it the second one points above the data folder. The filter at
+    unpack time sees the first link on disk and refuses the second, so no file is
+    written above the data folder."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    source = tmp_path / 'source.dat'
+    source.write_bytes(b'payload')
+    with tarfile.open(data_dir / 'data.tar', 'w') as tar_file:
+        tar_file.addfile(_symlink_member('sub/d', '..'))
+        tar_file.addfile(_symlink_member('sub/d/sub2/e', '../../..'))
+        tar_file.add(source, arcname='sub/d/sub2/e/escaped.txt')
+    source.unlink()
+
+    with pytest.raises(tarfile.LinkOutsideDestinationError):
+        archive_mod.extract(str(data_dir))
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['data']
+    assert sorted(os.listdir(data_dir)) == ['data.tar']
+
+
+def test_extract_latest_unpacks_each_path_once_and_keeps_its_loose_copy(tmp_path):
+    """Names that only a tar PROTEUS did not write holds (absolute, with `..`, or
+    two names for one path) unpack under the data folder without a KeyError. A
+    loose copy is kept, and of two names for one path the last copy is unpacked."""
+    data_dir = tmp_path / 'data'
+    (data_dir / 'abs').mkdir(parents=True)
+    source = tmp_path / 'source.dat'
+    names = ['/abs/1000_int.nc', 'abs/x/../2000_int.nc', 'abs/3000_int.nc', '/abs/3000_int.nc']
+    with tarfile.open(data_dir / 'data.tar', 'w') as tar_file:
+        for i, name in enumerate(names):
+            source.write_bytes(f'archived {i}'.encode())
+            member = tar_file.gettarinfo(source, arcname='x')
+            member.name = name
+            with open(source, 'rb') as content:
+                tar_file.addfile(member, content)
+    source.unlink()
+    (data_dir / 'abs' / '1000_int.nc').write_bytes(b'loose 1000')
+    (data_dir / 'abs' / '2000_int.nc').write_bytes(b'loose 2000')
+
+    archive_mod.extract_latest(str(data_dir))
+
+    assert _loose_files(data_dir / 'abs') == {
+        '1000_int.nc': b'loose 1000',
+        '2000_int.nc': b'loose 2000',
+        '3000_int.nc': b'archived 3',
+    }
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['data']
+
+
+def test_extract_latest_skips_an_old_snapshot_the_filter_would_refuse(tmp_path):
+    """A link member that points outside the data folder and that the resume does not
+    read, as its snapshot time is too old, is not judged by the filter, so the newer
+    snapshot is unpacked."""
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    source = tmp_path / 'source.dat'
+    source.write_bytes(b'interior at 1 yr')
+    with tarfile.open(data_dir / 'data.tar', 'w') as tar_file:
+        tar_file.addfile(_symlink_member('0_int.nc', '../../etc'))
+        tar_file.add(source, arcname='1_int.nc')
+    source.unlink()
+
+    archive_mod.extract_latest(str(data_dir), count=1)
+
+    assert (data_dir / '1_int.nc').read_bytes() == b'interior at 1 yr'
+    assert sorted(os.listdir(data_dir)) == ['1_int.nc', 'data.tar']
+
+
 def test_extract_unpacks_an_archive_with_full_paths_and_no_folder_members(tmp_path):
     """An archive written before 25.05.20 stores each file under its full path and
     holds no folder members; every file is unpacked under that path, whole."""
