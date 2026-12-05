@@ -50,6 +50,14 @@ def _stand_in_solvers_skip_the_buoyancy_check(monkeypatch):
     )
 
 
+@pytest.fixture(autouse=True)
+def core_balance(monkeypatch):
+    """The stand-in solvers have no CMB node evaluator; the ledger has its own tests."""
+    balance = MagicMock()
+    monkeypatch.setattr('proteus.interior_energetics.aragog.aragog_core_balance', balance)
+    return balance
+
+
 def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silicate'):
     """Create a mock config for AragogRunner.setup_solver tests."""
     config = MagicMock()
@@ -1547,7 +1555,7 @@ for _name in (
     ],
 )
 def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
-    tmp_path, core_bc, statuses, error, entry
+    tmp_path, core_balance, core_bc, statuses, error, entry
 ):
     """Whenever run_solver raises, the row is skipped or the run stops, and the solver must
     hold the state the row holds: the start state of the call (entropy 3100, dSdr_cmb
@@ -1623,6 +1631,7 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
     dirs = {'output': str(tmp_path)}
     in_columns = entry == 'columns'
     side_effect = error if in_columns else None
+    balance = core_balance
 
     with patch(f'{_CORE}.write_core_columns', side_effect=side_effect) as core_columns:
         if statuses[-1] != 0 or (error is not None and (core or not in_columns)):
@@ -1634,12 +1643,18 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
             assert stored == [] and len(written) == (error is not None and not in_columns)
             assert not any(path.exists() for path in written)
             assert list(solver._solution.t) == [202.0]
+            assert balance.commit_core_call.call_count == 0
             expected = (3100.0, -2.2e-4, 5100.0)
         else:
-            runner.run_solver(hf_row, interior_o, dirs)
+            _, output = runner.run_solver(hf_row, interior_o, dirs)
             assert len(stored) == 1 and solver.attempts == len(statuses)
             assert len(written) == 1 and written[0].exists()
             assert core_columns.call_count == int(core)
+            # energy_balance fills its core ledger and moves it with the returned call.
+            assert balance.write_core_columns.call_args_list == [((output, interior_o),)] * (
+                not core
+            )
+            assert balance.commit_core_call.call_args_list == [((interior_o,),)] * (not core)
             expected = (2400.0, 5.08e-4, 4000.0)
             if core:
                 ledger = dict(_core_t_end=4000.0, _core_impact_booked=None)
@@ -5872,23 +5887,38 @@ def test_setup_solver_builds_on_the_given_mesh_file_in_place_of_the_run_copy(tmp
 
 
 @pytest.mark.unit
-def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_last():
+def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_last(
+    core_balance,
+):
     """The update moves the mesh parameters, refreshes the entropy tables,
     resets the solver and only then hands the entropy over; without a stored
-    entropy nothing is handed over."""
+    entropy nothing is handed over. With energy_balance the core heat content of
+    the last solution is taken on the old mesh before the reset and its change is
+    booked after the hand-over; without a hand-over, or with another core
+    boundary, nothing is booked."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     calls = MagicMock()
     solver = MagicMock()
     solver.reset.side_effect = lambda: calls.reset()
     solver.set_initial_entropy.side_effect = lambda S: calls.entropy(list(S))
+    heat = object()  # the heat content before, passed through unchanged
+
+    def _before(io, s):
+        calls.before(io, s)
+        return heat
+
+    core_balance.heat_before_update.side_effect = _before
+    core_balance.book_core_across_update.side_effect = lambda *a: calls.book(*a)
     config = MagicMock()
-    config.interior_energetics.aragog.core_bc = 'energy_balance'
-    for stored, expected in (
-        (np.array(_S_SNAP), ['structure', 'solver', 'refresh', 'reset', 'entropy']),
-        (None, ['structure', 'solver', 'refresh', 'reset']),
+    stages = ['structure', 'solver', 'refresh']
+    for core_bc, stored, expected in (
+        ('energy_balance', np.array(_S_SNAP), [*stages, 'before', 'reset', 'entropy', 'book']),
+        ('energy_balance', None, [*stages, 'before', 'reset']),
+        ('quasi_steady', np.array(_S_SNAP), [*stages, 'reset', 'entropy']),
     ):
         calls.reset_mock()
+        config.interior_energetics.aragog.core_bc = core_bc
         interior_o = SimpleNamespace(aragog_solver=solver, ic=2, _last_entropy=stored)
         with (
             patch.object(
@@ -5905,7 +5935,10 @@ def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_las
         assert [c[0] for c in calls.mock_calls] == expected
         if stored is not None:
             assert calls.entropy.call_args.args[0] == pytest.approx(_S_SNAP)
-    assert calls.entropy.call_count == 0  # the second pass handed nothing over
+        if 'book' in expected:
+            assert calls.before.call_args.args == (interior_o, solver)
+            assert calls.book.call_args.args == (interior_o, solver, heat)
+    assert calls.book.call_count == 0  # the last pass booked nothing
 
 
 @pytest.mark.unit
@@ -6116,3 +6149,40 @@ def test_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
         np.testing.assert_allclose(
             ds['density_s'][:], np.linspace(5000.0, 3000.0, 6), rtol=1e-15
         )
+
+
+@pytest.mark.parametrize(
+    ('solver_method', 'logged'),
+    [('cvode', 'CVODE'), ('bdf', 'BDF'), ('radau', 'Radau')],
+    ids=['cvode', 'scipy-bdf', 'scipy-radau'],
+)
+def test_solver_environment_log_names_the_configured_integrator(
+    solver_method, logged, monkeypatch, caplog, config_dummy
+):
+    """The nightly environment log names the integrator of a real Config, by the name
+    Aragog runs it under, once per process and only in the nightly CI."""
+    from proteus.config import read_config_object
+    from proteus.interior_energetics import aragog as mod
+
+    config = read_config_object(config_dummy)
+    config.interior_energetics.aragog.solver_method = solver_method
+    monkeypatch.setenv('PROTEUS_CI_NIGHTLY', '1')
+    monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
+
+    with caplog.at_level(logging.INFO, logger=mod.log.name):
+        mod._maybe_log_solver_environment(config)
+
+    lines = [
+        r.getMessage() for r in caplog.records if 'aragog diag: machine=' in r.getMessage()
+    ]
+    assert len(lines) == 1
+    assert f'solver={logged} ' in lines[0]
+    assert '<unset>' not in lines[0].split('| aragog.backend=')[1]
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=mod.log.name):
+        mod._maybe_log_solver_environment(config)
+        monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
+        monkeypatch.delenv('PROTEUS_CI_NIGHTLY')
+        mod._maybe_log_solver_environment(config)
+    assert not [r for r in caplog.records if 'aragog diag: machine=' in r.getMessage()]
