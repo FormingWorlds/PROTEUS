@@ -1116,16 +1116,26 @@ def test_a_split_that_loses_mass_stops_an_impact_whose_rock_is_clamped(monkeypat
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('fault', ['excess', 'transfer', 'negative'])
+@pytest.mark.parametrize(
+    'fault, named',
+    [
+        ('excess', 'H parts'),
+        ('transfer', 'C parts'),
+        ('negative-hydrogen', 'lost H -'),
+        ('negative-oxygen', 'lost O -'),
+    ],
+    ids=['excess', 'transfer', 'negative-hydrogen', 'negative-oxygen'],
+)
 @pytest.mark.parametrize(
     'M_merged_after', [6.0e24 + 1.0e18, 6.0e24 - 1.0e18], ids=['positive', 'clamped']
 )
 def test_a_split_that_creates_or_moves_mass_stops_the_impact(
-    monkeypatch, fault, M_merged_after
+    monkeypatch, fault, named, M_merged_after
 ):
     """A partition that adds 1e-9 of the impact mass to the delivered hydrogen, moves it from
-    hydrogen to carbon, or books it as a negative carbon loss stops the impact, with the rock
-    positive or clamped to 0; the planet mass and the impact count keep their values."""
+    hydrogen to carbon, or offsets it inside hydrogen or oxygen by a negative loss stops the
+    impact with the rock positive or clamped to 0; the oxygen case takes the rock oxygen path
+    of from_mantle_redox. The message names the fault; the planet mass keeps its value."""
     from proteus.accretion import wrapper as aw
 
     monkeypatch.setattr(
@@ -1137,18 +1147,22 @@ def test_a_split_that_creates_or_moves_mass_stops_the_impact(
 
     def faulty(*args, **kwargs):
         delivered, lost = partition(*args, **kwargs)
-        delivered['H'] += dm
+        e = 'O' if fault == 'negative-oxygen' else 'H'
+        delivered[e] += dm
         if fault == 'transfer':
             delivered['C'] -= dm
-        elif fault == 'negative':
-            lost['C'] = -dm
+        elif fault.startswith('negative'):
+            lost[e] = lost.get(e, 0.0) - dm
         return delivered, lost
 
     monkeypatch.setattr(aw, '_partition_impactor_content', faulty)
-    handler = _impact_handler(accretion=_impact_accretion(H=1000.0, C=500.0))
+    handler = _impact_handler(accretion=_impact_accretion(H=1000.0, C=500.0, O=2000.0))
+    handler.config.planet.fO2_source = 'from_mantle_redox'
+    handler.config.outgas.module = 'calliope'
     mass_tot = handler.config.planet.mass_tot
-    with pytest.raises(RuntimeError, match='does not close'):
+    with pytest.raises(RuntimeError, match='does not close') as err:
         aw.apply_impact(handler, event)
+    assert named in str(err.value)
     assert handler.config.planet.mass_tot == mass_tot
     assert float(handler.hf_row.get('n_impacts_applied') or 0.0) == pytest.approx(0.0, abs=0.0)
 
@@ -1208,18 +1222,19 @@ def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_clos
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'content, o_rock, delivered, lost, closes',
+    'content, o_rock, delivered, lost, named',
     [
-        ({'H': 1.0e15, 'N': 0.0}, 0.0, {'H': 1.0e15}, {}, True),
-        ({'H': 1.0e15, 'N': 0.0}, 0.0, {'H': 1.0e15}, {'N': 5.0e-324}, False),
-        ({'H': 1.0e15}, 0.0, {'H': 1.0e15}, {'C': 1.0}, False),
-        ({'H': 1.0e15, 'C': 2.0e14}, 0.0, {'H': 1.0e15}, {'C': 2.0e14}, True),
-        ({'H': 1.0e15}, 0.0, {}, {'H': 1.0e15}, True),
-        ({'H': 1.0e15, 'O': 3.0e14}, 3.0e14, {'H': 1.0e15}, {}, True),
-        ({'H': 1.0e15}, 3.0e14, {'H': 1.0e15}, {}, False),
-        ({'H': 1.0e15}, 0.0, {'H': 1.0e15 + 1.0e9}, {'H': -1.0e9}, False),
-        ({'H': 1.0e15}, 0.0, {'H': float('nan')}, {}, False),
-        ({}, 0.0, {}, {}, True),
+        ({'H': 1.0e15, 'N': 0.0}, 0.0, {'H': 1.0e15}, {}, None),
+        ({'H': 1.0e15, 'N': 0.0}, 0.0, {'H': 1.0e15}, {'N': 5.0e-324}, 'N parts'),
+        ({'H': 1.0e15}, 0.0, {'H': 1.0e15}, {'C': 1.0}, 'C parts'),
+        ({'H': 1.0e15, 'C': 2.0e14}, 0.0, {'H': 1.0e15}, {'C': 2.0e14}, None),
+        ({'H': 1.0e15}, 0.0, {}, {'H': 1.0e15}, None),
+        ({'H': 1.0e15, 'O': 3.0e14}, 3.0e14, {'H': 1.0e15}, {}, None),
+        ({'H': 1.0e15}, 3.0e14, {'H': 1.0e15}, {}, 'O parts'),
+        ({'H': 1.0e15}, 0.0, {'H': 1.0e15 + 1.0e9}, {'H': -1.0e9}, 'lost H -1.000000e+09 kg'),
+        ({'H': 1.0e15, 'O': 3.0e14}, -1.0e9, {'H': 1.0e15}, {'O': 3.0e14 + 1.0e9}, 'rock O -1'),
+        ({'H': 1.0e15}, 0.0, {'H': float('nan')}, {}, 'delivered H nan kg'),
+        ({}, 0.0, {}, {}, None),
     ],
     ids=[
         'zero-content-zero-parts',
@@ -1230,25 +1245,35 @@ def test_the_impact_split_refuses_credited_oxygen_and_a_split_that_does_not_clos
         'oxygen-in-the-rock',
         'rock-oxygen-without-content',
         'negative-part',
+        'negative-rock-oxygen',
         'nan-part',
         'dry',
     ],
 )
-def test_the_impact_split_closes_each_element(content, o_rock, delivered, lost, closes):
+def test_the_impact_split_closes_each_element(content, o_rock, delivered, lost, named):
     """Each element closes on its own: a content of 0 or an absent element allows only parts
-    of exactly 0, a negative or NaN part is refused, and an element may be only delivered,
-    only lost, or, for oxygen, only in the rock."""
+    of exactly 0, a negative or NaN part is refused and named with its value, and an element
+    may be only delivered, only lost, or, for oxygen, only in the rock. A closing split stops
+    closing when its largest part grows by 1e-11 of itself, or by 1 kg when it is dry."""
     from proteus.accretion.wrapper import _check_impact_split
 
     cfg = SimpleNamespace(
         planet=SimpleNamespace(fO2_source='from_O_budget'),
         outgas=SimpleNamespace(module='calliope'),
     )
-    if closes:
-        _check_impact_split(cfg, content, o_rock, delivered, lost)
-    else:
-        with pytest.raises(RuntimeError, match='does not close'):
+    if named is not None:
+        with pytest.raises(RuntimeError, match='does not close') as err:
             _check_impact_split(cfg, content, o_rock, delivered, lost)
+        assert named in str(err.value)
+        return
+    _check_impact_split(cfg, content, o_rock, delivered, lost)
+    parts = [(0, e, m) for e, m in lost.items()] + [(1, e, m) for e, m in delivered.items()]
+    side, e, m = max(parts, key=lambda p: p[2], default=(0, 'H', 0.0))
+    grown = [dict(lost), dict(delivered)]
+    grown[side][e] = m + max(1.0e-11 * m, 1.0)
+    with pytest.raises(RuntimeError, match='does not close') as err:
+        _check_impact_split(cfg, content, o_rock, grown[1], grown[0])
+    assert f'{e} parts' in str(err.value)
 
 
 @pytest.mark.unit
