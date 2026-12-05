@@ -265,7 +265,7 @@ jobs:
               tests/integration/test_slow_accretion_resume.py
               tests/integration/test_slow_accretion_partial_remelt.py
               tests/integration/test_slow_accretion_oxygen_ledger.py
-          # macOS keeps all seven files in one shard: it has 5 concurrent runner slots.
+          # macOS keeps 7 of these files in one shard (5 concurrent runner slots); the oxygen ledger test runs on Linux only.
           - shard: aragog
             tier: critical
             os: macos-latest

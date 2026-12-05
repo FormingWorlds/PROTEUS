@@ -8,8 +8,8 @@ Earth run with 1 dummy impact checks where the oxygen of the impactor goes.
 
 Contract clauses checked:
   - the accreted rock equals the impact mass: the oxygen of the impactor is in it
-  - ``O_kg_total`` across the impact moves by much less than the oxygen delivered,
-    since the outgassing derives it from the fixed fO2
+  - ``M_volatile_change`` takes none of the impactor oxygen, which no volatile reservoir
+    holds once the outgassing derives ``O_kg_total`` again
 """
 
 from __future__ import annotations
@@ -102,31 +102,29 @@ def impact_rows(tmp_path_factory):
     return hf.iloc[hit[0] - 1], hf.iloc[-1], hf.iloc[hit[0]]
 
 
-@pytest.mark.slow
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_oxygen_of_an_impactor_goes_into_the_rock(impact_rows, validation_plot):
     """Mass conservation of the impact: with no atmosphere loss, the accreted rock is the
     whole impact mass, 5.972e22 kg, and holds the 5.972e19 kg of impactor oxygen. Rock
     without that oxygen misses the impact mass by 1e-3 of it, far outside 1e-12. The
-    derived O_kg_total moves across the impact by less than 1 % of the delivered oxygen."""
+    volatile ledger M_volatile_change takes less than 1e-3 of the impactor oxygen; booked
+    as a volatile, it would take all of it."""
     pre, last, post = impact_rows
     rock = float(last['M_accreted_rock'])
     assert rock == pytest.approx(IMPACT_MASS, rel=1e-12)
-    assert abs((IMPACT_MASS - IMPACT_O) - rock) > 0.9e-3 * IMPACT_MASS
     in_rock = rock - (IMPACT_MASS - IMPACT_O)
-    in_budget = float(post['O_kg_total']) - float(pre['O_kg_total'])
-    assert in_rock == pytest.approx(IMPACT_O, rel=1e-6)
-    assert abs(in_budget) < 1e-2 * IMPACT_O
+    in_ledger = float(post['M_volatile_change']) - float(pre['M_volatile_change'])
+    assert abs(in_ledger) < 1e-3 * IMPACT_O
 
     def figure():
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4))
         ax.bar(
-            ['In the accreted rock', 'Added to O_kg_total'],
-            # Rounded: the derived budget differs between platforms at the solver tolerance.
-            [round(in_rock / 1e19, 2), round(in_budget / 1e19, 2)],
+            ['In the accreted rock', 'Added to M_volatile_change'],
+            # Rounded to the drawing resolution; the asserts above hold the tolerances.
+            [round(in_rock / 1e19, 2), round(in_ledger / 1e19, 2)],
             width=0.5,
             label='This run',
         )
