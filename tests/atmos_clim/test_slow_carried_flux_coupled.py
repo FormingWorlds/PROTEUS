@@ -1,16 +1,19 @@
 """Slow-tier validation: a coupled run keeps cooling over columns at the AGNI fill value.
 
 The run is ``input/minimal.toml`` with the Proudspire 64-band file, the real AGNI and the real
-Aragog interior. After the real AGNI solve of loops 8, 9, 14, 15 and 16, the output is replaced
+Aragog interior. After the real AGNI solve of loops 8, 9, 11, 12 and 13, the output is replaced
 by the filled steam column of ``test_slow_steam_fill_column.py``: F_atm = -130 W m-2, F_olr equal
 to the band count, and every longwave band at the top at the AGNI fill value, read from AGNI.
-The check must give these rows the fluxes of the last converged solve, hold the time step on
-them, and stop the run with status 22 at the third such column since the last converged solve
-(loop 16 after the converged solve of loop 13 on the machine of the stored plot). The test reads
-the converged rows and the time-step decisions from the run, so another convergence pattern of
-the real AGNI moves the expected rows with it. A missing AGNI data fetch fails the test: the slow
-CI shard fetches it, so its absence is a setup fault, not a reason to skip. Runtime: about 16
-minutes on an Apple M1 Ultra with other runs on the machine.
+The filled loops form 2 carry episodes: loops 8 and 9 after the converged solve of loop 7, and
+loops 11 to 13 after the converged solve of loop 10. The check must give the filled rows the
+fluxes of the last converged solve, hold the time step on them, and stop the run with status 22
+at the third such column since the last converged solve (loop 13 on the machine of the stored
+plot). The test reads the converged rows and the time-step decisions from the run, so another
+convergence pattern of the real AGNI moves the expected rows with it. No interior step may keep
+its previous state, and the test logs |r|/bound of the CMB closure check of every Aragog call.
+A missing AGNI data fetch fails the test: the slow CI shard fetches it, so its absence is a
+setup fault, not a reason to skip. Runtime: about 35 minutes on an Apple M1 Ultra with other
+runs on the machine.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -19,6 +22,7 @@ Testing standards:
 
 from __future__ import annotations
 
+import logging
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,7 +33,8 @@ import pytest
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
 ROOT = Path(__file__).parents[2]
-FILLED_LOOPS = (8, 9, 14, 15, 16)
+log = logging.getLogger(__name__)
+FILLED_LOOPS = (8, 9, 11, 12, 13)
 F_ATM_FILLED = -130.0  # W m-2, the net flux of the filled steam column
 
 
@@ -56,10 +61,11 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
 ):
     """Validation: each filled row holds the F_atm of the last converged row before it,
     carries the mark and the count since that row, and holds the time step; T_magma falls
-    from row 7 on; the run stops with status 22 at the third filled column since the last
-    converged row."""
+    from row 7 on; no interior step keeps its previous state; the run stops with status 22 at
+    the third filled column since the last converged row."""
     from proteus import Proteus
     from proteus.atmos_clim import agni as A
+    from proteus.interior_energetics.aragog import AragogRunner
     from proteus.utils.coupler import ReadHelpfileFromCSV
     from proteus.utils.data import download_phoenix
 
@@ -87,6 +93,32 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
         return atmos, res
 
     monkeypatch.setattr(A, 'run_agni', filled)
+
+    real_run_solver = AragogRunner.run_solver
+    closure = []
+
+    def run_solver(self, hf_row, interior_o, *args, **kwargs):
+        solver = getattr(interior_o, 'aragog_solver', None)
+        if solver is not None:
+            solver.cmb_ledger = None  # a call that fails before its check leaves None
+        t0 = hf_row['Time']
+        try:
+            return real_run_solver(self, hf_row, interior_o, *args, **kwargs)
+        finally:
+            led = getattr(getattr(interior_o, 'aragog_solver', None), 'cmb_ledger', None)
+            closure.append(led)
+            if led is None:
+                log.info('CMB closure: call %d from t = %.6g yr, not checked', len(closure), t0)
+            else:
+                log.info(
+                    'CMB closure: call %d from t = %.6g yr, |r|/bound = %.4g%s',
+                    len(closure),
+                    t0,
+                    abs(led['r']) / led['bound'],
+                    ' (excluded)' if led['excluded'] else '',
+                )
+
+    monkeypatch.setattr(AragogRunner, 'run_solver', run_solver)
     p = Proteus(config_path=str(ROOT / 'input' / 'minimal.toml'))
     p.config.atmos_clim.spectral_group, p.config.atmos_clim.spectral_bands = 'Proudspire', '64'
     p.config.params.out.path = str(out)
@@ -144,7 +176,9 @@ def test_a_coupled_run_carries_the_last_converged_flux_over_filled_columns(
             floor = dt_cfg.minimum + dt_cfg.minimum_rel * rows.at[r, 'Time']
             assert dt[r] <= max(dt[r - 1], floor) * (1.0 + 1e-12)
     # The step decision that reads row r is the last one of loop r + 1; the stop loop logs one
-    last = last_intent_per_loop((out / 'proteus_00.log').read_text())
+    log_text = (out / 'proteus_00.log').read_text()
+    assert closure and 'Keeping previous interior state' not in log_text
+    last = last_intent_per_loop(log_text)
     reads = {r: last[r + 1] for r in range(len(rows))}
     held = [r for r, intent in reads.items() if intent.startswith('hold')]
     assert held and set(held) <= set(carried)  # holds occur, and only on carried rows
