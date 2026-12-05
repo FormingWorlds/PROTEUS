@@ -81,7 +81,7 @@ Monitor progress with `tail -f output/tutorial_earth/proteus_00.log`
 (the log appears once PROTEUS has initialized).
 
 !!! warning "Runtime"
-    This run takes several hours depending on hardware (about 6.3 h of
+    This run takes several hours depending on hardware (about 4.9 h of
     wall time for the reference run below, including the initialization). The
     initialization, with the first Zalmoxis structure solve, costs ~13 min.
     After that the run time follows the solidification time: from
@@ -122,10 +122,10 @@ proteus plot -c input/tutorials/tutorial_earth.toml all
   ![Earth tutorial output](../assets/tutorials/earth_global_log.avif#only-light){ width="100%" }
   ![Earth tutorial output](../assets/tutorials/earth_global_log_dark.avif#only-dark){ width="100%" }
   <figcaption><b>Multi-panel overview of the PROTEUS Earth analogue tutorial run.</b>
-  (a) Upward heat flux components: radiogenic heating (magenta, ~0.2 W m<sup>-2</sup>), net interior flux (dashed orange), net atmospheric flux (solid, grey/white), outgoing longwave radiation (OLR, red), and absorbed stellar flux (ASF, dashed blue, ~226 to ~227 W m<sup>-2</sup>). Tidal heating (dark yellow) is zero in this run. The net fluxes decline from ~2 &times; 10<sup>5</sup> W m<sup>-2</sup> at 10<sup>3</sup> yr, where the time axis starts, to ~265 W m<sup>-2</sup> over ~2.4 Myr.
-  (b) Surface partial pressures: at the start of the time axis the total surface pressure (dashed) is ~140 bar and O<sub>2</sub> (yellow-green, ~55 bar) is the largest species; O<sub>2</sub> collapses within the first ~2 &times; 10<sup>4</sup> yr as the surface cools. CO<sub>2</sub> (orange) holds ~38-63 bar; H<sub>2</sub>O (blue) rises from ~4 bar to ~290 bar as it exsolves during solidification. CO (gold) falls from ~39 bar to ~15 bar and H<sub>2</sub> (green) rises from ~0.4 bar to ~31 bar.
+  (a) Upward heat flux components: radiogenic heating (magenta, ~0.2 W m<sup>-2</sup>), net interior flux (dashed orange), net atmospheric flux (solid, grey/white), outgoing longwave radiation (OLR, red), and absorbed stellar flux (ASF, dashed blue, ~226 to ~227 W m<sup>-2</sup>). Tidal heating (dark yellow) is zero in this run. The net fluxes decline from ~2 &times; 10<sup>5</sup> W m<sup>-2</sup> at 10<sup>3</sup> yr, where the time axis starts, to ~250 W m<sup>-2</sup> over ~2.5 Myr.
+  (b) Surface partial pressures: at the start of the time axis the total surface pressure (dashed) is ~140 bar and O<sub>2</sub> (yellow-green, ~52 bar) is the largest species; O<sub>2</sub> collapses within the first ~2 &times; 10<sup>4</sup> yr as the surface cools. CO<sub>2</sub> (orange) holds ~39-63 bar; H<sub>2</sub>O (blue) rises from ~4 bar to ~290 bar as it exsolves during solidification. CO (gold) falls from ~39 bar to ~15 bar and H<sub>2</sub> (green) rises from ~0.4 bar to ~31 bar.
   (c) Surface temperature (solid) declining from ~3000 K to ~1740 K at termination; the magma temperature (dashed orange) starts near 4100 K on this axis.
-  (d) Surface gas mole fractions: O<sub>2</sub> (yellow-green) is the largest species at the start of the axis (~39%) and collapses. CO (gold) peaks near 39% at ~8 &times; 10<sup>3</sup> yr. CO<sub>2</sub> (orange) is the largest species from ~2 &times; 10<sup>3</sup> yr and peaks near 61% at ~7 &times; 10<sup>4</sup> yr. H<sub>2</sub>O (blue) overtakes CO<sub>2</sub> around 9 &times; 10<sup>5</sup> yr and reaches ~77%.
+  (d) Surface gas mole fractions: O<sub>2</sub> (yellow-green) is the largest species at the start of the axis (~37%) and collapses. CO (gold) peaks near 39% at ~7 &times; 10<sup>3</sup> yr. CO<sub>2</sub> (orange) is the largest species from ~2 &times; 10<sup>3</sup> yr and peaks near 61% at ~7 &times; 10<sup>4</sup> yr. H<sub>2</sub>O (blue) overtakes CO<sub>2</sub> around 9 &times; 10<sup>5</sup> yr and reaches ~77%.
   (e) Mantle evolution: the dashed purple line marks the core mass fraction (0.325); the rheological front (orange) stays at the core-mantle boundary in radius (~0.48 of the planet radius, above the mass-fraction reference) until ~3 &times; 10<sup>5</sup> yr, when the global melt fraction is ~0.5, and then moves outward to ~0.97 of the planet radius by 10<sup>6</sup> yr; the global melt fraction (dotted) decreases from 1.0 to 0.05.
   (f) Volatile partitioning into the interior: H<sub>2</sub>O (blue) starts almost fully dissolved in the melt (~99.6%) and falls to ~45% at the &Phi; = 5% termination, the residual melt still retaining much of the water. CO<sub>2</sub> (orange) is far less soluble, starting at ~15% interior and dropping to ~0.5%.</figcaption>
 </figure>
@@ -143,11 +143,11 @@ stellar flux (ASF, dashed blue) is ~226 W m$^{-2}$ at 1 AU
 reduced by the geometry factor, Bond albedo, and zenith angle).
 
 The surface temperature (c, solid) decreases from ~3100 K to
-~1740 K at termination over ~2.4 Myr; the magma temperature (dashed
+~1740 K at termination over ~2.5 Myr; the magma temperature (dashed
 orange) tracks above it, starting near 4300 K. The decline slows after
-~10$^5$ yr, when the melt fraction has dropped to ~0.67, which is
+~10$^5$ yr, when the melt fraction has dropped to ~0.68, which is
 consistent with latent heat release that buffers the cooling. At termination the net interior and
-atmospheric fluxes have fallen to ~265 W m$^{-2}$ (OLR ~490 W m$^{-2}$,
+atmospheric fluxes have fallen to ~250 W m$^{-2}$ (OLR ~470 W m$^{-2}$,
 absorbed stellar flux ~227 W m$^{-2}$).
 
 ### Atmospheric evolution (b, d)
@@ -177,7 +177,7 @@ solidifies:
    CO$_2$ in mole fraction around 9 $\times$ 10$^5$ yr (d) and keeps
    rising as the melt crystallizes. It dominates the final atmosphere at
    ~77 mol% (~290 bar), with CO$_2$ at
-   ~10 mol% (~38 bar) and H$_2$ at ~8 mol%
+   ~10 mol% (~39 bar) and H$_2$ at ~8 mol%
    (~31 bar). The total surface pressure at termination is
    ~370 bar.
 
@@ -197,7 +197,7 @@ In (e), the dashed purple line is drawn at the core mass fraction
 (0.325). The rheological front (orange), defined as the radius where
 $\Phi$ = 0.4, stays at the core-mantle boundary in radius (~0.48 of the
 planet radius, above the mass-fraction reference) until ~3 $\times$ 10$^5$ yr,
-when the global melt fraction is ~0.5. It then moves outward, to ~0.87 of
+when the global melt fraction is ~0.5. It then moves outward, to ~0.86 of
 the planet radius at 4 $\times$ 10$^5$ yr and ~0.97 at 10$^6$ yr. The global melt fraction (dotted)
 decreases from 1.0 to 0.05, at which point the run terminates.
 
