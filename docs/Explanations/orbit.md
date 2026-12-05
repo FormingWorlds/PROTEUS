@@ -252,14 +252,16 @@ and `a_f = sma_final`.
 | `ps1d_evec` | Everything `ps1d` evolves, plus `evection_angle` | `ps1d` physics plus Rufu & Canup (2020)[^cite-rufu2020] evection-resonance terms | Adds a J2-driven apsidal-precession term and a resonant forcing term. See [Evection resonance](#evection-resonance-ps1d_evec) below. |
 
 ??? note "ps0d in a nutshell - Korenaga (2023)"
-    Built to explain why the Moon's magma ocean stayed molten for so
-    long: rather than solving the tidal potential in detail, it tracks
-    one number, the system's total (spin + orbital) angular momentum,
-    and lets the planet's tidal dissipation rate spend it. As the
-    planet's spin winds down, the satellite's orbit must expand to keep
-    the ledger balanced - a bookkeeping model, not a torque model, so
-    it is cheap and exactly momentum-conserving, at the cost of no
-    eccentricity evolution.
+    Korenaga (2023) follows the lunar orbit forward in time while Earth's
+    magma ocean solidifies, and finds that the Moon recedes only to about
+    7-9 Earth radii by the end of solidification. The orbit part of that
+    model is simple: a circular orbit with zero obliquity and inclination,
+    and a fixed total angular momentum of planet spin plus satellite orbit
+    (Eqs. 58-60). ps0d uses this orbit part. It takes the tidal power from
+    the PROTEUS tides module, slows the planet spin at the rate that power
+    sets, and expands the orbit so that the total angular momentum stays
+    the same, to the tolerance of the ODE solver. The eccentricity does not
+    evolve.
 
 ??? note "ps1d in a nutshell - Correia & Valente (2022)"
     The same Hansen-coefficient decomposition as `sp1d`, but with two
@@ -269,13 +271,18 @@ and `a_f = sma_final`.
     together, coupled through one exchange of angular momentum.
 
 ??? note "ps1d_evec in a nutshell - Rufu & Canup (2020)"
-    As a tidally-receding moon's orbit expands, its slow apsidal
-    precession can fall into step with the star's apparent yearly
-    motion - a secular resonance. Falling into that resonance is like
-    pushing a swing at just the right moment: it pumps up the moon's
-    eccentricity long after ordinary tides alone would have damped it
-    flat, which is the paper's proposed route to the Moon's present-day
-    orbital tilt.
+    As a moon recedes by tides, the precession of its perigee slows. When
+    the precession period equals 1 year, the moon enters the evection
+    resonance with the Sun: the solar torque raises its eccentricity, and
+    angular momentum moves from the planet-moon pair to the planet's orbit
+    around the Sun. Rufu & Canup (2020) use this to test whether a giant
+    impact with high angular momentum can end near the present Earth-Moon
+    value. With a tidal Q of Earth that changes as its mantle freezes, the
+    Moon leaves the evection regime early, and the final angular momentum
+    stays well above the Earth-Moon value. ps1d_evec adds their solar terms
+    for the eccentricity and the resonance angle (Eqs. 10 and 11) to the
+    ps1d model, with tides from the PROTEUS tides module in place of their
+    constant time-delay model.
 
 !!! warning "Satellite Love-number lookup"
     Both `ps1d` and `ps1d_evec` need the satellite's own Love-number spectrum as a
