@@ -739,6 +739,50 @@ def test_setup_solver_phase_boundary_cap_reaches_real_energy_parameters(tmp_path
     assert energy.phase_boundary_cap == ('fixed' if requested == 'fixed' else None)
 
 
+def _numpy_and_jax_params(tmp_path, config):
+    """Build the numpy Aragog parameters through setup_solver with the installed Aragog
+    dataclasses, and the JAX PhaseParams through its builder, from one config."""
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog_phase import build_jax_phase_params
+
+    hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch('proteus.interior_energetics.aragog.Parameters') as mock_params,
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos'),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
+    return mock_params.call_args.kwargs, build_jax_phase_params(config)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'thermal, chemical',
+    [(0.37, 2.5), (-1.0e-3, -0.2)],
+    ids=['scaled_eddy_diffusivities', 'fixed_eddy_diffusivities'],
+)
+def test_eddy_diffusivities_reach_the_numpy_and_the_jax_path(tmp_path, thermal, chemical):
+    """The configured thermal and chemical eddy diffusivities reach the numpy energy
+    parameters and the JAX PhaseParams unchanged. A positive value scales the mixing-length
+    diffusivity and a negative value sets a fixed one, so the 2 cases cover both branches
+    of the Aragog flux; each value differs from the default 1.0 and from the other."""
+    pytest.importorskip('aragog.jax')
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
+    ie.kappah_floor = 0.0
+    ie.eddy_diffusivity_thermal = thermal
+    ie.eddy_diffusivity_chemical = chemical
+    numpy_kwargs, jax_params = _numpy_and_jax_params(tmp_path, config)
+
+    energy = numpy_kwargs['energy']
+    assert energy.eddy_diffusivity_thermal == pytest.approx(thermal)
+    assert jax_params.eddy_diff_thermal == pytest.approx(thermal)
+    assert energy.eddy_diffusivity_chemical == pytest.approx(chemical)
+    assert jax_params.eddy_diff_chemical == pytest.approx(chemical)
+
+
 @pytest.mark.unit
 def test_setup_solver_threads_resolved_step_caps(tmp_path):
     """setup_solver threads the RESOLVED step caps into _EnergyParameters, not
