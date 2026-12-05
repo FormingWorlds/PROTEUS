@@ -173,9 +173,10 @@ def check_ic_oxygen_budget(
         so any "divergence" between it and the derived O inventory is
         zero by construction. The check is meaningful whenever fO2 is
         the input and O is the derived output, which holds for both
-        "user_constant" (static offset) and "from_mantle_redox" (tracked
-        melt-redox offset) -- in both, O_kg_total is a chemistry output,
-        not a user-supplied target.
+        "user_constant" (offset ``outgas.fO2_shift_IW``) and
+        "from_mantle_redox" (offset of the melt redox state, seeded by
+        ``planet.interior_chem.ferric_fraction_initial``): in both,
+        O_kg_total is a chemistry output, not a user-supplied target.
       - ``O_kg_user_ic`` is the sentinel (-1.0), which marks
         ``O_mode == 'ic_chemistry'`` (the user opted into chemistry-
         derived O so any discrepancy is, by definition, accepted).
@@ -222,6 +223,11 @@ def check_ic_oxygen_budget(
     )
 
     if rel_div > threshold_frac:
+        fo2_key = (
+            'planet.interior_chem.ferric_fraction_initial'
+            if config.planet.fO2_source == 'from_mantle_redox'
+            else 'outgas.fO2_shift_IW'
+        )
         raise ValueError(
             f'IC oxygen budget mismatch (issue #677 consistency check): '
             f'user O_budget implies {user_O:.3e} kg, CALLIOPE equilibrium at IC '
@@ -229,7 +235,7 @@ def check_ic_oxygen_budget(
             f'threshold {threshold_frac * 100:.0f}%). Either: '
             f'(a) adjust planet.elements.O_budget closer to the chemistry value; '
             f'(b) switch to O_mode="ic_chemistry" to defer to CALLIOPE; '
-            f'(c) change outgas.fO2_shift_IW to bring chemistry into line with '
+            f'(c) change {fo2_key} to bring chemistry into line with '
             f'the budget. Persistent disagreement usually indicates the implied '
             f'mantle FeO reservoir is being over- or under-drawn.'
         )
