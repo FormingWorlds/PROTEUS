@@ -525,6 +525,15 @@ def test_determine_condensates_empty_list():
     assert second == condensates
 
 
+# AGNI energy module of the `run_agni` tests: the fill value for a non-finite
+# SOCRATES flux, as `run_agni` reads it, and no-op flux and Kzz calls.
+_FAKE_AGNI_ENERGY = SimpleNamespace(
+    radtrans=SimpleNamespace(FILL_FINITE_FLUX=1.0),
+    calc_fluxes_b=lambda a, **kw: None,
+    fill_Kzz_b=lambda a: None,
+)
+
+
 class _FakeAtmosphere:
     """Stand-in struct used by the `init_agni_atmos` dispatch tests.
 
@@ -556,6 +565,9 @@ class _FakeAtmosphere:
         self.flux_u_lw = [300.0]
         self.flux_u_sw = [10.0]
         self.flux_tot = [100.0, 200.0]
+        # Upward band fluxes per level (top first), none at the fill value
+        self.band_u_lw = [[150.0, 150.0], [160.0, 160.0]]
+        self.band_u_sw = [[5.0, 5.0], [6.0, 6.0]]
         # AGNI 1.10.2 additive
         self.tau_band = [[0.0], [0.5]]
         self.diagnostic_Ra = [1.0]
@@ -2348,6 +2360,48 @@ def _make_run_agni_config(
     )
 
 
+def test_run_agni_names_a_column_at_the_fill_value(monkeypatch, caplog):
+    """A column whose top longwave bands hold the AGNI fill value reaches the
+    output with the reason, and the call logs it; a healthy one gives ''."""
+    import logging
+
+    hf_row = {
+        'P_surf': 1e-5,
+        'R_int': 6.371e6,
+        'R_xuv': 6.5e6,
+        'p_xuv': 1e-3,
+        'gravity': 9.8,
+        'Time': 0.0,
+        'H2O_vmr': 0.5,
+        'CO2_vmr': 0.5,
+    }
+    dirs = {'output': '/tmp/fake_output', 'output/plots': '/tmp/fake_plots'}
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(
+            atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
+            save=SimpleNamespace(write_ncdf=lambda a, p: None),
+            plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
+            solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
+        ),
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+    config = _make_run_agni_config(solve_energy=True)
+
+    atmos = _make_run_agni_atmos(transparent=True)
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, dict(hf_row))
+    assert output['atm_nonphysical'] == ''
+
+    atmos = _make_run_agni_atmos(transparent=True)
+    atmos.band_u_lw = [[1.0, 1.0], [1.0, 1.0]]
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.atmos_clim.agni'):
+        _, output = agni_mod.run_agni(atmos, 1, dirs, config, dict(hf_row))
+    assert output['atm_nonphysical'].startswith('2 longwave and 0 shortwave bands')
+    assert any('cannot set the energy balance' in r.message for r in caplog.records)
+
+
 @pytest.mark.physics_invariant
 def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     """In transparent mode, R_obs = R_int (no atmosphere adds radius).
@@ -2373,6 +2427,7 @@ def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(
             atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
             save=SimpleNamespace(write_ncdf=lambda a, p: None),
             plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
             solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
@@ -2424,10 +2479,7 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2439,6 +2491,25 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
     assert output['F_atm'] == pytest.approx(1e-8, rel=1e-6)
     # Without prevent_warming, F_atm would be -50.0
     assert output['F_atm'] > 0
+
+
+def test_run_agni_prevent_warming_names_a_nan_net_flux(monkeypatch):
+    """With prevent_warming, max(1e-8, nan) gives 1e-8, a finite flux. The column
+    check reads the flux before that limit, so the NaN is still named."""
+    atmos = _make_run_agni_atmos(transparent=False)
+    atmos.flux_tot = [np.nan, 200.0]
+    config = _make_run_agni_config(solve_energy=False, prevent_warming=True)
+    hf_row = {'P_surf': 100.0, 'p_xuv': 1e-3, 'R_xuv': 6.5e6, 'gravity': 9.8, 'Time': 100.0}
+    hf_row.update({'H2O_vmr': 0.5, 'CO2_vmr': 0.5})
+    dirs = {'output': '/tmp/fake', 'output/plots': '/tmp/fake_plots'}
+    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, hf_row)
+
+    assert output['atm_nonphysical'].startswith('not finite: F_atm')
+    assert output['F_atm'] == pytest.approx(1e-8, rel=1e-6)
 
 
 @pytest.mark.physics_invariant
@@ -2483,10 +2554,7 @@ def test_run_agni_p_obs_none_determines_photosphere_from_tau(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2531,10 +2599,7 @@ def test_run_agni_ocean_output_keys_populated(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2594,10 +2659,7 @@ def test_run_agni_opaque_gobs_inverse_square_of_robs(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2652,10 +2714,7 @@ def test_run_agni_xuv_level_temperature_and_gravity_from_profiles(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2685,10 +2744,7 @@ def _make_run_agni_jl():
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
 
@@ -3722,22 +3778,27 @@ def test_resumed_struct_starts_from_the_profile_of_the_carried_struct(monkeypatc
 
 
 @pytest.mark.unit
-def test_load_stored_profile_lets_agni_interpolate_another_level_count(monkeypatch, tmp_path):
+@pytest.mark.parametrize('nlev', [3, 15], ids=['file-has-more', 'file-has-fewer'])
+def test_load_stored_profile_lets_agni_interpolate_another_level_count(
+    monkeypatch, tmp_path, nlev
+):
     """A file with another number of levels than the struct is interpolated by AGNI.
 
     The cell values cannot be copied one to one, so AGNI's loader puts the file profile
-    onto the grid of the struct, and the struct keeps its own grid.
+    onto the grid of the struct, and the struct keeps its own grid. The file has 12 levels.
     """
     fake_agni, carried, _, path, _ = _resume_case(monkeypatch, tmp_path)
+    assert len(carried.p) == 12
     loaded = []
     fake_agni.setpt.fromncdf_b = lambda atmos, p: loaded.append((atmos, p))
-    smaller = _ProfileAtmosphere([1.0e2, 1.0e4, 1.0e6], [1500.0, 1500.0, 1500.0])
+    grid = [float(x) for x in np.logspace(2, 6, nlev)]
+    other = _ProfileAtmosphere(grid, [1500.0] * nlev)
 
-    agni_mod._load_stored_profile(smaller, path)
+    agni_mod._load_stored_profile(other, path)
 
-    assert loaded == [(smaller, path)]
-    assert smaller.p == [1.0e2, 1.0e4, 1.0e6]
-    assert smaller.tmp == [1500.0, 1500.0, 1500.0]
+    assert loaded == [(other, path)]
+    assert other.p == grid
+    assert other.tmp == [1500.0] * nlev
 
 
 @pytest.mark.unit
@@ -4355,6 +4416,7 @@ def test_run_agni_solves_with_the_surface_state_of_the_iteration(
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(
             atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
             save=SimpleNamespace(write_ncdf=lambda a, p: None),
             plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
             solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: captured.update(kw)),

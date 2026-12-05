@@ -915,7 +915,9 @@ def _load_stored_profile(atmos, nc_path: str):
     """Copy the cell-centre pressures [Pa] and temperatures [K] of a file onto a new struct.
 
     `update_agni_atmos` then interpolates them onto the new grid once, as a run in one go
-    does. A file with another number of levels goes through AGNI `fromncdf!` instead.
+    does. Only the cell centres are copied: until that update, `p` holds the pressures of
+    the file and `pl` the edges of the new grid. A file with another number of levels goes
+    through AGNI `fromncdf!` instead.
 
     Parameters
     ----------
@@ -1559,6 +1561,50 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') ->
             log.warning(f'AGNI wrote no atmosphere file {ncdf_path}')
 
 
+def nonphysical_column(atmos, F_atm: float, F_olr: float, F_sct: float, T_surf: float) -> str:
+    """Say why the column AGNI returned cannot set the energy balance.
+
+    Where SOCRATES returns a non-finite flux, AGNI stores its fill value
+    ``FILL_FINITE_FLUX`` in that entry instead, so a column can be finite and still
+    hold no radiative transfer. The test applies to every solve, converged or not.
+
+    Parameters
+    ----------
+    atmos : AGNI.atmosphere.Atmos_t
+        Atmosphere struct after the solve.
+    F_atm : float
+        Net upward flux at the top [W m-2], before the ``prevent_warming`` limit.
+    F_olr : float
+        Upward longwave flux at the top [W m-2].
+    F_sct : float
+        Upward shortwave flux at the top [W m-2].
+    T_surf : float
+        Surface temperature of the column [K].
+
+    Returns
+    -------
+    str
+        Empty for a usable column; otherwise the reason, for the log.
+    """
+    values = {'F_atm': F_atm, 'F_olr': F_olr, 'F_sct': F_sct, 'T_surf': T_surf}
+    bad = [key for key, val in values.items() if not np.isfinite(val)]
+    if bad:
+        return 'not finite: ' + ', '.join(bad)
+    if T_surf <= 0.0:
+        return f'T_surf {T_surf:g} K is not positive'
+    if F_olr <= 0.0:
+        return f'F_olr {F_olr:g} W m-2 is not positive'
+    fill = float(jl.AGNI.energy.radtrans.FILL_FINITE_FLUX)
+    n_lw = np.count_nonzero(np.asarray(atmos.band_u_lw)[0, :] == fill)
+    n_sw = np.count_nonzero(np.asarray(atmos.band_u_sw)[0, :] == fill)
+    if n_lw or n_sw:
+        return (
+            f'{n_lw} longwave and {n_sw} shortwave bands at the top hold the AGNI fill '
+            f'value {fill:g} W m-2 of a non-finite SOCRATES flux'
+        )
+    return ''
+
+
 def run_agni(
     atmos, loops_total: int, dirs: dict, config: Config, hf_row: dict, write_data: bool = True
 ):
@@ -1679,6 +1725,11 @@ def run_agni(
 
     # New flux from SOCRATES
     F_atm_new = tot_flux[0]
+    nonphysical = nonphysical_column(
+        atmos, F_atm_new, LW_flux_up[0], SW_flux_up[0], float(atmos.tmp_surf)
+    )
+    if nonphysical:
+        log.warning('AGNI column cannot set the energy balance: %s', nonphysical)
 
     # Enforce positive limit on F_atm, if enabled
     if config.planet.prevent_warming:
@@ -1740,6 +1791,8 @@ def run_agni(
     # exhausted via the "Maximum attempts" path. The main coupling loop uses
     # this to detect AGNI deadlocks (see proteus.py).
     output['agni_converged'] = bool(agni_converged)
+    # Transient: why the column cannot set the energy balance, '' when it can.
+    output['atm_nonphysical'] = nonphysical
     output['p_xuv'] = p_xuv  # Pressure at Rxuv   [bars]
     output['R_xuv'] = r_xuv  # Radius at Pxuv     [m]
     output['T_xuv'] = float(t_xuv)  # Temperature at Pxuv [K]

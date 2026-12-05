@@ -83,6 +83,15 @@ class Atmos_t:
         # record means this run's own rows carry rejected levels too.
         self.solves_seen: int = 0
 
+        # F_atm, F_olr, F_sct and albedo of the last converged, physical solve of
+        # this run; a non-physical column takes its fluxes from here. Transient.
+        self.fluxes_converged: dict[str, float] = {}
+
+        # Solves whose column could not set the energy balance, since the last
+        # converged physical solve. Mirrored to the helpfile column
+        # `atm_nonphysical_iters` and restored on a resume.
+        self.nonphysical_iters: int = 0
+
         # Last converged column for the escape dispatcher (p [Pa], r [m], T [K], vmr),
         # base to top; see atmos_clim.escape_profile. Transient.
         self.escape_profile: dict | None = None
