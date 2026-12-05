@@ -718,9 +718,10 @@ def assert_mass_conservation(
         guards; without trapping, desiccation empties the reservoirs and keeps
         the totals, so the closure does not hold and is not asked for.
     derived_elements : tuple of str
-        Elements whose whole-planet total the chemistry recomputes rather than
-        conserving, so the per-element reservoir closure does not apply to
-        them. Supplied by ``outgas.trapping.derived_total_elements``.
+        Elements whose total is not the sum of their reservoirs (a total the
+        chemistry derives, or the dummy oxygen), so the per-element reservoir
+        closure does not apply to them. Supplied by
+        ``outgas.trapping.derived_total_elements``.
     closure_rtol : float or None
         Relative tolerance for the per-element reservoir closure and the
         condensed-mass bound only. The
@@ -2559,15 +2560,17 @@ def select_resumable_snapshot(
 ) -> tuple[pd.DataFrame, list[int]]:
     """Trim the helpfile to the latest row backed by a complete snapshot pair.
 
-    On resume the interior loads its snapshot keyed off ``hf_row['Time']``
-    and the atmosphere loads the latest ``*_atm.nc``. A crash mid-write can
+    On resume the interior loads its snapshot keyed off ``hf_row['Time']``,
+    and the AGNI build of the evolution seeds its profile from the ``*_atm.nc``
+    of the newest helpfile row that has one; JANUS and the dummy atmosphere read no
+    ``*_atm.nc``. A crash mid-write can
     truncate either half of the most recent pair independently of the
     (atomic) helpfile, which then aborts the resume when a module opens the
     corrupt file. Walk the helpfile from its last row backward to the first
     row whose interior (when the interior module writes one) and atmosphere
     (when ``require_atm``) snapshots both open cleanly, move the unreadable
-    files of the dropped rows aside (``.incomplete`` suffix) so the modules'
-    latest-file globs land on the complete pair, and return the helpfile
+    files of the dropped rows aside (``.incomplete`` suffix), out of the name
+    patterns of the snapshot readers, and return the helpfile
     truncated to that row. Each file moves to the first free name of
     ``<name>.incomplete``, ``<name>.incomplete.1``, ..., so no earlier file is
     overwritten. An unreadable snapshot file recorded after the kept row, which

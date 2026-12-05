@@ -713,6 +713,76 @@ def test_chemistry_cannot_redissolve_what_the_mantle_has_buried():
     assert stale['H_kg_total'] == pytest.approx(2.0e20, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
+def test_the_melt_redox_source_derives_the_oxygen_total_too():
+    """Under ``fO2_source = 'from_mantle_redox'`` the chemistry holds the fO2 at the offset of
+    the melt redox state, so it writes the oxygen total as under ``'user_constant'``. The
+    closure check skips that total: a row whose oxygen total is 10 % above its reservoirs
+    passes, and the same row fails when oxygen is held to the closure."""
+    redox = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source='from_mantle_redox'),
+        outgas=SimpleNamespace(module='calliope'),
+    )
+    assert derived_total_elements(redox) == ('O',)
+    row = _hf_row(M_planet=6.0e24, M_atm=0.0, M_vol_atm=0.0)
+    row['O_kg_total'] = 1.1 * row['O_kg_liquid']
+    kw = dict(check_element_closure=True, require_atm_le_planet=False)
+    assert_mass_conservation(row, derived_elements=derived_total_elements(redox), **kw)
+    with pytest.raises(RuntimeError, match='closure failed for O'):
+        assert_mass_conservation(row, **kw)
+
+
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox', 'from_O_budget'])
+def test_the_closure_skips_oxygen_where_the_chemistry_derives_it_or_the_dummy_ties_it_to_no_budget(
+    module, source
+):
+    """The closure check skips the oxygen total where CALLIOPE or atmodeller derive it under a
+    held buffer offset, and for the dummy outgassing, whose oxygen reservoirs are the
+    stoichiometric O of its species and are not tied to the total. The accretion and structure
+    rule ``outgassing_derives_o_kg_total`` stays false for the dummy."""
+    from proteus.outgas.wrapper import outgassing_derives_o_kg_total
+
+    cfg = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source=source), outgas=SimpleNamespace(module=module)
+    )
+    derives = module != 'dummy' and source != 'from_O_budget'
+    assert outgassing_derives_o_kg_total(cfg) is derives
+    assert derived_total_elements(cfg) == (('O',) if derives or module == 'dummy' else ())
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+def test_the_dummy_oxygen_reservoirs_pass_the_closure_with_a_user_oxygen_budget(source):
+    """The dummy outgassing builds its O reservoirs from the O of H2O, CO2 and SO2 and keeps
+    a user O budget as given, so the two differ by construction; the closure passes on its real
+    output. A leak in another element still stops it, so the check stays on."""
+    from unittest.mock import MagicMock
+
+    from proteus.outgas.dummy import calc_surface_pressures_dummy
+    from proteus.utils.constants import element_list, vol_gas_list
+
+    row = {'T_magma': 3000.0, 'Phi_global': 0.5, 'gravity': 9.81, 'R_int': 6.371e6}
+    row.update({f'{e}_kg_total': 0.0 for e in element_list})
+    row.update(H_kg_total=1e20, C_kg_total=1e19, N_kg_total=1e18, S_kg_total=1e17)
+    row['O_kg_total'] = 1e18  # user budget, far below the stoichiometric O of the species
+    calc_surface_pressures_dummy({'output': '/tmp/test'}, MagicMock(), row, initial=False)
+    o_reservoirs = row['O_kg_atm'] + row['O_kg_liquid']
+    assert row['O_kg_total'] == 1e18 and o_reservoirs > 100 * row['O_kg_total']
+
+    cfg = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source=source), outgas=SimpleNamespace(module='dummy')
+    )
+    row.update(
+        M_planet=6.0e24, M_atm=0.0, M_vol_atm=sum(row[f'{g}_kg_atm'] for g in vol_gas_list)
+    )
+    kw = dict(check_element_closure=True, require_atm_le_planet=False)
+    assert_mass_conservation(row, derived_elements=derived_total_elements(cfg), **kw)
+    row['H_kg_liquid'] *= 1.1
+    with pytest.raises(RuntimeError, match='closure failed for H'):
+        assert_mass_conservation(row, derived_elements=derived_total_elements(cfg), **kw)
+
+
 def test_the_oxygen_total_is_the_whole_planets_under_either_fo2_source():
     """Holding the oxygen fugacity at a fixed buffer offset requires the
     chemistry to move oxygen, so under ``fO2_source = 'user_constant'`` it
@@ -722,8 +792,13 @@ def test_the_oxygen_total_is_the_whole_planets_under_either_fo2_source():
     whole planet's oxygen and escape and desiccation, which subtract the
     trapped share, see exactly the chemistry's oxygen. Under
     ``'from_O_budget'`` the budget is withheld and restored the same way."""
-    buffered = SimpleNamespace(planet=SimpleNamespace(fO2_source='user_constant'))
-    budgeted = SimpleNamespace(planet=SimpleNamespace(fO2_source='from_O_budget'))
+    calliope = SimpleNamespace(module='calliope')
+    buffered = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source='user_constant'), outgas=calliope
+    )
+    budgeted = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source='from_O_budget'), outgas=calliope
+    )
     assert derived_total_elements(buffered) == ('O',)
     assert derived_total_elements(budgeted) == ()
     # Only oxygen is ever chemistry-owned; hydrogen and carbon are escape-owned

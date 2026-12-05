@@ -667,6 +667,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
             )
         )
     impactor_rock = max(impactor_rock, 0.0)
+    _check_impact_split(content, o_rock, delivered, impactor_lost)
     config.planet.mass_tot += impactor_rock / M_earth
 
     # Record accreted rock and impact counts in the helpfile so resumed runs
@@ -924,6 +925,48 @@ def _impactor_volatile_content(config, hf_all, event: ImpactEvent, hf_row=None) 
                 content[e] = event.M_impactor * ppmw / 1.0e6
 
     return content
+
+
+def _check_impact_split(content: dict, o_rock: float, delivered: dict, lost: dict) -> None:
+    """Refuse an impact split that loses or creates mass.
+
+    Per element, the delivered and the lost impactor volatiles plus, for oxygen, the
+    oxygen put into the rock ``o_rock`` [kg] must equal the impactor content [kg] within
+    1e-12 of it, and every part must be >= 0. An element with no content, or a content
+    of exactly 0, has a tolerance of 0: its parts must all be 0. Where ``mass_delta`` is
+    below the content less ``o_rock``, the rock clamps to 0 and ``o_rock`` is booked
+    nowhere; the clamp admits at most ``MASS_CLOSURE_RTOL`` (1e-6) of the target plus
+    impactor mass.
+
+    Raises
+    ------
+    RuntimeError
+        If a part is negative or an element does not close; nothing has moved yet.
+    """
+    total: dict[str, float] = {}
+    bad_parts = []
+    for name, part in (('delivered', delivered), ('lost', lost), ('rock', {'O': o_rock})):
+        for e, m in part.items():
+            if not m >= 0.0:
+                bad_parts.append(f'{name} {e} {m:.6e} kg')
+            total[e] = total.get(e, 0.0) + m
+    bad = [
+        e
+        for e in sorted(set(total) | set(content))
+        if not abs(total.get(e, 0.0) - content.get(e, 0.0)) <= 1e-12 * content.get(e, 0.0)
+    ]
+    if bad or bad_parts:
+        raise RuntimeError(
+            'impact split does not close: '
+            + ', '.join(
+                bad_parts
+                + [
+                    f'{e} parts {total.get(e, 0.0):.6e} kg against content '
+                    f'{content.get(e, 0.0):.6e} kg'
+                    for e in bad
+                ]
+            )
+        )
 
 
 def _partition_impactor_content(
