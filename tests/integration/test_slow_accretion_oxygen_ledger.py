@@ -119,7 +119,8 @@ def test_the_oxygen_of_an_impactor_goes_into_the_rock(impact_rows, validation_pl
     in_rock = rock - (IMPACT_MASS - IMPACT_O)
     in_ledger = float(post['M_volatile_change']) - float(pre['M_volatile_change'])
     assert abs(in_ledger) < 1e-3 * IMPACT_O
-    # The outgassing derives the oxygen total: it is its atmosphere plus melt plus solid part.
+    # Checks the derivation: the next outgassing call overwrites O_kg_total under both
+    # bookings, so the M_volatile_change assertion above is the one that checks the booking.
     parts = sum(float(post[f'O_kg_{r}']) for r in ('atm', 'liquid', 'solid'))
     assert float(post['O_kg_total']) == pytest.approx(parts, rel=1e-12)
 
