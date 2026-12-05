@@ -1,21 +1,36 @@
-"""Julia thread and signal settings that PROTEUS applies before it imports juliacall.
+"""Julia thread, signal and exit settings that PROTEUS applies around the import of juliacall.
 
 With more than one Julia thread and Julia's signal handlers off (the juliacall default), a
 process can end with SIGBUS (exit code 138 on macOS) in a Julia worker thread at exit.
 With the handlers on, Julia takes SIGTERM and SIGINT, so Python never records status 25.
 PROTEUS therefore starts Julia with 1 thread unless the user asks for more through juliacall
 itself; then it turns the handlers on and writes status 25 from a Julia exit hook.
+With more than 1 thread, Julia ends at exit with its atexit hooks only, since its full exit
+routine can leave the process waiting forever, and on Linux the process ends right after the
+Python shutdown, since Julia tasks that still run can crash the C library exit.
 """
 
 from __future__ import annotations
 
+import atexit
+import ctypes
+import gc
 import os
 import signal
 import sys
-from contextlib import contextmanager
+import types
+import warnings
+from contextlib import contextmanager, suppress
 
 # The line `print_system_configuration` logs when 1 thread runs instead of JULIA_NUM_THREADS
 JULIA_THREADS_NOTE = ''
+# The line `print_system_configuration` logs for the way Julia ends at exit
+JULIA_EXIT_NOTE = ''
+# attribute of the juliacall module that holds JULIA_EXIT_NOTE once the exit is replaced
+_EXIT_MARK = '_proteus_julia_exit_note'
+# 'libc' and the (device, inode) of each libgfortran whose flush is a C exit handler; a
+# reload keeps the set, since the handlers stay registered
+_NATIVE_FLUSH = globals().get('_NATIVE_FLUSH', set())
 
 _status_hook = None
 
@@ -95,6 +110,184 @@ def julia_handles_signals() -> bool:
     import juliacall
 
     return juliacall.CONFIG.get('opt_handle_signals') == 'yes'
+
+
+def _juliacall_exit_functions() -> list:
+    """The functions ``at_jl_exit`` that juliacall registers with `atexit` at import."""
+    return [
+        f
+        for f in gc.get_objects()
+        if type(f) is types.FunctionType
+        and f.__module__ == 'juliacall'
+        and f.__qualname__ == 'init.<locals>.at_jl_exit'
+    ]
+
+
+def _julia_thread_count() -> int:
+    """Number of Julia threads that run tasks: the default and the interactive ones."""
+    import juliacall
+
+    return int(
+        juliacall.Main.seval('Threads.nthreads(:default) + Threads.nthreads(:interactive)')
+    )
+
+
+def _run_julia_atexit_hooks():
+    """Run the Julia atexit hooks, then flush Julia's stdout and stderr each on its own.
+
+    A closed stdout then does not stop the flush of stderr. The main thread then unblocks
+    SIGINT, so the SIGINT with which Python ends after a KeyboardInterrupt reaches it and
+    ends the process, and not Julia's signal thread, which does not end it.
+    """
+    import juliacall
+
+    juliacall.Main.seval(
+        'Base._atexit(Int32(0)); for io in (stdout, stderr) try flush(io) catch end end'
+    )
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT})
+
+
+def _register_native_flush_handlers(maps: str = '/proc/self/maps'):
+    """Register ``fcloseall`` and each loaded libgfortran's unit flush as C exit handlers.
+
+    Registered with ``__cxa_atexit`` after the ``on_exit`` handler of
+    `_exit_after_python_shutdown`, they run before that ``_exit`` and flush the C streams
+    and every unit of each libgfortran (``_gfortran_flush_i4(NULL)``); the Fortran handlers
+    come last, so they run first, as in a normal exit. ``fcloseall`` is the C stream
+    clean-up that glibc's ``exit`` runs (flush, then unbuffer each stream), so it waits for
+    a stream lock only where ``exit`` does. Each libgfortran is opened with
+    ``RTLD_NOLOAD | RTLD_NODELETE``: only a copy that is mapped already, kept mapped to the
+    end, so a handler never points into an unloaded library. Each copy is registered once,
+    by device and inode. A copy that is not loaded or lacks the symbol, and a maps file that
+    cannot be read, are skipped and tried again on the next call; a warning names a C stream
+    flush that is not registered.
+
+    Parameters
+    ----------
+    maps : str
+        The memory map of the process, in the format of ``/proc/self/maps``.
+    """
+    fields = []
+    with suppress(OSError), open(maps, 'rb') as lines:
+        fields = [line.split(maxsplit=5) for line in lines]
+    targets = [('libc', None, 'fcloseall')] + [
+        ((f[3], f[4]), os.fsdecode(f[5].strip()), '_gfortran_flush_i4')
+        for f in fields
+        if len(f) == 6 and os.path.basename(f[5].strip()).startswith(b'libgfortran')
+    ]
+    mode = os.RTLD_NOLOAD | os.RTLD_NODELETE
+    for key, path, name in targets:
+        if key in _NATIVE_FLUSH:
+            continue
+        with suppress(Exception):
+            libc = ctypes.CDLL(None)
+            lib = libc if path is None else ctypes.CDLL(path, mode=mode)
+            handler = ctypes.cast(getattr(lib, name), ctypes.c_void_p)
+            if libc.__cxa_atexit(handler, None, None) == 0:
+                _NATIVE_FLUSH.add(key)
+    if 'libc' not in _NATIVE_FLUSH:
+        warnings.warn(
+            'C and Fortran output can be lost at exit, since the flush of the C streams is '
+            'not registered',
+            RuntimeWarning,
+            stacklevel=2,
+        )
+
+
+def _exit_after_python_shutdown() -> bool:
+    """On Linux, end the process with ``_exit`` once Python has shut down.
+
+    glibc ``on_exit`` calls the handler with the exit status of the process, so ``_exit``
+    keeps the exit code that Python sets. It runs after the Python teardown and after the C
+    exit handlers registered later, and skips those registered earlier and the destructors
+    of the shared libraries, steps that Julia tasks still running can crash.
+
+    Returns
+    -------
+    bool
+        True when the handler is registered. False on macOS, and with a C library that has
+        no ``on_exit`` (musl), does not register it or fails the call.
+    """
+    if not sys.platform.startswith('linux'):
+        return False
+    try:
+        libc = ctypes.CDLL(None)
+        return libc.on_exit(ctypes.cast(libc._exit, ctypes.c_void_p), None) == 0
+    except Exception:
+        return False
+
+
+def exit_with_julia_atexit_hooks_only() -> bool:
+    """With more than 1 Julia thread, end Julia at exit with its atexit hooks only.
+
+    juliacall ends Julia with ``jl_atexit_hook``, which runs the atexit hooks and the
+    finalizers and then suspends the other Julia threads; a suspended thread can hold a lock
+    that Python then waits on forever when it frees a juliacall object. With more than 1
+    thread, juliacall's exit function is replaced by `_run_julia_atexit_hooks` (the hook of
+    `register_status_hook` among them), and on Linux `_exit_after_python_shutdown` ends the
+    process after the Python teardown, with the C and Fortran output flushed by the C exit
+    handlers of `_register_native_flush_handlers`. The finalizers of live Julia objects do
+    not run, so a Julia file still open at exit, and a Python object that only a Julia
+    object holds, lose the data they have not written. Python atexit functions registered
+    between the import of juliacall and this call run after the Julia hooks. The replacement
+    is marked on the juliacall module, so a second call or a reload of this module keeps it.
+    Sets ``JULIA_EXIT_NOTE``. Without a loaded juliacall nothing happens; a failing thread
+    query or search keeps juliacall's exit with a warning, so the import does not fail here.
+
+    Returns
+    -------
+    bool
+        True when the exit function is replaced, now or before. False otherwise; a warning
+        names the cause when the query fails or, with more than 1 thread, the exit function
+        of juliacall is not found exactly once.
+
+    Notes
+    -----
+    When the lowest juliacall that ``pyproject.toml`` allows contains PythonCall PR 763
+    (https://github.com/JuliaPy/PythonCall.jl/pull/763), which ends Julia with
+    ``Base._atexit`` in juliacall itself, remove the replacement of juliacall's exit
+    function. The ``_exit`` after the Python shutdown on Linux and the native flush handlers
+    stay, since PR 763 does not change the C library exit.
+    """
+    global JULIA_EXIT_NOTE
+    juliacall = sys.modules.get('juliacall')
+    if juliacall is None:
+        return False
+    if _EXIT_MARK in vars(juliacall):  # replaced by an earlier call, also before a reload
+        JULIA_EXIT_NOTE = vars(juliacall)[_EXIT_MARK]
+        return True
+    try:
+        threads = _julia_thread_count()
+        found = _juliacall_exit_functions() if threads > 1 else []
+    except Exception as exc:
+        JULIA_EXIT_NOTE = 'Julia exit        juliacall jl_atexit_hook (Julia threads: unknown)'
+        warnings.warn(
+            f'The Julia exit is not changed, since the query of the Julia threads or of the '
+            f'exit function of juliacall failed: {exc!r:.200}',
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return False
+    if len(found) == 1:
+        ends = _exit_after_python_shutdown()
+        if ends:  # now for the copies loaded, at exit for those loaded during the run
+            _register_native_flush_handlers()
+            atexit.register(_register_native_flush_handlers)
+        atexit.unregister(found[0])
+        atexit.register(_run_julia_atexit_hooks)
+        after = ', _exit after the Python shutdown' if ends else ''
+        JULIA_EXIT_NOTE = f'Julia exit        Base._atexit{after} (Julia threads: {threads})'
+        setattr(juliacall, _EXIT_MARK, JULIA_EXIT_NOTE)
+        return True
+    JULIA_EXIT_NOTE = f'Julia exit        juliacall jl_atexit_hook (Julia threads: {threads})'
+    if threads > 1:
+        warnings.warn(
+            f'The exit function of juliacall was found {len(found)} times, not once; Julia '
+            f'ends through jl_atexit_hook, which can hang at exit with {threads} threads',
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    return False
 
 
 def _record_stop(signum) -> bool:
