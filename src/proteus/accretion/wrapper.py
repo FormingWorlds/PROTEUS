@@ -953,21 +953,27 @@ def _check_impact_split(
             f'{config.planet.fO2_source!r}; that oxygen belongs to the rock'
         )
     total: dict[str, float] = {}
-    for part in (delivered, lost, {'O': o_rock} if o_rock else {}):
+    bad_parts = []
+    for name, part in (('delivered', delivered), ('lost', lost), ('rock', {'O': o_rock})):
         for e, m in part.items():
-            total[e] = total.get(e, 0.0) + m if m >= 0.0 else float('nan')
+            if not m >= 0.0:
+                bad_parts.append(f'{name} {e} {m:.6e} kg')
+            total[e] = total.get(e, 0.0) + m
     bad = [
         e
         for e in sorted(set(total) | set(content))
         if not abs(total.get(e, 0.0) - content.get(e, 0.0)) <= 1e-12 * content.get(e, 0.0)
     ]
-    if bad:
+    if bad or bad_parts:
         raise RuntimeError(
             'impact split does not close: '
             + ', '.join(
-                f'{e} parts {total.get(e, 0.0):.6e} kg against content '
-                f'{content.get(e, 0.0):.6e} kg'
-                for e in bad
+                bad_parts
+                + [
+                    f'{e} parts {total.get(e, 0.0):.6e} kg against content '
+                    f'{content.get(e, 0.0):.6e} kg'
+                    for e in bad
+                ]
             )
         )
 
