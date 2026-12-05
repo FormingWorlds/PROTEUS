@@ -572,11 +572,12 @@ def calc_surface_pressures_atmodeller(
         return
 
     if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
+        o_min = element_mass_threshold(config, 'O', initial=initial)
+        name = 'outgas.mass_thresh' if o_min == config.outgas.mass_thresh else 'O_TRACE_MIN_KG'
         raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires '
-            'hf_row["O_kg_total"] > outgas.mass_thresh, but the O '
-            'budget is below threshold. Increase planet.elements.O_budget '
-            'or switch to fO2_source = "user_constant".'
+            f'planet.fO2_source = "from_O_budget" requires hf_row["O_kg_total"] above '
+            f'{name} = {o_min:.1e} kg, but it is {float(hf_row.get("O_kg_total", 0.0)):.3e} kg. '
+            'Increase planet.elements.O_budget or switch to fO2_source = "user_constant".'
         )
 
     log.debug(
