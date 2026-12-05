@@ -468,6 +468,9 @@ def test_zalmoxis_structure_with_a_tdep_mantle_checks_its_melting_dir(tmp_path, 
     assert mg.structure_limits(_config('dummy', 'my_curves', 'WolfBower2018:MgSiO3')) == []
     with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299.0 GPa'):
         mg.check_structure({'output': str(tmp_path)}, {'P_cmb': 350.0e9}, tdep)
+    derived = {'output': str(tmp_path), 'melting_curve_limits': []}
+    with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299.0 GPa'):
+        mg.check_structure(derived, {'P_cmb': 350.0e9}, tdep)
 
 
 @pytest.mark.usefixtures('_no_core_table')
