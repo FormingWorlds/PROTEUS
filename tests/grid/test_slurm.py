@@ -406,6 +406,47 @@ def test_a_case_killed_for_memory_gets_status_30_and_other_kills_25(tmp_path):
     assert exited in (tmp_path / 'my grid' / 'logs' / 'case_000001.log').read_text()
 
 
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Error (plain)',
+        'Error (50% of 4G, %s %d %%)',
+        "Error (it's killed)",
+        'Error (C:\\new\\t \\x41)',
+        'Error ("$HOME" `id` $(id))',
+    ],
+)
+def test_a_status_text_reaches_the_status_file_unchanged(tmp_path, monkeypatch, text):
+    """The status texts that the script writes for a case killed for memory (30) and any
+    other case without a final status (25) reach the status file byte for byte, also when
+    they hold printf directives, quotes, backslashes or shell expansions."""
+    monkeypatch.setitem(slurm.STATUS_COMMENTS, 30, text + ' 30')
+    monkeypatch.setitem(slurm.STATUS_COMMENTS, 25, text + ' 25')
+    srun = _SRUN.replace(
+        'exec "$@"',
+        '"$@"; c=$?; [ $c -eq 137 ] && echo "srun: error: tcn7: task 0: Out Of Memory" >&2; exit $c',
+    )
+    fakecase = (
+        'n=$(basename "$1" .toml); out="$(dirname "$(dirname "$1")")/$n"\n'
+        'mkdir -p "$out"; echo 1 > "$out/status"\n'
+        '[ "$n" = case_000000 ] && kill -9 $$\n'
+        'exit 1\n'
+    )
+    os.makedirs(tmp_path / 'my grid' / 'logs')
+    script = tmp_path / 'slurm_dispatch.sh'
+    script.write_text(_script(tmp_path, n_cases=2, cores=2, jobs=1, command='fakecase'))
+    env = _fake_tools(tmp_path, srun=srun, fakecase=fakecase)
+    subprocess.run(
+        ['bash', str(script)],
+        env={**env, 'SLURM_ARRAY_TASK_ID': '0', 'SLURM_JOB_ID': '7'},
+        capture_output=True,
+        timeout=20,
+    )
+    files = [tmp_path / 'my grid' / f'case_{i:06d}' / 'status' for i in range(2)]
+    status = {i: f.read_text() if f.exists() else None for i, f in enumerate(files)}
+    assert status == {0: f'30\n{text} 30\n', 1: f'25\n{text} 25\n'}
+
+
 def _default_sigterm() -> None:
     """Give the batch shell the default SIGTERM action, unblocked: a CI runner can start
     the tests with SIGTERM ignored or blocked, and the shell and its cases inherit that."""
