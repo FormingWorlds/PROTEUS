@@ -17,6 +17,7 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 pytest.importorskip('atmodeller')
@@ -88,3 +89,81 @@ def test_the_ten_earth_mass_row_solves_just_above_the_trace_minimum(tmp_path):
     assert row['fO2_shift_IW_derived'] == pytest.approx(-62.04, abs=0.05)
     assert abs(row['O_res']) / row['O_kg_total'] < 1e-4
     assert row['P_surf'] == pytest.approx(p_surf, rel=1e-3)
+
+
+def _legend_clear_of_lines(fig, legend):
+    """Assert that no line vertex of the figure lies inside the legend box."""
+    box = legend.get_window_extent()
+    for ax in fig.axes:
+        for line in ax.get_lines():
+            xy = ax.transData.transform(line.get_xydata())
+            inside = (xy[:, 0] >= box.x0) & (xy[:, 0] <= box.x1)
+            inside &= (xy[:, 1] >= box.y0) & (xy[:, 1] <= box.y1)
+            assert not inside.any(), f'the legend covers {line.get_label()}'
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset(tmp_path, validation_plot):
+    """Sieverts' law sets how fast dIW falls with trace O.
+
+    The law H2O_peridotite_sossi23 is 647 fH2O^(1/2) ppmw, the H2O term of Sossi et al.
+    (2023) Eq. 11. At fixed pH2, fH2O scales as fO2^(1/2), so melt O
+    scales as fO2^(1/4) and gas O as fO2^(1/2). With f_gas the gas share of O,
+    d log10 fO2 / d log10 O = 1 / (0.5 f_gas + 0.25 (1 - f_gas)), and 4 in the trace
+    limit. Central differences (O x 1.01^-1, x 1.01) on the case 32 row match the formula
+    within 0.5 % at the row and at 1e14 kg, and 4 within 1e-3 at 1e11 kg. A solve that
+    leaves dissolved O out gives 2; one that leaves the gas share out gives 4 at the row,
+    19 % above the formula there.
+    """
+    from proteus.outgas.wrapper import run_outgassing
+
+    config, row0 = _case('o_trace_case32')
+
+    def solve(o_kg):
+        row = copy.deepcopy(row0)
+        row['O_kg_total'] = o_kg
+        run_outgassing({'output': str(tmp_path)}, config, row, initial=False)
+        return row
+
+    def local(o_kg):
+        lo, hi = solve(o_kg / 1.01), solve(o_kg * 1.01)
+        rise = hi['fO2_shift_IW_derived'] - lo['fO2_shift_IW_derived']
+        return rise / math.log10(1.01**2)
+
+    def predicted(row):
+        f_gas = row['O_kg_atm'] / row['O_kg_total']
+        return 1.0 / (0.5 * f_gas + 0.25 * (1.0 - f_gas))
+
+    o_row = row0['O_kg_total']
+    curve = {o: solve(o) for o in (o_row, 1e15, 1e14, 1e12, 1e10, 1e8)}
+    checks = {o: (local(o), predicted(curve[o])) for o in (o_row, 1e14)}
+    for measured, pred in checks.values():
+        assert measured == pytest.approx(pred, rel=5e-3)
+    limit = local(1e11)
+    assert limit == pytest.approx(4.0, abs=1e-3)
+    assert checks[o_row][1] < 3.5  # the gas share matters at the row
+
+    logs = np.log10(list(curve))
+    pred = [round(predicted(r), 3) for r in curve.values()]
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.plot(logs, pred, '.-', label='Formula')
+        ax.plot(logs, [4.0] * len(logs), '--', label='Limit 4')
+        # Rounded to the drawing resolution; the asserts above hold the tolerances.
+        x = [math.log10(o) for o in (o_row, 1e14, 1e11)]
+        y = [round(v, 3) for v in (checks[o_row][0], checks[1e14][0], limit)]
+        ax.plot(x, y, 's', mfc='none', label='Solve')
+        ax.set_ylabel('IW drop per decade of O')
+        ax.set_xlabel('log10 O budget [kg]')
+        ax.set_ylim(3.2, 4.2)
+        legend = ax.legend(loc='lower left')
+        fig.tight_layout()
+        fig.canvas.draw()
+        _legend_clear_of_lines(fig, legend)
+        return fig
+
+    validation_plot(figure, 'outgas_trace_oxygen_sieverts')
