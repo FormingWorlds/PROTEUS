@@ -10,11 +10,13 @@ Three faults end the valid range:
   whose rows above it are not melting temperatures (``FILE_LIMITS``).
 
 The structure solve and the temperature path compare the highest pressure of the mantle with
-these limits and raise ``MeltingCurveRangeError`` beyond them.
+these limits and raise ``MeltingCurveRangeError`` beyond them. The entropy path writes its limits
+to ``LIMITS_FILE`` next to the derived P-S curves, so a resumed run checks the same limits.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from pathlib import Path
@@ -27,6 +29,8 @@ ORDER_CHECK = 'order check, solidus above liquidus'
 TABLE_EDGE_SOLIDUS = 'table edge, solidus above the EOS temperature ceiling'
 TABLE_EDGE_LIQUIDUS = 'table edge, liquidus above the EOS temperature ceiling'
 FILE_LIMIT = 'file limit'
+LIMITS_FILE = 'melting_curve_limits.json'
+_warned_records = set()
 
 # Rows of record r15728072 above 397 GPa hold T at the entropy maximum of the 1 TPa EOS table
 # r19473625, not melting temperatures; test_served_sets_fail_where_the_records_show derives it.
@@ -60,8 +64,8 @@ def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
     Raises
     ------
     ValueError
-        Fewer than 2 rows, a pressure that does not increase, or a temperature that is not
-        finite and positive.
+        Fewer than 2 rows, a pressure that decreases, or a temperature that is not finite
+        and positive.
     """
     data = np.loadtxt(path, comments='#', ndmin=2)
     if data.shape[0] < 2 or data.shape[1] < 2:
@@ -69,10 +73,8 @@ def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
             f'{path}: a melting curve needs 2 columns and 2 rows, got {data.shape}'
         )
     P, T = data[:, 0], data[:, 1]
-    if not (np.all(np.isfinite(P)) and np.all(np.diff(P) > 0)):
-        raise ValueError(
-            f'{path}: the pressure column must be finite and increase at every row'
-        )
+    if not (np.all(np.isfinite(P)) and np.all(np.diff(P) >= 0)):
+        raise ValueError(f'{path}: the pressure column must be finite and never decrease')
     if not (np.all(np.isfinite(T)) and np.all(T > 0)):
         raise ValueError(f'{path}: every temperature must be finite and positive')
     return P, T
@@ -98,6 +100,9 @@ def file_limit(name: str, solidus_path) -> dict | None:
         return None
     served = Path(solidus_path).parent.name
     if served != record:
+        if (name, served) in _warned_records:
+            return None
+        _warned_records.add((name, served))
         log.warning(
             'melting curves %r come from %s; the stored file limit belongs to %s, so only the '
             'order check runs',
@@ -120,35 +125,86 @@ def check_limits(limits, P_max: float) -> None:
         if P_max > lim['valid_to']:
             raise MeltingCurveRangeError(
                 f'melting curves {lim["set"]!r} are valid to {lim["valid_to"] / 1e9:.1f} GPa '
-                f'({lim["check"]}); the mantle reaches {P_max / 1e9:.1f} GPa at the '
-                'core-mantle boundary'
+                f'({lim["check"]}); the mantle reaches {P_max / 1e9:.1f} GPa'
             )
 
 
-def mantle_pressure_max(hf_row: dict, outdir: str) -> float:
-    """Highest mantle pressure [Pa]: the larger of hf_row P_cmb and the base of the mesh file.
+def mantle_pressure_max(hf_row: dict, outdir: str, P_profile: float | None = None) -> float:
+    """Highest mantle pressure [Pa] that a structure solve left behind.
 
-    The dummy structure leaves P_cmb at 0 and writes the mesh (column 1, pressure [Pa]).
+    The larger of hf_row P_cmb (Zalmoxis), the base of the mesh file ``data/zalmoxis_output.dat``
+    (dummy structure, column 1) and ``P_profile``, the deepest level of the interior profile of the
+    SPIDER structure (a staggered level, half a cell above the core-mantle boundary).
+
+    Raises
+    ------
+    ValueError
+        A source that is not a finite number, or no source above 0.
     """
     P = hf_row.get('P_cmb', 0.0)
     if isinstance(P, (bool, np.bool_)):
         raise ValueError(f'the mantle pressure P_cmb must be a number, got {P!r}')
-    P = float(P)
+    values = [float(P)] + ([] if P_profile is None else [float(P_profile)])
     mesh = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
     if os.path.isfile(mesh):
-        P = max(P, float(np.max(np.loadtxt(mesh, ndmin=2)[:, 1])))
-    if not (np.isfinite(P) and P > 0):
+        values.extend(np.loadtxt(mesh, ndmin=2)[:, 1])
+    if not np.all(np.isfinite(values)) or max(values) <= 0:
         raise ValueError(
-            f'the highest mantle pressure must be finite and positive, got {P!r} Pa'
+            f'the highest mantle pressure must be finite and positive, got {values!r} Pa'
         )
-    return P
+    return float(max(values))
 
 
-def check_structure(dirs: dict, hf_row: dict) -> None:
-    """Check the solved structure against the limits stored by the P-S derivation."""
-    limits = dirs.get('melting_curve_limits')
+def write_limits(eos_dir: str, limits: list[dict]) -> None:
+    """Write the limits of the entropy path to ``LIMITS_FILE`` in ``eos_dir``."""
+    with open(os.path.join(eos_dir, LIMITS_FILE), 'w') as f:
+        json.dump(limits, f)
+
+
+def read_limits(eos_dir: str | None) -> list[dict] | None:
+    """Read ``LIMITS_FILE`` from ``eos_dir``; None when there is none."""
+    path = os.path.join(eos_dir or '', LIMITS_FILE)
+    if not (eos_dir and os.path.isfile(path)):
+        return None
+    with open(path) as f:
+        return json.load(f)
+
+
+def structure_limits(config) -> list[dict]:
+    """Limits of the ``melting_dir`` that a Zalmoxis structure with a T-dependent mantle EOS reads.
+
+    The structure solve reads the P-T curves itself (no EOS table), so the order check and the
+    file limit apply, as on the temperature path. Empty for any other structure.
+    """
+    from proteus.utils.constants import TDEP_EOS_PREFIXES
+    from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
+    from proteus.utils.helper import energetics_eos_key
+
+    struct = config.interior_struct
+    name = getattr(struct, 'melting_dir', None)
+    if struct.module != 'zalmoxis' or not isinstance(name, str):
+        return []
+    if not (energetics_eos_key(struct.zalmoxis.mantle_eos) or '').startswith(TDEP_EOS_PREFIXES):
+        return []
+    sol, liq = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
+    return [lim for lim in (order_limit(name, sol, liq), file_limit(name, sol)) if lim]
+
+
+def check_structure(dirs: dict, hf_row: dict, config) -> None:
+    """Check the solved structure against the melting-curve limits of the run.
+
+    The limits of the entropy path come from the P-S derivation of this run, else from
+    ``LIMITS_FILE`` of a resumed run (``dirs['melting_curve_limits']``); ``structure_limits`` adds
+    those of the structure solve (``dirs['structure_melting_limits']``).
+    """
+    if dirs.get('melting_curve_limits') is None:
+        dirs['melting_curve_limits'] = read_limits(dirs.get('spider_eos_dir')) or []
+    if 'structure_melting_limits' not in dirs:
+        dirs['structure_melting_limits'] = structure_limits(config)
+    limits = dirs['melting_curve_limits'] + dirs['structure_melting_limits']
     if limits:
-        check_limits(limits, mantle_pressure_max(hf_row, dirs['output']))
+        P = mantle_pressure_max(hf_row, dirs['output'], dirs.get('mantle_pressure_max'))
+        check_limits(limits, P)
 
 
 def check_temperature_path(name: str, solidus_path, pres, tmp_sol, tmp_liq) -> None:

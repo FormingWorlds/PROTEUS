@@ -30,6 +30,7 @@ from proteus.interior_energetics.melting_guard import (
     make_limit,
     order_limit,
     valid_to,
+    write_limits,
 )
 from proteus.interior_struct.common import solvus_radius
 from proteus.outgas.wrapper import calc_target_elemental_inventories
@@ -460,8 +461,8 @@ def _derive_ps_melting_curve(
             T_target| over all clean inversions (excludes clipped
             points). A round-trip sanity metric.
           - ``P_valid_to``, ``P_fault``: pressure [Pa] of the last row
-            below the T ceiling and of the first row above it (see
-            ``melting_guard.valid_to``); None when no row is above.
+            below the T ceiling and of the first row at or above it (relative
+            margin 1e-9; see ``melting_guard.valid_to``); None when no row is.
 
     Notes
     -----
@@ -522,13 +523,14 @@ def _derive_ps_melting_curve(
             T_col_sorted = T_col
             S_sorted = S_grid
 
+        # A row on the ceiling within round-off is also at the table edge.
+        above[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - 1e-9)
         if T_target[i] < T_col_sorted[0]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
         elif T_target[i] > T_col_sorted[-1]:
             S_out[i] = S_sorted[-1]
             n_clip_above += 1
-            above[i] = True
         else:
             S_out[i] = float(np.interp(T_target[i], T_col_sorted, S_sorted))
             # Round-trip residual: re-interpolate T at the recovered S.
@@ -602,8 +604,9 @@ def _override_melting_curves_from_pt(
     (when applicable). All warnings flow through the standard logger.
 
     Returns the failed checks of the set ``name`` (order check, table edge of
-    each curve) as ``melting_guard.make_limit`` records; empty when the pair is
-    valid over its whole range or the phase tables are missing.
+    each curve) as ``melting_guard.make_limit`` records, and writes them to
+    ``melting_guard.LIMITS_FILE`` in ``eos_dir`` for a resumed run; empty when
+    the pair is valid over its whole range or the phase tables are missing.
     """
     sol_target = os.path.join(eos_dir, 'solidus_P-S.dat')
     liq_target = os.path.join(eos_dir, 'liquidus_P-S.dat')
@@ -669,6 +672,7 @@ def _override_melting_curves_from_pt(
     ):
         if summary['P_fault'] is not None:
             limits.append(make_limit(name, check, summary['P_valid_to'], summary['P_fault']))
+    write_limits(eos_dir, limits)
     return limits
 
 
@@ -997,6 +1001,7 @@ def determine_interior_radius(
         # and Zalmoxis structure paths, which all populate M_ele and M_planet.
         calc_target_elemental_inventories(dirs, config, hf_row)
         update_planet_mass(hf_row)
+        dirs['mantle_pressure_max'] = float(np.max(int_o.pres))
         log.info('R_int: %.1e m  = %.3f R_earth', hf_row['R_int'], hf_row['R_int'] / R_earth)
         return
 
@@ -1075,6 +1080,7 @@ def determine_interior_radius(
     calculate_core_mass(hf_row, config)
     run_interior(dirs, config, hf_all, hf_row, int_o)
     update_gravity(hf_row)
+    dirs['mantle_pressure_max'] = float(np.max(int_o.pres))
 
     # Result
     log.info('Found solution for interior structure')
@@ -2580,7 +2586,7 @@ def solve_structure(
     which the configured melting curves are not valid.
     """
     result = _solve_structure(dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve)
-    check_structure(dirs, hf_row)
+    check_structure(dirs, hf_row, config)
     return result
 
 
@@ -3805,7 +3811,7 @@ def update_structure_from_interior(
         # helpfile schema, and is persisted so a resume recovers it.
         interior_o.structure_stale = False
         interior_o.write_structure_stale(dirs['output'])
-        check_structure(dirs, hf_row)
+        check_structure(dirs, hf_row, config)
         # Per-re-solve wall-time trace logged at INFO so the
         # convergence cadence cost can be read from proteus_00.log.
         log.info(
