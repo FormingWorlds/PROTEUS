@@ -78,13 +78,11 @@ def test_valid_to_is_last_row_before_first_fault():
         ([1.0e9], [2000.0]),
         ([1.0e9, 2.0e9], [2000.0, np.nan]),
         ([2.0e9, 1.0e9], [2000.0, 2100.0]),
-        ([1.0e9, 2.0e9], [2000.0, -5.0]),
     ],
     ids=[
         'single_row',
         'nan_temperature',
         'pressure_decreasing',
-        'negative_temperature',
     ],
 )
 def test_read_pt_curve_refuses_invalid_files(tmp_path, P, T):
@@ -433,7 +431,9 @@ def test_repeated_pressure_rows_are_legal(tmp_path):
 
 def test_mantle_pressure_max_takes_the_profile_of_the_spider_structure(tmp_path):
     """The SPIDER structure leaves P_cmb at 0 and no mesh file; its interior profile gives the pressure."""
-    assert mg.mantle_pressure_max({'P_cmb': 0.0}, str(tmp_path), 120.0e9) == 120.0e9
+    assert mg.mantle_pressure_max({'P_cmb': 0.0}, str(tmp_path), 120.0e9) == pytest.approx(
+        120.0e9
+    )
     with pytest.raises(ValueError, match='finite and positive'):
         mg.mantle_pressure_max({'P_cmb': 0.0}, str(tmp_path))
 
@@ -575,3 +575,187 @@ def test_temperature_path_stops_beyond_the_file_end(tmp_path, top_gpa, stops):
             mg.check_temperature_path(*args)
     else:
         mg.check_temperature_path(*args)
+
+
+@pytest.fixture
+def _fresh_warnings():
+    """Clear the per-process record of mismatch warnings around a test."""
+    mg._warned_records.clear()
+    yield
+    mg._warned_records.clear()
+
+
+def test_read_pt_curve_reads_files_the_run_reads(tmp_path):
+    """Descending rows and a 0 K row are read as load_melting_curve reads them: sorted by pressure."""
+    P = np.array([30.0, 20.0, 10.0, 0.0]) * GPA
+    path = _write_pt(tmp_path / 'desc.dat', P, np.array([1800.0, 1700.0, 1600.0, 0.0]))
+    P_r, T_r = mg.read_pt_curve(path)
+    np.testing.assert_allclose(P_r, P[::-1])
+    np.testing.assert_allclose(T_r, [0.0, 1600.0, 1700.0, 1800.0])
+    assert mg.end_limit('desc', path, path)['valid_to'] == pytest.approx(30.0 * GPA)
+
+
+@pytest.mark.physics_invariant
+def test_order_check_finds_a_crossing_between_solidus_rows(tmp_path):
+    """A liquidus dip between 2 solidus rows puts the solidus above the liquidus at 10 GPa."""
+    sol = _write_pt(
+        tmp_path / 's.dat',
+        np.array([0.0, 20.0, 40.0]) * GPA,
+        np.array([1500.0, 1700.0, 1900.0]),
+    )
+    P_l = np.array([0.0, 10.0, 20.0, 30.0, 40.0]) * GPA
+    liq = _write_pt(tmp_path / 'l.dat', P_l, np.array([2000.0, 1550.0, 2200.0, 2300.0, 2400.0]))
+    lim = mg.order_limit('dip', sol, liq)
+    assert lim['fault_at'] == pytest.approx(10.0 * GPA)
+    assert lim['valid_to'] == pytest.approx(0.0)
+
+
+def test_valid_to_steps_back_past_a_repeated_pressure():
+    """A fault on the second row of a repeated pressure ends the range at the row below that pressure."""
+    P = np.array([0.0, 10.0, 10.0, 20.0]) * GPA
+    assert mg.valid_to(P, np.array([False, False, True, False])) == (0.0, 10.0 * GPA)
+    assert mg.valid_to(P, np.array([False, False, False, True])) == (10.0 * GPA, 20.0 * GPA)
+
+
+def test_rows_beyond_the_eos_pressure_grid_are_at_the_table_edge(tmp_path):
+    """A P-T row deeper than the EOS pressure grid (1 TPa here) is clipped, so it ends the range."""
+    from proteus.interior_energetics.wrapper import _derive_ps_melting_curve
+
+    path = _write_eos_table(tmp_path / 'temperature_melt.dat')
+    P = np.array([0.0, 500.0, 1000.0, 1100.0]) * GPA
+    pt = _write_pt(tmp_path / 'liquidus.dat', P, 1000.0 + 1.0e-9 * P)
+    summary = _derive_ps_melting_curve(str(pt), str(path), str(tmp_path / 'out.dat'), label='l')
+    assert summary['P_fault'] == pytest.approx(1100.0 * GPA)
+    assert summary['P_valid_to'] == pytest.approx(1000.0 * GPA)
+
+
+def test_file_limit_warns_once_per_record(tmp_path, caplog, _fresh_warnings):
+    """Another record of a served set gets 1 warning that names the checks still run."""
+    other = Path('/data/wolf_bower_2018/r99999999/solidus.dat')
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
+        assert mg.file_limit('Wolf_Bower+2018', other) is None
+        assert mg.file_limit('Wolf_Bower+2018', other) is None
+    warnings = [r for r in caplog.records if 'r99999999' in r.getMessage()]
+    assert len(warnings) == 1
+    assert 'order check and the file end' in warnings[0].getMessage()
+
+
+def test_limits_file_is_read_for_the_configured_set_only(tmp_path):
+    """A limits file of another set is not applied; a corrupt file stops with its path named."""
+    mg.write_limits(
+        str(tmp_path), [mg.make_limit('old', mg.ORDER_CHECK, 10.0 * GPA, 11.0 * GPA)]
+    )
+    assert mg.read_limits(str(tmp_path), 'new') == []
+    assert mg.read_limits(str(tmp_path), 'old')[0]['set'] == 'old'
+    (tmp_path / mg.LIMITS_FILE).write_text('[{"set": "old", "che')
+    with pytest.raises(ValueError, match=mg.LIMITS_FILE):
+        mg.read_limits(str(tmp_path), 'old')
+
+
+def test_check_structure_takes_the_profile_pressure_from_dirs(tmp_path):
+    """With P_cmb 0 and no mesh file, the stored profile pressure decides, as for the SPIDER structure."""
+    lim = mg.make_limit('Wolf_Bower+2018', mg.TABLE_EDGE_LIQUIDUS, 397.0 * GPA, 398.0 * GPA)
+    cfg = _config('spider', 'Wolf_Bower+2018')
+    dirs = {
+        'output': str(tmp_path),
+        'melting_curve_limits': [lim],
+        'mantle_pressure_max': 420.0e9,
+    }
+    with pytest.raises(mg.MeltingCurveRangeError, match='420.0 GPa'):
+        mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+    dirs['mantle_pressure_max'] = 390.0e9
+    mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+
+
+@pytest.mark.parametrize('override', [True, False], ids=['R_int_override', 'secant'])
+@pytest.mark.parametrize('module', ['spider', 'aragog'])
+def test_interior_radius_solve_stores_the_deepest_mantle_pressure(
+    monkeypatch, override, module
+):
+    """Both branches store the deepest pressure: SPIDER levels, or the Aragog basic node at the CMB."""
+    from types import SimpleNamespace
+
+    from proteus.interior_energetics import wrapper
+
+    pres = np.linspace(1.0e5, 380.0e9, 10)
+
+    def fake_run(dirs, config, hf_all, hf_row, int_o, verbose=True):
+        int_o.pres = pres
+        if module == 'aragog':
+            int_o.aragog_solver = SimpleNamespace(_P_basic_flat=np.array([391.0e9, 1.0e5]))
+        hf_row['M_planet'] = 5.97e24
+
+    for name in (
+        'calculate_core_mass',
+        'update_gravity',
+        'calc_target_elemental_inventories',
+        'update_planet_mass',
+        '_provide_spider_eos_tables',
+    ):
+        monkeypatch.setattr(wrapper, name, lambda *a, **k: None)
+    monkeypatch.setattr(wrapper, 'run_interior', fake_run)
+    monkeypatch.setattr(wrapper, 'Interior_t', lambda *a, **k: SimpleNamespace())
+    monkeypatch.setattr(wrapper, 'get_nlevb', lambda config: 10)
+    monkeypatch.setattr(
+        wrapper.optimise,
+        'root_scalar',
+        lambda f, **k: SimpleNamespace(converged=True, root=6.4e6, flag='ok'),
+    )
+    eng = SimpleNamespace(
+        module=module,
+        rtol=1e-7,
+        spider=SimpleNamespace(tolerance_struct=1e2),
+        aragog=SimpleNamespace(tolerance_struct=1e2),
+    )
+    config = SimpleNamespace(
+        interior_energetics=eng,
+        interior_struct=SimpleNamespace(eos_dir=None),
+        planet=SimpleNamespace(R_int_override=6.4e6 if override else None, mass_tot=1.0),
+    )
+    dirs = {'spider': '/tmp/spider'}
+    wrapper.determine_interior_radius(dirs, config, None, {}, '/tmp/out')
+    expected = 391.0e9 if module == 'aragog' else 380.0e9
+    assert dirs['mantle_pressure_max'] == pytest.approx(expected, rel=1e-12)
+
+
+def test_equilibration_checks_the_final_structure(monkeypatch):
+    """The Zalmoxis equilibration loop ends with the guard on the P_cmb of its last solve."""
+    from unittest.mock import patch
+
+    from proteus.interior_energetics import wrapper as wmod
+    from tests.interior_energetics.test_wrapper_adiabat_ic import (
+        _equilibrate_config,
+        _good_adiabat,
+        _linear_hf_row,
+        _patch_equilibrate_io,
+    )
+
+    seen = []
+    monkeypatch.setattr(wmod, 'check_structure', lambda d, row, cfg: seen.append(row['P_cmb']))
+    solves = []
+
+    def fake_solver(cfg, outdir, row, num_spider_nodes=0, temperature_function=None, **kw):
+        solves.append(1)
+        row.update(R_int=1.27e7 if len(solves) % 2 else 1.28e7, P_surf=1.0e5)
+        row.update(M_int=row['M_int_target'], P_cmb=(400.0 + len(solves)) * GPA)
+        return 6.0e6, None
+
+    adiabat = _good_adiabat()
+    tp = (
+        lambda r, P: float(np.interp(P, adiabat['P'], adiabat['T'])),
+        adiabat['P'],
+        adiabat['T'],
+    )
+    with (
+        patch.object(wmod, '_build_superliquidus_adiabat_tp', return_value=tp),
+        patch('proteus.interior_struct.zalmoxis.zalmoxis_solver', side_effect=fake_solver),
+        _patch_equilibrate_io(),
+    ):
+        wmod.equilibrate_initial_state(
+            {'output': '/tmp/out'},
+            _equilibrate_config(max_iter=3, tol=1e-9),
+            _linear_hf_row(),
+            '/tmp/out',
+        )
+    assert len(solves) == 3
+    assert seen == [pytest.approx(403.0 * GPA)]
