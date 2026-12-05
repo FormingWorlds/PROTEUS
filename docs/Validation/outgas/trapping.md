@@ -6,7 +6,7 @@ This page checks the trapping step, `proteus.outgas.trapping`. As the magma ocea
 
 | Test id | Reference | Scope |
 |---|---|---|
-| `tests/outgas/test_trapping.py::test_incompatible_species_traps_through_the_interstitial_melt_alone` | Sim, Hirschmann & Hier-Majumder (2024), JGR Planets 129, e2024JE008346, Eq. 6 | Pins the buried mass `[(1 - F_tl) D_Z + F_tl] C_Z dM_RM` for water (`D_Z = 0.0017`) and carbon dioxide (`D_Z = 0`) at `F_tl = 0.02`, `dM_RM = 2e23` kg, against hand-computed values (4.3332e18 and 8e18 kg) at `rel=1e-12`, with a guard against dropping the `(1 - F_tl)` weight. Also pins the bracket's analytic limits, `D_Z` at `F_tl = 0` and 1 at `F_tl = 1`, and the supply cap. |
+| `tests/outgas/test_trapping.py::test_incompatible_species_traps_through_the_interstitial_melt_alone` | Sim, Hirschmann & Hier-Majumder (2024)[^cite-sim2024], JGR Planets 129, e2024JE008346, Eq. 6 | Pins the buried mass `[(1 - F_tl) D_Z + F_tl] C_Z dM_RM` for water (`D_Z = 0.0017`) and carbon dioxide (`D_Z = 0`) at `F_tl = 0.02`, `dM_RM = 2e23` kg, against hand-computed values (4.3332e18 and 8e18 kg) at `rel=1e-12`, with a guard against dropping the `(1 - F_tl)` weight. Also pins the bracket's analytic limits, `D_Z` at `F_tl = 0` and 1 at `F_tl = 1`, and the supply cap. |
 
 ## Trapping through the interstitial melt
 
@@ -48,3 +48,5 @@ The trapping tests in `tests/outgas/test_trapping.py` also assert, without a pub
 - nothing is buried for an element that the run does not track;
 - the drained fraction depends on the speed of the front, not on the length of the step;
 - desiccation and escape keep each element mass closed while volatiles are trapped.
+
+[^cite-sim2024]: S. J. Sim, M. M. Hirschmann, S. Hier-Majumder, *[Volatile and Trace Element Storage in a Crystallizing Martian Magma Ocean](https://doi.org/10.1029/2024JE008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908346S/abstract).

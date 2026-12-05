@@ -6,8 +6,8 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 
 | Test id | Reference | Scope |
 |---|---|---|
-| `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass` | Korenaga (2023) Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma and Wisdom 1994) | Pins the spin-plus-orbital decomposition on the present-day Earth-Moon configuration. Asserts sign and the 1e34-1e35 kg m^2 / s order of magnitude expected from Korenaga's Eq. 60. |
-| `tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window` | Rufu and Canup (2020) Figure 3 evection-resonance capture case (capture at t~2.4e4 yr) | Drives the real `evolve_orbit_satellite(model='ps1d_evec')` under a Mignard constant-time-lag tidal spectrum from the paper's Figure-3-calibrated initial conditions; asserts eccentricity crosses 0.1 within t between `2e4` and `4e4` yr. Compared against a real run reaching t=2.58e4 yr, e=0.111. |
+| `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass` | Korenaga (2023)[^cite-korenaga2023] Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma and Wisdom 1994)[^cite-touma1994] | Pins the spin-plus-orbital decomposition on the present-day Earth-Moon configuration. Asserts sign and the 1e34-1e35 kg m^2 / s order of magnitude expected from Korenaga's Eq. 60. |
+| `tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window` | Rufu and Canup (2020)[^cite-rufu2020] Figure 3 evection-resonance capture case (capture at t~2.4e4 yr) | Drives the real `evolve_orbit_satellite(model='ps1d_evec')` under a Mignard constant-time-lag tidal spectrum from the paper's Figure-3-calibrated initial conditions; asserts eccentricity crosses 0.1 within t between `2e4` and `4e4` yr. Compared against a real run reaching t=2.58e4 yr, e=0.111. |
 | `tests/integration/test_slow_orbit_evection_ctl.py::test_peak_eccentricity_matches_reference_location` | Same source as above (peak e~0.72-0.724 at a'~11.89 R_earth, t~5.2e4 yr) | Same driver; asserts the eccentricity peak reaches >= 0.6 at a' between `10` and `13` R_earth. Compared against the run recorded in the test file, with its peak at e=0.744, a'=12.33 R_earth, t=5.18e4 yr; the peak a' is about 4% above the reference. The post-peak contraction phase (a' declining to ~10.2 R_earth by t=1e5 yr in the reference) was not reached in that run and is not asserted here. |
 
 ## Angular momentum of the Earth-Moon system
@@ -35,7 +35,7 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 
 **Why this check exists.** In the evection resonance the precession of the lunar orbit matches the orbital period of the Earth around the Sun, and the eccentricity of the satellite orbit grows. A wrong tidal rate or a wrong resonance term changes when the capture happens, or stops it, without an error message.
 
-**What it tests.** The test runs `evolve_orbit_satellite` with `model='ps1d_evec'`, the model of Correia and Valente (2022) with the evection terms of Rufu and Canup (2020), and a constant-time-lag tidal response, from the initial conditions of the Figure 3 case of Rufu and Canup (2020). The eccentricity must cross 0.1 between 2e4 and 4e4 yr.
+**What it tests.** The test runs `evolve_orbit_satellite` with `model='ps1d_evec'`, the model of Correia and Valente (2022)[^cite-correia2022] with the evection terms of Rufu and Canup (2020), and a constant-time-lag tidal response, from the initial conditions of the Figure 3 case of Rufu and Canup (2020). The eccentricity must cross 0.1 between 2e4 and 4e4 yr.
 
 **How we know the right answer.** Rufu and Canup (2020), Figure 3, captures at about 2.4e4 yr. The run recorded in the test file crossed 0.1 at 2.58e4 yr. The window from 2e4 to 4e4 yr is a regression envelope around that run, not a tolerance from the paper.
 
@@ -131,3 +131,8 @@ follows directly from differentiating the Eq. 60 closure at constant `L`
 and solving for `da/dt`: whenever the planet's spin slows, the orbit
 expands, provided `L > I*Omega` (the prograde-satellite regime PROTEUS
 targets).
+
+[^cite-korenaga2023]: J. Korenaga, *[Rapid solidification of Earth's magma ocean limits early lunar recession](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023. [SciX](https://scixplorer.org/abs/2023Icar..40015564K/abstract).
+[^cite-touma1994]: J. Touma, J. Wisdom, *[Evolution of the Earth-Moon system](https://doi.org/10.1086/117209)*, The Astronomical Journal, 108, 1943, 1994. [SciX](https://scixplorer.org/abs/1994AJ....108.1943T/abstract).
+[^cite-rufu2020]: R. Rufu, R. M. Canup, *[Tidal Evolution of the Evection Resonance/Quasi-Resonance and the Angular Momentum of the Earth-Moon System](https://doi.org/10.1029/2019JE006312)*, Journal of Geophysical Research: Planets, 125, e2019JE006312, 2020. [SciX](https://scixplorer.org/abs/2020JGRE..12506312R/abstract).
+[^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).

@@ -2,11 +2,11 @@
 
 ## What this page checks
 
-This page checks how `proteus.outgas.binodal` splits H$_2$ between the reservoirs of the planet, the atmosphere, the molten mantle and the solid, with the miscibility model of Rogers, Young and Schlichting (2025). Miscibility is the ability of H$_2$ and silicate melt to mix into one phase; the binodal is the boundary in pressure, temperature and composition where they separate into 2 phases. A weight $\sigma$ from that model sets the dissolved fraction: $\sigma$ of the H$_2$ goes into the melt and $1 - \sigma$ into the atmosphere. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the H$_2$ mole values of each reservoir are wrong. The case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends the case.
+This page checks how `proteus.outgas.binodal` splits H$_2$ between the reservoirs of the planet, the atmosphere, the molten mantle and the solid, with the miscibility model of Rogers, Young and Schlichting (2025)[^cite-rogers2025]. Miscibility is the ability of H$_2$ and silicate melt to mix into one phase; the binodal is the boundary in pressure, temperature and composition where they separate into 2 phases. A weight $\sigma$ from that model sets the dissolved fraction: $\sigma$ of the H$_2$ goes into the melt and $1 - \sigma$ into the atmosphere. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the H$_2$ mole values of each reservoir are wrong. The case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends the case.
 
 | Test id | Reference | Scope |
 |---|---|---|
-| `tests/outgas/test_binodal.py::test_h2_mole_total_uses_h2_molecular_mass_per_rogers2025` | Rogers, Young & Schlichting (2025), MNRAS, 544, 3496 (doi:10.1093/mnras/staf1940) | Pins the molar mass in the conversion the binodal partition applies to every H2 reservoir, against the same division with `scipy.constants.Avogadro` and `M(H2) = 2.016e-3` kg/mol. The stored mole values are moles divided by the Avogadro constant; the test does not check this unit. The kg-closure `atm + liquid + solid = total` is structurally trivial for the `sigma * T + (1 - sigma) * T + 0` assignment, so the discriminating assertion is the molar-mass pin (`rel=1e-12`): a regression mistaking `M(H2)` for the atomic mass `M(H) = 1.008e-3` kg/mol would inflate the mole total by a factor of two and be caught. |
+| `tests/outgas/test_binodal.py::test_h2_mole_total_uses_h2_molecular_mass_per_rogers2025` | Rogers, Young & Schlichting (2025), MNRAS, 544, 3496 | Pins the molar mass in the conversion the binodal partition applies to every H2 reservoir, against the same division with `scipy.constants.Avogadro` and `M(H2) = 2.016e-3` kg/mol. The stored mole values are moles divided by the Avogadro constant; the test does not check this unit. The kg-closure `atm + liquid + solid = total` is structurally trivial for the `sigma * T + (1 - sigma) * T + 0` assignment, so the discriminating assertion is the molar-mass pin (`rel=1e-12`): a regression mistaking `M(H2)` for the atomic mass `M(H) = 1.008e-3` kg/mol would inflate the mole total by a factor of two and be caught. |
 
 ## Moles of H2 from the molecular mass
 
@@ -26,7 +26,7 @@ This page checks how `proteus.outgas.binodal` splits H$_2$ between the reservoir
 **How to read the plot.** The left panel stacks the asserted H$_2$ masses of the gas, the melt and the solid (0) against the budget of 5e17 kg (dashed). The right panel shows the code quantity `H2_mol_total`, the mass divided by the H$_2$ molar mass and by the Avogadro constant. Its circle is the asserted code value, and its hollow square the same division done by the test. The grey band is the asserted bracket, $3\times10^{-4}$ to $5\times10^{-4}$. The cross is the value with the H atomic mass, which the test rejects. A pass means that the stack reaches the budget line and the circle sits in the square inside the band.
 
 ??? info "Test details"
-    - Reference: Rogers, Young & Schlichting (2025), MNRAS, 544, 3496 (doi:10.1093/mnras/staf1940); mole conversion with `scipy.constants.Avogadro` and M(H2) = 2.016e-3 kg/mol.
+    - Reference: Rogers, Young & Schlichting (2025), MNRAS, 544, 3496; mole conversion with `scipy.constants.Avogadro` and M(H2) = 2.016e-3 kg/mol.
     - Tolerance: relative 1e-12 on the mole total and on both closures.
     - Test id: `tests/outgas/test_binodal.py::test_h2_mole_total_uses_h2_molecular_mass_per_rogers2025`
     - Command: `pytest -m reference_pinned tests/outgas/test_binodal.py --validation-plots`
@@ -50,3 +50,5 @@ check of `tests/outgas/test_binodal.py::test_h2_mole_total_uses_h2_molecular_mas
 `rogers2025_suppression_weight` to a specific value (0.4), then verifies that
 `H2_mol_total = H2_kg_total / M(H2) / N_av` uses the molecular mass
 `M(H2) = 2.016e-3` kg/mol rather than the atomic mass `M(H)`.
+
+[^cite-rogers2025]: J. G. Rogers, E. D. Young, H. E. Schlichting, *[Redefining interiors and envelopes: hydrogen-silicate miscibility and its consequences for the structure and evolution of sub-Neptunes](https://doi.org/10.1093/mnras/staf1940)*, Monthly Notices of the Royal Astronomical Society, 544, 3496-3511, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.544.3496R/abstract).

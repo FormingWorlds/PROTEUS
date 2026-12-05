@@ -106,7 +106,7 @@ A fixed star with no time evolution. The effective temperature
 function at that temperature, scaled to the flux-weighted planet-star distance
 `a (1 - e^2)^(1/4)`.
 The stellar radius is either set explicitly or derived from an
-empirical mass-radius relation (Demircan & Kahraman 1991).
+empirical mass-radius relation (Demircan & Kahraman 1991)[^cite-demircan1991].
 
 Useful for isolating the planetary evolution from stellar evolution
 effects: the instellation stays constant, so all atmospheric and
@@ -154,3 +154,5 @@ running the full LovePy or Obliqua viscoelastic solvers.
 **See also:** [Model description](model.md) | [Quick start tutorial](../Tutorials/quick_start_dummy.md) | [Configuration reference](../Reference/config/params.md)
 
  [^cite-noack2020]: Noack, L. & Lasbleis, M., *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+
+[^cite-demircan1991]: O. Demircan, G. Kahraman, *[Stellar mass-luminosity and mass-radius relations](https://doi.org/10.1007/BF00639097)*, Astrophysics and Space Science, 181, 313-322, 1991. [SciX](https://scixplorer.org/abs/1991Ap%26SS.181..313D/abstract).

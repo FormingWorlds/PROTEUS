@@ -56,7 +56,7 @@ throughout the mantle with a controlled superheat margin (see below). The
 `adiabatic_from_cmb` mode anchors an adiabat at the base of the mantle and
 integrates it upward to the surface; the surface modes anchor at the surface
 and integrate downward; the remaining modes set the profile from accretion
-energetics (White & Li, 2025) or from the specific entropy itself.
+energetics (White & Li, 2025)[^cite-white2025] or from the specific entropy itself.
 
 The default needs nothing beyond the mode name, because `delta_T_super` already
 defaults to 500 K:
@@ -116,12 +116,12 @@ independent of planet mass, so a mass grid starts on a common adiabat.
 
 Whether the default `delta_T_super = 500` K is reachable depends on the P-S
 tables, the core-mantle boundary pressure and `planet.ini_dsdr`. On
-PALEOS-generated tables it is reached at 1 and 10 Earth masses. On the Wolf &
-Bower (2018) tables from FWL_DATA, with `ini_dsdr = 0`, it is reached up to a
+PALEOS-generated tables it is reached at 1 and 10 Earth masses. On the
+Wolf & Bower (2018)[^cite-wolf2018] tables from FWL_DATA, with `ini_dsdr = 0`, it is reached up to a
 core-mantle boundary pressure of about 355 GPa. Above that the solve clamps to
 a smaller superheat (443 K at 360 GPa, 85 K at 390 GPa), and above about
 397 GPa the table liquidus entropy exceeds the table maximum, so no fully
-molten state exists and PROTEUS raises. With the Noack & Lasbleis (2020)
+molten state exists and PROTEUS raises. With the Noack & Lasbleis (2020)[^cite-noack2020]
 pressure and radius estimates and a core mass fraction of 0.325, this means
 500 K up to 2.75 Earth masses, 194 K at 3 Earth masses, and a raise above
 about 3.1 Earth masses (398 GPa at 3.15 Earth masses). With the default
@@ -148,7 +148,7 @@ liquidus at the binding depth.
 
     - `"zalmoxis"` with a PALEOS mantle EOS (`interior_struct.zalmoxis.mantle_eos`,
       default `"PALEOS:MgSiO3"`): Zalmoxis generates the tables from that EOS,
-      with a liquidus derived from the PALEOS (Fei et al. 2021) curve, and
+      with a liquidus derived from the PALEOS (Fei et al. 2021)[^cite-fei2021] curve, and
       Aragog builds its phase-property tables from PALEOS too.
       `interior_struct.melting_dir` is not used. A mixture (a `+` in
       `mantle_eos`) follows its MgSiO$_3$ component, so a mixture with
@@ -286,3 +286,8 @@ centre temperatures directly.
 ---
 
 **See also:** [Planet and volatiles reference](../Reference/config/planet.md) | [Configuration file](config.md) | [Running and output](usage_running.md) | [Earth analogue tutorial](../Tutorials/earth_analogue.md) | [Model description](../Explanations/model.md)
+
+[^cite-white2025]: N. I. White, J. Li, *[Initial Thermal States of Super-Earth Exoplanets and Implications for Early Dynamos](https://doi.org/10.1029/2024JE008550)*, Journal of Geophysical Research: Planets, 130, e2024JE008550, 2025. [SciX](https://scixplorer.org/abs/2025JGRE..13008550W/abstract).
+[^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
+[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+[^cite-fei2021]: Y. Fei, C. T. Seagle, J. P. Townsend, C. A. McCoy, A. Boujibar, P. Driscoll, L. Shulenburger, M. D. Furnish, *[Melting and density of MgSiO$_3$ determined by shock compression of bridgmanite to 1254 GPa](https://doi.org/10.1038/s41467-021-21170-y)*, Nature Communications, 12, 876, 2021. [SciX](https://scixplorer.org/abs/2021NatCo..12..876F/abstract).

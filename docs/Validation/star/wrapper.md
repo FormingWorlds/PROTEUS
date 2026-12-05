@@ -40,7 +40,7 @@ This page checks 2 steps of the star wrapper, `src/proteus/star/wrapper.py`: the
 
 **How we know the right answer.** The orbit average of the inverse-square law is an analytical result. The time-averaged separation $a (1 + e^2 / 2)$, which `hf_row['separation']` holds, gives $1.32\, a$ at $e = 0.8$ instead. The 2 distances give fluxes that differ by a factor of 2.904, which the test checks.
 
-**Why it matters.** `update_instellation` uses this distance for the bolometric flux, and, with the stellar tracks of Spada et al. (2013) in MORS, for the XUV (X-ray and extreme-ultraviolet) flux too. The source docstring notes that the time-averaged separation remains the right quantity for the orbit plots and the Roche-limit checks, so both distances are in use. The Roche limit is the distance inside which the tides of one body pull apart a second body held together only by its own gravity.
+**Why it matters.** `update_instellation` uses this distance for the bolometric flux, and, with the stellar tracks of Spada et al. (2013)[^cite-spada2013] in MORS, for the XUV (X-ray and extreme-ultraviolet) flux too. The source docstring notes that the time-averaged separation remains the right quantity for the orbit plots and the Roche-limit checks, so both distances are in use. The Roche limit is the distance inside which the tides of one body pull apart a second body held together only by its own gravity.
 
 ![Flux-weighted distance over the semi-major axis against eccentricity](../../assets/validation/star_wrapper_flux_weighted_distance.svg#only-light){ width="80%" }
 ![Flux-weighted distance over the semi-major axis against eccentricity](../../assets/validation/star_wrapper_flux_weighted_distance_dark.svg#only-dark){ width="80%" }
@@ -55,3 +55,5 @@ This page checks 2 steps of the star wrapper, `src/proteus/star/wrapper.py`: the
 
 ## Last verified
 2026-09-29
+
+[^cite-spada2013]: F. Spada, P. Demarque, Y.-C. Kim, A. Sills, *[The Radius Discrepancy in Low-mass Stars: Single versus Binaries](https://doi.org/10.1088/0004-637X/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).

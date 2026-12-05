@@ -1,7 +1,7 @@
 # Validation: `src/proteus/interior_chem/redox.py`
 
 This page tracks the `@pytest.mark.reference_pinned` tests that anchor the
-melt Fe3+/Fe2+ tracker against Schaefer, Pahlevan and Elkins-Tanton (2024),
+melt Fe3+/Fe2+ tracker against Schaefer, Pahlevan and Elkins-Tanton (2024)[^cite-schaefer2024],
 JGR Planets 129, e2023JE008262, their archived code and output (Stanford
 Digital Repository, Schaefer 2023), and independent calibrations. The marker
 is registered in `pyproject.toml`. Last comparison: 2026-10-22.
@@ -11,10 +11,10 @@ is registered in `pyproject.toml`. Last comparison: 2026-10-22.
 | `tests/interior_chem/test_redox.py::test_crystallisation_step_replays_the_schaefer_2024_run` | Schaefer et al. (2024) archived Earth code, `output.mat` of the 1000 km model, initial Fe3+/FeT = 0.1, run 570 | Section 2.5, Table 3, Table S2; fixture `tests/interior_chem/fixtures/schaefer2024_1000km_replay.csv` | Feeds the bulk solid/melt D of FeO and FeO1.5 and the solid fraction of each of the 96 steps of that run to `_fe_into_new_solid` and checks that the liquid Fe3+/FeT matches at every step to 1e-10 (8e-14 observed), and that the fixture is Schaefer's equilibrium mass balance (to 1e-10). Guards: D times the melt concentration before the step misses by 1.7e-3, Rayleigh within each step by 8e-4, and a constant D(Fe2+) = 0.85, or the two D swapped, by more than 0.05. |
 | `tests/interior_chem/test_redox.py::test_bridgmanite_coefficients_follow_schaefer_2024_in_the_lower_mantle` | Same run | Section 3.1, p. 11 (Fe3+/FeT flat to decreasing across the lower mantle and transition zone) | The tracker's own bridgmanite coefficients on Schaefer's crystallisation sequence: at P >= 22 GPa Fe3+/FeT falls monotonically, by 60-100 % of the drop in their run (74 %), within 5e-3 of it. Guard: D(Fe2+) = 0.85 makes it rise instead. |
 | `tests/interior_chem/test_redox.py::test_pyroxene_coefficients_give_the_shallow_rise_of_schaefer_2024` | Same run | Section 3.1, p. 11 (Fe3+/FeT increases below 15 GPa) | The tracker's pyroxene coefficients make Fe3+/FeT rise monotonically from 15 to 2.5 GPa, by 1-3 times the rise in their run (2.3 times); the minimum lies between their 15 GPa and the 22 GPa cutoff. Guard: the pyroxene D(FeO) of their model run (0.345) gives a fall. |
-| `tests/interior_chem/test_redox.py::test_surface_fo2_reproduces_schaefer_fo2lowp_h22_on_their_melt` | Schaefer et al. (2024) archived code, `fO2lowP_H22.m`, `IW_H21.m`, `makefigures_Earth.m`; `output.mat` of the 1000 km model (Monte Carlo mean) | Eq 13 (Hirschmann 2022 Eq 21) at 1 bar; Hirschmann (2021) IW | Surface log10 fO2 and Delta-IW at steps 0, 50 and 90 of that run (2448, 1951, 1390 K; their melt composition and Fe3+/Fe2+) within 1e-6 of a numpy port of the archived functions. Guard: the fixed BSE composition of the tracker misses their evolving melt by more than 0.3 log units at step 90. Last compared 2026-10-26. |
+| `tests/interior_chem/test_redox.py::test_surface_fo2_reproduces_schaefer_fo2lowp_h22_on_their_melt` | Schaefer et al. (2024) archived code, `fO2lowP_H22.m`, `IW_H21.m`, `makefigures_Earth.m`; `output.mat` of the 1000 km model (Monte Carlo mean) | Eq 13 (Hirschmann 2022 Eq 21) at 1 bar; Hirschmann (2021)[^cite-hirschmann2021] IW | Surface log10 fO2 and Delta-IW at steps 0, 50 and 90 of that run (2448, 1951, 1390 K; their melt composition and Fe3+/Fe2+) within 1e-6 of a numpy port of the archived functions. Guard: the fixed BSE composition of the tracker misses their evolving melt by more than 0.3 log units at step 90. Last compared 2026-10-26. |
 | `tests/interior_chem/test_redox.py::test_bulk_prescription_follows_the_schaefer_2024_run` | Same run | Fig. S3 (bulk D(Fe3+) per layer); Section 3.1 | With `planet.interior_chem.partition_coefficients = "bulk_BSE"` the tracker follows run 570 within 0.01 at every step (their 1000-draw mean within 0.005) and turns at 12-18 GPa as their run does. Guard: the `mgsio3` coefficients miss by more than 0.02 and turn at 22 GPa. |
 | `tests/interior_chem/test_redox.py::test_the_pressure_term_moves_metal_formation_away_from_the_coolest_cell` | Schaefer et al. (2024) | Section 3.1.1 | Metal forms at depth, not in the shallow cool melt, once the reaction volume change is included. |
-| `tests/interior_chem/test_redox.py::test_hirschmann_iw_buffer_matches_oneill_eggins_at_one_bar_and_the_solid_volume_slope` | Hirschmann (2021) against O'Neill and Eggins (2002) | Eq 11 of O'Neill and Eggins (2002) | The IW buffer at 1 bar and its pressure slope from the solid molar volumes. |
+| `tests/interior_chem/test_redox.py::test_hirschmann_iw_buffer_matches_oneill_eggins_at_one_bar_and_the_solid_volume_slope` | Hirschmann (2021) against O'Neill and Eggins (2002)[^cite-oneill2002] | Eq 11 of O'Neill and Eggins (2002) | The IW buffer at 1 bar and its pressure slope from the solid molar volumes. |
 
 ## Crystallisation on the Schaefer et al. (2024) sequence
 
@@ -45,8 +45,8 @@ ratios of mass concentration, the basis of Schaefer et al. (2024).
 
 | Phase | D(Fe2+) | Source | D(Fe3+) | Source |
 |---|---|---|---|---|
-| Bridgmanite | 0.44 +- 0.19 | Table S1 (experimental D(FeO), n = 20) | 0.75 | Table 3, from Boujibar et al. (2016), Huang et al. (2023), Kuwahara and Nakada (2023) |
-| Clinopyroxene | 0.38 +- 0.23 | Table S1 (n = 40; Mallmann and O'Neill 2009) | 0.45 | Table 3, Mallmann and O'Neill (2009) |
+| Bridgmanite | 0.44 +- 0.19 | Table S1 (experimental D(FeO), n = 20) | 0.75 | Table 3, from Boujibar et al. (2016)[^cite-boujibar2016], Huang et al. (2023)[^cite-huang2023], Kuwahara and Nakada (2023)[^cite-kuwahara2023] |
+| Clinopyroxene | 0.38 +- 0.23 | Table S1 (n = 40; Mallmann and O'Neill 2009)[^cite-mallmann2009] | 0.45 | Table 3, Mallmann and O'Neill (2009) |
 | Orthopyroxene | 0.69 +- 0.46 | Table S1 (n = 20; Mallmann and O'Neill 2009) | 0.70 x D_cpx | Table 3, Eq 6 |
 | Cpx/Opx 1:1 | 0.535 | Mean; equal Cpx and Opx fractions in their 2.5-15 GPa layer | 0.383 | Mean |
 
@@ -135,3 +135,11 @@ python tests/interior_chem/fixtures/make_schaefer2024_replay.py \
 The script refuses a run whose mass balance does not close to 1e-9 at every
 step; in about half of the archived runs the MATLAB solver left at least one
 step unconverged.
+
+[^cite-schaefer2024]: L. Schaefer, K. Pahlevan, L. T. Elkins-Tanton, *[Ferric Iron Evolution During Crystallization of the Earth and Mars](https://doi.org/10.1029/2023JE008262)*, Journal of Geophysical Research: Planets, 129, e2023JE008262, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908262S/abstract).
+[^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
+[^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO$_2$ and MoO$_3$ in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).
+[^cite-boujibar2016]: A. Boujibar, N. Bolfan-Casanova, D. Andrault, M. A. Bouhifd, N. Trcera, *[Incorporation of Fe$^{2+}$ and Fe$^{3+}$ in bridgmanite during magma ocean crystallization](https://doi.org/10.2138/am-2016-5561)*, American Mineralogist, 101, 1560-1570, 2016. [SciX](https://scixplorer.org/abs/2016AmMin.101.1560B/abstract).
+[^cite-huang2023]: R. Huang, T. Boffa Ballaran, C. A. McCammon, D. J. Frost, *[The composition and redox state of hydrous partial melts generated at the top of the lower mantle](https://doi.org/10.1016/j.epsl.2023.118447)*, Earth and Planetary Science Letters, 624, 118447, 2023. [SciX](https://scixplorer.org/abs/2023E%26PSL.62418447H/abstract).
+[^cite-kuwahara2023]: H. Kuwahara, R. Nakada, *[Partitioning of Fe$^{2+}$ and Fe$^{3+}$ between bridgmanite and silicate melt: Implications for redox evolution of the Earth's mantle](https://doi.org/10.1016/j.epsl.2023.118197)*, Earth and Planetary Science Letters, 615, 118197, 2023. [SciX](https://scixplorer.org/abs/2023E%26PSL.61518197K/abstract).
+[^cite-mallmann2009]: G. Mallmann, H. St. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).

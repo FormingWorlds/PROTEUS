@@ -90,10 +90,10 @@ for full usage instructions.
 
 Observed solar spectra are stored under `$FWL_DATA/star/spectra/solar/r<record>/`,
 where `<record>` is the Zenodo record that the manifest pins.
-The modern spectrum is from [Gueymard (2003)](https://www.sciencedirect.com/science/article/pii/S0038092X03003967)
+The modern spectrum is from Gueymard (2004)[^cite-gueymard2004]
 via [NREL](https://www.nrel.gov/grid/solar-resource/spectra.html).
 Historical and future spectra are from
-[Claire et al. (2012)](https://iopscience.iop.org/article/10.1088/0004-637X/757/1/95).
+Claire et al. (2012)[^cite-claire2012].
 
 | `star_name` | Description | Age of Sun |
 |---|---|---|
@@ -236,7 +236,7 @@ Zenodo records, which also list the continuum absorbers of each file.
 
 ## Surfaces
 
-Surface reflectance spectra from Hammond et al. (2024):
+Surface reflectance spectra from Hammond et al. (2025)[^cite-hammond2025]:
 [Zenodo record 15880455](https://zenodo.org/records/15880455).
 `proteus get surfaces` downloads them into the versioned dataset directory `$FWL_DATA/atmos_clim/surface_albedos/hammond_2024/r15880455`.
 
@@ -273,7 +273,7 @@ deleted.
 ## Mass-radius relations
 
 Theoretical mass-radius curves for a range of interior and atmospheric
-structures, from [Zeng et al. (2019)](https://doi.org/10.1073/pnas.1812905116),
+structures, from Zeng et al. (2019)[^cite-zeng2019],
 taken from the author's [planet model tables](https://lweb.cfa.harvard.edu/~lzeng/planetmodels.html#mrtables).
 
 Declared in the fwl-io shared manifest and fetched into
@@ -287,14 +287,14 @@ as a cluster node, run `proteus get reference` once before the first offline run
 
 ## Equations of state 
 
-The interior structure solver of PROTEUS, Zalmoxis, uses equation-of-state tables by [Seager et al. (2007)](https://iopscience.iop.org/article/10.1086/521346), and from [PALEOS](https://github.com/maraattia/PALEOS) by Attia et al. (2026)[^cite-attia2026]. An overview of equation of state tables can be found [here](https://proteus-framework.org/Zalmoxis/Reference/data.html#data-inventory).
+The interior structure solver of PROTEUS, Zalmoxis, uses equation-of-state tables by Seager et al. (2007)[^cite-seager2007], and from [PALEOS](https://github.com/maraattia/PALEOS) by Attia et al. (2026)[^cite-attia2026]. An overview of equation of state tables can be found [here](https://proteus-framework.org/Zalmoxis/Reference/data.html#data-inventory).
 
 All equation-of-state tables are fetched through fwl-io into `$FWL_DATA/<dataset directory>/r<record-id>/`, on the same terms as the datasets above. Only the files that the selected equations of state read are fetched.
 
 | Dataset directory | Contents | Fetched |
 |---|---|---|
 | `interior/eos/seager_2007` | Seager et al. (2007) iron, silicate and water tables | whole record |
-| `interior/eos/wolf_bower_2018_1tpa` | Wolf and Bower (2018) MgSiO3 melt and solid tables to 1 TPa | melt density, melt adiabatic gradient and solid density for `WolfBower2018`; the solid density alone for `RTPress100TPa` |
+| `interior/eos/wolf_bower_2018_1tpa` | Wolf and Bower (2018)[^cite-wolf2018] MgSiO3 melt and solid tables to 1 TPa | melt density, melt adiabatic gradient and solid density for `WolfBower2018`; the solid density alone for `RTPress100TPa` |
 | `interior/eos/rtpress_melt_100tpa` | RTPress MgSiO3 melt tables to 100 TPa | melt density and melt adiabatic gradient |
 | `interior/eos/paleos_mgsio3` | PALEOS MgSiO3 solid and liquid tables, 150 and 600 points per decade | the 150 points-per-decade pair for `PALEOS-2phase:MgSiO3`, the 600 points-per-decade pair for `PALEOS-2phase:MgSiO3-highres` |
 | `interior/eos/paleos_iron`, `paleos_mgsio3_unified`, `paleos_h2o` | PALEOS unified tables for iron, MgSiO3 and water | the table of each selected component |
@@ -341,4 +341,11 @@ before an offline run. A local table takes precedence: SPIDER reads
 table bundled with it (`lookup_data/1TPa-dK09-elec-free/`) when neither the
 local nor a complete fetched table is available.
 
+[^cite-gueymard2004]: C. A. Gueymard, *[The sun's total and spectral irradiance for solar energy applications and solar radiation models](https://doi.org/10.1016/j.solener.2003.08.039)*, Solar Energy, 76, 423-453, 2004. [SciX](https://scixplorer.org/abs/2004SoEn...76..423G/abstract).
+
+[^cite-claire2012]: M. W. Claire, J. Sheets, M. Cohen, I. Ribas, V. S. Meadows, D. C. Catling, *[The Evolution of Solar Flux from 0.1 nm to 160 μm: Quantitative Estimates for Planetary Studies](https://doi.org/10.1088/0004-637X/757/1/95)*, The Astrophysical Journal, 757, 95, 2012. [SciX](https://scixplorer.org/abs/2012ApJ...757...95C/abstract).
+[^cite-hammond2025]: M. Hammond, C. M. Guimond, T. Lichtenberg, H. Nicholls, C. Fisher, R. Luque, T. G. Meier, J. Taylor, Q. Changeat, L. Dang, H. C. F. C. Hay, O. Herbort, J. Teske, *[Reliable Detections of Atmospheres on Rocky Exoplanets with Photometric JWST Phase Curves](https://doi.org/10.3847/2041-8213/ada0bc)*, The Astrophysical Journal Letters, 978, L40, 2025. [SciX](https://scixplorer.org/abs/2025ApJ...978L..40H/abstract).
+[^cite-zeng2019]: L. Zeng, S. B. Jacobsen, D. D. Sasselov, M. I. Petaev, A. Vanderburg, M. Lopez-Morales, J. Perez-Mercader, T. R. Mattsson, G. Li, M. Z. Heising, A. S. Bonomo, M. Damasso, T. A. Berger, H. Cao, A. Levi, R. D. Wordsworth, *[Growth model interpretation of planet size distribution](https://doi.org/10.1073/pnas.1812905116)*, Proceedings of the National Academy of Sciences, 116, 9723-9728, 2019. [SciX](https://scixplorer.org/abs/2019PNAS..116.9723Z/abstract).
+[^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-Radius Relationships for Solid Exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007. [SciX](https://scixplorer.org/abs/2007ApJ...669.1279S/abstract).
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026.
+[^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).

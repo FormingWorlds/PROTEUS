@@ -7,7 +7,7 @@ This page checks the prescribed migration laws of `proteus.orbit.parameterized`,
 The `@pytest.mark.reference_pinned` tests anchor the
 prescribed migration laws in `proteus.orbit.parameterized`. The module is
 closed-form, so the sigmoid anchor is an analytical limit and the
-high-eccentricity anchor is the published law of Postolec et al. (2026):
+high-eccentricity anchor is the published law of Postolec et al. (2026)[^cite-postolec2026]:
 there is no external data set to compare against, and the contract is the
 mathematics the laws are defined by.
 
@@ -15,7 +15,7 @@ mathematics the laws are defined by.
 |---|---|---|---|
 | `tests/orbit/test_parameterized.py::test_sigmoid_matches_the_cubic_smoothstep_across_the_window` | Analytical limit: the cubic Hermite interpolant with zero slope at both ends, `S(u) = 3u^2 - 2u^3`, at `u = 1/4`, `1/2` and `3/4` | Standard | Pins `sigmoid_migration` across its migration window. Separates the cubic from a linear ramp and from the quintic smootherstep, and catches a swapped `sma_init`/`sma_final`. |
 | `tests/orbit/test_parameterized.py::test_high_ecc_energy_rate_at_the_epoch_is_twice_the_energy_change_over_tau` | Analytical limit: `dE/dt` of `E = -G M m (1 - e_mig^2 x) / (2 a_f)` at `x = 1` equals `2 dE / tau` | Derived below | Pins `orbital_energy_rate` at the high-eccentricity epoch for the TOI-561 b setup (`dE = -2.86e35 J`, `-1.8e21 W` at `tau = 1e7` yr), with guards on the factor 2, the sign and the unit. Last compared 2026-10-02. |
-| `tests/orbit/test_parameterized.py::test_high_ecc_circularises_as_a_pure_exponential_in_eccentricity` | Postolec et al. (2026), submitted to ApJ, arXiv:2609.03144 (doi:10.48550/arXiv.2609.03144) | Sect. 2.2, Eqs. 1-4 | Pins `e(t) = e_mig exp(-(t - t_mig) / tau)`, a form the source never evaluates, plus the one-tau e-folding. The semi-latus-rectum equality `a (1 - e^2) = a_f` is kept as a sanity check only: it is an identity of the implementation, not an emergent conservation law. Also asserts the pericentre `a (1 - e)` is not conserved. |
+| `tests/orbit/test_parameterized.py::test_high_ecc_circularises_as_a_pure_exponential_in_eccentricity` | Postolec et al. (2026), submitted to ApJ, arXiv:2609.03144 | Sect. 2.2, Eqs. 1-4 | Pins `e(t) = e_mig exp(-(t - t_mig) / tau)`, a form the source never evaluates, plus the one-tau e-folding. The semi-latus-rectum equality `a (1 - e^2) = a_f` is kept as a sanity check only: it is an identity of the implementation, not an emergent conservation law. Also asserts the pericentre `a (1 - e)` is not conserved. |
 
 ## Sigmoid migration
 
@@ -205,3 +205,5 @@ left per year instead of per second would miss by a factor of 2 or 3.2e7.
 ## Check against complete dummy runs
 
 [Star-planet models](../../Explanations/orbit.md#visualizing-the-four-parameterized-regimes) shows the 4 regimes of a dummy PROTEUS run against the closed forms. No test asserts that comparison.
+
+[^cite-postolec2026]: E. Postolec, T. Lichtenberg, J. K. Teske, H. Nicholls, M. Attia, A. Piette, L. Dang, N. L. Wallack, M. Plotnykov, A. McGinty, S. Boucher, B. Peng, D. Valencia, *[Evolutionary pathways toward survival of a thick CO$_2$- or SO$_2$-rich atmosphere on the lava world TOI-561 b](https://doi.org/10.48550/arXiv.2609.03144)*, arXiv:2609.03144, submitted to The Astrophysical Journal, 2026.

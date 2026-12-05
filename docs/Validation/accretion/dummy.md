@@ -104,7 +104,7 @@ exactly $\exp(-\Delta t / \tau)$, which fixes both the sign and the presence of
 the exponential, and the delivered mass sums to the configured budget exactly,
 which fixes the renormalisation.
 
-Radii come from the Noack & Lasbleis (2020) scaling laws through
+Radii come from the Noack & Lasbleis (2020)[^cite-noack2020] scaling laws through
 `utils.structure_estimate`, whose own anchors are checked with the dummy
 interior structure. Those laws are calibrated for planets, and their implied
 bulk density falls without bound as the mass does, so an impactor well below an
@@ -113,3 +113,5 @@ minerals. The radius is capped so the bulk density never falls below the
 zero-pressure value of an iron and silicate mixture at the same iron fraction,
 which is the correct limit for a small body and is where the check of
 the scaling laws stops applying.
+
+[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).

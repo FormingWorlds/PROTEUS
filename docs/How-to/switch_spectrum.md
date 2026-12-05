@@ -37,7 +37,7 @@ Use this when your host star is the Sun (modern or at a past/future age).
 
 To use a **young or future Sun**, choose one of the
 [VPL spectra](https://live-vpl-test.pantheonsite.io/models/evolution-of-solar-flux/)
-by Claire et al. (2012):
+by Claire et al. (2012)[^cite-claire2012]:
 
 ```toml
 [star.mors]
@@ -180,3 +180,5 @@ Your spectrum file must be:
 - A **two-column ASCII** file (comments with `#`)
 - Column 1: wavelength in **nm**
 - Column 2: flux in **erg s$^{-1}$ cm$^{-2}$ nm$^{-1}$**, **scaled to 1 AU**
+
+[^cite-claire2012]: M. W. Claire, J. Sheets, M. Cohen, I. Ribas, V. S. Meadows, D. C. Catling, *[The Evolution of Solar Flux from 0.1 nm to 160 μm: Quantitative Estimates for Planetary Studies](https://doi.org/10.1088/0004-637X/757/1/95)*, The Astrophysical Journal, 757, 95, 2012. [SciX](https://scixplorer.org/abs/2012ApJ...757...95C/abstract).

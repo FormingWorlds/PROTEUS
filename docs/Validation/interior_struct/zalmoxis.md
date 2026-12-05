@@ -11,7 +11,7 @@ This page checks the liquidus that the `liquidus_super` initial condition of the
 
 | Test ID | Reference | What is pinned |
 |---|---|---|
-| `test_liquidus_super_ic::TestPaleosLiquidusSourceOfTruth::test_paleos_liquidus_135gpa` | Fei et al. (2021), Nature Communications, 12, 876 (doi:10.1038/s41467-021-21170-y) | The MgSiO$_3$ liquidus that the `liquidus_super` IC solve uses, evaluated with `paleos_liquidus` at 135 GPa: `T_liq = 6000 * (135 / 140)^0.26 ~ 5943.5 K`, pinned to `abs=1.0` K. A drift in one fit constant (`6000`, `0.26`, `140` GPa reference) fails it. An exponent guard asserts that swapping `0.26` for `0.5` would land ~50 K low, well outside the tolerance. |
+| `test_liquidus_super_ic::TestPaleosLiquidusSourceOfTruth::test_paleos_liquidus_135gpa` | Fei et al. (2021)[^cite-fei2021], Nature Communications, 12, 876 | The MgSiO$_3$ liquidus that the `liquidus_super` IC solve uses, evaluated with `paleos_liquidus` at 135 GPa: `T_liq = 6000 * (135 / 140)^0.26 ~ 5943.5 K`, pinned to `abs=1.0` K. A drift in one fit constant (`6000`, `0.26`, `140` GPa reference) fails it. An exponent guard asserts that swapping `0.26` for `0.5` would land ~50 K low, well outside the tolerance. |
 
 ## MgSiO3 liquidus at 135 GPa
 
@@ -31,7 +31,7 @@ This page checks the liquidus that the `liquidus_super` initial condition of the
 **How to read the plot.** The x-axis is the pressure and the y-axis the liquidus temperature of MgSiO$_3$. The line is `paleos_liquidus` (context), and the dashed line the same law with an exponent of 0.5, which the test rejects. The filled circle is the asserted code value at 135 GPa, and the hollow square the reference value of 5943.53 K. The test allows 1 K. That is too little to see at this scale. A pass means that the circle sits in the square, more than 30 K from the dashed line.
 
 ??? info "Test details"
-    - Reference: Fei et al. (2021), Nature Communications, 12, 876 (doi:10.1038/s41467-021-21170-y).
+    - Reference: Fei et al. (2021), Nature Communications, 12, 876.
     - Tolerance: absolute 1.0 K on 5943.53 K; more than 30 K from the exponent-0.5 value.
     - Test id: `tests/interior_struct/test_liquidus_super_ic.py::TestPaleosLiquidusSourceOfTruth::test_paleos_liquidus_135gpa`
     - Command: `pytest -m reference_pinned tests/interior_struct/test_liquidus_super_ic.py --validation-plots`
@@ -41,7 +41,7 @@ This page checks the liquidus that the `liquidus_super` initial condition of the
 The `liquidus_super` mode solves for the coolest adiabat that is fully molten
 everywhere with at least $\Delta T_\mathrm{super}$ of superheat above the
 liquidus. For a PALEOS mantle the liquidus comes from the Zalmoxis
-`melting_curves` fit: the Belonoshko et al. (2005) branch below 2.55 GPa and the
+`melting_curves` fit: the Belonoshko et al. (2005)[^cite-belonoshko2005] branch below 2.55 GPa and the
 Fei et al. (2021) branch above it. For a WolfBower2018 or RTPress100TPa mantle it
 is the melting curve that `interior_struct.melting_dir` selects, from P-T files in
 `FWL_DATA`; without `melting_dir` it is the same fit as for a PALEOS mantle.
@@ -51,3 +51,6 @@ range.
 
 ## Last verified
 2026-10-16
+
+[^cite-fei2021]: Y. Fei, C. T. Seagle, J. P. Townsend, C. A. McCoy, A. Boujibar, P. Driscoll, L. Shulenburger, M. D. Furnish, *[Melting and density of MgSiO$_3$ determined by shock compression of bridgmanite to 1254 GPa](https://doi.org/10.1038/s41467-021-21170-y)*, Nature Communications, 12, 876, 2021. [SciX](https://scixplorer.org/abs/2021NatCo..12..876F/abstract).
+[^cite-belonoshko2005]: A. B. Belonoshko, N. V. Skorodumova, A. Rosengren, R. Ahuja, B. Johansson, L. Burakovsky, D. L. Preston, *[High-Pressure Melting of MgSiO$_3$](https://doi.org/10.1103/PhysRevLett.94.195701)*, Physical Review Letters, 94, 195701, 2005. [SciX](https://scixplorer.org/abs/2005PhRvL..94s5701B/abstract).
