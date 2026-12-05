@@ -689,12 +689,22 @@ class _StopAfterInit(Exception):
 
 
 @pytest.mark.parametrize(
-    ('first_build', 'use_cache'),
-    [(True, True), (False, False)],
-    ids=['first-build-uses-cache', 'spectrum-update-bypasses-it'],
+    ('first_build', 'resume', 'use_cache'),
+    [
+        (True, False, True),
+        (False, False, False),
+        (True, True, True),
+        (False, True, False),
+    ],
+    ids=[
+        'first-build-uses-cache',
+        'spectrum-update-bypasses-it',
+        'resumed-first-build-takes-the-restored-spectrum',
+        'spectrum-update-after-a-resume-takes-its-own-spectrum',
+    ],
 )
 def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
-    tmp_path, first_build, use_cache
+    tmp_path, first_build, resume, use_cache
 ):
     """The first AGNI build of a run may use the spectral-file cache, because
     its stellar spectrum can match another run's. A rebuild after a spectrum
@@ -720,7 +730,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
             agni=SimpleNamespace(verbosity=0),
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
-        params=SimpleNamespace(resume=False),
+        params=SimpleNamespace(resume=resume),
     )
     hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7}
 
