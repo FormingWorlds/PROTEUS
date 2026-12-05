@@ -5,11 +5,9 @@ from .utils.julia_env import exit_with_julia_atexit_hooks_only, set_julia_thread
 # Before the first import of juliacall, which starts Julia with these settings
 set_julia_threads()
 
-# The exit swap below finds juliacall's exit function only once juliacall is loaded
-import juliacall  # noqa: E402, F401
-
 from .proteus import Proteus  # noqa: E402
 
+# The swap needs juliacall loaded, which the module-level import in proteus.py does
 # Right after juliacall registers its own exit function
 # On Linux the process then ends with _exit after the Python shutdown
 exit_with_julia_atexit_hooks_only()
