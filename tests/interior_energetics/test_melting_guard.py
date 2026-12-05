@@ -259,6 +259,7 @@ def test_override_returns_the_order_and_table_edge_limits(tmp_path):
     )
     checks = {lim['check']: lim for lim in limits}
     assert checks[mg.ORDER_CHECK]['valid_to'] == pytest.approx(474.0 * GPA, rel=1e-12)
+    assert checks[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-12)
     assert mg.read_limits(str(tmp_path)) == limits
     edge = [lim for lim in limits if lim['check'].startswith('table edge')]
     assert edge and all(lim['set'] == 'Wolf_Bower+2018' for lim in edge)
@@ -288,11 +289,12 @@ def test_file_limit_belongs_to_its_record():
     [(396.0, False), (397.0, False), (398.0, True)],
     ids=['below', 'at_limit', 'beyond'],
 )
-def test_temperature_path_stops_beyond_the_file_limit(top_gpa, stops):
+def test_temperature_path_stops_beyond_the_file_limit(tmp_path, top_gpa, stops):
     """The temperature path applies the 397 GPa file limit to the deepest mesh level."""
     pres = np.linspace(top_gpa, 0.0, 20) * GPA
-    path = Path('/data/wolf_bower_2018/r15728072/solidus.dat')
-    args = ('Wolf_Bower+2018', path, pres, 2000.0 + 0.0 * pres, 2600.0 + 0.0 * pres)
+    (tmp_path / 'r15728072').mkdir()
+    paths = _grid_pair(tmp_path / 'r15728072')
+    args = ('Wolf_Bower+2018', paths, pres, 2000.0 + 0.0 * pres, 2600.0 + 0.0 * pres)
     if stops:
         with pytest.raises(mg.MeltingCurveRangeError, match='file limit'):
             mg.check_temperature_path(*args)
@@ -301,18 +303,15 @@ def test_temperature_path_stops_beyond_the_file_limit(top_gpa, stops):
 
 
 @pytest.mark.physics_invariant
-def test_temperature_path_stops_where_the_solidus_passes_the_liquidus():
+def test_temperature_path_stops_where_the_solidus_passes_the_liquidus(tmp_path):
     """On the mesh, a solidus above the liquidus from 300 GPa stops the run at that level."""
+    paths = _grid_pair(tmp_path)
     pres = np.linspace(400.0, 0.0, 41) * GPA
     tmp_liq = 2000.0 + 8.0 * pres / GPA
     tmp_sol = np.where(pres >= 300.0 * GPA, tmp_liq + 1.0, tmp_liq - 600.0)
     with pytest.raises(mg.MeltingCurveRangeError, match=r'valid to 290.0 GPa \(order check'):
-        mg.check_temperature_path(
-            'my_curves', Path('/local/solidus.dat'), pres, tmp_sol, tmp_liq
-        )
-    mg.check_temperature_path(
-        'my_curves', Path('/local/solidus.dat'), pres, tmp_liq - 600.0, tmp_liq
-    )
+        mg.check_temperature_path('my_curves', paths, pres, tmp_sol, tmp_liq)
+    mg.check_temperature_path('my_curves', paths, pres, tmp_liq - 600.0, tmp_liq)
 
 
 def test_melt_model_runs_the_temperature_path_check(monkeypatch):
@@ -398,6 +397,15 @@ def test_served_sets_fail_where_the_records_show(tmp_path):
     m600 = limits('Monteux-600')
     assert m600[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(714.0 * GPA, rel=1e-9)
     assert mg.ORDER_CHECK not in m600
+    for name, lims in (
+        ('Wolf_Bower+2018', wb),
+        ('Monteux-600', m600),
+        ('Monteux+600', limits('Monteux+600')),
+    ):
+        # The served files end at 999 GPa, beyond every other limit: the file end changes no result.
+        assert lims[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9), name
+        others = [lim['valid_to'] or 0.0 for c, lim in lims.items() if c != mg.FILE_END]
+        assert max(others) < lims[mg.FILE_END]['valid_to'], name
 
 
 def test_row_on_the_ceiling_rounded_down_is_at_the_table_edge(tmp_path):
@@ -463,7 +471,9 @@ def test_zalmoxis_structure_with_a_tdep_mantle_checks_its_melting_dir(tmp_path, 
         data_mod, 'resolve_melting_curve_files', lambda name, data_root: (sol, liq)
     )
     tdep = _config('zalmoxis', 'my_curves', 'WolfBower2018:MgSiO3')
-    assert mg.structure_limits(tdep)[0]['valid_to'] == pytest.approx(299.0 * GPA, rel=1e-12)
+    limits = {lim['check']: lim['valid_to'] for lim in mg.structure_limits(tdep)}
+    assert limits[mg.ORDER_CHECK] == pytest.approx(299.0 * GPA, rel=1e-12)
+    assert limits[mg.FILE_END] == pytest.approx(999.0 * GPA, rel=1e-12)
     assert mg.structure_limits(_config('zalmoxis', 'my_curves')) == []
     assert mg.structure_limits(_config('dummy', 'my_curves', 'WolfBower2018:MgSiO3')) == []
     with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299.0 GPa'):
@@ -517,18 +527,51 @@ def test_update_structure_runs_the_guard_after_a_resolve(tmp_path, monkeypatch):
     assert seen == [config]
 
 
-def test_guard_melting_curves_skips_paleos_and_checks_a_served_set(monkeypatch):
+def test_guard_melting_curves_skips_paleos_and_checks_a_served_set(tmp_path, monkeypatch):
     """The temperature path skips the PALEOS curves of a Zalmoxis structure and checks a served set."""
     from proteus.interior_energetics import adiabat
     from proteus.utils import data as data_mod
 
-    served = Path('/data/wolf_bower_2018/r15728072/solidus.dat')
-    monkeypatch.setattr(
-        data_mod, 'resolve_melting_curve_files', lambda name, data_root: (served, served)
-    )
+    (tmp_path / 'r15728072').mkdir()
+    served = _grid_pair(tmp_path / 'r15728072')
+    monkeypatch.setattr(data_mod, 'resolve_melting_curve_files', lambda name, data_root: served)
     pres = np.linspace(500.0, 0.0, 11) * GPA
     sol, liq = 2000.0 + 0.0 * pres, 2600.0 + 0.0 * pres
     adiabat.guard_melting_curves(_config('zalmoxis', 'Wolf_Bower+2018'), pres, sol, liq)
     with pytest.raises(mg.MeltingCurveRangeError, match='file limit'):
         adiabat.guard_melting_curves(_config('dummy', 'Wolf_Bower+2018'), pres, sol, liq)
     adiabat.guard_melting_curves(_config('dummy', 'Wolf_Bower+2018'), pres * 0.5, sol, liq)
+
+
+def test_file_end_is_the_lower_last_row_of_the_pair(tmp_path):
+    """The pair is valid to the lower of its 2 last rows; the readers hold the last value beyond it."""
+    P = np.linspace(0.0, 120.0, 13) * GPA
+    sol = _write_pt(tmp_path / 'solidus.dat', P[:11], 1500.0 + 10.0 * P[:11] / GPA)
+    liq = _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA)
+    lim = mg.end_limit('cut', sol, liq)
+    assert lim['check'] == mg.FILE_END
+    assert lim['valid_to'] == pytest.approx(100.0 * GPA, rel=1e-12)
+    assert lim['file'] == str(sol)
+    with pytest.raises(
+        mg.MeltingCurveRangeError, match=r'last row at 100.0 GPa in .*solidus.dat'
+    ):
+        mg.check_limits([lim], 135.0 * GPA)
+
+
+@pytest.mark.parametrize(
+    'top_gpa, stops', [(100.0, False), (135.0, True)], ids=['at_end', 'beyond']
+)
+def test_temperature_path_stops_beyond_the_file_end(tmp_path, top_gpa, stops):
+    """A mesh deeper than the last row of the curve files stops the run, as no limit covers it."""
+    P = np.linspace(0.0, 100.0, 11) * GPA
+    paths = (
+        _write_pt(tmp_path / 'solidus.dat', P, 1500.0 + 10.0 * P / GPA),
+        _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA),
+    )
+    pres = np.linspace(top_gpa, 0.0, 20) * GPA
+    args = ('cut', paths, pres, 1500.0 + 0.0 * pres, 2000.0 + 0.0 * pres)
+    if stops:
+        with pytest.raises(mg.MeltingCurveRangeError, match=r'valid to 100.0 GPa \(file end'):
+            mg.check_temperature_path(*args)
+    else:
+        mg.check_temperature_path(*args)
