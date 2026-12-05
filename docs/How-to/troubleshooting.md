@@ -33,7 +33,7 @@ step-by-step guide or the advice below,
 | `libudev.so.1` not found | [libudev](#libudevso1-not-found) |
 | `OpenSSL_jll` / Julia error | [Julia compatibility](#julia-compatibility-error) |
 | Exit code 138 (macOS) after a run has finished, or `Julia threads     1` in the log | [Julia threads and signals](#julia-threads-and-signals) |
-| A process that does not end after its run, or `Julia exit` in the log | [A process that does not end after its run](#julia-exit) |
+| A process that does not end after its run, or a log line `Julia exit        juliacall jl_atexit_hook` with more than 1 thread | [A process that does not end after its run](#julia-exit) |
 | Output of a C or Fortran library missing at the end of a run (Linux) | [Output at the end of a run on Linux](#julia-exit-output) |
 | A crash at exit after a Julia task | [A crash at exit after a Julia task](#julia-task-at-exit) |
 | A run on SLURM keeps status 1 after `scancel` or the time limit | [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals) |
@@ -426,6 +426,8 @@ PROTEUS therefore lets Julia run only its exit hooks. The finalizers do not run,
 
 Python then shuts down as usual: it runs its `atexit` functions, frees the objects that it holds and keeps its exit code. Python `atexit` functions registered after the import of PROTEUS run before the Julia exit hooks; those registered before it run after them. On Linux the process then ends as [Output at the end of a run on Linux](#julia-exit-output) describes.
 
+This covers a process that ends through Python: at the end of a script, with `sys.exit`, with an exception, and with a `KeyboardInterrupt` that Python raises. A stop by a signal that Julia handles does not end through Python, and this section does not cover it. With more than 1 thread, PROTEUS sets `PYTHON_JULIACALL_HANDLE_SIGNALS=yes` unless it is set already, so Julia handles SIGTERM, for example from `scancel` or a SLURM time limit. The tests show for such a stop with 2 threads that the status file reads 25 and that the process ends by SIGTERM within 60 seconds.
+
 The `Julia exit` line of the log names the way Julia ends and counts the default and the interactive threads:
 
 | Line in the log | Meaning |
@@ -434,6 +436,13 @@ The `Julia exit` line of the log names the way Julia ends and counts the default
 | `Julia exit        Base._atexit (Julia threads: 3)` | The same on macOS, and on Linux when the C library does not register `on_exit`: the C library exit is not changed. |
 | `Julia exit        juliacall jl_atexit_hook (Julia threads: 1)` | 1 thread: Julia ends with its full exit routine. |
 | `Julia exit        juliacall jl_atexit_hook (Julia threads: 3)` or `(Julia threads: unknown)` | PROTEUS could not replace the exit of juliacall and prints a warning that names the cause. The process can wait forever at exit. |
+
+If a process waits at exit:
+
+1. Read the file `status` in the output folder of the run. A code from 10 to 18 or 29 (`Completed`) or from 20 to 28 (`Error`) is final: the run has written its output and the wait comes after it.
+2. End the process with `kill -TERM <pid>`, and with `kill -KILL <pid>` if it does not end. The output files of the run are written; output that a C or Fortran library still holds in a buffer can be lost.
+3. To avoid the wait, run with 1 Julia thread (`PYTHON_JULIACALL_THREADS=1`).
+4. Report the wait in an issue on the PROTEUS repository, with the `Julia exit` line of the log, any warning of PROTEUS about the Julia exit, the operating system, and the Julia and juliacall versions.
 
 #### Output at the end of a run on Linux {#julia-exit-output}
 
@@ -450,7 +459,7 @@ PROTEUS ends such a process with `_exit`, the C function that ends a process at 
 - Output that a library holds in a buffer of its own is lost, for example that of a C++ file stream (`std::ofstream`) that is still open.
 - The buffered output of Fortran code is lost when its runtime is not a loaded gfortran library: code built with another compiler, or linked to a static gfortran runtime.
 
-**Ctrl-C.** A process that ends with an uncaught `KeyboardInterrupt` ends by the signal SIGINT after the Python shutdown. No flush runs then, so the buffered C and Fortran output is lost, as in a Python process without PROTEUS.
+**Ctrl-C.** When Python code raises a `KeyboardInterrupt` that nothing catches, the tests show that the process ends by the signal SIGINT after the Python shutdown, as in a Python process without PROTEUS. A process that a signal ends runs no C exit handler, so the flush does not run and the buffered C and Fortran output is lost. With more than 1 Julia thread, Julia handles the signals (see [A process that does not end after its run](#julia-exit)), so a real Ctrl-C goes to the signal handler of Julia, not to Python; no test covers that case.
 
 #### A crash at exit after a Julia task {#julia-task-at-exit}
 
@@ -458,7 +467,7 @@ A Julia task that still runs when the process exits can crash the C library exit
 
 Whether the crash can happen:
 
-- On Linux, when the `Julia exit` line has an `_exit` part: no. `_exit` skips the part of the C library exit where the crash happens. The C exit handlers registered after the import of PROTEUS still run.
+- On Linux, when the `Julia exit` line has an `_exit` part: the tests show no crash. With 4 Julia threads, 3 Julia tasks that still run at the end of the script end the process with exit code 0 in each of 3 runs. `_exit` skips the steps of the C library exit that come after the Python shutdown, other than the C exit handlers registered after the import of PROTEUS, which still run.
 - On macOS: yes. The C library exit is not changed.
 - On Linux, when the `Julia exit` line is `Base._atexit (Julia threads: N)` with no `_exit` part: yes, for the same reason.
 
