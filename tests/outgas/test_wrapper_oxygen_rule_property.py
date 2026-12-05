@@ -13,7 +13,7 @@ import pytest
 
 pytest.importorskip('hypothesis')
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from proteus.outgas.wrapper import outgassing_derives_o_kg_total
@@ -49,6 +49,12 @@ _VALUES = st.one_of(
 @pytest.mark.physics_invariant
 @settings(max_examples=300, deadline=None, derandomize=True)
 @given(module=_VALUES, source=_VALUES)
+@example(module='calliope', source='user_constant')
+@example(module='calliope', source='from_mantle_redox')
+@example(module='atmodeller', source='user_constant')
+@example(module='atmodeller', source='from_mantle_redox')
+@example(module='dummy', source='user_constant')
+@example(module='calliope', source='from_O_budget')
 def test_the_oxygen_rule_holds_for_any_module_and_source_value(module, source):
     """The O budget is derived exactly when an outgassing solver fixes the fO2. Any other
     value of either setting, a near-miss spelling, None, a TOML boolean or a NaN, gives
