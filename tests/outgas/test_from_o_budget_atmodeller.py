@@ -657,6 +657,30 @@ def test_total_volatile_oxygen_zero_without_o_bearing_species():
     assert _total_volatile_oxygen_kg(hf_row, element_mmw) == 0.0
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('initial', 'o_kg', 'names'),
+    [
+        (True, 5.0e7, ('outgas.mass_thresh', '1.0e+08 kg')),
+        (False, 1.0e6, ('O_TRACE_MIN_KG', '1.0e+06 kg')),
+    ],
+)
+def test_from_o_budget_error_names_the_threshold_in_use(initial, o_kg, names):
+    """The error names the O threshold of the stage: outgas.mass_thresh in the init stage,
+    O_TRACE_MIN_KG after it, with its value and the O budget."""
+    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
+
+    config = _make_from_o_budget_config()
+    hf_row = _earth_hf_row(O_kg_total=o_kg)
+    with pytest.raises(ValueError, match='from_O_budget') as err:
+        calc_surface_pressures_atmodeller(
+            {'output': '/tmp/test'}, config, hf_row, initial=initial
+        )
+    for name in names:
+        assert name in str(err.value)
+    assert f'{o_kg:.3e} kg' in str(err.value)
+
+
 # ---------------------------------------------------------------------------
 # Edge: O below mass threshold under from_O_budget must fail loudly
 # ---------------------------------------------------------------------------
