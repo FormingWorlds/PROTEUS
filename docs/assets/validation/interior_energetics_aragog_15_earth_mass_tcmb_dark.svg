@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default; command: pytest tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[132, 0.0, 300.0, 96.86932578032028, 52.91045124062278, 5195.606082551072, 6658.882132132422, 5681.307745778566, -220.9724609344162], [134, 0.0, 300.0, 96.42553528158538, 52.529892850350954, 5203.371128941702, 6670.466347341542, 5688.849686034646, -219.6036746779895], [1, 300.0, 300.0, 300.0, 0.0, 5195.6, 5195.6, 5195.6, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default; command: pytest tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[132, 0.0, 300.0, 96.86932578032028, 52.91045124062278, 5195.606082551072, 6658.882132132422, 5681.307745778566, -220.9724609344162], [134, 0.0, 300.0, 96.42553528158538, 52.529892850350954, 5203.371772066581, 6670.466347341542, 5688.8522688045905, -219.6033680228349], [1, 300.0, 300.0, 300.0, 0.0, 5195.6, 5195.6, 5195.6, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -879,39 +879,40 @@ L 104.320319 99.291075
 L 107.386043 105.180888 
 L 110.531472 110.674337 
 L 112.783496 114.207234 
-L 117.325853 120.389897 
-L 119.012894 122.422878 
-L 120.092601 123.570098 
-L 122.088859 125.904075 
-L 128.696238 132.275405 
-L 129.984378 133.458504 
-L 132.045402 134.886964 
-L 137.756913 139.233123 
-L 140.458339 141.194546 
-L 144.78062 144.180268 
-L 151.004705 147.456528 
-L 157.820769 151.007899 
-L 162.35301 153.262268 
-L 172.750207 158.090454 
-L 176.446988 159.682268 
-L 202.165885 167.648066 
-L 213.718326 170.952726 
-L 225.270767 174.052791 
-L 236.823208 176.979256 
-L 254.151869 181.094154 
-L 259.928089 182.012788 
-L 281.711372 185.942444 
-L 304.816253 189.864552 
-L 327.921135 193.552051 
-L 351.026016 197.027889 
-L 374.130898 200.309675 
-L 397.235779 203.398541 
-L 420.340661 206.27147 
-L 443.445542 208.888716 
-L 466.550424 211.223753 
-L 478.102865 212.284843 
-L 527.472043 215.723948 
-L 527.472043 215.723948 
+L 117.325853 120.389903 
+L 119.012894 122.422914 
+L 120.092601 123.570056 
+L 122.088859 125.903881 
+L 128.696238 132.275017 
+L 129.984378 133.458066 
+L 133.694222 136.164266 
+L 137.756913 139.232048 
+L 140.458339 141.193604 
+L 144.78062 144.179693 
+L 151.004705 147.454791 
+L 157.820769 151.00621 
+L 162.35301 153.260668 
+L 172.750207 158.089033 
+L 176.446988 159.680914 
+L 196.389665 165.910167 
+L 207.942106 169.326369 
+L 219.494547 172.525599 
+L 231.046987 175.535413 
+L 248.375649 179.7566 
+L 254.151869 181.093664 
+L 259.928089 182.012478 
+L 281.711372 185.942133 
+L 304.816253 189.864262 
+L 327.921135 193.551745 
+L 351.026016 197.027639 
+L 374.130898 200.309419 
+L 397.235779 203.398301 
+L 420.340661 206.271249 
+L 443.445542 208.888516 
+L 466.550424 211.223578 
+L 478.102865 212.284675 
+L 527.472043 215.723861 
+L 527.472043 215.723861 
 " clip-path="url(#pf5e35a36bf)" style="fill: none; stroke: #e23d28; stroke-width: 1.2; stroke-linecap: square"/>
    </g>
    <g id="line2d_29">

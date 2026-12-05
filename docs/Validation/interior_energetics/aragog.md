@@ -228,7 +228,7 @@ The steps of $T_\mathrm{cmb}$ between rows are not a measure of the heat flux in
 After 2 kyr, $T_\mathrm{cmb}$ falls by up to 147 K per kyr; between the rows nearest 95 and 105 kyr it falls by 2.6 K per kyr on both meshes, while single steps there range from 2.5 to 2.7 K per kyr; the rows are up to 4000 yr apart.
 So after 2 kyr, 32 steps on each mesh fall by more than 10 K.
 The largest, -154.4 K on the uniform mesh and -154.7 K on the default mesh, comes at 2.7 kyr, where the rows are 1050 yr apart.
-$F_\mathrm{cmb}$ is at least 652 W m$^{-2}$ at each of these steps, and between 38,000 and 40,400 W m$^{-2}$ at the largest, so the heat flux is kept.
+$F_\mathrm{cmb}$ is at least 654 W m$^{-2}$ at each of these steps, and between 38,000 and 40,400 W m$^{-2}$ at the largest, so the heat flux is kept.
 The run without the key and the reference run resolve to the same configuration, so this case checks the default against the explicit setting and the stored value; it shows no effect of the mixing length.
 
 ??? info "Test details"
