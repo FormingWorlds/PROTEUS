@@ -465,12 +465,12 @@ def run_escape(
     clear_frozen_debit(hf_row)
     if frozen_pxuv:
         solvevol_target = plan_frozen_debit(hf_row, solvevol_target)
+        parts = {e: (kg, 0.0) for e, kg in hf_row['_esc_frozen_atm_kg']['applied_kg'].items()}
 
     # store new elemental inventories
     for e, mass in solvevol_target.items():
         hf_row[f'{e}_kg_total'] = mass
-    applied = hf_row['_esc_frozen_atm_kg']['applied_kg'] if frozen_pxuv else None
-    book_floor_deleted(config, hf_row, before, parts, list(solvevol_target), applied)
+    book_floor_deleted(config, hf_row, before, parts)
     from proteus.outgas.common import o_is_trace_constraint
 
     o_after = float(hf_row.get('O_kg_total', 0.0))
@@ -504,20 +504,12 @@ def run_escape(
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
 
 
-def book_floor_deleted(
-    config: Config,
-    hf_row: dict,
-    before: dict,
-    parts: dict,
-    elements: list[str],
-    applied: dict | None = None,
-) -> None:
+def book_floor_deleted(config: Config, hf_row: dict, before: dict, parts: dict) -> None:
     """Check each element's drop and add its floor-deleted mass to ``<E>_kg_floor_deleted``.
 
     The drop of each element total, read from ``hf_row`` before and after the step,
-    must equal its escape share plus the mass the depletion floor deleted, to within
-    ``max(1 kg, 1e-12 |before|)``; a mismatch raises. On a frozen atmosphere the share
-    is the loss the gases gave up (``applied``) and the floor does not act.
+    must equal its escape share plus the mass the escape floor deleted, to within
+    ``max(1 kg, 1e-12 |before|)``; a mismatch raises.
 
     Elements whose total the outgassing derives
     (:func:`proteus.outgas.trapping.derived_total_elements`) get no credit: the next
@@ -532,11 +524,8 @@ def book_floor_deleted(
     before : dict
         Element totals before the step [kg].
     parts : dict
-        ``(escape share, floor deleted)`` per element from :func:`calc_new_elements` [kg].
-    elements : list of str
-        Elements whose totals the step stored.
-    applied : dict or None
-        Loss per element the frozen-atmosphere debit applied [kg], or None.
+        ``(escape share, floor deleted)`` per element [kg]: from :func:`calc_new_elements`,
+        or on a frozen atmosphere the loss its gases gave up, with no floor.
 
     Raises
     ------
@@ -545,13 +534,11 @@ def book_floor_deleted(
     """
     from proteus.outgas.trapping import derived_total_elements
 
-    for e in elements:
-        old, new = before.get(e, 0.0), float(hf_row.get(f'{e}_kg_total', 0.0))
+    for e, old in before.items():
+        new = float(hf_row.get(f'{e}_kg_total', 0.0))
         if not (np.isfinite(old) and np.isfinite(new)):
             continue
         share, deleted = parts.get(e, (0.0, 0.0))
-        if applied is not None:
-            share, deleted = float(applied.get(e, 0.0)), 0.0
         if abs((old - new) - (share + deleted)) > max(1.0, 1e-12 * abs(old)):
             raise RuntimeError(
                 f'Escape changed the {e} total by {old - new:.6e} kg, but its escape '

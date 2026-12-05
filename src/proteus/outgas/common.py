@@ -39,7 +39,7 @@ def o_is_trace_constraint(config) -> bool:
     """Whether O stays a mass constraint below ``outgas.mass_thresh``.
 
     True only for atmodeller under ``planet.fO2_source = 'from_O_budget'``. There the
-    volatile O sets fO2, so escape takes O at its escape share without the depletion
+    volatile O sets fO2, so escape takes O at its escape share without the escape
     floor of ``escape.wrapper.calc_new_elements``, and after the init stage atmodeller
     keeps O as a mass constraint down to ``min(outgas.mass_thresh, O_TRACE_MIN_KG)``.
     Any other value gives False.

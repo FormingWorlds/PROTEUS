@@ -44,17 +44,9 @@ def case32():
 @pytest.mark.physics_invariant
 def test_escape_leaves_trace_oxygen_at_its_escape_share(case32):
     """The step takes O below mass_thresh; only the escape share of O leaves."""
-    from proteus.escape.wrapper import calc_new_elements
 
     config, row = case32
-    tgt = calc_new_elements(
-        copy.deepcopy(row),
-        DT_YR,
-        config.escape.effective_reservoir,
-        min_thresh=config.outgas.mass_thresh,
-        esc_mass=ESC_STEP_KG,
-        config=config,
-    )
+    tgt = _step(config, row)
     old = row['O_kg_total']
     assert old == pytest.approx(1.0164544832123596e16, rel=1e-12)
     assert tgt['O'] < config.outgas.mass_thresh
@@ -301,12 +293,12 @@ def test_a_share_far_below_the_total_passes_the_split_check():
 
     total, share = 1.0e20, 1.0e6
     hf = {'H_kg_total': total - share}
-    book_floor_deleted(None, hf, {'H': total}, {'H': (share, 0.0)}, ['H'])
+    book_floor_deleted(None, hf, {'H': total}, {'H': (share, 0.0)})
     with pytest.raises(RuntimeError, match='floor-deleted'):
-        book_floor_deleted(None, hf, {'H': total}, {'H': (share + 2e8, 0.0)}, ['H'])
+        book_floor_deleted(None, hf, {'H': total}, {'H': (share + 2e8, 0.0)})
     hf = {'H_kg_total': 10.0}
     with pytest.raises(RuntimeError, match='escape share'):
-        book_floor_deleted(None, hf, {'H': 20.0}, {'H': (8.0, 0.0)}, ['H'])
+        book_floor_deleted(None, hf, {'H': 20.0}, {'H': (8.0, 0.0)})
 
 
 def test_the_frozen_debit_is_checked_against_the_loss_the_gases_gave(case32):
@@ -328,9 +320,9 @@ def test_the_frozen_debit_is_checked_against_the_loss_the_gases_gave(case32):
     for e, mass in out.items():
         hf[f'{e}_kg_total'] = mass
     asked = {e: (before[e] - target[e], 0.0) for e in target}
-    book_floor_deleted(config, hf, before, asked, list(out), applied)
+    book_floor_deleted(config, hf, before, {e: (kg, 0.0) for e, kg in applied.items()})
     with pytest.raises(RuntimeError, match='O total'):
-        book_floor_deleted(config, hf, before, asked, list(out), None)
+        book_floor_deleted(config, hf, before, asked)
     assert all(hf.get(f'{e}_kg_floor_deleted', 0.0) == 0.0 for e in 'HOCNS')
 
 
