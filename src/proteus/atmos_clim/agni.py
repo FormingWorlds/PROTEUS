@@ -896,7 +896,7 @@ def init_agni_atmos(
     # Profile from the stored file `_stored_profile_path` chooses, else the initial guess
     nc_path = _stored_profile_path(os.path.join(dirs['output'], 'data'), hf_row, row_times)
     if nc_path:
-        log.debug('Load NetCDF profile')
+        log.info('Load NetCDF profile %s', os.path.basename(nc_path))
         _load_stored_profile(atmos, nc_path)
     else:
         _set_guess_profile(atmos, hf_row, dirs, config)
