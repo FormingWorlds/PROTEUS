@@ -33,7 +33,7 @@ step-by-step guide or the advice below,
 | `libudev.so.1` not found | [libudev](#libudevso1-not-found) |
 | `OpenSSL_jll` / Julia error | [Julia compatibility](#julia-compatibility-error) |
 | Exit code 138 (macOS) after a run has finished, or `Julia threads     1` in the log | [Julia threads and signals](#julia-threads-and-signals) |
-| A process that does not end after its run, or a log line `Julia exit        juliacall jl_atexit_hook` with more than 1 thread | [A process that does not end after its run](#julia-exit) |
+| A process that does not end after its run, or a log line `Julia exit        juliacall jl_atexit_hook` with more than 1 thread or an unknown thread count | [A process that does not end after its run](#julia-exit) |
 | Output of a C or Fortran library missing at the end of a run (Linux) | [Output at the end of a run on Linux](#julia-exit-output) |
 | A crash at exit after a Julia task | [A crash at exit after a Julia task](#julia-task-at-exit) |
 | A run on SLURM keeps status 1 after `scancel` or the time limit | [Stop a run with scancel or the time limit](habrok_cluster_guide.md#stop-signals) |
@@ -439,9 +439,9 @@ The `Julia exit` line of the log names the way Julia ends and counts the default
 
 If a process waits at exit:
 
-1. Read the file `status` in the output folder of the run. A code from 10 to 18 or 29 (`Completed`) or from 20 to 28 (`Error`) is final: the run has written its output and the wait comes after it.
-2. End the process with `kill -TERM <pid>`, and with `kill -KILL <pid>` if it does not end. The output files of the run are written; output that a C or Fortran library still holds in a buffer can be lost.
-3. To avoid the wait, run with 1 Julia thread (`PYTHON_JULIACALL_THREADS=1`).
+1. Read the file `status` in the output folder of the run. A code from 10 to 18 or 29 (`Completed`) or from 20 to 28 or 30 (`Error`) is final: the run has ended, and the wait comes after its end. A code of 0 or 1 means that the run has not ended; the wait then comes before its end, and this section does not apply.
+2. With a final code, end the process with `kill -TERM <pid>`, and with `kill -KILL <pid>` if it does not end. Output that a C or Fortran library still holds in a buffer can be lost.
+3. To avoid the wait, run with 1 Julia thread: set `PYTHON_JULIACALL_THREADS=1` and do not give the Python option `-X juliacall-threads`, which PROTEUS reads first.
 4. Report the wait in an issue on the PROTEUS repository, with the `Julia exit` line of the log, any warning of PROTEUS about the Julia exit, the operating system, and the Julia and juliacall versions.
 
 #### Output at the end of a run on Linux {#julia-exit-output}
@@ -459,7 +459,7 @@ PROTEUS ends such a process with `_exit`, the C function that ends a process at 
 - Output that a library holds in a buffer of its own is lost, for example that of a C++ file stream (`std::ofstream`) that is still open.
 - The buffered output of Fortran code is lost when its runtime is not a loaded gfortran library: code built with another compiler, or linked to a static gfortran runtime.
 
-**Ctrl-C.** When Python code raises a `KeyboardInterrupt` that nothing catches, the tests show that the process ends by the signal SIGINT after the Python shutdown, as in a Python process without PROTEUS. A process that a signal ends runs no C exit handler, so the flush does not run and the buffered C and Fortran output is lost. With more than 1 Julia thread, Julia handles the signals (see [A process that does not end after its run](#julia-exit)), so a real Ctrl-C goes to the signal handler of Julia, not to Python; no test covers that case.
+**Ctrl-C.** When Python code raises a `KeyboardInterrupt` that nothing catches, the tests show that the process ends by the signal SIGINT after the Python shutdown, as in a Python process without PROTEUS. A process that a signal ends runs no C exit handler, so the flush does not run and the buffered C and Fortran output can be lost; no test checks this output. With more than 1 Julia thread, Julia handles the signals (see [A process that does not end after its run](#julia-exit)), so a real Ctrl-C goes to the signal handler of Julia, not to Python; no test covers that case.
 
 #### A crash at exit after a Julia task {#julia-task-at-exit}
 
