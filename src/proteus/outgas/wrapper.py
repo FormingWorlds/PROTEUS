@@ -548,6 +548,10 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         trapped_mass_withheld(hf_row),
     ):
         o_kg = float(hf_row.get('O_kg_total', 0.0))  # the O the solve sees
+        if fO2_source == 'from_O_budget' and o_kg < -max(1.0, 1e-12 * o_total):
+            raise ValueError(
+                f'withheld O exceeds O_kg_total ({o_total:.3e} kg) by {-o_kg:.3e} kg'
+            )
         _solve_chemistry(dirs, config, hf_row, initial=initial)
 
     if not initial and o_is_trace_constraint(config) and o_kg <= config.outgas.mass_thresh:

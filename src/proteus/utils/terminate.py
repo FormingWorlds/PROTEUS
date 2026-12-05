@@ -142,7 +142,8 @@ def stop_o_trace_spent(handler: Proteus, exc) -> None:
     handler.finished_both = True
     data, kept = handler.directories['output/data'], handler.hf_row['Time']
     set_aside_interior_after(data, kept, handler.config.interior_energetics.module)
-    set_aside_after(data, kept, '.sflux')
+    spec = float(handler.hf_row.get('star_spec_time', kept))  # the kept row's spectrum
+    set_aside_after(data, spec, '.sflux', ['%d.sflux' % spec])
 
 
 # Planet has disintegrated
