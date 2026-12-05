@@ -784,6 +784,92 @@ def test_eddy_diffusivities_reach_the_numpy_and_the_jax_path(tmp_path, thermal, 
 
 
 @pytest.mark.unit
+def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
+    """Each interior_energetics field that both the numpy parameters and the JAX PhaseParams
+    read holds its configured value on both paths. The values differ from the Aragog
+    defaults and from each other, so a field dropped on one path keeps a default that fails
+    its comparison. The fields that reach only the numpy path (latent heat, phase transition
+    width and the constant-property set) have no PhaseParams field and are not compared."""
+    pytest.importorskip('aragog.jax')
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.37, 0.11, 0.023
+    ie.spider.matprop_smooth_width = 0.017
+    ie.aragog.separation_viscosity, ie.aragog.separation_buoyancy = 'melt', 'solid'
+    ie.solid_log10visc, ie.melt_log10visc = 22.3, 1.7
+    ie.solid_cond, ie.melt_cond = 4.3, 2.9
+    ie.trans_conduction, ie.trans_convection = False, False
+    ie.trans_grav_sep, ie.trans_mixing = True, True
+    ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = 0.13, 0.07
+    ie.kappah_floor = 1.0e-6
+    ie.aragog.phase_smoothing = 'cubic_hermite'
+    ie.aragog.rheology.enabled, ie.aragog.rheology.mlt_bottom_slope = True, 0.42
+    kw, jax_params = _numpy_and_jax_params(tmp_path, config)
+    energy, solid, liquid, mixed = (
+        kw['energy'],
+        kw['phase_solid'],
+        kw['phase_liquid'],
+        kw['phase_mixed'],
+    )
+
+    # (numpy value, JAX value, configured value) per shared field.
+    pairs = {
+        'rfront_loc': (mixed.rheological_transition_melt_fraction, jax_params.phi_rheo, 0.37),
+        'rfront_wid': (mixed.rheological_transition_width, jax_params.phi_width, 0.11),
+        'grain_size': (mixed.grain_size, jax_params.grain_size, 0.023),
+        'matprop_smooth_width': (
+            mixed.matprop_smooth_width,
+            jax_params.matprop_smooth_width,
+            0.017,
+        ),
+        'solid_log10visc': (np.log10(solid.viscosity), jax_params.log10_visc_solid, 22.3),
+        'melt_log10visc': (np.log10(liquid.viscosity), jax_params.log10_visc_liquid, 1.7),
+        'solid_cond': (solid.thermal_conductivity, jax_params.k_solid, 4.3),
+        'melt_cond': (liquid.thermal_conductivity, jax_params.k_liquid, 2.9),
+        'trans_conduction': (energy.conduction, jax_params.conduction, 0.0),
+        'trans_convection': (energy.convection, jax_params.convection, 0.0),
+        'trans_grav_sep': (energy.gravitational_separation, jax_params.grav_sep, 1.0),
+        'trans_mixing': (energy.mixing, jax_params.mixing, 1.0),
+        'eddy_diffusivity_thermal': (
+            energy.eddy_diffusivity_thermal,
+            jax_params.eddy_diff_thermal,
+            0.13,
+        ),
+        'eddy_diffusivity_chemical': (
+            energy.eddy_diffusivity_chemical,
+            jax_params.eddy_diff_chemical,
+            0.07,
+        ),
+        'kappah_floor': (energy.kappah_floor, jax_params.kappah_floor, 1.0e-6),
+        'rheology.mlt_bottom_slope': (
+            solid.rheology.mlt_bottom_slope,
+            jax_params.rheology.mlt_bottom_slope,
+            0.42,
+        ),
+    }
+    wrong = {
+        name: (float(n), float(j))
+        for name, (n, j, want) in pairs.items()
+        if float(n) != pytest.approx(want) or float(j) != pytest.approx(want)
+    }
+    assert wrong == {}
+    # The string selections: the numpy path holds the name, the JAX path a 0/1 flag.
+    assert (mixed.separation_viscosity, float(jax_params.separation_viscosity_mixture)) == (
+        'melt',
+        0.0,
+    )
+    assert (mixed.separation_buoyancy, float(jax_params.separation_buoyancy_mixture)) == (
+        'solid',
+        0.0,
+    )
+    assert (energy.phase_smoothing, float(jax_params.phase_smoothing_tanh)) == (
+        'cubic_hermite',
+        0.0,
+    )
+    assert solid.rheology.enabled and jax_params.rheology.enabled
+
+
+@pytest.mark.unit
 def test_setup_solver_threads_resolved_step_caps(tmp_path):
     """setup_solver threads the RESOLVED step caps into _EnergyParameters, not
     the raw config values.
