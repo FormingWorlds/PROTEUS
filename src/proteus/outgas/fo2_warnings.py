@@ -1,4 +1,4 @@
-"""Warnings for a fixed fO2 that leaves its range of validity.
+"""Warnings for a held fO2 that leaves its range of validity.
 
 Both checks read the helpfile after a row is appended and change nothing.
 
@@ -12,7 +12,7 @@ Both checks read the helpfile after a row is appended and change nothing.
   ``liquidus_super`` runs at the first evolution step and takes the rise since the first row
   (1.2e-6 of the mantle mass in a 1 M_E adiabatic start). Outside the guard: a wet mantle,
   oxygen derived before the first row and absent from its structure
-  (``zalmoxis.equilibrate_init = false``), and oxygen that escape removes and the fixed fO2
+  (``zalmoxis.equilibrate_init = false``), and oxygen that escape removes and the held fO2
   derives again, which leaves ``O_kg_total`` unchanged while ``M_volatile_change`` takes it
   from the structure.
 - The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
@@ -87,7 +87,7 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
     else:
         source = 'outgas.fO2_shift_IW = %+.2f' % config.outgas.fO2_shift_IW
     log.warning(
-        'Oxygen derived by the fixed fO2 (%s) rose by %.3e kg since '
+        'Oxygen derived from the held fO2 (%s) rose by %.3e kg since '
         'the first finite row, %.2f %% of the mantle mass of that row (%.3e kg); with '
         'interior_struct.zalmoxis.dry_mantle = true all of it is outside the structure mass, '
         'and the mantle loses that mass at the next structure solve.',

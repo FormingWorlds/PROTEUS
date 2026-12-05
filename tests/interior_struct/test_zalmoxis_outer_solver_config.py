@@ -346,7 +346,7 @@ def _structure_target(
 def test_the_core_does_not_move_with_an_oxygen_inventory_that_the_buffer_derives(
     monkeypatch, outgas, fO2_source
 ):
-    """With a fixed fO2, set by the config or by the melt redox state, the outgassing derives
+    """With a held fO2, set by the config or by the melt redox state, the outgassing derives
     the oxygen: 2.117e23 kg over a hot magma ocean at IW+4, 3.15e21 kg when it has cooled.
     The planet target falls by the oxygen, and the core stays at 0.325 of the planet without
     its kept volatiles (H and C, 7.43e20 kg): the mantle alone gives and takes the oxygen.

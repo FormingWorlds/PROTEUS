@@ -984,7 +984,7 @@ def _oxygen_impact(monkeypatch, fO2_source, outgas, structure='zalmoxis', frac=0
 def test_impactor_oxygen_counts_as_rock_when_the_fO2_sets_the_o_budget(
     monkeypatch, fO2_source, outgas, frac, o_rock
 ):
-    """Under a fixed fO2 with an outgassing solver, set by the config or by the melt
+    """Under a held fO2 with an outgassing solver, set by the config or by the melt
     redox state, delivered O is rock: it enters neither the baseline credit nor the
     volatile column, where the next outgassing call would replace it with the derived
     budget. The O lost with the impactor atmosphere leaves in every case, so mass closes."""
@@ -1749,7 +1749,7 @@ def test_match_planet_step_zero_without_history_falls_back_to_hf_row():
     assert content['O'] == pytest.approx(1.0e23 * (1.2e21 / 6.0e24))
 
 
-# Whether each outgassing module derives O_kg_total from a fixed fO2 every call.
+# Whether each outgassing module derives O_kg_total from a held fO2 every call.
 _DERIVES_O_KG_TOTAL = {'calliope': True, 'atmodeller': True, 'dummy': False}
 # The fO2 sources that fix the fO2, so that the outgassing derives the O budget.
 _FIXED_FO2 = {'user_constant', 'from_mantle_redox'}
@@ -1757,7 +1757,7 @@ _FIXED_FO2 = {'user_constant', 'from_mantle_redox'}
 
 @pytest.mark.unit
 def test_every_outgassing_module_has_a_stated_oxygen_rule():
-    """Only CALLIOPE and atmodeller at a fixed fO2 (user_constant or from_mantle_redox)
+    """Only CALLIOPE and atmodeller at a held fO2 (user_constant or from_mantle_redox)
     derive the O budget; the dummy outgassing and from_O_budget keep it as given. A module
     or fO2 source added to the config fails here until it is classified. The rule never
     reads O_mode, so the planet has no elements section."""

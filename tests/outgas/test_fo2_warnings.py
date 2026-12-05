@@ -1,6 +1,6 @@
 """Unit tests for ``proteus.outgas.fo2_warnings``.
 
-The warnings read the helpfile and never change it. Oxygen derived by a fixed fO2 leaves the
+The warnings read the helpfile and never change it. Oxygen derived from a held fO2 leaves the
 Zalmoxis structure mass; a rise of it above ``O_RISE_WARN_FRAC`` of the mantle since the first
 finite row warns once per crossing. The IW buffer evaluated outside its calibrated temperature
 range warns once per run on each side of the range.
@@ -41,7 +41,7 @@ from proteus.outgas.fo2_warnings import (
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 LOGGER = 'fwl.proteus.outgas.fo2_warnings'
-O_MSG = 'Oxygen derived by the fixed fO2'
+O_MSG = 'Oxygen derived from the held fO2'
 T_MSG = 'outside the calibrated temperature range'
 M_MANTLE = 3.46e25  # kg, mantle of an 8.6 M_E planet
 O0 = 1.6e23  # kg, derived O at the first row
@@ -152,7 +152,7 @@ def test_oxygen_warning_names_values_and_the_mass_outside_the_structure(caplog):
 
 @pytest.mark.physics_invariant
 def test_oxygen_warning_names_the_offset_of_the_melt_redox_source(caplog):
-    """Under from_mantle_redox the fixed fO2 is the offset of the melt redox state in the
+    """Under from_mantle_redox the held fO2 is the offset of the melt redox state in the
     last row (IW-1.50 here), not outgas.fO2_shift_IW (+2.00 in the config): the warning
     names that offset and its column, and the config value nowhere."""
     rows = _rows([0.0, 0.02])

@@ -737,7 +737,7 @@ def test_the_melt_redox_source_derives_the_oxygen_total_too():
 def test_the_closure_skips_oxygen_only_where_the_outgassing_derives_it(module, source):
     """The closure check skips the oxygen total exactly when the outgassing derives it.
 
-    CALLIOPE and atmodeller derive it under a fixed buffer offset; the dummy outgassing keeps
+    CALLIOPE and atmodeller derive it under a held buffer offset; the dummy outgassing keeps
     it as given, so its oxygen is held to the closure under every source."""
     from proteus.outgas.wrapper import outgassing_derives_o_kg_total
 

@@ -1,7 +1,7 @@
 """Property test of ``proteus.outgas.wrapper.outgassing_derives_o_kg_total``.
 
 Invariant tested:
-  - the O budget is derived exactly when CALLIOPE or atmodeller runs at a fixed fO2
+  - the O budget is derived exactly when CALLIOPE or atmodeller runs at a held fO2
     (``user_constant`` or ``from_mantle_redox``), for any value of either setting
 """
 

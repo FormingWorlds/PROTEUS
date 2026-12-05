@@ -123,7 +123,7 @@ def expected_keys():
             copy_keys.append(f'{s}_mol_{r}')
 
     # elements. Every `_kg_total` is escape-owned except O, whose total the solver derives
-    # under a fixed fO2; the wrapper restores the input O total under from_O_budget.
+    # under a held fO2; the wrapper restores the input O total under from_O_budget.
     # Monatomic vap_list species ('Si', 'Na', 'Fe') already added their keys above.
     for e in element_list:
         if e in noble_gases:
