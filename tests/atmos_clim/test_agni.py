@@ -1192,13 +1192,16 @@ def test_init_stage_rows_give_the_guess_profile_not_the_file_of_the_advanced_tim
 
 
 @pytest.mark.unit
-def test_profile_files_of_a_non_finite_time_never_seed(tmp_path):
-    """Files named for a NaN or infinite time are skipped: the newest file of a finite
-    time seeds the struct when this row has no file."""
-    for name in ('nan_atm.nc', 'inf_atm.nc', '10p000_atm.nc'):
+@pytest.mark.parametrize('time', [5.0, float('nan'), float('inf')])
+@pytest.mark.parametrize('row_times', [None, [float('nan'), 2.0]], ids=['no-rows', 'rows'])
+def test_profile_files_of_a_non_finite_time_never_seed(tmp_path, time, row_times):
+    """Files named for a NaN or infinite time are skipped, also when this row or a row
+    time is not finite: the newest file of a finite time seeds the struct without row
+    times, and the file of the newest finite row with them."""
+    for name in ('nan_atm.nc', 'inf_atm.nc', '2p000_atm.nc', '10p000_atm.nc'):
         Dataset(tmp_path / name, 'w').close()
-    path = agni_mod._stored_profile_path(str(tmp_path), {'Time': 5.0})
-    assert Path(path).name == '10p000_atm.nc'
+    path = agni_mod._stored_profile_path(str(tmp_path), {'Time': time}, row_times)
+    assert Path(path).name == ('10p000_atm.nc' if row_times is None else '2p000_atm.nc')
 
 
 @pytest.mark.unit
