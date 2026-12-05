@@ -255,7 +255,7 @@ ls $FWL_DATA/atmos_clim/surface_albedos/hammond_2024/r15880455
 ## Exoplanet population data
 
 Obtained from the DACE PlanetS database
-([Parc et al., 2024](https://arxiv.org/abs/2406.04311)).
+(Parc et al. 2024)[^cite-parc2024].
 
 Fetched through fwl-io into
 `$FWL_DATA/observe/exoplanet_reference/r<record-id>/`, where `<record-id>` is
@@ -345,7 +345,8 @@ local nor a complete fetched table is available.
 
 [^cite-claire2012]: M. W. Claire, J. Sheets, M. Cohen, I. Ribas, V. S. Meadows, D. C. Catling, *[The Evolution of Solar Flux from 0.1 nm to 160 μm: Quantitative Estimates for Planetary Studies](https://doi.org/10.1088/0004-637X/757/1/95)*, The Astrophysical Journal, 757, 95, 2012. [SciX](https://scixplorer.org/abs/2012ApJ...757...95C/abstract).
 [^cite-hammond2025]: M. Hammond, C. M. Guimond, T. Lichtenberg, H. Nicholls, C. Fisher, R. Luque, T. G. Meier, J. Taylor, Q. Changeat, L. Dang, H. C. F. C. Hay, O. Herbort, J. Teske, *[Reliable Detections of Atmospheres on Rocky Exoplanets with Photometric JWST Phase Curves](https://doi.org/10.3847/2041-8213/ada0bc)*, The Astrophysical Journal Letters, 978, L40, 2025. [SciX](https://scixplorer.org/abs/2025ApJ...978L..40H/abstract).
+[^cite-parc2024]: L. Parc, F. Bouchy, J. Venturini, C. Dorn, R. Helled, *[From super-Earths to sub-Neptunes: Observational constraints and connections to theoretical models](https://doi.org/10.1051/0004-6361/202449911)*, Astronomy & Astrophysics, 688, A59, 2024. [SciX](https://scixplorer.org/abs/2024A%26A...688A..59P/abstract).
 [^cite-zeng2019]: L. Zeng, S. B. Jacobsen, D. D. Sasselov, M. I. Petaev, A. Vanderburg, M. Lopez-Morales, J. Perez-Mercader, T. R. Mattsson, G. Li, M. Z. Heising, A. S. Bonomo, M. Damasso, T. A. Berger, H. Cao, A. Levi, R. D. Wordsworth, *[Growth model interpretation of planet size distribution](https://doi.org/10.1073/pnas.1812905116)*, Proceedings of the National Academy of Sciences, 116, 9723-9728, 2019. [SciX](https://scixplorer.org/abs/2019PNAS..116.9723Z/abstract).
 [^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-Radius Relationships for Solid Exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007. [SciX](https://scixplorer.org/abs/2007ApJ...669.1279S/abstract).
-[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026.
+[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 [^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).

@@ -22,4 +22,4 @@ This page tracks the `@pytest.mark.reference_pinned` tests of the Fe-Mg exchange
   give no Fe3+ partitioning, and the D(Fe3+) of `'mgsio3'` is kept.
 
 [^cite-dragulet2024]: F. Dragulet, L. Stixrude, *[Partitioning of Iron Between (Mg,Fe)SiO$_3$ Liquid and Bridgmanite](https://doi.org/10.1029/2023GL107979)*, Geophysical Research Letters, 51, e2023GL107979, 2024. [SciX](https://scixplorer.org/abs/2024GeoRL..5107979D/abstract).
-[^cite-dragulet2026]: F. Dragulet, L. Stixrude, *[Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths](https://doi.org/10.48550/arXiv.2609.13527)*, arXiv:2609.13527, 2026.
+[^cite-dragulet2026]: F. Dragulet, L. Stixrude, *[Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths](https://doi.org/10.48550/arXiv.2609.13527)*, arXiv:2609.13527, 2026. [SciX](https://scixplorer.org/abs/2026arXiv260913527D/abstract).

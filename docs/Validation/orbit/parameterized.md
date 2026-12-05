@@ -206,4 +206,4 @@ left per year instead of per second would miss by a factor of 2 or 3.2e7.
 
 [Star-planet models](../../Explanations/orbit.md#visualizing-the-four-parameterized-regimes) shows the 4 regimes of a dummy PROTEUS run against the closed forms. No test asserts that comparison.
 
-[^cite-postolec2026]: E. Postolec, T. Lichtenberg, J. K. Teske, H. Nicholls, M. Attia, A. Piette, L. Dang, N. L. Wallack, M. Plotnykov, A. McGinty, S. Boucher, B. Peng, D. Valencia, *[Evolutionary pathways toward survival of a thick CO$_2$- or SO$_2$-rich atmosphere on the lava world TOI-561 b](https://doi.org/10.48550/arXiv.2609.03144)*, arXiv:2609.03144, submitted to The Astrophysical Journal, 2026.
+[^cite-postolec2026]: E. Postolec, T. Lichtenberg, J. K. Teske, H. Nicholls, M. Attia, A. Piette, L. Dang, N. L. Wallack, M. Plotnykov, A. McGinty, S. Boucher, B. Peng, D. Valencia, *[Evolutionary pathways toward survival of a thick CO$_2$- or SO$_2$-rich atmosphere on the lava world TOI-561 b](https://doi.org/10.48550/arXiv.2609.03144)*, arXiv:2609.03144, submitted to The Astrophysical Journal, 2026. [SciX](https://scixplorer.org/abs/2026arXiv260903144P/abstract).
