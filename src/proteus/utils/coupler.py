@@ -2558,8 +2558,8 @@ def select_resumable_snapshot(
     """Trim the helpfile to the latest row backed by a complete snapshot pair.
 
     On resume the interior loads its snapshot keyed off ``hf_row['Time']``,
-    and an AGNI build seeds its profile from the ``*_atm.nc`` of the newest
-    helpfile row that has one; JANUS and the dummy atmosphere read no
+    and the AGNI build of the evolution seeds its profile from the ``*_atm.nc``
+    of the newest helpfile row that has one; JANUS and the dummy atmosphere read no
     ``*_atm.nc``. A crash mid-write can
     truncate either half of the most recent pair independently of the
     (atomic) helpfile, which then aborts the resume when a module opens the
