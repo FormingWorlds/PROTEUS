@@ -1131,42 +1131,16 @@ def test_an_impact_within_the_record_closure_books_the_impact_mass_less_the_cont
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_a_split_that_loses_mass_stops_an_impact_whose_rock_is_clamped(monkeypatch):
-    """With the merged mass 1e18 kg below the target the rock clamps to 0; a partition that
-    loses 1e-9 of the impact mass of delivered hydrogen still stops the impact."""
-    from proteus.accretion import wrapper as aw
-
-    monkeypatch.setattr(
-        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
-    )
-    event = _impact_event(M_impactor=1.0e18, M_merged_after=6.0e24 - 1.0e18)
-    partition = aw._partition_impactor_content
-
-    def leaky(*args, **kwargs):
-        delivered, lost = partition(*args, **kwargs)
-        delivered['H'] -= 1.0e-9 * abs(event.mass_delta)
-        return delivered, lost
-
-    monkeypatch.setattr(aw, '_partition_impactor_content', leaky)
-    handler = _impact_handler(accretion=_impact_accretion(H=1000.0))
-    mass_tot = handler.config.planet.mass_tot
-    with pytest.raises(RuntimeError, match='does not close'):
-        aw.apply_impact(handler, event)
-    assert handler.config.planet.mass_tot == mass_tot
-    assert float(handler.hf_row.get('n_impacts_applied') or 0.0) == pytest.approx(0.0, abs=0.0)
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'fault, named',
     [
+        ('deficit', 'H parts'),
         ('excess', 'H parts'),
         ('transfer', 'C parts|H parts'),
         ('negative-hydrogen', 'lost H -'),
         ('negative-oxygen', 'lost O -'),
     ],
-    ids=['excess', 'transfer', 'negative-hydrogen', 'negative-oxygen'],
+    ids=['deficit', 'excess', 'transfer', 'negative-hydrogen', 'negative-oxygen'],
 )
 @pytest.mark.parametrize(
     'M_merged_after', [6.0e24 + 1.0e18, 6.0e24 - 1.0e18], ids=['positive', 'clamped']
@@ -1174,8 +1148,8 @@ def test_a_split_that_loses_mass_stops_an_impact_whose_rock_is_clamped(monkeypat
 def test_a_split_that_creates_or_moves_mass_stops_the_impact(
     monkeypatch, fault, named, M_merged_after
 ):
-    """A partition that adds 1e-9 of the impact mass to the delivered hydrogen, moves it from
-    hydrogen to carbon, or offsets it inside hydrogen or oxygen by a negative loss stops the
+    """A partition that takes 1e-9 of the impact mass from the delivered hydrogen or adds it,
+    moves it from hydrogen to carbon, or offsets it inside hydrogen or oxygen by a negative loss stops the
     impact with the rock positive or clamped to 0; the oxygen case takes the rock oxygen path
     of from_mantle_redox. The message names the fault; the planet mass keeps its value."""
     from proteus.accretion import wrapper as aw
@@ -1190,7 +1164,7 @@ def test_a_split_that_creates_or_moves_mass_stops_the_impact(
     def faulty(*args, **kwargs):
         delivered, lost = partition(*args, **kwargs)
         e = 'O' if fault == 'negative-oxygen' else 'H'
-        delivered[e] += dm
+        delivered[e] += -dm if fault == 'deficit' else dm
         if fault == 'transfer':
             delivered['C'] -= dm
         elif fault.startswith('negative'):
