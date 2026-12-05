@@ -1319,14 +1319,16 @@ class Interior:
     eddy_diffusivity_thermal: float = field(default=1.0, validator=_finite_number)
     """Thermal eddy diffusivity. A positive value multiplies the mixing-length diffusivity,
     a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0
-    sets it to 0. Aragog then raises it to kappah_floor where that floor acts, so 0 turns
-    the convective heat flux off only with kappah_floor = 0.
+    sets it to 0. Where kappah_floor > 0, Aragog raises it on cells with dS/dr below the
+    convective threshold to at least kappah_floor times a melt-fraction weight from 0 (solid)
+    to 1 (melt), so 0 turns the convective heat flux off only with kappah_floor = 0.
     SPIDER: -eddy_diffusivity_thermal (1.0 default)."""
 
     eddy_diffusivity_chemical: float = field(default=1.0, validator=_finite_number)
     """Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the
     mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude
-    [m2 s-1] at every node, and 0 turns the mixing flux off.
+    [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat
+    flux only with trans_mixing = true; kappah_floor does not apply to it.
     SPIDER: -eddy_diffusivity_chemical (1.0 default)."""
 
     # Constant-properties mode (SPIDER -use_const_properties parity).
