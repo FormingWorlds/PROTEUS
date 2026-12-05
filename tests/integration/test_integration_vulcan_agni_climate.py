@@ -84,7 +84,6 @@ def _make_snapshot(tmpdir: str):
     cfg = runner.config
     cfg.atmos_clim.module = 'agni'
     cfg.atmos_clim.agni.spectral_file = None  # banded, built from FWL_DATA
-    cfg.atmos_clim.agni.solution_rtol = 3e-2  # at 0.15 the snapshot is accepted before balance
     cfg.atmos_clim.rayleigh = False
     cfg.atmos_clim.agni.solve_energy = True
     cfg.atmos_clim.agni.chemistry = 'none'
