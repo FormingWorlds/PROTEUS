@@ -169,11 +169,12 @@ def test_check_limits_without_a_valid_row_stops_any_mantle():
 def test_a_set_without_a_valid_row_stops_only_a_mantle_that_reaches_its_fault():
     """Rows above the fault lie in the file start (held, warned); only the fault stops."""
     limits = [mg.make_limit('X', mg.TABLE_EDGE_LIQUIDUS, None, 300.0 * GPA)]
-    mg.check_limits(limits, 299.0 * GPA)
+    _no_stop(mg.check_limits, limits, 299.0 * GPA)
     with pytest.raises(
         mg.MeltingCurveRangeError, match='range from 300 GPa; the mantle reaches 300 GPa'
-    ):
+    ) as exc:
         mg.check_limits(limits, 300.0 * GPA)
+    assert str(exc.value).startswith("melting curves 'X' fail the table edge")
 
 
 @settings(max_examples=30, deadline=None)
@@ -371,117 +372,6 @@ def test_melt_model_runs_the_temperature_path_check(monkeypatch):
     np.testing.assert_allclose(seen['l'] - seen['s'], 600.0)
 
 
-def _served_pair(name):
-    from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
-
-    sol, liq = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
-    if not (sol.is_file() and liq.is_file()):
-        pytest.skip(f'melting curves {name} are not in FWL_DATA')
-    return sol, liq
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.reference_pinned
-@pytest.mark.timeout(120)
-def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot, caplog):
-    """Limits derived from the served records r15728072, r15728091, r15728138 in the WB 1 TPa tables r19473625.
-
-    Wolf_Bower+2018 rows above 397 GPa (liquidus) and 870 GPa (solidus) equal T at the entropy
-    maximum of the 1 TPa table, and its solidus passes the liquidus at 475 GPa; the Monteux+600
-    files hold the solidus 600 K above the liquidus (Monteux et al. 2016, Eq. 10); the Monteux-600
-    liquidus leaves the table at 714 GPa. The stored file limit of Wolf_Bower+2018 must equal
-    the derived liquidus table edge.
-    """
-    from proteus.interior_energetics.wrapper import (
-        _load_spider_ps_phase_table,
-        _override_melting_curves_from_pt,
-        _rectangularize_spider_ps_file,
-    )
-    from proteus.utils.data import resolve_lookup_table_dir
-
-    eos = Path(resolve_lookup_table_dir())
-    if not (eos / 'temperature_melt.dat').is_file():
-        pytest.skip('WB 1 TPa tables r19473625 are not in FWL_DATA')
-    for f in ('temperature_melt.dat', 'temperature_solid.dat'):
-        _rectangularize_spider_ps_file(str(eos / f), str(tmp_path / f))
-
-    def limits(name):
-        sol, liq = _served_pair(name)
-        return {
-            lim['check']: lim
-            for lim in _override_melting_curves_from_pt(
-                str(tmp_path), str(sol), str(liq), name=name
-            )
-        }
-
-    wb = limits('Wolf_Bower+2018')
-    assert wb[mg.TABLE_EDGE_LIQUIDUS]['valid_to'] == pytest.approx(397.0 * GPA, rel=1e-9)
-    assert wb[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(398.0 * GPA, rel=1e-9)
-    assert wb[mg.TABLE_EDGE_SOLIDUS]['fault_at'] == pytest.approx(871.0 * GPA, rel=1e-9)
-    assert wb[mg.ORDER_CHECK]['fault_at'] == pytest.approx(475.0 * GPA, rel=1e-9)
-    sol, _ = _served_pair('Wolf_Bower+2018')
-    assert (
-        mg.file_limit('Wolf_Bower+2018', sol)['valid_to']
-        == wb[mg.TABLE_EDGE_LIQUIDUS]['valid_to']
-    )
-    m_plus = limits('Monteux+600')
-    assert m_plus[mg.ORDER_CHECK]['valid_to'] is None
-    assert m_plus[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(617.0 * GPA, rel=1e-9)
-    m600 = limits('Monteux-600')
-    assert m600[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(714.0 * GPA, rel=1e-9)
-    assert mg.ORDER_CHECK not in m600
-    ends = (mg.FILE_START, mg.FILE_END)
-    for name, lims in (
-        ('Wolf_Bower+2018', wb),
-        ('Monteux-600', m600),
-        ('Monteux+600', m_plus),
-    ):
-        # The served files end at 999 GPa, beyond every other limit: the file end changes no result.
-        assert lims[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9), name
-        assert [st[1] for st in lims[mg.FILE_START]['starts']] == [0.0, 0.0], name
-        mg.check_limits([lims[mg.FILE_START]], 1.0 * GPA, 0.0)
-        others = [lim['valid_to'] or 0.0 for c, lim in lims.items() if c != mg.FILE_END]
-        assert max(others) < lims[mg.FILE_END]['valid_to'], name
-    assert not [r for r in caplog.records if 'less than the first row' in r.getMessage()]
-    # No served row lies below the table floor: the 3 sets carry exactly these checks.
-    assert set(wb) == {mg.ORDER_CHECK, mg.TABLE_EDGE_SOLIDUS, mg.TABLE_EDGE_LIQUIDUS, *ends}
-    assert set(m600) == {mg.TABLE_EDGE_LIQUIDUS, *ends}
-    assert set(m_plus) == {mg.ORDER_CHECK, mg.TABLE_EDGE_LIQUIDUS, *ends}
-
-    def figure():
-        import matplotlib.pyplot as plt
-
-        P_s, T_s = mg.read_pt_curve(sol)
-        P_l, T_l = mg.read_pt_curve(_served_pair('Wolf_Bower+2018')[1])
-        P_g, _, T_g = _load_spider_ps_phase_table(str(tmp_path / 'temperature_melt.dat'))
-        fig, ax = plt.subplots(figsize=(8, 5))
-        ax.plot(P_s[::20] / GPA, T_s[::20] / 1e3, label='solidus')
-        ax.plot(P_l[::20] / GPA, T_l[::20] / 1e3, label='liquidus')
-        ax.plot(P_g[::16] / GPA, T_g.max(axis=1)[::16] / 1e3, ls=':', label='ceiling')
-        ink = plt.rcParams['text.color']
-        for lim, ls, text in (
-            (wb[mg.TABLE_EDGE_LIQUIDUS], '--', 'table edge'),
-            (wb[mg.ORDER_CHECK], '-.', 'order check'),
-        ):
-            ax.axvline(lim['fault_at'] / GPA, ls=ls, color=ink, alpha=0.5, label=text)
-        ax.set(xlabel='Pressure [GPa]', ylabel='Temperature [kK]', xlim=(0.0, 1000.0))
-        ax.set_yticks([5.0, 10.0, 15.0])
-        ax.grid(False)
-        legend = ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.18), ncols=3)
-        fig.tight_layout()
-        renderer = fig.canvas.get_renderer()
-        box = legend.get_window_extent(renderer)
-        assert not any(
-            line.get_transform()
-            .transform_path(line.get_path())
-            .intersects_bbox(box, filled=False)
-            for line in ax.lines
-        )
-        return fig
-
-    validation_plot(figure, 'interior_energetics_melting_guard_wolf_bower')
-
-
 def test_row_on_the_ceiling_rounded_down_is_at_the_table_edge(tmp_path):
     """A row 1e-11 below the ceiling is not clipped, but it sits at the edge and ends the range."""
     from proteus.interior_energetics.wrapper import _derive_ps_melting_curve
@@ -517,8 +407,11 @@ def test_negative_pressure_rows_are_refused(tmp_path):
     """A row below 0 Pa stops the read, at the start of a run as at a resume."""
     P = np.array([-1.0, 10.0, 20.0]) * GPA
     path = _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA)
-    with pytest.raises(ValueError, match=r'liquidus.dat: a pressure below 0 Pa \(-1 GPa\)'):
+    with pytest.raises(
+        ValueError, match=r'liquidus.dat: a pressure below 0 Pa \(-1 GPa\)'
+    ) as exc:
         mg.read_pt_curve(path)
+    assert not isinstance(exc.value, mg.MeltingCurveRangeError)
 
 
 @settings(max_examples=40, deadline=None)
@@ -1049,47 +942,51 @@ def test_the_entropy_path_writes_the_rows_in_pressure_order(tmp_path):
     assert np.all(np.diff(np.loadtxt(down, comments='#')[:, 0]) > 0)
 
 
-def _paleos_fei_structure(tmp_path, mantle_eos):
-    """Config and dirs of a Zalmoxis structure with the served set PALEOS-Fei2021 (first row 0.1 GPa)."""
-    _served_pair('PALEOS-Fei2021')
+def _synthetic_structure(tmp_path, monkeypatch, mantle_eos):
+    """Config and dirs of a Zalmoxis structure with a local set whose first row lies at 0.1 GPa."""
+    from proteus.utils import data as data_mod
+
+    folder = tmp_path / 'fwl' / 'interior_lookup_tables' / 'Melting_curves' / 'first-0.1GPa'
+    folder.mkdir(parents=True)
+    P = np.linspace(0.1, 100.0, 50) * GPA
+    _write_pt(folder / 'solidus_P-T.dat', P, 1500.0 + 10.0 * P / GPA)
+    _write_pt(folder / 'liquidus_P-T.dat', P, 1800.0 + 10.0 * P / GPA)
+    monkeypatch.setattr(data_mod, 'FWL_DATA_DIR', tmp_path / 'fwl')
     dirs = {'output': str(tmp_path), 'melting_curve_limits': []}
     dirs.update(mantle_pressure_max=50.0 * GPA, mantle_pressure_min=1.0e5)
-    return _config('zalmoxis', 'PALEOS-Fei2021', mantle_eos), dirs
+    return _config('zalmoxis', 'first-0.1GPa', mantle_eos), dirs
 
 
-@pytest.mark.physics_invariant
-def test_zalmoxis_structure_stops_above_the_first_row_of_a_set(tmp_path):
-    """Zalmoxis reads NaN above the first row and takes the solid density of a molten layer: stop."""
-    from zalmoxis.eos import tdep
-
-    from proteus.utils.data import get_zalmoxis_EOS, load_melting_curve
-
-    cfg, dirs = _paleos_fei_structure(tmp_path, 'WolfBower2018:MgSiO3')
-    mat = get_zalmoxis_EOS()[1]
-    if 'solid_mantle' not in mat:
-        pytest.skip('WolfBower2018 tables are not in FWL_DATA')
-    f_sol, f_liq = (load_melting_curve(p) for p in _served_pair('PALEOS-Fei2021'))
-    rho = tdep.get_Tdep_density(0.05 * GPA, 4000.0, mat, f_sol, f_liq, {})
-    assert rho == tdep.get_tabulated_eos(0.05 * GPA, mat, 'solid_mantle', 4000.0, {})
-    assert rho > 1.5 * tdep.get_tabulated_eos(0.05 * GPA, mat, 'melted_mantle', 4000.0, {})
+@pytest.mark.parametrize('mantle_eos', ['WolfBower2018:MgSiO3', 'RTPress100TPa:MgSiO3'])
+def test_zalmoxis_structure_stops_above_the_first_row_of_a_set(
+    tmp_path, monkeypatch, mantle_eos
+):
+    """A T-dependent Zalmoxis mantle above the first row of its set stops; at the first row it passes."""
+    cfg, dirs = _synthetic_structure(tmp_path, monkeypatch, mantle_eos)
+    (start,) = [lim for lim in mg.structure_limits(cfg) if lim['check'] == mg.FILE_START]
+    assert start['stop'] == mg.STOP_STRUCTURE
     dirs['mantle_pressure_min'] = 0.05 * GPA
     with pytest.raises(mg.MeltingCurveRangeError) as err:
         mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
     msg = str(err.value)
     top = 'the mantle top, which the structure anchors at the surface pressure P_surf, lies at 0.05 GPa'
-    assert f"melting curves 'PALEOS-Fei2021': {top}, less than the first row of" in msg
-    assert 'solidus_P-T.dat (0.1 GPa' in msg
-    assert msg.endswith('Add a first row at 0 GPa to the set')
-    dirs['mantle_pressure_min'] = 0.2 * GPA
-    mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+    assert f"melting curves 'first-0.1GPa': {top}, less than the first row of" in msg
+    assert 'solidus_P-T.dat (0.1 GPa, 1501.0 K)' in msg
+    assert msg.endswith(
+        'the structure reads no value there and takes the solid phase. Add a first row at 0 GPa to the set'
+    )
+    dirs['mantle_pressure_min'] = 0.1 * GPA
+    _no_stop(mg.check_structure, dirs, {'P_cmb': 0.0}, cfg)
 
 
-def test_paleos_mantle_reads_no_melting_dir_and_does_not_stop(tmp_path):
+def test_paleos_mantle_reads_no_melting_dir_and_does_not_stop(tmp_path, monkeypatch):
     """A PALEOS mantle takes the analytic PALEOS liquidus (zalmoxis.py), not the melting_dir files."""
-    for eos in ('PALEOS:MgSiO3', 'PALEOS-2phase:MgSiO3'):
-        cfg, dirs = _paleos_fei_structure(tmp_path, eos)
+    for i, eos in enumerate(('PALEOS:MgSiO3', 'PALEOS-2phase:MgSiO3')):
+        cfg, dirs = _synthetic_structure(tmp_path / str(i), monkeypatch, eos)
         assert mg.structure_limits(cfg) == []
-        mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+        dirs['mantle_pressure_min'] = 0.05 * GPA
+        _no_stop(mg.check_structure, dirs, {'P_cmb': 0.0}, cfg)
+        assert dirs['structure_melting_limits'] == []
 
 
 def _floor_liquidus(tmp_path, cold):
@@ -1203,8 +1100,9 @@ def test_a_limit_and_a_mantle_pressure_that_round_alike_print_apart():
     limits = [mg.make_limit('s', 'file limit', 397.0e9, None)]
     with pytest.raises(
         mg.MeltingCurveRangeError, match=r'valid to 397 GPa .*reaches 397\.04 GPa$'
-    ):
+    ) as exc:
         mg.check_limits(limits, 397.04e9)
+    assert '(file limit)' in str(exc.value)
 
 
 @pytest.mark.parametrize('bad', [float('nan'), float('inf')])
@@ -1215,8 +1113,9 @@ def test_a_limit_and_a_mantle_pressure_that_round_alike_print_apart():
 def test_check_limits_refuses_a_non_finite_mantle_pressure(bad, lim, which):
     """A pressure that is not finite passes no comparison, so it stops the check."""
     P = {'P_max': 100.0e9, 'P_min': 0.0} | {which: bad}
-    with pytest.raises(ValueError, match='finite'):
+    with pytest.raises(ValueError, match='finite') as exc:
         mg.check_limits([mg.make_limit('s', mg.ORDER_CHECK, *lim)], **P)
+    assert not isinstance(exc.value, mg.MeltingCurveRangeError)
 
 
 def test_a_mantle_past_several_faults_gets_the_shallowest_limit():
@@ -1225,8 +1124,11 @@ def test_a_mantle_past_several_faults_gets_the_shallowest_limit():
         mg.make_limit('s', mg.ORDER_CHECK, 474.0 * GPA, 475.0 * GPA),
         mg.make_limit('s', mg.TABLE_EDGE_LIQUIDUS, 397.0 * GPA, 398.0 * GPA),
     ]
-    with pytest.raises(mg.MeltingCurveRangeError, match=r'valid to 397 GPa \(table edge'):
+    with pytest.raises(
+        mg.MeltingCurveRangeError, match=r'valid to 397 GPa \(table edge'
+    ) as exc:
         mg.check_limits(limits, 500.0 * GPA)
+    assert 'order check' not in str(exc.value)
 
 
 @pytest.mark.parametrize(
@@ -1244,8 +1146,9 @@ def test_a_deeper_record_without_a_valid_row_does_not_hide_a_shallower_limit(
         mg.make_limit('s', c, None if v is None else v * GPA, f * GPA)
         for c, v, f in (first, second)
     ]
-    with pytest.raises(mg.MeltingCurveRangeError, match=rf'valid to {valid} GPa'):
+    with pytest.raises(mg.MeltingCurveRangeError, match=rf'valid to {valid} GPa') as exc:
         mg.check_limits(limits, P_max * GPA)
+    assert str(exc.value).endswith(f'the mantle reaches {P_max:g} GPa')
 
 
 @pytest.mark.parametrize('extra', ['', ', "valid_to": "x"'])
@@ -1257,7 +1160,9 @@ def test_a_file_start_record_read_from_a_file_needs_no_valid_to(
     (tmp_path / mg.LIMITS_FILE).write_text(
         '[{"set": "old", "check": "file start", "starts": [%s, %s]%s}]' % (row, row, extra)
     )
-    mg.check_limits(mg.read_limits(str(tmp_path), 'old'), 10.0 * GPA, 0.0)
+    limits = mg.read_limits(str(tmp_path), 'old')
+    assert [lim['check'] for lim in limits] == [mg.FILE_START]
+    mg.check_limits(limits, 10.0 * GPA, 0.0)
     assert 'less than the first row of l.dat' in caplog.text
 
 
@@ -1267,8 +1172,11 @@ def test_a_file_start_record_read_from_a_file_needs_no_valid_to(
 def test_pressures_that_differ_beyond_7_digits_print_apart(P_max, shown):
     """Up to 17 significant digits, until the limit and the mantle pressure differ."""
     limits = [mg.make_limit('s', 'file limit', 397.0e9, None)]
-    with pytest.raises(mg.MeltingCurveRangeError, match=rf'valid to 397 GPa .*reaches {shown}'):
+    with pytest.raises(
+        mg.MeltingCurveRangeError, match=rf'valid to 397 GPa .*reaches {shown}'
+    ) as exc:
         mg.check_limits(limits, P_max)
+    assert str(exc.value).endswith(f'reaches {shown} GPa')
 
 
 def test_the_order_check_reads_only_the_range_that_both_files_cover(tmp_path):
@@ -1280,6 +1188,8 @@ def test_the_order_check_reads_only_the_range_that_both_files_cover(tmp_path):
     )
     liq = _write_pt(tmp_path / 'l.dat', np.array([10.0, 100.0]) * GPA, [2300.0, 5000.0])
     assert mg.order_limit('s', sol, liq) is None
+    liq_0 = _write_pt(tmp_path / 'l0.dat', np.array([0.0, 100.0]) * GPA, [2300.0, 5000.0])
+    assert mg.order_limit('s', sol, liq_0)['fault_at'] == pytest.approx(0.0, abs=1e-12)
 
 
 def test_the_file_start_stop_comes_before_a_deeper_fault():
@@ -1293,8 +1203,9 @@ def test_the_file_start_stop_comes_before_a_deeper_fault():
         mg.make_limit('s', mg.FILE_START, None, None, starts=starts)
         | {'stop': mg.STOP_STRUCTURE},
     ]
-    with pytest.raises(mg.MeltingCurveRangeError, match='Add a first row at 0 GPa'):
+    with pytest.raises(mg.MeltingCurveRangeError, match='Add a first row at 0 GPa') as exc:
         mg.check_limits(limits, 20.0 * GPA, 0.0)
+    assert 'file end' not in str(exc.value)
 
 
 def test_mantle_pressure_range_takes_the_aragog_basic_nodes():

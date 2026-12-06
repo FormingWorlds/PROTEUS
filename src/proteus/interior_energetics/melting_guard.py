@@ -42,7 +42,7 @@ LIMITS_FILE = 'melting_curve_limits.json'
 _warned_records = set()
 
 # Rows of record r15728072 above 397 GPa hold T at the entropy maximum of the 1 TPa EOS table
-# r19473625, not melting temperatures; test_served_sets_fail_where_the_records_show derives it.
+# r19473625, not melting temperatures; test_wolf_bower_fails_where_the_record_shows derives it.
 FILE_LIMITS = {'Wolf_Bower+2018': ('r15728072', 397.0e9)}
 
 
