@@ -207,15 +207,35 @@ def _check_start(lim: dict, P_min: float) -> None:
         )
 
 
+def _apart(a: float, b: float) -> tuple[str, str]:
+    """Pressures a and b [Pa] in GPa, to 4 significant digits, or more until they differ."""
+    for n in (4, 7, 10):
+        pair = f'{a / 1e9:.{n}g}', f'{b / 1e9:.{n}g}'
+        if pair[0] != pair[1]:
+            break
+    return pair
+
+
 def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
     """Raise MeltingCurveRangeError when P_max [Pa] lies beyond any of the limits.
 
-    A record without a valid row raises only when P_max reaches its first fault; above that
-    fault the mantle lies in the file start. A file-start record warns once per run when
-    ``P_min`` [Pa], the lowest mantle pressure, is less than the first row of a file, and
-    raises when it carries ``stop``; the default 0 assumes the mantle reaches the surface.
+    The record with the lowest valid pressure raises first, so the message gives the deepest
+    pressure where the whole set is valid. A record without a valid row raises only when P_max
+    reaches its first fault; above that fault the mantle lies in the file start. A file-start
+    record warns once per run when ``P_min`` [Pa], the lowest mantle pressure, is less than the
+    first row of a file, and raises when it carries ``stop``; the default 0 assumes the mantle
+    reaches the surface.
+
+    Raises
+    ------
+    ValueError
+        P_max or P_min is not finite.
     """
-    for lim in limits:
+    if not (np.isfinite(P_max) and np.isfinite(P_min)):
+        raise ValueError(f'the mantle pressures must be finite, got {P_max!r} and {P_min!r} Pa')
+    for lim in sorted(
+        limits, key=lambda lim: -1.0 if lim['valid_to'] is None else lim['valid_to']
+    ):
         if lim['check'] == FILE_START:
             _check_start(lim, P_min)
         elif lim['valid_to'] is None:
@@ -225,11 +245,11 @@ def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
                     f'{lim["fault_at"] / 1e9:.4g} GPa; the mantle reaches {P_max / 1e9:.4g} GPa'
                 )
         elif P_max > lim['valid_to']:
-            P_end = lim['valid_to'] / 1e9
-            where = f', last row at {P_end:.4g} GPa in {lim["file"]}' if 'file' in lim else ''
+            P_end, P_top = _apart(lim['valid_to'], P_max)
+            where = f', last row at {P_end} GPa in {lim["file"]}' if 'file' in lim else ''
             raise MeltingCurveRangeError(
-                f'melting curves {lim["set"]!r} are valid to {P_end:.4g} GPa ({lim["check"]}{where}); '
-                f'the mantle reaches {P_max / 1e9:.4g} GPa'
+                f'melting curves {lim["set"]!r} are valid to {P_end} GPa ({lim["check"]}{where}); '
+                f'the mantle reaches {P_top} GPa'
             )
 
 
@@ -314,18 +334,26 @@ def _complete(lim: dict) -> bool:
     """True when a limit record holds every value check_limits reads, as finite numbers."""
 
     def number(x):
-        return isinstance(x, (int, float)) and not isinstance(x, bool) and np.isfinite(x)
+        return type(x) in (int, float) and np.isfinite(x)
 
     if lim['check'] == FILE_START:
-        return all(
-            isinstance(st, list)
-            and len(st) == 4
-            and isinstance(st[0], str)
-            and number(st[1])
-            and number(st[2])
-            for st in lim['starts']
+        starts = lim['starts']
+        return (
+            isinstance(starts, list)
+            and len(starts) == 2
+            and all(
+                isinstance(st, list)
+                and len(st) == 4
+                and isinstance(st[0], str)
+                and number(st[1])
+                and number(st[2])
+                and isinstance(st[3], str)
+                for st in starts
+            )
         )
     v, f = lim['valid_to'], lim['fault_at']
+    if None not in (v, f):
+        return number(v) and number(f) and v < f
     return (v is None or number(v)) and (f is None or number(f)) and (v, f) != (None, None)
 
 
