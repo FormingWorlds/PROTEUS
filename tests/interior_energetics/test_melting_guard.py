@@ -1352,3 +1352,38 @@ def test_a_mantle_top_just_above_the_first_row_prints_apart_from_it(caplog, stop
             (msg,) = _start_warnings(caplog)
     assert '0.0999996 GPa, less than the first row of s.dat (0.1 GPa, 1500.0 K)' in msg
     assert 'l.dat' not in msg
+
+
+@pytest.mark.parametrize('stop', [mg.STOP_STRUCTURE, mg.STOP_GRADIENT])
+def test_the_unit_note_comes_with_the_file_start_stop(stop):
+    """A GPa file whose first row lies above 0 stops at the file start first; the note still shows."""
+    starts = [['s.dat', 0.1, 1500.0, 'first row'], ['l.dat', 0.1, 1800.0, 'first row']]
+    limits = [
+        mg.make_limit('gpa', mg.FILE_START, None, None, starts=starts) | {'stop': stop},
+        mg.make_limit('gpa', mg.FILE_END, 400.0, None, file='l.dat'),
+    ]
+    with pytest.raises(mg.MeltingCurveRangeError) as exc:
+        mg.check_limits(limits, 20.0 * GPA, 0.0)
+    assert str(exc.value).endswith('Add a first row at 0 GPa to the set' + NOTE)
+    assert 'less than the first row of s.dat' in str(exc.value)
+
+
+def test_a_file_end_without_a_valid_pressure_is_refused_at_the_read(tmp_path):
+    """A stored file-end record must hold its last row; check_limits never meets a None there."""
+    (tmp_path / mg.LIMITS_FILE).write_text(
+        '[{"set": "x", "check": "file end", "valid_to": null, "fault_at": 5e9, "file": "l.dat"}]'
+    )
+    with pytest.raises(ValueError, match='incomplete melting-curve limit record'):
+        mg.read_limits(str(tmp_path), 'x')
+    end = mg.make_limit('x', mg.FILE_END, None, 5.0 * GPA, file='l.dat')
+    with pytest.raises(mg.MeltingCurveRangeError, match='fail the file end from 5 GPa'):
+        mg.check_limits([end], 20.0 * GPA)
+
+
+def test_a_set_without_a_valid_row_prints_the_fault_apart_from_the_mantle():
+    """A mantle just past the first fault shows enough digits to differ from it."""
+    limits = [mg.make_limit('X', mg.ORDER_CHECK, None, 300.0 * GPA)]
+    with pytest.raises(mg.MeltingCurveRangeError) as exc:
+        mg.check_limits(limits, 300.0001 * GPA)
+    assert 'from 300 GPa; the mantle reaches 300.0001 GPa' in str(exc.value)
+    assert str(exc.value).startswith("melting curves 'X' fail the order check")
