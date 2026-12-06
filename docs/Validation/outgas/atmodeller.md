@@ -28,7 +28,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 - that $|m_{e,\rm atm} + m_{e,\rm liquid} + m_{e,\rm condensed} - M_e| / M_e < 10^{-6}$, with the reservoir masses from the helpfile columns `{e}_kg_atm`, `{e}_kg_liquid` and `{e}_kg_condensed`, and the budget $M_e$ from `{e}_kg_total` of the input row;
 - that in at least 1 state graphite holds more than half of the C budget, so that the condensed column takes part in the sum. At 1000 K graphite holds 87 % of the C budget at IW-2 and 94 % at IW; in the other states the condensed masses are below $10^{-24}$ of each budget.
 
-**How we know the right answer.** Mass is conserved for each element, so the sum over the reservoirs must equal the budget. A converged solve meets this to much better than the tolerance: the measured errors are between $1.3\times10^{-16}$ and $7.6\times10^{-15}$, about 34 times the double-precision machine epsilon $2.2\times10^{-16}$.
+**How we know the right answer.** Mass is conserved for each element, so the sum over the reservoirs must equal the budget. A converged solve meets this to much better than the tolerance: the measured errors are between $1.3\times10^{-16}$ and $7.6\times10^{-15}$; the largest is about 34 times the double-precision machine epsilon $2.2\times10^{-16}$.
 
 **Why it matters.** The escape step and the next outgassing step read these columns. The wrapper checks closure against the constraint it passes to atmodeller on every solve of a run, with the same tolerance 1e-6, and raises an error when it fails. This test compares with the budget of the input row instead, so it also fails when a budget is lost before the solve.
 
@@ -102,14 +102,14 @@ The table does not print O2, and it prints some entries as 0; these are not comp
 
 The largest measured offset at 1400 K is 0.042 dex, for CO2 at IW+0.5. At 873 K the offsets are -0.0027 dex for H2O, +0.0003 dex for H2 and +0.0002 dex for CH4. With CALLIOPE's buffer at 873 K, H2O is 0.030 dex above FactSage and the test fails.
 
-The paper's own atmodeller values differ from FactSage by at most 0.031 dex. atmodeller 2.1.1, through PROTEUS, differs from them by up to 0.039 dex (CO2 at 1400 K and IW+0.5), more than the rounding of the printed value in 15 of 21 entries. The wrapper does not cause this difference: it gives the result of atmodeller alone to $8\times10^{-15}$ dex, and atmodeller 1.0.2 gives the same values to 4 digits. Part of it is the form of the buffer. `IronWustiteBufferHirschmann08`, the buffer of the table note, is 0.020 dex above atmodeller's default buffer at 1400 K. With it, the largest difference among the entries outside the rounding of the printed value falls from 0.039 to 0.025 dex. The cause of the rest is not known.
-
 **Why it matters.** The partial pressures set the surface pressure and the composition that the climate module receives. This case compares them with an independent code at 2 temperatures, and the 873 K row checks the buffer below 1000 K against a published result.
 
 ![Offset of each partial pressure of Table C1 from FactSage against the FactSage partial pressure](../../assets/validation/outgas_atmodeller_factsage_table_c1.svg#only-light){ width="80%" }
 ![Offset of each partial pressure of Table C1 from FactSage against the FactSage partial pressure](../../assets/validation/outgas_atmodeller_factsage_table_c1_dark.svg#only-dark){ width="80%" }
 
 **How to read the plot.** Each marker is one partial pressure of Table C1: $\log_{10}$ of the PROTEUS value over the FactSage value, against the FactSage value. The circles are the 18 entries at 1400 K and the diamonds the 3 entries at 873 K. The grey band is the tolerance at 1400 K, 0.05 dex on each side. A pass means that every circle is in the band and that the H2O diamond (18.3 bar) is less than 0.01 dex from 0.
+
+**Known limit.** The paper's own atmodeller values differ from FactSage by at most 0.031 dex. atmodeller 2.1.1, through PROTEUS, differs from them by up to 0.039 dex (CO2 at 1400 K and IW+0.5), more than the rounding of the printed value in 15 of 21 entries. The wrapper does not cause this difference: it gives the result of atmodeller alone to $8\times10^{-15}$ dex, and atmodeller 1.0.2 gives the same values to 4 digits. Part of it is the form of the buffer. `IronWustiteBufferHirschmann08`, the buffer of the table note, is 0.020 dex above atmodeller's default buffer at 1400 K. With it, the largest difference among the entries outside the rounding of the printed value falls from 0.039 to 0.025 dex. The cause of the rest is not known.
 
 ??? info "Test details"
     - Reference: FactSage 8.2 partial pressures in Bower et al. (2025)[^cite-bower2025], Table C1, p. 34.
@@ -132,7 +132,7 @@ The paper's own atmodeller values differ from FactSage by at most 0.031 dex. atm
 - 2.1.0, Fixed: the S2 solubility laws with a sulfate part, such as `S2_basalt_boulliung23`, gave a third of the dissolved sulfur. With the fix, the dissolved sulfur rises by up to 3 times above about FMQ+1 (1 dex above the fayalite-magnetite-quartz (FMQ) buffer), where sulfate dominates, so less S stays in the gas.
 - 2.0.0, Added: explicit phases (gas, silicate melt, silicate solid, metal and pure condensates), with mole fractions, activities and optional activity models.
 
-The S bound comes from the first change. The HCNSO_sulfide network has no sulfate part, so the first change does not act on it: its S species change by less than 1 %, as the other species do. The 1 % bound for the other species is the measured size of the remaining change; it fits the second change, but atmodeller 2 has no option to switch the new melt description off, so this attribution is by elimination. In the HCNSO states of the test, H2S and SO2 fall by 1.3 to 1.7 % at melt fraction 0.2 and by about 4 % at melt fraction 1.0; the test does not assert them.
+The S bound comes from the first change. The HCNSO_sulfide network has no sulfate part, so the first change does not act on it: its S species change by less than 1 %, as the other species do. The 1 % bound for the other species is the measured size of the remaining change.
 
 **Why it matters.** The partial pressures set the surface pressure and the composition that the climate module receives. With an S2 law that has a sulfate part, the S2 change of up to 8 % in the test states moves sulfur from the atmosphere into the melt in oxidised runs. With the default S2 law, every species of the test states changes by less than 1 %.
 
@@ -140,6 +140,8 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
 ![Relative change of each partial pressure from atmodeller 1.0.2 to 2.1.1 at 3000 K and IW+2](../../assets/validation/outgas_atmodeller_change_from_1_0_2_dark.svg#only-dark){ width="80%" }
 
 **How to read the plot.** Each marker is the relative change of one partial pressure in one of the 6 states of the HO, HCO and HCNSO networks; the HCNSO_sulfide states are not plotted. The marker shape gives the network; a filled marker is the melt fraction 0.2 and a hollow marker the melt fraction 1.0. The grey band is the bound of $\pm$1 % for species without S, and the green band at S2 is the S2 bound of -10 to -1 %. The H2S and SO2 markers are context: the test does not assert them, and some sit outside both bands. A pass means that each marker of a species without S is in the grey band and each S2 marker is in the green band.
+
+**Known limit.** The remaining change of the species without S fits the second change, but atmodeller 2 has no option to switch the new melt description off, so this attribution is by elimination. In the HCNSO states of the test, H2S and SO2 fall by 1.3 to 1.7 % at melt fraction 0.2 and by about 4 % at melt fraction 1.0; the test does not assert them.
 
 ??? info "Test details"
     - Reference: atmodeller 1.0.2 results of the same states, stored in `tests/outgas/fixtures/atmodeller_1.0.2_states.csv`; the [atmodeller changelog](https://github.com/ExPlanetology/atmodeller/blob/v2.1.1/CHANGELOG.md).
