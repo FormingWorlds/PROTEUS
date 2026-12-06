@@ -17,7 +17,7 @@ Both checks read the helpfile after a row is appended and change nothing.
   from the structure.
 - The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
   74, Sect. 5) fits it over 1000-3000 K; CALLIOPE uses the fit at every temperature as its
-  default buffer from 26.11.8 (pyproject.toml: fwl-calliope>=26.11.8), atmodeller switches to
+  default buffer from 26.11.8 (pyproject.toml: fwl-calliope>=26.12.5), atmodeller switches to
   Hirschmann (2008) below 1000 K. Among the rows whose step ran an outgassing solve
   (``outgas_called``), the first row below and the first row above the range of the module
   each warn once per run. The input configurations start above 3000 K, so the warning on the
