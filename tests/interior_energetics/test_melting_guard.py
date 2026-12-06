@@ -992,8 +992,16 @@ def test_zalmoxis_structure_stops_above_the_first_row_of_a_set(tmp_path):
     rho = tdep.get_Tdep_density(0.05 * GPA, 4000.0, mat, f_sol, f_liq, {})
     assert rho == tdep.get_tabulated_eos(0.05 * GPA, mat, 'solid_mantle', 4000.0, {})
     assert rho > 1.5 * tdep.get_tabulated_eos(0.05 * GPA, mat, 'melted_mantle', 4000.0, {})
-    with pytest.raises(mg.MeltingCurveRangeError, match=r'solidus_P-T\.dat.*0\.1 GPa.*0 GPa'):
+    dirs['mantle_pressure_min'] = 0.05 * GPA
+    with pytest.raises(mg.MeltingCurveRangeError) as err:
         mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+    msg = str(err.value)
+    assert (
+        "melting curves 'PALEOS-Fei2021': the surface pressure P_surf is 0.05 GPa, less than the first row of"
+        in msg
+    )
+    assert 'solidus_P-T.dat (0.1 GPa' in msg
+    assert msg.endswith('Add a first row at 0 GPa to the set')
     dirs['mantle_pressure_min'] = 0.2 * GPA
     mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
 
