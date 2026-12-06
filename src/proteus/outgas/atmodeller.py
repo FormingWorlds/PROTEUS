@@ -12,6 +12,7 @@ Replaces CALLIOPE as an alternative outgassing module when
 from __future__ import annotations
 
 import logging
+import os
 import re
 from typing import TYPE_CHECKING
 
@@ -20,6 +21,7 @@ from calliope.oxygen_fugacity import OxygenFugacity
 
 from proteus.config._outgas import _ATMODELLER_NAME
 from proteus.interior_chem.redox import IW_BUFFER
+from proteus.outgas.common import O_TRACE_MIN_KG, OxygenTraceSpent, o_is_trace_constraint
 from proteus.utils.helper import eval_gas_mmw
 
 if TYPE_CHECKING:
@@ -57,6 +59,7 @@ _SPECIES_ELEMENTS = {
 # One EquilibriumModel per signature (species, EOS and solubility law of each, constraint keys,
 # solver settings); atmodeller keeps its compiled solver through update_state/update_constraints.
 _MODEL_CACHE: dict = {}
+_GUESS: dict = {}
 
 
 def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
@@ -95,7 +98,16 @@ def _leaf(table: dict, key: str) -> float:
     return float(np.ravel(table[key])[0])
 
 
-def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
+def element_mass_threshold(config: Config, element: str, *, initial: bool) -> float:
+    """Mass above which an element total enters the solve as a mass constraint [kg]."""
+    if element == 'O' and not initial and o_is_trace_constraint(config):
+        return min(config.outgas.mass_thresh, O_TRACE_MIN_KG)
+    return config.outgas.mass_thresh
+
+
+def calc_surface_pressures_atmodeller(
+    dirs: dict, config: Config, hf_row: dict, *, initial: bool = False
+):
     """Compute volatile partitioning using atmodeller.
 
     Solves for chemical equilibrium between the magma ocean and
@@ -177,11 +189,22 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
                 f'{element}_kg_total is not finite ({total}) at the atmodeller call'
             )
     mass_constraints = {
-        e: totals[e] for e in constrained_elements if totals[e] > config.outgas.mass_thresh
+        e: totals[e]
+        for e in constrained_elements
+        if totals[e] > element_mass_threshold(config, e, initial=initial)
     }
     mass_constraints |= {
         g: totals[g] for g in noble_gases if totals[g] / eval_gas_mmw(g) > NOBLE_MOL_FLOOR
     }
+    if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
+        o_min = element_mass_threshold(config, 'O', initial=initial)
+        if not initial:
+            raise OxygenTraceSpent(totals['O'], o_min)
+        if mass_constraints:
+            raise ValueError(
+                f'planet.fO2_source = "from_O_budget" requires hf_row["O_kg_total"] above '
+                f'outgas.mass_thresh = {o_min:.1e} kg, but it is {totals["O"]:.3e} kg.'
+            )
     active = [sp for sp, els in species_elements.items() if els <= set(mass_constraints)]
 
     M_planet = float(hf_row.get('M_planet', 1.0 * M_earth))
@@ -214,13 +237,6 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         hf_row['O_res'] = float('nan')
         hf_row['outgas_called'] = 0.0  # no solve, so no buffer was evaluated
         return
-    if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
-        raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires '
-            'hf_row["O_kg_total"] > outgas.mass_thresh, but the O '
-            'budget is below threshold. Increase planet.elements.O_budget '
-            'or switch to fO2_source = "user_constant".'
-        )
 
     eos_models, solubility_models = get_eos_models(), get_solubility_models()
     gas, melt, cond, physics = [], [], [], []
@@ -292,7 +308,25 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         signature[0],
         {k: f'{v:.2e}' for k, v in mass_constraints.items()},
     )
-    output = model.solve_with_default()
+    guess = _GUESS.get(signature) if os.environ.get('PROTEUS_ATM_WARM') == '1' else None
+    path = 'cold'
+    if guess is not None:
+        output = model.solve(guess[None, :])
+        path = 'warm' if bool(np.all(output.checked_solution.success)) else 'fallback'
+        if path == 'fallback':
+            log.warning('atmodeller warm start did not converge; solving cold')
+    if path != 'warm':
+        output = model.solve_with_default()
+    cs = output.checked_solution
+    log.info(
+        'ATMSOLVE %s success %d raw_successful_attempt %d raw_num_steps %d T_magma %.3f O_kg %.6e',
+        path,
+        int(np.all(cs.success)),
+        int(np.max(np.asarray(cs.stats['successful_attempt']))),
+        int(np.max(np.asarray(cs.num_steps))),
+        T_magma,
+        mass_constraints.get('O', 0.0),
+    )
     if not np.all(output.checked_solution.success):
         masses = ', '.join(f'{el} {kg:.3e}' for el, kg in mass_constraints.items())
         raise RuntimeError(
@@ -302,6 +336,8 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
             f'solver_max_steps = {atm_config.solver_max_steps}. Raise '
             'outgas.atmodeller.solver_multistart or solver_max_steps.'
         )
+    if bool(np.all(output.checked_solution.success)):
+        _GUESS[signature] = np.asarray(output.solution)[0].copy()
     out = output.to_dict(to_numpy=True)
 
     gas_sp = out['gas']['species']

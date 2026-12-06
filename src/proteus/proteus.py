@@ -283,6 +283,7 @@ class Proteus:
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
         self.lid_sealed = False  # A crust holds the melt inventory (outgas.lid_seal)
+        self.o_trace_stop = False  # The solve found the trace O budget spent (status 19)
         self.lockfile = '/tmp/none'  # Path to keepalive file
 
         # Default values for mors.spada cases
@@ -776,6 +777,7 @@ class Proteus:
         from proteus.orbit.wrapper import init_orbit, run_orbit
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
+        from proteus.outgas.common import OxygenTraceSpent
         from proteus.outgas.lid_seal import restore_seal_state, run_lid_seal_step, seal_enabled
         from proteus.outgas.trapping import run_trapping
 
@@ -823,7 +825,11 @@ class Proteus:
         from proteus.utils.data import download_sufficient_data
 
         # termination criteria
-        from proteus.utils.terminate import check_termination, print_termination_criteria
+        from proteus.utils.terminate import (
+            check_termination,
+            print_termination_criteria,
+            stop_o_trace_spent,
+        )
 
         # Stop before any output is touched when Aragog needs CVODE and it is missing
         if self.config.interior_energetics.module == 'aragog':
@@ -1534,39 +1540,43 @@ class Proteus:
             log.info('Solving for atmosphere composition...')
             first_iter = self.init_stage
             self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
-            if self.desiccated:
-                # no volatiles
-                run_desiccated(self.directories, self.config, self.hf_row, first_iter)
-                self.lid_sealed = False
+            try:
+                if self.desiccated:
+                    # no volatiles
+                    run_desiccated(self.directories, self.config, self.hf_row, first_iter)
+                    self.lid_sealed = False
 
-            elif self.crystallized:
-                # post solidification
-                run_crystallized(self.config, self.hf_row, self.interior_o.dt)
+                elif self.crystallized:
+                    # post solidification
+                    run_crystallized(self.config, self.hf_row, self.interior_o.dt)
 
-            elif seal_enabled(self.config):
-                self.lid_sealed = run_lid_seal_step(
-                    self.directories,
-                    self.config,
-                    self.hf_row,
-                    self.interior_o,
-                    self.lid_sealed,
-                    hf_all=self.hf_all,
-                    first_iter=first_iter,
-                    init_stage=self.init_stage,
-                    dt=self.interior_o.dt,
-                )
+                elif seal_enabled(self.config):
+                    self.lid_sealed = run_lid_seal_step(
+                        self.directories,
+                        self.config,
+                        self.hf_row,
+                        self.interior_o,
+                        self.lid_sealed,
+                        hf_all=self.hf_all,
+                        first_iter=first_iter,
+                        init_stage=self.init_stage,
+                        dt=self.interior_o.dt,
+                    )
 
-            else:
-                run_outgassing_and_vapourisation(
-                    self.directories, self.config, self.hf_row, first_iter
-                )
+                else:
+                    run_outgassing_and_vapourisation(
+                        self.directories, self.config, self.hf_row, first_iter
+                    )
 
-                # Issue #677: once, at the first outgas call, compare the user O budget with the
-                # derived O_kg_total and stop above 50 % divergence (not with ic_chemistry or
-                # from_O_budget, where the user budget is the input).
-                from proteus.outgas.wrapper import check_ic_oxygen_budget
+                    # Issue #677: once, at the first outgas call, compare the user O budget with the
+                    # derived O_kg_total and stop above 50 % divergence (not with ic_chemistry or
+                    # from_O_budget, where the user budget is the input).
+                    from proteus.outgas.wrapper import check_ic_oxygen_budget
 
-                check_ic_oxygen_budget(self.config, self.hf_row)
+                    check_ic_oxygen_budget(self.config, self.hf_row)
+            except OxygenTraceSpent as exc:
+                stop_o_trace_spent(self, exc)
+                break
 
             # Add mass of total tracked element mass (M_ele) to total mass of mantle+core
             update_planet_mass(self.hf_row)
@@ -1781,12 +1791,16 @@ class Proteus:
         # Write conditions at the end of simulation
         log.info('Writing data')
         WriteHelpfileToCSV(self.directories['output'], self.hf_all)
+        from proteus.outgas.fo2_warnings import summarise_trace_oxygen
+
+        summarise_trace_oxygen(self.config, self.hf_all)
 
         # Ensure the final interior state is on disk so resume can find it.
         # A giant-impact re-melt on the last iteration clears the solver's
         # solution object, so guard on it: get_state() dereferences it.
         if (
             self.config.interior_energetics.module == 'aragog'
+            and not self.o_trace_stop
             and self.interior_o.aragog_solver is not None
             and self.interior_o.aragog_solver.solution is not None
         ):

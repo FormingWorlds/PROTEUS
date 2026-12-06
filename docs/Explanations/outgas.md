@@ -6,6 +6,8 @@ The short answer: in each step, a chemistry solver splits the volatiles of the p
 
 The first section gives the order of the steps. The later sections explain these parts of the code:
 
+- what happens when escape drains the oxygen budget that sets fO$_2$, and the limits of that model;
+- the mass that the escape floor removes beyond escape;
 - the species-to-element split;
 - the H$_2$ binodal;
 - rock vapour;
@@ -27,8 +29,9 @@ A section whose part of the code has a Validation case ends with a link to it. F
 - **Interior solver**: the module that evolves the mantle temperature and melt fraction, set by `interior_energetics.module` (for example Aragog or SPIDER).
 - **Melt fraction** $\Phi$: the mass fraction of the whole mantle that is liquid \[1\], `Phi_global` in the output. The interior solver also has a local melt fraction for each point of its radial grid. Do not confuse either with the porosity $\phi$ (lower case) below, which is a volume fraction.
 - **Solid limit**: `params.stop.solid.phi_crit`, the melt fraction at or below which the mantle counts as solid.
-- **Oxygen fugacity** (fO$_2$): a measure of how oxidising the melt is, in the form of an effective O$_2$ pressure. PROTEUS gives it relative to the iron-wustite (IW) buffer, the fO$_2$ at which iron metal and FeO are in equilibrium. `outgas.fO2_shift_IW` ([config](../Reference/config/escape_outgas.md#outgassing-outgas)) is that shift in log10 units, so a value of 2 is 100 times the IW fO$_2$.
+- **Oxygen fugacity** (fO$_2$): a measure of how oxidising the melt is, in the form of an effective O$_2$ pressure. PROTEUS gives it relative to the iron-wüstite (IW) buffer, the fO$_2$ at which iron metal and FeO are in equilibrium. `outgas.fO2_shift_IW` ([config](../Reference/config/escape_outgas.md#outgassing-outgas)) is that shift in log10 units, so a value of 2 is 100 times the IW fO$_2$.
 - **Mass threshold**: `outgas.mass_thresh` \[kg\]. The chemistry solve treats H, C, N or S with less mass than this as absent. Escape and the desiccation check (see **Desiccated** below) also use it (see [the config reference](../Reference/config/escape_outgas.md#outgassing-outgas)).
+- **Escape floor**: the rule by which the escape step sets an element whose reachable mass falls below the mass threshold to its unreachable mass. It is not the floor of the lid-seal leak.
 - **Trapping**: the step that moves volatiles from the melt into the mantle that froze in the step, set by `outgas.trap_mode`.
 - **Seal**: the state in which a closed crust holds the volatiles of the melt below it, with `outgas.lid_seal.enabled = true`; the held mass is in `_kg_sealed`. See [Volatiles held under a closed crust](#volatiles-held-under-a-closed-crust).
 - **Trapped (buried) mass**: volatile mass that moved from the melt to the solid mantle when the mantle froze, recorded in `_kg_trapped`. This page uses "trapped" and "buried" for it. See [Volatile trapping](#volatile-trapping-in-the-freezing-mantle).
@@ -86,6 +89,34 @@ With `"from_O_budget"`, the O budget is the input, and the solver finds the fO$_
 You can also set an O budget, with `planet.elements.O_mode` set to `"kg"`, `"ppmw"` or `"FeO_mantle_wt_pct"`. With such an O budget and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the code compares your budget with the oxygen of the first solve. It stops the run if the two differ by more than 50 % of the solve value. The default, `O_mode = "ic_chemistry"`, skips this check.
 
 **Where this is checked.** No Validation case covers the order of the steps. After each outgassing step, a runtime check tests the mass budget; see [Mass conservation](coupling_loop.md#mass-conservation).
+
+## When escape drains the oxygen budget
+
+**Question.** With `planet.fO2_source = "from_O_budget"`, the volatile oxygen sets the oxygen fugacity (fO$_2$). What happens when escape takes that oxygen below `outgas.mass_thresh`?
+
+**Short answer.** With atmodeller, the run goes on with oxygen as a trace mass in the solve, and the fO$_2$ falls fast. The run stops with [status 19](../Reference/output.md#status-codes) when the oxygen that the solve sees is at or below the lower of `O_TRACE_MIN_KG` (10$^6$ kg) and `outgas.mass_thresh`. That oxygen is the budget less the trapped mass, and less the condensed mass when `outgas.prevent_desaturation = true`. The output ends on the helpfile row before the step that stops.
+
+**Why oxygen is treated apart.** For H, C, N and S, a mass below `outgas.mass_thresh` counts as gone: the escape step sets the element to its unreachable mass (the mass trapped in the solid or held as condensate), and the solve leaves it out. This is the **escape floor**. Under `"from_O_budget"` the solve needs the oxygen budget to find the fO$_2$. For atmodeller, the escape floor therefore skips oxygen, and after the initialisation stage the solve keeps it as a mass constraint down to that lower value. In the initialisation stage it is `outgas.mass_thresh`, and less oxygen is an error while another budget is above its threshold.
+
+**How fast fO$_2$ falls.** In an Earth-mass case at 3700 K with an H$_2$-dominated atmosphere, the derived IW offset falls by 3.4 units per factor of 10 in oxygen mass at 10$^{16}$ kg, by 3.9 at 10$^{15}$ kg, and by about 4 below 10$^{12}$ kg. Near 10$^6$ kg, where the run stops, the offset is about IW$-$60. Most of the oxygen is then water dissolved in the melt, and its solubility law sets the 4 units. The surface pressure, set by H$_2$, changes by less than 0.1 % down to 10$^6$ kg.
+
+**Where this is checked.** [How fast the oxygen fugacity falls with trace oxygen](../Validation/outgas/atmodeller.md#how-fast-the-oxygen-fugacity-falls-with-trace-oxygen).
+
+### Limits of the trace-oxygen model
+
+These values are a result of the `"from_O_budget"` assumption: oxygen does not move between the volatiles and the FeO of the melt. Deng et al. (2020)[^cite-deng2020] give the reaction FeO(melt) + ¼ O$_2$ = FeO$_{1.5}$(melt) as the one that sets the redox state of a magma ocean away from its base. A melt with several weight percent FeO holds far more oxygen than 10$^{16}$ kg. So a real melt would buffer the fO$_2$ long before the offset falls to IW$-$20, the offset at which the Earth-mass case above crosses `outgas.mass_thresh`. To couple the fO$_2$ to the melt, use `planet.fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
+
+- CALLIOPE keeps the escape floor for oxygen under `"from_O_budget"`: escape below the threshold sets the oxygen to its unreachable mass. CALLIOPE cannot solve the Earth-mass state above, even before escape: its solver limits the offset to IW$-$12 to IW+12, and that state is at IW$-$20.
+- Below `O_TRACE_MIN_KG`, atmodeller 1.0.2 can fail to solve (it fails at 10$^3$ kg in a 10 Earth-mass case). So the run stops at the first step whose solve would see that little oxygen, without that solve. Status 19 reads "Completed (volatile O spent)". A step without a solve (a crystallised or desiccated mantle, or a closed lid seal) does not stop the run.
+- The log gives one line per step with the derived offset and its change, a warning at the step that crosses `outgas.mass_thresh`, and a warning at the end of the run with the number of trace-oxygen rows and the lowest offset. The 2 warnings read the whole oxygen total, not the oxygen the solve sees.
+
+## Mass that the escape floor removes
+
+**Question.** How much mass does the escape floor remove beyond what escape takes?
+
+**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. The escape step keeps this extra mass in the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run). So the drop of each element total in a step is its escape share plus its floor-deleted mass. On every escape step the code checks this to within the larger of 1 kg and 10$^{-12}$ of the element total before the step; a larger difference stops the run with an error. `O_kg_floor_deleted` stays 0 under `"user_constant"` and `"from_mantle_redox"`, where the next solve writes the oxygen total again; with atmodeller under `"from_O_budget"`, where the floor skips oxygen; and with the dummy module, whose oxygen total is not tied to its reservoirs ([output reference](../Reference/output.md)).
+
+**Where this is checked.** The unit tests in `tests/escape/test_o_trace_constraint.py`.
 
 ## From species to elements
 
@@ -370,3 +401,4 @@ During a run, an $F_\mathrm{tl}$ outside 0 to 1 stops the run with an error. A f
 [^cite-sim2024]: Sim, S.J., Hirschmann, M.M. and Hier-Majumder, S., *[Volatile and trace element storage in a crystallizing martian magma ocean](https://doi.org/10.1029/2024JE008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. Eq. 6.
 [^cite-bower2018]: Bower, D.J., Sanan, P. and Wolf, A.S., *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49, 2018.
 [^cite-vanbuchem2023]: van Buchem, C.P.A., Miguel, Y., Zilinskas, M. and van Westrenen, W., *[LavAtmos: An open-source chemical equilibrium vaporization code for lava worlds](https://doi.org/10.1111/maps.13994)*, Meteoritics & Planetary Science, 58, 1149-1161, 2023.
+[^cite-deng2020]: J. Deng, Z. Du, B. B. Karki, D. B. Ghosh, K. K. M. Lee, *[A magma ocean origin to divergent redox evolutions of rocky planetary bodies and early atmospheres](https://doi.org/10.1038/s41467-020-15757-0)*, Nature Communications, 11, 2007, 2020. [SciX](https://scixplorer.org/abs/2020NatCo..11.2007D/abstract).

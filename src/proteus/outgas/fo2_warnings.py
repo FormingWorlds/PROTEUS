@@ -138,6 +138,36 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
             )
 
 
+def summarise_trace_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
+    """Warn once at the end of a run whose O budget fell to a trace constraint.
+
+    Under :func:`proteus.outgas.common.o_is_trace_constraint` a row with an outgassing
+    solve and ``O_kg_total`` at or below ``outgas.mass_thresh`` has its fO2 set by the
+    volatile O alone. The warning gives the time of the first such row, their number
+    and the lowest ``fO2_shift_IW_derived``, so a grid summary shows which runs ran on
+    trace O. It reads the whole ``O_kg_total``; with trapped or held condensed O the
+    solve sees less, and its trace rows start earlier than the warning says.
+    """
+    from proteus.outgas.common import o_is_trace_constraint
+
+    if len(hf_all) == 0 or not o_is_trace_constraint(config):
+        return
+    n = len(hf_all)
+    o = _column(hf_all.get('O_kg_total'), n)
+    trace = (o <= config.outgas.mass_thresh) & (_column(hf_all.get('outgas_called'), n) > 0)
+    if not trace.any():
+        return
+    diw = _column(hf_all.get('fO2_shift_IW_derived'), n)[trace]
+    lowest = '%+.2f' % np.nanmin(diw) if np.isfinite(diw).any() else 'unknown'
+    log.warning(
+        'O_kg_total was at or below outgas.mass_thresh on %d solved rows from t = %.6e yr: '
+        'fO2 there follows the volatile O alone, down to IW%s.',
+        int(trace.sum()),
+        float(_column(hf_all.get('Time'), n)[trace][0]),
+        lowest,
+    )
+
+
 def check_fo2_warnings(config: Config, hf_all: pd.DataFrame) -> None:
     """Log the oxygen and buffer warnings due at the last row of ``hf_all``."""
     if len(hf_all) == 0:

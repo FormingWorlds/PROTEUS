@@ -6136,3 +6136,126 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
     assert stop.value.code == 128 + signum
     assert seen[:-1] == [1] * (n - 1) and seen[-1] == (True, signum, 25)
     assert ReadStatus(tmp_path) == 25
+
+
+def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
+    """Resumed main loop with atmodeller under from_O_budget, mass_thresh 1e16 kg and an
+    escape step that takes O from 1e15 kg to 0.9 O_TRACE_MIN_KG on its 2nd call (with
+    ``spend``). Its outgassing fake raises OxygenTraceSpent at or below O_TRACE_MIN_KG, as
+    the solve does. Its interior fake writes a snapshot at the end of each step."""
+    from proteus.outgas.common import O_TRACE_MIN_KG, OxygenTraceSpent
+    from proteus.utils.coupler import _interior_snapshot_names
+
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module=interior_module)
+    p.config.outgas.module = 'atmodeller'
+    p.config.planet.fO2_source = 'from_O_budget'
+    p.config.outgas.mass_thresh = 1e16
+    p.config.outgas.T_floor = 0.0
+    p.config.params.out.plot_mod = None
+    p.config.params.out.archive_mod = None
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['O_kg_total'] = 1e15
+    solves, steps = [], []
+
+    def _escape():
+        steps.append(1)
+        p.hf_row['O_kg_total'] = 0.9 * O_TRACE_MIN_KG if spend and len(steps) > 1 else 1e15
+        return True
+
+    def _outgas(*args, **kwargs):
+        o_kg = p.hf_row['O_kg_total']
+        if o_kg <= O_TRACE_MIN_KG:
+            raise OxygenTraceSpent(o_kg, O_TRACE_MIN_KG)
+        solves.append(o_kg)
+
+    def _interior(*args, **kwargs):
+        data = Path(p.directories['output/data'])
+        data.mkdir(exist_ok=True)
+        name = _interior_snapshot_names(p.hf_row['Time'] + p.interior_o.dt, interior_module)[0]
+        (data / name).write_text('step')
+
+    def run(terminate_after=10):
+        with patch.object(p, '_run_escape_step', side_effect=_escape):
+            _run_resumed_loop_until_stop(
+                p,
+                hf_df,
+                _interior,
+                lambda *a, **k: None,
+                terminate_after=terminate_after,
+                fake_outgas=_outgas,
+            )
+
+    return p, run, solves, steps
+
+
+@pytest.mark.unit
+def test_trace_oxygen_at_its_lower_end_stops_before_the_solve(tmp_path):
+    """A solve that finds O at or below O_TRACE_MIN_KG ends the run with status 19. The
+    run ends on the last solved row: the end-of-run snapshots carry its time and its O,
+    and the interior snapshot, a step ahead of it, is not written."""
+    from proteus.utils.helper import ReadStatus
+
+    p, run, solves, steps = _trace_oxygen_loop(tmp_path)
+    final = patch('proteus.interior_energetics.aragog.write_final_snapshot')
+    atmos = patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot')
+    with final as interior_written, atmos as atmos_written:
+        run()
+
+    assert ReadStatus(tmp_path) == 19
+    assert p.finished_both
+    assert len(steps) == 2
+    assert solves == pytest.approx([1e15], rel=1e-12)
+    last = p.hf_all.iloc[-1]
+    assert p.hf_row['Time'] == last['Time']
+    assert p.hf_row['O_kg_total'] == pytest.approx(1e15, rel=1e-12)
+    assert not interior_written.called
+    assert atmos_written.call_args.args[3]['Time'] == last['Time']
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('spend', [True, False])
+@pytest.mark.parametrize('interior_module', ['aragog', 'spider'])
+def test_the_stop_writes_no_interior_state_after_the_last_row(tmp_path, interior_module, spend):
+    """On the stop, the interior snapshot of the dropped step goes to an .incomplete name,
+    and with Aragog the end-of-run interior snapshot is not written; a run that ends
+    normally writes it."""
+    from proteus.utils.coupler import _interior_snapshot_names
+    from proteus.utils.helper import ReadStatus
+
+    p, run, solves, steps = _trace_oxygen_loop(tmp_path, interior_module, spend=spend)
+    final = patch('proteus.interior_energetics.aragog.write_final_snapshot')
+    with final as interior_written, patch.object(p, '_save_zalmoxis_output'):
+        run(terminate_after=2)
+    data = p.directories['output/data']
+    last = p.hf_all.iloc[-1]['Time']
+    names = sorted(os.listdir(data))
+    assert (ReadStatus(tmp_path) == 19) == spend
+    assert _interior_snapshot_names(last, interior_module)[0] in names
+    dropped = _interior_snapshot_names(last + p.interior_o.dt, interior_module)[0]
+    assert (dropped + '.incomplete' in names) == spend
+    assert dropped not in names
+    assert interior_written.call_count == int(interior_module == 'aragog' and not spend)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('state', ['crystallized', 'desiccated', 'lid_sealed'])
+def test_trace_oxygen_on_a_step_without_a_solve_does_not_stop_the_run(tmp_path, state):
+    """On a crystallized or desiccated mantle, or under a closed lid seal, no solve runs,
+    so O at or below O_TRACE_MIN_KG does not stop the run."""
+    from proteus.utils.helper import ReadStatus
+
+    p, run, solves, steps = _trace_oxygen_loop(tmp_path)
+
+    seal = state == 'lid_sealed'
+    with (
+        patch.object(p, '_check_crystallization', side_effect=lambda: setattr(p, state, True)),
+        patch('proteus.outgas.lid_seal.seal_enabled', return_value=seal),
+        patch('proteus.outgas.lid_seal.run_lid_seal_step', return_value=True) as sealed_step,
+    ):
+        run(terminate_after=3)
+
+    assert sealed_step.call_count == (3 if seal else 0)
+
+    assert ReadStatus(tmp_path) != 19
+    assert len(steps) == 3
+    assert solves == []

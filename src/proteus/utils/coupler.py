@@ -1001,6 +1001,12 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
+        # the escape-floor ledger: zero is no mass the floor removed
+        'H_kg_floor_deleted',
+        'O_kg_floor_deleted',
+        'C_kg_floor_deleted',
+        'N_kg_floor_deleted',
+        'S_kg_floor_deleted',
         # the Aragog lid: zero is no lid, and the interior writes them at every step
         'lid_conductance',
         'lid_delta',
@@ -1298,6 +1304,11 @@ def GetHelpfileKeys():
         'M_vol_initial',    # bulk volatile inventory baseline [kg]
         'esc_kg_cumulative', # cumulative mass lost to space [kg] (escape + impact stripping)
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
+        'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where outgassing derives O_kg_total or with the dummy outgassing [kg]
+        'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
+        'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
+        'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
 
         # Loss the bulk rate asked for on this step, as a fraction of the
         # reservoir escape draws from. Values above the per-step cap mark a
@@ -2539,6 +2550,53 @@ def _unreadable_orphans(
             if (time > kept_time or name in kept_names) and not _snapshot_readable(path):
                 orphans.append((path, name in kept_names))
     return orphans
+
+
+def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=()) -> None:
+    """Move the files ``<time><suffix>`` recorded after the kept helpfile row aside.
+
+    A run that ends on an earlier row than its last step (status 19) keeps no such file
+    that no row backs. Each moves to the first free ``.incomplete`` name; a name in
+    ``kept_names``, a name without a finite time and a move that fails (logged) stay.
+    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) that a later step writes
+    again is the kept row's file overwritten, so that step's state stays under it.
+
+    Parameters
+    ----------
+    data_dir : str
+        Run ``data/`` directory.
+    kept_time : float
+        Simulation time of the kept helpfile row [yr].
+    suffix : str
+        File suffix, such as ``'_int.nc'`` or ``'.sflux'``.
+    kept_names : iterable of str, optional
+        Names of the kept row, which stay whatever time they parse to.
+    """
+    kept_names = set(kept_names)
+    for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
+        name = os.path.basename(path)
+        try:
+            time = parse_subyear_time(name[: -len(suffix)])
+        except ValueError:
+            continue
+        if not (np.isfinite(time) and time > kept_time) or name in kept_names:
+            continue
+        target = _incomplete_name(path)
+        try:
+            os.rename(path, target)
+        except OSError as exc:
+            log.warning('Could not move %s, after the last row, aside: %s', name, exc)
+            continue
+        log.info('%s is after the last row; moved to %s', name, target)
+
+
+def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: str) -> None:
+    """Move the interior snapshots recorded after the kept helpfile row aside
+    (`set_aside_after`); the kept row's own names (`_interior_snapshot_names`) stay."""
+    suffix = _interior_snapshot_suffix(interior_module)
+    if suffix is not None:
+        names = _interior_snapshot_names(kept_time, interior_module)
+        set_aside_after(data_dir, kept_time, suffix, names)
 
 
 def _incomplete_name(path: str) -> str:

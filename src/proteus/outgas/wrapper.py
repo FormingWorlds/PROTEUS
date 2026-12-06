@@ -9,7 +9,12 @@ import numpy as np
 
 from proteus.escape.wrapper import readable_total
 from proteus.interior_struct.common import record_volatile_change
-from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS, expected_keys, set_element_ratios
+from proteus.outgas.common import (
+    EMPTY_ATMOSPHERE_KEPT_KEYS,
+    expected_keys,
+    o_is_trace_constraint,
+    set_element_ratios,
+)
 from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
 from proteus.outgas.lid_seal import clear_seal, seal_enabled, sealed_mass
@@ -403,7 +408,7 @@ def _solve_chemistry(dirs: dict, config: Config, hf_row: dict, *, initial: bool)
     elif config.outgas.module == 'atmodeller':
         from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
 
-        calc_surface_pressures_atmodeller(dirs, config, hf_row)
+        calc_surface_pressures_atmodeller(dirs, config, hf_row, initial=initial)
     elif config.outgas.module == 'dummy':
         from proteus.outgas.dummy import calc_surface_pressures_dummy
 
@@ -517,7 +522,13 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             'planet.fO2_source = "from_O_budget" requires chemistry to '
             'invert against; outgas.module = "dummy" has none.'
         )
+    o_total = float(hf_row.get('O_kg_total', 0.0))
+    if fO2_source == 'from_O_budget' and o_total < 0.0:
+        raise ValueError(
+            f'O_kg_total is negative ({o_total:.3e} kg) before the outgassing solve'
+        )
 
+    diw_before = float(hf_row.get('fO2_shift_IW_derived', np.nan))
     # Pre-seed the derived offset with the constraint (from_O_budget backends replace
     # it), so the dummy backend and skipped solves do not report 0, i.e. exactly IW.
     if fO2_source == 'from_mantle_redox':
@@ -536,7 +547,23 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         condensed_mass_withheld(config, hf_row, initial=initial),
         trapped_mass_withheld(hf_row),
     ):
+        o_kg = float(hf_row.get('O_kg_total', 0.0))  # the O the solve sees
+        if fO2_source == 'from_O_budget' and o_kg < -max(1.0, 1e-12 * o_total):
+            raise ValueError(
+                f'withheld O exceeds O_kg_total ({o_total:.3e} kg) by {-o_kg:.3e} kg'
+            )
         _solve_chemistry(dirs, config, hf_row, initial=initial)
+
+    if not initial and o_is_trace_constraint(config) and o_kg <= config.outgas.mass_thresh:
+        diw = float(hf_row.get('fO2_shift_IW_derived', np.nan))
+        log.info(
+            'The O the solve sees, %.3e kg, is at or below outgas.mass_thresh %.1e kg: atmodeller keeps '
+            'O as a trace mass constraint (from_O_budget); derived fO2 IW%+.2f, step change %+.2f',
+            o_kg,
+            config.outgas.mass_thresh,
+            diw,
+            diw - diw_before,
+        )
 
     # P_surf here is the volatile+noble gas total
     hf_row['P_vol'] = hf_row['P_surf']

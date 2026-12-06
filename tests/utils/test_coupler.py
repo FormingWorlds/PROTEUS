@@ -7426,3 +7426,39 @@ def test_a_snapshot_the_run_cannot_open_after_the_check_gives_no_answer(tmp_path
         assert path in str(err)
     else:
         pytest.fail(f'the failed open read as a recorded time of {recorded!r}')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'kept_time', 'kept_name', 'later'),
+    [
+        ('aragog', 2.0006, '2p001_int.nc', '2p999_int.nc'),
+        ('spider', 1000.6, '1001.json', '1002.json'),
+    ],
+)
+def test_set_aside_keeps_the_kept_row_and_names_without_a_time(
+    tmp_path, module, kept_time, kept_name, later
+):
+    """A kept-row name that rounds above the kept time stays, a later snapshot moves to the
+    first free .incomplete name, and names without a finite time stay."""
+    from proteus.utils.coupler import set_aside_interior_after
+
+    suffix = '_int.nc' if module == 'aragog' else '.json'
+    others = [f'inf{suffix}', f'nan{suffix}', f'recent{suffix}', later + '.incomplete']
+    for name in [kept_name, later, *others]:
+        (tmp_path / name).write_text(name)
+    set_aside_interior_after(str(tmp_path), kept_time, module)
+    moved = later + '.incomplete.1'
+    assert sorted(os.listdir(tmp_path)) == sorted([kept_name, *others, moved])
+    assert (tmp_path / moved).read_text() == later
+
+
+@pytest.mark.unit
+def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
+    """The dummy interior writes no snapshot, so nothing is moved."""
+    from proteus.utils.coupler import set_aside_interior_after
+
+    (tmp_path / '5_int.nc').write_text('x')
+    set_aside_interior_after(str(tmp_path), 1.0, 'dummy')
+    assert os.listdir(tmp_path) == ['5_int.nc']
+    assert (tmp_path / '5_int.nc').read_text() == 'x'
