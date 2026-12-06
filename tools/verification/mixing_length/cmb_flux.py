@@ -11,11 +11,13 @@ sets ``planet.mass_tot = 1.000000000001``. The 2 cases of 1.5 Earth masses run
 default-mesh case leaves out its ``cmb_cell_thickness = 0`` and sets
 ``params.out.path = "m1p5_default"``. ``main`` writes ``Time`` [yr],
 ``T_cmb`` [K] and ``F_cmb`` [W m-2, positive out of the core] of every helpfile row of each run
-into one compressed ``.npz``; ``metrics`` measures a case from it.
+into one compressed ``.npz``; ``metrics`` measures a case from it. With ``--cases``, ``main``
+replaces only the named cases of an existing ``.npz``, stores their commits under
+``<case>.source`` and keeps every other array.
 
 Usage::
 
-    python tools/verification/mixing_length/cmb_flux.py OUTPUT_DIR NPZ --commit SHA --aragog SHA
+    python tools/verification/mixing_length/cmb_flux.py OUTPUT_DIR NPZ --commit SHA --aragog SHA [--cases CASE ...]
 """
 
 from __future__ import annotations
@@ -55,10 +57,11 @@ def read_case(path, case: str) -> pd.DataFrame:
         return pd.DataFrame({c: data[f'{case}.{c}'] for c in COLUMNS})
 
 
-def read_source(path) -> str:
-    """Return the commits the stored runs were made with."""
+def read_source(path, case: str | None = None) -> str:
+    """Return the commits the runs of ``case`` were made with, or those of the whole file."""
     with np.load(path) as data:
-        return str(data['source'])
+        key = f'{case}.source'
+        return str(data[key] if key in data.files else data['source'])
 
 
 def metrics(frame: pd.DataFrame) -> dict:
@@ -98,15 +101,24 @@ def main(argv=None) -> int:
     ap.add_argument('npz', type=Path)
     ap.add_argument('--commit', required=True, help='PROTEUS commit of the runs')
     ap.add_argument('--aragog', required=True, help='aragog commit of the runs')
+    ap.add_argument('--cases', nargs='+', choices=list(CASES), help='replace only these cases')
     a = ap.parse_args(argv)
-    arrays = {'source': np.array(f'PROTEUS commit {a.commit}, aragog commit {a.aragog}')}
-    for case in CASES:
+    source = np.array(f'PROTEUS commit {a.commit}, aragog commit {a.aragog}')
+    arrays = {'source': source}
+    if a.cases:
+        with np.load(a.npz) as old:
+            arrays = {k: old[k] for k in old.files}
+        arrays |= {f'{case}.source': source for case in a.cases}
+    for case in a.cases or CASES:
         hf = read_helpfile_table(a.output / case / 'runtime_helpfile.csv')
         arrays |= {f'{case}.{c}': hf[c].to_numpy(float) for c in COLUMNS}
     a.npz.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(a.npz, **arrays)
     print(
-        'cases', len(CASES), 'values', sum(v.size for k, v in arrays.items() if k != 'source')
+        'cases',
+        len(a.cases or CASES),
+        'values',
+        sum(v.size for k, v in arrays.items() if not k.endswith('source')),
     )
     return 0
 

@@ -27,7 +27,8 @@ is a single row and mesh file taken from a real archived run, trimmed down
 from the run's full helpfile and reference config; its config's
 ``accretion`` table, which belonged only to a checkout of an in-progress
 module the archived run was captured under, is stripped so the fixture
-loads against the current config schema. Its helpfile row also predates
+loads against the current config schema. Its AGNI ``solution_rtol``
+takes the default; this test does not call AGNI. Its helpfile row also predates
 two escape-tracking columns the current schema adds
 (``esc_clamp_frac``, ``esc_step_kg``), backfilled here with zero since
 neither is read by the interior solve this test exercises; that backfilled
