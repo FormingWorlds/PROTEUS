@@ -15,6 +15,8 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from tests.outgas._atmodeller_fake import FakeModel, element_totals, molar_mass, solved
 from tests.outgas._atmodeller_fake import make_config as _config
@@ -62,6 +64,36 @@ def test_user_constant_below_1000_k_takes_atmodeller_own_iw(T, gap):
     got = _o2_log10_fugacity(_config('user_constant', shift=2.0), {}, T)
     assert got == _own_iw(T, 2.0)
     assert got - _IW(T, 2.0) == pytest.approx(gap, abs=1e-6)
+
+
+_NON_FINITE = (float('nan'), float('inf'), float('-inf'))
+
+
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+@pytest.mark.parametrize(
+    'T,offset',
+    [(x, 0.0) for x in _NON_FINITE] + [(1500.0, x) for x in _NON_FINITE] + [(500.0, np.nan)],
+)
+def test_a_non_finite_temperature_or_offset_raises(source, T, offset):
+    """A NaN or infinite temperature or IW offset raises, naming the source and both values,
+    instead of giving a NaN target."""
+    row = {'fO2_shift_IW_mantle': offset}
+    with pytest.raises(ValueError, match=f'{source}.*not finite.*T = {T} K'):
+        _o2_log10_fugacity(_config(source, shift=offset), row, T)
+
+
+@settings(max_examples=200, deadline=None, derandomize=True)
+@given(
+    source=st.sampled_from(['user_constant', 'from_mantle_redox']),
+    T=st.floats(300.0, 12000.0),
+    offset=st.floats(-10.0, 10.0),
+)
+def test_the_target_is_the_buffer_of_the_rule_over_the_valid_domain(source, T, offset):
+    """Over 300-12000 K and offsets of -10 to 10 dex the target is atmodeller's own IW only
+    under user_constant below 1000 K, and CALLIOPE's IW everywhere else."""
+    got = _o2_log10_fugacity(_config(source, shift=offset), {'fO2_shift_IW_mantle': offset}, T)
+    own = source == 'user_constant' and T < 1000.0
+    assert got == (_own_iw(T, offset) if own else _IW(T, offset))
 
 
 def test_from_o_budget_has_no_fo2_target():
