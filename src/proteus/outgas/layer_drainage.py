@@ -53,16 +53,34 @@ node with ``L = V / A`` and the same matrix time obeys the front integral's
 equation exactly. The contrast enters as its magnitude, as in the solver's
 separation velocity.
 
-The solver's own melt volume fraction bounds the pore melt, taken linear in
-time between its values at the start and the end of the step. Pore melt beyond
-it crystallises in place and stays crystalline: the pore melt does not take
-it back when drainage lowers the pore melt below the bound. The crystals keep
-``D`` times the concentration of the melt they grow from, with ``D`` the
-crystal/melt partition coefficient of each species; the rest of the volatiles
-passes to the melt that still flows, which for the volatiles, with ``D`` near
-0, is almost all of them. A node receives no more from below than it passes
-on plus its free pore space, the solver porosity less its pore melt, so no
-node fills beyond the melt the solver gives it.
+The solver's own melt volume fraction ``phi``, taken linear in time between
+its values at the start and the end of the step, bounds the pore melt. Pore
+melt beyond it crystallises in place, and a node receives no more from below
+than it passes on plus its free pore space, ``phi`` less its pore melt, so no
+node fills beyond the melt the solver gives it. Drainage lowers the pore melt
+below ``phi``, and cooling does not crystallise that drained node until
+``phi`` falls to its pore melt: the pore melt is held at ``min(psi, phi)``.
+
+Warming and cooling are symmetric about ``phi``. When ``phi`` rises by ``d``
+the crystals melt ``d`` into the pore melt, up to ``phi``, and the node
+records that melt as its remelt, ``psi_remelt``. When ``phi`` falls by ``d``
+the remelt crystallises first, up to ``d``, and only then the bound acts. So a
+node that only cools follows ``min(psi, phi)``, and a cycle of ``phi`` with no
+net change leaves the pore melt where it was, drained or not. Drainage takes
+the remelt with the rest of the pore melt, in proportion.
+
+The crystals that grow keep ``D`` times the concentration of the melt they
+grow from, with ``D`` the crystal/melt partition coefficient of each species;
+the rest of the volatiles passes to the melt that still flows, which for the
+volatiles, with ``D`` near 0, is almost all of them. Integrated over the
+change, a pore melt of volume ``psi`` keeps ``(psi' / psi)**D`` of its
+volatiles when it crystallises to ``psi'``. Melting runs the same law
+backwards: the pore melt growing from ``psi`` to ``psi'`` takes
+``(psi' / psi)**D - 1`` times its volatiles from the crystal store, at most
+the whole store. So crystals that melt give back what their growth took, and
+the exchange does not depend on how a change is split into sub-steps. A node
+with no pore melt takes the share ``psi'`` of its crystal store, the volume
+share of its crystals that melts.
 
 A node whose tables put the melt at or above the solid density cannot drive
 its melt upward; the solver's separation velocity sinks it. Such a node takes
@@ -102,6 +120,10 @@ SUBSTEP_FRACTION = 0.1
 # Sub-steps allowed in one coupling step before the rest of the step is left
 # undrained; fast drainage slows itself, so this is a safety net.
 MAX_SUBSTEPS = 20000
+_UNFINISHED = (
+    'Layer drainage stopped after %d sub-steps with %.3g of %.3g s integrated; the rest '
+    'of the step is left undrained, an upper bound on what the mush retains.'
+)
 
 
 @dataclass(frozen=True)
@@ -128,7 +150,8 @@ class Drainage:
     elapsed: float  # time integrated; short of the step only if truncated [s]
     matrix_speed: float  # largest melt flux per area at the end [m s-1]
     tracer: np.ndarray | None = None  # carried quantity per node volume, afterwards
-    kept: np.ndarray | None = None  # of it, taken into crystals grown in the pores
+    kept: np.ndarray | None = None  # of it, net into the crystals: grown less melted
+    remelt: np.ndarray | None = None  # pore melt grown from crystals as the porosity rose [1]
     left: np.ndarray | None = None  # of it, times node volume, out of the layer tops
 
 
@@ -312,19 +335,51 @@ def _bound_at(start, end, fraction):
     return start + (end - start) * fraction
 
 
-def _crystallise(psi, tracer, kept, bound, nodes, keep):
-    """Crystallise the pore melt beyond ``bound`` in ``nodes``, in place.
+def _follow(psi, tracer, kept, remelt, stores, previous, bound, nodes):
+    """Move the pore melt of ``nodes`` as the porosity goes from ``previous`` to ``bound``.
 
-    The crystals keep ``keep`` times the concentration of the melt they grow
-    from; the rest of the carried mass stays in the pore melt that is left.
+    A rise of the porosity melts crystals into the pore melt, up to ``bound``,
+    and adds that melt to ``remelt``; a fall crystallises the remelt first, up
+    to the fall; pore melt beyond ``bound`` crystallises. ``stores`` is the
+    pair ``(crystal, keep)``: what the crystals held before the drainage, per
+    carried quantity, and the partition coefficient of each quantity.
+    Crystallisation to a pore melt ``psi'`` leaves ``(psi' / psi)**keep`` of
+    the carried quantity in the pore melt; melting to ``psi'`` takes
+    ``(psi' / psi)**keep - 1`` of it from what the crystals hold, ``crystal``
+    plus ``kept``, at most all of it. With ``previous`` equal to ``bound`` this
+    only caps the pore melt at ``bound``. Returns the pore melt, the carried
+    quantity, ``kept`` and the remelt.
     """
-    excess = np.zeros_like(psi)
-    np.subtract(psi, bound, out=excess, where=nodes & (psi > bound))
-    if tracer is not None and keep is not None:
-        share = np.divide(excess, psi, out=np.zeros_like(psi), where=excess > 0.0)
-        into = tracer * np.minimum(keep[:, None] * share[None, :], 1.0)
-        tracer, kept = tracer - into, kept + into
-    return psi - excess, tracer, kept
+    crystal, keep = stores
+    change = np.where(nodes, bound - previous, 0.0)
+    room = np.where(nodes, bound - psi, 0.0)
+    gain = np.where(nodes & (change > 0.0), np.clip(np.minimum(change, room), 0.0, None), 0.0)
+    held = np.where(nodes, np.minimum(remelt, psi), 0.0)
+    back = np.where(nodes & (change < 0.0), np.clip(np.minimum(-change, held), 0.0, None), 0.0)
+    target = np.where(nodes, np.minimum(psi + gain - back, bound), psi)
+    remelt = np.where(nodes, np.clip(np.minimum(held + gain - back, target), 0.0, None), remelt)
+    if tracer is None or keep is None:
+        return target, tracer, kept, remelt
+    falls = nodes & (target < psi)
+    rises = nodes & (target > psi)
+    ratio = np.divide(target, psi, out=np.ones_like(psi), where=(falls | rises) & (psi > 0.0))
+    with np.errstate(over='ignore'):
+        factor = np.power(ratio[None, :], keep[:, None])
+    into = np.where(falls[None, :], tracer * (1.0 - factor), 0.0)
+    store = np.maximum((0.0 if crystal is None else crystal) + kept, 0.0)
+    wanted = np.where(psi[None, :] > 0.0, tracer * (factor - 1.0), store * target[None, :])
+    freed = np.where(rises[None, :], np.minimum(wanted, store), 0.0)
+    return target, tracer - into + freed, kept + into - freed, remelt
+
+
+def _drain_remelt(remelt, psi, before, members):
+    """The remelt of the ``members`` once drainage took their pore melt from ``before`` to ``psi``.
+
+    Drainage takes the remelt with the rest of the pore melt, in proportion;
+    melt from below adds none.
+    """
+    ratio = np.divide(psi, before, out=np.zeros_like(psi), where=members & (before > 0.0))
+    return np.where(members, remelt * np.minimum(ratio, 1.0), remelt)
 
 
 def _limit_inflow(q, p, room, volume, dt):
@@ -381,6 +436,8 @@ def drain_mush_layers(
     porosity: np.ndarray | None = None,
     porosity_start: np.ndarray | None = None,
     keep: np.ndarray | None = None,
+    crystal: np.ndarray | None = None,
+    remelt: np.ndarray | None = None,
 ) -> Drainage:
     """Drain the pore melt of every open mush layer over ``duration`` seconds.
 
@@ -389,18 +446,20 @@ def drain_mush_layers(
     ``porosity`` are the solver's melt volume fraction of every node [1] at
     the start and the end of the step; the start defaults to the end, and
     without either the bound is 1. Taken linear in time between the two, the
-    bound caps the pore melt of every node: melt beyond it crystallises in
-    place and leaves the pore melt for good, and the bound is the pore space a
-    node can fill with melt from below. ``tracer``, of shape
-    ``(quantities, nodes)``, is anything the melt carries per unit node volume,
-    here the buried mass of each species [kg m-3]; it moves with the melt at
-    the concentration of the node it leaves. Melt that crystallises in place
-    passes its tracer to the pore melt that is left, except ``keep`` [1], per
-    quantity, times the concentration of the crystallised melt, which the
-    crystals take: ``Drainage.kept``. Every flux is counted once leaving one
-    node and once entering the next, so melt and tracer are conserved to
-    rounding. ``Drainage.left`` sums the tracer flux out of the layer tops, so
-    a column with no open layer returns exactly nothing.
+    bound caps the pore melt of every node and is the pore space a node can
+    fill with melt from below. ``tracer``, of shape ``(quantities, nodes)``, is
+    anything the melt carries per unit node volume, here the buried mass of
+    each species [kg m-3]; it moves with the melt at the concentration of the
+    node it leaves. The pore melt follows the bound as the module docstring
+    states; ``remelt`` [1], zero by default, is the part of it that grew from
+    crystals. The crystals that grow take ``keep`` [1] times the concentration
+    of the melt, per quantity, and those that melt give it back from
+    ``crystal``, what they hold per unit volume in the shape of ``tracer``.
+    ``Drainage.kept`` is the net gain of the crystals and
+    ``Drainage.remelt`` the remelt at the end. Every flux is counted once
+    leaving one node and once entering the next, so melt and tracer are
+    conserved to rounding. ``Drainage.left`` sums the tracer flux out of the
+    layer tops, so a column with no open layer returns exactly nothing.
 
     Raises
     ------
@@ -424,21 +483,17 @@ def drain_mush_layers(
     members = np.zeros(psi.size, dtype=bool)
     for layer in layers:
         members[layer] = True
-    psi, tracer, kept = _crystallise(psi, tracer, kept, start, known, share)
+    stores = (crystal, share)
+    remelt = np.where(known, np.nan_to_num(0.0 if remelt is None else remelt), 0.0)
+    psi, tracer, kept, remelt = _follow(psi, tracer, kept, remelt, stores, start, start, known)
+    followed = start.copy()
     column = (layers, volume, area_top, speed_of, tau_s)
     ramp = bool(np.any(start[members] != end[members]))
     t_darcy, t_matrix = np.zeros_like(psi), np.zeros_like(psi)
     elapsed, returned, steps = 0.0, 0.0, 0
     while layers and elapsed < duration:
         if steps >= max_substeps:
-            log.warning(
-                'Layer drainage stopped after %d sub-steps with %.3g of %.3g s '
-                'integrated; the rest of the step is left undrained, an upper '
-                'bound on what the mush retains.',
-                steps,
-                elapsed,
-                duration,
-            )
+            log.warning(_UNFINISHED, steps, elapsed, duration)
             break
         fluxes = _layer_fluxes(psi, *column)
         dt = min(
@@ -452,8 +507,13 @@ def drain_mush_layers(
             _bound_at(start, end, elapsed / duration),
             _bound_at(start, end, min((elapsed + dt) / duration, 1.0)),
         )
+        before = psi
         psi, tracer, out, t_out, limited = _substep(psi, tracer, column, fluxes, bounds, dt)
-        psi, tracer, kept = _crystallise(psi, tracer, kept, bounds[1], members, share)
+        remelt = _drain_remelt(remelt, psi, before, members)
+        psi, tracer, kept, remelt = _follow(
+            psi, tracer, kept, remelt, stores, followed, bounds[1], members
+        )
+        followed = np.where(members, bounds[1], followed)
         returned += out
         if left is not None:
             left += t_out
@@ -461,7 +521,7 @@ def drain_mush_layers(
         t_matrix[members & ~limited] += dt
         elapsed += dt
         steps += 1
-    psi, tracer, kept = _crystallise(psi, tracer, kept, end, known, share)
+    psi, tracer, kept, remelt = _follow(psi, tracer, kept, remelt, stores, followed, end, known)
 
     matrix_speed = 0.0
     for layer, (q, _) in zip(layers, _layer_fluxes(psi, *column)):
@@ -477,6 +537,7 @@ def drain_mush_layers(
         tracer=tracer,
         kept=kept,
         left=left,
+        remelt=remelt,
     )
 
 

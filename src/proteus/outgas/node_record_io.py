@@ -24,8 +24,8 @@ _RECORD_FIELDS = {
 }
 
 # Written beside them, but optional on reading: a snapshot written before a
-# field existed reads it as the pore melt.
-_OPTIONAL_FIELDS = {'psi_carried': ''}
+# field existed reads the carried pore melt as the pore melt, and no remelt.
+_OPTIONAL_FIELDS = {'psi_carried': '', 'psi_remelt': ''}
 
 # Per-species stores, by the prefix of their snapshot variables.
 _STORES = ('crystal', 'pore')
@@ -111,7 +111,12 @@ def read_record(path: str, n: int | None = None) -> NodeRecord | None:
         arrays = {f: column(_snapshot_name(f), np.nan) for f in _RECORD_FIELDS}
         for f in _OPTIONAL_FIELDS:
             key = _snapshot_name(f)
-            arrays[f] = column(key, np.nan) if key in ds.variables else arrays['psi'].copy()
+            if key in ds.variables:
+                arrays[f] = column(key, np.nan)
+            elif f == 'psi_remelt':
+                arrays[f] = np.zeros(np.size(arrays['psi']))
+            else:
+                arrays[f] = arrays['psi'].copy()
         stores = {store: {} for store in _STORES}
         for species in RECORD_SPECIES:
             for store in _STORES:
@@ -134,6 +139,7 @@ def read_record(path: str, n: int | None = None) -> NodeRecord | None:
         t_matrix=arrays['t_matrix'],
         t_held=arrays['t_held'],
         psi_carried=arrays['psi_carried'],
+        psi_remelt=np.nan_to_num(arrays['psi_remelt']),
         crystal=stores['crystal'],
         pore=stores['pore'],
     )

@@ -58,15 +58,18 @@ Remelting
 ---------
 Remelting is followed node by node. A node that becomes liquid again, from the
 mush or from the solid, returns everything trapped at it to the melt
-reservoir: its solid has rejoined the magma ocean. A liquid or mush node whose
-melt fraction rises from ``x0`` to ``x`` melts ``(x - x0) / (1 - x0)`` of its
-crystals, and gives up that share of its crystal store: a liquid node returns
-it to the ocean, so a liquid node that reaches ``x = 1`` holds nothing, and a
-mush node puts it into its pore melt, which grows by the porosity the melting
-adds and drains. A solid node that re-enters
-the mush from below makes its new pore melt from its own locked material, so it
-buries nothing new from the ocean. The record is kept per species, so a release
-returns exactly the species that went in.
+reservoir: its solid has rejoined the magma ocean. A liquid node whose melt
+fraction rises from ``x0`` to ``x`` melts ``(x - x0) / (1 - x0)`` of its
+crystals and returns that share of its crystal store to the ocean, so a liquid
+node that reaches ``x = 1`` holds nothing. A mush node melts the rise of its
+solver porosity into its pore melt and records it as ``psi_remelt``; its
+crystals give that melt what their growth would take from it, and cooling
+crystallises the remelt back first (:mod:`~proteus.outgas.layer_drainage`), so
+a cycle of the melt fraction with no net change leaves the node as it was. A
+solid node that re-enters the mush from below makes its new pore melt from its
+own locked material, the share ``(x - x0) / (1 - x0)`` of its crystal store,
+so it buries nothing new from the ocean. The record is kept per species, so a
+release returns exactly the species that went in.
 
 Trapped mass that the record does not hold, as after resuming a run whose
 snapshot carries no record, is assigned to the nodes that are not liquid in
@@ -100,18 +103,14 @@ from proteus.outgas.layer_drainage import (
     SUBSTEP_FRACTION,
     DrainageParams,
     classify_nodes,
-    compaction_times,
-    drain_mush_layers,
     mass_fraction_of_volume,
     melt_volume_fraction,
-    mush_layers,
     node_array,
     node_geometry,
-    split_at_dense,
     thickest_mush_layer,
 )
-from proteus.outgas.node_entry import drain_entries
-from proteus.utils.constants import noble_gases, secs_per_year, vol_list
+from proteus.outgas.node_entry import EntryDrainage, drain_record, entry_fractions
+from proteus.utils.constants import noble_gases, vol_list
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -134,6 +133,11 @@ class NodeRecord:
     psi_carried: np.ndarray  # pore melt at entry concentration its volatiles amount to [1]
     crystal: dict[str, np.ndarray] = field(default_factory=dict)  # per species [kg]
     pore: dict[str, np.ndarray] = field(default_factory=dict)  # in pore melt [kg]
+    psi_remelt: np.ndarray | None = None  # of the pore melt, grown from crystals [1]
+
+    def __post_init__(self):
+        if self.psi_remelt is None:
+            self.psi_remelt = np.zeros(np.size(self.phase))
 
     @property
     def size(self) -> int:
@@ -154,6 +158,7 @@ class NodeRecord:
             psi_carried=self.psi_carried.copy(),
             crystal={s: v.copy() for s, v in self.crystal.items()},
             pore={s: v.copy() for s, v in self.pore.items()},
+            psi_remelt=self.psi_remelt.copy(),
         )
 
     def species_profile(self, species: str) -> np.ndarray:
@@ -318,75 +323,7 @@ class _Transitions:
     release: dict[str, float]  # mass returned to the melt reservoir [kg]
     remelt: dict[str, float]  # of it, by nodes becoming liquid [kg]
     x_prev: np.ndarray  # melt fraction at the previous classification [1]
-
-
-def _drain(new: NodeRecord, mesh: _Mesh, species, dt_yr, params, part) -> tuple:
-    """Drain the open mush layers of the previous step and carry their volatiles.
-
-    The pore melt of every mush node is held to the solver porosity, taken
-    linear in time from the previous step's melt fraction to this one; the
-    crystals that grow in its pores keep the partition coefficient ``part``
-    times its concentration of each species. Returns the drainage outcome, the
-    open mush layers, those sealed below a solid layer, those held at and below
-    a dense-melt node, and the mass of each species that left through the tops
-    of the open layers.
-    """
-    n = mesh.n
-    active = (new.phase == PHASE_MUSH) & np.isfinite(new.psi)
-    drho = mesh.rho_s - mesh.rho_l
-    open_layers, sealed, dense = [], [], []
-    for layer in mush_layers(active):
-        above = int(layer[-1]) + 1
-        if not (above >= n or new.phase[above] == PHASE_LIQUID):
-            sealed.append(layer)
-            continue
-        held, draining = split_at_dense(layer, drho)
-        if held.size:
-            dense.append(held)
-        if draining.size:
-            open_layers.append(draining)
-
-    def speed_of(p, index):
-        return darcy_velocity(
-            p,
-            params.grain_size,
-            drho[index],
-            mesh.gravity[index],
-            params.melt_visc,
-            buoyancy=params.buoyancy,
-        )
-
-    tau_s = compaction_times(
-        open_layers, mesh.r_basic, mesh.centre, drho, mesh.gravity, params.mush_visc
-    )
-    # The species' pore masses per node volume, and the carried pore melt.
-    rows = [new.pore[sp] / mesh.volume for sp in species] + [new.psi_carried]
-    drained = drain_mush_layers(
-        new.psi,
-        open_layers,
-        mesh.volume,
-        mesh.area_top,
-        speed_of,
-        tau_s,
-        dt_yr * secs_per_year,
-        substep_fraction=params.substep_fraction,
-        max_substeps=params.max_substeps,
-        tracer=np.array(rows).reshape(len(rows), n),
-        porosity=mesh.phi,
-        porosity_start=melt_volume_fraction(new.melt_fraction, mesh.rho_s, mesh.rho_l),
-        keep=np.array([part.get(sp, 0.0) for sp in species] + [0.0]),
-    )
-    known = np.isfinite(new.psi)
-    release = {}
-    for k, sp in enumerate(species):
-        after = np.where(known, drained.tracer[k] * mesh.volume, new.pore[sp])
-        grown = np.where(known, drained.kept[k] * mesh.volume, 0.0)
-        # Counted from the flux out of the open layer tops, so a sealed mush returns 0.
-        release[sp] = float(drained.left[k])
-        new.pore[sp] = after
-        new.crystal[sp] = new.crystal[sp] + grown
-    new.psi_carried = np.where(known, drained.tracer[-1], new.psi_carried)
-    return drained, open_layers, sealed, dense, release
+    entry: EntryDrainage | None = None  # the entry-step drainage of the burying nodes
 
 
 def _exits(record, new, mesh, active, time_now):
@@ -418,47 +355,44 @@ def _exits(record, new, mesh, active, time_now):
     return exited, trapped, branch, residence, exit_drained, exit_bound, stray
 
 
-def _branches(new, drained, open_layers, sealed, dense, dt_yr):
-    """Branch code of every node that drained or was held, and why nodes were held."""
-    node_branch = np.full(new.size, BRANCH_NONE)
-    for layer in open_layers:
+def _branches(n, drained):
+    """Branch code of every node that drained or was held at the end, and why nodes were held."""
+    node_branch = np.full(n, BRANCH_NONE)
+    for layer in drained.open_layers:
         node_branch[layer] = np.where(
             drained.t_darcy[layer] >= drained.t_matrix[layer], BRANCH_DARCY, BRANCH_MATRIX
         )
-    for layer in (*sealed, *dense):
-        new.t_held[layer] += dt_yr
+    for layer in (*drained.sealed, *drained.dense):
         node_branch[layer] = BRANCH_GUARD
     reasons = []
-    if sealed:
-        reasons.append(f'{sum(lay.size for lay in sealed)} sealed below a solid layer')
-    if dense:
-        reasons.append(f'{sum(lay.size for lay in dense)} at or below dense melt')
+    if drained.sealed:
+        reasons.append(f'{sum(lay.size for lay in drained.sealed)} sealed below a solid layer')
+    if drained.dense:
+        reasons.append(f'{sum(lay.size for lay in drained.dense)} at or below dense melt')
     return node_branch, reasons
 
 
 def _freeze_and_remelt(record, new, mesh, species, exit_drained, release):
     """Lock the pore melt reaching the floor, and free what melting crystals held.
 
-    A node turning liquid returns everything trapped at it. A liquid or mush
-    node whose melt fraction rises from ``x0`` to ``x`` melts ``(x - x0) / (1 - x0)``
-    of its crystals, and that share of its crystal store goes with the new
-    melt: to the ocean from a liquid node, into the pore melt of a mush node,
-    whose pore melt grows by the porosity the melting adds, up to the solver
-    porosity. Returns the frozen pore-melt volatiles per node, the mass
-    returned to the ocean per species, and which nodes turned liquid.
+    A node turning liquid returns everything trapped at it. A liquid node
+    whose melt fraction rises from ``x0`` to ``x`` melts ``(x - x0) / (1 - x0)``
+    of its crystals and returns that share of its crystal store to the ocean;
+    a solid node re-entering the mush puts that share into its new pore melt.
+    The mush of the record exchanged volatiles with its crystals as its pore
+    melt followed the porosity, in
+    :func:`~proteus.outgas.node_entry.drain_record`. Returns the frozen
+    pore-melt volatiles per node, the mass returned to the ocean per species,
+    and which nodes turned liquid.
     """
     remelt = (record.phase != PHASE_LIQUID) & (mesh.phase == PHASE_LIQUID)
     x0 = record.melt_fraction
-    melting = (mesh.x > x0) & ~remelt & (mesh.phase != PHASE_SOLID)
+    drained_mush = (record.phase == PHASE_MUSH) & np.isfinite(record.psi)
+    melting = (mesh.x > x0) & ~remelt & (mesh.phase != PHASE_SOLID) & ~drained_mush
     share = np.zeros(mesh.n)
     np.divide(mesh.x - x0, 1.0 - x0, out=share, where=melting & (x0 < 1.0))
     share = np.clip(share, 0.0, 1.0)
     to_ocean = mesh.phase == PHASE_LIQUID
-    into_pores = melting & ~to_ocean & np.isfinite(new.psi)
-    added = mesh.phi - melt_volume_fraction(np.clip(x0, 0.0, 1.0), mesh.rho_s, mesh.rho_l)
-    new.psi = np.where(
-        into_pores, np.minimum(new.psi + np.maximum(added, 0.0), mesh.phi), new.psi
-    )
     freeze, remelted = {}, {}
     for sp in species:
         freed = share * new.crystal[sp]
@@ -474,10 +408,10 @@ def _freeze_and_remelt(record, new, mesh, species, exit_drained, release):
 
 def _reclassify(record, new, mesh, active, exit_bound, stray, time_prev, time_now):
     """Move every node to its phase state of this step; return the entering nodes."""
-    n = mesh.n
     dt_yr = max(time_now - time_prev, 0.0)
     leave = active & (mesh.phase != PHASE_MUSH)
     new.psi[leave] = np.nan
+    new.psi_remelt[leave] = 0.0
     new.psi_entry[leave] = np.nan
     new.psi_carried[leave] = np.nan
     new.t_entry[leave] = np.nan
@@ -490,13 +424,12 @@ def _reclassify(record, new, mesh, active, exit_bound, stray, time_prev, time_no
     new.psi[from_above] = mesh.psi_transition[from_above]
     new.psi[from_below] = mesh.phi[from_below]
     new.psi_entry[entering] = new.psi[entering]
+    new.psi_remelt[entering] = 0.0
     new.psi_carried[entering] = new.psi[entering]
     # Crossing time of the transition, interpolated within the step on the melt
     # fraction, so a node's residence is resolved finer than one step.
-    x_prev = record.melt_fraction
-    drop = x_prev - mesh.x
-    frac = np.divide(x_prev - mesh.rfront_loc, drop, out=np.ones(n), where=drop > 0.0)
-    crossing = time_prev + np.clip(frac, 0.0, 1.0) * dt_yr
+    frac = entry_fractions(record.melt_fraction, mesh.x, mesh.rfront_loc, from_above)
+    crossing = time_prev + frac * dt_yr
     new.t_entry[from_above] = crossing[from_above]
     new.t_entry[from_below] = time_now
     for arr in (new.t_darcy, new.t_matrix, new.t_held):
@@ -506,25 +439,26 @@ def _reclassify(record, new, mesh, active, exit_bound, stray, time_prev, time_no
     return from_above, entering
 
 
-def _evolve(record: NodeRecord, mesh: _Mesh, species, time_prev, time_now, params, part):
-    """Drain the previous mush, then move every node to its phase state of this step.
+def _evolve(record: NodeRecord, mesh: _Mesh, species, times, params, part, conc):
+    """Drain the mush of the step, then move every node to its phase state of this step.
 
-    Returns the new record, whose carried, frozen and remelted mass is settled
-    but whose new burials are not yet applied, the step record, and the transitions.
+    ``times`` holds the previous and the current model time [yr]. Returns the
+    new record, whose carried, frozen and remelted mass is settled but whose
+    new burials are not yet applied, the step record, and the transitions.
     """
+    time_prev, time_now = times
     new = record.copy()
     for sp in species:
         new.pore.setdefault(sp, np.zeros(mesh.n))
         new.crystal.setdefault(sp, np.zeros(mesh.n))
     dt_yr = max(time_now - time_prev, 0.0)
     active = (record.phase == PHASE_MUSH) & np.isfinite(record.psi)
-    drained, open_layers, sealed, dense, release = _drain(
-        new, mesh, species, dt_yr, params, part
+    from_above = (record.phase == PHASE_LIQUID) & (mesh.phase == PHASE_MUSH)
+    start = entry_fractions(record.melt_fraction, mesh.x, mesh.rfront_loc, from_above)
+    drained, entry, release = drain_record(
+        new, record, mesh, species, dt_yr, params, part, conc, from_above, start
     )
-    new.psi = drained.psi
-    new.t_darcy = new.t_darcy + drained.t_darcy / secs_per_year
-    new.t_matrix = new.t_matrix + drained.t_matrix / secs_per_year
-    node_branch, reasons = _branches(new, drained, open_layers, sealed, dense, dt_yr)
+    node_branch, reasons = _branches(mesh.n, drained)
 
     exited, trapped, branch, residence, exit_drained, exit_bound, stray = _exits(
         record, new, mesh, active, time_now
@@ -537,6 +471,13 @@ def _evolve(record: NodeRecord, mesh: _Mesh, species, time_prev, time_now, param
     from_above, entering = _reclassify(
         record, new, mesh, active, exit_bound, stray, time_prev, time_now
     )
+    # The entering nodes drained from their entry time within the step.
+    new.psi[from_above] = entry.psi[from_above]
+    new.psi_remelt[from_above] = entry.psi_remelt[from_above]
+    new.psi_carried[from_above] = entry.psi_carried[from_above]
+    new.t_darcy[from_above] = entry.t_darcy[from_above]
+    new.t_matrix[from_above] = entry.t_matrix[from_above]
+    new.t_held[from_above] = entry.t_held[from_above]
 
     step = LayerStep(
         exited=exited,
@@ -548,7 +489,7 @@ def _evolve(record: NodeRecord, mesh: _Mesh, species, time_prev, time_now, param
         n_remelted=int(remelt.sum()),
         n_substeps=drained.n_substeps,
         held=reasons,
-        matrix_speed=drained.matrix_speed if open_layers else float('nan'),
+        matrix_speed=drained.matrix_speed,
     )
     moves = _Transitions(
         burying=from_above,
@@ -557,6 +498,7 @@ def _evolve(record: NodeRecord, mesh: _Mesh, species, time_prev, time_now, param
         release=release,
         remelt=remelted,
         x_prev=record.melt_fraction,
+        entry=entry,
     )
     return new, step, moves
 
@@ -580,6 +522,9 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
     grown = mesh.mass * np.maximum(
         np.minimum(moves.x_prev, 1.0) - np.maximum(mesh.x, mesh.rfront_loc), 0.0
     )
+    if moves.entry is not None:
+        # Entering nodes bury the melt of the transition, drained since entry.
+        held_melt = np.where(moves.burying, transition_melt, held_melt)
     for sp in species:
         c = conc.get(sp, 0.0)
         d = part.get(sp, 0.0)
@@ -592,16 +537,22 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
         if wanted > available:
             scale = available / wanted
             step.capped.append(sp)
-        new.pore[sp] = new.pore.get(sp, np.zeros(mesh.n)) + scale * bury
+        entered, kept, left = bury, 0.0, 0.0
+        if moves.entry is not None:
+            # Draining is linear in the burial, so its outcome scales with it.
+            # Melt passing up carries it into the mush above the entering nodes too.
+            entered, kept = moves.entry.pore[sp], moves.entry.kept[sp]
+            left = moves.entry.left[sp]
+        new.pore[sp] = new.pore.get(sp, np.zeros(mesh.n)) + scale * entered
         new.crystal[sp] = (
             new.crystal.get(sp, np.zeros(mesh.n))
-            + scale * into_crystal
+            + scale * (into_crystal + kept)
             + moves.freeze.get(sp, np.zeros(mesh.n))
         )
         step.buried_kg[sp] = scale * wanted
-        step.released_kg[sp] = release
+        step.released_kg[sp] = release + scale * left
         step.remelt_kg[sp] = float(moves.remelt.get(sp, 0.0))
-        step.moved_kg[sp] = scale * wanted - release
+        step.moved_kg[sp] = scale * wanted - release - scale * left
 
 
 def _first_sight(mesh: _Mesh, time_now: float, bury: bool) -> tuple:
@@ -725,18 +676,10 @@ def advance_record(
     else:
         species = sorted(set(RECORD_SPECIES) | set(record.pore) | set(record.crystal))
         new, step, moves = _evolve(
-            record, mesh, species, float(time_prev), float(time_now), params, part
+            record, mesh, species, (float(time_prev), float(time_now)), params, part, conc
         )
 
     _settle(new, mesh, moves, step, species, conc, part, liquid or {})
-    if record is not None and record.size == mesh.n:
-        entry = drain_entries(
-            new, mesh, moves.burying, float(time_prev), float(time_now), species, params, part
-        )
-        step.n_substeps += entry.n_substeps
-        for sp, kg in entry.released.items():
-            step.released_kg[sp] = step.released_kg.get(sp, 0.0) + kg
-            step.moved_kg[sp] = step.moved_kg.get(sp, 0.0) - kg
     mush = new.phase == PHASE_MUSH
     step.n_dense = int(np.sum(mush & (mesh.rho_s - mesh.rho_l <= 0.0)))
     _describe(step, new, mesh, params)

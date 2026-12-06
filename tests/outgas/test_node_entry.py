@@ -206,3 +206,50 @@ def test_two_nodes_entering_in_one_step_pass_melt_up_only_after_both_entered():
         start, time_prev=0.0, time_now=1.0e3, melt_fraction=alone_x, **vol, **kw
     )
     assert both.pore['H2O'][-1] > alone.pore['H2O'][-1] * (1.0 + 1e-3)
+
+
+def _enter_next_to_older_mush(order: str, n_entry: int) -> tuple[float, float]:
+    """H2O at the entering node and in the whole record, for a node next to older mush.
+
+    Node 5 (``order='below'``) or node 4 (``'above'``) of a 6-node mantle sits
+    in the mush at x = 0.45 from a step before; the other falls from x = 1 to
+    0.3 over 1000 yr in ``n_entry`` coupling steps, crossing the transition at
+    5/7 of the fall.
+    """
+    n = 6
+    kw = _mesh_kwargs(n, melt_visc=_MELT_VISC, mush_visc=_MUSH_VISC)
+    vol = dict(concentration={'H2O': _C}, partition={'H2O': _D}, liquid={'H2O': 1e30})
+    old, new = (5, 4) if order == 'below' else (4, 5)
+    x = np.ones(n)
+    record, _ = advance_record(None, time_prev=-1.0, time_now=-1.0, melt_fraction=x, **kw)
+    x[old] = 0.45
+    record, _ = advance_record(
+        record, time_prev=-1.0, time_now=0.0, melt_fraction=x, **vol, **kw
+    )
+    for k in range(1, n_entry + 1):
+        x[new] = 1.0 - 0.7 * k / n_entry
+        t0, t1 = _FALL_YR * (k - 1) / n_entry, _FALL_YR * k / n_entry
+        record, _ = advance_record(
+            record, time_prev=t0, time_now=t1, melt_fraction=x, **vol, **kw
+        )
+    return float(record.species_profile('H2O')[new]), record.trapped('H2O')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('order', ['below', 'above'])
+def test_a_node_entering_next_to_older_mush_drains_alike_at_any_step_count(order):
+    """A node entering the mush directly below a mush node of an earlier step
+    drains up through it from its entry time; one entering directly above it
+    takes the melt it passes up from its entry time. Either way the entering
+    node, and the record as a whole, keep within 0.5 % of the same water
+    whether the fall takes 1, 2, 4 or 64 coupling steps. When the older node
+    sealed the one below it in the entry step, as before, the node below kept
+    its whole burial, 5.0e19 kg, with 1 and 2 steps and 1.8e19 kg with 64."""
+    runs = [_enter_next_to_older_mush(order, k) for k in (1, 2, 4, 64)]
+    node = np.array([r[0] for r in runs])
+    total = np.array([r[1] for r in runs])
+    np.testing.assert_allclose(node, node[-1], rtol=5e-3)
+    np.testing.assert_allclose(total, total[-1], rtol=5e-3)
+    burial = _C * 0.5 * _M
+    # Discrimination: the node drains, so it keeps well under its burial.
+    assert node[0] < 0.5 * burial

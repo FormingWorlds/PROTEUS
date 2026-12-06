@@ -580,9 +580,10 @@ def test_a_dense_melt_node_seals_itself_and_the_mush_below_it():
 @pytest.mark.physics_invariant
 def test_pore_melt_that_crystallises_in_place_passes_its_volatiles_to_the_melt_left():
     """A node holding psi = 0.3 at a solver porosity of 0.1 crystallises 0.2 in
-    place. Its crystals keep D = 0.0017 times the concentration of that melt;
-    the 0.1 of melt left holds the rest of the volatiles, at almost three times
-    the concentration. Drained for a hundred of its drainage times, the node
+    place. Its crystals keep D = 0.0017 times the concentration of the melt
+    they grow from, which rises as the melt shrinks, so the 0.1 of melt left
+    keeps (0.1 / 0.3)**D of the volatiles, at almost three times the
+    concentration. Drained for a hundred of its drainage times, the node
     keeps the crystals' share alone, since the 0.1 leaves with every volatile
     it holds. Crystals that kept the concentration of their melt would keep two
     thirds of the volatiles."""
@@ -605,13 +606,17 @@ def test_pore_melt_that_crystallises_in_place_passes_its_volatiles_to_the_melt_l
 
     now = drain(0.0)
     assert now.psi[0] == pytest.approx(0.1, rel=1e-12)
-    assert now.kept[0, 0] == pytest.approx(0.2 * d, rel=1e-12)
-    assert now.tracer[0, 0] == pytest.approx(0.3 - 0.2 * d, rel=1e-12)
+    left = (0.1 / 0.3) ** d
+    assert now.kept[0, 0] == pytest.approx(0.3 * (1.0 - left), rel=1e-12)
+    assert now.tracer[0, 0] == pytest.approx(0.3 * left, rel=1e-12)
+    # Discrimination: crystals at the starting concentration alone keep 0.2 D,
+    # 0.61 of the integrated share.
+    assert abs(now.kept[0, 0] - 0.2 * d) > 0.3 * now.kept[0, 0]
     late = drain(1.0e4)
     assert late.returned == pytest.approx(0.1, rel=1e-9)
     assert late.psi[0] == pytest.approx(0.0, abs=1e-9)
     assert late.tracer[0, 0] == pytest.approx(0.0, abs=1e-9)
-    assert late.kept[0, 0] == pytest.approx(0.2 * d, rel=1e-12)
+    assert late.kept[0, 0] == pytest.approx(0.3 * (1.0 - left), rel=1e-12)
     # Discrimination: crystals that kept their melt's concentration hold 0.2.
     assert late.tracer[0, 0] + late.kept[0, 0] < 1e-2 * 0.2
 

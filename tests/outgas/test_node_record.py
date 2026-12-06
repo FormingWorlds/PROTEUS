@@ -266,7 +266,7 @@ def test_buried_volatiles_move_with_the_melt_and_keep_their_entry_concentration(
     Node 0 enters at 1e-3 and node 1 a step later at 3e-3. Measured on the
     carried pore melt, which drains with the volatiles and which crystals in the
     pores do not take, node 0 keeps 1e-3 exactly, since drainage moves melt from
-    node 0 into node 1 only, and node 1 falls toward it; what leaves the top of
+    node 0 into node 1 only, from node 1's entry on, and node 1 falls toward it; what leaves the top of
     the mush layer returns to the melt. The pore melt itself is richer, since
     the melt that crystallised in its pores passed its water on. A node crossing
     the whole mush in one step buries the ocean melt of that step.
@@ -309,7 +309,9 @@ def test_buried_volatiles_move_with_the_melt_and_keep_their_entry_concentration(
         **kw,
     )
     assert conc_of(record, 0) == pytest.approx(1e-3, rel=1e-9)
-    assert conc_of(record, 1) == pytest.approx(3e-3, rel=1e-9)
+    # Node 0 drains into node 1 from its entry, at 5/6 of the step, so node 1
+    # holds a little of the leaner melt already.
+    assert 2.99e-3 < conc_of(record, 1) < 3e-3 * (1.0 - 1e-6)
     # The porosity of x = 0.3 holds about 0.6 of the transition's pore melt.
     assert 1.5e-3 < conc_of(record, 0, carried=False) < 1.8e-3
     before = float(np.sum(record.pore['H2O']))
@@ -691,12 +693,12 @@ def test_each_store_takes_the_settled_burial_of_its_transition():
     )
     assert new.crystal['H2O'][0] == pytest.approx(d * c * m * 0.3, rel=1e-12)
     # Within the step node 1 crystallises from the porosity of x = 0.5 to that of
-    # 0.3; those crystals take D times the pore melt's share of the burial.
+    # 0.3; its pore melt keeps (psi_e / psi_t)**D of the burial, the crystals the rest.
     psi_t, psi_e = melt_volume_fraction(np.array([0.5, 0.3]), _RHO_S, _RHO_L)
-    share = (psi_t - psi_e) / psi_t
-    assert new.pore['H2O'][1] == pytest.approx(c * f * m * (1.0 - d * share), rel=1e-12)
+    left = (psi_e / psi_t) ** d
+    assert new.pore['H2O'][1] == pytest.approx(c * f * m * left, rel=1e-12)
     assert new.crystal['H2O'][1] == pytest.approx(
-        d * c * m * 0.3 + d * c * f * m * share, rel=1e-12
+        d * c * m * 0.3 + c * f * m * (1.0 - left), rel=1e-12
     )
     assert new.crystal['H2O'][2] == pytest.approx(c * f * m + d * c * m * 0.4, rel=1e-12)
     assert new.trapped('H2O') == pytest.approx(step.buried_kg['H2O'], rel=1e-12)
@@ -790,3 +792,69 @@ def test_crystals_grown_in_the_pores_keep_the_partition_coefficient_times_the_po
     assert taken[1.0] == pytest.approx(1.0 - ratio, rel=1e-12)
     # Discrimination: D times the crystallised share alone.
     assert abs(taken[0.5] - 0.5 * (1.0 - ratio)) > 0.1 * taken[0.5]
+
+
+@pytest.mark.physics_invariant
+def test_random_histories_conserve_every_species_in_every_step():
+    """Twelve nodes follow 4 random melt-fraction histories of 60 steps:
+    mostly cooling, with warming and remelting, nodes entering the mush next
+    to older mush, sealed layers and capped burials. In every step the record
+    of each species changes by exactly the net move the step reports, to 1e-12
+    of the larger of the record, the burial and the return; no store goes
+    negative beyond rounding; the pore melt stays within [0, phi] and the
+    remelt within [0, psi]. The histories must contain each of those events."""
+    rng = np.random.default_rng(20261204)
+    n = 12
+    seen = dict(entry_next_to_mush=0, remelt=0, returned=0, capped=0, warming=0)
+    for _ in range(4):
+        kw = _mesh_kwargs(
+            n, melt_visc=10 ** rng.uniform(-2, 2), mush_visc=10 ** rng.uniform(16, 20)
+        )
+        x = np.ones(n)
+        record, _ = advance_record(None, time_prev=0.0, time_now=0.0, melt_fraction=x, **kw)
+        t = 0.0
+        for _ in range(60):
+            dt = 10 ** rng.uniform(0, 3)
+            x_prev = x
+            x = np.clip(x - rng.uniform(-0.04, 0.08, n) * rng.random(n), 0.0, 1.0)
+            if rng.random() < 0.1:
+                x[rng.integers(n)] = rng.uniform(0.0, 1.0)
+            conc = {'H2O': rng.uniform(1e-4, 1e-2), 'CO2': rng.uniform(1e-5, 1e-3), 'He': 1e-8}
+            part = {'H2O': 0.0017, 'CO2': float(rng.choice([0.0, 0.002, 0.3]))}
+            liquid = {
+                sp: 1e30 if rng.random() < 0.8 else rng.uniform(1e15, 1e20) for sp in conc
+            }
+            before = {sp: record.trapped(sp) for sp in conc}
+            mush_before = record.phase == PHASE_MUSH
+            new, step = advance_record(
+                record,
+                time_prev=t,
+                time_now=t + dt,
+                melt_fraction=x,
+                concentration=conc,
+                partition=part,
+                liquid=liquid,
+                **kw,
+            )
+            for sp in conc:
+                scale = max(before[sp], step.buried_kg[sp], step.released_kg[sp], 1.0)
+                assert new.trapped(sp) - before[sp] == pytest.approx(
+                    step.moved_kg[sp], abs=1e-12 * scale
+                )
+                assert min(new.pore[sp].min(), new.crystal[sp].min()) >= -1e-15 * scale
+            mush = np.isfinite(new.psi)
+            phi = melt_volume_fraction(x, _RHO_S, _RHO_L)
+            assert np.all((new.psi[mush] >= 0.0) & (new.psi[mush] <= phi[mush] + 1e-12))
+            assert np.all(new.psi_remelt >= 0.0)
+            assert np.all(new.psi_remelt[mush] <= new.psi[mush] + 1e-15)
+            entered = (record.phase == PHASE_LIQUID) & (new.phase == PHASE_MUSH)
+            neighbours = np.zeros(n, dtype=bool)
+            neighbours[1:] |= mush_before[:-1]
+            neighbours[:-1] |= mush_before[1:]
+            seen['entry_next_to_mush'] += int(np.any(entered & neighbours))
+            seen['remelt'] += int(np.any(new.psi_remelt > 0.0))
+            seen['returned'] += int(step.released_kg['H2O'] > 0.0)
+            seen['capped'] += int(bool(step.capped))
+            seen['warming'] += int(np.any(mush_before & (x > x_prev)))
+            record, t = new, t + dt
+    assert all(count > 0 for count in seen.values()), seen

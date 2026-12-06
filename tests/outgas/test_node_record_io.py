@@ -6,6 +6,8 @@ an interior snapshot and read back on a resume. These tests exercise:
 * the round trip of every per-node array and both per-species stores, with
   the trapped mass conserved through it,
 * a second write of the same step, which overwrites,
+* a snapshot from before the optional fields, which reads the carried pore
+  melt as the pore melt and no remelt,
 * the snapshots that read as no record: none stored, one sized for another
   mesh, one missing a single array,
 * the refusal of a file without the solver's staggered dimension.
@@ -36,6 +38,8 @@ _ARRAYS = (
     't_darcy',
     't_matrix',
     't_held',
+    'psi_carried',
+    'psi_remelt',
 )
 
 
@@ -54,6 +58,8 @@ def _record() -> NodeRecord:
         np.array([2, 2, 1, 0, 0]), np.array([0.0, 0.0, 0.2, 1.0, 1.0]), np.zeros(_N), 50.0
     )
     record.psi_entry[2] = 0.31
+    record.psi_carried[2] = 0.17
+    record.psi_remelt[2] = 0.03
     record.melt_fraction = np.array([0.0, 0.01, 0.27, 0.9, 1.0])
     record.t_darcy = np.array([0.0, 1.0, 2.0, 3.0, 4.0])
     record.t_matrix = np.array([5.0, 6.0, 7.0, 8.0, 9.0])
@@ -81,6 +87,21 @@ def test_every_array_of_the_record_round_trips_through_a_snapshot(tmp_path):
         np.testing.assert_array_equal(back.crystal[sp], record.crystal[sp], err_msg=sp)
         np.testing.assert_array_equal(back.pore[sp], record.pore[sp], err_msg=sp)
     assert back.phase.dtype.kind == 'i'
+
+
+def test_a_snapshot_from_before_the_optional_fields_reads_them_from_the_pore_melt(tmp_path):
+    """A snapshot without ``trap_psi_carried_s`` and ``trap_psi_remelt_s``, as
+    one written before those fields existed, reads the carried pore melt as
+    the pore melt and no remelt."""
+    path = _snapshot(str(tmp_path / '100p000_int.nc'))
+    write_record(path, _record())
+    with nc.Dataset(path, mode='a') as ds:
+        ds.renameVariable('trap_psi_carried_s', 'old_carried')
+        ds.renameVariable('trap_psi_remelt_s', 'old_remelt')
+    back = read_record(path, _N)
+    np.testing.assert_array_equal(back.psi_carried, back.psi)
+    np.testing.assert_array_equal(back.psi_remelt, np.zeros(_N))
+    assert back.psi[2] == pytest.approx(0.2, rel=0.0)
 
 
 @pytest.mark.physics_invariant

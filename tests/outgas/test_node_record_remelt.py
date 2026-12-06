@@ -8,7 +8,10 @@ scheme. These tests exercise:
 * a solid node re-entering the mush from below with its own pore melt, which
   buries nothing new from the ocean,
 * a liquid node returning the melted share of its crystals to the ocean, and a
-  mush node moving it into its pore melt.
+  mush node taking back from its crystals what their growth took from its
+  pore melt,
+* a mush node cycling its melt fraction with no net change, which ends where
+  it began.
 
 The helpers come from ``test_node_record.py``. See ``docs/How-to/testing.md``
 and ``docs/Explanations/test_framework.md`` for the test framework.
@@ -70,10 +73,11 @@ def test_a_remelted_mush_node_returns_its_buried_volatiles_to_the_ocean():
     assert back.exited.size == 0
     assert back.n_remelted == 1
     assert back.moved_kg['CO2'] == pytest.approx(-locked, rel=1e-12)
-    # Over the year before it remelts, the node drains 5e-6 of its melt out of
-    # its top; that share returns as drained melt, the rest by the remelt.
+    # Over the year before it remelts, the node drains 1.3e-4 of its melt out
+    # of its top, as its pore melt rises with the porosity; that share returns
+    # as drained melt, the rest by the remelt.
     assert back.released_kg['CO2'] == pytest.approx(locked, rel=1e-12)
-    assert back.remelt_kg['CO2'] == pytest.approx(locked, rel=1e-4)
+    assert back.remelt_kg['CO2'] == pytest.approx(locked, rel=1e-3)
     assert back.remelt_kg['CO2'] < back.released_kg['CO2']
     assert record.phase[0] == PHASE_LIQUID
     assert np.isnan(record.psi[0])
@@ -247,33 +251,41 @@ def test_a_liquid_node_returns_the_share_of_its_crystals_that_melts():
 
 
 @pytest.mark.physics_invariant
-def test_melting_crystals_in_the_mush_give_their_share_to_the_pore_melt():
+def test_melting_crystals_in_the_mush_give_back_what_their_growth_took():
     """A solid node holding CO2 re-enters the mush from below at x = 0.3 and
     moves 0.3 of its crystal store into its new pore melt, which then drains
-    to the ocean above and returns CO2; a mush node warming from 0.2 to 0.4
-    moves a quarter of its crystal store into its pore melt. Nothing leaves
-    the record on the step the crystals melt."""
-    n = 3
+    to the ocean above and returns CO2. A mush node warming from 0.2 to 0.4
+    melts crystals into its pore melt, which grows from psi to psi'; they give
+    it (psi' / psi)**D - 1 of its CO2, what crystals growing from psi' to psi
+    take, not a share of the whole store. Nothing leaves the record on the step
+    the crystals melt."""
+    n, d = 3, 0.05
     kw = _mesh_kwargs(n, melt_visc=0.1)
     record, _ = advance_record(
         None, time_prev=0.0, time_now=1.0, melt_fraction=np.array([0.0, 0.2, 1.0]), **kw
     )
     record.crystal['CO2'] = np.array([4.0e17, 8.0e17, 0.0])
+    record.pore['CO2'] = np.array([0.0, 1.0e17, 0.0])
     before = record.trapped('CO2')
     x = np.array([0.3, 0.4, 1.0])
+    vol = dict(partition={'CO2': d})
     melted, first = advance_record(
-        record, time_prev=1.0, time_now=1.0 + 1.0e-9, melt_fraction=x, **kw
+        record, time_prev=1.0, time_now=1.0 + 1.0e-9, melt_fraction=x, **vol, **kw
     )
     assert melted.crystal['CO2'][0] == pytest.approx(0.7 * 4.0e17, rel=1e-12)
     assert melted.pore['CO2'][0] == pytest.approx(0.3 * 4.0e17, rel=1e-12)
-    assert melted.crystal['CO2'][1] == pytest.approx(0.75 * 8.0e17, rel=1e-12)
-    assert melted.pore['CO2'][1] == pytest.approx(0.25 * 8.0e17, rel=1e-6)
+    ratio = melted.psi[1] / record.psi[1]
+    freed = 1.0e17 * (ratio**d - 1.0)
+    assert melted.pore['CO2'][1] == pytest.approx(1.0e17 + freed, rel=1e-6)
+    assert melted.crystal['CO2'][1] == pytest.approx(8.0e17 - freed, rel=1e-6)
+    # Discrimination: a quarter of the store, the old rule, frees 2e17.
+    assert freed < 0.05 * 0.25 * 8.0e17
     assert melted.trapped('CO2') == pytest.approx(before, rel=1e-6)
     assert first.released_kg['CO2'] < 1.0e-6 * before
     drained, later = advance_record(
-        melted, time_prev=1.0 + 1.0e-9, time_now=1.0e4, melt_fraction=x, **kw
+        melted, time_prev=1.0 + 1.0e-9, time_now=1.0e4, melt_fraction=x, **vol, **kw
     )
-    assert later.released_kg['CO2'] > 0.5 * (0.3 * 4.0e17 + 0.25 * 8.0e17)
+    assert later.released_kg['CO2'] > 0.5 * (0.3 * 4.0e17 + 1.0e17)
     assert drained.trapped('CO2') == pytest.approx(before - later.released_kg['CO2'], rel=1e-12)
 
 
@@ -284,7 +296,9 @@ def test_a_mush_node_that_partly_remelts_gains_the_porosity_its_melting_adds():
     melt rises with it, so the volatiles of the melted crystals dissolve into
     the new melt too; a pore melt left at 0.217 would hold them at 2.2 times
     the concentration. A node drained below its porosity gains the same
-    porosity, 0.259, and stays below the solver's."""
+    porosity, 0.259, and stays below the solver's; the melted crystals give
+    each the CO2 their growth would take from it."""
+    d = 0.05
     phi = melt_volume_fraction(np.array([0.2, 0.45]), 4000.0, 3600.0)
     for kw, x_start in ((_stiff_kwargs(3), 0.4), (_mesh_kwargs(3, melt_visc=0.1), 0.4)):
         record, _ = advance_record(
@@ -294,17 +308,21 @@ def test_a_mush_node_that_partly_remelts_gains_the_porosity_its_melting_adds():
             record, time_prev=1.0, time_now=1.0e4, melt_fraction=np.array([0.2, 1.0, 1.0]), **kw
         )
         record.crystal['CO2'] = np.array([8.0e17, 0.0, 0.0])
+        record.pore['CO2'] = np.array([1.0e17, 0.0, 0.0])
         warm, _ = advance_record(
             record,
             time_prev=1.0e4,
             time_now=1.0e4 + 1.0e-9,
             melt_fraction=np.array([0.45, 1.0, 1.0]),
+            partition={'CO2': d},
             **kw,
         )
         gained = warm.psi[0] - record.psi[0]
         assert gained == pytest.approx(phi[1] - phi[0], rel=1e-6)
         assert warm.psi[0] <= phi[1] * (1.0 + 1e-12)
-        assert warm.pore['CO2'][0] == pytest.approx((0.25 / 0.8) * 8.0e17, rel=1e-6)
+        assert warm.psi_remelt[0] == pytest.approx(gained, rel=1e-12)
+        ratio = warm.psi[0] / record.psi[0]
+        assert warm.pore['CO2'][0] == pytest.approx(1.0e17 * ratio**d, rel=1e-6)
     assert record.psi[0] < 0.5 * phi[0]  # the second node drained below its porosity
     stiff = advance_record(
         None,
@@ -315,3 +333,57 @@ def test_a_mush_node_that_partly_remelts_gains_the_porosity_its_melting_adds():
     )[0]
     assert stiff.psi[0] == pytest.approx(phi[0], rel=1e-12)
     assert phi[1] / phi[0] > 2.0
+
+
+def _cycle(kw, x_above, steps, swing, store=8.0e17):
+    """Tim's case: the bottom of 3 nodes at x = 0.2 with psi = 0.092 and CO2 in
+    both stores, ``steps`` steps of 10 yr with x alternating 0.2 + ``swing`` and
+    0.2. Returns the record and the CO2 returned."""
+    x = np.array([0.2, *x_above])
+    record, _ = advance_record(None, time_prev=0.0, time_now=0.0, melt_fraction=x, **kw)
+    record.psi[0] = record.psi_entry[0] = record.psi_carried[0] = 0.092
+    record.crystal['CO2'] = np.array([store, 0.0, 0.0])
+    record.pore['CO2'] = np.array([1.0e17, 0.0, 0.0])
+    vol = dict(concentration={'CO2': 1.0e-4}, partition={'CO2': 0.0017}, liquid={'CO2': 1e30})
+    returned = 0.0
+    for k in range(1, steps + 1):
+        x[0] = 0.2 + (swing if k % 2 else 0.0)
+        record, step = advance_record(
+            record, time_prev=10.0 * (k - 1), time_now=10.0 * k, melt_fraction=x, **vol, **kw
+        )
+        returned += step.released_kg['CO2']
+    return record, returned
+
+
+@pytest.mark.physics_invariant
+def test_a_melt_fraction_cycle_with_no_net_change_leaves_the_node_as_it_was():
+    """A mush node drained to psi = 0.092 below its porosity 0.217, at the
+    base of a mush layer under a solid node, cycles 20 times between x = 0.21
+    and 0.2, a porosity swing of 0.0106. Warming melts crystals into its pore
+    melt and cooling crystallises that melt back, so psi, both CO2 stores and
+    the return, 0 kg, end where they began. Under an open column the cycles
+    drain a little faster than a node held at 0.2, as the warm steps hold more
+    melt, and the same whatever the crystal store holds. With the remelt kept
+    in the pore melt on cooling, as before, psi climbed to the porosity, 0.217,
+    and the open column returned 3.2e16 kg against 8.5e14 kg at a held 0.2.
+    """
+    kw = _mesh_kwargs(3, melt_visc=0.1)
+    under_solid, open_column = (0.3, 0.001), (1.0, 1.0)
+    start, _ = _cycle(kw, under_solid, 0, 0.0)
+    cycled, returned = _cycle(kw, under_solid, 40, 0.01)
+    assert returned == 0.0
+    assert cycled.psi[0] == pytest.approx(start.psi[0], rel=1e-12)
+    assert cycled.psi_remelt[0] == pytest.approx(0.0, abs=1e-15)
+    assert cycled.crystal['CO2'][0] == pytest.approx(start.crystal['CO2'][0], rel=1e-12)
+    assert cycled.pore['CO2'][0] == pytest.approx(start.pore['CO2'][0], rel=1e-12)
+    # Discrimination: the warm half alone gains the porosity of 0.01 in x.
+    warm, _ = _cycle(kw, under_solid, 1, 0.01)
+    assert warm.psi[0] - start.psi[0] > 0.005
+
+    held, held_returned = _cycle(kw, open_column, 40, 0.0)
+    cycled, returned = _cycle(kw, open_column, 40, 0.01)
+    rich, rich_returned = _cycle(kw, open_column, 40, 0.01, store=8.0e19)
+    assert held_returned > 0.0
+    assert held_returned < returned < 1.5 * held_returned
+    assert rich_returned == pytest.approx(returned, rel=1e-9)
+    assert cycled.crystal['CO2'][0] == pytest.approx(held.crystal['CO2'][0], rel=1e-6)
