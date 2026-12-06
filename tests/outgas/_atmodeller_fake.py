@@ -22,6 +22,11 @@ from proteus.utils.constants import element_mmw, noble_gases
 _GASES = ('H2O', 'CO2', 'H2', 'CH4', 'CO', 'N2', 'NH3', 'S2', 'SO2', 'H2S', 'O2', *noble_gases)
 
 
+# The 10 columns of each species in the helpfile row.
+FIELDS = ('bar', 'vmr', 'kg_atm', 'kg_liquid', 'kg_solid', 'kg_total',
+          'mol_atm', 'mol_liquid', 'mol_solid', 'mol_total')  # fmt: skip
+
+
 def _formula(name: str) -> dict[str, int]:
     """Atom counts of a Hill formula, for example ``'O2S'`` -> ``{'O': 2, 'S': 1}``."""
     return {el: int(n or 1) for el, n in re.findall(r'([A-Z][a-z]?)(\d*)', name)}

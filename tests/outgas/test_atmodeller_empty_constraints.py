@@ -3,9 +3,9 @@
 Module under test: ``proteus.outgas.atmodeller``.
 
 Under ``user_constant`` the wrapper solves the O2-only network against the IW
-buffer, as CALLIOPE does, so an atmosphere left from an earlier call is replaced
-by the buffered O2 column. Under ``from_O_budget`` with the O budget also at or
-below the threshold it returns without a solve and writes an empty atmosphere.
+buffer, as CALLIOPE does (the real solve is in ``test_atmodeller_output_smoke.py``).
+Under ``from_O_budget`` with the O budget also at or below the threshold it returns
+without a solve and writes an empty atmosphere.
 A non-finite total of a constrained element or a noble gas raises with it named.
 
 See ``docs/How-to/testing.md``.
@@ -18,7 +18,6 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
-from scipy.constants import G
 
 pytest.importorskip('atmodeller')
 pytest.importorskip('hypothesis')
@@ -29,44 +28,13 @@ from hypothesis import strategies as st  # noqa: E402
 from proteus.outgas.atmodeller import _MODEL_CACHE, NOBLE_MOL_FLOOR  # noqa: E402
 from proteus.utils.constants import noble_gases, vol_list  # noqa: E402
 from proteus.utils.helper import eval_gas_mmw  # noqa: E402
+from tests.outgas._atmodeller_fake import FIELDS as _FIELDS  # noqa: E402
 from tests.outgas._atmodeller_fake import FakeModel, make_config, make_row, run  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 _THRESH = 1e8  # config.outgas.mass_thresh of make_config
-_FIELDS = ('bar', 'vmr', 'kg_atm', 'kg_liquid', 'kg_solid', 'kg_total',
-           'mol_atm', 'mol_liquid', 'mol_solid', 'mol_total')  # fmt: skip
 _IW = OxygenFugacity('hirschmann')
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.timeout(180)  # one real atmodeller compile
-def test_empty_constraints_user_constant_solves_o2_only():
-    """A real O2-only solve replaces a stale atmosphere: O2 at CALLIOPE's IW+2, every other
-    species 0 in all 10 fields, C_kg_atm 0, and O_kg_total = O_kg_atm. The O2 column uses
-    atmodeller's surface gravity G M / R^2, which differs from the row's gravity (9.81) by
-    7e-4, so rel 1e-4 tells the two apart."""
-    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
-
-    config = make_config(shift=2.0)
-    hf_row = make_row(2200.0)
-    hf_row.update({f'CO2_{f}': 1.0e10 * (i + 1) for i, f in enumerate(_FIELDS)})
-    hf_row.update(O2_bar=2.227, C_kg_atm=8.76e15, P_surf=2.232)
-
-    calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row)
-
-    p_o2 = 10.0 ** _IW(2200.0, 2.0)
-    g_planet = G * hf_row['M_planet'] / hf_row['R_int'] ** 2
-    column = p_o2 * 1e5 * 4.0 * np.pi * hf_row['R_int'] ** 2 / g_planet
-    assert hf_row['O2_bar'] == pytest.approx(p_o2, rel=1e-9)
-    assert hf_row['P_surf'] == pytest.approx(hf_row['O2_bar'], rel=1e-12)
-    assert hf_row['O2_vmr'] == pytest.approx(1.0, rel=1e-12)
-    assert hf_row['O_kg_atm'] == pytest.approx(column, rel=1e-4)
-    others = {f'{s}_{f}': hf_row[f'{s}_{f}'] for s in vol_list + noble_gases if s != 'O2'
-              for f in _FIELDS}  # fmt: skip
-    assert others == dict.fromkeys(others, 0.0)
-    assert hf_row['C_kg_atm'] == 0.0
-    assert hf_row['O_kg_total'] == pytest.approx(hf_row['O_kg_atm'], rel=1e-12)
 
 
 def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
