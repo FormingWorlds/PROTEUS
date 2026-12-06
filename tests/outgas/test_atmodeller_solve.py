@@ -135,6 +135,33 @@ def test_from_o_budget_writes_the_offset_against_calliope_iw():
     assert abs(row['O_res']) <= 1e-12 * totals['O']
 
 
+@pytest.mark.parametrize(
+    'source,T,written',
+    [
+        ('user_constant', 900.0, True),
+        ('user_constant', 999.99, True),
+        ('user_constant', 1000.0, False),
+        ('from_mantle_redox', 900.0, False),
+    ],
+)
+def test_the_offset_column_is_rewritten_only_where_atmodeller_holds_its_own_buffer(
+    source, T, written
+):
+    """Under user_constant below 1000 K the column becomes the solved offset from CALLIOPE's IW
+    (1.949 at 900 K for IW+2); elsewhere the seeded value stays, here a sentinel of 7."""
+    config = _config(source)
+    config.outgas.T_floor = 700.0
+    target = _own_iw(T, 2.0) if source == 'user_constant' and T < 1000.0 else _IW(T, 2.0)
+    out = _h_output(T, target)
+    row = _row(T, H=element_totals(out)['H'])
+    row |= {'fO2_shift_IW_derived': 7.0, 'fO2_shift_IW_mantle': 2.0}
+    _run(config, row, FakeModel(out))
+    expected = target - _IW(T, 0.0) if written else 7.0
+    assert row['fO2_shift_IW_derived'] == pytest.approx(expected, abs=1e-12)
+    if T == 900.0 and written:
+        assert expected == pytest.approx(1.9492, abs=1e-4)
+
+
 def test_from_o_budget_writes_the_o_residual_of_the_solve():
     """O_res is the O mass the solve holds minus the O budget, within the closure tolerance."""
     T = 3000.0
