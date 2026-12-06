@@ -975,6 +975,8 @@ def _oxygen_impact(monkeypatch, fO2_source, outgas, structure='zalmoxis', frac=0
     [
         ('user_constant', 'calliope', 0.5, True),
         ('user_constant', 'atmodeller', 0.0, True),
+        ('from_mantle_redox', 'calliope', 0.5, True),
+        ('from_mantle_redox', 'atmodeller', 0.0, True),
         ('from_O_budget', 'calliope', 0.5, False),
         ('user_constant', 'dummy', 0.5, False),
     ],
@@ -982,13 +984,16 @@ def _oxygen_impact(monkeypatch, fO2_source, outgas, structure='zalmoxis', frac=0
 def test_impactor_oxygen_counts_as_rock_when_the_fO2_sets_the_o_budget(
     monkeypatch, fO2_source, outgas, frac, o_rock
 ):
-    """Under a fixed fO2 with an outgassing solver, delivered O is rock: it
-    enters neither the baseline credit nor the volatile column. The O lost
-    with the impactor atmosphere leaves in every case, so mass closes."""
+    """Under a held fO2 with an outgassing solver, set by the config or by the melt
+    redox state, delivered O is rock: it enters neither the baseline credit nor the
+    volatile column, where the next outgassing call would replace it with the derived
+    budget. The O lost with the impactor atmosphere leaves in every case, so mass closes."""
     from proteus.utils.constants import M_earth
 
     handler, event, h, o = _oxygen_impact(monkeypatch, fO2_source, outgas, frac=frac)
     kept = 1.0 - 0.5 * frac
+    rock = event.mass_delta - h - o + (kept * o if o_rock else 0.0)
+    assert handler.hf_row['M_accreted_rock'] == pytest.approx(rock, rel=1e-12)
     strip = frac * (5.0e20 + 5.0e19)
     delivered = kept * h + (0.0 if o_rock else kept * o)
     gain = (handler.config.planet.mass_tot - 1.0) * M_earth
@@ -1000,6 +1005,287 @@ def test_impactor_oxygen_counts_as_rock_when_the_fO2_sets_the_o_budget(
     assert handler.hf_row['O_kg_total'] == pytest.approx(
         1.0e21 - frac * 5.0e20 + (0.0 if o_rock else kept * o), rel=1e-12
     )
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'fO2_source, o_in_core',
+    [('user_constant', True), ('from_mantle_redox', True), ('from_O_budget', False)],
+)
+def test_the_core_takes_its_fraction_of_the_impactor_oxygen_in_the_rock(
+    monkeypatch, fO2_source, o_in_core
+):
+    """When the outgassing derives the O budget, the impactor oxygen is rock and the core
+    takes core_frac of it with the rest of the rock; under from_O_budget the oxygen is a
+    volatile and the core takes none of it. With no atmosphere loss the core grows by
+    core_frac x (impact mass - H), or core_frac x (impact mass - H - O), to round-off."""
+    from proteus.accretion.wrapper import apply_impact
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    acc = _impact_accretion(atmloss_module='constant', atmloss_frac=0.0, H=1000.0, O=8000.0)
+    handler = _impact_handler(accretion=acc, structure='zalmoxis')
+    handler.config.planet.fO2_source = fO2_source
+    handler.config.outgas.module = 'calliope'
+    handler.config.outgas.mass_thresh = 1.0
+    handler.config.interior_struct.core_frac = 0.325
+    handler.hf_row.update(
+        M_vol_initial=1.0e20,
+        O_kg_total=1.0e21,
+        O_kg_atm=5.0e20,
+        H_kg_total=1.0e20,
+        H_kg_atm=5.0e19,
+        M_core_target=1.9e24,
+    )
+    event = _impact_event()
+    apply_impact(handler, event)
+    h, o = event.M_impactor * 1000.0e-6, event.M_impactor * 8000.0e-6
+    rock = event.mass_delta - h - (0.0 if o_in_core else o)
+    assert handler.hf_row['M_accreted_rock'] == pytest.approx(rock, rel=1e-14)
+    # 0.325 x O is 1.66e21 kg, 8e-3 of the core growth, so dropping it misses by far.
+    assert handler.hf_row['M_core_target'] - 1.9e24 == pytest.approx(0.325 * rock, rel=1e-14)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('fO2_source', ['user_constant', 'from_O_budget', 'from_mantle_redox'])
+def test_a_split_that_loses_mass_stops_the_impact_before_anything_moves(
+    monkeypatch, fO2_source
+):
+    """A partition that loses 1e-9 of the impact mass of delivered hydrogen, far below the
+    1e-6 of the planet mass that bounds the negative-rock clamp, stops the impact through
+    ``apply_impact``: the planet mass and the accreted rock keep their values."""
+    from proteus.accretion import wrapper as aw
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    event = _impact_event()
+    partition = aw._partition_impactor_content
+
+    def leaky(*args, **kwargs):
+        delivered, lost = partition(*args, **kwargs)
+        delivered['H'] -= 1.0e-9 * event.mass_delta
+        return delivered, lost
+
+    monkeypatch.setattr(aw, '_partition_impactor_content', leaky)
+    acc = _impact_accretion(atmloss_module='constant', atmloss_frac=0.5, H=1000.0, O=8000.0)
+    handler = _impact_handler(accretion=acc)
+    handler.config.planet.fO2_source = fO2_source
+    handler.config.outgas.module = 'calliope'
+    handler.hf_row.update(
+        O_kg_total=1.0e21, O_kg_atm=5.0e20, H_kg_total=1.0e20, H_kg_atm=5.0e19
+    )
+    mass_tot = handler.config.planet.mass_tot
+    with pytest.raises(RuntimeError, match='does not close'):
+        aw.apply_impact(handler, event)
+    assert handler.config.planet.mass_tot == mass_tot
+    assert float(handler.hf_row.get('n_impacts_applied') or 0.0) == pytest.approx(0.0, abs=0.0)
+    assert float(handler.hf_row.get('M_accreted_rock') or 0.0) == pytest.approx(0.0, abs=0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'M_merged_after, ppmw',
+    [
+        (6.0e24 - 1.0e18, dict(H=100.0)),
+        # Round values: any content exceeds the zero impact mass, so the rock clamps to 0.
+        (6.0e24, dict(H=100.0, C=100.0, O=100.0)),
+        (6.0e24 + 1.0e18, dict(H=100.0)),
+    ],
+    ids=['below-target', 'equal-to-target', 'full-sum'],
+)
+def test_an_impact_within_the_record_closure_books_the_impact_mass_less_the_content_as_rock(
+    monkeypatch, M_merged_after, ppmw
+):
+    """A 1e18 kg impactor on a 6e24 kg target whose merged mass is 1e18 kg below the target,
+    equal to it (oxygen into the rock clamped to 0), or the full sum passes the 1e-6 closure
+    of the event record. Under from_mantle_redox the rock is the impact mass less the
+    content, clamped to 0, and the delivered hydrogen is booked as for any impact."""
+    from proteus.accretion import wrapper as aw
+    from proteus.accretion.common import _check_event_physics
+    from proteus.utils.constants import M_earth
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    event = _impact_event(M_impactor=1.0e18, M_merged_after=M_merged_after)
+    _check_event_physics(event, 0)
+    handler = _impact_handler(accretion=_impact_accretion(**ppmw))
+    handler.config.planet.fO2_source = 'from_mantle_redox'
+    handler.config.outgas.module = 'calliope'
+    mass_tot = handler.config.planet.mass_tot
+    handler.hf_row['H_kg_total'] = h_total = 1.0e20
+    aw.apply_impact(handler, event)
+    assert handler.hf_row['H_kg_total'] == pytest.approx(
+        h_total + 1.0e12 * ppmw['H'], rel=1e-12
+    )
+    rock = max(event.mass_delta - 1.0e12 * ppmw['H'] - 1.0e12 * ppmw.get('C', 0.0), 0.0)
+    assert handler.hf_row['M_accreted_rock'] == pytest.approx(rock, rel=1e-12, abs=1.0)
+    assert handler.config.planet.mass_tot == pytest.approx(mass_tot + rock / M_earth, rel=1e-15)
+    assert int(handler.hf_row['n_impacts_applied']) == 1
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'fault, named',
+    [
+        ('deficit', 'H parts'),
+        ('excess', 'H parts'),
+        ('transfer', 'C parts|H parts'),
+        ('negative-hydrogen', 'lost H -'),
+        ('negative-oxygen', 'lost O -'),
+    ],
+    ids=['deficit', 'excess', 'transfer', 'negative-hydrogen', 'negative-oxygen'],
+)
+@pytest.mark.parametrize(
+    'M_merged_after', [6.0e24 + 1.0e18, 6.0e24 - 1.0e18], ids=['positive', 'clamped']
+)
+def test_a_split_that_creates_or_moves_mass_stops_the_impact(
+    monkeypatch, fault, named, M_merged_after
+):
+    """A partition that takes 1e-9 of the impact mass from the delivered hydrogen or adds it,
+    moves it from hydrogen to carbon, or offsets it inside hydrogen or oxygen by a negative loss stops the
+    impact with the rock positive or clamped to 0; the oxygen case takes the rock oxygen path
+    of from_mantle_redox. The message names the fault; the planet mass keeps its value."""
+    from proteus.accretion import wrapper as aw
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    event = _impact_event(M_impactor=1.0e18, M_merged_after=M_merged_after)
+    partition = aw._partition_impactor_content
+    dm = 1.0e-9 * abs(event.mass_delta)
+
+    def faulty(*args, **kwargs):
+        delivered, lost = partition(*args, **kwargs)
+        e = 'O' if fault == 'negative-oxygen' else 'H'
+        delivered[e] += -dm if fault == 'deficit' else dm
+        if fault == 'transfer':
+            delivered['C'] -= dm
+        elif fault.startswith('negative'):
+            lost[e] = lost.get(e, 0.0) - dm
+        return delivered, lost
+
+    monkeypatch.setattr(aw, '_partition_impactor_content', faulty)
+    handler = _impact_handler(accretion=_impact_accretion(H=1000.0, C=500.0, O=2000.0))
+    handler.config.planet.fO2_source = 'from_mantle_redox'
+    handler.config.outgas.module = 'calliope'
+    mass_tot = handler.config.planet.mass_tot
+    with pytest.raises(RuntimeError, match='does not close') as err:
+        aw.apply_impact(handler, event)
+    assert all(n in str(err.value) for n in named.split('|'))
+    assert handler.config.planet.mass_tot == mass_tot
+    assert float(handler.hf_row.get('n_impacts_applied') or 0.0) == pytest.approx(0.0, abs=0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('fO2_source', ['user_constant', 'from_O_budget', 'from_mantle_redox'])
+def test_a_dry_impactor_adds_only_rock_under_every_fO2_source(monkeypatch, fO2_source):
+    """An impactor without volatiles adds its whole mass, 6.4e23 kg, as rock under every
+    fO2 source: the split check passes with nothing delivered or lost, and the oxygen and
+    hydrogen budgets keep their values to the last bit."""
+    from proteus.accretion.wrapper import apply_impact
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    handler = _impact_handler(accretion=_impact_accretion())
+    handler.config.planet.fO2_source = fO2_source
+    handler.config.outgas.module = 'calliope'
+    handler.hf_row.update(O_kg_total=1.0e21, O_kg_atm=5.0e20, H_kg_total=1.0e20)
+    event = _impact_event()
+    apply_impact(handler, event)
+    assert handler.hf_row['M_accreted_rock'] == pytest.approx(event.mass_delta, rel=1e-15)
+    assert event.mass_delta == pytest.approx(6.4e23, rel=1e-12)
+    assert handler.hf_row['O_kg_total'] == pytest.approx(1.0e21, abs=0.0)
+    assert handler.hf_row['H_kg_total'] == pytest.approx(1.0e20, abs=0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_impact_split_refuses_a_split_that_does_not_close():
+    """Per element, parts 12 tolerances (1.2e8 kg of 1e19 kg) below or above the content
+    are refused, parts 0.3 tolerance off are accepted."""
+    from proteus.accretion.wrapper import _check_impact_split
+
+    content = {'H': 5.0e19, 'O': 1.0e19}
+    lost = {'H': 1.0e19}
+    for miss in (-1.2e8, 1.2e8):
+        with pytest.raises(RuntimeError, match='O parts'):
+            _check_impact_split(content, 1.0e19 + miss, {'H': 4.0e19}, lost)
+    for miss in (-3.0e6, 3.0e6):
+        _check_impact_split(content, 1.0e19 + miss, {'H': 4.0e19}, lost)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'content, o_rock, delivered, lost, named',
+    [
+        ({'H': 1.0e15, 'N': 0.0}, 0.0, {'H': 1.0e15}, {}, None),
+        ({'H': 1.0e15, 'N': 0.0}, 0.0, {'H': 1.0e15}, {'N': 5.0e-324}, 'N parts'),
+        ({'H': 1.0e15}, 0.0, {'H': 1.0e15}, {'C': 1.0}, 'C parts'),
+        ({'H': 1.0e15, 'C': 2.0e14}, 0.0, {'H': 1.0e15}, {'C': 2.0e14}, None),
+        ({'H': 1.0e15}, 0.0, {}, {'H': 1.0e15}, None),
+        ({'H': 1.0e15, 'O': 3.0e14}, 3.0e14, {'H': 1.0e15}, {}, None),
+        ({'H': 1.0e15}, 3.0e14, {'H': 1.0e15}, {}, 'O parts'),
+        ({'H': 1.0e15}, 0.0, {'H': 1.0e15 + 1.0e9}, {'H': -1.0e9}, 'lost H -1.000000e+09 kg'),
+        ({'H': 1.0e15, 'O': 3.0e14}, -1.0e9, {'H': 1.0e15}, {'O': 3.0e14 + 1.0e9}, 'rock O -1'),
+        ({'H': 1.0e15}, 0.0, {'H': float('nan')}, {}, 'delivered H nan kg'),
+        (
+            {'H': 1.0e15, 'C': 2.0e14},
+            0.0,
+            {'H': 1.0e15, 'C': -5.0},
+            {'C': 2.0e14 + 5.0},
+            'delivered C -5',
+        ),
+        ({'H': 1.0e15, 'C': 2.0e14}, 0.0, {'H': 1.0e15}, {}, 'C parts 0.000000e+00 kg'),
+        ({'H': 1.0e15}, 0.0, {}, {}, 'H parts 0.000000e+00 kg'),
+        ({}, 0.0, {}, {}, None),
+    ],
+    ids=[
+        'zero-content-zero-parts',
+        'zero-content-subnormal-part',
+        'part-without-content',
+        'element-only-lost',
+        'element-only-delivered',
+        'oxygen-in-the-rock',
+        'rock-oxygen-without-content',
+        'negative-part',
+        'negative-rock-oxygen',
+        'nan-part',
+        'negative-delivered-part',
+        'content-element-without-parts',
+        'content-without-parts',
+        'dry',
+    ],
+)
+def test_the_impact_split_closes_each_element(content, o_rock, delivered, lost, named):
+    """Each element closes on its own: a content of 0 or an absent element allows only parts
+    of exactly 0, a negative or NaN part is refused and named with its value, and an element
+    may be only delivered, only lost, or, for oxygen, only in the rock. A closing split stops
+    closing when its largest part grows by 1e-11 of itself, or by 1 kg when it is dry."""
+    from proteus.accretion.wrapper import _check_impact_split
+
+    if named is not None:
+        with pytest.raises(RuntimeError, match='does not close') as err:
+            _check_impact_split(content, o_rock, delivered, lost)
+        assert named in str(err.value)
+        return
+    _check_impact_split(content, o_rock, delivered, lost)
+    parts = [(0, e, m) for e, m in lost.items()] + [(1, e, m) for e, m in delivered.items()]
+    side, e, m = max(parts, key=lambda p: p[2], default=(0, 'H', 0.0))
+    grown = [dict(lost), dict(delivered)]
+    grown[side][e] = m + max(1.0e-11 * m, 1.0)
+    with pytest.raises(RuntimeError, match='does not close') as err:
+        _check_impact_split(content, o_rock, grown[1], grown[0])
+    assert f'{e} parts' in str(err.value)
 
 
 @pytest.mark.unit
@@ -1437,24 +1723,28 @@ def test_match_planet_step_zero_without_history_falls_back_to_hf_row():
     assert content['O'] == pytest.approx(1.0e23 * (1.2e21 / 6.0e24))
 
 
-# Whether each outgassing module derives O_kg_total from a fixed fO2 every call.
+# Whether each outgassing module derives O_kg_total from a held fO2 every call.
 _DERIVES_O_KG_TOTAL = {'calliope': True, 'atmodeller': True, 'dummy': False}
+# The fO2 sources that fix the fO2, so that the outgassing derives the O budget.
+_FIXED_FO2 = {'user_constant', 'from_mantle_redox'}
 
 
 @pytest.mark.unit
 def test_every_outgassing_module_has_a_stated_oxygen_rule():
-    """Only CALLIOPE and atmodeller at a fixed fO2 derive the O budget; the dummy
-    outgassing and from_O_budget keep it as given. A module added to the config
-    fails here until it is classified. The rule never reads O_mode, so the
-    planet has no elements section."""
+    """Only CALLIOPE and atmodeller at a held fO2 (user_constant or from_mantle_redox)
+    derive the O budget; the dummy outgassing and from_O_budget keep it as given. A module
+    or fO2 source added to the config fails here until it is classified. The rule never
+    reads O_mode, so the planet has no elements section."""
     import attrs
 
     from proteus.config._outgas import Outgas
+    from proteus.config._planet import Planet
     from proteus.outgas.wrapper import outgassing_derives_o_kg_total
 
     modules = set(attrs.fields(Outgas).module.validator.options)
     assert modules == set(_DERIVES_O_KG_TOTAL)
-    sources = ('user_constant', 'from_O_budget')
+    sources = tuple(attrs.fields(Planet).fO2_source.validator._validators[0].options)
+    assert set(sources) == set(_FIXED_FO2) | {'from_O_budget'}
     rule = {
         (m, f): outgassing_derives_o_kg_total(
             SimpleNamespace(
@@ -1465,9 +1755,7 @@ def test_every_outgassing_module_has_a_stated_oxygen_rule():
         for f in sources
     }
     assert rule == {
-        (m, f): _DERIVES_O_KG_TOTAL[m] and f == 'user_constant'
-        for m in modules
-        for f in sources
+        (m, f): _DERIVES_O_KG_TOTAL[m] and f in _FIXED_FO2 for m in modules for f in sources
     }
 
 

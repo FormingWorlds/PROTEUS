@@ -1139,6 +1139,18 @@ def test_one_bar_iw_buffer_stays_on_the_fcc_branch_above_8148_k():
     assert float(iw[2]) - hcp_value > 40.0
 
 
+@pytest.mark.parametrize('T', [300.0, 1000.0, 2500.0, 8149.0, 1.0e5])
+def test_the_iw_buffer_is_sastre27_and_equals_hirschmann_at_1_bar(T):
+    """PROTEUS names the sastre27 IW buffer. Its 1 bar dispatcher, CALLIOPE's sastre27 method at
+    1 bar and the pressure-dependent Hirschmann (2021) fit at 1 bar give the same value."""
+    from proteus.interior_chem.redox import _IW, IW_BUFFER
+
+    assert IW_BUFFER == 'sastre27'
+    fit = float(_IW.hirschmann(T, 1.0))
+    assert _IW(T, -2.5) == pytest.approx(fit - 2.5, rel=0, abs=1e-12)
+    assert float(_IW.sastre27(T, 1.0)) == pytest.approx(fit, rel=0, abs=1e-12)
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_hirschmann_iw_buffer_matches_oneill_eggins_at_one_bar_and_the_solid_volume_slope():
@@ -2834,3 +2846,26 @@ def test_unknown_metal_saturation_relaxation_raises():
     with pytest.raises(ValueError, match='metal_saturation_relaxation'):
         update_melt_redox(interior, {'T_magma': 2200.0}, config, dt=1.0)
     assert interior.redox_state is None
+
+
+def test_a_calliope_without_the_sastre27_buffer_fails_the_import_with_the_floor(monkeypatch):
+    """A CALLIOPE older than 26.12.5 has no sastre27 buffer: importing redox names the floor and
+    the installed version instead of CALLIOPE's bare ValueError."""
+    import importlib
+
+    import calliope
+    import calliope.oxygen_fugacity as fo2
+
+    import proteus.interior_chem.redox as redox
+
+    monkeypatch.setattr(fo2, 'FO2_MODELS', ('hirschmann', 'fischer', 'oneill'))
+    monkeypatch.setattr(calliope, '__version__', '26.11.8', raising=False)
+    try:
+        with pytest.raises(Exception) as err:
+            importlib.reload(redox)
+        assert err.type is ImportError, err.value
+        assert 'fwl-calliope>=26.12.5' in str(err.value) and '26.11.8' in str(err.value)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(redox)
+    assert redox.IW_BUFFER == 'sastre27'

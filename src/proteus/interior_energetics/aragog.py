@@ -44,7 +44,7 @@ from proteus.atmos_clim.common import (
     lid_open_fields,
     lid_open_slope,
 )
-from proteus.interior_energetics import aragog_core, aragog_resume
+from proteus.interior_energetics import aragog_core, aragog_core_balance, aragog_resume
 from proteus.interior_energetics.aragog_core_impact import refit_core_at_reset
 from proteus.interior_energetics.aragog_phase import (
     BuoyancyMismatchError,
@@ -1070,10 +1070,12 @@ class AragogRunner:
         # the updated table ceiling on impact steps.
         AragogRunner._refresh_entropy_eos(config, interior_o)
         solver = interior_o.aragog_solver
-        core_module = config.interior_energetics.aragog.core_bc == 'core_module'
-        before = aragog_core.core_state(solver) if core_module else None
+        core_bc = config.interior_energetics.aragog.core_bc
+        before = aragog_core.core_state(solver) if core_bc == 'core_module' else None
+        if core_bc == 'energy_balance':
+            heat_before = aragog_core_balance.heat_before_update(interior_o, solver)
         solver.reset()
-        if core_module:
+        if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:
                 refit_core_at_reset(hf_row, interior_o, solver)
@@ -1083,6 +1085,8 @@ class AragogRunner:
         # is not bounds-checked against the regenerated [S_min, S_max].
         if hasattr(interior_o, '_last_entropy') and interior_o._last_entropy is not None:
             interior_o.aragog_solver.set_initial_entropy(interior_o._last_entropy)
+            if core_bc == 'energy_balance':
+                aragog_core_balance.book_core_across_update(interior_o, solver, heat_before)
 
     @staticmethod
     def _pending_structure_update(
@@ -1332,12 +1336,11 @@ class AragogRunner:
             tidal=config.interior_energetics.heat_tidal,
             tidal_array=interior_o.tides,
             kappah_floor=config.interior_energetics.kappah_floor,
-            # Bridge the PROTEUS schema knob onto the numpy/scipy RHS
-            # path. The JAX path consumes the same value via PhaseParams
-            # (see `aragog_jax.py`); without this passthrough, a non-
-            # default user value would apply on JAX and silently default
-            # to 1.0 on the numpy/scipy fallback, breaking bit-parity.
+            # The JAX path reads both eddy diffusivities from PhaseParams (aragog_phase.py).
             eddy_diffusivity_thermal=float(config.interior_energetics.eddy_diffusivity_thermal),
+            eddy_diffusivity_chemical=float(
+                config.interior_energetics.eddy_diffusivity_chemical
+            ),
             phase_smoothing=config.interior_energetics.aragog.phase_smoothing,
             solver_method=config.interior_energetics.aragog.solver_method,
             use_jax_jacobian=(config.interior_energetics.aragog.backend == 'jax'),
@@ -2592,9 +2595,11 @@ class AragogRunner:
                 t_end=sim_time,
             )
 
-            core_module = self._config.interior_energetics.aragog.core_bc == 'core_module'
-            if core_module:
+            core_bc = self._config.interior_energetics.aragog.core_bc
+            if core_bc == 'core_module':
                 aragog_core.write_core_columns(self, output, out, interior_o)
+            elif core_bc == 'energy_balance':
+                aragog_core_balance.write_core_columns(output, interior_o)
 
             # Write output to a file (skipped when dt_write suppresses this step)
             if write_data:
@@ -2607,14 +2612,8 @@ class AragogRunner:
                         self._config.interior_energetics, 'write_flux_diagnostics', False
                     ),
                     T_surf_coupled=hf_row.get('T_surf'),
-                    dSdr_cmb=cmb_gradient_state(
-                        interior_o.aragog_solver,
-                        self._config.interior_energetics.aragog.core_bc,
-                    ),
-                    T_core=aragog_core.core_temperature_state(
-                        interior_o.aragog_solver,
-                        self._config.interior_energetics.aragog.core_bc,
-                    ),
+                    dSdr_cmb=cmb_gradient_state(solver, core_bc),
+                    T_core=aragog_core.core_temperature_state(solver, core_bc),
                     mesh_surface_pressure=mesh_surface_pressure_state(interior_o.aragog_solver),
                     core_profile=aragog_core.frozen_profile(interior_o),
                 )
@@ -2628,8 +2627,10 @@ class AragogRunner:
                 discard_snapshot(dirs['output'], written)
             raise
         # The core ledger state and the stored profiles move with a call that returned.
-        if core_module:
+        if core_bc == 'core_module':
             aragog_core.commit_core_call(interior_o, out)
+        elif core_bc == 'energy_balance':
+            aragog_core_balance.commit_core_call(interior_o)
         self._store_profiles(interior_o, out)
 
         return sim_time, output

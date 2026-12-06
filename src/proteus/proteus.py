@@ -756,7 +756,7 @@ class Proteus:
         from proteus.atmos_clim import run_atmosphere
         from proteus.atmos_clim.common import Atmos_t
         from proteus.atmos_clim.surface_skin import update_surface_skin
-        from proteus.atmos_clim.wrapper import write_atmosphere_snapshot
+        from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
         #    interior
         from proteus.interior_energetics.common import Interior_t
@@ -1196,12 +1196,9 @@ class Proteus:
                     self.hf_row['seal_t_close'],
                 )
 
-            # Restore the count of consecutive unresolved atmosphere solves, so
-            # a run that stalls is not handed a fresh allowance by every
-            # resume. Absent in helpfiles written before the column existed,
-            # which read as a run that has not stalled.
-            stale = self.hf_row.get('atm_levels_stale', 0.0)
-            self.atmos_o.levels_stale_iters = int(stale) if np.isfinite(stale) else 0
+            # Restore the atmosphere counts, so a run that stalls is not handed a
+            # fresh allowance by every resume.
+            restore_atmos_counts(self.atmos_o, self.hf_row)
 
             # Escape runs before the first climate solve, so give it the column
             # the uninterrupted run would hold, not the isothermal stand-in.
@@ -1570,14 +1567,9 @@ class Proteus:
                     self.directories, self.config, self.hf_row, first_iter
                 )
 
-                # Issue #677 IC consistency check. Fires once at the first
-                # outgas call (subsequent init_stage calls find the sentinel
-                # set to -1 and skip). Compares the user-supplied O_budget
-                # against CALLIOPE's equilibrium-derived O_kg_total; hard-
-                # fails on >50% divergence. Skipped when O_mode='ic_chemistry'
-                # or when planet.fO2_source != 'user_constant' (a derived
-                # fO2 makes the user O budget authoritative, so there is
-                # no divergence).
+                # Issue #677: once, at the first outgas call, compare the user O budget with the
+                # derived O_kg_total and stop above 50 % divergence (not with ic_chemistry or
+                # from_O_budget, where the user budget is the input).
                 from proteus.outgas.wrapper import check_ic_oxygen_budget
 
                 check_ic_oxygen_budget(self.config, self.hf_row)

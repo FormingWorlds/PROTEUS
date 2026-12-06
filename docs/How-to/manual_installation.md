@@ -5,9 +5,12 @@ control each step, follow the manual procedure below. These steps cover the
 same ground as the installer script.
 
 !!! info "Prerequisites"
-    - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Intel macOS and
-      Linux ARM64 are not tested; the Linux Miniconda commands below download the
-      x86_64 installer.
+    - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Linux ARM64 is not
+      tested; the Linux Miniconda commands below download the x86_64 installer. Intel
+      macOS, and an x86_64 Python under Rosetta on Apple Silicon, are not supported:
+      jaxlib, a required dependency, has no x86_64 macOS build of the 0.10 releases PROTEUS
+      requires. Under Rosetta, `uname -m` prints `x86_64`, so install
+      `Miniforge3-Darwin-arm64.sh`.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
@@ -68,8 +71,8 @@ or [miniforge](https://github.com/conda-forge/miniforge) installed yet:
 === "macOS (Homebrew)"
 
     ```console
-    curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
-    bash Miniforge3-$(uname)-$(uname -m).sh
+    curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Darwin-arm64.sh"
+    bash Miniforge3-Darwin-arm64.sh
     ```
 
 === "Debian / Ubuntu"
@@ -90,8 +93,13 @@ or [miniforge](https://github.com/conda-forge/miniforge) installed yet:
     rm ~/miniconda3/miniconda.sh
     ```
 
-On Linux without `wget`, use the 2 lines of the "macOS (Homebrew)" tab: they also work
-on Linux.
+!!! note "Linux without `wget`"
+    Install miniforge instead:
+
+    ```console
+    curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
+    bash Miniforge3-$(uname)-$(uname -m).sh
+    ```
 
 !!! note "Install miniconda/miniforge in your personal directory"
     Installing miniconda/miniforge in your personal directory gives you full control over your environment and is recommended even on clusters (see the cluster guides: [Kapteyn](kapteyn_cluster_guide.md), [Habrok](habrok_cluster_guide.md), [Snellius](snellius_cluster_guide.md), [Cambridge IoA](ioa_cluster_guide.md)). 

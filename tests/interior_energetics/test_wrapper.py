@@ -50,8 +50,19 @@ from proteus.interior_energetics.wrapper import (
 pytestmark = [
     pytest.mark.unit,
     pytest.mark.timeout(30),
-    pytest.mark.usefixtures('_no_core_table'),
+    pytest.mark.usefixtures('_no_core_table', 'remelt_core_hold'),
 ]
+
+
+@pytest.fixture
+def remelt_core_hold(monkeypatch):
+    """Stub the energy_balance core heat read of a re-melt, which the stand-in solvers
+    cannot answer; test_aragog_core_balance.py tests it."""
+    from proteus.interior_energetics import aragog_core_balance
+
+    hold = MagicMock()
+    monkeypatch.setattr(aragog_core_balance, 'hold_heat_for_remelt', hold)
+    return hold
 
 
 PROTEUS_ROOT = Path(__file__).resolve().parents[2]
@@ -5099,10 +5110,14 @@ def test_run_interior_aragog_fallback_aborts_after_max_consecutive():
 )
 def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, cause, caplog):
     """The skip-step warning names the error class and its message; only an exhausted ladder
-    reads as a retry-ladder exhaustion. The skip itself is the same for every cause."""
+    reads as a retry-ladder exhaustion. The skip itself is the same for every cause: the row
+    keeps the interior state of the row before and the carry columns of its atmosphere step."""
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     hf_row.update(dict.fromkeys(_ARAGOG_CALL_ENERGY_KEYS, 1.0e27))
+    hf_row.update(atm_converged=-1, atm_fluxes_carried=1, atm_nonphysical_iters=2, F_atm=310.5)
+    before = {k: hf_row[k] for k in ('T_magma', 'Phi_global', 'F_int', 'F_atm')}
+    before.update((k, hf_row[k]) for k in hf_row if k.startswith('atm_'))
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic, interior_o.dt, interior_o.aragog_fail_count = 2, 0.0, 0
     runner_mock = MagicMock()
@@ -5119,6 +5134,7 @@ def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, caus
     assert interior_o.aragog_fail_count == 1
     assert interior_o.dt == 42.0
     assert all(hf_row[k] == 0.0 for k in _ARAGOG_CALL_ENERGY_KEYS)
+    assert {k: hf_row[k] for k in before} == before
 
 
 @pytest.mark.unit
@@ -7464,6 +7480,34 @@ def test_aragog_remelt_books_the_jump_from_the_end_of_step_profile():
     assert hf_row['step_dE_impact_J'] == pytest.approx(
         6 * 1300.0 * _FakeAragogSolver._HEAT_PER_ENTROPY
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('core_bc, holds', [('energy_balance', 1), ('quasi_steady', 0)])
+def test_an_energy_balance_remelt_holds_the_core_heat_before_the_solution_is_dropped(
+    remelt_core_hold, core_bc, holds
+):
+    """The energy_balance re-melt hands the landing-step solution to the core heat hold
+    before it drops the solution; another core boundary holds nothing."""
+    solver = _FakeAragogSolver(cooled_profile=np.full(6, 2600.0))
+    landing = solver._solution
+    interior_o = SimpleNamespace(
+        aragog_solver=solver, _last_entropy=np.full(6, 2400.0), impact_reset=False
+    )
+    seen = []
+    remelt_core_hold.side_effect = lambda io, sv: seen.append(sv._solution)
+    config = _remelt_config('aragog')
+    config.interior_energetics.aragog.core_bc = core_bc
+
+    with patch(
+        'proteus.interior_energetics.aragog.AragogRunner._set_entropy_ic',
+        side_effect=lambda cfg, io, outdir, row: np.full(6, 3900.0),
+    ):
+        remelt_mantle({'output': '/tmp/out'}, config, {}, interior_o)
+
+    assert remelt_core_hold.call_args_list == [((interior_o, solver),)] * holds
+    assert seen == [landing] * holds
+    assert solver._solution is None
 
 
 @pytest.mark.unit

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -59,6 +61,22 @@ assert register_status_hook(last)
 
 
 _STRIPPED = ('PYTHON_JULIACALL_THREADS', 'PYTHON_JULIACALL_HANDLE_SIGNALS', 'JULIA_NUM_THREADS')
+# The thread caps that proteus.cli writes into os.environ; with them a child of a PROTEUS
+# process starts no BLAS or OpenMP helper thread that leaves SIGINT unblocked.
+_THREAD_CAPS = dict.fromkeys(
+    (
+        'OMP_NUM_THREADS',
+        'MKL_NUM_THREADS',
+        'OPENBLAS_NUM_THREADS',
+        'NUMEXPR_NUM_THREADS',
+        'VECLIB_MAXIMUM_THREADS',
+    ),
+    '1',
+)
+
+
+def _run(args, env, timeout=100):
+    return subprocess.run(args, env=env, capture_output=True, text=True, timeout=timeout)
 
 
 def _env(key):
@@ -171,6 +189,54 @@ def test_status_hook_writes_a_new_file_into_the_folder_it_was_given(tmp_path):
     assert (run / 'status').stat().st_ino != int(res.stdout.split()[0])
 
 
+_FINALIZER_RUN = """
+import proteus
+from juliacall import Main
+
+Main.seval('const KEEP = Ref{Any}(finalizer(_ -> write(ENV["MARK"], "ran"), Ref(1)))')
+Main.seval('Base.atexit(() -> write(ENV["HOOK"], "ran"))')
+Main.seval('Base.atexit(() -> error("a failing hook"))')
+"""
+
+
+@pytest.mark.parametrize('threads, finalizer_runs', [('1', True), ('2', False), ('1,1', False)])
+def test_more_than_one_julia_thread_ends_julia_with_its_atexit_hooks_only(
+    tmp_path, threads, finalizer_runs
+):
+    """With more than 1 Julia thread, a normal exit runs the Julia atexit hooks, also after a
+    hook that fails, but not the finalizers of live objects: Julia's full exit routine, which
+    also suspends the other threads, is not used; '1,1' counts its interactive thread. With 1
+    thread the exit routine of juliacall stays."""
+    mark = tmp_path / 'mark'
+    env = _env('PYTHON_JULIACALL_THREADS') | {
+        'PYTHON_JULIACALL_THREADS': threads,
+        'MARK': str(mark),
+        'HOOK': str(tmp_path / 'hook'),
+    }
+    res = _run([sys.executable, '-c', _FINALIZER_RUN], env)
+    assert res.returncode == 0, res.stderr[-2000:]
+    assert (tmp_path / 'hook').exists()
+    assert mark.exists() is finalizer_runs
+
+
+_SEARCH_RUN = """
+import juliacall
+from proteus.utils.julia_env import _juliacall_exit_functions
+
+print(juliacall.__version__, len(_juliacall_exit_functions()))
+"""
+
+
+def test_the_installed_juliacall_registers_one_exit_function_the_search_finds():
+    """The search of `exit_with_julia_atexit_hooks_only` finds exactly 1 exit function in
+    the installed juliacall; with 1 thread PROTEUS leaves it registered."""
+    env = _env('PYTHON_JULIACALL_THREADS') | {'PYTHON_JULIACALL_THREADS': '1'}
+    res = _run([sys.executable, '-c', _SEARCH_RUN], env)
+    assert res.returncode == 0, res.stderr[-2000:]
+    version, count = res.stdout.split()[-2:]
+    assert count == '1', f'juliacall {version}: exit function found {count} times'
+
+
 _STOP_WORKER = """
 import sys
 import proteus.proteus
@@ -218,3 +284,290 @@ def test_a_stopped_worker_fails_its_own_job_and_the_next_gets_a_new_worker(
     assert first == (_CRASHED, 128 + signal.SIGTERM)
     assert second is None
     assert (tmp_path / 'b.toml').read_text() == 'ran\n'
+
+
+_ATEXIT_RUN = """
+import os
+from juliacall import Main
+from proteus.utils.julia_env import _run_julia_atexit_hooks
+
+Main.seval('Base.atexit(() -> write(ENV["HOOK"], "ran"))')
+Main.seval('print(stdout, "julia-out"); print(stderr, "julia-err")')
+_run_julia_atexit_hooks()
+print('hook', os.path.exists(os.environ['HOOK']), flush=True)
+os._exit(0)
+"""
+
+
+def test_the_run_of_the_julia_atexit_hooks_runs_them_and_flushes(tmp_path):
+    """A direct call runs a Julia atexit hook and flushes Julia's stdout and stderr: the
+    child then leaves with os._exit, which runs no further exit step."""
+    env = _env('PYTHON_JULIACALL_THREADS') | {'HOOK': str(tmp_path / 'hook')}
+    res = _run([sys.executable, '-c', _ATEXIT_RUN], env)
+    assert res.returncode == 0, res.stderr[-2000:]
+    assert (tmp_path / 'hook').read_text() == 'ran'
+    assert res.stdout.index('julia-out') < res.stdout.index('hook True')
+    assert 'julia-err' in res.stderr
+
+
+_CLOSED_PIPE_RUN = """
+import os, sys, time
+import proteus
+from juliacall import Main
+
+Main.seval('print(stdout, "julia-out"); print(stderr, "julia-err-tail")')
+print('ready', file=sys.stderr, flush=True)
+while not os.path.exists(sys.argv[1]):
+    time.sleep(0.05)
+"""
+
+
+def test_a_closed_stdout_at_exit_still_flushes_julia_stderr(tmp_path):
+    """With 2 Julia threads, a stdout pipe that its reader closed before the exit makes the
+    flush of Julia's stdout fail at exit; the flush of Julia's stderr still runs and the
+    exit of PROTEUS prints no traceback."""
+    err, go = tmp_path / 'stderr.txt', tmp_path / 'go'
+    with err.open('w') as stderr:
+        proc = subprocess.Popen(
+            [sys.executable, '-c', _CLOSED_PIPE_RUN, str(go)],
+            env=_env('PYTHON_JULIACALL_THREADS'),
+            stdout=subprocess.PIPE,
+            stderr=stderr,
+        )
+        try:
+            for _ in range(1000):
+                if 'ready' in err.read_text() or proc.poll() is not None:
+                    break
+                time.sleep(0.1)
+            assert 'ready' in err.read_text(), err.read_text()[-2000:]
+            proc.stdout.close()
+            go.touch()
+            proc.wait(timeout=100)
+        finally:
+            proc.kill()
+    text = err.read_text()
+    assert proc.returncode == 0, text[-2000:]
+    assert 'julia-err-tail' in text
+    assert '_run_julia_atexit_hooks' not in text, text[-2000:]
+
+
+_END_RUN = """
+import atexit, os, signal, sys
+signal.pthread_sigmask(signal.SIG_UNBLOCK, {{signal.SIGINT}})
+log = os.open(os.environ['LOG'], os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+atexit.register(os.write, log, b'early;')
+hooks = (sys.excepthook, sys.exit, atexit.register)
+import proteus  # noqa: E402
+
+class Teardown:
+    def __del__(self, write=os.write, log=log):
+        write(log, b'teardown;')
+
+KEEP = Teardown()
+atexit.register(os.write, log, b'late;')
+os.write(log, b'same;' if hooks == (sys.excepthook, sys.exit, atexit.register) else b'')
+{end}
+"""
+
+_PYTEST_END = (
+    'import runpy\n'
+    'sys.argv = ["pytest", "-q", "-p", "no:cacheprovider", os.environ["FAILING"]]\n'
+    'runpy.run_module("pytest", run_name="__main__")'
+)
+
+# A SIGINT sent to the main thread while it blocks SIGINT, still pending at the exit.
+_PENDING_SIGINT = (
+    'signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})\n'
+    'signal.raise_signal(signal.SIGINT)\n'
+    'assert signal.SIGINT in signal.sigpending()\n'
+)
+
+_ENDS = {
+    'success': ('pass', 0),
+    'exception': ('raise ValueError("x")', 1),
+    'exception_own_hook': ('sys.excepthook = lambda *a: None\nraise ValueError("x")', 1),
+    'sys_exit': ('sys.exit(7)', 7),
+    'raise_system_exit': ('raise SystemExit(5)', 5),
+    'builtin_exit': ('exit(3)', 3),
+    'caught_sys_exit': ('try:\n    sys.exit(3)\nexcept SystemExit:\n    pass', 0),
+    'keyboard_interrupt': ('raise KeyboardInterrupt', -signal.SIGINT),
+    'sys_exit_300': ('sys.exit(300)', 300 % 256),
+    'sys_exit_text': ('sys.exit("bye")', 1),
+    'pytest_failure': (_PYTEST_END, 1),
+    'cli_usage_error': ('from proteus.cli import cli\ncli(["no-such-command"])', 2),
+    'pending_sigint_sys_exit_0': (_PENDING_SIGINT + 'sys.exit(0)', 0),
+    'pending_sigint_builtin_exit': (_PENDING_SIGINT + 'exit(3)', 3),
+}
+
+
+@pytest.mark.parametrize('end', _ENDS)
+@pytest.mark.parametrize('threads', ['1', '2'])
+def test_the_exit_keeps_the_exit_code_and_the_python_teardown(tmp_path, end, threads):
+    """A script that uses PROTEUS leaves with the exit code that Python sets, with 1 and with
+    2 Julia threads: 0, 1 for an exception, the code of SystemExit however it is raised,
+    and SIGINT for KeyboardInterrupt, as in plain Python. A SIGINT that is pending but
+    blocked at a normal exit leaves the exit code as it is and prints nothing. The script
+    unblocks SIGINT, which the parent can block, and runs with the thread caps of proteus.cli.
+    PROTEUS changes no Python exit hook; every atexit callback runs once and the teardown of
+    the modules runs."""
+    body, code = _ENDS[end]
+    script = tmp_path / 'script.py'
+    script.write_text(_END_RUN.format(end=body))
+    failing = tmp_path / 'failing' / 'test_failing.py'
+    failing.parent.mkdir()
+    failing.write_text('def test_failing():\n    assert 1 == 2\n')
+    log = tmp_path / 'log'
+    env = _env('PYTHON_JULIACALL_THREADS') | {
+        **_THREAD_CAPS,
+        'PYTHON_JULIACALL_THREADS': threads,
+        'LOG': str(log),
+        'FAILING': str(failing),
+        'PYTEST_DISABLE_PLUGIN_AUTOLOAD': '1',
+    }
+    res = _run([sys.executable, str(script)], env)
+    assert res.returncode == code, res.stderr[-2000:]
+    if end.startswith('pending_sigint'):
+        assert res.stderr == ''
+    assert log.read_text() == 'same;late;early;teardown;'
+
+
+_BUSY_RUN = """
+import time
+import proteus
+from juliacall import Main
+from proteus.utils.julia_env import JULIA_EXIT_NOTE
+
+print(JULIA_EXIT_NOTE, flush=True)
+Main.seval(
+    'for k in 1:3; Threads.@spawn while true; '
+    'f = eval(Expr(:->, :x, Expr(:call, :+, :x, rand(1:10^9)))); '
+    'Base.invokelatest(f, 1); end; end'
+)
+time.sleep(0.3)
+KEEP = [Main.seval('Ref(1)') for _ in range(200)]
+"""
+
+
+@pytest.mark.timeout(400)
+@pytest.mark.skipif(sys.platform != 'linux', reason='on_exit of glibc ends the process')
+def test_julia_tasks_that_still_run_at_exit_end_the_process_with_0_on_linux():
+    """With 4 Julia threads, 3 Julia tasks that compile code until the process ends do not
+    crash the exit on Linux: glibc ends the process with its exit code right after the
+    Python teardown, as the log line says. Without that end, most such exits crash in the
+    C library exit."""
+    env = _env('PYTHON_JULIACALL_THREADS') | {'PYTHON_JULIACALL_THREADS': '4'}
+    for _ in range(3):
+        res = _run([sys.executable, '-c', _BUSY_RUN], env, timeout=120)
+        assert res.returncode == 0, res.stderr[-2000:]
+        assert '_exit after the Python shutdown' in res.stdout
+
+
+_CONSOLE = Path(sys.executable).with_name('proteus')
+
+
+@pytest.mark.parametrize(
+    'case, code',
+    [('doctor_fails', 1), ('start_fails', 1), ('start_succeeds', 0)],
+)
+def test_the_proteus_console_script_keeps_its_exit_code_with_2_threads(tmp_path, case, code):
+    """With 2 Julia threads the installed console script exits 1 when a command raises
+    SystemExit(1) (doctor without RAD_DIR), 1 when the run fails and 0 after a run."""
+    cfg = tmp_path / 'run.toml'
+    stop = 'minimum = 9\n maximum = 3' if case == 'start_fails' else 'minimum = 1\n maximum = 3'
+    text = Path(_SRC).parent.joinpath('input', 'dummy.toml').read_text()
+    cfg.write_text(f'{text}\n[params.stop.iters]\n enabled = true\n {stop}\n')
+    env = _env('PYTHON_JULIACALL_THREADS') | {'PROTEUS_OUTPUT_PATH': str(tmp_path / 'out')}
+    if case == 'doctor_fails':
+        env.pop('RAD_DIR', None)
+    args = ['doctor'] if case == 'doctor_fails' else ['start', '--offline', '-c', str(cfg)]
+    res = _run([str(_CONSOLE), *args], env, timeout=110)
+    assert res.returncode == code, (res.stdout + res.stderr)[-2000:]
+    if case == 'doctor_fails':
+        assert 'RAD_DIR: not set' in res.stdout
+
+
+_FORTRAN = """subroutine w(n) bind(C, name="w")
+  use iso_c_binding, only: c_int
+  integer(c_int), value :: n
+  open(unit=11, file="fort-unit.txt")
+  write(11, *) "fortran-unit-tail"
+  write(6, *) "fortran-stdout-tail"
+  write(0, *) "fortran-stderr-tail"
+  if (n /= 0) stop
+end subroutine
+"""
+
+# A process with 2 Julia threads that writes unflushed C and Fortran data, then ends
+_NATIVE_RUN = """
+import ctypes, sys
+import proteus
+from proteus.utils.julia_env import JULIA_EXIT_NOTE
+
+print(JULIA_EXIT_NOTE, file=sys.stderr, flush=True)
+def gfortran_copies():
+    rows = [r.split(maxsplit=5) for r in open('/proc/self/maps', 'rb')]
+    return {
+        tuple(r[3:5]) for r in rows
+        if len(r) == 6 and r[5].strip().rsplit(b'/')[-1].startswith(b'libgfortran')
+    }
+
+before = gfortran_copies()
+libc = ctypes.CDLL(None)
+fortran = ctypes.CDLL(sys.argv[1])
+print('libgfortran copies mapped by the load:', len(gfortran_copies() - before), file=sys.stderr)
+if sys.argv[2] == 'later_exit':
+    libc.on_exit(ctypes.cast(libc._exit, ctypes.c_void_p), None)
+libc.fopen.restype = ctypes.c_void_p
+libc.fprintf(ctypes.c_void_p(libc.fopen(b'c-file.txt', b'w')), b'c-file-tail')
+fortran.w(sys.argv[2] == 'stop')
+"""
+
+
+@pytest.fixture(scope='module')
+def fortran_lib(tmp_path_factory):
+    """A shared library whose routine ``w(n)`` writes Fortran units 11, 6 and 0 without a
+    flush, then ends the process with STOP when ``n`` is not 0."""
+    if shutil.which('gfortran') is None:
+        pytest.skip('needs gfortran')
+    folder = tmp_path_factory.mktemp('fortran')
+    (folder / 'w.f90').write_text(_FORTRAN)
+    lib = folder / 'libw.so'
+    subprocess.run(
+        ['gfortran', '-shared', '-fPIC', '-o', str(lib), 'w.f90'], cwd=folder, check=True
+    )
+    return lib
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='on_exit of glibc ends the process')
+@pytest.mark.parametrize('end', ['python', 'stop', 'later_exit'])
+def test_c_and_fortran_buffers_survive_the_exit_with_2_julia_threads_on_linux(
+    tmp_path, fortran_lib, end
+):
+    """With 2 Julia threads the process ends by ``_exit``; unflushed data of a C FILE and of
+    Fortran units 11, 6 and 0 still reach their files at the end of Python and at a Fortran
+    STOP. A ``_exit`` registered after the import of PROTEUS runs before the flush and must
+    lose them, which shows that the flush runs at the C exit. The library must bind to a
+    libgfortran mapped at the import: a STOP flushes only those copies."""
+    with (tmp_path / 'stdout.txt').open('w') as out, (tmp_path / 'stderr.txt').open('w') as err:
+        res = subprocess.run(
+            [sys.executable, '-c', _NATIVE_RUN, str(fortran_lib), end],
+            env={
+                k: v for k, v in _env('PYTHON_JULIACALL_THREADS').items() if 'GFORTRAN' not in k
+            },
+            cwd=tmp_path,
+            stdout=out,
+            stderr=err,
+            timeout=100,
+        )
+    text = {
+        n: (tmp_path / n).read_text() if (tmp_path / n).exists() else ''
+        for n in ('c-file.txt', 'fort-unit.txt', 'stdout.txt', 'stderr.txt')
+    }
+    assert res.returncode == 0, text['stderr.txt'][-2000:]
+    assert '_exit after the Python shutdown' in text['stderr.txt']
+    assert 'libgfortran copies mapped by the load: 0' in text['stderr.txt']
+    kept = end != 'later_exit'
+    assert (text['c-file.txt'] == 'c-file-tail') is kept
+    assert ('fortran-unit-tail' in text['fort-unit.txt']) is kept
+    assert ('fortran-stdout-tail' in text['stdout.txt']) is kept
+    assert ('fortran-stderr-tail' in text['stderr.txt']) is kept

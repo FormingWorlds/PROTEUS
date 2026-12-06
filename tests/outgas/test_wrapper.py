@@ -1489,7 +1489,8 @@ def test_resolve_oxygen_budget_mantle_plus_core_reservoir():
 
 
 @pytest.mark.unit
-def test_check_ic_oxygen_budget_passes_within_tolerance():
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+def test_check_ic_oxygen_budget_passes_within_tolerance(source):
     """IC consistency check accepts user budget within 50% of CALLIOPE's.
 
     Discriminating: user budget 1.0e23 vs chem 1.4e23 has rel divergence
@@ -1497,7 +1498,7 @@ def test_check_ic_oxygen_budget_passes_within_tolerance():
     flipped to -1 so subsequent calls do not re-fire.
     """
     config = MagicMock()
-    config.planet.fO2_source = 'user_constant'
+    config.planet.fO2_source = source
     hf_row = {
         'O_kg_user_ic': 1.0e23,
         'O_kg_total': 1.4e23,  # CALLIOPE's value
@@ -1514,21 +1515,30 @@ def test_check_ic_oxygen_budget_passes_within_tolerance():
 
 
 @pytest.mark.unit
-def test_check_ic_oxygen_budget_hard_fails_above_threshold():
+@pytest.mark.parametrize(
+    'source, remedy, other',
+    [
+        ('user_constant', 'outgas.fO2_shift_IW', 'ferric_fraction_initial'),
+        ('from_mantle_redox', 'planet.interior_chem.ferric_fraction_initial', 'fO2_shift_IW'),
+    ],
+)
+def test_check_ic_oxygen_budget_hard_fails_above_threshold(source, remedy, other):
     """IC consistency check raises ValueError when divergence > 50%.
 
     Discriminating: user 1e23, chem 1e24 has rel divergence
-    (1e24 - 1e23) / 1e24 = 0.9 > 0.5, must hard-fail. Error message
-    should name the divergence percentage and the threshold.
+    (1e24 - 1e23) / 1e24 = 0.9 > 0.5, must hard-fail. The remedy names the
+    config key that sets the fO2 of that source, and only that key.
     """
     config = MagicMock()
-    config.planet.fO2_source = 'user_constant'
+    config.planet.fO2_source = source
     hf_row = {
         'O_kg_user_ic': 1.0e23,
         'O_kg_total': 1.0e24,
     }
-    with pytest.raises(ValueError, match='IC oxygen budget mismatch'):
+    with pytest.raises(ValueError, match='IC oxygen budget mismatch') as err:
         check_ic_oxygen_budget(config, hf_row, threshold_frac=0.5)
+    assert remedy in str(err.value)
+    assert other not in str(err.value)
     # On hard-fail the sentinel must stay set to the original user value,
     # not be silently flipped to -1.0. A regression that flipped the
     # sentinel before raising would let a retry mask the failure on the
@@ -1581,7 +1591,7 @@ def test_check_ic_oxygen_budget_skipped_when_chem_zero():
 
 @pytest.mark.unit
 def test_check_ic_oxygen_budget_skipped_under_from_o_budget():
-    """Under planet.fO2_source != 'user_constant' the user O is the
+    """Under planet.fO2_source = 'from_O_budget' the user O is the
     authoritative input that drives chemistry, so the check is skipped.
 
     Discriminating: a divergence that would normally hard-fail under

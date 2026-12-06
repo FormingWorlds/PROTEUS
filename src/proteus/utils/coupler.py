@@ -433,6 +433,8 @@ def print_system_configuration(dirs: dict):
     log.info('Julia version     ' + _get_julia_version())
     if julia_env.JULIA_THREADS_NOTE:
         log.info(julia_env.JULIA_THREADS_NOTE)
+    if julia_env.JULIA_EXIT_NOTE:
+        log.info(julia_env.JULIA_EXIT_NOTE)
     log.info('System hostname   ' + str(os.uname()[1]))
     log.info('System username   ' + str(username))
     log.info('Platform type     ' + str(platform.system()))
@@ -716,9 +718,10 @@ def assert_mass_conservation(
         guards; without trapping, desiccation empties the reservoirs and keeps
         the totals, so the closure does not hold and is not asked for.
     derived_elements : tuple of str
-        Elements whose whole-planet total the chemistry recomputes rather than
-        conserving, so the per-element reservoir closure does not apply to
-        them. Supplied by ``outgas.trapping.derived_total_elements``.
+        Elements whose total is not the sum of their reservoirs (a total the
+        chemistry derives, or the dummy oxygen), so the per-element reservoir
+        closure does not apply to them. Supplied by
+        ``outgas.trapping.derived_total_elements``.
     closure_rtol : float or None
         Relative tolerance for the per-element reservoir closure and the
         condensed-mass bound only. The
@@ -978,6 +981,10 @@ def CreateLockFile(output_dir: str):
 # Other columns carry physical state, where zero is invalid; see ReadHelpfileFromCSV.
 RESUMABLE_ZERO_FILL_KEYS = frozenset(
     {
+        # zero is a row with the fluxes of its own solve
+        'atm_fluxes_carried',
+        # zero is no column since the last converged solve that could not set the energy balance
+        'atm_nonphysical_iters',
         'boundary_layer_conductivity',
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
@@ -1174,8 +1181,10 @@ def GetHelpfileKeys():
         'tau_atm_surface',  # optical depth at surface, at ref wavelength [1]
         'atm_Ra_max',      # maximum Rayleigh number across levels [1]
         'atm_t_conv_over_t_rad',  # convective vs radiative timescale ratio [1]
-        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected, 0 no solve [1]
+        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve [1]
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
+        'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
+        'atm_fluxes_carried',  # 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve [1]
         'F_tidal',          # tidal heat flux arising at surface [W m-2]
         'F_radio',          # radiogenic heat flux arising at surface [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]
@@ -1198,7 +1207,7 @@ def GetHelpfileKeys():
 
         # Core evolution diagnostic keys for core_module mode
         'core_r_icb',           # inner-core boundary radius; computed only with core_bc = core_module, 0 otherwise [m]
-        'core_C_eff',           # core effective heat capacity incl. nucleation terms; computed only with core_bc = core_module, 0 otherwise [J K-1]
+        'core_C_eff',           # core effective heat capacity incl. nucleation terms with core_bc = core_module, core_heatcap * tfac_core_avg * M_core of the solver with core_bc = energy_balance, 0 otherwise [J K-1]
         'core_dynamo_margin',   # entropy margin for dynamo action; computed only with core_bc = core_module, 0 otherwise [W K-1]
         'core_B_rms',           # rms field (CHR09; superadiabatic reference flux, 0 when subadiabatic); computed only with core_bc = core_module, 0 otherwise [T]
         'core_regime',          # crystallisation code: 0 fully liquid, 1 freezing from the centre outwards, 4 fully frozen; 2 (from the top) and 3 (snow) do not appear, Aragog ends the run at such a state; computed only with core_bc = core_module, 0 otherwise [1]
@@ -1223,17 +1232,17 @@ def GetHelpfileKeys():
         'step_dE_compression_J',  # per-call structure-re-solve compression work [J] (diagnostic)
         'step_dE_state_heat_J',  # per-call entropy-transported heat content change [J]
         'step_dE_impact_J',  # giant-impact re-melt heat injection [J] (both residual sides)
-        'step_dE_impact_core_J',  # giant-impact core heat: the T_core lift under the refitted profile, on the first kept row after the impact; computed only with core_bc = core_module, 0 otherwise [J]
+        'step_dE_impact_core_J',  # giant-impact core heat on the first kept row after the impact: with core_bc = core_module the T_core lift under the refitted profile; with core_bc = energy_balance the change of core_C_eff * T_cmb_node from the end of the landing step to the start of the next call, the structure update of that call included; 0 otherwise [J]
         'step_dE_impact_core_refit_J',  # giant-impact core refit content change at the pre-impact T_core (the added iron's heat from the profile reference), on the first kept row after the impact; computed only with core_bc = core_module, 0 otherwise [J]
-        'step_dE_struct_core_J',  # change of the core heat content across the structure updates since the last kept interior call (core mass and total entropy kept), positive when the heat content rises; the rule keeps entropy and the heat content is an energy, so with an inner core the term also holds the latent and gravitational energy of the mass that freezes or melts at the update, which the rule does not put into the core, and the change of the reference from which each budget counts that energy; computed only with core_bc = core_module, 0 otherwise [J]
+        'step_dE_struct_core_J',  # change of the core heat content across the structure updates since the last kept interior call, positive when the heat content rises; with core_bc = core_module the core keeps its mass and total entropy, and as the rule keeps entropy and the heat content is an energy, with an inner core the term also holds the latent and gravitational energy of the mass that freezes or melts at the update, which the rule does not put into the core, and the change of the reference from which each budget counts that energy; with core_bc = energy_balance the change of core_C_eff * T_cmb_node, except at the update after an impact (step_dE_impact_core_J); 0 otherwise [J]
         'E_state_heat_cons_J',  # cumulative sum of step_dE_state_heat_J across rows [J]
         'dE_predicted_cons_J',  # cumulative sum of boundary fluxes + live-density step_dE_Q_*_J [J]
         'E_residual_cons_J',    # E_state_heat_cons_J - dE_predicted_cons_J [J]
         'E_residual_cons_frac', # E_residual_cons_J / max(|E_state_heat_cons_J|, 1 J) [1]
         'solver_residual_J',    # cumulative entropy-ODE LHS-RHS residual [J]
-        'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module, 0 otherwise [J]
-        'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module, 0 otherwise [J]
-        'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module, 0 otherwise [1]
+        'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
+        'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
+        'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module or energy_balance, 0 otherwise [1]
         'Cp_eff',           # effective mantle heat capacity [J kg-1 K-1]
 
         # Host star properties
@@ -1494,7 +1503,7 @@ def _finite_abs_sum(values) -> float:
 
 
 def _populate_core_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
-    """Fill the cumulative core ledger of ``new_row`` in place (Aragog core_module).
+    """Fill the cumulative Aragog core ledger of ``new_row`` in place.
 
     ``E_core_residual_J`` accumulates ``step_dE_core_J + step_dE_F_cmb_J`` minus the
     booked terms ``step_dE_impact_core_J``, ``step_dE_impact_core_refit_J`` and
@@ -2557,15 +2566,17 @@ def select_resumable_snapshot(
 ) -> tuple[pd.DataFrame, list[int]]:
     """Trim the helpfile to the latest row backed by a complete snapshot pair.
 
-    On resume the interior loads its snapshot keyed off ``hf_row['Time']``
-    and the atmosphere loads the latest ``*_atm.nc``. A crash mid-write can
+    On resume the interior loads its snapshot keyed off ``hf_row['Time']``,
+    and the AGNI build of the evolution seeds its profile from the ``*_atm.nc``
+    of the newest helpfile row that has one; JANUS and the dummy atmosphere read no
+    ``*_atm.nc``. A crash mid-write can
     truncate either half of the most recent pair independently of the
     (atomic) helpfile, which then aborts the resume when a module opens the
     corrupt file. Walk the helpfile from its last row backward to the first
     row whose interior (when the interior module writes one) and atmosphere
     (when ``require_atm``) snapshots both open cleanly, move the unreadable
-    files of the dropped rows aside (``.incomplete`` suffix) so the modules'
-    latest-file globs land on the complete pair, and return the helpfile
+    files of the dropped rows aside (``.incomplete`` suffix), out of the name
+    patterns of the snapshot readers, and return the helpfile
     truncated to that row. Each file moves to the first free name of
     ``<name>.incomplete``, ``<name>.incomplete.1``, ..., so no earlier file is
     overwritten. An unreadable snapshot file recorded after the kept row, which
@@ -2774,6 +2785,10 @@ def variable_is_logarithmic(varname: str) -> bool:
         'eccentricity',
         'params.stop.time.maximum',
         'planet.elements.H_budget',
+        'planet.elements.C_budget',
+        'planet.elements.S_budget',
+        'planet.elements.N_budget',
+        'planet.elements.O_budget',
         'orbit.semimajoraxis',
         'atm_kg_per_mol',
     ):

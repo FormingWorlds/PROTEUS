@@ -35,15 +35,17 @@ from proteus.utils.helper import (
     UpdateStatusfile,
     atomic_target,
     format_subyear_time,
+    list_snapshot_times,
     mol_to_ele,
     multiple,
-    parse_subyear_time,
     safe_rm,
     snapshot_path_for_time,
 )
 from proteus.utils.julia_common import make_log_syncer
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
@@ -593,10 +595,13 @@ def init_agni_atmos(
     star_file: str,
     use_cache: bool = True,
     io_dir: str | None = None,
+    row_times: Iterable[float] | None = None,
 ):
     """Initialise atmosphere struct for use by AGNI.
 
-    Does not set the temperature profile.
+    Seeds the temperature profile from a stored file (see `_stored_profile_path`), or
+    sets the guess profile when no file qualifies: the data folder has none, or with
+    ``row_times`` no helpfile row has one.
 
     Parameters
     ----------
@@ -614,6 +619,9 @@ def init_agni_atmos(
         io_dir : str or None
             Folder for AGNI's working files, instead of the output folder or the run's
             temporary folder.
+        row_times : iterable of float or None
+            Times of the helpfile rows written so far [yr]; the seed profile is then
+            the file of the newest row that has one, or the guess profile without one.
 
     Returns
     ----------
@@ -885,23 +893,11 @@ def init_agni_atmos(
     if cache_store_key:
         store_in_cache(config.atmos_clim.spectral_cache, cache_store_key, io_dir)
 
-    # Set temperature profile from old NetCDF if it exists
-    nc_files = glob.glob(os.path.join(dirs['output'], 'data', '*_atm.nc'))
-    if len(nc_files) > 0:
-        log.debug('Load NetCDF profile')
-
-        # Prefer the atmosphere written for this row over the highest-time file
-        # on disk, so a resume seeds AGNI from the matched state. Fall back to
-        # the most recent file for the mid-run warm-start, where this row has
-        # no file yet.
-        data_dir = os.path.join(dirs['output'], 'data')
-        nc_path = snapshot_path_for_time(data_dir, hf_row['Time'], '_atm.nc')
-        if not os.path.exists(nc_path):
-            nc_times = [parse_subyear_time(s.split('/')[-1].split('_')[0]) for s in nc_files]
-            nc_path = snapshot_path_for_time(data_dir, sorted(nc_times)[-1], '_atm.nc')
+    # Profile from the stored file `_stored_profile_path` chooses, else the initial guess
+    nc_path = _stored_profile_path(os.path.join(dirs['output'], 'data'), hf_row, row_times)
+    if nc_path:
+        log.info('Load NetCDF profile %s', os.path.basename(nc_path))
         _load_stored_profile(atmos, nc_path)
-
-    # Otherwise, set profile initial guess
     else:
         _set_guess_profile(atmos, hf_row, dirs, config)
 
@@ -911,11 +907,54 @@ def init_agni_atmos(
     return atmos
 
 
+def _stored_profile_path(
+    data_dir: str, hf_row: dict, row_times: Iterable[float] | None = None
+) -> str | None:
+    """Return the ``_atm.nc`` file that seeds a new struct, or None when ``data_dir`` has none.
+
+    With ``row_times``, the file of the newest helpfile row that has one, else None with
+    a warning: after a resume that is the last kept row, never a file that no row backs,
+    also when the repeated step ends on its time. Without ``row_times``, the file of this
+    row, else the newest file in ``data_dir``. Rows and files of a NaN or infinite time are
+    skipped. Files are chosen by name and not opened.
+
+    Parameters
+    ----------
+        data_dir : str
+            Snapshot folder of the run.
+        hf_row : dict
+            This row; its ``Time`` [yr] is read when ``data_dir`` holds a file and
+            ``row_times`` is None.
+        row_times : iterable of float, optional
+            Times of the helpfile rows written so far [yr].
+
+    Returns
+    -------
+        str or None
+            Path of the file to load.
+    """
+    times = [t for t in list_snapshot_times(data_dir, '_atm.nc') if np.isfinite(t)]
+    if not times:
+        return None
+    rows = [hf_row['Time']] if row_times is None else row_times
+    rows = sorted((t for t in rows if np.isfinite(t)), reverse=True)
+    for t in rows:
+        path = snapshot_path_for_time(data_dir, t, '_atm.nc')
+        if os.path.exists(path):
+            return path
+    if row_times is not None:
+        log.warning('Atmosphere: no helpfile row has a profile file; setting the guess profile')
+        return None
+    return snapshot_path_for_time(data_dir, times[-1], '_atm.nc')
+
+
 def _load_stored_profile(atmos, nc_path: str):
     """Copy the cell-centre pressures [Pa] and temperatures [K] of a file onto a new struct.
 
     `update_agni_atmos` then interpolates them onto the new grid once, as a run in one go
-    does. A file with another number of levels goes through AGNI `fromncdf!` instead.
+    does. Only the cell centres are copied: until that update, `p` holds the pressures of
+    the file and `pl` the edges of the new grid. A file with another number of levels goes
+    through AGNI `fromncdf!` instead.
 
     Parameters
     ----------
@@ -1559,6 +1598,50 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') ->
             log.warning(f'AGNI wrote no atmosphere file {ncdf_path}')
 
 
+def nonphysical_column(atmos, F_atm: float, F_olr: float, F_sct: float, T_surf: float) -> str:
+    """Say why the column AGNI returned cannot set the energy balance.
+
+    Where SOCRATES returns a non-finite flux, AGNI stores its fill value
+    ``FILL_FINITE_FLUX`` in that entry instead, so a column can be finite and still
+    hold no radiative transfer. The test applies to every solve, converged or not.
+
+    Parameters
+    ----------
+    atmos : AGNI.atmosphere.Atmos_t
+        Atmosphere struct after the solve.
+    F_atm : float
+        Net upward flux at the top [W m-2], before the ``prevent_warming`` limit.
+    F_olr : float
+        Upward longwave flux at the top [W m-2].
+    F_sct : float
+        Upward shortwave flux at the top [W m-2].
+    T_surf : float
+        Surface temperature of the column [K].
+
+    Returns
+    -------
+    str
+        Empty for a usable column; otherwise the reason, for the log.
+    """
+    values = {'F_atm': F_atm, 'F_olr': F_olr, 'F_sct': F_sct, 'T_surf': T_surf}
+    bad = [key for key, val in values.items() if not np.isfinite(val)]
+    if bad:
+        return 'not finite: ' + ', '.join(bad)
+    if T_surf <= 0.0:
+        return f'T_surf {T_surf:g} K is not positive'
+    if F_olr <= 0.0:
+        return f'F_olr {F_olr:g} W m-2 is not positive'
+    fill = float(jl.AGNI.energy.radtrans.FILL_FINITE_FLUX)
+    n_lw = np.count_nonzero(np.asarray(atmos.band_u_lw)[0, :] == fill)
+    n_sw = np.count_nonzero(np.asarray(atmos.band_u_sw)[0, :] == fill)
+    if n_lw or n_sw:
+        return (
+            f'{n_lw} longwave and {n_sw} shortwave bands at the top hold the AGNI fill '
+            f'value {fill:g} W m-2 of a non-finite SOCRATES flux'
+        )
+    return ''
+
+
 def run_agni(
     atmos, loops_total: int, dirs: dict, config: Config, hf_row: dict, write_data: bool = True
 ):
@@ -1679,6 +1762,11 @@ def run_agni(
 
     # New flux from SOCRATES
     F_atm_new = tot_flux[0]
+    nonphysical = nonphysical_column(
+        atmos, F_atm_new, LW_flux_up[0], SW_flux_up[0], float(atmos.tmp_surf)
+    )
+    if nonphysical:
+        log.warning('AGNI column cannot set the energy balance: %s', nonphysical)
 
     # Enforce positive limit on F_atm, if enabled
     if config.planet.prevent_warming:
@@ -1740,6 +1828,8 @@ def run_agni(
     # exhausted via the "Maximum attempts" path. The main coupling loop uses
     # this to detect AGNI deadlocks (see proteus.py).
     output['agni_converged'] = bool(agni_converged)
+    # Transient: why the column cannot set the energy balance, '' when it can.
+    output['atm_nonphysical'] = nonphysical
     output['p_xuv'] = p_xuv  # Pressure at Rxuv   [bars]
     output['R_xuv'] = r_xuv  # Radius at Pxuv     [m]
     output['T_xuv'] = float(t_xuv)  # Temperature at Pxuv [K]

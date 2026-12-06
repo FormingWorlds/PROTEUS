@@ -347,26 +347,31 @@ def trapping_active(config: Config) -> bool:
 
 
 def derived_total_elements(config: Config) -> tuple[str, ...]:
-    """Elements whose whole-planet total the chemistry recomputes each step.
+    """Elements whose total the per-element closure check leaves out.
 
-    Oxygen under ``planet.fO2_source = 'user_constant'`` is the only case.
-    Holding the oxygen fugacity at a fixed buffer offset requires the chemistry
-    to move oxygen, so ``O_kg_total`` is an output of the solve rather than a
+    Oxygen is the only such element, in 2 cases. The first is where
+    ``outgas.wrapper.outgassing_derives_o_kg_total`` holds: CALLIOPE and atmodeller under ``planet.fO2_source = 'user_constant'`` or
+    ``'from_mantle_redox'``. Holding the oxygen fugacity at a buffer offset requires the
+    chemistry to move oxygen, so ``O_kg_total`` is an output of the solve rather than a
     conserved budget the escape chain debits; ``outgas/common.py`` says as much
     where it lists the ``_kg_total`` slot as escape-owned for every element
-    except O. Under ``'from_O_budget'`` the wrapper restores the authoritative
-    budget after the copy, so oxygen is conserved state there and is absent
-    from this tuple.
+    except O. The dummy outgassing is the second case: its O reservoirs are the
+    stoichiometric O of the H2O, CO2 and SO2 it builds, and it keeps ``O_kg_total`` as
+    given, so the reservoirs are not tied to the total. Under ``'from_O_budget'`` with
+    CALLIOPE or atmodeller the wrapper restores the authoritative budget after the copy,
+    so oxygen is conserved state there and is absent from this tuple.
 
     Trapping still treats oxygen like every other element around a solve: the
     trapped oxygen is taken out before it and added back to the total the
     chemistry writes, so ``O_kg_total`` is the whole planet's oxygen under
-    either source. The per-element closure is not asserted for it, because the
-    chemistry total closes only to the solver's own convention.
+    every source. The per-element closure is not asserted for oxygen in either case: the
+    chemistry total closes only to the solver's own convention, and the dummy total is not
+    a sum of its reservoirs.
     """
-    if getattr(getattr(config, 'planet', None), 'fO2_source', '') == 'user_constant':
-        return ('O',)
-    return ()
+    from proteus.outgas.wrapper import outgassing_derives_o_kg_total
+
+    dummy = getattr(config.outgas, 'module', None) == 'dummy'
+    return ('O',) if outgassing_derives_o_kg_total(config) or dummy else ()
 
 
 def withhold_trapped_mass(hf_row: dict) -> None:

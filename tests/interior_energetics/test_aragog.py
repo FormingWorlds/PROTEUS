@@ -21,8 +21,12 @@ Functions tested:
 
 from __future__ import annotations
 
+import dataclasses
+import inspect
 import logging
+import struct
 import sys
+import tempfile
 import types
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,6 +34,8 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import numpy as np
 import pytest
+from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT
+from aragog.jax.phase import PhaseParams
 from aragog.solver.entropy_solver import EntropySolver
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
@@ -48,6 +54,14 @@ def _stand_in_solvers_skip_the_buoyancy_check(monkeypatch):
     monkeypatch.setattr(
         'proteus.interior_energetics.aragog.check_solver_buoyancy', lambda *a, **k: None
     )
+
+
+@pytest.fixture(autouse=True)
+def core_balance(monkeypatch):
+    """The stand-in solvers have no CMB node evaluator; the ledger has its own tests."""
+    balance = MagicMock()
+    monkeypatch.setattr('proteus.interior_energetics.aragog.aragog_core_balance', balance)
+    return balance
 
 
 def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silicate'):
@@ -729,6 +743,180 @@ def test_setup_solver_phase_boundary_cap_reaches_real_energy_parameters(tmp_path
     energy = mock_params.call_args.kwargs['energy']
     assert isinstance(energy, _EnergyParameters)
     assert energy.phase_boundary_cap == ('fixed' if requested == 'fixed' else None)
+
+
+def _numpy_and_jax_params(tmp_path, config):
+    """Build the numpy Aragog parameters through setup_solver with the installed Aragog
+    dataclasses, and the JAX PhaseParams through its builder, from one config."""
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog_phase import build_jax_phase_params
+
+    hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch('proteus.interior_energetics.aragog.Parameters') as mock_params,
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos'),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
+    return mock_params.call_args.kwargs, build_jax_phase_params(config)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'thermal, chemical',
+    [(0.37, 2.5), (-1.0e-3, -0.2), (2, -3), (np.float64(0.37), np.float64(-0.2))],
+    ids=['scaled', 'fixed', 'int', 'numpy_float64'],
+)
+def test_eddy_diffusivities_reach_the_numpy_and_the_jax_path(tmp_path, thermal, chemical):
+    """The configured thermal and chemical eddy diffusivities reach the numpy energy
+    parameters and the JAX PhaseParams unchanged. A positive value scales the mixing-length
+    diffusivity and a negative value sets a fixed one, so the 2 cases cover both branches
+    of the Aragog flux; each value differs from the default 1.0 and from the other. An int
+    or a NumPy float from the config reaches both paths as a Python float."""
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
+    ie.kappah_floor = 0.0
+    ie.eddy_diffusivity_thermal = thermal
+    ie.eddy_diffusivity_chemical = chemical
+    numpy_kwargs, jax_params = _numpy_and_jax_params(tmp_path, config)
+
+    energy = numpy_kwargs['energy']
+    assert energy.eddy_diffusivity_thermal == pytest.approx(thermal)
+    assert jax_params.eddy_diff_thermal == pytest.approx(thermal)
+    assert energy.eddy_diffusivity_chemical == pytest.approx(chemical)
+    assert jax_params.eddy_diff_chemical == pytest.approx(chemical)
+    held = (energy.eddy_diffusivity_thermal, energy.eddy_diffusivity_chemical)
+    held += (jax_params.eddy_diff_thermal, jax_params.eddy_diff_chemical)
+    assert [type(x) for x in held] == [float] * 4
+
+
+@pytest.mark.unit
+@settings(max_examples=40, deadline=None, derandomize=True)
+@given(
+    st.floats(allow_nan=False, allow_infinity=False),
+    st.floats(allow_nan=False, allow_infinity=False),
+)
+@example(0.0, -0.0)
+@example(-0.0, 0.0)
+def test_any_float_eddy_diffusivity_reaches_both_paths_unchanged(thermal, chemical):
+    """Over every finite float, signed zeros included, both paths hold the configured eddy
+    diffusivities bit for bit. The config refuses NaN and the infinities."""
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
+    ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = thermal, chemical
+    with tempfile.TemporaryDirectory() as tmp:
+        numpy_kwargs, jax_params = _numpy_and_jax_params(Path(tmp), config)
+    energy = numpy_kwargs['energy']
+    held = [energy.eddy_diffusivity_thermal, jax_params.eddy_diff_thermal]
+    held += [energy.eddy_diffusivity_chemical, jax_params.eddy_diff_chemical]
+    want = [thermal, thermal, chemical, chemical]
+    assert [struct.pack('<d', float(x)) for x in held] == [struct.pack('<d', x) for x in want]
+
+
+@pytest.mark.unit
+def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
+    """Each interior_energetics field that both the numpy parameters and the JAX PhaseParams
+    read holds its configured value on both paths. The values differ from the Aragog
+    defaults and from each other, so a field dropped on one path keeps a default that fails
+    its comparison. The fields that reach only the numpy path (latent heat, phase transition
+    width and the constant-property set) have no PhaseParams field and are not compared."""
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.37, 0.11, 0.023
+    ie.spider.matprop_smooth_width = 0.017
+    ie.aragog.separation_viscosity, ie.aragog.separation_buoyancy = 'melt', 'solid'
+    ie.solid_log10visc, ie.melt_log10visc = 22.3, 1.7
+    ie.solid_cond, ie.melt_cond = 4.3, 2.9
+    ie.trans_conduction, ie.trans_convection = False, False
+    ie.trans_grav_sep, ie.trans_mixing = True, True
+    ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = 0.13, 0.07
+    ie.kappah_floor = 1.0e-6
+    ie.aragog.phase_smoothing = 'cubic_hermite'
+    ie.aragog.rheology.enabled, ie.aragog.rheology.mlt_bottom_slope = True, 0.42
+    kw, jax_params = _numpy_and_jax_params(tmp_path, config)
+    energy, solid, liquid, mixed = (
+        kw[k] for k in ('energy', 'phase_solid', 'phase_liquid', 'phase_mixed')
+    )
+
+    # (numpy value, JAX value, configured value) per shared field.
+    pairs = {
+        'rfront_loc': (mixed.rheological_transition_melt_fraction, jax_params.phi_rheo, 0.37),
+        'rfront_wid': (mixed.rheological_transition_width, jax_params.phi_width, 0.11),
+        'grain_size': (mixed.grain_size, jax_params.grain_size, 0.023),
+        'matprop_smooth_width': (
+            mixed.matprop_smooth_width,
+            jax_params.matprop_smooth_width,
+            0.017,
+        ),
+        'solid_log10visc': (np.log10(solid.viscosity), jax_params.log10_visc_solid, 22.3),
+        'melt_log10visc': (np.log10(liquid.viscosity), jax_params.log10_visc_liquid, 1.7),
+        'solid_cond': (solid.thermal_conductivity, jax_params.k_solid, 4.3),
+        'melt_cond': (liquid.thermal_conductivity, jax_params.k_liquid, 2.9),
+        'trans_conduction': (energy.conduction, jax_params.conduction, 0.0),
+        'trans_convection': (energy.convection, jax_params.convection, 0.0),
+        'trans_grav_sep': (energy.gravitational_separation, jax_params.grav_sep, 1.0),
+        'trans_mixing': (energy.mixing, jax_params.mixing, 1.0),
+        'eddy_diffusivity_thermal': (
+            energy.eddy_diffusivity_thermal,
+            jax_params.eddy_diff_thermal,
+            0.13,
+        ),
+        'eddy_diffusivity_chemical': (
+            energy.eddy_diffusivity_chemical,
+            jax_params.eddy_diff_chemical,
+            0.07,
+        ),
+        'kappah_floor': (energy.kappah_floor, jax_params.kappah_floor, 1.0e-6),
+        'rheology.mlt_bottom_slope': (
+            solid.rheology.mlt_bottom_slope,
+            jax_params.rheology.mlt_bottom_slope,
+            0.42,
+        ),
+    }
+    wrong = {
+        name: (float(n), float(j))
+        for name, (n, j, want) in pairs.items()
+        if float(n) != pytest.approx(want) or float(j) != pytest.approx(want)
+    }
+    assert wrong == {}
+    # The string selections: the numpy path holds the name, the JAX path a 0/1 flag.
+    assert (mixed.separation_viscosity, float(jax_params.separation_viscosity_mixture)) == (
+        'melt',
+        0.0,
+    )
+    assert (mixed.separation_buoyancy, float(jax_params.separation_buoyancy_mixture)) == (
+        'solid',
+        0.0,
+    )
+    assert (energy.phase_smoothing, float(jax_params.phase_smoothing_tanh)) == (
+        'cubic_hermite',
+        0.0,
+    )
+    assert solid.rheology.enabled and jax_params.rheology.enabled
+    # Set from a builder constant, or left at the Aragog default (PROTEUS has no such field).
+    assert (jax_params.bottom_up_grav_sep, jax_params.phase_smoothing_width) == (True, 0.01)
+    assert jax_params.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
+    assert energy.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
+    # A new PhaseParams argument or stored field fails here until it is handled above.
+    compared = {'phi_rheo', 'phi_width', 'viscosity_solid', 'viscosity_liquid', 'grain_size'}
+    compared |= {'k_solid', 'k_liquid', 'matprop_smooth_width', 'conduction', 'convection'}
+    compared |= {
+        'grav_sep',
+        'mixing',
+        'eddy_diff_thermal',
+        'eddy_diff_chemical',
+        'kappah_floor',
+    }
+    compared |= {'phase_smoothing', 'separation_viscosity', 'separation_buoyancy', 'rheology'}
+    compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
+    compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
+    handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    present = set(inspect.signature(PhaseParams).parameters)
+    present |= {f.name for f in dataclasses.fields(PhaseParams)}
+    assert sorted(present ^ handled) == []
 
 
 @pytest.mark.unit
@@ -1547,7 +1735,7 @@ for _name in (
     ],
 )
 def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
-    tmp_path, core_bc, statuses, error, entry
+    tmp_path, core_balance, core_bc, statuses, error, entry
 ):
     """Whenever run_solver raises, the row is skipped or the run stops, and the solver must
     hold the state the row holds: the start state of the call (entropy 3100, dSdr_cmb
@@ -1623,6 +1811,7 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
     dirs = {'output': str(tmp_path)}
     in_columns = entry == 'columns'
     side_effect = error if in_columns else None
+    balance = core_balance
 
     with patch(f'{_CORE}.write_core_columns', side_effect=side_effect) as core_columns:
         if statuses[-1] != 0 or (error is not None and (core or not in_columns)):
@@ -1634,12 +1823,18 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
             assert stored == [] and len(written) == (error is not None and not in_columns)
             assert not any(path.exists() for path in written)
             assert list(solver._solution.t) == [202.0]
+            assert balance.commit_core_call.call_count == 0
             expected = (3100.0, -2.2e-4, 5100.0)
         else:
-            runner.run_solver(hf_row, interior_o, dirs)
+            _, output = runner.run_solver(hf_row, interior_o, dirs)
             assert len(stored) == 1 and solver.attempts == len(statuses)
             assert len(written) == 1 and written[0].exists()
             assert core_columns.call_count == int(core)
+            # energy_balance fills its core ledger and moves it with the returned call.
+            assert balance.write_core_columns.call_args_list == [((output, interior_o),)] * (
+                not core
+            )
+            assert balance.commit_core_call.call_args_list == [((interior_o,),)] * (not core)
             expected = (2400.0, 5.08e-4, 4000.0)
             if core:
                 ledger = dict(_core_t_end=4000.0, _core_impact_booked=None)
@@ -5872,23 +6067,38 @@ def test_setup_solver_builds_on_the_given_mesh_file_in_place_of_the_run_copy(tmp
 
 
 @pytest.mark.unit
-def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_last():
+def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_last(
+    core_balance,
+):
     """The update moves the mesh parameters, refreshes the entropy tables,
     resets the solver and only then hands the entropy over; without a stored
-    entropy nothing is handed over."""
+    entropy nothing is handed over. With energy_balance the core heat content of
+    the last solution is taken on the old mesh before the reset and its change is
+    booked after the hand-over; without a hand-over, or with another core
+    boundary, nothing is booked."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     calls = MagicMock()
     solver = MagicMock()
     solver.reset.side_effect = lambda: calls.reset()
     solver.set_initial_entropy.side_effect = lambda S: calls.entropy(list(S))
+    heat = object()  # the heat content before, passed through unchanged
+
+    def _before(io, s):
+        calls.before(io, s)
+        return heat
+
+    core_balance.heat_before_update.side_effect = _before
+    core_balance.book_core_across_update.side_effect = lambda *a: calls.book(*a)
     config = MagicMock()
-    config.interior_energetics.aragog.core_bc = 'energy_balance'
-    for stored, expected in (
-        (np.array(_S_SNAP), ['structure', 'solver', 'refresh', 'reset', 'entropy']),
-        (None, ['structure', 'solver', 'refresh', 'reset']),
+    stages = ['structure', 'solver', 'refresh']
+    for core_bc, stored, expected in (
+        ('energy_balance', np.array(_S_SNAP), [*stages, 'before', 'reset', 'entropy', 'book']),
+        ('energy_balance', None, [*stages, 'before', 'reset']),
+        ('quasi_steady', np.array(_S_SNAP), [*stages, 'reset', 'entropy']),
     ):
         calls.reset_mock()
+        config.interior_energetics.aragog.core_bc = core_bc
         interior_o = SimpleNamespace(aragog_solver=solver, ic=2, _last_entropy=stored)
         with (
             patch.object(
@@ -5905,7 +6115,10 @@ def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_las
         assert [c[0] for c in calls.mock_calls] == expected
         if stored is not None:
             assert calls.entropy.call_args.args[0] == pytest.approx(_S_SNAP)
-    assert calls.entropy.call_count == 0  # the second pass handed nothing over
+        if 'book' in expected:
+            assert calls.before.call_args.args == (interior_o, solver)
+            assert calls.book.call_args.args == (interior_o, solver, heat)
+    assert calls.book.call_count == 0  # the last pass booked nothing
 
 
 @pytest.mark.unit

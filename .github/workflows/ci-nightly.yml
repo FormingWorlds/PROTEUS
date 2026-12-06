@@ -55,6 +55,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
+        timeout-minutes: 50
         with:
           full-data: 'true'
 
@@ -88,6 +89,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
         with:
           # No unit or smoke test here needs full-data-only datasets. The real-module
           # smoke tests (CALLIOPE outgassing, atmodeller noble gas) keep
@@ -181,6 +183,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
+        timeout-minutes: 50
         with:
           full-data: 'true'
       - name: Run integration tier (not slow)
@@ -261,7 +264,9 @@ jobs:
             files: >-
               tests/integration/test_slow_accretion_resume.py
               tests/integration/test_slow_accretion_partial_remelt.py
-          # macOS keeps all seven files in one shard: it has 5 concurrent runner slots.
+              tests/integration/test_slow_accretion_oxygen_ledger.py
+          # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test, in 1 shard (5 concurrent runner slots).
+          # The ledger test checks the booking of impactor oxygen, and src/proteus/accretion has no platform branch, so the Linux run covers it.
           - shard: aragog
             tier: critical
             os: macos-latest
@@ -301,13 +306,17 @@ jobs:
               tests/interior_struct/test_slow_structure_core_table.py
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
-          # ---- shard: agni (real AGNI grey-gas + real Aragog;
-          # Linux-only because macOS arm64 path is not yet validated) ----
+          # ---- shard: agni (real AGNI grey-gas + real Aragog, the Honeyside 48 skin
+          # balance of one column, Proudspire 64 one column and a coupled run;
+          # Linux-only: the macOS arm64 path is not yet validated) ----
           - shard: agni
             tier: extended
             os: ubuntu-latest
             files: >-
               tests/integration/test_slow_agni_aragog.py
+              tests/integration/test_slow_agni_skin_balance.py
+              tests/atmos_clim/test_slow_steam_fill_column.py
+              tests/atmos_clim/test_slow_carried_flux_coupled.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,
           # no real submodule needed; Linux-only, ~25-40 min) ----
           - shard: orbit-evection
@@ -380,6 +389,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup-proteus
+        timeout-minutes: 50
         with:
           full-data: 'true'
       - name: Run slow shard
