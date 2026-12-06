@@ -1302,9 +1302,51 @@ def test_file_end_below_10_kpa_names_the_unit(tmp_path):
         mg.check_limits([end], 20.0 * GPA)
     assert str(exc.value).endswith(
         'the mantle reaches 20 GPa; a last row below 1e4 Pa points to pressures in GPa, '
-        'and the files hold Pa'
+        'but PROTEUS reads Pa'
     )
     paths_pa = [_write_pt(p.with_suffix('.pa'), P * GPA, 2000.0 + 10.0 * P) for p in paths]
     with pytest.raises(mg.MeltingCurveRangeError) as exc:
         mg.check_limits([mg.range_limits('pa', *paths_pa)[1]], 120.0 * GPA)
     assert str(exc.value).endswith('the mantle reaches 120 GPa')
+
+
+NOTE = '; a last row below 1e4 Pa points to pressures in GPa, but PROTEUS reads Pa'
+
+
+@pytest.mark.parametrize(
+    'check, valid_to, fault_at',
+    [
+        (mg.TABLE_EDGE_LIQUIDUS, 88.0, 89.0),
+        (mg.ORDER_CHECK, 250.0, 251.0),
+        (mg.ORDER_CHECK, None, 0.0),
+    ],
+    ids=['table_edge', 'order_check', 'no_valid_row'],
+)
+def test_the_unit_note_comes_with_any_check_that_fails_first(check, valid_to, fault_at):
+    """A GPa file fails a check below its file end on the entropy path too; the note still shows."""
+    limits = [
+        mg.make_limit('gpa', check, valid_to, fault_at),
+        mg.make_limit('gpa', mg.FILE_END, 999.0, None, file='l.dat'),
+    ]
+    with pytest.raises(mg.MeltingCurveRangeError) as exc:
+        mg.check_limits(limits, 20.0 * GPA)
+    assert str(exc.value).endswith('the mantle reaches 20 GPa' + NOTE)
+    assert 'file end' not in str(exc.value)
+
+
+@pytest.mark.usefixtures('_fresh_warnings')
+@pytest.mark.parametrize('stop', [mg.STOP_STRUCTURE, mg.STOP_GRADIENT, None])
+def test_a_mantle_top_just_above_the_first_row_prints_apart_from_it(caplog, stop):
+    """A mantle top that rounds to the first row at 4 digits shows enough digits to differ from it."""
+    starts = [['s.dat', 0.1 * GPA, 1500.0, 'first row'], ['l.dat', 0.0, 1800.0, 'first row']]
+    lim = mg.make_limit('s', mg.FILE_START, None, None, starts=starts) | {'stop': stop}
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
+        if stop:
+            with pytest.raises(mg.MeltingCurveRangeError) as exc:
+                mg.check_limits([lim], 50.0 * GPA, 0.0999996 * GPA)
+            msg = str(exc.value)
+        else:
+            mg.check_limits([lim], 50.0 * GPA, 0.0999996 * GPA)
+            (msg,) = _start_warnings(caplog)
+    assert '0.0999996 GPa, less than the first row of s.dat (0.1 GPa, 1500.0 K)' in msg
+    assert 'l.dat' not in msg
