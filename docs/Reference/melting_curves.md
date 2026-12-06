@@ -45,12 +45,12 @@ PROTEUS reads a set in 3 ways:
 - The **temperature path**: the built-in `boundary` interior module with `melt_model = 'adiabat'` (see [Interior structure and energetics reference](config/interior.md)). It reads the P-T curves directly and reads no EOS table.
 - The **Zalmoxis structure** with a `WolfBower2018` or `RTPress100TPa` mantle. It reads the P-T curves directly.
 
-Above the first row of a file, a reader either holds the first value or gives no value. Where a reader holds the first value, PROTEUS warns; where it gives no value, PROTEUS stops the run. Below the last row of a file, PROTEUS always stops the run.
+At a pressure lower than the first row of a file, a reader either holds the first value or gives no value. Where a reader holds the first value, PROTEUS warns; where it gives no value, PROTEUS stops the run. At a pressure higher than the last row of a file, PROTEUS always stops the run.
 
 | Check | Where it applies | The set stops being valid where |
 |---|---|---|
 | order check | every set | the solidus is above the liquidus at the same pressure; equal values within a relative margin of 10<sup>-9</sup> are allowed |
-| table edge | the entropy path | a row lies outside the temperature range of the EOS table, or deeper than its pressure grid, so its entropy is clipped to the edge of the table |
+| table edge | the entropy path | a row lies outside the temperature range of the EOS table, or within a relative margin of 10<sup>-9</sup> of its edge, or deeper than its pressure grid, so its entropy is the entropy of the table edge |
 | file limit | the temperature path and the Zalmoxis structure | a row is above the stored limit of a served set, because the rows above that limit are not melting temperatures |
 | file end | every set | the solidus or liquidus file ends; deeper than its last row, the temperature path uses the last temperature, the entropy path the last entropy, and the Zalmoxis structure no value |
 | file start | every set | the mantle reaches a lower pressure than the first row of a file; the temperature path and the entropy path hold the first value there and the run goes on with 1 warning; the Zalmoxis structure gives no value there and takes the solid phase, so the run stops |
@@ -82,7 +82,7 @@ With the Zalmoxis structure the same set stops the run. The message gives the su
 
 ### Served sets
 
-`melting_dir` accepts the names of the served sets below, and the name of a folder in `$FWL_DATA/interior_lookup_tables/Melting_curves/`, such as the folders that the exporter writes (see [Available parametrizations](#available-parametrizations)). The served sets come with the 1 TPa EOS tables ([Zenodo 19473625](https://doi.org/10.5281/zenodo.19473625)). Their files start at 0 GPa and end at 999 GPa, so the file start gives no warning and the file end lies beyond the limits below:
+`melting_dir` accepts the names of the served sets below, and the name of a folder in `$FWL_DATA/interior_lookup_tables/Melting_curves/`, such as the folders that the exporter writes after a unit conversion (see [Where the checks do not apply](#where-the-checks-do-not-apply)). PROTEUS reads the first column of a P-T file as pressure in Pa and the second as temperature in K. The served sets come with the 1 TPa EOS tables ([Zenodo 19473625](https://doi.org/10.5281/zenodo.19473625)). Their files start at 0 GPa and end at 999 GPa, so the file start gives no warning and the file end lies beyond the limits below:
 
 | `melting_dir` | Record | Valid to | First fault |
 |---|---|---|---|
@@ -94,6 +94,7 @@ With the Zalmoxis structure the same set stops the run. The message gives the su
 
 - A set from a local folder gets every check except the file limit; the file limit applies only to a served set from its record.
 - The stored file limit of `Wolf_Bower+2018` belongs to record 15728072. The same set from another record or from a local folder gets 1 warning and no file limit.
+- The exporter writes the first column of its P-T files in GPa. Multiply that column by 10<sup>9</sup> before a run reads an exported folder. Without the conversion the set ends at 1000 Pa, and the run stops at the file end with "valid to 0.0 GPa".
 - The exporter does not write every set from 0 to 1000 GPa. With its default arguments (`python tools/solidus_func.py --all`), these sets cover a shorter range:
 
     | Parametrization | Pressure range | Why |
@@ -104,7 +105,7 @@ With the Zalmoxis structure the same set stops the run. The message gives the su
     | `wolf_bower_2018`, `katz_2003` | 0 to 477.2 GPa | as `andrault_2011` |
     | `hirschmann_2000` | 0 to 10 GPa | exported to 10 GPa |
 
-    A run with a set that starts above 0 GPa gets the file-start warning, and with the Zalmoxis structure it stops. A mantle deeper than the end of a set stops at the file end. The exported `wolf_bower_2018` folder ends at 477.2 GPa; the served `Wolf_Bower+2018` set ends at 999 GPa.
+    `belonoshko_2005`, `fiquet_2010` and `lin_2024` cover 0 to 1000 GPa. After the unit conversion, a run with a set that starts above 0 GPa gets the file-start warning, and with the Zalmoxis structure it stops. A mantle deeper than the end of a set stops at the file end. The exported `wolf_bower_2018` folder ends at 477.2 GPa; the served `Wolf_Bower+2018` set ends at 999 GPa.
 - PROTEUS takes the PALEOS melting curves instead of `melting_dir` in 3 cases, so these checks do not apply:
     - the temperature path with the Zalmoxis structure;
     - the entropy path with a PALEOS mantle;
