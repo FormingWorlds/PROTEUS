@@ -1171,3 +1171,13 @@ def test_check_limits_refuses_a_non_finite_mantle_pressure(bad, lim, which):
     P = {'P_max': 100.0e9, 'P_min': 0.0} | {which: bad}
     with pytest.raises(ValueError, match='finite'):
         mg.check_limits([mg.make_limit('s', mg.ORDER_CHECK, *lim)], **P)
+
+
+def test_a_mantle_past_several_faults_gets_the_shallowest_limit():
+    """The served Wolf_Bower+2018 records: order fault at 475 GPa listed before the edge at 398."""
+    limits = [
+        mg.make_limit('s', mg.ORDER_CHECK, 474.0 * GPA, 475.0 * GPA),
+        mg.make_limit('s', mg.TABLE_EDGE_LIQUIDUS, 397.0 * GPA, 398.0 * GPA),
+    ]
+    with pytest.raises(mg.MeltingCurveRangeError, match=r'valid to 397 GPa \(table edge'):
+        mg.check_limits(limits, 500.0 * GPA)
