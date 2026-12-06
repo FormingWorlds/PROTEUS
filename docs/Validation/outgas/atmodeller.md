@@ -2,27 +2,34 @@
 
 ## What this page checks
 
-atmodeller is a chemistry code that computes which gases form above a magma ocean and how much of each gas dissolves in the melt. This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets and the oxygen fugacity to atmodeller and writes the result to the helpfile. The helpfile is the table of results that PROTEUS writes at each step (`runtime_helpfile.csv`). The oxygen fugacity (fO2) measures how oxidising the melt is, as an effective O2 pressure. It is given as an offset from the iron-wustite (IW) buffer in dex: 1 dex is a factor of 10. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 4 cases:
+atmodeller is a chemistry code that computes which gases form above a magma ocean and how much of each gas dissolves in the melt. This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets and the fO2 to atmodeller and writes the result to the helpfile. The terms are defined below the list. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 4 cases:
 
 - the H, C, N and S budgets close on real atmodeller solves;
-- atmodeller gets the same iron-wustite (IW) buffer as CALLIOPE;
+- atmodeller gets the same IW buffer as CALLIOPE;
 - the partial pressures of 5 C-H-O atmospheres agree with those of FactSage 8.2, a separate commercial thermochemistry code;
 - the result of atmodeller 2.1.1 differs from that of atmodeller 1.0.2 by a known amount, for a known cause.
 
 If one of these is wrong, the element budgets, or the atmosphere that the climate module receives, are wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
-| Test id | Reference | Source page | Scope |
-|---|---|---|---|
-| `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox` | Mass conservation of each element (conservation law) | n/a (conservation law) | 18 real atmodeller 2.1.1 solves with the default settings, at 1000 to 3500 K and IW-2, IW and IW+2: each solve converges, for H, C, N and S the gas, melt and condensed masses sum to the budget of the input row within relative 1e-6, and in at least 1 state graphite holds more than half of the C budget. |
-| `tests/outgas/test_atmodeller_validation.py::test_o2_target_follows_the_buffer_rule_from_500_to_12000_k` | Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')` | n/a (identity with the CALLIOPE buffer) | 27 real solves at 500 to 12000 K and IW-2, IW and IW+2: the O2 activity that the wrapper passes is the 1 bar IW plus the offset to 1e-12 dex (atmodeller's own buffer below 1000 K, CALLIOPE's from 1000 K up), and each solve converges. atmodeller's own Hirschmann buffer equals CALLIOPE's at 1000 to 8148 K to 1e-12 dex, and differs from it by the documented amounts at 300 to 700 K and above 8148 K to 0.005 dex. |
-| `tests/outgas/test_atmodeller_validation.py::test_partial_pressures_match_factsage_table_c1` | FactSage 8.2 partial pressures in Bower et al. (2025)[^cite-bower2025] | Table C1, p. 34 | 5 real solves of ideal-gas C-H-O atmospheres of an Earth without melt: the 18 printed partial pressures at 1400 K within 0.05 dex of FactSage, and H2O at 873 K within 0.01 dex. |
-| `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` | atmodeller 1.0.2 results of the same states (stored); the atmodeller changelog for the cause of each change | n/a (documented change) | 8 standalone atmodeller 2.1.1 solves at 3000 K and IW+2: each partial pressure and dissolved mass of a species without S changes by less than 1 % from 1.0.2; with `S2_basalt_boulliung23` the S2 partial pressure falls by 1 to 10 % and the dissolved S2 rises; with the default S2 law every species changes by less than 1 %. |
+The terms used on this page:
+
+- **Helpfile**: the table of results that PROTEUS writes at each step (`runtime_helpfile.csv`).
+- **fO2**, the oxygen fugacity: a measure of how oxidising the melt is, as an effective O2 pressure.
+- **IW buffer**, the iron-wüstite buffer: the fO2 at which iron metal and FeO are in equilibrium. PROTEUS gives the fO2 as an offset from it.
+- **dex**: the unit of an offset in log10; 1 dex is a factor of 10.
+
+| Test id | Reference | Source page | Scope | Last compared |
+|---|---|---|---|---|
+| `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox` | Mass conservation of each element (conservation law) | n/a (conservation law) | 18 real atmodeller 2.1.1 solves with the default settings, at 1000 to 3500 K and IW-2, IW and IW+2: each solve converges, for H, C, N and S the gas, melt and condensed masses sum to the budget of the input row within relative 1e-6, and in at least 1 state graphite holds more than half of the C budget. | 2026-12-06 |
+| `tests/outgas/test_atmodeller_validation.py::test_o2_target_follows_the_buffer_rule_from_500_to_12000_k` | Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')` | n/a (identity with the CALLIOPE buffer) | 27 real solves at 500 to 12000 K and IW-2, IW and IW+2: the O2 activity that the wrapper passes is the 1 bar IW plus the offset to 1e-12 dex (atmodeller's own buffer below 1000 K, CALLIOPE's from 1000 K up), and each solve converges. atmodeller's own buffer equals CALLIOPE's at 1000 to 8148 K to 1e-12 dex, and differs from it by the documented amounts at 300 to 700 K and above 8148 K to 0.005 dex. | 2026-12-06 |
+| `tests/outgas/test_atmodeller_validation.py::test_partial_pressures_match_factsage_table_c1` | FactSage 8.2 partial pressures in Bower et al. (2025)[^cite-bower2025] | Table C1, p. 34 | 5 real solves of ideal-gas C-H-O atmospheres of an Earth without melt: the 18 printed partial pressures at 1400 K within 0.05 dex of FactSage, and H2O at 873 K within 0.01 dex. | 2026-12-06 |
+| `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` | atmodeller 1.0.2 results of the same states (stored); the atmodeller changelog for the cause of each change | n/a (documented change) | 8 standalone atmodeller 2.1.1 solves at 3000 K and IW+2: each partial pressure and dissolved mass of a species without S changes by less than 1 % from 1.0.2; with `S2_basalt_boulliung23` the S2 partial pressure falls by 1 to 10 % and the dissolved S2 rises; with the default S2 law every species changes by less than 1 %. | 2026-12-06 |
 
 ## Element budgets close on real solves
 
 **Why this check exists.** The wrapper gives atmodeller one mass constraint for each element and writes the solved masses of each reservoir to the helpfile. If a budget is lost between the helpfile row and the constraint, or if a reservoir column misses a phase, the element budgets drift from one step to the next without an error message.
 
-**What it tests.** The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default `outgas.atmodeller` settings, which include condensates. The states are a grid of 6 magma temperatures, 1000 to 3500 K, and 3 oxygen fugacities, IW-2, IW and IW+2. Every state has a melt fraction of 1, also at 1000 K, where a run has little or no melt; the 1000 K states are in the grid because graphite forms in 2 of them. The budgets are $1.6\times10^{20}$ kg of H, $10^{20}$ kg of C, $4\times10^{18}$ kg of N and $3\times10^{20}$ kg of S. For each solve and each element $e$, the test checks:
+**What it tests.** The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default `outgas.atmodeller` settings, which include condensates. The states are a grid of 6 magma temperatures, 1000 to 3500 K, and 3 fO2 values, IW-2, IW and IW+2. Every state has a melt fraction of 1, also at 1000 K, where a run has little or no melt; the 1000 K states are in the grid because graphite forms in 2 of them. The budgets are $1.6\times10^{20}$ kg of H, $10^{20}$ kg of C, $4\times10^{18}$ kg of N and $3\times10^{20}$ kg of S. For each solve and each element $e$, the test checks:
 
 - that the solve converges and gives a surface pressure above 0;
 - that $|m_{e,\rm atm} + m_{e,\rm liquid} + m_{e,\rm condensed} - M_e| / M_e < 10^{-6}$, with the reservoir masses from the helpfile columns `{e}_kg_atm`, `{e}_kg_liquid` and `{e}_kg_condensed`, and the budget $M_e$ from `{e}_kg_total` of the input row;
@@ -35,7 +42,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 ![Relative closure error of the H, C, N and S budgets against magma temperature](../../assets/validation/outgas_atmodeller_element_closure.svg#only-light){ width="80%" }
 ![Relative closure error of the H, C, N and S budgets against magma temperature](../../assets/validation/outgas_atmodeller_element_closure_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the magma temperature in K; the y axis is the relative closure error, on a log scale and without a unit. Each point is the largest relative closure error of the 4 elements and the 3 oxygen fugacities at that temperature. An error below $10^{-12}$ is drawn at $10^{-12}$, because its value is round-off and differs between machines. The dashed line is the tolerance $10^{-6}$. A pass means that every point is below the dashed line.
+**How to read the plot.** The x axis is the magma temperature in K; the y axis is the relative closure error, on a log scale and without a unit. Each point is the largest relative closure error at that temperature, over the 4 elements and the 3 fO2 values. An error below $10^{-12}$ is drawn at $10^{-12}$, because its value is round-off and differs between machines. The dashed line is the tolerance $10^{-6}$. A pass means that every point is below the dashed line.
 
 ??? info "Test details"
     - Reference: mass conservation of each element (conservation law).
@@ -45,28 +52,28 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 
 ## One IW buffer for CALLIOPE and atmodeller
 
-**Why this check exists.** The oxygen fugacity sets the speciation of H, C, N and S in the atmosphere. If atmodeller used a different iron-wustite (IW) buffer than CALLIOPE, the same `outgas.fO2_shift_IW` would give a different atmosphere with each module, and `fO2_shift_IW_derived` would not compare between them.
+**Why this check exists.** The fO2 sets the speciation of H, C, N and S in the atmosphere. If atmodeller used a different IW buffer than CALLIOPE, the same `outgas.fO2_shift_IW` would give a different atmosphere with each module, and `fO2_shift_IW_derived` would not compare between them.
 
-**What it tests.** The wrapper computes the O2 fugacity with CALLIOPE, `OxygenFugacity('hirschmann')` at 1 bar plus the offset, and passes it to atmodeller as a fixed O2 activity. Under `planet.fO2_source = "user_constant"` below 1000 K it takes atmodeller's own buffer at 1 bar instead. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings and an H budget of $1.6\times10^{20}$ kg, at 9 temperatures from 500 to 12000 K, among them 8148 and 8149 K, and at IW-2, IW and IW+2. It checks:
+**What it tests.** The wrapper computes the fO2 with CALLIOPE, `OxygenFugacity('hirschmann')` at 1 bar plus the offset, and passes it to atmodeller as a fixed O2 activity. Under `planet.fO2_source = "user_constant"` below 1000 K it takes atmodeller's own buffer at 1 bar instead. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings and an H budget of $1.6\times10^{20}$ kg, at 9 temperatures from 500 to 12000 K, among them 8148 and 8149 K, and at IW-2, IW and IW+2. It checks:
 
 - that the O2 activity passed to atmodeller differs from the value of that buffer (atmodeller's own at 500 K, CALLIOPE's from 1000 K up) by less than $10^{-12}$ dex;
 - that each solve converges and gives a surface pressure above 0 (the wrapper then holds the solved O2 activity to the target to $10^{-6}$ dex);
 - that atmodeller's own `IronWustiteBufferHirschmann` at 1 bar differs from CALLIOPE's buffer by less than $10^{-12}$ dex at 1000 to 8148 K;
 - that atmodeller's own buffer is lower than CALLIOPE's by 1.50, 0.505 and 0.180 dex at 300, 500 and 700 K, and by 42.44 and 66.32 dex at 8149 and 12000 K, each to 0.005 dex.
 
-**How we know the right answer.** Both codes take the buffer from Hirschmann (2021)[^cite-hirschmann2021]. The passed activity must be the value of the buffer itself. atmodeller's own buffer differs from CALLIOPE's in 2 temperature ranges:
+**How we know the right answer.** CALLIOPE takes the buffer from Hirschmann (2021)[^cite-hirschmann2021], and atmodeller's own buffer is the same fit from 1000 to 8148 K. The passed activity must be the value of the buffer itself. atmodeller's own buffer differs from CALLIOPE's in 2 temperature ranges:
 
-- below 1000 K it changes to another form (its class `IronWustiteBufferHirschmann08`), while CALLIOPE extrapolates the 2021 fit below its calibrated range of 1000 to 3000 K; atmodeller's buffer is then lower, and the difference grows as the temperature falls;
+- below 1000 K it changes to another form (its class `IronWustiteBufferHirschmann08`), which rests on the Fe-FeO data of O'Neill & Pownceby (1993)[^cite-oneillpownceby1993] from 833 K to 1184 K, while CALLIOPE extrapolates the 2021 fit below its calibrated range of 1000 to 3000 K; atmodeller's buffer is then lower, and the difference grows as the temperature falls;
 - above 8148 K it changes to the branch of hexagonal close-packed iron.
 
 The 5 asserted differences are values of the 2 codes, computed once and pinned; no third source gives them.
 
-**Why it matters.** Because the wrapper passes CALLIOPE's value, a coupled run gets the same buffer with either outgassing module at every temperature under `"from_mantle_redox"`, and from 1000 K up under `"user_constant"`. Under `"user_constant"` below 1000 K, the O2 fugacity of an atmodeller run is lower than that of a CALLIOPE run with the same offset, by 0.18 dex at 700 K. With atmodeller's own buffer above 8148 K, it would be lower by 42 dex at 8149 K.
+**Why it matters.** Because the wrapper passes CALLIOPE's value, a coupled run gets the same buffer with either outgassing module at every temperature under `"from_mantle_redox"`, and from 1000 K up under `"user_constant"`. Under `"user_constant"` below 1000 K, the fO2 of an atmodeller run is lower than that of a CALLIOPE run with the same offset, by 0.18 dex at 700 K. With atmodeller's own buffer above 8148 K, it would be lower by 42 dex at 8149 K. The helpfile column `fO2_shift_IW_derived` is the offset from CALLIOPE's buffer, so under `"user_constant"` below 1000 K it differs from the configured offset: 1.949 at 900 K for an offset of 2. A unit test pins this value: `tests/outgas/test_atmodeller_solve.py::test_the_offset_column_is_rewritten_only_where_atmodeller_holds_its_own_buffer`.
 
 ![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target.svg#only-light){ width="80%" }
 ![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x axis is the magma temperature in K; the y axis is $\log_{10}$ of the fO2 at IW, with fO2 in bar. The solid line is CALLIOPE's IW buffer at 1 bar and the dashed line is atmodeller's own buffer. The circles are the O2 targets that the wrapper passed at IW (offset 0). A pass means that each circle sits on the solid line from 1000 K up and on the dashed line at 500 K. The dashed line leaves the solid line above 8148 K; the difference below 1000 K (0.51 dex at 500 K) is too small to see at this scale.
+**How to read the plot.** The x axis is the magma temperature in K; the y axis is $\log_{10}$ of the fO2 at IW, with fO2 in bar. The solid line is CALLIOPE's IW buffer at 1 bar and the dashed line is atmodeller's own buffer. The circles are the O2 targets that the wrapper passed at IW (offset 0). A pass means that each circle sits on the solid line from 1000 K up and on the dashed line at 500 K. The dashed line leaves the solid line above 8148 K; the difference below 1000 K (0.505 dex at 500 K) is too small to see at this scale.
 
 ??? info "Test details"
     - Reference: Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')`.
@@ -76,7 +83,7 @@ The 5 asserted differences are values of the 2 codes, computed once and pinned; 
 
 ## Partial pressures against FactSage
 
-**Why this check exists.** The other cases on this page test what the wrapper passes to atmodeller and what it writes back. They do not compare the atmosphere with an independent code. If the planet, the element budgets or the oxygen fugacity that the wrapper sets up were wrong, the partial pressures would be wrong while the element budgets still close.
+**Why this check exists.** The other cases on this page test what the wrapper passes to atmodeller and what it writes back. They do not compare the atmosphere with an independent code. If the planet, the element budgets or the fO2 that the wrapper sets up were wrong, the partial pressures would be wrong while the element budgets still close.
 
 **What it tests.** Bower et al. (2025)[^cite-bower2025] compare atmodeller with FactSage 8.2 for 5 C-H-O atmospheres in their Table C1. The test runs the same 5 cases through `calc_surface_pressures_atmodeller` under `planet.fO2_source = "user_constant"`. The planet is an Earth, with a mass of $5.9722\times10^{24}$ kg and a radius of $6.371\times10^{6}$ m, without melt (`Phi_global` = 0, so nothing dissolves). The gases are H2O, H2, O2, CO, CO2 and CH4, all ideal, and graphite can form. The H budget is a number of Earth oceans of $1.55\times10^{20}$ kg of H each, and the C budget follows from the C/H mass ratio:
 
@@ -97,7 +104,7 @@ The table does not print O2, and it prints some entries as 0; these are not comp
 
 **How we know the right answer.** FactSage finds the equilibrium by a minimisation of the Gibbs energy with its own thermodynamic data, so it is independent of atmodeller. The table note gives the offset relative to an IW buffer from 2 calibrations, which atmodeller implements as its class `IronWustiteBufferHirschmann08`. Below 1000 K atmodeller's own buffer takes this form, and the wrapper passes atmodeller's own buffer there under `"user_constant"`. The 2 tolerances come from the reference:
 
-- At 1400 K the FactSage atmospheres do not hold O2 at one buffer value. The FactSage O2 fugacities minus the offset spread over 0.057 dex in the 4 cases; these O2 values are in the test suite of atmodeller, not in the paper. The 1400 K rows test the gas chemistry to 0.05 dex and not better. For the smallest values the printed rounding is larger than this: 0.2 bar of CO2 at IW-2 is fixed only to 0.10 to 0.12 dex.
+- At 1400 K the FactSage atmospheres do not hold O2 at one buffer value. The FactSage fO2 values minus the offset spread over 0.057 dex in the 4 cases; these O2 values are in the test suite of atmodeller, not in the paper. The 1400 K rows test the gas chemistry to 0.05 dex and not better. For the smallest values the printed rounding is larger than this: 0.2 bar of CO2 at IW-2 is fixed only to 0.10 to 0.12 dex.
 - At 873 K the printed digits fix each value to 0.004 dex, which sets the tolerance of 0.01 dex.
 
 The largest measured offset at 1400 K is 0.042 dex, for CO2 at IW+0.5. At 873 K the offsets are -0.0027 dex for H2O, +0.0003 dex for H2 and +0.0002 dex for CH4. With CALLIOPE's buffer at 873 K, H2O is 0.030 dex above FactSage and the test fails.
@@ -141,7 +148,7 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
 
 **How to read the plot.** The x axis names the gas; the y axis is the change in %. Each marker is the relative change of one partial pressure in one of the 6 states of the HO, HCO and HCNSO networks; the HCNSO_sulfide states are not plotted. The marker shape gives the network; a filled marker is the melt fraction 0.2 and a hollow marker the melt fraction 1.0. The grey band is the bound of $\pm$1 % for species without S, and the green band at S2 is the S2 bound of -10 to -1 %. The H2S and SO2 markers are context: the test does not assert them, and some sit outside both bands. A pass means that each marker of a species without S is in the grey band and each S2 marker is in the green band.
 
-**Known limit.** The remaining change of the species without S fits the explicit melt phases of atmodeller 2.0.0 (the second change above), but atmodeller 2 has no option to switch the new melt description off, so this attribution is by elimination. In the HCNSO states of the test, H2S and SO2 fall by 1.3 to 1.7 % at melt fraction 0.2 and by about 4 % at melt fraction 1.0; the test does not assert them.
+**Known limit.** The remaining change of the species without S fits the explicit phases of atmodeller 2.0.0 (the second change above), but atmodeller 2 has no option to switch the explicit phases off, so this attribution is by elimination. In the HCNSO states of the test, H2S and SO2 fall by 1.3 to 1.7 % at melt fraction 0.2 and by about 4 % at melt fraction 1.0; the test does not assert them.
 
 ??? info "Test details"
     - Reference: atmodeller 1.0.2 results of the same states, stored in `tests/outgas/fixtures/atmodeller_1.0.2_states.csv`; the [atmodeller changelog](https://github.com/ExPlanetology/atmodeller/blob/v2.1.1/CHANGELOG.md).
@@ -151,4 +158,5 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
 
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
 
+[^cite-oneillpownceby1993]: H. St. C. O'Neill, M. I. Pownceby, *[Thermodynamic data from redox reactions at high temperatures. I. An experimental and theoretical assessment of the electrochemical method using stabilized zirconia electrolytes, with revised values for the Fe-"FeO", Co-CoO, Ni-NiO and Cu-Cu$_2$O oxygen buffers, and new data for the W-WO$_2$ buffer](https://doi.org/10.1007/BF01046533)*, Contributions to Mineralogy and Petrology, 114, 296-314, 1993. [SciX](https://scixplorer.org/abs/1993CoMP..114..296O/abstract).
 [^cite-bower2025]: D. J. Bower, M. A. Thompson, K. Hakim, M. Tian, P. A. Sossi, *[Diversity of low-mass planet atmospheres in the C-H-O-N-S-Cl system with interior dissolution, nonideality, and condensation: application to TRAPPIST-1e and sub-Neptunes](https://doi.org/10.3847/1538-4357/ae1479)*, The Astrophysical Journal, 995, 59, 2025. [SciX](https://scixplorer.org/abs/2025ApJ...995...59B/abstract).
