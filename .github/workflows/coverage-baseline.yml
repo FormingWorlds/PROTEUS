@@ -33,7 +33,7 @@ defaults:
 jobs:
   unit-coverage:
     name: Upload unit coverage for main
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -42,6 +42,7 @@ jobs:
 
       - name: Set up PROTEUS environment
         uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
         with:
           full-data: 'false'
 

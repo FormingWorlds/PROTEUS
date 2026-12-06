@@ -132,7 +132,7 @@ def test_atmodeller_zephyrus_rejects_dummy_star_at_spada_zephyrus_layer():
     """
     from proteus.config import Config
     from proteus.config._atmos_clim import AtmosClim
-    from proteus.config._escape import Escape
+    from proteus.config._escape import Escape, Zephyrus
     from proteus.config._outgas import Outgas
     from proteus.config._planet import Elements, Planet
     from proteus.config._star import Star, StarDummy
@@ -144,7 +144,7 @@ def test_atmodeller_zephyrus_rejects_dummy_star_at_spada_zephyrus_layer():
         planet=Planet(mass_tot=1.0, elements=Elements(O_mode='ic_chemistry')),
     )
     with pytest.raises(ValueError, match=r'(?i)(MORS|spada)'):
-        Config(escape=Escape(module='zephyrus'), **kwargs)
+        Config(escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')), **kwargs)
     # Selectivity: escape=dummy with same star must construct cleanly.
     cfg_ok = Config(escape=Escape(module='dummy'), **kwargs)
     assert cfg_ok.escape.module == 'dummy'
@@ -162,7 +162,7 @@ def test_atmodeller_zephyrus_rejects_baraffe_tracks_at_spada_zephyrus_layer():
     """
     from proteus.config import Config
     from proteus.config._atmos_clim import AtmosClim
-    from proteus.config._escape import Escape
+    from proteus.config._escape import Escape, Zephyrus
     from proteus.config._outgas import Outgas
     from proteus.config._planet import Elements, Planet
     from proteus.config._star import Mors, Star
@@ -174,10 +174,12 @@ def test_atmodeller_zephyrus_rejects_baraffe_tracks_at_spada_zephyrus_layer():
         planet=Planet(mass_tot=1.0, elements=Elements(O_mode='ic_chemistry')),
     )
     with pytest.raises(ValueError, match=r'(?i)(MORS|spada)'):
-        Config(escape=Escape(module='zephyrus'), **kwargs)
+        Config(escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')), **kwargs)
     # Adjacent-valid: mors+spada with zephyrus must construct cleanly.
     kwargs_spada = {**kwargs, 'star': Star(module='mors', mors=Mors(tracks='spada'))}
-    cfg_ok = Config(escape=Escape(module='zephyrus'), **kwargs_spada)
+    cfg_ok = Config(
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')), **kwargs_spada
+    )
     assert cfg_ok.star.mors.tracks == 'spada'
 
 
@@ -242,7 +244,7 @@ def test_atmodeller_solver_step_and_multistart_under_zephyrus_pair():
     Edge: pin BOTH boundaries of the documented accepted range.
     ``=0`` rejects (catches a ``ge(0)`` regression); ``=1`` round-
     trips (catches a ``gt(1)`` regression). Documented defaults
-    (1024, 10) round-trip.
+    (1024, 50) round-trip.
     """
     from proteus.config._outgas import Atmodeller
 
@@ -257,7 +259,7 @@ def test_atmodeller_solver_step_and_multistart_under_zephyrus_pair():
     assert Atmodeller(solver_multistart=1).solver_multistart == 1
     default = Atmodeller()
     assert default.solver_max_steps == 1024
-    assert default.solver_multistart == 10
+    assert default.solver_multistart == 50
 
 
 def test_atmodeller_none_sentinel_case_sensitive_on_eos_and_solubility_families():
@@ -397,16 +399,19 @@ def test_zephyrus_efficiency_closed_interval_endpoints_round_trip_under_atmodell
     from proteus.config._escape import Escape, Zephyrus
 
     cfg_zero = Config(
-        escape=Escape(module='zephyrus', zephyrus=Zephyrus(efficiency=0.0)),
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el', efficiency=0.0)),
         **_base_config_kwargs(),
     )
     assert cfg_zero.escape.zephyrus.efficiency == pytest.approx(0.0, abs=1e-12)
     cfg_one = Config(
-        escape=Escape(module='zephyrus', zephyrus=Zephyrus(efficiency=1.0)),
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el', efficiency=1.0)),
         **_base_config_kwargs(),
     )
     assert cfg_one.escape.zephyrus.efficiency == pytest.approx(1.0, rel=1e-12)
-    default_cfg = Config(escape=Escape(module='zephyrus'), **_base_config_kwargs())
+    default_cfg = Config(
+        escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')),
+        **_base_config_kwargs(),
+    )
     assert default_cfg.escape.zephyrus.efficiency == pytest.approx(0.1, rel=1e-12)
 
 

@@ -37,6 +37,7 @@ from proteus.outgas.wrapper import (
     calc_target_elemental_inventories,
     check_desiccation,
     check_ic_oxygen_budget,
+    condensed_mass_withheld,
     desiccated_after_trapping,
     run_desiccated,
     run_outgassing,
@@ -658,6 +659,155 @@ def test_run_desiccated_keeps_the_solid_share_and_books_the_rest():
     removed = 2 * fluid * len(element_list)
     assert hf_row['M_desiccated'] == pytest.approx(1.0e15 + removed, rel=1e-12)
     assert hf_row['M_volatile_change'] == pytest.approx(-3.0e15 - removed, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('total', 'kept'),
+    [
+        pytest.param(5.0e15, 4.0e15, id='total-holds-solid-and-graphite'),
+        pytest.param(2.0e15, 2.0e15, id='escape-took-part-of-the-held-mass'),
+    ],
+)
+def test_desiccation_keeps_condensed_graphite_with_the_solid_mantle(total, kept):
+    """Graphite in C_kg_condensed stays when the atmosphere goes, alongside the solid.
+
+    Physical scenario: a desiccating Mercury-like planet with a graphite crust and
+    a little carbon in the frozen mantle. Edge case: an escape-debited total below
+    the held mass, which scales solid and condensed by the same share.
+    """
+    config = MagicMock()
+    config.outgas.vapourise = False
+    config.interior_struct.module = 'dummy'
+    solid, condensed = 1.0e15, 3.0e15
+    hf_row = {
+        f'{e}_kg_{r}': 0.0 for e in element_list for r in ('atm', 'liquid', 'solid', 'total')
+    }
+    hf_row.update(C_kg_atm=1.0e15, C_kg_solid=solid, C_kg_condensed=condensed, C_kg_total=total)
+    hf_row.update(M_desiccated=0.0, atm_kg_per_mol=0.01, Phi_global=0.2)
+
+    run_desiccated({}, config, hf_row, False)
+
+    share = kept / (solid + condensed)
+    assert hf_row['C_kg_atm'] == 0.0
+    assert hf_row['C_kg_total'] == pytest.approx(kept, rel=1e-12)
+    assert hf_row['C_kg_condensed'] == pytest.approx(condensed * share, rel=1e-12)
+    assert hf_row['C_kg_solid'] == pytest.approx(solid * share, rel=1e-12)
+    # Closure: what is kept is exactly the solid plus the condensed reservoir.
+    assert hf_row['C_kg_solid'] + hf_row['C_kg_condensed'] == pytest.approx(kept, rel=1e-12)
+
+
+def _condensate_config(prevent: bool):
+    """Config with only the switch the condensed reservoir reads."""
+    config = MagicMock()
+    config.outgas.prevent_desaturation = prevent
+    return config
+
+
+def _graphite_row(total: float = 1.0e20, layer: float = 4.0e19) -> dict:
+    """A row whose carbon holds a graphite layer from earlier steps."""
+    from proteus.utils.constants import condensate_density, vol_element_list
+
+    hf_row = {f'{e}_kg_{r}': 0.0 for e in vol_element_list for r in ('total', 'condensed')}
+    hf_row.update({f'{c}_cd_kg': 0.0 for c in condensate_density})
+    hf_row.update(C_kg_total=total, C_kg_condensed=layer, C_cd_kg=layer)
+    return hf_row
+
+
+@pytest.mark.physics_invariant
+def test_condensates_re_vapourise_by_default():
+    """Without prevent_desaturation the solve sees the whole inventory and owns the layer.
+
+    The solve starts from empty condensed columns and the full carbon total, and the
+    layer it reports replaces the earlier one, so a shrinking layer stays shrunk.
+    """
+    hf_row = _graphite_row()
+    with condensed_mass_withheld(_condensate_config(False), hf_row, initial=False):
+        seen = (hf_row['C_kg_total'], hf_row['C_kg_condensed'], hf_row['C_cd_kg'])
+        hf_row['C_kg_condensed'] = hf_row['C_cd_kg'] = 1.0e19  # the solve re-vapourised most
+
+    assert seen == (1.0e20, 0.0, 0.0)
+    assert hf_row['C_kg_total'] == pytest.approx(1.0e20, rel=1e-12)
+    assert hf_row['C_kg_condensed'] == pytest.approx(1.0e19, rel=1e-12)
+    assert hf_row['C_cd_kg'] == pytest.approx(1.0e19, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('new', [0.0, 5.0e18], ids=['nothing-new', 'more-condenses'])
+def test_held_layer_is_hidden_from_the_solve_and_only_grows(new):
+    """With prevent_desaturation the earlier layer is out of the solve and comes back on top.
+
+    The solve sees the carbon total less the layer, so it cannot re-vapourise it; on
+    exit the layer is added to the totals and reservoirs, so it never shrinks.
+    Edge case: a solve that condenses nothing leaves the layer as it was.
+    """
+    layer = 4.0e19
+    hf_row = _graphite_row(layer=layer)
+    with condensed_mass_withheld(_condensate_config(True), hf_row, initial=False):
+        seen = (hf_row['C_kg_total'], hf_row['C_kg_condensed'], hf_row['C_cd_kg'])
+        hf_row['C_kg_condensed'] = hf_row['C_cd_kg'] = new  # what this solve condensed
+
+    assert seen == (pytest.approx(1.0e20 - layer, rel=1e-12), 0.0, 0.0)
+    assert hf_row['C_kg_total'] == pytest.approx(1.0e20, rel=1e-12)
+    assert hf_row['C_kg_condensed'] == pytest.approx(layer + new, rel=1e-12)
+    assert hf_row['C_cd_kg'] == pytest.approx(layer + new, rel=1e-12)
+    assert hf_row['C_kg_condensed'] >= layer
+
+
+def test_held_layer_is_restored_when_the_solve_raises():
+    """A failing solve leaves the carbon total and the layer as they were.
+
+    Edge case: the solve raises before it writes the condensate columns, so the
+    graphite mass is exactly the held layer, not the layer counted twice.
+    """
+    hf_row = _graphite_row()
+    with (
+        pytest.raises(RuntimeError, match='solve failed'),
+        condensed_mass_withheld(_condensate_config(True), hf_row, initial=False),
+    ):
+        raise RuntimeError('solve failed')
+
+    assert hf_row['C_kg_total'] == pytest.approx(1.0e20, rel=1e-12)
+    assert hf_row['C_kg_condensed'] == pytest.approx(4.0e19, rel=1e-12)
+    assert hf_row['C_cd_kg'] == pytest.approx(4.0e19, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_init_stage_solves_keep_no_earlier_condensate():
+    """In the init stage the solve sees the whole budget and its layer replaces the old one.
+
+    Each init iteration solves the same starting state again, so condensate left by
+    an earlier trial solve is not withheld or added on top, even with
+    prevent_desaturation on.
+    """
+    hf_row = _graphite_row(layer=4.0e19)
+    with condensed_mass_withheld(_condensate_config(True), hf_row, initial=True):
+        seen = (hf_row['C_kg_total'], hf_row['C_kg_condensed'], hf_row['C_cd_kg'])
+        hf_row['C_kg_condensed'] = hf_row['C_cd_kg'] = 3.0e19  # this trial's equilibrium
+
+    assert seen == (1.0e20, 0.0, 0.0)
+    assert hf_row['C_kg_total'] == pytest.approx(1.0e20, rel=1e-12)
+    # Discrimination: holding the old layer back would give 4e19 + 3e19 here.
+    assert hf_row['C_kg_condensed'] == pytest.approx(3.0e19, rel=1e-12)
+    assert hf_row['C_cd_kg'] == pytest.approx(3.0e19, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('prevent', 'desiccated'), [(True, True), (False, False)])
+def test_a_held_graphite_layer_does_not_block_desiccation(prevent, desiccated):
+    """Carbon held in a layer that cannot re-vapourise is not reachable inventory.
+
+    Physical scenario: every volatile has escaped except a thick graphite crust.
+    With prevent_desaturation the crust cannot outgas, so the planet is desiccated;
+    without it the crust could re-vapourise and the planet is not.
+    """
+    config = _condensate_config(prevent)
+    config.outgas.mass_thresh = 1.0e16
+    hf_row = {e + '_kg_total': 0.0 for e in element_list}
+    hf_row.update(C_kg_total=3.0e19, C_kg_condensed=3.0e19)
+
+    assert check_desiccation(config, hf_row) is desiccated
+    assert hf_row['C_kg_total'] == pytest.approx(3.0e19, rel=1e-12)  # the gate only reads
 
 
 @pytest.mark.physics_invariant
@@ -1339,7 +1489,8 @@ def test_resolve_oxygen_budget_mantle_plus_core_reservoir():
 
 
 @pytest.mark.unit
-def test_check_ic_oxygen_budget_passes_within_tolerance():
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+def test_check_ic_oxygen_budget_passes_within_tolerance(source):
     """IC consistency check accepts user budget within 50% of CALLIOPE's.
 
     Discriminating: user budget 1.0e23 vs chem 1.4e23 has rel divergence
@@ -1347,7 +1498,7 @@ def test_check_ic_oxygen_budget_passes_within_tolerance():
     flipped to -1 so subsequent calls do not re-fire.
     """
     config = MagicMock()
-    config.planet.fO2_source = 'user_constant'
+    config.planet.fO2_source = source
     hf_row = {
         'O_kg_user_ic': 1.0e23,
         'O_kg_total': 1.4e23,  # CALLIOPE's value
@@ -1364,21 +1515,30 @@ def test_check_ic_oxygen_budget_passes_within_tolerance():
 
 
 @pytest.mark.unit
-def test_check_ic_oxygen_budget_hard_fails_above_threshold():
+@pytest.mark.parametrize(
+    'source, remedy, other',
+    [
+        ('user_constant', 'outgas.fO2_shift_IW', 'ferric_fraction_initial'),
+        ('from_mantle_redox', 'planet.interior_chem.ferric_fraction_initial', 'fO2_shift_IW'),
+    ],
+)
+def test_check_ic_oxygen_budget_hard_fails_above_threshold(source, remedy, other):
     """IC consistency check raises ValueError when divergence > 50%.
 
     Discriminating: user 1e23, chem 1e24 has rel divergence
-    (1e24 - 1e23) / 1e24 = 0.9 > 0.5, must hard-fail. Error message
-    should name the divergence percentage and the threshold.
+    (1e24 - 1e23) / 1e24 = 0.9 > 0.5, must hard-fail. The remedy names the
+    config key that sets the fO2 of that source, and only that key.
     """
     config = MagicMock()
-    config.planet.fO2_source = 'user_constant'
+    config.planet.fO2_source = source
     hf_row = {
         'O_kg_user_ic': 1.0e23,
         'O_kg_total': 1.0e24,
     }
-    with pytest.raises(ValueError, match='IC oxygen budget mismatch'):
+    with pytest.raises(ValueError, match='IC oxygen budget mismatch') as err:
         check_ic_oxygen_budget(config, hf_row, threshold_frac=0.5)
+    assert remedy in str(err.value)
+    assert other not in str(err.value)
     # On hard-fail the sentinel must stay set to the original user value,
     # not be silently flipped to -1.0. A regression that flipped the
     # sentinel before raising would let a retry mask the failure on the
@@ -1431,7 +1591,7 @@ def test_check_ic_oxygen_budget_skipped_when_chem_zero():
 
 @pytest.mark.unit
 def test_check_ic_oxygen_budget_skipped_under_from_o_budget():
-    """Under planet.fO2_source != 'user_constant' the user O is the
+    """Under planet.fO2_source = 'from_O_budget' the user O is the
     authoritative input that drives chemistry, so the check is skipped.
 
     Discriminating: a divergence that would normally hard-fail under
@@ -1620,7 +1780,7 @@ def test_config_load_defaults_O_mode_to_ic_chemistry(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.0"
+config_version = "3.1"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1663,7 +1823,7 @@ def _minimal_valid_toml(extra_planet: str = '', extra_elements: str = '') -> str
     backend, so pinning the module here keeps the fixture portable.
     """
     return f"""
-config_version = "3.0"
+config_version = "3.1"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1693,31 +1853,56 @@ def _write_toml(tmp_path, name: str, text: str):
 
 
 @pytest.mark.unit
-def test_config_rejects_from_mantle_redox_reserved(tmp_path):
-    """planet.fO2_source = 'from_mantle_redox' is a reserved enum value
-    for the radial Fe3+/Fe2+ framework (issue #653). The runtime is not
-    wired so the config-level validator must reject it at load time;
-    otherwise users would silently fall through to legacy behaviour
-    that doesn't match what they asked for.
+def test_config_accepts_from_mantle_redox_with_aragog(tmp_path):
+    """planet.fO2_source = 'from_mantle_redox' (radial Fe3+/Fe2+ tracking,
+    issue #653; interior_chem/redox.py) is a real runtime path now,
+    wired for interior_energetics.module in ('spider', 'aragog'). The
+    schema default interior module is 'aragog' (not overridden by
+    _minimal_valid_toml), so this config must load cleanly.
 
-    Discriminating: error message must mention issue #653 so users can
-    find the upstream tracking.
+    Discriminating: also asserts the loaded value round-trips exactly,
+    not just that construction didn't raise (a validator regression that
+    silently coerced the value to a different string would still pass a
+    bare "didn't raise" check).
     """
     from proteus.config import read_config_object
 
     cfg_path = _write_toml(
         tmp_path,
-        'reserved.toml',
+        'mantle_redox.toml',
         _minimal_valid_toml(extra_planet='    fO2_source = "from_mantle_redox"\n'),
     )
 
-    with pytest.raises(ValueError, match='issue #653'):
-        read_config_object(str(cfg_path))
-    # The error must name the reserved enum value itself so a user
-    # who hits this without context can find the right line in their
-    # TOML. A regression that pruned the value from the message
-    # would still match 'issue #653' but lose self-correction value.
-    with pytest.raises(ValueError, match='from_mantle_redox'):
+    config = read_config_object(str(cfg_path))
+    assert config.planet.fO2_source == 'from_mantle_redox'
+    assert config.interior_energetics.module == 'aragog'
+
+
+@pytest.mark.unit
+def test_config_rejects_from_mantle_redox_with_dummy_interior(tmp_path):
+    """planet.fO2_source = 'from_mantle_redox' requires a per-cell radial
+    melt-fraction profile each step. interior_energetics.module = 'dummy'
+    only provides a single lumped-mantle value (not a radial profile, and
+    interior_o.pres is populated from the atmospheric surface pressure in
+    bar rather than the mantle pressure profile in Pa), so the
+    combination must be rejected at config-load rather than silently
+    tracking a physically meaningless one-cell "profile".
+
+    Discriminating: error message must name the interior module the
+    config actually requested ('dummy'), not just a generic complaint.
+    """
+    from proteus.config import read_config_object
+
+    cfg_path = _write_toml(
+        tmp_path,
+        'mantle_redox_dummy.toml',
+        _minimal_valid_toml(
+            extra_planet='    fO2_source = "from_mantle_redox"\n',
+            extra_elements=('\n[interior_energetics]\n    module = "dummy"\n'),
+        ),
+    )
+
+    with pytest.raises(ValueError, match='"dummy"'):
         read_config_object(str(cfg_path))
 
 
@@ -1763,7 +1948,7 @@ def test_config_rejects_from_O_budget_with_gas_prs(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.0"
+config_version = "3.1"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1814,7 +1999,7 @@ def test_config_accepts_from_O_budget_with_concrete_O_mode(tmp_path, o_mode, o_b
     from proteus.config import read_config_object
 
     toml_text = f"""
-config_version = "3.0"
+config_version = "3.1"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1857,7 +2042,7 @@ def test_config_accepts_from_O_budget_with_atmodeller_module(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.0"
+config_version = "3.1"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1894,7 +2079,7 @@ def test_config_rejects_from_O_budget_with_dummy_module(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.0"
+config_version = "3.1"
 
 [orbit]
     semimajoraxis = 1.0
@@ -1997,7 +2182,7 @@ def test_config_warns_when_fO2_shift_IW_set_with_from_O_budget(tmp_path):
     from proteus.config import read_config_object
 
     toml_text = """
-config_version = "3.0"
+config_version = "3.1"
 
 [orbit]
     semimajoraxis = 1.0
@@ -2029,11 +2214,12 @@ config_version = "3.0"
 # ============================================================================
 
 
-def _cryst_cfg(reservoir='outgas'):
-    """Minimal config stub for run_crystallized: only ``escape.reservoir`` is
-    read (to confirm the escape model is unfractionated)."""
+def _cryst_cfg(reservoir='outgas', seal=False):
+    """Minimal config stub for run_crystallized: ``escape.reservoir`` (to confirm
+    the escape model is unfractionated) and ``outgas.lid_seal.enabled``."""
     cfg = MagicMock()
-    cfg.escape.reservoir = reservoir
+    cfg.escape.effective_reservoir = reservoir
+    cfg.outgas.lid_seal.enabled = seal
     return cfg
 
 
@@ -2063,9 +2249,23 @@ def test_run_crystallized_escape_debits_atmosphere():
         'CO2_vmr': 0.2,
         'P_surf': 10.0,
         'atm_kg_per_mol': 0.025,
+        'H2O_mol_atm': 4440.0,
+        'CO2_mol_atm': 454.0,
+        'H2O_mol_total': 9000.0,
+        'H2O_kg_total': 162.0,
+        'CO2_mol_total': 700.0,
     }
-    run_crystallized(_cryst_cfg(), hf_row, dt)
+    run_crystallized(_cryst_cfg(seal=True), hf_row, dt)
 
+    # On a held step the moles scale with the masses, so the molar mass of each species holds.
+    assert hf_row['H2O_mol_atm'] == pytest.approx(3996.0, rel=1e-12)
+    assert hf_row['CO2_mol_atm'] / hf_row['CO2_kg_atm'] == pytest.approx(
+        454.0 / 20.0, rel=1e-12
+    )
+    # The escaped moles and mass leave the species totals too: 444 mol, 8 kg of H2O.
+    assert hf_row['H2O_mol_total'] == pytest.approx(9000.0 - 444.0, rel=1e-12)
+    assert hf_row['H2O_kg_total'] == pytest.approx(162.0 - 8.0, rel=1e-12)
+    assert hf_row['CO2_mol_total'] == pytest.approx(700.0 - 45.4, rel=1e-12)
     # 10 kg of 100 escaped -> 90 retained.
     assert hf_row['M_atm'] == pytest.approx(90.0, rel=1e-9)
     # Discrimination: a no-op (the reservoirs-preserved branch) would leave
@@ -2172,11 +2372,78 @@ def test_run_crystallized_guard_branches_preserve_reservoirs(hf_over, dt, label)
 
 
 @pytest.mark.unit
-def test_run_crystallized_rejects_fractionated_escape():
-    """A fractionating escape reservoir would change the atmospheric composition
-    and break the composition-preserving uniform scaling, so run_crystallized
-    refuses it. The unfractionated 'bulk' and 'outgas' reservoirs are accepted
-    and actually debit the atmosphere."""
+@pytest.mark.physics_invariant
+def test_run_crystallized_pxuv_applies_only_this_steps_debit():
+    """Under fractionating escape the frozen atmosphere takes the gas masses escape left.
+
+    Physical scenario: escape on this step removed hydrogen from a water and
+    CO2 atmosphere, leaving 60 kg of H2O, 30 kg of CO2 and 5 kg of O2 behind
+    out of 100 kg of H2O and 30 kg of CO2. The atmosphere takes those masses;
+    mixing ratios follow the moles, the surface pressure follows the column
+    mass, and the column holds exactly the species sum. A debit stamped with
+    an earlier time is ignored, so a step on which escape did not run leaves
+    the atmosphere as it was.
+    """
+    from proteus.outgas.fractionated_debit import FROZEN_DEBIT_KEY as ATM_DEBIT_KEY
+    from proteus.outgas.wrapper import run_crystallized
+    from proteus.utils.constants import gas_list
+
+    base = {f'{g}_kg_atm': 0.0 for g in gas_list}
+    base.update({f'{g}_mol_atm': 0.0 for g in gas_list})
+    base.update(
+        {
+            'Time': 2.0e8,
+            'H2O_kg_atm': 100.0,
+            'CO2_kg_atm': 30.0,
+            'M_atm': 130.0,
+            'M_vol_atm': 130.0,
+            'P_vol': 13.0,
+            'P_vap': 0.0,
+            'P_surf': 13.0,
+            'esc_rate_total': 1.0,
+        }
+    )
+    new_kg = {'H2O': 60.0, 'CO2': 30.0, 'O2': 5.0}
+    # Element columns of the old gases, carbon including the 2 kg the debit condenses.
+    h_w, o_w, c_c, o_c = 2 * 1.008 / 18.015, 15.999 / 18.015, 12.011 / 44.009, 31.998 / 44.009
+    base.update(
+        H_kg_atm=100.0 * h_w, O_kg_atm=100.0 * o_w + 30.0 * o_c, C_kg_atm=30.0 * c_c + 2.0
+    )
+    applied = {'H': 40.0 * h_w, 'O': 40.0 * o_w - 5.0, 'C': 0.0}
+    debit = {'kg': new_kg, 'applied_kg': applied}
+
+    stale = dict(base, **{ATM_DEBIT_KEY: {'Time': 1.0e8, 'graphite_kg': 0.0, **debit}})
+    run_crystallized(_cryst_cfg('pxuv'), stale, 1.0)
+    assert stale['M_atm'] == pytest.approx(130.0, rel=1e-12)
+    assert stale['H2O_kg_atm'] == pytest.approx(100.0, rel=1e-12)
+    assert ATM_DEBIT_KEY not in stale
+
+    row = dict(base, **{ATM_DEBIT_KEY: {'Time': 2.0e8, 'graphite_kg': 2.0, **debit}})
+    run_crystallized(_cryst_cfg('pxuv'), row, 1.0)
+    assert row['M_atm'] == pytest.approx(95.0, rel=1e-12)
+    assert row['M_vol_atm'] == pytest.approx(sum(row[f'{g}_kg_atm'] for g in gas_list))
+    assert row['P_surf'] == pytest.approx(13.0 * 95.0 / 130.0, rel=1e-12)
+    assert sum(row[f'{g}_vmr'] for g in gas_list) == pytest.approx(1.0, rel=1e-12)
+    # Moles: 60/0.018015 H2O against 5/0.031998 O2; equal masses would give 12:1.
+    assert row['H2O_vmr'] / row['O2_vmr'] == pytest.approx(
+        (60.0 / 0.018015) / (5.0 / 0.031998), rel=2e-3
+    )
+    assert row['C_kg_condensed'] == pytest.approx(2.0, rel=1e-12)
+    assert row['C_cd_kg'] == pytest.approx(2.0, rel=1e-12)
+    # The element columns are those of the new gases: the graphite left the carbon one.
+    assert row['H_kg_atm'] == pytest.approx(60.0 * h_w, rel=1e-12)
+    assert row['O_kg_atm'] == pytest.approx(60.0 * o_w + 30.0 * o_c + 5.0, rel=1e-12)
+    assert row['C_kg_atm'] == pytest.approx(30.0 * c_c, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_run_crystallized_unfractionated_reservoirs_scale_uniformly():
+    """The unfractionated reservoirs keep the uniform scaling.
+
+    Physical scenario: 10 kg escapes from a 100 kg water atmosphere under
+    ``bulk``; the column keeps 90 kg, with the same composition.
+    """
     from proteus.outgas.wrapper import run_crystallized
     from proteus.utils.constants import secs_per_year
 
@@ -2188,16 +2455,12 @@ def test_run_crystallized_rejects_fractionated_escape():
         'H2O_bar': 10.0,
         'P_surf': 10.0,
     }
-    # A fractionating reservoir is an explicit, documented refusal.
-    with pytest.raises(NotImplementedError, match='unfractionated'):
-        run_crystallized(_cryst_cfg('pxuv'), dict(base), dt)
-
-    # 'bulk' is unfractionated and accepted: the atmosphere is actually debited
-    # (90 kg retained), not passed through unchanged.
     hf_bulk = dict(base)
     run_crystallized(_cryst_cfg('bulk'), hf_bulk, dt)
     assert hf_bulk['M_atm'] == pytest.approx(90.0, rel=1e-9)
-    assert hf_bulk['M_atm'] < base['M_atm'] - 1.0
+    assert hf_bulk['H2O_bar'] == pytest.approx(9.0, rel=1e-9)
+    with pytest.raises(NotImplementedError, match='unfractionated'):
+        run_crystallized(_cryst_cfg('wind'), dict(base), dt)
 
 
 # ---------------------------------------------------------------------------
@@ -2775,7 +3038,7 @@ def test_a_frozen_atmosphere_loses_per_element_what_escape_takes_from_each_total
 
     config = MagicMock()
     config.escape.module = 'dummy'
-    config.escape.reservoir = 'outgas'
+    config.escape.effective_reservoir = 'outgas'
     config.escape.dummy.rate = 1.0e9  # kg/s, capped at a quarter of the atmosphere
     config.escape.step_max_frac = 0.25
     config.escape.step_dt_floor_frac = 1.0e-3
@@ -2821,3 +3084,109 @@ def test_a_frozen_atmosphere_loses_per_element_what_escape_takes_from_each_total
     bare = {'M_atm': 100.0, 'esc_rate_total': 1.0, 'esc_step_kg': 10.0, 'H2O_kg_atm': 100.0}
     run_crystallized(_cryst_cfg(), bare, dt=1.0)
     assert bare['H2O_kg_atm'] == pytest.approx(90.0, rel=1e-12)
+
+
+def test_sealed_mass_blocks_desiccation_and_a_desiccation_empties_the_rest():
+    """A planet whose volatiles are held under a closed crust is not desiccated,
+    though escape cannot reach them; once desiccation fires, a sealed rest below
+    mass_thresh leaves with the atmosphere and is booked in M_desiccated."""
+    config = MagicMock()
+    config.outgas.mass_thresh = 1e16
+    config.outgas.vapourise = False
+    config.outgas.prevent_desaturation = False
+    config.outgas.trap_mode = 'none'
+    row = {f'{e}_kg_total': 0.0 for e in element_list}
+    row.update({'H_kg_total': 5e19, 'H_kg_sealed': 5e19, 'H2O_kg_sealed': 4.47e20})
+    assert check_desiccation(config, row) is False
+    row.update({'H_kg_total': 1e15, 'H_kg_sealed': 1e15, 'H2O_kg_sealed': 8.9e15})
+    row['H2O_mol_sealed'] = 5e17
+    row.update({'H_kg_leak_tau': 3e12, 'seal_crust_rate': 5e10, 'seal_active': 1.0})
+    row.update({'seal_delta': 6e4, 'seal_phi_top': 2e-4, 'seal_path': 1.0})
+    row.update({'seal_xtal_kg': 3e22, 'seal_tl_kg': 1e21})
+    assert check_desiccation(config, row) is True
+    with patch('proteus.outgas.wrapper.record_volatile_change'):
+        run_desiccated({}, config, row, False)
+    assert row['H_kg_sealed'] == row['H2O_kg_sealed'] == row['H2O_mol_sealed'] == 0.0
+    assert row['H_kg_total'] == 0.0
+    assert row['M_desiccated'] == pytest.approx(1e15, rel=1e-12)
+    assert row['H_kg_leak_tau'] == row['seal_crust_rate'] == row['seal_active'] == 0.0
+    assert row['seal_delta'] == row['seal_phi_top'] == row['seal_path'] == 0.0
+    assert row['seal_xtal_kg'] == row['seal_tl_kg'] == 0.0
+
+
+def test_run_outgassing_writes_the_element_ratios_of_the_atmosphere():
+    """After the chemistry solve the {e2}/{e1}_atm columns follow the element
+    masses of the atmosphere."""
+    config = MagicMock()
+    config.outgas.module = 'calliope'
+    config.planet.fO2_source = 'user_constant'
+    hf_row = {f'{s}_kg_atm': 1e16 for s in gas_list}
+    hf_row.update({f'{s}_vmr': 0.01 for s in gas_list})
+    hf_row.update({f'{s}_bar': 0.01 for s in gas_list})
+    hf_row.update({f'{e}_kg_atm': 0.0 for e in element_list if e not in gas_list})
+    hf_row.update({'C_kg_atm': 3.0e19, 'H_kg_atm': 1.0e18, 'C/H_atm': -1.0, 'P_surf': 1.0})
+    hf_row['atm_kg_per_mol'] = 0.03
+    with patch('proteus.outgas.calliope.calc_surface_pressures'):
+        run_outgassing({'output': '/tmp/test'}, config, hf_row, initial=False)
+    assert hf_row['C/H_atm'] == pytest.approx(30.0, rel=1e-15)
+    assert hf_row['M_atm'] == pytest.approx(1e16 * len(gas_list), rel=1e-12)
+
+
+def test_run_crystallized_leaves_an_element_named_total_to_escape():
+    """A noble gas total is also its element total, which escape debits; the
+    frozen-mantle rescale must not take the escaped mass off it a second time."""
+    from proteus.outgas.wrapper import run_crystallized
+    from proteus.utils.constants import secs_per_year
+
+    hf_row = {'M_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year, 'He_kg_atm': 100.0}
+    hf_row.update({'He_kg_total': 150.0, 'He_mol_atm': 25000.0, 'He_mol_total': 37500.0})
+    run_crystallized(_cryst_cfg(seal=True), hf_row, 1.0)
+    assert hf_row['He_kg_atm'] == pytest.approx(90.0, rel=1e-12)
+    assert hf_row['He_kg_total'] == 150
+    assert hf_row['He_mol_total'] == pytest.approx(37500.0 - 2500.0, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_run_crystallized_scales_moles_and_species_totals_only_under_the_seal():
+    """A crystallized mantle with the seal off (the seal refuses freeze_volatiles,
+    so this is every crystallized run) scales the atmospheric masses and leaves the
+    mole columns and species totals as they were; a held step of the seal scales
+    the moles with the masses and debits the species totals by what escaped."""
+    from proteus.outgas.wrapper import run_crystallized
+    from proteus.utils.constants import secs_per_year
+
+    base = {'M_atm': 100.0, 'esc_rate_total': 10.0 / secs_per_year, 'H2O_kg_atm': 100.0}
+    base.update({'H2O_mol_atm': 5000.0, 'H2O_mol_total': 9000.0, 'H2O_kg_total': 162.0})
+    for seal, keep in ((False, 1.0), (True, 0.9)):
+        row = dict(base)
+        run_crystallized(_cryst_cfg(seal=seal), row, 1.0)
+        assert row['H2O_kg_atm'] == pytest.approx(90.0, rel=1e-12)
+        assert row['H2O_mol_atm'] == pytest.approx(5000.0 * keep, rel=1e-12)
+        assert row['H2O_mol_total'] == pytest.approx(9000.0 - 5000.0 * (1.0 - keep), rel=1e-12)
+        assert row['H2O_kg_total'] == pytest.approx(162.0 - 100.0 * (1.0 - keep), rel=1e-12)
+
+
+@pytest.mark.unit
+def test_run_outgassing_preseeds_the_derived_offset_from_the_melt_redox_tracker():
+    """Under from_mantle_redox the derived-offset column is pre-seeded from
+    hf_row['fO2_shift_IW_mantle'] before the backend dispatch, so a path
+    that skips the chemistry still reports the tracked offset rather than
+    the configured one or the ZeroHelpfileRow 0.0."""
+    dirs = {'output': '/tmp/test'}
+    config = MagicMock()
+    config.outgas.module = 'none'
+    config.outgas.fO2_shift_IW = -2.5
+    config.planet.fO2_source = 'from_mantle_redox'
+    hf_row = {}
+    for s in gas_list:
+        hf_row[s + '_kg_atm'] = 1e18
+        hf_row[s + '_vmr'] = 1.0 / len(gas_list)
+        hf_row[s + '_bar'] = 10.0
+    hf_row['P_surf'] = 90.0
+    hf_row['atm_kg_per_mol'] = 0.044
+    hf_row['fO2_shift_IW_mantle'] = 1.3
+
+    run_outgassing(dirs, config, hf_row, initial=False)
+
+    assert hf_row['fO2_shift_IW_derived'] == pytest.approx(1.3)
+    assert hf_row['O_res'] == pytest.approx(0.0)

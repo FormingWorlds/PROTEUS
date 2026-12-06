@@ -27,6 +27,11 @@ assert set(VOLATILE_ELEMENT_STOICH) == set(vol_list), (
 )
 
 
+# Columns an emptied atmosphere keeps, so AGNI still reads a composition and no
+# mean molar mass is zero.
+EMPTY_ATMOSPHERE_KEPT_KEYS = ('atm_kg_per_mol', *(f'{g}_vmr' for g in gas_list))
+
+
 def element_masses_from_species(species_kg: dict[str, float]) -> dict[str, float]:
     """Split per-species masses [kg] into per-element masses [kg].
 
@@ -65,7 +70,31 @@ def element_masses_from_species(species_kg: dict[str, float]) -> dict[str, float
     return out
 
 
+def set_element_ratios(hf_row: dict) -> None:
+    """Write each ``{e2}/{e1}_atm`` column of the row from the atmospheric element masses.
+
+    A ratio whose numerator or denominator is below 1e-30 kg is set to 0; a ratio
+    column absent from the row is left absent.
+    """
+    for e1 in element_list:
+        for e2 in element_list:
+            key = f'{e2}/{e1}_atm'
+            if key not in hf_row:
+                continue
+            if min(hf_row[f'{e1}_kg_atm'], hf_row[f'{e2}_kg_atm']) < 1e-30:
+                hf_row[key] = 0.0
+            else:
+                hf_row[key] = hf_row[f'{e2}_kg_atm'] / hf_row[f'{e1}_kg_atm']
+
+
 def expected_keys():
+    """Helpfile keys that an outgassing module writes on every call.
+
+    The pressures [bar], mixing ratios, masses [kg] and moles of each gas per
+    reservoir, the element reservoirs, the atmospheric element mass ratios and
+    the bulk columns. ``{e}_kg_total`` is left out for every element except O,
+    since escape owns those totals.
+    """
     copy_keys = [
         'P_surf',
         'P_vol',
@@ -93,20 +122,9 @@ def expected_keys():
                 copy_keys.append(f'{s}_kg_{r}')
             copy_keys.append(f'{s}_mol_{r}')
 
-    # elements. The `_kg_total` slot is owned by escape (which debits
-    # the running budget after the wrapper writes) for every element
-    # EXCEPT oxygen. For O, the chemistry solver's output partitions
-    # atm+liquid+solid into a fresh total each iteration; the calliope
-    # wrapper restores hf_row['O_kg_total'] to the authoritative input
-    # immediately after this copy when fO2_source =
-    # "from_O_budget", so the escape debit chain is preserved across
-    # iterations. Under user_constant the solver's O_kg_total IS the
-    # authoritative value, so the copy is the correct write.
-    # Some vap_list species are monatomic (e.g. 'Si', 'Na', 'Fe') and share
-    # their string with the matching element_list symbol, so the gas loop
-    # above already appended f'{e}_kg_{r}' for those elements. Skip keys
-    # already present instead of appending a duplicate for the same
-    # hf_row slot.
+    # elements. Every `_kg_total` is escape-owned except O, whose total the solver derives
+    # under a held fO2; the wrapper restores the input O total under from_O_budget.
+    # Monatomic vap_list species ('Si', 'Na', 'Fe') already added their keys above.
     for e in element_list:
         if e in noble_gases:
             continue  # noble reservoirs are handled in the gas-species loop

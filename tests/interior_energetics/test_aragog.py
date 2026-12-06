@@ -21,8 +21,12 @@ Functions tested:
 
 from __future__ import annotations
 
+import dataclasses
+import inspect
 import logging
+import struct
 import sys
+import tempfile
 import types
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,13 +34,34 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import numpy as np
 import pytest
+from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT
+from aragog.jax.phase import PhaseParams
 from aragog.solver.entropy_solver import EntropySolver
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
-from proteus.interior_energetics.aragog import InteriorStalledError
+from proteus.config._interior import Spider
+from proteus.interior_energetics.aragog import InteriorStalledError, RetryLadderExhaustedError
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 _CORE = 'proteus.interior_energetics.aragog_core'
+
+
+@pytest.fixture(autouse=True)
+def _stand_in_solvers_skip_the_buoyancy_check(monkeypatch):
+    """The stand-in solvers here build no phase evaluators; the check has its own tests."""
+    monkeypatch.setattr(
+        'proteus.interior_energetics.aragog.check_solver_buoyancy', lambda *a, **k: None
+    )
+
+
+@pytest.fixture(autouse=True)
+def core_balance(monkeypatch):
+    """The stand-in solvers have no CMB node evaluator; the ledger has its own tests."""
+    balance = MagicMock()
+    monkeypatch.setattr('proteus.interior_energetics.aragog.aragog_core_balance', balance)
+    return balance
 
 
 def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silicate'):
@@ -49,6 +74,8 @@ def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silica
     config.interior_struct.core_heatcap = 880.0
     config.interior_energetics.num_levels = 20
     config.interior_energetics.aragog.mass_coordinates = False
+    config.interior_energetics.aragog.cmb_cell_thickness = 1000.0
+    config.interior_energetics.aragog.surface_cell_thickness = 'uniform'
     config.interior_energetics.trans_conduction = True
     config.interior_energetics.trans_convection = True
     config.interior_energetics.trans_grav_sep = False
@@ -65,7 +92,8 @@ def _make_aragog_config(*, struct_module='spider', mantle_eos='Seager2007:silica
     config.interior_energetics.aragog.phase_boundary_entropy_margin = 200.0
     config.interior_energetics.aragog.phase_boundary_cap = 'fixed'
     config.interior_energetics.aragog.separation_viscosity = 'mixture'
-    config.interior_energetics.spider.matprop_smooth_width = 0.0
+    config.interior_energetics.aragog.separation_buoyancy = 'mixture'
+    config.interior_energetics.spider = Spider()
     config.interior_energetics.const_properties = False
     config.interior_energetics.heat_radiogenic = False
     config.interior_energetics.heat_tidal = False
@@ -586,7 +614,7 @@ def test_setup_solver_stops_with_a_missing_data_error(tmp_path, missing, message
     which start() turns into status 20."""
     from proteus.data import LOOKUP_WOLF_BOWER_2018_1TPA, dataset_dir
     from proteus.interior_energetics.aragog import AragogRunner
-    from proteus.utils.helper import MissingReferenceData
+    from proteus.utils.helper import MissingDataError
 
     config = _make_aragog_config(struct_module='spider')
     hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
@@ -601,7 +629,7 @@ def test_setup_solver_stops_with_a_missing_data_error(tmp_path, missing, message
         patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
         patch('proteus.interior_energetics.aragog.Parameters'),
         patch('proteus.interior_energetics.aragog.EntropySolver'),
-        pytest.raises(MissingReferenceData, match=message),
+        pytest.raises(MissingDataError, match=message),
     ):
         AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path / 'out'))
 
@@ -715,6 +743,180 @@ def test_setup_solver_phase_boundary_cap_reaches_real_energy_parameters(tmp_path
     energy = mock_params.call_args.kwargs['energy']
     assert isinstance(energy, _EnergyParameters)
     assert energy.phase_boundary_cap == ('fixed' if requested == 'fixed' else None)
+
+
+def _numpy_and_jax_params(tmp_path, config):
+    """Build the numpy Aragog parameters through setup_solver with the installed Aragog
+    dataclasses, and the JAX PhaseParams through its builder, from one config."""
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.aragog_phase import build_jax_phase_params
+
+    hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch('proteus.interior_energetics.aragog.Parameters') as mock_params,
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos'),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
+    return mock_params.call_args.kwargs, build_jax_phase_params(config)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'thermal, chemical',
+    [(0.37, 2.5), (-1.0e-3, -0.2), (2, -3), (np.float64(0.37), np.float64(-0.2))],
+    ids=['scaled', 'fixed', 'int', 'numpy_float64'],
+)
+def test_eddy_diffusivities_reach_the_numpy_and_the_jax_path(tmp_path, thermal, chemical):
+    """The configured thermal and chemical eddy diffusivities reach the numpy energy
+    parameters and the JAX PhaseParams unchanged. A positive value scales the mixing-length
+    diffusivity and a negative value sets a fixed one, so the 2 cases cover both branches
+    of the Aragog flux; each value differs from the default 1.0 and from the other. An int
+    or a NumPy float from the config reaches both paths as a Python float."""
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
+    ie.kappah_floor = 0.0
+    ie.eddy_diffusivity_thermal = thermal
+    ie.eddy_diffusivity_chemical = chemical
+    numpy_kwargs, jax_params = _numpy_and_jax_params(tmp_path, config)
+
+    energy = numpy_kwargs['energy']
+    assert energy.eddy_diffusivity_thermal == pytest.approx(thermal)
+    assert jax_params.eddy_diff_thermal == pytest.approx(thermal)
+    assert energy.eddy_diffusivity_chemical == pytest.approx(chemical)
+    assert jax_params.eddy_diff_chemical == pytest.approx(chemical)
+    held = (energy.eddy_diffusivity_thermal, energy.eddy_diffusivity_chemical)
+    held += (jax_params.eddy_diff_thermal, jax_params.eddy_diff_chemical)
+    assert [type(x) for x in held] == [float] * 4
+
+
+@pytest.mark.unit
+@settings(max_examples=40, deadline=None, derandomize=True)
+@given(
+    st.floats(allow_nan=False, allow_infinity=False),
+    st.floats(allow_nan=False, allow_infinity=False),
+)
+@example(0.0, -0.0)
+@example(-0.0, 0.0)
+def test_any_float_eddy_diffusivity_reaches_both_paths_unchanged(thermal, chemical):
+    """Over every finite float, signed zeros included, both paths hold the configured eddy
+    diffusivities bit for bit. The config refuses NaN and the infinities."""
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.4, 0.15, 1.0e-3
+    ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = thermal, chemical
+    with tempfile.TemporaryDirectory() as tmp:
+        numpy_kwargs, jax_params = _numpy_and_jax_params(Path(tmp), config)
+    energy = numpy_kwargs['energy']
+    held = [energy.eddy_diffusivity_thermal, jax_params.eddy_diff_thermal]
+    held += [energy.eddy_diffusivity_chemical, jax_params.eddy_diff_chemical]
+    want = [thermal, thermal, chemical, chemical]
+    assert [struct.pack('<d', float(x)) for x in held] == [struct.pack('<d', x) for x in want]
+
+
+@pytest.mark.unit
+def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
+    """Each interior_energetics field that both the numpy parameters and the JAX PhaseParams
+    read holds its configured value on both paths. The values differ from the Aragog
+    defaults and from each other, so a field dropped on one path keeps a default that fails
+    its comparison. The fields that reach only the numpy path (latent heat, phase transition
+    width and the constant-property set) have no PhaseParams field and are not compared."""
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.rfront_loc, ie.rfront_wid, ie.grain_size = 0.37, 0.11, 0.023
+    ie.spider.matprop_smooth_width = 0.017
+    ie.aragog.separation_viscosity, ie.aragog.separation_buoyancy = 'melt', 'solid'
+    ie.solid_log10visc, ie.melt_log10visc = 22.3, 1.7
+    ie.solid_cond, ie.melt_cond = 4.3, 2.9
+    ie.trans_conduction, ie.trans_convection = False, False
+    ie.trans_grav_sep, ie.trans_mixing = True, True
+    ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = 0.13, 0.07
+    ie.kappah_floor = 1.0e-6
+    ie.aragog.phase_smoothing = 'cubic_hermite'
+    ie.aragog.rheology.enabled, ie.aragog.rheology.mlt_bottom_slope = True, 0.42
+    kw, jax_params = _numpy_and_jax_params(tmp_path, config)
+    energy, solid, liquid, mixed = (
+        kw[k] for k in ('energy', 'phase_solid', 'phase_liquid', 'phase_mixed')
+    )
+
+    # (numpy value, JAX value, configured value) per shared field.
+    pairs = {
+        'rfront_loc': (mixed.rheological_transition_melt_fraction, jax_params.phi_rheo, 0.37),
+        'rfront_wid': (mixed.rheological_transition_width, jax_params.phi_width, 0.11),
+        'grain_size': (mixed.grain_size, jax_params.grain_size, 0.023),
+        'matprop_smooth_width': (
+            mixed.matprop_smooth_width,
+            jax_params.matprop_smooth_width,
+            0.017,
+        ),
+        'solid_log10visc': (np.log10(solid.viscosity), jax_params.log10_visc_solid, 22.3),
+        'melt_log10visc': (np.log10(liquid.viscosity), jax_params.log10_visc_liquid, 1.7),
+        'solid_cond': (solid.thermal_conductivity, jax_params.k_solid, 4.3),
+        'melt_cond': (liquid.thermal_conductivity, jax_params.k_liquid, 2.9),
+        'trans_conduction': (energy.conduction, jax_params.conduction, 0.0),
+        'trans_convection': (energy.convection, jax_params.convection, 0.0),
+        'trans_grav_sep': (energy.gravitational_separation, jax_params.grav_sep, 1.0),
+        'trans_mixing': (energy.mixing, jax_params.mixing, 1.0),
+        'eddy_diffusivity_thermal': (
+            energy.eddy_diffusivity_thermal,
+            jax_params.eddy_diff_thermal,
+            0.13,
+        ),
+        'eddy_diffusivity_chemical': (
+            energy.eddy_diffusivity_chemical,
+            jax_params.eddy_diff_chemical,
+            0.07,
+        ),
+        'kappah_floor': (energy.kappah_floor, jax_params.kappah_floor, 1.0e-6),
+        'rheology.mlt_bottom_slope': (
+            solid.rheology.mlt_bottom_slope,
+            jax_params.rheology.mlt_bottom_slope,
+            0.42,
+        ),
+    }
+    wrong = {
+        name: (float(n), float(j))
+        for name, (n, j, want) in pairs.items()
+        if float(n) != pytest.approx(want) or float(j) != pytest.approx(want)
+    }
+    assert wrong == {}
+    # The string selections: the numpy path holds the name, the JAX path a 0/1 flag.
+    assert (mixed.separation_viscosity, float(jax_params.separation_viscosity_mixture)) == (
+        'melt',
+        0.0,
+    )
+    assert (mixed.separation_buoyancy, float(jax_params.separation_buoyancy_mixture)) == (
+        'solid',
+        0.0,
+    )
+    assert (energy.phase_smoothing, float(jax_params.phase_smoothing_tanh)) == (
+        'cubic_hermite',
+        0.0,
+    )
+    assert solid.rheology.enabled and jax_params.rheology.enabled
+    # Set from a builder constant, or left at the Aragog default (PROTEUS has no such field).
+    assert (jax_params.bottom_up_grav_sep, jax_params.phase_smoothing_width) == (True, 0.01)
+    assert jax_params.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
+    assert energy.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
+    # A new PhaseParams argument or stored field fails here until it is handled above.
+    compared = {'phi_rheo', 'phi_width', 'viscosity_solid', 'viscosity_liquid', 'grain_size'}
+    compared |= {'k_solid', 'k_liquid', 'matprop_smooth_width', 'conduction', 'convection'}
+    compared |= {
+        'grav_sep',
+        'mixing',
+        'eddy_diff_thermal',
+        'eddy_diff_chemical',
+        'kappah_floor',
+    }
+    compared |= {'phase_smoothing', 'separation_viscosity', 'separation_buoyancy', 'rheology'}
+    compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
+    compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
+    handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    present = set(inspect.signature(PhaseParams).parameters)
+    present |= {f.name for f in dataclasses.fields(PhaseParams)}
+    assert sorted(present ^ handled) == []
 
 
 @pytest.mark.unit
@@ -874,6 +1076,82 @@ def test_setup_solver_passes_the_interior_rtol_to_aragog(tmp_path, rtol):
     with patch('proteus.interior_energetics.aragog._SolverParameters') as sp:
         _run_setup_solver(tmp_path, config, lambda **rest: MagicMock())
     assert sp.call_args.kwargs['rtol'] == pytest.approx(1e-8 if rtol is None else rtol)
+
+
+@pytest.mark.unit
+def test_setup_solver_asks_aragog_to_raise_on_an_accepted_state_out_of_the_tables(tmp_path):
+    """A coupled run stops on an accepted state outside the EOS tables, with the rheology off
+    as with it on, instead of a failed call."""
+    config = _make_aragog_config(struct_module='spider')
+    with patch('proteus.interior_energetics.aragog._SolverParameters') as sp:
+        _run_setup_solver(tmp_path, config, lambda **rest: MagicMock())
+    assert sp.call_count == 1
+    assert sp.call_args.kwargs['strict_accepted_range'] is True
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_setup_solver_passes_the_configured_radionuclides(tmp_path):
+    """The Mercury inputs at Solar System formation, 8 Myr before the model start,
+    reach Aragog as six isotopes with t0 = -8e6 yr and the config ratios; the
+    heating Aragog evaluates from them, with its own ppm scaling, equals
+    radiogenic_heating at 0, 1 Myr and 1 Gyr of model time."""
+    pytest.importorskip('aragog')
+    from aragog.parser import _PPM, radionuclide_heating
+
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.interior_energetics.radiogenic import (
+        radiogenic_heating,
+        radionuclide_inventory,
+    )
+
+    config = _make_aragog_config(struct_module='spider')
+    ie = config.interior_energetics
+    ie.heat_radiogenic = True
+    ie.radio_tref, config.star.age_ini = 0.0, 0.008  # Gyr
+    # input/planets/mercury.toml: element totals [ppmw] and mass ratios at formation
+    ie.radio_Al, ie.radio_Al26_abund = 1.95e4, 5.0563e-5
+    ie.radio_Fe, ie.radio_Fe60_abund = 6.26e4, 9.8472e-9
+    ie.radio_K, ie.radio_K40_abund = 403.56, 1.5090e-3
+    ie.radio_Th, ie.radio_Th232_abund = 0.061432, 1.0
+    ie.radio_U, ie.radio_U235_abund, ie.radio_U238_abund = 0.073836, 0.23515, 0.76485
+
+    hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch('proteus.interior_energetics.aragog.Parameters') as mock_params,
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos'),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
+
+    rads = mock_params.call_args.kwargs['radionuclides']
+    assert [r.name for r in rads] == ['al26', 'fe60', 'k40', 'th232', 'u235', 'u238']
+    np.testing.assert_allclose([r.t0_years for r in rads], -8.0e6, rtol=1e-12)
+    np.testing.assert_allclose(
+        [r.abundance for r in rads],
+        [5.0563e-5, 9.8472e-9, 1.5090e-3, 1.0, 0.23515, 0.76485],
+        rtol=1e-12,
+    )
+    np.testing.assert_allclose(  # ppm, scaled by Aragog itself
+        [r.concentration for r in rads], [1.95e4, 6.26e4, 403.56, 0.061432, 0.073836, 0.073836]
+    )
+    inventory = radionuclide_inventory(config)
+    for t in (0.0, 1.0e6, 1.0e9):  # model time [yr]
+        aragog_h = sum(
+            radionuclide_heating(
+                t,
+                r.heat_production * r.abundance * r.concentration * _PPM,
+                r.t0_years,
+                r.half_life_years,
+            )
+            for r in rads
+        )
+        assert aragog_h == pytest.approx(radiogenic_heating(inventory, -8.0e6, t), rel=1e-12)
+    # 26Al dominates at the start: 1.9e-10 W/kg, 11 half-lives below its value at t0
+    h0 = radiogenic_heating(inventory, -8.0e6, 0.0)
+    assert 1e-10 < h0 < 3e-10
+    assert abs(radiogenic_heating(inventory, 0.0, 0.0) / h0 - 1.0) > 10.0  # t0 dropped
 
 
 def test_setup_or_update_solver_tracks_stale_structure_steps():
@@ -1457,7 +1735,7 @@ for _name in (
     ],
 )
 def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
-    tmp_path, core_bc, statuses, error, entry
+    tmp_path, core_balance, core_bc, statuses, error, entry
 ):
     """Whenever run_solver raises, the row is skipped or the run stops, and the solver must
     hold the state the row holds: the start state of the call (entropy 3100, dSdr_cmb
@@ -1522,10 +1800,18 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
     interior_o = SimpleNamespace(
         aragog_solver=solver, aragog_step_progress=[], _last_entropy=None, tides=None, **ledger
     )
-    hf_row = {'Time': 202.0, 'T_cmb': 5000.0, 'F_atm': 1.0e3, 'T_eqm': 255.0}
+    hf_row = {
+        'boundary_layer_thickness': 0.01,
+        'boundary_layer_conductivity': 2.0,
+        'Time': 202.0,
+        'T_cmb': 5000.0,
+        'F_atm': 1.0e3,
+        'T_eqm': 255.0,
+    }
     dirs = {'output': str(tmp_path)}
     in_columns = entry == 'columns'
     side_effect = error if in_columns else None
+    balance = core_balance
 
     with patch(f'{_CORE}.write_core_columns', side_effect=side_effect) as core_columns:
         if statuses[-1] != 0 or (error is not None and (core or not in_columns)):
@@ -1537,12 +1823,18 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
             assert stored == [] and len(written) == (error is not None and not in_columns)
             assert not any(path.exists() for path in written)
             assert list(solver._solution.t) == [202.0]
+            assert balance.commit_core_call.call_count == 0
             expected = (3100.0, -2.2e-4, 5100.0)
         else:
-            runner.run_solver(hf_row, interior_o, dirs)
+            _, output = runner.run_solver(hf_row, interior_o, dirs)
             assert len(stored) == 1 and solver.attempts == len(statuses)
             assert len(written) == 1 and written[0].exists()
             assert core_columns.call_count == int(core)
+            # energy_balance fills its core ledger and moves it with the returned call.
+            assert balance.write_core_columns.call_args_list == [((output, interior_o),)] * (
+                not core
+            )
+            assert balance.commit_core_call.call_args_list == [((interior_o,),)] * (not core)
             expected = (2400.0, 5.08e-4, 4000.0)
             if core:
                 ledger = dict(_core_t_end=4000.0, _core_impact_booked=None)
@@ -1599,7 +1891,7 @@ def test_solve_with_retry_ladder_exhaustion_names_the_solver_that_actually_ran(
     max_attempts = 6
 
     cvode_runner, cvode_interior_o, cvode_hf_row = _build_runner(status=-1)
-    with pytest.raises(RuntimeError, match='CVODE status=-1') as cvode_info:
+    with pytest.raises(RetryLadderExhaustedError, match='CVODE status=-1') as cvode_info:
         cvode_runner._solve_with_retry(cvode_hf_row, cvode_interior_o)
     assert 'Radau status=' not in str(cvode_info.value)
     assert 'BDF status=' not in str(cvode_info.value)
@@ -1608,18 +1900,41 @@ def test_solve_with_retry_ladder_exhaustion_names_the_solver_that_actually_ran(
     radau_runner, radau_interior_o, radau_hf_row = _build_runner(
         status=-1, solver_method='radau'
     )
-    with pytest.raises(RuntimeError, match='Radau status=-1') as radau_info:
+    with pytest.raises(RetryLadderExhaustedError, match='Radau status=-1') as radau_info:
         radau_runner._solve_with_retry(radau_hf_row, radau_interior_o)
     assert 'CVODE status=' not in str(radau_info.value)
     assert 'BDF status=' not in str(radau_info.value)
     assert radau_runner.aragog_solver.solve.call_count == max_attempts
 
     bdf_runner, bdf_interior_o, bdf_hf_row = _build_runner(status=-1, solver_method='bdf')
-    with pytest.raises(RuntimeError, match='BDF status=-1') as bdf_info:
+    with pytest.raises(RetryLadderExhaustedError, match='BDF status=-1') as bdf_info:
         bdf_runner._solve_with_retry(bdf_hf_row, bdf_interior_o)
     assert 'CVODE status=' not in str(bdf_info.value)
     assert 'Radau status=' not in str(bdf_info.value)
     assert bdf_runner.aragog_solver.solve.call_count == max_attempts
+
+
+@pytest.mark.unit
+def test_a_cmb_closure_error_leaves_the_retry_ladder_on_its_first_attempt():
+    """A CMBClosureError of aragog is not an attempt failure of the ladder: it passes up
+    after one solve(), unchanged, for the wrapper to log under its own name."""
+    from aragog.solver.entropy_solver import CMBClosureError
+
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._config = MagicMock()
+    runner._config.planet.mass_tot = 1.0
+    solver = MagicMock()
+    solver.parameters.solver.start_time, solver.parameters.solver.end_time = 0.0, 1.0
+    solver._dSdr_cmb_init = None
+    solver.solve.side_effect = CMBClosureError('CMB closure: node slope (dT/dS)_P = -1')
+    runner.aragog_solver = solver
+    interior_o = MagicMock()
+    interior_o._last_entropy = None
+    with pytest.raises(CMBClosureError, match='node slope'):
+        runner._solve_with_retry({'Time': 2.15e5, 'T_cmb': 0.0}, interior_o)
+    assert solver.solve.call_count == 1
 
 
 def _cvode_config(*, module='aragog', solver_method='cvode'):
@@ -2015,7 +2330,7 @@ def _jax_factory_config():
     ie.grain_size = 0.1
     ie.solid_cond = 4.0
     ie.melt_cond = 4.0
-    ie.spider.matprop_smooth_width = 0.0
+    ie.spider = Spider()
     ie.trans_conduction = True
     ie.trans_convection = True
     ie.trans_grav_sep = True
@@ -2205,6 +2520,8 @@ def test_the_factory_passes_the_core_module_closure_of_the_solver(monkeypatch, r
     )
     if ra_crit is not None:
         solver._core_module_ra_crit_cmb = ra_crit
+    surface = {'T': 1500.0}
+    solver.cmb_shell_surface_temperature = lambda: surface['T']
     installed = {}
     solver.set_jax_cvode_factory = lambda f: installed.update(factory=f)
     interior_o = SimpleNamespace(aragog_solver=solver, _spider_eos_dir='/nonexistent')
@@ -2221,8 +2538,10 @@ def test_the_factory_passes_the_core_module_closure_of_the_solver(monkeypatch, r
         AragogRunner._maybe_install_jax_cvode_factory(_jax_factory_config(), interior_o)
         # An impact replaces the budget after install; the factory must read it per call.
         solver._core_module_budget = 'refit-sentinel'
+        surface['T'] = 1601.5  # the surface of the next step
         installed['factory'](MagicMock(), 'core_module')
     kwargs = build.call_args.kwargs
+    assert kwargs['core_module_surface_temperature'] == surface['T']
     assert kwargs['core_bc_mode'] == 'core_module'
     assert kwargs['core_module_budget'] == 'refit-sentinel'
     assert kwargs['core_module_q_radio'] == pytest.approx(3.0e12)
@@ -2456,6 +2775,63 @@ def test_a_failed_core_refit_at_the_reset_raises_before_the_entropy_is_set(pendi
         AragogRunner.setup_or_update_solver(config, {'Time': 600.0}, interior_o, 1.0, dirs)
     fit.assert_called_once()
     interior_o.aragog_solver.set_initial_entropy.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('built', ['mixture', 'solid'])
+def test_the_built_solver_is_checked_for_the_config_buoyancy(built, monkeypatch):
+    """After initialize() builds the phase evaluators, the build branch reads their buoyancy mode:
+    a solver in another mode than interior_energetics.aragog.separation_buoyancy stops the setup
+    before the JAX factory is installed and before the entropy is set."""
+    from proteus.interior_energetics import aragog_phase
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.aragog.check_solver_buoyancy',
+        aragog_phase.check_solver_buoyancy,
+    )
+
+    solver = MagicMock()
+    solver.state.phase_staggered._separation_buoyancy = built
+    solver.state.phase_basic._separation_buoyancy = built
+    interior_o = MagicMock()
+    interior_o.aragog_solver = None
+    config = MagicMock()
+    config.interior_energetics.aragog.separation_buoyancy = 'mixture'
+    config.interior_energetics.aragog.core_bc = 'energy_balance'
+    config.params.resume = False
+
+    def setup(cfg, row, io, out, **kwargs):
+        io.aragog_solver = solver
+
+    mod = 'proteus.interior_energetics.aragog'
+    with (
+        patch(f'{mod}.require_cvode'),
+        patch(f'{mod}.ode_solver_name', return_value='cvode'),
+        patch(f'{mod}._maybe_log_solver_environment'),
+        patch.object(AragogRunner, '_pending_structure_update', return_value=None),
+        patch.object(AragogRunner, 'setup_solver', side_effect=setup),
+        patch.object(AragogRunner, '_maybe_install_jax_cvode_factory') as factory,
+        patch.object(AragogRunner, '_set_entropy_ic') as entropy_ic,
+        patch.object(AragogRunner, '_verify_entropy_ic'),
+    ):
+        if built == 'mixture':
+            AragogRunner.setup_or_update_solver(
+                config, {'Time': 0.0}, interior_o, 1.0, {'output': 'o'}
+            )
+            factory.assert_called_once()
+            entropy_ic.assert_called_once()
+        else:
+            with pytest.raises(
+                aragog_phase.BuoyancyMismatchError,
+                match="separation_buoyancy is 'mixture'.*'solid'",
+            ):
+                AragogRunner.setup_or_update_solver(
+                    config, {'Time': 0.0}, interior_o, 1.0, {'output': 'o'}
+                )
+            factory.assert_not_called()
+            entropy_ic.assert_not_called()
+    solver.initialize.assert_called_once()
 
 
 @pytest.mark.unit
@@ -2715,6 +3091,30 @@ def test_solve_with_retry_other_mode_caps_at_six_and_only_halves_dt(monkeypatch)
         np.testing.assert_allclose(
             calls[k]['rtol'], _RETRY_BASE_RTOL, err_msg=f'attempt {k + 1} rtol'
         )
+
+
+@pytest.mark.unit
+def test_a_stop_that_cvode_dropped_ends_the_ladder_before_a_retry(monkeypatch):
+    """A SIGTERM in the CVODE right-hand side can be dropped: the solve reports a failure
+    and only the record of the handler holds the stop. The ladder ends the run (128 + signal)
+    before a retry, which would use up the time SLURM leaves before SIGKILL."""
+    import signal
+
+    from proteus.utils import julia_env
+
+    solver, calls = _retry_solver([_retry_out(-1, cvode_flag=0, cvode_flag_name='')] * 8)
+    record = solver.solve.side_effect
+
+    def solve_and_drop():
+        record()
+        julia_env.STOP_SIGNAL = signal.SIGTERM
+
+    solver.solve.side_effect = solve_and_drop
+    runner, interior_o, hf_row = _retry_runner(solver, monkeypatch)
+    with pytest.raises((SystemExit, RetryLadderExhaustedError)) as stop:
+        runner._solve_with_retry(hf_row, interior_o)
+    assert stop.type is SystemExit and stop.value.code == 143
+    assert len(calls) == 1
 
 
 @pytest.mark.unit
@@ -3007,6 +3407,126 @@ def test_solve_with_retry_late_stiff_switch_enters_ramp_at_first_rung(monkeypatc
     np.testing.assert_allclose(calls[4]['rtol'], 2.0e-6, err_msg='first stiff retry rtol')
 
 
+_STALL = _retry_out(-1, cvode_flag=-1, cvode_flag_name='TOO_MUCH_WORK')
+_OTHER = _retry_out(-1, cvode_flag=0, cvode_flag_name='')
+
+
+def _ladder_at(base_rtol, outs):
+    """Run the retry ladder at ``base_rtol`` over scripted failures that exhaust it; return
+    the controls of each attempt and the solver."""
+    solver, calls = _retry_solver(outs)
+    solver.parameters.solver.rtol = base_rtol
+    runner, interior_o, hf_row = _retry_runner(solver, None)
+    with pytest.raises(RuntimeError):
+        runner._solve_with_retry(hf_row, interior_o)
+    return calls, solver
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('base', 'factors'),
+    [
+        (1.0e-10, [1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]),
+        (5.0e-11, [1.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]),
+        (float(np.nextafter(1.0e-10, 1.0)), [1.0, 2.0, 5.0, 10.0, 10.0, 10.0, 10.0, 10.0]),
+        (1.0e-8, [1.0, 2.0, 5.0, 10.0, 10.0, 10.0, 10.0, 10.0]),
+    ],
+)
+def test_a_stiff_retry_at_rtol_1e_10_or_below_relaxes_rtol_at_most_twice(base, factors):
+    """At a base rtol of 1e-10 or below, the stiff retries raise the step budget as at any
+    base but relax rtol to at most 2 times the base, then halve the step at that rtol. Above
+    1e-10 (the next float included) the ladder relaxes rtol to 10 times the base, and the
+    base rtol is back after the call in both cases."""
+    calls, solver = _ladder_at(base, [_STALL] * 8)
+    assert [c['max_steps'] for c in calls] == [1000, 2000, 4000, 8000, 8000, 8000, 8000, 8000]
+    np.testing.assert_allclose(
+        [c['dt'] for c in calls], [100.0, 100.0, 100.0, 100.0, 50.0, 25.0, 12.5, 6.25]
+    )
+    np.testing.assert_allclose([c['rtol'] for c in calls], [f * base for f in factors])
+    assert solver.parameters.solver.rtol == base
+
+
+@pytest.mark.unit
+def test_a_capped_ladder_goes_back_to_the_base_rtol_on_a_failure_that_is_not_stiff():
+    """A failure that is not a stall retries at the base rtol, also between stalls, and the
+    stalls of a 1e-10 run never relax rtol past 2e-10 (an uncapped ramp would use 5e-10 and 1e-9)."""
+    calls, _ = _ladder_at(1.0e-10, [_OTHER, _STALL, _STALL, _OTHER] + [_STALL] * 4)
+    np.testing.assert_allclose(
+        [c['rtol'] for c in calls], [1e-10, 1e-10, 2e-10, 2e-10, 1e-10, 2e-10, 2e-10, 2e-10]
+    )
+
+
+@pytest.mark.unit
+@settings(max_examples=60, deadline=None)
+@given(st.floats(min_value=-14.0, max_value=-6.0).map(lambda e: 10.0**e))
+@example(1.0e-10)
+@example(float(np.nextafter(1.0e-10, 0.0)))
+@example(float(np.nextafter(1.0e-10, 1.0)))
+def test_the_stiff_rtol_ceiling_is_2x_at_or_below_1e_10_and_10x_above(base):
+    """Over the base rtol, the largest rtol of the stiff retries is 2 times the base at or
+    below 1e-10 and 10 times above it, and the base is back after the call."""
+    calls, solver = _ladder_at(base, [_STALL] * 8)
+    top = max(c['rtol'] for c in calls)
+    assert top == pytest.approx((2.0 if base <= 1.0e-10 else 10.0) * base, rel=1e-12)
+    assert solver.parameters.solver.rtol == base
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('base', 'factors'), [(1.0e-8, [1, 2, 10, 10]), (1.0e-10, [1, 2, 2, 2])]
+)
+def test_a_stiff_rung_above_the_rtol_ceiling_is_cut_to_the_ceiling(monkeypatch, base, factors):
+    """No rung of the table relaxes rtol past the ceiling of the base (10x, or 2x at 1e-10 or
+    below), also a rung whose factor exceeds the last rung of the table."""
+    import proteus.interior_energetics.aragog as aragog_mod
+
+    monkeypatch.setattr(aragog_mod, '_STIFF_RAMP', ((2, 2.0), (4, 20.0), (8, 10.0)))
+    calls, _ = _ladder_at(base, [_STALL] * 8)
+    np.testing.assert_allclose([c['rtol'] for c in calls[:4]], [f * base for f in factors])
+    assert max(c['rtol'] for c in calls) == pytest.approx(factors[-1] * base, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('rtol', 'logged'), [(1.0e-10, True), (3.0e-11, True), (1.0e-8, False)]
+)
+def test_a_solver_setup_at_rtol_1e_10_or_below_logs_the_rtol_ceiling(
+    tmp_path, caplog, rtol, logged
+):
+    """The solver setup logs the rtol ceiling of the stiff retries once, and only when the
+    2x cap applies."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = _make_aragog_config(struct_module='zalmoxis')
+    config.interior_energetics.rtol = rtol
+    hf_row = {
+        'R_int': 6.371e6,
+        'R_core': 3.48e6,
+        'gravity': 9.81,
+        'T_magma': 3000.0,
+        'T_eqm': 255.0,
+        'F_atm': 100.0,
+    }
+    interior_o = MagicMock()
+    interior_o.tides = np.zeros(20)
+    (tmp_path / 'spider_eos').mkdir()
+    interior_o._spider_eos_dir = str(tmp_path / 'spider_eos')
+    _seed_lookup_tables(tmp_path)
+    (tmp_path / 'interior_lookup_tables' / 'Melting_curves').mkdir(parents=True)
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch('proteus.interior_energetics.aragog.Parameters'),
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos', return_value=_EOS),
+        caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.aragog'),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
+    lines = [r.getMessage() for r in caplog.records if 'rtol to at most' in r.getMessage()]
+    assert [(f'rtol {rtol:.2e}' in m, f'at most {2 * rtol:.2e}' in m) for m in lines] == (
+        [(True, True)] if logged else []
+    )
+
+
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_solve_with_retry_first_solve_rejects_non_finite_tcore(monkeypatch):
@@ -3245,6 +3765,73 @@ def test_setup_solver_property_tables_follow_the_generated_set(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('enabled', [False, True])
+def test_setup_solver_passes_the_rheology_to_the_solid_phase(tmp_path, enabled):
+    """The solid phase gets the rheology switch when it is on and no keyword when it is off;
+    the liquid phase never gets it."""
+    from aragog.rheology import SolidRheologyParams
+
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    if not hasattr(__import__('aragog.solver').solver.EntropySolver, '_rheology_enabled'):
+        pytest.skip('the installed aragog solver does not read the rheology')
+    outdir = tmp_path / 'out'
+    pt_dir = outdir / 'data' / 'aragog_pt'
+    pt_dir.mkdir(parents=True)
+    for name in ('density_melt.dat', 'heat_capacity_melt.dat'):
+        (pt_dir / name).write_text('dummy')
+    config = _make_aragog_config(struct_module='zalmoxis', mantle_eos='PALEOS:MgSiO3')
+    config.interior_struct.eos_dir = None
+    config.planet.mass_tot = 1.0
+    config.interior_energetics.aragog.rheology.enabled = enabled
+    config.interior_energetics.aragog.rheology.mlt_bottom_slope = 0.5
+    solid, liquid = tmp_path / 'solid.dat', tmp_path / 'liquid.dat'
+    solid.write_text('dummy')
+    liquid.write_text('dummy')
+    registry = {
+        'PALEOS-2phase:MgSiO3': {
+            'solid_mantle': {'eos_file': str(solid)},
+            'melted_mantle': {'eos_file': str(liquid)},
+        }
+    }
+    _seed_lookup_tables(tmp_path)
+    hf_row = {
+        'R_int': 6.371e6,
+        'R_core': 3.48e6,
+        'gravity': 9.81,
+        'T_magma': 3000.0,
+        'T_eqm': 255.0,
+        'F_atm': 100.0,
+    }
+    interior_o = MagicMock()
+    interior_o.tides = np.zeros(20)
+    interior_o._spider_eos_dir = str(tmp_path)
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch(
+            'proteus.interior_struct.zalmoxis.load_zalmoxis_material_dictionaries',
+            return_value=registry,
+        ),
+        patch(
+            'proteus.interior_energetics.aragog._melting_curve_files',
+            return_value=(solid, liquid),
+        ),
+        patch('proteus.interior_energetics.aragog._PhaseParameters') as mock_phase,
+        patch('proteus.interior_energetics.aragog.Parameters'),
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos', return_value=_EOS),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(outdir))
+
+    by_phase = {c.kwargs['melt_fraction']: c.kwargs for c in mock_phase.call_args_list}
+    assert 'rheology' not in by_phase[1]
+    if enabled:
+        want = SolidRheologyParams(enabled=True, mlt_bottom_slope=0.5)
+        assert by_phase[0].get('rheology') == want
+    else:
+        assert 'rheology' not in by_phase[0]
+
+
 @pytest.mark.parametrize('kept, liquid_path', [(False, True), (True, True), (False, False)])
 def test_setup_solver_stops_without_the_paleos_pair(tmp_path, kept, liquid_path):
     """A PALEOS mantle whose 2-phase liquid table is absent, or has no registry path,
@@ -3484,6 +4071,7 @@ class _RestoreSolver:
 
     def __init__(self, n_stag):
         self._n_stag = n_stag
+        self._r_basic_flat = np.linspace(3.5e6, 6.371e6, n_stag + 1)
         self._dSdr_cmb_init = -9.0  # a stale override from before the resume
         self.seen = []
 
@@ -3539,7 +4127,7 @@ def test_resume_restores_the_cmb_entropy_gradient(core_bc, stored, status, caplo
     def _setup(config, hf_row, interior_o, outdir):
         interior_o.aragog_solver = solver
 
-    def _update(dt, hf_row, interior_o, output_dir=None):
+    def _update(dt, hf_row, interior_o, output_dir=None, hf_all=None):
         interior_o._last_entropy = S_snap
         interior_o._last_dSdr_cmb = stored
         interior_o._last_dSdr_cmb_status = status
@@ -3687,7 +4275,12 @@ def test_run_solver_writes_the_resume_state_every_step(tmp_path, core_bc):
     interior_o = SimpleNamespace(
         aragog_solver=_StateSolver(-5.254e-08 if core_bc == 'energy_balance' else 4100.0)
     )
-    hf_row = {'Time': 202.0, 'T_surf': 3000.0}
+    hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
+        'Time': 202.0,
+        'T_surf': 3000.0,
+    }
     sim_time, _ = runner.run_solver(hf_row, interior_o, {'output': str(tmp_path)})
     assert sim_time == pytest.approx(282.0, rel=1e-15)
     # The 7 profiles land on interior_o unchanged; the radius stays in metres.
@@ -3710,7 +4303,12 @@ def test_run_solver_writes_the_resume_state_every_step(tmp_path, core_bc):
     assert status == 'ok' and P_mesh == pytest.approx(8.12e8, rel=1e-15, abs=0.0)
     # Limit input: a suppressed write (dt_write) leaves no snapshot behind.
     runner.run_solver(
-        {'Time': 282.0, 'T_surf': 3000.0},
+        {
+            'boundary_layer_thickness': 0.01,
+            'boundary_layer_conductivity': 2.0,
+            'Time': 282.0,
+            'T_surf': 3000.0,
+        },
         interior_o,
         {'output': str(tmp_path)},
         write_data=False,
@@ -3741,7 +4339,14 @@ def test_a_step_ending_short_of_an_impact_writes_its_snapshot_at_the_impact_time
     runner._build_helpfile_output = lambda *a, **k: {}
     interior_o = SimpleNamespace(aragog_solver=_StateSolver(4100.0), t_next_impact=t_impact)
     sim_time, _ = runner.run_solver(
-        {'Time': 1.0e3, 'T_surf': 3000.0}, interior_o, {'output': str(tmp_path)}
+        {
+            'boundary_layer_thickness': 0.01,
+            'boundary_layer_conductivity': 2.0,
+            'Time': 1.0e3,
+            'T_surf': 3000.0,
+        },
+        interior_o,
+        {'output': str(tmp_path)},
     )
     assert 1.0e3 + out.dt_actual < t_impact
     assert sim_time == t_impact
@@ -3939,7 +4544,15 @@ def test_final_snapshot_skipped_on_the_diffrax_path(tmp_path, monkeypatch):
     config.interior_energetics.write_flux_diagnostics = False
     interior_o = MagicMock()
     interior_o.aragog_solver = _StateSolver(-2.2e-11)
-    dirs, row = {'output': str(tmp_path)}, {'Time': 282.0, 'T_surf': 3000.0}
+    dirs, row = (
+        {'output': str(tmp_path)},
+        {
+            'boundary_layer_thickness': 0.01,
+            'boundary_layer_conductivity': 2.0,
+            'Time': 282.0,
+            'T_surf': 3000.0,
+        },
+    )
     monkeypatch.setattr(flag, True)
     write_final_snapshot(config, interior_o, dirs, row)
     assert list((tmp_path / 'data').glob('*_int.nc')) == []
@@ -4111,6 +4724,29 @@ def test_setup_solver_threads_core_module_params(tmp_path):
     assert params['stratification'] is False
     assert params['m_core'] == pytest.approx(1.93e24)
     assert params['p_cen'] == pytest.approx(3.6e11)
+    assert params['ra_crit_cmb'] == 'phase'  # the default law by phase reaches aragog as is
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('value', 'sent'), [('eq16', None), (450.0, 450.0), (1800, 1800.0)])
+def test_the_critical_rayleigh_setting_reaches_aragog(value, sent):
+    """'eq16' is sent as None, which selects eq. 16 in aragog; a number is sent as a float."""
+    from types import SimpleNamespace
+
+    from proteus.config._interior import AragogCoreModule
+    from proteus.interior_energetics.aragog_core import core_module_params
+
+    config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(
+            aragog=SimpleNamespace(core_module=AragogCoreModule(ra_crit_cmb=value))
+        ),
+        params=SimpleNamespace(resume=False),
+    )
+    params = core_module_params(
+        config, {'M_core': 1.93e24, 'P_center': 3.6e11}, SimpleNamespace(), '.'
+    )
+    assert params['ra_crit_cmb'] == sent
+    assert sent is None or isinstance(params['ra_crit_cmb'], float)
 
 
 @pytest.mark.unit
@@ -4214,6 +4850,71 @@ def test_setup_solver_passes_no_core_module_params_on_default_config(tmp_path):
 
     assert mock_bc_cls.call_count == 1
     assert mock_bc_cls.call_args.kwargs['core_module_params'] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('lid', [True, False])
+def test_setup_solver_passes_the_lid_onset_thickness_with_the_lid(tmp_path, lid):
+    """With the lid on, the boundary conditions get the onset thickness of the skin
+    (k_lid d / k = 3.0 x 0.03 / 1.5 = 0.06 m for this skin) and the two lid switches; without the
+    lid they keep the Aragog default and both switches are off."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = _make_aragog_config(struct_module='zalmoxis')
+    config.interior_energetics.aragog.lid_mush_base = lid
+    config.interior_energetics.aragog.lid_delta_on = None
+    config.interior_energetics.solid_cond = 3.0
+    config.atmos_clim.surface_d = 0.03
+    config.atmos_clim.surface_k = 1.5
+    hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
+    hf_row.update(R_core=3.48e6)
+
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch(
+            'proteus.interior_energetics.aragog._BoundaryConditionsParameters'
+        ) as mock_bc_cls,
+        patch('proteus.interior_energetics.aragog.Parameters'),
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos'),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
+
+    kwargs = mock_bc_cls.call_args.kwargs
+    assert kwargs['subgrid_lid'] is lid and kwargs['lid_mush_base'] is lid
+    if lid:
+        assert kwargs['lid_delta_on'] == pytest.approx(0.06, rel=1e-14)
+    else:
+        assert 'lid_delta_on' not in kwargs
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('T_surf', 'want'), [(1529.0, 1529.0), (0.0, None), (float('nan'), None)]
+)
+def test_setup_solver_passes_the_surface_temperature_of_the_row(tmp_path, T_surf, want):
+    """The boundary conditions of a new solver hold the row's surface temperature, the
+    surface of the shell contrast of the CMB law; a row without a positive finite one
+    passes None, so Aragog takes its top cell."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = _make_aragog_config(struct_module='zalmoxis')
+    hf_row, interior_o = _spider_fallback_scaffold(tmp_path)
+    hf_row.update(R_core=3.48e6, T_surf=T_surf)
+
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch(
+            'proteus.interior_energetics.aragog._BoundaryConditionsParameters'
+        ) as mock_bc_cls,
+        patch('proteus.interior_energetics.aragog.Parameters'),
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos'),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(tmp_path))
+
+    assert mock_bc_cls.call_count == 1
+    assert mock_bc_cls.call_args.kwargs['surface_temperature'] == want
 
 
 @pytest.mark.unit
@@ -4412,7 +5113,12 @@ def test_run_solver_invokes_core_module_diagnostics_when_active(tmp_path):
         output['core_flux'] = 12.34
 
     interior_o = SimpleNamespace(aragog_solver=_StateSolver(4500.0))
-    hf_row = {'Time': 300.0, 'T_surf': 2800.0}
+    hf_row = {
+        'boundary_layer_thickness': 0.01,
+        'boundary_layer_conductivity': 2.0,
+        'Time': 300.0,
+        'T_surf': 2800.0,
+    }
 
     with (
         patch(f'{_CORE}.write_core_diagnostics', _mock_write_diag),
@@ -4456,12 +5162,28 @@ def test_run_solver_writes_the_core_impact_heat_booked_at_the_reset(tmp_path):
         patch(f'{_CORE}.write_core_diagnostics'),
         patch(f'{_CORE}_impact.core_call_heat', return_value=0.0) as heat,
     ):
-        _, output = runner.run_solver({'Time': 300.0}, interior_o, {'output': str(tmp_path)})
+        _, output = runner.run_solver(
+            {
+                'boundary_layer_thickness': 0.01,
+                'boundary_layer_conductivity': 2.0,
+                'Time': 300.0,
+            },
+            interior_o,
+            {'output': str(tmp_path)},
+        )
         assert output['step_dE_impact_core_J'] == pytest.approx(1.79e30)
         assert output['step_dE_impact_core_refit_J'] == pytest.approx(5.2e29)
         assert (interior_o._core_impact_booked, interior_o._core_t_end) == (None, 4500.0)
         assert heat.call_args.kwargs == {'lift': pytest.approx(1.79e30 + 5.2e29)}
-        _, output = runner.run_solver({'Time': 375.0}, interior_o, {'output': str(tmp_path)})
+        _, output = runner.run_solver(
+            {
+                'boundary_layer_thickness': 0.01,
+                'boundary_layer_conductivity': 2.0,
+                'Time': 375.0,
+            },
+            interior_o,
+            {'output': str(tmp_path)},
+        )
     assert output['step_dE_impact_core_J'] == pytest.approx(0.0)
     assert heat.call_args.kwargs == {'lift': 0.0}
 
@@ -4502,7 +5224,7 @@ def test_setup_or_update_solver_restores_the_core_temperature_on_resume(
     config = _make_aragog_config(struct_module='zalmoxis')
     config.params.resume = True
     config.interior_energetics.aragog.core_bc = 'core_module'
-    solver = MagicMock(_n_stag=20)
+    solver = MagicMock(_n_stag=20, _n_lid=0)
     interior_o = MagicMock(
         aragog_solver=None, _last_T_core=last_t_core, _last_T_core_status='absent'
     )
@@ -4554,7 +5276,7 @@ def test_a_resume_of_another_core_boundary_sets_no_core_start(core_bc):
     config = _make_aragog_config(struct_module='zalmoxis')
     config.params.resume = True
     config.interior_energetics.aragog.core_bc = core_bc
-    solver = MagicMock(_n_stag=20)
+    solver = MagicMock(_n_stag=20, _n_lid=0)
     interior_o = MagicMock(aragog_solver=None, _last_T_core=5280.0, _last_dSdr_cmb=-2e-11)
     interior_o._last_entropy = np.full(20, 4000.0)
 
@@ -4588,7 +5310,7 @@ def test_a_failed_core_carry_on_a_resume_raises_before_the_entropy_is_set():
     config = _make_aragog_config(struct_module='zalmoxis')
     config.params.resume = True
     config.interior_energetics.aragog.core_bc = 'core_module'
-    solver = MagicMock(_n_stag=20)
+    solver = MagicMock(_n_stag=20, _n_lid=0)
     interior_o = MagicMock(aragog_solver=None, _last_T_core=5280.0)
     interior_o._last_entropy = np.full(20, 4000.0)
     dirs = {'output': '.'}
@@ -4708,7 +5430,7 @@ def test_core_module_resumed_solver_matches_continuous_frozen_profile(tmp_path):
     mock_solver_res.get_state.return_value = _snapshot_output()
     mock_solver_res.get_current_core_temperature.return_value = 5000.0
     mock_solver_res.get_current_dSdr_cmb.return_value = -2e-11
-    mock_solver_res._r_basic_flat = np.linspace(3.48e6, 6.371e6, 21)
+    mock_solver_res._r_basic_flat = np.linspace(3.5e6, 6.371e6, 7)  # the snapshot mesh
     mock_solver_res._P_stag_flat = np.linspace(136e9, 1e5, 20)
     mock_bc_params_res = {}
     mock_solver_res.parameters.boundary_conditions.core_module_params = mock_bc_params_res
@@ -4917,7 +5639,7 @@ def _k40(t0_years=0.0):
     return _Radionuclide(
         name='k40',
         t0_years=t0_years,
-        abundance=k40['abundance'],
+        abundance=1.1926e-4,  # 40K/K mass ratio, present day
         concentration=310.0,
         heat_production=k40['heatprod'],
         half_life_years=k40['halflife'],
@@ -4954,7 +5676,12 @@ def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
     runner._solve_with_retry = lambda hf_row, interior_o, S0: _solver_output(500.0)
     runner._store_profiles = lambda interior_o, out: None
     interior_o = SimpleNamespace(aragog_solver=solver, dt=20.0, tides=np.zeros(3))
-    hf_row = {'Time': 1000.0, 'F_atm': 1.0e5}
+    hf_row = {
+        'boundary_layer_thickness': 0.01,
+        'boundary_layer_conductivity': 2.0,
+        'Time': 1000.0,
+        'F_atm': 1.0e5,
+    }
 
     with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
         sim_time, output = runner.run_solver(
@@ -5100,7 +5827,7 @@ def _first_call(pending, S_snap=_S_SNAP):
 
     S_snap = None if S_snap is None else np.array(S_snap)
     solver = MagicMock()
-    solver._n_stag = 3
+    solver._n_stag, solver._n_lid = 3, 0
     interior_o = SimpleNamespace(
         aragog_solver=None, _last_entropy=S_snap, _last_dSdr_cmb=-6.2e-9, ic=2
     )
@@ -5139,7 +5866,7 @@ def _first_call(pending, S_snap=_S_SNAP):
         patch.object(
             AragogRunner,
             '_replay_structure_update',
-            side_effect=lambda c, row, i, dt: calls.replay(row, dt),
+            side_effect=lambda c, row, i, dt, hf_all=None: calls.replay(row, dt),
         ),
     ):
         AragogRunner.setup_or_update_solver(
@@ -5340,29 +6067,46 @@ def test_setup_solver_builds_on_the_given_mesh_file_in_place_of_the_run_copy(tmp
 
 
 @pytest.mark.unit
-def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_last():
+def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_last(
+    core_balance,
+):
     """The update moves the mesh parameters, refreshes the entropy tables,
     resets the solver and only then hands the entropy over; without a stored
-    entropy nothing is handed over."""
+    entropy nothing is handed over. With energy_balance the core heat content of
+    the last solution is taken on the old mesh before the reset and its change is
+    booked after the hand-over; without a hand-over, or with another core
+    boundary, nothing is booked."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     calls = MagicMock()
     solver = MagicMock()
     solver.reset.side_effect = lambda: calls.reset()
     solver.set_initial_entropy.side_effect = lambda S: calls.entropy(list(S))
+    heat = object()  # the heat content before, passed through unchanged
+
+    def _before(io, s):
+        calls.before(io, s)
+        return heat
+
+    core_balance.heat_before_update.side_effect = _before
+    core_balance.book_core_across_update.side_effect = lambda *a: calls.book(*a)
     config = MagicMock()
-    config.interior_energetics.aragog.core_bc = 'energy_balance'
-    for stored, expected in (
-        (np.array(_S_SNAP), ['structure', 'solver', 'refresh', 'reset', 'entropy']),
-        (None, ['structure', 'solver', 'refresh', 'reset']),
+    stages = ['structure', 'solver', 'refresh']
+    for core_bc, stored, expected in (
+        ('energy_balance', np.array(_S_SNAP), [*stages, 'before', 'reset', 'entropy', 'book']),
+        ('energy_balance', None, [*stages, 'before', 'reset']),
+        ('quasi_steady', np.array(_S_SNAP), [*stages, 'reset', 'entropy']),
     ):
         calls.reset_mock()
+        config.interior_energetics.aragog.core_bc = core_bc
         interior_o = SimpleNamespace(aragog_solver=solver, ic=2, _last_entropy=stored)
         with (
             patch.object(
                 AragogRunner, 'update_structure', side_effect=lambda *a: calls.structure()
             ),
-            patch.object(AragogRunner, 'update_solver', side_effect=lambda *a: calls.solver()),
+            patch.object(
+                AragogRunner, 'update_solver', side_effect=lambda *a, **k: calls.solver()
+            ),
             patch.object(
                 AragogRunner, '_refresh_entropy_eos', side_effect=lambda *a: calls.refresh()
             ),
@@ -5371,7 +6115,10 @@ def test_the_structure_update_resets_after_the_refresh_and_hands_the_entropy_las
         assert [c[0] for c in calls.mock_calls] == expected
         if stored is not None:
             assert calls.entropy.call_args.args[0] == pytest.approx(_S_SNAP)
-    assert calls.entropy.call_count == 0  # the second pass handed nothing over
+        if 'book' in expected:
+            assert calls.before.call_args.args == (interior_o, solver)
+            assert calls.book.call_args.args == (interior_o, solver, heat)
+    assert calls.book.call_count == 0  # the last pass booked nothing
 
 
 @pytest.mark.unit
@@ -5391,3 +6138,231 @@ def test_the_runner_hands_the_helpfile_table_to_the_solver_setup():
 
     assert setup.call_args.kwargs == {'hf_all': hf_all}
     assert setup.call_args.args[3] == pytest.approx(100.0)
+
+
+@pytest.mark.unit
+def test_aragog_runner_resume_top_cell_dt_limit_on_caps_first_step():
+    """On resume with top_cell_dt_limit = True, AragogRunner computes dt once after
+    setup_or_update_solver populates aragog_solver and updates end_time."""
+    from proteus.config._interior import Aragog
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(
+            module='aragog',
+            aragog=Aragog(top_cell_dt_limit=True),
+        )
+    )
+    hf_row = {'Time': 3102.5}
+    hf_all = MagicMock()
+    interior_o = SimpleNamespace(aragog_solver=None, ic=2)
+    populated_solver = SimpleNamespace(
+        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+    )
+    seen_solvers: list[object] = []
+    setup_dts: list[float] = []
+
+    def _fake_compute(cfg, dirs, row, table, io):
+        seen_solvers.append(io.aragog_solver)
+        return 100.0 if io.aragog_solver is None else 2.75
+
+    def _fake_setup(cfg, row, io, dt, dirs, hf_all=None):
+        setup_dts.append(float(dt))
+        io.aragog_solver = populated_solver
+        populated_solver.parameters.solver.end_time = row['Time'] + dt
+
+    with (
+        patch.object(AragogRunner, 'setup_logger'),
+        patch.object(AragogRunner, 'compute_time_step', side_effect=_fake_compute) as mock_dt,
+        patch.object(AragogRunner, 'setup_or_update_solver', side_effect=_fake_setup),
+    ):
+        AragogRunner(config, {'output': 'run'}, hf_row, hf_all, interior_o)
+
+    assert mock_dt.call_count == 1
+    assert setup_dts == [0.0]
+    assert seen_solvers == [populated_solver]
+    assert populated_solver.parameters.solver.end_time == pytest.approx(3105.25, rel=1e-12)
+
+    ic1_solver = SimpleNamespace(
+        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+    )
+    interior_ic1 = SimpleNamespace(aragog_solver=None, ic=1)
+    ic1_dts: list[float] = []
+
+    def _fake_setup_ic1(cfg, row, io, dt, dirs, hf_all=None):
+        ic1_dts.append(float(dt))
+        io.aragog_solver = ic1_solver
+        ic1_solver.parameters.solver.end_time = row['Time'] + dt
+
+    with (
+        patch.object(AragogRunner, 'setup_logger'),
+        patch.object(AragogRunner, 'compute_time_step', return_value=50.0) as mock_dt_ic1,
+        patch.object(AragogRunner, 'setup_or_update_solver', side_effect=_fake_setup_ic1),
+    ):
+        AragogRunner(config, {'output': 'run'}, {'Time': 0.0}, hf_all, interior_ic1)
+
+    assert mock_dt_ic1.call_count == 1
+    assert ic1_dts == [50.0]
+    assert ic1_solver.parameters.solver.end_time == pytest.approx(50.0, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_aragog_runner_existing_solver_top_cell_dt_limit_on_computes_dt_once_before_setup():
+    """With an existing aragog_solver and top_cell_dt_limit = True, AragogRunner computes dt
+    once before setup_or_update_solver and passes that dt to setup_or_update_solver."""
+    from proteus.config._interior import Aragog
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(
+            module='aragog',
+            aragog=Aragog(top_cell_dt_limit=True),
+        )
+    )
+    hf_row = {'Time': 3102.5}
+    hf_all = MagicMock()
+    existing_solver = SimpleNamespace(
+        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+    )
+    interior_o = SimpleNamespace(aragog_solver=existing_solver, ic=2)
+    setup_dts: list[float] = []
+
+    def _fake_setup(cfg, row, io, dt, dirs, hf_all=None):
+        setup_dts.append(float(dt))
+        existing_solver.parameters.solver.end_time = row['Time'] + dt
+
+    with (
+        patch.object(AragogRunner, 'setup_logger'),
+        patch.object(AragogRunner, 'compute_time_step', return_value=42.5) as mock_dt,
+        patch.object(AragogRunner, 'setup_or_update_solver', side_effect=_fake_setup),
+    ):
+        AragogRunner(config, {'output': 'run'}, hf_row, hf_all, interior_o)
+
+    assert mock_dt.call_count == 1
+    assert setup_dts == [pytest.approx(42.5, rel=1e-12)]
+    assert existing_solver.parameters.solver.end_time == pytest.approx(3145.0, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_aragog_runner_resume_top_cell_dt_limit_off_no_recompute():
+    """With top_cell_dt_limit = False, AragogRunner computes the time step once on resume."""
+    from proteus.config._interior import Aragog
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    config = SimpleNamespace(
+        interior_energetics=SimpleNamespace(
+            module='aragog',
+            aragog=Aragog(top_cell_dt_limit=False),
+        )
+    )
+    hf_row = {'Time': 3102.5}
+    hf_all = MagicMock()
+    interior_o = SimpleNamespace(aragog_solver=None, ic=2)
+    populated_solver = SimpleNamespace(
+        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+    )
+
+    def _fake_setup(cfg, row, io, dt, dirs, hf_all=None):
+        io.aragog_solver = populated_solver
+        populated_solver.parameters.solver.end_time = row['Time'] + dt
+
+    with (
+        patch.object(AragogRunner, 'setup_logger'),
+        patch.object(AragogRunner, 'compute_time_step', return_value=100.0) as mock_dt,
+        patch.object(AragogRunner, 'setup_or_update_solver', side_effect=_fake_setup),
+    ):
+        AragogRunner(config, {'output': 'run'}, hf_row, hf_all, interior_o)
+
+    assert mock_dt.call_count == 1
+    assert populated_solver.parameters.solver.end_time == pytest.approx(3202.5, rel=1e-12)
+
+
+@pytest.mark.unit
+def test_run_solver_builds_the_row_with_the_skin_thickness_in_effect(tmp_path):
+    """``run_solver`` builds the helpfile output with the boundary_layer_thickness the
+    skin step left in the row (5.9 m), whatever the configured surface_d says."""
+    from types import SimpleNamespace
+
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    (tmp_path / 'data').mkdir()
+    runner = AragogRunner.__new__(AragogRunner)
+    runner._use_jax = False
+    runner._config = MagicMock()
+    runner._config.interior_energetics.aragog.core_bc = 'bower2018'
+    runner._config.interior_energetics.write_flux_diagnostics = False
+    runner._config.atmos_clim.surface_d = 0.01  # m, not what the row holds
+    out = _snapshot_output()
+    out.dt_actual = 80.0
+    runner._solve_with_retry = lambda hf_row, interior_o, S0_entry: out
+    captured = {}
+    runner._build_helpfile_output = lambda *a, **k: captured.update(k) or {}
+    interior_o = SimpleNamespace(aragog_solver=_StateSolver(4100.0))
+    hf_row = {'Time': 202.0, 'T_surf': 3000.0}
+    hf_row.update(boundary_layer_thickness=5.9, boundary_layer_conductivity=2.89)
+
+    runner.run_solver(hf_row, interior_o, {'output': str(tmp_path)}, write_data=False)
+
+    assert captured['surface_d'] == pytest.approx(5.9, rel=1e-12)
+    assert abs(captured['surface_d'] - 0.01) > 1.0  # not the config value
+
+
+def test_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
+    """An Aragog interior snapshot write that fails part way (here a missing output field after
+    seven variables) leaves no file under ``data/<time>_int.nc``, so a resume cannot open a
+    truncated interior state; a complete write puts the readable file there."""
+    from netCDF4 import Dataset
+
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    broken = _snapshot_output()
+    del broken.rho_stag
+    with pytest.raises(AttributeError, match='rho_stag'):
+        AragogRunner._write_output_ncdf(str(tmp_path), 2512.69358, broken)
+    assert list(data.iterdir()) == []
+
+    AragogRunner._write_output_ncdf(str(tmp_path), 2512.69358, _snapshot_output())
+    assert [p.name for p in data.iterdir()] == ['2512p694_int.nc']
+    with Dataset(str(data / '2512p694_int.nc')) as ds:
+        np.testing.assert_allclose(
+            ds['density_s'][:], np.linspace(5000.0, 3000.0, 6), rtol=1e-15
+        )
+
+
+@pytest.mark.parametrize(
+    ('solver_method', 'logged'),
+    [('cvode', 'CVODE'), ('bdf', 'BDF'), ('radau', 'Radau')],
+    ids=['cvode', 'scipy-bdf', 'scipy-radau'],
+)
+def test_solver_environment_log_names_the_configured_integrator(
+    solver_method, logged, monkeypatch, caplog, config_dummy
+):
+    """The nightly environment log names the integrator of a real Config, by the name
+    Aragog runs it under, once per process and only in the nightly CI."""
+    from proteus.config import read_config_object
+    from proteus.interior_energetics import aragog as mod
+
+    config = read_config_object(config_dummy)
+    config.interior_energetics.aragog.solver_method = solver_method
+    monkeypatch.setenv('PROTEUS_CI_NIGHTLY', '1')
+    monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
+
+    with caplog.at_level(logging.INFO, logger=mod.log.name):
+        mod._maybe_log_solver_environment(config)
+
+    lines = [
+        r.getMessage() for r in caplog.records if 'aragog diag: machine=' in r.getMessage()
+    ]
+    assert len(lines) == 1
+    assert f'solver={logged} ' in lines[0]
+    assert '<unset>' not in lines[0].split('| aragog.backend=')[1]
+
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger=mod.log.name):
+        mod._maybe_log_solver_environment(config)
+        monkeypatch.setattr(mod, '_DIAG_ENV_LOGGED', False)
+        monkeypatch.delenv('PROTEUS_CI_NIGHTLY')
+        mod._maybe_log_solver_environment(config)
+    assert not [r for r in caplog.records if 'aragog diag: machine=' in r.getMessage()]

@@ -12,6 +12,9 @@ This module tests the AGNI atmosphere interface including:
   update_agni_atmos), covering pressure and temperature positivity, profile
   monotonicity under interpolation, and the atmosphere-failure contract when
   the surface boundary condition cannot seed a new profile
+- Resume start state (_load_stored_profile, update_agni_atmos): a struct rebuilt
+  from the last atmosphere file gets the profile of the struct a run in one go
+  carries over, bit for bit
 
 See also:
 - docs/How-to/testing.md
@@ -24,15 +27,19 @@ import logging
 import os
 import pathlib
 import shutil
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pandas as pd
 import pytest
+from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
 
 import proteus.atmos_clim.agni as agni_mod
+import proteus.atmos_clim.wrapper as atmos_wrapper
 from proteus.atmos_clim.agni import (
     _determine_aerosols,
     _determine_condensates,
@@ -41,8 +48,15 @@ from proteus.atmos_clim.agni import (
     init_agni_atmos,
     write_atmos_ncdf,
 )
+from proteus.atmos_clim.common import Atmos_t
 from proteus.atmos_clim.spectral_cache import cache_key
 from proteus.utils.constants import noble_gases
+from proteus.utils.coupler import select_resumable_snapshot
+from proteus.utils.helper import snapshot_names_for_time
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -518,6 +532,15 @@ def test_determine_condensates_empty_list():
     assert second == condensates
 
 
+# AGNI energy module of the `run_agni` tests: the fill value for a non-finite
+# SOCRATES flux, as `run_agni` reads it, and no-op flux and Kzz calls.
+_FAKE_AGNI_ENERGY = SimpleNamespace(
+    radtrans=SimpleNamespace(FILL_FINITE_FLUX=1.0),
+    calc_fluxes_b=lambda a, **kw: None,
+    fill_Kzz_b=lambda a: None,
+)
+
+
 class _FakeAtmosphere:
     """Stand-in struct used by the `init_agni_atmos` dispatch tests.
 
@@ -549,6 +572,9 @@ class _FakeAtmosphere:
         self.flux_u_lw = [300.0]
         self.flux_u_sw = [10.0]
         self.flux_tot = [100.0, 200.0]
+        # Upward band fluxes per level (top first), none at the fill value
+        self.band_u_lw = [[150.0, 150.0], [160.0, 160.0]]
+        self.band_u_sw = [[5.0, 5.0], [6.0, 6.0]]
         # AGNI 1.10.2 additive
         self.tau_band = [[0.0], [0.5]]
         self.diagnostic_Ra = [1.0]
@@ -622,6 +648,10 @@ class _FakeAGNI:
         return True
 
 
+# Grey-gas and user-provided spectral files insert no stellar spectrum, so need none
+_NO_STAR = '/nonexistent/0.sflux'
+
+
 def _build_greygas_config():
     """Build a config object that triggers the grey-gas dispatch."""
     return SimpleNamespace(
@@ -659,6 +689,7 @@ def _build_greygas_config():
                 grey_opacity_lw=0.1,
                 grey_opacity_sw=0.2,
                 check_safe_gas=False,
+                load_all_opacities=True,
                 hydrograv_steps=2000,
                 hydrograv_maxdr=1e8,
                 hydrograv_hilldr=1e2,
@@ -698,6 +729,8 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path):
     dirs = {'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
     config = _build_greygas_config()
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1000.0,
         'albedo_pl': 0.2,
         'T_surf': 900.0,
@@ -722,7 +755,7 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path):
         ),
     )
 
-    atmos = init_agni_atmos(dirs, config, hf_row)
+    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR)
 
     assert atmos is not None
 
@@ -735,6 +768,69 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path):
     # grey_opacity_lw/sw should be forwarded as the Greek-named AGNI kwargs.
     assert fake_agni.last_setup_kwargs['κ_grey_lw'] == pytest.approx(0.1)
     assert fake_agni.last_setup_kwargs['κ_grey_sw'] == pytest.approx(0.2)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('chemistry', 'requested'),
+    [
+        (None, True),
+        (None, False),
+        ('eq', False),
+        ('eq', True),
+    ],
+    ids=[
+        'all_gases_by_default',
+        'modelled_gases_only',
+        'eq_chemistry_with_modelled_gases_only',
+        'eq_chemistry_with_all_gases',
+    ],
+)
+def test_init_agni_atmos_forwards_load_all_opacities(
+    monkeypatch, tmp_path, chemistry, requested
+):
+    """`agni.load_all_opacities` reaches AGNI's setup! unchanged, as a bool.
+
+    With `chemistry = "eq"` AGNI loads every opacity itself, because
+    `use_all_gases` is true, so the configured value is passed as it is. The
+    config holds None, not 'none', when chemistry is off.
+    """
+    fake_agni = _FakeAGNI()
+    fake_jl = SimpleNamespace(
+        AGNI=fake_agni, Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
+    )
+    output_dir = tmp_path / 'out'
+    (output_dir / 'data').mkdir(parents=True)
+    dirs = {'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
+    config = _build_greygas_config()
+    config.atmos_clim.agni.chemistry = chemistry
+    config.atmos_clim.agni.load_all_opacities = requested
+    hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
+        'F_ins': 1000.0,
+        'albedo_pl': 0.2,
+        'T_surf': 900.0,
+        'gravity': 9.8,
+        'R_int': 6.4e6,
+        'P_surf': 1.0,
+        'axial_period': 86400.0,
+        'longitude': 0.0,
+        'latitude': 0.0,
+        'hill_radius': 6.4e8,
+    }
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
+    monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
+
+    init_agni_atmos(dirs, config, hf_row, _NO_STAR)
+
+    kwargs = fake_agni.last_setup_kwargs
+    # A Python bool converts to a Julia Bool; a string 'false' would be refused by setup!.
+    assert type(kwargs['load_all_opacities']) is bool
+    assert kwargs['load_all_opacities'] is requested
+    assert kwargs['use_all_gases'] is (chemistry == 'eq')
 
 
 @pytest.mark.unit
@@ -756,6 +852,7 @@ def test_init_agni_atmos_warns_about_no_aerosols_only_when_they_are_on(
         F_ins=1000.0, albedo_pl=0.2, T_surf=900.0, gravity=9.8, R_int=6.4e6, P_surf=1.0
     )
     hf_row.update(axial_period=86400.0, longitude=0.0, latitude=0.0, hill_radius=6.4e8)
+    hf_row.update(boundary_layer_thickness=0.01, boundary_layer_conductivity=2.0)
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
@@ -763,7 +860,7 @@ def test_init_agni_atmos_warns_about_no_aerosols_only_when_they_are_on(
     monkeypatch.setattr(agni_mod, '_point_agni_at_refractive', lambda *_a: None)
 
     with caplog.at_level(logging.WARNING):
-        assert init_agni_atmos(dirs, config, hf_row) is not None
+        assert init_agni_atmos(dirs, config, hf_row, _NO_STAR) is not None
     assert ('No aerosols mapped' in caplog.text) == aerosols
 
 
@@ -792,12 +889,12 @@ class _SpectralWritingAGNI(_FakeAGNI):
         return super()._allocate_b(atmos, input_star, **kwargs)
 
 
-def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1, log_level='INFO'):
+def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1):
     """Wire up an init_agni_atmos call that goes through the spectral-file cache.
 
     The base spectral file and the stellar spectrum are real files, because the
-    cache key fingerprints both. `verbosity` and `log_level` select which folder
-    AGNI works in: the output folder only when verbose or debug-logged.
+    cache key fingerprints both. `verbosity` selects which folder AGNI works in:
+    the output folder when verbose, else ``dirs['temp']``.
     """
     fake_agni = _SpectralWritingAGNI()
     fake_jl = SimpleNamespace(
@@ -816,10 +913,7 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1, lo
     base_sf.write_text('base spectral file, no star inserted', encoding='utf-8')
 
     scratch = tmp_path / 'scratch'
-
-    def _fake_tmp_folder():
-        scratch.mkdir(parents=True, exist_ok=True)
-        return str(scratch)
+    scratch.mkdir()
 
     config = _build_greygas_config()
     config.atmos_clim.agni.spectral_file = None
@@ -827,18 +921,23 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1, lo
     config.atmos_clim.spectral_group = 'Honeyside'
     config.atmos_clim.spectral_bands = '16'
     config.atmos_clim.spectral_cache = str(cache_dir)
-    config.params.out.logging = log_level
 
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
     monkeypatch.setattr(agni_mod, 'require_spfile_path', lambda *_a, **_k: str(base_sf))
-    monkeypatch.setattr(agni_mod, 'create_tmp_folder', _fake_tmp_folder)
+    # The fake AGNI runs no SOCRATES tool, and tmp_path can be longer than they read
+    monkeypatch.setattr(agni_mod, 'SOCRATES_MAX_PATH', 10**4)
 
     return SimpleNamespace(
         fake_agni=fake_agni,
-        dirs={'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(fwl_dir)},
+        dirs={
+            'output': str(output_dir),
+            'temp': str(scratch),
+            'agni': '/fake/agni',
+            'fwl': str(fwl_dir),
+        },
         config=config,
         hf_row={
             'F_ins': 1000.0,
@@ -851,6 +950,8 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1, lo
             'longitude': 0.0,
             'latitude': 0.0,
             'hill_radius': 6.4e8,
+            'boundary_layer_thickness': 0.01,  # m, written by the skin step
+            'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         },
         output_dir=output_dir,
         scratch=scratch,
@@ -861,27 +962,25 @@ def _setup_cached_spectral_run(monkeypatch, tmp_path, cache_dir, verbosity=1, lo
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('verbosity', 'log_level', 'work_dir'),
-    [(1, 'INFO', 'scratch'), (2, 'INFO', 'output')],
+    ('verbosity', 'work_dir'),
+    [(1, 'scratch'), (2, 'output')],
     ids=['quiet-run-works-in-scratch', 'verbose-run-works-in-output'],
 )
 def test_spectral_cache_is_filled_from_the_folder_agni_wrote_in(
-    monkeypatch, tmp_path, verbosity, log_level, work_dir
+    monkeypatch, tmp_path, verbosity, work_dir
 ):
     """A run that builds a spectral file leaves a cache entry, in either work folder.
 
     AGNI writes the prepared file into its own working folder, which is the run's
-    output folder only when the run is verbose or debug-logged. A quiet run, the
-    default and the one inference workers use, works in a scratch folder instead;
+    output folder only when AGNI is verbose. A quiet run, the default and the one
+    inference workers use, works in the run's temporary folder instead;
     harvesting the entry from the output folder there stores nothing at all, so
     the cache stays empty and every later run repeats the insertion.
     """
     cache = tmp_path / 'cache'
-    ctx = _setup_cached_spectral_run(
-        monkeypatch, tmp_path, cache, verbosity=verbosity, log_level=log_level
-    )
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache, verbosity=verbosity)
 
-    atmos = init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row)
+    atmos = init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
     assert atmos is not None
 
     # Cache miss: this run did the insertion itself, so allocate saw the spectrum.
@@ -902,6 +1001,232 @@ def test_spectral_cache_is_filled_from_the_folder_agni_wrote_in(
 
 
 @pytest.mark.unit
+def test_rebuild_after_stellar_update_reuses_the_run_temp_folder(
+    monkeypatch, tmp_path, system_tmp
+):
+    """A stellar-spectrum update rebuilds the spectral file in the run's one temp folder.
+
+    Each rebuild used to get a new folder that was never removed, so a run left
+    one prepared spectral file behind per update. Both builds must use
+    ``dirs['temp']`` and create nothing else under the system temp directory.
+    """
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+
+    init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
+    first_io_dir = ctx.fake_agni.last_setup_kwargs['IO_DIR']
+
+    # The wrapper rebuilds from the spectrum of the update, without the cache
+    update = ctx.sflux.parent / '200.sflux'
+    update.write_text('400.0 3.0\n500.0 4.0\n', encoding='utf-8')
+    init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(update), use_cache=False)
+
+    assert first_io_dir == ctx.dirs['temp']
+    assert ctx.fake_agni.last_setup_kwargs['IO_DIR'] == ctx.dirs['temp']
+    assert (ctx.scratch / 'runtime.sf').read_text() == 'prepared from 200.sflux'
+    assert os.listdir(system_tmp) == []
+
+
+class _StopAfterBuild(Exception):
+    """Raised in place of the profile update, once the wrapper has built the struct."""
+
+
+@pytest.mark.unit
+def test_spectrum_update_after_a_resume_ignores_a_newer_file_of_a_dropped_row(
+    monkeypatch, tmp_path
+):
+    """The first rebuild after a resume inserts the spectrum of its own update.
+
+    A resume that falls back from the last row keeps the `.sflux` files of the rows
+    it dropped. Here the run resumes at t = 100 yr with 200.sflux of a dropped row
+    still in `data/`, and its next spectrum update writes 150.sflux. Both builds
+    insert the spectrum of the row's `star_spec_time`; the newest file in `data/`
+    would give the rebuild the star of the dropped row.
+    """
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    data = ctx.sflux.parent
+    (data / '200.sflux').write_text('400.0 9.0\n500.0 9.0\n', encoding='utf-8')
+    ctx.config.atmos_clim.module = 'agni'
+    ctx.config.atmos_clim.albedo_pl = 0.0
+    ctx.config.atmos_clim.surf_state = 'fixed'
+    ctx.config.interior_energetics = SimpleNamespace(module='aragog')
+    ctx.config.params = SimpleNamespace(resume=True)
+    hf_row = ctx.hf_row | {'T_magma': 1800.0}
+
+    atmos_o = Atmos_t()
+    inserted = []
+    with (
+        patch.object(agni_mod, 'activate_julia'),
+        patch.object(agni_mod, 'deallocate_atmos'),
+        patch.object(agni_mod, 'update_agni_atmos', side_effect=_StopAfterBuild),
+    ):
+        for spec_time, update in ((100.0, False), (150.3, True)):
+            if update:
+                (data / '150.sflux').write_text('400.0 5.0\n500.0 6.0\n', encoding='utf-8')
+            hf_row['star_spec_time'] = spec_time
+            with pytest.raises(_StopAfterBuild):
+                atmos_wrapper.run_atmosphere(
+                    atmos_o,
+                    ctx.config,
+                    ctx.dirs,
+                    {'total': 56},
+                    [1.0],
+                    [1.0],
+                    update,
+                    None,
+                    hf_row,
+                )
+            inserted.append(Path(ctx.fake_agni.last_allocate_input_star).name)
+
+    assert inserted == ['100.sflux', '150.sflux']
+    assert (ctx.scratch / 'runtime.sf').read_text() == 'prepared from 150.sflux'
+    # The planted file is still the newest, so a pick by age would have taken it.
+    assert max(int(f.stem) for f in data.glob('*.sflux')) == 200
+
+
+def _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, time):
+    """Run the first AGNI build of a resumed run at row time ``time`` [yr] and return the
+    names of the profile files it loads."""
+    ctx.config.atmos_clim.module = 'agni'
+    ctx.config.atmos_clim.albedo_pl = 0.0
+    ctx.config.atmos_clim.surf_state = 'fixed'
+    ctx.config.interior_energetics = SimpleNamespace(module='aragog')
+    ctx.config.params = SimpleNamespace(resume=True)
+    hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': time, 'star_spec_time': 100.0}
+    loaded = []
+    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: loaded.append(path))
+    monkeypatch.setattr(agni_mod, '_set_guess_profile', lambda *_a: loaded.append('guess'))
+    with (
+        patch.object(agni_mod, 'activate_julia'),
+        patch.object(agni_mod, 'update_agni_atmos', side_effect=_StopAfterBuild),
+        pytest.raises(_StopAfterBuild),
+    ):
+        atmos_wrapper.run_atmosphere(
+            Atmos_t(), ctx.config, ctx.dirs, {'total': 56}, [1.0], [1.0], False, hf_all, hf_row
+        )
+    return [Path(p).name for p in loaded]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('kept_file', [True, False], ids=['kept-row-file', 'no-kept-row-file'])
+def test_first_build_after_a_resume_loads_the_profile_of_the_last_kept_row(
+    monkeypatch, tmp_path, caplog, kept_file
+):
+    """The first build after a resume seeds AGNI from the file of the last kept row.
+
+    The run resumes at the row of t = 30.2 yr and its interior step has already moved
+    the row time to 31 yr, so the row has no file yet. 40p000_atm.nc is a readable file
+    that no row backs, as a run stopped between its atmosphere file and its helpfile row
+    leaves it, and 15p000_atm.nc belongs to no row either. Without a file of a kept row,
+    the guess profile is set with a warning, and no file that no row backs is loaded.
+    """
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    data = ctx.sflux.parent
+    if kept_file:
+        (data / '30p200_atm.nc').write_text('kept', encoding='utf-8')
+    (data / '15p000_atm.nc').write_text('no row', encoding='utf-8')
+    (data / '40p000_atm.nc').write_text('no row', encoding='utf-8')
+    hf_all = pd.DataFrame({'Time': [20.0, 25.0, 30.2]})
+
+    with caplog.at_level(logging.WARNING):
+        loaded = _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, 31.0)
+
+    assert loaded == ['30p200_atm.nc' if kept_file else 'guess']
+    assert ('no helpfile row' in caplog.text) is not kept_file
+
+
+_TIMES = st.floats(0.0, 1e9, allow_nan=False).map(lambda t: round(t, 3))
+
+
+@pytest.mark.unit
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(
+    time=_TIMES,
+    rows=st.lists(st.tuples(_TIMES, st.booleans()), max_size=6),
+    strays=st.lists(_TIMES, max_size=3),
+    with_rows=st.booleans(),
+    on_a_stray=st.booleans(),
+    nan_at=st.none() | st.integers(0, 6),
+)
+def test_the_seed_profile_is_the_newest_row_with_a_file_and_never_a_file_of_no_row(
+    time, rows, strays, with_rows, on_a_stray, nan_at
+):
+    """Over sets of row times, row files and files of no row, all of them empty, the
+    seed is the file of the newest row that has one when the row times are given, and none
+    when no row has one; without row times, the file of this row, else the newest file.
+    None without a file. This row can end on the time of a file that no row backs. Files
+    are chosen by name, not opened."""
+    if on_a_stray and strays:
+        time = strays[0]
+    on_disk = sorted({t for t, has in rows if has} | set(strays))
+    with tempfile.TemporaryDirectory() as data:
+        for t in on_disk:
+            Path(data, snapshot_names_for_time(t, '_atm.nc')[0]).touch()
+        row_times = [t for t, _ in rows] if with_rows else None
+        if row_times is not None and nan_at is not None:
+            row_times.insert(nan_at, float('nan'))
+        path = agni_mod._stored_profile_path(data, {'Time': time}, row_times)
+    kept = [t for t, _ in rows if t in on_disk]
+    if not on_disk or (with_rows and not kept):
+        assert path is None
+    else:
+        want = max(kept) if with_rows else (time if time in on_disk else max(on_disk))
+        assert Path(path).name == snapshot_names_for_time(want, '_atm.nc')[0]
+
+
+@pytest.mark.unit
+def test_init_stage_rows_give_the_guess_profile_not_the_file_of_the_advanced_time(
+    tmp_path, caplog
+):
+    """Init-stage rows store t = 0 while their atmosphere file carries the advanced time,
+    so no row backs 10p000_atm.nc: the seed is the guess profile, with a warning."""
+    Dataset(tmp_path / '10p000_atm.nc', 'w').close()
+    with caplog.at_level(logging.WARNING):
+        path = agni_mod._stored_profile_path(str(tmp_path), {'Time': 10.0}, [0.0, 0.0])
+    assert path is None
+    assert 'no helpfile row' in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('time', [5.0, float('nan'), float('inf')])
+@pytest.mark.parametrize('row_times', [None, [float('nan'), 2.0]], ids=['no-rows', 'rows'])
+def test_profile_files_of_a_non_finite_time_never_seed(tmp_path, time, row_times):
+    """Files named for a NaN or infinite time are skipped, also when this row or a row
+    time is not finite: the newest file of a finite time seeds the struct without row
+    times, and the file of the newest finite row with them."""
+    for name in ('nan_atm.nc', 'inf_atm.nc', '2p000_atm.nc', '10p000_atm.nc'):
+        Dataset(tmp_path / name, 'w').close()
+    path = agni_mod._stored_profile_path(str(tmp_path), {'Time': time}, row_times)
+    assert Path(path).name == ('10p000_atm.nc' if row_times is None else '2p000_atm.nc')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('step_end', [23.0, 24.5], ids=['shorter-step', 'same-step'])
+def test_a_stop_between_the_atmosphere_file_and_its_row_resumes_from_the_kept_row(
+    monkeypatch, tmp_path, step_end
+):
+    """A run stopped after its atmosphere file of t = 24.5 yr and before the helpfile row
+    leaves a readable file that no row backs, and the resume keeps it. Whether the repeated
+    step ends before it or on it, the first build after the resume seeds AGNI from the kept
+    row."""
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    data = ctx.sflux.parent
+    for t, suffixes in (
+        (10.0, ('_int.nc', '_atm.nc')),
+        (20.0, ('_int.nc', '_atm.nc')),
+        (24.5, ('_atm.nc',)),
+    ):
+        for suffix in suffixes:
+            Dataset(data / snapshot_names_for_time(t, suffix)[0], 'w').close()
+    hf_all, dropped = select_resumable_snapshot(
+        str(ctx.output_dir), pd.DataFrame({'Time': [10.0, 20.0], 'Phi_global': [0.9, 0.9]})
+    )
+    assert dropped == [] and (data / '24p500_atm.nc').exists()
+    assert _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, step_end) == [
+        '20p000_atm.nc'
+    ]
+
+
+@pytest.mark.unit
 def test_a_cached_spectral_file_is_reused_without_reinserting_the_spectrum(
     monkeypatch, tmp_path
 ):
@@ -919,7 +1244,7 @@ def test_a_cached_spectral_file_is_reused_without_reinserting_the_spectrum(
     (cache / f'{key}.sf').write_text('cached prepared file', encoding='utf-8')
     (cache / f'{key}.sf_k').write_text('cached ktable', encoding='utf-8')
 
-    atmos = init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row)
+    atmos = init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
     assert atmos is not None
 
     # Empty spectrum: AGNI takes the file as already prepared and does not rebuild.
@@ -950,7 +1275,10 @@ def test_a_rebuild_after_a_spectrum_update_bypasses_the_spectral_cache(monkeypat
     (cache / f'{key}.sf_k').write_text('cached ktable', encoding='utf-8')
     before = sorted(p.name for p in cache.iterdir())
 
-    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, use_cache=False) is not None
+    assert (
+        init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux), use_cache=False)
+        is not None
+    )
     # Built from the spectrum, not seeded, and nothing added to the cache.
     assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
     assert (ctx.scratch / 'runtime.sf').read_text() != 'cached prepared file'
@@ -960,7 +1288,7 @@ def test_a_rebuild_after_a_spectrum_update_bypasses_the_spectral_cache(monkeypat
     # comes from the flag and not from a cache that could not be read.
     for suffix in ('', '_k'):
         (ctx.scratch / f'runtime.sf{suffix}').unlink()
-    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row) is not None
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert ctx.fake_agni.last_allocate_input_star == ''
     assert (ctx.scratch / 'runtime.sf').read_text() == 'cached prepared file'
 
@@ -982,7 +1310,7 @@ def test_a_cached_spectral_file_is_not_reused_across_rayleigh_settings(monkeypat
     (cache / f'{without}.sf_k').write_text('ktable without rayleigh', encoding='utf-8')
     ctx.config.atmos_clim.rayleigh = True
 
-    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row) is not None
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
 
     # A miss: the spectrum was handed to AGNI for insertion, not a seeded file.
     assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
@@ -1023,7 +1351,7 @@ def test_a_cached_spectral_file_is_keyed_on_the_aerosols_agni_receives(monkeypat
     (cache / f'{tied}.sf_k').write_text('ktable with SiO2 block', encoding='utf-8')
 
     # Edge case: SiO2 data available, but no condensates, so nothing is tied.
-    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row) is not None
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert ctx.fake_agni.last_setup_kwargs['aerosol_species'] == {}
     assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
     assert (cache / f'{untied}.sf').read_text() == 'prepared from 100.sflux'
@@ -1031,7 +1359,7 @@ def test_a_cached_spectral_file_is_keyed_on_the_aerosols_agni_receives(monkeypat
 
     # With rainout on, SiO2 is tied and the matching entry is reused as is.
     ctx.config.atmos_clim.agni.rainout = True
-    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row) is not None
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert list(ctx.fake_agni.last_setup_kwargs['aerosol_species']) == ['SiO2']
     assert ctx.fake_agni.last_allocate_input_star == ''
     assert (ctx.scratch / 'runtime.sf').read_text() == 'built with SiO2 block'
@@ -1054,7 +1382,7 @@ def test_a_run_with_a_mie_aerosol_builds_its_own_spectral_file(monkeypatch, tmp_
     (cache / f'{key}.sf_k').write_text('ktable with SiO2 block', encoding='utf-8')
 
     # A hit would reach the fake's refusal and raise; the run builds instead.
-    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row) is not None
+    assert init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux)) is not None
     assert ctx.fake_agni.last_allocate_input_star == str(ctx.sflux)
     assert sorted(p.name for p in cache.iterdir()) == [f'{key}.sf', f'{key}.sf_k']
     assert (cache / f'{key}.sf').read_text() == 'built with SiO2 block'
@@ -1075,7 +1403,7 @@ def test_a_cache_that_cannot_be_written_costs_time_and_not_correctness(
     ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, blocked)
 
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.atmos_clim.spectral_cache'):
-        atmos = init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row)
+        atmos = init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux))
 
     assert atmos is not None
     assert 'Could not store spectral file in cache' in caplog.text
@@ -1100,7 +1428,6 @@ def test_init_agni_atmos_loads_the_row_matched_profile(monkeypatch, tmp_path):
     """
     fake_agni = _FakeAGNI()
     loaded_paths = []
-    fake_agni.setpt.fromncdf_b = lambda _atmos, path, *_a, **_k: loaded_paths.append(path)
     fake_jl = SimpleNamespace(
         AGNI=fake_agni, Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
     )
@@ -1116,6 +1443,8 @@ def test_init_agni_atmos_loads_the_row_matched_profile(monkeypatch, tmp_path):
     dirs = {'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
     config = _build_greygas_config()
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'Time': 30.200,
         'F_ins': 1000.0,
         'albedo_pl': 0.2,
@@ -1133,11 +1462,62 @@ def test_init_agni_atmos_loads_the_row_matched_profile(monkeypatch, tmp_path):
     monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        agni_mod, '_load_stored_profile', lambda atmos, path: loaded_paths.append((atmos, path))
+    )
 
-    init_agni_atmos(dirs, config, hf_row)
+    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR)
 
     assert len(loaded_paths) == 1
-    assert loaded_paths[0].endswith('30p200_atm.nc')
+    assert loaded_paths[0][0] is atmos
+    assert loaded_paths[0][1].endswith('30p200_atm.nc')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('row_times', [None, [10.0, 20.0]], ids=['no-rows', 'rows'])
+@pytest.mark.parametrize('junk', [False, True], ids=['empty', 'unparsable-name'])
+def test_init_agni_atmos_without_a_profile_file_sets_the_guess_profile(
+    monkeypatch, tmp_path, row_times, junk
+):
+    """A data folder without an '_atm.nc' file of a parsable time gives the guess profile,
+    with the row and folders passed through, and loads no file."""
+    data_dir = tmp_path / 'out' / 'data'
+    data_dir.mkdir(parents=True)
+    (data_dir / '100.sflux').write_text('sflux', encoding='utf-8')
+    if junk:
+        (data_dir / 'backup_atm.nc').write_text('no time', encoding='utf-8')
+    fake_jl = SimpleNamespace(
+        AGNI=_FakeAGNI(), Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
+    )
+    calls = []
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
+    monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
+    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: calls.append(path))
+    monkeypatch.setattr(agni_mod, '_set_guess_profile', lambda *a: calls.append(('guess', *a)))
+    hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
+        'F_ins': 1000.0,
+        'albedo_pl': 0.2,
+        'T_surf': 900.0,
+        'gravity': 9.8,
+        'R_int': 6.4e6,
+        'P_surf': 1.0,
+        'axial_period': 86400.0,
+        'longitude': 0.0,
+        'latitude': 0.0,
+        'hill_radius': 6.4e8,
+    }
+    dirs = {'output': str(tmp_path / 'out'), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
+
+    config = _build_greygas_config()
+
+    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR, row_times=row_times)
+
+    assert len(calls) == 1
+    assert calls[0] == ('guess', atmos, hf_row, dirs, config)
 
 
 @pytest.mark.unit
@@ -1154,7 +1534,6 @@ def test_init_agni_atmos_falls_back_to_latest_profile_mid_run(monkeypatch, tmp_p
     """
     fake_agni = _FakeAGNI()
     loaded_paths = []
-    fake_agni.setpt.fromncdf_b = lambda _atmos, path, *_a, **_k: loaded_paths.append(path)
     fake_jl = SimpleNamespace(
         AGNI=fake_agni, Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
     )
@@ -1170,6 +1549,8 @@ def test_init_agni_atmos_falls_back_to_latest_profile_mid_run(monkeypatch, tmp_p
     dirs = {'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
     config = _build_greygas_config()
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'Time': 50.000,
         'F_ins': 1000.0,
         'albedo_pl': 0.2,
@@ -1187,11 +1568,15 @@ def test_init_agni_atmos_falls_back_to_latest_profile_mid_run(monkeypatch, tmp_p
     monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        agni_mod, '_load_stored_profile', lambda atmos, path: loaded_paths.append((atmos, path))
+    )
 
-    init_agni_atmos(dirs, config, hf_row)
+    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR)
 
     assert len(loaded_paths) == 1
-    assert loaded_paths[0].endswith('40p000_atm.nc')
+    assert loaded_paths[0][0] is atmos
+    assert loaded_paths[0][1].endswith('40p000_atm.nc')
 
 
 @pytest.mark.unit
@@ -1221,6 +1606,8 @@ def test_init_agni_atmos_passes_unscaled_surface_pressure(monkeypatch, tmp_path)
     config = _build_greygas_config()
     p_surf_true = 200.0  # bar, far above the p_top floor so no clamping occurs
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1000.0,
         'albedo_pl': 0.2,
         'T_surf': 900.0,
@@ -1241,7 +1628,7 @@ def test_init_agni_atmos_passes_unscaled_surface_pressure(monkeypatch, tmp_path)
     )
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
 
-    atmos = init_agni_atmos(dirs, config, hf_row)
+    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR)
     assert atmos is not None
 
     # setup_b positional arg index 11 is p_surf (see the setup_b call in agni.py).
@@ -1269,7 +1656,7 @@ def test_init_agni_atmos_missing_surface_albedo_file_stops_with_its_fetch_comman
     status = MagicMock()
     monkeypatch.setattr(agni_mod, 'UpdateStatusfile', status)
     with pytest.raises(FileNotFoundError, match='`proteus get surfaces`.*`fwl-io relocate`'):
-        init_agni_atmos(dirs, config, hf_row)
+        init_agni_atmos(dirs, config, hf_row, _NO_STAR)
     status.assert_called_once_with(dirs, 20)
 
 
@@ -1288,18 +1675,14 @@ def test_init_agni_atmos_missing_spectral_file_stops_with_status_20(monkeypatch,
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
     with pytest.raises(FileNotFoundError, match='`proteus get spectral`.*`fwl-io relocate`'):
-        init_agni_atmos(dirs, config, hf_row)
+        init_agni_atmos(dirs, config, hf_row, str(tmp_path / 'out' / 'data' / '100.sflux'))
     assert (tmp_path / 'out' / 'status').read_text().splitlines()[0] == '20'
 
 
 @pytest.mark.unit
-def test_init_agni_atmos_greygas_does_not_glob_sflux(monkeypatch, tmp_path):
-    """Regression: in grey-gas mode, init_agni_atmos must not require any
-    *.sflux file to exist. Before this fix, an unconditional
-    `glob.glob('*.sflux'); sorted(...)[-1]` at the top of the function
-    would crash with IndexError on a fresh output dir before reaching the
-    grey-gas dispatch.
-    """
+def test_init_agni_atmos_greygas_needs_no_stellar_spectrum(monkeypatch, tmp_path):
+    """In grey-gas mode init_agni_atmos inserts no stellar spectrum, so a
+    `star_file` that does not exist does not stop it on a fresh output dir."""
     fake_agni = _FakeAGNI()
     fake_jl = SimpleNamespace(
         AGNI=fake_agni, Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
@@ -1308,11 +1691,13 @@ def test_init_agni_atmos_greygas_does_not_glob_sflux(monkeypatch, tmp_path):
     output_dir = tmp_path / 'out'
     data_dir = output_dir / 'data'
     data_dir.mkdir(parents=True)
-    # NOTE: no *.sflux file written. Pre-fix this would have crashed.
+    # No *.sflux file written.
 
     dirs = {'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
     config = _build_greygas_config()
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1000.0,
         'albedo_pl': 0.2,
         'T_surf': 900.0,
@@ -1338,7 +1723,7 @@ def test_init_agni_atmos_greygas_does_not_glob_sflux(monkeypatch, tmp_path):
     )
 
     # Must not raise.
-    atmos = init_agni_atmos(dirs, config, hf_row)
+    atmos = init_agni_atmos(dirs, config, hf_row, str(data_dir / '100.sflux'))
 
     assert atmos is not None
     assert fake_agni.last_setup_args[2] == 'greygas'
@@ -1346,11 +1731,72 @@ def test_init_agni_atmos_greygas_does_not_glob_sflux(monkeypatch, tmp_path):
 
 
 @pytest.mark.unit
-def test_init_agni_atmos_non_greygas_no_sflux_raises_filenotfound(monkeypatch, tmp_path):
-    """When AGNI needs a fresh spectral file (no runtime.sf, no
-    user-provided path), it must have a stellar spectrum to seed from.
-    A missing *.sflux in that branch should raise FileNotFoundError
-    instead of IndexError, so the caller sees a clear diagnostic."""
+@pytest.mark.parametrize(
+    'length, filler, star',
+    [(132, 'x', True), (133, 'x', True), (133, 'x', False), (132, 'é', True)],
+)
+def test_init_agni_atmos_stops_before_socrates_on_a_file_name_above_132_bytes(
+    monkeypatch, tmp_path, length, filler, star
+):
+    """The SOCRATES tools read file names of at most 132 bytes. With a star to insert and a
+    longer io_dir/socstar.dat, AGNI setup does not run and the error names the limit; a run
+    with no star (grey gas here) runs no SOCRATES tool and has no such limit."""
+    limit = agni_mod.SOCRATES_MAX_PATH
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    monkeypatch.setattr(agni_mod, 'SOCRATES_MAX_PATH', limit)
+    if not star:
+        ctx.config.atmos_clim.agni.spectral_file = 'greygas'
+    with tempfile.TemporaryDirectory(prefix='a') as short:
+        io_dir = os.path.join(short, filler * (length - len(short) - len('/x/socstar.dat') + 1))
+        socstar = os.path.join(io_dir, 'socstar.dat')
+        assert len(socstar) == length
+        nbytes = len(os.fsencode(socstar))
+        if star and nbytes > 132:
+            with pytest.raises(ValueError, match=f'{nbytes} bytes.*132 bytes.*TMPDIR'):
+                init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux), io_dir=io_dir)
+            assert ctx.fake_agni.last_setup_kwargs is None
+            assert ctx.fake_agni.last_allocate_input_star is None
+            status = ctx.output_dir / 'status'
+            assert status.is_file()
+            assert status.read_text().splitlines()[:1] == ['22']
+        else:
+            try:
+                init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux), io_dir=io_dir)
+            except ValueError as err:
+                pytest.fail(f'{nbytes} bytes, star {star}: {err}')
+            assert ctx.fake_agni.last_allocate_input_star == (str(ctx.sflux) if star else '')
+            assert not (ctx.output_dir / 'status').exists()
+
+
+@pytest.mark.unit
+def test_a_cache_hit_runs_no_socrates_tool_and_has_no_file_name_limit(monkeypatch, tmp_path):
+    """A spectral file seeded from the cache needs no star insertion, so a 133-byte
+    io_dir/socstar.dat path does not stop the run."""
+    limit = agni_mod.SOCRATES_MAX_PATH
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, cache)
+    monkeypatch.setattr(agni_mod, 'SOCRATES_MAX_PATH', limit)
+    key = cache_key(ctx.base_sf, ctx.sflux, 'Honeyside', '16', rayleigh=False, aerosols=None)
+    (cache / f'{key}.sf').write_text('cached', encoding='utf-8')
+    (cache / f'{key}.sf_k').write_text('cached k', encoding='utf-8')
+    with tempfile.TemporaryDirectory(prefix='a') as short:
+        io_dir = os.path.join(short, 'x' * (133 - len(short) - len('/x/socstar.dat') + 1))
+        assert len(os.fsencode(os.path.join(io_dir, 'socstar.dat'))) == 133
+        try:
+            init_agni_atmos(ctx.dirs, ctx.config, ctx.hf_row, str(ctx.sflux), io_dir=io_dir)
+        except ValueError as err:
+            pytest.fail(f'cache hit: {err}')
+        assert ctx.fake_agni.last_allocate_input_star == ''
+        assert (Path(io_dir) / 'runtime.sf').read_text() == 'cached'
+    assert not (ctx.output_dir / 'status').exists()
+
+
+@pytest.mark.unit
+def test_init_agni_atmos_missing_stellar_spectrum_raises_filenotfound(monkeypatch, tmp_path):
+    """When AGNI builds the spectral file (no user-provided path), it inserts
+    `star_file`. A `star_file` that does not exist raises FileNotFoundError
+    before AGNI runs, so the caller sees a clear diagnostic."""
     fake_agni = _FakeAGNI()
     fake_jl = SimpleNamespace(
         AGNI=fake_agni, Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
@@ -1359,7 +1805,7 @@ def test_init_agni_atmos_non_greygas_no_sflux_raises_filenotfound(monkeypatch, t
     output_dir = tmp_path / 'out'
     data_dir = output_dir / 'data'
     data_dir.mkdir(parents=True)
-    # No *.sflux; no runtime.sf either.
+    # No *.sflux.
 
     dirs = {'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
     # Use the same scaffold as greygas test but flip spectral_file to None
@@ -1367,6 +1813,8 @@ def test_init_agni_atmos_non_greygas_no_sflux_raises_filenotfound(monkeypatch, t
     config = _build_greygas_config()
     config.atmos_clim.agni.spectral_file = None
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1000.0,
         'albedo_pl': 0.2,
         'T_surf': 900.0,
@@ -1383,18 +1831,21 @@ def test_init_agni_atmos_non_greygas_no_sflux_raises_filenotfound(monkeypatch, t
     monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
-    monkeypatch.setattr(agni_mod, 'UpdateStatusfile', lambda *_a, **_k: None)
+    status = MagicMock()
+    monkeypatch.setattr(agni_mod, 'UpdateStatusfile', status)
     monkeypatch.setattr(agni_mod, 'require_spfile_path', lambda *_a, **_k: '/fake/spfile')
 
     with pytest.raises(FileNotFoundError, match='No stellar spectrum'):
-        init_agni_atmos(dirs, config, hf_row)
+        init_agni_atmos(dirs, config, hf_row, str(data_dir / '100.sflux'))
+    status.assert_called_once_with(dirs, 20)
+    assert fake_agni.last_setup_kwargs is None
     # Discrimination guard: a regression that hard-raised FileNotFoundError
     # on every path (regardless of spectral_file or *.sflux presence) would
     # also pass the pytest.raises block. Verify that flipping back to the
     # grey-gas branch (which does not need a stellar spectrum) does NOT
     # raise on the same hf_row and same empty data dir.
     config.atmos_clim.agni.spectral_file = 'greygas'
-    atmos = init_agni_atmos(dirs, config, hf_row)
+    atmos = init_agni_atmos(dirs, config, hf_row, str(data_dir / '100.sflux'))
     assert atmos is not None
     # The grey-gas branch must have allocated with an empty stellar path
     # (no spectral file copied) to confirm the dispatch took the correct
@@ -1425,6 +1876,8 @@ def test_init_agni_atmos_forwards_hill_radius_and_hydrograv_hilldr(monkeypatch, 
     dirs = {'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
     config = _build_greygas_config()
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1000.0,
         'albedo_pl': 0.2,
         'T_surf': 900.0,
@@ -1442,7 +1895,7 @@ def test_init_agni_atmos_forwards_hill_radius_and_hydrograv_hilldr(monkeypatch, 
     monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
 
-    atmos = init_agni_atmos(dirs, config, hf_row)
+    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR)
     assert atmos is not None
 
     assert fake_agni.last_setup_kwargs['hill_radius'] == pytest.approx(7.123e8)
@@ -1482,6 +1935,8 @@ def test_init_agni_atmos_ties_aerosol_to_matching_condensate(monkeypatch, tmp_pa
     config.atmos_clim.aerosols_enabled = True
     config.atmos_clim.agni.rainout = True
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1000.0,
         'albedo_pl': 0.2,
         'T_surf': 900.0,
@@ -1513,7 +1968,7 @@ def test_init_agni_atmos_ties_aerosol_to_matching_condensate(monkeypatch, tmp_pa
     fake_agni.aerosol_optics.list_materials = lambda: calls.append('list') or []
 
     with caplog.at_level(logging.WARNING):
-        atmos = init_agni_atmos(dirs, config, hf_row)
+        atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR)
     assert atmos is not None
     assert 'No aerosols mapped' not in caplog.text
     # AGNI must see the refractive directory before it lists its Mie materials.
@@ -1558,6 +2013,8 @@ def test_init_agni_atmos_mie_aerosol_carries_size_distribution(monkeypatch, tmp_
     config.atmos_clim.agni.aerosol_r_eff = 2.0e-6
     config.atmos_clim.agni.aerosol_sigma_g = 1.4
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1000.0,
         'albedo_pl': 0.2,
         'T_surf': 900.0,
@@ -1581,7 +2038,7 @@ def test_init_agni_atmos_mie_aerosol_carries_size_distribution(monkeypatch, tmp_
     # is mixed case -- nk_file must resolve to the latter.
     monkeypatch.setattr(agni_mod, '_determine_aerosols', lambda *_a, **_k: {'sio2': 'mie'})
 
-    atmos = init_agni_atmos(dirs, config, hf_row)
+    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR)
     assert atmos is not None
 
     entry = fake_agni.last_setup_kwargs['aerosol_species']['sio2']
@@ -1845,12 +2302,15 @@ def test_init_agni_spectral_file_path_not_found_raises(monkeypatch, tmp_path):
     hf_row = {'T_surf': 1500.0, 'P_surf': 100.0}
 
     with pytest.raises(FileNotFoundError, match='AGNI spectral file not found') as excinfo:
-        init_agni_atmos(dirs, config, hf_row)
+        init_agni_atmos(dirs, config, hf_row, _NO_STAR)
 
     # The error message must name the missing file path so the operator
     # can locate the gap. A regression that emitted a bare error without
     # interpolation would match the regex but lose the diagnostic.
     assert '/nonexistent/path/to/spec.sf' in str(excinfo.value)
+    # The run stops with status 20 before AGNI is set up
+    assert (tmp_path / 'status').read_text().splitlines()[0] == '20'
+    assert fake_agni.last_setup_kwargs is None
 
     # NOTE: tests for the surf_material FileNotFoundError (L536-540) and
     # the ini_profile ValueError (L649-651) are deferred because they
@@ -2078,11 +2538,13 @@ def _make_run_agni_config(
                 verbosity=0,
             ),
             surf_state_int=1,
+            surface_d=0.01,  # m
+            surface_k=2.0,  # W m-1 K-1
         ),
         planet=SimpleNamespace(prevent_warming=prevent_warming),
         escape=SimpleNamespace(
             xuv_defined_by_radius=xuv_defined_by_radius,
-            hill_clamp=hill_clamp,
+            effective_hill_clamp=hill_clamp,
             hill_clamp_frac=1.0,
         ),
         params=SimpleNamespace(
@@ -2093,6 +2555,48 @@ def _make_run_agni_config(
             )
         ),
     )
+
+
+def test_run_agni_names_a_column_at_the_fill_value(monkeypatch, caplog):
+    """A column whose top longwave bands hold the AGNI fill value reaches the
+    output with the reason, and the call logs it; a healthy one gives ''."""
+    import logging
+
+    hf_row = {
+        'P_surf': 1e-5,
+        'R_int': 6.371e6,
+        'R_xuv': 6.5e6,
+        'p_xuv': 1e-3,
+        'gravity': 9.8,
+        'Time': 0.0,
+        'H2O_vmr': 0.5,
+        'CO2_vmr': 0.5,
+    }
+    dirs = {'output': '/tmp/fake_output', 'output/plots': '/tmp/fake_plots'}
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(
+            atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
+            save=SimpleNamespace(write_ncdf=lambda a, p: None),
+            plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
+            solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
+        ),
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+    config = _make_run_agni_config(solve_energy=True)
+
+    atmos = _make_run_agni_atmos(transparent=True)
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, dict(hf_row))
+    assert output['atm_nonphysical'] == ''
+
+    atmos = _make_run_agni_atmos(transparent=True)
+    atmos.band_u_lw = [[1.0, 1.0], [1.0, 1.0]]
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.atmos_clim.agni'):
+        _, output = agni_mod.run_agni(atmos, 1, dirs, config, dict(hf_row))
+    assert output['atm_nonphysical'].startswith('2 longwave and 0 shortwave bands')
+    assert any('cannot set the energy balance' in r.message for r in caplog.records)
 
 
 @pytest.mark.physics_invariant
@@ -2120,6 +2624,7 @@ def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(
             atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
             save=SimpleNamespace(write_ncdf=lambda a, p: None),
             plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
             solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
@@ -2171,10 +2676,7 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2186,6 +2688,25 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
     assert output['F_atm'] == pytest.approx(1e-8, rel=1e-6)
     # Without prevent_warming, F_atm would be -50.0
     assert output['F_atm'] > 0
+
+
+def test_run_agni_prevent_warming_names_a_nan_net_flux(monkeypatch):
+    """With prevent_warming, max(1e-8, nan) gives 1e-8, a finite flux. The column
+    check reads the flux before that limit, so the NaN is still named."""
+    atmos = _make_run_agni_atmos(transparent=False)
+    atmos.flux_tot = [np.nan, 200.0]
+    config = _make_run_agni_config(solve_energy=False, prevent_warming=True)
+    hf_row = {'P_surf': 100.0, 'p_xuv': 1e-3, 'R_xuv': 6.5e6, 'gravity': 9.8, 'Time': 100.0}
+    hf_row.update({'H2O_vmr': 0.5, 'CO2_vmr': 0.5})
+    dirs = {'output': '/tmp/fake', 'output/plots': '/tmp/fake_plots'}
+    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, hf_row)
+
+    assert output['atm_nonphysical'].startswith('not finite: F_atm')
+    assert output['F_atm'] == pytest.approx(1e-8, rel=1e-6)
 
 
 @pytest.mark.physics_invariant
@@ -2230,10 +2751,7 @@ def test_run_agni_p_obs_none_determines_photosphere_from_tau(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2278,10 +2796,7 @@ def test_run_agni_ocean_output_keys_populated(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2341,10 +2856,7 @@ def test_run_agni_opaque_gobs_inverse_square_of_robs(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2399,10 +2911,7 @@ def test_run_agni_xuv_level_temperature_and_gravity_from_profiles(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2432,10 +2941,7 @@ def _make_run_agni_jl():
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
 
@@ -2662,6 +3168,7 @@ def _make_solve_energy_config(*, loops_total=5):
                 dx_max=100.0,
                 dx_max_ini=50.0,
                 perturb_all=False,
+                broyden=False,
                 max_steps=300,
                 chemistry='none',
                 conduction=True,
@@ -2754,6 +3261,48 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
     assert success is False
     assert len(attempts) == 3
     assert any('Maximum attempts' in rec.message for rec in caplog.records)
+
+
+@pytest.mark.parametrize('broyden', [True, False])
+def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyden):
+    """`atmos_clim.agni.broyden` reaches the first `solve_energy_b` call,
+    and the two retries run without it.
+
+    Contract clause: with `broyden=True` AGNI skips its `perturb_all` branch,
+    so the retries, which set `perturb_all=True` for a finite-difference
+    jacobian at every step, must turn Broyden off or that fallback is lost.
+
+    Discrimination: parametrised over both values, so a call that ignored
+    the config fails the True case, and one that kept the config value on
+    the retries fails at attempts 2 and 3.
+    """
+    attempts = []
+
+    def _unconverged_solve_energy_b(_atmos, **kwargs):
+        attempts.append(kwargs)
+        return False
+
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_unconverged_solve_energy_b))
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
+
+    config = _make_solve_energy_config()
+    config.atmos_clim.agni.broyden = broyden
+    config.atmos_clim.agni.ls_default = 3
+
+    _, success = agni_mod._solve_energy(_make_run_agni_atmos(), 5, {'output': '/tmp'}, config)
+
+    assert success is False
+    assert len(attempts) == 3
+    assert attempts[0]['broyden'] is broyden
+    assert attempts[0]['ls_method'] == 3
+    assert attempts[0]['perturb_all'] is False
+    for retry in attempts[1:]:
+        assert retry['broyden'] is False
+        assert retry['perturb_all'] is True
+        assert retry['ls_method'] == 1
 
 
 # ---------------------------------------------------------------------------
@@ -2918,7 +3467,7 @@ def test_determine_condensates_single_gas_returns_empty():
 # ---------------------------------------------------------------------------
 
 
-def test_write_atmos_ncdf_uses_subyear_time_and_data_dir(monkeypatch):
+def test_write_atmos_ncdf_uses_subyear_time_and_data_dir(monkeypatch, tmp_path):
     """The AGNI writer serialises the struct to ``<output>/data/<format_subyear_time(time)>_atm.nc``
     via ``jl.AGNI.save.write_ncdf``.
 
@@ -2934,20 +3483,20 @@ def test_write_atmos_ncdf_uses_subyear_time_and_data_dir(monkeypatch):
 
     # Write atmosphere to appropriately named file
     atmos_sentinel = SimpleNamespace(is_alloc=True)
-    write_atmos_ncdf(atmos_sentinel, {'output': '/tmp/run'}, 1000.6)
+    write_atmos_ncdf(atmos_sentinel, {'output': str(tmp_path)}, 1000.6)
 
     # Check function was called and file path is correct.
     # This test doesn't actually write the file, since we mock the function.
     fake_write.assert_called_once()
     called_atmos, called_path = fake_write.call_args.args
     assert called_atmos is atmos_sentinel
-    assert called_path == '/tmp/run/data/1000p600_atm.nc'
+    assert called_path == str(tmp_path / 'data' / '1000p600_atm.nc.partial')
 
     # A regression to whole-year rounding would have produced 1001_atm.nc.
     assert '1001_atm.nc' not in called_path
 
 
-def test_write_atmos_ncdf_skips_unallocated_struct(monkeypatch, caplog):
+def test_write_atmos_ncdf_skips_unallocated_struct(monkeypatch, caplog, tmp_path):
     """An unallocated AGNI struct contains no profile, so the writer
     must warn rather than attempt to write it (and likely crash).
     """
@@ -2957,7 +3506,7 @@ def test_write_atmos_ncdf_skips_unallocated_struct(monkeypatch, caplog):
 
     # Suppress the warning log to avoid polluting the tests, but capture.
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.atmos_clim.agni'):
-        write_atmos_ncdf(SimpleNamespace(is_alloc=False), {'output': '/tmp/run'}, 1000.6)
+        write_atmos_ncdf(SimpleNamespace(is_alloc=False), {'output': str(tmp_path)}, 1000.6)
 
     # Check that file is not written, and the refusal is surfaced to the log.
     fake_write.assert_not_called()
@@ -2965,8 +3514,52 @@ def test_write_atmos_ncdf_skips_unallocated_struct(monkeypatch, caplog):
 
     # Adjacent-valid: the identical call with is_alloc True does write, so the
     # skip above is attributable to the flag and not to the fake or the path.
-    write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': '/tmp/run'}, 1000.6)
+    write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': str(tmp_path)}, 1000.6)
     fake_write.assert_called_once()
+
+
+def _agni_writer(content: bytes, fail: Exception | None = None, result=True):
+    """``jl`` stand-in whose ``write_ncdf`` writes `content`, then raises `fail` or returns `result`."""
+
+    def write_ncdf(atmos, path):
+        with open(path, 'wb') as fh:
+            fh.write(content)
+        if fail is not None:
+            raise fail
+        return result
+
+    return SimpleNamespace(AGNI=SimpleNamespace(save=SimpleNamespace(write_ncdf=write_ncdf)))
+
+
+def test_write_atmos_ncdf_leaves_no_snapshot_when_the_write_fails(monkeypatch, tmp_path):
+    """A NetCDF error in the middle of the write leaves no file under the snapshot name, so a
+    resume cannot open a truncated atmosphere; the error still stops the run."""
+    (tmp_path / 'data').mkdir()
+    monkeypatch.setattr(
+        agni_mod, 'jl', _agni_writer(b'part', fail=RuntimeError('NetCDF: HDF error'))
+    )
+
+    with pytest.raises(RuntimeError, match='HDF error'):
+        write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': str(tmp_path)}, 1000.6)
+    assert list((tmp_path / 'data').iterdir()) == []
+
+    # Adjacent-valid: the same writer without the error puts the bytes under the snapshot name.
+    monkeypatch.setattr(agni_mod, 'jl', _agni_writer(b'complete'))
+    write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': str(tmp_path)}, 1000.6)
+    assert (tmp_path / 'data' / '1000p600_atm.nc').read_bytes() == b'complete'
+    assert [p.name for p in (tmp_path / 'data').iterdir()] == ['1000p600_atm.nc']
+
+
+def test_write_atmos_ncdf_warns_when_agni_writes_nothing(monkeypatch, tmp_path, caplog):
+    """AGNI returns false without writing when the disk is nearly full; the writer warns and
+    leaves no snapshot file."""
+    (tmp_path / 'data').mkdir()
+    monkeypatch.setattr(agni_mod, 'jl', _agni_writer(b'part', result=False))
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.atmos_clim.agni'):
+        write_atmos_ncdf(SimpleNamespace(is_alloc=True), {'output': str(tmp_path)}, 1000.6)
+    assert list((tmp_path / 'data').iterdir()) == []
+    assert any('1000p600_atm.nc' in rec.getMessage() for rec in caplog.records)
 
 
 class _ProfileAtmosphere:
@@ -3061,6 +3654,8 @@ def _build_profile_config(ini_profile='isothermal'):
     return SimpleNamespace(
         atmos_clim=SimpleNamespace(
             agni=SimpleNamespace(psurf_thresh=1.0e-3, ini_profile=ini_profile),
+            surface_d=0.01,  # m
+            surface_k=2.0,  # W m-1 K-1
         ),
     )
 
@@ -3252,6 +3847,8 @@ def test_update_agni_atmos_interpolates_a_usable_profile(monkeypatch):
 
     atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1361.0,
         'albedo_pl': 0.1,
         'T_surf': 1900.0,
@@ -3293,6 +3890,114 @@ def test_update_agni_atmos_interpolates_a_usable_profile(monkeypatch):
     assert max(atmos.tmp) - min(atmos.tmp) > 100.0
 
 
+def _write_atm_file(path, atmos):
+    """Write the profile of a struct as `write_atmos_ncdf` does [Pa, K]."""
+    with Dataset(path, 'w') as ds:
+        ds.createDimension('nlev_c', len(atmos.p))
+        ds.createDimension('nlev_l', len(atmos.pl))
+        for name, dim in (
+            ('p', 'nlev_c'),
+            ('pl', 'nlev_l'),
+            ('tmp', 'nlev_c'),
+            ('tmpl', 'nlev_l'),
+        ):
+            ds.createVariable(name, 'f8', (dim,))[:] = np.asarray(getattr(atmos, name))
+
+
+def _agni_fromncdf(atmos, path):
+    """AGNI's `fromncdf!`: linear in log-pressure over centres and edges, flat beyond."""
+    with Dataset(path) as ds:
+        p = np.ravel(np.column_stack([ds['pl'][:-1], ds['p'][:]]))
+        t = np.ravel(np.column_stack([ds['tmpl'][:-1], ds['tmp'][:]]))
+        p = np.append(p, ds['pl'][-1])
+        t = np.append(t, ds['tmpl'][-1])
+    atmos.tmp = list(np.interp(np.log10(atmos.p), np.log10(p), t))
+    atmos.tmpl = list(np.interp(np.log10(atmos.pl), np.log10(p), t))
+
+
+def _resume_case(monkeypatch, tmp_path):
+    """A solved struct at 100 bar, its file, and a new struct at the next row's 101 bar."""
+    fake_agni = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, fake_agni)
+
+    carried = _ProfileAtmosphere([1.0] * 12, [1.0] * 12)
+    carried.p_boa = 1.0e7  # Pa
+    fake_agni.atmosphere.generate_pgrid_b(carried)
+    # A curved solved profile, with edge temperatures the solver set on their own
+    x = np.log10(carried.p) / 7.0
+    carried.tmp = [float(t) for t in 300.0 + 2000.0 * x**3]
+    carried.tmpl = [float(t) for t in 300.0 + 2000.0 * (np.log10(carried.pl) / 7.0) ** 2]
+    path = str(tmp_path / '55p000_atm.nc')
+    _write_atm_file(path, carried)
+
+    # The struct a resume builds sits on the grid of the next row
+    rebuilt = _ProfileAtmosphere([1.0] * 12, [1500.0] * 12)
+    rebuilt.p_boa = 1.01e7  # Pa
+    fake_agni.atmosphere.generate_pgrid_b(rebuilt)
+
+    hf_row = _saturation_update_row(0.01, 2.0) | {
+        'P_surf': 101.0,  # bar
+        'T_surf': 2300.0,
+        'T_magma': 2400.0,
+    }
+    return fake_agni, carried, rebuilt, path, hf_row
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_resumed_struct_starts_from_the_profile_of_the_carried_struct(monkeypatch, tmp_path):
+    """A struct rebuilt from the last atmosphere file is updated to the carried profile.
+
+    Physical scenario: a run stopped after a row and resumed. A run in one go updates the
+    struct its last solve left behind; the resume builds a new struct on the grid of the
+    next row and loads the file that solve wrote. Both must give the solver the same
+    starting temperatures, bit for bit, or the resumed run leaves the path of the run in
+    one go. Discrimination: AGNI's own loader interpolates the file linearly onto the new
+    grid first; on this 12-level grid that profile differs from the carried one by 3.4 K.
+    """
+    _, carried, rebuilt, path, hf_row = _resume_case(monkeypatch, tmp_path)
+    dirs = {'output': str(tmp_path)}
+    config = _build_profile_config()
+
+    agni_mod._load_stored_profile(rebuilt, path)
+    agni_mod.update_agni_atmos(rebuilt, hf_row, dirs, config)
+    agni_mod.update_agni_atmos(carried, hf_row, dirs, config)
+
+    assert rebuilt.p == carried.p
+    assert rebuilt.tmp == carried.tmp
+    assert rebuilt.tmpl == carried.tmpl
+
+    _, carried, linear, path, hf_row = _resume_case(monkeypatch, tmp_path)
+    _agni_fromncdf(linear, path)
+    agni_mod.update_agni_atmos(linear, hf_row, dirs, config)
+    agni_mod.update_agni_atmos(carried, hf_row, dirs, config)
+    assert np.max(np.abs(np.subtract(linear.tmp, carried.tmp))) > 1.0  # K
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('nlev', [3, 15], ids=['file-has-more', 'file-has-fewer'])
+def test_load_stored_profile_lets_agni_interpolate_another_level_count(
+    monkeypatch, tmp_path, nlev
+):
+    """A file with another number of levels than the struct is interpolated by AGNI.
+
+    The cell values cannot be copied one to one, so AGNI's loader puts the file profile
+    onto the grid of the struct, and the struct keeps its own grid. The file has 12 levels.
+    """
+    fake_agni, carried, _, path, _ = _resume_case(monkeypatch, tmp_path)
+    assert len(carried.p) == 12
+    loaded = []
+    fake_agni.setpt.fromncdf_b = lambda atmos, p: loaded.append((atmos, p))
+    grid = [float(x) for x in np.logspace(2, 6, nlev)]
+    other = _ProfileAtmosphere(grid, [1500.0] * nlev)
+
+    agni_mod._load_stored_profile(other, path)
+
+    assert loaded == [(other, path)]
+    assert other.p == grid
+    assert other.tmp == [1500.0] * nlev
+
+
 @pytest.mark.unit
 def test_update_agni_atmos_sets_hill_radius_from_hf_row(monkeypatch):
     """Every iteration re-reads the orbit-derived Hill radius onto the struct.
@@ -3307,6 +4012,8 @@ def test_update_agni_atmos_sets_hill_radius_from_hf_row(monkeypatch):
     atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
     atmos.hill_radius = 1.0e3  # stale value from a previous, closer orbit
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1361.0,
         'albedo_pl': 0.1,
         'T_surf': 1900.0,
@@ -3349,6 +4056,8 @@ def test_update_agni_atmos_rebuilds_profile_left_non_finite(monkeypatch, caplog)
         [200.0, 500.0, 1100.0, 1900.0],
     )
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1361.0,
         'albedo_pl': 0.1,
         'T_surf': 2400.0,
@@ -3411,6 +4120,8 @@ def test_update_agni_atmos_rebuilds_when_only_temperatures_are_poisoned(monkeypa
     p_clean = [1.0e1, 1.0e3, 1.0e5, 1.0e7]
     atmos = _ProfileAtmosphere(p_clean, [200.0, float('nan'), 1100.0, 1900.0])
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1361.0,
         'albedo_pl': 0.1,
         'T_surf': 2000.0,
@@ -3459,6 +4170,8 @@ def test_update_agni_atmos_honours_the_configured_guess_on_rebuild(monkeypatch):
 
     atmos = _ProfileAtmosphere([1.0e2, 1.0e5], [float('nan'), 1200.0])
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1361.0,
         'albedo_pl': 0.0,
         'T_surf': 1500.0,
@@ -3522,6 +4235,8 @@ def test_update_agni_atmos_fails_as_atmosphere_error_without_a_usable_bc(monkeyp
     config = _build_profile_config()
 
     hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1361.0,
         'albedo_pl': 0.0,
         'T_surf': float('nan'),
@@ -3594,6 +4309,8 @@ def test_update_agni_atmos_rejects_a_bad_surface_state_behind_a_good_profile(mon
     config = _build_profile_config()
 
     healthy = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1361.0,
         'albedo_pl': 0.0,
         'T_surf': 1800.0,
@@ -3681,6 +4398,8 @@ def test_a_lost_atmosphere_goes_to_transparent_mode_not_the_pressure_grid(monkey
     dirs = {'output': '/tmp/run'}
     config = _build_profile_config()
     healthy = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
         'F_ins': 1361.0,
         'albedo_pl': 0.0,
         'T_surf': 1800.0,
@@ -3798,3 +4517,258 @@ def test_refractive_env_checks_the_folder_agni_takes_first(refractive_env, tmp_p
     with caplog.at_level(logging.WARNING):
         agni_mod._point_agni_at_refractive(str(tmp_path), True)
     assert 'holds no refractive index file' not in caplog.text
+
+
+# =======================================================================================
+# Conductive skin from saturated condensate layers
+# =======================================================================================
+
+
+def _saturation_profile_config():
+    """Profile config with surface_d = surface_k = 'saturation' and the skin state."""
+    config = _build_profile_config()
+    config.atmos_clim.surface_d = 'saturation'
+    config.atmos_clim.surface_k = 'saturation'
+    config.atmos_clim.surf_state = 'skin'
+    return config
+
+
+def _saturation_update_row(thickness, conductivity):
+    """Row for update_agni_atmos with the skin [m, W m-1 K-1] from update_surface_skin."""
+    return {
+        'F_ins': 1361.0,
+        'albedo_pl': 0.1,
+        'T_surf': 1900.0,
+        'T_magma': 2000.0,
+        'P_surf': 200.0,  # bar
+        'gravity': 3.7,
+        'R_int': 2.4397e6,
+        'M_int': 3.3e23,
+        'axial_period': 5.07e6,
+        'longitude': 0.0,
+        'latitude': 0.0,
+        'hill_radius': 2.0e8,
+        'boundary_layer_thickness': thickness,
+        'boundary_layer_conductivity': conductivity,
+    }
+
+
+@pytest.mark.physics_invariant
+def test_update_agni_atmos_pushes_the_saturation_skin_of_each_iteration(monkeypatch):
+    """Each update copies the skin the skin step wrote into the row onto the struct: a
+    graphite skin (5.9 m, 2.89 W/m/K), the numeric skin of a config (0.01 m, 2 W/m/K),
+    and zeros while a saturation skin leaves the surface fixed, which is safe because
+    AGNI evaluates the skin flux only in its 'skin' solution type."""
+    _install_profile_fakes(monkeypatch, _ProfileAGNI())
+    atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
+    atmos.skin_d, atmos.skin_k = 0.05, 2.0  # AGNI setup defaults [m, W m-1 K-1]
+    cases = (
+        (_saturation_profile_config(), (5.9, 2.89)),
+        (_build_profile_config(), (0.01, 2.0)),
+        (_saturation_profile_config(), (0.0, 0.0)),
+    )
+    for config, (d, k) in cases:
+        agni_mod.update_agni_atmos(
+            atmos, _saturation_update_row(d, k), {'output': '/tmp/run'}, config
+        )
+        assert atmos.skin_d == pytest.approx(d, rel=1e-12, abs=0.0)
+        assert atmos.skin_k == pytest.approx(k, rel=1e-12, abs=0.0)
+    # The last update leaves no stale graphite skin behind
+    assert atmos.skin_d != pytest.approx(5.9)
+
+
+@pytest.mark.parametrize(
+    'transparent', [True, False], ids=['transparent-solve', 'energy-solve']
+)
+@pytest.mark.parametrize(
+    ('thickness', 'sol_type'),
+    [(0.0, 1), (5.9, 2)],
+    ids=['no-layer-fixed-surface', 'graphite-layer-skin'],
+)
+def test_run_agni_solves_with_the_surface_state_of_the_iteration(
+    monkeypatch, thickness, sol_type, transparent
+):
+    """With a skin from saturation, both the transparent and the energy-conserving
+    solve get AGNI's 'fixed' code 1 while no layer has formed and the 'skin' code 2
+    once one has, although the configured surf_state is 'skin' (code 2) in both cases."""
+    captured = {}
+    atmos = _make_run_agni_atmos(transparent=transparent)
+    config = _make_run_agni_config(solve_energy=True)
+    config.atmos_clim.surface_d = 'saturation'
+    config.atmos_clim.surface_k = 'saturation'
+    config.atmos_clim.surf_state = 'skin'
+    config.atmos_clim.surf_state_int = 2
+    hf_row = {
+        'P_surf': 1e-5 if transparent else 100.0,  # bar
+        'R_int': 2.4397e6,
+        'R_xuv': 2.5e6,
+        'p_xuv': 1e-3,
+        'gravity': 3.7,
+        'Time': 0.0,
+        'boundary_layer_thickness': thickness,
+        'boundary_layer_conductivity': 2.89 if thickness > 0 else 0.0,
+        'H2O_vmr': 0.5,
+        'CO2_vmr': 0.5,
+    }
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(
+            atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
+            save=SimpleNamespace(write_ncdf=lambda a, p: None),
+            plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
+            solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: captured.update(kw)),
+        ),
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+
+    def _fake_solve_energy(atmos_in, loops_total, dirs, config_in, sol_type=None):
+        captured['sol_type'] = sol_type
+        return atmos_in, True
+
+    monkeypatch.setattr(agni_mod, '_solve_energy', _fake_solve_energy)
+
+    agni_mod.run_agni(
+        atmos, 1, {'output': '/tmp/fake_output', 'output/plots': '/tmp/p'}, config, hf_row
+    )
+
+    assert captured['sol_type'] == sol_type
+    # The configured code would be 2 in both cases; the fixed case must not get it
+    assert (captured['sol_type'] == config.atmos_clim.surf_state_int) is (thickness > 0)
+
+
+def test_solve_energy_passes_the_surface_state_of_the_iteration_to_agni(monkeypatch):
+    """An explicit sol_type reaches AGNI's solve_energy_b in place of the configured
+    surface state, and None keeps the configured one."""
+    captured = {}
+
+    def _fake_solve_energy_b(_atmos, **kwargs):
+        captured.update(kwargs)
+        return True
+
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_fake_solve_energy_b))
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
+    config = _make_solve_energy_config()
+    config.atmos_clim.surf_state_int = 2
+
+    _, success = agni_mod._solve_energy(
+        _make_run_agni_atmos(), 5, {'output': '/tmp'}, config, 1
+    )
+    assert success is True
+    assert captured['sol_type'] == 1
+
+    captured.clear()
+    agni_mod._solve_energy(_make_run_agni_atmos(), 5, {'output': '/tmp'}, config)
+    assert captured['sol_type'] == 2
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('surface_d', 'surface_k', 'row_skin', 'expected'),
+    [
+        (0.05, 3.0, (0.05, 3.0), (0.05, 3.0)),
+        ('saturation', 'saturation', (5.9, 2.89), (5.9, 2.89)),
+        ('saturation', 'saturation', (0.0, 0.0), None),
+    ],
+    ids=['numeric-skin-from-row', 'saturation-layer-from-row', 'saturation-no-layer'],
+)
+def test_init_agni_atmos_sets_up_the_skin_in_effect(
+    monkeypatch, tmp_path, surface_d, surface_k, row_skin, expected
+):
+    """AGNI's setup! receives the skin the skin step wrote into the row [m, W m-1 K-1];
+    with no saturation layer yet the row holds zeros and setup! receives none, keeping
+    its own defaults, because it refuses a zero thickness."""
+    fake_agni = _FakeAGNI()
+    fake_jl = SimpleNamespace(
+        AGNI=fake_agni, Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
+    )
+    output_dir = tmp_path / 'out'
+    (output_dir / 'data').mkdir(parents=True)
+    dirs = {'output': str(output_dir), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
+    config = _build_greygas_config()
+    config.atmos_clim.surface_d = surface_d
+    config.atmos_clim.surface_k = surface_k
+    hf_row = {
+        'F_ins': 1000.0,
+        'albedo_pl': 0.2,
+        'T_surf': 900.0,
+        'gravity': 3.7,
+        'R_int': 2.4397e6,
+        'P_surf': 1.0,
+        'axial_period': 5.07e6,
+        'longitude': 0.0,
+        'latitude': 0.0,
+        'hill_radius': 2.0e8,
+        'boundary_layer_thickness': row_skin[0],
+        'boundary_layer_conductivity': row_skin[1],
+    }
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
+    monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
+
+    init_agni_atmos(dirs, config, hf_row, _NO_STAR)
+
+    kwargs = fake_agni.last_setup_kwargs
+    if expected is None:
+        assert 'skin_d' not in kwargs and 'skin_k' not in kwargs
+    else:
+        assert kwargs['skin_d'] == pytest.approx(expected[0], rel=1e-12)
+        assert kwargs['skin_k'] == pytest.approx(expected[1], rel=1e-12)
+        assert kwargs['skin_d'] > 0 and kwargs['skin_k'] > 0
+
+
+@pytest.mark.unit
+def test_update_agni_atmos_gives_the_lid_boundary_to_the_struct(monkeypatch):
+    """Under a full lid the AGNI struct gets the skin of the lid call: thickness k / G, the skin
+    conductivity and the lid base as the melt temperature, not the raw skin and T_magma."""
+    fake_agni = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, fake_agni)
+    atmos = _ProfileAtmosphere([1.0e1, 1.0e3, 1.0e5, 1.0e7], [200.0, 500.0, 1100.0, 1900.0])
+    hf_row = {
+        'boundary_layer_thickness': 0.01,
+        'boundary_layer_conductivity': 2.0,
+        'lid_weight': 1.0,
+        'lid_conductance': 100.0,
+        'lid_T_base': 1440.0,
+        'lid_T_node': 1550.0,
+        'F_ins': 1361.0,
+        'albedo_pl': 0.1,
+        'T_surf': 1300.0,
+        'T_magma': 2000.0,
+        'P_surf': 200.0,
+        'gravity': 9.8,
+        'R_int': 6.4e6,
+        'M_int': 6.0e24,
+        'axial_period': 86400.0,
+        'longitude': 0.0,
+        'latitude': 0.0,
+        'hill_radius': 6.4e8,
+    }
+    agni_mod.update_agni_atmos(atmos, hf_row, {'output': '/tmp/run'}, _build_profile_config())
+    assert atmos.skin_d == pytest.approx(0.02, rel=1e-14)
+    assert atmos.skin_k == pytest.approx(2.0, rel=1e-15)
+    assert atmos.tmp_magma == pytest.approx(1440.0, rel=1e-14)
+
+
+def test_write_atmos_ncdf_names_the_file_by_time_and_suffix(tmp_path):
+    """The default suffix writes the atmosphere snapshot data/<time>_atm.nc; another suffix,
+    as for the climate of coupled chemistry, writes beside it and leaves the snapshot alone."""
+    from proteus.atmos_clim import agni
+
+    atmos = SimpleNamespace(is_alloc=True)
+    dirs = {'output': str(tmp_path)}
+    with patch.object(agni, 'jl') as mock_jl:
+        agni.write_atmos_ncdf(atmos, dirs, 700.0)
+        agni.write_atmos_ncdf(atmos, dirs, 700.0, suffix='_chematm.nc')
+
+    paths = [c.args[1] for c in mock_jl.AGNI.save.write_ncdf.call_args_list]
+    assert paths == [
+        str(tmp_path / 'data' / '700p000_atm.nc.partial'),
+        str(tmp_path / 'data' / '700p000_chematm.nc.partial'),
+    ]
+    assert all(c.args[0] is atmos for c in mock_jl.AGNI.save.write_ncdf.call_args_list)

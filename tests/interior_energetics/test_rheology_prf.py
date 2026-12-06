@@ -433,10 +433,10 @@ def test_nur_rejects_bad_critical_fraction_and_end_members():
 
 def test_nur_critical_volume_fraction_needs_a_configured_value():
     """The critical fraction is required: no sandstone default is assumed for the mush."""
-    from proteus.config._interior import Rheology
+    from proteus.config._interior import MushRheology
 
     def _cfg(**kw):
-        rh = types.SimpleNamespace(**kw) if kw else Rheology()
+        rh = types.SimpleNamespace(**kw) if kw else MushRheology()
         return types.SimpleNamespace(interior_energetics=types.SimpleNamespace(rheology=rh))
 
     assert rm.nur_critical_volume_fraction(_cfg(nur_critical_melt_volume_fraction=0.4)) == (
@@ -458,11 +458,11 @@ def test_rheology_errors_write_status_code_by_cause(tmp_path):
     The Kervazo fits reject an unknown channel with 20, and the error message names the
     channel as given (no stray prefix).
     """
-    from proteus.config._interior import Rheology
+    from proteus.config._interior import MushRheology
     from proteus.utils.helper import STATUS_MISSING, ReadStatus
 
     def _cfg(**kw):
-        rh = types.SimpleNamespace(**kw) if kw else Rheology()
+        rh = types.SimpleNamespace(**kw) if kw else MushRheology()
         return types.SimpleNamespace(interior_energetics=types.SimpleNamespace(rheology=rh))
 
     phi, em = _nur_inputs(np.array([0.1, 0.2]))
@@ -555,7 +555,7 @@ def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     The PALEOS solid and liquid tables are loaded once and queried at the layers' own
     pressures and temperatures; their melt shear modulus is used as it is.
     """
-    from proteus.config._interior import Rheology
+    from proteus.config._interior import MushRheology
 
     interior = types.SimpleNamespace(
         phi=np.array([0.0, 0.2, 0.9]),
@@ -565,7 +565,7 @@ def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     )
     cfg = types.SimpleNamespace(
         interior_energetics=types.SimpleNamespace(
-            rheology=Rheology(nur_critical_melt_volume_fraction=0.45)
+            rheology=MushRheology(nur_critical_melt_volume_fraction=0.45)
         )
     )
     loaded, queried = [], []

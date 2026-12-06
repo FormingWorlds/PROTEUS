@@ -17,6 +17,7 @@ from calliope.solve import (
     get_target_from_pressures,
 )
 
+from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys
 from proteus.utils.constants import (
     C_solar,
@@ -40,9 +41,24 @@ mass_ocean = ocean_moles * molar_mass['H2']
 RANDOM_SEED = 42
 
 
-def construct_options(dirs: dict, config: Config, hf_row: dict):
-    """
-    Construct CALLIOPE options dictionary
+def construct_options(dirs: dict, config: Config, hf_row: dict, warn: bool = True):
+    """Construct the CALLIOPE options dictionary, with T_magma clipped to outgas.T_floor.
+
+    Parameters
+    ----------
+    dirs : dict
+        Run directories.
+    config : Config
+        PROTEUS configuration.
+    hf_row : dict
+        Current helpfile row; read only.
+    warn : bool, default True
+        Log a warning when T_magma lies below outgas.T_floor.
+
+    Returns
+    -------
+    dict
+        CALLIOPE options.
     """
 
     solvevol_inp = {}
@@ -58,10 +74,15 @@ def construct_options(dirs: dict, config: Config, hf_row: dict):
     else:
         solvevol_inp['Phi_global'] = 0.0
 
-    # Surface properties
-    solvevol_inp['T_magma'] = hf_row['T_magma']
+    # Surface properties; the target masses and the solve both use the floored temperature
+    solvevol_inp['T_magma'] = max(hf_row['T_magma'], config.outgas.T_floor)
+    if warn and hf_row['T_magma'] < config.outgas.T_floor:
+        log.warning('Outgassing temperature clipped to %.1f K' % solvevol_inp['T_magma'])
 
-    solvevol_inp['fO2_shift_IW'] = config.outgas.fO2_shift_IW
+    if config.planet.fO2_source == 'from_mantle_redox':
+        solvevol_inp['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_mantle'])
+    else:
+        solvevol_inp['fO2_shift_IW'] = config.outgas.fO2_shift_IW
 
     # Volatile inventory
     for s in vol_list:
@@ -214,8 +235,17 @@ def _resolve_element(
 
 
 def calc_target_masses(dirs: dict, config: Config, hf_row: dict):
+    """Write the delivered element budgets [kg] to ``{e}_kg_total``.
+
+    The budgets come from ``planet.elements`` when ``planet.volatile_mode`` is
+    ``'elements'``, else from the configured initial partial pressures. Oxygen is
+    not among them: its total follows from the fO2 or from the O budget.
+    """
     # make solvevol options
-    solvevol_inp = construct_options(dirs, config, hf_row)
+    # Only the pressure path reads T_magma, so only it warns about the clip.
+    solvevol_inp = construct_options(
+        dirs, config, hf_row, warn=config.planet.volatile_mode != 'elements'
+    )
 
     # calculate target mass of atoms (except O, which is derived from fO2)
     if config.planet.volatile_mode == 'elements':
@@ -336,6 +366,26 @@ def flag_included_volatiles(guess: dict, config: Config) -> dict:
 
 
 def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
+    """Partition the volatile and noble-gas inventory with CALLIOPE.
+
+    Solves the gas-melt equilibrium for the element totals [kg] in ``hf_row``
+    and copies the partial pressures [bar], mixing ratios and reservoir masses
+    [kg] of ``expected_keys`` into the row. Under ``planet.fO2_source =
+    'from_O_budget'`` the O budget is a constraint and ``O_kg_total`` keeps its
+    input value; otherwise the fO2 is fixed at ``outgas.fO2_shift_IW``.
+
+    Raises
+    ------
+    RuntimeError
+        If the CALLIOPE solve fails.
+    ValueError
+        If H2O, CO2, N2 or S2 is excluded from the solve, or, with
+        ``planet.volatile_mode = 'elements'``, the hydrogen budget of
+        ``planet.elements`` is below 1 kg.
+    KeyError
+        If the row has no ``{e}_kg_total`` for a volatile element or a noble
+        gas. ``O_kg_total`` is needed under every ``planet.fO2_source``.
+    """
     # Inform
     log.debug('Running CALLIOPE...')
 
@@ -377,11 +427,6 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     for s in vol_list:
         opts[f'{s}_included'] = int(p_incl[s])
 
-    # Do not allow low temperatures
-    if opts['T_magma'] < config.outgas.T_floor:
-        opts['T_magma'] = config.outgas.T_floor
-        log.warning('Outgassing temperature clipped to %.1f K' % opts['T_magma'])
-
     # The caller's global RNG state is handed back after the call (not thread-safe).
     state = np.random.get_state()
 
@@ -406,6 +451,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
                 random_seed=RANDOM_SEED,
                 print_result=False,
                 opt_solver=False,
+                fO2_model=IW_BUFFER,
             )
         else:
             # equilibrium_atmosphere takes no seed and draws from the global stream.
@@ -422,6 +468,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
                 p_guess_max=config.outgas.calliope.p_guess_max,
                 print_result=False,
                 opt_solver=False,
+                fO2_model=IW_BUFFER,
             )
     except RuntimeError as e:
         log.error('Outgassing calculation with CALLIOPE failed')
@@ -446,15 +493,14 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     if config.planet.fO2_source == 'from_O_budget':
         hf_row['O_kg_total'] = float(target['O'])
 
-    # Plumb the derived IW-buffer offset and O-mass residual into hf_row.
-    # For the 'from_O_budget' source the solver returns these as part of
-    # solvevol_result;
-    # for the user_constant path the buffer offset is the user-supplied
-    # config.outgas.fO2_shift_IW (echoed for column uniformity) and there
-    # is no O residual (O is an output, not a constraint).
+    # Derived offset and O residual: solved for 'from_O_budget'; otherwise the offset
+    # used as the constraint is echoed, and O is an output, so its residual is 0.
     if config.planet.fO2_source == 'from_O_budget':
         hf_row['fO2_shift_IW_derived'] = float(solvevol_result['fO2_shift_derived'])
         hf_row['O_res'] = float(solvevol_result['O_res'])
+    elif config.planet.fO2_source == 'from_mantle_redox':
+        hf_row['fO2_shift_IW_derived'] = float(hf_row['fO2_shift_IW_mantle'])
+        hf_row['O_res'] = 0.0
     else:
         hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
         hf_row['O_res'] = 0.0

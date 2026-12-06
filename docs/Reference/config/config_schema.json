@@ -352,7 +352,7 @@
           "value": 0
         }
       ],
-      "description": "Minimum absolute time-step size [yr].",
+      "description": "Minimum absolute time-step size [yr]; escape and the drain cap stop at ``minimum * escape.step_dt_floor_frac``, and other caps, among them growth, evection, bolometric clamp, the final-time cap, solver retries, mushy-zone limiting, and impact landing steps, can go lower.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -693,6 +693,27 @@
         }
       ],
       "description": "Cap on the dt growth ratio between consecutive steps [dimensionless]. Bounds dtswitch / dtprev, preventing large jumps that can wedge the interior solver; 0 (default) disables the cap. After a step that landed on a giant impact, dtprev is the larger of that step and ``min(dtfloor, last step that did not land on an impact)``, or dtfloor when there is no such step.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "params.dt.afe_max_rel_change",
+      "toml_section": "params.dt",
+      "class": "TimeStepParams",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.03",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        }
+      ],
+      "description": "Largest relative change of the Fe-metal activity (``a_fe_max_mantle``, melt-redox tracker) allowed between two consecutive steps [dimensionless]. The next step is capped at ``dt_prev * afe_max_rel_change / |Δa_Fe / a_Fe|``, the change of the last step extrapolated at its own rate, and not below ``minimum + minimum_rel * Time``. Applies only while both of the last two steps tested a cell (``a_fe_max_mantle > 0``), i.e. under ``planet.fO2_source = \"from_mantle_redox\"`` with ``planet.interior_chem.metal_saturation = true``. Default 0.03; 0 disables the cap.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3364,7 +3385,7 @@
         "liquidus_super"
       ],
       "bounds": null,
-      "description": "How to set the initial mantle thermal state. 'isothermal': T = tsurf_init everywhere. 'linear': T from tsurf_init (surface) to tcenter_init (center). 'adiabatic': integrate dT/dP|_S downward from tsurf_init. 'adiabatic_from_cmb': anchor the adiabat at the core-mantle boundary (T = tcmb_init at P_cmb) and integrate upward to the surface. Use this when the surface-anchored adiabat under the current EOS would put the mantle into the mushy zone at IC and you want to force a fully molten initial state by pinning the CMB temperature instead. PROTEUS converts the (P_cmb, tcmb_init) anchor into a target entropy via PALEOS-2phase lookup, then hands that S to the interior solver as if it were the isentropic IC. 'accretion': White & Li (2025) parameterization. 'isentropic': set the initial specific entropy directly via ini_entropy + ini_dsdr (bypasses PALEOS lookup; matches the CHILI intercomparison protocol). The interior solver maps the entropy IC to T(P) via its own EOS table. 'liquidus_super' (default): start the mantle on the coolest single adiabat that is fully molten everywhere, with at least delta_T_super Kelvin of superheat above the configured liquidus. The surface temperature (hence the uniform initial entropy) is solved so the minimum superheat over the whole mantle equals delta_T_super, evaluated against the solidus/liquidus actually in use. This controls the molten margin without the user picking a surface temperature or entropy. If the requested superheat cannot be reached before the deep adiabat exhausts the EOS table, the solve clamps to the largest achievable superheat and emits a warning that reports it. If even the hottest adiabat the table supports stays below the liquidus somewhere in the mantle, no fully molten initial condition exists and the solve raises a RuntimeError. The liquidus is the one in the interior P-S tables, which the interior solver also uses for its melt fraction, for every structure module.",
+      "description": "How to set the initial mantle thermal state. 'isothermal': T = tsurf_init everywhere. 'linear': T from tsurf_init (surface) to tcenter_init (center). 'adiabatic': integrate dT/dP|_S downward from tsurf_init. 'adiabatic_from_cmb': anchor the adiabat at the core-mantle boundary (T = tcmb_init at P_cmb) and integrate upward to the surface. Use this when the surface-anchored adiabat under the current EOS would put the mantle into the mushy zone at IC and you want to force a fully molten initial state by pinning the CMB temperature instead. PROTEUS converts the (P_cmb, tcmb_init) anchor into a target entropy via PALEOS-2phase lookup, then hands that S to the interior solver as if it were the isentropic IC. 'accretion': White & Li (2025)[^cite-white2025] parameterization. 'isentropic': set the initial specific entropy directly via ini_entropy + ini_dsdr (bypasses PALEOS lookup; matches the CHILI intercomparison protocol). The interior solver maps the entropy IC to T(P) via its own EOS table. 'liquidus_super' (default): start the mantle on the coolest single adiabat that is fully molten everywhere, with at least delta_T_super Kelvin of superheat above the configured liquidus. The surface temperature (hence the uniform initial entropy) is solved so the minimum superheat over the whole mantle equals delta_T_super, evaluated against the solidus/liquidus actually in use. This controls the molten margin without the user picking a surface temperature or entropy. If the requested superheat cannot be reached before the deep adiabat exhausts the EOS table, the solve clamps to the largest achievable superheat and emits a warning that reports it. If even the hottest adiabat the table supports stays below the liquidus somewhere in the mantle, no fully molten initial condition exists and the solve raises a RuntimeError. The liquidus is the one in the interior P-S tables, which the interior solver also uses for its melt fraction, for every structure module.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3385,7 +3406,7 @@
           "value": 0
         }
       ],
-      "description": "Initial surface temperature [K]. In every mode it is the initial magma temperature of the dummy and boundary energetics, the floor of their re-melt after a giant impact, and the temperature of the initial flux guess when interior_energetics.flux_guess < 0. Its other uses depend on temperature_mode; the How-to page on initial thermal conditions lists them per mode.",
+      "description": "Initial surface temperature [K]. In every mode it is the initial magma temperature of the dummy and boundary energetics, the floor of their full re-melt after a giant impact (a partial one moves the share f of the way to it), and the temperature of the initial flux guess when interior_energetics.flux_guess < 0. Its other uses depend on temperature_mode; the How-to page on initial thermal conditions lists them per mode.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3448,7 +3469,7 @@
           "value": 0
         }
       ],
-      "description": "Accretion heat retention [0-1] (accretion mode, White & Li 2025).",
+      "description": "Accretion heat retention [0-1] (accretion mode, White & Li (2025)[^cite-white2025]).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4243,7 +4264,160 @@
         "from_mantle_redox"
       ],
       "bounds": null,
-      "description": "How the chemistry solver treats atmospheric fO2. 'user_constant' (default): fO2 is buffered to the iron-wustite offset set by ``outgas.fO2_shift_IW``; atmospheric and dissolved O are derived from the equilibrium chemistry at that fO2. 'from_O_budget': the user O budget (from ``planet.elements.O_mode``/``O_budget``) is authoritative; fO2 is *derived* by the chemistry solver as the IW-buffer offset that produces the supplied O inventory. Use this when you want whole-planet O accounting to drive the redox state instead of buffering to a fixed dIW. Requires ``O_mode != 'ic_chemistry'`` (the chemistry needs an O target to invert against). 'from_mantle_redox' (reserved): fO2 is derived from a tracked Fe3+/Fe2+ ratio in the silicate melt (Schaefer et al. 2024 / issue #653). NOT YET IMPLEMENTED; the config-level validator rejects this value until the radial fO2 framework lands.",
+      "description": "How the chemistry solver treats atmospheric fO2. 'user_constant' (default): fO2 is buffered to the iron-wustite offset set by ``outgas.fO2_shift_IW``; atmospheric and dissolved O are derived from the equilibrium chemistry at that fO2. 'from_O_budget': the user O budget (from ``planet.elements.O_mode``/``O_budget``) is authoritative; fO2 is *derived* by the chemistry solver as the IW-buffer offset that produces the supplied O inventory. Use this when you want whole-planet O accounting to drive the redox state instead of buffering to a fixed dIW. Requires ``O_mode != 'ic_chemistry'`` (the chemistry needs an O target to invert against). 'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked through fractional crystallization of the melt (Schaefer et al. 2024 / issue #653; see ``interior_chem/redox.py``), using prescribed melt/solid partition coefficients rather than an equilibrium constant. The tracker needs a per-cell radial melt-fraction profile, so requires ``interior_energetics.module`` to be 'spider' or 'aragog' (checked by the config-level validator).",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.interior_chem.ferric_fraction_initial",
+      "toml_section": "planet.interior_chem",
+      "class": "InteriorChem",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.1",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        },
+        {
+          "op": "<",
+          "value": 1
+        }
+      ],
+      "description": "Initial ferric fraction Fe3+/FeT of the melt at the first tracker call, in (0, 1). Seeds the global Fe3+/Fe2+ reservoirs (``interior_chem/redox.py``, Step 1-2 / Eq 1-3). Default 0.1, the BSE-like value used by Schaefer et al. (2024)[^cite-schaefer2024]. Read only when ``planet.fO2_source = 'from_mantle_redox'``; ignored otherwise. The endpoints are excluded because the tracker forms the redox ratio f/(1-f), which is undefined at 1 and gives log10(0) at 0.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.interior_chem.metal_saturation",
+      "toml_section": "planet.interior_chem",
+      "class": "InteriorChem",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Whether the melt-redox tracker reacts a supersaturated melt to Fe-metal equilibrium (3FeO = 2FeO1.5 + Fe; ``interior_chem/redox.py``, Step 9, Schaefer et al. 2024 Section 2.7). Default False. When False no metal forms and Fe3+/FeT follows crystallization alone, so the melt can be left supersaturated in metal without this being detected; a_Fe is not evaluated (``a_fe_max_mantle`` = 0, ``a_fe_max_cell_mantle`` = -1), the ``params.dt.afe_max_rel_change`` time-step cap is inactive, crystallization uses the solver melt fraction as is, without the PHI_SOLID = 0.15 solid threshold, and the radial fO2 profiles are pressure-free (Eq 13 without int(dV dP), Delta-IW against Hirschmann 2021 at 1 bar) unless ``fO2_pressure_term`` is True. Read only when ``planet.fO2_source = 'from_mantle_redox'``.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.interior_chem.partition_coefficients",
+      "toml_section": "planet.interior_chem",
+      "class": "InteriorChem",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"mgsio3\"",
+      "choices": [
+        "mgsio3",
+        "bulk_BSE",
+        "mgsio3_kd"
+      ],
+      "bounds": null,
+      "description": "Solid/melt partition coefficients of Fe2+ and Fe3+ in the melt-redox tracker (``interior_chem/redox.py``, Step 5-6), chosen per cell from its pressure at the first tracker call. 'mgsio3' (default): the MgSiO3 phases only, bridgmanite at P >= 22 GPa and a 1:1 Cpx/Opx mix below, with the mineral values of Schaefer et al. (2024) Table S1 (Fe2+) and Table 3 (Fe3+). 'bulk_BSE': the bulk coefficients of the full mineral assemblage of each Schaefer et al. (2024) layer (boundaries 1, 2.5, 15, 18, 22 GPa) for their bulk-silicate-Earth magma ocean, the medians over all draws of their archived 1000 km run; this follows their mean Fe3+/FeT. 'mgsio3_kd': 'mgsio3', but at P >= 22 GPa the Fe2+ split follows the Fe-Mg exchange coefficient K_D(P, T) of bridgmanite, from Dragulet & Stixrude (2024)[^cite-dragulet2024], and, at P >= 180 GPa, of post-perovskite, from Dragulet & Stixrude (2026)[^cite-dragulet2026], recomputed every step from the cell temperature and the melt composition in the (Mg,Fe)SiO3 basis (``interior_chem/partitioning.py``); Fe3+ keeps the 'mgsio3' values. Read only when ``planet.fO2_source = 'from_mantle_redox'``; a resumed run keeps the coefficients it started with, except that 'mgsio3_kd' recomputes D(Fe2+) each step.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.interior_chem.redox_dV_eos",
+      "toml_section": "planet.interior_chem",
+      "class": "InteriorChem",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"keane_table\"",
+      "choices": [
+        "deng2020",
+        "keane_table"
+      ],
+      "bounds": null,
+      "description": "Melt equation of state for the volume change of FeO -> FeO1.5 in the pressure term int(dV dP) of the melt-redox tracker (``interior_chem/eos_deng.py``): the radial fO2 profile and the Fe-disproportionation equilibrium. The profile carries the pressure term with ``metal_saturation`` or ``fO2_pressure_term`` True, the equilibrium only with ``metal_saturation`` True; otherwise the choice has no effect. 'deng2020': the Deng et al. (2020)[^cite-deng2020] fourth-order Birch-Murnaghan fit as constructed by Schaefer et al. (2024), valid to 6500 K and 136 GPa. 'keane_table' (default): a Keane cold curve with the Deng et al. (2020) thermal term, fitted to the Deng FPMD points of the 12.5 mol% Fe melts and tabulated over 1 bar - 4 TPa and 1000 - 20000 K for super-Earth mantles; the table is built in memory once per process (``interior_chem/keane_table.py``). It agrees with 'deng2020' inside the FPMD coverage (2000-4000 K, up to about 74-94 GPa) and is an extrapolation beyond. Read only when ``planet.fO2_source = 'from_mantle_redox'`` and ``metal_saturation`` or ``fO2_pressure_term`` is True.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.interior_chem.feo_volume",
+      "toml_section": "planet.interior_chem",
+      "class": "InteriorChem",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"komabayashi2014\"",
+      "choices": [
+        "komabayashi2014",
+        "lange_carmichael"
+      ],
+      "bounds": null,
+      "description": "Liquid FeO volume in the pressure term of the Fe-disproportionation equilibrium (Schaefer et al. 2024 Eqs 11-12, ``interior_chem/eos_deng.py``): 'komabayashi2014' (default), as the paper text states; 'lange_carmichael', the Lange & Carmichael (1987)[^cite-lange1987] volume with a Murnaghan compression used in Schaefer et al.'s archived code (``deltaGFeOFeO15_Deng.m``), needed to reproduce their metal results. It gives a larger FeO volume at depth, so metal is more favourable there. Liquid Fe is Komabayashi (2014)[^cite-komabayashi2014] in both. The fO2 profile does not use it. Read only with ``metal_saturation`` True.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.interior_chem.metal_saturation_cell",
+      "toml_section": "planet.interior_chem",
+      "class": "InteriorChem",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"base\"",
+      "choices": [
+        "base",
+        "max_afe"
+      ],
+      "bounds": null,
+      "description": "Melt cell in which the metal-saturation step (``interior_chem/redox.py`` Step 9) evaluates a_Fe and forms metal. 'base' (default): the deepest melt cell, the base of the magma ocean, as Schaefer et al. (2024) Section 2.7 evaluate it; the step is skipped while that cell lies outside the ``redox_dV_eos`` envelope. 'max_afe': the melt cell with the largest a_Fe. Read only with ``metal_saturation`` True.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.interior_chem.metal_saturation_relaxation",
+      "toml_section": "planet.interior_chem",
+      "class": "InteriorChem",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"none\"",
+      "choices": [
+        "none",
+        "convective_transit"
+      ],
+      "bounds": null,
+      "description": "How fast a supersaturated melt reaches Fe-metal equilibrium (``interior_chem/metal_relaxation.py``). 'none' (default): within the step, as Schaefer et al. (2024). 'convective_transit': each step applies the fraction 1 - exp(-dt / tau) of the equilibrium reaction extent, where tau is the time a melt parcel takes to travel from the top of the melt column to the reacting cell at the mixing-length velocity kappa_h / l of the interior solver. Needs the Aragog interior, the only one that provides kappa_h. Read only with ``metal_saturation`` True.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.interior_chem.fO2_pressure_term",
+      "toml_section": "planet.interior_chem",
+      "class": "InteriorChem",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Whether the radial fO2 profile (Schaefer et al. 2024 Eq 13 at each melt cell's T and P, ``interior_chem/redox.py`` Step 10a) carries the pressure term int(dV dP) of FeO + 1/4 O2 = FeO1.5 from ``redox_dV_eos``, and its Delta-IW the Hirschmann (2021)[^cite-hirschmann2021] IW buffer at the cell pressure. Default True; False evaluates the profile at 1 bar. With ``metal_saturation`` True the term is always included and this option has no effect. The profile is a diagnostic: it changes neither Fe3+/FeT nor the 1 bar surface fO2 passed to the outgassing.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4280,7 +4454,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "When True, require the planet to monotonically cool over time. Enforced in all atmosphere modules and termination checks.",
+      "description": "When True, require the planet to monotonically cool over time. Enforced in all atmosphere modules and termination checks. Refused with the sub-grid lid (interior_energetics.aragog.lid_mush_base = true).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4426,6 +4600,22 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_struct.zalmoxis.lowt_extension",
+      "toml_section": "interior_struct.zalmoxis",
+      "class": "Zalmoxis",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Extend the solid P-S entropy tables below the 300 K edge of the PALEOS solid table, with the PALEOS phase potentials evaluated down to about 50 K on the rows below 12 GPa (file ``paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`` next to the solid table). PALEOS values are used wherever the solid table has them. Applies to the P-S tables of the PALEOS MgSiO3 mantle and needs interior_energetics.module = 'aragog' and interior_struct.module 'zalmoxis' or 'dummy'; a mantle whose MgSiO3 (energetics) EOS is PALEOS-API or -highres is refused when the config loads, and a mantle without PALEOS tables ignores the switch with a warning. A resumed run keeps the tables it started with, so the switch acts on a fresh table build. The standard data set does not hold the extension file: write it with Zalmoxis's tools/converters/paleos_lowt_extension.py (--paleos-src, --table, and --out with the file name above in the folder of the solid table; see the Zalmoxis coupling page). A missing extension file, or a Zalmoxis whose table generator has no solid_lowt_file, stops the run at start-up (with the dummy structure, at the first table build). The Zalmoxis coupling page gives the range of the extended tables, the accuracy of their lowest entropy interval per planet mass and the entropy zero of each PALEOS phase. Aragog's entropy solver reads its thermodynamic properties from the P-S tables only; the phase P-T tables written for it are not read, so they need no extension. With the switch on, Aragog logs its minimum heat capacity warning at each coupling iteration.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 4,
+      "group": "Equation of state",
+      "group_qualifier": null
+    },
+    {
       "path": "interior_struct.zalmoxis.mantle_mass_fraction",
       "toml_section": "interior_struct.zalmoxis",
       "class": "Zalmoxis",
@@ -4446,7 +4636,7 @@
       "description": "Fraction of the planet's interior mass corresponding to the mantle. Required for 3-layer models (with ice layer) and for T-dependent 2-layer models (WolfBower2018, RTPress100TPa) where it partitions mass between core and mantle layers.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 4,
+      "group_position": 5,
       "group": "Equation of state",
       "group_qualifier": null
     },
@@ -4585,7 +4775,7 @@
           "value": 0
         }
       ],
-      "description": "Minimum time between structure updates [yr]; prevents thrashing.",
+      "description": "Minimum time between structure updates [yr]; prevents thrashing. Every trigger waits for it, the recovery of `update_stale_ceiling` included. Only mesh convergence skips it: the extra re-solves, spaced by `mesh_convergence_interval`, that follow an update whose mesh shift was limited to `mesh_max_shift`.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 4,
@@ -4681,7 +4871,7 @@
           "value": 0
         }
       ],
-      "description": "Time since the last successful re-solve after which a trigger refires [yr]; 0 disables.",
+      "description": "Recovery after a failed re-solve [yr]: if no other trigger fires, a new re-solve starts once this time has passed since the last attempt. The other triggers can start one sooner, after `update_min_interval`. On resume the last attempt before the stop counts, as the helpfile row stores it. Has an effect only if smaller than `update_interval`, and only while the last re-solve has failed; 0 disables.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 5,
@@ -4804,7 +4994,7 @@
       "description": "Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to.",
       "doc_source": "attributes",
       "group_order": 0,
-      "group_position": 5,
+      "group_position": 6,
       "group": "Equation of state",
       "group_qualifier": null
     },
@@ -5153,12 +5343,12 @@
       "path": "interior_energetics.rtol",
       "toml_section": "interior_energetics",
       "class": "Interior",
-      "type": "float",
+      "type": "float or int",
       "accepts_none": false,
       "default": "-1.0",
       "choices": null,
       "bounds": null,
-      "description": "Relative numerical tolerance for the interior ODE solver. SPIDER: -ts_sundials_rtol (used internally via atol_sf scaling). Aragog: scipy solve_ivp rtol. The deprecated aliases num_tolerance and [interior_energetics.spider].tolerance_rel copy into this field. Resolves to 1e-8 for Aragog and 1e-10 for SPIDER when left unset. With interior_struct.module = 'spider' it also sets the relative tolerance of the secant solve for the interior radius.",
+      "description": "Relative numerical tolerance for the interior ODE solver. SPIDER: -ts_sundials_rtol (used internally via atol_sf scaling). Aragog: rtol of SUNDIALS CVODE, the default integrator; of scipy solve_ivp only with [interior_energetics.aragog].solver_method 'radau' or 'bdf'. The deprecated aliases num_tolerance and [interior_energetics.spider].tolerance_rel copy into this field. Resolves to 1e-8 for Aragog and 1e-10 for SPIDER when left unset. With interior_struct.module = 'spider' it also sets the relative tolerance of the secant solve for the interior radius. Aragog with CVODE: a call that takes its maximum number of CVODE steps without reaching its end (CV_TOO_MUCH_WORK) is retried with a larger step budget and a looser rtol, then with a halved step; the looser rtol is at most 2 times this value at 1e-10 or below, and at most 10 times above it, so a value of 2e-10 or 5e-10 can retry at 1e-9 or looser. Must be a finite number above 0.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 2,
@@ -5190,7 +5380,7 @@
       "path": "interior_energetics.num_tolerance",
       "toml_section": "interior_energetics",
       "class": "Interior",
-      "type": "float",
+      "type": "float or int",
       "accepts_none": false,
       "default": "-1.0",
       "choices": null,
@@ -5321,7 +5511,7 @@
       "path": "interior_energetics.spider.tolerance_rel",
       "toml_section": "interior_energetics.spider",
       "class": "Spider",
-      "type": "float",
+      "type": "float or int",
       "accepts_none": false,
       "default": "-1.0",
       "choices": null,
@@ -5406,6 +5596,38 @@
       "bounds": null,
       "description": "Whether to use mass coordinates in the model. Default is True. Uses uniform spacing in mass coordinate space, giving larger cells at the surface where density is lower, matching SPIDER's mesh.",
       "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.cmb_cell_thickness",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "float or int",
+      "accepts_none": false,
+      "default": "3000.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Radial thickness [m] of the mesh cell at the CMB: 0 (the uniform mesh at that end) or a finite value of at least 2 m. The cells grow away from the CMB with a tanh stretching. A value at or above the bottom cell of the uniform mesh of the same coordinate mode gives no CMB refinement, and aragog logs it: with the 'uniform' or 0 surface cell the mesh keeps that uniform bottom cell. A resume keeps the value its run was written with.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.surface_cell_thickness",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "float or str",
+      "accepts_none": false,
+      "default": "\"uniform\"",
+      "choices": null,
+      "bounds": null,
+      "description": "Radial thickness [m] of the mesh cell at the surface: 0 (the uniform mesh at that end), 'uniform' (the top cell of the uniform mesh of the same coordinate mode; with mass_coordinates the top cell of the uniform mass-coordinate mesh), or a finite value of at least 2 m and below the uniform radial cell (R_int - R_core)/(num_levels - 1). It has no fallback: aragog refuses a larger value when it builds the mesh. With cmb_cell_thickness = 0 and 'uniform' the mesh is the uniform mesh. A resume keeps the value its run was written with.",
+      "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
       "group": null,
@@ -5504,7 +5726,42 @@
         "mixture"
       ],
       "bounds": null,
-      "description": "Drag viscosity for the gravitational-separation velocity v_rel = |dRho| g F(phi) / eta. 'melt' (fixed single-phase liquid viscosity, SPIDER parity) keeps separation active below the rheological transition in coupled caps-off runs, which collapses the CMB temperature; 'mixture' (rheological-transition-blended bulk viscosity) ties the drag viscosity to the same solid-fraction rise that stiffens the bulk rheology, so separation locks up at the same melt fraction instead, which is why the default here is 'mixture' while Aragog's own default stays 'melt' for SPIDER parity. The regime boundaries are the porosities where adjacent permeability laws cross (Bower et al. 2018, section 2.1, Eqs. 13a to 13c).",
+      "description": "Drag viscosity for the gravitational-separation velocity v_rel = |dRho| g F(phi) / eta. 'melt' (fixed single-phase liquid viscosity, SPIDER parity) keeps separation active below the rheological transition in coupled caps-off runs, which collapses the CMB temperature; 'mixture' (rheological-transition-blended bulk viscosity) ties the drag viscosity to the same solid-fraction rise that stiffens the bulk rheology, so separation locks up at the same melt fraction instead, which is why the default here is 'mixture' while Aragog's own default stays 'melt' for SPIDER parity. The regime boundaries are the porosities where adjacent permeability laws cross (Bower et al. (2018)[^cite-bower2018], Section 2.1, Eqs. 13a to 13c). The melt drainage of front trapping (outgas.trap_mode 'front') takes the melt viscosity whatever this setting.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.separation_buoyancy",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"mixture\"",
+      "choices": [
+        "mixture",
+        "solid"
+      ],
+      "bounds": null,
+      "description": "Buoyancy of the gravitational-separation velocity. 'mixture' takes it against the mixture, (1 - phi) (rho_s - rho_l) g (McKenzie (1984)[^cite-mckenzie1984], Eq. 3.7), on the Blake-Kozeny-Carman and Rumpf-Gupte regimes, while the Stokes regime of a grain settling alone keeps (rho_s - rho_l) g; 'solid' takes (rho_s - rho_l) g on every regime (Abe (1995)[^cite-abe1995], Eq. 40), as SPIDER does, so 'solid' with separation_viscosity 'melt' is the SPIDER setting. The melt drainage of front trapping (outgas.trap_mode 'front') takes the same buoyancy. Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5; from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.allow_resume_law_change",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Let a resume change separation_viscosity, separation_buoyancy, rheology.enabled, lid_mush_base or interior_energetics.mixing_length (also of a SPIDER run) from the values in the run's init_coupler.toml, with one warning per switched law in the log. False stops such a resume, because the changed law would act from the resume row on. A law the record does not hold must be set in the config file either way; a record that names the Aragog module and lacks separation_viscosity counts as 'melt', one that lacks the rheology or lid_mush_base counts as off. A SPIDER record holds only the mixing length, a record that names no module holds the mixing length and the laws of its Aragog table, and a record of another interior module holds none of these laws. A missing record, or one that names no module and holds no Aragog table, leaves the rheology and the lid unchecked. init_coupler.toml records false.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -5540,7 +5797,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Scalar-gravity comparison knob. When True, the external mesh file that Zalmoxis writes has its gravity column overwritten with a uniform scalar (the surface value from ``hf_row['gravity']``) before Aragog reads it, so Aragog's per-node gravity path interpolates to that scalar everywhere. False by default; set True only when running a paired scalar-gravity comparison.",
+      "description": "Scalar-gravity comparison setting. When True, the external mesh file that Zalmoxis writes has its gravity column overwritten with a uniform scalar (the surface value from ``hf_row['gravity']``) before Aragog reads it, so Aragog's per-node gravity path interpolates to that scalar everywhere. False by default; set True only when running a paired scalar-gravity comparison.",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -5564,6 +5821,79 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.aragog.rheology.enabled",
+      "toml_section": "interior_energetics.aragog.rheology",
+      "class": "Rheology",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Use the temperature- and pressure-dependent solid viscosity and the stagnant-lid closure of ``aragog.rheology.SolidRheologyParams``, with its defaults for every other parameter but ``mlt_bottom_slope``. False uses the constant ``solid_log10visc``.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.rheology.mlt_bottom_slope",
+      "toml_section": "interior_energetics.aragog.rheology",
+      "class": "Rheology",
+      "type": "float or int",
+      "accepts_none": false,
+      "default": "1.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
+        }
+      ],
+      "description": "Slope of the viscous-branch mixing length above the CMB, l = slope (r - r_cmb), in (0, 1]. The default 1.0 is the slope with which aragog's top slope ``s_top_inf`` was calibrated. Aragog's viscous flux carries a factor 1/18 that the mixing-length flux of Tachinami et al. (2011)[^cite-tachinami2011] (Eq. 13 and 14) does not, so a slope of 1 is a mixing length of 0.49 times the distance in their terms. Read only with ``enabled``.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.lid_mush_base",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Run the sub-grid lid with its base at the solidus. It needs the Aragog module with the solid rheology, surface_bc_mode = 'flux', kappah_floor > 0, the EOS tables and the dummy (without fixed_flux) or AGNI atmosphere with surf_state = 'skin' and a numeric surface_d, and is refused with core_bc gradient or bower2018, with param_utbl and with planet.prevent_warming. A resume that changes it stops unless allow_resume_law_change is true.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.lid_delta_on",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Onset thickness [m] of the sub-grid lid. None takes solid_cond surface_d / surface_k, at which a linear lid conducts like the skin (0.02 m for the default skin). A finite value above 0 is used as given, with a warning beyond 10 % of the skin value.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.aragog.core_module.alpha",
       "toml_section": "interior_energetics.aragog.core_module",
       "class": "AragogCoreModule",
@@ -5577,7 +5907,7 @@
           "value": 0
         }
       ],
-      "description": "Core thermal expansion coefficient [K-1].",
+      "description": "Core thermal expansion coefficient [K-1]. Without a running core module (any other core_bc, or SPIDER) also the expansion coefficient of the Gaussian core fitted to the Zalmoxis structure, whose adiabat sets the core temperature of the next structure solve.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5598,7 +5928,7 @@
           "value": 0
         }
       ],
-      "description": "Core specific heat capacity [J kg-1 K-1].",
+      "description": "Core specific heat capacity [J kg-1 K-1]. Used for that Gaussian core in the same way.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5617,7 +5947,7 @@
         "quadratic"
       ],
       "bounds": null,
-      "description": "'iron' (Anzellini et al. 2013 via PALEOS, with light-element depression) or 'quadratic' (Nimmo 2015 Eq. 6 parameterisation).",
+      "description": "'iron' (Anzellini et al. (2013)[^cite-anzellini2013] via PALEOS, with light-element depression) or 'quadratic' (Nimmo (2015)[^cite-nimmo2015] Eq. 6 parameterisation).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5841,7 +6171,7 @@
           "value": 0
         }
       ],
-      "description": "Core thermal conductivity [W m-1 K-1] for conduction in the stratified shell and the entropy and dynamo diagnostics; the default is the Nimmo (2015) Table 2 value.",
+      "description": "Core thermal conductivity [W m-1 K-1] for conduction in the stratified shell and the entropy and dynamo diagnostics; the default is the Nimmo (2015)[^cite-nimmo2015] Table 2 value.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5933,7 +6263,7 @@
           "value": 1
         }
       ],
-      "description": "Ohmic fraction of the dissipation in the field-strength scaling, in (0, 1]; Christensen et al. (2009) adopt 1 for planets.",
+      "description": "Ohmic fraction of the dissipation in the field-strength scaling, in (0, 1]; Christensen et al. (2009)[^cite-christensen2009] adopt 1 for planets.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -5944,21 +6274,12 @@
       "path": "interior_energetics.aragog.core_module.ra_crit_cmb",
       "toml_section": "interior_energetics.aragog.core_module",
       "class": "AragogCoreModule",
-      "type": "float",
+      "type": "float or str",
       "accepts_none": false,
-      "default": "450.0",
+      "default": "\"phase\"",
       "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        },
-        {
-          "op": "<",
-          "value": Infinity
-        }
-      ],
-      "description": "Critical Rayleigh number of the mantle-side boundary layer that sets the CMB heat flux from the core-mantle temperature contrast; the default is the theoretical value of Thiriet et al. (2019, Table 2).",
+      "bounds": null,
+      "description": "Critical Rayleigh number of the mantle-side boundary layer that sets the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default) takes 450 while the bottom cell is liquid and eq. 16 while it is solid (the switch of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction), blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and 0.95 at the edges of the band [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2], which must lie inside [0, 1]. 'eq16' takes the lower-layer law of Thiriet et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a positive, finite number fixes it, for example 450, their Table 2 value for the upper boundary layer.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6078,6 +6399,72 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.aragog.top_cell_dt_limit",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Limit the coupling time step by the top-cell radiative drain time tau_drain (down to params.dt.minimum * escape.step_dt_floor_frac, below params.dt.minimum) and keep hf_row['T_magma'], hf_row['T_surf'], and hf_row['Phi_global'] on the Aragog solver state by skipping the tmagma_atol/tmagma_rtol post-step clip on steps where tau_drain is finite and the step does not exceed tau_drain (staying active when the escape step floor or an impact-landing snap-forward places the step above tau_drain); planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active. Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300) and replaces the step-start heat capacity cp_eff with the chord heat capacity cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form whenever T(P_top, S_trial) falls more than dT_allow below T_top (T_top - T_trial > dT_allow and S_top > S_trial), bounding the linearized unresupplied top-cell drop under the step's linearization dS = q / T_top with q = cp_chord * dT_allow. A lookahead trial that reaches or spans the flat part of the PALEOS solid table (T held at T_sol from the last node below S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice states, and no step of the coupled runs exceeded dT_allow. On an energy basis (integral of T dS = q at constant P_top) the drop also exceeds dT_allow in the liquid, because the exact entropy step is larger than q / T_top: the PALEOS slice scans give at most 1.106 dT_allow at top_cell_dt_rel_dT = 0.08 and 1.204 at 0.15 for T_surf / T_top <= 1.02, and up to 1.110 and 1.211 at 1.05. Using T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord by the fraction (T_top - T_trial) / (2 * T_top). See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.top_cell_dt_rel_dT",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.08",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0.0
+        },
+        {
+          "op": "<=",
+          "value": 0.15
+        }
+      ],
+      "description": "Relative surface-temperature change allowance eta_T at a top-cell melt fraction >= 0.40 (mush and liquid) for the top-cell drain-time step limit; must lie in (0, 0.15]. A value below 0.08 also needs top_cell_dt_rel_dT_solid set at or below it; the pair is checked when the config is loaded. Sets the allowed temperature scale dT_allow = eta_eff * T_surf for the step energy q = cp_chord * dT_allow, bounding the linearized unresupplied top-cell temperature drop T_top - T(P_top, S_top - q / T_top) <= dT_allow under the step's linearization dS = q / T_top with the chord heat capacity cp_chord in the T_top form. A lookahead trial that reaches or spans the flat part of the PALEOS solid table (T held at T_sol from the last node below S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice states, and no step of the coupled runs exceeded dT_allow. On an energy basis (integral of T dS = q at constant P_top) the drop also exceeds dT_allow in the liquid: at most 1.106 dT_allow at 0.08 and 1.204 at 0.15 for T_surf / T_top <= 1.02, and up to 1.110 and 1.211 at 1.05. See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.top_cell_dt_rel_dT_solid",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.08",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0.0
+        },
+        {
+          "op": "<=",
+          "value": 0.15
+        }
+      ],
+      "description": "Relative surface-temperature change allowance eta_T_solid at a fully solid top cell (top-cell melt fraction 0), ramped linearly to top_cell_dt_rel_dT at a top-cell melt fraction of 0.40; must lie in (0, top_cell_dt_rel_dT] (up to 0.15), with the pair checked when the config is loaded. See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.dummy.mantle_tliq",
       "toml_section": "interior_energetics.dummy",
       "class": "InteriorDummy",
@@ -6113,27 +6500,6 @@
         }
       ],
       "description": "Mantle solidus temperature [K]",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
-      "path": "interior_energetics.dummy.mantle_rho",
-      "toml_section": "interior_energetics.dummy",
-      "class": "InteriorDummy",
-      "type": "float",
-      "accepts_none": false,
-      "default": "4550.0",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Mantle density [kg m-3] for the dummy density profile and the fallback mantle-mass estimate. When the interior structure provides the masses, the mantle mass is taken as ``M_int - M_core`` instead.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6183,6 +6549,41 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.dummy.mantle_rho",
+      "toml_section": "interior_energetics.dummy",
+      "class": "InteriorDummy",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Deprecated and ignored: the dummy interior reports its mantle mass over the mantle shell volume as its density.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.boundary.melt_model",
+      "toml_section": "interior_energetics.boundary",
+      "class": "InteriorBoundary",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"linear\"",
+      "choices": [
+        "adiabat",
+        "linear"
+      ],
+      "bounds": null,
+      "description": "How the mantle melt fraction follows from the potential temperature. With ``\"linear\"`` (default) the mantle is a single isothermal, uniform-density layer whose melt fraction is linear between the constant `T_solidus` and `T_liquidus`. With ``\"adiabat\"`` the potential temperature is integrated down the mantle along an adiabat, on the radial profile written by the interior structure module and with the adiabatic gradient taken from the Zalmoxis equation of state; the melt fraction is the mass integral of the local melt fraction between the pressure-dependent solidus and liquidus: the PALEOS MgSiO3 curves when the structure module is Zalmoxis (solidus set by `interior_struct.zalmoxis.mushy_zone_factor`), otherwise the folder named by `interior_struct.melting_dir`. The latent heat follows from how that melt fraction responds to the potential temperature, and the mantle is handed to the tides modules as ``num_levels - 1`` shells, each with its own melt fraction, temperature and viscosity.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.boundary.T_solidus",
       "toml_section": "interior_energetics.boundary",
       "class": "InteriorBoundary",
@@ -6196,7 +6597,7 @@
           "value": 0
         }
       ],
-      "description": "Mantle solidus temperature [K].",
+      "description": "Mantle solidus temperature [K]. Read only when ``melt_model = \"linear\"``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6217,7 +6618,7 @@
           "value": 0
         }
       ],
-      "description": "Mantle liquidus temperature [K].",
+      "description": "Mantle liquidus temperature [K]. Read only when ``melt_model = \"linear\"``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6288,27 +6689,6 @@
       "group_qualifier": null
     },
     {
-      "path": "interior_energetics.boundary.core_density",
-      "toml_section": "interior_energetics.boundary",
-      "class": "InteriorBoundary",
-      "type": "float",
-      "accepts_none": false,
-      "default": "10738.0",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Core density [kg/m^3].",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
       "path": "interior_energetics.boundary.core_shear",
       "toml_section": "interior_energetics.boundary",
       "class": "InteriorBoundary",
@@ -6359,7 +6739,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Always use fallback atmosphere heat capacity?",
+      "description": "Give the atmosphere reservoir that the surface temperature carries the constant `atm_heat_capacity`. With false it takes the layer-mass-weighted mean heat capacity of the last atmosphere solve, so it follows the composition.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6380,28 +6760,7 @@
           "value": 0
         }
       ],
-      "description": "Used as fallback for atmosphere heat capacity when layer-specific value is not available [J/kg/K].",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
-      "path": "interior_energetics.boundary.silicate_density",
-      "toml_section": "interior_energetics.boundary",
-      "class": "InteriorBoundary",
-      "type": "float",
-      "accepts_none": false,
-      "default": "4103.0",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Silicate density [kg/m^3]. Default taken from Fei et. al. 2021 (https://ui.adsabs.harvard.edu/abs/2021NatCo..12..876F).",
+      "description": "Atmosphere heat capacity when `atm_heat_capacity_const` is true, and the fallback before the first atmosphere solve otherwise [J/kg/K].",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6597,6 +6956,79 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.boundary.include_core_heat_capacity",
+      "toml_section": "interior_energetics.boundary",
+      "class": "InteriorBoundary",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Whether the core's heat capacity (`interior_struct.core_heatcap` times the core mass) is added to the mantle's, as in the dummy backend. The core sits at the core-mantle boundary temperature, so with ``melt_model = \"adiabat\"`` its share is scaled by dT_cmb/dT_p on the adiabat. With false only the mantle stores and releases heat.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.boundary.sensible_heat",
+      "toml_section": "interior_energetics.boundary",
+      "class": "InteriorBoundary",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"molten\"",
+      "choices": [
+        "molten",
+        "whole"
+      ],
+      "bounds": null,
+      "description": "Which part of a partly molten mantle the sensible heat counts with ``melt_model = \"linear\"``. With ``\"molten\"`` only the shell above the solidification front cools with the potential temperature, the solidification-front picture this backend was built on. With ``\"whole\"`` the whole mantle does (c_p M), as in the dummy backend. The latent heat of the front is added in both cases. Not read with ``melt_model = \"adiabat\"``: the adiabat moves the temperature of every level, solid or molten, so the sensible heat is always that of the whole mantle, c_p M times the mass mean of dT/dT_p at constant pressure.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.boundary.tidal_viscosity",
+      "toml_section": "interior_energetics.boundary",
+      "class": "InteriorBoundary",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"boundary\"",
+      "choices": [
+        "boundary",
+        "kervazo"
+      ],
+      "bounds": null,
+      "description": "Viscosity of each mantle shell handed to the tides modules. With ``\"boundary\"`` it is this backend's own `viscosity_model`, the same viscosity that sets its convective heat flux. With ``\"kervazo\"`` it is the melt-fraction rheology of Kervazo et al. (2021)[^cite-kervazo2021] that the dummy backend hands them, which matches the shear and bulk moduli the interior wrapper sets for every 0-D backend. The convective heat flux always uses `viscosity_model`.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.boundary.viscosity_phi",
+      "toml_section": "interior_energetics.boundary",
+      "class": "InteriorBoundary",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"global\"",
+      "choices": [
+        "global",
+        "top"
+      ],
+      "bounds": null,
+      "description": "Which melt fraction sets the viscosity of the convective heat flux (Rayleigh number, flux and boundary-layer thickness). With ``\"global\"`` it is the mantle's mass-averaged melt fraction. With ``\"top\"`` it is the melt fraction at the top of the mantle on the adiabat, at the structure's top level: the material just beneath the thermal boundary layer, which is what the lid rests on. A lid then forms only once that material passes the rheological transition, not once the mantle average does. Needs ``melt_model = \"adiabat\"``. Heat capacity, latent heat, the reported melt fraction and outgassing always use the mass-averaged melt fraction.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.boundary.logging",
       "toml_section": "interior_energetics.boundary",
       "class": "InteriorBoundary",
@@ -6606,6 +7038,38 @@
       "choices": null,
       "bounds": null,
       "description": "Whether to create diagnostic CSV data files from boundary interior module.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.boundary.silicate_density",
+      "toml_section": "interior_energetics.boundary",
+      "class": "InteriorBoundary",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Deprecated and ignored: the boundary interior takes its mantle mass and radius from the structure.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.boundary.core_density",
+      "toml_section": "interior_energetics.boundary",
+      "class": "InteriorBoundary",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Deprecated and ignored: the boundary interior takes its core mass and radius from the structure.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -6635,7 +7099,7 @@
     {
       "path": "interior_energetics.rheology.nur_critical_melt_volume_fraction",
       "toml_section": "interior_energetics.rheology",
-      "class": "Rheology",
+      "class": "MushRheology",
       "type": "float or none",
       "accepts_none": true,
       "default": "none",
@@ -6663,13 +7127,13 @@
       "class": "Interior",
       "type": "str",
       "accepts_none": false,
-      "default": "\"nearest\"",
+      "default": "\"constant\"",
       "choices": [
-        "nearest",
-        "constant"
+        "constant",
+        "nearest"
       ],
       "bounds": null,
-      "description": "Mixing-length scale: 'nearest' (distance to nearest boundary) or 'constant' (a quarter of the mantle depth).",
+      "description": "Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 4,
@@ -6727,7 +7191,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum absolute change in T_magma per PROTEUS step [K].",
+      "description": "Maximum increase in T_magma and T_surf per PROTEUS step (maximum increase atol + rtol * T_magma_prev) [K]; disabled on Aragog steps where interior_energetics.aragog.top_cell_dt_limit is true, tau_drain is finite, and the step does not exceed tau_drain.",
       "doc_source": "attributes",
       "group_order": 4,
       "group_position": 0,
@@ -6748,7 +7212,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum relative change in T_magma per PROTEUS step.",
+      "description": "Maximum relative increase in T_magma and T_surf per PROTEUS step (maximum increase atol + rtol * T_magma_prev); disabled on Aragog steps where interior_energetics.aragog.top_cell_dt_limit is true, tau_drain is finite, and the step does not exceed tau_drain.",
       "doc_source": "attributes",
       "group_order": 4,
       "group_position": 1,
@@ -6769,7 +7233,7 @@
           "value": 0
         }
       ],
-      "description": "Reference age for setting radioactive decay [Gyr].",
+      "description": "Stellar age at which the radionuclide inputs below apply [Gyr]; 4.567 is the present day, 0 the formation of the Solar System.",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 2,
@@ -6782,7 +7246,7 @@
       "class": "Interior",
       "type": "float",
       "accepts_none": false,
-      "default": "0.0",
+      "default": "23500.0",
       "choices": null,
       "bounds": [
         {
@@ -6790,7 +7254,7 @@
           "value": 0
         }
       ],
-      "description": "Concentration (ppmw) of aluminium-26 at reference age t=radio_tref; 1.23 is the canonical early solar system value.",
+      "description": "Total aluminium concentration in the mantle at radio_tref [ppmw].",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 3,
@@ -6798,7 +7262,7 @@
       "group_qualifier": null
     },
     {
-      "path": "interior_energetics.radio_Fe",
+      "path": "interior_energetics.radio_Al26_abund",
       "toml_section": "interior_energetics",
       "class": "Interior",
       "type": "float",
@@ -6809,12 +7273,62 @@
         {
           "op": ">=",
           "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
         }
       ],
-      "description": "Concentration (ppmw) of iron-60 at reference age t=radio_tref.",
+      "description": "Mass ratio 26Al/Al at radio_tref [kg/kg]. The canonical early Solar System 26Al/27Al = 5.25e-5 (atoms) is 5.0563e-5 kg/kg.",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 4,
+      "group": "Heating",
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.radio_Fe",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "float",
+      "accepts_none": false,
+      "default": "62600.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        }
+      ],
+      "description": "Total iron concentration in the mantle at radio_tref [ppmw].",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 5,
+      "group": "Heating",
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.radio_Fe60_abund",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
+        }
+      ],
+      "description": "Mass ratio 60Fe/Fe at radio_tref [kg/kg]. An early Solar System 60Fe/56Fe = 1e-8 (atoms) is 9.8472e-9 kg/kg.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 6,
       "group": "Heating",
       "group_qualifier": null
     },
@@ -6832,10 +7346,35 @@
           "value": 0
         }
       ],
-      "description": "Concentration (ppmw) of potassium-40 at reference age t=radio_tref.",
+      "description": "Total potassium concentration in the mantle at radio_tref [ppmw].",
       "doc_source": "attributes",
       "group_order": 2,
-      "group_position": 5,
+      "group_position": 7,
+      "group": "Heating",
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.radio_K40_abund",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.00011926",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
+        }
+      ],
+      "description": "Mass ratio 40K/K at radio_tref [kg/kg]. The default is the present-day atom ratio 1.1668e-4 of Ruedas (2017)[^cite-ruedas2017], Table 2, as a mass ratio.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 8,
       "group": "Heating",
       "group_qualifier": null
     },
@@ -6853,10 +7392,60 @@
           "value": 0
         }
       ],
-      "description": "Concentration (ppmw) of uranium at reference age t=radio_tref.",
+      "description": "Total uranium concentration in the mantle at radio_tref [ppmw].",
       "doc_source": "attributes",
       "group_order": 2,
-      "group_position": 6,
+      "group_position": 9,
+      "group": "Heating",
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.radio_U235_abund",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.0071141",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
+        }
+      ],
+      "description": "Mass ratio 235U/U at radio_tref [kg/kg]. The default is the present-day atom ratio 0.0072045 of Ruedas (2017)[^cite-ruedas2017], Table 2, as a mass ratio.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 10,
+      "group": "Heating",
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.radio_U238_abund",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.9928859",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
+        }
+      ],
+      "description": "Mass ratio 238U/U at radio_tref [kg/kg]; radio_U235_abund + radio_U238_abund must not exceed 1. The default is the present-day atom ratio 0.9927955 of Ruedas (2017)[^cite-ruedas2017], Table 2, as a mass ratio.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 11,
       "group": "Heating",
       "group_qualifier": null
     },
@@ -6874,10 +7463,35 @@
           "value": 0
         }
       ],
-      "description": "Concentration (ppmw) of thorium-232 at reference age t=radio_tref.",
+      "description": "Total thorium concentration in the mantle at radio_tref [ppmw].",
       "doc_source": "attributes",
       "group_order": 2,
-      "group_position": 7,
+      "group_position": 12,
+      "group": "Heating",
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.radio_Th232_abund",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "float",
+      "accepts_none": false,
+      "default": "1.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        },
+        {
+          "op": "<=",
+          "value": 1
+        }
+      ],
+      "description": "Mass ratio 232Th/Th at radio_tref [kg/kg].",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 13,
       "group": "Heating",
       "group_qualifier": null
     },
@@ -7022,8 +7636,8 @@
         "grey_body"
       ],
       "bounds": null,
-      "description": "Surface boundary condition for SPIDER/Aragog: 'flux' (prescribed F_atm from the atmosphere module) or 'grey_body' (native grey-body boundary condition computed inside the interior solver).",
-      "doc_source": "attributes",
+      "description": "Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'. 'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux. 'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1 -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct, R_obs), but its F_atm output is not used by the interior. Incompatible with interior_energetics.aragog.top_cell_dt_limit = true.",
+      "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 6,
       "group": null,
@@ -7175,7 +7789,7 @@
       "default": "1.0",
       "choices": null,
       "bounds": null,
-      "description": "Multiplier on the internally-computed thermal eddy diffusivity. SPIDER: -eddy_diffusivity_thermal (1.0 default).",
+      "description": "Thermal eddy diffusivity. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0 sets it to 0. Where kappah_floor > 0, Aragog raises it on cells with dS/dr below the convective threshold to at least kappah_floor times a melt-fraction weight from 0 (solid) to 1 (melt), so 0 turns the convective heat flux off only with kappah_floor = 0. SPIDER: -eddy_diffusivity_thermal (1.0 default).",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 4,
@@ -7191,7 +7805,7 @@
       "default": "1.0",
       "choices": null,
       "bounds": null,
-      "description": "Multiplier on the internally-computed chemical eddy diffusivity. SPIDER: -eddy_diffusivity_chemical (1.0 default).",
+      "description": "Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude [m2 s-1] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat flux only with trans_mixing = true; kappah_floor does not apply to it. SPIDER: -eddy_diffusivity_chemical (1.0 default).",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 5,
@@ -7228,7 +7842,7 @@
           "value": 0
         }
       ],
-      "description": "Constant density [kg/m3].",
+      "description": "Constant density [kg/m3]. SPIDER and Aragog read it only when const_properties = true. The dummy interior also uses it for its mantle mass when the helpfile row has no M_int or M_core.",
       "doc_source": "field_docstring",
       "group_order": 10,
       "group_position": 1,
@@ -7390,7 +8004,7 @@
           "value": 1
         }
       ],
-      "description": "Width [fraction] of the mushy-zone transition in Aragog's _PhaseMixedParameters. Sets the width of the phase boundary in Aragog's mixed-phase blending (viscosity, thermal conductivity etc.). Distinct from ``[interior_energetics.spider].matprop_smooth_width`` which is SPIDER's analogous knob for its own solver.",
+      "description": "Width [fraction] of the mushy-zone transition in Aragog's _PhaseMixedParameters. Sets the width of the phase boundary in Aragog's mixed-phase blending (viscosity, thermal conductivity etc.). Distinct from ``[interior_energetics.spider].matprop_smooth_width`` which is SPIDER's corresponding setting for its own solver.",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 7,
@@ -7411,7 +8025,7 @@
           "value": 0
         }
       ],
-      "description": "Core T_avg / T_cmb ratio from adiabatic gradient (Bower+2018 Table 2). Used by Aragog's _BoundaryConditionsParameters.tfac_core_avg. SPIDER derives its own internally.",
+      "description": "Core T_avg / T_cmb ratio of an isentropic core (Bower et al. (2018)[^cite-bower2018], Eq. 20 and Table 2). Used by Aragog's _BoundaryConditionsParameters.tfac_core_avg. SPIDER derives its own internally.",
       "doc_source": "field_docstring",
       "group_order": 8,
       "group_position": 0,
@@ -7493,7 +8107,7 @@
           "value": 0.0
         }
       ],
-      "description": "Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it as absent; escape empties a non-noble element whose reachable mass (its total less the mass trapped in the solid) is below it, down to the trapped mass, except on a mantle frozen with params.stop.solid.freeze_volatiles. Noble gases are exempt.",
+      "description": "Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it as absent; escape empties a non-noble element whose reachable mass (its total less the mass trapped in the solid) is below it, down to the trapped mass, except on a mantle frozen with params.stop.solid.freeze_volatiles. Noble gases are exempt. CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7509,7 +8123,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model.",
+      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model. Not available yet: `true` is rejected when the config loads.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7530,7 +8144,7 @@
           "value": 0.0
         }
       ],
-      "description": "Temperature floor [K]. The outgassing temperature is clamped to this value from below before the chemistry solve.",
+      "description": "Temperature floor [K]. The outgassing temperature is clamped to this value from below for the chemistry solve and the target masses.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7551,7 +8165,7 @@
           "value": 0.0
         }
       ],
-      "description": "Relative tolerance for the volatile equilibrium solver.",
+      "description": "Relative tolerance [1] of the CALLIOPE and atmodeller equilibrium solvers. It is also the relative tolerance of the per-element mass closure check that runs after each outgassing step while trapping is on.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7572,7 +8186,23 @@
           "value": 0.0
         }
       ],
-      "description": "Absolute tolerance for the volatile equilibrium solver.",
+      "description": "Absolute tolerance of the equilibrium solvers: CALLIOPE takes it as `xtol` of its root solve, atmodeller as `atol`. Unused by the dummy module.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.prevent_desaturation",
+      "toml_section": "outgas",
+      "class": "Outgas",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Whether condensed mass leaves the outgassing system for good. With `false`, each solve re-equilibrates the whole inventory, so a condensate can re-vapourise as conditions change. With `true`, the mass held in each `{e}_kg_condensed` reservoir is withheld from the chemistry, from escape and from the desiccation gate, and the reservoir can only grow: a condensed layer can only get thicker. Each condensate's `{X}_cd_activity` is then the saturation of the inventory left in the solve, so it can fall below 1 while its layer is held. Only atmodeller with `outgas.atmodeller.include_condensates` forms condensates: with another backend, or with atmodeller and its condensates off, the flag holds nothing, and a warning at config load says so.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7632,7 +8262,7 @@
       "default": "-1.0",
       "choices": null,
       "bounds": null,
-      "description": "Log10 viscosity of the mush near the solidus [log10(Pa s)], entering the matrix deformation time. Negative selects the default of 20, mid-range of the 18 to 22 the literature allows.",
+      "description": "Log10 viscosity of the mush near the solidus [log10(Pa s)], entering the matrix deformation time. A value of zero or below selects the default of 20, mid-range of the 18 to 22 the literature allows.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8285,7 +8915,7 @@
       "class": "Atmodeller",
       "type": "int",
       "accepts_none": false,
-      "default": "10",
+      "default": "50",
       "choices": null,
       "bounds": [
         {
@@ -8293,7 +8923,7 @@
           "value": 0
         }
       ],
-      "description": "Number of random restarts for the root-finder.",
+      "description": "Maximum number of attempts per solve. atmodeller perturbs a start that fails and tries again, up to this many times, so a larger value costs time only on a solve that does not converge at once. A solve that still fails raises.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,
@@ -8309,7 +8939,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Enable condensate phases (graphite, etc.) in the equilibrium.",
+      "description": "Enable condensed phases in the equilibrium: every condensate atmodeller provides for the outgassing elements, which are graphite (C), sulfur (S), water (H2O) and sulfuric acid (H2O4S). Each joins a solve when its elements have budgets and T_magma lies inside its thermodynamic data range.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 3,
@@ -8522,7 +9152,7 @@
           "value": 0.0
         }
       ],
-      "description": "Minimum surface temperature [K] used by LavAtmos.",
+      "description": "Lower bound [K] on the surface temperature that LavAtmos uses: the vapourisation runs at max(T_min, T_magma).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8538,7 +9168,7 @@
       "default": "\"BSE_palm\"",
       "choices": null,
       "bounds": null,
-      "description": "Name of the melt composition file (without extension).",
+      "description": "Name of the melt composition file, a CSV file without its extension in the `input/lava_compositions` folder of `LAVA_DIR`.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8580,7 +9210,7 @@
           "value": 0.0
         }
       ],
-      "description": "Absolute tolerance for LavAtmos fO2 solve.",
+      "description": "Absolute tolerance of the LavAtmos fO2 solve, passed to LavAtmos as its `xatol` argument.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8600,6 +9230,150 @@
       ],
       "bounds": null,
       "description": "IW buffer model used for LavAtmos fO2 solve. One of 'oneill', 'fischer'.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.lid_seal.enabled",
+      "toml_section": "outgas.lid_seal",
+      "class": "LidSeal",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Whether a crust can seal the melt inventory from the atmosphere.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.lid_seal.delta_close",
+      "toml_section": "outgas.lid_seal",
+      "class": "LidSeal",
+      "type": "float",
+      "accepts_none": false,
+      "default": "10000.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Crust thickness [m] at or above which the seal can close.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.lid_seal.phi_close",
+      "toml_section": "outgas.lid_seal",
+      "class": "LidSeal",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.3",
+      "choices": null,
+      "bounds": null,
+      "description": "Melt fraction [1] of the top mesh cell below which the seal can close.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.lid_seal.delta_open",
+      "toml_section": "outgas.lid_seal",
+      "class": "LidSeal",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Crust thickness [m] below which a closed seal opens; `none` means `0.5 delta_close`.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.lid_seal.phi_open",
+      "toml_section": "outgas.lid_seal",
+      "class": "LidSeal",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Top-cell melt fraction [1] at or above which a closed seal opens; `none` means `phi_close + 0.05`.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.lid_seal.tau_leak",
+      "toml_section": "outgas.lid_seal",
+      "class": "LidSeal",
+      "type": "float",
+      "accepts_none": false,
+      "default": "inf",
+      "choices": null,
+      "bounds": null,
+      "description": "Relaxation time [yr] of the sealed inventory toward its dissolved equilibrium with the atmosphere, > 0 with a finite rate 1/tau_leak; inf holds it.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.lid_seal.chi_d",
+      "toml_section": "outgas.lid_seal",
+      "class": "LidSeal",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.02",
+      "choices": null,
+      "bounds": null,
+      "description": "Degassing efficiency [1] of the melt that reaches the crust (Schaefer & Sasselov (2015)[^cite-schaefer2015], Table 3).",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.lid_seal.crust_rate",
+      "toml_section": "outgas.lid_seal",
+      "class": "LidSeal",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Mass of melt that reaches the crust per year [kg yr-1].",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "outgas.lid_seal.phi_solid",
+      "toml_section": "outgas.lid_seal",
+      "class": "LidSeal",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.001",
+      "choices": null,
+      "bounds": null,
+      "description": "Melt fraction [1] below which a mesh cell counts as crust, and below which the mantle makes no crust.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8658,7 +9432,7 @@
       "description": "Logging and output verbosity for agni (0:none, 1:info, 2:debug).",
       "doc_source": "attributes",
       "group_order": 3,
-      "group_position": 10,
+      "group_position": 11,
       "group": "Solver tuning",
       "group_qualifier": null
     },
@@ -8671,7 +9445,7 @@
       "default": "\"greybody\"",
       "choices": null,
       "bounds": null,
-      "description": "Surface scattering material: the file name of a Hammond et al. (2024) spectrum, e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.",
+      "description": "Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum, e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.",
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 0,
@@ -8913,10 +9687,10 @@
       "class": "Agni",
       "type": "bool",
       "accepts_none": false,
-      "default": "false",
+      "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Account for conductive heat transport, using Fourier's law.",
+      "description": "Account for conductive heat transport, using Fourier's law. On by default, for a more stable temperature in the optically thin upper atmosphere.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,
@@ -9064,7 +9838,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Recalculate entire jacobian matrix at every iteration?",
+      "description": "Recalculate entire jacobian matrix at every iteration? Has no effect when `broyden` is enabled.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 6,
@@ -9222,17 +9996,34 @@
       "class": "Agni",
       "type": "int",
       "accepts_none": false,
-      "default": "2",
+      "default": "3",
       "choices": [
         0,
         1,
-        2
+        2,
+        3
       ],
       "bounds": null,
-      "description": "Default linesearch method. 0: disabled, 1: goldensection, 2: backtracking.",
+      "description": "Default linesearch method. 0: disabled, 1: goldensection, 2: backtracking, 3: non-monotone Armijo.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 8,
+      "group": "Solver tuning",
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_clim.agni.broyden",
+      "toml_section": "atmos_clim.agni",
+      "class": "Agni",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Update the jacobian with Broyden's method between finite-difference evaluations, to reduce the number of radiative transfer calculations. Intended for use with `ls_default = 3`. Disabled when PROTEUS retries a failed solve.",
+      "doc_source": "attributes",
+      "group_order": 3,
+      "group_position": 9,
       "group": "Solver tuning",
       "group_qualifier": null
     },
@@ -9251,7 +10042,7 @@
       "description": "Numerical order of finite-difference for jacobian. 2 or 4.",
       "doc_source": "attributes",
       "group_order": 3,
-      "group_position": 9,
+      "group_position": 10,
       "group": "Solver tuning",
       "group_qualifier": null
     },
@@ -9267,7 +10058,7 @@
       "description": "Require at least one \"safe\" gas (dry, has opacity, has thermo) when allocating AGNI atmosphere. Set False to allow compositions that AGNI would otherwise reject (e.g. for tests or exotic setups).",
       "doc_source": "metadata",
       "group_order": 4,
-      "group_position": 3,
+      "group_position": 4,
       "group": "Spectral and gas allocation",
       "group_qualifier": null
     },
@@ -9288,6 +10079,22 @@
       "group_qualifier": null
     },
     {
+      "path": "atmos_clim.agni.load_all_opacities",
+      "toml_section": "atmos_clim.agni",
+      "class": "Agni",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Load the opacities of every gas in the spectral file into SOCRATES. If false, only the gases that PROTEUS models are loaded, which makes each radiative transfer calculation faster with spectral files that hold other gases. Has no effect with `chemistry = \"eq\"`, which loads every gas.",
+      "doc_source": "attributes",
+      "group_order": 4,
+      "group_position": 1,
+      "group": "Spectral and gas allocation",
+      "group_qualifier": null
+    },
+    {
       "path": "atmos_clim.agni.grey_opacity_lw",
       "toml_section": "atmos_clim.agni",
       "class": "Agni",
@@ -9304,7 +10111,7 @@
       "description": "Grey longwave opacity [m2 kg-1], used when `spectral_file='greygas'`.",
       "doc_source": "attributes",
       "group_order": 4,
-      "group_position": 1,
+      "group_position": 2,
       "group": "Spectral and gas allocation",
       "group_qualifier": null
     },
@@ -9325,7 +10132,7 @@
       "description": "Grey shortwave opacity [m2 kg-1], used when `spectral_file='greygas'`.",
       "doc_source": "attributes",
       "group_order": 4,
-      "group_position": 2,
+      "group_position": 3,
       "group": "Spectral and gas allocation",
       "group_qualifier": null
     },
@@ -9788,7 +10595,7 @@
       "class": "AtmosClim",
       "type": "float",
       "accepts_none": false,
-      "default": "1e-06",
+      "default": "1e-10",
       "choices": null,
       "bounds": [
         {
@@ -9796,7 +10603,7 @@
           "value": 0
         }
       ],
-      "description": "Top-of-atmosphere pressure [bar].",
+      "description": "Top-of-atmosphere pressure [bar]. The default, 1e-10 bar, keeps the XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen, inside the column.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 5,
@@ -9859,17 +10666,12 @@
       "path": "atmos_clim.surface_d",
       "toml_section": "atmos_clim",
       "class": "AtmosClim",
-      "type": "float",
+      "type": "float or str",
       "accepts_none": false,
       "default": "0.01",
       "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Conductive skin thickness [m].",
+      "bounds": null,
+      "description": "Conductive skin thickness [m], or 'saturation' (together with `surface_k`) to use the total thickness of the saturated condensate layers, such as graphite, that float on the surface. 'saturation' needs `surf_state='skin'`; while the layers are negligible the surface is fixed (T_surf = T_magma).",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 1,
@@ -9880,17 +10682,12 @@
       "path": "atmos_clim.surface_k",
       "toml_section": "atmos_clim",
       "class": "AtmosClim",
-      "type": "float",
+      "type": "float or str",
       "accepts_none": false,
       "default": "2.0",
       "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Conductive skin thermal conductivity [W m-1 K-1].",
+      "bounds": null,
+      "description": "Conductive skin thermal conductivity [W m-1 K-1], or 'saturation' to combine the conductivities of the stacked condensate layers in series, k = d / sum(d_i / k_i).",
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 2,
@@ -10139,6 +10936,22 @@
       "choices": null,
       "bounds": null,
       "description": "Fix the surface mixing ratios based on outgassed composition.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_chem.vulcan.escape_bc",
+      "toml_section": "atmos_chem.vulcan",
+      "class": "Vulcan",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Upper boundary condition. If true, each atom in the network leaves the top layer at the PROTEUS escape rate; requires fix_surf = true. If false, no gas crosses the top.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -10555,6 +11368,85 @@
       "group_qualifier": null
     },
     {
+      "path": "atmos_chem.vulcan.couple_agni",
+      "toml_section": "atmos_chem.vulcan",
+      "class": "Vulcan",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "false",
+      "choices": null,
+      "bounds": null,
+      "description": "Solve the climate again with AGNI while the chemistry runs, from the composition VULCAN computes, until the temperature and the chemistry agree. The eddy diffusion then also comes from AGNI, unless `atmos_chem.Kzz_const` is set. Needs `atmos_clim.module = 'agni'` with `atmos_clim.agni.solve_energy = true`.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_chem.vulcan.agni_call_frq",
+      "toml_section": "atmos_chem.vulcan",
+      "class": "Vulcan",
+      "type": "int",
+      "accepts_none": false,
+      "default": "0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        }
+      ],
+      "description": "With `couple_agni`, VULCAN solver steps between climate updates; 0 updates the climate only when the chemistry reaches a steady state.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_chem.vulcan.agni_T_rtol",
+      "toml_section": "atmos_chem.vulcan",
+      "class": "Vulcan",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.01",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "With `couple_agni`, the run ends when the climate update made at a steady state changes the temperature by at most this fraction in every layer.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_chem.vulcan.agni_max_calls",
+      "toml_section": "atmos_chem.vulcan",
+      "class": "Vulcan",
+      "type": "int",
+      "accepts_none": false,
+      "default": "10",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "With `couple_agni`, climate updates made at steady states before VULCAN stops with the temperature still changing.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "atmos_chem.mode",
       "toml_section": "atmos_chem",
       "class": "AtmosChem",
@@ -10578,12 +11470,12 @@
       "path": "atmos_chem.times",
       "toml_section": "atmos_chem",
       "class": "AtmosChem",
-      "type": "str or list",
+      "type": "str or list or dict",
       "accepts_none": false,
       "default": "\"end\"",
       "choices": null,
       "bounds": null,
-      "description": "Snapshots to run the chemistry on, with `mode = 'offline'` or `proteus offchem`. Options: end (the final state), all (every atmosphere snapshot), or a list of times [yr], each mapped to the nearest atmosphere snapshot.",
+      "description": "Snapshots to run the chemistry on, with `mode = 'offline'` or `proteus offchem`. Options: end (the final state), all (every atmosphere snapshot), a list of times [yr], each selecting the first helpfile row at or after it, or a table of helpfile keys, each with a list of values in the unit of that column, such as `{Time = [1e2, 1e3], Phi_global = [0.01], T_surf = [1500]}`; each value selects every helpfile row at which its column reaches or crosses it, and `end = true` in the table adds the final state. With a list or a table, the run also writes an atmosphere snapshot at each target row; the chemistry of a target uses the latest atmosphere snapshot at or before its row.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -10599,7 +11491,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Use photochemistry.",
+      "description": "Use photochemistry. Required with the VULCAN network SNCHO, which VULCAN has only with photochemistry.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -10692,6 +11584,25 @@
       "group_qualifier": null
     },
     {
+      "path": "escape.zephyrus.scheme",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"dispatcher\"",
+      "choices": [
+        "dispatcher",
+        "el"
+      ],
+      "bounds": null,
+      "description": "Escape prescription. \"dispatcher\" selects the escape regime per state (boil-off, hydrodynamic wind, hydrostatic Jeans escape, Roche-lobe overflow) and returns a rate per element; \"el\" is energy-limited escape alone, split over the elements by mass fraction.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "escape.zephyrus.Pxuv",
       "toml_section": "escape.zephyrus",
       "class": "Zephyrus",
@@ -10705,7 +11616,7 @@
           "value": 0
         }
       ],
-      "description": "Pressure at which XUV radiation become opaque in the planetary atmosphere [bar]",
+      "description": "Pressure at which XUV radiation becomes opaque [bar]. Used by \"el\", and by the dispatcher when ``base_method = \"fixed_pressure\"``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -10730,7 +11641,7 @@
           "value": 1
         }
       ],
-      "description": "Escape efficiency factor",
+      "description": "Escape efficiency factor.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -10741,12 +11652,488 @@
       "path": "escape.zephyrus.tidal",
       "toml_section": "escape.zephyrus",
       "class": "Zephyrus",
-      "type": "bool",
-      "accepts_none": false,
-      "default": "false",
+      "type": "bool or none",
+      "accepts_none": true,
+      "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Tidal contribution enabled",
+      "description": "Tidal reduction of the escape barrier. Unset resolves to on under the dispatcher and off under \"el\".",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.base_method",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"lopez\"",
+      "choices": [
+        "lopez",
+        "fixed_pressure"
+      ],
+      "bounds": null,
+      "description": "Dispatcher wind base: \"lopez\" (where the base is optically thick to XUV, Lopez 2017[^cite-lopez2017]) or \"fixed_pressure\" (at ``Pxuv``).",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.base_out_of_range",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"clamp\"",
+      "choices": [
+        "clamp",
+        "extend"
+      ],
+      "bounds": null,
+      "description": "Dispatcher wind base above the top of the atmosphere profile: \"clamp\" to the top level, or \"extend\" the profile above it with the Bates upper structure of the hydrostatic branch.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.P_photo",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.02",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Photospheric level of the dispatcher [bar]: the radius of the energy-limited rate and the boil-off launch level.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.kappa_photo",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.01",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Grey photospheric opacity [m2 kg-1]; the boil-off rate scales as its inverse.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.kn_crit",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "float",
+      "accepts_none": false,
+      "default": "1.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Sonic-point Knudsen number above which the wind is rarefied and the hydrostatic branch applies.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.kn_hysteresis",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "float",
+      "accepts_none": false,
+      "default": "1.5",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 1
+        }
+      ],
+      "description": "Factor by which the previous step's side of the Knudsen switch widens the threshold, so an evolving track does not alternate between branches. 1 disables it.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.gate",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"neutral\"",
+      "choices": [
+        "neutral",
+        "plasma"
+      ],
+      "bounds": null,
+      "description": "Escape temperature that tests exosphere stability: \"neutral\" or \"plasma\".",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.efficiency_mode",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"fixed\"",
+      "choices": [
+        "fixed",
+        "caldiroli"
+      ],
+      "bounds": null,
+      "description": "\"fixed\" uses ``efficiency``; \"caldiroli\" uses the fit of Caldiroli et al. (2022)[^cite-caldiroli2022]. \"caldiroli\" is experimental: it ran biased high in coupled runs and is not for production runs.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.T_exo_mode",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"prescribed\"",
+      "choices": [
+        "prescribed",
+        "thermostat"
+      ],
+      "bounds": null,
+      "description": "Exobase temperature of the hydrostatic branch: \"prescribed\" uses ``T_exo``, \"thermostat\" estimates it from heating against cooling. \"thermostat\" is experimental: it ran biased high in coupled runs and is not for production runs.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.T_exo",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "float",
+      "accepts_none": false,
+      "default": "1000.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Prescribed exobase temperature [K].",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.cool_atomic",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Atomic line cooling in the wind thermostat.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.cool_co2_band",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "CO2 15 micron band cooling in the wind thermostat.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.cool_o_finestructure",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Atomic oxygen fine-structure cooling in the wind thermostat.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.cool_recombination",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Recombination cooling in the wind thermostat.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.fractionate",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Split the bulk rate over the elements with the multi-species diffusion closure; off splits by the abundance at the wind base.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.nozzle_temperature",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"photospheric\"",
+      "choices": [
+        "photospheric",
+        "wind"
+      ],
+      "bounds": null,
+      "description": "Temperature of the L1 overflow rate: \"photospheric\" or \"wind\".",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.residual_mode",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"off\"",
+      "choices": [
+        "off",
+        "luminosity_capped"
+      ],
+      "bounds": null,
+      "description": "\"off\" keeps the interior-luminosity-capped bolometric rate out of the comparison past the boil-off threshold; \"luminosity_capped\" admits it.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.photon_limit",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Cap the XUV wind at one escaping ion per absorbed photon.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.recombination_limit",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Admit the recombination-limited wind rate.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.lambda_crit",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "float",
+      "accepts_none": false,
+      "default": "20.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Restricted Jeans parameter below which boil-off applies.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.kzz",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "float",
+      "accepts_none": false,
+      "default": "300.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Eddy diffusion coefficient [m2 s-1] of the hydrostatic branch.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.T_anchor_decades",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "float",
+      "accepts_none": false,
+      "default": "3.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 0
+        }
+      ],
+      "description": "Pressure decades at the top of the atmosphere column over which the temperature the hydrostatic thermosphere starts from is averaged. The optically thin top layers have a poorly constrained temperature. 0 takes the topmost level.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.hydrostatic_levels_min",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "int",
+      "accepts_none": false,
+      "default": "200",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 2
+        }
+      ],
+      "description": "First quadrature grid of the diffusion-limited supply integrals.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.hydrostatic_levels_max",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "int",
+      "accepts_none": false,
+      "default": "3200",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 8
+        }
+      ],
+      "description": "Refinement ceiling of those integrals, at least four times the minimum.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "escape.zephyrus.hydrostatic_rtol",
+      "toml_section": "escape.zephyrus",
+      "class": "Zephyrus",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.01",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Relative change in the rate at which the refinement stops.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11155,12 +12542,12 @@
       "path": "escape.reservoir",
       "toml_section": "escape",
       "class": "Escape",
-      "type": "str",
-      "accepts_none": false,
-      "default": "\"outgas\"",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Escaping composition when not doing fractionation. Choices: bulk, outgas, pxuv.",
+      "description": "Composition of the escaping gas: \"bulk\" (whole-planet element mass fractions), \"outgas\" (atmospheric element mass fractions), or \"pxuv\" (the per-element rates of the ZEPHYRUS dispatcher, set at the wind base). Unset resolves to \"pxuv\" under the dispatcher and \"outgas\" otherwise.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11171,12 +12558,12 @@
       "path": "escape.hill_clamp",
       "toml_section": "escape",
       "class": "Escape",
-      "type": "bool",
-      "accepts_none": false,
-      "default": "true",
+      "type": "bool or none",
+      "accepts_none": true,
+      "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Limit the XUV level to the Hill radius. Gas beyond the Hill radius is not bound to the planet, so an XUV radius outside it sizes the escape cross-section with material the planet does not hold.",
+      "description": "Limit the XUV level to the Hill radius. Gas beyond the Hill radius is not bound to the planet, so an XUV radius outside it sizes the escape cross-section with material the planet does not hold. Unset resolves to off under the ZEPHYRUS dispatcher, whose Roche-lobe screen and L1 overflow rate treat that geometry, and on otherwise.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11713,7 +13100,7 @@
       "default": "none",
       "choices": null,
       "bounds": null,
-      "description": "Path to the impact timeline file. Environment variables and ``~`` are expanded.",
+      "description": "Path to the impact timeline file. Environment variables and ``~`` are expanded. An optional ``f_melt`` column gives the melted mass fraction of the mantle of each impact [1], in [0, 1]; when present, every impact needs a value, and a blank cell is refused under every ``accretion.remelt`` setting, ``'full'`` included.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11854,7 +13241,7 @@
           "value": 0
         }
       ],
-      "description": "Oxygen carried by each impactor [ppmw of impactor mass]. With CALLIOPE or atmodeller at a fixed fO2 (``planet.fO2_source = 'user_constant'``) the outgassing derives the O budget, so the delivered part counts as rock; otherwise it joins the O budget.",
+      "description": "Oxygen carried by each impactor [ppmw of impactor mass]. With CALLIOPE or atmodeller the outgassing can hold the fO2 at an offset from the IW buffer: ``outgas.fO2_shift_IW`` under ``planet.fO2_source = 'user_constant'``, or ``fO2_shift_IW_mantle`` of the melt redox state under ``'from_mantle_redox'``. It then derives the O budget, so the delivered part counts as rock. Otherwise the delivered part joins the O budget.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11893,7 +13280,7 @@
         "roche2026"
       ],
       "bounds": null,
-      "description": "Which erosion scaling law to evaluate when ``atmloss_module = 'zephyrus'``. Choices: \"roche2026\" (Roche et al. 2026, arXiv:2610.06077, parameterized by impact angle, mass ratio, contact velocity, target mass, radius ratio, and target atmospheric fraction), \"kegerreis2020\" (Kegerreis et al. 2020, doi:10.3847/2041-8213/abb5fb, parameterized by impact angle, contact velocity, mass ratio, radii, and bulk densities). The default is \"roche2026\". Both laws are calibrated on H2-He atmospheres (Kegerreis et al. 2020 used the HM80 equation of state; Roche et al. 2026, Sect. 2.1). For atmospheres of higher mean molecular weight (H2O, CO2, O2), the shock-driven loss is an upper limit for a given envelope mass (Roche et al. 2026, Sect. 4.3). The law covers the immediate shock- and vapour-plume-driven loss only; it neglects later thermally driven loss (an outflow driven by heat from the post-impact interior, Biersteker & Schlichting 2021), so for primordial H2-He envelopes the total loss can be higher (Roche et al. 2026, Sect. 4.1); that later loss becomes negligible for envelopes of higher mean molecular weight. Conversely, envelope miscibility may lead to overestimating loss from massive young envelopes (Roche et al. 2026, Sect. 4.1). The atmospheric mass fraction f_atm is computed from the running planet state as the sum of ``<e>_kg_atm`` over ``M_planet`` across all elements including rock vapour. Rock vapour adds to the envelope mass the scaling law sees, but PROTEUS does not debit stripped rock vapour because its inventory re-equilibrates with the magma ocean at each step. With ``roche2026``, an airless target (m_atm = 0) returns f_loss = 0 so an impactor delivers its full volatile content. An atmosphere with f_atm between 1e-6 and below 0.0099 (1 % tolerance) is flagged and extrapolated without a clamp; f_atm below the 1e-6 stability bound is evaluated at 1e-6, and the resulting fraction depends on the collision parameters. When parameters are clamped, only the fit terms use the clamped value while v_esc, Q'_R, and the mass ratio use the raw collision state. When the far-field term predicts loss without impact energy, the 'X_FF_zero_energy' flag is set; this flag can fire inside the fitted range (for high gamma at f_atm 0.01 to 0.1) and is common below f_atm 0.01.",
+      "description": "Which erosion scaling law to evaluate when ``atmloss_module = 'zephyrus'``. Choices: \"roche2026\" (Roche et al. (2026)[^cite-roche2026], parameterized by impact angle, mass ratio, contact velocity, target mass, radius ratio, and target atmospheric fraction), \"kegerreis2020\" (Kegerreis et al. (2020)[^cite-kegerreis2020], parameterized by impact angle, contact velocity, mass ratio, radii, and bulk densities). The default is \"roche2026\". Both laws are calibrated on H2-He atmospheres: Kegerreis et al. (2020) used the HM80 equation of state, and Roche et al. (2026) Sect. 2.1 fitted H2-He envelopes. For atmospheres of higher mean molecular weight (H2O, CO2, O2), the shock-driven loss is an upper limit for a given envelope mass, as Roche et al. (2026) Sect. 4.3 state. The law covers the immediate shock- and vapour-plume-driven loss only; it neglects later thermally driven loss, an outflow driven by heat from the post-impact interior that Biersteker & Schlichting (2021)[^cite-biersteker2021] describe, so for primordial H2-He envelopes the total loss can be higher (Roche et al. (2026) Sect. 4.1); that later loss becomes negligible for envelopes of higher mean molecular weight. Conversely, envelope miscibility may lead to overestimating loss from massive young envelopes (Roche et al. (2026) Sect. 4.1). The atmospheric mass fraction f_atm is computed from the running planet state as the sum of ``<e>_kg_atm`` over ``M_planet`` across all elements including rock vapour. Rock vapour adds to the envelope mass the scaling law sees, but PROTEUS does not debit stripped rock vapour because its inventory re-equilibrates with the magma ocean at each step. With ``roche2026``, an airless target (m_atm = 0) returns f_loss = 0 so an impactor delivers its full volatile content. An atmosphere with f_atm between 1e-6 and below 0.0099 (1 % tolerance) is flagged and extrapolated without a clamp; f_atm below the 1e-6 stability bound is evaluated at 1e-6, and the resulting fraction depends on the collision parameters. When parameters are clamped, only the fit terms use the clamped value while v_esc, Q'_R, and the mass ratio use the raw collision state. When the far-field term predicts loss without impact energy, the 'X_FF_zero_energy' flag is set; this flag can fire inside the fitted range (for high gamma at f_atm 0.01 to 0.1) and is common below f_atm 0.01.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -11919,6 +13306,26 @@
         }
       ],
       "description": "Fraction of the atmosphere removed by each impact when ``atmloss_module = \"constant\"`` [0-1]. Applies to the target's atmosphere and to the impactor's atmospheric part alike.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "accretion.remelt",
+      "toml_section": "accretion",
+      "class": "Accretion",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": [
+        null,
+        "full",
+        "computed"
+      ],
+      "bounds": null,
+      "description": "How much of the mantle an impact re-melts. Choices: None (the default: \"computed\" with the \"morrigan\" module, \"full\" otherwise), \"full\" (every impact raises the whole mantle to the initial condition, hotter parts keeping their state), \"computed\" (each impact re-melts its own melt mass fraction f_melt: Morrigan reports it per merger, a \"timeline\" file carries it as an f_melt column). A partial re-melt raises the outermost shells that hold f_melt of the mantle mass to the initial condition and keeps the deeper mantle at its end-of-step state; f_melt = 1 is the full re-melt. Each impact fills its share from the surface down, also where the shells already hold the initial condition (the scalar interiors compound repeated impacts instead). \"computed\" needs the \"morrigan\" or \"timeline\" module.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -12120,7 +13527,7 @@
       "class": "Config",
       "type": "str",
       "accepts_none": false,
-      "default": "\"3.0\"",
+      "default": "\"3.1\"",
       "choices": null,
       "bounds": null,
       "description": "Version of the configuration file format.",
@@ -12189,6 +13596,17 @@
       "doc": "The Morrigan module requires as many embryo masses as planets, all positive, and a valid selector value when the selector is a semi-major axis or planet id."
     },
     {
+      "validator": "valid_escape_bc",
+      "module": "_atmos_chem.py",
+      "attached_to": [
+        "atmos_chem.vulcan.escape_bc"
+      ],
+      "touches": [
+        "fix_surf"
+      ],
+      "doc": "Refuse `escape_bc = true` unless the surface mixing ratios are fixed."
+    },
+    {
       "validator": "valid_ini_mix",
       "module": "_atmos_chem.py",
       "attached_to": [
@@ -12211,6 +13629,18 @@
       "doc": "Refuse coupled chemistry, and automatic chemistry without a module."
     },
     {
+      "validator": "valid_photo_on",
+      "module": "_atmos_chem.py",
+      "attached_to": [
+        "atmos_chem.photo_on"
+      ],
+      "touches": [
+        "module",
+        "vulcan.network"
+      ],
+      "doc": "Refuse VULCAN's SNCHO network without photochemistry, which VULCAN does not have."
+    },
+    {
       "validator": "valid_aerosols_enabled",
       "module": "_atmos_clim.py",
       "attached_to": [
@@ -12231,6 +13661,7 @@
       "touches": [
         "agni.chemistry",
         "agni.latent_heat",
+        "agni.load_all_opacities",
         "agni.psurf_thresh",
         "agni.rainout",
         "agni.solve_energy",
@@ -12283,6 +13714,18 @@
       "doc": "Reject Rayleigh scattering with the dummy module or AGNI in grey-gas mode."
     },
     {
+      "validator": "valid_surface_skin",
+      "module": "_atmos_clim.py",
+      "attached_to": [
+        "atmos_clim.surface_d",
+        "atmos_clim.surface_k"
+      ],
+      "touches": [
+        "surf_state"
+      ],
+      "doc": "surface_d and surface_k are each a positive number, or both 'saturation'."
+    },
+    {
       "validator": "warn_if_dummy",
       "module": "_atmos_clim.py",
       "attached_to": [
@@ -12317,6 +13760,19 @@
       "doc": "BOREAS escape requires a radiative atmosphere (not dummy)."
     },
     {
+      "validator": "boundary_melting_dir_advisory",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "interior_energetics.boundary.melt_model",
+        "interior_energetics.module",
+        "interior_struct"
+      ],
+      "doc": "Advise when a configured melting curve folder is bypassed by the boundary backend."
+    },
+    {
       "validator": "boundary_requires_fixed_surface_state",
       "module": "_config.py",
       "attached_to": [
@@ -12348,9 +13804,21 @@
       ],
       "touches": [
         "accretion.module",
-        "interior_energetics.module"
+        "interior_energetics.module",
+        "interior_struct.module"
       ],
       "doc": "Reject accretion runs on an interior that cannot apply an impact."
+    },
+    {
+      "validator": "check_accretion_remelt_source",
+      "module": "_config.py",
+      "attached_to": [
+        "config_version"
+      ],
+      "touches": [
+        "accretion"
+      ],
+      "doc": "Reject accretion.remelt = 'computed' without a module that reports a melt fraction."
     },
     {
       "validator": "check_accretion_vapourise_compatibility",
@@ -12391,6 +13859,18 @@
         "outgas.module"
       ],
       "doc": "Check that required external packages are importable for the selected modules."
+    },
+    {
+      "validator": "chemistry_climate_needs_agni",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_chem"
+      ],
+      "touches": [
+        "atmos_clim.agni.solve_energy",
+        "atmos_clim.module"
+      ],
+      "doc": "Refuse coupling the chemistry to AGNI unless AGNI solves the climate."
     },
     {
       "validator": "dummy_struct_mantle_eos",
@@ -12474,6 +13954,59 @@
         "orbit.obliqua"
       ],
       "doc": "The two-phase Obliqua solvers need moduli that the Kervazo fits do not set."
+    },
+    {
+      "validator": "lid_requires_the_skin_atmosphere",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_clim"
+      ],
+      "touches": [
+        "atmos_clim",
+        "interior_energetics",
+        "planet.prevent_warming"
+      ],
+      "doc": "A live Aragog lid acts on the atmosphere only through the skin of AGNI or the dummy."
+    },
+    {
+      "validator": "lid_seal_requirements",
+      "module": "_config.py",
+      "attached_to": [
+        "outgas"
+      ],
+      "touches": [
+        "escape.effective_reservoir",
+        "interior_energetics.module",
+        "interior_struct.module",
+        "interior_struct.zalmoxis.dry_mantle",
+        "outgas.module",
+        "outgas.vapourise",
+        "params.stop.solid.freeze_volatiles"
+      ],
+      "doc": "The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds, and applies unfractionated escape."
+    },
+    {
+      "validator": "lowt_extension_requires_aragog",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "interior_energetics.module",
+        "interior_struct.zalmoxis.lowt_extension"
+      ],
+      "doc": "The low-temperature solid extension is run only with the Aragog interior."
+    },
+    {
+      "validator": "lowt_extension_requires_ps_tables",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "interior_struct"
+      ],
+      "doc": "The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy structures build from the standard PALEOS solid table."
     },
     {
       "validator": "nur_rheology_requires_aragog_paleos",
@@ -12567,7 +14100,9 @@
         "planet"
       ],
       "touches": [
-        "outgas",
+        "interior_energetics.module",
+        "outgas.fO2_shift_IW",
+        "outgas.module",
         "planet.elements.O_mode",
         "planet.fO2_source",
         "planet.volatile_mode"
@@ -12598,6 +14133,17 @@
       "doc": "Validate that mass_tot is within range."
     },
     {
+      "validator": "prevent_desaturation_warns_without_condensates",
+      "module": "_config.py",
+      "attached_to": [
+        "outgas"
+      ],
+      "touches": [
+        "outgas"
+      ],
+      "doc": "prevent_desaturation holds nothing unless atmodeller forms condensates."
+    },
+    {
       "validator": "satellite_evolve",
       "module": "_config.py",
       "attached_to": [
@@ -12608,6 +14154,18 @@
         "orbit.star_planet_model"
       ],
       "doc": "Star-planet orbital evolution and the planet-satellite model are mutually exclusive."
+    },
+    {
+      "validator": "saturation_skin_warns_without_condensates",
+      "module": "_config.py",
+      "attached_to": [
+        "atmos_clim"
+      ],
+      "touches": [
+        "atmos_clim.surface_d",
+        "outgas"
+      ],
+      "doc": "A skin from saturation stays fixed unless atmodeller forms condensates."
     },
     {
       "validator": "sp0d_obliqua_degree_mismatch",
@@ -12630,10 +14188,23 @@
       ],
       "touches": [
         "escape.module",
+        "escape.uses_dispatcher",
         "star.module",
         "star.mors.tracks"
       ],
-      "doc": "ZEPHYRUS escape requires the MORS star module with the Spada evolution tracks."
+      "doc": "ZEPHYRUS escape wants the MORS star module with the Spada evolution tracks."
+    },
+    {
+      "validator": "spider_struct_needs_mass_from_interior",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "interior_energetics.module",
+        "interior_struct.module"
+      ],
+      "doc": "Refuse the SPIDER structure with an interior that takes its mass from the structure."
     },
     {
       "validator": "spinless_orbit_keeps_spin_synchronous",
@@ -12689,9 +14260,10 @@
         "escape.reservoir"
       ],
       "touches": [
-        "reservoir"
+        "module",
+        "zephyrus"
       ],
-      "doc": "Escape reservoir must be one of 'bulk', 'outgas', or 'pxuv'."
+      "doc": "Check the escape reservoir against the escape model."
     },
     {
       "validator": "valid_zephyrus",
@@ -12704,7 +14276,73 @@
         "zephyrus.Pxuv",
         "zephyrus.efficiency"
       ],
-      "doc": "Validate ZEPHYRUS settings: Pxuv within (0, 10] bar and efficiency within [0, 1]."
+      "doc": "Validate ZEPHYRUS settings."
+    },
+    {
+      "validator": "_check_aragog_lid",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.aragog.core_bc",
+        "interior_energetics.aragog.lid_mush_base",
+        "interior_energetics.aragog.rheology.enabled",
+        "interior_energetics.const_properties",
+        "interior_energetics.kappah_floor",
+        "interior_energetics.module",
+        "interior_energetics.param_utbl",
+        "interior_energetics.surface_bc_mode"
+      ],
+      "touches": [
+        "interior_energetics.aragog.core_bc",
+        "interior_energetics.aragog.lid_mush_base",
+        "interior_energetics.aragog.rheology.enabled",
+        "interior_energetics.const_properties",
+        "interior_energetics.kappah_floor",
+        "interior_energetics.module",
+        "interior_energetics.param_utbl",
+        "interior_energetics.surface_bc_mode"
+      ],
+      "doc": "Reject the Aragog sub-grid lid where Aragog refuses it or where it cannot act."
+    },
+    {
+      "validator": "_check_aragog_rheology_module",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.aragog.rheology.enabled",
+        "interior_energetics.module"
+      ],
+      "touches": [
+        "interior_energetics.aragog.rheology.enabled",
+        "interior_energetics.module"
+      ],
+      "doc": "Reject the Aragog solid rheology when another interior module runs."
+    },
+    {
+      "validator": "_check_aragog_top_cell_dt_limit_surface_bc",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.aragog.top_cell_dt_limit",
+        "interior_energetics.module",
+        "interior_energetics.surface_bc_mode"
+      ],
+      "touches": [
+        "interior_energetics.aragog.top_cell_dt_limit",
+        "interior_energetics.module",
+        "interior_energetics.surface_bc_mode"
+      ],
+      "doc": "Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions."
+    },
+    {
+      "validator": "_check_top_cell_dt_rel_dT_pair",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.aragog.top_cell_dt_rel_dT",
+        "interior_energetics.aragog.top_cell_dt_rel_dT_solid"
+      ],
+      "touches": [
+        "interior_energetics.aragog.top_cell_dt_rel_dT",
+        "interior_energetics.aragog.top_cell_dt_rel_dT_solid"
+      ],
+      "doc": "Require top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT."
     },
     {
       "validator": "valid_aragog",
@@ -12730,6 +14368,8 @@
       "touches": [
         "boundary.T_liquidus",
         "boundary.T_solidus",
+        "boundary.melt_model",
+        "boundary.viscosity_phi",
         "module"
       ],
       "doc": "Validate Boundary backend's solidus/liquidus ordering."
@@ -12761,6 +14401,50 @@
         "trans_mixing"
       ],
       "doc": "SPIDER requires at least one energy transport term to be enabled."
+    },
+    {
+      "validator": "valid_uranium_abund",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.radio_U238_abund"
+      ],
+      "touches": [
+        "radio_U235_abund"
+      ],
+      "doc": "Reject 235U/U + 238U/U above 1 (both mass ratios, kg/kg)."
+    },
+    {
+      "validator": "_delta_open",
+      "module": "_outgas.py",
+      "attached_to": [
+        "outgas.lid_seal.delta_open"
+      ],
+      "touches": [
+        "delta_close"
+      ],
+      "doc": "outgas.lid_seal.delta_open [m]: None, or a thickness in (0, delta_close]."
+    },
+    {
+      "validator": "_phi_open",
+      "module": "_outgas.py",
+      "attached_to": [
+        "outgas.lid_seal.phi_open"
+      ],
+      "touches": [
+        "phi_close"
+      ],
+      "doc": "outgas.lid_seal.phi_open [1]: None (then phi_close + 0.05 must be below 1), or a number in [phi_close, 1)."
+    },
+    {
+      "validator": "_phi_solid",
+      "module": "_outgas.py",
+      "attached_to": [
+        "outgas.lid_seal.phi_solid"
+      ],
+      "touches": [
+        "phi_close"
+      ],
+      "doc": "outgas.lid_seal.phi_solid [1]: a real number in (0, phi_close)."
     },
     {
       "validator": "max_bigger_than_min",
@@ -12840,9 +14524,11 @@
         "core_frac_mode",
         "module",
         "zalmoxis.core_eos",
+        "zalmoxis.global_miscibility",
         "zalmoxis.ice_layer_eos",
         "zalmoxis.mantle_eos",
-        "zalmoxis.mantle_mass_fraction"
+        "zalmoxis.mantle_mass_fraction",
+        "zalmoxis.mushy_zone_factor"
       ],
       "doc": "Validate Zalmoxis EOS format strings and reject unsupported miscibility options."
     }

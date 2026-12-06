@@ -3,13 +3,16 @@
 # Import utils-specific modules
 from __future__ import annotations
 
+import functools
 import glob
 import io
 import json
 import logging
 import math
 import os
+import signal
 import subprocess
+import sys
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -22,25 +25,27 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from proteus.utils import julia_env
 from proteus.utils.constants import (
+    condensate_density,
     element_list,
     gas_list,
     noble_gases,
     secs_per_hour,
     secs_per_minute,
+    soluble_gases,
     vol_element_list,
     vol_gas_list,
     vol_list,
 )
 from proteus.utils.helper import (
     UpdateStatusfile,
-    create_tmp_folder,
     format_subyear_time,
     get_proteus_dir,
     parse_subyear_time,
     safe_rm,
 )
-from proteus.utils.plot import sample_times
+from proteus.utils.plot import profile_sample_tmin, sample_times
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -48,7 +53,7 @@ if TYPE_CHECKING:
 log = logging.getLogger('fwl.' + __name__)
 
 LOCKFILE_NAME = 'keepalive'
-AGNI_MIN_VERSION = '1.8.0'
+AGNI_MIN_VERSION = '1.15.0'
 OBLIQUA_MIN_VERSION = '0.1.0'
 
 
@@ -60,44 +65,15 @@ def _get_current_time():
 
 
 def _get_git_revision(dir: str) -> str:
-    """
-    Get git hash for repository in `dir`.
-    """
-    # change dir
-    cwd = os.getcwd()
+    """Git hash of the repository in `dir`, or 'unknown'. Leaves the working directory
+    alone, so a process whose own working directory is gone still gets the hash."""
     try:
-        os.chdir(dir)
-    except Exception:
-        # If we can't change to the directory, return unknown
-        return 'unknown'
-
-    # get hash (https://stackoverflow.com/a/21901260)
-    try:
-        hash = (
-            subprocess.check_output(
-                ['git', 'rev-parse', 'HEAD'],
-                stderr=subprocess.DEVNULL,
-                timeout=5,  # Add timeout to prevent hanging
-            )
-            .decode('ascii')
-            .strip()
+        out = subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], cwd=dir, stderr=subprocess.DEVNULL, timeout=5
         )
-    except (
-        subprocess.CalledProcessError,
-        FileNotFoundError,
-        subprocess.TimeoutExpired,
-        Exception,
-    ):
-        # Handle: git not found, not a git repo, git command failed, or any other error
-        hash = 'unknown'
-    finally:
-        # Always change dir back, even if an exception occurred
-        try:
-            os.chdir(cwd)
-        except Exception:
-            pass  # If we can't change back, continue anyway
-
-    return hash
+    except Exception:
+        return 'unknown'
+    return out.decode('ascii').strip()
 
 
 def _get_socrates_version():
@@ -227,7 +203,8 @@ def vulcan_problem(config: Config) -> str | None:
     """Return what is wrong with VULCAN and its fix, when the config uses VULCAN.
 
     The check is the doctor's: VULCAN missing, or below the ``fwl-vulcan`` floor in
-    ``pyproject.toml``. It holds in every ``atmos_chem.mode``, since ``proteus offchem`` runs
+    ``pyproject.toml``. A VULCAN without the network files of its git clone (the PyPI
+    wheel) fails too. It holds in every ``atmos_chem.mode``, since ``proteus offchem`` runs
     VULCAN whatever the mode is; ``validate_module_versions`` calls it only when the run does.
     """
     if config.atmos_chem.module != 'vulcan':
@@ -235,9 +212,59 @@ def vulcan_problem(config: Config) -> str | None:
     from proteus.doctor import PASS, _dependency_specs, check_python_package
 
     vulcan = check_python_package('fwl-vulcan', _dependency_specs().get('fwl-vulcan'))
-    if vulcan.status == PASS:
+    if vulcan.status != PASS:
+        return (
+            f'VULCAN module is missing or out of date: {vulcan.message}. Fix: {vulcan.fix_cmd}'
+        )
+    from vulcan.paths import THERMO_DIR
+
+    network = os.path.join(THERMO_DIR, 'CHO_photo_network.txt')
+    if not os.path.isfile(network):
+        return (
+            f'VULCAN network file not found: {network}. VULCAN reads its data from its git '
+            'clone. Fix: bash tools/get_vulcan.sh'
+        )
+    return None
+
+
+def fwl_io_problem() -> str | None:
+    """Return why the installed fwl-io is below ``FWL_IO_FLOOR``, with the fix, or None.
+
+    Every run reads its datasets through fwl-io, so the check holds for every config.
+    A version string that does not parse is no evidence of an old fwl-io: it only warns.
+    """
+    from importlib.metadata import PackageNotFoundError, version
+
+    from packaging.version import InvalidVersion, Version
+
+    from proteus.data import FWL_IO_FLOOR
+
+    installed = None
+    try:
+        installed = version('fwl-io')
+        if Version(installed) >= Version(FWL_IO_FLOOR):
+            return None
+    except PackageNotFoundError:
+        return f'fwl-io is not installed. Fix: pip install "fwl-io>={FWL_IO_FLOOR}"'
+    except (InvalidVersion, TypeError, KeyError):  # TypeError, KeyError: no version field
+        log.warning(
+            f'cannot parse the installed fwl-io version {installed!r}; '
+            f'PROTEUS needs fwl-io>={FWL_IO_FLOOR}'
+        )
         return None
-    return f'VULCAN module is missing or out of date: {vulcan.message}. Fix: {vulcan.fix_cmd}'
+    fix = f'pip install -U "fwl-io>={FWL_IO_FLOOR}"'
+    try:  # the doctor's fix knows an editable checkout; it is advice, so a failure keeps pip
+        from packaging.requirements import Requirement
+
+        from proteus.doctor import check_python_package
+
+        fix = (
+            check_python_package('fwl-io', Requirement(f'fwl-io>={FWL_IO_FLOOR}')).fix_cmd
+            or fix
+        )
+    except Exception as exc:
+        log.warning(f'the doctor could not build the fwl-io fix: {exc}')
+    return f'fwl-io {installed} is below the version PROTEUS needs ({FWL_IO_FLOOR}). Fix: {fix}'
 
 
 def validate_module_versions(dirs: dict, config: Config):
@@ -366,6 +393,11 @@ def validate_module_versions(dirs: dict, config: Config):
     if config.orbit.module == 'obliqua':
         valid &= _valid_ver(_get_obliqua_version(dirs), OBLIQUA_MIN_VERSION, 'Obliqua')
 
+    # Data layer: every dataset is read through fwl-io
+    if problem := fwl_io_problem():
+        log.error(problem)
+        valid = False
+
     # Atmospheric chemistry module, when mode runs it: its floor sits in an extra, which
     # _get_expver misreads
     if config.atmos_chem.mode == 'offline' and (problem := vulcan_problem(config)):
@@ -399,6 +431,8 @@ def print_system_configuration(dirs: dict):
     log.info('Current time      ' + _get_current_time())
     log.info('Python version    ' + sys.version.split(' ')[0])
     log.info('Julia version     ' + _get_julia_version())
+    if julia_env.JULIA_THREADS_NOTE:
+        log.info(julia_env.JULIA_THREADS_NOTE)
     log.info('System hostname   ' + str(os.uname()[1]))
     log.info('System username   ' + str(username))
     log.info('Platform type     ' + str(platform.system()))
@@ -641,15 +675,22 @@ def assert_mass_conservation(
     closure_rtol: float | None = None,
     closure_atol_kg: float = 1.0,
 ) -> None:
-    """Runtime invariant: the per-species kg_atm sum matches M_vol_atm, and
-    M_atm <= M_planet unless the caller disables that half.
+    """Runtime invariant: the per-species kg_atm sum matches M_vol_atm, no element
+    holds more condensed mass than its total, and M_atm <= M_planet unless the
+    caller disables that half.
+
+    A condensate takes its mass from the element budget, so a condensed mass above
+    the total means a solve wrote a non-solution, which a layer held by
+    ``outgas.prevent_desaturation`` would then keep. That bound is checked on every
+    row, with the tolerances of the per-element closure.
 
     Issue #677 invariant. M_atm sums atmospheric oxygen (over gas_list of
     *_kg_atm, including the O atoms in H2O / CO2 / SO2), and M_planet =
-    M_int + M_ele counts the same oxygen in M_ele, so whole-planet O
-    accounting keeps the two sides symmetric and M_atm <= M_planet holds
-    by construction. This assertion catches any regression that
-    re-introduces an asymmetry by dropping O from one side.
+    M_int - M_dissolved_target + M_ele counts the same oxygen in M_ele, so
+    whole-planet O accounting keeps the two sides symmetric and M_atm <=
+    M_planet holds by construction (M_dissolved_target is part of M_int).
+    This assertion catches any regression that re-introduces an asymmetry by
+    dropping O from one side.
 
     Rock vapourisation (``outgas.vapourise``) moves vapourised rock mass into
     M_atm without debiting it from the interior, so M_planet does not track it
@@ -675,11 +716,13 @@ def assert_mass_conservation(
         guards; without trapping, desiccation empties the reservoirs and keeps
         the totals, so the closure does not hold and is not asked for.
     derived_elements : tuple of str
-        Elements whose whole-planet total the chemistry recomputes rather than
-        conserving, so the per-element reservoir closure does not apply to
-        them. Supplied by ``outgas.trapping.derived_total_elements``.
+        Elements whose total is not the sum of their reservoirs (a total the
+        chemistry derives, or the dummy oxygen), so the per-element reservoir
+        closure does not apply to them. Supplied by
+        ``outgas.trapping.derived_total_elements``.
     closure_rtol : float or None
-        Relative tolerance for the per-element reservoir closure only. The
+        Relative tolerance for the per-element reservoir closure and the
+        condensed-mass bound only. The
         atmospheric and liquid reservoirs come out of a nonlinear chemistry
         solve that converges to its own relative tolerance, while the total is
         carried forward from the escape chain, so the two can agree no more
@@ -688,7 +731,8 @@ def assert_mass_conservation(
         ``config.outgas.solver_rtol``. ``atol_frac`` itself, and with it the
         atmosphere-mass and species-sum invariants, is unchanged.
     closure_atol_kg : float
-        Absolute tolerance of the per-element closure [kg]: a mismatch is
+        Absolute tolerance of the per-element closure and the condensed-mass bound
+        [kg]: a mismatch is
         refused once it exceeds both this and the relative tolerance times the
         total. It admits the trace melt mass the chemistry can leave of an
         element the run does not carry, a few hundredths of a kilogram, and
@@ -698,7 +742,8 @@ def assert_mass_conservation(
     ------
     RuntimeError
         If the per-species kg_atm sum over vol_gas_list disagrees with
-        M_vol_atm by more than ``atol_frac``. When ``require_atm_le_planet``,
+        M_vol_atm by more than ``atol_frac``, or if an element's condensed mass
+        exceeds its total or is not finite. When ``require_atm_le_planet``,
         raises if M_atm relatively exceeds M_planet. When
         ``check_element_closure``, raises if an element's reservoirs do not sum
         to its total.
@@ -781,12 +826,31 @@ def assert_mass_conservation(
                 f'loop is missing a species.'
             )
 
-    # Invariant 3, with trapping on: each element total equals the sum of its
+    # Invariant 3, on every row: no element holds more condensed mass than its
+    # total. A non-finite condensed mass is refused; a non-finite total is the
+    # closure's to judge.
+    closure_tol = max(atol_frac, float(closure_rtol)) if closure_rtol else atol_frac
+    for e in vol_element_list:
+        condensed = float(hf_row.get(f'{e}_kg_condensed', 0.0))
+        total = float(hf_row.get(f'{e}_kg_total', 0.0))
+        if not np.isfinite(condensed):
+            raise RuntimeError(
+                f'Condensed mass of {e} cannot be checked: {e}_kg_condensed='
+                f'{condensed} is not finite.'
+            )
+        if condensed > total + max(closure_atol_kg, closure_tol * abs(total)):
+            raise RuntimeError(
+                f'Condensed mass of {e} exceeds its total: {e}_kg_condensed='
+                f'{condensed:.6e} kg but {e}_kg_total={total:.6e} kg. A condensate '
+                f'takes its mass from the element budget, so the chemistry wrote a '
+                f'non-solution or a held layer was credited twice.'
+            )
+
+    # Invariant 4, with trapping on: each element total equals the sum of its
     # reservoirs, so a debit without its credit fails here. Elements the run
     # never carried are skipped; the tolerance is set out in the docstring.
     if not check_element_closure:
         return
-    closure_tol = max(atol_frac, float(closure_rtol)) if closure_rtol else atol_frac
     for e in element_list:
         if e in derived_elements:
             # A total the chemistry recomputes is not a conserved budget.
@@ -794,18 +858,23 @@ def assert_mass_conservation(
         total = float(hf_row.get(f'{e}_kg_total', 0.0))
         if not np.isfinite(total) or total <= 0.0:
             continue
-        parts = sum(float(hf_row.get(f'{e}_kg_{r}', 0.0)) for r in ('atm', 'liquid', 'solid'))
+        parts = sum(
+            float(hf_row.get(f'{e}_kg_{r}', 0.0))
+            for r in ('atm', 'liquid', 'solid', 'condensed', 'sealed')
+        )
         if not np.isfinite(parts):
             continue
         rel = abs(parts - total) / total
         if abs(parts - total) > max(closure_atol_kg, closure_tol * total):
             raise RuntimeError(
                 f'Per-element reservoir closure failed for {e}: '
-                f'{e}_kg_total={total:.6e} kg but atm+liquid+solid='
+                f'{e}_kg_total={total:.6e} kg but atm+liquid+solid+condensed+sealed='
                 f'{parts:.6e} kg (relative difference {rel * 100:.4f}%). '
                 f'atm={float(hf_row.get(f"{e}_kg_atm", 0.0)):.3e}, '
                 f'liquid={float(hf_row.get(f"{e}_kg_liquid", 0.0)):.3e}, '
-                f'solid={float(hf_row.get(f"{e}_kg_solid", 0.0)):.3e} kg. '
+                f'solid={float(hf_row.get(f"{e}_kg_solid", 0.0)):.3e}, '
+                f'condensed={float(hf_row.get(f"{e}_kg_condensed", 0.0)):.3e}, '
+                f'sealed={float(hf_row.get(f"{e}_kg_sealed", 0.0)):.3e} kg. '
                 f'A reservoir was debited without the matching credit.'
             )
 
@@ -910,13 +979,85 @@ def CreateLockFile(output_dir: str):
 # Other columns carry physical state, where zero is invalid; see ReadHelpfileFromCSV.
 RESUMABLE_ZERO_FILL_KEYS = frozenset(
     {
+        # zero is a row with the fluxes of its own solve
+        'atm_fluxes_carried',
+        # zero is no column since the last converged solve that could not set the energy balance
+        'atm_nonphysical_iters',
+        'boundary_layer_conductivity',
+        # the escape dispatcher: zero is a row it did not set
+        'esc_base_clamp_dex',
+        'esc_efficiency',
+        'esc_f_ion_exo',
+        'esc_flags',
+        'esc_graphite_kg',
         'esc_kg_cumulative',
+        'esc_kn_sonic',
+        'esc_lambda',
+        'esc_profile_source',
+        'esc_rate_branch',
+        'esc_regime',
+        'esc_T_esc_neutral',
+        'esc_T_esc_plasma',
+        'esc_T_exo',
+        'esc_T_wind',
+        'f_remelt',
+        # the Aragog lid: zero is no lid, and the interior writes them at every step
+        'lid_conductance',
+        'lid_delta',
+        'lid_delta_on',
+        'lid_F_diff',
+        'lid_F_open',
+        'lid_F_resid',
+        'lid_slope_guard',
+        'lid_T_base',
+        'lid_T_node',
+        'lid_T_surface',
+        'lid_weight',
+        'lid_weight_max',
         'M_accreted_rock',
+        'M_core_solve',
         'M_core_target',
         'M_desiccated',
+        'M_dissolved_target',
         'M_volatile_change',
         'n_impacts_applied',
+        # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
+        'outgas_called',
+        # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
+        'star_inst_time',
+        'star_spec_age',
+        'star_spec_dist',
+        'star_spec_time',
         'step_dE_impact_J',
+        # structure-solve flags: zero is no core temperature table, as in a run that predates it
+        'struct_core_T_excess',
+        'struct_core_T_used',
+        # structure-trigger references: zero, as in a run that predates them, makes the resume start from its row
+        'struct_ref_Phi',
+        'struct_ref_T_magma',
+        'struct_ref_time',
+        'struct_ref_w_H2_liquid',
+        'struct_ref_w_H2O_liquid',
+        'T_magma_clipped',
+        # Melt-redox offset: rewritten by update_melt_redox every step before the
+        # outgassing reads it, so a stored value is never read back.
+        'fO2_shift_IW_mantle',
+    }
+)
+
+# Escape diagnostics that use -1 for "not evaluated". A run starts with them at -1, and a
+# resumed run whose helpfile predates them reads them as -1. Must match the keys that
+# escape.dispatcher._no_escape sets to -1.
+ESCAPE_NOT_EVALUATED_KEYS = frozenset(
+    {
+        'esc_efficiency',
+        'esc_f_ion_exo',
+        'esc_kn_sonic',
+        'esc_lambda',
+        'esc_T_esc_neutral',
+        'esc_T_esc_plasma',
+        'esc_T_exo',
+        'esc_T_wind',
     }
 )
 
@@ -989,10 +1130,30 @@ def GetHelpfileKeys():
         'core_heatcap',     # core heat capacity [J kg-1 K-1]
         'X_H2_int',         # H2 mass fraction in interior (sub-Neptune mode) [1]
         'struct_mass_desync_frac',  # |trapezoid - ODE accumulator| / accumulator structure mass self-consistency [1]
+        'struct_core_T_used',       # 1 when the last Zalmoxis solve set its core temperature from the core temperature table, else 0 [1]
+        'struct_core_T_excess',     # largest distance of a core node of that solve beyond the core temperature table, as a fraction of its pressure range [1]
+        'struct_ref_time',          # time of the last structure update, the reference of the structure triggers; before the first, the time of the initial condition [yr]
+        'struct_ref_T_magma',       # T_magma at the last structure update, the reference of the dT/T trigger; before the first, T_magma after the initial condition [K]
+        'struct_ref_Phi',           # Phi_global at the last structure update, the reference of the dPhi trigger; before the first, Phi_global after the initial condition [1]
+        'struct_ref_w_H2O_liquid',  # dissolved H2O mass fraction of the mantle at the last structure update, the reference of the composition trigger [1]
+        'struct_ref_w_H2_liquid',   # dissolved H2 mass fraction of the mantle at the last structure update, the reference of the composition trigger [1]
 
         # Temperatures
         'T_surf',           # global surface temperature [K]
         'T_magma',          # global outgassing temperature [K]
+        'lid_weight',       # weight of the Aragog sub-grid lid [1]
+        'lid_conductance',  # conductance of the Aragog sub-grid lid [W m-2 K-1]
+        'lid_delta',        # thickness of the Aragog sub-grid lid; 0 without the lid, read with lid_weight [m]
+        'lid_delta_on',     # onset thickness of the Aragog sub-grid lid; 0 without the lid [m]
+        'lid_T_surface',    # surface temperature of the Aragog sub-grid lid [K]
+        'lid_T_base',       # base temperature of the Aragog sub-grid lid [K]
+        'lid_T_node',       # top basic node of the Aragog mesh [K]
+        'lid_F_open',       # start flux of the open part 1 - w, per open area [W m-2]
+        'lid_F_resid',      # residual F_atm - B of the atmosphere solve against the skin balance B of the call, per total area; 0 without a lid; a call with a size above 1 W m-2 or not finite logs a warning [W m-2]
+        'lid_F_diff',       # F_int of the step minus the F_atm it started from; 0 in grey_body mode [W m-2]
+        'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
+        'lid_slope_guard',  # slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant [1]
+        'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]
         'T_cmb',           # core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 [K]
         'T_cmb_node',      # mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification [K]
         'T_eqm',            # grey radiative equilibrium temperature [K]
@@ -1018,8 +1179,10 @@ def GetHelpfileKeys():
         'tau_atm_surface',  # optical depth at surface, at ref wavelength [1]
         'atm_Ra_max',      # maximum Rayleigh number across levels [1]
         'atm_t_conv_over_t_rad',  # convective vs radiative timescale ratio [1]
-        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected, 0 no solve [1]
+        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve [1]
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
+        'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
+        'atm_fluxes_carried',  # 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve [1]
         'F_tidal',          # tidal heat flux arising at surface [W m-2]
         'F_radio',          # radiogenic heat flux arising at surface [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]
@@ -1029,17 +1192,20 @@ def GetHelpfileKeys():
         'Phi_global',       # mantle melt mass-fraction [1]
         'Phi_global_vol',   # mantle melt volume-fraction [1]
         'RF_depth',         # depth of rheological front [1]
-        'M_core',           # dry mass of core [kg]
+        'M_core',           # dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core [kg]
         'M_mantle',         # dry mass of mantle [kg]
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
+        'M_core_solve',     # core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module [kg]
+        'M_dissolved_target',  # dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) [kg]
         'M_mantle_solid',   # dry mass of solid-phase mantle [kg]
         'M_mantle_liquid',  # dry mass of liquid-phase mantle [kg]
         'T_pot',            # characteristic mantle potential temperature [K]
-        'boundary_layer_thickness',  # thermal boundary layer thickness [m]
+        'boundary_layer_thickness',  # conductive skin thickness given to the atmosphere, written by the skin step over any interior value; 0 for a fixed surface under 'saturation' [m]
+        'boundary_layer_conductivity',  # conductive skin conductivity given to the atmosphere, 0 for a fixed surface under 'saturation' [W m-1 K-1]
 
         # Core evolution diagnostic keys for core_module mode
         'core_r_icb',           # inner-core boundary radius; computed only with core_bc = core_module, 0 otherwise [m]
-        'core_C_eff',           # core effective heat capacity incl. nucleation terms; computed only with core_bc = core_module, 0 otherwise [J K-1]
+        'core_C_eff',           # core effective heat capacity incl. nucleation terms with core_bc = core_module, core_heatcap * tfac_core_avg * M_core of the solver with core_bc = energy_balance, 0 otherwise [J K-1]
         'core_dynamo_margin',   # entropy margin for dynamo action; computed only with core_bc = core_module, 0 otherwise [W K-1]
         'core_B_rms',           # rms field (CHR09; superadiabatic reference flux, 0 when subadiabatic); computed only with core_bc = core_module, 0 otherwise [T]
         'core_regime',          # crystallisation code: 0 fully liquid, 1 freezing from the centre outwards, 4 fully frozen; 2 (from the top) and 3 (snow) do not appear, Aragog ends the run at such a state; computed only with core_bc = core_module, 0 otherwise [1]
@@ -1064,17 +1230,17 @@ def GetHelpfileKeys():
         'step_dE_compression_J',  # per-call structure-re-solve compression work [J] (diagnostic)
         'step_dE_state_heat_J',  # per-call entropy-transported heat content change [J]
         'step_dE_impact_J',  # giant-impact re-melt heat injection [J] (both residual sides)
-        'step_dE_impact_core_J',  # giant-impact core heat: the T_core lift under the refitted profile, on the first kept row after the impact; computed only with core_bc = core_module, 0 otherwise [J]
+        'step_dE_impact_core_J',  # giant-impact core heat on the first kept row after the impact: with core_bc = core_module the T_core lift under the refitted profile; with core_bc = energy_balance the change of core_C_eff * T_cmb_node from the end of the landing step to the start of the next call, the structure update of that call included; 0 otherwise [J]
         'step_dE_impact_core_refit_J',  # giant-impact core refit content change at the pre-impact T_core (the added iron's heat from the profile reference), on the first kept row after the impact; computed only with core_bc = core_module, 0 otherwise [J]
-        'step_dE_struct_core_J',  # change of the core heat content across the structure updates since the last kept interior call (core mass and total entropy kept), positive when the heat content rises; the rule keeps entropy and the heat content is an energy, so with an inner core the term also holds the latent and gravitational energy of the mass that freezes or melts at the update, which the rule does not put into the core, and the change of the reference from which each budget counts that energy; computed only with core_bc = core_module, 0 otherwise [J]
+        'step_dE_struct_core_J',  # change of the core heat content across the structure updates since the last kept interior call, positive when the heat content rises; with core_bc = core_module the core keeps its mass and total entropy, and as the rule keeps entropy and the heat content is an energy, with an inner core the term also holds the latent and gravitational energy of the mass that freezes or melts at the update, which the rule does not put into the core, and the change of the reference from which each budget counts that energy; with core_bc = energy_balance the change of core_C_eff * T_cmb_node, except at the update after an impact (step_dE_impact_core_J); 0 otherwise [J]
         'E_state_heat_cons_J',  # cumulative sum of step_dE_state_heat_J across rows [J]
         'dE_predicted_cons_J',  # cumulative sum of boundary fluxes + live-density step_dE_Q_*_J [J]
         'E_residual_cons_J',    # E_state_heat_cons_J - dE_predicted_cons_J [J]
         'E_residual_cons_frac', # E_residual_cons_J / max(|E_state_heat_cons_J|, 1 J) [1]
         'solver_residual_J',    # cumulative entropy-ODE LHS-RHS residual [J]
-        'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module, 0 otherwise [J]
-        'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module, 0 otherwise [J]
-        'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module, 0 otherwise [1]
+        'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
+        'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
+        'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module or energy_balance, 0 otherwise [1]
         'Cp_eff',           # effective mantle heat capacity [J kg-1 K-1]
 
         # Host star properties
@@ -1082,6 +1248,10 @@ def GetHelpfileKeys():
         'R_star',           # photospheric radius [m]
         'age_star',         # age relative to deuterium fusion 'stellar birthline' [yr]
         'T_star',           # photospheric temperature [K]
+        'star_inst_time',   # time of the last update of the stellar radius, temperature and fluxes [yr]
+        'star_spec_time',   # time of the last update of the stellar spectrum [yr]
+        'star_spec_age',    # star age of that spectrum [yr]
+        'star_spec_dist',   # flux-weighted star-planet distance that spectrum is scaled to; 0 before the first [m]
 
         # Planet observational properties
         'p_obs',            # transit pressure level [bar]
@@ -1103,31 +1273,25 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # Iron-wustite buffer offset that the chemistry solver actually
-        # equilibrated to, and the O mass-balance residual of that
-        # equilibrium. Under planet.fO2_source = "user_constant" the
-        # offset echoes the configured outgas.fO2_shift_IW (so the column
-        # is single-source-of-truth for downstream analysis) and the
-        # residual is zero (O is an output, not a constraint). Under
-        # planet.fO2_source = "from_O_budget" the offset is the solver
-        # output and the residual is the 5th element-mass residual paired
-        # with the H/C/N/S residuals reported by CALLIOPE. The IW buffer
-        # convention is backend-specific: CALLIOPE uses O'Neill & Eggins
-        # (2002), atmodeller uses the Hirschmann combined buffer. The
-        # two disagree by roughly 0.95 dex at 3000 K, so direct
-        # cross-backend comparison of this column requires converting
-        # one of the conventions; an independent comparison harness will
-        # eventually pick a single canonical convention.
-        # The rock-vapour columns below are the LavAtmos counterparts,
-        # derived from the O2 partial pressure of the vapourisation
-        # solve rather than from the volatile chemistry. They are
-        # independent of `fO2_shift_IW_derived` and are left at zero
-        # when vapourisation is disabled.
+        # IW offset and O residual of the chemistry: input and 0 under user_constant, solved
+        # under from_O_budget; Hirschmann (2021) IW. Rock-vapour columns: LavAtmos, IW of
+        # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
         'fO2_shift_IW_derived',  # equilibrated IW-buffer offset [log10 bar]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_res',                 # O mass-balance residual [kg]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
+
+        # Columns of the melt Fe3+/Fe2+ redox tracker, 0 unless fO2_source is
+        # from_mantle_redox; a_fe_max_cell_mantle is -1 when no cell was tested.
+        'a_fe_max_mantle',  # Fe-metal activity of the tested cell (base or largest) [1]
+        'a_fe_max_cell_mantle',  # index of the tested cell (-1: none tested) [1]
+        'fO2_shift_IW_mantle',  # tracked-melt-redox surface Delta-IW [log10 bar]
+        'fe_metal_kg_mantle',  # cumulative Fe metal formed in the mantle [kg]
+        'ferric_frac_mantle',  # global melt Fe3+/FeT from the tracker [1]
+        'n_fe_metal_mantle',  # cumulative Fe metal formed in the mantle [mol]
+        'n_fe_metal_step_mantle',  # Fe metal formed on this step [mol]
+        'tau_metal_mantle',  # convective delivery time to the metal cell (-1: not evaluated) [yr]
 
         # Desiccation escape-balance baseline (M_vol_initial) and cumulative
         # loss ledger (esc_kg_cumulative) across escape and impact stripping.
@@ -1161,13 +1325,20 @@ def GetHelpfileKeys():
         # mass anchor to enable reconstruction on resume.
         'M_accreted_rock',  # cumulative rock mass added by giant impacts [kg]
         'n_impacts_applied',  # count of giant impacts applied [1]
+        'f_remelt',  # largest melt mass fraction a giant impact re-melted on this row, 0 without one [1]
 
         # Element mass the Zalmoxis whole-planet target adds to mass_tot (Zalmoxis only).
         'M_volatile_change',  # cumulative element mass added to the Zalmoxis target [kg]: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation
     ]
 
-    # Share of the solid-mantle reservoir that trapping owns. The chemistry
-    # writes the rest of `_kg_solid`, its own condensate, on every solve.
+    # Condensates from atmodeller; zero when a condensate was not solved for
+    for c in condensate_density.keys():
+        keys.append(c + '_cd_activity')  # activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation [1]
+        keys.append(c + '_cd_kg')        # condensed mass [kg]
+
+    # Share of the solid-mantle reservoir that trapping owns. CALLIOPE and
+    # atmodeller write no solid mass of their own; atmodeller's condensates go to
+    # `_kg_condensed`.
     for s in vol_list:
         keys.append(s + '_kg_trapped')  # mass trapped in the solid mantle [kg]
     for e in vol_element_list:
@@ -1199,6 +1370,43 @@ def GetHelpfileKeys():
         keys.append(e + '_kg_liquid')   # mass in liquid mantle [kg]
         keys.append(e + '_kg_total')    # mass in whole planet [kg]
 
+    # Element mass held in outgassing condensates (e.g. graphite), apart from the mantle
+    for e in vol_element_list:
+        keys.append(e + '_kg_condensed')  # mass in condensed phases at the surface [kg]
+
+    # Outgassing call of the step
+    keys.append('outgas_called')  # 1 if an outgassing solve ran in the step, else 0 [1]
+
+    # Lid seal: melt inventory held under a closed crust, and its leak
+    keys.append('seal_active')       # whether the lid seal holds the melt inventory [1]
+    keys.append('seal_path')         # crust a closed seal reads: 0 open, 1 mesh crust, 2 sub-grid lid [1]
+    keys.append('seal_t_close')      # time the seal last closed [yr]
+    keys.append('seal_Tmagma_close')  # T_magma of the closing chemistry solve [K]
+    keys.append('seal_phi_close')  # global melt fraction of the closing step [1]
+    keys.append('seal_xtal_kg')  # crystals formed since closure, under front trapping [kg]
+    keys.append('seal_tl_kg')    # melt trapped in those crystals [kg]
+    keys.append('seal_delta')        # crust thickness the seal reads [m]
+    keys.append('seal_phi_top')      # melt fraction of the top mesh cell [1]
+    keys.append('seal_crust_rate')   # melt mass reaching the crust over the step [kg yr-1]
+    keys.append('seal_volc_capped')  # whether crust_rate dt was cut to the melt mass [1]
+    keys.append('seal_open_kg')      # sealed mass returned to the melt on an opening step [kg]
+    keys.append('seal_leak_kg_cum')  # mass leaked to the atmosphere since the run began [kg]
+    for s in vol_list:
+        keys.append(s + '_kg_sealed')   # mass held under the closed crust [kg]
+        keys.append(s + '_mol_sealed')  # number held under the closed crust [mol]
+    for s in noble_gases:
+        keys.append(s + '_kg_sealed')   # mass held under the closed crust [kg]
+        keys.append(s + '_mol_sealed')  # number held under the closed crust [mol]
+    for s in soluble_gases:
+        keys.append(s + '_kg_eq')  # dissolved equilibrium of the sealed reservoir [kg]
+    for e in vol_element_list:
+        keys.append(e + '_kg_sealed')     # mass held under the closed crust [kg]
+        keys.append(e + '_kg_leak_tau')   # sealed mass leaked by relaxation over the step [kg]
+        keys.append(e + '_kg_leak_volc')  # sealed mass leaked by volcanism over the step [kg]
+    for s in noble_gases:
+        keys.append(s + '_kg_leak_tau')   # sealed mass leaked by relaxation over the step [kg]
+        keys.append(s + '_kg_leak_volc')  # sealed mass leaked by volcanism over the step [kg]
+
     # element mass ratios in atmosphere
     for e1 in element_list:
         for e2 in element_list:
@@ -1217,6 +1425,20 @@ def GetHelpfileKeys():
     keys.append('esc_rate_total')       # bulk escape rate [kg s-1]
     for e in element_list:
         keys.append('esc_rate_' + e)    # escape rate of each element [kg s-1]
+    keys.append('esc_regime')           # dispatcher regime code, see escape.dispatcher.REGIME_CODES, 0 if not set [1]
+    keys.append('esc_rate_branch')      # code of the branch that set the rate, 0 if not set [1]
+    keys.append('esc_kn_sonic')         # Knudsen number at the sonic point, -1 if not evaluated [1]
+    keys.append('esc_lambda')           # restricted Jeans parameter at the launch level, -1 if not evaluated [1]
+    keys.append('esc_T_exo')            # exobase temperature of the hydrostatic branch, -1 if not evaluated [K]
+    keys.append('esc_T_esc_neutral')    # neutral escape temperature at the exobase, -1 if not evaluated [K]
+    keys.append('esc_T_esc_plasma')     # plasma escape temperature at the exobase, -1 if not evaluated [K]
+    keys.append('esc_f_ion_exo')        # ionization fraction at the exobase, -1 if not evaluated [1]
+    keys.append('esc_efficiency')       # escape efficiency of the energy-limited wind, -1 if not evaluated [1]
+    keys.append('esc_T_wind')           # wind temperature of the hydrodynamic branch, -1 if not evaluated [K]
+    keys.append('esc_base_clamp_dex')   # decades between the wind base and the level used [1]
+    keys.append('esc_profile_source')   # column read: 1 latest solve, 2 earlier solve, 3 isothermal, 0 not set [1]
+    keys.append('esc_flags')            # dispatcher flags as bits, see escape.dispatcher.FLAG_BITS, 0 if none or not set [1]
+    keys.append('esc_graphite_kg')      # carbon escape left as graphite over a frozen mantle [kg]
 
     # Climate quantities
     keys.append('P_surf_clim')          # total surface pressure, after rainout [bar]
@@ -1273,7 +1495,7 @@ def _finite_abs_sum(values) -> float:
 
 
 def _populate_core_residual(current_hf: pd.DataFrame, new_row: dict) -> None:
-    """Fill the cumulative core ledger of ``new_row`` in place (Aragog core_module).
+    """Fill the cumulative Aragog core ledger of ``new_row`` in place.
 
     ``E_core_residual_J`` accumulates ``step_dE_core_J + step_dE_F_cmb_J`` minus the
     booked terms ``step_dE_impact_core_J``, ``step_dE_impact_core_refit_J`` and
@@ -1731,6 +1953,18 @@ _DIAGNOSTIC_KEYS = (
     'step_dE_core_J',
     'E_core_residual_J',
     'E_core_residual_frac',
+    # Condensate activity from atmodeller; the saturation skin reads it, and a zero-filled
+    # value is still safe there. The mass is state: prevent_desaturation holds the layer.
+    *(f'{c}_cd_activity' for c in condensate_density.keys()),
+    # Melt-redox tracker outputs (interior_chem/redox.py): written each step,
+    # read by no module (the tracker keeps its own state on Interior_t).
+    'a_fe_max_mantle',
+    'a_fe_max_cell_mantle',
+    'fe_metal_kg_mantle',
+    'ferric_frac_mantle',
+    'n_fe_metal_mantle',
+    'n_fe_metal_step_mantle',
+    'tau_metal_mantle',
 )
 
 
@@ -1765,6 +1999,27 @@ def GetHelpfileTrappingKeys():
         Column names, all of which are also in `GetHelpfileKeys()`.
     """
     return [k for k in GetHelpfileKeys() if k.startswith('trap_') or k.endswith('_kg_trapped')]
+
+
+def GetHelpfileLidSealKeys():
+    """
+    Helpfile columns written by the lid seal (``outgas.lid_seal``).
+
+    A run without the seal holds zero in each, which is also the state of a run
+    written before they existed: open, nothing sealed. `ReadHelpfileFromCSV`
+    therefore reads them as zero.
+
+    Returns
+    -------
+    list of str
+        Column names, all of which are also in `GetHelpfileKeys()`.
+    """
+    return [
+        k
+        for k in GetHelpfileKeys()
+        if k.startswith('seal_')
+        or k.endswith(('_sealed', '_kg_eq', '_kg_leak_tau', '_kg_leak_volc'))
+    ]
 
 
 def GetHelpfileCoreKeys():
@@ -1878,7 +2133,17 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     hf_all = read_helpfile_table(fpath)
 
     missing = sorted(set(required_columns) - set(hf_all.columns))
-    zero_fill = RESUMABLE_ZERO_FILL_KEYS | set(GetHelpfileTrappingKeys())
+    # A run that predates the condensed reservoir held its condensate in
+    # `_kg_solid`, so reading the new columns as zero keeps its totals; the
+    # per-condensate mass is zero with them, so no layer is held on resume.
+    condensed_keys = {e + '_kg_condensed' for e in vol_element_list}
+    condensed_keys |= {c + '_cd_kg' for c in condensate_density.keys()}
+    zero_fill = (
+        RESUMABLE_ZERO_FILL_KEYS
+        | set(GetHelpfileTrappingKeys())
+        | set(GetHelpfileLidSealKeys())
+        | condensed_keys
+    )
     fillable = [key for key in missing if key in zero_fill]
     unfillable = sorted(set(missing) - set(fillable))
 
@@ -1894,14 +2159,17 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     if fillable:
         log.warning(
             'Helpfile predates %d column(s) in the current schema, and they are read '
-            'as zero for the rest of this run: %s. Zero is exact for a column that '
-            'resets every step; for one that accumulates, any history from before '
-            'this column existed is not recoverable.',
+            'as zero for the rest of this run, except the escape diagnostics %s, read '
+            'as -1 (not evaluated): %s. Zero is exact for a column that resets every '
+            'step. For one that accumulates, any history from before this column '
+            'existed is not recoverable.',
             len(fillable),
+            ', '.join(sorted(ESCAPE_NOT_EVALUATED_KEYS)),
             ', '.join(sorted(fillable)),
         )
-        zeros_fillable = pd.DataFrame(0.0, index=hf_all.index, columns=fillable)
-        hf_all = pd.concat([hf_all, zeros_fillable], axis=1)
+        fill = {k: -1.0 if k in ESCAPE_NOT_EVALUATED_KEYS else 0.0 for k in fillable}
+        filled = pd.DataFrame(fill, index=hf_all.index, columns=fillable)
+        hf_all = pd.concat([hf_all, filled], axis=1)
 
     backfill = [k for k in GetHelpfileDiagnosticKeys() if k not in hf_all.columns]
     if backfill:
@@ -1915,26 +2183,148 @@ def ReadHelpfileFromCSV(output_dir: str, *, required_columns: list[str] | None =
     return hf_all
 
 
+# Lines the check child prints once netCDF4 is imported and once the file opened and closed,
+# its exit code when netCDF4 rejects the content, and the time it may take [s].
+_PROBE_IMPORTED = 'snapshot check: netCDF4 imported'
+_PROBE_OPENED = 'snapshot check: file opened'
+_PROBE_UNREADABLE = 3
+_PROBE_TIMEOUT = 120
+_NETCDF_PROBE = (
+    'import sys\n'
+    'from netCDF4 import Dataset\n'
+    f'print({_PROBE_IMPORTED!r}, flush=True)\n'
+    'try:\n'
+    '    Dataset(sys.argv[1]).close()\n'
+    'except (OSError, RuntimeError, ValueError) as exc:\n'
+    # a positive errno (permission, I/O; for a netCDF3 file also a damaged header), a path that
+    # does not encode or a recursion error gives no answer: the resume stops
+    '    if isinstance(exc, (UnicodeEncodeError, RecursionError))'
+    " or (getattr(exc, 'errno', None) or 0) > 0:\n"
+    '        raise\n'
+    f'    sys.exit({_PROBE_UNREADABLE})\n'
+    f'print({_PROBE_OPENED!r}, flush=True)\n'
+)
+
+
+# Signals of a child that crashed by itself (an HDF5 abort); not every platform has each one.
+_CRASH_SIGNALS = {
+    getattr(signal, name)
+    for name in ('SIGABRT', 'SIGSEGV', 'SIGBUS', 'SIGILL', 'SIGFPE')
+    if hasattr(signal, name)
+}
+
+# Interior snapshot suffix per interior module; the dummy and boundary interiors write none.
+_INTERIOR_SNAPSHOT_SUFFIX = {'spider': '.json', 'dummy': None, 'boundary': None}
+
+
+def _interior_snapshot_suffix(interior_module: str) -> str | None:
+    """Suffix of the interior snapshot files of a module, or None when it writes none."""
+    return _INTERIOR_SNAPSHOT_SUFFIX.get(interior_module.lower().strip(), '_int.nc')
+
+
+class SnapshotCheckError(RuntimeError):
+    """The readability check of a snapshot could not give an answer (time-out, a child that
+    did not start, or an unexpected exit), so the resume stops instead of guessing."""
+
+
 def _netcdf_readable(path: str) -> bool:
     """Return True if ``path`` exists and opens as a valid netCDF file.
 
     A disk-full or killed write can leave a snapshot file truncated: it
     exists on disk but raises when opened. This check lets the resume path
     skip an incomplete snapshot and fall back to the last complete one.
+
+    The file is opened in a separate Python process: on some truncated HDF5 files
+    netCDF4 aborts the whole process (SIGABRT) instead of raising, more often with
+    Julia loaded, which would stop the resume that asked. The open reads the header
+    only: a truncated netCDF4 (HDF5) file fails its end-of-file check, but a cut
+    netCDF3 classic file and a file of full length with lost data can still open. Such a
+    file whose recorded time lies in the lost data (a zeroed tail after the arrays) reads
+    time 0. For a row after t = 0 and below about 2.5 Gyr the resume then drops its row,
+    deletes the readable other half and leaves the file under its name; above that the
+    name alone decides (`_snapshot_belongs_to`) and the row is kept with the damaged file.
     """
     if not os.path.isfile(path):
         return False
-    # Import outside the try so a missing netCDF4 (a core dependency) raises
-    # an honest ImportError instead of being silently reported as "every
-    # snapshot is unreadable", which would mask the real cause behind the
-    # selector's "no complete pair" error.
-    from netCDF4 import Dataset
+    # A missing netCDF4 (a core dependency) must raise here, not read every file as unreadable.
+    import netCDF4  # noqa: F401
 
     try:
-        with Dataset(path):
-            return True
-    except Exception:
+        st = os.stat(path)
+    except OSError as exc:
+        raise SnapshotCheckError(f'Checking the snapshot {path} failed: {exc}') from exc
+    return _probe_netcdf(
+        os.path.abspath(path), st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns
+    )
+
+
+@functools.lru_cache(maxsize=1024)
+def _probe_netcdf(path: str, mtime_ns: int, size: int, inode: int, ctime_ns: int) -> bool:
+    """Open ``path`` in a child Python process; cached per file version.
+
+    The version is the modification time, size, inode and status-change time, so a file
+    rewritten in place or replaced is checked again. Exit 0 is readable and exit 3 (netCDF4
+    rejected the content: an OSError with a negative or no errno, a RuntimeError or a
+    ValueError) unreadable. Any other exception, an OSError with a positive errno (a
+    permission or I/O error, and for a netCDF3 classic file also a damaged header), a path
+    that does not encode and a RecursionError end the child with exit 1 and raise below. A
+    child that crashes (`_CRASH_SIGNALS`, an HDF5 abort) is judged by the lines it printed:
+    after a clean open the file is readable, after the netCDF4 import only it is unreadable,
+    and before the import the check gives no answer. That case, a time-out, a child that
+    does not start, a child stopped by another signal and any other exit raise
+    `SnapshotCheckError`. ``-P`` keeps the PYTHONPATH of the run and adds no working
+    directory to the child's path. The child runs with HDF5 file locking off, so a file that
+    another process holds open is read as it is on disk, not refused as unreadable; the
+    recorded-time read of the run (`_snapshot_time`) then cannot open it and stops the resume.
+    """
+    what = f'Checking the snapshot {path}'
+    try:
+        probe = subprocess.run(
+            [sys.executable, '-P', '-c', _NETCDF_PROBE, path],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=_PROBE_TIMEOUT,
+            env={**os.environ, 'HDF5_USE_FILE_LOCKING': 'FALSE'},
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SnapshotCheckError(f'{what} did not finish in {_PROBE_TIMEOUT} s') from exc
+    except OSError as exc:
+        raise SnapshotCheckError(f'{what} could not start: {exc}') from exc
+    if probe.returncode == 0:
+        return True
+    if probe.returncode == _PROBE_UNREADABLE:
         return False
+    if -probe.returncode in _CRASH_SIGNALS:
+        printed = probe.stdout.decode(errors='replace').splitlines()
+        if _PROBE_OPENED in printed or _PROBE_IMPORTED in printed:
+            return _PROBE_OPENED in printed
+        raise SnapshotCheckError(
+            f'{what} crashed (signal {-probe.returncode}) before netCDF4 was imported'
+        )
+    if probe.returncode < 0:
+        raise SnapshotCheckError(f'{what} was stopped by signal {-probe.returncode}')
+    lines = probe.stderr.decode(errors='replace').strip().splitlines()
+    detail = f': {lines[-1]}' if lines else ''
+    raise SnapshotCheckError(f'{what} exited with {probe.returncode}{detail}')
+
+
+def _json_snapshot(path: str) -> tuple[bool, object]:
+    """``(True, content)`` for a SPIDER JSON snapshot that parses, ``(False, None)`` for one
+    that does not (a truncated write).
+
+    Raises
+    ------
+    SnapshotCheckError
+        The system refused the read (an OSError such as a permission error) or the file
+        vanished, which says nothing about the content.
+    """
+    try:
+        with open(path) as fh:
+            return True, json.load(fh)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return False, None
+    except OSError as exc:
+        raise SnapshotCheckError(f'Checking the snapshot {path} failed: {exc}') from exc
 
 
 def _snapshot_readable(path: str) -> bool:
@@ -1945,17 +2335,11 @@ def _snapshot_readable(path: str) -> bool:
     atmosphere ``_atm.nc``) are validated with :func:`_netcdf_readable`;
     SPIDER's interior half (``.json``) is validated by a full ``json.load``,
     which fails on a partially written file. This lets the resume path skip
-    an incomplete snapshot and fall back to the last complete one.
+    an incomplete snapshot and fall back to the last complete one. A read the
+    system refuses raises `SnapshotCheckError` (`_json_snapshot`).
     """
     if path.endswith('.json'):
-        if not os.path.isfile(path):
-            return False
-        try:
-            with open(path) as fh:
-                json.load(fh)
-            return True
-        except Exception:
-            return False
+        return os.path.isfile(path) and _json_snapshot(path)[0]
     return _netcdf_readable(path)
 
 
@@ -1981,26 +2365,45 @@ def _snapshot_time(path: str) -> float | None:
     float or None
         The recorded time [yr], None when the file records no time variable,
         or NaN when the recorded time is malformed or non-finite.
+
+    Raises
+    ------
+    SnapshotCheckError
+        The readability check of a netCDF file gives no answer, the run cannot open a netCDF
+        file that the check read (an HDF5 lock held by another process), or the read of a JSON
+        file fails (refused, or the file vanished).
     """
     # Imported outside the try for the same reason as the readability probe:
     # a missing netCDF4 must raise rather than read as "no file records a
     # time", which would quietly restore the name-only behaviour everywhere.
     from netCDF4 import Dataset
 
+    # The checks run outside the try, so a check that gives no answer stops the resume.
+    if path.endswith('.json'):
+        parsed, data = _json_snapshot(path)
+        if not parsed:
+            return None
+        if not isinstance(data, dict):
+            return float('nan')
+        if data.get('time_years') is None:
+            return None
+        try:
+            val = float(data['time_years'])
+            return val if math.isfinite(val) else float('nan')
+        except (ValueError, TypeError):
+            return float('nan')
+    if not _netcdf_readable(path):
+        return None
     try:
-        if path.endswith('.json'):
-            with open(path) as fh:
-                data = json.load(fh)
-            if not isinstance(data, dict):
-                return float('nan')
-            if 'time_years' not in data or data['time_years'] is None:
-                return None
-            try:
-                val = float(data['time_years'])
-                return val if math.isfinite(val) else float('nan')
-            except (ValueError, TypeError):
-                return float('nan')
-        with Dataset(path) as ds:
+        ds = Dataset(path)
+    except OSError as exc:
+        # The child read it, so this process is refused (another process holds an HDF5 lock).
+        raise SnapshotCheckError(
+            f'Checking the snapshot {path}: it opens in the check but not in the run ({exc}); '
+            'another process may hold it open'
+        ) from exc
+    try:
+        with ds:
             if 'time' not in ds.variables:
                 return None
             try:
@@ -2071,17 +2474,12 @@ def _interior_snapshot_names(time: float, interior_module: str) -> list[str]:
     if time < 0.0:
         raise ValueError(f'Negative time {time} cannot be formatted as filename')
 
-    match interior_module.lower().strip():
-        case 'dummy' | 'boundary':
-            return []
-        case 'spider':
-            return ['%.0f.json' % time]
-        case _:
-            return [
-                format_subyear_time(time) + '_int.nc',
-                '%.3f_int.nc' % time,
-                '%.0f_int.nc' % time,
-            ]
+    suffix = _interior_snapshot_suffix(interior_module)
+    if suffix is None:
+        return []
+    if suffix == '.json':
+        return ['%.0f.json' % time]
+    return [format_subyear_time(time) + suffix, '%.3f' % time + suffix, '%.0f' % time + suffix]
 
 
 def _atm_snapshot_names(time: float) -> list[str]:
@@ -2092,13 +2490,64 @@ def _atm_snapshot_names(time: float) -> list[str]:
     The dot-decimal form (``'884.700_atm.nc'``) and the whole-year form
     (``'884_atm.nc'``) are accepted as fallbacks.
     """
+    from proteus.utils.helper import snapshot_names_for_time
+
     if time < 0.0:
         raise ValueError(f'Negative time {time} cannot be formatted as filename')
-    return [
-        format_subyear_time(time) + '_atm.nc',
-        '%.3f_atm.nc' % time,
-        '%.0f_atm.nc' % time,
-    ]
+    return snapshot_names_for_time(time, '_atm.nc')
+
+
+def _unreadable_orphans(
+    data_dir: str, kept_time: float, require_atm: bool, interior_module: str
+) -> list[tuple[str, bool]]:
+    """Paths of the unreadable snapshot files recorded after the kept helpfile row.
+
+    A run that stops while it writes the snapshot of a step leaves that file with no
+    helpfile row, and the resumed run repeats the step and reads it again. A file counts
+    when its name parses to a time after the kept row, or is one of the kept row's own
+    names (one that rounds down is the name the AGNI setup opens), and it does not open
+    (`_snapshot_readable`). Readable files and names that hold no time are left out.
+
+    Parameters
+    ----------
+    data_dir : str
+        Run ``data/`` directory.
+    kept_time : float
+        Simulation time of the kept helpfile row [yr].
+    require_atm : bool
+        Whether the atmosphere writes ``_atm.nc`` snapshots.
+    interior_module : str
+        Active ``interior_energetics.module``; selects the interior snapshot suffix.
+
+    Returns
+    -------
+    list[tuple[str, bool]]
+        Each file to move aside, and whether it is under one of the kept row's names.
+    """
+    interior = _interior_snapshot_suffix(interior_module)
+    suffixes = (['_atm.nc'] if require_atm else []) + ([interior] if interior else [])
+    kept_names = set(_atm_snapshot_names(kept_time))
+    kept_names.update(_interior_snapshot_names(kept_time, interior_module))
+    orphans = []
+    for suffix in suffixes:
+        for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
+            name = os.path.basename(path)
+            try:
+                time = parse_subyear_time(name[: -len(suffix)])
+            except ValueError:
+                continue
+            if (time > kept_time or name in kept_names) and not _snapshot_readable(path):
+                orphans.append((path, name in kept_names))
+    return orphans
+
+
+def _incomplete_name(path: str) -> str:
+    """First free name of ``<path>.incomplete``, ``<path>.incomplete.1``, ..."""
+    target, n = path + '.incomplete', 0
+    while os.path.lexists(target):
+        n += 1
+        target = f'{path}.incomplete.{n}'
+    return target
 
 
 def select_resumable_snapshot(
@@ -2109,21 +2558,32 @@ def select_resumable_snapshot(
 ) -> tuple[pd.DataFrame, list[int]]:
     """Trim the helpfile to the latest row backed by a complete snapshot pair.
 
-    On resume the interior loads its snapshot keyed off ``hf_row['Time']``
-    and the atmosphere loads the latest ``*_atm.nc``. A crash mid-write can
+    On resume the interior loads its snapshot keyed off ``hf_row['Time']``,
+    and the AGNI build of the evolution seeds its profile from the ``*_atm.nc``
+    of the newest helpfile row that has one; JANUS and the dummy atmosphere read no
+    ``*_atm.nc``. A crash mid-write can
     truncate either half of the most recent pair independently of the
     (atomic) helpfile, which then aborts the resume when a module opens the
     corrupt file. Walk the helpfile from its last row backward to the first
     row whose interior (when the interior module writes one) and atmosphere
-    (when ``require_atm``) snapshots both open cleanly, move any incomplete
-    trailing snapshot files aside (``.incomplete`` suffix) so the modules'
-    latest-file globs land on the complete pair, and return the helpfile
-    truncated to that row. Once a resumable row is found, the quarantined
-    files are deleted: the helpfile is truncated below their rows, so they
-    can never back a resume and would otherwise be swept into the final
+    (when ``require_atm``) snapshots both open cleanly, move the unreadable
+    files of the dropped rows aside (``.incomplete`` suffix), out of the name
+    patterns of the snapshot readers, and return the helpfile
+    truncated to that row. Each file moves to the first free name of
+    ``<name>.incomplete``, ``<name>.incomplete.1``, ..., so no earlier file is
+    overwritten. An unreadable snapshot file recorded after the kept row, which
+    no row backs, is moved aside in the same way (`_unreadable_orphans`). The
+    readable files of the dropped rows stay under their names until every move
+    is done, and are then deleted: the helpfile is truncated below their rows, so
+    they can never back a resume and would otherwise be swept into the final
     data archive. The Zalmoxis structure copies of the dropped rows
     (``<time>_zalmoxis.dat``) are deleted with them, except a name the kept row
-    shares.
+    shares. Before an exception in the walk or the moves leaves (a check without an
+    answer, no resumable row, a failed rename, an interrupt), every moved file is put back
+    and nothing is deleted; a moved file keeps its ``.incomplete`` name when a new file
+    took its name meanwhile or its rename back fails. A delete that fails raises its
+    OSError after the moves and leaves the rest under their names, so the next resume drops
+    the same rows and deletes them.
 
     Each half is probed with the candidate names for its writer. The interior
     name depends on the module: Aragog uses the sub-year form ``'884p700_int.nc'``
@@ -2170,67 +2630,115 @@ def select_resumable_snapshot(
     Raises
     ------
     RuntimeError
-        If no row in the helpfile has a complete snapshot pair. Any files
-        quarantined during the scan are restored before this is raised, so
-        a later attempt still sees them.
+        If no row in the helpfile has a complete snapshot pair.
+    SnapshotCheckError
+        The readability check of a file gives no answer.
+    OSError
+        A rename or a delete fails.
     """
     data_dir = os.path.join(output_dir, 'data')
     times = [float(t) for t in hf_all['Time'].to_numpy()]
     dropped: list[int] = []
-    quarantined: list[tuple[str, str]] = []  # (moved_to, original) for rollback
+    moved: list[tuple[str, str, str | None]] = []  # (moved_to, original, where or None)
+    claimed: set[str] = set()  # readable files of dropped rows, deleted once all moves are done
     keep_idx = None
-
-    for i in range(len(times) - 1, -1, -1):
-        t = times[i]
-        int_paths = [
-            os.path.join(data_dir, n) for n in _interior_snapshot_names(t, interior_module)
-        ]
-        atm_paths = (
-            [os.path.join(data_dir, n) for n in _atm_snapshot_names(t)] if require_atm else []
-        )
-        # An empty interior candidate list means the interior module writes no
-        # snapshot (dummy/boundary): that half imposes no resume constraint.
-        # A file that records a different time is another step's, so it does
-        # not count as this row's half however well its name fits.
-        int_ok = (not int_paths) or any(
-            _snapshot_readable(p) and _snapshot_belongs_to(p, t) for p in int_paths
-        )
-        atm_ok = (not require_atm) or any(
-            _snapshot_readable(p) and _snapshot_belongs_to(p, t) for p in atm_paths
-        )
-        if int_ok and atm_ok:
-            keep_idx = i
-            break
-        # Incomplete pair: move whichever candidate halves exist aside so the
-        # interior / atmosphere latest-file globs cannot pick them up. A file
-        # that records a different time is left where it is: it belongs to
-        # another step, and dropping this row must not take it down as well.
-        for p in int_paths + atm_paths:
-            if os.path.exists(p) and _snapshot_belongs_to(p, t):
-                dst = p + '.incomplete'
-                os.replace(p, dst)
-                quarantined.append((dst, p))
-        dropped.append(int(t))
-
-    if keep_idx is None:
-        # Nothing resumable: undo the quarantine so a later attempt (or
-        # manual recovery) still has the files, then fail loudly.
-        for dst, original in quarantined:
-            if os.path.exists(dst):
+    try:
+        for i in range(len(times) - 1, -1, -1):
+            t = times[i]
+            int_paths = [
+                os.path.join(data_dir, n) for n in _interior_snapshot_names(t, interior_module)
+            ]
+            atm_paths = (
+                [os.path.join(data_dir, n) for n in _atm_snapshot_names(t)]
+                if require_atm
+                else []
+            )
+            # No interior candidates: the module (dummy/boundary) writes no snapshot. A
+            # file that records a different time is another step's, so it is not this
+            # row's half however well its name fits.
+            int_ok = (not int_paths) or any(
+                p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
+                for p in int_paths
+            )
+            atm_ok = (not require_atm) or any(
+                p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
+                for p in atm_paths
+            )
+            if int_ok and atm_ok:
+                keep_idx = i
+                break
+            # Incomplete pair: its halves leave the latest-file globs, the unreadable ones
+            # moved aside now and the readable ones deleted at the end. A file that records
+            # a different time belongs to another step and stays where it is.
+            for p in int_paths + atm_paths:
+                if not os.path.exists(p) or not _snapshot_belongs_to(p, t):
+                    continue
+                if _snapshot_readable(p):
+                    claimed.add(p)
+                else:
+                    moved.append((_incomplete_name(p), p, None))
+                    os.replace(p, moved[-1][0])
+            dropped.append(int(t))
+        if keep_idx is None:
+            raise RuntimeError(
+                'No complete interior+atmosphere snapshot pair found in the '
+                'helpfile history; cannot resume from disk.'
+            )
+        kept_time = times[keep_idx]
+        for path, kept_name in _unreadable_orphans(
+            data_dir, kept_time, require_atm, interior_module
+        ):
+            where = 'under a name of the kept row' if kept_name else 'after the kept row'
+            moved.append((_incomplete_name(path), path, where))
+            os.replace(path, moved[-1][0])
+    except BaseException:
+        # Put back what was moved, so a later attempt (or manual recovery) still has the
+        # files; the entry of a rename that failed names a file that never moved.
+        for dst, original, _where in moved:
+            if not os.path.lexists(dst):
+                continue
+            if os.path.lexists(original):
+                log.warning(
+                    'Resume: %s exists again; kept the moved file as %s',
+                    os.path.basename(original),
+                    os.path.basename(dst),
+                )
+                continue
+            try:
                 os.replace(dst, original)
-        raise RuntimeError(
-            'No complete interior+atmosphere snapshot pair found in the '
-            'helpfile history; cannot resume from disk.'
+            except OSError as exc:
+                log.warning(
+                    'Resume: could not put back %s (%s); it stays as %s',
+                    os.path.basename(original),
+                    exc,
+                    os.path.basename(dst),
+                )
+        raise
+
+    for dst, original, where in moved:
+        if where is None:
+            log.warning(
+                'Resume: kept the unreadable snapshot %s of a dropped row as %s',
+                os.path.basename(original),
+                os.path.basename(dst),
+            )
+        else:
+            log.warning(
+                'Resume: moved the unreadable snapshot %s, written %s at t = %.6e yr, to %s',
+                os.path.basename(original),
+                where,
+                kept_time,
+                os.path.basename(dst),
+            )
+    # The helpfile is truncated below the dropped rows, so their readable files can never
+    # back a resume; delete them so the final archive sweep does not pick them up.
+    for path in sorted(claimed):
+        safe_rm(path)
+    if claimed:
+        log.info(
+            'Resume: deleted %d readable snapshot file(s) of the dropped rows', len(claimed)
         )
-    if quarantined:
-        # The helpfile is truncated below the dropped rows, so these files
-        # can never back a resume; delete them so the final archive sweep
-        # does not pick them up.
-        for dst, _original in quarantined:
-            if os.path.exists(dst):
-                os.remove(dst)
-        log.info('Deleted %d quarantined snapshot file(s)', len(quarantined))
-    kept = format_subyear_time(times[keep_idx])
+    kept = format_subyear_time(kept_time)
     for name in {format_subyear_time(t) for t in times[keep_idx + 1 :]} - {kept}:
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
@@ -2269,6 +2777,10 @@ def variable_is_logarithmic(varname: str) -> bool:
         'eccentricity',
         'params.stop.time.maximum',
         'planet.elements.H_budget',
+        'planet.elements.C_budget',
+        'planet.elements.S_budget',
+        'planet.elements.N_budget',
+        'planet.elements.O_budget',
         'orbit.semimajoraxis',
         'atm_kg_per_mol',
     ):
@@ -2284,27 +2796,48 @@ def variable_is_logarithmic(varname: str) -> bool:
 
 
 def select_profile_plot_times(
-    interior_times: list, nc_times: list, no_int_snapshots: bool
+    interior_times: list,
+    nc_times: list,
+    no_int_snapshots: bool,
+    interior_rounds_to_year: bool = False,
 ) -> list:
     """Select the times at which to plot atmosphere/interior profiles.
+
+    SPIDER names its JSON snapshots by the time rounded to a whole year, while the
+    atmosphere snapshots keep the sub-year time. With `interior_rounds_to_year`, an
+    atmosphere time t matches the interior snapshot that `read_jsons` opens for it,
+    ``'%.0f' % t``, when it lies within half a year of it; of several atmosphere times
+    that round to one interior snapshot, the nearest is kept. Otherwise the times must
+    match exactly.
 
     Parameters
     ----------
     interior_times : list
-        Interior snapshot times (empty for dummy/boundary interiors).
+        Interior snapshot times [yr] (empty for dummy/boundary interiors).
     nc_times : list
-        Atmosphere ``*_atm.nc`` snapshot times.
+        Atmosphere ``*_atm.nc`` snapshot times [yr].
     no_int_snapshots : bool
         True when the interior module writes no per-time snapshot.
+    interior_rounds_to_year : bool
+        True when the interior snapshots are named by the time rounded to a year.
 
     Returns
     -------
     list
-        Sorted list of times at which profiles can be plotted.
+        Sorted list of atmosphere times [yr] at which profiles can be plotted.
     """
     if no_int_snapshots:
         return sorted(nc_times)
-    return sorted(set(interior_times) & set(nc_times))
+    if not interior_rounds_to_year:
+        return sorted(set(interior_times) & set(nc_times))
+    interior = {float(t) for t in interior_times}
+    nearest = {}
+    for t in set(nc_times):
+        year = float('%.0f' % t)
+        if year in interior and abs(t - year) < 0.5:
+            if year not in nearest or abs(t - year) < abs(nearest[year] - year):
+                nearest[year] = t
+    return sorted(nearest.values())
 
 
 def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num_snapshots=7):
@@ -2352,6 +2885,7 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
         plot_population_mass_radius,
         plot_population_time_density,
     )
+    from proteus.plot.cpl_saturated import plot_saturated
     from proteus.plot.cpl_sflux import plot_sflux
     from proteus.plot.cpl_sflux_cross import plot_sflux_cross
     from proteus.plot.cpl_spectra import plot_spectra
@@ -2391,6 +2925,9 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
     # Elemental mass inventory
     plot_escape(hf_all, output_dir, plot_format=config.params.out.plot_fmt)
 
+    # Condensate saturation; skipped unless atmodeller solved for a condensate
+    plot_saturated(hf_all, output_dir, plot_format=config.params.out.plot_fmt)
+
     # Planet and satellite orbit parameters
     if (
         config.orbit.star_planet_model is not None
@@ -2413,13 +2950,13 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
     if not dummy_atm:
         ncs = glob.glob(os.path.join(output_dir, 'data', '*_atm.nc'))
         nc_times = [parse_subyear_time(f.split('/')[-1].split('_atm')[0]) for f in ncs]
-        output_times = select_profile_plot_times(output_times, nc_times, no_int_snapshots)
+        output_times = select_profile_plot_times(
+            output_times, nc_times, no_int_snapshots, interior_rounds_to_year=spider
+        )
 
     # Samples for plotting profiles
     if len(output_times) > 0:
-        tmin = 1.0
-        if np.amax(output_times) > 1e3:
-            tmin = 1e3
+        tmin = profile_sample_tmin(output_times)
         plot_times, _ = sample_times(output_times, num_snapshots, tmin=tmin)
         log.debug('Snapshots to plot:' + str(plot_times))
 
@@ -2634,6 +3171,7 @@ def get_proteus_directories(outdir='_unset') -> dict[str, str]:
         'output/observe': os.path.join(output_root, outdir, 'observe'),
         'output/offchem': os.path.join(output_root, outdir, 'offchem'),
         'output/plots': os.path.join(output_root, outdir, 'plots'),
+        'temp': os.path.join(output_root, outdir),
     }
 
 
@@ -2691,13 +3229,6 @@ def set_directories(config: Config) -> dict[str, str]:
             )
         else:
             dirs['rad'] = os.environ.get('RAD_DIR')
-
-    # Temporary directory
-    if config.params.out.logging == 'DEBUG':
-        dirs['temp'] = dirs['output']
-    else:
-        dirs['temp'] = create_tmp_folder()
-    log.debug(f'Temporary-file working dir: {dirs["temp"]}')
 
     # Get abspaths
     for key in dirs.keys():

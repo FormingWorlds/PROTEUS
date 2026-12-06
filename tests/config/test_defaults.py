@@ -13,9 +13,17 @@ See also:
 
 from __future__ import annotations
 
-import pytest
+import math
+import sys
+import warnings
 
-from proteus.config._interior import Aragog, Interior, InteriorDummy, Spider
+import numpy as np
+import pytest
+from helpers import PROTEUS_ROOT
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
+
+from proteus.config._interior import Aragog, Interior, InteriorBoundary, InteriorDummy, Spider
 from proteus.config._params import (
     OutputParams,
     Params,
@@ -193,6 +201,7 @@ def test_interior_defaults():
     assert i.heat_tidal is False
     assert i.grain_size == pytest.approx(1e-3, rel=1e-12)  # 1 mm crystals
     assert i.flux_guess == -1  # Auto-detect
+    assert i.mixing_length == 'constant'  # 0.25 of the mantle depth, SPIDER and Aragog
 
     # Sub-modules defaults
     assert isinstance(i.aragog, Aragog)
@@ -250,6 +259,8 @@ def test_aragog_defaults():
     assert a.mass_coordinates is True
     assert a.backend == 'jax'
     assert a.separation_viscosity == 'mixture'
+    assert a.separation_buoyancy == 'mixture'
+    assert a.allow_resume_law_change is False
     assert not hasattr(a, 'jax')
     assert not hasattr(a, 'use_jax_jacobian')
     assert not hasattr(a, 'dilatation'), (
@@ -306,6 +317,31 @@ def test_aragog_defaults():
         Aragog(dilatation=True)
 
 
+@pytest.mark.unit
+def test_boundary_melt_model_defaults_to_linear_and_rejects_unknown_models():
+    """The boundary backend keeps its constant melting temperatures unless told otherwise.
+
+    ``melt_model`` defaults to ``"linear"``, so an existing boundary run stays
+    a single isothermal layer, and accepts ``"adiabat"`` for the
+    pressure-dependent melting curves. Any other name is rejected at load
+    rather than falling through to one of the two. The constant melting
+    temperatures keep their Schaefer et al. (2016) defaults. The linear
+    model's cooling above the liquidus does change: a wholly molten mantle no
+    longer draws latent heat (tests/interior_energetics/test_boundary.py,
+    test_dT_pdt_excludes_latent_heat_from_a_wholly_molten_mantle).
+    """
+    b = InteriorBoundary()
+    assert b.melt_model == 'linear'
+    assert b.T_solidus == pytest.approx(1420.0, rel=0.0)
+    assert b.T_liquidus == pytest.approx(2020.0, rel=0.0)
+    assert InteriorBoundary(melt_model='adiabat').melt_model == 'adiabat'
+    # The interior block carries the boundary defaults through.
+    assert Interior(module='boundary').boundary.melt_model == 'linear'
+    for bad in ('Adiabat', 'isothermal', ''):
+        with pytest.raises(ValueError):
+            InteriorBoundary(melt_model=bad)
+
+
 def test_aragog_core_module_defaults_and_mode_validator():
     """Verify core-module sub-config defaults and validator bounds."""
     from proteus.config._interior import AragogCoreModule
@@ -345,11 +381,13 @@ def test_aragog_core_module_defaults_and_mode_validator():
     with pytest.raises(ValueError):
         AragogCoreModule(flux_geometry='spherical_cow')
 
-    # CMB boundary-layer critical Rayleigh number: Thiriet et al. (2019) Table 2 default.
-    assert cm.ra_crit_cmb == pytest.approx(450.0)
+    # CMB boundary-layer critical Rayleigh number: the law by phase by default, Thiriet et
+    # al. (2019) eq. 16, or a fixed positive number such as their upper-layer 450.
+    assert cm.ra_crit_cmb == 'phase'
     assert AragogCoreModule(ra_crit_cmb=1000.0).ra_crit_cmb == pytest.approx(1000.0)
-    for bad in (0.0, float('inf'), float('nan')):
-        with pytest.raises(ValueError):
+    assert AragogCoreModule(ra_crit_cmb=450).ra_crit_cmb == pytest.approx(450.0)
+    for bad in (0.0, -1.0, float('inf'), float('nan'), 'eq17', '450', True, None):
+        with pytest.raises((ValueError, TypeError)):
             AragogCoreModule(ra_crit_cmb=bad)
 
 
@@ -370,6 +408,115 @@ def test_unset_interior_rtol_resolves_per_module(module, expected):
     """An unset rtol resolves to 1e-8 for Aragog and 1e-10 otherwise; an explicit value is kept."""
     assert Interior(module=module).rtol == pytest.approx(expected)
     assert Interior(module=module, rtol=3e-9).rtol == pytest.approx(3e-9)
+
+
+@settings(max_examples=80, deadline=None)
+@given(
+    st.one_of(
+        st.floats(allow_nan=True, allow_infinity=True),
+        st.integers(min_value=-3, max_value=3),
+        st.booleans(),
+        st.text(max_size=6),
+        st.none(),
+    )
+)
+@example(float('nan'))
+@example(float('inf'))
+@example(True)
+@example('1e-10')
+@example(10**400)
+@example(sys.float_info.max)
+def test_interior_rtol_takes_only_a_finite_number_above_0(value):
+    """rtol and its alias num_tolerance take a finite number above 0, or the unset -1; NaN,
+    inf, 0, a negative, a TOML true or false, a string and None are refused at load."""
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    try:
+        finite = number and math.isfinite(value)
+    except OverflowError:
+        finite = False
+    good = number and (value == -1 or (finite and value > 0))
+    for name in ('rtol', 'num_tolerance'):
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            if good:
+                Interior(module='aragog', **{name: value})
+            else:
+                with pytest.raises(ValueError, match=name):
+                    Interior(module='aragog', **{name: value})
+
+
+@pytest.mark.parametrize(
+    ('table', 'key'),
+    [('', 'rtol'), ('', 'num_tolerance'), ('.spider', 'tolerance_rel')],
+)
+@pytest.mark.parametrize('value', ['true', '"1e-10"'])
+def test_a_config_file_refuses_a_bool_or_a_string_as_the_interior_rtol(
+    tmp_path, table, key, value
+):
+    """A TOML true or a quoted number for rtol, num_tolerance or spider.tolerance_rel is
+    refused when the file loads; a plain number loads."""
+    from proteus.config import read_config_object
+
+    src = (PROTEUS_ROOT / 'input' / 'dummy.toml').read_text()
+    head = '\n[interior_energetics]\n'
+    assert src.count(head) == 1
+    for v, refused in ((value, True), ('1e-10', False)):
+        line = f'    {key} = {v}\n'
+        text = (
+            src + f'\n[interior_energetics{table}]\n' + line
+            if table
+            else src.replace(head, head + line, 1)
+        )
+        path = tmp_path / f'{key}.toml'
+        path.write_text(text)
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            if refused:
+                with pytest.raises(ValueError, match=key):
+                    read_config_object(path)
+            else:
+                assert read_config_object(path).interior_energetics.rtol == pytest.approx(1e-10)
+
+
+@pytest.mark.parametrize('value', [float('nan'), float('inf'), True, '1e-10'])
+def test_the_spider_rtol_alias_refuses_what_rtol_refuses(value):
+    """spider.tolerance_rel, which copies into rtol when above 0 (0 or below leaves it unset),
+    refuses NaN, inf, a bool and a string, as rtol does, instead of passing inf into rtol or
+    dropping NaN."""
+    with pytest.raises(ValueError, match='tolerance_rel'):
+        Spider(tolerance_rel=value)
+
+
+@pytest.mark.parametrize('value', [np.float32(1e-9), np.int64(1), np.float64(1e-10)])
+def test_interior_rtol_takes_a_numpy_number_as_a_float(value):
+    """A NumPy number above 0, as a script or a grid can set it, is a valid rtol and its
+    alias value, and each is stored as a Python float."""
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', DeprecationWarning)
+        stored = [
+            Interior(module='aragog', rtol=value).rtol,
+            Interior(module='aragog', num_tolerance=value).num_tolerance,
+            Spider(tolerance_rel=value).tolerance_rel,
+        ]
+    assert [type(v) for v in stored] == [float, float, float]
+    assert stored == pytest.approx([float(value)] * 3)
+
+
+@pytest.mark.parametrize('value', [np.float32(1e-9), np.int64(1)])
+def test_a_config_with_a_numpy_rtol_writes_and_reads_back(tmp_path, value):
+    """The config of a run with a NumPy rtol writes to a TOML file, as each run does, and
+    reads back with the same rtol."""
+    import attrs
+
+    from proteus.config import read_config_object
+
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    cfg = attrs.evolve(
+        cfg, interior_energetics=attrs.evolve(cfg.interior_energetics, rtol=value)
+    )
+    out = tmp_path / 'written.toml'
+    cfg.write(str(out))
+    assert read_config_object(out).interior_energetics.rtol == pytest.approx(float(value))
 
 
 def test_deprecated_rtol_alias_overrides_the_aragog_default():
@@ -587,3 +734,462 @@ def test_the_minimal_examples_set_the_keys_their_runs_need():
     quick = cfgs['minimal_quick.toml'].atmos_clim
     assert (quick.module, quick.rayleigh) == ('dummy', False)
     assert quick.dummy.gamma == pytest.approx(0.8)
+
+
+@pytest.mark.unit
+def test_aragog_top_cell_dt_limit_defaults_and_validators():
+    """Aragog top_cell_dt_limit defaults to False, rel_dT to 0.08, and rel_dT_solid to 0.08.
+
+    Validators reject non-boolean top_cell_dt_limit, values outside (0, 0.15] for
+    top_cell_dt_rel_dT, and values outside (0, top_cell_dt_rel_dT] for top_cell_dt_rel_dT_solid.
+    """
+    from proteus.config._interior import Aragog
+
+    cfg = Aragog()
+    assert cfg.top_cell_dt_limit is False
+    assert cfg.top_cell_dt_rel_dT == pytest.approx(0.08)
+    assert cfg.top_cell_dt_rel_dT_solid == pytest.approx(0.08)
+
+    cfg_on = Aragog(
+        top_cell_dt_limit=True,
+        top_cell_dt_rel_dT=0.10,
+        top_cell_dt_rel_dT_solid=0.03,
+    )
+    assert cfg_on.top_cell_dt_limit is True
+    assert cfg_on.top_cell_dt_rel_dT == pytest.approx(0.10)
+    assert cfg_on.top_cell_dt_rel_dT_solid == pytest.approx(0.03)
+
+    edge = Aragog(top_cell_dt_rel_dT=0.15, top_cell_dt_rel_dT_solid=0.15)
+    assert edge.top_cell_dt_rel_dT == pytest.approx(0.15)
+    assert edge.top_cell_dt_rel_dT_solid == pytest.approx(0.15)
+
+    with pytest.raises(TypeError):
+        Aragog(top_cell_dt_limit='yes')  # type: ignore[arg-type]
+
+    for bad in (0.0, -0.01, 0.16, 0.30, 0.5):
+        with pytest.raises(ValueError):
+            Aragog(top_cell_dt_rel_dT=bad)
+
+    # The field's own validator refuses a non-positive value set after construction.
+    cfg_set = Aragog()
+    for bad in (0.0, -0.01):
+        with pytest.raises(ValueError):
+            cfg_set.top_cell_dt_rel_dT = bad
+
+    for bad_solid in (0.0, -0.01, 0.09, 0.16):
+        with pytest.raises(ValueError):
+            Aragog(top_cell_dt_rel_dT=0.08, top_cell_dt_rel_dT_solid=bad_solid)
+
+    with pytest.raises(ValueError):
+        Aragog(top_cell_dt_rel_dT=0.15, top_cell_dt_rel_dT_solid=0.16)
+
+    from proteus.config._interior import Interior
+
+    ie_flux = Interior(
+        module='aragog',
+        surface_bc_mode='flux',
+        aragog=Aragog(top_cell_dt_limit=True),
+    )
+    assert ie_flux.aragog.top_cell_dt_limit is True
+    assert ie_flux.surface_bc_mode == 'flux'
+
+    ie_grey_off = Interior(
+        module='aragog',
+        surface_bc_mode='grey_body',
+        aragog=Aragog(top_cell_dt_limit=False),
+    )
+    assert ie_grey_off.surface_bc_mode == 'grey_body'
+
+    ie_spider_grey = Interior(
+        module='spider',
+        surface_bc_mode='grey_body',
+        aragog=Aragog(top_cell_dt_limit=True),
+    )
+    assert ie_spider_grey.module == 'spider'
+
+    with pytest.raises(ValueError, match='top_cell_dt_limit') as exc_init:
+        Interior(
+            module='aragog',
+            surface_bc_mode='grey_body',
+            aragog=Aragog(top_cell_dt_limit=True),
+        )
+    assert 'grey_body' in str(exc_init.value)
+
+    # An assignment is not checked against the rule; building the object again is.
+    import attrs
+
+    ie_flux.surface_bc_mode = 'grey_body'
+    ie_spider_grey.module = 'aragog'
+    ie_grey_off.aragog = Aragog(top_cell_dt_limit=True)
+    for ie in (ie_flux, ie_spider_grey, ie_grey_off):
+        with pytest.raises(ValueError, match='top_cell_dt_limit = true cannot be used'):
+            attrs.evolve(ie)
+    ie_flux.surface_bc_mode = 'flux'
+
+    # The module field keeps its own validator when assigned after construction.
+    ie_flux.module = 'spider'
+    assert ie_flux.module == 'spider'
+    with pytest.raises(ValueError, match="got 'mystery'"):
+        ie_flux.module = 'mystery'
+
+    from pathlib import Path
+
+    assert 'and the step does not exceed tau_drain' in (Interior.__doc__ or '')
+    interior_md = (
+        Path(__file__).resolve().parents[2] / 'docs' / 'Reference' / 'config' / 'interior.md'
+    ).read_text(encoding='utf-8')
+    assert 'and the step does not exceed tau_drain' in interior_md
+    assert (
+        'cp_chord = min(cp_eff, T_top * (S_top - S_trial) / (T_top - T_trial)) in the T_top form'
+        in interior_md
+    )
+    assert (
+        "bounding the linearized unresupplied top-cell drop under the step's linearization "
+        'dS = q / T_top with q = cp_chord * dT_allow. A lookahead trial that reaches or spans '
+        'the flat part of the PALEOS solid table (T held at T_sol from the last node below '
+        'S_sol) can give a step that exceeds dT_allow; this is shown on constructed slice '
+        'states, and no step of the coupled runs exceeded dT_allow.' in interior_md
+    )
+    assert (
+        'Using T_mean = 0.5 * (T_top + T_trial) in the chord numerator would reduce cp_chord '
+        'by the fraction (T_top - T_trial) / (2 * T_top)' in interior_md
+    )
+    assert (
+        'bounding the linearized unresupplied top-cell temperature drop '
+        'T_top - T(P_top, S_top - q / T_top) <= dT_allow' in interior_md
+    )
+    assert (
+        'in the T_top form. A lookahead trial that reaches or spans the flat part of the '
+        'PALEOS solid table (T held at T_sol from the last node below S_sol) can give a step '
+        'that exceeds dT_allow; this is shown on constructed slice states, and no step of the '
+        'coupled runs exceeded dT_allow.' in interior_md
+    )
+    assert 'low-entropy clamp at P_top can give' not in interior_md
+    assert 'except when' not in interior_md
+    assert 'must lie in (0, 0.15\\]' in interior_md
+    assert 'must lie in (0, top_cell_dt_rel_dT\\] (up to 0.15)' in interior_md
+    assert (
+        'See docs/Explanations/coupling_loop.md for the measured run results and EOS evaluations.'
+        in interior_md
+    )
+    for forbidden in ('075fcb05', '372c2e2', 'late drops', 'phi_top about 0.79', '2 to 2.6'):
+        assert forbidden not in interior_md
+    all_opts_txt = (
+        Path(__file__).resolve().parents[2] / 'input' / 'all_options.toml'
+    ).read_text(encoding='utf-8')
+    assert 'in (0, 0.15]' in all_opts_txt
+    assert 'in (0, 0.30]' not in all_opts_txt
+
+
+@pytest.mark.unit
+def test_aragog_top_cell_dt_rel_dT_pair_checked_at_load_in_any_order():
+    """rel_dT_solid <= rel_dT is checked when the config is built, so the order of the two
+    assignments does not matter; each allowance keeps its own range on assignment."""
+    import math
+
+    import attrs
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    pair = ('top_cell_dt_rel_dT', 'top_cell_dt_rel_dT_solid')
+    for value in (0.05, 0.12):
+        for order in (pair, pair[::-1]):
+            cfg = Aragog()
+            try:
+                for name in order:
+                    setattr(cfg, name, value)
+                rebuilt = attrs.evolve(cfg)
+            except ValueError as exc:
+                pytest.fail(f'{order} set to {value} was refused: {exc}')
+            assert rebuilt.top_cell_dt_rel_dT == pytest.approx(value, rel=1e-12)
+            assert rebuilt.top_cell_dt_rel_dT_solid == pytest.approx(value, rel=1e-12)
+
+    lowered = Aragog()
+    lowered.top_cell_dt_rel_dT = 0.05  # rel_dT_solid keeps its default 0.08
+    with pytest.raises(ValueError, match='must be <= top_cell_dt_rel_dT'):
+        attrs.evolve(lowered)
+    with pytest.raises(ValueError, match='must be <= top_cell_dt_rel_dT'):
+        Aragog(top_cell_dt_rel_dT=0.05)
+    with pytest.raises(ValueError, match='must be <= top_cell_dt_rel_dT'):
+        Interior(aragog=lowered)  # building the parent checks the pair as well
+
+    for name in pair:
+        with pytest.raises(ValueError, match=f"'{name}' must be <= 0.15"):
+            setattr(Aragog(), name, 0.5)
+    lowered.top_cell_dt_rel_dT = '0.06'  # converted on assignment
+    assert lowered.top_cell_dt_rel_dT == pytest.approx(0.06, rel=1e-12)
+
+    @settings(derandomize=True, max_examples=60)
+    @given(
+        rel=st.floats(min_value=1e-3, max_value=0.15, allow_nan=False),
+        solid=st.floats(min_value=1e-3, max_value=0.15, allow_nan=False),
+        solid_first=st.booleans(),
+    )
+    @example(rel=0.15, solid=0.15, solid_first=True)
+    @example(rel=0.1, solid=math.nextafter(0.1, 1.0), solid_first=False)
+    def _any_order(rel, solid, solid_first):
+        cfg = Aragog()
+        steps = [('top_cell_dt_rel_dT', rel), ('top_cell_dt_rel_dT_solid', solid)]
+        try:
+            for name, value in steps[::-1] if solid_first else steps:
+                setattr(cfg, name, value)
+            built = attrs.evolve(cfg) if solid <= rel else None
+        except ValueError as exc:
+            pytest.fail(f'rel {rel}, solid {solid}, solid first {solid_first}: {exc}')
+        if built is None:
+            with pytest.raises(ValueError, match='top_cell_dt_rel_dT_solid'):
+                attrs.evolve(cfg)
+        else:
+            assert built.top_cell_dt_rel_dT_solid == solid
+
+    _any_order()
+
+
+@pytest.mark.unit
+def test_aragog_top_cell_dt_limit_grey_body_checked_at_load_in_any_order(tmp_path):
+    """Switching a limit-on Aragog config to grey_body and the limit off is accepted in both
+    orders; grey_body with the limit on is refused when the TOML is read."""
+    import attrs
+
+    from proteus.config import read_config_object
+
+    for grey_first in (True, False):
+        ie = Interior(
+            module='aragog', surface_bc_mode='flux', aragog=Aragog(top_cell_dt_limit=True)
+        )
+        try:
+            if grey_first:
+                ie.surface_bc_mode = 'grey_body'
+            ie.aragog.top_cell_dt_limit = False
+            if not grey_first:
+                ie.surface_bc_mode = 'grey_body'
+            rebuilt = attrs.evolve(ie)
+        except ValueError as exc:
+            pytest.fail(f'grey_body first {grey_first} was refused: {exc}')
+        assert (rebuilt.surface_bc_mode, rebuilt.aragog.top_cell_dt_limit) == (
+            'grey_body',
+            False,
+        )
+
+    cfg = tmp_path / 'grey_limit.toml'
+    cfg.write_text(
+        'config_version = "3.1"\n'
+        '[interior_energetics]\nmodule = "aragog"\nsurface_bc_mode = "grey_body"\n'
+        '[interior_energetics.aragog]\ntop_cell_dt_limit = true\n'
+    )
+    with pytest.raises(ValueError, match='top_cell_dt_limit = true cannot be used'):
+        read_config_object(cfg)
+
+
+@pytest.mark.unit
+def test_aragog_top_cell_dt_rel_property():
+    """Property check over valid (0, 0.15] and invalid cross-field solid allowance bounds."""
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.config._interior import Aragog
+
+    seen: list[tuple[float, float]] = []
+    rejected: list[tuple[float, float]] = []
+
+    @settings(derandomize=True)
+    @given(
+        rel_dt=st.floats(min_value=1e-4, max_value=0.15, allow_nan=False, allow_infinity=False),
+        solid_frac=st.floats(
+            min_value=1e-3, max_value=1.0, allow_nan=False, allow_infinity=False
+        ),
+    )
+    def _check_valid(rel_dt, solid_frac):
+        rel_dt_solid = max(1e-7, rel_dt * solid_frac)
+        inst = Aragog(top_cell_dt_rel_dT=rel_dt, top_cell_dt_rel_dT_solid=rel_dt_solid)
+        assert 0.0 < inst.top_cell_dt_rel_dT <= 0.15
+        assert 0.0 < inst.top_cell_dt_rel_dT_solid <= inst.top_cell_dt_rel_dT
+        seen.append((inst.top_cell_dt_rel_dT, inst.top_cell_dt_rel_dT_solid))
+
+    @settings(derandomize=True)
+    @given(
+        rel_dt=st.floats(
+            min_value=1e-4, max_value=0.149, allow_nan=False, allow_infinity=False
+        ),
+        excess=st.floats(min_value=1e-4, max_value=0.15, allow_nan=False, allow_infinity=False),
+    )
+    def _check_invalid(rel_dt, excess):
+        bad_solid = rel_dt + excess
+        with pytest.raises(ValueError, match='top_cell_dt_rel_dT_solid'):
+            Aragog(top_cell_dt_rel_dT=rel_dt, top_cell_dt_rel_dT_solid=bad_solid)
+        rejected.append((rel_dt, bad_solid))
+
+    @settings(derandomize=True)
+    @given(
+        bad_rel_dt=st.floats(
+            min_value=0.1501, max_value=1.0, allow_nan=False, allow_infinity=False
+        ),
+    )
+    def _check_above_max(bad_rel_dt):
+        with pytest.raises(ValueError, match='top_cell_dt_rel_dT'):
+            Aragog(top_cell_dt_rel_dT=bad_rel_dt, top_cell_dt_rel_dT_solid=0.08)
+
+    _check_valid()
+    _check_invalid()
+    _check_above_max()
+    assert len(seen) >= 10
+    assert len(rejected) >= 10
+    assert all(0.0 < solid_val <= dt_val <= 0.15 for dt_val, solid_val in seen)
+    assert all(solid_val > dt_val for dt_val, solid_val in rejected)
+
+
+def test_aragog_rheology_default_type_and_module_check():
+    """The rheology is off by default and needs the Aragog module."""
+    from proteus.config._interior import Rheology
+
+    assert Aragog().rheology.enabled is False
+    with pytest.raises(ValueError, match='rheology.enabled'):
+        Interior(module='spider', aragog=Aragog(rheology=Rheology(enabled=True)))
+    assert Interior(module='aragog', aragog=Aragog(rheology=Rheology(enabled=True)))
+
+
+@pytest.mark.parametrize(
+    ('interior', 'aragog', 'match'),
+    [
+        (dict(module='spider'), dict(rheology=False), "module = 'aragog'"),
+        (dict(), dict(rheology=False), 'rheology.enabled = true'),
+        (dict(surface_bc_mode='grey_body'), dict(), "surface_bc_mode = 'flux'"),
+        (dict(), dict(core_bc='gradient'), "core_bc = 'gradient'"),
+        (dict(), dict(core_bc='bower2018'), "core_bc = 'bower2018'"),
+        (dict(param_utbl=True), dict(), 'param_utbl'),
+        (dict(kappah_floor=0.0), dict(), 'kappah_floor > 0'),
+        (dict(const_properties=True), dict(), 'const_properties'),
+    ],
+)
+def test_the_aragog_lid_is_refused_where_it_cannot_act(interior, aragog, match):
+    """lid_mush_base is refused at load with another interior module, without the rheology, in
+    grey_body mode, with the core_bc values Aragog refuses for the lid, with the ultra-thin
+    boundary layer, without a diffusivity floor and in the constant-property mode; the
+    flux-mode lid with the rheology loads."""
+    from proteus.config._interior import Rheology
+
+    def build(interior, aragog):
+        kw = {'module': 'aragog', 'surface_bc_mode': 'flux', **interior}
+        opts = {'rheology': True, **aragog}
+        rheology = Rheology(enabled=opts.pop('rheology'))
+        return Interior(aragog=Aragog(lid_mush_base=True, rheology=rheology, **opts), **kw)
+
+    with pytest.raises(ValueError, match=match):
+        build(interior, aragog)
+    assert build({}, {}).aragog.lid_mush_base is True
+
+
+def test_a_config_file_with_the_lid_and_janus_is_refused_at_load(tmp_path):
+    """The lid validator of atmos_clim runs when a config file loads: the lid with JANUS is
+    refused, the same file with the dummy atmosphere loads."""
+    from pathlib import Path
+
+    import tomlkit
+
+    from proteus.config import read_config_object
+
+    doc = tomlkit.parse((Path(__file__).parents[2] / 'input' / 'minimal.toml').read_text())
+    ie = doc.setdefault('interior_energetics', tomlkit.table())
+    ie['module'] = 'aragog'
+    ie['surface_bc_mode'] = 'flux'
+    ar = ie.setdefault('aragog', tomlkit.table())
+    ar['lid_mush_base'] = True
+    ar['rheology'] = {'enabled': True}
+    atm = doc.setdefault('atmos_clim', tomlkit.table())
+    atm['rayleigh'] = False  # the dummy atmosphere has no Rayleigh scattering
+    for module, refused in (('janus', True), ('dummy', False)):
+        atm['module'] = module
+        path = tmp_path / f'{module}.toml'
+        path.write_text(tomlkit.dumps(doc))
+        if refused:
+            with pytest.raises(ValueError, match='JANUS does not read the lid'):
+                read_config_object(path)
+        else:
+            assert read_config_object(path).interior_energetics.aragog.lid_mush_base is True
+
+
+@pytest.mark.unit
+def test_a_config_file_with_the_lid_and_prevent_warming_is_refused_at_load(tmp_path):
+    """prevent_warming raises F_atm to at least 1e-8 W m-2 and keeps T_magma from rising, so the
+    two parts of the lid surface would lose a flux that the atmosphere did not solve: the lid
+    with prevent_warming is refused at load, with both keys named; the same file with
+    prevent_warming false loads."""
+    from pathlib import Path
+
+    import tomlkit
+
+    from proteus.config import read_config_object
+
+    doc = tomlkit.parse((Path(__file__).parents[2] / 'input' / 'minimal.toml').read_text())
+    ie = doc.setdefault('interior_energetics', tomlkit.table())
+    ie['module'] = 'aragog'
+    ie['surface_bc_mode'] = 'flux'
+    ar = ie.setdefault('aragog', tomlkit.table())
+    ar['lid_mush_base'] = True
+    ar['rheology'] = {'enabled': True}
+    atm = doc.setdefault('atmos_clim', tomlkit.table())
+    atm['module'] = 'dummy'
+    atm['rayleigh'] = False
+    planet = doc.setdefault('planet', tomlkit.table())
+    for warming, refused in ((True, True), (False, False)):
+        planet['prevent_warming'] = warming
+        path = tmp_path / f'pw_{warming}.toml'
+        path.write_text(tomlkit.dumps(doc))
+        if refused:
+            with pytest.raises(ValueError, match='prevent_warming') as excinfo:
+                read_config_object(path)
+            assert 'lid_mush_base' in str(excinfo.value)
+            assert 'at least 1e-8 W m-2' in str(excinfo.value)
+        else:
+            assert read_config_object(path).planet.prevent_warming is False
+
+
+@pytest.mark.unit
+def test_a_config_file_with_the_lid_and_the_fixed_flux_dummy_is_refused_at_load(tmp_path):
+    """The fixed-flux dummy returns its flux without the skin, so the lid never reaches the
+    atmosphere: the lid with fixed_flux > 0 is refused at load, fixed_flux -1 and 0 load."""
+    from pathlib import Path
+
+    import tomlkit
+
+    from proteus.config import read_config_object
+
+    doc = tomlkit.parse((Path(__file__).parents[2] / 'input' / 'minimal.toml').read_text())
+    ie = doc.setdefault('interior_energetics', tomlkit.table())
+    ie['module'] = 'aragog'
+    ie['surface_bc_mode'] = 'flux'
+    ar = ie.setdefault('aragog', tomlkit.table())
+    ar['lid_mush_base'] = True
+    ar['rheology'] = {'enabled': True}
+    atm = doc.setdefault('atmos_clim', tomlkit.table())
+    atm['module'] = 'dummy'
+    atm['rayleigh'] = False  # the dummy atmosphere has no Rayleigh scattering
+    for fixed_flux, refused in ((200.0, True), (1.0e-6, True), (0.0, False), (-1.0, False)):
+        atm['dummy'] = {'fixed_flux': fixed_flux}
+        path = tmp_path / f'ff_{fixed_flux}.toml'
+        path.write_text(tomlkit.dumps(doc))
+        if refused:
+            with pytest.raises(ValueError, match='fixed_flux') as excinfo:
+                read_config_object(path)
+            assert 'lid_mush_base' in str(excinfo.value)
+        else:
+            assert read_config_object(path).atmos_clim.dummy.fixed_flux == pytest.approx(
+                fixed_flux, rel=1e-15
+            )
+    ar['lid_mush_base'] = False  # without the lid the fixed flux loads
+    atm['dummy'] = {'fixed_flux': 200.0}
+    path = tmp_path / 'ff_nolid.toml'
+    path.write_text(tomlkit.dumps(doc))
+    assert read_config_object(path).atmos_clim.dummy.fixed_flux == pytest.approx(
+        200.0, rel=1e-15
+    )
+    # J: AGNI ignores the dummy section, so the same fixed_flux loads with the lid on AGNI
+    ar['lid_mush_base'] = True
+    atm['module'] = 'agni'
+    atm['rayleigh'] = True
+    path = tmp_path / 'ff_agni.toml'
+    path.write_text(tomlkit.dumps(doc))
+    cfg = read_config_object(path)
+    assert (
+        cfg.atmos_clim.module == 'agni' and cfg.interior_energetics.aragog.lid_mush_base is True
+    )

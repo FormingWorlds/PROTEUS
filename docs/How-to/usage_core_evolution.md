@@ -79,7 +79,14 @@ fitted core profile and, with `stratification = true`, the shell temperatures
 from the interior snapshot. A snapshot without a core temperature restarts the
 core from `T_cmb` of the resumed row.
 
-A structure update moves the CMB radius and pressure. The structure is updated
+A structure update moves the CMB radius and pressure. Each structure update gives
+the core nodes of the Zalmoxis structure the temperatures of the Aragog core
+adiabat, which goes through the core temperature at the CMB
+([the core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve)).
+That adiabat has a constant expansion coefficient and heat capacity;
+[the limits of the core temperature table](../Explanations/model.md#limits-of-the-core-temperature-table)
+give its difference from the PALEOS liquid iron isentrope.
+The structure is updated
 during the run when `interior_struct.zalmoxis.update_interval > 0` (the
 default), and once after the start for every initial condition except
 `planet.temperature_mode = "liquidus_super"`. The core keeps its mass and its
@@ -105,7 +112,9 @@ structure, whose own core mass can differ from the mass the core keeps; the
 log prints both ratios.
 
 With an accretion module, a giant impact that re-melts the mantle raises the
-core temperature to at least the temperature of the re-melted base, and the
+core temperature to at least the temperature of the re-melted base (a partial
+re-melt never lowers the core temperature and raises it only when the base,
+melted or not, is hotter at the new core-mantle boundary pressure), and the
 core profile is fitted again to the grown core at the next interior solve. The
 heat of that rise is written to `step_dE_impact_core_J`, and the change of the
 heat content by the new profile to `step_dE_impact_core_refit_J`, both on the
@@ -165,8 +174,17 @@ jump of the heat content that it explains by construction. The fraction
 therefore checks the bookkeeping of those terms and the core heat of the
 solver against its CMB flux; it does not check the size of a booked term.
 
-Every column of this table except `T_cmb` and `T_cmb_node` is zero in every
-other `core_bc` mode, and so are the other columns that the
+With `core_bc = "energy_balance"` the core has no temperature of its own: its
+heat content is `core_C_eff` times the temperature of the CMB basic node, and
+the ledger columns `core_C_eff`, `step_dE_core_J`, `step_dE_struct_core_J`,
+`step_dE_impact_core_J` and `E_core_residual_frac` are filled. A structure update
+carries the mantle entropy by mass parcel onto the new mesh, so the node
+temperature changes with the CMB pressure; `step_dE_struct_core_J` books that
+change. A giant-impact re-melt also changes the node temperature. The structure
+update after the impact books the re-melt and its own change together in
+`step_dE_impact_core_J`. Every other column of this
+table except `T_cmb` and `T_cmb_node` is zero in every `core_bc` mode other
+than `core_module`, and so are the other columns that the
 [output reference](../Reference/output.md) marks as computed only with
 `core_bc = core_module`. Zero is also a valid value in a `core_module` run (no inner core yet, no field estimate under a
 subadiabatic CMB flux), so select runs by their configured `core_bc`, not by

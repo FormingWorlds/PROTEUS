@@ -116,12 +116,13 @@ def test_every_column_attributed_or_listed_unresolved(matrix):
     unattributed = [k['name'] for k in matrix['keys'] if not k['producers']]
     assert unattributed == []
     expected_unresolved_reads = [
+        # the column of a chemistry target table is chosen in the config
+        'src/proteus/atmos_chem/common.py::resolve_chemistry_targets:dynamic key key',
         'src/proteus/atmos_clim/agni.py::_validate_surface_state:dynamic key name',
         'src/proteus/escape/common.py::calc_unfract_fluxes:dynamic key e + key',
         "src/proteus/escape/wrapper.py::reservoir_mass:dynamic key f'{element}{key}'",
         'src/proteus/observe/petitRADTRANS.py::_get_mix:dynamic key key',
         "src/proteus/outgas/atmodeller.py::_populate_volatile_element_reservoirs:dynamic key f'{sp}_kg_{r}'",
-        'src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key key',
         'src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller:dynamic key key',
         'src/proteus/plot/cpl_global.py::plot_global:dynamic key k',
         'src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot:dynamic key ecc_col',

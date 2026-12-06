@@ -204,7 +204,10 @@ def _drainage_config():
         trap_max_front_fraction=1.0,
     )
     config.interior_energetics = SimpleNamespace(
-        rfront_loc=0.5, grain_size=1.0e-3, melt_log10visc=2.0
+        rfront_loc=0.5,
+        grain_size=1.0e-3,
+        melt_log10visc=2.0,
+        aragog=SimpleNamespace(separation_buoyancy='mixture'),
     )
     return config
 
@@ -249,7 +252,7 @@ def test_crystallised_mass_follows_melt_fraction_through_a_remesh():
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_incompatible_species_traps_through_the_interstitial_melt_alone():
+def test_incompatible_species_traps_through_the_interstitial_melt_alone(validation_plot):
     """Sim, Hirschmann and Hier-Majumder (2024), JGR Planets 129, e2024JE008346,
     Eq. 6: a species at D_Z = 0 takes no place in the crystal lattice, but the
     melt buried between the crystals carries it down regardless, so it still
@@ -257,7 +260,10 @@ def test_incompatible_species_traps_through_the_interstitial_melt_alone():
     that is 8e18 kg of CO2, while H2O at D_Z = 0.0017 traps 4.3332e18 kg from a
     melt half as concentrated. The bracket's analytic limits, D_Z at F_tl = 0
     and 1 at F_tl = 1, are pinned as well."""
-    carbon, carbon_capped = trapped_mass(0.0, 0.02, 2.0e-3, _DM_RM, 3.6e21)
+    f_case = 0.02
+    co2_case = (0.0, 2.0e-3, 3.6e21, 'CO$_2$, $D_Z$ = 0')
+    h2o_case = (0.0017, 1.0e-3, 1.8e21, 'H$_2$O, $D_Z$ = 0.0017')
+    carbon, carbon_capped = trapped_mass(co2_case[0], f_case, co2_case[1], _DM_RM, co2_case[2])
     assert carbon == pytest.approx(8.0e18, rel=1e-12)
     assert not carbon_capped
     # This is the whole point: a zero partition coefficient is not zero
@@ -266,7 +272,7 @@ def test_incompatible_species_traps_through_the_interstitial_melt_alone():
     # Scale guard: ~1e19 kg, not ~1e22 (melt mass mistaken for concentration).
     assert 1.0e18 < carbon < 1.0e19
 
-    water, _ = trapped_mass(0.0017, 0.02, 1.0e-3, _DM_RM, 1.8e21)
+    water, _ = trapped_mass(h2o_case[0], f_case, h2o_case[1], _DM_RM, h2o_case[2])
     assert water == pytest.approx(4.3332e18, rel=1e-12)
     # Weight guard: dropping the (1 - F_tl) factor lands at 4.34e18 kg.
     assert abs(water - 0.0217 * 1.0e-3 * _DM_RM) > 1.0e15
@@ -288,6 +294,39 @@ def test_incompatible_species_traps_through_the_interstitial_melt_alone():
     # and a fully retained melt buries the species at the melt concentration.
     assert effective_partition(0.0, 0.0017) == pytest.approx(0.0017, rel=1e-12)
     assert effective_partition(1.0, 0.0017) == pytest.approx(1.0, rel=1e-12)
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        f_tl = np.linspace(0.0, 0.1, 41)
+        fig, ax = plt.subplots(figsize=(6, 4))
+        for d_z, c_z, supply, name in (co2_case, h2o_case):
+            ax.plot(
+                f_tl,
+                [trapped_mass(d_z, f, c_z, _DM_RM, supply)[0] for f in f_tl],
+                label=f'trapped_mass, {name}',
+            )
+            ax.plot(
+                f_tl[::8],
+                ((1 - f_tl[::8]) * d_z + f_tl[::8]) * c_z * _DM_RM,
+                's',
+                mfc='none',
+                ms=9,
+            )
+        ax.plot(
+            [f_case, f_case],
+            [carbon, water],
+            'o',
+            zorder=3,
+            label='Asserted values at $F_\\mathrm{tl}$ = 0.02',
+        )
+        ax.set_xlabel('Trapped melt fraction $F_\\mathrm{tl}$')
+        ax.set_ylabel('Buried mass in the step [kg]')
+        ax.legend(fontsize=8)
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'outgas_trapping_interstitial_melt')
 
     # Error contract: an unphysical partition coefficient or trapped fraction
     # is refused rather than moving mass on it.
@@ -674,6 +713,76 @@ def test_chemistry_cannot_redissolve_what_the_mantle_has_buried():
     assert stale['H_kg_total'] == pytest.approx(2.0e20, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
+def test_the_melt_redox_source_derives_the_oxygen_total_too():
+    """Under ``fO2_source = 'from_mantle_redox'`` the chemistry holds the fO2 at the offset of
+    the melt redox state, so it writes the oxygen total as under ``'user_constant'``. The
+    closure check skips that total: a row whose oxygen total is 10 % above its reservoirs
+    passes, and the same row fails when oxygen is held to the closure."""
+    redox = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source='from_mantle_redox'),
+        outgas=SimpleNamespace(module='calliope'),
+    )
+    assert derived_total_elements(redox) == ('O',)
+    row = _hf_row(M_planet=6.0e24, M_atm=0.0, M_vol_atm=0.0)
+    row['O_kg_total'] = 1.1 * row['O_kg_liquid']
+    kw = dict(check_element_closure=True, require_atm_le_planet=False)
+    assert_mass_conservation(row, derived_elements=derived_total_elements(redox), **kw)
+    with pytest.raises(RuntimeError, match='closure failed for O'):
+        assert_mass_conservation(row, **kw)
+
+
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller', 'dummy'])
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox', 'from_O_budget'])
+def test_the_closure_skips_oxygen_where_the_chemistry_derives_it_or_the_dummy_ties_it_to_no_budget(
+    module, source
+):
+    """The closure check skips the oxygen total where CALLIOPE or atmodeller derive it under a
+    held buffer offset, and for the dummy outgassing, whose oxygen reservoirs are the
+    stoichiometric O of its species and are not tied to the total. The accretion and structure
+    rule ``outgassing_derives_o_kg_total`` stays false for the dummy."""
+    from proteus.outgas.wrapper import outgassing_derives_o_kg_total
+
+    cfg = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source=source), outgas=SimpleNamespace(module=module)
+    )
+    derives = module != 'dummy' and source != 'from_O_budget'
+    assert outgassing_derives_o_kg_total(cfg) is derives
+    assert derived_total_elements(cfg) == (('O',) if derives or module == 'dummy' else ())
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+def test_the_dummy_oxygen_reservoirs_pass_the_closure_with_a_user_oxygen_budget(source):
+    """The dummy outgassing builds its O reservoirs from the O of H2O, CO2 and SO2 and keeps
+    a user O budget as given, so the two differ by construction; the closure passes on its real
+    output. A leak in another element still stops it, so the check stays on."""
+    from unittest.mock import MagicMock
+
+    from proteus.outgas.dummy import calc_surface_pressures_dummy
+    from proteus.utils.constants import element_list, vol_gas_list
+
+    row = {'T_magma': 3000.0, 'Phi_global': 0.5, 'gravity': 9.81, 'R_int': 6.371e6}
+    row.update({f'{e}_kg_total': 0.0 for e in element_list})
+    row.update(H_kg_total=1e20, C_kg_total=1e19, N_kg_total=1e18, S_kg_total=1e17)
+    row['O_kg_total'] = 1e18  # user budget, far below the stoichiometric O of the species
+    calc_surface_pressures_dummy({'output': '/tmp/test'}, MagicMock(), row, initial=False)
+    o_reservoirs = row['O_kg_atm'] + row['O_kg_liquid']
+    assert row['O_kg_total'] == 1e18 and o_reservoirs > 100 * row['O_kg_total']
+
+    cfg = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source=source), outgas=SimpleNamespace(module='dummy')
+    )
+    row.update(
+        M_planet=6.0e24, M_atm=0.0, M_vol_atm=sum(row[f'{g}_kg_atm'] for g in vol_gas_list)
+    )
+    kw = dict(check_element_closure=True, require_atm_le_planet=False)
+    assert_mass_conservation(row, derived_elements=derived_total_elements(cfg), **kw)
+    row['H_kg_liquid'] *= 1.1
+    with pytest.raises(RuntimeError, match='closure failed for H'):
+        assert_mass_conservation(row, derived_elements=derived_total_elements(cfg), **kw)
+
+
 def test_the_oxygen_total_is_the_whole_planets_under_either_fo2_source():
     """Holding the oxygen fugacity at a fixed buffer offset requires the
     chemistry to move oxygen, so under ``fO2_source = 'user_constant'`` it
@@ -683,8 +792,13 @@ def test_the_oxygen_total_is_the_whole_planets_under_either_fo2_source():
     whole planet's oxygen and escape and desiccation, which subtract the
     trapped share, see exactly the chemistry's oxygen. Under
     ``'from_O_budget'`` the budget is withheld and restored the same way."""
-    buffered = SimpleNamespace(planet=SimpleNamespace(fO2_source='user_constant'))
-    budgeted = SimpleNamespace(planet=SimpleNamespace(fO2_source='from_O_budget'))
+    calliope = SimpleNamespace(module='calliope')
+    buffered = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source='user_constant'), outgas=calliope
+    )
+    budgeted = SimpleNamespace(
+        planet=SimpleNamespace(fO2_source='from_O_budget'), outgas=calliope
+    )
     assert derived_total_elements(buffered) == ('O',)
     assert derived_total_elements(budgeted) == ()
     # Only oxygen is ever chemistry-owned; hydrogen and carbon are escape-owned
@@ -1120,6 +1234,40 @@ def test_the_front_drains_under_the_interior_solvers_per_node_gravity(caplog):
         assert any('no usable basic-node gravity' in r.getMessage() for r in caplog.records)
 
 
+@pytest.mark.physics_invariant
+def test_the_front_drains_under_the_solvers_separation_buoyancy():
+    """The drainage takes interior_energetics.aragog.separation_buoyancy, the law of the
+    solver's own separation velocity. This front tops at a porosity of 0.4925, in the
+    Rumpf-Gupte regime, and is percolation-limited, so its percolation time under
+    'mixture' is longer by the mobility ratio, 1 / (1 - phi) = 1.97, and it holds more melt."""
+    from aragog.eos import mobility_function
+
+    phi_b = np.linspace(0.30, 1.0, _N_BASIC)  # front on nodes 0 to 11
+    steps = {}
+    for buoyancy in ('mixture', 'solid'):
+        config = _drainage_config()
+        config.interior_energetics.aragog.separation_buoyancy = buoyancy
+        steps[buoyancy] = run_trapping(
+            config,
+            _hf_row(M_mantle_solid=2.4e24, gravity=9.8),
+            _hf_all(M_mantle_solid=2.2e24),
+            _aragog_interior(phi_b),
+        )
+    mixture, solid = steps['mixture'], steps['solid']
+    assert mixture.branch == solid.branch == BRANCH_DARCY
+    phi_top = phi_b[11]
+    ratio = mobility_function(phi_top, 1.0e-3, 'solid') / mobility_function(
+        phi_top, 1.0e-3, 'mixture'
+    )
+    assert mixture.tau_d / solid.tau_d == pytest.approx(ratio, rel=1e-9)
+    # The Stokes tanh weight at the front top adds 1.07e-4 to the Rumpf-Gupte mobility.
+    assert ratio == pytest.approx(1.0 / (1.0 - phi_top), rel=2e-4)
+    assert solid.f_tl < mixture.f_tl
+    # The matrix time and the front geometry do not depend on the buoyancy.
+    assert mixture.tau_s == solid.tau_s
+    assert mixture.l_front == solid.l_front
+
+
 def _shallow_dense_melt(pressure: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Phase-boundary densities with the melt the denser phase below 5 GPa [kg m-3].
 
@@ -1462,3 +1610,53 @@ def test_buried_and_released_mass_keeps_the_mole_columns_in_step_with_the_mass_c
         assert row[f'{name}_mol_solid'] * mmw == pytest.approx(solid, rel=1e-12)
         assert row[f'{name}_mol_liquid'] * mmw == pytest.approx(melt, rel=1e-12)
     assert not [key for key in row if key.startswith(('H_mol', 'O_mol', 'C_mol'))]
+
+
+@pytest.mark.physics_invariant
+def test_sealed_mass_is_unreachable_for_escape():
+    """The mass the lid seal holds is beyond escape, as trapped mass is, and an
+    unreadable sealed column counts as nothing."""
+    row = {'H_kg_total': 5.0e19, 'H_kg_sealed': 3.0e19, 'H_kg_trapped': 1.0e19}
+    assert escapable_inventory(row, 'H') == pytest.approx(1.0e19, rel=1e-12)
+    row['H_kg_sealed'] = float('nan')
+    assert escapable_inventory(row, 'H') == pytest.approx(4.0e19, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_graphite_left_by_escape_is_beyond_reach_whatever_desaturation_says():
+    """Graphite a frozen atmosphere condensed counts as unreachable for carbon.
+
+    Physical scenario: a frozen planet holds 4e18 kg of carbon, 1e18 kg of it
+    as graphite that escape left behind and 1e18 kg more as other condensate.
+    Without prevent_desaturation only the graphite is beyond reach (3e18 kg
+    reachable); with it the whole condensed column is (2e18 kg reachable),
+    the graphite counted once. Other elements are unaffected.
+    """
+    row = {'C_kg_total': 4.0e18, 'C_kg_condensed': 2.0e18, 'esc_graphite_kg': 1.0e18}
+    off = SimpleNamespace(outgas=SimpleNamespace(prevent_desaturation=False))
+    on = SimpleNamespace(outgas=SimpleNamespace(prevent_desaturation=True))
+    assert escapable_inventory(row, 'C', off) == pytest.approx(3.0e18, rel=1e-12)
+    assert escapable_inventory(row, 'C', on) == pytest.approx(2.0e18, rel=1e-12)
+    row_h = dict(row, H_kg_total=5.0e17)
+    assert escapable_inventory(row_h, 'H', off) == pytest.approx(5.0e17, rel=1e-12)
+    row['esc_graphite_kg'] = float('nan')
+    assert escapable_inventory(row, 'C', off) == pytest.approx(4.0e18, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_graphite_a_remelt_returned_to_the_gas_is_reachable_again():
+    """Graphite counts as unreachable only while carbon is still condensed.
+
+    Physical scenario: escape left 1e18 kg of graphite on a frozen planet
+    holding 4e18 kg of carbon, and an impact remelt then returned the
+    condensed carbon to the gas (C_kg_condensed = 0). All 4e18 kg is within
+    reach again; with 5e17 kg still condensed, only that much is held. An
+    unreadable condensed column does not let the graphite record count.
+    """
+    off = SimpleNamespace(outgas=SimpleNamespace(prevent_desaturation=False))
+    row = {'C_kg_total': 4.0e18, 'C_kg_condensed': 0.0, 'esc_graphite_kg': 1.0e18}
+    assert escapable_inventory(row, 'C', off) == pytest.approx(4.0e18, rel=1e-12)
+    row['C_kg_condensed'] = 5.0e17
+    assert escapable_inventory(row, 'C', off) == pytest.approx(3.5e18, rel=1e-12)
+    row['C_kg_condensed'] = float('nan')
+    assert escapable_inventory(row, 'C', off) == pytest.approx(4.0e18, rel=1e-12)

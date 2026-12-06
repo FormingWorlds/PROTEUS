@@ -10,14 +10,19 @@ from typing import TYPE_CHECKING
 import numpy as np
 from juliacall import Main as jl
 from juliacall import convert
+from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
 
 from proteus.atmos_clim.common import (
     clip_radius_to_hill,
     get_oarr_from_parr,
+    lid_boundary,
     require_spfile_path,
 )
 from proteus.atmos_clim.spectral_cache import cache_key, seed_from_cache, store_in_cache
+from proteus.atmos_clim.surface_skin import (
+    agni_sol_type,
+)
 from proteus.data import (
     REFRACTIVE,
     SCATTERING,
@@ -28,23 +33,29 @@ from proteus.data import (
 from proteus.utils.constants import gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
-    create_tmp_folder,
+    atomic_target,
     format_subyear_time,
+    list_snapshot_times,
     mol_to_ele,
     multiple,
-    parse_subyear_time,
     safe_rm,
     snapshot_path_for_time,
 )
 from proteus.utils.julia_common import make_log_syncer
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
 
 # Constant
 AGNI_LOGFILE_NAME = 'agni_recent.log'
+
+# Length in bytes of the file name variables of the SOCRATES tools (prep_spec.f90, open_file_in.f)
+SOCRATES_MAX_PATH = 132
+
 # Gases kept out of the condensate set. The noble gases are chemically inert
 # and are tracked as conserved reservoirs, so they never rain out.
 ALWAYS_DRY = ('CO', 'N2', 'H2', *noble_gases)
@@ -577,10 +588,20 @@ def _resolve_surface_material(name: str, fwl_dir: str) -> str:
     return os.path.join(fwl_dir, name)
 
 
-def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = True):
+def init_agni_atmos(
+    dirs: dict,
+    config: Config,
+    hf_row: dict,
+    star_file: str,
+    use_cache: bool = True,
+    io_dir: str | None = None,
+    row_times: Iterable[float] | None = None,
+):
     """Initialise atmosphere struct for use by AGNI.
 
-    Does not set the temperature profile.
+    Seeds the temperature profile from a stored file (see `_stored_profile_path`), or
+    sets the guess profile when no file qualifies: the data folder has none, or with
+    ``row_times`` no helpfile row has one.
 
     Parameters
     ----------
@@ -590,13 +611,30 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
             Configuration options and other variables
         hf_row : dict
             Dictionary containing simulation variables for current iteration
+        star_file : str
+            Stellar spectrum (``.sflux``) to prepare the spectral file with: the
+            evolution passes that of the last update, postprocessing that of the snapshot.
         use_cache : bool
             Whether to read from and store into `atmos_clim.spectral_cache`.
+        io_dir : str or None
+            Folder for AGNI's working files, instead of the output folder or the run's
+            temporary folder.
+        row_times : iterable of float or None
+            Times of the helpfile rows written so far [yr]; the seed profile is then
+            the file of the newest row that has one, or the guess profile without one.
 
     Returns
     ----------
         atmos : atmosphere.Atmos_t
             Atmosphere struct
+
+    Raises
+    ----------
+        FileNotFoundError
+            The spectral file needs the stellar spectrum and ``star_file`` does not exist.
+        ValueError
+            The stellar spectrum goes into the spectral file and the path of
+            ``io_dir/socstar.dat`` is longer than ``SOCRATES_MAX_PATH`` bytes.
 
     """
 
@@ -604,18 +642,14 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
 
     atmos = jl.AGNI.atmosphere.Atmos_t()
 
-    # Decide the spectral-file path first; the stellar-flux glob only runs
-    # when we actually need a stellar spectrum (i.e. AGNI will copy + modify
-    # the spectral file from FWL_DATA). Grey-gas and user-provided paths
-    # bypass the glob entirely so a missing or empty `data/*.sflux` directory
-    # is not a precondition for those modes.
-
     # Fast I/O folder. Decided before the spectral file, because AGNI writes the
     # prepared runtime.sf pair here and so this is where the cache reads from.
-    if (config.atmos_clim.agni.verbosity >= 2) or (config.params.out.logging == 'DEBUG'):
+    if io_dir is not None:
+        os.makedirs(io_dir, exist_ok=True)
+    elif config.atmos_clim.agni.verbosity >= 2:
         io_dir = dirs['output']
     else:
-        io_dir = create_tmp_folder()
+        io_dir = dirs['temp']
     log.info(f'Temporary-file working dir: {io_dir}')
 
     # Set when this run built a prepared spectral file that the cache does not
@@ -623,48 +657,26 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
     cache_store_key = None
     cache_candidate = False
 
-    # Spectral file path provided?
-    if config.atmos_clim.agni.spectral_file is not None:
-        # Grey gas?
-        if str(config.atmos_clim.agni.spectral_file).lower() == 'greygas':
-            try_spfile = 'greygas'
-        else:
-            try_spfile = os.path.abspath(config.atmos_clim.agni.spectral_file)
-            if not os.path.isfile(try_spfile):
-                UpdateStatusfile(dirs, 20)
-                raise FileNotFoundError(
-                    f'AGNI spectral file not found at specified path: {try_spfile}'
-                )
-    else:
-        # No spectral file provided: use existing runtime.sf in output, or
-        # let AGNI copy from FWL_DATA + modify as required.
-        try_spfile = os.path.join(dirs['output'], 'runtime.sf')
-
-    # Obtain spectral file
-    if try_spfile == 'greygas':
+    # Grey gas, a user-provided spectral file used as it is, or one that AGNI copies
+    # from FWL_DATA and inserts the stellar spectrum into
+    spectral_file = config.atmos_clim.agni.spectral_file
+    input_star = ''
+    if spectral_file is not None and str(spectral_file).lower() == 'greygas':
         log.info('Requested grey-gas radiative transfer scheme')
         input_sf = 'greygas'
-        input_star = ''
-    elif os.path.exists(try_spfile):
-        # exists in output folder => don't modify it
-        input_sf = try_spfile
-        input_star = ''
-    else:
-        # doesn't exist in output folder => AGNI will copy from FWL_DATA + modify.
-        # Resolve the stellar spectrum path here, where it is actually needed.
-        sflux_files = glob.glob(os.path.join(dirs['output'], 'data', '*.sflux'))
-        if not sflux_files:
+    elif spectral_file is not None:
+        input_sf = os.path.abspath(spectral_file)
+        if not os.path.isfile(input_sf):
             UpdateStatusfile(dirs, 20)
             raise FileNotFoundError(
-                f'No stellar spectrum (*.sflux) found in {dirs["output"]}/data; '
-                'AGNI cannot construct a fresh spectral file without it'
+                f'AGNI spectral file not found at specified path: {input_sf}'
             )
-        sflux_times = [int(s.split('/')[-1].split('.')[0]) for s in sflux_files]
-        sflux_path = os.path.join(
-            dirs['output'], 'data', '%d.sflux' % int(sorted(sflux_times)[-1])
-        )
+    else:
+        if not os.path.isfile(star_file):
+            UpdateStatusfile(dirs, 20)
+            raise FileNotFoundError(f'No stellar spectrum at {star_file}')
         input_sf = require_spfile_path(dirs, config)
-        input_star = sflux_path
+        input_star = star_file
 
         # The cache is consulted once the aerosol species are known, because they
         # are part of the cache key.
@@ -754,7 +766,7 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
     if cache_candidate:
         key = cache_key(
             input_sf,
-            sflux_path,
+            star_file,
             config.atmos_clim.spectral_group,
             config.atmos_clim.spectral_bands,
             rayleigh=config.atmos_clim.rayleigh,
@@ -767,6 +779,17 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
         else:
             cache_store_key = key
 
+    # prep_spec reads io_dir/runtime.sf and io_dir/socstar.dat, the longer name, as bytes
+    socstar = os.path.join(io_dir, 'socstar.dat')
+    nbytes = len(os.fsencode(socstar))
+    if input_star and nbytes > SOCRATES_MAX_PATH:
+        UpdateStatusfile(dirs, 22)
+        raise ValueError(
+            f'AGNI writes runtime.sf and socstar.dat in {io_dir}; {socstar} is {nbytes} bytes '
+            f'long, and the SOCRATES tools read file names of at most {SOCRATES_MAX_PATH} bytes. '
+            'Use a shorter output path, or a shorter TMPDIR when AGNI works in a temporary folder.'
+        )
+
     # Build the AGNI setup! kwargs.
     setup_kwargs = dict(
         IO_DIR=io_dir,
@@ -775,6 +798,8 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
         flag_cloud=config.atmos_clim.cloud_enabled,
         flag_aerosol=config.atmos_clim.aerosols_enabled,
         overlap_method=config.atmos_clim.overlap_method,
+        # AGNI also loads every opacity when use_all_gases is true
+        load_all_opacities=bool(config.atmos_clim.agni.load_all_opacities),
         # surface reflectance
         albedo_s=config.atmos_clim.surf_greyalbedo,
         surface_material=surface_material,
@@ -797,9 +822,6 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
         check_integrity=False,  # don't check thermo files every time
         # convection
         mlt_criterion=convert(jl.Char, config.atmos_clim.agni.mlt_criterion),
-        # surface CBL
-        skin_d=config.atmos_clim.surface_d,
-        skin_k=config.atmos_clim.surface_k,
         # temperatures
         tmp_magma=hf_row['T_surf'],
         tmp_floor=config.atmos_clim.tmp_minimum,
@@ -824,6 +846,11 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
         transspec_ref_wl=config.atmos_clim.agni.wl_obs,
     )
     setup_kwargs['aerosol_species'] = convert(jl.Dict, aerosol_species)
+
+    # Surface CBL; setup! refuses a zero skin, so a fixed surface keeps AGNI's defaults
+    if hf_row['boundary_layer_thickness'] > 0:
+        setup_kwargs['skin_d'] = float(hf_row['boundary_layer_thickness'])
+        setup_kwargs['skin_k'] = float(hf_row['boundary_layer_conductivity'])
 
     succ = jl.AGNI.atmosphere.setup_b(
         atmos,
@@ -866,23 +893,11 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
     if cache_store_key:
         store_in_cache(config.atmos_clim.spectral_cache, cache_store_key, io_dir)
 
-    # Set temperature profile from old NetCDF if it exists
-    nc_files = glob.glob(os.path.join(dirs['output'], 'data', '*_atm.nc'))
-    if len(nc_files) > 0:
-        log.debug('Load NetCDF profile')
-
-        # Prefer the atmosphere written for this row over the highest-time file
-        # on disk, so a resume seeds AGNI from the matched state. Fall back to
-        # the most recent file for the mid-run warm-start, where this row has
-        # no file yet.
-        data_dir = os.path.join(dirs['output'], 'data')
-        nc_path = snapshot_path_for_time(data_dir, hf_row['Time'], '_atm.nc')
-        if not os.path.exists(nc_path):
-            nc_times = [parse_subyear_time(s.split('/')[-1].split('_')[0]) for s in nc_files]
-            nc_path = snapshot_path_for_time(data_dir, sorted(nc_times)[-1], '_atm.nc')
-        jl.AGNI.setpt.fromncdf_b(atmos, nc_path)
-
-    # Otherwise, set profile initial guess
+    # Profile from the stored file `_stored_profile_path` chooses, else the initial guess
+    nc_path = _stored_profile_path(os.path.join(dirs['output'], 'data'), hf_row, row_times)
+    if nc_path:
+        log.info('Load NetCDF profile %s', os.path.basename(nc_path))
+        _load_stored_profile(atmos, nc_path)
     else:
         _set_guess_profile(atmos, hf_row, dirs, config)
 
@@ -890,6 +905,75 @@ def init_agni_atmos(dirs: dict, config: Config, hf_row: dict, use_cache: bool = 
     sync_log_files(dirs['output'])
 
     return atmos
+
+
+def _stored_profile_path(
+    data_dir: str, hf_row: dict, row_times: Iterable[float] | None = None
+) -> str | None:
+    """Return the ``_atm.nc`` file that seeds a new struct, or None when ``data_dir`` has none.
+
+    With ``row_times``, the file of the newest helpfile row that has one, else None with
+    a warning: after a resume that is the last kept row, never a file that no row backs,
+    also when the repeated step ends on its time. Without ``row_times``, the file of this
+    row, else the newest file in ``data_dir``. Rows and files of a NaN or infinite time are
+    skipped. Files are chosen by name and not opened.
+
+    Parameters
+    ----------
+        data_dir : str
+            Snapshot folder of the run.
+        hf_row : dict
+            This row; its ``Time`` [yr] is read when ``data_dir`` holds a file and
+            ``row_times`` is None.
+        row_times : iterable of float, optional
+            Times of the helpfile rows written so far [yr].
+
+    Returns
+    -------
+        str or None
+            Path of the file to load.
+    """
+    times = [t for t in list_snapshot_times(data_dir, '_atm.nc') if np.isfinite(t)]
+    if not times:
+        return None
+    rows = [hf_row['Time']] if row_times is None else row_times
+    rows = sorted((t for t in rows if np.isfinite(t)), reverse=True)
+    for t in rows:
+        path = snapshot_path_for_time(data_dir, t, '_atm.nc')
+        if os.path.exists(path):
+            return path
+    if row_times is not None:
+        log.warning('Atmosphere: no helpfile row has a profile file; setting the guess profile')
+        return None
+    return snapshot_path_for_time(data_dir, times[-1], '_atm.nc')
+
+
+def _load_stored_profile(atmos, nc_path: str):
+    """Copy the cell-centre pressures [Pa] and temperatures [K] of a file onto a new struct.
+
+    `update_agni_atmos` then interpolates them onto the new grid once, as a run in one go
+    does. Only the cell centres are copied: until that update, `p` holds the pressures of
+    the file and `pl` the edges of the new grid. A file with another number of levels goes
+    through AGNI `fromncdf!` instead.
+
+    Parameters
+    ----------
+        atmos : AGNI.atmosphere.Atmos_t
+            AGNI atmosphere struct, allocated
+        nc_path : str
+            Path to an atmosphere file written by `write_atmos_ncdf`
+    """
+    with Dataset(nc_path) as ds:
+        p = ds['p'][:]
+        tmp = ds['tmp'][:]
+
+    if len(p) != len(atmos.p):
+        jl.AGNI.setpt.fromncdf_b(atmos, nc_path)
+        return
+
+    for i in range(len(p)):
+        atmos.p[i] = float(p[i])
+        atmos.tmp[i] = float(tmp[i])
 
 
 def _set_guess_profile(atmos, hf_row: dict, dirs: dict, config: Config):
@@ -1159,7 +1243,9 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     # Update surface temperature(s)
     _validate_surface_state(hf_row, dirs)
     atmos.tmp_surf = float(hf_row['T_surf'])
-    atmos.tmp_magma = float(hf_row['T_magma'])
+
+    # Surface CBL
+    atmos.skin_d, atmos.skin_k, atmos.tmp_magma = lid_boundary(hf_row)
 
     # ---------------------
     # Transparent mode?
@@ -1213,7 +1299,9 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
     return atmos
 
 
-def _solve_energy(atmos, loops_total: int, dirs: dict, config: Config):
+def _solve_energy(
+    atmos, loops_total: int, dirs: dict, config: Config, sol_type: int | None = None
+):
     """Use AGNI to solve for energy-conserving solution.
 
     Parameters
@@ -1226,6 +1314,9 @@ def _solve_energy(atmos, loops_total: int, dirs: dict, config: Config):
             Dictionary containing paths to directories
         config : Config
             Configuration options and other variables
+        sol_type : int or None
+            AGNI surface boundary condition for this iteration; None uses the
+            configured `surf_state`.
 
     Returns
     ----------
@@ -1240,6 +1331,9 @@ def _solve_energy(atmos, loops_total: int, dirs: dict, config: Config):
     modplot = 0
     if config.params.out.logging == 'DEBUG':
         modplot = 1
+
+    if sol_type is None:
+        sol_type = config.atmos_clim.surf_state_int
 
     # tracking
     agni_success = False  # success?
@@ -1258,6 +1352,7 @@ def _solve_energy(atmos, loops_total: int, dirs: dict, config: Config):
         ls_min_scale = 1e-4
         ls_increase = 0.7
         perturb_all = bool(config.atmos_clim.agni.perturb_all)
+        broyden = bool(config.atmos_clim.agni.broyden)
         max_steps = int(config.atmos_clim.agni.max_steps)
         chemistry = bool(config.atmos_clim.agni.chemistry == 'eq')
 
@@ -1280,6 +1375,7 @@ def _solve_energy(atmos, loops_total: int, dirs: dict, config: Config):
             dx_max *= 2.0
             ls_increase = 1.1
             perturb_all = True
+            broyden = False  # AGNI ignores perturb_all when broyden is on
 
             if loops_total == 0:
                 grey_start = True
@@ -1289,6 +1385,7 @@ def _solve_energy(atmos, loops_total: int, dirs: dict, config: Config):
             dx_max *= 2.0
             ls_increase = 1.1
             perturb_all = True
+            broyden = False
             easy_start = True
 
         else:
@@ -1298,15 +1395,15 @@ def _solve_energy(atmos, loops_total: int, dirs: dict, config: Config):
 
         log.debug('Solver parameters:')
         log.debug(
-            '    ls_method=%d, easy_start=%s, dx_max=%.1f, ls_increase=%.2f'
-            % (linesearch, str(easy_start), dx_max, ls_increase)
+            '    ls_method=%d, broyden=%s, easy_start=%s, dx_max=%.1f, ls_increase=%.2f'
+            % (linesearch, str(broyden), str(easy_start), dx_max, ls_increase)
         )
 
         # Try solving temperature profile.
         try:
             agni_success = jl.AGNI.solver.solve_energy_b(
                 atmos,
-                sol_type=int(config.atmos_clim.surf_state_int),
+                sol_type=int(sol_type),
                 method=int(1),
                 chem=chemistry,
                 conduct=config.atmos_clim.agni.conduction,
@@ -1325,6 +1422,7 @@ def _solve_energy(atmos, loops_total: int, dirs: dict, config: Config):
                 easy_start=easy_start,
                 grey_start=grey_start,
                 perturb_all=perturb_all,
+                broyden=broyden,
                 save_frames=False,
                 modplot=int(modplot),
                 ls_increase=float(ls_increase),
@@ -1442,7 +1540,7 @@ def _solve_once(atmos, config: Config):
     return atmos
 
 
-def _solve_transparent(atmos, config: Config):
+def _solve_transparent(atmos, config: Config, sol_type: int | None = None):
     """
     Use AGNI to solve for the surface temperature under a transparent atmosphere
 
@@ -1452,6 +1550,9 @@ def _solve_transparent(atmos, config: Config):
             Atmosphere struct
         config : Config
             PROTEUS config object
+        sol_type : int or None
+            AGNI surface boundary condition for this iteration; None uses the
+            configured `surf_state`.
 
     Returns
     ----------
@@ -1462,10 +1563,12 @@ def _solve_transparent(atmos, config: Config):
     atol = float(config.atmos_clim.agni.solution_atol)
     rtol = float(config.atmos_clim.agni.solution_rtol)
     max_steps = 120
+    if sol_type is None:
+        sol_type = config.atmos_clim.surf_state_int
 
     jl.AGNI.solver.solve_transparent_b(
         atmos,
-        sol_type=int(config.atmos_clim.surf_state_int),
+        sol_type=int(sol_type),
         conv_atol=atol,
         conv_rtol=rtol,
         max_steps=int(max_steps),
@@ -1473,8 +1576,13 @@ def _solve_transparent(atmos, config: Config):
     return atmos
 
 
-def write_atmos_ncdf(atmos, dirs: dict, time: float) -> None:
-    """Write the AGNI atmosphere struct to a timestamped NetCDF file."""
+def write_atmos_ncdf(atmos, dirs: dict, time: float, suffix: str = '_atm.nc') -> None:
+    """Write the AGNI atmosphere struct to the NetCDF file ``data/<time><suffix>``.
+
+    The default suffix names an atmosphere snapshot; another keeps that snapshot intact.
+    The file is written through a temporary name (`atomic_target`), so a write that
+    fails leaves no file under that name for a resume to open.
+    """
 
     # Only a successfully allocated struct can be used.
     if not bool(atmos.is_alloc):
@@ -1482,9 +1590,56 @@ def write_atmos_ncdf(atmos, dirs: dict, time: float) -> None:
         return
 
     # Write the file
-    ncdf_path = os.path.join(dirs['output'], 'data', format_subyear_time(time) + '_atm.nc')
+    ncdf_path = os.path.join(dirs['output'], 'data', format_subyear_time(time) + suffix)
     log.debug(f'Write AGNI atmosphere to {ncdf_path}')
-    jl.AGNI.save.write_ncdf(atmos, ncdf_path)
+    with atomic_target(ncdf_path) as partial:
+        if not jl.AGNI.save.write_ncdf(atmos, partial):
+            safe_rm(partial)
+            log.warning(f'AGNI wrote no atmosphere file {ncdf_path}')
+
+
+def nonphysical_column(atmos, F_atm: float, F_olr: float, F_sct: float, T_surf: float) -> str:
+    """Say why the column AGNI returned cannot set the energy balance.
+
+    Where SOCRATES returns a non-finite flux, AGNI stores its fill value
+    ``FILL_FINITE_FLUX`` in that entry instead, so a column can be finite and still
+    hold no radiative transfer. The test applies to every solve, converged or not.
+
+    Parameters
+    ----------
+    atmos : AGNI.atmosphere.Atmos_t
+        Atmosphere struct after the solve.
+    F_atm : float
+        Net upward flux at the top [W m-2], before the ``prevent_warming`` limit.
+    F_olr : float
+        Upward longwave flux at the top [W m-2].
+    F_sct : float
+        Upward shortwave flux at the top [W m-2].
+    T_surf : float
+        Surface temperature of the column [K].
+
+    Returns
+    -------
+    str
+        Empty for a usable column; otherwise the reason, for the log.
+    """
+    values = {'F_atm': F_atm, 'F_olr': F_olr, 'F_sct': F_sct, 'T_surf': T_surf}
+    bad = [key for key, val in values.items() if not np.isfinite(val)]
+    if bad:
+        return 'not finite: ' + ', '.join(bad)
+    if T_surf <= 0.0:
+        return f'T_surf {T_surf:g} K is not positive'
+    if F_olr <= 0.0:
+        return f'F_olr {F_olr:g} W m-2 is not positive'
+    fill = float(jl.AGNI.energy.radtrans.FILL_FINITE_FLUX)
+    n_lw = np.count_nonzero(np.asarray(atmos.band_u_lw)[0, :] == fill)
+    n_sw = np.count_nonzero(np.asarray(atmos.band_u_sw)[0, :] == fill)
+    if n_lw or n_sw:
+        return (
+            f'{n_lw} longwave and {n_sw} shortwave bands at the top hold the AGNI fill '
+            f'value {fill:g} W m-2 of a non-finite SOCRATES flux'
+        )
+    return ''
 
 
 def run_agni(
@@ -1531,12 +1686,15 @@ def run_agni(
     # True and override only in the energy branch.
     agni_converged = True
 
+    # Surface state for this iteration: a saturation skin is 'fixed' until a layer forms
+    sol_type = agni_sol_type(config, hf_row)
+
     # Transparent case
     if bool(atmos.transparent):
         log.info('Using transparent solver')
         atmos.transspec_ref_p = float(atmos.p_boa)
         photosphere_setby = 'prs'  # set photosphere as surface pressure
-        atmos = _solve_transparent(atmos, config)
+        atmos = _solve_transparent(atmos, config, sol_type=sol_type)
 
     # Opaque case
     else:
@@ -1550,7 +1708,9 @@ def run_agni(
         # full solver
         if config.atmos_clim.agni.solve_energy:
             log.info('Using nonlinear solver to conserve fluxes')
-            atmos, agni_converged = _solve_energy(atmos, loops_total, dirs, config)
+            atmos, agni_converged = _solve_energy(
+                atmos, loops_total, dirs, config, sol_type=sol_type
+            )
 
         # simplified T(p)
         else:
@@ -1602,6 +1762,11 @@ def run_agni(
 
     # New flux from SOCRATES
     F_atm_new = tot_flux[0]
+    nonphysical = nonphysical_column(
+        atmos, F_atm_new, LW_flux_up[0], SW_flux_up[0], float(atmos.tmp_surf)
+    )
+    if nonphysical:
+        log.warning('AGNI column cannot set the energy balance: %s', nonphysical)
 
     # Enforce positive limit on F_atm, if enabled
     if config.planet.prevent_warming:
@@ -1663,6 +1828,8 @@ def run_agni(
     # exhausted via the "Maximum attempts" path. The main coupling loop uses
     # this to detect AGNI deadlocks (see proteus.py).
     output['agni_converged'] = bool(agni_converged)
+    # Transient: why the column cannot set the energy balance, '' when it can.
+    output['atm_nonphysical'] = nonphysical
     output['p_xuv'] = p_xuv  # Pressure at Rxuv   [bars]
     output['R_xuv'] = r_xuv  # Radius at Pxuv     [m]
     output['T_xuv'] = float(t_xuv)  # Temperature at Pxuv [K]

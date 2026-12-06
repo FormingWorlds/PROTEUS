@@ -82,8 +82,9 @@ def test_unannotated_fields_survive_with_declared_types(schema):
         assert path in by_path, f'{path} missing from schema'
     assert by_path['planet.R_int_override']['type'] == 'float or none'
     assert by_path['planet.R_int_override']['bounds'] == [{'op': '>', 'value': 0}]
+    assert by_path['outgas.lid_seal.delta_close']['type'] == 'float'
     # The override list must not rot: every entry still lacks an annotation.
-    assert len(_cs.ANNOTATION_OVERRIDES) == 9
+    assert len(_cs.ANNOTATION_OVERRIDES) == 19
 
 
 def test_enum_and_bound_extraction_pins_real_validator_sets(schema):
@@ -114,6 +115,76 @@ def test_cross_field_validators_all_documented(schema):
     for c in schema['constraints']:
         assert c['doc'].strip(), f'{c["validator"]} has an empty doc summary'
         assert c['attached_to'], f'{c["validator"]} is attached nowhere'
+
+
+def test_post_init_cross_field_checks_are_listed(schema, monkeypatch):
+    """The checks that run in __attrs_post_init__ are listed with the paths they read and
+    reach the interior page; a table entry the source does not back is a SchemaError."""
+    by_name = {c['validator']: c for c in schema['constraints']}
+    fields = {f['path'] for f in schema['fields']}
+    calls = _cs._post_init_calls()
+    for (stem, name), entry in _cs.POST_INIT_CHECKS.items():
+        assert by_name[name]['attached_to'] == sorted(entry['paths'])
+        assert set(entry['paths']) <= fields
+        assert {(stem, c, name) for c in entry['classes']} <= calls
+    pair = by_name['_check_top_cell_dt_rel_dT_pair']['doc']
+    assert 'top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT' in pair
+    assert 'grey_body' in by_name['_check_aragog_top_cell_dt_limit_surface_bc']['doc']
+    assert pair.rstrip('.') in _gcr._constraints_block(schema['constraints'])
+
+    pair_paths = _cs.POST_INIT_CHECKS[('_interior', '_check_top_cell_dt_rel_dT_pair')]['paths']
+    for entry, value, error in (
+        (
+            ('_interior', '_no_such_check'),
+            {'classes': ('Interior',), 'paths': ('a.b',)},
+            r'not in the config source: _interior\.py:_no_such_check$',
+        ),
+        (
+            ('_interior', '_check_top_cell_dt_rel_dT_pair'),
+            {'classes': ('Aragog', 'Interior', 'Spider'), 'paths': pair_paths},
+            r'no __attrs_post_init__ makes: _interior\.py:Spider\._check_top_cell_dt_rel_dT_pair$',
+        ),
+        (
+            ('_interior', '_check_top_cell_dt_rel_dT_pair'),
+            {'classes': ('Aragog',), 'paths': ('interior_energetics.aragog.no_such_field',)},
+            r'not config fields: interior_energetics\.aragog\.no_such_field$',
+        ),
+    ):
+        with monkeypatch.context() as m:
+            m.setitem(_cs.POST_INIT_CHECKS, entry, value)
+            with pytest.raises(_cs.SchemaError, match=error):
+                _cs.build_schema()
+
+
+def test_post_init_calls_count_only_statement_level_calls_per_class(tmp_path, monkeypatch):
+    """A call under a branch, in a nested function or in a method other than
+    __attrs_post_init__ does not count; each call is keyed by the class that makes it."""
+    (tmp_path / '_fake.py').write_text(
+        'class A:\n'
+        '    def __attrs_post_init__(self):\n'
+        '        _ok(self)\n'
+        '        if False:\n'
+        '            _dead(self)\n'
+        '        def inner():\n'
+        '            _nested(self)\n'
+        '\n'
+        '    def other(self):\n'
+        '        _elsewhere(self)\n'
+        '\n'
+        '\n'
+        'class B:\n'
+        '    def __attrs_post_init__(self):\n'
+        '        x = _assigned(self)\n'
+        '        _other_class(self)\n'
+    )
+    real = _cs._post_init_calls()
+    assert {
+        ('_interior', 'Aragog', '_check_top_cell_dt_rel_dT_pair'),
+        ('_interior', 'Interior', '_check_top_cell_dt_rel_dT_pair'),
+        ('_interior', 'Interior', '_check_aragog_top_cell_dt_limit_surface_bc'),
+    } <= real
+    monkeypatch.setattr(_cs, 'CONFIG_DIR', tmp_path)
+    assert _cs._post_init_calls() == {('_fake', 'A', '_ok'), ('_fake', 'B', '_other_class')}
 
 
 def test_missing_validator_docstring_is_schema_error():
@@ -217,7 +288,9 @@ def test_section_table_and_choices_dedup(schema):
 # Independently written, but CommonMark-faithful on backtick runs: a span
 # delimited by N backticks may hold shorter runs, so the content is .+?, not
 # [^`]*?, or a ``code with ` inside`` span would desynchronise the sweep.
-_CODE_OR_LINK = re.compile(r'(?s:(`+).+?\1)|\[[^\]]*\]\([^)]*\)|\[[^\]]*\]\[[^\]]*\]')
+_CODE_OR_LINK = re.compile(
+    r'(?s:(`+).+?\1)|\[[^\]]*\]\([^)]*\)|\[[^\]]*\]\[[^\]]*\]|\[\^[A-Za-z0-9_-]+\]'
+)
 
 
 def test_generated_blocks_leave_no_bare_square_bracket(schema):
@@ -228,6 +301,8 @@ def test_generated_blocks_leave_no_bare_square_bracket(schema):
     linked = next(f for f in schema['fields'] if '](' in f['description'])
     assert '](' in _gcr._describe(linked)
     code_span = next(f for f in schema['fields'] if '``[' in f['description'])
+    cited = next(f for f in schema['fields'] if '[^cite-' in f['description'])
+    assert '[^cite-' in _gcr._describe(cited)  # a footnote mark stays a footnote mark
     assert '``[' in _gcr._describe(code_span)  # a backslash would render literally
 
     sections = sorted({f['toml_section'] for f in schema['fields']})
@@ -480,3 +555,19 @@ def test_every_table_row_has_the_header_cell_count(schema):
     assert by_path['accretion.morrigan.selector_value']['type'] == 'float or int or none'
     assert by_path['interior_struct.core_density']['type'] == 'float or str'
     assert '|' not in ''.join(f['type'] for f in schema['fields'])
+
+
+def test_every_footnote_mark_of_a_config_page_has_its_definition():
+    """A footnote mark [^key] that a docstring puts into a generated table needs its definition
+    at the end of the same page (outside the generated blocks), and every definition needs a mark,
+    so neither a dropped mark nor a deleted definition goes unnoticed."""
+    pages = sorted((_REPO_ROOT / 'docs' / 'Reference' / 'config').glob('*.md'))
+    assert pages
+    checked = 0
+    for page in pages:
+        text = page.read_text()
+        defined = set(re.findall(r'^\s*\[\^([A-Za-z0-9_-]+)\]:', text, flags=re.M))
+        used = set(re.findall(r'\[\^([A-Za-z0-9_-]+)\](?!:)', text))
+        assert used == defined, (page.name, sorted(used ^ defined))
+        checked += len(used)
+    assert checked >= 6  # the sweep must have marks to check

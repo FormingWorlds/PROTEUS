@@ -1,4 +1,4 @@
-"""Tests for ``proteus.config._interior``: the mush rheology section ``Rheology``.
+"""Tests for ``proteus.config._interior``: the mush rheology section ``MushRheology``.
 
 Covers the ``[interior_energetics.rheology]`` block: the default and the valid and invalid
 inputs of the Nur model's critical melt volume fraction, the 'nur' profile requirements,
@@ -12,7 +12,7 @@ from __future__ import annotations
 import attrs
 import pytest
 
-from proteus.config._interior import Rheology
+from proteus.config._interior import MushRheology
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -25,23 +25,23 @@ def test_all_options_rheology_block_round_trips():
 
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'all_options.toml')
     r = cfg.interior_energetics.rheology
-    assert isinstance(r, Rheology)
-    assert attrs.asdict(r) == attrs.asdict(Rheology())
+    assert isinstance(r, MushRheology)
+    assert attrs.asdict(r) == attrs.asdict(MushRheology())
 
 
 def test_nur_critical_fraction_accepts_value_or_none_and_rejects_range():
     """nur_critical_melt_volume_fraction: unset ('none' or default), or inside (0, 1)."""
-    assert Rheology().nur_critical_melt_volume_fraction is None
+    assert MushRheology().nur_critical_melt_volume_fraction is None
     assert (
-        Rheology(nur_critical_melt_volume_fraction='none').nur_critical_melt_volume_fraction
+        MushRheology(nur_critical_melt_volume_fraction='none').nur_critical_melt_volume_fraction
         is None
     )
-    assert Rheology(
+    assert MushRheology(
         nur_critical_melt_volume_fraction=0.45
     ).nur_critical_melt_volume_fraction == (pytest.approx(0.45))
     for bad in (0.0, 1.0, 1.4, -0.1):
         with pytest.raises(ValueError):
-            Rheology(nur_critical_melt_volume_fraction=bad)
+            MushRheology(nur_critical_melt_volume_fraction=bad)
 
 
 def test_nur_profile_needs_critical_fraction_aragog_and_paleos():

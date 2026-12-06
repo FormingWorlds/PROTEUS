@@ -8,7 +8,9 @@ structure, speed, and physics validity.
 
 from __future__ import annotations
 
+import copy
 import os
+import re
 from contextlib import ExitStack
 from itertools import chain
 from types import SimpleNamespace
@@ -21,6 +23,7 @@ from helpers import PROTEUS_ROOT
 from proteus import Proteus
 from proteus.config import Config, read_config, read_config_object, structure_config
 from proteus.config._config import (
+    CURRENT_CONFIG_VERSION,
     instmethod_dummy,
     instmethod_evolve,
     janus_escape_atmosphere,
@@ -35,6 +38,7 @@ from proteus.config._interior import valid_aragog, valid_interiordummy, valid_sp
 from proteus.config._outgas import Calliope
 from proteus.config._params import max_bigger_than_min, valid_mod, valid_path
 from proteus.config._planet import GasPrs, Planet
+from proteus.config._struct import Zalmoxis
 from tests.test_proteus import _START_PATCHES
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -120,6 +124,42 @@ def test_read_config_object_rejects_a_misspelled_field(tmp_path):
     assert read_config(PROTEUS_ROOT / 'input' / 'dummy.toml')['planet'][
         'mass_tot'
     ] != pytest.approx(2.5)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'section,key',
+    [
+        pytest.param('dummy', 'mantle_rho', id='dummy_mantle_rho'),
+        pytest.param('boundary', 'silicate_density', id='boundary_silicate_density'),
+        pytest.param('boundary', 'core_density', id='boundary_core_density'),
+    ],
+)
+def test_read_config_object_warns_on_a_deprecated_density_key(tmp_path, section, key):
+    """A deprecated density key still loads, so older run records stay readable, but warns.
+
+    The value is ignored: it does not reach const_rho or any other field. A configuration
+    written by Config.write records the key as "none" and reloads without the warning.
+    """
+    import warnings
+
+    def _old_key(raw):
+        raw['interior_energetics'].setdefault(section, {})[key] = 3300.0
+
+    message = re.escape(f'interior_energetics.{section}.{key} is deprecated and ignored')
+    with pytest.warns(FutureWarning, match=message):
+        cfg = read_config_object(_write_variant(tmp_path, 'old_key.toml', _old_key))
+    # Ignored: 3300 does not replace the const_rho default of 4000 kg m-3.
+    assert cfg.interior_energetics.const_rho == pytest.approx(4000.0)
+
+    # A record written now carries the key as "none" and reloads without the warning.
+    record = tmp_path / 'init_coupler.toml'
+    read_config_object(PROTEUS_ROOT / 'input' / 'dummy.toml').write(str(record))
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        reloaded = read_config_object(record)
+    assert getattr(getattr(reloaded.interior_energetics, section), key) is None
+    assert not [w for w in caught if re.search(message, str(w.message))]
 
 
 @pytest.mark.unit
@@ -221,13 +261,381 @@ def test_read_config_object_names_the_unknown_key_before_a_bad_value(tmp_path):
         read_config_object(_write_variant(tmp_path, 'value_only.toml', _value_only))
 
 
+def _set_path(node, keys, value):
+    """Set *value* at the nested *keys* of the raw config dict *node*."""
+    for key in keys[:-1]:
+        node = node.setdefault(key, {})
+    node[keys[-1]] = value
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('keys', 'value', 'line'),
+    [
+        (
+            ['config_version'],
+            'x.y',
+            'config_version: Config file version "x.y" is not compatible',
+        ),
+        (
+            ['interior_energetics', 'module'],
+            'nope',
+            "interior_energetics.module: 'module' must be in",
+        ),
+        (
+            ['interior_energetics', 'aragog', 'solver_method'],
+            'rk4',
+            "interior_energetics.aragog.solver_method: 'solver_method' must be in "
+            "('cvode', 'radau', 'bdf') (got 'rk4')",
+        ),
+        (['planet', 'mass_tot'], 'heavy', "planet.mass_tot: must be a number, got 'heavy'"),
+        (['outgas', 'fO2_shift_IW'], [1], 'outgas.fO2_shift_IW: must be a number, got [1]'),
+    ],
+    ids=['depth1', 'depth2', 'depth3', 'depth2_type', 'depth2_list'],
+)
+def test_read_config_object_names_the_key_path_and_reason(tmp_path, keys, value, line):
+    """A bad value at any depth is reported with its full key path and the reason."""
+    with pytest.raises(ValueError) as excinfo:
+        read_config_object(
+            _write_variant(tmp_path, 'bad.toml', lambda raw: _set_path(raw, keys, value))
+        )
+    lines = str(excinfo.value).splitlines()
+    assert any(row.strip().startswith(line) for row in lines), lines
+    assert 'sub-exception' not in str(excinfo.value)
+    assert 'Attribute(' not in str(excinfo.value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('changes', 'line', 'not_line'),
+    [
+        (
+            [(['accretion', 'module'], 'dummy'), (['outgas', 'vapourise'], True)],
+            "accretion.module = 'dummy' cannot run with outgas.vapourise = true",
+            'config_version:',
+        ),
+        (
+            [(['atmos_clim', 'p_obs'], -1.0)],
+            'atmos_clim: `p_obs` must be > 0',
+            'atmos_clim.p_obs:',
+        ),
+        (
+            [(['atmos_chem', 'times'], [1.0, 'a'])],
+            'atmos_chem.times: could not convert string to float',
+            'atmos_chem: ',
+        ),
+        (
+            [(['atmos_chem', 'times'], 'foo')],
+            "atmos_chem.times must be 'end', 'all' or a list of times",
+            'atmos_chem.times: atmos_chem.times',
+        ),
+        (
+            [(['params', 'out', 'plot_mod'], -1)],
+            "params.out.plot_mod: Parameter 'plot_mod' must be None or at least 0.",
+            'params.out: ',
+        ),
+        (
+            [(['atmos_clim', 'overlap_method'], 'zz')],
+            'atmos_clim.overlap_method: Overlap type must be one of',
+            'atmos_clim: ',
+        ),
+    ],
+    ids=[
+        'cross_field',
+        'reads_instance',
+        'converter',
+        'path_in_reason',
+        'own_validator',
+        'own_validator_no_name',
+    ],
+)
+def test_read_config_object_names_no_field_a_validator_does_not_check_alone(
+    tmp_path, changes, line, not_line
+):
+    """A field name appears only when the converter or validator that raised saw that field alone.
+
+    A validator that reads the instance can compare several fields, so its line names the
+    section, and a reason that already starts with the key path gets no second copy of it.
+    """
+
+    def _apply(raw):
+        for keys, value in changes:
+            _set_path(raw, keys, value)
+
+    with pytest.raises(ValueError) as excinfo:
+        read_config_object(_write_variant(tmp_path, 'bad.toml', _apply))
+    lines = [row.strip() for row in str(excinfo.value).splitlines()]
+    assert any(row.startswith(line) for row in lines), lines
+    assert not any(row.startswith(not_line) for row in lines), lines
+    assert 'Attribute(' not in str(excinfo.value)
+
+
+@pytest.mark.unit
+def test_structure_config_names_the_field_without_cached_generated_source():
+    """The field name does not depend on the attrs-generated source in linecache."""
+    import linecache
+
+    raw = read_config(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    _set_path(raw, ['interior_energetics', 'aragog', 'solver_method'], 'rk4')
+    _set_path(raw, ['atmos_chem', 'times'], [1.0, 'a'])
+    linecache.clearcache()
+    with pytest.raises(ValueError) as excinfo:
+        structure_config(raw, 'bad.toml')
+    lines = [row.strip() for row in str(excinfo.value).splitlines()]
+    assert any(row.startswith('interior_energetics.aragog.solver_method: ') for row in lines)
+    assert any(row.startswith('atmos_chem.times: ') for row in lines), lines
+
+
+@pytest.mark.unit
+def test_reads_instance_sees_a_read_inside_a_generator_expression():
+    """A validator that reads the instance only in a generator expression reads it."""
+    from proteus.config import _reads_instance
+
+    def _in_genexp(instance, attribute, value):
+        return any(instance.x > v for v in value)
+
+    def _value_only(instance, attribute, value):
+        return any(v > 0 for v in value)
+
+    assert _reads_instance(_in_genexp.__code__) is True
+    assert _reads_instance(_value_only.__code__) is False
+
+
+@pytest.mark.unit
+def test_error_lines_names_no_field_for_a_post_init_error_without_validators():
+    """An error from __attrs_post_init__ of a class with no validator gives the section path."""
+    import cattrs
+
+    from proteus.config import _error_lines
+
+    @attrs.define
+    class _Section:
+        x: int = 1
+
+        def __attrs_post_init__(self):
+            raise ValueError('x and y disagree')
+
+    _Root = attrs.make_class('_Root', {'sec': attrs.field(type=_Section)})
+    with pytest.raises(cattrs.errors.ClassValidationError) as excinfo:
+        cattrs.structure({'sec': {'x': 2}}, _Root)
+    assert _error_lines(excinfo.value) == ['sec: x and y disagree']
+
+
+def _section_classes():
+    """Sections whose __attrs_post_init__ raises after validators or converters ran."""
+
+    @attrs.define
+    class _Validated:
+        x = attrs.field(default=1, validator=attrs.validators.instance_of(int))
+        y = attrs.field(default=2, validator=attrs.validators.instance_of(int))
+
+        def __attrs_post_init__(self):
+            raise ValueError('bad combination')
+
+    @attrs.define
+    class _Converted:
+        a = attrs.field(default=1, converter=int)
+        b = attrs.field(default=2, converter=int)
+
+        def __attrs_post_init__(self):
+            raise ValueError('a and b clash')
+
+    @attrs.define
+    class _Reading:
+        x = attrs.field(default=1, validator=attrs.validators.instance_of(int))
+        y = attrs.field(default=2, validator=attrs.validators.instance_of(int))
+
+        def __attrs_post_init__(self):
+            if self.x < self.y:
+                raise ValueError('x below y')
+
+    def _shared_check(self):
+        raise ValueError('shared check failed')
+
+    @attrs.define
+    class _Aliased:
+        x = attrs.field(default=1, validator=attrs.validators.instance_of(int))
+        __attrs_post_init__ = _shared_check
+
+    @attrs.define
+    class _PreInit:
+        a = attrs.field(default=1, converter=int)
+
+        def __attrs_pre_init__(self):
+            raise ValueError('pre-init failed')
+
+    @attrs.define
+    class _Inherited(_Converted):
+        c = attrs.field(default=3, converter=int)
+
+    return {
+        'validated': _Validated,
+        'converted': _Converted,
+        'reading': _Reading,
+        'aliased': _Aliased,
+        'pre_init': _PreInit,
+        'inherited': _Inherited,
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('shape', 'reason'),
+    [
+        ('validated', 'bad combination'),
+        ('converted', 'a and b clash'),
+        ('reading', 'x below y'),
+        ('aliased', 'shared check failed'),
+        ('pre_init', 'pre-init failed'),
+        ('inherited', 'a and b clash'),
+    ],
+)
+def test_error_lines_names_no_field_for_a_post_init_error(shape, reason):
+    """An error from __attrs_post_init__ concerns the section, not the field checked last,
+    whether the post-init reads self or not, whether the fields have validators or
+    converters, whatever name the post-init function has, and also for a pre-init and a
+    post-init inherited from a base class."""
+    import cattrs
+
+    from proteus.config import _error_lines
+
+    section = _section_classes()[shape]
+    root = attrs.make_class('_Root', {'sec': attrs.field(type=section)})
+    with pytest.raises(cattrs.errors.ClassValidationError) as excinfo:
+        cattrs.structure({'sec': {}}, root)
+    assert _error_lines(excinfo.value) == [f'sec: {reason}']
+
+
+@pytest.mark.unit
+def test_error_lines_treats_a_validator_beside_the_attr_package_as_a_proteus_one():
+    """A validator from a folder whose name only starts with the attr package folder, such as
+    attrs/, is not an attrs built-in: it reads the instance, so the line names the section."""
+    import os
+
+    import attr
+    import cattrs
+
+    from proteus.config import _error_lines
+
+    src = 'def cross(instance, attribute, value):\n    if value > instance.limit:\n        raise ValueError("value above limit")\n'
+    ns = {}
+    exec(compile(src, os.path.dirname(attr.__file__) + 's/cross.py', 'exec'), ns)  # noqa: S102
+
+    @attrs.define
+    class _Section:
+        limit = attrs.field(default=1)
+        value = attrs.field(default=0, validator=ns['cross'])
+
+    root = attrs.make_class('_Root', {'sec': attrs.field(type=_Section)})
+    with pytest.raises(cattrs.errors.ClassValidationError) as excinfo:
+        cattrs.structure({'sec': {'value': 5}}, root)
+    assert _error_lines(excinfo.value) == ['sec: value above limit']
+    assert os.path.isdir(os.path.dirname(attr.__file__) + 's')
+
+
+@pytest.mark.unit
+def test_error_lines_keeps_the_path_of_a_reason_that_only_shares_its_prefix():
+    """A reason whose first word merely starts with the section name still gets the path."""
+    import cattrs
+
+    from proteus.config import _error_lines
+
+    group = cattrs.errors.ClassValidationError('x', [ValueError('stardust is bad')], object)
+    assert _error_lines(group, 'star') == ['star: stardust is bad']
+    nested = cattrs.errors.ClassValidationError('x', [ValueError('star.mors is bad')], object)
+    assert _error_lines(nested, 'star') == ['star.mors is bad']
+    colon = cattrs.errors.ClassValidationError('x', [ValueError('star: bad')], object)
+    assert _error_lines(colon, 'star') == ['star: bad']
+
+
+@pytest.mark.unit
+def test_read_config_object_reports_each_bad_value_on_its_own_line(tmp_path):
+    """Two bad values in different sections give one line each, both with paths."""
+
+    def _two(raw):
+        raw['planet']['mass_tot'] = -5.0
+        raw['interior_energetics'].setdefault('aragog', {})['solver_method'] = 'rk4'
+
+    with pytest.raises(ValueError) as excinfo:
+        read_config_object(_write_variant(tmp_path, 'two.toml', _two))
+    lines = [row.strip() for row in str(excinfo.value).splitlines()]
+    assert sum(row.startswith('planet.mass_tot: ') for row in lines) == 1
+    assert (
+        sum(row.startswith('interior_energetics.aragog.solver_method: ') for row in lines) == 1
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'keys', [['escape', 'zephyrus', 'P_photo'], ['escape', 'zephyrus', 'Pxuv']]
+)
+def test_a_boolean_is_refused_for_a_float_setting(tmp_path, keys):
+    """``P_photo = true`` is refused, where a cast would have read it as 1 bar."""
+    with pytest.raises(ValueError) as excinfo:
+        read_config_object(
+            _write_variant(tmp_path, 'bad.toml', lambda raw: _set_path(raw, keys, True))
+        )
+    assert f'{".".join(keys)}: must be a number, got True' in str(excinfo.value)
+
+
+@pytest.mark.unit
+def test_read_config_object_names_the_list_index_of_a_bad_element(tmp_path):
+    """A bad element of a list value is named by its index in the key path."""
+
+    def _bad(raw):
+        raw.setdefault('accretion', {}).setdefault('morrigan', {})['masses'] = [1.0, 'x']
+
+    with pytest.raises(ValueError) as excinfo:
+        read_config_object(_write_variant(tmp_path, 'bad.toml', _bad))
+    lines = [row.strip() for row in str(excinfo.value).splitlines()]
+    assert any(
+        row.startswith("accretion.morrigan.masses[1]: must be a number, got 'x'")
+        for row in lines
+    ), lines
+
+
+@pytest.mark.unit
+def test_structure_config_names_the_path_of_any_bad_value():
+    """Any bad value of a nested choice, a positive float or an own-validator field gives one line with its key path."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    raw = read_config(PROTEUS_ROOT / 'input' / 'dummy.toml')
+    scalars = st.one_of(
+        st.text().filter(lambda v: v not in ('cvode', 'radau', 'bdf')),
+        st.integers(),
+        st.floats(allow_nan=True, allow_infinity=True),
+        st.booleans(),
+        st.lists(st.integers(), max_size=2),
+    )
+    bad_mass = st.one_of(st.floats(max_value=0.0), st.just(float('nan')))
+    bad_period = st.floats(max_value=0.0, allow_nan=False)
+
+    def _count(keys, value):
+        cfg = copy.deepcopy(raw)
+        _set_path(cfg, keys, value)
+        with pytest.raises(ValueError) as excinfo:
+            structure_config(cfg, 'bad.toml')
+        rows = [row.strip() for row in str(excinfo.value).splitlines()]
+        return sum(row.startswith('.'.join(keys) + ': ') for row in rows)
+
+    @hypothesis.settings(max_examples=150, deadline=None, derandomize=True)
+    @hypothesis.given(scalars, bad_mass, bad_period)
+    def _check(method, mass, period):
+        assert _count(['interior_energetics', 'aragog', 'solver_method'], method) == 1
+        assert _count(['planet', 'mass_tot'], mass) == 1
+        assert _count(['orbit', 'axial_period'], period) == 1
+
+    _check()
+    assert structure_config(copy.deepcopy(raw), 'dummy.toml').planet.mass_tot > 0
+
+
 @pytest.mark.unit
 def test_valid_config_version_rejects_old():
     """config_version validator rejects old versions with a clear upgrade message."""
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    with pytest.raises(ValueError, match='config_version = "3.0"'):
+    with pytest.raises(ValueError, match='config_version = "3.1"'):
         valid_config_version(instance, SimpleNamespace(), '2.0')
 
     # Discrimination: the rejection path must not mutate the input instance.
@@ -247,7 +655,7 @@ def test_valid_config_version_accepts_current():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    result = valid_config_version(instance, SimpleNamespace(), '3.0')
+    result = valid_config_version(instance, SimpleNamespace(), '3.1')
     assert result is None  # contract: validator returns None silently on accepted version
     assert vars(instance) == {}  # validator must not mutate the input instance
 
@@ -898,7 +1306,7 @@ def test_observe_resolved_atmosphere_requires_non_dummy():
 def test_spada_zephyrus_requires_mors_spada():
     """Spada tracks must be selected when Zephyrus escape couples to MORS."""
     inst = SimpleNamespace(
-        escape=SimpleNamespace(module='zephyrus'),
+        escape=SimpleNamespace(module='zephyrus', uses_dispatcher=False),
         star=SimpleNamespace(module='mors', mors=SimpleNamespace(tracks='notspada')),
     )
     with pytest.raises(ValueError):
@@ -910,6 +1318,28 @@ def test_spada_zephyrus_requires_mors_spada():
     # tracks) would fail this second invocation.
     inst.star.mors.tracks = 'spada'
     assert spada_zephyrus(inst, None, None) is None
+
+
+@pytest.mark.unit
+def test_spada_zephyrus_only_warns_under_the_dispatcher(caplog):
+    """The dispatcher runs without the Spada tracks, with a warning.
+
+    Boil-off and Jeans escape need no XUV flux, so the dispatcher stays
+    meaningful under a star model without one; energy-limited escape does
+    not, and keeps the hard requirement.
+    """
+    import logging
+
+    inst = SimpleNamespace(
+        escape=SimpleNamespace(module='zephyrus', uses_dispatcher=True),
+        star=SimpleNamespace(module='dummy'),
+    )
+    with caplog.at_level(logging.WARNING):
+        assert spada_zephyrus(inst, None, None) is None
+    assert 'Spada' in caplog.text
+    inst.escape.uses_dispatcher = False
+    with pytest.raises(ValueError, match='Spada'):
+        spada_zephyrus(inst, None, None)
 
 
 @pytest.mark.unit
@@ -2070,8 +2500,8 @@ def test_params_valid_mod_negative():
     from proteus.config._params import valid_mod
 
     instance = SimpleNamespace()
-    with pytest.raises(ValueError, match='must be None or greater than 0'):
-        valid_mod(instance, SimpleNamespace(), -1)
+    with pytest.raises(ValueError, match="'plot_mod' must be None or at least 0"):
+        valid_mod(instance, SimpleNamespace(name='plot_mod'), -1)
 
     # Discrimination: a regression that mishandled the boundary (rejecting 0
     # as negative) would fail here. The source allows value == 0 silently
@@ -2151,7 +2581,7 @@ def test_struct_zalmoxis_module_skip():
     """Test valid_zalmoxis validator skips when module == 'spider'."""
     from proteus.config._struct import valid_zalmoxis
 
-    instance = SimpleNamespace(module='spider', zalmoxis=SimpleNamespace())
+    instance = SimpleNamespace(module='spider', zalmoxis=Zalmoxis())
     result = valid_zalmoxis(instance, SimpleNamespace(), None)
     assert result is None  # contract: non-zalmoxis module short-circuits the validator
     assert instance.module == 'spider'  # no mutation of the module sentinel
@@ -2180,7 +2610,7 @@ def test_struct_zalmoxis_two_layer_requires_no_mantle_fraction():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos=None,
@@ -2207,7 +2637,7 @@ def test_struct_zalmoxis_three_layer_mass_constraint():
         module='zalmoxis',
         core_frac=0.5,
         core_frac_mode='mass',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos='Seager2007:H2O',
@@ -2232,7 +2662,7 @@ def test_struct_zalmoxis_valid_configuration():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos=None,
@@ -2253,7 +2683,7 @@ def test_struct_zalmoxis_eos_format_missing_colon():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='iron_no_source',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos=None,
@@ -2279,7 +2709,7 @@ def test_struct_zalmoxis_ice_eos_format_missing_colon():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='Seager2007:MgSiO3',
             ice_layer_eos='H2O_bad_format',
@@ -2303,7 +2733,7 @@ def test_struct_zalmoxis_tdep_allows_mantle_fraction():
 
     instance = SimpleNamespace(
         module='zalmoxis',
-        zalmoxis=SimpleNamespace(
+        zalmoxis=Zalmoxis(
             core_eos='Seager2007:iron',
             mantle_eos='WolfBower2018:MgSiO3',
             ice_layer_eos=None,
@@ -2330,7 +2760,7 @@ def test_config_spada_zephyrus_requires_mors_spada():
 
     # Invalid: Zephyrus without MORS + Spada
     instance = SimpleNamespace(
-        escape=SimpleNamespace(module='zephyrus'),
+        escape=SimpleNamespace(module='zephyrus', uses_dispatcher=False),
         star=SimpleNamespace(module='dummy'),  # Not MORS
     )
     with pytest.raises(ValueError, match='ZEPHYRUS must be used with MORS'):
@@ -2955,6 +3385,54 @@ def test_no_input_toml_uses_bare_interior_section():
     assert len(toml_files) > 0
 
 
+def _tracked_run_configs():
+    """Run configs the repository ships: tracked TOMLs that state config_version and are no grid file."""
+    import subprocess
+
+    try:
+        tracked = subprocess.run(
+            ['git', 'ls-files', '-z', '--', '*.toml'],
+            cwd=PROTEUS_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split('\0')
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    out = []
+    for rel in tracked:
+        if not rel.endswith('.toml'):
+            continue
+        text = (PROTEUS_ROOT / rel).read_text(encoding='utf-8')
+        if re.search(r'^config_version\s*=', text, re.MULTILINE) and not re.search(
+            r'^\s*ref_config\s*=', text, re.MULTILINE
+        ):
+            out.append(rel)
+    return sorted(out)
+
+
+_RUN_CONFIGS = _tracked_run_configs()
+
+
+@pytest.mark.unit
+def test_the_repository_ships_run_configs():
+    """Guard for the check below: an empty list would let it pass without loading anything."""
+    if not (PROTEUS_ROOT / '.git').exists():
+        pytest.skip('not a git checkout')
+    assert len(_RUN_CONFIGS) > 10
+    assert 'input/all_options.toml' in _RUN_CONFIGS
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('rel', _RUN_CONFIGS)
+def test_every_shipped_run_config_loads(rel):
+    """Every run config in the repository loads under the current format, so a file the format refuses cannot ship unnoticed."""
+    obj = read_config_object(PROTEUS_ROOT / rel)
+    assert obj.config_version == CURRENT_CONFIG_VERSION
+    # The file states the version itself, so it is not read as an older format.
+    assert read_config(PROTEUS_ROOT / rel)['config_version'] == CURRENT_CONFIG_VERSION
+
+
 # ============================================================================
 # Parameterized orbital migration schema
 # ============================================================================
@@ -3086,7 +3564,7 @@ def test_planet_config_parses_on_the_current_schema(path):
 
     raw = read_config(path)
 
-    assert raw['config_version'] == '3.0'
+    assert raw['config_version'] == '3.1'
     assert 'interior' not in raw
 
     block = raw.get('orbit', {}).get('parameterized')
@@ -3205,11 +3683,8 @@ def test_energetics_need_a_mantle_eos_with_energetics_tables(energetics, mantle,
             energetics_needs_a_thermal_mantle_eos(instance, None, value)
     else:
         assert energetics_needs_a_thermal_mantle_eos(instance, None, value) is None
-    # Another structure module does not read the Zalmoxis mantle EOS, and a structure
-    # without a Zalmoxis section has none to check.
+    # Another structure module does not read the Zalmoxis mantle EOS.
     struct.module = 'spider'
-    assert energetics_needs_a_thermal_mantle_eos(instance, None, value) is None
-    struct.module, struct.zalmoxis = 'zalmoxis', None
     assert energetics_needs_a_thermal_mantle_eos(instance, None, value) is None
 
 
@@ -3292,3 +3767,105 @@ def test_aragog_under_the_dummy_structure_needs_melting_dir(mantle):
     instance = SimpleNamespace(interior_struct=struct, interior_energetics=value)
     with pytest.raises(ValueError, match='The dummy structure requires it with any mantle EOS'):
         aragog_needs_melting_curves(instance, None, value)
+
+
+def test_a_write_cut_anywhere_leaves_the_previous_file_whole(tmp_path_factory):
+    """Wherever a write stops and whatever it raises, the file it would replace stays whole,
+    a write with no previous file leaves none, no temporary file remains, and the next write
+    gives the full record."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+    import tomlkit
+
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    ref = tmp_path_factory.mktemp('ref') / 'init_coupler.toml'
+    cfg.write(str(ref))
+    full = ref.read_bytes()
+    errors = [OSError(28, 'No space left on device'), KeyboardInterrupt(), RuntimeError('cut')]
+
+    @hypothesis.settings(max_examples=60, deadline=None, derandomize=True)
+    @hypothesis.given(st.floats(0.0, 1.0), st.sampled_from(errors), st.booleans())
+    def check(frac, err, exists):
+        folder = tmp_path_factory.mktemp('write')
+        out = folder / 'init_coupler.toml'
+        if exists:
+            out.write_bytes(b'previous = 1\n')
+
+        def cut(doc, hdl):
+            text = tomlkit.dumps(doc)
+            hdl.write(text[: int(frac * len(text))])
+            raise err
+
+        with (
+            patch('proteus.config._config.tomlkit.dump', side_effect=cut),
+            pytest.raises(type(err)),
+        ):
+            cfg.write(str(out))
+        names = [f.name for f in folder.iterdir()]
+        assert names == (['init_coupler.toml'] if exists else [])
+        if exists:
+            assert out.read_bytes() == b'previous = 1\n'
+        cfg.write(str(out))
+        assert out.read_bytes() == full
+
+    check()
+
+
+def test_a_write_that_cannot_clean_up_raises_its_own_error(tmp_path):
+    """When the temporary file cannot be written or removed, here a directory of that name,
+    the write raises the original error, not the one of the cleanup, and the record stays."""
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    out = tmp_path / 'init_coupler.toml'
+    out.write_bytes(b'previous = 1\n')
+    (tmp_path / 'init_coupler.toml.tmp').mkdir()
+    with pytest.raises(OSError) as err:
+        cfg.write(str(out))
+    assert isinstance(err.value, IsADirectoryError), repr(err.value)
+    assert err.value.__context__ is None
+    assert out.read_bytes() == b'previous = 1\n'
+    assert (tmp_path / 'init_coupler.toml.tmp').is_dir()
+
+
+def test_an_interrupted_write_leaves_the_previous_file_whole(tmp_path):
+    """A write that stops part-way, as on a full disk, leaves the file it would replace
+    whole and leaves no temporary file next to it."""
+    import tomlkit
+
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    out = tmp_path / 'init_coupler.toml'
+    cfg.write(str(out))
+    before = out.read_bytes()
+
+    def cut(doc, hdl):
+        hdl.write(tomlkit.dumps(doc)[:200])
+        raise OSError(28, 'No space left on device')
+
+    with (
+        patch('proteus.config._config.tomlkit.dump', side_effect=cut),
+        pytest.raises(OSError, match='No space left'),
+    ):
+        cfg.write(str(out))
+    assert out.read_bytes() == before
+    assert [f.name for f in tmp_path.iterdir()] == ['init_coupler.toml']
+
+
+@pytest.mark.unit
+def test_default_config_with_a_dummy_star_loads_and_warns(caplog):
+    """The default dispatcher runs with a non-MORS star; the config loads with a warning.
+
+    A full Config with the default escape and a dummy star constructs, while
+    the same Config under the energy-limited scheme is refused.
+    """
+    import logging
+
+    from proteus.config import Config
+    from proteus.config._escape import Escape, Zephyrus
+    from proteus.config._star import Star, StarDummy
+
+    star = Star(module='dummy', dummy=StarDummy(calculate_radius=True))
+    with caplog.at_level(logging.WARNING):
+        cfg = Config(star=star)
+    assert cfg.escape.uses_dispatcher is True
+    assert 'Spada' in caplog.text
+    with pytest.raises(ValueError, match='Spada'):
+        Config(star=star, escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')))

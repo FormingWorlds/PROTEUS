@@ -17,6 +17,7 @@ Functions tested:
 
 from __future__ import annotations
 
+import inspect
 import logging
 from unittest.mock import MagicMock, patch
 
@@ -504,6 +505,25 @@ def test_validate_zalmoxis_output_schema_radius_mismatch(tmp_path):
     hf_row_under = {'R_int': R_int * (1 + 5e-7), 'M_int': M_int, 'M_core': M_core}
     result = validate_zalmoxis_output_schema(output_path, hf_row_under)
     assert result is None
+
+
+@pytest.mark.unit
+def test_validate_zalmoxis_output_schema_first_radius_is_r_core(tmp_path):
+    """The file's first radius must equal hf_row['R_core'] within the mesh tolerance of
+    Aragog, max(1 m, 1e-9 (R_int - R_core)): 1 m here."""
+    from proteus.interior_struct.zalmoxis import validate_zalmoxis_output_schema
+
+    output_path = str(tmp_path / 'zalmoxis_output.dat')
+    R_int, M_mantle = _write_synthetic_zalmoxis_output(output_path, r_cmb=3.48e6)
+    row = {'R_int': R_int, 'M_int': M_mantle + 1.94e24, 'M_core': 1.94e24}
+    for gap in (0.0, 0.9, -0.9):
+        assert (
+            validate_zalmoxis_output_schema(output_path, {**row, 'R_core': 3.48e6 + gap})
+            is None
+        )
+    for gap in (1.1, -1.1, 3.48e4):
+        with pytest.raises(RuntimeError, match='first radius'):
+            validate_zalmoxis_output_schema(output_path, {**row, 'R_core': 3.48e6 + gap})
 
 
 @pytest.mark.unit
@@ -1047,6 +1067,52 @@ def test_ps_table_inputs_needs_paleos_for_a_paleos_api_mantle(monkeypatch):
     hang.resolve_registry_entry.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    'mantle', ['PALEOS-API:MgSiO3', 'PALEOS-API-2phase:MgSiO3', 'PALEOS-2phase:MgSiO3-highres']
+)
+def test_lowt_extension_refuses_an_unsupported_mantle_before_building_its_tables(
+    tmp_path, monkeypatch, mantle
+):
+    """generate_spider_tables with the switch on refuses a PALEOS-API or -highres mantle by name
+    before any PALEOS-API table is resolved or built; with the switch off the API tables are
+    resolved."""
+    from types import SimpleNamespace
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    built = MagicMock(side_effect=AssertionError('resolver called'))
+    monkeypatch.setattr(zmod, 'resolve_paleos_api', built)
+    api = {'format': 'paleos_api', 'material': 'mgsio3'}
+    pair = {r: {'format': 'paleos_api_2phase'} for r in ('solid_mantle', 'melted_mantle')}
+    missing = {
+        r: {'eos_file': str(tmp_path / f'{r}.dat')} for r in ('solid_mantle', 'melted_mantle')
+    }
+    registry = {
+        'PALEOS-API:MgSiO3': api,
+        'PALEOS-API-2phase:MgSiO3': pair,
+        'PALEOS-2phase:MgSiO3-highres': missing,
+    }
+    monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', lambda: registry)
+
+    def config(lowt):
+        zal = SimpleNamespace(mantle_eos=mantle, lowt_extension=lowt)
+        return SimpleNamespace(
+            params=SimpleNamespace(resume=False), interior_struct=SimpleNamespace(zalmoxis=zal)
+        )
+
+    with pytest.raises(Exception) as excinfo:
+        zmod.generate_spider_tables(config(True), str(tmp_path))
+    assert isinstance(excinfo.value, ValueError), repr(excinfo.value)
+    assert f'does not support the mantle EOS {mantle}' in str(excinfo.value)
+    built.assert_not_called()
+    off = 'resolver called' if mantle.startswith('PALEOS-API') else 'not found'
+    with pytest.raises(Exception, match=off) as excinfo:
+        zmod.generate_spider_tables(config(False), str(tmp_path))
+    assert 'does not support' not in str(excinfo.value)
+    assert built.call_count >= 1 if mantle.startswith('PALEOS-API') else built.call_count == 0
+
+
 def test_a_removed_paleos_api_table_is_built_again(tmp_path, monkeypatch):
     """A PALEOS-API table removed after its entry was resolved is built again by the next
     check; a build that leaves no table is reported as not built, never as a download."""
@@ -1084,6 +1150,102 @@ def test_a_removed_paleos_api_table_is_built_again(tmp_path, monkeypatch):
         zmod.check_zalmoxis_eos_files(layers, fresh())
     assert str(excinfo.value).startswith('PALEOS-API tables not built:')
     assert 'proteus get' not in str(excinfo.value)
+
+
+@pytest.mark.parametrize('case', ['missing_file', 'old_zalmoxis', 'ready'])
+def test_require_paleos_tables_checks_the_lowt_extension_at_start_up(
+    tmp_path, monkeypatch, case
+):
+    """With the switch on, a missing extension file or an installed Zalmoxis whose table
+    generator has no solid_lowt_file stops the run before any solve, naming the file or the
+    Zalmoxis; with both present the check passes."""
+    import zalmoxis.eos_export
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.setattr(
+        zmod, 'load_zalmoxis_material_dictionaries', lambda: _paleos_registry(tmp_path)
+    )
+    config = _require_config('PALEOS:MgSiO3')
+    config.interior_struct.zalmoxis.lowt_extension = True
+    if case != 'missing_file':
+        (tmp_path / zmod.LOWT_EXTENSION_FILE).write_text('extension')
+
+    def new_api(eos_file, n_P=150, solid_lowt_file=None):
+        raise AssertionError('must not be called')
+
+    def old_api(eos_file, n_P=150):
+        raise AssertionError('must not be called')
+
+    api = old_api if case == 'old_zalmoxis' else new_api
+    monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', api)
+    if case == 'ready':
+        assert zmod.require_paleos_tables(config, str(tmp_path)) is None
+        assert (tmp_path / zmod.LOWT_EXTENSION_FILE).is_file()
+        return
+    exc = zmod.ZalmoxisMissingEOSFilesError if case == 'missing_file' else RuntimeError
+    with pytest.raises(exc) as err:
+        zmod.require_paleos_tables(config, str(tmp_path))
+    want = zmod.LOWT_EXTENSION_FILE if case == 'missing_file' else 'installed Zalmoxis'
+    assert want in str(err.value) and 'solid' in str(err.value)
+
+
+def _lowt_on(tmp_path, monkeypatch, registry, mantle, resume=False):
+    """Config with the switch on and a table generator that must not be called."""
+    import zalmoxis.eos_export
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    def new_api(eos_file, n_P=150, solid_lowt_file=None):
+        raise AssertionError('must not be called')
+
+    monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', new_api)
+    monkeypatch.setattr(zmod, 'load_zalmoxis_material_dictionaries', lambda: registry)
+    config = _require_config(mantle, resume=resume)
+    config.interior_struct.zalmoxis.lowt_extension = True
+    return zmod, config
+
+
+def _passes_start_up(zmod, config, outdir):
+    try:
+        result = zmod.require_paleos_tables(config, str(outdir))
+    except Exception as err:  # the check must pass, not stop the run
+        pytest.fail(f'the start-up check stopped the run: {err!r}')
+    assert result is None
+
+
+def test_require_paleos_tables_lets_a_resume_with_kept_tables_skip_the_extension(
+    tmp_path, monkeypatch
+):
+    """A resumed run that keeps its P-S tables needs no extension file; without kept tables
+    the same resume stops on the missing file."""
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    zmod, config = _lowt_on(
+        tmp_path, monkeypatch, _paleos_registry(tmp_path), 'PALEOS:MgSiO3', resume=True
+    )
+    kept = tmp_path / 'kept'
+    _seed_tables(kept / 'data' / 'spider_eos', 'P_max=3.500000e+11_nP=8')
+    assert not (tmp_path / zmod.LOWT_EXTENSION_FILE).exists()
+    _passes_start_up(zmod, config, kept)
+    with pytest.raises(zmod.ZalmoxisMissingEOSFilesError, match=zmod.LOWT_EXTENSION_FILE):
+        zmod.require_paleos_tables(config, str(tmp_path / 'bare'))
+
+
+def test_require_paleos_tables_ignores_the_switch_for_a_mantle_without_paleos_tables(
+    tmp_path, monkeypatch
+):
+    """A Wolf and Bower 2018 mantle builds no PALEOS tables, so the switch asks for no
+    extension file at start-up; a PALEOS mantle with the same registry stops."""
+    registry = _paleos_registry(tmp_path)
+    registry['WolfBower2018:MgSiO3'] = {'eos_file': str(tmp_path / 'mgsio3.dat')}
+    zmod, config = _lowt_on(tmp_path, monkeypatch, registry, 'WolfBower2018:MgSiO3')
+    _passes_start_up(zmod, config, tmp_path)
+    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    with pytest.raises(
+        zmod.ZalmoxisMissingEOSFilesError, match=zmod.LOWT_EXTENSION_FILE
+    ) as err:
+        zmod.require_paleos_tables(config, str(tmp_path))
+    assert 'lowt_extension is on' in str(err.value)
 
 
 @pytest.mark.parametrize('missing', ['iron', 'solid', 'h2o'])
@@ -1651,6 +1813,121 @@ def test_dry_mass_target_excludes_only_undissolved_volatiles():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('dry_mantle', [True, False], ids=['bare_silicate', 'wet_mantle'])
+def test_the_planet_mass_counts_the_dissolved_volatiles_once(dry_mantle):
+    """The structure target and update_planet_mass close on the planet mass in both mantle
+    modes. The wet target holds the dissolved inventory, which M_int + M_ele counts twice.
+
+    Dissolved He must count like H and O. Rock vapour (Si) is left out of the dissolved mass
+    and of M_ele, so M_planet lacks the Si that the target takes off: the full Si inventory
+    with a dry mantle, its atmosphere part with a wet one.
+    """
+    from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
+    from proteus.utils.constants import M_earth
+
+    hf = {'H_kg_total': 4.7e20, 'H_kg_atm': 1.2e20, 'O_kg_total': 3.1e21, 'O_kg_atm': 0.9e21}
+    hf.update(He_kg_total=3.0e18, He_kg_atm=1.0e18, Si_kg_total=5.0e19, Si_kg_atm=4.0e19)
+    dissolved = (4.7e20 - 1.2e20) + (3.1e21 - 0.9e21) + (3.0e18 - 1.0e18)
+    params = load_zalmoxis_configuration(_volatile_config(dry_mantle), dict(hf))
+    row = dict(hf, M_int=params['planet_mass'])
+    row['M_dissolved_target'] = params['dissolved_mass_target']
+    update_planet_mass(row)
+
+    expected = 0.0 if dry_mantle else dissolved
+    si_off = 5.0e19 if dry_mantle else 4.0e19
+    assert params['dissolved_mass_target'] == pytest.approx(expected, rel=1e-12, abs=0.0)
+    assert row['M_planet'] == pytest.approx(M_earth - si_off, rel=1e-12)
+    # The sum without the correction misses by the dissolved inventory in the wet mode.
+    assert abs(row['M_int'] + row['M_ele'] - row['M_planet']) == pytest.approx(
+        expected, rel=1e-9, abs=0.0
+    )
+    # Dissolved He (2e18 kg) and Si (1e19 kg) are far above both tolerances (2.6e9 kg, 6e12 kg),
+    # so a dissolved sum without the noble gases or with rock vapour fails both asserts.
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_solid_wet_mantle_with_round_off_in_the_atmosphere_keeps_a_zero_dissolved_target():
+    """With no melt left every inventory sits in the atmosphere, and the outgassing solve can
+    put each one a round-off above its total. The dissolved target is then 0, not a negative
+    mass that update_planet_mass would refuse, and M_planet still closes on the planet mass."""
+    from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.interior_struct.zalmoxis import load_zalmoxis_configuration
+    from proteus.utils.constants import M_earth
+
+    hf = {'H_kg_total': 4.7e20, 'O_kg_total': 3.1e21}
+    hf.update(H_kg_atm=4.7e20 * (1 + 1e-12), O_kg_atm=3.1e21 * (1 + 1e-12))
+    assert hf['H_kg_total'] - hf['H_kg_atm'] < 0.0
+    params = load_zalmoxis_configuration(_volatile_config(False), dict(hf))
+    assert params['dissolved_mass_target'] == pytest.approx(0.0, abs=0.0)
+
+    row = dict(hf, M_int=params['planet_mass'])
+    row['M_dissolved_target'] = params['dissolved_mass_target']
+    update_planet_mass(row)
+    assert row['M_planet'] == pytest.approx(M_earth, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_resume_rebuilds_a_missing_dissolved_target_so_the_wet_planet_mass_closes(caplog):
+    """A wet-mantle helpfile written before M_dissolved_target reads it as 0, and a resume
+    does not solve the structure. restore_dissolved_target sets it on the last row from that
+    row's inventories, so M_planet closes on the planet mass from the first resumed step."""
+    import pandas as pd
+
+    from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.interior_struct.zalmoxis import (
+        load_zalmoxis_configuration,
+        restore_dissolved_target,
+    )
+    from proteus.utils.constants import M_earth
+
+    config = _volatile_config(False)
+    config.interior_struct.module = 'zalmoxis'
+    hf = {'H_kg_total': 4.7e20, 'H_kg_atm': 1.2e20, 'O_kg_total': 3.1e21, 'O_kg_atm': 0.9e21}
+    dissolved = (4.7e20 - 1.2e20) + (3.1e21 - 0.9e21)
+    target = load_zalmoxis_configuration(config, dict(hf))['planet_mass']
+    rows = [dict(hf, Time=t, M_int=target, M_dissolved_target=0.0) for t in (1.0e3, 2.0e3)]
+    hf_all = pd.DataFrame(rows)
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_struct.zalmoxis'):
+        restore_dissolved_target(config, hf_all)
+    assert hf_all['M_dissolved_target'].iloc[-1] == pytest.approx(dissolved, rel=1e-12)
+    assert hf_all['M_dissolved_target'].iloc[0] == pytest.approx(0.0, abs=0.0)
+    assert any('M_dissolved_target is 0 or absent' in r.getMessage() for r in caplog.records)
+
+    row = hf_all.iloc[-1].to_dict()
+    update_planet_mass(row)
+    assert row['M_planet'] == pytest.approx(M_earth, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dry_mantle,stored',
+    [(False, 4.0e21), (True, 0.0)],
+    ids=['wet_mantle_with_the_column', 'bare_silicate'],
+)
+def test_a_resume_keeps_a_stored_or_dry_dissolved_target(dry_mantle, stored, caplog):
+    """A stored dissolved target is the value of the last solve and stays, and a dry mantle
+    keeps 0: neither case logs the rebuild warning."""
+    import pandas as pd
+
+    from proteus.interior_struct.zalmoxis import restore_dissolved_target
+
+    config = _volatile_config(dry_mantle)
+    config.interior_struct.module = 'zalmoxis'
+    hf = {'H_kg_total': 4.7e20, 'H_kg_atm': 1.2e20, 'Time': 1.0e3}
+    hf_all = pd.DataFrame([dict(hf, M_dissolved_target=stored)])
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_struct.zalmoxis'):
+        restore_dissolved_target(config, hf_all)
+    assert hf_all['M_dissolved_target'].iloc[-1] == pytest.approx(stored, rel=1e-15, abs=0.0)
+    assert not [r for r in caplog.records if 'M_dissolved_target' in r.getMessage()]
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_a_resumed_row_gives_the_zalmoxis_target_rock_anchor_plus_volatile_change(tmp_path):
     """After restore_accretion_state, the real Zalmoxis target is the configured
     mass plus the accreted rock plus the stored volatile change, less volatiles."""
@@ -2103,7 +2380,8 @@ def _plausible_model_results(n: int = 60) -> dict:
     Density decreases outward (iron core to silicate surface), pressure
     decreases outward, the enclosed mass is the cumulative shell
     integral of that density, and ``cmb_mass`` sits exactly on a grid
-    node so the core-mantle split is self-consistent.
+    node so the core-mantle split is self-consistent; the core arrays
+    end at that node.
     """
     r_surf = 6.371e6
     radii = np.linspace(1.0e3, r_surf, n)
@@ -2114,7 +2392,14 @@ def _plausible_model_results(n: int = 60) -> dict:
     gravity = np.linspace(0.5, 9.8, n)  # m/s^2, ~0 at centre to surface g
     shell_mass = 4.0 * np.pi * radii**2 * density * np.gradient(radii)
     mass_enclosed = np.cumsum(shell_mass)
+    core = slice(cmb_index + 1)  # the core arrays end at the CMB node
     return {
+        'core': {
+            'r': radii[core],
+            'm': mass_enclosed[core],
+            'P': pressure[core],
+            'g': gravity[core],
+        },
         'radii': radii,
         'density': density,
         'gravity': gravity,
@@ -2171,6 +2456,7 @@ def _run_gate_solver(
     use_jax=None,
     config_edit=None,
     density_cache=None,
+    core_table=None,
 ):
     """Invoke zalmoxis_solver with the heavy solve mocked out.
 
@@ -2218,6 +2504,8 @@ def _run_gate_solver(
         Called with the mock config before the solve, for a field with no keyword here.
     density_cache : dict, optional
         Initial ``_density_cache`` (the density seed); the default is an empty cache.
+    core_table : tuple or None, optional
+        ``core_temperature_arrays`` of the solve.
     """
     from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
 
@@ -2292,6 +2580,7 @@ def _run_gate_solver(
             num_spider_nodes=0,
             temperature_function=tf,
             temperature_arrays=temperature_arrays,
+            core_temperature_arrays=core_table,
         )
 
     return main_mock, rho_mock, mixed_mock, hf_row, model_results, cmb_radius, mesh_file
@@ -2339,6 +2628,198 @@ def test_the_accretion_thermal_state_gets_the_core_fraction_of_the_solve(tmp_pat
     assert fraction - 0.325 > 0.011
     assert hf_row['T_surf_accr'] == pytest.approx(2900.0, rel=1e-15)
     assert hf_row['M_core_target'] == pytest.approx(0.325 * (M_earth - 7.43e20), rel=1e-14)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('dry_mantle', [True, False], ids=['bare_silicate', 'wet_mantle'])
+def test_a_solve_records_the_dissolved_mass_inside_its_target(
+    tmp_path, monkeypatch, dry_mantle
+):
+    """zalmoxis_solver writes M_dissolved_target from the row it solves for: the dissolved inventory
+    with a wet mantle, 0 with a dry one. M_planet then differs from the planet mass only by
+    the miss of the solve on its target, M_int - M_int_target, in both modes."""
+    from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.utils.constants import M_earth
+
+    inventory = {'H_kg_total': 4.7e20, 'H_kg_atm': 1.2e20}
+    inventory.update(O_kg_total=3.1e21, O_kg_atm=0.9e21)
+    dissolved = (4.7e20 - 1.2e20) + (3.1e21 - 0.9e21)
+    # Dissolved water so that the wet solve builds a volatile profile.
+    hf_extra = dict(inventory, M_mantle_liquid=4.0e24, M_mantle_solid=1.0e24)
+    hf_extra['H2O_kg_liquid'] = 2.5e21
+    _, _, _, hf_row, _, _, _ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS-2phase:MgSiO3',
+        None,
+        None,
+        dry_mantle=dry_mantle,
+        hf_extra=hf_extra,
+    )
+    expected = 0.0 if dry_mantle else dissolved
+    assert hf_row['M_dissolved_target'] == pytest.approx(expected, rel=1e-12, abs=0.0)
+
+    update_planet_mass(hf_row)
+    miss = hf_row['M_int'] - hf_row['M_int_target']
+    assert hf_row['M_planet'] - miss == pytest.approx(M_earth, rel=1e-12)
+    # Without M_dissolved_target the wet planet is heavier by the dissolved inventory.
+    assert hf_row['M_int'] + hf_row['M_ele'] - miss - M_earth == pytest.approx(
+        expected, rel=1e-6, abs=0.0
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('case', ['last cell', 'point above the node'])
+def test_a_cmb_point_with_no_mantle_node_above_it_stops_the_solve(tmp_path, monkeypatch, case):
+    """The first node at the core mass must lie at or above the CMB point (within the 1 m mesh
+    tolerance) and have a mantle node above it: a core mass in the last cell leaves 1 mantle
+    node, and a CMB point 10 m above node 55 contradicts the node masses. Both raise."""
+    model = _plausible_model_results()
+    if case == 'last cell':
+        _with_core_arrays(model, 0.5, node=len(model['radii']) - 1)
+    else:
+        _with_core_arrays(model, 0.5)
+        model['core']['r'][-1] = model['radii'][55] + 10.0
+    cmb = float(model['core']['r'][-1])
+    with pytest.raises(RuntimeError, match='no mantle node above it') as exc:
+        _run_gate_solver(
+            tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
+        )
+    assert f'{cmb:.6e} m' in str(exc.value)  # the message names the CMB point
+
+
+@pytest.mark.unit
+def test_a_core_mass_above_every_node_stops_the_structure_solve(tmp_path, monkeypatch):
+    """A core mass of the solve above the mass at the last node (an accepted mass error larger
+    than the mantle fraction) leaves no node for the CMB and raises with both masses."""
+    model = _plausible_model_results()
+    top = float(model['mass_enclosed'][-1])
+    model['cmb_mass'] = model['core_mantle_mass'] = top * (1.0 + 1e-3)
+    with pytest.raises(RuntimeError, match='no node reaches the core mass') as err:
+        _run_gate_solver(
+            tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
+        )
+    assert f'{top:.4e}' in str(err.value)
+
+
+def _with_core_arrays(model, frac, node=55):
+    """Put the core mass of ``model`` at ``frac`` of the mass of the cell below ``node`` and give
+    it core arrays as Zalmoxis returns them: the nodes below the core mass, then the CMB point
+    at ``frac`` of that cell in radius, pressure and gravity. Returns the CMB point (r, P, g)."""
+    r, m, P, g = (model[k] for k in ('radii', 'mass_enclosed', 'pressure', 'gravity'))
+    cmb_mass = float(m[node - 1] + frac * (m[node] - m[node - 1]))
+    model['cmb_mass'] = model['core_mantle_mass'] = cmb_mass
+    point = tuple(float(a[node - 1] + frac * (a[node] - a[node - 1])) for a in (r, P, g))
+    model['core'] = {
+        'r': np.r_[r[:node], point[0]],
+        'm': np.r_[m[:node], cmb_mass],
+        'P': np.r_[P[:node], point[1]],
+        'g': np.r_[g[:node], point[2]],
+    }
+    return point
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_r_core_is_the_cmb_point_of_the_core_arrays(tmp_path, monkeypatch):
+    """A core mass at 0.3 of the cell below node 55 puts the CMB 0.3 of that cell above node 54,
+    not on node 55: R_core, P_cmb and the core mass come from the CMB point of the core arrays,
+    the core density is the core mass over the volume inside that radius, and the file Aragog
+    reads starts at that point, with the density and temperature of the mantle side taken
+    linear in r from nodes 55 and 56."""
+    model = _plausible_model_results()
+    r_c, p_c, g_c = _with_core_arrays(model, 0.3)
+    r, m, rho, temp = (model[k] for k in ('radii', 'mass_enclosed', 'density', 'temperature'))
+    cmb_mass = model['cmb_mass']
+    assert r[55] - r_c > 0.5 * (r[55] - r[54])
+
+    _, _, _, hf_row, _, cmb_radius, _ = _run_gate_solver(
+        tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
+    )
+    assert cmb_radius == hf_row['R_core'] == r_c
+    assert hf_row['P_cmb'] == p_c
+    assert hf_row['M_core'] == cmb_mass
+    assert hf_row['M_int'] - hf_row['M_core'] == pytest.approx(
+        float(m[-1]) - cmb_mass, rel=1e-12
+    )
+    assert hf_row['core_density'] * 4.0 / 3.0 * np.pi * r_c**3 == pytest.approx(
+        cmb_mass, rel=1e-12
+    )
+
+    rows = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
+    w = (r_c - r[55]) / (r[56] - r[55])
+    assert len(rows) == len(r) - 55 + 1
+    assert rows[0, :2].tolist() == [r_c, p_c]
+    assert rows[0, 3] == g_c
+    assert rows[0, 2] == pytest.approx(rho[55] + w * (rho[56] - rho[55]), rel=1e-12)
+    assert rows[0, 4] == pytest.approx(temp[55] + w * (temp[56] - temp[55]), rel=1e-12)
+    assert np.array_equal(rows[1:, 0], r[55:])
+
+
+@pytest.mark.unit
+def test_a_node_within_the_mesh_tolerance_of_the_cmb_is_the_first_mantle_row(
+    tmp_path, monkeypatch
+):
+    """With the CMB point 0.5 m below node 55 (Aragog's mesh tolerance is 1 m here), the file
+    starts with node 55 moved to the CMB point: its density and temperature, the radius,
+    pressure and gravity of the CMB point, and no extra row."""
+    model = _plausible_model_results()
+    r = model['radii']
+    _with_core_arrays(model, 1.0 - 0.5 / (r[55] - r[54]))
+    r_c, p_c, g_c = (float(model['core'][k][-1]) for k in ('r', 'P', 'g'))
+    assert r[55] - r_c == pytest.approx(0.5, rel=1e-6)
+
+    _, _, _, hf_row, _, _, _ = _run_gate_solver(
+        tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
+    )
+    rows = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
+    assert len(rows) == len(r) - 55
+    assert rows[0].tolist() == [r_c, p_c, model['density'][55], g_c, model['temperature'][55]]
+    assert np.array_equal(rows[1:, 0], r[56:])
+    assert hf_row['R_core'] == r_c
+
+
+@pytest.mark.unit
+def test_a_structure_without_core_arrays_stops_the_solve(tmp_path, monkeypatch):
+    """A Zalmoxis result without core arrays (``core`` missing or None) has no CMB point, so
+    the structure solve raises instead of placing R_core on a node."""
+    for core in ('missing', None):
+        model = _plausible_model_results()
+        model.pop('core')
+        if core is None:
+            model['core'] = None
+        with pytest.raises(RuntimeError, match='no core arrays') as exc:
+            _run_gate_solver(
+                tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
+            )
+        assert 'no CMB point' in str(exc.value)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_mantle_file_starts_at_the_cmb_point_for_any_cmb_in_the_cell(tmp_path, monkeypatch):
+    """For a CMB anywhere in the cell below node 55 (fraction 1e-6 to 1 of its mass), the file
+    starts at the CMB point, its radii rise strictly, and it holds node 55 unless that node
+    lies within the 1 m mesh tolerance of the CMB."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    @hypothesis.settings(max_examples=40, deadline=None)
+    @hypothesis.given(st.floats(1e-6, 1.0))
+    def _check(frac):
+        model = _plausible_model_results()
+        r = model['radii']
+        r_c, p_c, _ = _with_core_arrays(model, frac)
+        _, _, _, hf_row, _, _, _ = _run_gate_solver(
+            tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=model
+        )
+        rows = np.loadtxt(tmp_path / 'data' / 'zalmoxis_output.dat')
+        assert rows[0, :2].tolist() == [r_c, p_c] and hf_row['R_core'] == r_c
+        assert np.all(np.diff(rows[:, 0]) > 0)
+        assert (rows[1, 0] == r[55]) == (r[55] - r_c > 1.0)
+        assert np.all(np.isfinite(rows)) and np.all(rows[:, 2] > 0)
+
+    _check()
 
 
 def test_zalmoxis_solver_passes_callable_when_jax_path_not_viable(tmp_path, monkeypatch):
@@ -2442,6 +2923,364 @@ def test_zalmoxis_solver_withholds_callable_on_jax_viable_eos(
     # Boundedness of the structure scalars still holds on this path.
     assert 0.0 < hf_row['M_core'] < hf_row['M_int']
     assert 0.0 < cmb_radius < hf_row['R_int']
+
+
+def test_the_jax_rebuild_looks_up_a_padded_surface_node_at_the_target_pressure(
+    tmp_path, monkeypatch
+):
+    """A padded outer node (P = 0 past a surface stop) is the surface: the post-solve rebuild
+    evaluates its density at the target surface pressure, not at 0 Pa."""
+    model_results = _plausible_model_results()
+    model_results['pressure'][-1] = 0.0
+    r_arr, t_arr = _cooled_mantle_arrays(model_results)
+    _, rho_mock, _, hf_row, _, _, _ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        main_results=model_results,
+    )
+    pressures = [c.args[0] for c in rho_mock.call_args_list]
+    assert len(pressures) == len(model_results['radii'])
+    assert pressures[-1] == pytest.approx(hf_row['P_surf'] * 1e5, rel=1e-12)
+    assert pressures[:-1] == pytest.approx(list(model_results['pressure'][:-1]), rel=1e-12)
+
+
+_CORE_TABLE = (np.linspace(1.0e11, 3.0e11, 5), np.linspace(4000.0, 6000.0, 5))
+
+
+def _table_model(excess=0.0):
+    """Plausible model results of a solve that used ``_CORE_TABLE``: core array T on the table."""
+    from zalmoxis.structure_model import core_temperature as table_temperature
+
+    model = _plausible_model_results()
+    model.update(core_T_used=True, core_T_max_excess=excess)
+    model['core']['T'] = table_temperature(model['core']['P'], _CORE_TABLE)
+    return model
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_core_table_reaches_zalmoxis_and_sets_the_rebuilt_core_temperature(
+    tmp_path, monkeypatch
+):
+    """The core temperature table goes to the Zalmoxis solve; the row takes its flags; the JAX
+    rebuild evaluates every core node (below node 20, the CMB) at the table temperature of its
+    pressure, past the table ends too, and every mantle node at the hand-off temperature."""
+    from zalmoxis.structure_model import core_temperature as table_temperature
+
+    model = _table_model(0.02)
+    r_arr, t_arr = _cooled_mantle_arrays(model)
+    main_mock, rho_mock, _, hf_row, _, _, _ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        main_results=model,
+        core_table=_CORE_TABLE,
+    )
+    assert main_mock.call_args.kwargs['core_temperature_arrays'] is _CORE_TABLE
+    assert (hf_row['struct_core_T_used'], hf_row['struct_core_T_excess']) == (1.0, 0.02)
+    temps = np.array([c.args[3] for c in rho_mock.call_args_list])
+    p = model['pressure']
+    assert temps[:20] == pytest.approx(table_temperature(p[:20], _CORE_TABLE), rel=1e-12)
+    assert p[0] > _CORE_TABLE[0][-1]  # the centre lies past the table: the end-slope extension
+    assert temps[20:] == pytest.approx(np.interp(model['radii'][20:], r_arr, t_arr), rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_the_jax_rebuild_takes_the_core_nodes_of_the_zalmoxis_layer_rule(tmp_path, monkeypatch):
+    """A node whose enclosed mass lies within the 1e-12 band below the core mass is mantle in
+    Zalmoxis (``is_core``); the JAX rebuild gives it the mantle temperature, not the core table."""
+    from zalmoxis.structure_model import core_temperature as table_temperature
+
+    model = _table_model()
+    cmb_i = 20
+    model['cmb_mass'] = float(model['mass_enclosed'][cmb_i]) * (1.0 + 5.0e-13)
+    r_arr, t_arr = _cooled_mantle_arrays(model)
+    _, rho_mock, _, _, _, _, _ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        main_results=model,
+        core_table=_CORE_TABLE,
+    )
+    temps = np.array([c.args[3] for c in rho_mock.call_args_list])
+    p = model['pressure']
+    assert temps[:cmb_i] == pytest.approx(table_temperature(p[:cmb_i], _CORE_TABLE), rel=1e-12)
+    want = np.interp(model['radii'][cmb_i], r_arr, t_arr)
+    assert temps[cmb_i] == pytest.approx(want, rel=1e-12)
+    assert abs(temps[cmb_i] - float(table_temperature(p[cmb_i], _CORE_TABLE))) > 1.0
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('mantle_eos', 'use_jax'),
+    [('PALEOS:MgSiO3', True), ('PALEOS:MgSiO3', False)],
+)
+def test_a_solve_with_a_core_table_gives_zalmoxis_a_mantle_source(
+    tmp_path, monkeypatch, mantle_eos, use_jax
+):
+    """Zalmoxis takes a core table only with a mantle temperature source: the callable, or the
+    arrays on the JAX path. Every forwarded call with the table carries one of them."""
+    model = _table_model()
+    r_arr, t_arr = _cooled_mantle_arrays(model)
+    main_mock, _, _, _, _, _, _ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        mantle_eos,
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        main_results=model,
+        use_jax=use_jax,
+        core_table=_CORE_TABLE,
+    )
+    kw = main_mock.call_args.kwargs
+    params = main_mock.call_args.args[0] if main_mock.call_args.args else kw['config_params']
+    assert kw['core_temperature_arrays'] is _CORE_TABLE
+    jax_arrays = bool(params.get('use_jax')) and kw.get('temperature_arrays') is not None
+    assert kw.get('temperature_function') is not None or jax_arrays
+
+
+@pytest.mark.unit
+def test_a_solve_without_a_core_table_gives_zalmoxis_no_table_and_zero_flags(
+    tmp_path, monkeypatch
+):
+    """Without a core table the Zalmoxis call carries core_temperature_arrays = None and the
+    row flags are 0."""
+    main_mock, _, _, hf_row, _, _, _ = _run_gate_solver(
+        tmp_path, monkeypatch, 'Seager2007:silicate', None, None
+    )
+    assert main_mock.call_args.kwargs['core_temperature_arrays'] is None
+    assert (hf_row['struct_core_T_used'], hf_row['struct_core_T_excess']) == (0.0, 0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('excess', 'refused'),
+    [(0.0, False), (0.1, False), (0.1000001, True), (np.inf, True), (np.nan, True)],
+)
+def test_core_nodes_beyond_the_table_by_more_than_the_limit_stop_the_solve(
+    tmp_path, monkeypatch, excess, refused
+):
+    """A Zalmoxis result whose core nodes lie beyond the core temperature table by more than
+    0.1 of its pressure range, or by a non-finite amount, raises; 0.1 and less pass."""
+    model = _table_model(excess)
+    run = lambda: _run_gate_solver(  # noqa: E731
+        tmp_path,
+        monkeypatch,
+        'Seager2007:silicate',
+        None,
+        None,
+        main_results=model,
+        core_table=_CORE_TABLE,
+    )
+    if refused:
+        with pytest.raises(RuntimeError, match='core temperature table'):
+            run()
+    else:
+        try:
+            hf_row = run()[3]
+        except RuntimeError as exc:
+            pytest.fail(
+                f'a core {excess} of the table range beyond it stopped the solve: {exc}'
+            )
+        assert hf_row['struct_core_T_excess'] == excess
+
+
+def _spy_excess(monkeypatch):
+    """Record the results that ``_core_table_excess`` sees, in call order."""
+    import proteus.interior_struct.zalmoxis as zmod
+
+    seen, real = [], zmod._core_table_excess
+    monkeypatch.setattr(
+        zmod, '_core_table_excess', lambda res, table: seen.append(res) or real(res, table)
+    )
+    return seen
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('key', ['core_T_used', 'core_T_max_excess'])
+@pytest.mark.parametrize('where', ['converged', 'primary', 'retry'])
+def test_a_result_without_the_core_table_flags_stops_a_solve_with_a_table(
+    tmp_path, monkeypatch, key, where
+):
+    """A solve given a core table needs both core table flags in each Zalmoxis result; without
+    one, the run cannot tell whether the table set the core or how far the core lies beyond it.
+    A primary result that does not converge raises before the relaxed retry; a retry result
+    without a flag raises at its own check."""
+    model, first = _table_model(), _table_model()
+    first.update(converged=False, converged_mass=False, best_mass_error=1e-3)
+    if where == 'retry':
+        del model[key]
+        results = [first, model]
+    else:
+        del (first if where == 'primary' else model)[key]
+        retry = AssertionError('the relaxed-tolerance retry ran')
+        results = [first, retry] if where == 'primary' else model
+    seen = _spy_excess(monkeypatch)
+    with pytest.raises(RuntimeError, match=f'no {key}'):
+        _run_gate_solver(
+            tmp_path,
+            monkeypatch,
+            'Seager2007:silicate',
+            None,
+            None,
+            main_results=results,
+            core_table=_CORE_TABLE,
+        )
+    assert len(seen) == (2 if where == 'retry' else 1)
+    assert key not in seen[-1]
+
+
+@pytest.mark.unit
+def test_a_retry_result_beyond_the_core_table_stops_the_solve(tmp_path, monkeypatch):
+    """The accepted retry result gets the same core table check as a converged primary: a core
+    0.2 of the table range beyond it raises at the final check."""
+    first = _table_model()
+    first.update(converged=False, converged_mass=False, best_mass_error=1e-3)
+    seen = _spy_excess(monkeypatch)
+    with pytest.raises(RuntimeError, match='core temperature table range'):
+        _run_gate_solver(
+            tmp_path,
+            monkeypatch,
+            'Seager2007:silicate',
+            None,
+            None,
+            main_results=[first, _table_model(0.2)],
+            core_table=_CORE_TABLE,
+        )
+    assert [r['core_T_max_excess'] for r in seen] == [0.0, 0.2]
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('fault', ['off the table', 'NaN', 'rising outward', 'no T'])
+def test_core_arrays_off_the_core_table_stop_the_run(tmp_path, monkeypatch, fault):
+    """When Zalmoxis used the core table, the core array T (nodes and the CMB point) must be
+    the table T at the core array P, finite, positive and not rising outward; a miss raises
+    StructureInvariantError, which no re-solve fallback catches."""
+    from zalmoxis.invariants import StructureInvariantError
+    from zalmoxis.structure_model import core_temperature as table_temperature
+
+    model = _table_model()
+    core = model['core']
+    if fault == 'off the table':
+        core['T'] = core['T'] * (1.0 + 1.0e-8)
+    elif fault == 'NaN':
+        core['T'][3] = np.nan
+    elif fault == 'rising outward':
+        core['P'] = core['P'].copy()
+        core['P'][-1] = core['P'][-2] * (1.0 + 1.0e-3)
+        core['T'] = table_temperature(core['P'], _CORE_TABLE)
+    else:
+        del core['T']
+    with pytest.raises(StructureInvariantError, match='core array') as exc:
+        _run_gate_solver(
+            tmp_path,
+            monkeypatch,
+            'Seager2007:silicate',
+            None,
+            None,
+            main_results=model,
+            core_table=_CORE_TABLE,
+        )
+    assert 'relative 1e-9' in str(exc.value)  # the message names the tolerance
+
+
+@pytest.mark.unit
+def test_a_result_refused_for_the_core_table_stops_without_the_relaxed_retry(
+    tmp_path, monkeypatch
+):
+    """Zalmoxis refuses a result whose core nodes lie beyond the core temperature table by more
+    than the limit (converged False); the excess does not depend on the tolerance, so the solve
+    stops on the excess at once, with no relaxed-tolerance retry (a second call raises an
+    AssertionError from the mock)."""
+    model = _plausible_model_results()
+    model.update(
+        converged=False,
+        converged_mass=False,
+        accepted_on=None,
+        core_T_used=True,
+        core_T_max_excess=0.25,
+    )
+    with pytest.raises(RuntimeError, match='core temperature table range beyond it') as exc:
+        _run_gate_solver(
+            tmp_path,
+            monkeypatch,
+            'Seager2007:silicate',
+            None,
+            None,
+            main_results=[model, AssertionError('the relaxed-tolerance retry ran')],
+            core_table=_CORE_TABLE,
+        )
+    assert '0.25 of the core temperature table' in str(exc.value)  # the excess of the result
+
+
+@pytest.mark.unit
+def test_the_relaxed_retry_passes_the_core_table_again(tmp_path, monkeypatch):
+    """A first solve that does not converge (within the core table) is retried with relaxed
+    tolerances; the retry gets the same core temperature table."""
+    first = _table_model()
+    first.update(converged=False, converged_mass=False, best_mass_error=1e-3)
+    main_mock, _, _, hf_row, _, _, _ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'Seager2007:silicate',
+        None,
+        None,
+        main_results=[first, _table_model()],
+        core_table=_CORE_TABLE,
+    )
+    assert main_mock.call_count == 2
+    assert all(
+        c.kwargs.get('core_temperature_arrays') is _CORE_TABLE for c in main_mock.call_args_list
+    )
+    assert hf_row['struct_core_T_used'] == pytest.approx(1.0, abs=0.0)
+
+
+@pytest.mark.unit
+def test_the_miscible_solve_gets_the_core_table(tmp_path, monkeypatch):
+    """With global miscibility the structure comes from solve_miscible_interior, which gets the
+    core temperature table as the plain solve does."""
+    from unittest.mock import MagicMock
+
+    miscible = MagicMock(return_value=_table_model())
+    monkeypatch.setattr('zalmoxis.solver.solve_miscible_interior', miscible)
+
+    def miscibility(config):
+        config.interior_struct.zalmoxis.global_miscibility = True
+
+    main_mock, _, _, _, _, _, _ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'Seager2007:silicate',
+        None,
+        None,
+        config_edit=miscibility,
+        core_table=_CORE_TABLE,
+    )
+    assert main_mock.call_count == 0
+    assert miscible.call_args.kwargs.get('core_temperature_arrays') is _CORE_TABLE
+
+
+@pytest.mark.unit
+def test_the_core_table_limit_equals_the_limit_of_zalmoxis():
+    """PROTEUS stops on the same core table excess at which Zalmoxis refuses a result."""
+    import zalmoxis.solver as zs
+
+    from proteus.interior_struct.core_temperature import MAX_CORE_T_EXCESS
+
+    assert hasattr(zs, '_CORE_T_MAX_EXCESS'), (
+        'zalmoxis.solver._CORE_T_MAX_EXCESS is gone: find the core table excess limit of the '
+        'installed Zalmoxis and set MAX_CORE_T_EXCESS to it'
+    )
+    assert MAX_CORE_T_EXCESS == zs._CORE_T_MAX_EXCESS
 
 
 @pytest.mark.parametrize('mantle_eos', ['PALEOS-2phase:MgSiO3', 'PALEOS:MgSiO3'])
@@ -2625,6 +3464,108 @@ def test_zalmoxis_solver_seeds_only_from_the_same_planet(tmp_path, monkeypatch, 
     assert kwargs['p_center_hint'] == pytest.approx(2.9e11, rel=1e-15)
     assert kwargs['initial_density'] is expected[0]
     assert kwargs['initial_radii'] is expected[1]
+
+
+def _structure_seed(key):
+    """Cache entry with density seed and adiabat seed (pressure, mass) for the planet ``key``."""
+    r = np.linspace(0.0, 6.4e6, 4)
+    return {
+        **_density_seed(key),
+        'radii': r,
+        'pressure': np.array([3.6e11, 2.0e11, 5.0e10, 1.0e5]),
+        'mass_enclosed': 5.97e24 * (r / 6.4e6) ** 3,
+    }
+
+
+@pytest.mark.parametrize(
+    'case, passed',
+    [
+        ('same_planet', True),
+        ('other_planet', False),
+        ('cache_without_pressure', False),
+        ('jax_arrays', False),
+    ],
+)
+def test_zalmoxis_solver_passes_the_adiabat_seed_of_the_same_planet(
+    tmp_path, monkeypatch, case, passed
+):
+    """The cached radii, pressure and mass_enclosed reach Zalmoxis as ``adiabat_seed`` only for
+    the same planet, on the numpy path, from a cache that holds them; otherwise the call passes
+    ``adiabat_seed=None``."""
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    owner = _gate_config('PALEOS:MgSiO3')
+    if case == 'other_planet':
+        owner.planet.mass_tot += 0.1
+    seed = _structure_seed(zalmoxis_wrapper._structure_cache_key(owner))
+    if case == 'cache_without_pressure':
+        seed['pressure'] = None
+    r_arr, t_arr = _cooled_mantle_arrays(_plausible_model_results())
+    cached = {k: seed[k] for k in ('radii', 'pressure', 'mass_enclosed')}
+
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        use_jax=case == 'jax_arrays',
+        density_cache=seed,
+    )
+
+    kwargs = main_mock.call_args.kwargs
+    assert (kwargs['adiabat_seed'] is not None) is passed
+    if passed:
+        assert kwargs['adiabat_seed'].keys() == cached.keys()
+        assert all(kwargs['adiabat_seed'][k] is cached[k] for k in cached)
+
+
+@pytest.mark.parametrize('retry', [False, True], ids=['primary', 'relaxed_retry'])
+def test_the_installed_zalmoxis_main_takes_every_keyword_proteus_passes(
+    tmp_path, monkeypatch, retry
+):
+    """Contract with the installed zalmoxis.solver.main: the primary call and the relaxed retry
+    each bind to its signature, so a renamed or dropped parameter fails here and not first in a
+    coupled run. The primary passes adiabat_seed; the retry does not."""
+    from zalmoxis.solver import main as real_main
+
+    results = _plausible_model_results()
+    r_arr, t_arr = _cooled_mantle_arrays(results)
+    main_mock, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        main_results=[{**results, 'converged': False}, results] if retry else results,
+        use_jax=False,
+    )
+    calls = main_mock.call_args_list
+    assert len(calls) == (2 if retry else 1)
+    for call in calls:
+        inspect.signature(real_main).bind(*call.args, **call.kwargs)  # TypeError if not taken
+    assert ['adiabat_seed' in c.kwargs for c in calls] == ([True, False] if retry else [True])
+
+
+def test_zalmoxis_solver_caches_the_structure_for_the_next_seed(tmp_path, monkeypatch):
+    """After a solve the cache holds copies of the returned radii, pressure, mass_enclosed and
+    density under this planet's key."""
+    from proteus.interior_struct import zalmoxis as zalmoxis_wrapper
+
+    r_arr, t_arr = _cooled_mantle_arrays(_plausible_model_results())
+    _, _, _, _, model_results, *_ = _run_gate_solver(
+        tmp_path,
+        monkeypatch,
+        'PALEOS:MgSiO3',
+        (r_arr, t_arr),
+        lambda r, P: float(np.interp(r, r_arr, t_arr)),
+        use_jax=False,
+    )
+    cache = zalmoxis_wrapper._density_cache
+    assert cache['key'] == zalmoxis_wrapper._structure_cache_key(_gate_config('PALEOS:MgSiO3'))
+    for k in ('radii', 'pressure', 'mass_enclosed', 'density'):
+        np.testing.assert_array_equal(cache[k], model_results[k])
+        assert cache[k] is not model_results[k]
 
 
 def test_zalmoxis_solver_withholds_callable_on_wet_in_envelope_profile(tmp_path, monkeypatch):
@@ -4451,3 +5392,489 @@ def test_dissolved_h2_excludes_the_share_trapped_in_the_solid_mantle():
     assert dissolved_h2_mass(no_solid) == pytest.approx(4.0e20, rel=1e-12)
     # Limit: an empty row has no dissolved H2, so no target is built from it.
     assert dissolved_h2_mass({}) == pytest.approx(0.0, abs=0.0)
+
+
+_PS_COMMON = dict(
+    P_max=3.5e11,
+    nP=8,
+    nS=8,
+    mzf=0.8,
+    layout='unified',
+    mantle_eos='PALEOS:MgSiO3',
+    eos_file='/d/u.dat',
+    solid_eos='/d/s.dat',
+    liquid_eos='/d/l.dat',
+)
+
+
+def _ps_lowt_common(tmp_path):
+    """_PS_COMMON with a solid table on disk, as the extension requires."""
+    solid = tmp_path / 's.dat'
+    solid.write_text('# PALEOS solid\n1e5 300 1 2\n')
+    return {**_PS_COMMON, 'solid_eos': str(solid)}
+
+
+def test_ps_cache_key_without_lowt_extension_is_unchanged():
+    """No extension file gives the key of a call without the argument, so caches stay valid."""
+    from proteus.interior_struct.zalmoxis import _ps_cache_key
+
+    base = _ps_cache_key(**_PS_COMMON, generator='g')
+    assert _ps_cache_key(**_PS_COMMON, generator='g', lowt_file=None) == base
+    assert base.startswith('P_max=3.500000e+11_nP=8_nS=8_mzf=0.8_layout=unified_eos=')
+
+
+def test_ps_cache_key_follows_lowt_extension_path_and_content(tmp_path):
+    """The extension adds its path and a digest of its content to the key."""
+    from proteus.interior_struct.zalmoxis import _ps_cache_key
+
+    common = _ps_lowt_common(tmp_path)
+    a, b = tmp_path / 'a.dat', tmp_path / 'b.dat'
+    a.write_text('# ext 1\n1 2 3\n')
+    b.write_text('# ext 1\n1 2 3\n')
+    base = _ps_cache_key(**common, generator='g')
+    key_a = _ps_cache_key(**common, generator='g', lowt_file=str(a))
+    assert key_a != base
+    assert key_a == _ps_cache_key(**common, generator='g', lowt_file=str(a))
+    assert _ps_cache_key(**common, generator='g', lowt_file=str(b)) != key_a
+    a.write_text('# ext 1\n1 2 4\n')
+    assert _ps_cache_key(**common, generator='g', lowt_file=str(a)) != key_a
+
+
+def test_ps_cache_key_with_the_extension_follows_the_solid_table_data(tmp_path):
+    """With the extension the key changes with the data of the PALEOS solid table at the same
+    path, not with its header; without the extension only the path enters the key."""
+    from proteus.interior_struct.zalmoxis import _ps_cache_key
+
+    common = _ps_lowt_common(tmp_path)
+    solid = tmp_path / 's.dat'
+    ext = tmp_path / 'a.dat'
+    ext.write_text('# ext\n1 2 3\n')
+    on = _ps_cache_key(**common, generator='g', lowt_file=str(ext))
+    off = _ps_cache_key(**common, generator='g')
+    solid.write_text('# PALEOS solid, new header\n1e5 300 1 2\n')
+    assert _ps_cache_key(**common, generator='g', lowt_file=str(ext)) == on
+    solid.write_text('# PALEOS solid\n1e5 300 1 3\n')
+    assert _ps_cache_key(**common, generator='g', lowt_file=str(ext)) != on
+    assert _ps_cache_key(**common, generator='g') == off
+
+
+def _zalmoxis_ps_tables(
+    eos_file,
+    solidus_func,
+    liquidus_func,
+    P_range=(1e5, 200e9),
+    n_P=150,
+    n_S=150,
+    output_dir=None,
+    solid_eos_file=None,
+    liquid_eos_file=None,
+    solid_lowt_file=None,
+):
+    """Signature of zalmoxis.eos_export.generate_spider_eos_tables with the extension."""
+
+
+def _lowt_stubbed_run(
+    tmp_path,
+    monkeypatch,
+    *,
+    lowt,
+    write_ext=True,
+    tables=None,
+    twophase=True,
+    registry=True,
+    inputs=None,
+):
+    """generate_spider_tables on a unified PALEOS entry with stubbed generators."""
+    from unittest.mock import create_autospec
+
+    import zalmoxis.eos_export
+    import zalmoxis.melting_curves
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    monkeypatch.delenv('PROTEUS_PS_CACHE_DIR', raising=False)
+    solid, liquid = tmp_path / 'solid.dat', tmp_path / 'liquid.dat'
+    solid.write_text('solid')
+    liquid.write_text('liquid')
+    if write_ext:
+        (tmp_path / zmod.LOWT_EXTENSION_FILE).write_text('extension')
+    entry = {
+        'format': 'paleos_unified',
+        'eos_file': str(solid),
+    }
+    monkeypatch.setattr(
+        zmod,
+        'load_zalmoxis_material_dictionaries',
+        lambda: {'PALEOS:MgSiO3': entry} if registry else {},
+    )
+    pair = (str(solid), str(liquid)) if twophase else (None, None)
+    monkeypatch.setattr(zmod, 'resolve_2phase_mgsio3_paths', lambda *a: pair)
+    monkeypatch.setattr(
+        zalmoxis.melting_curves,
+        'get_solidus_liquidus_functions',
+        lambda **kw: (None, lambda P: 3000.0),
+    )
+    monkeypatch.setattr(zalmoxis.melting_curves, 'derive_solidus_from_liquidus', lambda f, m: f)
+
+    def _bounds(**kw):
+        from pathlib import Path
+
+        Path(kw['output_dir']).mkdir(parents=True, exist_ok=True)
+        for name in ('solidus_P-S.dat', 'liquidus_P-S.dat'):
+            (Path(kw['output_dir']) / name).write_text('NEW')
+
+    tables = create_autospec(_zalmoxis_ps_tables) if tables is None else tables
+    if inputs is not None:
+        monkeypatch.setattr(zmod, '_ps_table_inputs', inputs)
+    monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_phase_boundaries', _bounds)
+    monkeypatch.setattr(zalmoxis.eos_export, 'generate_spider_eos_tables', tables)
+    config = MagicMock()
+    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
+    config.interior_struct.zalmoxis.lookup_nP = 8
+    config.interior_struct.zalmoxis.lookup_nS = 8
+    config.interior_struct.zalmoxis.lowt_extension = lowt
+    config.planet.mass_tot = 1.0
+    config.params.resume = False
+    out = zmod.generate_spider_tables(config, str(tmp_path / 'run'))
+    return out, tables, zmod
+
+
+def test_generate_spider_tables_passes_the_extension_only_when_on(tmp_path, monkeypatch):
+    """With the switch on, the solid extension next to the solid table reaches the generator."""
+    out, tables, zmod = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True)
+    kw = tables.call_args.kwargs
+    assert kw['solid_lowt_file'] == str(tmp_path / zmod.LOWT_EXTENSION_FILE)
+    assert out is not None
+
+
+def test_generate_spider_tables_without_the_extension_passes_no_argument(tmp_path, monkeypatch):
+    """With the switch off, the generator call is the one an older Zalmoxis accepts."""
+    _, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=False)
+    assert 'solid_lowt_file' not in tables.call_args.kwargs
+    assert tables.call_count == 1
+
+
+def test_lowt_extension_without_its_file_is_an_error(tmp_path, monkeypatch):
+    """The switch on and no extension file stops the table build instead of ignoring the switch."""
+    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
+
+    with pytest.raises(ZalmoxisMissingEOSFilesError, match='low-temperature'):
+        _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, write_ext=False)
+    assert not (tmp_path / 'run' / 'data' / 'spider_eos' / 'temperature_solid.dat').exists()
+
+
+def test_ps_cache_key_ignores_the_header_of_the_extension(tmp_path):
+    """A new header line (a generation time) on the same data keeps the key; new data changes it."""
+    from proteus.interior_struct.zalmoxis import _ps_cache_key
+
+    common = _ps_lowt_common(tmp_path)
+    a = tmp_path / 'a.dat'
+    a.write_text('# Generated: 1\n1 2 3\n')
+    key = _ps_cache_key(**common, generator='g', lowt_file=str(a))
+    a.write_text('# Generated: 2\n1 2 3\n')
+    assert _ps_cache_key(**common, generator='g', lowt_file=str(a)) == key
+    a.write_text('# Generated: 2\n1 2 4\n')
+    assert _ps_cache_key(**common, generator='g', lowt_file=str(a)) != key
+
+
+def test_cache_marker_of_the_run_follows_the_switch(tmp_path, monkeypatch):
+    """In one run folder the switch sequence off, on, on, off builds, rebuilds, reuses and
+    rebuilds the tables, and the off key returns to its first value."""
+    calls, keys = [], []
+    for lowt in (False, True, True, False):
+        _, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=lowt)
+        calls.append(tables.call_count)
+        keys.append((tmp_path / 'run' / 'data' / 'spider_eos' / '.cache_info.txt').read_text())
+    assert calls == [1, 1, 0, 1]
+    assert keys[0] != keys[1] == keys[2] and keys[3] == keys[0]
+    assert keys[0].split('_eos=')[0] == keys[1].split('_eos=')[0]
+
+
+def test_lowt_extension_without_the_two_phase_tables_is_an_error(tmp_path, monkeypatch):
+    """The extension needs the PALEOS solid and liquid tables next to it."""
+    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
+
+    with pytest.raises(ZalmoxisMissingEOSFilesError, match='low-temperature'):
+        _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, twophase=False)
+    out, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=False, twophase=False)
+    assert tables.call_count == 1 and out is not None
+
+
+def test_lowt_extension_with_a_zalmoxis_without_the_argument_is_an_error(tmp_path, monkeypatch):
+    """A Zalmoxis whose table generator has no solid_lowt_file stops the build with its name."""
+
+    def old_api(
+        eos_file,
+        solidus_func,
+        liquidus_func,
+        P_range=None,
+        n_P=150,
+        n_S=150,
+        output_dir=None,
+        solid_eos_file=None,
+        liquid_eos_file=None,
+    ):
+        raise AssertionError('must not be called')
+
+    with pytest.raises(Exception) as exc:
+        _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, tables=old_api)
+    assert exc.type is RuntimeError, f'{exc.type.__name__}: {exc.value}'
+    assert 'whose generate_spider_eos_tables takes solid_lowt_file' in str(exc.value)
+    out, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=False)
+    assert tables.call_count == 1
+
+
+@pytest.mark.parametrize('path', ['registry', 'inputs'])
+def test_lowt_extension_that_cannot_act_warns(tmp_path, monkeypatch, caplog, path):
+    """The switch on with a mantle EOS that has no PALEOS P-S tables is reported on both early
+    returns (no registry entry; _ps_table_inputs refuses); with the switch off nothing is."""
+    from proteus.interior_struct import zalmoxis as zmod
+
+    def refuse(*a):
+        raise zmod._NoPSTables('neither unified nor 2phase')
+
+    kw = {'registry': False} if path == 'registry' else {'inputs': refuse}
+    for lowt in (True, False):
+        caplog.clear()
+        root = tmp_path / str(lowt)
+        root.mkdir()
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_struct.zalmoxis'):
+            out, tables, _ = _lowt_stubbed_run(root, monkeypatch, lowt=lowt, **kw)
+        assert out is None and tables.call_count == 0
+        warned = any(
+            'lowt_extension = true has no effect' in r.getMessage() for r in caplog.records
+        )
+        assert warned is lowt
+
+
+def test_missing_extension_file_stops_before_the_cache_key(tmp_path, monkeypatch):
+    """The file check comes before the cache key, which would read the missing file."""
+    from proteus.interior_struct import zalmoxis as zmod
+    from proteus.interior_struct.zalmoxis import ZalmoxisMissingEOSFilesError
+
+    def key_built(**kw):
+        raise ZalmoxisMissingEOSFilesError('key built')
+
+    monkeypatch.setattr(zmod, '_ps_cache_key', key_built)
+    with pytest.raises(ZalmoxisMissingEOSFilesError, match='low-temperature'):
+        _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, write_ext=False)
+    assert not (tmp_path / zmod.LOWT_EXTENSION_FILE).exists()
+
+
+def test_default_pressure_columns_skip_the_clinoenstatite_band():
+    """For 1 Earth mass and the default table size, no P-S column lies between 6.746 and 7.0 GPa.
+
+    The documented interpolation bound of the low-temperature extension (2.65 % between the two
+    lowest entropy nodes) holds on these columns only: inside that band the extension row at
+    6.918 GPa crosses the clinoenstatite boundary and the error reaches 19 %. A change of the
+    default P_max or lookup_nP that moves a column into the band fails here.
+    """
+    from types import SimpleNamespace
+
+    from proteus.config._struct import Zalmoxis
+    from proteus.interior_struct.zalmoxis import _ps_p_max
+
+    p_max = _ps_p_max(SimpleNamespace(planet=SimpleNamespace(mass_tot=1.0)))
+    cols = np.linspace(1e5, p_max, Zalmoxis().lookup_nP)
+    assert p_max == pytest.approx(3.5e11)
+    assert not np.any((cols > 6.746e9) & (cols < 7.0e9))
+    assert np.any(np.isclose(cols, 6.7458e9, rtol=1e-4))
+
+
+def test_the_installed_zalmoxis_takes_every_keyword_proteus_passes(tmp_path, monkeypatch):
+    """Contract with the installed zalmoxis.eos_export.generate_spider_eos_tables: when it has
+    solid_lowt_file, every keyword PROTEUS passes with the switch on is one of its parameters;
+    when it lacks it, PROTEUS stops the build with the RuntimeError that names solid_lowt_file."""
+    real = pytest.importorskip('zalmoxis.eos_export').generate_spider_eos_tables
+    params = inspect.signature(real).parameters
+    if 'solid_lowt_file' in params:
+        _, tables, _ = _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True)
+        passed = set(tables.call_args.kwargs)
+        assert 'solid_lowt_file' in passed
+        assert passed <= set(params), passed - set(params)
+        assert len(tables.call_args.args) <= len(params)
+    else:
+        with pytest.raises(Exception) as exc:
+            _lowt_stubbed_run(tmp_path, monkeypatch, lowt=True, tables=real)
+        assert exc.type is RuntimeError, repr(exc.value)
+        assert 'whose generate_spider_eos_tables takes solid_lowt_file' in str(exc.value)
+
+
+def test_ps_cache_key_golden_digest_without_extension():
+    """Without the extension the key is the golden string, and another EOS path changes only
+    its digest."""
+    from proteus.interior_struct.zalmoxis import _ps_cache_key
+
+    common = dict(
+        P_max=3.5e11,
+        nP=8,
+        nS=8,
+        mzf=0.8,
+        layout='unified',
+        mantle_eos='PALEOS:MgSiO3',
+        eos_file='/d/u.dat',
+        solid_eos='/d/s.dat',
+        liquid_eos='/d/l.dat',
+    )
+    expected_key = 'P_max=3.500000e+11_nP=8_nS=8_mzf=0.8_layout=unified_eos=PALEOS-MgSiO3-077d71466450_gen=g'
+    computed_key = _ps_cache_key(**common, generator='g', lowt_file=None)
+    assert computed_key == expected_key
+    other = _ps_cache_key(**{**common, 'eos_file': '/d/v.dat'}, generator='g')
+    prefix = expected_key.split('077d71466450')[0]
+    assert other != expected_key and other.startswith(prefix) and other.endswith('_gen=g')
+
+
+def test_resumed_run_with_switch_changed_keeps_old_tables_and_resume_key_has_extension(
+    tmp_path, monkeypatch, caplog
+):
+    """A resumed run with lowt_extension toggled keeps existing tables while resume key tracks extension."""
+    from proteus.interior_struct.zalmoxis import _ps_resume_key, generate_spider_tables
+
+    # First, run with switch off to generate tables and cache marker.
+    out, tables, zmod = _lowt_stubbed_run(
+        tmp_path,
+        monkeypatch,
+        lowt=False,
+    )
+    assert out is not None
+    run_dir = tmp_path / 'run'
+    eos_dir = run_dir / 'data' / 'spider_eos'
+    assert (eos_dir / 'solidus_P-S.dat').exists()
+    old_marker = (eos_dir / '.cache_info.txt').read_text().strip()
+
+    # Now configure a resumed run with the switch turned on.
+    config = MagicMock()
+    config.interior_struct.zalmoxis.mantle_eos = 'PALEOS:MgSiO3'
+    config.interior_struct.zalmoxis.mushy_zone_factor = 0.8
+    config.interior_struct.zalmoxis.lookup_nP = 8
+    config.interior_struct.zalmoxis.lookup_nS = 8
+    config.interior_struct.zalmoxis.lowt_extension = True
+    config.planet.mass_tot = 1.0
+    config.params.resume = True
+
+    # A resumed run keeps the existing tables, does not call the generator, and warns.
+    tables.reset_mock()
+    with caplog.at_level(logging.WARNING):
+        resumed_out = generate_spider_tables(config, str(run_dir))
+    assert any('ignores the changed settings' in r.getMessage() for r in caplog.records)
+    assert resumed_out is not None
+    assert resumed_out['eos_dir'] == str(eos_dir)
+    assert tables.call_count == 0
+
+    # The resume key includes the extension and differs from the old marker.
+    entry = {'format': 'paleos_unified', 'eos_file': str(tmp_path / 'solid.dat')}
+    mat_dicts = {'PALEOS:MgSiO3': entry}
+    resume_k = _ps_resume_key(config, 'PALEOS:MgSiO3', entry, mat_dicts)
+    assert resume_k != old_marker
+    assert resume_k.startswith('P_max=3.500000e+11_nP=8_nS=8_mzf=0.8_layout=unified_eos=')
+    # Because lowt_extension=True, the cache key digest reflects the extension file.
+    assert old_marker.split('_eos=')[1] != resume_k.split('_eos=')[1]
+
+
+def test_data_digest_reads_a_table_once_until_it_changes(tmp_path, monkeypatch):
+    """The digest of an unchanged table file is read once; new content, also at the same size,
+    gives the new digest."""
+    import os
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    f = tmp_path / 't.dat'
+    f.write_text('# header\n1 2 3\n')
+    reads, read_bytes = [], Path.read_bytes
+    monkeypatch.setattr(Path, 'read_bytes', lambda self: reads.append(1) or read_bytes(self))
+    first = zmod._data_digest(str(f))
+    assert zmod._data_digest(str(f)) == first and len(reads) == 1
+    mtime = f.stat().st_mtime_ns
+    f.write_text('# header\n1 2 4\n')
+    os.utime(f, ns=(mtime + 10**9, mtime + 10**9))
+    assert zmod._data_digest(str(f)) != first and len(reads) == 2
+
+
+@pytest.mark.parametrize('swap', ['replace', 'rewrite'])
+def test_data_digest_follows_new_content_with_the_old_size_and_mtime(tmp_path, swap):
+    """A table replaced with os.replace, or rewritten in place, by content of the same size
+    with the old modification time gives the new digest."""
+    import os
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    f = tmp_path / 't.dat'
+    f.write_text('# header\n1 2 3\n')
+    first, st = zmod._data_digest(str(f)), f.stat()
+    new = tmp_path / 'new.dat' if swap == 'replace' else f
+    new.write_text('# header\n1 2 4\n')
+    os.utime(new, ns=(st.st_atime_ns, st.st_mtime_ns))
+    if swap == 'replace':
+        os.replace(new, f)
+    assert (f.stat().st_size, f.stat().st_mtime_ns) == (st.st_size, st.st_mtime_ns)
+    assert zmod._data_digest(str(f)) != first
+
+
+def test_data_digest_property_gives_the_digest_of_the_current_data_lines():
+    """Over any two data contents of one size, the second written in place or with os.replace
+    under the old modification time, the memo gives the SHA-1 of the current data lines."""
+    hypothesis = pytest.importorskip('hypothesis')
+    given, settings = hypothesis.given, hypothesis.settings
+    st = pytest.importorskip('hypothesis.strategies')
+    import hashlib
+    import os
+    import tempfile
+    from pathlib import Path
+
+    from proteus.interior_struct import zalmoxis as zmod
+
+    chars = '0123456789 .e+-'
+    lines = st.lists(st.text(alphabet=chars, min_size=1, max_size=12), min_size=1, max_size=6)
+
+    def want(rows):
+        return hashlib.sha1('\n'.join(rows).encode()).hexdigest()
+
+    @settings(max_examples=200, deadline=None)
+    @given(lines, st.data(), st.booleans())
+    def _check(first, data, replace):
+        same = [st.text(alphabet=chars, min_size=len(x), max_size=len(x)) for x in first]
+        second = data.draw(st.tuples(*same).map(list))
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / 't.dat'
+            f.write_text('# header\n' + '\n'.join(first) + '\n')
+            assert zmod._data_digest(str(f)) == want(first)
+            old = f.stat()
+            new = Path(d) / 'new.dat' if replace else f
+            new.write_text('# header\n' + '\n'.join(second) + '\n')
+            os.utime(new, ns=(old.st_atime_ns, old.st_mtime_ns))
+            if replace:
+                os.replace(new, f)
+            assert (f.stat().st_size, f.stat().st_mtime_ns) == (old.st_size, old.st_mtime_ns)
+            assert zmod._data_digest(str(f)) == want(second)
+
+    _check()
+
+
+@pytest.mark.parametrize(
+    'module,expected',
+    [('boundary', (2950.0, 2400.0)), ('aragog', (3100.0, 1700.0))],
+    ids=['boundary-seeded', 'aragog-untouched'],
+)
+def test_seed_boundary_temperatures_takes_the_top_mantle_and_surface_nodes(module, expected):
+    """The boundary backend starts from the top mantle and surface nodes of the structure.
+
+    The structure temperature ascends from the centre with the surface last,
+    so T_magma is the second-last node and T_surf the last. Any other
+    energetics module keeps its own temperatures. The nodes differ from each
+    other and from the row, so a swapped or off-by-one index is caught.
+    """
+    from proteus.interior_struct.zalmoxis import _seed_boundary_temperatures
+
+    config = MagicMock()
+    config.interior_energetics.module = module
+    temperature = np.array([5200.0, 4100.0, 3300.0, 2950.0, 2400.0])
+    hf_row = {'T_magma': 3100.0, 'T_surf': 1700.0}
+
+    _seed_boundary_temperatures(config, hf_row, temperature)
+
+    assert (hf_row['T_magma'], hf_row['T_surf']) == pytest.approx(expected, rel=1e-15)
+    assert isinstance(hf_row['T_magma'], float)
+    # Edge case: the structure array itself is left as it was.
+    assert temperature[-2] == pytest.approx(2950.0, rel=1e-15)

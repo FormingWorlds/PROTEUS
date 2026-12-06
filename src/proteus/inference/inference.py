@@ -8,6 +8,7 @@ from __future__ import annotations
 
 # system libraries
 import copy
+import difflib
 import logging
 import math
 import os
@@ -19,6 +20,7 @@ import torch
 
 import proteus.inference.plot as plotBO
 import proteus.inference.plot_fit as plot_fit
+import proteus.inference.plot_posterior as plot_posterior
 
 # proteus libraries
 from proteus.config import (
@@ -31,13 +33,17 @@ from proteus.config import (
 
 # bayesopt source files
 from proteus.inference.async_BO import checkpoint, parallel_process
+from proteus.inference.composite import validate_bo_per_observable
 from proteus.inference.correlation import (
     composition_from_names,
+    correlated_names,
     ratio_correlation,
     validate_correlation,
 )
 from proteus.inference.failures import ABORT_ON_FAILURE_ENV, summarise_failures
-from proteus.inference.gen_D_init import create_init
+from proteus.inference.gen_D_init import create_init, init_sample_count
+from proteus.inference.loss import validate_sigma
+from proteus.inference.noise import apply_noise
 from proteus.inference.objective import (
     SPECTRAL_CACHE_ENV,
     WORKER_CONFIG_OVERRIDES,
@@ -46,10 +52,14 @@ from proteus.inference.objective import (
     prot_builder,
     set_child_timeout,
     set_dispatch,
-    validate_sigma,
     worker_spectral_cache,
 )
-from proteus.inference.utils import print_results, str_time
+from proteus.inference.posterior import (
+    validate_posterior_per_observable,
+    validate_posterior_samples,
+    write_posterior,
+)
+from proteus.inference.utils import print_results, str_time, validate_acqf
 from proteus.utils.coupler import get_proteus_directories, variable_is_logarithmic
 from proteus.utils.helper import safe_rm
 from proteus.utils.logs import setup_logger
@@ -134,6 +144,59 @@ def parameter_bounds(parameters: dict) -> dict[str, tuple[float, float]]:
     return bounds
 
 
+# Top-level keys of an inference config; any other key is refused at start
+INFER_KEYS = frozenset(
+    {
+        'abort_on_failure',
+        'acqf',
+        'bo_per_observable',
+        'child_timeout_s',
+        'correlate_ratios',
+        'correlation',
+        'dispatch',
+        'failure_codes',
+        'huber_k',
+        'init_grid',
+        'init_samps',
+        'kernel',
+        'logging',
+        'n_steps',
+        'n_workers',
+        'noise',
+        'noise_seed',
+        'objective',
+        'observables',
+        'output',
+        'parameters',
+        'patience',
+        'posterior_per_observable',
+        'posterior_samples',
+        'ref_config',
+        'runner_max_jobs',
+        'seed',
+        'sigma',
+        'spectral_cache',
+        'student_t_dof',
+        'truth',
+        'upper_limits',
+    }
+)
+
+
+def validate_keys(config: dict) -> None:
+    """Refuse a key that is not in INFER_KEYS, which would otherwise be ignored silently.
+
+    Raises:
+        ValueError: Naming each unknown key, with the closest known key where one is near.
+    """
+    lines = []
+    for key in sorted(set(config) - INFER_KEYS):
+        near = difflib.get_close_matches(key, INFER_KEYS, n=1)
+        lines.append(f'{key!r}' + (f' (did you mean {near[0]!r}?)' if near else ''))
+    if lines:
+        raise ValueError('Unknown keys in the inference config: ' + ', '.join(lines))
+
+
 def validate_patience(patience) -> int:
     """Check `patience`, the evaluations without improvement after which a study stops.
 
@@ -143,6 +206,50 @@ def validate_patience(patience) -> int:
     if isinstance(patience, bool) or not isinstance(patience, int) or patience < 0:
         raise ValueError(f'patience must be a whole number >= 0 (0 is off), got {patience!r}')
     return patience
+
+
+OBJECTIVES = ('chi-2', 'student-t', 'huber')
+# Config key and default of the parameter of each objective other than chi-2;
+# k = 1.345 keeps 95% of the least-squares efficiency for Gaussian errors
+LOSS_PARAMS = {
+    'huber': ('huber_k', 1.345),
+    'student-t': ('student_t_dof', 4.0),
+}
+
+
+def validate_objective(
+    objective, params: dict, sigma: dict | None, correlation: dict | None = None
+) -> tuple[str, float] | None:
+    """Check `objective` and its parameter in `params`; returns (name, parameter), or None for chi-2.
+
+    Student-t and Huber combine with `[correlation]` and `correlate_ratios`: the loss then
+    applies to the whitened residuals (`CorrelationWhitener.whiten`). An upper limit in
+    `correlation` takes chi-2 only, the one objective with an exact censored form.
+    """
+    objective = 'chi-2' if objective is None else objective
+    if objective not in OBJECTIVES:
+        raise ValueError(f'objective must be one of {OBJECTIVES}, got {objective!r}')
+    for name, (key, _) in LOSS_PARAMS.items():
+        if name != objective and params.get(key) is not None:
+            raise ValueError(f'{key} needs objective = "{name}"')
+    if objective == 'chi-2':
+        return None
+    key, default = LOSS_PARAMS[objective]
+    value = default if params.get(key) is None else params[key]
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 0 < value < math.inf
+    ):
+        raise ValueError(f'{key} must be a positive finite number, got {value!r}')
+    if sigma is None:
+        raise ValueError(
+            f'objective "{objective}" needs [sigma]: sigma is the scale of each error'
+        )
+    paired = sorted(correlated_names(correlation) & getattr(sigma, 'upper', frozenset()))
+    if paired:
+        raise ValueError(f'objective "{objective}" takes no correlated upper limit: {paired}')
+    return objective, float(value)
 
 
 def validate_truth(parameters: dict, truth: dict | None) -> dict | None:
@@ -308,6 +415,127 @@ def observable_correlation(config: dict) -> dict | None:
 
 
 # Entry point for inference scheme, providing infererence-config dict
+def validate_config(config: dict, dirs: dict) -> tuple[bool, bool]:
+    """Check and normalise the inference config before the output folder is emptied.
+
+    Parameters
+    ----------
+    - config (dict): Inference config, updated in place with the validated values.
+    - dirs (dict): PROTEUS directories, from `get_proteus_directories`.
+
+    Returns
+    ----------
+    - tuple[bool, bool]: `spectral_cache` and `abort_on_failure`.
+    """
+    # Everything that can be rejected from the config alone is rejected here,
+    # because the next step empties the output folder and a study re-run after
+    # a typo would otherwise destroy the previous study's results.
+    validate_keys(config)
+    if config['n_workers'] >= os.cpu_count():
+        raise RuntimeError(f'Not enough CPU cores for {config["n_workers"]} workers')
+
+    config['ref_config'] = os.path.join(dirs['proteus'], config['ref_config'])
+    if not os.path.isfile(config['ref_config']):
+        raise FileNotFoundError('Cannot find reference config: ' + config['ref_config'])
+
+    # Whether workers share prepared spectral files, which replaces the
+    # reference config's own atmos_clim.spectral_cache setting.
+    spectral_cache = config.get('spectral_cache', True)
+    if not isinstance(spectral_cache, bool):
+        raise ValueError(f'spectral_cache must be true or false, got {spectral_cache!r}')
+    abort_on_failure = config.get('abort_on_failure', False)
+    if not isinstance(abort_on_failure, bool):
+        raise ValueError(f'abort_on_failure must be true or false, got {abort_on_failure!r}')
+
+    validate_reference_config(config['ref_config'], config['parameters'], spectral_cache)
+
+    # Optional uncertainty of each observable, in the observable's own units
+    config['sigma'] = validate_sigma(
+        config['observables'], config.get('sigma'), config.get('upper_limits')
+    )
+
+    # Optional correlations between the observable uncertainties
+    config['correlation'] = validate_correlation(
+        config['observables'], config['sigma'], observable_correlation(config)
+    )
+
+    # Optional Gaussian noise on the observables, as in real data
+    apply_noise(config)
+
+    # Chi-squared or, with `objective`, Student-t or Huber errors
+    config['loss'] = validate_objective(
+        config.get('objective'), config, config['sigma'], config['correlation']
+    )
+
+    # Optional true value of each parameter, for studies of a known simulation
+    config['truth'] = validate_truth(config['parameters'], config.get('truth'))
+
+    config['acqf'] = validate_acqf(config['acqf'])
+
+    # Optional early stop once the best objective stops improving
+    config['patience'] = validate_patience(config.get('patience', 0))
+
+    # Posterior samples from the GP surrogate; on by default with [sigma]
+    config['posterior_samples'] = validate_posterior_samples(
+        config.get('posterior_samples'), config['sigma']
+    )
+
+    config['posterior_per_observable'] = validate_posterior_per_observable(
+        config.get('posterior_per_observable'), config['posterior_samples']
+    )
+
+    # One GP per observable in the optimisation, instead of one GP of the objective
+    config['bo_per_observable'] = validate_bo_per_observable(
+        config.get('bo_per_observable'), init_sample_count(config), len(config['parameters'])
+    )
+
+    # How each worker runs its evaluations, validated before the output folder is emptied.
+    set_dispatch(config.get('dispatch'), config.get('runner_max_jobs'))
+
+    return spectral_cache, abort_on_failure
+
+
+def objective_label(config: dict) -> str:
+    """Name of the objective of a validated config, as the study log reports it."""
+    if config['loss'] is not None:
+        name, param = config['loss']
+        return {
+            'huber': f'Huber (k = {param:g})',
+            'student-t': f'Student-t (dof = {param:g})',
+        }[name]
+    label = 'chi-squared' if config['sigma'] else 'relative'
+    if config['correlation']:
+        shared = config.get('correlate_ratios')
+        label += ', correlated (shared elements)' if shared else ', correlated'
+    return label
+
+
+def log_study_setup(config: dict, n_init: int) -> None:
+    """Log the settings of the optimisation, once the initial samples exist."""
+    log.info('Optimisation config:')
+    log.info(f'    workers       = {config["n_workers"]}')
+    log.info(f'    init samples  = {n_init}')
+    log.info(f'    optim steps   = {config["n_steps"]}')
+    if config['patience']:
+        log.info(f'    patience      = {config["patience"]} evaluations')
+    log.info(f'    kernel        = {config["kernel"]}')
+    log.info(f'    acquisition   = {config["acqf"]}')
+    log.info(
+        '    surrogate     = '
+        + ('one GP per observable' if config['bo_per_observable'] else 'one GP of J')
+    )
+    log.info(f'    dispatch      = {dispatch_mode()}')
+    log.info(f'    objective     = {objective_label(config)}')
+    log.info(f'    posterior     = {config["posterior_samples"] or "off"} samples')
+    if config['posterior_samples']:
+        log.info(f'    per-observable posterior = {config["posterior_per_observable"]}')
+    if config.get('noise'):
+        log.info(f'    noise         = Gaussian, seed {config["noise_seed"]}')
+        for k, v in config['observables'].items():
+            log.info(f'        {k:16s} {config["observables_true"][k]:.5g} -> {v:.5g}')
+    log.info(' ')
+
+
 def run_inference(config):
     """Run the full asynchronous Bayesian inference workflow.
 
@@ -324,43 +552,13 @@ def run_inference(config):
     - None
     """
 
+    # As given, so that copy.infer.toml reruns the same study (sigma in dex, noise drawn again)
+    given = copy.deepcopy(config)
+
     # dictionary of directories
     dirs = get_proteus_directories(config['output'])
 
-    # Everything that can be rejected from the config alone is rejected here,
-    # because the next step empties the output folder and a study re-run after
-    # a typo would otherwise destroy the previous study's results.
-    if config['n_workers'] >= os.cpu_count():
-        raise RuntimeError(f'Not enough CPU cores for {config["n_workers"]} workers')
-
-    config['ref_config'] = os.path.join(dirs['proteus'], config['ref_config'])
-    if not os.path.isfile(config['ref_config']):
-        raise FileNotFoundError('Cannot find reference config: ' + config['ref_config'])
-
-    # Whether workers share prepared spectral files, which replaces the
-    # reference config's own atmos_clim.spectral_cache setting.
-    spectral_cache = config.get('spectral_cache', True)
-    if not isinstance(spectral_cache, bool):
-        raise ValueError(f'spectral_cache must be true or false, got {spectral_cache!r}')
-
-    validate_reference_config(config['ref_config'], config['parameters'], spectral_cache)
-
-    # Optional uncertainty of each observable, in the observable's own units
-    config['sigma'] = validate_sigma(config['observables'], config.get('sigma'))
-
-    # Optional correlations between the observable uncertainties
-    config['correlation'] = validate_correlation(
-        config['observables'], config['sigma'], observable_correlation(config)
-    )
-
-    # Optional true value of each parameter, for studies of a known simulation
-    config['truth'] = validate_truth(config['parameters'], config.get('truth'))
-
-    # Optional early stop once the best objective stops improving
-    config['patience'] = validate_patience(config.get('patience', 0))
-
-    # How each worker runs its evaluations, validated before the output folder is emptied.
-    set_dispatch(config.get('dispatch'), config.get('runner_max_jobs'))
+    spectral_cache, abort_on_failure = validate_config(config, dirs)
 
     # Create output directory
     safe_rm(dirs['output'])
@@ -380,7 +578,7 @@ def run_inference(config):
     infer_config = os.path.abspath(os.path.join(dirs['output'], 'copy.infer.toml'))
     with open(infer_config, 'w') as file:
         file.write(f'# Created: {str_time()}\n\n')
-        toml.dump(config, file)
+        toml.dump(given, file)
     log.info(f'Inference config: {infer_config}')
 
     # Bound each child PROTEUS run so one wedged simulation cannot hang the
@@ -391,7 +589,7 @@ def run_inference(config):
     # Whether a failed simulation stops the study or is scored as a poor
     # sample. Defaults to scoring, because a sweep over a wide parameter box
     # is expected to reach combinations the simulator cannot integrate.
-    os.environ[ABORT_ON_FAILURE_ENV] = '1' if config.get('abort_on_failure', False) else '0'
+    os.environ[ABORT_ON_FAILURE_ENV] = '1' if abort_on_failure else '0'
 
     os.environ[SPECTRAL_CACHE_ENV] = '1' if spectral_cache else '0'
     if spectral_cache:
@@ -426,24 +624,7 @@ def run_inference(config):
     # Maximum number of evaluations during inference (offset by initial evaluations)
     max_len = max(int(config['n_steps']), 1) + n_init
 
-    log.info('Optimisation config:')
-    log.info(f'    workers       = {config["n_workers"]}')
-    log.info(f'    init samples  = {n_init}')
-    log.info(f'    optim steps   = {config["n_steps"]}')
-    if config['patience']:
-        log.info(f'    patience      = {config["patience"]} evaluations')
-    log.info(f'    kernel        = {config["kernel"]}')
-    log.info(f'    acquisition   = {config["acqf"]}')
-    log.info(f'    dispatch      = {dispatch_mode()}')
-    objective = 'chi-squared' if config['sigma'] else 'relative'
-    if config['correlation']:
-        objective += (
-            ', correlated (shared elements)'
-            if config.get('correlate_ratios')
-            else ', correlated'
-        )
-    log.info(f'    objective     = {objective}')
-    log.info(' ')
+    log_study_setup(config, n_init)
     t_0 = time.perf_counter()
 
     # Execute the parallel BO process
@@ -462,6 +643,8 @@ def run_inference(config):
         config['sigma'],
         config['correlation'],
         config['patience'],
+        config['loss'],
+        config['bo_per_observable'],
     )
 
     t_1 = time.perf_counter()
@@ -486,7 +669,11 @@ def run_inference(config):
     plotBO.plot_result_objective(D_final, config['parameters'], n_init, dirs['output'])
     plotBO.plot_result_correlation(config['parameters'], config['observables'], dirs['output'])
     cases = plot_fit.collect_case_observables(
-        dirs['output'], config['observables'], config['sigma'], config['correlation']
+        dirs['output'],
+        config['observables'],
+        config['sigma'],
+        config['correlation'],
+        config['loss'],
     )
     plot_fit.plot_result_observables(cases, config['observables'], dirs['output'], best_config)
     if config['truth'] is not None:
@@ -496,6 +683,19 @@ def run_inference(config):
 
     # Make PROTEUS plots for best fitting case
     plotBO.plot_proteus(best_config)
+
+    # Last, so that a failed GP fit here cannot cost the outputs above
+    if config['posterior_samples']:
+        samples = write_posterior(config, D_final, dirs['output'], cases)
+        plot_posterior.plot_result_posterior(
+            samples,
+            D_final,
+            n_init,
+            config['parameters'],
+            config['truth'],
+            dirs['output'],
+            config['loss'],
+        )
 
     # Done
     log.info(f'Inference completed at {str_time()}')

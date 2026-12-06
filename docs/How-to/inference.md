@@ -1,3 +1,5 @@
+
+
 # Asynchronous Bayesian Optimization for PROTEUS
 
 This project implements parallel-asynchronous Bayesian Optimization (BO) for parameter inference using PROTEUS as the  'simulator'. It uses multiple workers to efficiently explore the parameter space and find optimal matches between simulated and observed planetary characteristics. You can also run this BO inference scheme to refine the results of a grid.
@@ -14,10 +16,10 @@ This project implements parallel-asynchronous Bayesian Optimization (BO) for par
 
 ## Overview
 
-The system performs Bayesian optimization to infer planetary formation parameters by:
+The system performs Bayesian optimization to infer planet parameters by:
 
 1. Running PROTEUS simulations with different parameter combinations
-2. Comparing simulated observables (planet radius, mass, transit depth, etc.) with target values
+2. Comparing simulated observables (for example the radius and temperature at the photosphere, or atmospheric element ratios) with target values
 3. Using Gaussian Process surrogates and acquisition functions to guide the search toward optimal parameters
 4. Employing multiple parallel workers asynchronously to accelerate the optimization process
 
@@ -31,13 +33,18 @@ The system performs Bayesian optimization to infer planetary formation parameter
     | `gen_D_init.py`    | Generate initial data                                                 |
     | `async_BO.py`      | Parallel BO implementation                                            |
     | `BO.py`            | Single BO step implementation                                         |
+    | `composite.py`     | Functionality for one GP per observable                               |
     | `objective.py`     | PROTEUS interface and objective function                              |
+    | `loss.py`          | Fit quality of the observables: losses, upper limits, sigma check     |
     | `correlation.py`   | Correlated observable uncertainties                                   |
+    | `noise.py`         | Simulated noise on the observables (`noise = true`)                   |
+    | `posterior.py`     | Posterior samples from the GP surrogate                               |
     | `runner.py`        | One PROTEUS process reused across evaluations (`dispatch = "runner"`) |
     | `failures.py`      | Functions for handling failing simulations                            |
     | `transforms.py`    | Functions for transforming and scaling variables                      |
     | `plot.py`          | Performance plots and per-sample results                              |
-    | `plot_fit.py`      | Best fit against the targets and true parameters                      |
+    | `plot_fit.py`      | Best fit plots                                                        |
+    | `plot_posterior.py`| Posterior corner plot                                                 |
     | `utils.py`         | Helper functions for inference scheme                                 |
 
 ## Configuration
@@ -47,11 +54,55 @@ The main configuration is done through a TOML-formatted configuration file. Ther
 1. Allowing PROTEUS to randomly sample the parameter space provided in the config.
 2. Using the result of a previously-computed grid of models.
 
-To apply case (1), set the config variable `init_samps=4` to use 4 initial samples. You can choose any number greater than 2, but ideally less than 10. Then set `init_grid='none'`. Set `init_samps=-1` to use the same value as `n_workers`.
+To apply case (1), set `init_samps` to the number of initial samples and `init_grid = 'none'`. Use more samples than there are parameters: if you have 5 parameters to infer, set `init_samps` to at least 6. Set `init_samps = -1` to use the same value as `n_workers`.
 
-If you instead wish to initialise under case (2), where a pre-computed grid provides the initial samples, set the config variable `init_grid='outname'` where `outname` is the name of the folder containing the grid inside the shared PROTEUS output folder. Then set `init_samps='none'`.
+If you instead would like to initialise under case (2), where a pre-computed grid provides the initial samples, set the config variable `init_grid='outname'` where `outname` is the name of the folder containing the grid inside the shared PROTEUS output folder. Then set `init_samps='none'`.
 
-An example configuration file is available at `input/inference/example.infer.toml`.
+An example configuration file is available at `input/inference/example.infer.toml`. The study saves the config as given to `copy.infer.toml` in its output folder, so the study can be rerun from that copy.
+
+`spectral_cache`, `abort_on_failure` and `correlate_ratios` take only a TOML `true` or `false`; any other value stops the study at start, before its output folder is emptied.
+
+With `n_workers` above 1, a fixed `seed` fixes the initial samples but not the rest of the study: evaluations return in the order the workers finish, the GPs then propose other points, and the posterior moves with them. Two studies with the same `seed` agree only in their initial samples.
+
+!!! note "Changes for studies set up with an earlier version"
+    - Failed and excluded runs no longer enter the GP. The acquisition still avoids their points.
+    - Each worker seeds its own torch generator with `seed + 1 +` its worker number, so a study proposes other points than an earlier one with the same `seed`.
+    - The cases of an `init_grid` are scored by their status file, as worker runs are: an error, status 29, a status in `failure_codes` or no status file leaves a case out of the fit.
+    - The element budgets `C_budget`, `N_budget`, `O_budget` and `S_budget` are sampled in log10, as `H_budget` is, so a lower bound of 0 is refused.
+    - A key that is not in the table below stops the study at start.
+
+### Config keys
+
+| Key | Default | Meaning |
+|:----|:--------|:--------|
+| `seed` | required | Seed of the initial samples, the GP fits and the workers |
+| `logging` | required | Log level: `"DEBUG"`, `"INFO"`, `"WARNING"` or `"ERROR"` |
+| `output` | required | Output folder, inside the PROTEUS output folder |
+| `ref_config` | required | PROTEUS config every evaluation starts from, relative to the PROTEUS folder |
+| `init_samps`, `init_grid` | required | Initial samples, see above |
+| `n_workers` | required | Parallel workers; must be below the number of CPU cores |
+| `n_steps` | required | Evaluations after the initial samples |
+| `kernel` | required | GP kernel, see [Kernels](#kernels) |
+| `acqf` | required | Acquisition function, see [Acquisition functions](#acquisition-function) |
+| `patience` | `0` (off) | Stop after this many evaluations without improvement |
+| `failure_codes` | `[]` | Completion codes left out of the fit, see [Failed and excluded simulations](#failed-and-excluded-simulations) |
+| `abort_on_failure` | `false` | Stop starting new simulations at the first failure |
+| `child_timeout_s` | `21600` | Wall-clock limit of one simulation in s; 0 or below turns it off |
+| `spectral_cache` | `true` | Share prepared spectral files between workers |
+| `dispatch`, `runner_max_jobs` | `"subprocess"`, `0` | See [Reusing one PROTEUS process per worker](#reusing-one-proteus-process-per-worker) |
+| `objective` | `"chi-2"` | `"chi-2"`, `"student-t"` or `"huber"`; the last two need `[sigma]` |
+| `student_t_dof`, `huber_k` | `4`, `1.345` | Parameter of the Student-t or Huber objective |
+| `upper_limits` | none | Observables given as upper limits; needs `[sigma]`, see [Upper limits](#upper-limits) |
+| `correlate_ratios` | `false` | Derive `[correlation]` for element ratios |
+| `noise`, `noise_seed` | `false`, `seed` | Add one Gaussian draw of `[sigma]` to the observables |
+| `bo_per_observable` | `false` | Optimise with one GP per observable |
+| `posterior_samples` | `2000` with `[sigma]`, else `0` | Posterior samples at the end; `0` is off |
+| `posterior_per_observable` | `true` | Posterior from one GP per observable |
+| `[parameters]` | required | Config key of each parameter and its `[lower, upper]` bounds |
+| `[observables]` | required | Helpfile column of each observable and its target value |
+| `[sigma]`, `[correlation]`, `[truth]` | none | See the sections below |
+
+An observable is any column of the PROTEUS helpfile, such as `R_obs`, `T_obs` or `atm_kg_per_mol`, or an element mass ratio of the atmosphere written `X/Y_atm`, such as `C/O_atm`. A parameter is any key of the PROTEUS config. Parameters that span orders of magnitude, such as the element budgets `planet.elements.H_budget`, `C_budget`, `N_budget`, `S_budget` and `O_budget`, are sampled evenly in log10, so their bounds must be larger than zero.
 
 ## Usage
 
@@ -65,7 +116,7 @@ In this case, we randomly sample the parameter space to provide a starting point
 optimisation. This process must stay open in order to manage the workers.
 
 
-## How It Works
+## How it works
 
 ### Objective Function
 
@@ -79,6 +130,9 @@ Where `sim` are the simulated observables and `true` are the target values.
 A perfect match gives the largest possible value, J = 10. J is 0 when the squared relative
 errors sum to 1, and negative for worse fits.
 
+!!! warning "Do not compare `J` between objectives"
+    The relative, chi-squared, Student-t and Huber objectives are on different scales, so compare `J` only between inference runs that use the same one. The objective in use is reported at start-up.
+
 ### Observable uncertainties
 
 An optional `[sigma]` table gives the 1-sigma uncertainty of each observable, in the same
@@ -88,10 +142,42 @@ units as the value in `[observables]`. When it is present, each residual is divi
 J = -log10( sum( ((sim - true) / sigma)^2 ) + 1e-10 )
 ```
 
-Observables that span orders of magnitude (e.g. `atm_kg_per_mol`) are compared as `log10` values, and so are element mass ratios such as `C/O_atm` when `[sigma]` is given. Their uncertainty can be given in linear space, e.g. `"C/O_atm" = 0.1`; in this case, it is converted to dex to first order via `sigma / (true * ln 10)`. Optionally, it can be given in dex directly as a string, for example `"C/O_atm" = "0.1 dex"`.
+Observables that span orders of magnitude (e.g. `atm_kg_per_mol`) are compared as `log10` values, and so are element mass ratios such as `C/O_atm` when `[sigma]` is given. Their uncertainty can be given in linear space, e.g. `"C/O_atm" = 0.1`; in this case, it is converted to dex to first order via `sigma / (true * ln 10)`. Optionally, it can be given in dex directly as a string, for example `"C/O_atm" = "0.1 dex"`. Any other positive observable also takes a sigma in dex, for example `"g_obs" = "0.05 dex"`, which makes the study compare it in log10 instead of linearly; this suits large relative errors, where linear noise could make the value negative.
 
-!!! warning "Do not compare `J` when using different objectives"
-    The two objectives are on different scales, so compare `J` only between inference runs that use the same one. The objective in use is reported at start-up.
+### Upper limits
+
+A species that was not detected gives an upper limit rather than a value. List such observables in `upper_limits`; their value in `[observables]` is then the limit, and their `[sigma]` its 1-sigma uncertainty:
+
+```toml
+upper_limits = ["S/O_atm"]
+
+[observables]
+"S/O_atm" = 0.01
+
+[sigma]
+"S/O_atm" = "0.2 dex"
+```
+
+Instead of `u^2`, an upper limit adds the censored Gaussian term
+
+```
+-2 ln Phi(-u),    u = (sim - limit) / sigma
+```
+
+where `Phi` is the standard normal cumulative distribution. It is 0 well below the limit, `2 ln 2` at it, and approaches `u^2` above it, so any simulated value well below the limit fits equally well. It applies with every `objective`. `noise = true` leaves a limit unchanged.
+
+An upper limit can take part in `[correlation]` or `correlate_ratios` (see [Correlated uncertainties](#correlated-uncertainties)). The censored term then uses the limit's distribution given the detected observables `d`:
+
+```
+u_d^T R_dd^-1 u_d  -  2 ln Phi( (mu - u) / s ),    mu = R_cd R_dd^-1 u_d,    s^2 = 1 - R_cd R_dd^-1 R_dc
+```
+
+which is exact for Gaussian errors and reduces to the term above without correlation. Two restrictions apply:
+
+- at most one upper limit may have a correlation coefficient; 
+- a correlated upper limit needs `objective = "chi-2"`.
+
+Check the effect of a strong correlation coefficient before relying on it.
 
 ### Correlated uncertainties
 
@@ -116,11 +202,39 @@ where `R` is the correlation matrix. Each coefficient must lie strictly between 
 
 For element-ratio observables (such as `C/O_atm` and `O/H_atm`), `correlate_ratios = true` builds the table instead. Assuming the same dex error for every element, two ratios correlate by the cosine of their exponent vectors. One element shared on the same side gives +0.5 (`C/O_atm` with `S/O_atm`); on opposite sides -0.5 (`C/O_atm` with `O/H_atm`). With this parameter set to True, the study refuses to start when the ratio sigmas differ in dex by more than 1%. Give such coefficients in `[correlation]` instead.
 
-When posterior samples, e.g. from a retrieval, exist, their correlation matrix in `[correlation]` is the best input; `correlate_ratios` can be set when nothing better is known.
+When posterior samples, e.g. from a retrieval, exist, their correlation matrix in `[correlation]` is the best input; `correlate_ratios` can be set instead when nothing better is known.
+
+### Student-t and Huber errors
+
+`objective` selects the error model: `"chi-2"` (the default, Gaussian errors), `"student-t"` or `"huber"`. Both alternatives need `[sigma]`, and both limit how strongly one bad observable distorts the fit.
+
+With `objective = "student-t"`, each squared residual `u^2` is replaced by
+
+```
+(nu + 1) * ln(1 + u^2 / nu),    u = (sim - true) / sigma
+```
+
+with `student_t_dof = nu` (default 4). A residual of many sigma then grows only logarithmically. Small `nu` (3 to 5) gives heavy tails; `nu = 1` is the Cauchy distribution, and a large `nu` approximates the chi-squared. Under a Student-t, `sigma` is the scale of the error, not its standard deviation, which is `sigma * sqrt(nu / (nu - 2))` for `nu > 2`.
+
+With `objective = "huber"`, each squared residual becomes
+
+```
+u^2                   for |u| <= k
+2 k |u| - k^2         for |u| >  k,     u = (sim - true) / sigma
+```
+
+with `huber_k = k` (default 1.345), the loss of Huber (1964)[^cite-huber1964]. Within `k` sigma it is the chi-squared; beyond, a residual grows linearly. That bounds the pull of an outlier less strongly than a Student-t.
+
+Both can be combined with `[correlation]` or `correlate_ratios`: the loss then applies to the whitened residuals `z = R^(-1/2) u`.
+
+??? info "Details of the robust objectives"
+    Each term is `-2 ln` of a density up to a constant: the Student-t density, or for Huber a density that is Gaussian in the core and Laplace in the tails. The default `k = 1.345` is 95% as efficient as the chi-squared when the errors are Gaussian.
+
+    With correlations, the errors are modelled as independent Student-t or Huber errors mixed by `R^(1/2)`. The symmetric root `R^(-1/2)` is used, rather than a Cholesky factor, so the result does not depend on the order of the observables. An outlier in a correlated group is bounded less sharply than an uncorrelated one.
 
 ### Known true parameters
 
-When the target observables were extracted from a simulation whose parameters you know (a
+When the target observables were taken from a simulation whose parameters you know (a
 synthetic retrieval test), an optional `[truth]` table records those parameters so the best fit can be compared against them:
 
 ```toml
@@ -129,9 +243,24 @@ synthetic retrieval test), an optional `[truth]` table records those parameters 
 "outgas.fO2_shift_IW"       = 2.0
 ```
 
-The table does not change the optimisation; it adds a True column to the results summary and the `result_parameters.png` plot.
+The table does not change the optimisation. It adds a True column to the results summary and the `result_parameters.png` plot, and marks the truth on `result_posterior.png`.
 
-### Parallel Processing
+#### Noisy observables
+
+The observables of a simulation are noiseless, so the truth sits at the peak of the likelihood. With `noise = true` (needs `[sigma]`), each observable is replaced by one Gaussian draw around it, as a real observation would give. The added noise is also correlated as in `[correlation]` or `correlate_ratios`. `noise_seed` (default `seed`) chooses the noise draw. The log lists both the noise-free and the noisy values. With the chi-squared objective, over many draws, the 90 % posterior intervals should hold the truth in about 90 % of cases. The Student-t and Huber objectives assume wider errors than Gaussian noise has, so their intervals hold the truth more often than that.
+
+### Posterior samples
+
+With `[sigma]`, every objective is `-2 ln L` up to a constant, where `L` is the likelihood, so the study can sample the posterior of the parameters. At the end of the study it fits one GP per observable to the scored runs, including the cases of an `init_grid`, predicts the observables anywhere in the parameter space, and computes `J` from them as for a run. It then draws `posterior_samples` (default 2000, `0` is off) samples from `L` at that prediction, with a prior that is uniform over the sampled ranges (log-uniform for log10-scaled parameters). The samples go to `posterior.csv` and `result_posterior.png`, and the log reports their 5, 50 and 95 % quantiles and the effective sample size.
+
+The posterior is an approximation, and is only as good as the GPs near the best fit: check that the study converged (`perf_bestval.png`) before using it.
+
+With `posterior_per_observable = false`, one GP is fitted to `J` itself, as the optimisation does by default. Near the best fit `J` often has steep, narrow valleys that a single GP sometimes follows poorly. In test studies, the per-observable GPs predicted `J` more accurately. Fitting them adds minutes to tens of minutes at the end of the study.
+
+??? info "How the samples are drawn"
+    `S = 10^(-J) - 1e-10` is `-2 ln L` up to a constant, so `ln L = -10^(-J) / 2` up to a constant. The samples are drawn by importance resampling of 10^6 uniform draws. When the posterior is so narrow that these give fewer effective samples than requested, up to five more rounds draw from a Gaussian mixture centred on the best-weighted draws (with a 10 % uniform share), until they do.
+
+### Parallel processing
 
 - Multiple workers run simultaneously, each performing BO steps
 - Workers share a common dataset but operate independently
@@ -144,21 +273,35 @@ The table does not change the optimisation; it adds a True column to the results
 - Acquisition function guides exploration-exploitation trade-off on search space
 - Automatic hyperparameter tuning via marginal likelihood optimization
 
-The optimization will run until `n_steps` evaluations are completed or manually stopped. Results are continuously saved and can be resumed if needed.
+??? info "Two safeguards on the proposals"
+    - A parameter whose fitted lengthscale exceeds 1.5 (in normalised units) barely changes the GP, which might put every proposal on one of its bounds; this parameter is drawn at random instead.
+    - A proposal within 0.005 (in normalised units) of an evaluated or pending point is replaced by the best acquisition point further away, or by a random point when there is none.
+
+The optimization runs `n_steps` evaluations after the initial samples, or until it is stopped. `data.csv` is written after every evaluation.
 
 With `patience = N` (default 0, off), the study stops earlier, once `N` evaluations in a row have not raised the best objective by more than 0.01. Stalls of tens of evaluations happen, so set patience after a few test runs; too low a value stops a study early.
 
-### Acquisition functions
+### One GP per observable
+
+With `bo_per_observable = true` (default `false`), each optimisation step fits one GP per observable instead of one GP to `J`, as the [posterior](#posterior-samples) does by default. The acquisition scores a candidate by the objective `J` of joint draws from these GPs, as in the Bayesian optimisation of composite functions of Astudillo & Frazier (2019)[^cite-astudillo2019].
+
+- The acquisition `acqf` is used in its Monte Carlo form.
+- `init_samps` must be larger than the number of parameters.
+- A run that failed or was excluded enters no GP. Each observable's GP needs one more scored run than there are parameters; until the scored runs reach that number, for example after failed initial runs, a step fits the single GP of `J` instead and says so in the log.
+- An observable compared in log10 enters its GP at no less than 3 dex below its target, so a run without that species (a ratio of zero, as for an escaped atmosphere) counts as far off. Only a non-finite value is left out of that observable's GP.
+- `init.csv` and `data.csv` gain one `s_*` column per observable, in the order of `[observables]`, holding the values the GPs are fitted to (NaN where left out).
+- A step takes a few seconds longer than with one GP: one fit per observable, and a Monte Carlo acquisition.
+
+### Acquisition function
 
 The acquisition function is an analytical function that is aware of the current state of the optimisation.
-It is used to evaluate the *potential* value of sampling a candidate particular point in the parameter space, to
-help determine where the optimisation should next run PROTEUS. It helps balance the trade-off between exploring new areas and exploiting known good areas to optimize a black-box function efficiently.
+It is used to evaluate the *potential* value of sampling a candidate particular point in the parameter space, to help determine where the optimisation should next run PROTEUS. It helps balance the trade-off between exploring new areas and exploiting known good areas to optimize a black-box function efficiently.
 
-* `UCB` - upper confidence bound
-* `LogEI` - logarithm of the expected improvement
-* `LogPI` - logarithm of the probability of improvement (analogous to log-likelihood)
+* `UCB`: upper confidence bound
+* `LogEI`: logarithm of the expected improvement
+* `LogPI`: logarithm of the probability of improvement
 
-While other workers have runs in progress, each function switches to its Monte Carlo batch form so that it accounts for those points. BoTorch has no batch form of LogPI, so `LogPI` then uses the plain probability of improvement, which is flatter far from the best point; prefer `LogEI` with several workers.
+While other workers have runs in progress, `UCB`, `LogEI` and `LogPI` switch to their Monte Carlo batch forms so that they do not propose the same points. BoTorch has no batch form of LogPI, so `LogPI` then uses the plain probability of improvement, which is flatter far from the best point; `LogEI` is usually preferred if you have several workers.
 
 See docs [here](https://botorch.readthedocs.io/en/latest/acquisition.html).
 
@@ -166,31 +309,33 @@ See docs [here](https://botorch.readthedocs.io/en/latest/acquisition.html).
 
 The kernel is an analytical function used by the Gaussian processes to represent the similarity between model behaviour as a function of the parameter space. It includes the underlying function by capturing the relationships and uncertainties/noise in the data.
 
-* `RBF` - radial basis function
-* `MAT1/2` - Materne kernel with $\nu = 1/2$
-* `MAT3/2` - Materne kernel with $\nu = 3/2$
-* `MAT5/2` - Materne kernel with $\nu = 5/2$
+* `RBF`: radial basis function
+* `MAT1/2`: Matérn kernel with $\nu = 1/2$
+* `MAT3/2`: Matérn kernel with $\nu = 3/2$
+* `MAT5/2`: Matérn kernel with $\nu = 5/2$
 
-See docs [here](https://botorch.readthedocs.io/en/latest/models.html#module-botorch.models.kernels.categorical).
+See docs [here](https://botorch.readthedocs.io/en/latest/models.html).
 
 ## Output
 
 The system generates several outputs in:
 
-### Data Files
-- `data.csv`: Final dataset with all evaluated parameters (`x_*`) and objective values (`y`)
+### Data files
+- `data.csv`: Final dataset with all evaluated parameters (`x_*`) and objective values (`y`), and with `bo_per_observable` the observables (`s_*`)
 - `logs.csv`: Detailed logs of each BO step
 - `Ts.csv`: Timestamps for performance analysis
 - `init.csv`: Data used as an initial guess for starting the optimisation
-- `failures.csv`: One row per simulation that failed or was excluded, written only when there is at least one (see [Failed and excluded simulations](#failed-and-excluded-simulations))
+- `copy.infer.toml`: The inference config as given
+- `posterior.csv`: Only with `[sigma]`. Posterior samples, one column per parameter (see [Posterior samples](#posterior-samples))
+- `failures.csv`: One row per simulation that failed or was excluded (see [Failed and excluded simulations](#failed-and-excluded-simulations))
 
 ### Plots
 The BO scheme will generate many plots upon completion.
-Those prefixed with `perf_` diagnose the performance of the optimisation.
+Those prefixed with `perf_` show the performance of the optimisation.
 
 - `perf_parallel.png`: Timeline showing parallel worker execution
 - `perf_timehist.png`: Distribution of total evaluation times
-- `perf_BO_timehist.png`: Distribution of BO computation times
+- `perf_BO_timehist.png`: Distribution of BO computation times  
 - `perf_eval_timehist.png`: Distribution of PROTEUS evaluation times
 - `perf_fit_timehist.png`: Distribution of GP fitting times
 - `perf_ac_timehist.png`: Distribution of acquisition optimization times
@@ -203,9 +348,10 @@ Plots prefixed with `result_` show the results of the optimisation.
 - `result_correlation.png`: Scatter plot observables for each parameter, at each sample.
 - `result_objective.png`: Value of objective `J` for each parameter, at each sample.
 - `result_observables.png`: Final observables of every sample as a ratio to their target.
+- `result_posterior.png`: Only with `[sigma]`. Corner plot of the posterior as 68 and 95% credible regions, with every evaluation, the best fit and, if given, the truth on top.
 - `result_parameters.png`: Only with a `[truth]` table. Every sample, the truth and the best fit placed within each parameter's sampled range.
 
-### Results Summary
+### Results summary
 The system prints the final results including:
 
 - Best found parameters
@@ -214,20 +360,22 @@ The system prints the final results including:
 
 ### Failed and excluded simulations
 
-During the inference run, some PROTEUS simulations might crash or fail, or stop on a status that is excluded in the inference configuration (e.g. maximum runtime reached). Status 29 (planet evaporated) is always excluded. The run carries on when there are failures unless `abort_on_failure` is set to `true` in the inference config. The study then starts no new simulations, but those already running finish first. Each failure is added to `failures.csv` in the output folder as it happens, and all failures are summarised at the end of the study. A study stopped by `abort_on_failure` keeps its `failures.csv` but prints no summary.
+During the inference run, some PROTEUS simulations might crash or fail, or stop on a completion code listed in `failure_codes` (e.g. 11, maximum runtime reached). Status 29 (planet evaporated) is always excluded. The run carries on when there are failures unless `abort_on_failure` is set to `true` in the inference config. The study then starts no new simulations, but those already running finish first. Each failure is added to `failures.csv` in the output folder as it happens, and all failures are summarised at the end of the study. A study stopped by `abort_on_failure` keeps its `failures.csv` but prints no summary.
+
+A failed or excluded simulation is recorded in `data.csv` with the objective value -20, but the Gaussian process is fitted to the scored simulations only, so that value does not distort the surrogate. The parameters of a failed simulation still count as evaluated, so the optimiser does not propose the same point again.
 
 ## Customization
 
-### Adding New Parameters
+### Adding new parameters
 1. Update the ``[parameters]`` section in your inference config file
 2. Ensure the parameter names match PROTEUS configuration keys
 
-### Changing Observables
+### Changing observables
 1. Update the ``[observables]`` section with your target values
 2. Make sure these observables are output by PROTEUS
 
 
-## Performance Considerations
+## Performance considerations
 
 - Set `n_workers` to be less than your CPU core count minus 1
 - The system automatically limits thread usage to prevent oversubscription
@@ -247,4 +395,7 @@ dispatch = "runner"      # "subprocess" (default) or "runner"
 runner_max_jobs = 0      # replace the process after this many simulations; 0 keeps it
 ```
 
-Set `runner_max_jobs` to a positive number to bound how long any one process is kept.
+Set `runner_max_jobs` to a positive number to constrain how long any one process is kept.
+
+[^cite-astudillo2019]: R. Astudillo, P. I. Frazier, *[Bayesian Optimization of Composite Functions](https://proceedings.mlr.press/v97/astudillo19a.html)*, Proceedings of the 36th International Conference on Machine Learning, PMLR 97, 354-363, 2019. [arXiv](https://arxiv.org/abs/1906.01537).
+[^cite-huber1964]: P. J. Huber, *[Robust Estimation of a Location Parameter](https://doi.org/10.1214/aoms/1177703732)*, The Annals of Mathematical Statistics, 35, 73-101, 1964.

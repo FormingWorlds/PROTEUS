@@ -22,9 +22,10 @@ from proteus.utils.helper import (
     CleanDir,
     CommentFromStatus,
     UpdateStatusfile,
-    create_tmp_folder,
+    atomic_target,
     find_nearest,
     is_write_snapshot,
+    latest_at_or_before,
     list_snapshot_times,
     mol_to_ele,
     multiple,
@@ -664,64 +665,6 @@ class TestRecursiveGet:
         assert recursive_get(d, ['x', 'y', 'z']) + 1 == 124
 
 
-# =============================================================================
-# Test: create_tmp_folder() - Temporary directory creation
-# =============================================================================
-
-
-class TestCreateTmpFolder:
-    """Test temporary folder creation."""
-
-    @pytest.mark.unit
-    def test_create_tmp_folder_creates_directory(self):
-        """create_tmp_folder creates a valid temporary directory."""
-        tmpdir = create_tmp_folder()
-        try:
-            assert os.path.isdir(tmpdir)
-            assert os.path.exists(tmpdir)
-        finally:
-            # Cleanup
-            if os.path.exists(tmpdir):
-                shutil.rmtree(tmpdir)
-
-    @pytest.mark.unit
-    def test_create_tmp_folder_is_writable(self):
-        """Created temporary folder is writable."""
-        tmpdir = create_tmp_folder()
-        try:
-            # Try to write a file
-            testfile = os.path.join(tmpdir, 'test.txt')
-            with open(testfile, 'w') as f:
-                f.write('test')
-            assert os.path.exists(testfile)
-            # Discrimination: confirm the file actually carries the bytes
-            # we wrote (a regression returning a read-only folder whose
-            # writes silently failed could still leave the dirent in place
-            # on some filesystems; pin the round-tripped content).
-            with open(testfile, 'r') as f:
-                assert f.read() == 'test'
-        finally:
-            # Cleanup
-            if os.path.exists(tmpdir):
-                shutil.rmtree(tmpdir)
-
-    @pytest.mark.unit
-    def test_create_tmp_folder_unique(self):
-        """Multiple calls create different directories."""
-        tmpdir1 = create_tmp_folder()
-        tmpdir2 = create_tmp_folder()
-
-        try:
-            assert tmpdir1 != tmpdir2
-            assert os.path.exists(tmpdir1)
-            assert os.path.exists(tmpdir2)
-        finally:
-            # Cleanup
-            for tmpdir in [tmpdir1, tmpdir2]:
-                if os.path.exists(tmpdir):
-                    shutil.rmtree(tmpdir)
-
-
 # ---------------------------------------------------------------------------
 # is_write_snapshot: OR-combined write cadence (write_mod OR dt_write_rel)
 # ---------------------------------------------------------------------------
@@ -1084,3 +1027,156 @@ def test_list_snapshot_times_empty_or_missing_directory(tmp_path):
     """An empty directory and a missing one both give an empty list, not an error."""
     assert list_snapshot_times(str(tmp_path), '_atm.nc') == []
     assert list_snapshot_times(str(tmp_path / 'absent'), '_atm.nc') == []
+
+
+def test_latest_at_or_before_takes_the_latest_earlier_time_not_the_nearest():
+    """The latest time at or before the target is chosen, even when a later one is nearer:
+    at 19 yr the snapshot at 10 yr, not the one at 20 yr. Half of the 1e-3 yr file-name
+    resolution is allowed after the target, so a time rounded up in a file name still
+    counts, and None means every time is later."""
+    times = [0.0, 10.0, 20.0, 30.5]  # a selection, so it returns one of these exactly
+    assert latest_at_or_before(times, 19.0) == times[1]
+    assert latest_at_or_before(times, 20.0) == times[2]
+    assert latest_at_or_before(times, 19.9996) == times[2]  # within 5e-4 yr of 20 yr
+    assert latest_at_or_before(times, 19.999) == times[1]  # 1e-3 yr before is earlier
+    assert latest_at_or_before(times, 1e9) == times[3]
+    assert latest_at_or_before(times, -1.0) is None
+    assert latest_at_or_before([], 5.0) is None
+
+
+def test_atomic_target_leaves_no_file_and_keeps_the_old_one_when_the_write_fails(tmp_path):
+    """A write that fails after part of the file is on disk leaves neither the partial file nor a
+    file under the final name, keeps an earlier file of that name intact, and lets the error out."""
+    final = tmp_path / '700p000_atm.nc'
+    for old in (None, b'old complete file'):
+        if old is not None:
+            final.write_bytes(old)
+        with pytest.raises(OSError, match='HDF error'):
+            with atomic_target(str(final)) as partial:
+                assert partial == str(final) + '.partial'
+                Path(partial).write_bytes(b'part')
+                raise OSError('HDF error')
+        assert sorted(p.name for p in tmp_path.iterdir()) == (
+            [] if old is None else [final.name]
+        )
+    assert final.read_bytes() == b'old complete file'
+
+
+def test_atomic_target_replaces_the_old_file_on_success(tmp_path):
+    """A complete write puts the new bytes under the final name and leaves no partial file."""
+    final = tmp_path / '700p000_atm.nc'
+    final.write_bytes(b'old')
+    with atomic_target(str(final)) as partial:
+        Path(partial).write_bytes(b'new complete file')
+        assert final.read_bytes() == b'old'
+    assert final.read_bytes() == b'new complete file'
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['700p000_atm.nc']
+
+
+def test_atomic_target_does_not_publish_a_stale_partial_file(tmp_path):
+    """A `.partial` file left by an earlier crash is not moved into place by a block that writes
+    nothing, and the earlier final file stays."""
+    final = tmp_path / '700p000_atm.nc'
+    (tmp_path / '700p000_atm.nc.partial').write_bytes(b'stale truncated')
+    with atomic_target(str(final)):
+        pass
+    assert list(tmp_path.iterdir()) == []
+
+    final.write_bytes(b'old')
+    (tmp_path / '700p000_atm.nc.partial').write_bytes(b'stale truncated')
+    with atomic_target(str(final)):
+        pass
+    assert final.read_bytes() == b'old'
+    assert [p.name for p in tmp_path.iterdir()] == ['700p000_atm.nc']
+
+
+def test_atomic_target_removes_the_partial_file_on_an_interrupt(tmp_path):
+    """An interrupt (Ctrl-C) during the write removes the partial file and keeps the old file."""
+    final = tmp_path / '700p000_atm.nc'
+    final.write_bytes(b'old')
+    with pytest.raises(KeyboardInterrupt):
+        with atomic_target(str(final)) as partial:
+            Path(partial).write_bytes(b'part')
+            raise KeyboardInterrupt
+    assert final.read_bytes() == b'old'
+    assert [p.name for p in tmp_path.iterdir()] == ['700p000_atm.nc']
+
+
+def test_atomic_target_flushes_the_file_before_the_move_and_the_directory_after(
+    tmp_path, monkeypatch
+):
+    """The new file is flushed to storage before it takes the final name, and the directory
+    that holds the name after the move, so a machine crash cannot leave the name on unwritten
+    data."""
+    import proteus.utils.helper as helper_mod
+
+    final = tmp_path / '700p000_atm.nc'
+    events, opened = [], {}
+    real_open, real_fsync, real_replace = os.open, os.fsync, os.replace
+
+    def fake_open(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        opened[fd] = str(path)
+        return fd
+
+    def fake_fsync(fd):
+        events.append(('fsync', opened[fd]))
+        real_fsync(fd)
+
+    def fake_replace(src, dst):
+        events.append(('replace', str(src)))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(helper_mod.os, 'open', fake_open)
+    monkeypatch.setattr(helper_mod.os, 'fsync', fake_fsync)
+    monkeypatch.setattr(helper_mod.os, 'replace', fake_replace)
+    with atomic_target(str(final)) as partial:
+        Path(partial).write_bytes(b'new complete file')
+
+    assert events == [('fsync', partial), ('replace', partial), ('fsync', str(tmp_path))]
+    assert final.read_bytes() == b'new complete file'
+
+
+def test_atomic_target_stops_on_a_failed_file_flush_and_ignores_a_directory_flush(
+    tmp_path, monkeypatch
+):
+    """A flush of the new file that fails (an I/O error) keeps the earlier file and lets the
+    error out; a file system that cannot flush a directory does not stop the write."""
+    import errno
+
+    import proteus.utils.helper as helper_mod
+
+    final = tmp_path / '700p000_atm.nc'
+    final.write_bytes(b'old')
+    real_open, real_fsync = os.open, os.fsync
+    opened, failed = {}, []
+    fail_on = {'file'}
+
+    def fake_open(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        opened[fd] = str(path)
+        return fd
+
+    def fsync(fd):
+        kind = 'dir' if os.path.isdir(opened[fd]) else 'file'
+        if kind in fail_on:
+            failed.append(kind)
+            raise OSError(errno.EIO if kind == 'file' else errno.EINVAL, f'{kind} flush failed')
+        real_fsync(fd)
+
+    monkeypatch.setattr(helper_mod.os, 'open', fake_open)
+    monkeypatch.setattr(helper_mod.os, 'fsync', fsync)
+    with pytest.raises(OSError, match='file flush failed'):
+        with atomic_target(str(final)) as partial:
+            Path(partial).write_bytes(b'new')
+    assert final.read_bytes() == b'old'
+    assert [p.name for p in tmp_path.iterdir()] == ['700p000_atm.nc']
+
+    fail_on = {'dir'}
+    try:
+        with atomic_target(str(final)) as partial:
+            Path(partial).write_bytes(b'new complete file')
+    except OSError as exc:
+        pytest.fail(f'a directory that cannot be flushed stopped the write: {exc!r}')
+    assert final.read_bytes() == b'new complete file'
+    assert failed == ['file', 'dir']

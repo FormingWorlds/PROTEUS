@@ -2,16 +2,25 @@
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 import numpy as np
 
 from proteus.escape.wrapper import readable_total
 from proteus.interior_struct.common import record_volatile_change
-from proteus.outgas.common import expected_keys
+from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS, expected_keys, set_element_ratios
+from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
-from proteus.outgas.trapping import escapable_inventory, trapped_mass_withheld, trapping_active
+from proteus.outgas.lid_seal import clear_seal, seal_enabled, sealed_mass
+from proteus.outgas.trapping import (
+    escapable_inventory,
+    locked_condensed_mass,
+    trapped_mass_withheld,
+    trapping_active,
+)
 from proteus.utils.constants import (
+    condensate_density,
     element_list,
     element_mmw,
     gas_list,
@@ -159,12 +168,15 @@ def check_ic_oxygen_budget(
     corrupting the trajectory.
 
     Skipped when:
-      - ``planet.fO2_source != "user_constant"``. When
-        fO2_source = 'from_O_budget' the user O budget is the
-        *authoritative* input that drives the chemistry,
+      - ``planet.fO2_source == "from_O_budget"``. There the user O
+        budget is the *authoritative* input that drives the chemistry,
         so any "divergence" between it and the derived O inventory is
-        zero by construction. The check is meaningful only when fO2 is
-        the input and O is the output.
+        zero by construction. The check is meaningful whenever fO2 is
+        the input and O is the derived output, which holds for both
+        "user_constant" (offset ``outgas.fO2_shift_IW``) and
+        "from_mantle_redox" (offset of the melt redox state, seeded by
+        ``planet.interior_chem.ferric_fraction_initial``): in both,
+        O_kg_total is a chemistry output, not a user-supplied target.
       - ``O_kg_user_ic`` is the sentinel (-1.0), which marks
         ``O_mode == 'ic_chemistry'`` (the user opted into chemistry-
         derived O so any discrepancy is, by definition, accepted).
@@ -187,7 +199,7 @@ def check_ic_oxygen_budget(
     """
     # Gate on fO2_source. The 'from_O_budget' source makes user O
     # authoritative so there is no divergence to flag.
-    if config.planet.fO2_source != 'user_constant':
+    if config.planet.fO2_source == 'from_O_budget':
         return
 
     user_O = float(hf_row.get('O_kg_user_ic', -1.0))
@@ -211,6 +223,11 @@ def check_ic_oxygen_budget(
     )
 
     if rel_div > threshold_frac:
+        fo2_key = (
+            'planet.interior_chem.ferric_fraction_initial'
+            if config.planet.fO2_source == 'from_mantle_redox'
+            else 'outgas.fO2_shift_IW'
+        )
         raise ValueError(
             f'IC oxygen budget mismatch (issue #677 consistency check): '
             f'user O_budget implies {user_O:.3e} kg, CALLIOPE equilibrium at IC '
@@ -218,7 +235,7 @@ def check_ic_oxygen_budget(
             f'threshold {threshold_frac * 100:.0f}%). Either: '
             f'(a) adjust planet.elements.O_budget closer to the chemistry value; '
             f'(b) switch to O_mode="ic_chemistry" to defer to CALLIOPE; '
-            f'(c) change outgas.fO2_shift_IW to bring chemistry into line with '
+            f'(c) change {fo2_key} to bring chemistry into line with '
             f'the budget. Persistent disagreement usually indicates the implied '
             f'mantle FeO reservoir is being over- or under-drawn.'
         )
@@ -235,15 +252,15 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
 
     Parameters
     ----------
-        config : Config
-            Configuration object
-        hf_row : dict
-            Dictionary of helpfile variables, at this iteration only
+    config : Config
+        Configuration object
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only
 
     Returns
     -------
-        bool
-            True if desiccation occurred, False otherwise
+    bool
+        True if desiccation occurred, False otherwise
 
     Notes
     -----
@@ -290,9 +307,10 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
         )
         return False
     for e in vol_element_list + noble_gases:
-        # Mass trapped in the solid can neither escape nor outgas, so only the
-        # escapable inventory counts; otherwise it would block desiccation forever.
-        reachable = escapable_inventory(hf_row, e)
+        # Mass trapped in the solid, or held in condensates kept from re-vapourising,
+        # can neither escape nor outgas, so only the escapable inventory counts;
+        # otherwise it would block desiccation forever.
+        reachable = escapable_inventory(hf_row, e, config) + sealed_mass(hf_row, e)
         if reachable > config.outgas.mass_thresh:
             log.info('Not desiccated, %s = %.2e kg reachable' % (e, reachable))
             return False  # return, and allow run_outgassing to proceed
@@ -348,19 +366,19 @@ def desiccated_after_trapping(config: Config, hf_row: dict, desiccated: bool, st
 
     Parameters
     ----------
-        config : Config
-            Configuration object
-        hf_row : dict
-            Dictionary of helpfile variables, at this iteration only
-        desiccated : bool
-            Whether the planet was desiccated before this step
-        step : TrappingStep or None
-            What this step's trapping did, as returned by ``run_trapping``
+    config : Config
+        Configuration object
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only
+    desiccated : bool
+        Whether the planet was desiccated before this step
+    step : TrappingStep or None
+        What this step's trapping did, as returned by ``run_trapping``
 
     Returns
     -------
-        bool
-            Whether the planet is desiccated now.
+    bool
+        Whether the planet is desiccated now.
     """
     if not desiccated or step is None or not step.remelted or step.total_trapped >= 0.0:
         return desiccated
@@ -402,18 +420,66 @@ def _solve_chemistry(dirs: dict, config: Config, hf_row: dict, *, initial: bool)
         apply_binodal_h2(hf_row, config)
 
 
+@contextmanager
+def condensed_mass_withheld(config: Config, hf_row: dict, *, initial: bool):
+    """Start the chemistry from no condensed mass, keeping held condensates out of it.
+
+    Every backend starts from empty ``{e}_kg_condensed`` and ``{X}_cd_kg``
+    columns; only atmodeller with condensates enabled fills them, so they stay 0
+    otherwise. With ``outgas.prevent_desaturation`` on, the condensed mass so far
+    is also taken out of each element total for the solve, so the chemistry cannot
+    re-vapourise it, and on exit it is added back to the totals, to
+    ``{e}_kg_condensed`` and to each condensate's ``{X}_cd_kg``, on top of what the
+    solve newly condensed. The reservoirs then only grow. The exit runs also when
+    the solve raises, so the row then holds the held mass, no more and no less.
+    ``{X}_cd_activity`` stays the solver's value: it is the saturation of the
+    inventory left in the solve, not of the held layer, so it can be below 1 while
+    a layer is held.
+
+    In the init stage (``initial``) nothing is held back: each init iteration
+    resets the element totals to the delivered budget and solves the same starting
+    state again, so condensate from an earlier trial solve is not kept.
+    """
+    held = {e: 0.0 for e in vol_element_list}
+    if not initial:
+        held = {e: locked_condensed_mass(hf_row, e, config) for e in vol_element_list}
+    held_cd = {}
+    if any(held.values()):
+        for c in condensate_density.keys():
+            mass = float(hf_row.get(f'{c}_cd_kg', 0.0))
+            held_cd[c] = max(0.0, mass) if np.isfinite(mass) else 0.0
+    for c in condensate_density.keys():
+        hf_row[f'{c}_cd_kg'] = 0.0
+    for e in vol_element_list:
+        hf_row[f'{e}_kg_condensed'] = 0.0
+        if held[e] > 0.0:
+            hf_row[f'{e}_kg_total'] = float(hf_row.get(f'{e}_kg_total', 0.0)) - held[e]
+    try:
+        yield
+    finally:
+        for e in vol_element_list:
+            if held[e] > 0.0:
+                hf_row[f'{e}_kg_total'] = float(hf_row.get(f'{e}_kg_total', 0.0)) + held[e]
+                hf_row[f'{e}_kg_condensed'] = (
+                    float(hf_row.get(f'{e}_kg_condensed', 0.0)) + held[e]
+                )
+        for c, mass in held_cd.items():
+            hf_row[f'{c}_cd_kg'] = float(hf_row.get(f'{c}_cd_kg', 0.0)) + mass
+
+
 def outgassing_derives_o_kg_total(config: Config) -> bool:
     """Whether each outgassing call derives ``O_kg_total`` from the melt fO2.
 
-    CALLIOPE and atmodeller derive the O budget from the fixed fO2 under
-    ``planet.fO2_source = 'user_constant'``; ``O_mode = 'ic_chemistry'``
-    requires that source at config load. The dummy outgassing derives an empty
-    ``O_kg_total`` only in the init stage and otherwise keeps it as given, and
-    ``from_O_budget`` takes the O budget as input.
+    CALLIOPE and atmodeller derive the O budget from the fO2 that each call holds: the
+    config offset ``outgas.fO2_shift_IW`` under ``planet.fO2_source = 'user_constant'``,
+    or the offset of the melt redox state ``fO2_shift_IW_mantle`` under
+    ``'from_mantle_redox'``. The dummy outgassing derives an empty ``O_kg_total`` only in
+    the init stage and otherwise keeps it as given, and ``from_O_budget`` takes the O
+    budget as input.
     """
-    return (
-        config.outgas.module in ('calliope', 'atmodeller')
-        and config.planet.fO2_source == 'user_constant'
+    return config.outgas.module in ('calliope', 'atmodeller') and config.planet.fO2_source in (
+        'user_constant',
+        'from_mantle_redox',
     )
 
 
@@ -423,31 +489,23 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
 
     Parameters
     ----------
-        dirs : dict
-            Dictionary of directory paths
-        config : Config
-            Configuration object
-        hf_row : dict
-            Dictionary of helpfile variables, at this iteration only
-        initial : bool
-            Whether this is an init-stage iteration, where the dummy outgassing
-            derives an empty O budget from the outgassed species.
+    dirs : dict
+        Dictionary of directory paths
+    config : Config
+        Configuration object
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only
+    initial : bool
+        Whether this is an init-stage iteration, where the dummy outgassing
+        derives an empty O budget from the outgassed species.
     """
 
     log.info('Calculating volatile outgassing at surface')
 
-    # planet.fO2_source dispatch. Two runtime paths are wired today:
-    # 'user_constant' (fO2 buffered to the configured IW offset) for
-    # every backend, and 'from_O_budget' (authoritative-O chemistry)
-    # for the CALLIOPE
-    # and atmodeller backends. The Config-level validator
-    # (planet_fO2_source_compat) rejects 'from_mantle_redox' and the
-    # from_O_budget + dummy combo at config-load, so this guard is
-    # unreachable under a normally-loaded Config. It remains as defence
-    # in depth for programmatic Config construction (tests, scripted
-    # runs) that bypasses the validators.
+    # planet_fO2_source_compat rejects other values at config load; this guard
+    # covers Config objects built without the validators (tests, scripts).
     fO2_source = config.planet.fO2_source
-    if fO2_source not in ('user_constant', 'from_O_budget'):
+    if fO2_source not in ('user_constant', 'from_O_budget', 'from_mantle_redox'):
         raise NotImplementedError(
             f'planet.fO2_source = "{fO2_source}" is recognised by the '
             'config schema but its runtime path is not yet wired into '
@@ -460,25 +518,24 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             'invert against; outgas.module = "dummy" has none.'
         )
 
-    # Default the derived-fO2 helpfile columns to the user-configured
-    # buffer offset before the backend dispatch. Each backend overrides
-    # the default as appropriate for its chemistry. Under fO2_source =
-    # "user_constant" the pre-seeded value is the offset the chemistry
-    # equilibrated to (because the fugacity constraint set it); leaving
-    # it untouched is the right behaviour. Under fO2_source =
-    # "from_O_budget" CALLIOPE and atmodeller overwrite the pre-seed
-    # with their solver-derived value. The pre-seed exists primarily so
-    # the dummy backend and any solve-skipped path land at the
-    # physically meaningful configured value rather than the
-    # ZeroHelpfileRow default 0.0, which downstream consumers would
-    # otherwise mis-interpret as "the chemistry ran at exactly IW".
-    hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
+    # Pre-seed the derived offset with the constraint (from_O_budget backends replace
+    # it), so the dummy backend and skipped solves do not report 0, i.e. exactly IW.
+    if fO2_source == 'from_mantle_redox':
+        hf_row['fO2_shift_IW_derived'] = float(hf_row['fO2_shift_IW_mantle'])
+    else:
+        hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
     hf_row['O_res'] = 0.0
+    hf_row['outgas_called'] = 1.0
 
     # The chemistry partitions a whole-planet inventory and rewrites every
-    # `_kg_solid` column (0.0 in CALLIOPE, graphite in atmodeller), so the trapped
-    # mass is hidden for the solve and put back after it.
-    with trapped_mass_withheld(hf_row):
+    # `_kg_solid` column (0.0 in CALLIOPE and atmodeller; atmodeller writes its
+    # condensates to `_kg_condensed`), so the trapped mass is hidden for the solve
+    # and put back after it. Condensed mass is handled the same way when it is kept
+    # from re-vapourising.
+    with (
+        condensed_mass_withheld(config, hf_row, initial=initial),
+        trapped_mass_withheld(hf_row),
+    ):
         _solve_chemistry(dirs, config, hf_row, initial=initial)
 
     # P_surf here is the volatile+noble gas total
@@ -496,16 +553,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     # iteration rather than only after the mantle crystallises.
     hf_row['M_vol_atm'] = sum(float(hf_row.get(s + '_kg_atm', 0.0)) for s in vol_gas_list)
 
-    # Derive element mass ratios in atmosphere
-    for e1 in element_list:
-        for e2 in element_list:
-            key = f'{e2}/{e1}_atm'  # key to be set in helpfile
-            if key not in hf_row:
-                continue
-            if min(hf_row[f'{e1}_kg_atm'], hf_row[f'{e2}_kg_atm']) < 1e-30:
-                hf_row[key] = 0.0
-            else:
-                hf_row[key] = hf_row[f'{e2}_kg_atm'] / hf_row[f'{e1}_kg_atm']
+    set_element_ratios(hf_row)
 
     # print outgassed partial pressures (in order of descending abundance)
     species = [s for s in gas_list if s not in vap_list]
@@ -557,12 +605,12 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     dt : float
         Length of the current step [yr], used to size the escaped mass.
     """
-    # Uniform scaling is valid only while escape removes atmospheric species in
-    # proportion to their abundance. A fractionating model would change the
-    # composition and require per-species debiting, so refuse it explicitly at
-    # the point that relies on the assumption.
-
-    reservoir = getattr(config.escape, 'reservoir', 'outgas')
+    # Uniform scaling holds only while escape takes the gases in proportion to
+    # their abundance; fractionating escape debits each element from its gases.
+    reservoir = getattr(config.escape, 'effective_reservoir', 'outgas')
+    if reservoir == 'pxuv':
+        apply_frozen_debit(hf_row)
+        return
     if reservoir not in ('outgas', 'bulk'):
         raise NotImplementedError(
             f'run_crystallized assumes unfractionated escape; escape.reservoir='
@@ -623,9 +671,19 @@ def run_crystallized(config: Config, hf_row: dict, dt: float):
     # atmospheric mass shrinks with the reactive volatiles; otherwise a later
     # escape step that debits the noble total would leave the noble
     # atmospheric mass stale and larger than the total.
+    held = seal_enabled(config)  # the seal refuses freeze_volatiles: only a held step
     for s in gas_list:
-        hf_row[f'{s}_kg_atm'] = hf_row.get(f'{s}_kg_atm', 0.0) * retained
+        kg, mol = hf_row.get(f'{s}_kg_atm', 0.0), hf_row.get(f'{s}_mol_atm', 0.0)
+        hf_row[f'{s}_kg_atm'] = kg * retained
         hf_row[f'{s}_bar'] = hf_row.get(f'{s}_bar', 0.0) * retained
+        if not held:
+            continue
+        # A held step leaks moles into this atmosphere, so they and the species totals follow.
+        hf_row[f'{s}_mol_atm'] = mol * retained
+        if f'{s}_mol_total' in hf_row:
+            hf_row[f'{s}_mol_total'] -= mol * (1.0 - retained)
+        if s not in element_list and f'{s}_kg_total' in hf_row:
+            hf_row[f'{s}_kg_total'] -= kg * (1.0 - retained)
     # Element reservoirs whose symbol is not also a species name. The loop above
     # already scales the rock formers and noble gases through the species they
     # share a symbol with; H, O, C, N and S have no such twin, and escape sizes
@@ -690,23 +748,18 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
 
     Parameters
     ----------
-        dirs : dict
-            Dictionary of directory paths
-        config : Config
-            Configuration object
-        hf_row : dict
-            Dictionary of helpfile variables, at this iteration only
-        first_iter : bool
-            Whether the run is in its init stage.
+    dirs : dict
+        Dictionary of directory paths
+    config : Config
+        Configuration object
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only
+    first_iter : bool
+        Whether the run is in its init stage.
     """
 
     # if desiccated, set all gas masses to zero
     log.info('Desiccation has occurred - no volatiles remaining')
-
-    # Do not set these to zero - avoid divide by zero elsewhere in the code
-    excepted_keys = ['atm_kg_per_mol']
-    for g in gas_list:
-        excepted_keys.append(f'{g}_vmr')
 
     # With trapping on the melt is kept as well, so mass a remelt returns stays in it.
     keep_melt = trapping_active(config)
@@ -717,8 +770,9 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
     }
     removed = readable_total(hf_row)
     for k in expected_keys():
-        if k not in excepted_keys and not k.endswith(held):
+        if k not in EMPTY_ATMOSPHERE_KEPT_KEYS and not k.endswith(held):
             hf_row[k] = 0.0
+    clear_seal(hf_row)  # a sealed rest below mass_thresh leaves with the atmosphere
     for n, total in totals.items():
         if not np.isfinite(total):
             hf_row[f'{n}_kg_total'] = total
@@ -729,13 +783,22 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
         liquid = 0.0
         if keep_melt:
             liquid = _kept_column(float(hf_row.get(f'{n}_kg_liquid', 0.0)), n, 'melt')
+        # Condensates (e.g. graphite) stay on the surface when the atmosphere goes.
+        condensed = 0.0
+        if n in vol_element_list:
+            condensed = _kept_column(
+                float(hf_row.get(f'{n}_kg_condensed', 0.0)), n, 'condensed'
+            )
         mantle = solid + liquid
-        kept = min(mantle, total)
-        share = kept / mantle if mantle > 0.0 else 0.0
+        held_mass = mantle + condensed
+        kept = min(held_mass, total)
+        share = kept / held_mass if held_mass > 0.0 else 0.0
         # A negative total keeps its value, in the solid column.
-        hf_row[f'{n}_kg_solid'] = solid * share if mantle > 0.0 else kept
+        hf_row[f'{n}_kg_solid'] = solid * share if held_mass > 0.0 else kept
         if keep_melt:
             hf_row[f'{n}_kg_liquid'] = liquid * share
+        if n in vol_element_list:
+            hf_row[f'{n}_kg_condensed'] = condensed * share
         hf_row[f'{n}_kg_total'] = kept
         if n in gas_list:
             mol = _kept_column(float(hf_row.get(f'{n}_mol_solid', 0.0)) * share, n, 'solid')
@@ -774,15 +837,15 @@ def run_outgassing_and_vapourisation(
 
     Parameters
     ----------
-        dirs : dict
-            Dictionary of directory paths
-        config : Config
-            Configuration object
-        hf_row : dict
-            Dictionary of helpfile variables, at this iteration only
-        first_iter : bool
-            Whether the run is in its init stage; the dummy outgassing derives an
-            empty O budget only then.
+    dirs : dict
+        Dictionary of directory paths
+    config : Config
+        Configuration object
+    hf_row : dict
+        Dictionary of helpfile variables, at this iteration only
+    first_iter : bool
+        Whether the run is in its init stage; the dummy outgassing derives an
+        empty O budget only then.
     """
 
     # reset all rock-vapour masses to zero:

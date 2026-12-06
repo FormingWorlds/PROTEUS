@@ -3,11 +3,17 @@ from __future__ import annotations
 from typing import Optional
 
 from attrs import define, field
-from attrs.validators import ge, gt, in_, le, lt, optional
+from attrs.validators import ge, gt, in_, le, lt
 
 from proteus.utils.constants import PALEOS_EOS_PREFIXES, TDEP_EOS_PREFIXES
 
 from ._converters import none_if_none
+
+
+def is_bool(instance, attribute, value):
+    """Refuse a value that is not a bool; a TOML 1 or "true" is not cast."""
+    if not isinstance(value, bool):
+        raise TypeError(f'{attribute.name} must be true or false, got {value!r}')
 
 
 def valid_zalmoxis(instance, attribute, value):
@@ -15,7 +21,7 @@ def valid_zalmoxis(instance, attribute, value):
     # `global_miscibility` needs the H2-silicate binodal handoff (Zalmoxis tracker #64),
     # not yet implemented. Reject it for every structure module: only the zalmoxis
     # structure writes the solvus that the main loop and SPIDER read.
-    if getattr(instance.zalmoxis, 'global_miscibility', False):
+    if instance.zalmoxis.global_miscibility:
         raise ValueError(
             '`interior_struct.zalmoxis.global_miscibility = true` is not yet usable: '
             'it requires the H2-silicate binodal handoff on the Zalmoxis side '
@@ -81,7 +87,7 @@ def valid_zalmoxis(instance, attribute, value):
 
     _log = _logging.getLogger('fwl.' + __name__)
     # mushy_zone_factor scales the derived solidus only for the PALEOS EOS family
-    mzf = getattr(instance.zalmoxis, 'mushy_zone_factor', 0.8)
+    mzf = instance.zalmoxis.mushy_zone_factor
     layer_eos = [core_eos, mantle_eos, ice_layer_eos]
     if mzf < 1.0 and not any(e and e.startswith(PALEOS_EOS_PREFIXES) for e in layer_eos):
         _log.warning(
@@ -144,6 +150,31 @@ class Zalmoxis:
         PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for
         WolfBower2018 and RTPress100TPa (which use explicit melting curve
         files) and for Seager2007/Analytic (no derived solidus).
+    lowt_extension: bool
+        Extend the solid P-S entropy tables below the 300 K edge of the PALEOS
+        solid table, with the PALEOS phase potentials evaluated down to about
+        50 K on the rows below 12 GPa (file
+        ``paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`` next to the solid
+        table). PALEOS values are used wherever the solid table has them.
+        Applies to the P-S tables of the PALEOS MgSiO3 mantle and needs
+        interior_energetics.module = 'aragog' and interior_struct.module
+        'zalmoxis' or 'dummy'; a mantle whose MgSiO3 (energetics) EOS is
+        PALEOS-API or -highres is refused when the config loads, and a mantle
+        without PALEOS tables ignores the switch with a warning. A resumed run
+        keeps the tables it started with, so the switch acts on a fresh table
+        build. The standard
+        data set does not hold the extension file: write it with Zalmoxis's
+        tools/converters/paleos_lowt_extension.py (--paleos-src, --table, and
+        --out with the file name above in the folder of the solid table; see
+        the Zalmoxis coupling page). A missing extension file, or a Zalmoxis
+        whose table generator has no solid_lowt_file, stops the run at start-up
+        (with the dummy structure, at the first table build). The Zalmoxis
+        coupling page gives the range of the extended tables, the accuracy of
+        their lowest entropy interval per planet mass and the entropy zero of each
+        PALEOS phase. Aragog's entropy solver reads its thermodynamic properties
+        from the P-S tables only; the phase P-T tables written for it are not
+        read, so they need no extension. With the switch on, Aragog logs its
+        minimum heat capacity warning at each coupling iteration.
     mantle_mass_fraction: float
         Fraction of the planet's interior mass corresponding to the mantle.
         Required for 3-layer models (with ice layer) and for T-dependent
@@ -190,9 +221,17 @@ class Zalmoxis:
         at the default.
     update_min_interval: float
         Minimum time between structure updates [yr]; prevents thrashing.
+        Every trigger waits for it, the recovery of `update_stale_ceiling`
+        included. Only mesh convergence skips it: the extra re-solves,
+        spaced by `mesh_convergence_interval`, that follow an update whose
+        mesh shift was limited to `mesh_max_shift`.
     update_stale_ceiling: float
-        Time since the last successful re-solve after which a trigger
-        refires [yr]; 0 disables.
+        Recovery after a failed re-solve [yr]: if no other trigger fires,
+        a new re-solve starts once this time has passed since the last
+        attempt. The other triggers can start one sooner, after
+        `update_min_interval`. On resume the last attempt before the stop
+        counts, as the helpfile row stores it. Has an effect only if smaller than `update_interval`,
+        and only while the last re-solve has failed; 0 disables.
     mesh_max_shift: float
         Maximum fractional radius shift per structure update.
     mesh_convergence_interval: float
@@ -224,6 +263,7 @@ class Zalmoxis:
     ice_layer_eos = field(default=None, converter=none_if_none)
 
     mushy_zone_factor: float = field(default=0.8, validator=(ge(0.7), le(1.0)))
+    lowt_extension: bool = field(default=False, validator=is_bool)
 
     mantle_mass_fraction: float = field(default=0, validator=(ge(0), lt(1)))
 
@@ -245,12 +285,6 @@ class Zalmoxis:
     # this threshold between consecutive iterations. Pairs with the
     # T_magma and Phi triggers above.
     update_dw_comp_abs: float = field(default=0.05, validator=(gt(0), lt(1)))
-    # Stale-aware ceiling on time since the last *successful* Zalmoxis
-    # re-solve (vs `update_interval` which counts since the last call).
-    # Default 25 kyr at 1 M_E sized to be ~half the typical 50 kyr
-    # ceiling, so a fall-back stretch refires the trigger after half a
-    # normal interval rather than waiting a full one.
-    # Set to 0 to disable. Set high to relax.
     update_stale_ceiling: float = field(default=2.5e4, validator=ge(0))
 
     # Mesh smoothing
@@ -338,8 +372,8 @@ class Struct:
         the init stage ends and then kept.
     module: str
         Module for solving the planet's interior structure. Choices: 'dummy', 'spider', 'zalmoxis'.
-    zalmoxis: Zalmoxis or None
-        Zalmoxis parameters if module is 'zalmoxis'.
+    zalmoxis: Zalmoxis
+        Zalmoxis parameters.
     core_frac_mode: str
         How core_frac is interpreted. 'radius': fraction of planet radius.
         'mass': mass fraction, of planet.mass_tot with module = 'dummy' and of
@@ -369,10 +403,7 @@ class Struct:
         default='zalmoxis',
         validator=in_((None, 'dummy', 'spider', 'zalmoxis')),
     )
-    zalmoxis: Optional[Zalmoxis] = field(
-        factory=Zalmoxis,
-        validator=optional(valid_zalmoxis),
-    )
+    zalmoxis: Zalmoxis = field(factory=Zalmoxis, validator=valid_zalmoxis)
 
     core_density = field(default='self')
     core_heatcap = field(default='self')
@@ -406,7 +437,7 @@ class Struct:
         # curves from PALEOS; energetics_eos_key rejects two MgSiO3 sources.
         from proteus.utils.helper import energetics_eos_key, generates_paleos_tables
 
-        if self.module == 'zalmoxis' and self.zalmoxis is not None:
+        if self.module == 'zalmoxis':
             energetics_eos_key(self.zalmoxis.mantle_eos)
         if self.melting_dir is not None and generates_paleos_tables(self):
             import logging as _logging
@@ -450,6 +481,7 @@ DOC_GROUPS = {
                 'mantle_eos',
                 'ice_layer_eos',
                 'mushy_zone_factor',
+                'lowt_extension',
                 'mantle_mass_fraction',
                 'dry_mantle',
             ),

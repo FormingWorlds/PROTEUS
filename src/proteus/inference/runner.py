@@ -153,13 +153,19 @@ def handle_job(job: dict, run_simulation) -> dict:
 def serve(request_fd: int, reply_fd: int) -> None:
     """Serve simulation requests on the inherited pipes until they close."""
     from proteus.proteus import Proteus
+    from proteus.utils.julia_env import exit_if_stopped, exit_on_sigterm
+
+    exit_on_sigterm()
 
     def run_simulation(config_path: str) -> None:
         Proteus(config_path=config_path).start(offline=True)
 
     reply = os.fdopen(reply_fd, 'w')
     for line in os.fdopen(request_fd, 'r'):
-        reply.write(json.dumps(handle_job(json.loads(line), run_simulation)) + '\n')
+        result = handle_job(json.loads(line), run_simulation)
+        # A stopped worker ends without a reply: the parent fails this job and starts anew.
+        exit_if_stopped()
+        reply.write(json.dumps(result) + '\n')
         reply.flush()
 
 

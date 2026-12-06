@@ -3,8 +3,8 @@ description: >
   Cross-platform PROTEUS environment setup. Installs Python + Julia, the
   system packages SOCRATES needs, the editable Python submodules, the
   AGNI clone (at the pinned ref), and primes the SOCRATES build + Julia
-  depot + FWL_DATA caches. Exports RAD_DIR, FWL_DATA, AGNI_DIR,
-  JULIA_DEPOT_PATH as workflow env vars.
+  depot (the default ~/.julia) + FWL_DATA caches. Exports RAD_DIR, FWL_DATA and
+  AGNI_DIR as workflow env vars.
 
 inputs:
   python-version:
@@ -282,6 +282,8 @@ runs:
     # macOS; conda-forge provides matched binaries on both platforms.
     - name: Set up miniforge + proteus env
       uses: conda-incubator/setup-miniconda@v3
+      env:
+        MAMBA_USE_SHARDED_REPODATA: 'false'  # the shard fetch can stall for hours on macOS
       with:
         miniforge-version: latest
         python-version: ${{ inputs.python-version }}
@@ -296,6 +298,8 @@ runs:
     - name: Install conda dependencies (Linux)
       if: runner.os == 'Linux'
       shell: bash -el {0}
+      env:
+        MAMBA_USE_SHARDED_REPODATA: 'false'
       run: |
         set -euo pipefail
         mamba install -n proteus -c conda-forge -y sundials 'scikits.odes>=3.0.0'
@@ -307,6 +311,8 @@ runs:
     - name: Install conda dependencies (macOS)
       if: runner.os == 'macOS'
       shell: bash -el {0}
+      env:
+        MAMBA_USE_SHARDED_REPODATA: 'false'
       run: |
         set -euo pipefail
         mamba install -n proteus -c conda-forge -y sundials 'scikits.odes>=3.0.0' \
@@ -514,10 +520,10 @@ runs:
         required_files=(
           "$res/spectral_files/Oak/318/Oak.sf"
           "$res/spectral_files/Oak/318/Oak.sf_k"
-          "$res/spectral_files/Dayspring/48/Dayspring.sf"
-          "$res/spectral_files/Dayspring/48/Dayspring.sf_k"
-          "$res/spectral_files/Dayspring/16/Dayspring.sf"
-          "$res/spectral_files/Dayspring/16/Dayspring.sf_k"
+          "$res/spectral_files/Proudspire/64/Proudspire.sf"
+          "$res/spectral_files/Proudspire/64/Proudspire.sf_k"
+          "$res/spectral_files/Proudspire/32/Proudspire.sf"
+          "$res/spectral_files/Proudspire/32/Proudspire.sf_k"
           "$res/stellar_spectra/sun.txt"
           "$res/thermodynamics/H2O.nc"
           "$res/parfiles/h2o-co2_4000-5000.par"
@@ -657,6 +663,14 @@ runs:
         # develop extras so that their tests run in CI rather than skip.
         pip install -e ".[develop,vulcan,atmodeller,inference]"
 
+    # The fwl-vulcan wheel holds the package only: VULCAN reads its networks and FastChem
+    # from its git clone, so the clone at the floor tag is installed over the wheel.
+    - name: Install VULCAN from its clone
+      shell: bash -el {0}
+      run: |
+        set -euo pipefail
+        bash tools/get_vulcan.sh --force
+
     # ------------------------------------------------------------------
     # 8b. Paired-branch submodules (aragog, Zalmoxis). When PROTEUS is on a
     # feature branch that the submodule also carries, install that submodule
@@ -733,6 +747,26 @@ runs:
         b_ref="$(python tools/_module_pins.py boreas ref)"
         pip install "boreas @ git+${b_url}@${b_ref}"
 
+    # After the last pip install of the action, so no later install can put the wheel back.
+    - name: Verify VULCAN runs from its clone
+      shell: bash -el {0}
+      run: |
+        set -euo pipefail
+        python - <<'PY'
+        import os
+
+        import vulcan.paths as paths
+
+        clone = os.path.realpath(os.path.join(os.environ['GITHUB_WORKSPACE'], 'VULCAN'))
+        src = os.path.realpath(paths.__file__)
+        assert src.startswith(clone + os.sep), f'vulcan imported from {src}, not from {clone}'
+        network = os.path.join(paths.THERMO_DIR, 'CHO_photo_network.txt')
+        assert os.path.isfile(network), f'VULCAN network file missing: {network}'
+        fastchem = os.path.join(paths.FASTCHEM_DIR, 'fastchem')
+        assert os.access(fastchem, os.X_OK), f'FastChem not built: {fastchem}'
+        print('vulcan:', src, '| network:', network, '| fastchem:', fastchem)
+        PY
+
     # ------------------------------------------------------------------
     # 9. FWL_DATA cache + smoke / full data download
     # ------------------------------------------------------------------
@@ -800,6 +834,8 @@ runs:
         except Exception as exc:
             print(f'warning: download_eos_dynamic -> {exc}')
         PY
+        # The std-config nightly test reads a PHOENIX spectrum offline; keep its window (Linux only).
+        if [ "$RUNNER_OS" = Linux ]; then python tools/ci_phoenix_window.py; fi
 
     # ------------------------------------------------------------------
     # 10. Final env export so calling jobs see RAD_DIR / FWL_DATA / AGNI_DIR

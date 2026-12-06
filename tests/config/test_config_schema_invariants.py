@@ -32,6 +32,8 @@ validator had ZERO test coverage at the time.
 from __future__ import annotations
 
 import importlib
+import logging
+import re
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -40,11 +42,14 @@ import pytest
 from proteus.config import read_config_object
 from proteus.config._config import (
     boreas_requires_atmosphere,
+    boundary_melting_dir_advisory,
     boundary_requires_fixed_surface_state,
     check_module_dependencies,
+    chemistry_climate_needs_agni,
     front_trapping_requires_aragog,
     instmethod_evolve,
     kervazo_rheology_excludes_two_phase_tides,
+    lid_requires_the_skin_atmosphere,
     nur_rheology_requires_aragog_paleos,
     orbit_requires_tides,
     parameterized_excludes_accretion,
@@ -53,8 +58,11 @@ from proteus.config._config import (
     planet_fO2_source_compat,
     planet_mass_valid,
     planet_oxygen_mode_explicit,
+    prevent_desaturation_warns_without_condensates,
     satellite_evolve,
+    saturation_skin_warns_without_condensates,
     sp0d_obliqua_degree_mismatch,
+    spider_struct_needs_mass_from_interior,
     spinless_orbit_keeps_spin_synchronous,
     tides_need_elastic_moduli,
 )
@@ -345,7 +353,7 @@ def test_check_module_dependencies_raises_when_vulcan_missing():
         return real_import(name)
 
     with patch('importlib.import_module', side_effect=_fake_import):
-        with pytest.raises(ImportError, match=r'fwl-proteus\[vulcan\]') as excinfo:
+        with pytest.raises(ImportError, match='bash tools/get_vulcan.sh') as excinfo:
             check_module_dependencies(instance, None, None)
     # The message must name atmos_chem.module (not, e.g., outgas) so the vulcan
     # branch is the one that fired, and must carry the GPL-3.0 license notice.
@@ -353,9 +361,9 @@ def test_check_module_dependencies_raises_when_vulcan_missing():
     assert 'atmos_chem.module = "vulcan"' in msg
     assert 'needs the VULCAN package (GPL-3.0 licensed), which is not installed.' in msg
     assert 'bash install.sh sets it up;' in msg
-    assert msg.index('bash tools/get_vulcan.sh in the PROTEUS folder') < msg.index(
-        'pip install "fwl-proteus[vulcan]"'
-    )
+    assert 'run bash tools/get_vulcan.sh in the PROTEUS folder' in msg
+    # The PyPI wheel has no network files, so the message must not offer it as an install.
+    assert 'fwl-proteus[vulcan]' not in msg
     assert 'optional' not in msg
     assert 'backend' not in msg
     # The chained cause preserves the underlying import failure detail.
@@ -613,18 +621,38 @@ def test_fO2_source_user_constant_accepts_all_O_modes():
 
 
 @pytest.mark.unit
-def test_fO2_source_from_mantle_redox_rejected_as_reserved():
-    """The 'from_mantle_redox' enum is reserved for issue #653 and not yet
-    wired into the runtime; reject at config load with the issue reference.
+def test_fO2_source_from_mantle_redox_accepted_with_aragog():
+    """'from_mantle_redox' (radial Fe3+/Fe2+ tracking, issue #653;
+    interior_chem/redox.py) is a real runtime path, wired for
+    interior_energetics.module in ('spider', 'aragog'). The default
+    fixture uses 'aragog', so this combination must pass.
     """
     instance = _make_config_instance(**{'planet.fO2_source': 'from_mantle_redox'})
-    with pytest.raises(ValueError, match=r'issue #653') as excinfo:
+    assert instance.interior_energetics.module == 'aragog'
+    assert planet_fO2_source_compat(instance, None, None) is None
+
+
+@pytest.mark.unit
+def test_fO2_source_from_mantle_redox_rejects_incompatible_interior_module():
+    """'from_mantle_redox' needs a per-cell radial melt-fraction profile
+    each step, which only 'spider'/'aragog' interior modules provide;
+    'dummy' populates interior_o.phi/mass/pres with a single lumped-mantle
+    value (and interior_o.pres from the atmospheric surface pressure in
+    bar, not the mantle pressure profile in Pa), so must be rejected.
+
+    Discriminating: error message must name the offending module
+    ('dummy') so a regression that only checked "is it spider" (accepting
+    every non-spider module, not just the two allowed ones) would still
+    raise here but with a message a user couldn't act on.
+    """
+    instance = _make_config_instance(
+        **{
+            'planet.fO2_source': 'from_mantle_redox',
+            'interior_energetics.module': 'dummy',
+        }
+    )
+    with pytest.raises(ValueError, match=r'"dummy"'):
         planet_fO2_source_compat(instance, None, None)
-    # Discrimination: the message must name both wired-in alternatives
-    # ('user_constant' and 'from_O_budget') so the user can pick a working
-    # path. A regression that dropped one alternative would fail this check.
-    msg = str(excinfo.value)
-    assert 'user_constant' in msg and 'from_O_budget' in msg
 
 
 @pytest.mark.unit
@@ -775,6 +803,48 @@ def test_boundary_requires_fixed_surface_state_passes_with_fixed():
     # boundary; only the 'fixed' branch can produce a silent pass here.
     assert instance.interior_energetics.module == 'boundary'
     assert instance.atmos_clim.surf_state == 'fixed'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('energetics', ['dummy', 'boundary'])
+def test_spider_struct_rejects_an_interior_that_takes_its_mass_from_the_structure(energetics):
+    """The SPIDER structure solves for the radius from the energetics module's mantle mass;
+    the dummy and boundary interiors take that mass from the structure, so the pair is refused.
+    """
+    instance = _make_config_instance(
+        **{'interior_struct.module': 'spider', 'interior_energetics.module': energetics}
+    )
+    expected = (
+        "interior_struct.module = 'spider' is incompatible with "
+        f"interior_energetics.module = '{energetics}'."
+    )
+    with pytest.raises(ValueError, match=re.escape(expected)) as excinfo:
+        spider_struct_needs_mass_from_interior(instance, None, None)
+    # The whole message names both modules, so the user sees which pair was refused.
+    assert str(excinfo.value) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'struct,energetics',
+    [
+        pytest.param('spider', 'spider', id='spider_struct_spider_interior'),
+        pytest.param('spider', 'aragog', id='spider_struct_aragog_interior'),
+        pytest.param('dummy', 'dummy', id='dummy_struct_dummy_interior'),
+        pytest.param('zalmoxis', 'boundary', id='zalmoxis_struct_boundary_interior'),
+    ],
+)
+def test_spider_struct_check_accepts_pairs_with_a_mantle_mass(struct, energetics):
+    """Each pair where one side supplies the mantle mass passes the check silently."""
+    instance = _make_config_instance(
+        **{'interior_struct.module': struct, 'interior_energetics.module': energetics}
+    )
+    assert spider_struct_needs_mass_from_interior(instance, None, None) is None
+    # The instance still holds the pair under test, so the pass is not vacuous.
+    assert (instance.interior_struct.module, instance.interior_energetics.module) == (
+        struct,
+        energetics,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1256,7 +1326,7 @@ def _make_combo_toml(combo, tmp_path):
     """Render a TOML string for a given module combo, writing to tmp_path."""
     outgas, ie, ac, achem, escape, star, orbit, struct = combo
     parts = [
-        'config_version = "3.0"',
+        'config_version = "3.1"',
         '[orbit]',
         '    semimajoraxis = 1.0',
         f'    module = "{orbit}"' if orbit is not None else '    module = "none"',
@@ -1302,7 +1372,7 @@ def test_module_cross_product_either_validates_or_raises_clearly(tmp_path):
     Additional guards:
     - Every accepted Config must round-trip the (outgas, interior, atmos)
       module names through structuring; a silent module-rename is a bug.
-    - Every accepted Config must validate config_version == "3.0".
+    - Every accepted Config must validate config_version == "3.1".
     - Acceptance count must be > 0 and rejection count must be > 0; if
       every combo accepts the validators are too loose; if every combo
       rejects the test surface is broken.
@@ -1353,7 +1423,7 @@ def test_module_cross_product_either_validates_or_raises_clearly(tmp_path):
             assert cfg.outgas.module == combo[0]
             assert cfg.interior_energetics.module == combo[1]
             assert cfg.atmos_clim.module == combo[2]
-            assert cfg.config_version == '3.0'
+            assert cfg.config_version == '3.1'
         except permitted as e:
             rejected += 1
             msg = str(e)
@@ -1416,6 +1486,64 @@ def test_front_trapping_requires_the_aragog_interior():
     undeclared = _make_config_instance(**{'interior_energetics.module': 'dummy'})
     assert not hasattr(undeclared.outgas, 'trap_mode')
     assert front_trapping_requires_aragog(undeclared, None, None) is None
+
+
+def _desaturation_config(module: str, include_condensates: bool, prevent: bool):
+    """Stand-in config carrying the outgassing settings the condensate rule reads."""
+    instance = _make_config_instance(
+        **{'outgas.module': module, 'outgas.prevent_desaturation': prevent}
+    )
+    instance.outgas.atmodeller = SimpleNamespace(include_condensates=include_condensates)
+    return instance
+
+
+# prevent_desaturation_warns_without_condensates: accepted, warned when it holds nothing
+@pytest.mark.unit
+@pytest.mark.parametrize('include_condensates', [True, False], ids=['cd-on', 'cd-off'])
+@pytest.mark.parametrize('module', ['calliope', 'dummy'])
+def test_prevent_desaturation_warns_with_other_outgassing_backends(
+    module, include_condensates, caplog
+):
+    """The flag is accepted with an outgassing backend other than atmodeller, with one
+    warning that names the backend. Such a backend forms no condensed mass, so the flag
+    holds nothing, whatever the atmodeller condensate setting says."""
+    instance = _desaturation_config(module, include_condensates, prevent=True)
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        assert prevent_desaturation_warns_without_condensates(instance, None, None) is None
+    warnings = [
+        r.getMessage() for r in caplog.records if 'prevent_desaturation' in r.getMessage()
+    ]
+    assert len(warnings) == 1
+    assert f'outgas.module = "{module}"' in warnings[0]
+    # Discrimination: the backend is the reason, not the atmodeller setting it ignores.
+    assert 'include_condensates' not in warnings[0]
+
+
+@pytest.mark.unit
+def test_prevent_desaturation_warns_with_atmodeller_condensates_off(caplog):
+    """With atmodeller and its condensates off the flag holds nothing. That is accepted
+    with a warning rather than refused, so one grid can switch condensates on and off
+    against a base config that holds them."""
+    instance = _desaturation_config('atmodeller', False, prevent=True)
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        assert prevent_desaturation_warns_without_condensates(instance, None, None) is None
+    warnings = [
+        r.getMessage() for r in caplog.records if 'prevent_desaturation' in r.getMessage()
+    ]
+    assert len(warnings) == 1
+    assert 'include_condensates = false' in warnings[0]
+
+
+@pytest.mark.unit
+def test_prevent_desaturation_accepted_with_atmodeller_condensates_or_when_off(caplog):
+    """The flag is accepted silently with atmodeller and condensates on, and any
+    outgassing setup is accepted while the flag is off."""
+    on = _desaturation_config('atmodeller', True, prevent=True)
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        assert prevent_desaturation_warns_without_condensates(on, None, None) is None
+    assert not any('prevent_desaturation' in r.getMessage() for r in caplog.records)
+    off = _desaturation_config('calliope', False, prevent=False)
+    assert prevent_desaturation_warns_without_condensates(off, None, None) is None
 
 
 @pytest.mark.parametrize(
@@ -1560,11 +1688,11 @@ def test_parameterized_high_ecc_direction_is_enforced_on_config_load(tmp_path):
 
 def _nur_instance(prf, module, mantle_eos, v_crit=0.6):
     """Validator input with the elastic profile, the interior, the mantle EOS and v_c set."""
-    from proteus.config._interior import Rheology
+    from proteus.config._interior import MushRheology
 
     instance = _make_config_instance(**{'interior_energetics.module': module})
     instance.interior_energetics.rheology_elastic_prf = prf
-    instance.interior_energetics.rheology = Rheology(nur_critical_melt_volume_fraction=v_crit)
+    instance.interior_energetics.rheology = MushRheology(nur_critical_melt_volume_fraction=v_crit)
     instance.interior_struct.zalmoxis = SimpleNamespace(mantle_eos=mantle_eos)
     return instance
 
@@ -1796,3 +1924,522 @@ def test_tidal_moduli_rules_are_enforced_on_config_load(tmp_path):
     )
     with pytest.raises(ValueError, match='module_fluid = "fluid1d_relax" solves'):
         _load('two_phase', 'obliqua', '\n[orbit.obliqua]\nmodule_fluid = "fluid1d_relax"\n')
+
+
+# lowt_extension_requires_aragog: positive + negative
+@pytest.mark.unit
+def test_lowt_extension_requires_the_aragog_interior():
+    """The low-temperature solid extension adds entropy nodes to the solid P-S table only, so the
+    solid and melt tables differ in size; only the Aragog interior is run with such tables, and the
+    switch with another interior is refused when the config loads."""
+    from proteus.config._config import lowt_extension_requires_aragog
+
+    def make(module, lowt):
+        cfg = _make_config_instance(**{'interior_energetics.module': module})
+        cfg.interior_struct.zalmoxis = SimpleNamespace(lowt_extension=lowt)
+        return cfg
+
+    with pytest.raises(ValueError, match=r'interior_energetics.module = "aragog"') as excinfo:
+        lowt_extension_requires_aragog(make('spider', True), None, None)
+    assert '"spider"' in str(excinfo.value) and 'more entropy nodes' in str(excinfo.value)
+    for module in ('dummy', 'boundary'):
+        with pytest.raises(ValueError, match='reads no P-S tables') as excinfo:
+            lowt_extension_requires_aragog(make(module, True), None, None)
+        assert f'"{module}"' in str(excinfo.value) and 'entropy nodes' not in str(excinfo.value)
+    assert lowt_extension_requires_aragog(make('aragog', True), None, None) is None
+    for module in ('spider', 'dummy', 'aragog'):
+        assert lowt_extension_requires_aragog(make(module, False), None, None) is None
+
+
+@pytest.mark.unit
+def test_lowt_extension_requires_aragog_property_over_modules_and_values():
+    """Over every energetics module and any switch value, the check refuses exactly the switch
+    set to True with a module other than aragog, and gives the reason of that module."""
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    from proteus.config._config import lowt_extension_requires_aragog
+
+    values = st.one_of(
+        st.booleans(), st.integers(), st.floats(), st.none(), st.text(max_size=5)
+    )
+
+    @hypothesis.settings(max_examples=200, deadline=None)
+    @hypothesis.given(st.sampled_from(['spider', 'aragog', 'dummy', 'boundary']), values)
+    @hypothesis.example('dummy', True)
+    @hypothesis.example('spider', 1)
+    def check(module, lowt):
+        cfg = _make_config_instance(**{'interior_energetics.module': module})
+        cfg.interior_struct.zalmoxis = SimpleNamespace(lowt_extension=lowt)
+        refused = lowt is True and module != 'aragog'
+        try:
+            lowt_extension_requires_aragog(cfg, None, None)
+        except ValueError as exc:
+            assert refused, f'refused {module!r} with {lowt!r}'
+            reason = 'more entropy nodes' if module == 'spider' else 'reads no P-S tables'
+            assert reason in str(exc) and f'"{module}"' in str(exc)
+        else:
+            assert not refused, f'accepted {module!r} with {lowt!r}'
+
+    check()
+
+
+@pytest.mark.unit
+def test_lowt_extension_requires_a_structure_that_builds_the_ps_tables():
+    """The switch acts where PROTEUS builds the P-S tables, which the SPIDER structure skips; with
+    interior_struct.module = 'spider' the switch is refused, with zalmoxis or dummy it is kept."""
+    from proteus.config._config import lowt_extension_requires_ps_tables
+
+    def make(struct, lowt):
+        cfg = _make_config_instance(**{'interior_energetics.module': 'aragog'})
+        cfg.interior_struct = SimpleNamespace(
+            module=struct,
+            zalmoxis=SimpleNamespace(lowt_extension=lowt, mantle_eos='PALEOS:MgSiO3'),
+        )
+        return cfg
+
+    for struct in ('spider', None):
+        with pytest.raises(ValueError, match='requires interior_struct.module') as excinfo:
+            lowt_extension_requires_ps_tables(make(struct, True), None, None)
+        assert f'"{struct}"' in str(excinfo.value)
+    for struct in ('zalmoxis', 'dummy'):
+        assert lowt_extension_requires_ps_tables(make(struct, True), None, None) is None
+    for struct in ('zalmoxis', 'dummy', 'spider'):
+        assert lowt_extension_requires_ps_tables(make(struct, False), None, None) is None
+
+
+# Mantle EOS strings whose energetics key the extension does not continue, and ones it accepts
+LOWT_REFUSED_MANTLES = [
+    'PALEOS-API:MgSiO3',
+    'PALEOS-API-2phase:MgSiO3',
+    'PALEOS-API:H2O',
+    'PALEOS-API:MgSiO3:0.7+PALEOS:H2O:0.3',
+    'PALEOS:H2O:0.7+PALEOS-API:MgSiO3:0.3',
+    'PALEOS-2phase:MgSiO3-highres',
+    'PALEOS:H2O:0.7+PALEOS-2phase:MgSiO3-highres:0.3',
+]
+LOWT_ACCEPTED_MANTLES = [
+    'PALEOS:MgSiO3',
+    'PALEOS-2phase:MgSiO3',
+    'PALEOS:H2O',
+    'PALEOS:MgSiO3:0.7+PALEOS:H2O:0.3',
+    'PALEOS:MgSiO3:0.7+PALEOS-API:H2O:0.3',
+    'WolfBower2018:MgSiO3',
+    'RTPress100TPa:MgSiO3',
+    'Seager2007:MgSiO3',
+]
+
+
+@pytest.mark.unit
+def test_lowt_extension_ps_tables_property_refuses_exactly_the_unsupported_cases():
+    """Over any structure module, mantle EOS and switch value, the check refuses exactly the switch
+    set to True with a structure other than zalmoxis or dummy or with a mantle whose energetics key
+    is PALEOS-API or -highres; every mantle of both lists
+    runs with zalmoxis and dummy and the switch on."""
+    hypothesis = pytest.importorskip('hypothesis')
+    example, given, settings = hypothesis.example, hypothesis.given, hypothesis.settings
+    st = pytest.importorskip('hypothesis.strategies')
+
+    from proteus.config._config import lowt_extension_requires_ps_tables
+
+    lowt_values = st.one_of(
+        st.booleans(), st.integers(), st.floats(allow_nan=True), st.text(), st.none()
+    )
+    modules = st.one_of(st.sampled_from(['spider', 'zalmoxis', 'dummy', None]), st.text())
+    mantles = st.sampled_from(LOWT_REFUSED_MANTLES + LOWT_ACCEPTED_MANTLES)
+
+    @settings(max_examples=400, deadline=None)
+    @given(modules, mantles, lowt_values)
+    @example('spider', 'PALEOS:MgSiO3', 1)
+    @example('spider', 'PALEOS:MgSiO3', 1.0)
+    @example('spider', 'PALEOS:MgSiO3', 'true')
+    @example('dummy', 'PALEOS:MgSiO3', True)
+    @example('zalmoxis', 'PALEOS-API:MgSiO3', 1)
+    def _check(module, mantle, lowt):
+        _decide(module, mantle, lowt)
+
+    def _decide(module, mantle, lowt):
+        zalmoxis = SimpleNamespace(lowt_extension=lowt, mantle_eos=mantle)
+        cfg = SimpleNamespace(interior_struct=SimpleNamespace(module=module, zalmoxis=zalmoxis))
+        refused = lowt is True and (
+            module not in ('zalmoxis', 'dummy') or mantle in LOWT_REFUSED_MANTLES
+        )
+        if refused:
+            with pytest.raises(ValueError, match='lowt_extension = true'):
+                lowt_extension_requires_ps_tables(cfg, None, None)
+        else:
+            try:
+                result = lowt_extension_requires_ps_tables(cfg, None, None)
+            except ValueError as exc:
+                pytest.fail(f'refused {module!r} {mantle!r} with {lowt!r}: {exc}')
+            assert result is None
+
+    _check()
+    for module in ('zalmoxis', 'dummy'):
+        for mantle in LOWT_REFUSED_MANTLES + LOWT_ACCEPTED_MANTLES:
+            _decide(module, mantle, True)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('mantle', LOWT_REFUSED_MANTLES)
+def test_lowt_extension_refuses_a_paleos_api_or_highres_mantle_when_a_config_file_is_read(
+    tmp_path, mantle
+):
+    """The extension continues the grid of the standard PALEOS solid table: reading a TOML file
+    with the switch on and a PALEOS-API or -highres mantle refuses it by name before any table
+    is built; the same file with the standard mantle loads."""
+    from pathlib import Path
+
+    base = (Path(__file__).parents[2] / 'input' / 'all_options.toml').read_text()
+    for line in (
+        '        lowt_extension        = false',
+        '        mantle_eos            = "PALEOS:MgSiO3"',
+    ):
+        assert base.count(line) == 1
+    text = base.replace(
+        '        lowt_extension        = false', '        lowt_extension        = true'
+    )
+    path = tmp_path / 'cfg.toml'
+    path.write_text(text)
+    assert read_config_object(path).interior_struct.zalmoxis.lowt_extension is True
+    path.write_text(
+        text.replace(
+            '        mantle_eos            = "PALEOS:MgSiO3"',
+            f'        mantle_eos            = "{mantle}"',
+        )
+    )
+    with pytest.raises(ValueError, match='does not support the mantle EOS') as excinfo:
+        read_config_object(path)
+    assert mantle.split(':')[0] in str(excinfo.value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('lowt', [True, False])
+def test_lowt_extension_structure_check_runs_when_a_config_file_is_read(tmp_path, lowt):
+    """Reading input/tutorials/tutorial_earth_moon.toml (SPIDER structure, no chemistry module)
+    with the Aragog interior refuses the switch on by name; with the switch off it loads."""
+    import tomllib
+    from pathlib import Path
+
+    import tomlkit
+
+    src = Path(__file__).parents[2] / 'input' / 'tutorials' / 'tutorial_earth_moon.toml'
+    raw = tomllib.loads(src.read_text())
+    assert raw['interior_struct']['module'] == 'spider' and 'atmos_chem' not in raw
+    raw['interior_energetics']['module'] = 'aragog'
+    raw['interior_struct'].setdefault('zalmoxis', {})['lowt_extension'] = lowt
+    path = tmp_path / 'cfg.toml'
+    path.write_text(tomlkit.dumps(raw))
+    if lowt:
+        with pytest.raises(ValueError, match='requires interior_struct.module'):
+            read_config_object(path)
+    else:
+        cfg = read_config_object(path)
+        assert cfg.interior_struct.module == 'spider'
+        assert cfg.interior_energetics.module == 'aragog'
+        assert cfg.interior_struct.zalmoxis.lowt_extension is False
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'ok'), [('aragog', True), ('spider', False), ('dummy', False)]
+)
+def test_lowt_extension_check_runs_when_a_config_file_is_read(tmp_path, module, ok):
+    """The Aragog-only check of lowt_extension is registered on the config: reading a TOML file
+    with the switch on refuses every interior except Aragog."""
+    from pathlib import Path
+
+    base = (Path(__file__).parents[2] / 'input' / 'all_options.toml').read_text()
+    for line in (
+        '        lowt_extension        = false',
+        '    module                    = "aragog"     # aragog | spider | dummy',
+    ):
+        assert base.count(line) == 1
+    text = base.replace(
+        '        lowt_extension        = false', '        lowt_extension        = true'
+    )
+    text = text.replace(
+        '    module                    = "aragog"     # aragog | spider | dummy',
+        f'    module                    = "{module}"',
+    )
+    path = tmp_path / 'cfg.toml'
+    path.write_text(text)
+    if ok:
+        assert read_config_object(path).interior_struct.zalmoxis.lowt_extension is True
+    else:
+        with pytest.raises(ValueError, match='lowt_extension = true requires'):
+            read_config_object(path)
+
+
+# saturation_skin_warns_without_condensates: accepted, warned when no layer can form
+def _saturation_skin_config(module, include_condensates, surface_d='saturation'):
+    """Config stand-in with the skin from saturation and the given outgassing backend."""
+    instance = _make_config_instance(**{'outgas.module': module})
+    instance.outgas.atmodeller = SimpleNamespace(include_condensates=include_condensates)
+    instance.atmos_clim.surface_d = surface_d
+    return instance
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'include_condensates', 'reason'),
+    [
+        ('calliope', True, 'outgas.module = "calliope"'),
+        ('atmodeller', False, 'include_condensates = false'),
+    ],
+    ids=['calliope-forms-no-condensate', 'atmodeller-condensates-off'],
+)
+def test_saturation_skin_warns_when_no_condensate_can_form(
+    module, include_condensates, reason, caplog
+):
+    """A skin from saturation is accepted without condensates, with one warning that
+    the surface then stays fixed, naming the reason."""
+    instance = _saturation_skin_config(module, include_condensates)
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        assert saturation_skin_warns_without_condensates(instance, None, None) is None
+    warnings = [r.getMessage() for r in caplog.records if 'saturation' in r.getMessage()]
+    assert len(warnings) == 1
+    assert reason in warnings[0]
+    assert 'fixed' in warnings[0]
+
+
+@pytest.mark.unit
+def test_saturation_skin_is_silent_with_atmodeller_condensates_or_a_numeric_skin(caplog):
+    """No warning with atmodeller condensates on, or with a numeric skin thickness."""
+    on = _saturation_skin_config('atmodeller', True)
+    numeric = _saturation_skin_config('calliope', False, surface_d=0.01)
+    with caplog.at_level('WARNING', logger='fwl.proteus.config._config'):
+        assert saturation_skin_warns_without_condensates(on, None, None) is None
+        assert saturation_skin_warns_without_condensates(numeric, None, None) is None
+    assert not any('saturation' in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.unit
+def test_live_lid_requires_the_skin_surface_of_agni_or_the_dummy():
+    """The atmosphere sees the Aragog lid only through the skin of AGNI or the dummy, so a
+    live lid with JANUS or with another surface state is refused when the config loads."""
+
+    def cfg(module, state, mush=True, interior='aragog'):
+        return SimpleNamespace(
+            atmos_clim=SimpleNamespace(
+                module=module,
+                surf_state=state,
+                surface_d=0.01,
+                dummy=SimpleNamespace(fixed_flux=-1.0),
+            ),
+            interior_energetics=SimpleNamespace(
+                module=interior, aragog=SimpleNamespace(lid_mush_base=mush)
+            ),
+            planet=SimpleNamespace(prevent_warming=False),
+        )
+
+    for module in ('agni', 'dummy'):
+        assert lid_requires_the_skin_atmosphere(cfg(module, 'skin'), None, None) is None
+    with pytest.raises(ValueError, match=r'atmos_clim.module = "janus"') as excinfo:
+        lid_requires_the_skin_atmosphere(cfg('janus', 'skin'), None, None)
+    assert 'lid_mush_base' in str(excinfo.value)
+    for state in ('fixed', 'mixed_layer'):
+        with pytest.raises(ValueError, match=r'surf_state') as excinfo:
+            lid_requires_the_skin_atmosphere(cfg('agni', state), None, None)
+        assert repr(state) in str(excinfo.value)
+    # without the lid, or with another interior, every atmosphere passes
+    assert (
+        lid_requires_the_skin_atmosphere(cfg('janus', 'fixed', mush=False), None, None) is None
+    )
+    assert (
+        lid_requires_the_skin_atmosphere(cfg('janus', 'fixed', interior='spider'), None, None)
+        is None
+    )
+
+
+@pytest.mark.unit
+def test_lid_delta_on_is_unset_by_default_and_refuses_bad_values():
+    """``interior_energetics.aragog.lid_delta_on`` is None by default (derived from the skin);
+    an explicit value must be a finite float above 0."""
+    from proteus.config._interior import Aragog
+
+    assert Aragog().lid_delta_on is None
+    assert Aragog(lid_delta_on='none').lid_delta_on is None  # the TOML spelling of None
+    assert Aragog(lid_delta_on=0.02).lid_delta_on == pytest.approx(0.02, rel=1e-15)
+    for bad in (True, False, '0.02', float('nan'), float('inf'), 0.0, -0.02):
+        with pytest.raises((TypeError, ValueError), match='lid_delta_on'):
+            Aragog(lid_delta_on=bad)
+
+
+@pytest.mark.unit
+def test_lid_delta_on_accepts_exactly_the_finite_positive_floats():
+    """Property: a float is accepted if and only if it is finite and above 0."""
+    import math
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+
+    from proteus.config._interior import Aragog
+
+    @hypothesis.settings(max_examples=200, deadline=None)
+    @hypothesis.given(st.floats(allow_nan=True, allow_infinity=True))
+    @hypothesis.example(5e-324)
+    @hypothesis.example(-0.0)
+    def check(value):
+        if math.isfinite(value) and value > 0.0:
+            assert Aragog(lid_delta_on=value).lid_delta_on == value
+        else:
+            with pytest.raises(ValueError, match='lid_delta_on'):
+                Aragog(lid_delta_on=value)
+
+    check()
+
+
+@pytest.mark.unit
+def test_live_lid_on_a_saturation_skin_is_refused():
+    """A saturation skin has no thickness while no condensate layer has formed, and the series
+    stack of a condensate layer on the lid is not built: the lid on a saturation skin is refused
+    with or without lid_delta_on; a numeric skin passes."""
+
+    def cfg(surface_d, delta_on):
+        return SimpleNamespace(
+            atmos_clim=SimpleNamespace(
+                module='agni',
+                surf_state='skin',
+                surface_d=surface_d,
+                dummy=SimpleNamespace(fixed_flux=-1.0),
+            ),
+            interior_energetics=SimpleNamespace(
+                module='aragog',
+                aragog=SimpleNamespace(lid_mush_base=True, lid_delta_on=delta_on),
+            ),
+            planet=SimpleNamespace(prevent_warming=False),
+        )
+
+    for delta_on in (None, 0.02):
+        with pytest.raises(ValueError, match="surface_d = 'saturation'") as excinfo:
+            lid_requires_the_skin_atmosphere(cfg('saturation', delta_on), None, None)
+        assert 'lid_mush_base' in str(excinfo.value)
+    assert lid_requires_the_skin_atmosphere(cfg(0.01, None), None, None) is None
+    assert lid_requires_the_skin_atmosphere(cfg(0.01, 0.02), None, None) is None
+
+
+# ---------------------------------------------------------------------------
+# Melting curve folder advisory for the boundary interior backend
+# ---------------------------------------------------------------------------
+def _melting_dir_instance(
+    module='boundary',
+    melt_model='adiabat',
+    struct_module='zalmoxis',
+    melting_dir='Monteux-600',
+    mantle_eos='PALEOS:MgSiO3',
+):
+    """Config namespace with the fields the melting curve advisory reads."""
+    instance = _make_config_instance(**{'interior_energetics.module': module})
+    instance.interior_energetics.boundary = SimpleNamespace(melt_model=melt_model)
+    instance.interior_struct = SimpleNamespace(
+        module=struct_module,
+        melting_dir=melting_dir,
+        zalmoxis=SimpleNamespace(mantle_eos=mantle_eos, mushy_zone_factor=0.75),
+    )
+    return instance
+
+
+@pytest.mark.unit
+def test_melting_dir_advisory_names_the_bypassed_folder(caplog):
+    """A melting curve folder bypassed by the boundary backend under Zalmoxis is flagged.
+
+    The adiabat melt model then uses the PALEOS curves, so the advisory names
+    the folder that is not read and the mushy-zone factor actually in use, and
+    changes nothing.
+    """
+    instance = _melting_dir_instance()
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.config._config'):
+        result = boundary_melting_dir_advisory(instance, None, None)
+
+    assert result is None
+    assert instance.interior_struct.melting_dir == 'Monteux-600'
+    assert "'Monteux-600' is not read" in caplog.text
+    assert "'boundary'" in caplog.text
+    # 0.75 rather than the 0.8 default, so a hardcoded factor would show here.
+    assert '0.75 x liquidus' in caplog.text
+    # A PALEOS mantle gives the structure the same curves: no mismatch to report.
+    assert 'different melting curves' not in caplog.text
+
+
+@pytest.mark.unit
+def test_melting_dir_advisory_reports_a_structure_energetics_mismatch(caplog):
+    """A non-PALEOS mantle EOS keeps reading the folder in the structure solve.
+
+    The energetics still use PALEOS, so the two halves of the model melt on
+    different curves, and the advisory says so and names the EOS.
+    """
+    instance = _melting_dir_instance(mantle_eos='WolfBower2018:MgSiO3')
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.config._config'):
+        boundary_melting_dir_advisory(instance, None, None)
+
+    assert 'different melting curves' in caplog.text
+    assert 'WolfBower2018:MgSiO3' in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'overrides',
+    [
+        {'melting_dir': None},
+        {'struct_module': 'dummy'},
+        {'melt_model': 'linear'},
+        {'module': 'aragog'},
+        {'module': 'dummy'},
+    ],
+    ids=[
+        'no_folder_set',
+        'dummy_structure',
+        'linear_melt_model',
+        'aragog_backend',
+        'dummy_backend',
+    ],
+)
+def test_melting_dir_advisory_silent_when_the_folder_is_honoured(caplog, overrides):
+    """The advisory stays silent whenever the folder is read or nothing is bypassed.
+
+    No folder set means nothing to bypass; a non-Zalmoxis structure keeps the
+    tabulated folder; the linear melt model uses constants; Aragog and the
+    dummy backend have their own melting curve selection.
+    """
+    instance = _melting_dir_instance(**overrides)
+
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.config._config'):
+        boundary_melting_dir_advisory(instance, None, None)
+    assert 'is not read' not in caplog.text
+
+    # Discrimination: the default case of the same builder does warn, so the
+    # silence comes from the override and not from a dead advisory.
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.config._config'):
+        boundary_melting_dir_advisory(_melting_dir_instance(), None, None)
+    assert 'is not read' in caplog.text
+
+
+@pytest.mark.unit
+def test_chemistry_coupled_to_agni_needs_the_agni_climate():
+    """Coupling the chemistry to the climate re-solves the AGNI climate, so it is refused with
+    JANUS or the dummy climate, and with AGNI on a prescribed profile (solve_energy off),
+    and accepted with AGNI solving the energy balance; without coupling any climate passes."""
+
+    def cfg(climate, couple, solve_energy=True):
+        return SimpleNamespace(
+            atmos_clim=SimpleNamespace(
+                module=climate, agni=SimpleNamespace(solve_energy=solve_energy)
+            ),
+            atmos_chem=SimpleNamespace(vulcan=SimpleNamespace(couple_agni=couple)),
+        )
+
+    for climate in ('janus', 'dummy'):
+        instance = cfg(climate, True)
+        with pytest.raises(ValueError, match="needs atmos_clim.module = 'agni'"):
+            chemistry_climate_needs_agni(instance, None, instance.atmos_chem)
+    instance = cfg('agni', True)
+    assert chemistry_climate_needs_agni(instance, None, instance.atmos_chem) is None
+    # a prescribed AGNI profile does not respond to the composition
+    instance = cfg('agni', True, solve_energy=False)
+    with pytest.raises(ValueError, match='solve_energy = true'):
+        chemistry_climate_needs_agni(instance, None, instance.atmos_chem)
+    instance = cfg('janus', False)
+    assert chemistry_climate_needs_agni(instance, None, instance.atmos_chem) is None
