@@ -602,7 +602,7 @@ def test_file_end_is_the_lower_last_row_of_the_pair(tmp_path):
     P = np.linspace(0.0, 120.0, 13) * GPA
     sol = _write_pt(tmp_path / 'solidus.dat', P[:11], 1500.0 + 10.0 * P[:11] / GPA)
     liq = _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA)
-    lim = mg.end_limit('cut', sol, liq)
+    lim = mg.range_limits('cut', sol, liq)[1]
     assert lim['check'] == mg.FILE_END
     assert lim['valid_to'] == pytest.approx(100.0 * GPA, rel=1e-12)
     assert lim['file'] == str(sol)
@@ -649,7 +649,7 @@ def test_read_pt_curve_reads_files_the_run_reads(tmp_path):
     P_r, T_r = mg.read_pt_curve(path)
     np.testing.assert_allclose(P_r, P[::-1])
     np.testing.assert_allclose(T_r, [0.0, 1600.0, 1700.0, 1800.0])
-    assert mg.end_limit('desc', path, path)['valid_to'] == pytest.approx(30.0 * GPA)
+    assert mg.range_limits('desc', path, path)[1]['valid_to'] == pytest.approx(30.0 * GPA)
 
 
 @pytest.mark.physics_invariant
@@ -851,17 +851,17 @@ def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path, caplog):
     P = np.linspace(0.0, 100.0, 11) * GPA
     sol = _write_pt(tmp_path / 'solidus.dat', P[1:], 1500.0 + 10.0 * P[1:] / GPA)
     liq = _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA)
-    lim = mg.start_limit('cut', sol, liq)
+    lim = mg.range_limits('cut', sol, liq)[0]
     assert lim['check'] == mg.FILE_START
     assert lim['valid_from'] == pytest.approx(10.0 * GPA, rel=1e-12)
-    assert lim['file'] == str(sol)
+    assert lim['starts'][0][:2] == [str(sol), pytest.approx(10.0 * GPA, rel=1e-12)]
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
         mg.check_limits([lim], 50.0 * GPA, 10.0 * GPA)
         assert _start_warnings(caplog) == []
         mg.check_limits([lim], 50.0 * GPA, 5.0 * GPA)
         mg.check_limits([lim], 50.0 * GPA)
     (msg,) = _start_warnings(caplog)
-    assert f'from 5.0 to 10.0 GPa lies above the first row of {sol} (10.0 GPa, 1600.0 K)' in msg
+    assert f'from 5.0 GPa lies above the first row of {sol} (10.0 GPa, 1600.0 K);' in msg
     assert str(liq) not in msg
 
 
@@ -889,11 +889,11 @@ def test_temperature_path_warns_above_the_file_start(tmp_path, caplog, top_gpa, 
 def test_check_structure_takes_the_lowest_mantle_pressure(tmp_path, caplog):
     """The structure check warns once on the lowest pressure of the interior solve and changes no row."""
     P = np.linspace(10.0, 100.0, 10) * GPA
-    lim = mg.start_limit(
+    lim = mg.range_limits(
         'local',
         _write_pt(tmp_path / 's.dat', P, 1500.0 + 10.0 * P / GPA),
         _write_pt(tmp_path / 'l.dat', P, 2000.0 + 10.0 * P / GPA),
-    )
+    )[0]
     cfg = _config('spider', 'local')
     dirs = {'output': str(tmp_path), 'melting_curve_limits': [lim]}
     dirs.update(mantle_pressure_max=50.0 * GPA, mantle_pressure_min=5.0 * GPA)

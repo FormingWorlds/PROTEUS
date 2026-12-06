@@ -24,6 +24,7 @@ from proteus.interior_energetics.common import (
     _mantle_note,
 )
 from proteus.interior_energetics.melting_guard import (
+    MARGIN,
     TABLE_EDGE_LIQUIDUS,
     TABLE_EDGE_SOLIDUS,
     check_structure,
@@ -478,6 +479,7 @@ def _derive_ps_melting_curve(
     pt = np.loadtxt(pt_path, comments='#')
     if pt.ndim != 2 or pt.shape[1] != 2:
         raise ValueError(f'{pt_path}: expected 2-column (P, T) format, got shape {pt.shape}')
+    pt = pt[np.argsort(pt[:, 0], kind='stable')]  # SPIDER and Aragog read ascending P
     P_target = pt[:, 0]
     T_target = pt[:, 1]
 
@@ -525,7 +527,7 @@ def _derive_ps_melting_curve(
             S_sorted = S_grid
 
         # A row on the ceiling within round-off, or beyond the P grid, is also at the table edge.
-        above[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - 1e-9) or P_target[i] > P_grid[-1]
+        above[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN) or P_target[i] > P_grid[-1]
         if T_target[i] < T_col_sorted[0]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
@@ -572,8 +574,7 @@ def _derive_ps_melting_curve(
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
     }
-    order = np.argsort(P_target, kind='stable')
-    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target[order], above[order])
+    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target, above)
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
         label,
@@ -953,8 +954,11 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
 
 
 def _store_mantle_pressure_range(dirs: dict, int_o: Interior_t) -> None:
-    """Store the highest and lowest mantle pressure [Pa] of an interior solve in ``dirs``: the Aragog
-    basic nodes when present, else ``int_o.pres`` (SPIDER also writes its basic-node P_cmb to the row)."""
+    """Store the highest and lowest mantle pressure [Pa] of an interior solve in ``dirs``.
+
+    The Aragog basic nodes when present, else ``int_o.pres`` (SPIDER also writes its basic-node
+    P_cmb to the row).
+    """
     P_basic = getattr(getattr(int_o, 'aragog_solver', None), '_P_basic_flat', None)
     P = np.asarray(int_o.pres if P_basic is None else P_basic, dtype=float)
     dirs['mantle_pressure_max'], dirs['mantle_pressure_min'] = float(P.max()), float(P.min())
