@@ -2861,8 +2861,10 @@ def test_a_calliope_without_the_sastre27_buffer_fails_the_import_with_the_floor(
     monkeypatch.setattr(fo2, 'FO2_MODELS', ('hirschmann', 'fischer', 'oneill'))
     monkeypatch.setattr(calliope, '__version__', '26.11.8', raising=False)
     try:
-        with pytest.raises(ImportError, match=r'fwl-calliope>=26\.12\.5.*26\.11\.8'):
+        with pytest.raises(Exception) as err:
             importlib.reload(redox)
+        assert err.type is ImportError, err.value
+        assert 'fwl-calliope>=26.12.5' in str(err.value) and '26.11.8' in str(err.value)
     finally:
         monkeypatch.undo()
         importlib.reload(redox)
