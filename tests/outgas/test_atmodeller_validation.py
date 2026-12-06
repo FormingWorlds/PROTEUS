@@ -159,6 +159,99 @@ def test_o2_target_follows_the_buffer_rule_from_500_to_12000_k(validation_plot):
     validation_plot(figure, 'outgas_atmodeller_iw_target')
 
 
+# Bower et al. (2025, ApJ 995, 59), Table C1, p. 34: (T [K], delta IW, oceans of H, C/H by mass)
+# -> {gas: (FactSage 8.2, the paper's atmodeller)} [bar]; entries printed as 0 are left out.
+_TABLE_C1 = {
+    (1400.0, -2.0, 3, 1.0): {
+        'CO': (6.2, 6.2),
+        'CO2': (0.2, 0.2),
+        'H2': (176.0, 175.0),
+        'H2O': (13.8, 13.8),
+        'CH4': (38.0, 38.1),
+    },
+    (1400.0, 0.5, 3, 1.0): {
+        'CO': (46.4, 46.6),
+        'CO2': (30.9, 30.7),
+        'H2': (237.0, 237.0),
+        'H2O': (337.0, 337.0),
+        'CH4': (28.7, 28.7),
+    },
+    (1400.0, 2.0, 1, 0.1): {
+        'CO': (0.9, 0.9),
+        'CO2': (3.3, 3.2),
+        'H2': (27.4, 27.8),
+        'H2O': (218.0, 218.0),
+    },
+    (1400.0, 4.0, 1, 5.0): {
+        'CO': (10.21, 9.6),
+        'CO2': (357.0, 358.0),
+        'H2': (5.8, 5.4),
+        'H2O': (432.0, 432.0),
+    },
+    (873.0, 0.0, 1, 1.0): {'H2': (59.0, 59.0), 'H2O': (18.3, 18.3), 'CH4': (19.5, 19.5)},
+}
+_TOL_1400 = 0.05  # dex: the FactSage O2 values minus the offset spread 0.057 dex at 1400 K
+_TOL_873_H2O = 0.01  # dex: 3 printed digits round to at most 0.004 dex
+
+
+@pytest.mark.physics_invariant
+def test_partial_pressures_match_factsage_table_c1(validation_plot):
+    """Ideal-gas C-H-O atmospheres of an Earth without melt match FactSage 8.2 (Bower et al.
+    2025, Table C1): every printed species at 1400 K within 0.05 dex, H2O at 873 K within
+    0.01 dex. O2 is not in the table and is not asserted.
+
+    The 873 K row is under user_constant below 1000 K, where the wrapper passes atmodeller's
+    own IW buffer, the buffer of the table note; CALLIOPE's buffer puts H2O 0.030 dex off.
+    """
+    from atmodeller.sci_utils import earth
+
+    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
+
+    ocean = float(np.asarray(earth.oceans_to_hydrogen_mass(1)))
+    dev = {}  # (case, gas) -> (log10 model / FactSage, log10 paper atmodeller / FactSage) [dex]
+    for case, gases in _TABLE_C1.items():
+        T, shift, oceans, c_to_h = case
+        config = make_config(shift=shift, condensates=True)
+        config.outgas.T_floor = 500.0
+        config.outgas.atmodeller.solubility_H2O = None
+        row = make_row(T, phi=0.0, H=oceans * ocean, C=c_to_h * oceans * ocean)
+        row.update(M_planet=float(earth.mass), R_int=float(earth.radius))
+        calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
+        for gas, (factsage, paper) in gases.items():
+            dev[case, gas] = (
+                np.log10(row[f'{gas}_bar'] / factsage),
+                np.log10(paper / factsage),
+            )
+    hot = {k: d for k, (d, _) in dev.items() if k[0][0] > 1000.0}
+    assert len(hot) == 18 and all(abs(d) < _TOL_1400 for d in hot.values()), hot
+    cold_h2o = dev[(873.0, 0.0, 1, 1.0), 'H2O'][0]
+    assert abs(cold_h2o) < _TOL_873_H2O, cold_h2o
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 3.6))
+        ax.axhspan(
+            -_TOL_1400, _TOL_1400, color='0.5', alpha=0.15, lw=0, label='tolerance at 1400 K'
+        )
+        for hot, marker, label in ((True, 'o', '1400 K'), (False, 'D', '873 K')):
+            keys = [k for k in dev if (k[0][0] > 1000.0) == hot]
+            p_ref = [_TABLE_C1[case][gas][0] for case, gas in keys]
+            ax.semilogx(p_ref, [dev[k][0] for k in keys], marker, ms=5, ls='', label=label)
+        ax.set_xlabel('FactSage partial pressure [bar]')
+        ax.set_ylabel('Offset from\nFactSage [dex]')
+        ax.set_ylim(-0.1, 0.1)
+        ax.minorticks_off()
+        legend = ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5))
+        fig.tight_layout()
+        fig.canvas.draw()
+        assert legend.get_window_extent().x0 > ax.get_window_extent().x1  # no text on a line
+        assert ax.yaxis.label.get_window_extent().y1 <= fig.bbox.y1  # label not clipped
+        return fig
+
+    validation_plot(figure, 'outgas_atmodeller_factsage_table_c1')
+
+
 _V102 = Path(__file__).parent / 'fixtures' / 'atmodeller_1.0.2_states.csv'
 _GASES = ('H2O', 'H2', 'O2', 'CO', 'CO2', 'CH4', 'N2', 'H3N', 'S2', 'O2S', 'H2S')
 _SOL_HO = {'H2O': 'H2O_peridotite_sossi23', 'H2': 'H2_basalt_hirschmann12'}
