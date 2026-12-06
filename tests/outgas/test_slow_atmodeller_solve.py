@@ -72,17 +72,30 @@ def test_the_ideal_gas_surface_pressure_against_zhang09_is_the_documented_one(H,
     )
 
 
-@pytest.mark.parametrize('T', [1500.0, 2500.0])
+@pytest.mark.parametrize('T', [900.0, 1500.0, 2500.0])
 def test_from_o_budget_gives_back_the_offset_of_a_buffered_solve(T):
-    """The O total of an IW+2 solve, given as the O budget, returns IW+2 and the same atmosphere.
+    """The O total of an IW+2 solve, given as the O budget, returns its offset and the same atmosphere.
 
-    The inverse config has an offset of 0, so the derived offset cannot come from the config.
+    Both rows give the offset from CALLIOPE's buffer: below 1000 K the IW+2 target is on
+    atmodeller's own buffer, which lies lower. The inverse config has an offset of 0, so the
+    derived offset cannot come from the config.
     """
-    buffered = _solve(_config(), T, **_BUDGET)
-    inverse = _solve(
-        _config('from_O_budget', shift=0.0), T, O=buffered['O_kg_total'], **_BUDGET
-    )
-    assert inverse['fO2_shift_IW_derived'] == pytest.approx(2.0, abs=1e-9)
+    from atmodeller import IronWustiteBuffer
+    from calliope.oxygen_fugacity import OxygenFugacity
+
+    offset = float(IronWustiteBuffer(2.0).log10_fugacity(T, 1.0)) - OxygenFugacity(
+        'hirschmann'
+    )(T, 0.0)
+    config, inverse_config = _config(), _config('from_O_budget', shift=0.0)
+    config.outgas.T_floor = inverse_config.outgas.T_floor = 700.0
+    buffered = make_row(T, **_BUDGET) | {
+        'fO2_shift_IW_derived': 2.0
+    }  # seeded as run_outgassing does
+    _calc({'output': '/tmp'}, config, buffered)
+    inverse = make_row(T, O=buffered['O_kg_total'], **_BUDGET)
+    _calc({'output': '/tmp'}, inverse_config, inverse)
+    assert buffered['fO2_shift_IW_derived'] == pytest.approx(offset, abs=1e-6)
+    assert inverse['fO2_shift_IW_derived'] == pytest.approx(offset, abs=1e-9)
     assert inverse['P_surf'] == pytest.approx(buffered['P_surf'], rel=1e-9)
     assert abs(inverse['O_res']) < 1e-9 * buffered['O_kg_total']
     for sp in ('H2O', 'H2', 'CO2', 'CO', 'CH4', 'S2', 'SO2', 'H2S'):

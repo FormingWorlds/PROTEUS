@@ -402,6 +402,25 @@ def test_buffer_warning_names_what_the_extrapolation_affects(caplog, source, eff
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('module', 'source', 'T', 'effect'),
+    [
+        ('atmodeller', 'user_constant', 800.0, 'the reported fO2_shift_IW_derived'),
+        ('atmodeller', 'user_constant', 3500.0, 'its fO2 there is an extrapolation'),
+        ('atmodeller', 'from_mantle_redox', 800.0, 'its fO2 there is an extrapolation'),
+        ('calliope', 'user_constant', 800.0, 'its fO2 there is an extrapolation'),
+    ],
+)
+def test_atmodeller_holds_user_constant_on_its_own_buffer_below_the_range(
+    caplog, module, source, T, effect
+):
+    """Below 1000 K atmodeller holds a user_constant fO2 on its own buffer: only the offset is extrapolated."""
+    config = _config(module=module, source=source)
+    assert _run(config, _rows([0.0, 0.0], T=[2000.0, T]), caplog)[1] == 1
+    assert effect in caplog.text
+
+
+@pytest.mark.physics_invariant
 def test_calliope_without_a_named_default_buffer_skips_the_check_with_one_line(
     caplog, monkeypatch
 ):
