@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/outgas/test_atmodeller_validation.py::test_o2_target_is_calliope_iw_from_500_to_12000_k; command: pytest tests/outgas/test_atmodeller_validation.py::test_o2_target_is_calliope_iw_from_500_to_12000_k --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[231, 500.0, 12000.0, 6250.0, 1933.3333333333335, -48.493186363070215, 2.540372674036712, -1.7153591491802835, 3.2393793041358765], [231, 500.0, 12000.0, 6250.0, 1933.3333333333335, -63.819254174355784, 2.3065567882285216, -20.059253750636906, -9.41071327525999], [9, 500.0, 12000.0, 5977.444444444444, 2484.6111111111113, -48.493186363070215, 2.52543970986286, -7.202548425483577, 8.207517731300598]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/outgas/test_atmodeller_validation.py::test_o2_target_follows_the_buffer_rule_from_500_to_12000_k; command: pytest tests/outgas/test_atmodeller_validation.py::test_o2_target_follows_the_buffer_rule_from_500_to_12000_k --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[231, 500.0, 12000.0, 6250.0, 1933.3333333333335, -48.493186363070215, 2.540372674036712, -1.7153591491802835, 3.2393793041358765], [231, 500.0, 12000.0, 6250.0, 1933.3333333333335, -63.819254174355784, 2.3065567882285216, -20.059253750636906, -9.41071327525999], [9, 500.0, 12000.0, 5977.444444444444, 2484.6111111111113, -48.99839254953316, 2.52543970986286, -7.258682446201681, 8.263651752018704]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -1023,7 +1023,7 @@ z
 " style="stroke: #e0a32e"/>
     </defs>
     <g clip-path="url(#p6d0e876c9c)">
-     <use xlink:href="#m13fa76f6a8" x="71.316603" y="156.014439" style="fill-opacity: 0; stroke: #e0a32e"/>
+     <use xlink:href="#m13fa76f6a8" x="71.316603" y="157.397692" style="fill-opacity: 0; stroke: #e0a32e"/>
      <use xlink:href="#m13fa76f6a8" x="79.666095" y="80.235978" style="fill-opacity: 0; stroke: #e0a32e"/>
      <use xlink:href="#m13fa76f6a8" x="96.365079" y="42.552968" style="fill-opacity: 0; stroke: #e0a32e"/>
      <use xlink:href="#m13fa76f6a8" x="129.763047" y="24.350816" style="fill-opacity: 0; stroke: #e0a32e"/>

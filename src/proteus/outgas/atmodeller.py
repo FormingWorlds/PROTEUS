@@ -36,6 +36,9 @@ _CLOSURE_RTOL = 1e-6
 _PRESSURE_RTOL = 1e-10
 _FO2_ATOL_DEX = 1e-6
 
+# Under user_constant below this temperature [K] the O2 target uses atmodeller's own IW buffer.
+_OWN_IW_BELOW_K = 1000.0
+
 # Gases with a solubility_<gas> field; a noble gas dissolves by Jambon et al. (1986).
 _SOLUBLE = ('H2O', 'CO2', 'H2', 'N2', 'S2', 'CO', 'CH4')
 
@@ -62,9 +65,11 @@ _MODEL_CACHE: dict = {}
 def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
     """log10 O2 fugacity target [bar] of a buffered fO2 source, or None.
 
-    CALLIOPE's IW buffer at 1 bar and ``T`` plus the offset (``outgas.fO2_shift_IW`` under
-    ``user_constant``, ``fO2_shift_IW_mantle`` of the row under ``from_mantle_redox``). It is
-    the call that sets O2 in CALLIOPE's own solve, so both modules use one buffer.
+    The Hirschmann IW buffer at 1 bar and ``T`` plus the offset (``outgas.fO2_shift_IW``
+    under ``user_constant``, ``fO2_shift_IW_mantle`` of the row under ``from_mantle_redox``).
+    The buffer is CALLIOPE's, the call that sets O2 in CALLIOPE's own solve, except under
+    ``user_constant`` below 1000 K, where it is atmodeller's own. The two agree from 1000 to
+    8148 K; below 1000 K atmodeller's lies 0.019 dex (999 K) to 0.18 dex (700 K) lower.
 
     Parameters
     ----------
@@ -87,6 +92,10 @@ def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
         offset = float(hf_row['fO2_shift_IW_mantle'])
     else:
         return None
+    if source == 'user_constant' and T < _OWN_IW_BELOW_K:
+        from atmodeller import IronWustiteBuffer
+
+        return float(IronWustiteBuffer(offset).log10_fugacity(T, 1.0))
     return float(OxygenFugacity(IW_BUFFER)(T, offset))
 
 

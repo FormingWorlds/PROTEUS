@@ -13,7 +13,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 | Test id | Reference | Source page | Scope |
 |---|---|---|---|
 | `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox` | Mass conservation of each element (conservation law) | n/a (conservation law) | 18 real atmodeller 2.1.1 solves with the default settings, at 1000 to 3500 K and IW-2, IW and IW+2: each solve converges, for H, C, N and S the gas, melt and condensed masses sum to the budget of the input row within relative 1e-6, and in at least 1 state graphite holds more than half of the C budget. |
-| `tests/outgas/test_atmodeller_validation.py::test_o2_target_is_calliope_iw_from_500_to_12000_k` | Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')` | n/a (identity with the CALLIOPE buffer) | 27 real solves at 500 to 12000 K and IW-2, IW and IW+2: the O2 activity that the wrapper passes is CALLIOPE's IW at 1 bar plus the offset to 1e-12 dex, and each solve converges. atmodeller's own Hirschmann buffer equals CALLIOPE's at 1000 to 8148 K to 1e-12 dex, and differs from it by the documented amounts at 300 to 700 K and above 8148 K to 0.005 dex. |
+| `tests/outgas/test_atmodeller_validation.py::test_o2_target_follows_the_buffer_rule_from_500_to_12000_k` | Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')` | n/a (identity with the CALLIOPE buffer) | 27 real solves at 500 to 12000 K and IW-2, IW and IW+2: the O2 activity that the wrapper passes is the 1 bar IW plus the offset to 1e-12 dex (atmodeller's own buffer below 1000 K, CALLIOPE's from 1000 K up), and each solve converges. atmodeller's own Hirschmann buffer equals CALLIOPE's at 1000 to 8148 K to 1e-12 dex, and differs from it by the documented amounts at 300 to 700 K and above 8148 K to 0.005 dex. |
 | `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` | atmodeller 1.0.2 results of the same states (stored); the atmodeller changelog for the cause of each change | n/a (documented change) | 8 standalone atmodeller 2.1.1 solves at 3000 K and IW+2: each partial pressure and dissolved mass of a species without S changes by less than 1 % from 1.0.2; with `S2_basalt_boulliung23` the S2 partial pressure falls by 1 to 10 % and the dissolved S2 rises; with the default S2 law every species changes by less than 1 %. |
 
 ## Element budgets close on real solves
@@ -45,31 +45,31 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 
 **Why this check exists.** The oxygen fugacity sets the speciation of H, C, N and S in the atmosphere. If atmodeller used a different iron-wustite (IW) buffer than CALLIOPE, the same `outgas.fO2_shift_IW` would give a different atmosphere with each module, and `fO2_shift_IW_derived` would not compare between them.
 
-**What it tests.** The wrapper computes the O2 fugacity with CALLIOPE, `OxygenFugacity('hirschmann')` at 1 bar plus the offset, and passes it to atmodeller as a fixed O2 activity. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings and an H budget of $1.6\times10^{20}$ kg, at 9 temperatures from 500 to 12000 K, among them 8148 and 8149 K, and at IW-2, IW and IW+2. A difference of 1 dex is a factor of 10 in the O2 fugacity. It checks:
+**What it tests.** The wrapper computes the O2 fugacity with CALLIOPE, `OxygenFugacity('hirschmann')` at 1 bar plus the offset, and passes it to atmodeller as a fixed O2 activity. Under `planet.fO2_source = "user_constant"` below 1000 K it takes atmodeller's own buffer at 1 bar instead. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings and an H budget of $1.6\times10^{20}$ kg, at 9 temperatures from 500 to 12000 K, among them 8148 and 8149 K, and at IW-2, IW and IW+2. A difference of 1 dex is a factor of 10 in the O2 fugacity. It checks:
 
-- that the O2 activity passed to atmodeller differs from CALLIOPE's value by less than $10^{-12}$ dex;
+- that the O2 activity passed to atmodeller differs from the value of that buffer (atmodeller's own at 500 K, CALLIOPE's from 1000 K up) by less than $10^{-12}$ dex;
 - that each solve converges and gives a surface pressure above 0 (the wrapper then holds the solved O2 activity to the target to $10^{-6}$ dex);
 - that atmodeller's own `IronWustiteBufferHirschmann` at 1 bar differs from CALLIOPE's buffer by less than $10^{-12}$ dex at 1000 to 8148 K;
 - that atmodeller's own buffer is lower than CALLIOPE's by 1.50, 0.505 and 0.180 dex at 300, 500 and 700 K, and by 42.44 and 66.32 dex at 8149 and 12000 K, each to 0.005 dex.
 
-**How we know the right answer.** Both codes take the buffer from Hirschmann (2021)[^cite-hirschmann2021]. The passed activity must be the CALLIOPE value itself. atmodeller's own buffer differs from CALLIOPE's in 2 temperature ranges:
+**How we know the right answer.** Both codes take the buffer from Hirschmann (2021)[^cite-hirschmann2021]. The passed activity must be the value of the buffer itself. atmodeller's own buffer differs from CALLIOPE's in 2 temperature ranges:
 
 - below 1000 K it changes to another form (its class `IronWustiteBufferHirschmann08`), while CALLIOPE extrapolates the 2021 fit below its calibrated range of 1000 to 3000 K; atmodeller's buffer is then lower, and the difference grows as the temperature falls;
 - above 8148 K it changes to the branch of hexagonal close-packed iron.
 
 The 5 asserted differences are values of the 2 codes, computed once and pinned; no third source gives them.
 
-**Why it matters.** Because the wrapper passes CALLIOPE's value, a coupled run gets the same buffer with either outgassing module at every temperature. With atmodeller's own buffer, the O2 fugacity of a run would be lower by 0.18 dex at 700 K and by 42 dex at 8149 K.
+**Why it matters.** Because the wrapper passes CALLIOPE's value, a coupled run gets the same buffer with either outgassing module at every temperature under `"from_mantle_redox"`, and from 1000 K up under `"user_constant"`. Under `"user_constant"` below 1000 K, the O2 fugacity of an atmodeller run is lower than that of a CALLIOPE run with the same offset, by 0.18 dex at 700 K. With atmodeller's own buffer above 8148 K, it would be lower by 42 dex at 8149 K.
 
 ![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target.svg#only-light){ width="80%" }
 ![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The solid line is CALLIOPE's IW buffer at 1 bar and the dashed line is atmodeller's own buffer. The circles are the O2 targets that the wrapper passed at IW (offset 0). A pass means that each circle sits on the solid line. The dashed line leaves the solid line above 8148 K; the difference below 1000 K (0.51 dex at 500 K) is too small to see at this scale.
+**How to read the plot.** The solid line is CALLIOPE's IW buffer at 1 bar and the dashed line is atmodeller's own buffer. The circles are the O2 targets that the wrapper passed at IW (offset 0). A pass means that each circle sits on the solid line from 1000 K up and on the dashed line at 500 K. The dashed line leaves the solid line above 8148 K; the difference below 1000 K (0.51 dex at 500 K) is too small to see at this scale.
 
 ??? info "Test details"
     - Reference: Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')`.
-    - Tolerance: 1e-12 dex on each passed target and on the 2 buffers at 1000 to 8148 K; 0.005 dex on the 5 buffer differences at 300, 500, 700, 8149 and 12000 K.
-    - Test id: `tests/outgas/test_atmodeller_validation.py::test_o2_target_is_calliope_iw_from_500_to_12000_k`
+    - Tolerance: 1e-12 dex on each passed target against the buffer of its temperature and on the 2 buffers at 1000 to 8148 K; 0.005 dex on the 5 buffer differences at 300, 500, 700, 8149 and 12000 K.
+    - Test id: `tests/outgas/test_atmodeller_validation.py::test_o2_target_follows_the_buffer_rule_from_500_to_12000_k`
     - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
 
 ## Change from atmodeller 1.0.2
