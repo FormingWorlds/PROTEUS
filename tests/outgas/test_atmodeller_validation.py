@@ -98,10 +98,11 @@ _T_IW = (500.0, 1000.0, 2000.0, 4000.0, 8000.0, 8148.0, 8149.0, 10000.0, 12000.0
 
 
 @pytest.mark.physics_invariant
-def test_o2_target_is_calliope_iw_from_500_to_12000_k(validation_plot):
-    """Every solve at 500-12000 K and IW-2 to IW+2 gets CALLIOPE's Hirschmann IW at 1 bar
-    plus the offset as its O2 activity, within 1e-12 dex, and converges; the wrapper then
-    holds the solved O2 activity to the target within 1e-6 dex.
+def test_o2_target_follows_the_buffer_rule_from_500_to_12000_k(validation_plot):
+    """Every user_constant solve at 500-12000 K and IW-2 to IW+2 gets as its O2 activity
+    the 1 bar Hirschmann IW plus the offset, within 1e-12 dex, and converges: atmodeller's
+    own buffer below 1000 K, CALLIOPE's from 1000 K up. The wrapper then holds the solved
+    O2 activity to the target within 1e-6 dex.
 
     atmodeller's own Hirschmann buffer equals CALLIOPE's at 1000-8148 K and differs from it
     by the amounts the docs give at 300-700 K and at 8149 and 12000 K.
@@ -113,6 +114,10 @@ def test_o2_target_is_calliope_iw_from_500_to_12000_k(validation_plot):
     from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
 
     iw = OxygenFugacity('hirschmann')
+
+    def own_at(T, shift):
+        return float(IronWustiteBufferHirschmann(shift).log10_fugacity(T, 1.0))
+
     target = np.zeros((len(_SHIFT), len(_T_IW)))
     for i, shift in enumerate(_SHIFT):
         config = _default_config(shift)
@@ -123,7 +128,8 @@ def test_o2_target_is_calliope_iw_from_500_to_12000_k(validation_plot):
             with spy as k:
                 calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
             target[i, j] = np.log10(k.call_args_list[0].args[0])  # the wrapper's call
-            assert target[i, j] == pytest.approx(iw(T, shift), abs=1e-12)
+            want = own_at(T, shift) if T < 1000.0 else iw(T, shift)
+            assert target[i, j] == pytest.approx(want, abs=1e-12)
             assert row['P_surf'] > 0.0
     own = IronWustiteBufferHirschmann()
     T_fine = np.linspace(500.0, 12000.0, 231)

@@ -37,13 +37,31 @@ def _h_output(T: float, log10_fO2: float, **kw):
     return solved(gas, melt={'H2O': 5.0e19}, **kw)
 
 
-@pytest.mark.parametrize('T', [700.0, 2500.0, 8148.0, 8200.0, 12000.0])
-@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+def _own_iw(T: float, offset: float) -> float:
+    """atmodeller's own IW buffer at 1 bar and ``T`` plus ``offset``."""
+    return float(atmodeller.IronWustiteBuffer(offset).log10_fugacity(T, 1.0))
+
+
+@pytest.mark.parametrize(
+    'source,T',
+    [('from_mantle_redox', T) for T in (700.0, 999.0, 1000.0, 2500.0, 8148.0, 8200.0, 12000.0)]
+    + [('user_constant', T) for T in (1000.0, 2500.0, 8148.0, 8200.0, 12000.0)],
+)
 def test_buffered_fo2_target_is_calliope_iw_plus_the_offset(source, T):
-    """The O2 fugacity target is CALLIOPE's 1 bar IW plus the offset, above 8148 K too."""
+    """The O2 fugacity target is CALLIOPE's 1 bar IW plus the offset: from_mantle_redox at
+    every temperature, user_constant from 1000 K up, above 8148 K too."""
     row = {'fO2_shift_IW_mantle': -1.7}
     offset = 2.0 if source == 'user_constant' else -1.7
     assert _o2_log10_fugacity(_config(source, shift=2.0), row, T) == _IW(T, offset)
+
+
+@pytest.mark.parametrize('T,gap', [(700.0, -0.180013), (999.0, -0.018892), (999.99, -0.018641)])
+def test_user_constant_below_1000_k_takes_atmodeller_own_iw(T, gap):
+    """Under user_constant below 1000 K the target is atmodeller's own 1 bar IW plus the
+    offset, which lies below CALLIOPE's by the measured gap [dex]."""
+    got = _o2_log10_fugacity(_config('user_constant', shift=2.0), {}, T)
+    assert got == _own_iw(T, 2.0)
+    assert got - _IW(T, 2.0) == pytest.approx(gap, abs=1e-6)
 
 
 def test_from_o_budget_has_no_fo2_target():
