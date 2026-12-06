@@ -422,7 +422,7 @@ def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot, capl
         mg.check_limits([lims[mg.FILE_START]], 1.0 * GPA, 0.0)
         others = [lim['valid_to'] or 0.0 for c, lim in lims.items() if c != mg.FILE_END]
         assert max(others) < lims[mg.FILE_END]['valid_to'], name
-    assert not [r for r in caplog.records if 'above the first row' in r.getMessage()]
+    assert not [r for r in caplog.records if 'less than the first row' in r.getMessage()]
     # No served row lies below the table floor: the 3 sets carry exactly these checks.
     assert set(wb) == {mg.ORDER_CHECK, mg.TABLE_EDGE_SOLIDUS, mg.TABLE_EDGE_LIQUIDUS, *ends}
     assert set(m600) == {mg.TABLE_EDGE_LIQUIDUS, *ends}
@@ -727,7 +727,12 @@ def test_limits_file_is_read_for_the_configured_set_only(tmp_path):
     (tmp_path / mg.LIMITS_FILE).write_text('[{"set": "old", "che')
     with pytest.raises(ValueError, match=mg.LIMITS_FILE):
         mg.read_limits(str(tmp_path), 'old')
-    for shape in ('[{"check": "x"}]', '{"set": "old"}', '[1]'):
+    old_start = '{"set": "old", "check": "file start", "valid_to": null, "fault_at": null, "held": [1, 2]}'
+    shapes = ('[{"check": "x"}]', '{"set": "old"}', '[1]', '[{"set": "old"}]', f'[{old_start}]')
+    for shape in (
+        *shapes,
+        '[{"set": "old", "check": "file end", "valid_to": null, "fault_at": null}]',
+    ):
         (tmp_path / mg.LIMITS_FILE).write_text(shape)
         with pytest.raises(ValueError, match=mg.LIMITS_FILE):
             mg.read_limits(str(tmp_path), 'old')
@@ -847,7 +852,9 @@ def test_equilibration_checks_the_final_structure(monkeypatch):
 
 
 def _start_warnings(caplog):
-    return [r.getMessage() for r in caplog.records if 'above the first row' in r.getMessage()]
+    return [
+        r.getMessage() for r in caplog.records if 'less than the first row' in r.getMessage()
+    ]
 
 
 @pytest.mark.usefixtures('_fresh_warnings')
@@ -866,7 +873,7 @@ def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path, caplog):
         mg.check_limits([lim], 50.0 * GPA, 5.0 * GPA)
         mg.check_limits([lim], 50.0 * GPA)
     (msg,) = _start_warnings(caplog)
-    assert f'from 5 GPa lies above the first row of {sol} (10.0 GPa, 1600.0 K);' in msg
+    assert f'reaches 5 GPa, less than the first row of {sol} (10.0 GPa, 1600.0 K);' in msg
     assert str(liq) not in msg
 
 
@@ -1046,3 +1053,40 @@ def test_a_row_below_the_table_floor_after_a_valid_row_ends_the_range(tmp_path):
     assert summary['P_valid_from'] == 0.0
     assert summary['P_valid_to'] == pytest.approx(400.0 * GPA, rel=1e-12)
     assert summary['P_fault'] == pytest.approx(500.0 * GPA, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_a_range_that_starts_on_a_bad_row_fails_from_its_first_row(tmp_path):
+    """Floor rows at the top, then a row above the ceiling: no row is valid, so the set fails."""
+    from proteus.interior_energetics.wrapper import _derive_ps_melting_curve
+
+    path = _write_eos_table(tmp_path / 'temperature_melt.dat')
+    P = np.linspace(0.0, 900.0, 10) * GPA
+    floor, ceiling = 300.0 + 1.0e-9 * P + 200.0, 300.0 + 1.0e-9 * P + 6000.0
+    T = np.where(
+        P <= 200.0 * GPA,
+        floor - 50.0,
+        np.where(np.isclose(P, 300.0 * GPA), ceiling + 10.0, floor + 500.0),
+    )
+    summary = _derive_ps_melting_curve(
+        str(_write_pt(tmp_path / 'l.dat', P, T)), str(path), str(tmp_path / 'o.dat')
+    )
+    assert summary['P_valid_from'] == pytest.approx(300.0 * GPA, rel=1e-12)
+    assert summary['P_valid_to'] is None
+    assert summary['P_fault'] == pytest.approx(300.0 * GPA, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_a_row_on_the_table_floor_rounded_down_is_no_floor_row(tmp_path):
+    """A row 1e-12 below the table floor is round-off, as on the ceiling: it does not end the range."""
+    from proteus.interior_energetics.wrapper import _derive_ps_melting_curve
+
+    path = _write_eos_table(tmp_path / 'temperature_melt.dat')
+    P = np.linspace(0.0, 900.0, 10) * GPA
+    floor = 300.0 + 1.0e-9 * P + 200.0
+    T = np.where(np.isclose(P, 500.0 * GPA), floor * (1.0 - 1.0e-12), floor + 500.0)
+    summary = _derive_ps_melting_curve(
+        str(_write_pt(tmp_path / 'l.dat', P, T)), str(path), str(tmp_path / 'o.dat')
+    )
+    assert summary['P_fault'] is None
+    assert summary['P_valid_from'] == 0.0

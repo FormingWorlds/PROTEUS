@@ -6136,3 +6136,22 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
     assert stop.value.code == 128 + signum
     assert seen[:-1] == [1] * (n - 1) and seen[-1] == (True, signum, 25)
     assert ReadStatus(tmp_path) == 25
+
+
+class _StopAtCleanDir(Exception):
+    pass
+
+
+@pytest.mark.unit
+def test_start_clears_the_melting_curve_warnings_of_an_earlier_run(tmp_path):
+    """Each run in a process warns again on a melting-curve set (inference workers loop over start)."""
+    from proteus.interior_energetics import melting_guard as mg
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy')
+    mg._warned_records.add(('file start', 'earlier run', ('s.dat',)))
+    with (
+        patch('proteus.proteus.CleanDir', side_effect=_StopAtCleanDir),
+        pytest.raises(_StopAtCleanDir),
+    ):
+        p.start()
+    assert not mg._warned_records
