@@ -2846,3 +2846,24 @@ def test_unknown_metal_saturation_relaxation_raises():
     with pytest.raises(ValueError, match='metal_saturation_relaxation'):
         update_melt_redox(interior, {'T_magma': 2200.0}, config, dt=1.0)
     assert interior.redox_state is None
+
+
+def test_a_calliope_without_the_sastre27_buffer_fails_the_import_with_the_floor(monkeypatch):
+    """A CALLIOPE older than 26.12.5 has no sastre27 buffer: importing redox names the floor and
+    the installed version instead of CALLIOPE's bare ValueError."""
+    import importlib
+
+    import calliope
+    import calliope.oxygen_fugacity as fo2
+
+    import proteus.interior_chem.redox as redox
+
+    monkeypatch.setattr(fo2, 'FO2_MODELS', ('hirschmann', 'fischer', 'oneill'))
+    monkeypatch.setattr(calliope, '__version__', '26.11.8', raising=False)
+    try:
+        with pytest.raises(ImportError, match=r'fwl-calliope>=26\.12\.5.*26\.11\.8'):
+            importlib.reload(redox)
+    finally:
+        monkeypatch.undo()
+        importlib.reload(redox)
+    assert redox.IW_BUFFER == 'sastre27'
