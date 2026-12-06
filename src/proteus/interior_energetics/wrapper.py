@@ -463,9 +463,13 @@ def _derive_ps_melting_curve(
           - ``max_inversion_residual_K``: maximum |T_recovered -
             T_target| over all clean inversions (excludes clipped
             points). A round-trip sanity metric.
-          - ``P_valid_to``, ``P_fault``: pressure [Pa] of the last row
-            below the T ceiling and of the first row at or above it (relative
-            margin 1e-9; see ``melting_guard.valid_to``); None when no row is.
+          - ``P_valid_from``, ``T_valid_from``: pressure [Pa] and temperature
+            [K] of the first row above the T floor (rows at the top below it
+            start the curve lower down; all rows below it: the first row)
+          - ``P_valid_to``, ``P_fault``: pressure [Pa] of the last row from
+            ``P_valid_from`` inside the T range of the table and of the first row
+            outside it (relative margin ``MARGIN``; see
+            ``melting_guard.valid_to``); None when no row is.
 
     Notes
     -----
@@ -530,7 +534,7 @@ def _derive_ps_melting_curve(
 
         # A row on the ceiling within round-off, or beyond the P grid, is also at the table edge.
         above[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN) or P_target[i] > P_grid[-1]
-        floor[i] = T_target[i] < T_col_sorted[0]
+        floor[i] = T_target[i] < T_col_sorted[0] * (1.0 - MARGIN)
         if floor[i]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
@@ -581,8 +585,8 @@ def _derive_ps_melting_curve(
     top = 0 if floor.all() else int(np.argmin(floor))
     summary['P_valid_from'] = float(P_target[top])
     summary['T_valid_from'] = float(T_target[top])
-    bad = above | (floor & (np.arange(len(floor)) >= top))
-    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target, bad)
+    bad = above | floor
+    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target[top:], bad[top:])
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
         label,
@@ -615,7 +619,8 @@ def _override_melting_curves_from_pt(
     (when applicable). All warnings flow through the standard logger.
 
     Returns the failed checks of the set ``name`` (order check, table edge of
-    each curve) and its file end as ``melting_guard.make_limit`` records, and
+    each curve), its file start (raised past rows held at the T floor of the
+    table) and its file end as ``melting_guard.make_limit`` records, and
     writes them to ``melting_guard.LIMITS_FILE`` in ``eos_dir`` for a resumed
     run; empty when the phase tables are missing.
     """

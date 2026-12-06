@@ -1,18 +1,19 @@
 """Pressure range over which a melting-curve set is valid, and the check that stops a run beyond it.
 
 A set of solidus and liquidus files is valid up to the last row before its first faulty row.
-Four checks end the valid range:
+Four checks end the valid range and stop a run beyond it:
 
-- order check: the solidus lies above the liquidus;
-- table edge (entropy path): a row lies at or above the temperature ceiling of the EOS table
-  the curve is mapped into, or beyond its pressure grid, so the derived entropy is clipped;
+- order check: the solidus lies above the liquidus by more than the round-off ``MARGIN``;
+- table edge (entropy path): a row lies outside the temperature range of the EOS table the curve
+  is mapped into, or beyond its pressure grid, so the derived entropy is clipped;
 - file limit (temperature path and the Zalmoxis structure, which read no EOS table): the stored
   limit of a served set whose rows above it are not melting temperatures (``FILE_LIMITS``);
-- file end: the last row of either curve file, beyond which the code that reads the file holds
-  the last temperature or entropy;
+- file end: the last row of either curve file.
 
-A fifth check, the file start, warns once when the mantle is shallower than the first row of
-either file, where the readers hold the first value; it does not stop the run.
+A fifth check, the file start, applies where the mantle reaches a lower pressure than the first
+row of either file, or than the rows held at the floor of the EOS table. The temperature and
+entropy paths hold the first value there and warn once per run; the Zalmoxis structure reads no
+value there and takes the solid phase, so it stops (``stop``).
 
 The structure solve and the temperature path compare the highest and lowest pressure of the
 mantle with these limits and raise ``MeltingCurveRangeError`` beyond them. The entropy path writes its limits
@@ -160,7 +161,7 @@ def range_limits(name: str, solidus_path, liquidus_path) -> list[dict]:
 def file_limit(name: str, solidus_path) -> dict | None:
     """Return the stored file limit of a served set, or None for another set or record.
 
-    A served set from another record is logged once per process (``_warned_records``).
+    A served set from another record is logged once per run (``_warned_records``).
     """
     record, limit = FILE_LIMITS.get(name, (None, None))
     if record is None:
@@ -181,45 +182,44 @@ def file_limit(name: str, solidus_path) -> dict | None:
     return make_limit(name, 'file limit', limit, None)
 
 
+def _check_start(lim: dict, P_min: float) -> None:
+    """Warn once per run, or raise with ``stop``, when P_min [Pa] is less than a first row."""
+    low = [st for st in lim['starts'] if P_min < st[1]]
+    key = (FILE_START, lim['set'], tuple(st[0] for st in low))
+    if not low or (key in _warned_records and not lim.get('stop')):
+        return
+    rows = '; '.join(f'the {w} of {p} ({P0 / 1e9:.1f} GPa, {T0:.1f} K)' for p, P0, T0, w in low)
+    msg = f'melting curves {lim["set"]!r}: the mantle reaches {P_min / 1e9:.3g} GPa, less than {rows}'
+    if lim.get('stop'):
+        raise MeltingCurveRangeError(
+            f'{msg}; the structure reads no value there and takes the solid phase. Add a first row '
+            'at 0 GPa to the set'
+        )
+    _warned_records.add(key)
+    log.warning('%s; there the readers hold an edge value, not the curve', msg)
+
+
 def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
     """Raise MeltingCurveRangeError when P_max [Pa] lies beyond any of the limits.
 
-    A file-start record warns once per set and files when ``P_min`` [Pa], the lowest mantle
-    pressure, lies above the first row of a file, and raises when it carries ``stop``; the
-    default 0 assumes the mantle reaches the surface.
+    A file-start record warns once per run when ``P_min`` [Pa], the lowest mantle pressure, is
+    less than the first row of a file, and raises when it carries ``stop``; the default 0
+    assumes the mantle reaches the surface.
     """
     for lim in limits:
         if lim['check'] == FILE_START:
-            high = [st for st in lim['starts'] if P_min < st[1]]
-            rows = '; '.join(
-                f'the {w} of {p} ({P0 / 1e9:.1f} GPa, {T0:.1f} K)' for p, P0, T0, w in high
-            )
-            if high and lim.get('stop'):
-                raise MeltingCurveRangeError(
-                    f'melting curves {lim["set"]!r}: the mantle from {P_min / 1e9:.3g} GPa lies above '
-                    f'{rows}; the structure reads no value there and takes the solid phase. Add a '
-                    'first row at 0 GPa to the set'
-                )
-            key = (FILE_START, lim['set'], tuple(st[0] for st in high))
-            if high and key not in _warned_records:
-                _warned_records.add(key)
-                log.warning(
-                    'melting curves %r: the mantle from %.3g GPa lies above %s; there the readers hold '
-                    'an edge value, not the curve',
-                    *(lim['set'], P_min / 1e9, rows),
-                )
-            continue
-        if lim['valid_to'] is None:
+            _check_start(lim, P_min)
+        elif lim['valid_to'] is None:
             raise MeltingCurveRangeError(
                 f'melting curves {lim["set"]!r} fail the {lim["check"]} from their first row at '
                 f'{lim["fault_at"] / 1e9:.1f} GPa; the mantle reaches {P_max / 1e9:.1f} GPa'
             )
-        if P_max > lim['valid_to']:
-            where = f', last row at {lim["valid_to"] / 1e9:.1f} GPa in {lim.get("file")}'
+        elif P_max > lim['valid_to']:
+            P_end = lim['valid_to'] / 1e9
+            where = f', last row at {P_end:.1f} GPa in {lim["file"]}' if 'file' in lim else ''
             raise MeltingCurveRangeError(
-                f'melting curves {lim["set"]!r} are valid to {lim["valid_to"] / 1e9:.1f} GPa '
-                f'({lim["check"]}{where if "file" in lim else ""}); the mantle reaches '
-                f'{P_max / 1e9:.1f} GPa'
+                f'melting curves {lim["set"]!r} are valid to {P_end:.1f} GPa ({lim["check"]}{where}); '
+                f'the mantle reaches {P_max / 1e9:.1f} GPa'
             )
 
 
@@ -284,15 +284,23 @@ def read_limits(eos_dir: str | None, name: str | None) -> list[dict] | None:
     Raises
     ------
     ValueError
-        The file is not a JSON list of limit records.
+        The file is not a JSON list of complete limit records.
     """
     path = os.path.join(eos_dir or '', LIMITS_FILE)
     if not (eos_dir and os.path.isfile(path)):
         return None
     try:
         with open(path) as f:
-            return [lim for lim in json.load(f) if lim['set'] == name]
-    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+            limits = [lim for lim in json.load(f) if lim['set'] == name]
+        for lim in limits:  # every key that check_limits reads
+            if lim['check'] == FILE_START:
+                complete = all(len(st) == 4 for st in lim['starts'])
+            else:
+                complete = lim['valid_to'] is not None or lim['fault_at'] is not None
+            if not complete:
+                raise ValueError(f'incomplete record {lim!r}')
+        return limits
+    except (ValueError, KeyError, TypeError) as exc:
         raise ValueError(f'{path}: the melting-curve limits cannot be read ({exc!r})') from exc
 
 

@@ -746,6 +746,9 @@ class Proteus:
         zalmoxis_module = sys.modules.get('proteus.interior_struct.zalmoxis')
         if zalmoxis_module is not None:
             zalmoxis_module._clear_superliquidus_cache()
+        from proteus.interior_energetics.melting_guard import _warned_records
+
+        _warned_records.clear()  # each run warns again on its melting-curve set
 
         # Import things needed to run PROTEUS
         #    giant-impact accretion
