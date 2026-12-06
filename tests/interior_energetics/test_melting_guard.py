@@ -496,13 +496,47 @@ def test_row_on_the_ceiling_rounded_down_is_at_the_table_edge(tmp_path):
     assert summary['P_fault'] == pytest.approx(600.0 * GPA, rel=1e-12)
 
 
-def test_repeated_pressure_rows_are_legal(tmp_path):
-    """A step in a curve (2 rows at 1 pressure) is read and checked, as the derivation accepts it."""
-    P = np.array([0.0, 10.0, 10.0, 20.0]) * GPA
-    sol = _write_pt(tmp_path / 'solidus.dat', P, np.array([1500.0, 1600.0, 1700.0, 1800.0]))
-    liq = _write_pt(tmp_path / 'liquidus.dat', P, np.array([2000.0, 2100.0, 2200.0, 2300.0]))
-    assert mg.read_pt_curve(sol)[0].size == 4
-    assert mg.order_limit('step', sol, liq) is None
+def test_repeated_pressure_rows_are_refused(tmp_path):
+    """A step (2 rows at 1 pressure) stops the read: the order check would miss a crossing below it."""
+    sol = _write_pt(
+        tmp_path / 'solidus.dat',
+        np.array([0.0, 10.0, 10.0, 20.0]) * GPA,
+        np.array([1500.0, 1600.0, 1900.0, 2000.0]),
+    )
+    liq = _write_pt(
+        tmp_path / 'liquidus.dat',
+        np.array([0.0, 10.0, 20.0]) * GPA,
+        np.array([1800.0, 1850.0, 2300.0]),
+    )
+    with pytest.raises(ValueError, match=r'solidus.dat: 2 rows at 10 GPa') as exc:
+        mg.order_limit('step', sol, liq)
+    assert not isinstance(exc.value, mg.MeltingCurveRangeError)
+
+
+def test_negative_pressure_rows_are_refused(tmp_path):
+    """A row below 0 Pa stops the read, at the start of a run as at a resume."""
+    P = np.array([-1.0, 10.0, 20.0]) * GPA
+    path = _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA)
+    with pytest.raises(ValueError, match=r'liquidus.dat: a pressure below 0 Pa \(-1 GPa\)'):
+        mg.read_pt_curve(path)
+
+
+@settings(max_examples=40, deadline=None)
+@given(
+    P=st.lists(
+        st.floats(min_value=-1.0e12, max_value=1.0e12, allow_nan=False), min_size=2, max_size=20
+    )
+)
+def test_read_pt_curve_takes_distinct_pressures_at_or_above_0(tmp_path_factory, P):
+    """A file reads if and only if its pressures are distinct and none lies below 0 Pa."""
+    P = np.array(P)
+    path = _write_pt(tmp_path_factory.mktemp('c') / 'curve.dat', P, 2000.0 + 0.0 * P)
+    P_file = np.loadtxt(path)[:, 0]
+    if np.unique(P_file).size == P_file.size and P_file.min() >= 0.0:
+        assert np.array_equal(mg.read_pt_curve(path)[0], np.sort(P_file))
+    else:
+        with pytest.raises(ValueError, match='curve.dat'):
+            mg.read_pt_curve(path)
 
 
 def test_mantle_pressure_max_takes_the_profile_of_the_spider_structure(tmp_path):
@@ -1260,3 +1294,105 @@ def test_the_file_start_stop_comes_before_a_deeper_fault():
     ]
     with pytest.raises(mg.MeltingCurveRangeError, match='Add a first row at 0 GPa'):
         mg.check_limits(limits, 20.0 * GPA, 0.0)
+
+
+def test_mantle_pressure_range_takes_the_aragog_basic_nodes():
+    """A real Aragog EntropySolver sets ``_P_basic_flat``; its CMB node lies below the staggered rows."""
+    from types import SimpleNamespace
+
+    from aragog.solver.entropy_solver import EntropySolver
+
+    from proteus.interior_energetics import wrapper
+    from tests.interior_energetics.test_aragog_core_balance_smoke import _parameters
+
+    solver = EntropySolver(_parameters(), entropy_eos=None)
+    solver.initialize()
+    dirs = {}
+    wrapper._store_mantle_pressure_range(
+        dirs, SimpleNamespace(aragog_solver=solver, pres=solver._P_stag_flat)
+    )
+    assert dirs['mantle_pressure_max'] == float(solver._P_basic_flat.max())
+    assert dirs['mantle_pressure_max'] > float(solver._P_stag_flat.max())
+    assert dirs['mantle_pressure_min'] == 0.0
+
+
+@pytest.mark.parametrize(
+    'solver, warns', [(None, False), (object(), True)], ids=['spider', 'aragog']
+)
+def test_mantle_pressure_range_warns_without_basic_nodes(caplog, solver, warns):
+    """An Aragog solver without basic-node pressures falls back to the staggered rows and warns."""
+    from types import SimpleNamespace
+
+    from proteus.interior_energetics import wrapper
+
+    dirs = {}
+    pres = np.array([100.0, 1.0]) * GPA
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.wrapper'):
+        wrapper._store_mantle_pressure_range(
+            dirs, SimpleNamespace(aragog_solver=solver, pres=pres)
+        )
+    assert (dirs['mantle_pressure_max'], dirs['mantle_pressure_min']) == (
+        100.0 * GPA,
+        1.0 * GPA,
+    )
+    hits = [r for r in caplog.records if '_P_basic_flat' in r.getMessage()]
+    assert len(hits) == (1 if warns else 0)
+
+
+@pytest.mark.usefixtures('_fresh_warnings')
+@pytest.mark.parametrize(
+    'eos, stops',
+    [
+        ('PALEOS-2phase:MgSiO3', True),
+        ('PALEOS-2phase:MgSiO3-highres', True),
+        ('WolfBower2018:MgSiO3', False),
+    ],
+)
+def test_two_phase_gradient_stops_above_the_file_start(
+    tmp_path, monkeypatch, caplog, eos, stops
+):
+    """A two-phase mantle EOS reads no gradient above the first row and takes the solid table: stop."""
+    from proteus.interior_energetics import adiabat
+    from proteus.utils import data as data_mod
+
+    P = np.linspace(10.0, 100.0, 10) * GPA
+    paths = (
+        _write_pt(tmp_path / 'solidus.dat', P, 1500.0 + 10.0 * P / GPA),
+        _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA),
+    )
+    monkeypatch.setattr(data_mod, 'resolve_melting_curve_files', lambda name, data_root: paths)
+    cfg = _config('dummy', 'local', eos)
+    pres = np.linspace(90.0, 5.0, 20) * GPA
+    sol, liq = 1500.0 + 0.0 * pres, 2000.0 + 0.0 * pres
+    adiabat.guard_melting_curves(cfg, pres[:10], sol[:10], liq[:10])
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
+        if stops:
+            with pytest.raises(mg.MeltingCurveRangeError) as exc:
+                adiabat.guard_melting_curves(cfg, pres, sol, liq)
+            msg = str(exc.value)
+            assert "melting curves 'local': the mantle reaches 5 GPa, less than" in msg
+            assert 'the adiabatic gradient of the two-phase mantle EOS reads no value' in msg
+            assert msg.endswith('Add a first row at 0 GPa to the set')
+        else:
+            _no_stop(adiabat.guard_melting_curves, cfg, pres, sol, liq)
+    assert len(_start_warnings(caplog)) == (0 if stops else 1)
+
+
+def test_file_end_below_10_kpa_names_the_unit(tmp_path):
+    """A file whose last row lies below 1e4 Pa (pressures in GPa) stops with a unit hint."""
+    P = np.linspace(0.0, 100.0, 11)
+    paths = (
+        _write_pt(tmp_path / 'solidus.dat', P, 1500.0 + 10.0 * P),
+        _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P),
+    )
+    end = mg.range_limits('gpa', *paths)[1]
+    with pytest.raises(mg.MeltingCurveRangeError) as exc:
+        mg.check_limits([end], 20.0 * GPA)
+    assert str(exc.value).endswith(
+        'the mantle reaches 20 GPa; a last row below 1e4 Pa points to pressures in GPa, '
+        'and the files hold Pa'
+    )
+    paths_pa = [_write_pt(p.with_suffix('.pa'), P * GPA, 2000.0 + 10.0 * P) for p in paths]
+    with pytest.raises(mg.MeltingCurveRangeError) as exc:
+        mg.check_limits([mg.range_limits('pa', *paths_pa)[1]], 120.0 * GPA)
+    assert str(exc.value).endswith('the mantle reaches 120 GPa')
