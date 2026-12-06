@@ -320,6 +320,7 @@ def _solve_211(net, phi):
     return got | {f'm_{k}': float(np.ravel(v)[0]) for k, v in melt.items()}
 
 
+@pytest.mark.physics_invariant
 def test_change_from_atmodeller_1_0_2_is_the_documented_one(validation_plot):
     """At 3000 K and IW+2, on HO, HCO and HCNSO networks with melt fractions 0.2 and 1.0,
     every partial pressure and dissolved mass of a species without S moves by less than 1 %
