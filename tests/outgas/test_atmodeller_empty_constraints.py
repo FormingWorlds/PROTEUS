@@ -162,16 +162,18 @@ def test_o2_only_network_exactly_when_no_budget_is_above_the_threshold(
 @pytest.mark.physics_invariant
 def test_an_o2_only_solve_replaces_a_stale_atmosphere():
     """With no budget above the threshold under user_constant, the O2-only output replaces a
-    stale atmosphere: every other species is 0 in all fields, C_kg_atm is 0, the O2 vmr is 1
-    and O_kg_total = O_kg_atm."""
+    stale atmosphere: CO2, H2O and N2, seeded in all fields, report 0 in each, every other gas
+    has 0 bar, P_surf is the O2 pressure and O_kg_total = O_kg_atm."""
     target = OxygenFugacity('hirschmann')(2200.0, 2.0)
     row = make_row(2200.0)
-    row.update({f'CO2_{f}': 1.0e10 * (i + 1) for i, f in enumerate(_FIELDS)})
+    seeded = ('CO2', 'H2O', 'N2')
+    for sp in seeded:
+        row.update({f'{sp}_{f}': 1.0e10 * (i + 1) for i, f in enumerate(_FIELDS)})
     row.update(C_kg_atm=8.76e15, P_surf=2.232)
     run(make_config(shift=2.0), row, FakeModel(solved({'O2': (10.0**target, 3.0e15)})))
-    assert [row[f'CO2_{f}'] for f in _FIELDS] == [0.0] * len(_FIELDS)
-    assert all(row[f'{sp}_bar'] == 0.0 for sp in vol_list if sp != 'O2')
-    assert row['C_kg_atm'] == 0.0
-    assert row['O2_vmr'] == 1.0
+    for sp in seeded:
+        assert not any(row[f'{sp}_{f}'] for f in _FIELDS), sp
+    assert not any(row[f'{sp}_bar'] for sp in vol_list if sp != 'O2')
+    assert not any(row[f'{e}_kg_{r}'] for e in ('C', 'H', 'N') for r in ('atm', 'liquid'))
     assert row['P_surf'] == pytest.approx(10.0**target, rel=1e-12)
     assert row['O_kg_total'] == row['O_kg_atm'] == pytest.approx(3.0e15, rel=1e-12)

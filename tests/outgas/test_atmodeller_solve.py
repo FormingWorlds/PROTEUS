@@ -15,8 +15,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from tests.outgas._atmodeller_fake import FakeModel, element_totals, molar_mass, solved
 from tests.outgas._atmodeller_fake import make_config as _config
@@ -26,12 +24,12 @@ from tests.outgas._atmodeller_fake import run as _run
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 atmodeller = pytest.importorskip('atmodeller')
+pytest.importorskip('hypothesis')
 
-from proteus.outgas.atmodeller import (  # noqa: E402
-    _OWN_IW_BELOW_K,
-    NOBLE_MOL_FLOOR,
-    _o2_log10_fugacity,
-)
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.outgas.atmodeller import NOBLE_MOL_FLOOR, _o2_log10_fugacity  # noqa: E402
 from proteus.outgas.fo2_warnings import BUFFER_T_RANGE_K  # noqa: E402
 from proteus.utils.constants import noble_gases  # noqa: E402
 
@@ -141,30 +139,35 @@ def test_from_o_budget_writes_the_offset_against_calliope_iw():
 
 
 @pytest.mark.parametrize(
-    'source,T,written',
+    'source,T,column',
     [
-        ('user_constant', 900.0, True),
-        ('user_constant', 999.99, True),
-        ('user_constant', 1000.0, False),
-        ('from_mantle_redox', 900.0, False),
+        ('user_constant', 900.0, 1.94917),
+        ('user_constant', 999.99, 1.98136),
+        ('user_constant', 500.0, 1.81999),  # T_magma below T_floor: the buffers at 700 K
+        ('user_constant', 1000.0, 7.0),
+        ('from_mantle_redox', 900.0, 7.0),
     ],
 )
 def test_the_offset_column_is_rewritten_only_where_atmodeller_holds_its_own_buffer(
-    source, T, written
+    source, T, column
 ):
     """Under user_constant below 1000 K the column becomes the solved offset from CALLIOPE's IW
-    (1.949 at 900 K for IW+2); elsewhere the seeded value stays, here a sentinel of 7."""
+    at max(T_magma, T_floor); elsewhere the seeded value stays, here a sentinel of 7. The pins
+    are atmodeller's own IW+2 minus CALLIOPE's IW at 900, 999.99 and 700 K."""
     config = _config(source)
     config.outgas.T_floor = 700.0
-    target = _own_iw(T, 2.0) if source == 'user_constant' and T < 1000.0 else _IW(T, 2.0)
-    out = _h_output(T, target)
+    T_eval = max(T, 700.0)
+    own = source == 'user_constant' and T_eval < 1000.0
+    target = _own_iw(T_eval, 2.0) if own else _IW(T_eval, 2.0)
+    out = _h_output(T_eval, target)
     row = _row(T, H=element_totals(out)['H'])
     row |= {'fO2_shift_IW_derived': 7.0, 'fO2_shift_IW_mantle': 2.0}
     _run(config, row, FakeModel(out))
-    expected = target - _IW(T, 0.0) if written else 7.0
-    assert row['fO2_shift_IW_derived'] == pytest.approx(expected, abs=1e-12)
-    if T == 900.0 and written:
-        assert expected == pytest.approx(1.9492, abs=1e-4)
+    assert row['fO2_shift_IW_derived'] == pytest.approx(column, abs=1e-5)
+    if own:
+        assert row['fO2_shift_IW_derived'] == pytest.approx(
+            target - _IW(T_eval, 0.0), abs=1e-12
+        )
 
 
 def test_from_o_budget_writes_the_o_residual_of_the_solve():
@@ -298,6 +301,15 @@ def test_an_output_that_breaks_an_invariant_raises(change, match):
         _run(_config(), row, FakeModel(out))
 
 
+@pytest.mark.physics_invariant
 def test_the_own_buffer_switch_is_the_lower_bound_of_the_buffer_warning():
-    """The warning text for the cold side assumes the wrapper switches buffers at its lower bound."""
-    assert BUFFER_T_RANGE_K['atmodeller'][0] == _OWN_IW_BELOW_K
+    """The cold warning describes the rows below its lower bound as rows on atmodeller's own
+    buffer, so the target must switch from CALLIOPE's to atmodeller's buffer exactly there."""
+    lo = BUFFER_T_RANGE_K['atmodeller'][0]
+    below = float(np.nextafter(lo, 0.0))
+    config = _config('user_constant')
+    assert _o2_log10_fugacity(config, {}, lo) == pytest.approx(_IW(lo, 2.0), abs=1e-12)
+    assert _o2_log10_fugacity(config, {}, below) == pytest.approx(
+        _own_iw(below, 2.0), abs=1e-12
+    )
+    assert abs(_own_iw(below, 2.0) - _IW(below, 2.0)) > 0.01
