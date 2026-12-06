@@ -18,9 +18,11 @@ Both checks read the helpfile after a row is appended and change nothing.
 - The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
   74, Sect. 5) fits it over 1000-3000 K; CALLIOPE uses the fit at every temperature as its
   default buffer from 26.11.8 (pyproject.toml: fwl-calliope>=26.11.8), and the atmodeller
-  wrapper takes the same buffer from CALLIOPE. Among the rows whose step ran an outgassing solve
-  (``outgas_called``), the first row below and the first row above the range of the module
-  each warn once per run. The input configurations start above 3000 K, so the warning on the
+  wrapper takes the same buffer from CALLIOPE, except under ``user_constant`` below 1000 K,
+  where it holds the fO2 on atmodeller's own buffer and only the reported
+  ``fO2_shift_IW_derived`` is relative to the extrapolated fit. Among the rows whose step ran
+  an outgassing solve (``outgas_called``), the first row below and the first row above the
+  range of the module each warn once per run. The input configurations start above 3000 K, so the warning on the
   hot side is expected at the first outgassing step of most runs.
 
 Each decision reads the rows of the helpfile only, so a run resumed from a written row warns
@@ -120,12 +122,16 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     lo, hi = BUFFER_T_RANGE_K[module]
     T = np.maximum(_column(hf_all.get('T_magma'), len(hf_all)), config.outgas.T_floor)
     T = np.where(_column(hf_all.get('outgas_called'), len(hf_all)) > 0, T, np.nan)
-    if config.planet.fO2_source == 'from_O_budget':
-        effect = 'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
-    else:
-        effect = 'its fO2 there is an extrapolation'
-    for outside in (T < lo, T > hi):
+    source = config.planet.fO2_source
+    own_below = module == 'atmodeller' and source == 'user_constant'
+    for outside, cold in ((T < lo, True), (T > hi, False)):
         if outside[-1] and not outside[:-1].any():
+            if source == 'from_O_budget' or (cold and own_below):
+                effect = (
+                    'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
+                )
+            else:
+                effect = 'its fO2 there is an extrapolation'
             log.warning(
                 'The IW buffer of %s is evaluated at %.1f K, outside the calibrated temperature '
                 'range %.0f-%.0f K of Hirschmann (2021, GCA 313, 74); %s. This warning is given '
