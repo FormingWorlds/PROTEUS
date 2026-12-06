@@ -383,6 +383,7 @@ def test_buffer_warning_needs_the_hirschmann_default_of_calliope(caplog, monkeyp
 
 _FIXED = 'its fO2 there is an extrapolation'
 _OFFSET = 'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
+_OWN = "below 833 K the fO2 of the solve also rests on an extrapolated buffer, atmodeller's own"
 
 
 @pytest.mark.physics_invariant
@@ -393,19 +394,25 @@ _OFFSET = 'the reported fO2_shift_IW_derived is relative to an extrapolated buff
         ('calliope', 'user_constant', 800.0, _FIXED),
         ('calliope', 'from_O_budget', 3500.0, _OFFSET),
         ('calliope', 'from_O_budget', 800.0, _OFFSET),
-        ('atmodeller', 'user_constant', 800.0, _OFFSET),
+        ('atmodeller', 'user_constant', 800.0, _OWN),
         ('atmodeller', 'user_constant', 3500.0, _FIXED),
         ('atmodeller', 'from_mantle_redox', 800.0, _FIXED),
         ('atmodeller', 'from_O_budget', 800.0, _OFFSET),
     ],
 )
 def test_buffer_warning_names_what_the_extrapolation_affects(caplog, module, source, T, effect):
-    """A fixed fO2 is itself extrapolated; under from_O_budget, and with atmodeller under
-    user_constant below 1000 K (its own buffer holds the fO2), only the reported offset is."""
+    """A fixed fO2 is itself extrapolated; under from_O_budget only the reported offset is.
+    atmodeller under user_constant below 1000 K holds its own buffer, whose O'Neill & Pownceby
+    (1993) data start at 833 K: the offset is extrapolated, below 833 K the solve fO2 too."""
     config = _config(module=module, source=source)
     assert _run(config, _rows([0.0, 0.0], T=[2000.0, T]), caplog)[1] == 1
-    assert f'IW buffer of {module} is evaluated at {T} K' in caplog.text
+    own = effect == _OWN
+    subject = 'CALLIOPE IW buffer of fO2_shift_IW_derived' if own else f'IW buffer of {module}'
+    assert f'{subject} is evaluated at {T} K' in caplog.text
     assert effect in caplog.text
+    assert (
+        own and "O'Neill & Pownceby (1993" in caplog.text and _OFFSET in caplog.text
+    ) or not own
     assert (_OFFSET if effect == _FIXED else _FIXED) not in caplog.text
 
 
