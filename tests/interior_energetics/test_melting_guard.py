@@ -77,36 +77,38 @@ def test_valid_to_is_last_row_before_first_fault():
     [
         ([1.0e9], [2000.0]),
         ([1.0e9, 2.0e9], [2000.0, np.nan]),
-        ([2.0e9, 1.0e9], [2000.0, 2100.0]),
+        ([np.nan, 1.0e9], [2000.0, 2100.0]),
     ],
     ids=[
         'single_row',
         'nan_temperature',
-        'pressure_decreasing',
+        'nan_pressure',
     ],
 )
 def test_read_pt_curve_refuses_invalid_files(tmp_path, P, T):
     """A curve file that cannot define T(P) raises ValueError naming the file."""
     path = _write_pt(tmp_path / 'curve.dat', np.array(P), np.array(T))
-    with pytest.raises(ValueError, match='curve.dat'):
+    with pytest.raises(ValueError, match='curve.dat') as exc:
         mg.read_pt_curve(path)
+    assert not isinstance(exc.value, mg.MeltingCurveRangeError)
 
 
 @settings(max_examples=40, deadline=None)
 @given(
     n=st.integers(min_value=2, max_value=30),
-    bad=st.sampled_from([np.nan, np.inf, -np.inf, 0.0, -1.0]),
+    bad=st.sampled_from([np.nan, np.inf, -np.inf]),
     data=st.data(),
 )
 def test_read_pt_curve_refuses_a_bad_temperature_anywhere(tmp_path_factory, n, bad, data):
-    """A non-finite or non-positive temperature at any row raises; it never passes silently."""
+    """A non-finite temperature at any row raises; it never passes silently."""
     i = data.draw(st.integers(min_value=0, max_value=n - 1))
     P = np.linspace(0.0, 500.0, n) * GPA
     T = 2000.0 + 5.0 * P / GPA
     T[i] = bad
     path = _write_pt(tmp_path_factory.mktemp('c') / 'curve.dat', P, T)
-    with pytest.raises(ValueError, match='curve.dat'):
+    with pytest.raises(ValueError, match='curve.dat') as exc:
         mg.read_pt_curve(path)
+    assert 'finite' in str(exc.value)
 
 
 def test_order_limit_swapped_pair_fails_from_first_row(tmp_path):
@@ -141,15 +143,19 @@ def test_check_limits_passes_at_and_raises_above_the_valid_pressure():
     with pytest.raises(
         mg.MeltingCurveRangeError,
         match=r"'Wolf_Bower\+2018' are valid to 397.0 GPa \(file limit\); the mantle reaches 397.1 GPa",
-    ):
+    ) as exc:
         mg.check_limits(limits, 397.1 * GPA)
+    assert isinstance(exc.value, ValueError)
 
 
 def test_check_limits_without_a_valid_row_stops_any_mantle():
     """A set that fails from its first row stops a mantle at any pressure."""
     limits = [mg.make_limit('Monteux+600', mg.ORDER_CHECK, None, 0.0)]
-    with pytest.raises(mg.MeltingCurveRangeError, match='from their first row at 0.0 GPa'):
+    with pytest.raises(
+        mg.MeltingCurveRangeError, match='from their first row at 0.0 GPa'
+    ) as exc:
         mg.check_limits(limits, 1.0e5)
+    assert "'Monteux+600'" in str(exc.value)
 
 
 @settings(max_examples=30, deadline=None)
@@ -162,8 +168,9 @@ def test_check_limits_without_a_valid_row_stops_any_mantle():
 def test_mantle_pressure_max_refuses_invalid_pressures(tmp_path_factory, P_cmb):
     """A highest mantle pressure that is not finite and positive raises; the guard never skips."""
     outdir = tmp_path_factory.mktemp('out')
-    with pytest.raises(ValueError, match='mantle pressure'):
+    with pytest.raises(ValueError, match='mantle pressure') as exc:
         mg.mantle_pressure_max({'P_cmb': P_cmb}, str(outdir))
+    assert not isinstance(exc.value, mg.MeltingCurveRangeError)
 
 
 def test_mantle_pressure_max_reads_the_mesh_when_p_cmb_is_unset(tmp_path):
@@ -258,7 +265,7 @@ def test_override_returns_the_order_and_table_edge_limits(tmp_path):
     checks = {lim['check']: lim for lim in limits}
     assert checks[mg.ORDER_CHECK]['valid_to'] == pytest.approx(474.0 * GPA, rel=1e-12)
     assert checks[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-12)
-    assert mg.read_limits(str(tmp_path)) == limits
+    assert mg.read_limits(str(tmp_path), 'Wolf_Bower+2018') == limits
     edge = [lim for lim in limits if lim['check'].startswith('table edge')]
     assert edge and all(lim['set'] == 'Wolf_Bower+2018' for lim in edge)
 
@@ -294,8 +301,9 @@ def test_temperature_path_stops_beyond_the_file_limit(tmp_path, top_gpa, stops):
     paths = _grid_pair(tmp_path / 'r15728072')
     args = ('Wolf_Bower+2018', paths, pres, 2000.0 + 0.0 * pres, 2600.0 + 0.0 * pres)
     if stops:
-        with pytest.raises(mg.MeltingCurveRangeError, match='file limit'):
+        with pytest.raises(mg.MeltingCurveRangeError, match='file limit') as exc:
             mg.check_temperature_path(*args)
+        assert f'the mantle reaches {top_gpa:.1f} GPa' in str(exc.value)
     else:
         mg.check_temperature_path(*args)
 
@@ -307,8 +315,11 @@ def test_temperature_path_stops_where_the_solidus_passes_the_liquidus(tmp_path):
     pres = np.linspace(400.0, 0.0, 41) * GPA
     tmp_liq = 2000.0 + 8.0 * pres / GPA
     tmp_sol = np.where(pres >= 300.0 * GPA, tmp_liq + 1.0, tmp_liq - 600.0)
-    with pytest.raises(mg.MeltingCurveRangeError, match=r'valid to 290.0 GPa \(order check'):
+    with pytest.raises(
+        mg.MeltingCurveRangeError, match=r'valid to 290.0 GPa \(order check'
+    ) as exc:
         mg.check_temperature_path('my_curves', paths, pres, tmp_sol, tmp_liq)
+    assert 'the mantle reaches 400.0 GPa' in str(exc.value)
     mg.check_temperature_path('my_curves', paths, pres, tmp_liq - 600.0, tmp_liq)
 
 
@@ -351,7 +362,7 @@ def _served_pair(name):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-def test_served_sets_fail_where_the_records_show(tmp_path):
+def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot):
     """Limits derived from the served records r15728072, r15728091, r15728138 in the WB 1 TPa tables r19473625.
 
     Wolf_Bower+2018 rows above 397 GPa (liquidus) and 870 GPa (solidus) equal T at the entropy
@@ -361,6 +372,7 @@ def test_served_sets_fail_where_the_records_show(tmp_path):
     the derived liquidus table edge.
     """
     from proteus.interior_energetics.wrapper import (
+        _load_spider_ps_phase_table,
         _override_melting_curves_from_pt,
         _rectangularize_spider_ps_file,
     )
@@ -404,6 +416,39 @@ def test_served_sets_fail_where_the_records_show(tmp_path):
         assert lims[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9), name
         others = [lim['valid_to'] or 0.0 for c, lim in lims.items() if c != mg.FILE_END]
         assert max(others) < lims[mg.FILE_END]['valid_to'], name
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        P_s, T_s = mg.read_pt_curve(sol)
+        P_l, T_l = mg.read_pt_curve(_served_pair('Wolf_Bower+2018')[1])
+        P_g, _, T_g = _load_spider_ps_phase_table(str(tmp_path / 'temperature_melt.dat'))
+        fig, ax = plt.subplots(figsize=(8, 5))
+        ax.plot(P_s[::20] / GPA, T_s[::20] / 1e3, label='solidus')
+        ax.plot(P_l[::20] / GPA, T_l[::20] / 1e3, label='liquidus')
+        ax.plot(P_g[::16] / GPA, T_g.max(axis=1)[::16] / 1e3, ls=':', label='ceiling')
+        ink = plt.rcParams['text.color']
+        for lim, ls, text in (
+            (wb[mg.TABLE_EDGE_LIQUIDUS], '--', 'table edge'),
+            (wb[mg.ORDER_CHECK], '-.', 'order check'),
+        ):
+            ax.axvline(lim['fault_at'] / GPA, ls=ls, color=ink, alpha=0.5, label=text)
+        ax.set(xlabel='Pressure [GPa]', ylabel='Temperature [kK]', xlim=(0.0, 1000.0))
+        ax.set_yticks([5.0, 10.0, 15.0])
+        ax.grid(False)
+        legend = ax.legend(loc='upper center', bbox_to_anchor=(0.5, -0.18), ncols=3)
+        fig.tight_layout()
+        renderer = fig.canvas.get_renderer()
+        box = legend.get_window_extent(renderer)
+        assert not any(
+            line.get_transform()
+            .transform_path(line.get_path())
+            .intersects_bbox(box, filled=False)
+            for line in ax.lines
+        )
+        return fig
+
+    validation_plot(figure, 'interior_energetics_melting_guard_wolf_bower')
 
 
 def test_row_on_the_ceiling_rounded_down_is_at_the_table_edge(tmp_path):
@@ -459,7 +504,7 @@ def test_resumed_run_checks_the_limits_stored_next_to_the_ps_curves(tmp_path):
     with pytest.raises(mg.MeltingCurveRangeError, match='valid to 397.0 GPa'):
         mg.check_structure(dirs, {'P_cmb': 431.2e9}, _config('zalmoxis', 'Wolf_Bower+2018'))
     assert dirs['melting_curve_limits'] == limits
-    assert mg.read_limits(str(tmp_path / 'none')) is None
+    assert mg.read_limits(str(tmp_path / 'none'), 'Wolf_Bower+2018') is None
 
 
 def test_zalmoxis_structure_with_a_tdep_mantle_checks_its_melting_dir(tmp_path, monkeypatch):
@@ -538,8 +583,9 @@ def test_guard_melting_curves_skips_paleos_and_checks_a_served_set(tmp_path, mon
     pres = np.linspace(500.0, 0.0, 11) * GPA
     sol, liq = 2000.0 + 0.0 * pres, 2600.0 + 0.0 * pres
     adiabat.guard_melting_curves(_config('zalmoxis', 'Wolf_Bower+2018'), pres, sol, liq)
-    with pytest.raises(mg.MeltingCurveRangeError, match='file limit'):
+    with pytest.raises(mg.MeltingCurveRangeError, match='file limit') as exc:
         adiabat.guard_melting_curves(_config('dummy', 'Wolf_Bower+2018'), pres, sol, liq)
+    assert 'the mantle reaches 500.0 GPa' in str(exc.value)
     adiabat.guard_melting_curves(_config('dummy', 'Wolf_Bower+2018'), pres * 0.5, sol, liq)
 
 
@@ -566,13 +612,16 @@ def test_temperature_path_stops_beyond_the_file_end(tmp_path, top_gpa, stops):
     P = np.linspace(0.0, 100.0, 11) * GPA
     paths = (
         _write_pt(tmp_path / 'solidus.dat', P, 1500.0 + 10.0 * P / GPA),
-        _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA),
+        _write_pt(tmp_path / 'liquidus.dat', P * 1.1, 2000.0 + 11.0 * P / GPA),
     )
     pres = np.linspace(top_gpa, 0.0, 20) * GPA
     args = ('cut', paths, pres, 1500.0 + 0.0 * pres, 2000.0 + 0.0 * pres)
     if stops:
-        with pytest.raises(mg.MeltingCurveRangeError, match=r'valid to 100.0 GPa \(file end'):
+        with pytest.raises(
+            mg.MeltingCurveRangeError, match=r'valid to 100.0 GPa \(file end'
+        ) as exc:
             mg.check_temperature_path(*args)
+        assert str(paths[0]) in str(exc.value)
     else:
         mg.check_temperature_path(*args)
 
@@ -629,6 +678,21 @@ def test_rows_beyond_the_eos_pressure_grid_are_at_the_table_edge(tmp_path):
     assert summary['P_valid_to'] == pytest.approx(1000.0 * GPA)
 
 
+def test_descending_rows_give_the_table_edge_of_the_sorted_file(tmp_path):
+    """A P-T file with descending rows gives the same table-edge range as the sorted file."""
+    from proteus.interior_energetics.wrapper import _derive_ps_melting_curve
+
+    path = _write_eos_table(tmp_path / 'temperature_melt.dat')
+    P = np.linspace(0.0, 900.0, 10) * GPA
+    T = np.where(P >= 600.0 * GPA, 1.0e5, 2000.0)
+    out = str(tmp_path / 'out.dat')
+    up = _derive_ps_melting_curve(str(_write_pt(tmp_path / 'up.dat', P, T)), str(path), out)
+    down = _write_pt(tmp_path / 'down.dat', P[::-1], T[::-1])
+    summary = _derive_ps_melting_curve(str(down), str(path), out)
+    assert (summary['P_valid_to'], summary['P_fault']) == (up['P_valid_to'], up['P_fault'])
+    assert summary['P_fault'] == pytest.approx(600.0 * GPA)
+
+
 def test_file_limit_warns_once_per_record(tmp_path, caplog, _fresh_warnings):
     """Another record of a served set gets 1 warning that names the checks still run."""
     other = Path('/data/wolf_bower_2018/r99999999/solidus.dat')
@@ -665,6 +729,7 @@ def test_check_structure_takes_the_profile_pressure_from_dirs(tmp_path):
         mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
     dirs['mantle_pressure_max'] = 390.0e9
     mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+    assert dirs['structure_melting_limits'] == []
 
 
 @pytest.mark.parametrize('override', [True, False], ids=['R_int_override', 'secant'])
@@ -716,6 +781,7 @@ def test_interior_radius_solve_stores_the_deepest_mantle_pressure(
     wrapper.determine_interior_radius(dirs, config, None, {}, '/tmp/out')
     expected = 391.0e9 if module == 'aragog' else 380.0e9
     assert dirs['mantle_pressure_max'] == pytest.approx(expected, rel=1e-12)
+    assert set(dirs) == {'spider', 'mantle_pressure_max'}
 
 
 def test_equilibration_checks_the_final_structure(monkeypatch):

@@ -1,14 +1,15 @@
 """Pressure range over which a melting-curve set is valid, and the check that stops a run beyond it.
 
 A set of solidus and liquidus files is valid up to the last row before its first faulty row.
-Three faults end the valid range:
+Four checks end the valid range:
 
 - order check: the solidus lies above the liquidus;
-- table edge (entropy path): a row lies above the temperature ceiling of the EOS table the
-  curve is mapped into, so the derived entropy is clipped to the table edge;
-- file limit (temperature path, which reads no EOS table): the stored limit of a served set
-  whose rows above it are not melting temperatures (``FILE_LIMITS``);
-- file end: the last row of either curve file, beyond which the readers hold the last value.
+- table edge (entropy path): a row lies at or above the temperature ceiling of the EOS table
+  the curve is mapped into, or beyond its pressure grid, so the derived entropy is clipped;
+- file limit (temperature path and the Zalmoxis structure, which read no EOS table): the stored
+  limit of a served set whose rows above it are not melting temperatures (``FILE_LIMITS``);
+- file end: the last row of either curve file, beyond which the code that reads the file holds
+  the last temperature or entropy.
 
 The structure solve and the temperature path compare the highest pressure of the mantle with
 these limits and raise ``MeltingCurveRangeError`` beyond them. The entropy path writes its limits
@@ -42,67 +43,97 @@ class MeltingCurveRangeError(ValueError):
     """The mantle reaches a pressure at which its melting-curve set is not valid."""
 
 
-def make_limit(name: str, check: str, valid_to: float | None, fault_at: float) -> dict:
-    """Return the record of 1 failed check: set name, check, valid_to and fault_at [Pa]."""
-    return {'set': name, 'check': check, 'valid_to': valid_to, 'fault_at': fault_at}
+def make_limit(
+    name: str,
+    check: str,
+    valid_to: float | None,
+    fault_at: float | None,
+    file: str | None = None,
+) -> dict:
+    """Return the record of 1 check of a melting-curve set.
+
+    Parameters
+    ----------
+    name : str
+        Melting-curve set (``interior_struct.melting_dir``).
+    check : str
+        The check, one of the module constants or ``'file limit'``.
+    valid_to : float or None
+        Pressure [Pa] to which the set is valid; None when it fails from its first row.
+    fault_at : float or None
+        Pressure [Pa] of the first faulty row; None for the file limit and the file end.
+    file : str, optional
+        Curve file the limit belongs to, named in the error (file end).
+
+    Returns
+    -------
+    dict
+        Keys ``set``, ``check``, ``valid_to``, ``fault_at``, and ``file`` when given.
+    """
+    lim = {'set': name, 'check': check, 'valid_to': valid_to, 'fault_at': fault_at}
+    return lim if file is None else lim | {'file': file}
 
 
 def valid_to(P: np.ndarray, bad: np.ndarray) -> tuple[float | None, float | None]:
-    """Return the pressure [Pa] of the last row before the first bad row, and of that bad row.
+    """Return the last pressure [Pa] below the first bad row, and the pressure of that row.
 
-    ``(None, None)`` when no row is bad; ``(None, P[0])`` when the first row is bad.
+    ``P`` never decreases. ``(None, None)`` when no row is bad; ``(None, P[i])`` when no row
+    lies below the first bad row ``i``.
     """
     idx = np.flatnonzero(bad)
     if idx.size == 0:
         return None, None
     i = int(idx[0])
-    return (float(P[i - 1]) if i > 0 else None), float(P[i])
+    below = np.flatnonzero(P[:i] < P[i])
+    return (float(P[below[-1]]) if below.size else None), float(P[i])
 
 
 def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
-    """Read a 2-column melting curve, pressure [Pa] and temperature [K].
+    """Read a 2-column melting curve, pressure [Pa] and temperature [K], sorted by pressure.
+
+    The rows are sorted as ``load_melting_curve`` (scipy ``interp1d``) sorts them.
 
     Raises
     ------
     ValueError
-        Fewer than 2 rows, a pressure that decreases, or a temperature that is not finite
-        and positive.
+        Fewer than 2 rows or 2 columns, or a value that is not finite.
     """
     data = np.loadtxt(path, comments='#', ndmin=2)
     if data.shape[0] < 2 or data.shape[1] < 2:
         raise ValueError(
             f'{path}: a melting curve needs 2 columns and 2 rows, got {data.shape}'
         )
-    P, T = data[:, 0], data[:, 1]
-    if not (np.all(np.isfinite(P)) and np.all(np.diff(P) >= 0)):
-        raise ValueError(f'{path}: the pressure column must be finite and never decrease')
-    if not (np.all(np.isfinite(T)) and np.all(T > 0)):
-        raise ValueError(f'{path}: every temperature must be finite and positive')
-    return P, T
+    if not np.all(np.isfinite(data[:, :2])):
+        raise ValueError(f'{path}: every pressure and temperature must be finite')
+    data = data[np.argsort(data[:, 0], kind='stable')]
+    return data[:, 0], data[:, 1]
 
 
 def order_limit(name: str, solidus_path, liquidus_path) -> dict | None:
     """Return the order-check limit of a P-T pair, or None when the solidus never passes the liquidus.
 
-    The liquidus is interpolated to the solidus rows inside its pressure range; equal rows are legal.
+    Both curves are interpolated to the rows of either file inside the range they share, so a
+    crossing between the rows of one file is found; equal values are legal.
     """
     P_s, T_s = read_pt_curve(solidus_path)
     P_l, T_l = read_pt_curve(liquidus_path)
-    inside = (P_s >= P_l[0]) & (P_s <= P_l[-1])
-    bad = inside & (T_s > np.interp(P_s, P_l, T_l))
-    v, fault = valid_to(P_s, bad)
+    P = np.union1d(P_s, P_l)
+    P = P[(P >= max(P_s[0], P_l[0])) & (P <= min(P_s[-1], P_l[-1]))]
+    v, fault = valid_to(P, np.interp(P, P_s, T_s) > np.interp(P, P_l, T_l))
     return None if fault is None else make_limit(name, ORDER_CHECK, v, fault)
 
 
 def end_limit(name: str, solidus_path, liquidus_path) -> dict:
-    """Return the file-end limit of a P-T pair: the lower of its 2 last pressures, and that file."""
-    ends = [(read_pt_curve(p)[0][-1], str(p)) for p in (solidus_path, liquidus_path)]
-    P_end, path = min(ends)
-    return make_limit(name, FILE_END, float(P_end), None) | {'file': path}
+    """Return the file-end limit of a P-T pair: the lower of its 2 highest pressures, and that file."""
+    P_end, path = min((read_pt_curve(p)[0][-1], str(p)) for p in (solidus_path, liquidus_path))
+    return make_limit(name, FILE_END, float(P_end), None, file=path)
 
 
 def file_limit(name: str, solidus_path) -> dict | None:
-    """Return the stored file limit of a served set, or None for another set or record."""
+    """Return the stored file limit of a served set, or None for another set or record.
+
+    A served set from another record is logged once per process (``_warned_records``).
+    """
     record, limit = FILE_LIMITS.get(name, (None, None))
     if record is None:
         return None
@@ -113,7 +144,7 @@ def file_limit(name: str, solidus_path) -> dict | None:
         _warned_records.add((name, served))
         log.warning(
             'melting curves %r come from %s; the stored file limit belongs to %s, so only the '
-            'order check runs',
+            'order check and the file end run where no EOS table is read',
             name,
             served,
             record,
@@ -133,7 +164,7 @@ def check_limits(limits, P_max: float) -> None:
         if P_max > lim['valid_to']:
             where = (
                 f', last row at {lim["valid_to"] / 1e9:.1f} GPa in {lim["file"]}'
-                if 'file' in lim
+                if lim.get('file')
                 else ''
             )
             raise MeltingCurveRangeError(
@@ -169,18 +200,32 @@ def mantle_pressure_max(hf_row: dict, outdir: str, P_profile: float | None = Non
 
 
 def write_limits(eos_dir: str, limits: list[dict]) -> None:
-    """Write the limits of the entropy path to ``LIMITS_FILE`` in ``eos_dir``."""
-    with open(os.path.join(eos_dir, LIMITS_FILE), 'w') as f:
+    """Write the limits of the entropy path to ``LIMITS_FILE`` in ``eos_dir``, replacing it whole."""
+    path = os.path.join(eos_dir, LIMITS_FILE)
+    with open(path + '.tmp', 'w') as f:
         json.dump(limits, f)
+    os.replace(path + '.tmp', path)
 
 
-def read_limits(eos_dir: str | None) -> list[dict] | None:
-    """Read ``LIMITS_FILE`` from ``eos_dir``; None when there is none."""
+def read_limits(eos_dir: str | None, name: str | None) -> list[dict] | None:
+    """Read the limits of the set ``name`` from ``LIMITS_FILE`` in ``eos_dir``.
+
+    Returns None when there is no file, and only the limits of ``name`` otherwise.
+
+    Raises
+    ------
+    ValueError
+        The file is not valid JSON.
+    """
     path = os.path.join(eos_dir or '', LIMITS_FILE)
     if not (eos_dir and os.path.isfile(path)):
         return None
-    with open(path) as f:
-        return json.load(f)
+    try:
+        with open(path) as f:
+            limits = json.load(f)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f'{path}: the melting-curve limits cannot be read ({exc})') from exc
+    return [lim for lim in limits if lim['set'] == name]
 
 
 def structure_limits(config) -> list[dict]:
@@ -212,7 +257,8 @@ def check_structure(dirs: dict, hf_row: dict, config) -> None:
     those of the structure solve (``dirs['structure_melting_limits']``).
     """
     if dirs.get('melting_curve_limits') is None:
-        dirs['melting_curve_limits'] = read_limits(dirs.get('spider_eos_dir')) or []
+        name = getattr(config.interior_struct, 'melting_dir', None)
+        dirs['melting_curve_limits'] = read_limits(dirs.get('spider_eos_dir'), name) or []
     if 'structure_melting_limits' not in dirs:
         dirs['structure_melting_limits'] = structure_limits(config)
     limits = dirs['melting_curve_limits'] + dirs['structure_melting_limits']

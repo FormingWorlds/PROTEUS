@@ -524,8 +524,8 @@ def _derive_ps_melting_curve(
             T_col_sorted = T_col
             S_sorted = S_grid
 
-        # A row on the ceiling within round-off is also at the table edge.
-        above[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - 1e-9)
+        # A row on the ceiling within round-off, or beyond the P grid, is also at the table edge.
+        above[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - 1e-9) or P_target[i] > P_grid[-1]
         if T_target[i] < T_col_sorted[0]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
@@ -572,7 +572,8 @@ def _derive_ps_melting_curve(
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
     }
-    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target, above)
+    order = np.argsort(P_target, kind='stable')
+    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target[order], above[order])
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
         label,
@@ -951,6 +952,13 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
     )
 
 
+def _deepest_mantle_pressure(int_o: Interior_t) -> float:
+    """Deepest mantle pressure [Pa] of an interior solve: the Aragog basic node at the CMB, else
+    the deepest level of ``int_o.pres`` (SPIDER also writes its basic-node P_cmb to the row)."""
+    P_basic = getattr(getattr(int_o, 'aragog_solver', None), '_P_basic_flat', None)
+    return float(np.max(int_o.pres if P_basic is None else P_basic))
+
+
 def determine_interior_radius(
     dirs: dict, config: Config, hf_all: pd.DataFrame, hf_row: dict, outdir: str
 ):
@@ -1003,7 +1011,7 @@ def determine_interior_radius(
         # and Zalmoxis structure paths, which all populate M_ele and M_planet.
         calc_target_elemental_inventories(dirs, config, hf_row)
         update_planet_mass(hf_row)
-        dirs['mantle_pressure_max'] = float(np.max(int_o.pres))
+        dirs['mantle_pressure_max'] = _deepest_mantle_pressure(int_o)
         log.info('R_int: %.1e m  = %.3f R_earth', hf_row['R_int'], hf_row['R_int'] / R_earth)
         return
 
@@ -1082,7 +1090,7 @@ def determine_interior_radius(
     calculate_core_mass(hf_row, config)
     run_interior(dirs, config, hf_all, hf_row, int_o)
     update_gravity(hf_row)
-    dirs['mantle_pressure_max'] = float(np.max(int_o.pres))
+    dirs['mantle_pressure_max'] = _deepest_mantle_pressure(int_o)
 
     # Result
     log.info('Found solution for interior structure')
@@ -2047,6 +2055,7 @@ def equilibrate_initial_state(dirs: dict, config: Config, hf_row: dict, outdir: 
             dirs['spider_eos_dir'] = spider_tables['eos_dir']
             dirs['spider_solidus_ps'] = spider_tables['solidus_path']
             dirs['spider_liquidus_ps'] = spider_tables['liquidus_path']
+    check_structure(dirs, hf_row, config)
 
 
 def _remelt_scalar_backend(
