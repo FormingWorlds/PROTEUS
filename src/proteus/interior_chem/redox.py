@@ -362,7 +362,15 @@ def _log10_fO2_profile(
 # CALLIOPE name of the surface buffer: the outgassing turns fO2_shift_IW_mantle back into
 # an absolute fO2 with it (outgas/calliope.py); at 1 bar it is the Hirschmann (2021) fit.
 IW_BUFFER = 'sastre27'
-_IW = OxygenFugacity(IW_BUFFER)
+try:
+    _IW = OxygenFugacity(IW_BUFFER)
+except ValueError as err:  # a CALLIOPE before 26.12.5 has no sastre27 buffer
+    import calliope
+
+    raise ImportError(
+        f'PROTEUS needs fwl-calliope>=26.12.5 for the {IW_BUFFER} IW buffer; '
+        f'installed: {getattr(calliope, "__version__", "unknown")}'
+    ) from err
 
 # Calibration range of the Hirschmann (2021) IW fit. Delta-IW at depth is NaN above
 # IW_P_MAX_GPA; cells above IW_T_MAX_K are kept and flagged as extrapolated.
