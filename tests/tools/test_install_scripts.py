@@ -1245,7 +1245,7 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     assert len(atmo) == 1 and atmo[0].marker is None, extras.get('atmodeller')
     versions = ['1.0.2', '2.0.0', '2.1.0', '2.1.1', '2.1.2', '3.0.0']
     assert list(atmo[0].specifier.filter(versions)) == ['2.1.1'], atmo[0]
-    assert any(r.startswith('fwl-vulcan>=26.11.18') for r in extras.get('vulcan', [])), (
+    assert 'fwl-vulcan>=26.12.2' in extras.get('vulcan', []), (
         f'vulcan extra must keep its pin, got {extras.get("vulcan")!r}'
     )
     # The default Aragog and Zalmoxis JAX solvers run on jax and equinox, so they are mandatory:
@@ -1258,10 +1258,11 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
         assert list(reqs[name].specifier.filter(versions)) == ['0.10.2', '0.10.3', '0.10.9'], (
             reqs[name]
         )
-    # lineax 0.1.1 is the release the JAX solvers and atmodeller 2.1.1 are tested with
+    # lineax 0.1.x from 0.1.1, the release atmodeller 2.1.1 needs; Zalmoxis gives the same solve on 0.1.0 and 0.1.1
     assert 'lineax' in reqs and reqs['lineax'].marker is None, reqs.get('lineax')
-    lineax = ['0.0.8', '0.1.0', '0.1.1', '0.1.2', '0.2.0']
-    assert list(reqs['lineax'].specifier.filter(lineax)) == ['0.1.1'], reqs['lineax']
+    admitted = ['0.1.1', '0.1.5']
+    lineax = ['0.0.8', '0.1.0', *admitted, '0.2.0']
+    assert list(reqs['lineax'].specifier.filter(lineax)) == admitted, reqs['lineax']
     assert 'equinox==0.13.8' in deps, (
         'equinox must be a mandatory dependency for the default Aragog jax solver; '
         'it was previously pulled only transitively via atmodeller'

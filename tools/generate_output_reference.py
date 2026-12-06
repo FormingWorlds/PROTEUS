@@ -108,6 +108,10 @@ FUNCTION_CONDITIONS = {
         )
         for writer in ('write_core_diagnostics', 'write_core_columns')
     },
+    ('interior_energetics/aragog_core_balance.py', 'write_core_columns'): (
+        'interior_energetics.module = "aragog", '
+        'interior_energetics.aragog.core_bc = "energy_balance"'
+    ),
 }
 
 

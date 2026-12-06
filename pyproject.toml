@@ -55,12 +55,12 @@ dependencies = [
     # start-up check (#133), the liquid EOS table (#79) and the JAX path for unified PALEOS (#78).
     "fwl-zalmoxis>=26.11.22",
     # Aragog, the Zalmoxis JAX structure solve and atmodeller run on JAX and equinox, tested with
-    # equinox 0.13.8, jax/jaxlib 0.10.2 and lineax 0.1.1; the bounds also admit later 0.10 patches.
+    # equinox 0.13.8, jax/jaxlib 0.10.2 and lineax 0.1.1; the bounds admit later patches.
     # Lift a bound only after the Aragog and Zalmoxis numerics are compared on the new release.
     "jax>=0.10.2,<0.11",
     "jaxlib>=0.10.2,<0.11",
     "equinox==0.13.8",
-    "lineax>=0.1.1,<0.1.2",
+    "lineax>=0.1.1,<0.2",  # atmodeller 2.1.1 needs 0.1.1; Zalmoxis calls lineax through optimistix
     "cmcrameri",
     # Pinned >=0.9.35: 0.9.33-0.9.34 mis-resolve the PythonCall.jl dev-path on
     # conda envs, and 0.9.35 restores resolution by registered version.
@@ -104,7 +104,7 @@ atmodeller = ["atmodeller==2.1.1"]
 # vulcan: atmospheric photochemistry module, selected via
 # atmos_chem.module = "vulcan". The wheel holds the package only; VULCAN
 # runs from the clone that tools/get_vulcan.sh sets up.
-vulcan = ["fwl-vulcan>=26.11.18"]
+vulcan = ["fwl-vulcan>=26.12.2"]
 # morrigan: protoplanet accretion module for giant-impact timelines,
 # selected via accretion.module = "morrigan". Also installable editable
 # via tools/get_morrigan.sh.

@@ -33,6 +33,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+import pandas as pd
 import pytest
 from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
@@ -50,6 +51,12 @@ from proteus.atmos_clim.agni import (
 from proteus.atmos_clim.common import Atmos_t
 from proteus.atmos_clim.spectral_cache import cache_key
 from proteus.utils.constants import noble_gases
+from proteus.utils.coupler import select_resumable_snapshot
+from proteus.utils.helper import snapshot_names_for_time
+
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -525,6 +532,15 @@ def test_determine_condensates_empty_list():
     assert second == condensates
 
 
+# AGNI energy module of the `run_agni` tests: the fill value for a non-finite
+# SOCRATES flux, as `run_agni` reads it, and no-op flux and Kzz calls.
+_FAKE_AGNI_ENERGY = SimpleNamespace(
+    radtrans=SimpleNamespace(FILL_FINITE_FLUX=1.0),
+    calc_fluxes_b=lambda a, **kw: None,
+    fill_Kzz_b=lambda a: None,
+)
+
+
 class _FakeAtmosphere:
     """Stand-in struct used by the `init_agni_atmos` dispatch tests.
 
@@ -556,6 +572,9 @@ class _FakeAtmosphere:
         self.flux_u_lw = [300.0]
         self.flux_u_sw = [10.0]
         self.flux_tot = [100.0, 200.0]
+        # Upward band fluxes per level (top first), none at the fill value
+        self.band_u_lw = [[150.0, 150.0], [160.0, 160.0]]
+        self.band_u_sw = [[5.0, 5.0], [6.0, 6.0]]
         # AGNI 1.10.2 additive
         self.tau_band = [[0.0], [0.5]]
         self.diagnostic_Ra = [1.0]
@@ -1064,6 +1083,149 @@ def test_spectrum_update_after_a_resume_ignores_a_newer_file_of_a_dropped_row(
     assert max(int(f.stem) for f in data.glob('*.sflux')) == 200
 
 
+def _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, time):
+    """Run the first AGNI build of a resumed run at row time ``time`` [yr] and return the
+    names of the profile files it loads."""
+    ctx.config.atmos_clim.module = 'agni'
+    ctx.config.atmos_clim.albedo_pl = 0.0
+    ctx.config.atmos_clim.surf_state = 'fixed'
+    ctx.config.interior_energetics = SimpleNamespace(module='aragog')
+    ctx.config.params = SimpleNamespace(resume=True)
+    hf_row = ctx.hf_row | {'T_magma': 1800.0, 'Time': time, 'star_spec_time': 100.0}
+    loaded = []
+    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: loaded.append(path))
+    monkeypatch.setattr(agni_mod, '_set_guess_profile', lambda *_a: loaded.append('guess'))
+    with (
+        patch.object(agni_mod, 'activate_julia'),
+        patch.object(agni_mod, 'update_agni_atmos', side_effect=_StopAfterBuild),
+        pytest.raises(_StopAfterBuild),
+    ):
+        atmos_wrapper.run_atmosphere(
+            Atmos_t(), ctx.config, ctx.dirs, {'total': 56}, [1.0], [1.0], False, hf_all, hf_row
+        )
+    return [Path(p).name for p in loaded]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('kept_file', [True, False], ids=['kept-row-file', 'no-kept-row-file'])
+def test_first_build_after_a_resume_loads_the_profile_of_the_last_kept_row(
+    monkeypatch, tmp_path, caplog, kept_file
+):
+    """The first build after a resume seeds AGNI from the file of the last kept row.
+
+    The run resumes at the row of t = 30.2 yr and its interior step has already moved
+    the row time to 31 yr, so the row has no file yet. 40p000_atm.nc is a readable file
+    that no row backs, as a run stopped between its atmosphere file and its helpfile row
+    leaves it, and 15p000_atm.nc belongs to no row either. Without a file of a kept row,
+    the guess profile is set with a warning, and no file that no row backs is loaded.
+    """
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    data = ctx.sflux.parent
+    if kept_file:
+        (data / '30p200_atm.nc').write_text('kept', encoding='utf-8')
+    (data / '15p000_atm.nc').write_text('no row', encoding='utf-8')
+    (data / '40p000_atm.nc').write_text('no row', encoding='utf-8')
+    hf_all = pd.DataFrame({'Time': [20.0, 25.0, 30.2]})
+
+    with caplog.at_level(logging.WARNING):
+        loaded = _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, 31.0)
+
+    assert loaded == ['30p200_atm.nc' if kept_file else 'guess']
+    assert ('no helpfile row' in caplog.text) is not kept_file
+
+
+_TIMES = st.floats(0.0, 1e9, allow_nan=False).map(lambda t: round(t, 3))
+
+
+@pytest.mark.unit
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(
+    time=_TIMES,
+    rows=st.lists(st.tuples(_TIMES, st.booleans()), max_size=6),
+    strays=st.lists(_TIMES, max_size=3),
+    with_rows=st.booleans(),
+    on_a_stray=st.booleans(),
+    nan_at=st.none() | st.integers(0, 6),
+)
+def test_the_seed_profile_is_the_newest_row_with_a_file_and_never_a_file_of_no_row(
+    time, rows, strays, with_rows, on_a_stray, nan_at
+):
+    """Over sets of row times, row files and files of no row, all of them empty, the
+    seed is the file of the newest row that has one when the row times are given, and none
+    when no row has one; without row times, the file of this row, else the newest file.
+    None without a file. This row can end on the time of a file that no row backs. Files
+    are chosen by name, not opened."""
+    if on_a_stray and strays:
+        time = strays[0]
+    on_disk = sorted({t for t, has in rows if has} | set(strays))
+    with tempfile.TemporaryDirectory() as data:
+        for t in on_disk:
+            Path(data, snapshot_names_for_time(t, '_atm.nc')[0]).touch()
+        row_times = [t for t, _ in rows] if with_rows else None
+        if row_times is not None and nan_at is not None:
+            row_times.insert(nan_at, float('nan'))
+        path = agni_mod._stored_profile_path(data, {'Time': time}, row_times)
+    kept = [t for t, _ in rows if t in on_disk]
+    if not on_disk or (with_rows and not kept):
+        assert path is None
+    else:
+        want = max(kept) if with_rows else (time if time in on_disk else max(on_disk))
+        assert Path(path).name == snapshot_names_for_time(want, '_atm.nc')[0]
+
+
+@pytest.mark.unit
+def test_init_stage_rows_give_the_guess_profile_not_the_file_of_the_advanced_time(
+    tmp_path, caplog
+):
+    """Init-stage rows store t = 0 while their atmosphere file carries the advanced time,
+    so no row backs 10p000_atm.nc: the seed is the guess profile, with a warning."""
+    Dataset(tmp_path / '10p000_atm.nc', 'w').close()
+    with caplog.at_level(logging.WARNING):
+        path = agni_mod._stored_profile_path(str(tmp_path), {'Time': 10.0}, [0.0, 0.0])
+    assert path is None
+    assert 'no helpfile row' in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('time', [5.0, float('nan'), float('inf')])
+@pytest.mark.parametrize('row_times', [None, [float('nan'), 2.0]], ids=['no-rows', 'rows'])
+def test_profile_files_of_a_non_finite_time_never_seed(tmp_path, time, row_times):
+    """Files named for a NaN or infinite time are skipped, also when this row or a row
+    time is not finite: the newest file of a finite time seeds the struct without row
+    times, and the file of the newest finite row with them."""
+    for name in ('nan_atm.nc', 'inf_atm.nc', '2p000_atm.nc', '10p000_atm.nc'):
+        Dataset(tmp_path / name, 'w').close()
+    path = agni_mod._stored_profile_path(str(tmp_path), {'Time': time}, row_times)
+    assert Path(path).name == ('10p000_atm.nc' if row_times is None else '2p000_atm.nc')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('step_end', [23.0, 24.5], ids=['shorter-step', 'same-step'])
+def test_a_stop_between_the_atmosphere_file_and_its_row_resumes_from_the_kept_row(
+    monkeypatch, tmp_path, step_end
+):
+    """A run stopped after its atmosphere file of t = 24.5 yr and before the helpfile row
+    leaves a readable file that no row backs, and the resume keeps it. Whether the repeated
+    step ends before it or on it, the first build after the resume seeds AGNI from the kept
+    row."""
+    ctx = _setup_cached_spectral_run(monkeypatch, tmp_path, tmp_path / 'cache')
+    data = ctx.sflux.parent
+    for t, suffixes in (
+        (10.0, ('_int.nc', '_atm.nc')),
+        (20.0, ('_int.nc', '_atm.nc')),
+        (24.5, ('_atm.nc',)),
+    ):
+        for suffix in suffixes:
+            Dataset(data / snapshot_names_for_time(t, suffix)[0], 'w').close()
+    hf_all, dropped = select_resumable_snapshot(
+        str(ctx.output_dir), pd.DataFrame({'Time': [10.0, 20.0], 'Phi_global': [0.9, 0.9]})
+    )
+    assert dropped == [] and (data / '24p500_atm.nc').exists()
+    assert _first_build_after_a_resume_loads(ctx, monkeypatch, hf_all, step_end) == [
+        '20p000_atm.nc'
+    ]
+
+
 @pytest.mark.unit
 def test_a_cached_spectral_file_is_reused_without_reinserting_the_spectrum(
     monkeypatch, tmp_path
@@ -1309,6 +1471,53 @@ def test_init_agni_atmos_loads_the_row_matched_profile(monkeypatch, tmp_path):
     assert len(loaded_paths) == 1
     assert loaded_paths[0][0] is atmos
     assert loaded_paths[0][1].endswith('30p200_atm.nc')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('row_times', [None, [10.0, 20.0]], ids=['no-rows', 'rows'])
+@pytest.mark.parametrize('junk', [False, True], ids=['empty', 'unparsable-name'])
+def test_init_agni_atmos_without_a_profile_file_sets_the_guess_profile(
+    monkeypatch, tmp_path, row_times, junk
+):
+    """A data folder without an '_atm.nc' file of a parsable time gives the guess profile,
+    with the row and folders passed through, and loads no file."""
+    data_dir = tmp_path / 'out' / 'data'
+    data_dir.mkdir(parents=True)
+    (data_dir / '100.sflux').write_text('sflux', encoding='utf-8')
+    if junk:
+        (data_dir / 'backup_atm.nc').write_text('no time', encoding='utf-8')
+    fake_jl = SimpleNamespace(
+        AGNI=_FakeAGNI(), Dict=dict, Char=str, Array=_FAKE_JL_ARRAY, String=str
+    )
+    calls = []
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'convert', lambda _typ, value: value)
+    monkeypatch.setattr(agni_mod, '_construct_voldict', lambda *_a, **_k: {'H2O': 1.0})
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: None)
+    monkeypatch.setattr(agni_mod, '_load_stored_profile', lambda _a, path: calls.append(path))
+    monkeypatch.setattr(agni_mod, '_set_guess_profile', lambda *a: calls.append(('guess', *a)))
+    hf_row = {
+        'boundary_layer_thickness': 0.01,  # m, written by the skin step
+        'boundary_layer_conductivity': 2.0,  # W m-1 K-1
+        'F_ins': 1000.0,
+        'albedo_pl': 0.2,
+        'T_surf': 900.0,
+        'gravity': 9.8,
+        'R_int': 6.4e6,
+        'P_surf': 1.0,
+        'axial_period': 86400.0,
+        'longitude': 0.0,
+        'latitude': 0.0,
+        'hill_radius': 6.4e8,
+    }
+    dirs = {'output': str(tmp_path / 'out'), 'agni': '/fake/agni', 'fwl': str(tmp_path)}
+
+    config = _build_greygas_config()
+
+    atmos = init_agni_atmos(dirs, config, hf_row, _NO_STAR, row_times=row_times)
+
+    assert len(calls) == 1
+    assert calls[0] == ('guess', atmos, hf_row, dirs, config)
 
 
 @pytest.mark.unit
@@ -2348,6 +2557,48 @@ def _make_run_agni_config(
     )
 
 
+def test_run_agni_names_a_column_at_the_fill_value(monkeypatch, caplog):
+    """A column whose top longwave bands hold the AGNI fill value reaches the
+    output with the reason, and the call logs it; a healthy one gives ''."""
+    import logging
+
+    hf_row = {
+        'P_surf': 1e-5,
+        'R_int': 6.371e6,
+        'R_xuv': 6.5e6,
+        'p_xuv': 1e-3,
+        'gravity': 9.8,
+        'Time': 0.0,
+        'H2O_vmr': 0.5,
+        'CO2_vmr': 0.5,
+    }
+    dirs = {'output': '/tmp/fake_output', 'output/plots': '/tmp/fake_plots'}
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(
+            atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
+            save=SimpleNamespace(write_ncdf=lambda a, p: None),
+            plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
+            solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
+        ),
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+    config = _make_run_agni_config(solve_energy=True)
+
+    atmos = _make_run_agni_atmos(transparent=True)
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, dict(hf_row))
+    assert output['atm_nonphysical'] == ''
+
+    atmos = _make_run_agni_atmos(transparent=True)
+    atmos.band_u_lw = [[1.0, 1.0], [1.0, 1.0]]
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.atmos_clim.agni'):
+        _, output = agni_mod.run_agni(atmos, 1, dirs, config, dict(hf_row))
+    assert output['atm_nonphysical'].startswith('2 longwave and 0 shortwave bands')
+    assert any('cannot set the energy balance' in r.message for r in caplog.records)
+
+
 @pytest.mark.physics_invariant
 def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     """In transparent mode, R_obs = R_int (no atmosphere adds radius).
@@ -2373,6 +2624,7 @@ def test_run_agni_transparent_returns_R_obs_equal_R_int(monkeypatch):
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(
             atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
             save=SimpleNamespace(write_ncdf=lambda a, p: None),
             plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
             solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: None),
@@ -2424,10 +2676,7 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2439,6 +2688,25 @@ def test_run_agni_prevent_warming_clamps_negative_flux(monkeypatch):
     assert output['F_atm'] == pytest.approx(1e-8, rel=1e-6)
     # Without prevent_warming, F_atm would be -50.0
     assert output['F_atm'] > 0
+
+
+def test_run_agni_prevent_warming_names_a_nan_net_flux(monkeypatch):
+    """With prevent_warming, max(1e-8, nan) gives 1e-8, a finite flux. The column
+    check reads the flux before that limit, so the NaN is still named."""
+    atmos = _make_run_agni_atmos(transparent=False)
+    atmos.flux_tot = [np.nan, 200.0]
+    config = _make_run_agni_config(solve_energy=False, prevent_warming=True)
+    hf_row = {'P_surf': 100.0, 'p_xuv': 1e-3, 'R_xuv': 6.5e6, 'gravity': 9.8, 'Time': 100.0}
+    hf_row.update({'H2O_vmr': 0.5, 'CO2_vmr': 0.5})
+    dirs = {'output': '/tmp/fake', 'output/plots': '/tmp/fake_plots'}
+    monkeypatch.setattr(agni_mod, 'jl', _make_run_agni_jl())
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *a: [])
+    monkeypatch.setattr(agni_mod, 'get_oarr_from_parr', lambda p_arr, r_arr, val: (0, val))
+
+    _, output = agni_mod.run_agni(atmos, 1, dirs, config, hf_row)
+
+    assert output['atm_nonphysical'].startswith('not finite: F_atm')
+    assert output['F_atm'] == pytest.approx(1e-8, rel=1e-6)
 
 
 @pytest.mark.physics_invariant
@@ -2483,10 +2751,7 @@ def test_run_agni_p_obs_none_determines_photosphere_from_tau(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2531,10 +2796,7 @@ def test_run_agni_ocean_output_keys_populated(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2594,10 +2856,7 @@ def test_run_agni_opaque_gobs_inverse_square_of_robs(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2652,10 +2911,7 @@ def test_run_agni_xuv_level_temperature_and_gravity_from_profiles(monkeypatch):
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
@@ -2685,10 +2941,7 @@ def _make_run_agni_jl():
                 saturation_b=lambda a, g: None,
                 stratosphere_b=lambda a, v: None,
             ),
-            energy=SimpleNamespace(
-                calc_fluxes_b=lambda a, **kw: None,
-                fill_Kzz_b=lambda a: None,
-            ),
+            energy=_FAKE_AGNI_ENERGY,
         ),
     )
 
@@ -3722,22 +3975,27 @@ def test_resumed_struct_starts_from_the_profile_of_the_carried_struct(monkeypatc
 
 
 @pytest.mark.unit
-def test_load_stored_profile_lets_agni_interpolate_another_level_count(monkeypatch, tmp_path):
+@pytest.mark.parametrize('nlev', [3, 15], ids=['file-has-more', 'file-has-fewer'])
+def test_load_stored_profile_lets_agni_interpolate_another_level_count(
+    monkeypatch, tmp_path, nlev
+):
     """A file with another number of levels than the struct is interpolated by AGNI.
 
     The cell values cannot be copied one to one, so AGNI's loader puts the file profile
-    onto the grid of the struct, and the struct keeps its own grid.
+    onto the grid of the struct, and the struct keeps its own grid. The file has 12 levels.
     """
     fake_agni, carried, _, path, _ = _resume_case(monkeypatch, tmp_path)
+    assert len(carried.p) == 12
     loaded = []
     fake_agni.setpt.fromncdf_b = lambda atmos, p: loaded.append((atmos, p))
-    smaller = _ProfileAtmosphere([1.0e2, 1.0e4, 1.0e6], [1500.0, 1500.0, 1500.0])
+    grid = [float(x) for x in np.logspace(2, 6, nlev)]
+    other = _ProfileAtmosphere(grid, [1500.0] * nlev)
 
-    agni_mod._load_stored_profile(smaller, path)
+    agni_mod._load_stored_profile(other, path)
 
-    assert loaded == [(smaller, path)]
-    assert smaller.p == [1.0e2, 1.0e4, 1.0e6]
-    assert smaller.tmp == [1500.0, 1500.0, 1500.0]
+    assert loaded == [(other, path)]
+    assert other.p == grid
+    assert other.tmp == [1500.0] * nlev
 
 
 @pytest.mark.unit
@@ -4355,6 +4613,7 @@ def test_run_agni_solves_with_the_surface_state_of_the_iteration(
     fake_jl = SimpleNamespace(
         AGNI=SimpleNamespace(
             atmosphere=SimpleNamespace(estimate_photosphere_b=lambda *a, **kw: None),
+            energy=_FAKE_AGNI_ENERGY,
             save=SimpleNamespace(write_ncdf=lambda a, p: None),
             plotting=SimpleNamespace(plot_contfunc1=lambda a, p: None),
             solver=SimpleNamespace(solve_transparent_b=lambda *a, **kw: captured.update(kw)),
