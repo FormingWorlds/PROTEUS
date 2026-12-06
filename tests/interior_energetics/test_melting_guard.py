@@ -479,7 +479,7 @@ def test_zalmoxis_structure_with_a_tdep_mantle_checks_its_melting_dir(tmp_path, 
     assert limits[mg.FILE_END] == pytest.approx(999.0 * GPA, rel=1e-12)
     starts = [lim for lim in mg.structure_limits(tdep) if lim['check'] == mg.FILE_START]
     assert [[st[1] for st in lim['starts']] for lim in starts] == [[0.0, 0.0]]
-    assert [lim['stop'] for lim in starts] == [mg.STOP_STRUCTURE]
+    assert [lim.get('stop') for lim in starts] == [mg.STOP_STRUCTURE]
     assert mg.structure_limits(_config('zalmoxis', 'my_curves')) == []
     assert mg.structure_limits(_config('dummy', 'my_curves', 'WolfBower2018:MgSiO3')) == []
     with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299 GPa'):
@@ -968,7 +968,7 @@ def test_zalmoxis_structure_stops_above_the_first_row_of_a_set(
     """A T-dependent Zalmoxis mantle above the first row of its set stops; at the first row it passes."""
     cfg, dirs = _synthetic_structure(tmp_path, monkeypatch, mantle_eos)
     (start,) = [lim for lim in mg.structure_limits(cfg) if lim['check'] == mg.FILE_START]
-    assert start['stop'] == mg.STOP_STRUCTURE
+    assert start.get('stop') == mg.STOP_STRUCTURE
     dirs['mantle_pressure_min'] = 0.05 * GPA
     with pytest.raises(mg.MeltingCurveRangeError) as err:
         mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
@@ -1338,19 +1338,32 @@ def test_the_unit_note_comes_with_any_check_that_fails_first(check, valid_to, fa
 
 @pytest.mark.usefixtures('_fresh_warnings')
 @pytest.mark.parametrize('stop', [mg.STOP_STRUCTURE, mg.STOP_GRADIENT, None])
-def test_a_mantle_top_that_rounds_to_the_first_row_prints_apart_from_it(caplog, stop):
-    """A mantle top that rounds to the first row at 4 digits shows enough digits to differ from it."""
-    starts = [['s.dat', 0.1 * GPA, 1500.0, 'first row'], ['l.dat', 0.0, 1800.0, 'first row']]
+@pytest.mark.parametrize(
+    'top, row, text',
+    [
+        (0.0999996, 0.1, '0.0999996 GPa, less than the first row of s.dat (0.1 GPa, 1500.0 K)'),
+        (
+            0.1,
+            0.10000004,
+            '0.1 GPa, less than the first row of s.dat (0.10000004 GPa, 1500.0 K)',
+        ),
+    ],
+)
+def test_a_mantle_top_that_rounds_to_the_first_row_prints_apart_from_it(
+    caplog, stop, top, row, text
+):
+    """A mantle top and a first row that round alike at 4 digits show enough digits to differ."""
+    starts = [['s.dat', row * GPA, 1500.0, 'first row'], ['l.dat', 0.0, 1800.0, 'first row']]
     lim = mg.make_limit('s', mg.FILE_START, None, None, starts=starts) | {'stop': stop}
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
         if stop:
             with pytest.raises(mg.MeltingCurveRangeError) as exc:
-                mg.check_limits([lim], 50.0 * GPA, 0.0999996 * GPA)
+                mg.check_limits([lim], 50.0 * GPA, top * GPA)
             msg = str(exc.value)
         else:
-            mg.check_limits([lim], 50.0 * GPA, 0.0999996 * GPA)
+            mg.check_limits([lim], 50.0 * GPA, top * GPA)
             (msg,) = _start_warnings(caplog)
-    assert '0.0999996 GPa, less than the first row of s.dat (0.1 GPa, 1500.0 K)' in msg
+    assert text in msg
     assert 'l.dat' not in msg
 
 
