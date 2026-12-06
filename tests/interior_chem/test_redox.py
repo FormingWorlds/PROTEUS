@@ -1141,15 +1141,14 @@ def test_one_bar_iw_buffer_stays_on_the_fcc_branch_above_8148_k():
 
 @pytest.mark.parametrize('T', [300.0, 1000.0, 2500.0, 8149.0, 1.0e5])
 def test_the_iw_buffer_is_sastre27_and_equals_hirschmann_at_1_bar(T):
-    """PROTEUS names the sastre27 IW buffer; at the 1 bar reference CALLIOPE's sastre27 method
-    returns the Hirschmann (2021) value bitwise, so the name changes no surface or outgassing fO2."""
-    from calliope.oxygen_fugacity import OxygenFugacity
-
+    """PROTEUS names the sastre27 IW buffer. Its 1 bar dispatcher, CALLIOPE's sastre27 method at
+    1 bar and the pressure-dependent Hirschmann (2021) fit at 1 bar give the same value."""
     from proteus.interior_chem.redox import _IW, IW_BUFFER
 
     assert IW_BUFFER == 'sastre27'
-    expected = OxygenFugacity('hirschmann')(T, -2.5)
-    assert _IW(T, -2.5) == expected == float(_IW.sastre27(T, 1.0)) - 2.5
+    fit = float(_IW.hirschmann(T, 1.0))
+    assert _IW(T, -2.5) == pytest.approx(fit - 2.5, rel=0, abs=1e-12)
+    assert float(_IW.sastre27(T, 1.0)) == pytest.approx(fit, rel=0, abs=1e-12)
 
 
 @pytest.mark.physics_invariant

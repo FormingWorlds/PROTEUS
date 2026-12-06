@@ -16,12 +16,13 @@ Both checks read the helpfile after a row is appended and change nothing.
   derives again, which leaves ``O_kg_total`` unchanged while ``M_volatile_change`` takes it
   from the structure.
 - The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
-  74, Sect. 5) fits it over 1000-3000 K; CALLIOPE's default buffer (``DEFAULT_FO2_MODEL``) is
-  the fit at every temperature; atmodeller switches to
-  Hirschmann (2008) below 1000 K. Among the rows whose step ran an outgassing solve
-  (``outgas_called``), the first row below and the first row above the range of the module
-  each warn once per run. The input configurations start above 3000 K, so the warning on the
-  hot side is expected at the first outgassing step of most runs.
+  74, Sect. 5) fits it over 1000-3000 K. The CALLIOPE check follows CALLIOPE's default buffer
+  (``DEFAULT_FO2_MODEL``), the fit at every temperature; the solve uses ``IW_BUFFER``
+  (sastre27), which equals that fit at 1 bar. atmodeller switches to Hirschmann (2008) below
+  1000 K. Among the rows whose step ran an outgassing solve (``outgas_called``), the first row
+  below and the first row above the range of the module each warn once per run. The input
+  configurations start above 3000 K, so the warning on the hot side is expected at the first
+  outgassing step of most runs.
 
 Each decision reads the rows of the helpfile only, so a run resumed from a written row warns
 on the rows after it as an uninterrupted run. A warning first given on a row that was not
