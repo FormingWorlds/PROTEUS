@@ -892,7 +892,8 @@ def test_interior_t_update_rheology_solid():
     interior = Interior_t(nlev_b=3)
     interior.phi = np.array([0.0, 0.0])  # Solid mantle
     cfg = SimpleNamespace(
-        interior_energetics=SimpleNamespace(rheology_elastic_prf='kervazo', grain_size=1e-3)
+        interior_energetics=SimpleNamespace(rheology_elastic_prf='kervazo', grain_size=1e-3),
+        orbit=SimpleNamespace(module='obliqua'),
     )
 
     interior.update_rheology(visc=False, config=cfg)

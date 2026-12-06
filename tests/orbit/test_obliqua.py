@@ -195,8 +195,12 @@ def _make_fake_jl(power_prf, power_blk, nmk, sigma, lnk):
     """
     fake_jl = MagicMock(name='jl')
     fake_jl.Obliqua.interior.get_permeability = MagicMock(return_value='perm')
+    # Scaled copies, so each limited profile is told apart from its input and from the other
     fake_jl.Obliqua.interior.limit_porosity = MagicMock(
-        return_value=('perm_limited', 'phi_limited')
+        side_effect=lambda perm, phi, cfg: (
+            np.asarray(perm, float) * 7.0,
+            np.asarray(phi, float) * 0.5,
+        )
     )
     fake_jl.Obliqua.interior.get_drained_bulk = MagicMock(return_value='bulkd')
     fake_jl.Obliqua.run_tides = MagicMock(return_value=(power_prf, power_blk, nmk, sigma, lnk))
@@ -427,6 +431,26 @@ def test_run_obliqua_passes_the_bulk_profiles_in_order(monkeypatch, tmp_path, mo
     assert not np.allclose(args[12], args[11]) and not np.allclose(args[11], args[10])
     # 16 arguments: no undrained modulus between the melt bulk modulus and the porosity
     assert len(args) == 16
+
+
+def test_run_obliqua_passes_the_limited_porosity_and_permeability_in_their_slots(
+    monkeypatch, tmp_path
+):
+    """Obliqua's porosity limit returns the permeability first and the porosity second;
+    run_tides takes the porosity at slot 13 and the permeability at slot 14. The fake limit
+    halves the porosity and multiplies the permeability by 7, so a swap of either pair is
+    caught, also in a layer without melt."""
+    interior_o = _make_interior_t(3)
+    interior_o.porosity = np.array([0.0, 0.12, 0.35])
+    interior_o.perm = np.array([0.0, 2e-12, 3e-12])
+    args, fake_jl = _run_args(monkeypatch, tmp_path, interior_o)
+    sent_perm, sent_phi = fake_jl.Obliqua.interior.limit_porosity.call_args[0][:2]
+    np.testing.assert_allclose(sent_perm, interior_o.perm, rtol=1e-12)
+    np.testing.assert_allclose(sent_phi, interior_o.porosity, rtol=1e-12)
+    np.testing.assert_allclose(args[13], [0.0, 0.06, 0.175], rtol=1e-12)
+    np.testing.assert_allclose(args[14], [0.0, 1.4e-11, 2.1e-11], rtol=1e-12)
+    # porosity and permeability differ by ten orders of magnitude: a swap cannot pass
+    assert np.max(args[14]) < 1e-9 < np.max(args[13])
 
 
 @pytest.mark.parametrize('module', ['aragog', 'spider'])
@@ -1539,6 +1563,22 @@ def test_lookup_passes_zero_profiles_the_0d_models_do_not_read(monkeypatch, tmp_
     assert 'bulk_l' not in args[-1]['orbit']['obliqua']['solid']
 
 
+def test_lookup_takes_the_bulk_viscosity_from_the_file_else_eta_over_phi(monkeypatch, tmp_path):
+    """A bulk viscosity in the interior file reaches run_tides as given. Without one, the
+    lookup uses eta / phi: 1e20 / 1e-15 in the layer without melt, 1e19 / 0.1 and
+    1e18 / 0.3 above it. The Simpson et al. form (4/3) eta (1 - phi) / phi would give 1.2e20
+    in the middle layer, 20 % above eta / phi."""
+    cfg = _make_satellite_config(love_number_sat=None)
+    args = _lookup_args(monkeypatch, tmp_path, cfg, bulk_visc=[7e35, 3e21, 2e20])
+    np.testing.assert_allclose(args[8], [7e35, 3e21, 2e20], rtol=1e-12)
+    args = _lookup_args(monkeypatch, tmp_path, cfg)
+    expect = np.array([1e20 / 1e-15, 1e19 / 0.1, 1e18 / 0.3])
+    np.testing.assert_allclose(args[8], expect, rtol=1e-12)
+    simpson = 4.0 / 3.0 * 1e19 * 0.9 / 0.1
+    assert abs(simpson - args[8][1]) > 0.1 * args[8][1]
+    assert np.all(np.asarray(args[8]) > 0)
+
+
 def test_lookup_calls_no_obliqua_interior_law(monkeypatch, tmp_path):
     """The lookup leaves Obliqua's permeability, porosity-limit and drained laws uncalled:
     the fake porosity limit would replace phi with a placeholder, so the file porosity
@@ -2089,7 +2129,7 @@ def test_module_cfg_gives_fluid1d_relax_one_segment_and_keeps_segments_otherwise
 
     cfg.orbit.obliqua.module_fluid = 'fluid1d-relax'
     col = _obliqua_module_cfg(cfg)
-    assert col['visc_lus'] == float('inf') and col['visc_sus'] == float('inf')
+    assert np.isposinf(col['visc_lus']) and np.isposinf(col['visc_sus'])
     # any finite mantle viscosity lies below the hand-off, so every layer is one fluid segment
     assert 1e30 < col['visc_lus']
     assert cfg.orbit.obliqua.visc_lus == pytest.approx(5e5)  # Config untouched

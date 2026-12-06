@@ -3285,27 +3285,6 @@
       "group_qualifier": null
     },
     {
-      "path": "orbit.obliqua.fluid.omega_sw",
-      "toml_section": "orbit.obliqua.fluid",
-      "class": "ObliquaFluid",
-      "type": "float",
-      "accepts_none": false,
-      "default": "1e-05",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Forcing frequency above which fluid1d-relax replaces a static liquid core by the inertial liquid core [rad/s].",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
       "path": "orbit.obliqua.fluid.visc_fluid",
       "toml_section": "orbit.obliqua.fluid",
       "class": "ObliquaFluid",
@@ -3319,7 +3298,7 @@
           "value": 0
         }
       ],
-      "description": "Viscosity below this value are fluid.",
+      "description": "Viscosity below which a layer is fluid [Pa s].",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

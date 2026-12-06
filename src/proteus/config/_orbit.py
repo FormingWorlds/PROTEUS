@@ -124,11 +124,8 @@ class ObliquaFluid:
         Scale height to be used by heating profile [m].
     efficiency: float
         Rayleigh drag efficiency at core interface [dimensionless].
-    omega_sw: float
-        Forcing frequency above which fluid1d-relax replaces a static liquid core by the
-        inertial liquid core [rad/s].
     visc_fluid: float
-        Viscosity below this value are fluid.
+        Viscosity below which a layer is fluid [Pa s].
     n_sub: int
         Number of sub-layers per interior layer so that the fluid interface moves
         continuously instead of by whole layers [dimensionless].
@@ -142,7 +139,6 @@ class ObliquaFluid:
     )
     H_R: float = field(default=1e4, validator=gt(0))
     efficiency: float = field(default=0.3, validator=gt(0))
-    omega_sw: float = field(default=1e-5, validator=gt(0))
     visc_fluid: float = field(default=1e8, validator=gt(0))
     n_sub: int = field(default=10, validator=ge(1))
 

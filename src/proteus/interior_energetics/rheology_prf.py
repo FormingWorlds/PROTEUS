@@ -18,10 +18,31 @@ if TYPE_CHECKING:
 log = logging.getLogger('fwl.' + __name__)
 
 
-V_FLOOR = 1e-15  # melt volume fraction floor of the bulk viscosity (finite at phi = 0)
+V_FLOOR = 1e-15  # floor of v and 1 - v in the bulk viscosity (finite and positive)
 
 # Tides modules that solve the tidal response from the interior's elastic moduli
 TIDES_WITH_MODULI = ('obliqua', 'lovepy')
+
+
+def tides_read_moduli(config: Config) -> bool:
+    """Whether the selected tides module reads the interior's elastic moduli."""
+    return config.orbit.module in TIDES_WITH_MODULI
+
+
+def tides_solve_two_phase(config: Config) -> bool:
+    """Whether the tides solve the mush as a solid and a melt phase.
+
+    Obliqua then takes ``bulk`` as the grain modulus and builds the saturated modulus
+    from the drained frame; every other solver takes ``bulk`` as the layer's modulus.
+    """
+    from proteus.config._orbit import OBLIQUA_TWO_PHASE_SOLVERS
+
+    if config.orbit.module != 'obliqua':
+        return False
+    ob = config.orbit.obliqua
+    return ob.module_solid in OBLIQUA_TWO_PHASE_SOLVERS or (
+        ob.module_fluid in OBLIQUA_TWO_PHASE_SOLVERS
+    )
 
 
 # ============================================================================
@@ -132,8 +153,8 @@ def bulk_viscosity(eta, v):
     Prud'homme and Bird (1978, J. Non-Newtonian Fluid Mech. 3, 261), as given by Simpson,
     Spiegelman and Weinstein (2010, eq. 11b).
     """
-    v = np.maximum(np.asarray(v, float), V_FLOOR)
-    return 4.0 / 3.0 * np.asarray(eta, float) * (1.0 - v) / v
+    v = np.asarray(v, float)
+    return 4.0/3.0 * np.asarray(eta, float) * np.maximum(1.0-v, V_FLOOR)/np.maximum(v, V_FLOOR)
 
 
 def hs_shear_bounds(v, kappa_sol, mu_sol, kappa_liq, mu_liq):
@@ -266,6 +287,9 @@ def update_rheology_nur(
 ) -> None:
     """Set moduli with the Nur critical-porosity framework model.
 
+    ``bulk`` is the grain modulus for the two-phase Obliqua solvers and the saturated
+    modulus of the modified Voigt bound for the one-phase solvers and LovePy.
+
     The viscosity itself remains supplied by the selected interior viscosity law. The
     resulting ``bulk_visc`` is computed from that viscosity
     and the local melt volume fraction.
@@ -283,7 +307,11 @@ def update_rheology_nur(
     v_crit = nur_critical_volume_fraction(config, dirs)
     out = nur_framework_moduli(interior_o.phi, em, v_crit, dirs)
     interior_o.shear = out['shear']
-    interior_o.bulk = out['bulk']
+    if tides_solve_two_phase(config):
+        interior_o.bulk = out['bulk']  # grain modulus; the solver adds the melt
+    else:
+        # one-phase solvers take the layer's saturated (undrained) modulus
+        interior_o.bulk = nur_effective_moduli(interior_o.phi, em, v_crit, dirs)['bulk']
     interior_o.bulkd = out['bulkd']
     interior_o.bulk_liq = np.asarray(em['kappa_liq'], float)
 

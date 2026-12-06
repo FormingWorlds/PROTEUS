@@ -614,12 +614,13 @@ def test_resume_tides_length_mismatch_logs_error_but_does_not_raise(tmp_path, ca
 # ============================================================================
 
 
-def _rheology_cfg(prf, grain_size=1e-3):
-    """Minimal config for update_rheology: the elastic profile and the grain size."""
+def _rheology_cfg(prf, grain_size=1e-3, tides='obliqua'):
+    """Minimal config for update_rheology: the elastic profile, grain size and tides module."""
     from types import SimpleNamespace
 
     return SimpleNamespace(
         interior_energetics=SimpleNamespace(rheology_elastic_prf=prf, grain_size=grain_size),
+        orbit=SimpleNamespace(module=tides),
     )
 
 
@@ -696,6 +697,33 @@ def test_update_rheology_dispatches_on_elastic_profile(monkeypatch):
     assert np.all(interior.perm > 0.0)  # the permeability is set for every profile
 
 
+@pytest.mark.parametrize('tides', ['none', 'dummy'])
+def test_update_rheology_skips_the_moduli_without_a_tides_module_that_reads_them(
+    monkeypatch, tides
+):
+    """Without Obliqua or LovePy the elastic profile is not evaluated (so 'nur' needs no
+    PALEOS moduli), the moduli keep their unset values, and the permeability is still set.
+    """
+    from aragog.eos import mobility_function
+
+    from proteus.interior_energetics import rheology_prf
+
+    def _fail(*args):
+        raise AssertionError('elastic profile evaluated without a tides module')
+
+    monkeypatch.setattr(rheology_prf, 'update_rheology_nur', _fail)
+    monkeypatch.setattr(rheology_prf, 'update_rheology_kervazo', _fail)
+    for prf in ('nur', 'kervazo'):
+        interior = Interior_t(4)
+        interior.phi = np.array([0.0, 0.2, 0.9])
+        interior.update_rheology(config=_rheology_cfg(prf, tides=tides))
+        assert interior.bulkd is None and interior.bulk_liq is None
+        np.testing.assert_array_equal(interior.shear, 0.0)
+        np.testing.assert_array_equal(interior.bulk, 0.0)
+        np.testing.assert_allclose(interior.perm, mobility_function(interior.phi, 1e-3))
+        assert np.all(np.diff(interior.perm) > 0.0)
+
+
 @pytest.mark.physics_invariant
 def test_update_rheology_stores_permeability_from_grain_size():
     """With a config the permeability follows Aragog's three-regime law, rising with phi.
@@ -712,7 +740,8 @@ def test_update_rheology_stores_permeability_from_grain_size():
     interior.update_rheology()
     np.testing.assert_allclose(interior.perm, 0.0)
     cfg = SimpleNamespace(
-        interior_energetics=SimpleNamespace(rheology_elastic_prf='none', grain_size=1e-3)
+        interior_energetics=SimpleNamespace(rheology_elastic_prf='none', grain_size=1e-3),
+        orbit=SimpleNamespace(module='obliqua'),
     )
     interior.update_rheology(config=cfg)
     np.testing.assert_allclose(interior.perm, mobility_function(interior.phi, 1e-3), rtol=1e-12)

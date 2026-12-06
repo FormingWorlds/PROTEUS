@@ -1686,6 +1686,12 @@ def test_parameterized_high_ecc_direction_is_enforced_on_config_load(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture
+def nur_tables_available(monkeypatch):
+    """Lift the refusal of 'nur' that holds until the PALEOS moduli tables are released."""
+    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
+
+
 def _nur_instance(prf, module, mantle_eos, v_crit=0.6):
     """Validator input with the elastic profile, the interior, the mantle EOS and v_c set."""
     from proteus.config._interior import MushRheology
@@ -1699,11 +1705,42 @@ def _nur_instance(prf, module, mantle_eos, v_crit=0.6):
     return instance
 
 
-@pytest.mark.parametrize('mantle_eos', ['PALEOS:MgSiO3', 'PALEOS-2phase:MgSiO3', 'PALEOS:iron'])
+def test_nur_rheology_is_refused_until_the_moduli_tables_are_released():
+    """While NUR_TABLES_AVAILABLE is False, 'nur' is refused before any other check, even
+    in a setup that is valid otherwise, and the message names the missing columns and the
+    profiles to use instead; 'kervazo' and 'none' still pass.
+    """
+    from proteus.config import _config
+
+    assert _config.NUR_TABLES_AVAILABLE is False
+    for v_crit in (0.6, None):  # refused before the v_c check
+        instance = _nur_instance('nur', 'aragog', 'PALEOS:MgSiO3', v_crit=v_crit)
+        with pytest.raises(ValueError, match='not available yet') as exc:
+            nur_rheology_requires_aragog_paleos(instance, None, instance.interior_energetics)
+        assert 'K_T K_S mu' in str(exc.value) and '"kervazo"' in str(exc.value)
+        assert 'nur_critical_melt_volume_fraction' not in str(exc.value)
+    for prf in ('kervazo', 'none'):
+        other = _nur_instance(prf, 'spider', 'WolfBower2018:MgSiO3')
+        assert (
+            nur_rheology_requires_aragog_paleos(other, None, other.interior_energetics) is None
+        )
+
+
+@pytest.mark.usefixtures('nur_tables_available')
+@pytest.mark.parametrize(
+    'mantle_eos',
+    [
+        'PALEOS:MgSiO3',
+        'PALEOS-2phase:MgSiO3',
+        'PALEOS:iron',
+        'PALEOS:MgSiO3:0.8+PALEOS:H2O:0.2',
+    ],
+)
 def test_nur_rheology_accepts_aragog_with_a_paleos_mantle(mantle_eos):
     """The Nur profile loads with Aragog and any mantle EOS whose energetics key is PALEOS.
 
-    An iron or H2O PALEOS mantle follows the PALEOS MgSiO3 2-phase key, so it passes too.
+    An iron or H2O PALEOS mantle follows the PALEOS MgSiO3 2-phase key, so it passes too;
+    a mixture follows its MgSiO3 component.
     """
     instance = _nur_instance('nur', 'aragog', mantle_eos)
     assert (
@@ -1713,6 +1750,7 @@ def test_nur_rheology_accepts_aragog_with_a_paleos_mantle(mantle_eos):
     assert instance.interior_energetics.rheology_elastic_prf == 'nur'
 
 
+@pytest.mark.usefixtures('nur_tables_available')
 def test_nur_rheology_needs_the_critical_fraction():
     """Without v_c the Nur profile is refused before the interior checks run."""
     instance = _nur_instance('nur', 'aragog', 'PALEOS:MgSiO3', v_crit=None)
@@ -1721,6 +1759,7 @@ def test_nur_rheology_needs_the_critical_fraction():
     assert 'module = "aragog"' not in str(exc.value)
 
 
+@pytest.mark.usefixtures('nur_tables_available')
 @pytest.mark.parametrize('module', ['spider', 'dummy', 'boundary'])
 def test_nur_rheology_rejects_interiors_without_layer_temperatures(module):
     """Any interior but Aragog is refused, with both settings named in the message.
@@ -1741,14 +1780,23 @@ def test_nur_rheology_rejects_interiors_without_layer_temperatures(module):
         )
 
 
+@pytest.mark.usefixtures('nur_tables_available')
 @pytest.mark.parametrize(
-    'mantle_eos', ['WolfBower2018:MgSiO3', 'RTPress100TPa:MgSiO3', 'Seager2007:MgSiO3', None]
+    'mantle_eos',
+    [
+        'WolfBower2018:MgSiO3',
+        'RTPress100TPa:MgSiO3',
+        'Seager2007:MgSiO3',
+        'Seager2007:MgSiO3:0.8+PALEOS:H2O:0.2',
+        None,
+    ],
 )
 def test_nur_rheology_rejects_a_mantle_eos_without_paleos(mantle_eos):
     """A non-PALEOS or missing mantle EOS is refused even with Aragog.
 
     The end members come from the PALEOS MgSiO3 table, so a WolfBower2018 or RTPress
-    interior would pair the moduli with another thermodynamic state.
+    interior would pair the moduli with another thermodynamic state. A mixture with a
+    non-PALEOS MgSiO3 component is refused although it holds a PALEOS component.
     """
     instance = _nur_instance('nur', 'aragog', mantle_eos)
     with pytest.raises(ValueError, match='requires a PALEOS mantle EOS') as exc:
@@ -1757,6 +1805,7 @@ def test_nur_rheology_rejects_a_mantle_eos_without_paleos(mantle_eos):
     assert 'module = "aragog"' not in str(exc.value)  # the interior check passed
 
 
+@pytest.mark.usefixtures('nur_tables_available')
 def test_nur_rheology_rule_is_enforced_on_config_load(tmp_path):
     """The rule is registered on the Config: minimal.toml (Aragog, PALEOS:MgSiO3) loads with
     'nur' and v_c = 0.6, the same file is refused with SPIDER or a WolfBower2018 mantle, and

@@ -239,8 +239,7 @@ for arbitrary eccentricity and tidal mode.
 | `sigma_R_prf` | str | `"exp"` | Radial heating distribution profile \[dimensionless\]. Choices: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, `"dynamic_interp"`. |
 | `H_R` | float | `10000.0` | Scale height to be used by heating profile \[m\]. Must be > 0. |
 | `efficiency` | float | `0.3` | Rayleigh drag efficiency at core interface \[dimensionless\]. Must be > 0. |
-| `omega_sw` | float | `1e-05` | Forcing frequency above which fluid1d-relax replaces a static liquid core by the inertial liquid core \[rad/s\]. Must be > 0. |
-| `visc_fluid` | float | `100000000.0` | Viscosity below this value are fluid. Must be > 0. |
+| `visc_fluid` | float | `100000000.0` | Viscosity below which a layer is fluid \[Pa s\]. Must be > 0. |
 | `n_sub` | int | `10` | Number of sub-layers per interior layer so that the fluid interface moves continuously instead of by whole layers \[dimensionless\]. Must be >= 1. |
 <!-- END GENERATED: config-table [orbit.obliqua.fluid] -->
 

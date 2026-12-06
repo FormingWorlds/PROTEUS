@@ -462,3 +462,21 @@ def test_every_table_error_writes_the_interior_status(tmp_path, monkeypatch):
     assert ReadStatus(tmp_path) == STATUS_MISSING
     # a failed load leaves nothing in the process cache, so a later call retries
     assert rpal._MUSH_CACHE == {}
+
+
+@pytest.mark.physics_invariant
+def test_pressure_beyond_the_table_takes_the_edge_value(tables):
+    """Pressures above 100 GPa or below 1 GPa take the edge row (no extrapolation).
+
+    At 1 TPa, one decade above the grid, a linear continuation in log10 P would give a
+    rho 20 % higher than the edge row, so the clamp is resolved well above rtol.
+    """
+    tab = rpal.PhaseTable(rpal.read_table(tables[0]))
+    lt = 0.5 * (LOG_T[2] + LOG_T[3])  # off-grid temperature
+    hi = tab(1e12, 10.0**lt)
+    lo = tab(1e8, 10.0**lt)
+    for key in rpal.FIELDS:
+        assert float(hi[key]) == pytest.approx(_field(key, 'solid', LOG_P[-1], lt), rel=1e-9)
+        assert float(lo[key]) == pytest.approx(_field(key, 'solid', LOG_P[0], lt), rel=1e-9)
+    beyond = _field('rho', 'solid', 12.0, lt)
+    assert beyond / float(hi['rho']) - 1.0 > 0.15

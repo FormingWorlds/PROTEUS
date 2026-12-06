@@ -40,13 +40,13 @@ def test_module_fluid_accepts_fluid1d_relax_and_rejects_unknown():
 
 
 def test_fluid1d_relax_defaults():
-    """Defaults: core switch 1e-5 rad/s, fluid layers below 1e8 Pa s, 10 sub-layers."""
+    """Defaults: fluid layers below 1e8 Pa s, 10 sub-layers."""
     f = ObliquaFluid()
-    assert f.omega_sw == pytest.approx(1e-5)
     assert f.visc_fluid == pytest.approx(1e8)
     assert f.n_sub == 10
-    # the removed fluid overwrites are no longer configuration fields
+    # options the pinned Obliqua does not read are no configuration fields
     for name in (
+        'omega_sw',
         'mu_reg',
         'eta_eddy',
         'K_min',
@@ -61,20 +61,18 @@ def test_fluid1d_relax_defaults():
 @pytest.mark.parametrize(
     'kwargs',
     [
-        {'omega_sw': 0.0},
         {'visc_fluid': 0.0},
         {'visc_fluid': -1e8},
         {'n_sub': 0},
     ],
     ids=[
-        'omega_sw_zero',
         'visc_fluid_zero',
         'visc_fluid_negative',
         'n_sub_zero',
     ],
 )
 def test_fluid1d_relax_options_reject_invalid(kwargs):
-    """Non-positive frequency or viscosity cutoffs and zero sub-layers raise.
+    """Non-positive viscosity cutoffs and zero sub-layers raise.
 
     The error message names the offending field.
     """
@@ -85,6 +83,7 @@ def test_fluid1d_relax_options_reject_invalid(kwargs):
 
 def test_fluid1d_relax_options_accept_valid_values():
     """Positive values and one sub-layer are accepted as given."""
-    f = ObliquaFluid(omega_sw=3e-5, visc_fluid=1e9, n_sub=1)
-    assert (f.omega_sw, f.visc_fluid, f.n_sub) == (3e-5, 1e9, 1)
+    f = ObliquaFluid(visc_fluid=1e9, n_sub=1)
+    assert f.visc_fluid == pytest.approx(1e9, rel=1e-12)
+    assert f.n_sub == 1
     assert f != ObliquaFluid()  # stored, not replaced by the defaults

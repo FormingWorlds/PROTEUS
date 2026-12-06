@@ -362,7 +362,6 @@ config_version = "3.1"
             sigma_R_prf       = "dynamic_interp"# heating profile distribution ("uniform", "exp", "linear", "quadratic", "dynamic", "dynamic_interp")
             H_R               = 1e5          # heating profile scale height [m]
             efficiency        = 1e0          # rayleigh drag efficiency at core interface [dimensionless]
-            omega_sw          = 1e-5         # fluid1d-relax: liquid -> inertial liquid core above this frequency [rad/s]
             visc_fluid        = 1e8          # fluid1d-relax: layers connected to the surface below this viscosity are fluid [Pa s]
             n_sub             = 10           # fluid1d-relax: interpolated sub-layers per interior layer
 

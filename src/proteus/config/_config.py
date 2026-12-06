@@ -507,8 +507,15 @@ def kervazo_rheology_excludes_two_phase_tides(instance, attribute, value):
         )
 
 
+# The registered PALEOS MgSiO3 tables have no elastic moduli yet; set True (or remove the
+# check) with the PALEOS release that adds the K_T K_S mu columns.
+NUR_TABLES_AVAILABLE = False
+
+
 def nur_rheology_requires_aragog_paleos(instance, attribute, value):
     """The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
+
+    It is refused outright while ``NUR_TABLES_AVAILABLE`` is False.
 
     The Nur profile also needs its critical melt volume fraction. The scheme reads the
     per-layer pressure and temperature that only the Aragog interior resolves, and takes
@@ -523,6 +530,12 @@ def nur_rheology_requires_aragog_paleos(instance, attribute, value):
     prf = getattr(value, 'rheology_elastic_prf', 'none')
     if prf != 'nur':
         return
+    if not NUR_TABLES_AVAILABLE:
+        raise ValueError(
+            'interior_energetics.rheology_elastic_prf = "nur" is not available yet: it needs '
+            'the PALEOS MgSiO3 tables with elastic moduli (K_T K_S mu columns), which the '
+            'registered PALEOS release does not include. Select "kervazo" or "none".'
+        )
     if value.rheology.nur_critical_melt_volume_fraction is None:
         raise ValueError(
             'interior_energetics.rheology_elastic_prf = "nur" needs '

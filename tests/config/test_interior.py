@@ -18,13 +18,19 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
 def test_all_options_rheology_block_round_trips():
-    """``all_options.toml`` carries the rheology block with the documented defaults."""
+    """``all_options.toml`` writes out every field of the rheology block, and the block
+    parses to the documented defaults."""
+    import tomllib
+
     from helpers import PROTEUS_ROOT
 
     from proteus.config import read_config_object
 
-    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'all_options.toml')
-    r = cfg.interior_energetics.rheology
+    path = PROTEUS_ROOT / 'input' / 'all_options.toml'
+    block = tomllib.loads(path.read_text())['interior_energetics']['rheology']
+    assert set(block) == set(attrs.fields_dict(MushRheology))
+    assert block['nur_critical_melt_volume_fraction'] == 'none'
+    r = read_config_object(path).interior_energetics.rheology
     assert isinstance(r, MushRheology)
     assert attrs.asdict(r) == attrs.asdict(MushRheology())
 
@@ -44,8 +50,9 @@ def test_nur_critical_fraction_accepts_value_or_none_and_rejects_range():
             MushRheology(nur_critical_melt_volume_fraction=bad)
 
 
-def test_nur_profile_needs_critical_fraction_aragog_and_paleos():
-    """rheology_elastic_prf = 'nur' without the critical fraction, or without Aragog, fails.
+def test_nur_profile_needs_critical_fraction_aragog_and_paleos(monkeypatch):
+    """rheology_elastic_prf = 'nur' is refused until the PALEOS moduli tables are released.
+    After that, it fails without the critical fraction or without Aragog.
 
     A valid configuration (aragog, PALEOS mantle EOS, v_c = 0.45) loads; the TOML literal
     "none" for the optional fraction loads as None.
@@ -57,6 +64,10 @@ def test_nur_profile_needs_critical_fraction_aragog_and_paleos():
     cfg = read_config_object(PROTEUS_ROOT / 'input' / 'all_options.toml')
     assert cfg.interior_energetics.rheology.nur_critical_melt_volume_fraction is None
     ie = attrs.evolve(cfg.interior_energetics, rheology_elastic_prf='nur', module='aragog')
+    with pytest.raises(ValueError, match='not available yet'):
+        attrs.evolve(cfg, interior_energetics=ie)
+    # the remaining checks, as they apply once the PALEOS moduli tables are released
+    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
     with pytest.raises(ValueError, match='nur_critical_melt_volume_fraction'):
         attrs.evolve(cfg, interior_energetics=ie)
     rh = attrs.evolve(ie.rheology, nur_critical_melt_volume_fraction=0.45)

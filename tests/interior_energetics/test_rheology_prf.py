@@ -97,13 +97,16 @@ def test_bulk_viscosity_prudhomme_bird_form():
     """zeta = (4/3) eta (1 - v) / v (Prud'homme and Bird 1978; Simpson et al. 2010, eq. 11b).
 
     At v = 0.25 this is 4 eta; Taylor's dilute form (4/3) eta / v gives 5.33 eta, 33 % more.
-    The value vanishes for pure melt, stays finite in the solid and lies below the
-    empty-pore HS bound (4/3) eta_sol (1 - v) / v for any eta below eta_sol.
+    For pure melt the value is floored at (4/3) eta V_FLOOR, positive (Obliqua reads a
+    non-positive value as missing) but negligible; it stays finite in the solid and lies
+    below the empty-pore HS bound (4/3) eta_sol (1 - v) / v for any eta below eta_sol.
     """
     eta = 1e18
     assert float(rm.bulk_viscosity(eta, 0.25)) == pytest.approx(4.0 * eta, rel=1e-12)
     assert abs(4.0 / 3.0 * eta / 0.25 - 4.0 * eta) / (4.0 * eta) > 0.3
-    assert float(rm.bulk_viscosity(eta, 1.0)) == pytest.approx(0.0, abs=1e-30)
+    melt = float(rm.bulk_viscosity(eta, 1.0))
+    assert melt == pytest.approx(4.0 / 3.0 * eta * rm.V_FLOOR, rel=1e-12)
+    assert 0.0 < melt < 1e-12 * eta
     solid = float(rm.bulk_viscosity(eta, 0.0))
     assert np.isfinite(solid) and solid > 1e14 * eta
     v = np.linspace(0.05, 0.95, 10)
@@ -121,6 +124,14 @@ def test_hs_bounds_bracket_and_meet_at_end_members():
     kd, mud = rm.hs_void_upper(np.array([0.0, 1.0]), 300e9, 120e9)
     assert (kd[0], mud[0]) == (pytest.approx(300e9), pytest.approx(120e9))
     assert (kd[1], mud[1]) == (pytest.approx(0.0, abs=1e-3), pytest.approx(0.0, abs=1e-3))
+    # inside the range the empty-pore shear bound is the upper HS bound with a void
+    # (kappa = mu = 0) second phase; the linear (1 - v) mu_sol is 27 % stiffer at v = 0.3
+    v_mid = np.array([0.1, 0.3, 0.6])
+    _, mu_void = rm.hs_void_upper(v_mid, 300e9, 120e9)
+    with np.errstate(divide='ignore', invalid='ignore'):  # the lower bound is 0/0 here
+        _, hi_void = rm.hs_shear_bounds(v_mid, 300e9, 120e9, 0.0, 0.0)
+    np.testing.assert_allclose(mu_void, hi_void, rtol=1e-12)
+    assert (1 - 0.3) * 120e9 > 1.2 * mu_void[1]
 
 
 # ============================================================================
@@ -350,7 +361,7 @@ def test_nur_frame_inside_hashin_shtrikman_bounds_and_monotonic(v_crit):
     assert np.all(out['shear'] >= lo * (1 - 1e-12)) and np.all(out['shear'] <= hi * (1 + 1e-12))
     assert np.all(np.diff(out['bulkd']) <= 1e-9 * EM['kappa_sol'])
     assert np.all(np.diff(out['shear']) <= 1e-9 * EM['mu_sol'])
-    assert np.all(out['bulkd'][v >= v_crit] == 0.0)
+    np.testing.assert_array_equal(out['bulkd'][v >= v_crit], 0.0)
     assert out['bulkd'][0] == pytest.approx(EM['kappa_sol'], rel=1e-12)
     assert out['shear'][0] == pytest.approx(EM['mu_sol'], rel=1e-12)
     uncapped = (1 - v / v_crit).clip(0) * EM['kappa_sol']
@@ -514,6 +525,79 @@ def test_liquidus_temperature_is_the_zalmoxis_paleos_liquidus():
     assert np.shape(rm.liquidus_temperature(140e9)) == ()
 
 
+def _tides_orbit(module, solid=None, fluid=None):
+    """Orbit config stand-in with the tides module and the Obliqua solid and fluid models."""
+    return types.SimpleNamespace(
+        module=module, obliqua=types.SimpleNamespace(module_solid=solid, module_fluid=fluid)
+    )
+
+
+@pytest.mark.parametrize(
+    ('orbit', 'two_phase'),
+    [
+        (('obliqua', 'solid1d-mush-relax', 'fluid0d'), True),
+        (('obliqua', 'solid1d', 'fluid1d-relax'), True),
+        (('obliqua', 'solid1d-relax', 'fluid0d'), False),
+        (('lovepy', None, None), False),
+    ],
+    ids=['mush_solver', 'column_fluid_solver', 'one_phase_solver', 'lovepy'],
+)
+@pytest.mark.physics_invariant
+def test_update_rheology_nur_bulk_is_grain_or_saturated_by_solver(
+    monkeypatch, orbit, two_phase
+):
+    """The two-phase Obliqua solvers take the grain modulus as ``bulk`` and add the melt
+    themselves; the one-phase solvers and LovePy take the saturated modulus of the modified
+    Voigt bound (Nur et al. 1998): K_s in the solid, (1 - v/v_c) K_s + (v/v_c) K_c below
+    v_c and the Reuss average above, K_c the Reuss average at v_c.
+
+    With K_s = 300 and K_l = 150 GPa the saturated modulus of a layer at v = 0.24 is
+    0.84 K_s, so passing the grain modulus to a one-phase solver is 20 % too stiff.
+    """
+    from proteus.config._interior import MushRheology
+
+    v_c = 0.45
+    interior = types.SimpleNamespace(
+        phi=np.array([0.0, 0.2, 0.9]),
+        pres=np.full(3, 25e9),
+        temp=np.full(3, 3000.0),
+        visc=np.array([1e21, 1e15, 1e2]),
+    )
+    cfg = types.SimpleNamespace(
+        interior_energetics=types.SimpleNamespace(
+            rheology=MushRheology(nur_critical_melt_volume_fraction=v_c)
+        ),
+        orbit=_tides_orbit(*orbit),
+    )
+
+    class _Mush:
+        def endmembers(self, pres, temp, t_solid_max=None):
+            return _em(len(pres))
+
+    monkeypatch.setattr(rm.rpal, 'table_paths', lambda dirs: {'solid': 's', 'liquid': 'l'})
+    monkeypatch.setattr(rm.rpal, 'load_mush', lambda s, l, dirs: _Mush())
+    monkeypatch.setattr(rm, 'liquidus_temperature', lambda p: np.full(len(p), 3300.0))
+    assert rm.tides_solve_two_phase(cfg) is two_phase
+    rm.update_rheology_nur(interior, cfg, None)
+
+    k_s, k_l = EM['kappa_sol'], EM['kappa_liq']
+    v = rm.volume_fraction(interior.phi, EM['rho_sol'], EM['rho_liq'])
+    k_c = 1.0 / ((1.0 - v_c) / k_s + v_c / k_l)
+    saturated = np.where(
+        v <= v_c,
+        (1.0 - v / v_c) * k_s + (v / v_c) * k_c,
+        1.0 / ((1.0 - v) / k_s + v / k_l),
+    )
+    expect = np.full(3, k_s) if two_phase else saturated
+    np.testing.assert_allclose(interior.bulk, expect, rtol=1e-12)
+    # the solid layer is K_s either way; the mush and melt layers tell the two apart
+    assert interior.bulk[0] == pytest.approx(k_s, rel=1e-12)
+    assert saturated[1] < 0.9 * k_s and k_l < saturated[2] < k_s
+    # the drained frame and the melt modulus do not depend on the solver
+    assert interior.bulkd[1] < saturated[1]
+    np.testing.assert_allclose(interior.bulk_liq, k_l)
+
+
 def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     """update_rheology_nur fills shear, grain and drained bulk, melt bulk and bulk viscosity.
 
@@ -531,7 +615,8 @@ def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     cfg = types.SimpleNamespace(
         interior_energetics=types.SimpleNamespace(
             rheology=MushRheology(nur_critical_melt_volume_fraction=0.45)
-        )
+        ),
+        orbit=_tides_orbit('obliqua', 'solid1d-mush-relax', 'fluid0d'),
     )
     loaded, queried = [], []
 
@@ -566,7 +651,8 @@ def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     np.testing.assert_allclose(interior.porosity, v, rtol=1e-12)
     assert interior.porosity[1] > 1.1 * interior.phi[1]
     assert interior.bulkd[0] == pytest.approx(EM['kappa_sol'], rel=1e-12)
-    assert interior.bulkd[1] < interior.bulkd[0] and interior.bulkd[2] == 0.0
+    assert interior.bulkd[1] < interior.bulkd[0]
+    np.testing.assert_array_equal(interior.bulkd[2], 0.0)
     assert interior.shear[0] == pytest.approx(EM['mu_sol'], rel=1e-12)
     np.testing.assert_allclose(interior.bulk, EM['kappa_sol'])
     np.testing.assert_allclose(interior.bulk_liq, EM['kappa_liq'])

@@ -1484,12 +1484,14 @@ class Interior_t:
         # fraction from its PALEOS solid and melt densities.
         self.porosity = np.clip(np.asarray(self.phi, float), 0.0, 1.0)
 
-        # elastic moduli profiles; the config validator rejects any other value
+        # elastic moduli profiles, only for a tides module that reads them; the config
+        # validator rejects any other value
         prf = config.interior_energetics.rheology_elastic_prf
-        if prf == 'nur':
-            rheology_prf.update_rheology_nur(self, config, dirs)
-        elif prf == 'kervazo':
-            rheology_prf.update_rheology_kervazo(self, dirs)
+        if rheology_prf.tides_read_moduli(config):
+            if prf == 'nur':
+                rheology_prf.update_rheology_nur(self, config, dirs)
+            elif prf == 'kervazo':
+                rheology_prf.update_rheology_kervazo(self, dirs)
 
         # permeability profile in interior_o.perm, from the porosity
         self.perm = mobility_function(
