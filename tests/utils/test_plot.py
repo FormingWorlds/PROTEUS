@@ -112,6 +112,15 @@ def test_sample_times_all():
 
 
 @pytest.mark.unit
+def test_sample_times_stops_when_distinct_times_run_out():
+    """More times than samples but fewer distinct values: each value is taken once, at its
+    first index, and the remaining log targets are skipped."""
+    out_t, out_i = sample_times([1.0, 1.0, 2.0, 2.0, 3.0, 3.0], nsamp=4)
+    assert out_t == [1.0, 2.0, 3.0]
+    assert out_i == [0, 2, 4]
+
+
+@pytest.mark.unit
 def test_sample_times_log_spacing():
     """Test log-spaced sampling of times."""
     # Create 100 points logarithmic from 1 to 1000
