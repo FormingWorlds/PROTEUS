@@ -27,9 +27,9 @@ from proteus.interior_energetics.melting_guard import (
     TABLE_EDGE_LIQUIDUS,
     TABLE_EDGE_SOLIDUS,
     check_structure,
-    end_limit,
     make_limit,
     order_limit,
+    range_limits,
     valid_to,
     write_limits,
 )
@@ -674,7 +674,7 @@ def _override_melting_curves_from_pt(
     ):
         if summary['P_fault'] is not None:
             limits.append(make_limit(name, check, summary['P_valid_to'], summary['P_fault']))
-    limits.append(end_limit(name, solidus_pt_path, liquidus_pt_path))
+    limits.extend(range_limits(name, solidus_pt_path, liquidus_pt_path))
     write_limits(eos_dir, limits)
     return limits
 
@@ -952,11 +952,12 @@ def _provide_spider_eos_tables(config: Config, outdir: str, dirs: dict) -> None:
     )
 
 
-def _deepest_mantle_pressure(int_o: Interior_t) -> float:
-    """Deepest mantle pressure [Pa] of an interior solve: the Aragog basic node at the CMB, else
-    the deepest level of ``int_o.pres`` (SPIDER also writes its basic-node P_cmb to the row)."""
+def _store_mantle_pressure_range(dirs: dict, int_o: Interior_t) -> None:
+    """Store the highest and lowest mantle pressure [Pa] of an interior solve in ``dirs``: the Aragog
+    basic nodes when present, else ``int_o.pres`` (SPIDER also writes its basic-node P_cmb to the row)."""
     P_basic = getattr(getattr(int_o, 'aragog_solver', None), '_P_basic_flat', None)
-    return float(np.max(int_o.pres if P_basic is None else P_basic))
+    P = np.asarray(int_o.pres if P_basic is None else P_basic, dtype=float)
+    dirs['mantle_pressure_max'], dirs['mantle_pressure_min'] = float(P.max()), float(P.min())
 
 
 def determine_interior_radius(
@@ -1011,7 +1012,7 @@ def determine_interior_radius(
         # and Zalmoxis structure paths, which all populate M_ele and M_planet.
         calc_target_elemental_inventories(dirs, config, hf_row)
         update_planet_mass(hf_row)
-        dirs['mantle_pressure_max'] = _deepest_mantle_pressure(int_o)
+        _store_mantle_pressure_range(dirs, int_o)
         log.info('R_int: %.1e m  = %.3f R_earth', hf_row['R_int'], hf_row['R_int'] / R_earth)
         return
 
@@ -1090,7 +1091,7 @@ def determine_interior_radius(
     calculate_core_mass(hf_row, config)
     run_interior(dirs, config, hf_all, hf_row, int_o)
     update_gravity(hf_row)
-    dirs['mantle_pressure_max'] = _deepest_mantle_pressure(int_o)
+    _store_mantle_pressure_range(dirs, int_o)
 
     # Result
     log.info('Found solution for interior structure')
