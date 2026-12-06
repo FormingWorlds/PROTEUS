@@ -136,10 +136,18 @@ def test_order_limit_accepts_equal_curves(tmp_path):
     assert mg.order_limit('equal', liq, liq) is None
 
 
+def _no_stop(check, *args):
+    """Fail the test, not error it, when a check stops a mantle that it must pass."""
+    try:
+        check(*args)
+    except mg.MeltingCurveRangeError as exc:
+        pytest.fail(f'stopped a mantle inside the valid range: {exc}')
+
+
 def test_check_limits_passes_at_and_raises_above_the_valid_pressure():
     """The guard passes a mantle at the valid pressure and stops one 0.1 GPa beyond it."""
     limits = [mg.make_limit('Wolf_Bower+2018', 'file limit', 397.0 * GPA, 398.0 * GPA)]
-    mg.check_limits(limits, 397.0 * GPA)
+    _no_stop(mg.check_limits, limits, 397.0 * GPA)
     with pytest.raises(
         mg.MeltingCurveRangeError,
         match=r"'Wolf_Bower\+2018' are valid to 397 GPa \(file limit\); the mantle reaches 397.1 GPa",
@@ -316,7 +324,7 @@ def test_temperature_path_stops_beyond_the_file_limit(tmp_path, top_gpa, stops):
             mg.check_temperature_path(*args)
         assert f'the mantle reaches {top_gpa:.4g} GPa' in str(exc.value)
     else:
-        mg.check_temperature_path(*args)
+        _no_stop(mg.check_temperature_path, *args)
 
 
 @pytest.mark.physics_invariant
@@ -358,6 +366,7 @@ def test_melt_model_runs_the_temperature_path_check(monkeypatch):
         adiabat, 'guard_melting_curves', lambda config, p, s, l: seen.update(p=p, s=s, l=l)
     )
     adiabat.AdiabatMeltModel(SimpleNamespace(), 'out', {}, None)
+    assert set(seen) == {'p', 's', 'l'}, 'the melt model did not call the guard'
     np.testing.assert_array_equal(seen['p'], pres)
     np.testing.assert_allclose(seen['l'] - seen['s'], 600.0)
 
@@ -647,7 +656,7 @@ def test_temperature_path_stops_beyond_the_file_end(tmp_path, top_gpa, stops):
             mg.check_temperature_path(*args)
         assert str(paths[0]) in str(exc.value)
     else:
-        mg.check_temperature_path(*args)
+        _no_stop(mg.check_temperature_path, *args)
 
 
 @pytest.fixture
@@ -837,11 +846,11 @@ def test_interior_radius_solve_stores_the_deepest_mantle_pressure(
     )
     dirs = {'spider': '/tmp/spider'}
     wrapper.determine_interior_radius(dirs, config, None, {}, '/tmp/out')
+    assert set(dirs) == {'spider', 'mantle_pressure_max', 'mantle_pressure_min'}
     expected = 391.0e9 if module == 'aragog' else 380.0e9
     assert dirs['mantle_pressure_max'] == pytest.approx(expected, rel=1e-12)
     expected_min = 2.0e5 if module == 'aragog' else 1.0e5
     assert dirs['mantle_pressure_min'] == pytest.approx(expected_min, rel=1e-12)
-    assert set(dirs) == {'spider', 'mantle_pressure_max', 'mantle_pressure_min'}
 
 
 def test_equilibration_checks_the_final_structure(monkeypatch):
@@ -1225,3 +1234,29 @@ def test_pressures_that_differ_beyond_7_digits_print_apart(P_max, shown):
     limits = [mg.make_limit('s', 'file limit', 397.0e9, None)]
     with pytest.raises(mg.MeltingCurveRangeError, match=rf'valid to 397 GPa .*reaches {shown}'):
         mg.check_limits(limits, P_max)
+
+
+def test_the_order_check_reads_only_the_range_that_both_files_cover(tmp_path):
+    """Below the later first row the reader holds an edge value, so no crossing is found there."""
+    sol = _write_pt(
+        tmp_path / 's.dat',
+        np.array([0.0, 5.0, 10.0, 100.0]) * GPA,
+        [2500.0, 2400.0, 2200.0, 4000.0],
+    )
+    liq = _write_pt(tmp_path / 'l.dat', np.array([10.0, 100.0]) * GPA, [2300.0, 5000.0])
+    assert mg.order_limit('s', sol, liq) is None
+
+
+def test_the_file_start_stop_comes_before_a_deeper_fault():
+    """A Zalmoxis mantle above the first row and past the file end gets the file-start stop."""
+    starts = [
+        ['s.dat', 1.0 * GPA, 1500.0, 'first row'],
+        ['l.dat', 1.0 * GPA, 2000.0, 'first row'],
+    ]
+    limits = [
+        mg.make_limit('s', mg.FILE_END, 10.0 * GPA, None, file='l.dat'),
+        mg.make_limit('s', mg.FILE_START, None, None, valid_from=1.0 * GPA, starts=starts)
+        | {'stop': True},
+    ]
+    with pytest.raises(mg.MeltingCurveRangeError, match='Add a first row at 0 GPa'):
+        mg.check_limits(limits, 20.0 * GPA, 0.0)
