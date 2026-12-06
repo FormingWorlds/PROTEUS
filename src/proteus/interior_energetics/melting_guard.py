@@ -31,10 +31,11 @@ import numpy as np
 log = logging.getLogger('fwl.' + __name__)
 
 ORDER_CHECK = 'order check, solidus above liquidus'
-TABLE_EDGE_SOLIDUS = 'table edge, solidus above the EOS temperature ceiling'
-TABLE_EDGE_LIQUIDUS = 'table edge, liquidus above the EOS temperature ceiling'
+TABLE_EDGE_SOLIDUS = 'table edge, solidus outside the EOS temperature range'
+TABLE_EDGE_LIQUIDUS = 'table edge, liquidus outside the EOS temperature range'
 FILE_END = 'file end'
 FILE_START = 'file start'
+FLOOR_START = 'first row above the EOS temperature floor'
 LIMITS_FILE = 'melting_curve_limits.json'
 _warned_records = set()
 
@@ -141,12 +142,12 @@ def range_limits(name: str, solidus_path, liquidus_path) -> list[dict]:
     """Return the file-start and file-end records of a P-T pair, reading each file once.
 
     The start record holds ``valid_from``, the higher of the 2 first pressures [Pa], and
-    ``starts``, the file, pressure [Pa] and temperature [K] of the first row of each file. The end
+    ``starts``, the file, pressure [Pa], temperature [K] and kind of the first row of each file. The end
     record is valid to the lower of the 2 last pressures and names that file.
     """
     paths = [str(p) for p in (solidus_path, liquidus_path)]
     curves = [read_pt_curve(p) for p in paths]
-    starts = [[p, float(c[0][0]), float(c[1][0])] for p, c in zip(paths, curves)]
+    starts = [[p, float(c[0][0]), float(c[1][0]), 'first row'] for p, c in zip(paths, curves)]
     P_end, path = min((float(c[0][-1]), p) for p, c in zip(paths, curves))
     return [
         make_limit(
@@ -183,20 +184,28 @@ def file_limit(name: str, solidus_path) -> dict | None:
 def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
     """Raise MeltingCurveRangeError when P_max [Pa] lies beyond any of the limits.
 
-    A file-start record warns once per set and file when ``P_min`` [Pa], the lowest mantle
-    pressure, lies above the first row of that file; the default 0 assumes the mantle reaches
-    the surface.
+    A file-start record warns once per set and files when ``P_min`` [Pa], the lowest mantle
+    pressure, lies above the first row of a file, and raises when it carries ``stop``; the
+    default 0 assumes the mantle reaches the surface.
     """
     for lim in limits:
         if lim['check'] == FILE_START:
             high = [st for st in lim['starts'] if P_min < st[1]]
+            rows = '; '.join(
+                f'the {w} of {p} ({P0 / 1e9:.1f} GPa, {T0:.1f} K)' for p, P0, T0, w in high
+            )
+            if high and lim.get('stop'):
+                raise MeltingCurveRangeError(
+                    f'melting curves {lim["set"]!r}: the mantle from {P_min / 1e9:.1f} GPa lies above '
+                    f'{rows}; the structure reads no value there and takes the solid phase. Add a '
+                    'first row at 0 GPa to the set'
+                )
             key = (FILE_START, lim['set'], tuple(st[0] for st in high))
             if high and key not in _warned_records:
                 _warned_records.add(key)
-                rows = '; '.join(f'{p} ({P0 / 1e9:.1f} GPa, {T0:.1f} K)' for p, P0, T0 in high)
                 log.warning(
-                    'melting curves %r: the mantle from %.1f GPa lies above the first row of %s; '
-                    'the readers hold the value of that row',
+                    'melting curves %r: the mantle from %.1f GPa lies above %s; above that row the '
+                    'readers hold an edge value, not the curve',
                     *(lim['set'], P_min / 1e9, rows),
                 )
             continue
@@ -291,7 +300,9 @@ def structure_limits(config) -> list[dict]:
     """Limits of the ``melting_dir`` that a Zalmoxis structure with a T-dependent mantle EOS reads.
 
     The structure solve reads the P-T curves itself (no EOS table), so the order check, the file
-    limit and the file end apply, as on the temperature path. Empty for any other structure.
+    limit and the file end apply, as on the temperature path. Above the first row the reader gives
+    NaN and Zalmoxis takes the solid phase, so the file start stops there (``stop``). A PALEOS
+    mantle takes the analytic PALEOS liquidus, so the list is empty for it and any other structure.
     """
     from proteus.utils.constants import TDEP_EOS_PREFIXES
     from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
@@ -304,8 +315,9 @@ def structure_limits(config) -> list[dict]:
     if not (energetics_eos_key(struct.zalmoxis.mantle_eos) or '').startswith(TDEP_EOS_PREFIXES):
         return []
     sol, liq = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
+    start, end = range_limits(name, sol, liq)
     limits = (order_limit(name, sol, liq), file_limit(name, sol))
-    return [*filter(None, limits), *range_limits(name, sol, liq)]
+    return [*filter(None, limits), start | {'stop': True}, end]
 
 
 def check_structure(dirs: dict, hf_row: dict, config) -> None:

@@ -24,6 +24,7 @@ from proteus.interior_energetics.common import (
     _mantle_note,
 )
 from proteus.interior_energetics.melting_guard import (
+    FLOOR_START,
     MARGIN,
     TABLE_EDGE_LIQUIDUS,
     TABLE_EDGE_SOLIDUS,
@@ -503,6 +504,7 @@ def _derive_ps_melting_curve(
     n_clip_below = 0
     n_clip_above = 0
     above = np.zeros(len(P_clipped), dtype=bool)
+    floor = np.zeros(len(P_clipped), dtype=bool)
     residuals = []
     S_out = np.empty_like(P_clipped)
     # Pre-find P bracket indices for efficiency
@@ -528,7 +530,8 @@ def _derive_ps_melting_curve(
 
         # A row on the ceiling within round-off, or beyond the P grid, is also at the table edge.
         above[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN) or P_target[i] > P_grid[-1]
-        if T_target[i] < T_col_sorted[0]:
+        floor[i] = T_target[i] < T_col_sorted[0]
+        if floor[i]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
         elif T_target[i] > T_col_sorted[-1]:
@@ -574,7 +577,12 @@ def _derive_ps_melting_curve(
         'n_clipped_above': n_clip_above,
         'max_inversion_residual_K': float(max(residuals)) if residuals else 0.0,
     }
-    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target, above)
+    # Floor rows at the top start the curve lower down; a floor row below a valid row ends it.
+    top = 0 if floor.all() else int(np.argmin(floor))
+    summary['P_valid_from'] = float(P_target[top])
+    summary['T_valid_from'] = float(T_target[top])
+    bad = above | (floor & (np.arange(len(floor)) >= top))
+    summary['P_valid_to'], summary['P_fault'] = valid_to(P_target, bad)
     log.info(
         'derive_ps_melting %s: wrote %d points to %s; max inversion residual %.3f K',
         label,
@@ -675,7 +683,12 @@ def _override_melting_curves_from_pt(
     ):
         if summary['P_fault'] is not None:
             limits.append(make_limit(name, check, summary['P_valid_to'], summary['P_fault']))
-    limits.extend(range_limits(name, solidus_pt_path, liquidus_pt_path))
+    start, end = range_limits(name, solidus_pt_path, liquidus_pt_path)
+    for row, summary in zip(start['starts'], (summary_sol, summary_liq)):
+        if summary['P_valid_from'] > row[1]:
+            row[1:] = [summary['P_valid_from'], summary['T_valid_from'], FLOOR_START]
+    start['valid_from'] = max(row[1] for row in start['starts'])
+    limits += [start, end]
     write_limits(eos_dir, limits)
     return limits
 
