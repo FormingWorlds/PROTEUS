@@ -127,16 +127,35 @@ The outgassing module computes the thermodynamic equilibrium partitioning of vol
 
 **[atmodeller](https://github.com/ExPlanetology/atmodeller)** (Python/JAX) is an alternative outgassing module with a more detailed thermochemical treatment, described by Bower et al. (2025)[^cite-bower2025]. atmodeller provides an independent cross-check on CALLIOPE for the same volatile partitioning problem.
 
-Each gas is ideal unless `outgas.atmodeller.eos_<species>` names a real-gas equation of state for it. Over a molten mantle the choice acts mainly through the melt: a real-gas fugacity above the partial pressure puts more of the gas into the melt. The `*_zhang09` keys for H$_2$O, H$_2$ and O$_2$ follow Zhang & Duan (2009)[^cite-zhangduan2009]. With them, an H budget alone of $10^{22}$ or $5\times10^{22}$ kg over a fully molten mantle (Earth mass, core mass fraction 0.325, 2500 K, IW+2, default solubility laws) gives an ideal-gas surface pressure of about 1 or 16 kbar, 4 % or 53 % above the real-gas one. atmodeller makes each `*_zhang09` key ideal below the pressures of its data in Zhang & Duan (2009, Table 5) and holds its compressibility factor fixed above them (20 bar to 7 kbar for H$_2$); H$_2$ and O$_2$ are also used above the temperatures of their data (423 K and 1000 K).
+Config section: `[outgas]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
+
+For the order of the volatile steps in each iteration, the species-to-element split, the H$_2$ binodal, rock vapour and the trapping of volatiles in the freezing mantle, see [Outgassing, rock vapour and volatile trapping](outgas.md).
+
+### Real gases, solubility laws and the solver in atmodeller
+
+Each gas is ideal unless `outgas.atmodeller.eos_<species>` names a real-gas equation of state for it. Over a molten mantle the choice acts mainly through the melt: a real-gas fugacity above the partial pressure puts more of the gas into the melt. The `*_zhang09` keys for H$_2$O, H$_2$ and O$_2$ follow Zhang & Duan (2009)[^cite-zhangduan2009]. With them, an H budget alone of $10^{22}$ or $5\times10^{22}$ kg over a fully molten mantle (Earth mass, core mass fraction 0.325, 2500 K, IW+2, default solubility laws) gives an ideal-gas surface pressure of about 1 or 16 kbar, 4 % or 53 % above the real-gas one. atmodeller makes each `*_zhang09` key ideal below the pressures of its data in Zhang & Duan (2009) Table 5 and holds its compressibility factor fixed above them (20 bar to 7 kbar for H$_2$); H$_2$ and O$_2$ are also used above the temperatures of their data (423 K and 1000 K).
 
 Each dissolved gas follows the solubility law that `outgas.atmodeller.solubility_<species>` names; with `outgas.module = "atmodeller"`, the config refuses a key that atmodeller does not have for that species. Each solve may take up to `outgas.atmodeller.solver_multistart` attempts, a failed start being perturbed and tried again; a solve in which no attempt converges stops the run with an error, rather than writing the solver's start guess to the helpfile.
-When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas remains, atmodeller solves for a pure O$_2$ atmosphere: at the IW buffer offset under `planet.fO2_source = "user_constant"`, at the offset of the melt redox state under `"from_mantle_redox"`, and against the O budget under `"from_O_budget"`. Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case, at the same fO$_2$ as atmodeller from 1000 K up (see the IW buffer below). Under `"from_O_budget"` with the O budget also at or below the threshold, atmodeller skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation.
+When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas remains, atmodeller solves for a pure O$_2$ atmosphere: at the IW buffer offset under `planet.fO2_source = "user_constant"`, at the offset of the melt redox state under `"from_mantle_redox"`, and against the O budget under `"from_O_budget"`. Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K (see the IW buffer below). Under `"from_O_budget"` with the O budget also at or below the threshold, atmodeller skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation.
 
-Both modules use the IW buffer of Hirschmann (2021)[^cite-hirschmann2021] at 1 bar and at the magma temperature `T_magma`, raised to `outgas.T_floor` where it is lower. The fit is calibrated from 1000 K to 3000 K. An offset from the buffer is given in dex: a difference of 1 dex is a factor of 10 in fO$_2$. CALLIOPE evaluates the buffer in its own solve. The atmodeller wrapper calls the same CALLIOPE function, adds the offset and passes the result to atmodeller as a fixed O$_2$ activity, so the two modules use one buffer at every temperature under `"from_mantle_redox"`, and from 1000 K up under `"user_constant"`. Under `"user_constant"` below 1000 K the wrapper passes atmodeller's own buffer at 1 bar plus the offset, which lies 0.019 dex (999 K) to 0.18 dex (700 K) below CALLIOPE's, so there the same offset gives a lower fO$_2$ with atmodeller than with CALLIOPE. The output column `fO2_shift_IW_derived` then gives the offset from CALLIOPE's buffer, as under `"from_O_budget"`, so it differs from the configured offset: 1.949 at 900 K for an offset of 2 ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)).
+### The iron-wüstite buffer of both modules
 
-[Change from atmodeller 1.0.2](../Validation/outgas/atmodeller.md#change-from-atmodeller-102) gives how the result depends on the atmodeller version, mainly through the S$_2$ solubility laws with a sulfate part.
+Both modules use the iron-wüstite (IW) buffer of Hirschmann (2021)[^cite-hirschmann2021] at 1 bar. It is evaluated at the magma temperature `T_magma`, raised to `outgas.T_floor` where it is lower. The fit is calibrated from 1000 K to 3000 K. An offset from the buffer is given in dex: a difference of 1 dex is a factor of 10 in fO$_2$.
 
-Outside the calibrated range, PROTEUS logs a warning once per run: at the first outgassing step above 3000 K and at the first below 1000 K, with either module. With atmodeller under `"user_constant"` below 1000 K the fO$_2$ is held on atmodeller's own buffer, and only the reported offset is relative to the extrapolated fit. The input configurations start above 3000 K, so the warning on the hot side is expected in most runs. PROTEUS also warns when the oxygen that the outgassing derives from the fO$_2$ rises by more than 0.1 % of the mantle mass while the structure is solved again during the run; that oxygen leaves the mantle at the next structure solve. The warning needs all of these:
+CALLIOPE evaluates the buffer in its own solve. The atmodeller wrapper calls the same CALLIOPE function, adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. So the two modules use one buffer:
+
+- at every temperature under `"from_mantle_redox"`;
+- from 1000 K up under `"user_constant"`.
+
+Under `"user_constant"` below 1000 K, the wrapper passes atmodeller's own buffer at 1 bar plus the offset. That buffer lies below CALLIOPE's by 0.019 dex at 999 K, 0.18 dex at 700 K (the default `outgas.T_floor`) and 0.505 dex at 500 K. There, the same offset gives a lower fO$_2$ with atmodeller than with CALLIOPE.
+
+The output column `fO2_shift_IW_derived` is always the offset from CALLIOPE's buffer, as under `"from_O_budget"`. So below 1000 K under `"user_constant"` it differs from the configured offset: 1.949 at 900 K for an offset of 2 ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)).
+
+The result depends on the atmodeller version, mainly through the S$_2$ solubility laws with a sulfate part. [Change from atmodeller 1.0.2](../Validation/outgas/atmodeller.md#change-from-atmodeller-102) gives the size of the change and its cause.
+
+### Warnings outside the calibrated range
+
+Outside the calibrated range, PROTEUS logs a warning once per run: at the first outgassing step above 3000 K and at the first below 1000 K, with either module. With atmodeller under `"user_constant"`, the warning on the cold side concerns only `fO2_shift_IW_derived`: the solve itself uses atmodeller's own buffer there, and only that column is relative to CALLIOPE's fit outside its calibrated range. The input configurations start above 3000 K, so the warning on the hot side is expected in most runs. PROTEUS also warns when the oxygen that the outgassing derives from the fO$_2$ rises by more than 0.1 % of the mantle mass while the structure is solved again during the run; that oxygen leaves the mantle at the next structure solve. The warning needs all of these:
 
 - `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`;
 - CALLIOPE or atmodeller as the outgassing module;
@@ -144,11 +163,9 @@ Outside the calibrated range, PROTEUS logs a warning once per run: at the first 
 
 A wet mantle is not covered by this check.
 
+### Rock vapour: LavAtmos
+
 **[LavAtmos](https://github.com/FormingWorlds/LavAtmos)** (Python) is an optional addition, enabled with `outgas.vapourise = true`, that computes the thermodynamic vapourisation equilibrium of the surface melt, as in van Buchem et al. (2023)[^cite-vanbuchem2023], and adds the resulting rock-vapour species to the volatile outgassing, as in van Buchem et al. (2025)[^cite-vanbuchem2025]. Vapourisation is a distinct process from outgassing. It uses the FastChem equilibrium chemistry solver and requires [ThermoEngineLite](https://github.com/FormingWorlds/ThermoEngineLite) for melt thermodynamics. 
-
-Config section: `[outgas]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
-
-For the order of the volatile steps in each iteration, the species-to-element split, the H$_2$ binodal, rock vapour and the trapping of volatiles in the freezing mantle, see [Outgassing, rock vapour and volatile trapping](outgas.md).
 
 ### Volatile outgassing and rock vapourisation are combined
 

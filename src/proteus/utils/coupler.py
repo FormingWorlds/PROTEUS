@@ -1276,7 +1276,7 @@ def GetHelpfileKeys():
         # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
         # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
         # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # equilibrated offset from the CALLIOPE IW buffer [log10 bar]
+        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_res',                 # O mass-balance residual [kg]

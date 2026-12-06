@@ -3719,7 +3719,7 @@
     {
       "name": "fO2_shift_IW_derived",
       "unit": "log10 bar",
-      "description": "equilibrated offset from the CALLIOPE IW buffer",
+      "description": "offset of the fO2 from the CALLIOPE IW buffer",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [

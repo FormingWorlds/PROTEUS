@@ -2,11 +2,11 @@
 
 ## What this page checks
 
-This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets and the oxygen fugacity to atmodeller and writes the result to the helpfile. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 4 cases:
+atmodeller is a chemistry code that computes which gases form above a magma ocean and how much of each gas dissolves in the melt. This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets and the oxygen fugacity to atmodeller and writes the result to the helpfile. The helpfile is the table of results that PROTEUS writes at each step (`runtime_helpfile.csv`). The oxygen fugacity (fO2) measures how oxidising the melt is, as an effective O2 pressure. It is given as an offset from the iron-wustite (IW) buffer in dex: 1 dex is a factor of 10. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 4 cases:
 
 - the H, C, N and S budgets close on real atmodeller solves;
 - atmodeller gets the same iron-wustite (IW) buffer as CALLIOPE;
-- the partial pressures of 5 C-H-O atmospheres agree with those of FactSage 8.2;
+- the partial pressures of 5 C-H-O atmospheres agree with those of FactSage 8.2, a separate commercial thermochemistry code;
 - the result of atmodeller 2.1.1 differs from that of atmodeller 1.0.2 by a known amount, for a known cause.
 
 If one of these is wrong, the element budgets, or the atmosphere that the climate module receives, are wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
@@ -35,7 +35,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 ![Relative closure error of the H, C, N and S budgets against magma temperature](../../assets/validation/outgas_atmodeller_element_closure.svg#only-light){ width="80%" }
 ![Relative closure error of the H, C, N and S budgets against magma temperature](../../assets/validation/outgas_atmodeller_element_closure_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Each point is the largest relative closure error of the 4 elements and the 3 oxygen fugacities at that temperature. An error below $10^{-12}$ is drawn at $10^{-12}$, because its value is round-off and differs between machines. The dashed line is the tolerance $10^{-6}$. A pass means that every point is below the dashed line.
+**How to read the plot.** The x axis is the magma temperature in K; the y axis is the relative closure error, on a log scale and without a unit. Each point is the largest relative closure error of the 4 elements and the 3 oxygen fugacities at that temperature. An error below $10^{-12}$ is drawn at $10^{-12}$, because its value is round-off and differs between machines. The dashed line is the tolerance $10^{-6}$. A pass means that every point is below the dashed line.
 
 ??? info "Test details"
     - Reference: mass conservation of each element (conservation law).
@@ -47,7 +47,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 
 **Why this check exists.** The oxygen fugacity sets the speciation of H, C, N and S in the atmosphere. If atmodeller used a different iron-wustite (IW) buffer than CALLIOPE, the same `outgas.fO2_shift_IW` would give a different atmosphere with each module, and `fO2_shift_IW_derived` would not compare between them.
 
-**What it tests.** The wrapper computes the O2 fugacity with CALLIOPE, `OxygenFugacity('hirschmann')` at 1 bar plus the offset, and passes it to atmodeller as a fixed O2 activity. Under `planet.fO2_source = "user_constant"` below 1000 K it takes atmodeller's own buffer at 1 bar instead. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings and an H budget of $1.6\times10^{20}$ kg, at 9 temperatures from 500 to 12000 K, among them 8148 and 8149 K, and at IW-2, IW and IW+2. A difference of 1 dex is a factor of 10 in the O2 fugacity. It checks:
+**What it tests.** The wrapper computes the O2 fugacity with CALLIOPE, `OxygenFugacity('hirschmann')` at 1 bar plus the offset, and passes it to atmodeller as a fixed O2 activity. Under `planet.fO2_source = "user_constant"` below 1000 K it takes atmodeller's own buffer at 1 bar instead. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings and an H budget of $1.6\times10^{20}$ kg, at 9 temperatures from 500 to 12000 K, among them 8148 and 8149 K, and at IW-2, IW and IW+2. It checks:
 
 - that the O2 activity passed to atmodeller differs from the value of that buffer (atmodeller's own at 500 K, CALLIOPE's from 1000 K up) by less than $10^{-12}$ dex;
 - that each solve converges and gives a surface pressure above 0 (the wrapper then holds the solved O2 activity to the target to $10^{-6}$ dex);
@@ -66,7 +66,7 @@ The 5 asserted differences are values of the 2 codes, computed once and pinned; 
 ![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target.svg#only-light){ width="80%" }
 ![log10 fO2 at IW against magma temperature from CALLIOPE and atmodeller, with the targets passed by the wrapper](../../assets/validation/outgas_atmodeller_iw_target_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The solid line is CALLIOPE's IW buffer at 1 bar and the dashed line is atmodeller's own buffer. The circles are the O2 targets that the wrapper passed at IW (offset 0). A pass means that each circle sits on the solid line from 1000 K up and on the dashed line at 500 K. The dashed line leaves the solid line above 8148 K; the difference below 1000 K (0.51 dex at 500 K) is too small to see at this scale.
+**How to read the plot.** The x axis is the magma temperature in K; the y axis is $\log_{10}$ of the fO2 at IW, with fO2 in bar. The solid line is CALLIOPE's IW buffer at 1 bar and the dashed line is atmodeller's own buffer. The circles are the O2 targets that the wrapper passed at IW (offset 0). A pass means that each circle sits on the solid line from 1000 K up and on the dashed line at 500 K. The dashed line leaves the solid line above 8148 K; the difference below 1000 K (0.51 dex at 500 K) is too small to see at this scale.
 
 ??? info "Test details"
     - Reference: Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')`.
@@ -107,7 +107,7 @@ The largest measured offset at 1400 K is 0.042 dex, for CO2 at IW+0.5. At 873 K 
 ![Offset of each partial pressure of Table C1 from FactSage against the FactSage partial pressure](../../assets/validation/outgas_atmodeller_factsage_table_c1.svg#only-light){ width="80%" }
 ![Offset of each partial pressure of Table C1 from FactSage against the FactSage partial pressure](../../assets/validation/outgas_atmodeller_factsage_table_c1_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Each marker is one partial pressure of Table C1: $\log_{10}$ of the PROTEUS value over the FactSage value, against the FactSage value. The circles are the 18 entries at 1400 K and the diamonds the 3 entries at 873 K. The grey band is the tolerance at 1400 K, 0.05 dex on each side. A pass means that every circle is in the band and that the H2O diamond (18.3 bar) is less than 0.01 dex from 0.
+**How to read the plot.** The x axis is the FactSage partial pressure in bar, on a log scale; the y axis is the offset in dex. Each marker is one partial pressure of Table C1: $\log_{10}$ of the PROTEUS value over the FactSage value, against the FactSage value. The circles are the 18 entries at 1400 K and the diamonds the 3 entries at 873 K. The grey band is the tolerance at 1400 K, 0.05 dex on each side. A pass means that every circle is in the band and that the H2O diamond (18.3 bar) is less than 0.01 dex from 0.
 
 **Known limit.** The paper's own atmodeller values differ from FactSage by at most 0.031 dex. atmodeller 2.1.1, through PROTEUS, differs from them by up to 0.039 dex (CO2 at 1400 K and IW+0.5), more than the rounding of the printed value in 15 of 21 entries. The wrapper does not cause this difference: it gives the result of atmodeller alone to $8\times10^{-15}$ dex, and atmodeller 1.0.2 gives the same values to 4 digits. Part of it is the form of the buffer. `IronWustiteBufferHirschmann08`, the buffer of the table note, is 0.020 dex above atmodeller's default buffer at 1400 K. With it, the largest difference among the entries outside the rounding of the printed value falls from 0.039 to 0.025 dex. The cause of the rest is not known.
 
@@ -139,9 +139,9 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
 ![Relative change of each partial pressure from atmodeller 1.0.2 to 2.1.1 at 3000 K and IW+2](../../assets/validation/outgas_atmodeller_change_from_1_0_2.svg#only-light){ width="80%" }
 ![Relative change of each partial pressure from atmodeller 1.0.2 to 2.1.1 at 3000 K and IW+2](../../assets/validation/outgas_atmodeller_change_from_1_0_2_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** Each marker is the relative change of one partial pressure in one of the 6 states of the HO, HCO and HCNSO networks; the HCNSO_sulfide states are not plotted. The marker shape gives the network; a filled marker is the melt fraction 0.2 and a hollow marker the melt fraction 1.0. The grey band is the bound of $\pm$1 % for species without S, and the green band at S2 is the S2 bound of -10 to -1 %. The H2S and SO2 markers are context: the test does not assert them, and some sit outside both bands. A pass means that each marker of a species without S is in the grey band and each S2 marker is in the green band.
+**How to read the plot.** The x axis names the gas; the y axis is the change in %. Each marker is the relative change of one partial pressure in one of the 6 states of the HO, HCO and HCNSO networks; the HCNSO_sulfide states are not plotted. The marker shape gives the network; a filled marker is the melt fraction 0.2 and a hollow marker the melt fraction 1.0. The grey band is the bound of $\pm$1 % for species without S, and the green band at S2 is the S2 bound of -10 to -1 %. The H2S and SO2 markers are context: the test does not assert them, and some sit outside both bands. A pass means that each marker of a species without S is in the grey band and each S2 marker is in the green band.
 
-**Known limit.** The remaining change of the species without S fits the second change, but atmodeller 2 has no option to switch the new melt description off, so this attribution is by elimination. In the HCNSO states of the test, H2S and SO2 fall by 1.3 to 1.7 % at melt fraction 0.2 and by about 4 % at melt fraction 1.0; the test does not assert them.
+**Known limit.** The remaining change of the species without S fits the explicit melt phases of atmodeller 2.0.0 (the second change above), but atmodeller 2 has no option to switch the new melt description off, so this attribution is by elimination. In the HCNSO states of the test, H2S and SO2 fall by 1.3 to 1.7 % at melt fraction 0.2 and by about 4 % at melt fraction 1.0; the test does not assert them.
 
 ??? info "Test details"
     - Reference: atmodeller 1.0.2 results of the same states, stored in `tests/outgas/fixtures/atmodeller_1.0.2_states.csv`; the [atmodeller changelog](https://github.com/ExPlanetology/atmodeller/blob/v2.1.1/CHANGELOG.md).
