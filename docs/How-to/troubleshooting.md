@@ -24,7 +24,7 @@ step-by-step guide or the advice below,
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
-| `melting curves '...' are valid to`, `melting curves '...' fail the`, `melting curves '...': the mantle top` or `melting curves '...': the mantle reaches` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
+| `melting curves '...' are valid to`, `melting curves '...' fail the`, `melting curves '...': the mantle top` or `the adiabatic gradient of the two-phase mantle EOS reads no value` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `scikits_odes_sundials.cvode cannot be imported` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
@@ -113,8 +113,8 @@ melting curves 'my_set': the mantle reaches ... GPa, less than ...; the adiabati
 The mantle reaches a pressure where the set named by `interior_struct.melting_dir` is not valid: the solidus lies above the liquidus, a row lies outside the EOS table, a served set passes its stored file limit, or a file ends.
 
 1. Use a set that covers the mantle pressure. The valid range of each served set is in [Valid pressure range of a melting-curve set](../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set).
-2. If the message ends with `a last row below 1e4 Pa points to pressures in GPa`, write the first column of the P-T files in Pa. PROTEUS reads pressure in Pa.
-3. With the Zalmoxis structure (the third form), or with a two-phase mantle EOS such as `PALEOS-2phase:MgSiO3` (the fourth form), a set whose files start above the mantle top stops the run. Add a first row at 0 GPa to the set.
+2. If the message gives a pressure of about 10<sup>-6</sup> GPa or less, the P-T files probably hold pressure in GPa. The message then also ends with `a last row below 1e4 Pa points to pressures in GPa, but PROTEUS reads Pa`. Write the first column of the files in Pa.
+3. A set whose files start at a pressure higher than the mantle top stops the run in 2 cases: with the Zalmoxis structure and a `WolfBower2018` or `RTPress100TPa` mantle (the third form), and with the `dummy` or `spider` structure and a two-phase mantle EOS in `interior_struct.zalmoxis.mantle_eos`, such as `PALEOS-2phase:MgSiO3` (the fourth form). Add a first row at 0 GPa to the set.
 
 A P-T file with 2 rows at 1 pressure, or with a pressure below 0 Pa, stops the run with a `ValueError` that names the file and the pressure. Give each pressure 1 row, at 0 Pa or more.
 
