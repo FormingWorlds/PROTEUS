@@ -341,7 +341,7 @@ config_version = "3.1"
         # tidal models, see Obliqua documentation for details.
         module_solid = "solid1d-relax"       # solid-phase tidal model, options: "none" | "solid0d" | "solid1d" | "solid1d-mush" | "solid1d-relax" | "solid1d-mush-relax" | "solid1d-equil-relax"
         module_mushy = "none"                # mushy-phase tidal model, options: "none" | "interp"
-        module_fluid = "fluid1d"             # fluid-phase tidal model, options: "none" | "fluid0d" | "fluid1d" | "fluid1d_relax" (whole column)
+        module_fluid = "fluid1d"             # fluid-phase tidal model, options: "none" | "fluid0d" | "fluid1d" | "fluid1d-relax" (whole column)
 
         [orbit.obliqua.solid]
             ncalc             = 1000         # number of sublayers to use for dim=1 solid tides (for shooting method)
@@ -362,9 +362,9 @@ config_version = "3.1"
             sigma_R_prf       = "dynamic_interp"# heating profile distribution ("uniform", "exp", "linear", "quadratic", "dynamic", "dynamic_interp")
             H_R               = 1e5          # heating profile scale height [m]
             efficiency        = 1e0          # rayleigh drag efficiency at core interface [dimensionless]
-            omega_sw          = 1e-5         # fluid1d_relax: liquid -> inertial liquid core above this frequency [rad/s]
-            visc_fluid        = 1e8          # fluid1d_relax: layers connected to the surface below this viscosity are fluid [Pa s]
-            n_sub             = 10           # fluid1d_relax: interpolated sub-layers per interior layer
+            omega_sw          = 1e-5         # fluid1d-relax: liquid -> inertial liquid core above this frequency [rad/s]
+            visc_fluid        = 1e8          # fluid1d-relax: layers connected to the surface below this viscosity are fluid [Pa s]
+            n_sub             = 10           # fluid1d-relax: interpolated sub-layers per interior layer
 
 # ----------------------------------------------------
 

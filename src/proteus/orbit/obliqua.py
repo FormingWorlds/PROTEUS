@@ -113,7 +113,7 @@ def _obliqua_module_cfg(config: Config, module_fluid: str | None = None) -> dict
     - ``visc_l`` and ``visc_s`` are added, from the interior's melt and solid viscosity;
     - ``fluid.sigma_R_factor`` is replaced by ``fluid.sigma_R_inf``
       (= ``sigma_R_factor * sigma_R``), the name Obliqua reads;
-    - if the fluid model that runs is ``fluid1d_relax``, ``visc_lus`` and ``visc_sus``
+    - if the fluid model that runs is ``fluid1d-relax``, ``visc_lus`` and ``visc_sus``
       become infinite, so Obliqua treats the whole interior as one fluid segment.
 
     The caller adds its own ``s_min``/``s_max`` and call-specific keys (``spectrum``,
@@ -142,17 +142,17 @@ def _obliqua_module_cfg(config: Config, module_fluid: str | None = None) -> dict
     fluid = obliqua_cfg['fluid']
     fluid['sigma_R_inf'] = fluid.pop('sigma_R_factor') * fluid['sigma_R']
 
-    # fluid1d_relax solves the whole column and classifies the layers itself: one fluid
+    # fluid1d-relax solves the whole column and classifies the layers itself: one fluid
     # segment. A call running another fluid model keeps the configured hand-off viscosities.
     runs = obliqua_cfg['module_fluid'] if module_fluid is None else module_fluid
-    if runs == 'fluid1d_relax':
+    if runs == 'fluid1d-relax':
         obliqua_cfg['visc_lus'] = obliqua_cfg['visc_sus'] = float('inf')
 
     return obliqua_cfg
 
 
 # Bulk modulus profiles the interior rheology sets for run_obliqua
-_RHEOLOGY_PROFILES = ('bulkd', 'bulk_liq', 'bulk_und')
+_RHEOLOGY_PROFILES = ('bulkd', 'bulk_liq')
 
 
 def run_obliqua(
@@ -332,7 +332,6 @@ def run_obliqua(
         phi = lov['phi']
         bulkd = lov['bulkd']
         bulk_liq = lov['bulk_liq']
-        bulk_und = lov['bulk_und']
 
         # Permeability from the interior; apply Obliqua's porosity limit
         perm, phi = jl.Obliqua.interior.limit_porosity(lov['perm'], phi, cfg)
@@ -352,7 +351,6 @@ def run_obliqua(
             bulk,
             bulkd,
             bulk_liq,
-            bulk_und,
             phi,
             perm,
             cfg,
@@ -444,12 +442,12 @@ def lookup_from_interior(dirs: dict, config: Config):
         phi = _jlarr(np.array(d['phi'], copy=True, dtype=float))
 
     # The lookup runs the 0-D models below, which segment the interior by viscosity, so the
-    # configured hand-off viscosities apply even when the run itself uses fluid1d_relax
+    # configured hand-off viscosities apply even when the run itself uses fluid1d-relax
     obliqua_cfg = _obliqua_module_cfg(config, module_fluid='fluid0d')
     # solid0d reads only the shear modulus and viscosity, fluid0d only the density and
-    # radius: the drained, melt and undrained bulk moduli and the permeability stay zero
+    # radius: the drained and melt bulk moduli and the permeability stay zero
     n_lay = len(np.atleast_1d(d['phi']))
-    bulkd, bulk_liq, bulk_und, perm = (_jlarr(np.zeros(n_lay)) for _ in range(4))
+    bulkd, bulk_liq, perm = (_jlarr(np.zeros(n_lay)) for _ in range(3))
 
     # Create configuration dictionary for Obliqua
     cfg = {
@@ -511,7 +509,6 @@ def lookup_from_interior(dirs: dict, config: Config):
             bulk,
             bulkd,
             bulk_liq,
-            bulk_und,
             phi,
             perm,
             cfg,

@@ -117,10 +117,9 @@ def _make_interior_t(nlev_s: int):
     interior_o.bulk = np.full(nlev_s, 2e11)
     interior_o.phi = np.zeros(nlev_s)
     interior_o.perm = np.full(nlev_s, 1e-12)
-    # bulk modulus profiles the interior rheology sets: drained, melt and undrained
+    # bulk modulus profiles the interior rheology sets: drained and melt
     interior_o.bulkd = np.full(nlev_s, 1.5e11)
     interior_o.bulk_liq = np.full(nlev_s, 2e10)  # a PALEOS-like melt bulk modulus ('nur')
-    interior_o.bulk_und = np.full(nlev_s, 1.8e11)
     interior_o.porosity = None  # the melt mass fraction phi stands in
     interior_o.mass = np.full(nlev_s, 1e20)
     interior_o.radius = np.linspace(3.0e6, 6.4e6, nlev_s + 1)
@@ -394,9 +393,9 @@ def test_run_obliqua_passes_the_interior_melt_bulk_profile(monkeypatch, tmp_path
     assert 'bulk_l' not in args[-1]['orbit']['obliqua']['solid']
 
 
-@pytest.mark.parametrize('profile', ['bulkd', 'bulk_liq', 'bulk_und'])
+@pytest.mark.parametrize('profile', ['bulkd', 'bulk_liq'])
 def test_run_obliqua_without_a_rheology_profile_raises(monkeypatch, tmp_path, profile):
-    """An interior whose rheology set no drained, melt or undrained bulk modulus (the
+    """An interior whose rheology set no drained or melt bulk modulus (the
     'none' profile) is refused with the tides error status (26), naming the missing profile
     and the elastic profiles that set it; with the profile back, the run proceeds."""
     from proteus.utils.helper import ReadStatus
@@ -409,24 +408,25 @@ def test_run_obliqua_without_a_rheology_profile_raises(monkeypatch, tmp_path, pr
     assert ReadStatus(tmp_path) == 26
     setattr(interior_o, profile, kept)
     args, _ = _run_args(monkeypatch, tmp_path, interior_o)
-    assert len(args) == 17
+    assert len(args) == 16
 
 
 @pytest.mark.parametrize('module', ['aragog', 'spider'])
 def test_run_obliqua_passes_the_bulk_profiles_in_order(monkeypatch, tmp_path, module):
-    """Drained, melt and undrained bulk moduli reach run_tides in that order after the
+    """Drained and melt bulk moduli reach run_tides in that order after the
     grain bulk modulus, each from its own interior profile, and are reversed with the other
     arrays for SPIDER (centre first)."""
     interior_o = _make_interior_t(3)
     interior_o.bulk = np.array([3.0e11, 2.9e11, 2.8e11])
     interior_o.bulkd = np.array([2.0e11, 5.0e10, 0.0])
     interior_o.bulk_liq = np.array([2.0e10, 2.1e10, 2.2e10])
-    interior_o.bulk_und = np.array([2.1e11, 9.0e10, 3.5e10])
     args, _ = _run_args(monkeypatch, tmp_path, interior_o, module=module)
     order = slice(None, None, -1) if module == 'spider' else slice(None)
-    for slot, name in ((10, 'bulk'), (11, 'bulkd'), (12, 'bulk_liq'), (13, 'bulk_und')):
+    for slot, name in ((10, 'bulk'), (11, 'bulkd'), (12, 'bulk_liq')):
         np.testing.assert_allclose(args[slot], getattr(interior_o, name)[order], err_msg=name)
-    assert not np.allclose(args[13], args[12]) and not np.allclose(args[11], args[10])
+    assert not np.allclose(args[12], args[11]) and not np.allclose(args[11], args[10])
+    # 16 arguments: no undrained modulus between the melt bulk modulus and the porosity
+    assert len(args) == 16
 
 
 @pytest.mark.parametrize('module', ['aragog', 'spider'])
@@ -1504,10 +1504,10 @@ def test_lookup_keeps_the_segment_viscosities_when_the_run_uses_fluid1d_relax(
 ):
     """The lookup runs the 0-D models, which split the interior into solid and fluid layers
     by viscosity, so it keeps the configured hand-off (5e5 Pa s) even when the run itself
-    uses fluid1d_relax. Infinite thresholds would make every layer fluid and leave solid0d
+    uses fluid1d-relax. Infinite thresholds would make every layer fluid and leave solid0d
     without a layer."""
     cfg = _make_satellite_config(love_number_sat=None)
-    cfg.orbit.obliqua.module_fluid = 'fluid1d_relax'
+    cfg.orbit.obliqua.module_fluid = 'fluid1d-relax'
     sent = _lookup_args(monkeypatch, tmp_path, cfg)[-1]['orbit']['obliqua']
     assert sent['visc_lus'] == pytest.approx(5e5) and sent['visc_sus'] == pytest.approx(5e5)
     assert np.isfinite(sent['visc_lus']) and np.isfinite(sent['visc_sus'])
@@ -1518,7 +1518,7 @@ def test_lookup_keeps_the_segment_viscosities_when_the_run_uses_fluid1d_relax(
 
 def test_lookup_passes_zero_profiles_the_0d_models_do_not_read(monkeypatch, tmp_path):
     """solid0d reads only the shear modulus and viscosity, fluid0d only the density and
-    radius, so the lookup hands Obliqua zero drained, melt and undrained bulk moduli and a
+    radius, so the lookup hands Obliqua zero drained and melt bulk moduli and a
     zero permeability, one per layer, and computes none of them.
 
     Melt profiles in the interior file are ignored, and the file's porosity and grain bulk
@@ -1527,15 +1527,15 @@ def test_lookup_passes_zero_profiles_the_0d_models_do_not_read(monkeypatch, tmp_
     cfg = _make_satellite_config(love_number_sat=None)
     args = _lookup_args(
         monkeypatch, tmp_path, cfg,
-        bulk_liq=[500e9, 100e9, 300e9], bulk_und=[2.1e11, 1.2e11, 6.0e10],
+        bulk_liq=[500e9, 100e9, 300e9], bulkd=[2.1e11, 1.2e11, 6.0e10],
     )  # fmt: skip
-    for slot, name in ((11, 'bulkd'), (12, 'bulk_liq'), (13, 'bulk_und'), (15, 'perm')):
+    for slot, name in ((11, 'bulkd'), (12, 'bulk_liq'), (14, 'perm')):
         assert np.shape(args[slot]) == (3,), name
         np.testing.assert_array_equal(args[slot], 0.0, err_msg=name)
     np.testing.assert_allclose(args[10], [2e11, 1.9e11, 1.8e11], rtol=1e-12)  # grain bulk
-    np.testing.assert_allclose(args[14], [0.0, 0.1, 0.3], rtol=1e-12)  # file porosity
+    np.testing.assert_allclose(args[13], [0.0, 0.1, 0.3], rtol=1e-12)  # file porosity
     # distinct arrays: an in-place change Obliqua makes to one profile reaches no other
-    assert len({id(args[k]) for k in (11, 12, 13, 15)}) == 4
+    assert len({id(args[k]) for k in (11, 12, 14)}) == 3
     assert 'bulk_l' not in args[-1]['orbit']['obliqua']['solid']
 
 
@@ -1551,7 +1551,7 @@ def test_lookup_calls_no_obliqua_interior_law(monkeypatch, tmp_path):
     fake_interior.get_permeability.assert_not_called()
     fake_interior.limit_porosity.assert_not_called()
     fake_interior.get_drained_bulk.assert_not_called()
-    np.testing.assert_allclose(args[14], [0.0, 0.1, 0.3], rtol=1e-12)
+    np.testing.assert_allclose(args[13], [0.0, 0.1, 0.3], rtol=1e-12)
 
 
 def test_lookup_from_interior_julia_error_wrapped_into_runtime_error(monkeypatch, tmp_path):
@@ -2076,10 +2076,10 @@ def test_sync_log_files_copies_first_line_unchanged_when_no_bracket_present(tmp_
 
 
 def test_module_cfg_gives_fluid1d_relax_one_segment_and_keeps_segments_otherwise():
-    """fluid1d_relax needs one fluid segment: the cfg dict gets infinite visc_lus/visc_sus.
+    """fluid1d-relax needs one fluid segment: the cfg dict gets infinite visc_lus/visc_sus.
 
     The segment models keep the configured hand-off viscosities, the Config itself is not
-    changed, and the fluid1d_relax options (n_sub, loss criterion) reach Obliqua unchanged.
+    changed, and the fluid1d-relax options (n_sub, loss criterion) reach Obliqua unchanged.
     """
     from proteus.orbit.obliqua import _obliqua_module_cfg
 
@@ -2087,7 +2087,7 @@ def test_module_cfg_gives_fluid1d_relax_one_segment_and_keeps_segments_otherwise
     seg = _obliqua_module_cfg(cfg)
     assert seg['visc_lus'] == pytest.approx(5e5) and seg['visc_sus'] == pytest.approx(5e5)
 
-    cfg.orbit.obliqua.module_fluid = 'fluid1d_relax'
+    cfg.orbit.obliqua.module_fluid = 'fluid1d-relax'
     col = _obliqua_module_cfg(cfg)
     assert col['visc_lus'] == float('inf') and col['visc_sus'] == float('inf')
     # any finite mantle viscosity lies below the hand-off, so every layer is one fluid segment
@@ -2102,4 +2102,4 @@ def test_module_cfg_gives_fluid1d_relax_one_segment_and_keeps_segments_otherwise
     # a call that runs another fluid model (the 0-D lookup) keeps the configured hand-off
     lookup = _obliqua_module_cfg(cfg, module_fluid='fluid0d')
     assert lookup['visc_lus'] == pytest.approx(5e5) and lookup['visc_sus'] == pytest.approx(5e5)
-    assert lookup['module_fluid'] == 'fluid1d_relax'  # the configured name is not rewritten
+    assert lookup['module_fluid'] == 'fluid1d-relax'  # the configured name is not rewritten

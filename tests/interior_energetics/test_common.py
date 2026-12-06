@@ -625,8 +625,8 @@ def _rheology_cfg(prf, grain_size=1e-3):
 
 @pytest.mark.physics_invariant
 def test_update_rheology_kervazo_fills_shear_and_bulk_skip_viscosity_by_default():
-    """The 'kervazo' profile fills shear and bulk from phi, sets zero drained, melt and
-    undrained bulk moduli (one-phase fits), and leaves the viscosity.
+    """The 'kervazo' profile fills shear and bulk from phi, sets zero drained and
+    melt bulk moduli (one-phase fits), and leaves the viscosity.
 
     visc=False is the SPIDER/Aragog path where the viscosity comes from the interior
     module; the shear modulus falls with melt fraction. The two-phase profiles start unset
@@ -642,7 +642,7 @@ def test_update_rheology_kervazo_fills_shear_and_bulk_skip_viscosity_by_default(
     assert np.all(interior.shear > 0.0)
     assert np.all(interior.bulk > 0.0)
     assert np.all(np.diff(interior.shear) <= 0.0)
-    for name in ('bulkd', 'bulk_liq', 'bulk_und'):
+    for name in ('bulkd', 'bulk_liq'):
         profile = getattr(interior, name)
         assert profile is not None and np.shape(profile) == (4,), name
         np.testing.assert_array_equal(profile, 0.0, err_msg=name)

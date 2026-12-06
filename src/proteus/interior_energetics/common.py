@@ -1316,7 +1316,6 @@ class Interior_t:
         self.porosity = None  # Melt volume fraction for the tidal module; None: phi
         self.bulk_visc = np.zeros(self.nlev_s)  # Bulk (compaction) viscosity [Pa s]
         self.bulk_liq = None  # Melt bulk modulus [Pa]; zero: not set by the rheology
-        self.bulk_und = None  # Undrained bulk modulus [Pa]; zero: not set by the rheology
         self.pres = np.zeros(self.nlev_s)  # Pressure [Pa]
         self.temp = np.zeros(self.nlev_s)  # Temperature [K]
         # Resolved mantle adiabat (radius [m], pressure [Pa], temperature [K]) for the

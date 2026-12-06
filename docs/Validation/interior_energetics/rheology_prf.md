@@ -11,7 +11,6 @@ comparison: 2026-10-27.
 | `tests/interior_energetics/test_rheology_prf.py::test_bulk_viscosity_prudhomme_bird_form` | Prud'homme and Bird (1978, J. Non-Newtonian Fluid Mech. 3, 261), as quoted by Simpson, Spiegelman and Weinstein (2010, eq. 11b; arXiv:0903.0437) | eq. 11b | zeta = (4/3) eta (1 - v)/v: 4 eta at v = 0.25, against 5.33 eta for Taylor's (1954) dilute form; 0 for pure melt, finite in the solid, and below the empty-pore HS bound. |
 | `tests/interior_energetics/test_rheology_prf.py::test_nur_modified_voigt_matches_paper_formula` | Nur, Mavko, Dvorkin and Galmudi (1998, The Leading Edge 17(3), 357-362; doi:10.1190/1.1437977), modified Voigt bound | p. 361 | K_eff = (1 - v/v_c) K_s + (v/v_c) K_c with K_c the Reuss modulus at critical porosity, Reuss beyond v_c, and (1 - v/v_c) G_s for a melt of vanishing rigidity; continuous at v_c; the plain Voigt average, which ignores the critical porosity, is 3 % higher at v = 0.15. |
 | `tests/interior_energetics/test_rheology_prf.py::test_gassmann_of_nur_frame_reproduces_saturated_modified_voigt` | Nur et al. (1998), p. 361; Gassmann (1951) | p. 361 | Biot-Gassmann saturation of the dry frame K_d = (1 - v/v_c) K_s (alpha = v/v_c, volume porosity) equals the saturated modified Voigt curve to 1e-10, and alpha - v stays non-negative, so the tidal solver recovers the model from the drained, grain and liquid moduli. |
-| `tests/interior_energetics/test_rheology_prf.py::test_undrained_bulk_modulus_limits_and_volume_porosity` | Gassmann (1951) | n/a (analytical limits) | The undrained modulus K_d + alpha^2/S is the grain modulus without melt, the Reuss average for an empty frame (the melt modulus at v = 1), lies between K_d and K_s, and stays K_s for a frame as stiff as the grain; the melt mass fraction in place of the volume fraction gives a modulus more than 1 % stiffer at v = 0.6. |
 | `tests/interior_energetics/test_rheology_prf.py::test_kervazo_table3_critical_crystal_fraction` | Kervazo et al. (2021, A&A 650, A72), with the law of Costa, Caricchi and Bagdassarov (2009, G-cubed 10, Q03010) | Table 3; eqs. 1-3 | The fits equal the Costa form in the crystal fraction 1 - phi with the tabulated critical crystal fraction phi_* (0.569, 0.597, 0.712 for eta, mu, K), so the melt-fraction law uses phist = 1 - phi_*; pure melt returns the melt reference value. Reading phi_* as a melt fraction is excluded by at least a factor 2.6 at phi = 0.5. |
 
 ## Notes
@@ -20,7 +19,7 @@ The solid and melt end members of the Nur profile are taken at the layer's (P, T
 PALEOS MgSiO3 solid and liquid tables, including the unrelaxed melt shear modulus; their
 validation is on the [rheology_paleos.py page](rheology_paleos.md).
 
-The Kervazo fits treat the mush as one phase and give no drained, melt or undrained bulk
+The Kervazo fits treat the mush as one phase and give no drained or melt bulk
 modulus; the profile leaves those at zero, and the config refuses the two-phase Obliqua
 solvers that read them.
 

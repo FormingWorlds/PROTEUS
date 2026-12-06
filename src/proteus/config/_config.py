@@ -483,8 +483,8 @@ def tides_need_elastic_moduli(instance, attribute, value):
 def kervazo_rheology_excludes_two_phase_tides(instance, attribute, value):
     """The two-phase Obliqua solvers need moduli that the Kervazo fits do not set.
 
-    The fits of Kervazo et al. (2021) treat the mush as one phase and leave the drained,
-    melt and undrained bulk moduli at zero, which the solvers in
+    The fits of Kervazo et al. (2021) treat the mush as one phase and leave the drained
+    and melt bulk moduli at zero, which the solvers in
     ``OBLIQUA_TWO_PHASE_SOLVERS`` read.
     """
     from ._orbit import OBLIQUA_TWO_PHASE_SOLVERS
@@ -501,7 +501,7 @@ def kervazo_rheology_excludes_two_phase_tides(instance, attribute, value):
         verb = 'solves' if len(chosen) == 1 else 'solve'
         raise ValueError(
             f'{" and ".join(chosen)} {verb} the mush as a solid and a melt phase, from the '
-            'drained, melt and undrained bulk moduli, which '
+            'drained and melt bulk moduli, which '
             'interior_energetics.rheology_elastic_prf = "kervazo" does not set; select '
             '"nur" (PALEOS end members) or a one-phase Obliqua solver'
         )

@@ -2,8 +2,7 @@
 
 Source under test: the Kervazo et al. (2021) melt-fraction fits and their update of the
 interior arrays; the melt volume fraction, the Hashin-Shtrikman bounds, the bulk viscosity,
-the undrained bulk modulus, and the Nur et al. (1998) critical-porosity model with its update
-of the interior arrays.
+and the Nur et al. (1998) critical-porosity model with its update of the interior arrays.
 
 Invariants checked:
 - Kervazo fits: the Costa et al. (2009) form with the Table 3 critical crystal fraction
@@ -13,9 +12,7 @@ Invariants checked:
   densities, and inverted by the mass-fraction formula;
 - Nur model: the modified Voigt formula of the paper, its Gassmann saturation, the HS
   bounds and the monotonic fall of the frame moduli, the suspension shear modulus at the HS
-  lower bound of the melt;
-- undrained modulus: the grain modulus without melt, the Reuss average for an empty frame,
-  and the melt volume (not mass) fraction as porosity.
+  lower bound of the melt.
 
 See ``docs/How-to/testing.md``.
 """
@@ -203,7 +200,7 @@ def test_kervazo_invalid_channel_raises():
 @pytest.mark.physics_invariant
 def test_update_rheology_kervazo_sets_interior_arrays():
     """The Kervazo profile sets the shear and bulk moduli per layer and the bulk viscosity
-    eta / phi; as one-phase fits it leaves the drained, melt and undrained bulk moduli at
+    eta / phi; as one-phase fits it leaves the drained and melt bulk moduli at
     zero in every layer, replacing any earlier profile.
 
     The viscosity array is left as given; in a solid layer (phi = 0) the bulk viscosity
@@ -214,10 +211,10 @@ def test_update_rheology_kervazo_sets_interior_arrays():
     # earlier two-phase profiles (e.g. a previous step), which the fits must not keep
     interior = types.SimpleNamespace(
         phi=phi, visc=visc.copy(), shear=np.zeros(4), bulk=np.zeros(4),
-        bulkd=np.full(4, 2e11), bulk_liq=np.full(4, 1e9), bulk_und=np.full(4, 2.5e11),
+        bulkd=np.full(4, 2e11), bulk_liq=np.full(4, 1e9),
     )  # fmt: skip
     rm.update_rheology_kervazo(interior)
-    for name in ('bulkd', 'bulk_liq', 'bulk_und'):
+    for name in ('bulkd', 'bulk_liq'):
         profile = np.asarray(getattr(interior, name))
         assert profile.shape == phi.shape, name
         np.testing.assert_array_equal(profile, 0.0, err_msg=name)
@@ -331,43 +328,11 @@ def test_gassmann_of_nur_frame_reproduces_saturated_modified_voigt():
     ref = rm.nur_effective_moduli(phi, em, 0.3)['bulk']
     np.testing.assert_allclose(k_sat, ref, rtol=1e-10)
     assert abs(k_sat[1] - ((1 - v[1]) * EM['kappa_sol'] + v[1] * EM['kappa_liq'])) > 1e9
-    # the undrained modulus the interior hands to the tides is this Gassmann modulus, for
-    # frames between empty and grain-stiff (0 < K_d < K_s)
+    # frames between empty and grain-stiff (0 < K_d < K_s), where Gassmann stiffens the frame
     assert np.all((out['bulkd'] > 0.0) & (out['bulkd'] < EM['kappa_sol']))
-    k_und = rm.undrained_bulk_modulus(out['bulkd'], EM['kappa_sol'], EM['kappa_liq'], v)
-    np.testing.assert_allclose(k_und, ref, rtol=1e-10)
     # a storativity with the porosity (1 - v) in place of alpha - v is 46 GPa softer at v = 0.1
     wrong = out['bulkd'] + alpha**2 / (v / EM['kappa_liq'] + (1 - v) / EM['kappa_sol'])
-    assert k_und[1] - wrong[1] > 1e10
-
-
-@pytest.mark.physics_invariant
-@pytest.mark.reference_pinned
-def test_undrained_bulk_modulus_limits_and_volume_porosity():
-    """Gassmann (1951) limits: K_s without melt, Reuss for an empty frame, K_d below K_u <= K_s.
-
-    The melt volume fraction enters, not the mass fraction: for v = 0.6 of a melt lighter than
-    the solid the mass fraction is lower, and using it gives a stiffer modulus by several per
-    cent, outside the 1e-12 tolerance. A frame as stiff as the grain stays at K_s.
-    """
-    ks, kl = EM['kappa_sol'], EM['kappa_liq']
-    v = np.array([0.0, 0.2, 0.6, 1.0])
-    # drained frame of the Nur law at v_c = 0.45 (zero beyond the collapse)
-    kd = np.maximum(1 - v / 0.45, 0.0) * ks
-    ku = rm.undrained_bulk_modulus(kd, ks, kl, v)
-    reuss = 1.0 / ((1 - v) / ks + v / kl)
-    assert ku[0] == pytest.approx(ks, rel=1e-12)
-    np.testing.assert_allclose(ku[2:], reuss[2:], rtol=1e-12)  # empty frame: Reuss, kl at v = 1
-    assert ku[3] == pytest.approx(kl, rel=1e-12)
-    assert np.all(ku >= kd - 1.0) and np.all(ku <= ks * (1 + 1e-12))
-    assert ku[1] > kd[1] + 1e9  # the melt stiffens the frame noticeably
-    # mass fraction of the melt-rich layer, and the stiffer (wrong) modulus it would give
-    phi = v[2] * EM['rho_liq'] / (v[2] * EM['rho_liq'] + (1 - v[2]) * EM['rho_sol'])
-    assert phi < v[2]
-    wrong = rm.undrained_bulk_modulus(0.0, ks, kl, phi)
-    assert wrong / ku[2] - 1 > 1e-2
-    # no undrained stiffening when the frame is the grain (alpha = 0), even with melt
-    assert rm.undrained_bulk_modulus(ks, ks, kl, 0.3) == pytest.approx(ks, rel=1e-12)
+    assert k_sat[1] - wrong[1] > 1e10
 
 
 @pytest.mark.physics_invariant
@@ -608,16 +573,6 @@ def test_update_rheology_nur_sets_interior_arrays(monkeypatch):
     np.testing.assert_allclose(
         interior.bulk_visc[1:], 4 / 3 * interior.visc[1:] * (1 - v[1:]) / v[1:], rtol=1e-12
     )
-    # undrained modulus at the melt volume fraction: grain modulus without melt, Reuss for the
-    # collapsed frame of the melt-rich layer
-    np.testing.assert_allclose(
-        interior.bulk_und,
-        rm.undrained_bulk_modulus(interior.bulkd, interior.bulk, interior.bulk_liq, v),
-        rtol=1e-12,
-    )
-    assert interior.bulk_und[0] == pytest.approx(EM['kappa_sol'], rel=1e-12)
-    reuss = 1.0 / ((1 - v[2]) / EM['kappa_sol'] + v[2] / EM['kappa_liq'])
-    assert interior.bulk_und[2] == pytest.approx(reuss, rel=1e-12)
 
 
 # ----------------------------------------------------------------------------

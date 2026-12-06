@@ -98,7 +98,7 @@ def update_rheology_kervazo(interior_o: Interior_t, dirs: dict | None = None) ->
 
     ``shear`` and ``bulk`` follow the fits of Kervazo et al. (2021), and the bulk viscosity
     is their Eq. 4, ``eta / phi`` on the current ``interior_o.visc``. The fits treat the
-    mush as one phase and give no drained, melt or undrained bulk modulus, so those
+    mush as one phase and give no drained or melt bulk modulus, so those
     profiles are zero; the config refuses the two-phase Obliqua solvers that read them.
     """
     for i, p in enumerate(interior_o.phi):
@@ -108,7 +108,6 @@ def update_rheology_kervazo(interior_o: Interior_t, dirs: dict | None = None) ->
     n_lev = len(interior_o.phi)
     interior_o.bulkd = np.zeros(n_lev)
     interior_o.bulk_liq = np.zeros(n_lev)
-    interior_o.bulk_und = np.zeros(n_lev)
 
     # Kervazo+21 Eq. 4
     interior_o.bulk_visc = np.asarray(interior_o.visc, float) / (
@@ -125,33 +124,6 @@ def volume_fraction(phi, rho_sol, rho_liq):
     """Melt volume fraction from the melt mass fraction and the phase densities."""
     phi = np.clip(np.asarray(phi, float), 0.0, 1.0)
     return phi * rho_sol / (phi * rho_sol + (1.0 - phi) * rho_liq)
-
-
-def undrained_bulk_modulus(bulkd, kappa_sol, kappa_liq, v):
-    """Undrained (Biot-Gassmann) bulk modulus [Pa] of a melt-saturated frame.
-
-    ``K_u = K_d + alpha^2 / S`` with ``alpha = 1 - K_d / kappa_sol`` and the storativity
-    ``S = v / kappa_liq + (alpha - v) / kappa_sol``, for the melt *volume* fraction ``v``
-    (Gassmann 1951).
-
-    Parameters
-    ----------
-    bulkd, kappa_sol, kappa_liq : array_like
-        Drained frame, grain and melt bulk moduli [Pa].
-    v : array_like
-        Melt volume fraction, in [0, 1].
-    """
-    kd = np.asarray(bulkd, float)
-    ks = np.asarray(kappa_sol, float)
-    kl = np.asarray(kappa_liq, float)
-    v = np.clip(np.asarray(v, float), 0.0, 1.0)
-    alpha = 1.0 - kd / ks
-    storage = v / kl + (alpha - v) / ks
-    # a frame as stiff as the grain (alpha = 0) has no undrained stiffening:
-    # K_u = K_d = kappa_sol
-    with np.errstate(divide='ignore', invalid='ignore'):
-        ku = kd + np.where(alpha > 0.0, alpha**2 / storage, 0.0)
-    return np.asarray(ku, float)
 
 
 def bulk_viscosity(eta, v):
@@ -315,11 +287,10 @@ def update_rheology_nur(
     interior_o.bulkd = out['bulkd']
     interior_o.bulk_liq = np.asarray(em['kappa_liq'], float)
 
-    # The interior's melt fraction phi is by mass; Gassmann and the bulk viscosity need
-    # the melt volume fraction, which depends on the density contrast of the two phases.
+    # The interior's melt fraction phi is by mass; the bulk viscosity and the undrained
+    # (Gassmann) modulus that Obliqua builds need the melt volume fraction.
     v = volume_fraction(interior_o.phi, em['rho_sol'], em['rho_liq'])
     interior_o.porosity = np.asarray(v, float)  # the melt fraction the tidal module takes
-    interior_o.bulk_und = undrained_bulk_modulus(out['bulkd'], out['bulk'], em['kappa_liq'], v)
     interior_o.bulk_visc = bulk_viscosity(interior_o.visc, v)
 
 

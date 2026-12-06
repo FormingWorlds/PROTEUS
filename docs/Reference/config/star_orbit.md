@@ -200,7 +200,7 @@ for arbitrary eccentricity and tidal mode.
 | `verbosity` | int | `1` | Logging verbosity level (0=silent, 1=info, 2=debug). Choices: `0`, `1`, `2`. |
 | `module_solid` | str | `"solid0d"` | Solid-tide module to use ("none", "solid0d", "solid1d", "solid1d-relax", "solid1d-mush", "solid1d-mush-relax", "solid1d-equil-relax"). Choices: `"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`. |
 | `module_mushy` | str | `"none"` | Mushy-tide module to use ("none", "interp"). Choices: `"none"`, `"interp"`. |
-| `module_fluid` | str | `"fluid0d"` | Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d_relax"). Choices: `"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d_relax"`. |
+| `module_fluid` | str | `"fluid0d"` | Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d-relax"). Choices: `"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"`. |
 <!-- END GENERATED: config-table [orbit.obliqua] -->
 
 #### Solid tides `[orbit.obliqua.solid]`
@@ -239,7 +239,7 @@ for arbitrary eccentricity and tidal mode.
 | `sigma_R_prf` | str | `"exp"` | Radial heating distribution profile \[dimensionless\]. Choices: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, `"dynamic_interp"`. |
 | `H_R` | float | `10000.0` | Scale height to be used by heating profile \[m\]. Must be > 0. |
 | `efficiency` | float | `0.3` | Rayleigh drag efficiency at core interface \[dimensionless\]. Must be > 0. |
-| `omega_sw` | float | `1e-05` | Forcing frequency above which fluid1d_relax replaces a static liquid core by the inertial liquid core \[rad/s\]. Must be > 0. |
+| `omega_sw` | float | `1e-05` | Forcing frequency above which fluid1d-relax replaces a static liquid core by the inertial liquid core \[rad/s\]. Must be > 0. |
 | `visc_fluid` | float | `100000000.0` | Viscosity below this value are fluid. Must be > 0. |
 | `n_sub` | int | `10` | Number of sub-layers per interior layer so that the fluid interface moves continuously instead of by whole layers \[dimensionless\]. Must be >= 1. |
 <!-- END GENERATED: config-table [orbit.obliqua.fluid] -->

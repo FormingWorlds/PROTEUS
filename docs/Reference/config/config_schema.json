@@ -2985,10 +2985,10 @@
         "none",
         "fluid0d",
         "fluid1d",
-        "fluid1d_relax"
+        "fluid1d-relax"
       ],
       "bounds": null,
-      "description": "Fluid-tide module to use (\"none\", \"fluid0d\", \"fluid1d\", \"fluid1d_relax\").",
+      "description": "Fluid-tide module to use (\"none\", \"fluid0d\", \"fluid1d\", \"fluid1d-relax\").",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3298,7 +3298,7 @@
           "value": 0
         }
       ],
-      "description": "Forcing frequency above which fluid1d_relax replaces a static liquid core by the inertial liquid core [rad/s].",
+      "description": "Forcing frequency above which fluid1d-relax replaces a static liquid core by the inertial liquid core [rad/s].",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

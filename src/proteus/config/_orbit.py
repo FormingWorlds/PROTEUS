@@ -125,7 +125,7 @@ class ObliquaFluid:
     efficiency: float
         Rayleigh drag efficiency at core interface [dimensionless].
     omega_sw: float
-        Forcing frequency above which fluid1d_relax replaces a static liquid core by the
+        Forcing frequency above which fluid1d-relax replaces a static liquid core by the
         inertial liquid core [rad/s].
     visc_fluid: float
         Viscosity below this value are fluid.
@@ -147,9 +147,9 @@ class ObliquaFluid:
     n_sub: int = field(default=10, validator=ge(1))
 
 
-# Obliqua solvers that treat the mush as a solid and a melt phase: they read the drained,
-# melt and undrained bulk moduli, the porosity and the permeability of the interior
-OBLIQUA_TWO_PHASE_SOLVERS = ('solid1d-mush', 'solid1d-mush-relax', 'fluid1d_relax')
+# Obliqua solvers that treat the mush as a solid and a melt phase: they read the drained
+# and melt bulk moduli, the porosity and the permeability of the interior
+OBLIQUA_TWO_PHASE_SOLVERS = ('solid1d-mush', 'solid1d-mush-relax', 'fluid1d-relax')
 
 
 @define
@@ -199,7 +199,7 @@ class Obliqua:
     module_mushy : str
         Mushy-tide module to use ("none", "interp").
     module_fluid : str
-        Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d_relax").
+        Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d-relax").
     solid : ObliquaSolid
         Solid-tide configuration.
     mushy : ObliquaMushy
@@ -252,7 +252,7 @@ class Obliqua:
     )
     module_mushy: str = field(default='none', validator=in_(('none', 'interp')))
     module_fluid: str = field(
-        default='fluid0d', validator=in_(('none', 'fluid0d', 'fluid1d', 'fluid1d_relax'))
+        default='fluid0d', validator=in_(('none', 'fluid0d', 'fluid1d', 'fluid1d-relax'))
     )
 
     # submodules

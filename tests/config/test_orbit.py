@@ -1,6 +1,6 @@
-"""Tests for ``proteus.config._orbit``: the Obliqua fluid1d_relax options.
+"""Tests for ``proteus.config._orbit``: the Obliqua fluid1d-relax options.
 
-Covers the whole-column fluid model ``module_fluid = 'fluid1d_relax'`` and its options under
+Covers the whole-column fluid model ``module_fluid = 'fluid1d-relax'`` and its options under
 ``orbit.obliqua.fluid``. The melt bulk modulus is no Obliqua option: it comes per layer from
 the interior rheology.
 
@@ -31,11 +31,12 @@ def test_obliqua_solid_has_no_bulk_modulus_law_options(removed):
 
 
 def test_module_fluid_accepts_fluid1d_relax_and_rejects_unknown():
-    """module_fluid accepts 'fluid1d_relax' beside the segment models; a typo raises."""
+    """module_fluid accepts 'fluid1d-relax' beside the segment models; the former name
+    'fluid1d_relax', which Obliqua no longer reads, raises."""
     assert Obliqua().module_fluid == 'fluid0d'
-    assert Obliqua(module_fluid='fluid1d_relax').module_fluid == 'fluid1d_relax'
+    assert Obliqua(module_fluid='fluid1d-relax').module_fluid == 'fluid1d-relax'
     with pytest.raises(ValueError):
-        Obliqua(module_fluid='fluid1d-relax')
+        Obliqua(module_fluid='fluid1d_relax')
 
 
 def test_fluid1d_relax_defaults():

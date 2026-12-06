@@ -85,7 +85,7 @@ _REVIEWED_NEUTRAL = frozenset(
         # elastic profile reads it, and the default profile is 'kervazo'.
         'interior_energetics.rheology.nur_critical_melt_volume_fraction',
         # Column fluid solver of Obliqua. Inert on a migrated config: only
-        # orbit.obliqua.module_fluid = 'fluid1d_relax' reads them, a 3.0-only option.
+        # orbit.obliqua.module_fluid = 'fluid1d-relax' reads them, a 3.0-only option.
         'orbit.obliqua.fluid.n_sub',
         'orbit.obliqua.fluid.omega_sw',
         'orbit.obliqua.fluid.visc_fluid',

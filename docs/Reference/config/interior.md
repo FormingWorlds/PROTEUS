@@ -540,8 +540,8 @@ of a layer above the liquidus taken at the liquidus. The tables must carry the e
 moduli columns (`K_T K_S mu`); tables without them stop the run with an error. The parsed
 tables are cached under `FWL_DATA/interior_lookup_tables/rheology` (or
 `$PROTEUS_RHEOLOGY_CACHE_DIR`), keyed on the table file. The shear, grain bulk, drained
-bulk, melt bulk and undrained bulk moduli and the bulk viscosity are passed to the tidal
-module; the viscosity stays the interior module's own.
+bulk and melt bulk moduli and the bulk viscosity are passed to the tidal module, which builds
+the undrained (Gassmann) modulus from them; the viscosity stays the interior module's own.
 
 With Obliqua or LovePy tides, a run starts with a warning when the Kervazo et al. (2021)
 fits supply the moduli: their melt shear modulus is the relaxed one (10 Pa), while the
@@ -553,8 +553,8 @@ framework in the moduli (`nur_critical_melt_volume_fraction`, or 0.403 for the K
 shear fit).
 
 The Kervazo fits treat the mush as one phase: they set the shear and bulk moduli and the
-bulk viscosity, and leave the drained, melt and undrained bulk moduli at zero. The
-two-phase Obliqua solvers (`solid1d-mush`, `solid1d-mush-relax` and `fluid1d_relax`) read
+bulk viscosity, and leave the drained and melt bulk moduli at zero. The
+two-phase Obliqua solvers (`solid1d-mush`, `solid1d-mush-relax` and `fluid1d-relax`) read
 those moduli, so a config that pairs one of them with `"kervazo"` is refused at load.
 
 <!-- BEGIN GENERATED: config-table [interior_energetics.rheology] -->
