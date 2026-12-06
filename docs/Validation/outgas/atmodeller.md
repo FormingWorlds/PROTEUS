@@ -2,10 +2,11 @@
 
 ## What this page checks
 
-This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets and the oxygen fugacity to atmodeller and writes the result to the helpfile. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 3 cases:
+This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets and the oxygen fugacity to atmodeller and writes the result to the helpfile. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 4 cases:
 
 - the H, C, N and S budgets close on real atmodeller solves;
 - atmodeller gets the same iron-wustite (IW) buffer as CALLIOPE;
+- the partial pressures of 5 C-H-O atmospheres agree with those of FactSage 8.2;
 - the result of atmodeller 2.1.1 differs from that of atmodeller 1.0.2 by a known amount, for a known cause.
 
 If one of these is wrong, the element budgets, or the atmosphere that the climate module receives, are wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
@@ -14,6 +15,7 @@ If one of these is wrong, the element budgets, or the atmosphere that the climat
 |---|---|---|---|
 | `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox` | Mass conservation of each element (conservation law) | n/a (conservation law) | 18 real atmodeller 2.1.1 solves with the default settings, at 1000 to 3500 K and IW-2, IW and IW+2: each solve converges, for H, C, N and S the gas, melt and condensed masses sum to the budget of the input row within relative 1e-6, and in at least 1 state graphite holds more than half of the C budget. |
 | `tests/outgas/test_atmodeller_validation.py::test_o2_target_follows_the_buffer_rule_from_500_to_12000_k` | Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')` | n/a (identity with the CALLIOPE buffer) | 27 real solves at 500 to 12000 K and IW-2, IW and IW+2: the O2 activity that the wrapper passes is the 1 bar IW plus the offset to 1e-12 dex (atmodeller's own buffer below 1000 K, CALLIOPE's from 1000 K up), and each solve converges. atmodeller's own Hirschmann buffer equals CALLIOPE's at 1000 to 8148 K to 1e-12 dex, and differs from it by the documented amounts at 300 to 700 K and above 8148 K to 0.005 dex. |
+| `tests/outgas/test_atmodeller_validation.py::test_partial_pressures_match_factsage_table_c1` | FactSage 8.2 partial pressures in Bower et al. (2025)[^cite-bower2025] | Table C1, p. 34 | 5 real solves of ideal-gas C-H-O atmospheres of an Earth without melt: the 18 printed partial pressures at 1400 K within 0.05 dex of FactSage, and H2O at 873 K within 0.01 dex. |
 | `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` | atmodeller 1.0.2 results of the same states (stored); the atmodeller changelog for the cause of each change | n/a (documented change) | 8 standalone atmodeller 2.1.1 solves at 3000 K and IW+2: each partial pressure and dissolved mass of a species without S changes by less than 1 % from 1.0.2; with `S2_basalt_boulliung23` the S2 partial pressure falls by 1 to 10 % and the dissolved S2 rises; with the default S2 law every species changes by less than 1 %. |
 
 ## Element budgets close on real solves
@@ -72,6 +74,49 @@ The 5 asserted differences are values of the 2 codes, computed once and pinned; 
     - Test id: `tests/outgas/test_atmodeller_validation.py::test_o2_target_follows_the_buffer_rule_from_500_to_12000_k`
     - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
 
+## Partial pressures against FactSage
+
+**Why this check exists.** The other cases on this page test what the wrapper passes to atmodeller and what it writes back. They do not compare the atmosphere with an independent code. If the planet, the element budgets or the oxygen fugacity that the wrapper sets up were wrong, the partial pressures would be wrong while the element budgets still close.
+
+**What it tests.** Bower et al. (2025)[^cite-bower2025] compare atmodeller with FactSage 8.2 for 5 C-H-O atmospheres in their Table C1. The test runs the same 5 cases through `calc_surface_pressures_atmodeller` under `planet.fO2_source = "user_constant"`. The planet is an Earth, with a mass of $5.9722\times10^{24}$ kg and a radius of $6.371\times10^{6}$ m, without melt (`Phi_global` = 0, so nothing dissolves). The gases are H2O, H2, O2, CO, CO2 and CH4, all ideal, and graphite can form. The H budget is a number of Earth oceans of $1.55\times10^{20}$ kg of H each, and the C budget follows from the C/H mass ratio:
+
+| Temperature [K] | Offset from IW [dex] | H [oceans] | C/H [kg/kg] |
+|---|---|---|---|
+| 1400 | -2.0 | 3 | 1 |
+| 1400 | +0.5 | 3 | 1 |
+| 1400 | +2.0 | 1 | 0.1 |
+| 1400 | +4.0 | 1 | 5 |
+| 873 | 0 | 1 | 1 |
+
+The test checks:
+
+- that each of the 18 partial pressures that Table C1 prints for the 4 cases at 1400 K differs from the FactSage value by less than 0.05 dex;
+- that the H2O partial pressure at 873 K differs from the FactSage value by less than 0.01 dex.
+
+The table does not print O2, and it prints some entries as 0; these are not compared.
+
+**How we know the right answer.** FactSage finds the equilibrium by a minimisation of the Gibbs energy with its own thermodynamic data, so it is independent of atmodeller. The table note gives the offset relative to an IW buffer from 2 calibrations, which atmodeller implements as its class `IronWustiteBufferHirschmann08`. Below 1000 K atmodeller's own buffer takes this form, and the wrapper passes atmodeller's own buffer there under `"user_constant"`. The 2 tolerances come from the reference:
+
+- At 1400 K the FactSage atmospheres do not hold O2 at one buffer value. The FactSage O2 fugacities minus the offset spread over 0.057 dex in the 4 cases; these O2 values are in the test suite of atmodeller, not in the paper. The 1400 K rows test the gas chemistry to 0.05 dex and not better. For the smallest values the printed rounding is larger than this: 0.2 bar of CO2 at IW-2 is fixed only to 0.10 to 0.12 dex.
+- At 873 K the printed digits fix each value to 0.004 dex, which sets the tolerance of 0.01 dex.
+
+The largest measured offset at 1400 K is 0.042 dex, for CO2 at IW+0.5. At 873 K the offsets are -0.0027 dex for H2O, +0.0003 dex for H2 and +0.0002 dex for CH4. With CALLIOPE's buffer at 873 K, H2O is 0.030 dex above FactSage and the test fails.
+
+The paper's own atmodeller values differ from FactSage by at most 0.031 dex. atmodeller 2.1.1, through PROTEUS, differs from them by up to 0.039 dex (CO2 at 1400 K and IW+0.5), more than the rounding of the printed value in 15 of 21 entries. The wrapper does not cause this difference: it gives the result of atmodeller alone to $8\times10^{-15}$ dex, and atmodeller 1.0.2 gives the same values to 4 digits. Part of it is the form of the buffer. `IronWustiteBufferHirschmann08`, the buffer of the table note, is 0.020 dex above atmodeller's default buffer at 1400 K. With it, the largest difference among the entries outside the rounding of the printed value falls from 0.039 to 0.025 dex. The cause of the rest is not known.
+
+**Why it matters.** The partial pressures set the surface pressure and the composition that the climate module receives. This case compares them with an independent code at 2 temperatures, and the 873 K row checks the buffer below 1000 K against a published result.
+
+![Offset of each partial pressure of Table C1 from FactSage against the FactSage partial pressure](../../assets/validation/outgas_atmodeller_factsage_table_c1.svg#only-light){ width="80%" }
+![Offset of each partial pressure of Table C1 from FactSage against the FactSage partial pressure](../../assets/validation/outgas_atmodeller_factsage_table_c1_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** Each marker is one partial pressure of Table C1: $\log_{10}$ of the PROTEUS value over the FactSage value, against the FactSage value. The circles are the 18 entries at 1400 K and the diamonds the 3 entries at 873 K. The grey band is the tolerance at 1400 K, 0.05 dex on each side. A pass means that every circle is in the band and that the H2O diamond (18.3 bar) is less than 0.01 dex from 0.
+
+??? info "Test details"
+    - Reference: FactSage 8.2 partial pressures in Bower et al. (2025)[^cite-bower2025], Table C1, p. 34.
+    - Tolerance: 0.05 dex on each of the 18 partial pressures at 1400 K; 0.01 dex on H2O at 873 K.
+    - Test id: `tests/outgas/test_atmodeller_validation.py::test_partial_pressures_match_factsage_table_c1` (the file runs in the slow tier of the nightly CI).
+    - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
+
 ## Change from atmodeller 1.0.2
 
 **Why this check exists.** atmodeller 2.1.1 gives a different atmosphere from atmodeller 1.0.2 for the same inputs, so a run made with 1.0.2 and one made with 2.1.1 differ. This case states how large the difference is and which change in atmodeller causes it, so a difference between 2 such runs has a known source.
@@ -103,3 +148,5 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
     - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
 
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
+
+[^cite-bower2025]: D. J. Bower, M. A. Thompson, K. Hakim, M. Tian, P. A. Sossi, *[Diversity of low-mass planet atmospheres in the C-H-O-N-S-Cl system with interior dissolution, nonideality, and condensation: application to TRAPPIST-1e and sub-Neptunes](https://doi.org/10.3847/1538-4357/ae1479)*, The Astrophysical Journal, 995, 59, 2025. [SciX](https://scixplorer.org/abs/2025ApJ...995...59B/abstract).
