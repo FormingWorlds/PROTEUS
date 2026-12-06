@@ -364,7 +364,7 @@ def _served_pair(name):
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.timeout(120)
-def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot):
+def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot, caplog):
     """Limits derived from the served records r15728072, r15728091, r15728138 in the WB 1 TPa tables r19473625.
 
     Wolf_Bower+2018 rows above 397 GPa (liquidus) and 870 GPa (solidus) equal T at the entropy
@@ -421,6 +421,7 @@ def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot):
         mg.check_limits([lims[mg.FILE_START]], 1.0 * GPA, 0.0)
         others = [lim['valid_to'] or 0.0 for c, lim in lims.items() if c != mg.FILE_END]
         assert max(others) < lims[mg.FILE_END]['valid_to'], name
+    assert not [r for r in caplog.records if 'held' in r.getMessage()]
 
     def figure():
         import matplotlib.pyplot as plt
@@ -833,8 +834,13 @@ def test_equilibration_checks_the_final_structure(monkeypatch):
     assert seen == [pytest.approx(403.0 * GPA)]
 
 
-def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path):
-    """The pair is valid from the higher of its 2 first rows; the readers hold the first value below it."""
+def _start_warnings(caplog):
+    return [r.getMessage() for r in caplog.records if 'held' in r.getMessage()]
+
+
+@pytest.mark.usefixtures('_fresh_warnings')
+def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path, caplog):
+    """The pair holds its first values above the higher first row: 1 warning, no stop."""
     P = np.linspace(0.0, 100.0, 11) * GPA
     sol = _write_pt(tmp_path / 'solidus.dat', P[1:], 1500.0 + 10.0 * P[1:] / GPA)
     liq = _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA)
@@ -842,47 +848,51 @@ def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path):
     assert lim['check'] == mg.FILE_START
     assert lim['valid_from'] == pytest.approx(10.0 * GPA, rel=1e-12)
     assert lim['file'] == str(sol)
-    mg.check_limits([lim], 50.0 * GPA, 10.0 * GPA)
-    with pytest.raises(
-        mg.MeltingCurveRangeError,
-        match=r'valid from 10.0 GPa \(file start, first row at 10.0 GPa in .*solidus.dat\)',
-    ) as exc:
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
+        mg.check_limits([lim], 50.0 * GPA, 10.0 * GPA)
+        assert _start_warnings(caplog) == []
         mg.check_limits([lim], 50.0 * GPA, 5.0 * GPA)
-    assert 'the mantle reaches up to 5.0 GPa' in str(exc.value)
-    with pytest.raises(mg.MeltingCurveRangeError, match='file start'):
         mg.check_limits([lim], 50.0 * GPA)
+    (msg,) = _start_warnings(caplog)
+    assert f'start at 10.0 GPa in {sol}' in msg
+    assert 'from 5.0 to 10.0 GPa' in msg
+    assert 'held solidus 1600.0 K and liquidus 2000.0 K' in msg
 
 
+@pytest.mark.usefixtures('_fresh_warnings')
 @pytest.mark.parametrize(
-    'top_gpa, stops', [(10.0, False), (0.0, True)], ids=['at_start', 'above']
+    'top_gpa, warns', [(10.0, False), (0.0, True)], ids=['at_start', 'above']
 )
-def test_temperature_path_stops_above_the_file_start(tmp_path, top_gpa, stops):
-    """A mesh shallower than the first row of the curve files stops the run."""
+def test_temperature_path_warns_above_the_file_start(tmp_path, caplog, top_gpa, warns):
+    """A mesh shallower than the first row runs on, with 1 warning and the mesh values unchanged."""
     P = np.linspace(10.0, 100.0, 10) * GPA
     paths = (
         _write_pt(tmp_path / 'solidus.dat', P, 1500.0 + 10.0 * P / GPA),
         _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA),
     )
     pres = np.linspace(90.0, top_gpa, 20) * GPA
-    args = ('cut', paths, pres, 1500.0 + 0.0 * pres, 2000.0 + 0.0 * pres)
-    if stops:
-        with pytest.raises(mg.MeltingCurveRangeError, match=r'valid from 10.0 GPa') as exc:
-            mg.check_temperature_path(*args)
-        assert 'the mantle reaches up to 0.0 GPa' in str(exc.value)
-    else:
-        mg.check_temperature_path(*args)
+    sol, liq = 1500.0 + 0.0 * pres, 2000.0 + 0.0 * pres
+    before = [a.tobytes() for a in (pres, sol, liq)]
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
+        assert mg.check_temperature_path('cut', paths, pres, sol, liq) is None
+    assert [a.tobytes() for a in (pres, sol, liq)] == before
+    assert len(_start_warnings(caplog)) == (1 if warns else 0)
 
 
-def test_check_structure_takes_the_lowest_mantle_pressure(tmp_path):
-    """The structure check compares the lowest pressure of the interior solve with the file start."""
+@pytest.mark.usefixtures('_fresh_warnings')
+def test_check_structure_takes_the_lowest_mantle_pressure(tmp_path, caplog):
+    """The structure check warns once on the lowest pressure of the interior solve and changes no row."""
     lim = mg.make_limit('local', mg.FILE_START, None, None, file='s.dat', valid_from=10.0 * GPA)
+    lim['held'] = [1600.0, 2000.0]
     cfg = _config('spider', 'local')
     dirs = {'output': str(tmp_path), 'melting_curve_limits': [lim]}
     dirs.update(mantle_pressure_max=50.0 * GPA, mantle_pressure_min=5.0 * GPA)
-    with pytest.raises(mg.MeltingCurveRangeError, match='valid from 10.0 GPa'):
-        mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
-    dirs['mantle_pressure_min'] = 12.0 * GPA
-    mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+    row = {'P_cmb': 0.0}
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
+        mg.check_structure(dirs, row, cfg)
+        mg.check_structure(dirs, row, cfg)
+    assert len(_start_warnings(caplog)) == 1
+    assert row == {'P_cmb': 0.0}
     assert dirs['structure_melting_limits'] == []
 
 
