@@ -265,6 +265,7 @@ def test_override_returns_the_order_and_table_edge_limits(tmp_path):
     checks = {lim['check']: lim for lim in limits}
     assert checks[mg.ORDER_CHECK]['valid_to'] == pytest.approx(474.0 * GPA, rel=1e-12)
     assert checks[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-12)
+    assert checks[mg.FILE_START]['valid_from'] == 0.0
     assert mg.read_limits(str(tmp_path), 'Wolf_Bower+2018') == limits
     edge = [lim for lim in limits if lim['check'].startswith('table edge')]
     assert edge and all(lim['set'] == 'Wolf_Bower+2018' for lim in edge)
@@ -416,6 +417,8 @@ def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot):
     ):
         # The served files end at 999 GPa, beyond every other limit: the file end changes no result.
         assert lims[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9), name
+        assert lims[mg.FILE_START]['valid_from'] == 0.0, name
+        mg.check_limits([lims[mg.FILE_START]], 1.0 * GPA, 0.0)
         others = [lim['valid_to'] or 0.0 for c, lim in lims.items() if c != mg.FILE_END]
         assert max(others) < lims[mg.FILE_END]['valid_to'], name
 
@@ -783,7 +786,8 @@ def test_interior_radius_solve_stores_the_deepest_mantle_pressure(
     wrapper.determine_interior_radius(dirs, config, None, {}, '/tmp/out')
     expected = 391.0e9 if module == 'aragog' else 380.0e9
     assert dirs['mantle_pressure_max'] == pytest.approx(expected, rel=1e-12)
-    assert set(dirs) == {'spider', 'mantle_pressure_max'}
+    assert dirs['mantle_pressure_min'] == pytest.approx(1.0e5, rel=1e-12)
+    assert set(dirs) == {'spider', 'mantle_pressure_max', 'mantle_pressure_min'}
 
 
 def test_equilibration_checks_the_final_structure(monkeypatch):
@@ -827,3 +831,76 @@ def test_equilibration_checks_the_final_structure(monkeypatch):
         )
     assert len(solves) == 3
     assert seen == [pytest.approx(403.0 * GPA)]
+
+
+def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path):
+    """The pair is valid from the higher of its 2 first rows; the readers hold the first value below it."""
+    P = np.linspace(0.0, 100.0, 11) * GPA
+    sol = _write_pt(tmp_path / 'solidus.dat', P[1:], 1500.0 + 10.0 * P[1:] / GPA)
+    liq = _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA)
+    lim = mg.start_limit('cut', sol, liq)
+    assert lim['check'] == mg.FILE_START
+    assert lim['valid_from'] == pytest.approx(10.0 * GPA, rel=1e-12)
+    assert lim['file'] == str(sol)
+    mg.check_limits([lim], 50.0 * GPA, 10.0 * GPA)
+    with pytest.raises(
+        mg.MeltingCurveRangeError,
+        match=r'valid from 10.0 GPa \(file start, first row at 10.0 GPa in .*solidus.dat\)',
+    ) as exc:
+        mg.check_limits([lim], 50.0 * GPA, 5.0 * GPA)
+    assert 'the mantle reaches up to 5.0 GPa' in str(exc.value)
+    with pytest.raises(mg.MeltingCurveRangeError, match='file start'):
+        mg.check_limits([lim], 50.0 * GPA)
+
+
+@pytest.mark.parametrize(
+    'top_gpa, stops', [(10.0, False), (0.0, True)], ids=['at_start', 'above']
+)
+def test_temperature_path_stops_above_the_file_start(tmp_path, top_gpa, stops):
+    """A mesh shallower than the first row of the curve files stops the run."""
+    P = np.linspace(10.0, 100.0, 10) * GPA
+    paths = (
+        _write_pt(tmp_path / 'solidus.dat', P, 1500.0 + 10.0 * P / GPA),
+        _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA),
+    )
+    pres = np.linspace(90.0, top_gpa, 20) * GPA
+    args = ('cut', paths, pres, 1500.0 + 0.0 * pres, 2000.0 + 0.0 * pres)
+    if stops:
+        with pytest.raises(mg.MeltingCurveRangeError, match=r'valid from 10.0 GPa') as exc:
+            mg.check_temperature_path(*args)
+        assert 'the mantle reaches up to 0.0 GPa' in str(exc.value)
+    else:
+        mg.check_temperature_path(*args)
+
+
+def test_check_structure_takes_the_lowest_mantle_pressure(tmp_path):
+    """The structure check compares the lowest pressure of the interior solve with the file start."""
+    lim = mg.make_limit('local', mg.FILE_START, None, None, file='s.dat', valid_from=10.0 * GPA)
+    cfg = _config('spider', 'local')
+    dirs = {'output': str(tmp_path), 'melting_curve_limits': [lim]}
+    dirs.update(mantle_pressure_max=50.0 * GPA, mantle_pressure_min=5.0 * GPA)
+    with pytest.raises(mg.MeltingCurveRangeError, match='valid from 10.0 GPa'):
+        mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+    dirs['mantle_pressure_min'] = 12.0 * GPA
+    mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+    assert dirs['structure_melting_limits'] == []
+
+
+def test_mantle_pressure_min_takes_the_mesh_top_or_the_surface(tmp_path):
+    """The lowest pressure is the top of the mesh file or the profile, else 0 (the surface)."""
+    assert mg.mantle_pressure_min(str(tmp_path)) == 0.0
+    assert mg.mantle_pressure_min(str(tmp_path), 3.0e9) == pytest.approx(3.0e9)
+    (tmp_path / 'data').mkdir()
+    mesh = np.column_stack([np.linspace(3.4e6, 6.4e6, 4), [1.0e11, 2.0e10, 5.0e9, 1.0e9]])
+    np.savetxt(tmp_path / 'data' / 'zalmoxis_output.dat', mesh)
+    assert mg.mantle_pressure_min(str(tmp_path), 3.0e9) == pytest.approx(1.0e9)
+
+
+@settings(max_examples=20, deadline=None)
+@given(bad=st.sampled_from([np.nan, np.inf, -np.inf, -1.0]))
+def test_mantle_pressure_min_refuses_invalid_pressures(tmp_path_factory, bad):
+    """A lowest mantle pressure that is not finite or is negative raises; the guard never skips."""
+    outdir = tmp_path_factory.mktemp('out')
+    with pytest.raises(ValueError, match='lowest mantle pressure') as exc:
+        mg.mantle_pressure_min(str(outdir), bad)
+    assert not isinstance(exc.value, mg.MeltingCurveRangeError)
