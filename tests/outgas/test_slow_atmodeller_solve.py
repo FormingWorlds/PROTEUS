@@ -74,8 +74,8 @@ def test_the_ideal_gas_surface_pressure_against_zhang09_is_the_documented_one(H,
     )
 
 
-@pytest.mark.parametrize('T', [900.0, 1500.0, 2500.0])
-def test_from_o_budget_gives_back_the_offset_of_a_buffered_solve(T):
+@pytest.mark.parametrize(('T', 'gap'), [(900.0, -0.0508), (1500.0, 0.0), (2500.0, 0.0)])
+def test_from_o_budget_gives_back_the_offset_of_a_buffered_solve(T, gap):
     """The O total of an IW+2 solve, given as the O budget, returns its offset and the same atmosphere.
 
     Both rows give the offset from CALLIOPE's buffer: below 1000 K the IW+2 target is on
@@ -96,6 +96,7 @@ def test_from_o_budget_gives_back_the_offset_of_a_buffered_solve(T):
     _calc({'output': '/tmp'}, config, buffered)
     inverse = make_row(T, O=buffered['O_kg_total'], **_BUDGET)
     _calc({'output': '/tmp'}, inverse_config, inverse)
+    assert offset - 2.0 == pytest.approx(gap, abs=5e-4)  # column minus the configured offset
     assert buffered['fO2_shift_IW_derived'] == pytest.approx(offset, abs=1e-6)
     assert inverse['fO2_shift_IW_derived'] == pytest.approx(offset, abs=1e-9)
     assert inverse['P_surf'] == pytest.approx(buffered['P_surf'], rel=1e-9)
