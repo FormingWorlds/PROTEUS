@@ -94,7 +94,9 @@ The node-record tests also check these rules, which have no published reference:
 - one common factor scales every new burial when the melt holds too little, and the cap counts the melt reservoir plus what the same step returns to it;
 - buried volatiles move with the drained melt; on the pore melt the record carries at the entry concentration a node keeps that concentration, while the pore melt itself is richer where part of it crystallised and passed its water on;
 - a node that becomes liquid again returns its pore melt and its crystal store, species by species, noble gases included;
-- a mush node that partly remelts gains the porosity its melting adds in its pore melt, up to the solver porosity, so the volatiles of its melted crystals dissolve into the new melt too;
+- a mush node that partly remelts gains the porosity its melting adds in its pore melt, up to the solver porosity, and its crystals give that melt the volatiles their growth took, $(\psi'/\psi)^{D}-1$ times its own;
+- a mush node drained below its porosity that cycles its melt fraction 20 times between 0.21 and 0.2 under a solid node ends with its pore melt and both stores as they began, to 1e-12, and returns 0 kg; under an open column it returns the same whatever its crystal store holds, within 1.5 times a node held at 0.2;
+- a node entering the mush directly below, or directly above, a mush node of an earlier step keeps within 0.5 % of the same water at 1, 2, 4 and 64 coupling steps over its fall, as does the record as a whole;
 - a mush sealed below a solid node returns exactly nothing, at any concentration, and an open mush returns what its nodes lost;
 - two nodes entering in one step drain into one another only once both have entered;
 - a liquid node returns the share of its crystal store that melts, all of it at a melt fraction of 1, so cycles of cooling and heating do not pump volatiles into the record;
