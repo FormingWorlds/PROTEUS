@@ -208,23 +208,30 @@ def _check_start(lim: dict, P_min: float) -> None:
 
 
 def _apart(a: float, b: float) -> tuple[str, str]:
-    """Pressures a and b [Pa] in GPa, to 4 significant digits, or more until they differ."""
-    for n in (4, 7, 10):
+    """Pressures a and b [Pa] in GPa, to 4 significant digits, or more (up to 17) until they differ."""
+    for n in (4, 7, 10, 13, 17):
         pair = f'{a / 1e9:.{n}g}', f'{b / 1e9:.{n}g}'
         if pair[0] != pair[1]:
             break
     return pair
 
 
+def _fails_from(lim: dict) -> float:
+    """Pressure [Pa] from which a record fails; a file-start record comes first."""
+    if lim['check'] == FILE_START:
+        return -np.inf
+    return lim['fault_at'] if lim['valid_to'] is None else lim['valid_to']
+
+
 def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
     """Raise MeltingCurveRangeError when P_max [Pa] lies beyond any of the limits.
 
-    The record with the lowest valid pressure raises first, so the message gives the deepest
-    pressure where the whole set is valid. A record without a valid row raises only when P_max
-    reaches its first fault; above that fault the mantle lies in the file start. A file-start
-    record warns once per run when ``P_min`` [Pa], the lowest mantle pressure, is less than the
-    first row of a file, and raises when it carries ``stop``; the default 0 assumes the mantle
-    reaches the surface.
+    The record that fails from the lowest pressure (its first fault when it has no valid row)
+    raises first, so the message gives the shallowest fault of the set. A record without a
+    valid row raises only when P_max reaches its first fault; above that fault the mantle lies
+    in the file start. A file-start record warns once per run when ``P_min`` [Pa], the lowest
+    mantle pressure, is less than the first row of a file, and raises when it carries ``stop``;
+    the default 0 assumes the mantle reaches the surface.
 
     Raises
     ------
@@ -233,9 +240,7 @@ def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
     """
     if not (np.isfinite(P_max) and np.isfinite(P_min)):
         raise ValueError(f'the mantle pressures must be finite, got {P_max!r} and {P_min!r} Pa')
-    for lim in sorted(
-        limits, key=lambda lim: -1.0 if lim['valid_to'] is None else lim['valid_to']
-    ):
+    for lim in sorted(limits, key=_fails_from):
         if lim['check'] == FILE_START:
             _check_start(lim, P_min)
         elif lim['valid_to'] is None:
@@ -331,10 +336,10 @@ def read_limits(eos_dir: str | None, name: str | None) -> list[dict] | None:
 
 
 def _complete(lim: dict) -> bool:
-    """True when a limit record holds every value check_limits reads, as finite numbers."""
+    """True when a limit record holds every value check_limits reads, as finite numbers >= 0."""
 
     def number(x):
-        return type(x) in (int, float) and np.isfinite(x)
+        return type(x) in (int, float) and np.isfinite(x) and x >= 0
 
     if lim['check'] == FILE_START:
         starts = lim['starts']
@@ -344,17 +349,17 @@ def _complete(lim: dict) -> bool:
             and all(
                 isinstance(st, list)
                 and len(st) == 4
-                and isinstance(st[0], str)
-                and number(st[1])
-                and number(st[2])
-                and isinstance(st[3], str)
+                and all(number(x) for x in st[1:3])
+                and all(isinstance(x, str) for x in (st[0], st[3]))
                 for st in starts
             )
         )
     v, f = lim['valid_to'], lim['fault_at']
-    if None not in (v, f):
-        return number(v) and number(f) and v < f
-    return (v is None or number(v)) and (f is None or number(f)) and (v, f) != (None, None)
+    return (
+        (v, f) != (None, None)
+        and all(x is None or number(x) for x in (v, f))
+        and (None in (v, f) or v < f)
+    )
 
 
 def structure_limits(config) -> list[dict]:
