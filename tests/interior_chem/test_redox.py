@@ -27,6 +27,8 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from proteus.interior_chem.disproportionation import activity_Fe_metal
 from proteus.interior_chem.redox import (
@@ -1137,6 +1139,22 @@ def test_one_bar_iw_buffer_stays_on_the_fcc_branch_above_8148_k():
     t = 8149.0
     hcp_value = hcp[0] + hcp[1] * t + hcp[2] * t * np.log(t) + hcp[3] / t
     assert float(iw[2]) - hcp_value > 40.0
+
+
+@settings(max_examples=300, deadline=None, derandomize=True)
+@given(
+    T=st.floats(min_value=1.0, max_value=1.0e5, allow_nan=False),
+    shift=st.floats(min_value=-20.0, max_value=20.0, allow_nan=False),
+)
+def test_the_iw_buffer_is_sastre27_and_equals_hirschmann_at_1_bar(T, shift):
+    """PROTEUS names the sastre27 IW buffer, which at the 1 bar reference returns the
+    Hirschmann (2021) value bitwise, so the name changes no surface or outgassing fO2."""
+    from calliope.oxygen_fugacity import OxygenFugacity
+
+    from proteus.interior_chem.redox import _IW, IW_BUFFER
+
+    assert IW_BUFFER == 'sastre27'
+    assert _IW(T, shift) == OxygenFugacity('hirschmann')(T, shift)
 
 
 @pytest.mark.physics_invariant
