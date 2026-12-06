@@ -142,7 +142,7 @@ def test_check_limits_passes_at_and_raises_above_the_valid_pressure():
     mg.check_limits(limits, 397.0 * GPA)
     with pytest.raises(
         mg.MeltingCurveRangeError,
-        match=r"'Wolf_Bower\+2018' are valid to 397.0 GPa \(file limit\); the mantle reaches 397.1 GPa",
+        match=r"'Wolf_Bower\+2018' are valid to 397 GPa \(file limit\); the mantle reaches 397.1 GPa",
     ) as exc:
         mg.check_limits(limits, 397.1 * GPA)
     assert isinstance(exc.value, ValueError)
@@ -152,7 +152,7 @@ def test_check_limits_without_a_valid_row_stops_any_mantle():
     """A set that fails from its first row stops a mantle at any pressure."""
     limits = [mg.make_limit('Monteux+600', mg.ORDER_CHECK, None, 0.0)]
     with pytest.raises(
-        mg.MeltingCurveRangeError, match='solidus above liquidus from 0.0 GPa;'
+        mg.MeltingCurveRangeError, match='solidus above liquidus from 0 GPa;'
     ) as exc:
         mg.check_limits(limits, 1.0e5)
     assert "'Monteux+600'" in str(exc.value)
@@ -163,7 +163,7 @@ def test_a_set_without_a_valid_row_stops_only_a_mantle_that_reaches_its_fault():
     limits = [mg.make_limit('X', mg.TABLE_EDGE_LIQUIDUS, None, 300.0 * GPA)]
     mg.check_limits(limits, 299.0 * GPA)
     with pytest.raises(
-        mg.MeltingCurveRangeError, match='range from 300.0 GPa; the mantle reaches 300.0'
+        mg.MeltingCurveRangeError, match='range from 300 GPa; the mantle reaches 300 GPa'
     ):
         mg.check_limits(limits, 300.0 * GPA)
 
@@ -314,7 +314,7 @@ def test_temperature_path_stops_beyond_the_file_limit(tmp_path, top_gpa, stops):
     if stops:
         with pytest.raises(mg.MeltingCurveRangeError, match='file limit') as exc:
             mg.check_temperature_path(*args)
-        assert f'the mantle reaches {top_gpa:.1f} GPa' in str(exc.value)
+        assert f'the mantle reaches {top_gpa:.4g} GPa' in str(exc.value)
     else:
         mg.check_temperature_path(*args)
 
@@ -327,10 +327,10 @@ def test_temperature_path_stops_where_the_solidus_passes_the_liquidus(tmp_path):
     tmp_liq = 2000.0 + 8.0 * pres / GPA
     tmp_sol = np.where(pres >= 300.0 * GPA, tmp_liq + 1.0, tmp_liq - 600.0)
     with pytest.raises(
-        mg.MeltingCurveRangeError, match=r'valid to 290.0 GPa \(order check'
+        mg.MeltingCurveRangeError, match=r'valid to 290 GPa \(order check'
     ) as exc:
         mg.check_temperature_path('my_curves', paths, pres, tmp_sol, tmp_liq)
-    assert 'the mantle reaches 400.0 GPa' in str(exc.value)
+    assert 'the mantle reaches 400 GPa' in str(exc.value)
     mg.check_temperature_path('my_curves', paths, pres, tmp_liq - 600.0, tmp_liq)
 
 
@@ -523,7 +523,7 @@ def test_resumed_run_checks_the_limits_stored_next_to_the_ps_curves(tmp_path):
     ]
     mg.write_limits(str(tmp_path), limits)
     dirs = {'output': str(tmp_path), 'spider_eos_dir': str(tmp_path)}
-    with pytest.raises(mg.MeltingCurveRangeError, match='valid to 397.0 GPa'):
+    with pytest.raises(mg.MeltingCurveRangeError, match='valid to 397 GPa'):
         mg.check_structure(dirs, {'P_cmb': 431.2e9}, _config('zalmoxis', 'Wolf_Bower+2018'))
     assert dirs['melting_curve_limits'] == limits
     assert mg.read_limits(str(tmp_path / 'none'), 'Wolf_Bower+2018') is None
@@ -545,10 +545,10 @@ def test_zalmoxis_structure_with_a_tdep_mantle_checks_its_melting_dir(tmp_path, 
     assert [lim['valid_from'] for lim in starts] == [0.0]
     assert mg.structure_limits(_config('zalmoxis', 'my_curves')) == []
     assert mg.structure_limits(_config('dummy', 'my_curves', 'WolfBower2018:MgSiO3')) == []
-    with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299.0 GPa'):
+    with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299 GPa'):
         mg.check_structure({'output': str(tmp_path)}, {'P_cmb': 350.0e9}, tdep)
     derived = {'output': str(tmp_path), 'melting_curve_limits': []}
-    with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299.0 GPa'):
+    with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299 GPa'):
         mg.check_structure(derived, {'P_cmb': 350.0e9}, tdep)
 
 
@@ -609,7 +609,7 @@ def test_guard_melting_curves_skips_paleos_and_checks_a_served_set(tmp_path, mon
     adiabat.guard_melting_curves(_config('zalmoxis', 'Wolf_Bower+2018'), pres, sol, liq)
     with pytest.raises(mg.MeltingCurveRangeError, match='file limit') as exc:
         adiabat.guard_melting_curves(_config('dummy', 'Wolf_Bower+2018'), pres, sol, liq)
-    assert 'the mantle reaches 500.0 GPa' in str(exc.value)
+    assert 'the mantle reaches 500 GPa' in str(exc.value)
     adiabat.guard_melting_curves(_config('dummy', 'Wolf_Bower+2018'), pres * 0.5, sol, liq)
 
 
@@ -623,7 +623,7 @@ def test_file_end_is_the_lower_last_row_of_the_pair(tmp_path):
     assert lim['valid_to'] == pytest.approx(100.0 * GPA, rel=1e-12)
     assert lim['file'] == str(sol)
     with pytest.raises(
-        mg.MeltingCurveRangeError, match=r'last row at 100.0 GPa in .*solidus.dat'
+        mg.MeltingCurveRangeError, match=r'last row at 100 GPa in .*solidus.dat'
     ):
         mg.check_limits([lim], 135.0 * GPA)
 
@@ -642,7 +642,7 @@ def test_temperature_path_stops_beyond_the_file_end(tmp_path, top_gpa, stops):
     args = ('cut', paths, pres, 1500.0 + 0.0 * pres, 2000.0 + 0.0 * pres)
     if stops:
         with pytest.raises(
-            mg.MeltingCurveRangeError, match=r'valid to 100.0 GPa \(file end'
+            mg.MeltingCurveRangeError, match=r'valid to 100 GPa \(file end'
         ) as exc:
             mg.check_temperature_path(*args)
         assert str(paths[0]) in str(exc.value)
@@ -770,7 +770,7 @@ def test_check_structure_takes_the_profile_pressure_from_dirs(tmp_path):
         'melting_curve_limits': [lim],
         'mantle_pressure_max': 420.0e9,
     }
-    with pytest.raises(mg.MeltingCurveRangeError, match='420.0 GPa'):
+    with pytest.raises(mg.MeltingCurveRangeError, match='420 GPa'):
         mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
     dirs['mantle_pressure_max'] = 390.0e9
     mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
@@ -896,7 +896,7 @@ def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path, caplog):
         mg.check_limits([lim], 50.0 * GPA, 5.0 * GPA)
         mg.check_limits([lim], 50.0 * GPA)
     (msg,) = _start_warnings(caplog)
-    assert f'reaches 5 GPa, less than the first row of {sol} (10.0 GPa, 1600.0 K);' in msg
+    assert f'reaches 5 GPa, less than the first row of {sol} (10 GPa, 1600.0 K);' in msg
     assert str(liq) not in msg
 
 

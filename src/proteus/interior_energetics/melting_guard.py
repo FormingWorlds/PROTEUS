@@ -187,19 +187,19 @@ def _check_start(lim: dict, P_min: float) -> None:
     low = [st for st in lim['starts'] if P_min < st[1]]
     if not low:
         return
-    rows = '; '.join(f'the {w} of {p} ({P0 / 1e9:.1f} GPa, {T0:.1f} K)' for p, P0, T0, w in low)
+    rows = '; '.join(f'the {w} of {p} ({P0 / 1e9:.4g} GPa, {T0:.1f} K)' for p, P0, T0, w in low)
     name = f'melting curves {lim["set"]!r}'
     if lim.get('stop'):
         raise MeltingCurveRangeError(
             f'{name}: the mantle top, which the structure anchors at the surface pressure P_surf, '
-            f'lies at {P_min / 1e9:.3g} GPa, less than {rows}; the structure reads no value there '
+            f'lies at {P_min / 1e9:.4g} GPa, less than {rows}; the structure reads no value there '
             'and takes the solid phase. Add a first row at 0 GPa to the set'
         )
     key = (FILE_START, lim['set'], tuple(st[0] for st in low))
     if key not in _warned_records:
         _warned_records.add(key)
         log.warning(
-            '%s: the mantle reaches %.3g GPa, less than %s; there the readers hold an edge value, '
+            '%s: the mantle reaches %.4g GPa, less than %s; there the readers hold an edge value, '
             'not the curve',
             name,
             P_min / 1e9,
@@ -222,14 +222,14 @@ def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
             if P_max >= lim['fault_at']:
                 raise MeltingCurveRangeError(
                     f'melting curves {lim["set"]!r} fail the {lim["check"]} from '
-                    f'{lim["fault_at"] / 1e9:.1f} GPa; the mantle reaches {P_max / 1e9:.1f} GPa'
+                    f'{lim["fault_at"] / 1e9:.4g} GPa; the mantle reaches {P_max / 1e9:.4g} GPa'
                 )
         elif P_max > lim['valid_to']:
             P_end = lim['valid_to'] / 1e9
-            where = f', last row at {P_end:.1f} GPa in {lim["file"]}' if 'file' in lim else ''
+            where = f', last row at {P_end:.4g} GPa in {lim["file"]}' if 'file' in lim else ''
             raise MeltingCurveRangeError(
-                f'melting curves {lim["set"]!r} are valid to {P_end:.1f} GPa ({lim["check"]}{where}); '
-                f'the mantle reaches {P_max / 1e9:.1f} GPa'
+                f'melting curves {lim["set"]!r} are valid to {P_end:.4g} GPa ({lim["check"]}{where}); '
+                f'the mantle reaches {P_max / 1e9:.4g} GPa'
             )
 
 

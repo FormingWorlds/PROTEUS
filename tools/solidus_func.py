@@ -512,10 +512,12 @@ def get_melting_curves(
 
 def save_PT_table(path: Path, P_gpa: np.ndarray, T_k: np.ndarray):
     r"""
-    Save a pressure-temperature table to disk.
+    Save a pressure-temperature table to disk, pressure in Pa (the unit PROTEUS reads).
     """
-    data = np.column_stack([P_gpa, T_k])
-    np.savetxt(path, data, fmt='%.18e %.18e', header='pressure temperature', comments='#')
+    data = np.column_stack([np.asarray(P_gpa) * 1e9, T_k])
+    np.savetxt(
+        path, data, fmt='%.18e %.18e', header='pressure [Pa] temperature [K]', comments='#'
+    )
 
 
 def make_entropy_header(
