@@ -16,6 +16,8 @@ pytest.importorskip('atmodeller')
 from proteus.config._outgas import Atmodeller  # noqa: E402
 from proteus.outgas.atmodeller import _MODEL_CACHE  # noqa: E402
 from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller as _calc  # noqa: E402
+from proteus.utils.constants import vol_list  # noqa: E402
+from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 from tests.outgas._atmodeller_fake import make_config, make_row  # noqa: E402
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(900)]
@@ -101,4 +103,27 @@ def test_from_o_budget_gives_back_the_offset_of_a_buffered_solve(T):
     for sp in ('H2O', 'H2', 'CO2', 'CO', 'CH4', 'S2', 'SO2', 'H2S'):
         assert inverse[f'{sp}_bar'] == pytest.approx(
             buffered[f'{sp}_bar'], rel=1e-6, abs=1e-12
+        ), sp
+
+
+@pytest.mark.physics_invariant
+def test_the_molar_columns_of_a_real_solve_use_the_molar_mass_of_each_gas():
+    """kg over mol of each gas in the atmosphere and the melt is its molar mass, and
+    atm_kg_per_mol is the vmr-weighted molar mass, to the 1.5e-4 of the atomic masses of
+    the 2 codes (S2); a g/mol or per-basis error is off by >= 2x."""
+    row = _solve(_config(), 2500.0, 0.5, **_BUDGET)
+    gases = [sp for sp in vol_list if row[f'{sp}_mol_atm'] > 0]
+    assert len(gases) >= 8
+    assert sum(row[f'{sp}_vmr'] for sp in vol_list) == pytest.approx(1.0, abs=1e-12)
+    mmw = sum(row[f'{sp}_vmr'] * eval_gas_mmw(sp) for sp in vol_list)
+    assert row['atm_kg_per_mol'] == pytest.approx(mmw, rel=1e-3)
+    for sp in gases:
+        assert row[f'{sp}_kg_atm'] / row[f'{sp}_mol_atm'] == pytest.approx(
+            eval_gas_mmw(sp), rel=1e-3
+        ), sp
+    melt = [sp for sp in gases if row[f'{sp}_mol_liquid'] > 0]
+    assert len(melt) >= 4
+    for sp in melt:
+        assert row[f'{sp}_kg_liquid'] / row[f'{sp}_mol_liquid'] == pytest.approx(
+            eval_gas_mmw(sp), rel=1e-3
         ), sp
