@@ -1124,3 +1124,13 @@ def test_a_row_on_the_table_floor_within_round_off_is_a_floor_row(
     )
     assert summary['P_fault'] == (pytest.approx(500.0 * GPA, rel=1e-12) if floor_row else None)
     assert summary['n_clipped_below'] == clipped
+
+
+def test_messages_give_pressures_to_4_significant_digits():
+    """A file in GPa read as Pa shows its real end pressure, not 0.0 GPa."""
+    limits = [mg.make_limit('gpa_set', mg.FILE_END, 1000.0, None, file='l.dat')]
+    with pytest.raises(
+        mg.MeltingCurveRangeError,
+        match=r'valid to 1e-06 GPa \(file end, last row at 1e-06 GPa in l\.dat\); the mantle reaches 135 GPa',
+    ):
+        mg.check_limits(limits, 135.0e9)

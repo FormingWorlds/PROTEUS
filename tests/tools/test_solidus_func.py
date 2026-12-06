@@ -1161,3 +1161,28 @@ class TestMeltingCurveSmoke:
         # Monotonicity
         assert np.all(np.diff(T_sol) >= -1e-10), f'{model_name}: T_sol not monotonic'
         assert np.all(np.diff(T_liq) >= -1e-10), f'{model_name}: T_liq not monotonic'
+
+
+class _StopAfterPT(Exception):
+    pass
+
+
+def test_exported_pt_files_hold_pressure_in_pa_and_pass_the_guard(tmp_path, monkeypatch):
+    """Round trip: the PROTEUS readers take the exported first column as pressure in Pa."""
+    from proteus.interior_energetics import melting_guard as mg
+    from proteus.utils.data import load_melting_curve
+
+    def stop(**kwargs):
+        raise _StopAfterPT
+
+    monkeypatch.setattr(_solidus_func, 'load_default_eos_interpolators', stop)
+    with pytest.raises(_StopAfterPT):
+        _solidus_func.export_model_curves('fei_2021', out_root=tmp_path, Pmin=1.0, n=200)
+    P_sol, T_sol, P_liq, T_liq = get_melting_curves('fei_2021', Pmin=1.0, n=200)
+    sol, liq = (str(tmp_path / 'fei_2021' / f) for f in ('solidus_P-T.dat', 'liquidus_P-T.dat'))
+    for path, P, T in ((sol, P_sol, T_sol), (liq, P_liq, T_liq)):
+        P_read, T_read = mg.read_pt_curve(path)
+        assert P_read[0] == pytest.approx(P[0] * 1e9, rel=1e-12)
+        assert P_read[-1] == pytest.approx(P[-1] * 1e9, rel=1e-12)
+        assert float(load_melting_curve(path)(500.0e9)) == pytest.approx(np.interp(500.0, P, T))
+    mg.check_limits(mg.range_limits('fei_2021', sol, liq), 999.0e9, 1.0e9)
