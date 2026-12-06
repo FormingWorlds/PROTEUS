@@ -78,7 +78,7 @@ A set whose files start at 1 GPa gives, on the temperature path and the entropy 
 melting curves 'my_set': the mantle reaches 0.0001 GPa, less than the first row of Melting_curves/my_set/solidus_P-T.dat (1.0 GPa, 1550.0 K); the first row of Melting_curves/my_set/liquidus_P-T.dat (1.0 GPa, 1950.0 K); there the readers hold an edge value, not the curve
 ```
 
-With the Zalmoxis structure the same set stops the run, and the message ends with "the structure reads no value there and takes the solid phase. Add a first row at 0 GPa to the set".
+With the Zalmoxis structure the same set stops the run. The message gives the surface pressure `P_surf`, which sets the top of the Zalmoxis mantle, and ends with "the structure reads no value there and takes the solid phase. Add a first row at 0 GPa to the set". The check runs after each structure solve, so the stop can also come during a run, when `P_surf` falls below the first row.
 
 ### Served sets
 

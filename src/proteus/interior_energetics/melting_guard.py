@@ -189,12 +189,14 @@ def _check_start(lim: dict, P_min: float) -> None:
     if not low or (key in _warned_records and not lim.get('stop')):
         return
     rows = '; '.join(f'the {w} of {p} ({P0 / 1e9:.1f} GPa, {T0:.1f} K)' for p, P0, T0, w in low)
-    msg = f'melting curves {lim["set"]!r}: the mantle reaches {P_min / 1e9:.3g} GPa, less than {rows}'
-    if lim.get('stop'):
+    name = f'melting curves {lim["set"]!r}'
+    if lim.get('stop'):  # the Zalmoxis mesh top is its surface anchor, P_surf
         raise MeltingCurveRangeError(
-            f'{msg}; the structure reads no value there and takes the solid phase. Add a first row '
-            'at 0 GPa to the set'
+            f'{name}: the surface pressure P_surf is {P_min / 1e9:.3g} GPa, less than {rows}; the '
+            'structure reads no value there and takes the solid phase. Add a first row at 0 GPa '
+            'to the set'
         )
+    msg = f'{name}: the mantle reaches {P_min / 1e9:.3g} GPa, less than {rows}'
     _warned_records.add(key)
     log.warning('%s; there the readers hold an edge value, not the curve', msg)
 
