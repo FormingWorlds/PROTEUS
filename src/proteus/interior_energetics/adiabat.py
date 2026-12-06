@@ -625,8 +625,8 @@ def guard_melting_curves(config: Config, pres, tmp_sol, tmp_liq) -> None:
 
     Runs the order check, the file limit and the file start and end of
     ``melting_guard.check_temperature_path`` on the curves of ``melting_dir``; the PALEOS curves are
-    not checked. A two-phase mantle EOS (a ``2phase`` name) stops above the first row, where its
-    adiabatic gradient reads no value; any other EOS warns there.
+    not checked. A two-phase mantle EOS (a ``2phase`` name) stops at a pressure lower than the
+    first row, where its adiabatic gradient reads no value; any other EOS warns there.
 
     Parameters
     ----------
@@ -642,8 +642,7 @@ def guard_melting_curves(config: Config, pres, tmp_sol, tmp_liq) -> None:
 
     name = resolve_melting_dir(config)
     paths = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
-    two_phase = '2phase' in config.interior_struct.zalmoxis.mantle_eos
-    stop = STOP_GRADIENT if two_phase else None
+    stop = STOP_GRADIENT if '2phase' in config.interior_struct.zalmoxis.mantle_eos else None
     check_temperature_path(name, paths, pres, tmp_sol, tmp_liq, stop)
 
 

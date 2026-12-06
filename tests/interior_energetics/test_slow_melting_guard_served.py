@@ -2,12 +2,12 @@
 
 The module fetches the records r15728072 (``Wolf_Bower+2018``), r15728091 (``Monteux+600``) and
 r15728138 (``Monteux-600``), the WB 1 TPa P-S tables r19473625 and the Zalmoxis WolfBower2018
-tables into FWL_DATA, so it runs in the slow tier (misc shard of ``ci-nightly.yml``).
+and PALEOS-2phase tables into FWL_DATA, so it runs in the slow tier (misc shard of ``ci-nightly.yml``).
 
 Invariants checked: the limits that the P-S derivation of a run gives for each served set lie
 where the rows of the record show them; the stored file limit of ``Wolf_Bower+2018`` equals its
-derived liquidus table edge; the Zalmoxis structure takes the solid density above the first row
-of a set, which is why the structure stops there.
+derived liquidus table edge; above the first row of a set the Zalmoxis structure takes the solid
+density and a two-phase mantle EOS the solid adiabatic gradient, which is why both stop there.
 """
 
 from __future__ import annotations
@@ -176,3 +176,35 @@ def test_zalmoxis_takes_the_solid_density_above_the_first_row(tmp_path):
     assert tdep.get_Tdep_density(0.2 * GPA, 4000.0, mat, f_sol, f_liq, {}) == pytest.approx(
         tdep.get_tabulated_eos(0.2 * GPA, mat, 'melted_mantle', 4000.0, {}), rel=1e-12
     )
+
+
+@pytest.mark.physics_invariant
+def test_a_two_phase_gradient_takes_the_solid_table_above_the_first_row(tmp_path):
+    """The PALEOS-2phase gradient reads NaN curves above the first row and takes the solid table."""
+    from scipy.interpolate import interp1d
+    from zalmoxis.mixing import LayerMixture, get_mixed_nabla_ad
+
+    from proteus.interior_struct.zalmoxis import load_zalmoxis_material_dictionaries
+    from proteus.utils.data import download_zalmoxis_eos, load_melting_curve
+
+    download_zalmoxis_eos('PALEOS-2phase:MgSiO3')
+    mat = load_zalmoxis_material_dictionaries()
+    mix = LayerMixture(components=['PALEOS-2phase:MgSiO3'], fractions=[1.0])
+    P = np.linspace(1.0, 100.0, 50) * GPA
+    paths = [
+        _write_pt(tmp_path / f'{k}.dat', P, T0 + 10.0 * P / GPA)
+        for k, T0 in (('s', 1500.0), ('l', 1800.0))
+    ]
+    nan_curves = [load_melting_curve(p) for p in paths]
+    held = [
+        interp1d(P, T0 + 10.0 * P / GPA, bounds_error=False, fill_value='extrapolate')
+        for T0 in (1500.0, 1800.0)
+    ]
+    solid = [interp1d(P, 1.0e5 + 0.0 * P, bounds_error=False, fill_value=1.0e5)] * 2
+
+    def nabla(curves):
+        return get_mixed_nabla_ad(0.5 * GPA, 4000.0, mix, mat, {}, *curves)
+
+    assert np.isnan(nan_curves[0](0.5 * GPA))
+    assert nabla(nan_curves) == nabla(solid)
+    assert nabla(nan_curves) > 2.0 * nabla(held)

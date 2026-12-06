@@ -135,12 +135,10 @@ def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
     P = data[:, 0]
     if P[0] < 0.0:
         raise ValueError(f'{path}: a pressure below 0 Pa ({P[0] / 1e9:.4g} GPa)')
-    same = np.flatnonzero(np.diff(P) == 0.0)
-    if same.size:
-        n = int(np.count_nonzero(P == P[same[0]]))
-        raise ValueError(
-            f'{path}: {n} rows at {P[same[0]] / 1e9:.4g} GPa; give 1 row per pressure'
-        )
+    dup = P[:-1][np.diff(P) == 0.0]
+    if dup.size:
+        n = int(np.count_nonzero(P == dup[0]))
+        raise ValueError(f'{path}: {n} rows at {dup[0] / 1e9:.4g} GPa; give 1 row per pressure')
     return P, data[:, 1]
 
 
@@ -207,19 +205,22 @@ def _check_start(lim: dict, P_min: float) -> None:
     low = [st for st in lim['starts'] if P_min < st[1]]
     if not low:
         return
-    rows = '; '.join(f'the {w} of {p} ({P0 / 1e9:.4g} GPa, {T0:.1f} K)' for p, P0, T0, w in low)
+    rows = '; '.join(
+        f'the {w} of {p} ({_apart(P_min, P0)[1]} GPa, {T0:.1f} K)' for p, P0, T0, w in low
+    )
+    P_top = _apart(P_min, min(st[1] for st in low))[0]
     name = f'melting curves {lim["set"]!r}'
     if lim.get('stop'):
-        text = lim['stop'].format(P=f'{P_min / 1e9:.4g}', rows=rows)
+        text = lim['stop'].format(P=P_top, rows=rows)
         raise MeltingCurveRangeError(f'{name}: {text}. Add a first row at 0 GPa to the set')
     key = (FILE_START, lim['set'], tuple(st[0] for st in low))
     if key not in _warned_records:
         _warned_records.add(key)
         log.warning(
-            '%s: the mantle reaches %.4g GPa, less than %s; there the readers hold an edge value, '
+            '%s: the mantle reaches %s GPa, less than %s; there the readers hold an edge value, '
             'not the curve',
             name,
-            P_min / 1e9,
+            P_top,
             rows,
         )
 
@@ -257,23 +258,25 @@ def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
     """
     if not (np.isfinite(P_max) and np.isfinite(P_min)):
         raise ValueError(f'the mantle pressures must be finite, got {P_max!r} and {P_min!r} Pa')
-    for lim in sorted(limits, key=_fails_from):
+    limits = sorted(limits, key=_fails_from)
+    gpa = any(lim['check'] == FILE_END and lim['valid_to'] < 1.0e4 for lim in limits)
+    unit = (
+        '; a last row below 1e4 Pa points to pressures in GPa, but PROTEUS reads Pa'
+        if gpa
+        else ''
+    )
+    for lim in limits:
         if lim['check'] == FILE_START:
             _check_start(lim, P_min)
         elif lim['valid_to'] is None:
             if P_max >= lim['fault_at']:
                 raise MeltingCurveRangeError(
                     f'melting curves {lim["set"]!r} fail the {lim["check"]} from '
-                    f'{lim["fault_at"] / 1e9:.4g} GPa; the mantle reaches {P_max / 1e9:.4g} GPa'
+                    f'{lim["fault_at"] / 1e9:.4g} GPa; the mantle reaches {P_max / 1e9:.4g} GPa{unit}'
                 )
         elif P_max > lim['valid_to']:
             P_end, P_top = _apart(lim['valid_to'], P_max)
             where = f', last row at {P_end} GPa in {lim["file"]}' if 'file' in lim else ''
-            unit = (
-                '; a last row below 1e4 Pa points to pressures in GPa, and the files hold Pa'
-                if lim['check'] == FILE_END and lim['valid_to'] < 1.0e4
-                else ''
-            )
             raise MeltingCurveRangeError(
                 f'melting curves {lim["set"]!r} are valid to {P_end} GPa ({lim["check"]}{where}); '
                 f'the mantle reaches {P_top} GPa{unit}'
@@ -450,7 +453,7 @@ def check_temperature_path(
     start, end = range_limits(name, *paths)
     limits = [
         *filter(None, (order_lim, file_limit(name, paths[0]))),
-        start if stop is None else start | {'stop': stop},
+        start | {'stop': stop},
         end,
     ]
     check_limits(limits, float(np.max(pres)), float(np.min(pres)))

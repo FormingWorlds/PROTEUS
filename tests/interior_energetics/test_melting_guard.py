@@ -952,8 +952,12 @@ def _synthetic_structure(tmp_path, monkeypatch, mantle_eos):
     _write_pt(folder / 'solidus_P-T.dat', P, 1500.0 + 10.0 * P / GPA)
     _write_pt(folder / 'liquidus_P-T.dat', P, 1800.0 + 10.0 * P / GPA)
     monkeypatch.setattr(data_mod, 'FWL_DATA_DIR', tmp_path / 'fwl')
-    dirs = {'output': str(tmp_path), 'melting_curve_limits': []}
-    dirs.update(mantle_pressure_max=50.0 * GPA, mantle_pressure_min=1.0e5)
+    dirs = {
+        'output': str(tmp_path),
+        'melting_curve_limits': [],
+        'mantle_pressure_max': 50.0 * GPA,
+        'mantle_pressure_min': 1.0e5,
+    }
     return _config('zalmoxis', 'first-0.1GPa', mantle_eos), dirs
 
 
@@ -1228,10 +1232,8 @@ def test_mantle_pressure_range_takes_the_aragog_basic_nodes():
     assert dirs['mantle_pressure_min'] == 0.0
 
 
-@pytest.mark.parametrize(
-    'solver, warns', [(None, False), (object(), True)], ids=['spider', 'aragog']
-)
-def test_mantle_pressure_range_warns_without_basic_nodes(caplog, solver, warns):
+@pytest.mark.parametrize('solver, n_warn', [(None, 0), (object(), 1)], ids=['spider', 'aragog'])
+def test_mantle_pressure_range_warns_without_basic_nodes(caplog, solver, n_warn):
     """An Aragog solver without basic-node pressures falls back to the staggered rows and warns."""
     from types import SimpleNamespace
 
@@ -1248,7 +1250,7 @@ def test_mantle_pressure_range_warns_without_basic_nodes(caplog, solver, warns):
         1.0 * GPA,
     )
     hits = [r for r in caplog.records if '_P_basic_flat' in r.getMessage()]
-    assert len(hits) == (1 if warns else 0)
+    assert len(hits) == n_warn
 
 
 @pytest.mark.usefixtures('_fresh_warnings')
