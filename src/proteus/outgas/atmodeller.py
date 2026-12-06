@@ -16,6 +16,8 @@ import os
 import re
 from typing import TYPE_CHECKING
 
+import equinox as eqx
+import jax
 import numpy as np
 from calliope.oxygen_fugacity import OxygenFugacity
 
@@ -60,6 +62,13 @@ _SPECIES_ELEMENTS = {
 # solver settings); atmodeller keeps its compiled solver through update_state/update_constraints.
 _MODEL_CACHE: dict = {}
 _GUESS: dict = {}
+# One compiled dictionary build per model: an eager to_dict compiles new cond and scan
+# programs on every call, and JAX keeps each one.
+_TO_DICT = eqx.filter_jit(lambda output: output.to_dict())
+
+
+def _to_numpy(x):
+    return np.asarray(x) if isinstance(x, jax.Array) else x
 
 
 def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
@@ -338,7 +347,7 @@ def calc_surface_pressures_atmodeller(
         )
     if bool(np.all(output.checked_solution.success)):
         _GUESS[signature] = np.asarray(output.solution)[0].copy()
-    out = output.to_dict(to_numpy=True)
+    out = jax.tree_util.tree_map(_to_numpy, _TO_DICT(output))
 
     gas_sp = out['gas']['species']
     melt_sp = out.get('silicate_melt', {}).get('species', {'mass': {}, 'number_moles': {}})
