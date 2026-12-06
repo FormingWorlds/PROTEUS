@@ -371,19 +371,21 @@ def test_buffer_warning_counts_only_rows_that_ran_an_outgassing_call(caplog):
 
 
 @pytest.mark.physics_invariant
-def test_buffer_warning_needs_the_hirschmann_default_of_calliope(caplog, monkeypatch):
-    """A CALLIOPE whose default buffer is Fischer (2011) has no stated range: no buffer warning."""
+def test_buffer_warning_follows_the_iw_buffer_of_the_solve(caplog, monkeypatch):
+    """The range check follows the buffer the solve passes to CALLIOPE, not CALLIOPE's default:
+    a Fischer (2011) default still warns for the sastre27 solve, a Fischer solve does not."""
     import calliope.oxygen_fugacity as fug
 
+    import proteus.interior_chem.redox as redox
+
     monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'fischer')
+    assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 1
+    monkeypatch.setattr(redox, 'IW_BUFFER', 'fischer')
     assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 0
     assert (
         _run(_config(module='atmodeller'), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1]
         == 1
     )
-    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'hirschmann')
-    fo2_warnings._calliope_default_buffer.cache_clear()
-    assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 1
 
 
 @pytest.mark.physics_invariant
