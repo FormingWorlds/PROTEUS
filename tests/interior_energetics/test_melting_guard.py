@@ -1205,7 +1205,9 @@ def test_a_deeper_record_without_a_valid_row_does_not_hide_a_shallower_limit(
 
 
 @pytest.mark.parametrize('extra', ['', ', "valid_to": "x"'])
-def test_a_file_start_record_read_from_a_file_needs_no_valid_to(tmp_path, caplog, extra):
+def test_a_file_start_record_read_from_a_file_needs_no_valid_to(
+    tmp_path, caplog, _fresh_warnings, extra
+):
     """check_limits reads only the start rows of a file-start record."""
     row = '["l.dat", 1.0, 2.0, "first row"]'
     (tmp_path / mg.LIMITS_FILE).write_text(
