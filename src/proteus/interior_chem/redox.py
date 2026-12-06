@@ -360,8 +360,9 @@ def _log10_fO2_profile(
 
 
 # CALLIOPE name of this buffer: the outgassing turns fO2_shift_IW_mantle back
-# into an absolute fO2 with it (outgas/calliope.py).
-IW_BUFFER = 'hirschmann'
+# into an absolute fO2 with it (outgas/calliope.py). At 1 bar sastre27 is the
+# Hirschmann (2021) fit; _iw_buffer at depth calls that fit directly.
+IW_BUFFER = 'sastre27'
 _IW = OxygenFugacity(IW_BUFFER)
 
 # Calibration range of the Hirschmann (2021) IW fit. Delta-IW at depth is NaN above
