@@ -693,7 +693,6 @@ def _override_melting_curves_from_pt(
     for row, summary in zip(start['starts'], (summary_sol, summary_liq)):
         if summary['P_valid_from'] > row[1]:
             row[1:] = [summary['P_valid_from'], summary['T_valid_from'], FLOOR_START]
-    start['valid_from'] = max(row[1] for row in start['starts'])
     limits += [start, end]
     write_limits(eos_dir, limits)
     return limits
@@ -978,7 +977,12 @@ def _store_mantle_pressure_range(dirs: dict, int_o: Interior_t) -> None:
     The Aragog basic nodes when present, else ``int_o.pres`` (SPIDER also writes its basic-node
     P_cmb to the row).
     """
-    P_basic = getattr(getattr(int_o, 'aragog_solver', None), '_P_basic_flat', None)
+    solver = getattr(int_o, 'aragog_solver', None)
+    P_basic = getattr(solver, '_P_basic_flat', None)
+    if solver is not None and P_basic is None:
+        log.warning(
+            'the Aragog solver holds no _P_basic_flat; the guard takes the staggered rows'
+        )
     P = np.asarray(int_o.pres if P_basic is None else P_basic, dtype=float)
     dirs['mantle_pressure_max'], dirs['mantle_pressure_min'] = float(P.max()), float(P.min())
 

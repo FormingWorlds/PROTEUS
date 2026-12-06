@@ -623,8 +623,10 @@ def _scaled_curve(curve: Callable, scale: float) -> Callable:
 def guard_melting_curves(config: Config, pres, tmp_sol, tmp_liq) -> None:
     """Stop the run when the mesh reaches a pressure at which the melting curves are not valid.
 
-    Runs the order check, the file limit and the file end of ``melting_guard.check_temperature_path``
-    on the curves of ``melting_dir``; the PALEOS curves are not checked.
+    Runs the order check, the file limit and the file start and end of
+    ``melting_guard.check_temperature_path`` on the curves of ``melting_dir``; the PALEOS curves are
+    not checked. A two-phase mantle EOS (a ``2phase`` name) stops above the first row, where its
+    adiabatic gradient reads no value; any other EOS warns there.
 
     Parameters
     ----------
@@ -635,12 +637,14 @@ def guard_melting_curves(config: Config, pres, tmp_sol, tmp_liq) -> None:
     """
     if uses_paleos_melting_curves(config):
         return
-    from proteus.interior_energetics.melting_guard import check_temperature_path
+    from proteus.interior_energetics.melting_guard import STOP_GRADIENT, check_temperature_path
     from proteus.utils.data import FWL_DATA_DIR, resolve_melting_curve_files
 
     name = resolve_melting_dir(config)
     paths = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
-    check_temperature_path(name, paths, pres, tmp_sol, tmp_liq)
+    two_phase = '2phase' in config.interior_struct.zalmoxis.mantle_eos
+    stop = STOP_GRADIENT if two_phase else None
+    check_temperature_path(name, paths, pres, tmp_sol, tmp_liq, stop)
 
 
 def load_melting_curves(config: Config) -> tuple[Callable, Callable]:

@@ -11,9 +11,10 @@ Four checks end the valid range and stop a run beyond it:
 - file end: the last row of either curve file.
 
 A fifth check, the file start, applies where the mantle reaches a lower pressure than the first
-row of either file, or than the rows held at the floor of the EOS table. The temperature and
-entropy paths hold the first value there and warn once per run; the Zalmoxis structure reads no
-value there and takes the solid phase, so it stops (``stop``).
+row of either file, or than the rows held at the floor of the EOS table. The melt fraction of
+the temperature path and the entropy path hold the first value there and warn once per run. The
+Zalmoxis structure and the adiabatic gradient of a two-phase mantle EOS on the temperature path
+read no value there and take the solid phase, so they stop (``stop``).
 
 The structure solve and the temperature path compare the highest and lowest pressure of the
 mantle with these limits and raise ``MeltingCurveRangeError`` beyond them. The entropy path writes its limits
@@ -46,6 +47,14 @@ FILE_LIMITS = {'Wolf_Bower+2018': ('r15728072', 397.0e9)}
 
 
 MARGIN = 1e-9  # relative round-off margin of the order check and the table edge
+STOP_STRUCTURE = (
+    'the mantle top, which the structure anchors at the surface pressure P_surf, lies at {P} GPa, '
+    'less than {rows}; the structure reads no value there and takes the solid phase'
+)
+STOP_GRADIENT = (
+    'the mantle reaches {P} GPa, less than {rows}; the adiabatic gradient of the two-phase mantle '
+    'EOS reads no value there and takes the solid table'
+)
 
 
 class MeltingCurveRangeError(ValueError):
@@ -68,7 +77,7 @@ def make_limit(
     fault_at : float or None
         Pressure [Pa] of the first faulty row; None for the file limit and the file ends.
     **extra
-        Further keys: ``file`` (file end), ``valid_from`` and ``starts`` (file start).
+        Further keys: ``file`` (file end), ``starts`` and ``stop`` (file start).
 
     Returns
     -------
@@ -112,7 +121,8 @@ def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
     Raises
     ------
     ValueError
-        Fewer than 2 rows or 2 columns, or a value that is not finite.
+        Fewer than 2 rows or 2 columns, a value that is not finite, a pressure below 0 Pa, or 2
+        rows at 1 pressure.
     """
     data = np.loadtxt(path, comments='#', ndmin=2)
     if data.shape[0] < 2 or data.shape[1] < 2:
@@ -122,7 +132,16 @@ def read_pt_curve(path) -> tuple[np.ndarray, np.ndarray]:
     if not np.all(np.isfinite(data[:, :2])):
         raise ValueError(f'{path}: every pressure and temperature must be finite')
     data = data[np.argsort(data[:, 0], kind='stable')]
-    return data[:, 0], data[:, 1]
+    P = data[:, 0]
+    if P[0] < 0.0:
+        raise ValueError(f'{path}: a pressure below 0 Pa ({P[0] / 1e9:.4g} GPa)')
+    same = np.flatnonzero(np.diff(P) == 0.0)
+    if same.size:
+        n = int(np.count_nonzero(P == P[same[0]]))
+        raise ValueError(
+            f'{path}: {n} rows at {P[same[0]] / 1e9:.4g} GPa; give 1 row per pressure'
+        )
+    return P, data[:, 1]
 
 
 def order_limit(name: str, solidus_path, liquidus_path) -> dict | None:
@@ -142,18 +161,16 @@ def order_limit(name: str, solidus_path, liquidus_path) -> dict | None:
 def range_limits(name: str, solidus_path, liquidus_path) -> list[dict]:
     """Return the file-start and file-end records of a P-T pair, reading each file once.
 
-    The start record holds ``valid_from``, the higher of the 2 first pressures [Pa], and
-    ``starts``, the file, pressure [Pa], temperature [K] and kind of the first row of each file. The end
-    record is valid to the lower of the 2 last pressures and names that file.
+    The start record holds ``starts``, the file, pressure [Pa], temperature [K] and kind of the
+    first row of each file. The end record is valid to the lower of the 2 last pressures and names
+    that file.
     """
     paths = [str(p) for p in (solidus_path, liquidus_path)]
     curves = [read_pt_curve(p) for p in paths]
     starts = [[p, float(c[0][0]), float(c[1][0]), 'first row'] for p, c in zip(paths, curves)]
     P_end, path = min((float(c[0][-1]), p) for p, c in zip(paths, curves))
     return [
-        make_limit(
-            name, FILE_START, None, None, valid_from=max(s[1] for s in starts), starts=starts
-        ),
+        make_limit(name, FILE_START, None, None, starts=starts),
         make_limit(name, FILE_END, P_end, None, file=path),
     ]
 
@@ -183,18 +200,18 @@ def file_limit(name: str, solidus_path) -> dict | None:
 
 
 def _check_start(lim: dict, P_min: float) -> None:
-    """Warn once per run, or raise with ``stop``, when P_min [Pa] is less than a first row."""
+    """Warn once per run, or raise with ``stop``, when P_min [Pa] is less than a first row.
+
+    ``stop`` is the text of the stop message, with the fields ``{P}`` (P_min in GPa) and ``{rows}``.
+    """
     low = [st for st in lim['starts'] if P_min < st[1]]
     if not low:
         return
     rows = '; '.join(f'the {w} of {p} ({P0 / 1e9:.4g} GPa, {T0:.1f} K)' for p, P0, T0, w in low)
     name = f'melting curves {lim["set"]!r}'
     if lim.get('stop'):
-        raise MeltingCurveRangeError(
-            f'{name}: the mantle top, which the structure anchors at the surface pressure P_surf, '
-            f'lies at {P_min / 1e9:.4g} GPa, less than {rows}; the structure reads no value there '
-            'and takes the solid phase. Add a first row at 0 GPa to the set'
-        )
+        text = lim['stop'].format(P=f'{P_min / 1e9:.4g}', rows=rows)
+        raise MeltingCurveRangeError(f'{name}: {text}. Add a first row at 0 GPa to the set')
     key = (FILE_START, lim['set'], tuple(st[0] for st in low))
     if key not in _warned_records:
         _warned_records.add(key)
@@ -252,9 +269,14 @@ def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
         elif P_max > lim['valid_to']:
             P_end, P_top = _apart(lim['valid_to'], P_max)
             where = f', last row at {P_end} GPa in {lim["file"]}' if 'file' in lim else ''
+            unit = (
+                '; a last row below 1e4 Pa points to pressures in GPa, and the files hold Pa'
+                if lim['check'] == FILE_END and lim['valid_to'] < 1.0e4
+                else ''
+            )
             raise MeltingCurveRangeError(
                 f'melting curves {lim["set"]!r} are valid to {P_end} GPa ({lim["check"]}{where}); '
-                f'the mantle reaches {P_top} GPa'
+                f'the mantle reaches {P_top} GPa{unit}'
             )
 
 
@@ -383,7 +405,7 @@ def structure_limits(config) -> list[dict]:
     sol, liq = resolve_melting_curve_files(name, data_root=FWL_DATA_DIR)
     start, end = range_limits(name, sol, liq)
     limits = (order_limit(name, sol, liq), file_limit(name, sol))
-    return [*filter(None, limits), start | {'stop': True}, end]
+    return [*filter(None, limits), start | {'stop': STOP_STRUCTURE}, end]
 
 
 def check_structure(dirs: dict, hf_row: dict, config) -> None:
@@ -406,7 +428,9 @@ def check_structure(dirs: dict, hf_row: dict, config) -> None:
         )
 
 
-def check_temperature_path(name: str, paths, pres, tmp_sol, tmp_liq) -> None:
+def check_temperature_path(
+    name: str, paths, pres, tmp_sol, tmp_liq, stop: str | None = None
+) -> None:
     """Check the curves of the temperature path on the mesh: order, file limit, file start and end.
 
     Parameters
@@ -417,12 +441,16 @@ def check_temperature_path(name: str, paths, pres, tmp_sol, tmp_liq) -> None:
         Solidus and liquidus files; the solidus folder names the served record.
     pres, tmp_sol, tmp_liq : np.ndarray
         Mesh pressure [Pa] and the solidus and liquidus [K] evaluated there.
+    stop : str or None
+        Stop text of the file start (``STOP_GRADIENT``), or None to warn there.
     """
     pres = np.asarray(pres, dtype=float)
     v, fault = valid_to(pres, above(np.asarray(tmp_sol), np.asarray(tmp_liq)))
     order_lim = None if fault is None else make_limit(name, ORDER_CHECK, v, fault)
+    start, end = range_limits(name, *paths)
     limits = [
         *filter(None, (order_lim, file_limit(name, paths[0]))),
-        *range_limits(name, *paths),
+        start if stop is None else start | {'stop': stop},
+        end,
     ]
     check_limits(limits, float(np.max(pres)), float(np.min(pres)))

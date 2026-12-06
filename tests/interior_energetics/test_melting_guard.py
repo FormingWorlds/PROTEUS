@@ -283,7 +283,7 @@ def test_override_returns_the_order_and_table_edge_limits(tmp_path):
     checks = {lim['check']: lim for lim in limits}
     assert checks[mg.ORDER_CHECK]['valid_to'] == pytest.approx(474.0 * GPA, rel=1e-12)
     assert checks[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-12)
-    assert checks[mg.FILE_START]['valid_from'] == 0.0
+    assert [st[1] for st in checks[mg.FILE_START]['starts']] == [0.0, 0.0]
     assert mg.read_limits(str(tmp_path), 'Wolf_Bower+2018') == limits
     edge = [lim for lim in limits if lim['check'].startswith('table edge')]
     assert edge and all(lim['set'] == 'Wolf_Bower+2018' for lim in edge)
@@ -438,7 +438,7 @@ def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot, capl
     ):
         # The served files end at 999 GPa, beyond every other limit: the file end changes no result.
         assert lims[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9), name
-        assert lims[mg.FILE_START]['valid_from'] == 0.0, name
+        assert [st[1] for st in lims[mg.FILE_START]['starts']] == [0.0, 0.0], name
         mg.check_limits([lims[mg.FILE_START]], 1.0 * GPA, 0.0)
         others = [lim['valid_to'] or 0.0 for c, lim in lims.items() if c != mg.FILE_END]
         assert max(others) < lims[mg.FILE_END]['valid_to'], name
@@ -585,7 +585,8 @@ def test_zalmoxis_structure_with_a_tdep_mantle_checks_its_melting_dir(tmp_path, 
     assert limits[mg.ORDER_CHECK] == pytest.approx(299.0 * GPA, rel=1e-12)
     assert limits[mg.FILE_END] == pytest.approx(999.0 * GPA, rel=1e-12)
     starts = [lim for lim in mg.structure_limits(tdep) if lim['check'] == mg.FILE_START]
-    assert [lim['valid_from'] for lim in starts] == [0.0]
+    assert [[st[1] for st in lim['starts']] for lim in starts] == [[0.0, 0.0]]
+    assert [lim['stop'] for lim in starts] == [mg.STOP_STRUCTURE]
     assert mg.structure_limits(_config('zalmoxis', 'my_curves')) == []
     assert mg.structure_limits(_config('dummy', 'my_curves', 'WolfBower2018:MgSiO3')) == []
     with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299 GPa'):
@@ -944,7 +945,7 @@ def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path, caplog):
     liq = _write_pt(tmp_path / 'liquidus.dat', P, 2000.0 + 10.0 * P / GPA)
     lim = mg.range_limits('cut', sol, liq)[0]
     assert lim['check'] == mg.FILE_START
-    assert lim['valid_from'] == pytest.approx(10.0 * GPA, rel=1e-12)
+    assert 'valid_from' not in lim
     assert lim['starts'][0][:2] == [str(sol), pytest.approx(10.0 * GPA, rel=1e-12)]
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
         mg.check_limits([lim], 50.0 * GPA, 10.0 * GPA)
@@ -1120,7 +1121,7 @@ def test_rows_below_the_table_floor_at_the_top_raise_the_file_start(tmp_path, ca
     sol = _write_pt(tmp_path / 'solidus.dat', P, np.loadtxt(liq)[:, 1] - 1.0)
     limits = _override_melting_curves_from_pt(str(tmp_path), str(sol), str(liq), name='cold')
     (start,) = [lim for lim in limits if lim['check'] == mg.FILE_START]
-    assert start['valid_from'] == pytest.approx(300.0 * GPA, rel=1e-12)
+    assert max(st[1] for st in start['starts']) == pytest.approx(300.0 * GPA, rel=1e-12)
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
         mg.check_limits(limits, 800.0 * GPA, 0.0)
     (msg,) = _start_warnings(caplog)
@@ -1289,8 +1290,8 @@ def test_the_file_start_stop_comes_before_a_deeper_fault():
     ]
     limits = [
         mg.make_limit('s', mg.FILE_END, 10.0 * GPA, None, file='l.dat'),
-        mg.make_limit('s', mg.FILE_START, None, None, valid_from=1.0 * GPA, starts=starts)
-        | {'stop': True},
+        mg.make_limit('s', mg.FILE_START, None, None, starts=starts)
+        | {'stop': mg.STOP_STRUCTURE},
     ]
     with pytest.raises(mg.MeltingCurveRangeError, match='Add a first row at 0 GPa'):
         mg.check_limits(limits, 20.0 * GPA, 0.0)
