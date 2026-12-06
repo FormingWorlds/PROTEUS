@@ -24,7 +24,7 @@ step-by-step guide or the advice below,
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
-| `melting curves '...' are valid to` / `melting curves '...' fail the` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
+| `melting curves '...' are valid to`, `melting curves '...' fail the`, `melting curves '...': the mantle top` or `melting curves '...': the mantle reaches` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `scikits_odes_sundials.cvode cannot be imported` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
@@ -101,13 +101,22 @@ A call that takes its maximum number of CVODE steps without reaching its end (`C
 
 ### A run stops on its melting curves {#a-run-stops-on-its-melting-curves}
 
-A run stops after a structure solve with a message such as:
+A run stops after a structure solve with `MeltingCurveRangeError` and a message in one of 4 forms (the message gives the full path of the file):
 
 ```console
 melting curves 'my_set' are valid to 10 GPa (file end, last row at 10 GPa in Melting_curves/my_set/liquidus_P-T.dat); the mantle reaches 20 GPa
+melting curves 'Monteux+600' fail the order check, solidus above liquidus from 0 GPa; the mantle reaches 10 GPa
+melting curves 'my_set': the mantle top, which the structure anchors at the surface pressure P_surf, lies at ... GPa, less than ...; ... Add a first row at 0 GPa to the set
+melting curves 'my_set': the mantle reaches ... GPa, less than ...; the adiabatic gradient of the two-phase mantle EOS reads no value there ... Add a first row at 0 GPa to the set
 ```
 
-The mantle reaches a pressure where the set named by `interior_struct.melting_dir` is not valid: the solidus lies above the liquidus, a row lies outside the EOS table, or a file ends. Use a set that covers the mantle pressure; the valid range of each served set is in [Valid pressure range of a melting-curve set](../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set). A pressure of about 10<sup>-6</sup> GPa or less in the message points to a P-T file with pressure in GPa; PROTEUS reads pressure in Pa. With the Zalmoxis structure, a set whose files start above 0 GPa also stops the run; add a first row at 0 GPa to the set.
+The mantle reaches a pressure where the set named by `interior_struct.melting_dir` is not valid: the solidus lies above the liquidus, a row lies outside the EOS table, a served set passes its stored file limit, or a file ends.
+
+1. Use a set that covers the mantle pressure. The valid range of each served set is in [Valid pressure range of a melting-curve set](../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set).
+2. If the message ends with `a last row below 1e4 Pa points to pressures in GPa`, write the first column of the P-T files in Pa. PROTEUS reads pressure in Pa.
+3. With the Zalmoxis structure (the third form), or with a two-phase mantle EOS such as `PALEOS-2phase:MgSiO3` (the fourth form), a set whose files start above the mantle top stops the run. Add a first row at 0 GPa to the set.
+
+A P-T file with 2 rows at 1 pressure, or with a pressure below 0 Pa, stops the run with a `ValueError` that names the file and the pressure. Give each pressure 1 row, at 0 Pa or more.
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
