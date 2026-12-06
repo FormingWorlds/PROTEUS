@@ -327,7 +327,9 @@ is loaded. Without a PALEOS table set, `melting_dir` must be set, rather than
 use whichever curves are on disk: an Aragog configuration without it is rejected
 when it is loaded, and a SPIDER run stops with an error when it starts. A SPIDER
 run with `const_properties = true` reads no melting curves and is exempt.
-A run stops when the mantle is deeper than the valid pressure range of its set; see [Valid pressure range of a melting-curve set](melting_curves.md#valid-pressure-range-of-a-melting-curve-set).
+With a `melting_dir` set that the run reads, the run stops when the mantle is
+deeper than the valid pressure range of the set; see
+[Valid pressure range of a melting-curve set](melting_curves.md#valid-pressure-range-of-a-melting-curve-set).
 
 The Wolf and Bower (2018) pressure-entropy lookup table that SPIDER and
 Aragog read for `eos_dir = "WolfBower2018_MgSiO3"` is fetched the same way,

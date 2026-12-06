@@ -4,11 +4,9 @@
 
 This page checks the guard that stops a run when the mantle is deeper than the valid pressure range of its melting curves (`src/proteus/interior_energetics/melting_guard.py`).
 A melting-curve set is a solidus file and a liquidus file, each a list of pressure and temperature rows.
-The guard finds the pressure up to which a set is valid, and the run stops with `MeltingCurveRangeError` when the mantle goes deeper.
-Validation here means that we run the code on the served sets and compare the limits it finds with what the rows of the records show.
+Validation here means that we run the code on the 3 served sets and compare the limits it finds with what the rows of the records show.
 If this part of the code is wrong, a run uses melting temperatures that are clipped or swapped without a message, or a run stops on a set that is valid.
-The box "Test details" at the end of the case gives the reference, the tolerance, the test id and the command.
-The checks themselves are described in [Valid pressure range of a melting-curve set](../../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set).
+The checks themselves are described in [Valid pressure range of a melting-curve set](../../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set); the box "Test details" gives the reference, the tolerance and the command.
 
 **Terms of this page.**
 
@@ -22,13 +20,23 @@ The checks themselves are described in [Valid pressure range of a melting-curve 
 
 ## The served sets fail where their rows show
 
-**Why this check exists.** The served sets come with a fixed EOS table, and each of them stops being valid at a known row. The guard must find that row in the files that a run reads, not in a copy of them.
+**Why this check exists.** The served sets come with a fixed EOS table, and each of them stops being valid at a known row. The test fails when the guard puts a limit 1 row too deep or too shallow (1 GPa is far outside the tolerance), when it loses the round-off margin at the EOS ceiling, or when it reads the limit from a file other than the one a run reads.
 
-**What it tests.** The test derives the limits of the 3 served sets with the code that a run uses. For `Wolf_Bower+2018` the liquidus is at the EOS ceiling from 398 GPa, so the set is valid to 397 GPa; its solidus rises above its liquidus from 475 GPa, and above the ceiling of the solid table from 871 GPa. The stored file limit of the set, which the paths without an EOS table use, must equal the table-edge limit of 397 GPa. The `Monteux+600` set fails from its first row, because its solidus lies 600 K above its liquidus. The `Monteux-600` liquidus reaches the EOS ceiling at 714 GPa. All 3 sets start at 0 GPa and end at 999 GPa, so the file start gives no warning, and the file end lies beyond every other limit and changes no result.
+**What it tests.** The test derives the limits of the 3 served sets with the code that a run uses:
 
-**How we know the right answer.** The rows of the records give it. In record 15728072, the liquidus rows from 398 GPa hold the EOS ceiling, not a melting temperature; this is visible in the plot, where the liquidus lies on the ceiling. The order fault is the first row where the solidus temperature is higher than the liquidus temperature.
+| `melting_dir` | First fault | Valid to (entropy path) | Valid to (no EOS table) |
+|---|---|---|---|
+| `Wolf_Bower+2018` | liquidus at the EOS ceiling from 398 GPa; solidus above liquidus from 475 GPa; solidus at the ceiling of the solid table from 871 GPa | 397 GPa | 397 GPa (stored file limit) |
+| `Monteux-600` | liquidus at the EOS ceiling from 714 GPa | 713 GPa | 999 GPa (file end) |
+| `Monteux+600` | solidus above liquidus from the first row | no row | no row |
+
+In the `Monteux+600` files the solidus lies 600 K above the liquidus on every row, and in the `Monteux-600` files 600 K below it. All 3 sets start at 0 GPa and end at 999 GPa, so the file start gives no warning, and the file end lies beyond every other limit and changes no result. No row of the 3 sets lies below the lowest temperature of the EOS tables.
+
+**How we know the right answer.** The order fault (475 GPa) and the file ends (0 and 999 GPa) come from the rows of the records alone. The table-edge faults (398, 714 and 871 GPa) come from the rows together with the EOS ceiling of record 19473625. The plot shows the liquidus meeting the ceiling near 400 GPa, but the 1 GPa step between 397 and 398 GPa is too small to see. The guard separates them with a relative margin of 10<sup>-9</sup>: the liquidus lies 2.9 × 10<sup>-5</sup> (relative) below the ceiling at 397 GPa and 1.4 × 10<sup>-11</sup> above it from 398 GPa. These 2 numbers come from a script on the same files; the test does not assert them.
 
 **Why it matters.** Beyond 397 GPa the `Wolf_Bower+2018` liquidus is a property of the EOS table, not of the mantle material. A run with a deeper mantle would melt and freeze at the wrong temperatures without a message.
+
+**Known limit.** This page checks the limits of the served sets. The other checks (the file start, a set from a local folder, the Zalmoxis structure) are covered by the unit tests in `tests/interior_energetics/test_melting_guard.py`.
 
 ![Wolf_Bower+2018 solidus, liquidus and EOS ceiling against pressure](../../assets/validation/interior_energetics_melting_guard_wolf_bower.svg#only-light){ width="80%" }
 ![Wolf_Bower+2018 solidus, liquidus and EOS ceiling against pressure](../../assets/validation/interior_energetics_melting_guard_wolf_bower_dark.svg#only-dark){ width="80%" }

@@ -196,7 +196,7 @@ def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
             )
             if high and lim.get('stop'):
                 raise MeltingCurveRangeError(
-                    f'melting curves {lim["set"]!r}: the mantle from {P_min / 1e9:.1f} GPa lies above '
+                    f'melting curves {lim["set"]!r}: the mantle from {P_min / 1e9:.3g} GPa lies above '
                     f'{rows}; the structure reads no value there and takes the solid phase. Add a '
                     'first row at 0 GPa to the set'
                 )
@@ -204,8 +204,8 @@ def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
             if high and key not in _warned_records:
                 _warned_records.add(key)
                 log.warning(
-                    'melting curves %r: the mantle from %.1f GPa lies above %s; above that row the '
-                    'readers hold an edge value, not the curve',
+                    'melting curves %r: the mantle from %.3g GPa lies above %s; there the readers hold '
+                    'an edge value, not the curve',
                     *(lim['set'], P_min / 1e9, rows),
                 )
             continue

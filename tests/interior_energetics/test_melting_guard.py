@@ -866,7 +866,7 @@ def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path, caplog):
         mg.check_limits([lim], 50.0 * GPA, 5.0 * GPA)
         mg.check_limits([lim], 50.0 * GPA)
     (msg,) = _start_warnings(caplog)
-    assert f'from 5.0 GPa lies above the first row of {sol} (10.0 GPa, 1600.0 K);' in msg
+    assert f'from 5 GPa lies above the first row of {sol} (10.0 GPa, 1600.0 K);' in msg
     assert str(liq) not in msg
 
 
