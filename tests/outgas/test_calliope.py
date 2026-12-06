@@ -609,6 +609,26 @@ def test_from_o_budget_solve_gets_the_same_fixed_seed():
     assert global_seed.call_count == 0
 
 
+@pytest.mark.parametrize(
+    'source, solver',
+    [
+        ('from_O_budget', 'equilibrium_atmosphere_authoritative_O'),
+        ('user_constant', 'equilibrium_atmosphere'),
+    ],
+)
+def test_each_solve_path_passes_the_iw_buffer_name(source, solver, tmp_path):
+    """Both CALLIOPE solve paths get the IW buffer name as fO2_model; without it CALLIOPE takes its
+    own default buffer, which gives the same fO2 at 1 bar, so only the name tells the two apart."""
+    config = _cold_start_config()
+    config.planet.fO2_source = source
+    with (
+        patch(f'proteus.outgas.calliope.{solver}', side_effect=RuntimeError('stop')) as solve,
+        pytest.raises(RuntimeError, match='stop'),
+    ):
+        calc_surface_pressures({'output': str(tmp_path)}, config, _surface_pressure_hf_row())
+    assert solve.call_args.kwargs.get('fO2_model') == 'sastre27'
+
+
 def test_calliope_cold_start_guess_draws_from_the_global_rng():
     """CALLIOPE's cold-start guess helper consumes the global NumPy stream,
     which the seed in calc_surface_pressures controls. A solver that stops
