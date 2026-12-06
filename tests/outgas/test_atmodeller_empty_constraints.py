@@ -29,7 +29,13 @@ from proteus.outgas.atmodeller import _MODEL_CACHE, NOBLE_MOL_FLOOR  # noqa: E40
 from proteus.utils.constants import noble_gases, vol_list  # noqa: E402
 from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 from tests.outgas._atmodeller_fake import FIELDS as _FIELDS  # noqa: E402
-from tests.outgas._atmodeller_fake import FakeModel, make_config, make_row, run  # noqa: E402
+from tests.outgas._atmodeller_fake import (  # noqa: E402
+    FakeModel,
+    make_config,
+    make_row,
+    run,
+    solved,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -151,3 +157,21 @@ def test_o2_only_network_exactly_when_no_budget_is_above_the_threshold(
     target = float(np.log10(kw['activity_constraints']['O2_g'].activity))
     assert target == pytest.approx(_IW(T, shift), abs=1e-12)
     assert p_spy.call_args.kwargs['temperature'] == T
+
+
+@pytest.mark.physics_invariant
+def test_an_o2_only_solve_replaces_a_stale_atmosphere():
+    """With no budget above the threshold under user_constant, the O2-only output replaces a
+    stale atmosphere: every other species is 0 in all fields, C_kg_atm is 0, the O2 vmr is 1
+    and O_kg_total = O_kg_atm."""
+    target = OxygenFugacity('hirschmann')(2200.0, 2.0)
+    row = make_row(2200.0)
+    row.update({f'CO2_{f}': 1.0e10 * (i + 1) for i, f in enumerate(_FIELDS)})
+    row.update(C_kg_atm=8.76e15, P_surf=2.232)
+    run(make_config(shift=2.0), row, FakeModel(solved({'O2': (10.0**target, 3.0e15)})))
+    assert [row[f'CO2_{f}'] for f in _FIELDS] == [0.0] * len(_FIELDS)
+    assert all(row[f'{sp}_bar'] == 0.0 for sp in vol_list if sp != 'O2')
+    assert row['C_kg_atm'] == 0.0
+    assert row['O2_vmr'] == 1.0
+    assert row['P_surf'] == pytest.approx(10.0**target, rel=1e-12)
+    assert row['O_kg_total'] == row['O_kg_atm'] == pytest.approx(3.0e15, rel=1e-12)
