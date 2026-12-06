@@ -362,6 +362,7 @@ def _served_pair(name):
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
+@pytest.mark.timeout(120)
 def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot):
     """Limits derived from the served records r15728072, r15728091, r15728138 in the WB 1 TPa tables r19473625.
 
@@ -403,14 +404,15 @@ def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot):
         mg.file_limit('Wolf_Bower+2018', sol)['valid_to']
         == wb[mg.TABLE_EDGE_LIQUIDUS]['valid_to']
     )
-    assert limits('Monteux+600')[mg.ORDER_CHECK]['valid_to'] is None
+    m_plus = limits('Monteux+600')
+    assert m_plus[mg.ORDER_CHECK]['valid_to'] is None
     m600 = limits('Monteux-600')
     assert m600[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(714.0 * GPA, rel=1e-9)
     assert mg.ORDER_CHECK not in m600
     for name, lims in (
         ('Wolf_Bower+2018', wb),
         ('Monteux-600', m600),
-        ('Monteux+600', limits('Monteux+600')),
+        ('Monteux+600', m_plus),
     ):
         # The served files end at 999 GPa, beyond every other limit: the file end changes no result.
         assert lims[mg.FILE_END]['valid_to'] == pytest.approx(999.0 * GPA, rel=1e-9), name
