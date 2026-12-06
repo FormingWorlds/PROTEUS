@@ -41,22 +41,22 @@ Up to which pressure can a run use a solidus and liquidus pair? A pair is valid 
 
 PROTEUS reads a pair in 2 ways:
 
-- The **entropy path**: SPIDER and Aragog with P-S tables. PROTEUS derives the P-S curves from the P-T files with the equation of state (EOS) tables `temperature_solid.dat` and `temperature_melt.dat`.
-- The **temperature path**: the `boundary` energetics module with `melt_model = 'adiabat'`. It reads the P-T curves directly and reads no EOS table.
+- The **entropy path**: SPIDER and Aragog with P-S curves derived from `melting_dir`. PROTEUS derives them from the P-T files with the equation of state (EOS) tables `temperature_solid.dat` and `temperature_melt.dat`.
+- The **temperature path**: the built-in `boundary` interior module with `melt_model = 'adiabat'` (see [Interior structure and energetics reference](config/interior.md)). It reads the P-T curves directly and reads no EOS table.
 
-PROTEUS checks 4 faults:
+PROTEUS runs 4 checks:
 
-| Check | Where it applies | Fault |
+| Check | Where it applies | The set stops being valid where |
 |---|---|---|
 | order check | every set that `melting_dir` names | the solidus is above the liquidus at the same pressure; equal values are allowed |
-| table edge | the entropy path | the row is at or above the highest temperature of the EOS table, so its entropy is clipped to the edge of the table |
-| file limit | the temperature path, and the Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle | the row is above the stored limit of a served set, because the rows above that limit are not melting temperatures |
-| file end | every set that `melting_dir` names | the mantle is deeper than the last row of the solidus or liquidus file; beyond it the readers hold the last temperature (temperature path) or the last entropy (entropy path) |
+| table edge | the entropy path | a row is at or above the highest temperature of the EOS table, or deeper than its pressure grid, so its entropy is clipped to the edge of the table |
+| file limit | the temperature path, and the Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle | a row is above the stored limit of a served set, because the rows above that limit are not melting temperatures |
+| file end | every set that `melting_dir` names | the solidus or liquidus file ends; deeper than its last row, the temperature path uses the last temperature, the entropy path the last entropy, and the Zalmoxis structure no value |
 
 ### What happens in a run
 
-- Entropy path: after each structure solve, PROTEUS compares the highest mantle pressure with the limits. This pressure is the largest of the core-mantle boundary pressure, the deepest pressure of the mesh and, with the SPIDER structure, the deepest level of the interior profile. The limits are stored in `melting_curve_limits.json` next to the derived P-S curves, so a resumed run checks the same limits.
-- Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle: the structure solve reads the P-T curves of `melting_dir` itself, so after each solve PROTEUS also applies the order check, the file limit and the file end to the core-mantle boundary pressure.
+- Entropy path: after each structure solve, PROTEUS compares the highest mantle pressure with the limits. This pressure is the largest of the core-mantle boundary pressure, the deepest pressure of the mesh and, with the SPIDER structure, the deepest pressure of the interior solve (with Aragog, its pressure at the core-mantle boundary). The limits are stored in `melting_curve_limits.json` next to the derived P-S curves, and a resumed run reads the limits of its configured set from that file.
+- Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle: the structure solve reads the P-T curves of `melting_dir` itself, so after each solve PROTEUS also applies the order check, the file limit and the file end to the same highest mantle pressure.
 - Temperature path: PROTEUS compares the deepest level of its mesh with the order check, the file limit and the file end.
 
 The message of `MeltingCurveRangeError` names the set, the check, the pressure to which the set is valid (when no row is valid, the pressure of the first row), and the pressure the mantle reaches; for the file end it also names the file and its last pressure.
@@ -68,17 +68,18 @@ The message of `MeltingCurveRangeError` names the set, the check, the pressure t
 | `melting_dir` | Record | Valid to | First fault |
 |---|---|---|---|
 | `Wolf_Bower+2018` | [15728072](https://doi.org/10.5281/zenodo.15728072) | 397 GPa | liquidus at the table edge from 398 GPa (file limit 397 GPa where no EOS table is read); solidus above liquidus from 475 GPa |
-| `Monteux-600` | [15728138](https://doi.org/10.5281/zenodo.15728138) | 713 GPa on the entropy path | liquidus at the table edge from 714 GPa |
+| `Monteux-600` | [15728138](https://doi.org/10.5281/zenodo.15728138) | 713 GPa on the entropy path; 999 GPa (file end) where no EOS table is read | liquidus at the table edge from 714 GPa |
 | `Monteux+600` | [15728091](https://doi.org/10.5281/zenodo.15728091) | no row (fails from the first row) | solidus above liquidus from the first row |
 
 ### Where the checks do not apply
 
 - A set from a local folder gets the order check and the file end where no EOS table is read, and all checks of the entropy path.
+- The stored file limit of `Wolf_Bower+2018` belongs to record 15728072. The same set from another record or from a local folder gets 1 warning and no file limit.
 - PROTEUS takes the PALEOS melting curves instead of `melting_dir` in 2 cases, so these checks do not apply:
     - the temperature path with the Zalmoxis structure;
     - the entropy path with a PALEOS mantle.
 
-The functions are documented in the [melting-curve guard API](api/interior_energetics_melting_guard.md).
+The functions are documented in the [melting-curve guard API](api/interior_energetics_melting_guard.md), and the served-set case is on the [validation page of the melting-curve guard](../Validation/interior_energetics/melting_guard.md).
 
 ## Generate melting curves
 

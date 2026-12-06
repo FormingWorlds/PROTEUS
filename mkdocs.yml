@@ -89,6 +89,7 @@ nav:
           - Boundary backend on a mantle adiabat (boundary.py): Validation/interior_energetics/boundary.md
           - Radiogenic decay and solidification front (common.py): Validation/interior_energetics/common.md
           - Mixing length at the core-mantle boundary (aragog.py): Validation/interior_energetics/aragog.md
+          - Valid pressure range of the melting curves (melting_guard.py): Validation/interior_energetics/melting_guard.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
           - Melt curve and mantle shells (resolved_mantle.py): Validation/interior_energetics/resolved_mantle.md
       - Interior structure:

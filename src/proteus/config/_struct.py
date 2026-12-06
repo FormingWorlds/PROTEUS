@@ -392,6 +392,8 @@ class Struct:
         module and for any run without a PALEOS table set; not read with
         module = 'zalmoxis' and a single PALEOS mantle EOS. With module =
         'dummy' and a PALEOS mantle EOS, Aragog requires it but the solve uses the PALEOS set.
+        A run stops with MeltingCurveRangeError when the mantle is deeper than the valid
+        pressure range of the set (Reference, Melting curves).
     eos_dir: str
         EOS folder name in FWL_DATA, for the SPIDER structure module.
     """
