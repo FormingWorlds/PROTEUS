@@ -80,7 +80,7 @@ The 5 asserted differences are values of the 2 codes, computed once and pinned; 
 
 **What it tests.** Bower et al. (2025)[^cite-bower2025] compare atmodeller with FactSage 8.2 for 5 C-H-O atmospheres in their Table C1. The test runs the same 5 cases through `calc_surface_pressures_atmodeller` under `planet.fO2_source = "user_constant"`. The planet is an Earth, with a mass of $5.9722\times10^{24}$ kg and a radius of $6.371\times10^{6}$ m, without melt (`Phi_global` = 0, so nothing dissolves). The gases are H2O, H2, O2, CO, CO2 and CH4, all ideal, and graphite can form. The H budget is a number of Earth oceans of $1.55\times10^{20}$ kg of H each, and the C budget follows from the C/H mass ratio:
 
-| Temperature [K] | Offset from IW [dex] | H [oceans] | C/H [kg/kg] |
+| Temperature (K) | Offset from IW (dex) | H (oceans) | C/H (kg/kg) |
 |---|---|---|---|
 | 1400 | -2.0 | 3 | 1 |
 | 1400 | +0.5 | 3 | 1 |
