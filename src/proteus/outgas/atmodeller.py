@@ -84,6 +84,11 @@ def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
     -------
     float or None
         log10 fO2 [bar]; None under ``from_O_budget``, where the O budget constrains O.
+
+    Raises
+    ------
+    ValueError
+        If ``T`` or the offset is NaN or infinite.
     """
     source = config.planet.fO2_source
     if source == 'user_constant':
@@ -92,6 +97,10 @@ def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
         offset = float(hf_row['fO2_shift_IW_mantle'])
     else:
         return None
+    if not (np.isfinite(T) and np.isfinite(offset)):
+        raise ValueError(
+            f'O2 target under {source} is not finite: T = {T} K, offset = {offset}'
+        )
     if source == 'user_constant' and T < _OWN_IW_BELOW_K:
         from atmodeller import IronWustiteBuffer
 
@@ -124,8 +133,9 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     Raises
     ------
     ValueError
-        If the kg total of a constrained element or a noble gas is not finite, or
-        if ``planet.fO2_source = "from_O_budget"``, the O budget is at or below
+        If the kg total of a constrained element or a noble gas, or the temperature or
+        IW offset of a buffered fO2 source, is not finite, or if
+        ``planet.fO2_source = "from_O_budget"``, the O budget is at or below
         ``outgas.mass_thresh``, and another element has a mass constraint (H, C,
         N or S above the threshold, or a noble gas above ``NOBLE_MOL_FLOOR``).
     RuntimeError
