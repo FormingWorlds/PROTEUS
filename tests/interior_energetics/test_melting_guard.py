@@ -410,6 +410,7 @@ def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot, capl
     m600 = limits('Monteux-600')
     assert m600[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(714.0 * GPA, rel=1e-9)
     assert mg.ORDER_CHECK not in m600
+    ends = (mg.FILE_START, mg.FILE_END)
     for name, lims in (
         ('Wolf_Bower+2018', wb),
         ('Monteux-600', m600),
@@ -422,6 +423,10 @@ def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot, capl
         others = [lim['valid_to'] or 0.0 for c, lim in lims.items() if c != mg.FILE_END]
         assert max(others) < lims[mg.FILE_END]['valid_to'], name
     assert not [r for r in caplog.records if 'above the first row' in r.getMessage()]
+    # No served row lies below the table floor: the 3 sets carry exactly these checks.
+    assert set(wb) == {mg.ORDER_CHECK, mg.TABLE_EDGE_SOLIDUS, mg.TABLE_EDGE_LIQUIDUS, *ends}
+    assert set(m600) == {mg.TABLE_EDGE_LIQUIDUS, *ends}
+    assert set(m_plus) == {mg.ORDER_CHECK, mg.TABLE_EDGE_LIQUIDUS, *ends}
 
     def figure():
         import matplotlib.pyplot as plt
@@ -955,3 +960,89 @@ def test_the_entropy_path_writes_the_rows_in_pressure_order(tmp_path):
     )
     assert Path(down).read_bytes() == Path(up).read_bytes()
     assert np.all(np.diff(np.loadtxt(down, comments='#')[:, 0]) > 0)
+
+
+def _paleos_fei_structure(tmp_path, mantle_eos):
+    """Config and dirs of a Zalmoxis structure with the served set PALEOS-Fei2021 (first row 0.1 GPa)."""
+    _served_pair('PALEOS-Fei2021')
+    dirs = {'output': str(tmp_path), 'melting_curve_limits': []}
+    dirs.update(mantle_pressure_max=50.0 * GPA, mantle_pressure_min=1.0e5)
+    return _config('zalmoxis', 'PALEOS-Fei2021', mantle_eos), dirs
+
+
+@pytest.mark.physics_invariant
+def test_zalmoxis_structure_stops_above_the_first_row_of_a_set(tmp_path):
+    """Zalmoxis reads NaN above the first row and takes the solid density of a molten layer: stop."""
+    from zalmoxis.eos import tdep
+
+    from proteus.utils.data import get_zalmoxis_EOS, load_melting_curve
+
+    cfg, dirs = _paleos_fei_structure(tmp_path, 'WolfBower2018:MgSiO3')
+    mat = get_zalmoxis_EOS()[1]
+    if 'solid_mantle' not in mat:
+        pytest.skip('WolfBower2018 tables are not in FWL_DATA')
+    f_sol, f_liq = (load_melting_curve(p) for p in _served_pair('PALEOS-Fei2021'))
+    rho = tdep.get_Tdep_density(0.05 * GPA, 4000.0, mat, f_sol, f_liq, {})
+    assert rho == tdep.get_tabulated_eos(0.05 * GPA, mat, 'solid_mantle', 4000.0, {})
+    assert rho > 1.5 * tdep.get_tabulated_eos(0.05 * GPA, mat, 'melted_mantle', 4000.0, {})
+    with pytest.raises(mg.MeltingCurveRangeError, match=r'solidus_P-T\.dat.*0\.1 GPa.*0 GPa'):
+        mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+    dirs['mantle_pressure_min'] = 0.2 * GPA
+    mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+
+
+def test_paleos_mantle_reads_no_melting_dir_and_does_not_stop(tmp_path):
+    """A PALEOS mantle takes the analytic PALEOS liquidus (zalmoxis.py), not the melting_dir files."""
+    for eos in ('PALEOS:MgSiO3', 'PALEOS-2phase:MgSiO3'):
+        cfg, dirs = _paleos_fei_structure(tmp_path, eos)
+        assert mg.structure_limits(cfg) == []
+        mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
+
+
+def _floor_liquidus(tmp_path, cold):
+    """Liquidus on rows 0 to 900 GPa, 50 K below the floor of _write_eos_table where cold is True."""
+    P = np.linspace(0.0, 900.0, 10) * GPA
+    floor = 300.0 + 1.0e-9 * P + 2.0 * 100.0
+    return P, _write_pt(
+        tmp_path / 'liquidus.dat', P, np.where(cold(P), floor - 50.0, floor + 500.0)
+    )
+
+
+@pytest.mark.physics_invariant
+def test_rows_below_the_table_floor_at_the_top_raise_the_file_start(tmp_path, caplog):
+    """Rows held at the EOS temperature floor at the top start the set lower down, with a warning."""
+    from proteus.interior_energetics.wrapper import (
+        _derive_ps_melting_curve,
+        _override_melting_curves_from_pt,
+    )
+
+    for name in ('temperature_melt.dat', 'temperature_solid.dat'):
+        _write_eos_table(tmp_path / name)
+    P, liq = _floor_liquidus(tmp_path, lambda P: P <= 200.0 * GPA)
+    summary = _derive_ps_melting_curve(
+        str(liq), str(tmp_path / 'temperature_melt.dat'), str(tmp_path / 'o.dat')
+    )
+    assert summary['n_clipped_below'] == 3
+    assert summary['P_valid_from'] == pytest.approx(300.0 * GPA, rel=1e-12)
+    assert summary['P_fault'] is None
+    sol = _write_pt(tmp_path / 'solidus.dat', P, np.loadtxt(liq)[:, 1] - 1.0)
+    limits = _override_melting_curves_from_pt(str(tmp_path), str(sol), str(liq), name='cold')
+    (start,) = [lim for lim in limits if lim['check'] == mg.FILE_START]
+    assert start['valid_from'] == pytest.approx(300.0 * GPA, rel=1e-12)
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_energetics.melting_guard'):
+        mg.check_limits(limits, 800.0 * GPA, 0.0)
+    (msg,) = _start_warnings(caplog)
+    assert 'EOS temperature floor' in msg and str(liq) in msg
+
+
+@pytest.mark.physics_invariant
+def test_a_row_below_the_table_floor_after_a_valid_row_ends_the_range(tmp_path):
+    """A floor clip below a valid row ends the valid range, as a row on the ceiling does."""
+    from proteus.interior_energetics.wrapper import _derive_ps_melting_curve
+
+    path = _write_eos_table(tmp_path / 'temperature_melt.dat')
+    _, liq = _floor_liquidus(tmp_path, lambda P: np.isclose(P, 500.0 * GPA))
+    summary = _derive_ps_melting_curve(str(liq), str(path), str(tmp_path / 'o.dat'))
+    assert summary['P_valid_from'] == 0.0
+    assert summary['P_valid_to'] == pytest.approx(400.0 * GPA, rel=1e-12)
+    assert summary['P_fault'] == pytest.approx(500.0 * GPA, rel=1e-12)
