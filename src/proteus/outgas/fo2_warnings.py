@@ -19,8 +19,10 @@ Both checks read the helpfile after a row is appended and change nothing.
   74, Sect. 5) fits it over 1000-3000 K; CALLIOPE uses the fit at every temperature as its
   default buffer from 26.11.8 (pyproject.toml: fwl-calliope>=26.11.8), and the atmodeller
   wrapper takes the same buffer from CALLIOPE, except under ``user_constant`` below 1000 K,
-  where the solve uses atmodeller's own buffer and the warning concerns only the reported
-  ``fO2_shift_IW_derived``. Among the rows whose step ran an outgassing solve
+  where the solve uses atmodeller's own buffer, built on the Fe-"FeO" data of O'Neill &
+  Pownceby (1993, Contrib Mineral Petrol 114, 296) over 833-1184 K: from 833 to 1000 K only
+  the reported ``fO2_shift_IW_derived`` is relative to an extrapolated buffer, below 833 K
+  the fO2 of the solve too. Among the rows whose step ran an outgassing solve
   (``outgas_called``), the first row below and the first row above the range of the module
   each warn once per run. The input configurations start above 3000 K, so the warning on
   the hot side is expected at the first outgassing step of most runs.
@@ -126,17 +128,25 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     own_below = module == 'atmodeller' and source == 'user_constant'
     for outside, cold in ((T < lo, True), (T > hi, False)):
         if outside[-1] and not outside[:-1].any():
+            subject = f'IW buffer of {module}'
             if source == 'from_O_budget' or (cold and own_below):
                 effect = (
                     'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
                 )
             else:
                 effect = 'its fO2 there is an extrapolation'
+            if cold and own_below:  # the solve holds atmodeller's own buffer, data from 833 K
+                subject = 'CALLIOPE IW buffer of fO2_shift_IW_derived'
+                effect += (
+                    '; below 833 K the fO2 of the solve also rests on an extrapolated buffer, '
+                    "atmodeller's own after the 833-1184 K data of O'Neill & Pownceby (1993, "
+                    'Contrib Mineral Petrol 114, 296)'
+                )
             log.warning(
-                'The IW buffer of %s is evaluated at %.1f K, outside the calibrated temperature '
-                'range %.0f-%.0f K of Hirschmann (2021, GCA 313, 74); %s. This warning is given '
-                'once per run.',
-                module,
+                'The %s is evaluated at %.1f K, outside the calibrated temperature range '
+                '%.0f-%.0f K of Hirschmann (2021, GCA 313, 74); %s. This warning is given once '
+                'per run.',
+                subject,
                 T[-1],
                 lo,
                 hi,

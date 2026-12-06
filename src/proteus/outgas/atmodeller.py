@@ -57,10 +57,12 @@ _TO_DICT = eqx.filter_jit(lambda output: output.to_dict())
 def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
     """log10 O2 fugacity target [bar] of a buffered fO2 source, or None.
 
-    The Hirschmann IW buffer at 1 bar and ``T`` plus the offset (``outgas.fO2_shift_IW``
-    under ``user_constant``, ``fO2_shift_IW_mantle`` of the row under ``from_mantle_redox``).
-    The buffer is CALLIOPE's, the call that sets O2 in CALLIOPE's own solve, except under
-    ``user_constant`` below 1000 K, where it is atmodeller's own. The two agree from 1000 to
+    The IW buffer at 1 bar and ``T`` plus the offset (``outgas.fO2_shift_IW`` under
+    ``user_constant``, ``fO2_shift_IW_mantle`` of the row under ``from_mantle_redox``). The
+    buffer is CALLIOPE's Hirschmann (2021) fit, the call that sets O2 in CALLIOPE's own solve,
+    except under ``user_constant`` below 1000 K, where it is atmodeller's own
+    ``IronWustiteBuffer``: below 1000 K that is its ``IronWustiteBufferHirschmann08`` form, on
+    the Fe-"FeO" data of O'Neill & Pownceby (1993) over 833-1184 K. The two agree from 1000 to
     8148 K; below 1000 K atmodeller's lies 0.019 dex (999 K) to 0.18 dex (700 K) lower.
 
     Parameters

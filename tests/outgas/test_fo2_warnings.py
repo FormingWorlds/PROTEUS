@@ -410,9 +410,8 @@ def test_buffer_warning_names_what_the_extrapolation_affects(caplog, module, sou
     subject = 'CALLIOPE IW buffer of fO2_shift_IW_derived' if own else f'IW buffer of {module}'
     assert f'{subject} is evaluated at {T} K' in caplog.text
     assert effect in caplog.text
-    assert (
-        own and "O'Neill & Pownceby (1993" in caplog.text and _OFFSET in caplog.text
-    ) or not own
+    if own:
+        assert "O'Neill & Pownceby (1993" in caplog.text and _OFFSET in caplog.text
     assert (_OFFSET if effect == _FIXED else _FIXED) not in caplog.text
 
 
