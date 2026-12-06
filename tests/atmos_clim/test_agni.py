@@ -23,6 +23,7 @@ See also:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import pathlib
@@ -3221,6 +3222,71 @@ def test_solve_energy_succeeds_on_first_attempt(monkeypatch):
     assert captured_kwargs['ls_increase'] == pytest.approx(0.7)
     assert captured_kwargs['ls_min_scale'] == pytest.approx(1e-4)
     assert 'plot_jacobian' not in captured_kwargs
+
+
+def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):
+    """`_solve_energy` hands AGNI the configured `solution_atol` and `solution_rtol` as
+    `conv_atol` and `conv_rtol`; off-default values separate them from any fixed number."""
+    captured_kwargs = {}
+
+    def _fake_solve_energy_b(_atmos, **kwargs):
+        captured_kwargs.update(kwargs)
+        return True
+
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_fake_solve_energy_b))
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
+    config = _make_solve_energy_config()
+    config.atmos_clim.agni.solution_atol = 0.3
+    config.atmos_clim.agni.solution_rtol = 7e-3
+
+    agni_mod._solve_energy(_make_run_agni_atmos(), 5, {'output': '/tmp/fake_output'}, config)
+
+    assert captured_kwargs['conv_atol'] == pytest.approx(0.3, rel=1e-12)
+    assert captured_kwargs['conv_rtol'] == pytest.approx(7e-3, rel=1e-12)
+
+
+def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2():
+    """Data consistency of the stored profile that the skin balance Validation plot draws; it
+    calls no PROTEUS or AGNI code. The file keeps its own numbers:
+    51 levels with rising pressure, the stored bound equal to 51^(3/4) (0.5 W m-2 + 3e-3 c_max)
+    recomputed from the stored fluxes, the profile at rtol 3e-3 inside it and the ones at 3e-2
+    and 0.15 outside it; each profile passes AGNI's acceptance test at its own tolerance and
+    the looser ones fail it at 3e-3. The 3 costs are pinned, so a different norm or residual
+    vector fails."""
+    path = Path(__file__).parents[1] / 'data' / 'agni_skin_balance' / 'profile_honeyside48.json'
+    data = json.loads(path.read_text())
+    strict = np.asarray(data['flux_over_F_t'])
+    loose = {
+        3e-2: np.asarray(data['flux_over_F_t_rtol3e2']),
+        0.15: np.asarray(data['flux_over_F_t_rtol015']),
+    }
+    assert len(data['p_Pa']) == len(strict) == 51
+    assert all(len(prof) == 51 for prof in loose.values())
+    assert np.all(np.diff(data['p_Pa']) > 0)
+    c_max = np.max(np.abs(strict[-4:]))
+    bound = 51**0.75 * (0.5 / data['F_t_W_m2'] + 3e-3 * c_max)
+    assert bound == pytest.approx(data['bound_over_F_t'], abs=2e-6)
+    assert np.max(np.abs(strict - 1)) < bound
+    assert all(bound < np.max(np.abs(prof - 1)) for prof in loose.values())
+    # AGNI's own test: the 4-norm of [flux differences, bottom flux - F_t] below atol + rtol
+    # c_max; each profile passes at its tolerance and the looser ones fail at 3e-3.
+    atol = 0.5 / data['F_t_W_m2']
+
+    def threshold(prof, rtol):
+        return atol + rtol * np.max(np.abs(prof[-4:]))
+
+    def cost(prof):
+        return np.linalg.norm(np.append(np.diff(prof), prof[-1] - 1), 4)
+
+    assert cost(strict) == pytest.approx(0.0003273091168, rel=1e-7)
+    assert cost(loose[3e-2]) == pytest.approx(0.0298149071, rel=1e-7)
+    assert cost(loose[0.15]) == pytest.approx(0.144012376, rel=1e-7)
+    assert cost(strict) < threshold(strict, 3e-3)
+    for rtol, prof in loose.items():
+        assert threshold(prof, 3e-3) < cost(prof) < threshold(prof, rtol)
 
 
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):
