@@ -421,7 +421,7 @@ def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot, capl
         mg.check_limits([lims[mg.FILE_START]], 1.0 * GPA, 0.0)
         others = [lim['valid_to'] or 0.0 for c, lim in lims.items() if c != mg.FILE_END]
         assert max(others) < lims[mg.FILE_END]['valid_to'], name
-    assert not [r for r in caplog.records if 'held' in r.getMessage()]
+    assert not [r for r in caplog.records if 'above the first row' in r.getMessage()]
 
     def figure():
         import matplotlib.pyplot as plt
@@ -525,6 +525,8 @@ def test_zalmoxis_structure_with_a_tdep_mantle_checks_its_melting_dir(tmp_path, 
     limits = {lim['check']: lim['valid_to'] for lim in mg.structure_limits(tdep)}
     assert limits[mg.ORDER_CHECK] == pytest.approx(299.0 * GPA, rel=1e-12)
     assert limits[mg.FILE_END] == pytest.approx(999.0 * GPA, rel=1e-12)
+    starts = [lim for lim in mg.structure_limits(tdep) if lim['check'] == mg.FILE_START]
+    assert [lim['valid_from'] for lim in starts] == [0.0]
     assert mg.structure_limits(_config('zalmoxis', 'my_curves')) == []
     assert mg.structure_limits(_config('dummy', 'my_curves', 'WolfBower2018:MgSiO3')) == []
     with pytest.raises(mg.MeltingCurveRangeError, match='valid to 299.0 GPa'):
@@ -720,6 +722,10 @@ def test_limits_file_is_read_for_the_configured_set_only(tmp_path):
     (tmp_path / mg.LIMITS_FILE).write_text('[{"set": "old", "che')
     with pytest.raises(ValueError, match=mg.LIMITS_FILE):
         mg.read_limits(str(tmp_path), 'old')
+    for shape in ('[{"check": "x"}]', '{"set": "old"}', '[1]'):
+        (tmp_path / mg.LIMITS_FILE).write_text(shape)
+        with pytest.raises(ValueError, match=mg.LIMITS_FILE):
+            mg.read_limits(str(tmp_path), 'old')
 
 
 def test_check_structure_takes_the_profile_pressure_from_dirs(tmp_path):
@@ -753,7 +759,7 @@ def test_interior_radius_solve_stores_the_deepest_mantle_pressure(
     def fake_run(dirs, config, hf_all, hf_row, int_o, verbose=True):
         int_o.pres = pres
         if module == 'aragog':
-            int_o.aragog_solver = SimpleNamespace(_P_basic_flat=np.array([391.0e9, 1.0e5]))
+            int_o.aragog_solver = SimpleNamespace(_P_basic_flat=np.array([391.0e9, 2.0e5]))
         hf_row['M_planet'] = 5.97e24
 
     for name in (
@@ -787,7 +793,8 @@ def test_interior_radius_solve_stores_the_deepest_mantle_pressure(
     wrapper.determine_interior_radius(dirs, config, None, {}, '/tmp/out')
     expected = 391.0e9 if module == 'aragog' else 380.0e9
     assert dirs['mantle_pressure_max'] == pytest.approx(expected, rel=1e-12)
-    assert dirs['mantle_pressure_min'] == pytest.approx(1.0e5, rel=1e-12)
+    expected_min = 2.0e5 if module == 'aragog' else 1.0e5
+    assert dirs['mantle_pressure_min'] == pytest.approx(expected_min, rel=1e-12)
     assert set(dirs) == {'spider', 'mantle_pressure_max', 'mantle_pressure_min'}
 
 
@@ -835,7 +842,7 @@ def test_equilibration_checks_the_final_structure(monkeypatch):
 
 
 def _start_warnings(caplog):
-    return [r.getMessage() for r in caplog.records if 'held' in r.getMessage()]
+    return [r.getMessage() for r in caplog.records if 'above the first row' in r.getMessage()]
 
 
 @pytest.mark.usefixtures('_fresh_warnings')
@@ -854,9 +861,8 @@ def test_file_start_is_the_higher_first_row_of_the_pair(tmp_path, caplog):
         mg.check_limits([lim], 50.0 * GPA, 5.0 * GPA)
         mg.check_limits([lim], 50.0 * GPA)
     (msg,) = _start_warnings(caplog)
-    assert f'start at 10.0 GPa in {sol}' in msg
-    assert 'from 5.0 to 10.0 GPa' in msg
-    assert 'held solidus 1600.0 K and liquidus 2000.0 K' in msg
+    assert f'from 5.0 to 10.0 GPa lies above the first row of {sol} (10.0 GPa, 1600.0 K)' in msg
+    assert str(liq) not in msg
 
 
 @pytest.mark.usefixtures('_fresh_warnings')
@@ -882,8 +888,12 @@ def test_temperature_path_warns_above_the_file_start(tmp_path, caplog, top_gpa, 
 @pytest.mark.usefixtures('_fresh_warnings')
 def test_check_structure_takes_the_lowest_mantle_pressure(tmp_path, caplog):
     """The structure check warns once on the lowest pressure of the interior solve and changes no row."""
-    lim = mg.make_limit('local', mg.FILE_START, None, None, file='s.dat', valid_from=10.0 * GPA)
-    lim['held'] = [1600.0, 2000.0]
+    P = np.linspace(10.0, 100.0, 10) * GPA
+    lim = mg.start_limit(
+        'local',
+        _write_pt(tmp_path / 's.dat', P, 1500.0 + 10.0 * P / GPA),
+        _write_pt(tmp_path / 'l.dat', P, 2000.0 + 10.0 * P / GPA),
+    )
     cfg = _config('spider', 'local')
     dirs = {'output': str(tmp_path), 'melting_curve_limits': [lim]}
     dirs.update(mantle_pressure_max=50.0 * GPA, mantle_pressure_min=5.0 * GPA)
@@ -914,3 +924,34 @@ def test_mantle_pressure_min_refuses_invalid_pressures(tmp_path_factory, bad):
     with pytest.raises(ValueError, match='lowest mantle pressure') as exc:
         mg.mantle_pressure_min(str(outdir), bad)
     assert not isinstance(exc.value, mg.MeltingCurveRangeError)
+
+
+@pytest.mark.physics_invariant
+def test_equal_curves_on_different_rows_pass_the_order_check(tmp_path):
+    """A solidus equal to its liquidus on other rows is legal: interpolation round-off is no fault."""
+    rng = np.random.default_rng(7)
+    f = lambda P: 1500.0 + 3.7e-9 * P  # noqa: E731
+    P_s, P_l = (np.r_[0.0, np.sort(rng.uniform(0.0, 500.0e9, n)), 500.0e9] for n in (38, 35))
+    sol = _write_pt(tmp_path / 's.dat', P_s, f(P_s))
+    liq = _write_pt(tmp_path / 'l.dat', P_l, f(P_l))
+    assert mg.order_limit('equal', sol, liq) is None
+    pres = np.linspace(400.0, 0.0, 41) * GPA
+    mg.check_temperature_path('equal', (sol, liq), pres, f(pres) * (1.0 + 1.0e-13), f(pres))
+    lifted = _write_pt(tmp_path / 's2.dat', P_s, f(P_s) * (1.0 + 1.0e-6))
+    assert mg.order_limit('lifted', lifted, liq)['valid_to'] is None
+
+
+def test_the_entropy_path_writes_the_rows_in_pressure_order(tmp_path):
+    """A descending P-T file gives the same P-S file as the sorted file, which SPIDER and Aragog read."""
+    from proteus.interior_energetics.wrapper import _derive_ps_melting_curve
+
+    path = _write_eos_table(tmp_path / 'temperature_melt.dat')
+    P = np.linspace(0.0, 900.0, 10) * GPA
+    T = 2000.0 + 3.0 * P / GPA
+    up, down = str(tmp_path / 'up_ps.dat'), str(tmp_path / 'down_ps.dat')
+    _derive_ps_melting_curve(str(_write_pt(tmp_path / 'up.dat', P, T)), str(path), up)
+    _derive_ps_melting_curve(
+        str(_write_pt(tmp_path / 'dn.dat', P[::-1], T[::-1])), str(path), down
+    )
+    assert Path(down).read_bytes() == Path(up).read_bytes()
+    assert np.all(np.diff(np.loadtxt(down, comments='#')[:, 0]) > 0)
