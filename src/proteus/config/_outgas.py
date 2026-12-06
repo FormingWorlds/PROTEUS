@@ -48,11 +48,16 @@ def _atmodeller_keys_known(instance, attribute, value):
         from atmodeller import get_eos_models, get_solubility_models
     except ImportError:
         return
-    for prefix, catalogue in (('eos', get_eos_models()), ('solubility', get_solubility_models())):
+    for prefix, catalogue in (
+        ('eos', get_eos_models()),
+        ('solubility', get_solubility_models()),
+    ):
         for f in (f for f in value.__attrs_attrs__ if f.name.startswith(prefix + '_')):
             key = getattr(value, f.name)
             gas = f.name.removeprefix(prefix + '_')
-            valid = sorted(k for k in catalogue if k.startswith(_ATMODELLER_NAME.get(gas, gas) + '_'))
+            valid = sorted(
+                k for k in catalogue if k.startswith(_ATMODELLER_NAME.get(gas, gas) + '_')
+            )
             if key is not None and key not in valid:
                 raise ValueError(
                     f'outgas.atmodeller.{f.name} = {key!r} is not an atmodeller {prefix} key of '
