@@ -27,7 +27,12 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 atmodeller = pytest.importorskip('atmodeller')
 
-from proteus.outgas.atmodeller import NOBLE_MOL_FLOOR, _o2_log10_fugacity  # noqa: E402
+from proteus.outgas.atmodeller import (  # noqa: E402
+    _OWN_IW_BELOW_K,
+    NOBLE_MOL_FLOOR,
+    _o2_log10_fugacity,
+)
+from proteus.outgas.fo2_warnings import BUFFER_T_RANGE_K  # noqa: E402
 from proteus.utils.constants import noble_gases  # noqa: E402
 
 _IW = OxygenFugacity('hirschmann')
@@ -291,3 +296,8 @@ def test_an_output_that_breaks_an_invariant_raises(change, match):
     row = _row(T, H=element_totals(out)['H'] * change.get('budget', 1.0))
     with pytest.raises(RuntimeError, match=match):
         _run(_config(), row, FakeModel(out))
+
+
+def test_the_own_buffer_switch_is_the_lower_bound_of_the_buffer_warning():
+    """The warning text for the cold side assumes the wrapper switches buffers at its lower bound."""
+    assert BUFFER_T_RANGE_K['atmodeller'][0] == _OWN_IW_BELOW_K

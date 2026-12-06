@@ -404,7 +404,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     if fO2_source == 'from_O_budget' or (
         fO2_source == 'user_constant' and T_magma < _OWN_IW_BELOW_K
     ):
-        # The column is the offset from CALLIOPE's buffer, also where the target was atmodeller's own.
+        # The column is the offset from CALLIOPE's buffer, also under atmodeller's own target.
         hf_row['fO2_shift_IW_derived'] = log10_aO2 - float(OxygenFugacity(IW_BUFFER)(T_magma))
     if fO2_source == 'from_O_budget':
         # The O budget is the escape-owned constraint; the solve holds it to its residual.

@@ -19,11 +19,11 @@ Both checks read the helpfile after a row is appended and change nothing.
   74, Sect. 5) fits it over 1000-3000 K; CALLIOPE uses the fit at every temperature as its
   default buffer from 26.11.8 (pyproject.toml: fwl-calliope>=26.11.8), and the atmodeller
   wrapper takes the same buffer from CALLIOPE, except under ``user_constant`` below 1000 K,
-  where it holds the fO2 on atmodeller's own buffer and only the reported
-  ``fO2_shift_IW_derived`` is relative to the extrapolated fit. Among the rows whose step ran
-  an outgassing solve (``outgas_called``), the first row below and the first row above the
-  range of the module each warn once per run. The input configurations start above 3000 K, so the warning on the
-  hot side is expected at the first outgassing step of most runs.
+  where the solve uses atmodeller's own buffer and the warning concerns only the reported
+  ``fO2_shift_IW_derived``. Among the rows whose step ran an outgassing solve
+  (``outgas_called``), the first row below and the first row above the range of the module
+  each warn once per run. The input configurations start above 3000 K, so the warning on
+  the hot side is expected at the first outgassing step of most runs.
 
 Each decision reads the rows of the helpfile only, so a run resumed from a written row warns
 on the rows after it as an uninterrupted run. A warning first given on a row that was not

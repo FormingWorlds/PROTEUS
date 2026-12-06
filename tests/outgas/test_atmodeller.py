@@ -31,6 +31,7 @@ from proteus.utils.constants import (
 )
 from proteus.utils.helper import eval_gas_mmw
 from tests.outgas._atmodeller_fake import (
+    FIELDS,
     FakeModel,
     element_totals,
     make_config,
@@ -262,10 +263,6 @@ def test_mol_columns_written_across_solve_noble_and_excluded_species(atm):
     ] * 4
 
 
-_SPECIES_FIELDS = ('bar', 'vmr', 'kg_atm', 'kg_liquid', 'kg_solid', 'kg_total',
-                   'mol_atm', 'mol_liquid', 'mol_solid', 'mol_total')  # fmt: skip
-
-
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('elements', [('H', 'S'), ('S',), ('H',)])
 def test_a_species_that_leaves_the_solve_reports_zero_in_every_field(atm, elements):
@@ -286,14 +283,14 @@ def test_a_species_that_leaves_the_solve_reports_zero_in_every_field(atm, elemen
     solved_names = {{'O2S': 'SO2'}.get(s, s) for s in gas}
     carried = [s for s in vol_list + noble_gases if s not in solved_names]
     for k, sp in enumerate(carried):
-        fields = [f for f in _SPECIES_FIELDS if sp not in noble_gases or 'total' not in f]
+        fields = [f for f in FIELDS if sp not in noble_gases or 'total' not in f]
         row.update({f'{sp}_{f}': 1.0e10 * (10 * k + i + 1) for i, f in enumerate(fields)})
     row |= {f'{g}_kg_total': 1.0 for g in noble_gases}  # below the mole floor
     run(make_config(shift=0.0), row, FakeModel(out))
     stale = {
         f'{sp}_{f}': row[f'{sp}_{f}']
         for sp in carried
-        for f in _SPECIES_FIELDS
+        for f in FIELDS
         if not (sp in noble_gases and f in ('kg_total', 'mol_total'))
     }
     assert stale == dict.fromkeys(stale, 0.0)

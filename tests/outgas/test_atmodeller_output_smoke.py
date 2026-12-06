@@ -99,14 +99,12 @@ def test_empty_constraints_user_constant_solves_o2_only():
     species 0 in all 10 fields, C_kg_atm 0, and O_kg_total = O_kg_atm. The O2 column uses
     atmodeller's surface gravity G M / R^2, which differs from the row's gravity (9.81) by
     7e-4, so rel 1e-4 tells the two apart."""
-    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
-
     config = make_config(shift=2.0)
     hf_row = make_row(2200.0)
     hf_row.update({f'CO2_{f}': 1.0e10 * (i + 1) for i, f in enumerate(_FIELDS)})
     hf_row.update(O2_bar=2.227, C_kg_atm=8.76e15, P_surf=2.232)
 
-    calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row)
+    wrapper.calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row)
 
     p_o2 = 10.0 ** OxygenFugacity('hirschmann')(2200.0, 2.0)
     g_planet = G * hf_row['M_planet'] / hf_row['R_int'] ** 2

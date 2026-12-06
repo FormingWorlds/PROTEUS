@@ -381,43 +381,32 @@ def test_buffer_warning_needs_the_hirschmann_default_of_calliope(caplog, monkeyp
     assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 1
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize(
-    ('source', 'effect', 'other'),
-    [
-        ('user_constant', 'its fO2 there is an extrapolation', 'fO2_shift_IW_derived'),
-        (
-            'from_O_budget',
-            'the reported fO2_shift_IW_derived is relative to an extrapolated buffer',
-            'its fO2 there',
-        ),
-    ],
-)
-def test_buffer_warning_names_what_the_extrapolation_affects(caplog, source, effect, other):
-    """A fixed fO2 is itself extrapolated; under from_O_budget only the reported offset is."""
-    assert _run(_config(source=source), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 1
-    assert 'IW buffer of calliope is evaluated at 3500.0 K' in caplog.text
-    assert effect in caplog.text
-    assert other not in caplog.text
+_FIXED = 'its fO2 there is an extrapolation'
+_OFFSET = 'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('module', 'source', 'T', 'effect'),
     [
-        ('atmodeller', 'user_constant', 800.0, 'the reported fO2_shift_IW_derived'),
-        ('atmodeller', 'user_constant', 3500.0, 'its fO2 there is an extrapolation'),
-        ('atmodeller', 'from_mantle_redox', 800.0, 'its fO2 there is an extrapolation'),
-        ('calliope', 'user_constant', 800.0, 'its fO2 there is an extrapolation'),
+        ('calliope', 'user_constant', 3500.0, _FIXED),
+        ('calliope', 'user_constant', 800.0, _FIXED),
+        ('calliope', 'from_O_budget', 3500.0, _OFFSET),
+        ('calliope', 'from_O_budget', 800.0, _OFFSET),
+        ('atmodeller', 'user_constant', 800.0, _OFFSET),
+        ('atmodeller', 'user_constant', 3500.0, _FIXED),
+        ('atmodeller', 'from_mantle_redox', 800.0, _FIXED),
+        ('atmodeller', 'from_O_budget', 800.0, _OFFSET),
     ],
 )
-def test_atmodeller_holds_user_constant_on_its_own_buffer_below_the_range(
-    caplog, module, source, T, effect
-):
-    """Below 1000 K atmodeller holds a user_constant fO2 on its own buffer: only the offset is extrapolated."""
+def test_buffer_warning_names_what_the_extrapolation_affects(caplog, module, source, T, effect):
+    """A fixed fO2 is itself extrapolated; under from_O_budget, and with atmodeller under
+    user_constant below 1000 K (its own buffer holds the fO2), only the reported offset is."""
     config = _config(module=module, source=source)
     assert _run(config, _rows([0.0, 0.0], T=[2000.0, T]), caplog)[1] == 1
+    assert f'IW buffer of {module} is evaluated at {T} K' in caplog.text
     assert effect in caplog.text
+    assert (_OFFSET if effect == _FIXED else _FIXED) not in caplog.text
 
 
 @pytest.mark.physics_invariant

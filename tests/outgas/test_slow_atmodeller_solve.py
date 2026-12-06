@@ -117,14 +117,14 @@ def test_the_molar_columns_of_a_real_solve_use_the_molar_mass_of_each_gas():
     assert len(gases) >= 8
     assert sum(row[f'{sp}_vmr'] for sp in vol_list) == pytest.approx(1.0, abs=1e-12)
     mmw = sum(row[f'{sp}_vmr'] * eval_gas_mmw(sp) for sp in vol_list)
-    assert row['atm_kg_per_mol'] == pytest.approx(mmw, rel=1e-3)
+    assert row['atm_kg_per_mol'] == pytest.approx(mmw, rel=3e-4)
     for sp in gases:
         assert row[f'{sp}_kg_atm'] / row[f'{sp}_mol_atm'] == pytest.approx(
-            eval_gas_mmw(sp), rel=1e-3
+            eval_gas_mmw(sp), rel=3e-4
         ), sp
     melt = [sp for sp in gases if row[f'{sp}_mol_liquid'] > 0]
     assert len(melt) >= 4
     for sp in melt:
         assert row[f'{sp}_kg_liquid'] / row[f'{sp}_mol_liquid'] == pytest.approx(
-            eval_gas_mmw(sp), rel=1e-3
+            eval_gas_mmw(sp), rel=3e-4
         ), sp
