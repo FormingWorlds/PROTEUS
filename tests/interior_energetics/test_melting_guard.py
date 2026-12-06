@@ -152,10 +152,20 @@ def test_check_limits_without_a_valid_row_stops_any_mantle():
     """A set that fails from its first row stops a mantle at any pressure."""
     limits = [mg.make_limit('Monteux+600', mg.ORDER_CHECK, None, 0.0)]
     with pytest.raises(
-        mg.MeltingCurveRangeError, match='from their first row at 0.0 GPa'
+        mg.MeltingCurveRangeError, match='solidus above liquidus from 0.0 GPa;'
     ) as exc:
         mg.check_limits(limits, 1.0e5)
     assert "'Monteux+600'" in str(exc.value)
+
+
+def test_a_set_without_a_valid_row_stops_only_a_mantle_that_reaches_its_fault():
+    """Rows above the fault lie in the file start (held, warned); only the fault stops."""
+    limits = [mg.make_limit('X', mg.TABLE_EDGE_LIQUIDUS, None, 300.0 * GPA)]
+    mg.check_limits(limits, 299.0 * GPA)
+    with pytest.raises(
+        mg.MeltingCurveRangeError, match='range from 300.0 GPa; the mantle reaches 300.0'
+    ):
+        mg.check_limits(limits, 300.0 * GPA)
 
 
 @settings(max_examples=30, deadline=None)
@@ -407,6 +417,7 @@ def test_served_sets_fail_where_the_records_show(tmp_path, validation_plot, capl
     )
     m_plus = limits('Monteux+600')
     assert m_plus[mg.ORDER_CHECK]['valid_to'] is None
+    assert m_plus[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(617.0 * GPA, rel=1e-9)
     m600 = limits('Monteux-600')
     assert m600[mg.TABLE_EDGE_LIQUIDUS]['fault_at'] == pytest.approx(714.0 * GPA, rel=1e-9)
     assert mg.ORDER_CHECK not in m600
@@ -727,11 +738,23 @@ def test_limits_file_is_read_for_the_configured_set_only(tmp_path):
     (tmp_path / mg.LIMITS_FILE).write_text('[{"set": "old", "che')
     with pytest.raises(ValueError, match=mg.LIMITS_FILE):
         mg.read_limits(str(tmp_path), 'old')
-    old_start = '{"set": "old", "check": "file start", "valid_to": null, "fault_at": null, "held": [1, 2]}'
-    shapes = ('[{"check": "x"}]', '{"set": "old"}', '[1]', '[{"set": "old"}]', f'[{old_start}]')
+    start = '[{"set": "old", "check": "file start", "starts": [%s]}]'
+    end = '[{"set": "old", "check": "file end", "valid_to": %s, "fault_at": null}]'
     for shape in (
-        *shapes,
-        '[{"set": "old", "check": "file end", "valid_to": null, "fault_at": null}]',
+        '[{"check": "x"}]',
+        '{"set": "old"}',
+        '[1]',
+        '[{"set": "old"}]',
+        '[{"set": "old", "check": "file start", "held": [1, 2]}]',
+        start % '["s.dat", 1.0, 2.0]',
+        start % '"abcd"',
+        start % '["s.dat", null, 2.0, "first row"]',
+        start % '["s.dat", "1", 2.0, "first row"]',
+        start % '["s.dat", true, 2.0, "first row"]',
+        end % 'null',
+        end % 'NaN',
+        end % 'Infinity',
+        end % '"10"',
     ):
         (tmp_path / mg.LIMITS_FILE).write_text(shape)
         with pytest.raises(ValueError, match=mg.LIMITS_FILE):
@@ -996,10 +1019,8 @@ def test_zalmoxis_structure_stops_above_the_first_row_of_a_set(tmp_path):
     with pytest.raises(mg.MeltingCurveRangeError) as err:
         mg.check_structure(dirs, {'P_cmb': 0.0}, cfg)
     msg = str(err.value)
-    assert (
-        "melting curves 'PALEOS-Fei2021': the surface pressure P_surf is 0.05 GPa, less than the first row of"
-        in msg
-    )
+    top = 'the mantle top, which the structure anchors at the surface pressure P_surf, lies at 0.05 GPa'
+    assert f"melting curves 'PALEOS-Fei2021': {top}, less than the first row of" in msg
     assert 'solidus_P-T.dat (0.1 GPa' in msg
     assert msg.endswith('Add a first row at 0 GPa to the set')
     dirs['mantle_pressure_min'] = 0.2 * GPA
@@ -1085,16 +1106,21 @@ def test_a_range_that_starts_on_a_bad_row_fails_from_its_first_row(tmp_path):
 
 
 @pytest.mark.physics_invariant
-def test_a_row_on_the_table_floor_rounded_down_is_no_floor_row(tmp_path):
-    """A row 1e-12 below the table floor is round-off, as on the ceiling: it does not end the range."""
+@pytest.mark.parametrize(
+    ('rel', 'floor_row', 'clipped'), [(-1e-12, True, 1), (1e-12, True, 0), (1e-8, False, 0)]
+)
+def test_a_row_on_the_table_floor_within_round_off_is_a_floor_row(
+    tmp_path, rel, floor_row, clipped
+):
+    """As on the ceiling, a row within the margin of the floor is at the table edge; S as before."""
     from proteus.interior_energetics.wrapper import _derive_ps_melting_curve
 
     path = _write_eos_table(tmp_path / 'temperature_melt.dat')
     P = np.linspace(0.0, 900.0, 10) * GPA
     floor = 300.0 + 1.0e-9 * P + 200.0
-    T = np.where(np.isclose(P, 500.0 * GPA), floor * (1.0 - 1.0e-12), floor + 500.0)
+    T = np.where(np.isclose(P, 500.0 * GPA), floor * (1.0 + rel), floor + 500.0)
     summary = _derive_ps_melting_curve(
         str(_write_pt(tmp_path / 'l.dat', P, T)), str(path), str(tmp_path / 'o.dat')
     )
-    assert summary['P_fault'] is None
-    assert summary['P_valid_from'] == 0.0
+    assert summary['P_fault'] == (pytest.approx(500.0 * GPA, rel=1e-12) if floor_row else None)
+    assert summary['n_clipped_below'] == clipped
