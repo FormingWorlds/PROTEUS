@@ -766,6 +766,8 @@ def test_limits_file_is_read_for_the_configured_set_only(tmp_path):
         order % ('1.0', '"2.0"'),
         order % ('5e11', '1e11'),
         order % ('1e11', '1e11'),
+        order % ('-5.0', '-3.0'),
+        end % '-1.0',
     ):
         (tmp_path / mg.LIMITS_FILE).write_text(shape)
         with pytest.raises(ValueError, match=mg.LIMITS_FILE):
@@ -1181,3 +1183,43 @@ def test_a_mantle_past_several_faults_gets_the_shallowest_limit():
     ]
     with pytest.raises(mg.MeltingCurveRangeError, match=r'valid to 397 GPa \(table edge'):
         mg.check_limits(limits, 500.0 * GPA)
+
+
+@pytest.mark.parametrize(
+    ('first', 'second', 'P_max', 'valid'),
+    [
+        ((mg.ORDER_CHECK, None, 10.0), (mg.TABLE_EDGE_SOLIDUS, 4.0, 5.0), 20.0, '4'),
+        ((mg.TABLE_EDGE_LIQUIDUS, None, 50.0), (mg.TABLE_EDGE_SOLIDUS, 30.0, 31.0), 60.0, '30'),
+    ],
+)
+def test_a_deeper_record_without_a_valid_row_does_not_hide_a_shallower_limit(
+    first, second, P_max, valid
+):
+    """A record without a valid row sorts by its first fault, not before every other record."""
+    limits = [
+        mg.make_limit('s', c, None if v is None else v * GPA, f * GPA)
+        for c, v, f in (first, second)
+    ]
+    with pytest.raises(mg.MeltingCurveRangeError, match=rf'valid to {valid} GPa'):
+        mg.check_limits(limits, P_max * GPA)
+
+
+@pytest.mark.parametrize('extra', ['', ', "valid_to": "x"'])
+def test_a_file_start_record_read_from_a_file_needs_no_valid_to(tmp_path, caplog, extra):
+    """check_limits reads only the start rows of a file-start record."""
+    row = '["l.dat", 1.0, 2.0, "first row"]'
+    (tmp_path / mg.LIMITS_FILE).write_text(
+        '[{"set": "old", "check": "file start", "starts": [%s, %s]%s}]' % (row, row, extra)
+    )
+    mg.check_limits(mg.read_limits(str(tmp_path), 'old'), 10.0 * GPA, 0.0)
+    assert 'less than the first row of l.dat' in caplog.text
+
+
+@pytest.mark.parametrize(
+    ('P_max', 'shown'), [(397.000001e9, '397.000001'), (397.0e9 + 1.0, '397.000000001')]
+)
+def test_pressures_that_differ_beyond_7_digits_print_apart(P_max, shown):
+    """Up to 17 significant digits, until the limit and the mantle pressure differ."""
+    limits = [mg.make_limit('s', 'file limit', 397.0e9, None)]
+    with pytest.raises(mg.MeltingCurveRangeError, match=rf'valid to 397 GPa .*reaches {shown}'):
+        mg.check_limits(limits, P_max)
