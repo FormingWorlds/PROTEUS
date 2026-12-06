@@ -34,6 +34,8 @@ Notes
 -----
 - Pressure is handled internally in GPa for the melting-curve parametrizations,
   unless a given published fit is explicitly defined in Pa and converted.
+- The exported P-T files hold pressure in Pa and temperature in K, the units that
+  PROTEUS reads.
 - The EOS tables are assumed to have the SPIDER-style format with scaling factors
   in the header.
 - The exported entropy files use the same scaled SPIDER-like header so they can

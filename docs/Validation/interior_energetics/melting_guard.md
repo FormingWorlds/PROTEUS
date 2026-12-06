@@ -12,6 +12,8 @@ The checks themselves are described in [Valid pressure range of a melting-curve 
 
 - Solidus and liquidus: the temperatures at which the mantle starts to melt and is fully molten, as functions of pressure.
 - EOS ceiling: the highest temperature of the equation of state (EOS) table `temperature_melt.dat` at a pressure. The entropy path maps each liquidus row to an entropy with this table; a row at or above the ceiling gets the entropy of the table edge.
+- EOS floor: the lowest temperature of the EOS table at a pressure. A row at or below the floor also gets the entropy of the table edge.
+- Entropy path: the way SPIDER and Aragog read a set. PROTEUS maps each P-T row to an entropy with the EOS table.
 - Valid to: the pressure of the last row before the first faulty row.
 
 | Test id | Reference | Scope | Last compared |

@@ -1,8 +1,8 @@
 # Melting curves
 
-PROTEUS uses precomputed solidus and liquidus curves from laboratory experiments and theoretical parametrizations of silicate melting. These curves define the temperatures at which a silicate material begins to melt (solidus) and becomes fully molten (liquidus) as a function of pressure.
+PROTEUS uses precomputed solidus and liquidus curves from laboratory experiments and theoretical parametrisations of silicate melting. These curves define the temperatures at which a silicate material begins to melt (solidus) and becomes fully molten (liquidus) as a function of pressure.
 
-The melting-curve exporter generates lookup tables in both pressure-temperature (P-T) and pressure-entropy (P-S) space for several literature parametrizations of peridotite / silicate melting.
+The melting-curve exporter generates lookup tables in both pressure-temperature (P-T) and pressure-entropy (P-S) space for several literature parametrisations of peridotite / silicate melting.
 
 ## What the exporter does
 
@@ -18,7 +18,7 @@ These tables provide temperature as a function of entropy and pressure on struct
 3. Resample the solidus and liquidus entropy curves onto a common pressure grid.
 4. Save both the P-T and P-S versions to disk for later use by PROTEUS.
 
-## Available parametrizations
+## Available parametrisations
 
 The following directory names are supported and should be used exactly as written in the TOML configuration in the `melting_dir` parameter:
 
@@ -55,7 +55,7 @@ At a pressure lower than the first row of a file, a reader either holds the firs
 | file end | every set | the solidus or liquidus file ends; deeper than its last row, the temperature path uses the last temperature, the entropy path the last entropy, and the Zalmoxis structure no value |
 | file start | every set | the mantle reaches a lower pressure than the first row of a file; the temperature path and the entropy path hold the first value there and the run goes on with 1 warning; the Zalmoxis structure gives no value there and takes the solid phase, so the run stops |
 
-On the entropy path, rows at the top of a file that lie below the lowest temperature of the EOS table get the entropy of the table edge. They count as part of the file start: the set starts at the first row above them. A row below the table that follows a valid row ends the valid range, as a row above the table does.
+On the entropy path, rows at the top of a file that lie below the lowest temperature of the EOS table, or within a relative margin of 10<sup>-9</sup> of it, get the entropy of the table edge. They count as part of the file start: the set starts at the first row above them. A row below the table that follows a valid row ends the valid range, as a row above the table does.
 
 ### What happens in a run
 
@@ -80,6 +80,18 @@ melting curves 'my_set': the mantle reaches 0.0001 GPa, less than the first row 
 
 With the Zalmoxis structure the same set stops the run. The message gives the surface pressure `P_surf`, which sets the top of the Zalmoxis mantle, and ends with "the structure reads no value there and takes the solid phase. Add a first row at 0 GPa to the set". The check runs after each structure solve, so the stop can also come during a run, when `P_surf` falls below the first row.
 
+On the entropy path, the warning names the first row above the EOS temperature floor when rows at the top of a file lie below the EOS table:
+
+```console
+melting curves 'my_set': the mantle reaches 0.0001 GPa, less than the first row above the EOS temperature floor of Melting_curves/my_set/liquidus_P-T.dat (2 GPa, 1800.0 K); there the readers hold an edge value, not the curve
+```
+
+A set without a valid row, such as `Monteux+600`, stops any mantle that reaches its first faulty row. The message names the check and the pressure of that row:
+
+```console
+melting curves 'Monteux+600' fail the order check, solidus above liquidus from 0 GPa; the mantle reaches 10 GPa
+```
+
 ### Served sets
 
 `melting_dir` accepts the names of the served sets below, and the name of a folder in `$FWL_DATA/interior_lookup_tables/Melting_curves/`, such as the folders that the exporter writes. PROTEUS reads the first column of a P-T file as pressure in Pa and the second as temperature in K. The served sets come with the 1 TPa EOS tables ([Zenodo 19473625](https://doi.org/10.5281/zenodo.19473625)). Their files start at 0 GPa and end at 999 GPa, so the file start gives no warning and the file end lies beyond the limits below:
@@ -94,10 +106,10 @@ With the Zalmoxis structure the same set stops the run. The message gives the su
 
 - A set from a local folder gets every check except the file limit; the file limit applies only to a served set from its record.
 - The stored file limit of `Wolf_Bower+2018` belongs to record 15728072. The same set from another record or from a local folder gets 1 warning and no file limit.
-- The exporter writes pressure in Pa and temperature in K, the units that PROTEUS reads. A P-T file with pressure in GPa ends near 1000 Pa when PROTEUS reads it, so the guard stops a run on it at the file end, with "valid to 1e-06 GPa".
+- The exporter writes pressure in Pa and temperature in K, the units that PROTEUS reads. PROTEUS takes the pressures of a P-T file in GPa as at most about 1000 Pa. PROTEUS then stops the run near the top of the mantle, and the message gives a "valid to" pressure of about 10<sup>-6</sup> GPa or less. Which check stops it depends on the set.
 - The exporter does not write every set from 0 to 1000 GPa. With its default arguments (`python tools/solidus_func.py --all`), these sets cover a shorter range:
 
-    | Parametrization | Pressure range | Why |
+    | Parametrisation | Pressure range | Why |
     |---|---|---|
     | `fei_2021`, `stixrude_2014` | 1 to 1000 GPa | exported from 1 GPa, because the liquidus law gives 0 K at 0 GPa |
     | `andrault_2011` | 6.5 to 653.8 GPa | the exporter keeps the longest range where the solidus lies below the liquidus |
@@ -121,9 +133,9 @@ Before running PROTEUS, generate the lookup tables:
 python tools/solidus_func.py --all
 ```
 
-Alternatively, generate a single parametrization using a specific flag (for example `--katz2003`, `--lin2024`).
+Alternatively, generate a single parametrisation using a specific flag (for example `--katz2003`, `--lin2024`).
 
-This computes all parametrizations, converts them to P-T and P-S space, and stores them in:
+This computes all parametrisations, converts them to P-T and P-S space, and stores them in:
 
 ```console
 $FWL_DATA/interior_lookup_tables/Melting_curves/
