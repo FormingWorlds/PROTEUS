@@ -24,6 +24,7 @@ step-by-step guide or the advice below,
 | `Resume: the interior snapshot at t = ... is on an earlier structure` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
+| `melting curves '...' are valid to` / `melting curves '...' fail the` | [A run stops on its melting curves](#a-run-stops-on-its-melting-curves) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `scikits_odes_sundials.cvode cannot be imported` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
@@ -97,6 +98,16 @@ The runs of aragog issue 138 show the effect and the cost:
 - At 1e-9, a replayed call (a call that stopped at 1e-8, solved again from its start state) still failed the check in 1 of 4 starts.
 
 A call that takes its maximum number of CVODE steps without reaching its end (`CV_TOO_MUCH_WORK`) is retried by the retry ladder, first with a larger step budget and a looser `rtol`, then with a halved step. The looser `rtol` has an upper limit: at most 2 times the value you set when that value is 1e-10 or below, and at most 10 times above 1e-10. The runs of aragog issue 138 at 1e-10 needed no such retry, so the limit does not change them; it keeps a stiff retry within 2 times the `rtol` you set. The limit applies only at 1e-10 or below: a value above 1e-10, for example 2e-10 or 5e-10, keeps the factors 2, 5 and 10, so its retries can reach 1e-9 or looser. Set exactly `rtol = 1e-10`. The `rtol` row of the [interior configuration reference](../Reference/config/interior.md) states the same limit.
+
+### A run stops on its melting curves {#a-run-stops-on-its-melting-curves}
+
+A run stops after a structure solve with a message such as:
+
+```console
+melting curves 'my_set' are valid to 10 GPa (file end, last row at 10 GPa in Melting_curves/my_set/liquidus_P-T.dat); the mantle reaches 20 GPa
+```
+
+The mantle reaches a pressure where the set named by `interior_struct.melting_dir` is not valid: the solidus lies above the liquidus, a row lies outside the EOS table, or a file ends. Use a set that covers the mantle pressure; the valid range of each served set is in [Valid pressure range of a melting-curve set](../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set). A pressure of about 10<sup>-6</sup> GPa or less in the message points to a P-T file with pressure in GPa; PROTEUS reads pressure in Pa. With the Zalmoxis structure, a set whose files start above 0 GPa also stops the run; add a first row at 0 GPa to the set.
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 

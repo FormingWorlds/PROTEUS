@@ -106,7 +106,7 @@ melting curves 'Monteux+600' fail the order check, solidus above liquidus from 0
 
 - A set from a local folder gets every check except the file limit; the file limit applies only to a served set from its record.
 - The stored file limit of `Wolf_Bower+2018` belongs to record 15728072. The same set from another record or from a local folder gets 1 warning and no file limit.
-- The exporter writes pressure in Pa and temperature in K, the units that PROTEUS reads. PROTEUS takes the pressures of a P-T file in GPa as at most about 1000 Pa. PROTEUS then stops the run near the top of the mantle, and the message gives a "valid to" pressure of about 10<sup>-6</sup> GPa or less. Which check stops it depends on the set.
+- The exporter writes pressure in Pa and temperature in K, the units that PROTEUS reads. A P-T file with pressure in GPa ends at 1000 Pa or less when PROTEUS reads it. PROTEUS then stops the run, and the message gives a pressure near the top of the mantle: a "valid to" pressure of about 10<sup>-6</sup> GPa or less, or, when the first row already fails, the pressure from which the set fails. Which check stops it depends on the set.
 - The exporter does not write every set from 0 to 1000 GPa. With its default arguments (`python tools/solidus_func.py --all`), these sets cover a shorter range:
 
     | Parametrisation | Pressure range | Why |
