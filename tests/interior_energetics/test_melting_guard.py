@@ -738,8 +738,11 @@ def test_limits_file_is_read_for_the_configured_set_only(tmp_path):
     (tmp_path / mg.LIMITS_FILE).write_text('[{"set": "old", "che')
     with pytest.raises(ValueError, match=mg.LIMITS_FILE):
         mg.read_limits(str(tmp_path), 'old')
-    start = '[{"set": "old", "check": "file start", "starts": [%s]}]'
+    start = '[{"set": "old", "check": "file start", "starts": [["l.dat", 1.0, 2.0, "first row"], %s]}]'
     end = '[{"set": "old", "check": "file end", "valid_to": %s, "fault_at": null}]'
+    order = '[{"set": "old", "check": "order check", "valid_to": %s, "fault_at": %s}]'
+    (tmp_path / mg.LIMITS_FILE).write_text(start % '["s.dat", 1.0, 2.0, "first row"]')
+    assert len(mg.read_limits(str(tmp_path), 'old')[0]['starts']) == 2
     for shape in (
         '[{"check": "x"}]',
         '{"set": "old"}',
@@ -755,6 +758,14 @@ def test_limits_file_is_read_for_the_configured_set_only(tmp_path):
         end % 'NaN',
         end % 'Infinity',
         end % '"10"',
+        start % '["s.dat", 1.0, "2", "first row"]',
+        start % '["s.dat", 1.0, 2.0, null]',
+        '[{"set": "old", "check": "file start", "starts": [["l.dat", 1.0, 2.0, "first row"]]}]',
+        '[{"set": "old", "check": "file start", "starts": []}]',
+        '[{"set": "old", "check": "file start", "starts": {}}]',
+        order % ('1.0', '"2.0"'),
+        order % ('5e11', '1e11'),
+        order % ('1e11', '1e11'),
     ):
         (tmp_path / mg.LIMITS_FILE).write_text(shape)
         with pytest.raises(ValueError, match=mg.LIMITS_FILE):
@@ -1134,3 +1145,29 @@ def test_messages_give_pressures_to_4_significant_digits():
         match=r'valid to 1e-06 GPa \(file end, last row at 1e-06 GPa in l\.dat\); the mantle reaches 135 GPa',
     ):
         mg.check_limits(limits, 135.0e9)
+    limits = [mg.make_limit('s', 'file limit', 397.1234e9, None)]
+    with pytest.raises(
+        mg.MeltingCurveRangeError, match=r'valid to 397\.1 GPa .*reaches 1235 GPa$'
+    ):
+        mg.check_limits(limits, 1234.5678e9)
+
+
+def test_a_limit_and_a_mantle_pressure_that_round_alike_print_apart():
+    """A mantle just past a limit shows enough digits to differ from it."""
+    limits = [mg.make_limit('s', 'file limit', 397.0e9, None)]
+    with pytest.raises(
+        mg.MeltingCurveRangeError, match=r'valid to 397 GPa .*reaches 397\.04 GPa$'
+    ):
+        mg.check_limits(limits, 397.04e9)
+
+
+@pytest.mark.parametrize('bad', [float('nan'), float('inf')])
+@pytest.mark.parametrize(
+    'lim', [(None, 300.0e9), (300.0e9, None)], ids=['no_valid_row', 'valid_to']
+)
+@pytest.mark.parametrize('which', ['P_max', 'P_min'])
+def test_check_limits_refuses_a_non_finite_mantle_pressure(bad, lim, which):
+    """A pressure that is not finite passes no comparison, so it stops the check."""
+    P = {'P_max': 100.0e9, 'P_min': 0.0} | {which: bad}
+    with pytest.raises(ValueError, match='finite'):
+        mg.check_limits([mg.make_limit('s', mg.ORDER_CHECK, *lim)], **P)
