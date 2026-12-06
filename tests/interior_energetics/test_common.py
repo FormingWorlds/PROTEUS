@@ -755,8 +755,9 @@ def test_update_rheology_stores_permeability_from_grain_size():
 @pytest.mark.physics_invariant
 def test_update_rheology_permeability_follows_the_melt_volume_fraction(monkeypatch):
     """The porosity handed to the tides, and the permeability built from it, are the melt
-    volume fraction: the 'nur' profile sets it from its phase densities, while 'kervazo'
-    and 'none', which have no phase densities, keep the mass fraction phi as stand-in.
+    volume fraction: the 'nur' profile sets it from its PALEOS phase densities, and
+    'kervazo' and 'none' from the interior's phase-boundary densities (Aragog). Without
+    those densities (SPIDER, dummy) the mass fraction phi stands in.
 
     With a melt 20 % lighter than the crystals the volume fraction is 0.122 at phi = 0.1,
     and the permeability, which rises steeply with porosity, is more than 10 % higher
@@ -774,9 +775,12 @@ def test_update_rheology_permeability_follows_the_melt_volume_fraction(monkeypat
     monkeypatch.setattr(rheology_prf, 'update_rheology_kervazo', lambda io, dirs: None)
     phi = np.array([0.0, 0.1, 0.3, 0.6])
 
-    def _run(prf):
+    def _run(prf, densities=False):
         interior = Interior_t(5)
         interior.phi = phi.copy()
+        if densities:  # Aragog's phase-boundary densities at the basic nodes
+            interior.rho_solid_b = np.full(5, 1.0)
+            interior.rho_melt_b = np.full(5, 0.8)
         interior.update_rheology(config=_rheology_cfg(prf))
         return interior
 
@@ -790,6 +794,9 @@ def test_update_rheology_permeability_follows_the_melt_volume_fraction(monkeypat
         other = _run(prf)
         np.testing.assert_allclose(other.porosity, phi, rtol=1e-12)
         np.testing.assert_allclose(other.perm, mobility_function(phi, 1e-3), rtol=1e-12)
+        aragog = _run(prf, densities=True)
+        np.testing.assert_allclose(aragog.porosity, v, rtol=1e-12)
+        np.testing.assert_allclose(aragog.perm, mobility_function(v, 1e-3), rtol=1e-12)
 
 
 # ============================================================================

@@ -147,6 +147,25 @@ def volume_fraction(phi, rho_sol, rho_liq):
     return phi * rho_sol / (phi * rho_sol + (1.0 - phi) * rho_liq)
 
 
+def interior_porosity(interior_o) -> np.ndarray:
+    """Melt volume fraction of each layer, from the interior's own phase densities.
+
+    Uses the solid and melt densities at the phase boundary where the interior exports
+    them (Aragog), averaged from the basic nodes to the layers; otherwise (SPIDER, dummy)
+    the melt mass fraction stands in for it.
+    """
+    phi = np.clip(np.asarray(interior_o.phi, float), 0.0, 1.0)
+    rs, rl = (getattr(interior_o, k, None) for k in ('rho_solid_b', 'rho_melt_b'))
+    if rs is None or rl is None:
+        return phi
+    rs, rl = np.asarray(rs, float), np.asarray(rl, float)
+    ok = rs.shape == rl.shape == (phi.size + 1,) and np.all(np.isfinite(rs) & (rs > 0))
+    if not (ok and np.all(np.isfinite(rl) & (rl > 0))):
+        log.warning('Phase-boundary densities unusable; melt mass fraction used as porosity')
+        return phi
+    return volume_fraction(phi, 0.5 * (rs[1:] + rs[:-1]), 0.5 * (rl[1:] + rl[:-1]))
+
+
 def bulk_viscosity(eta, v):
     """Bulk (compaction) viscosity [Pa s], ``zeta = (4/3) eta (1 - v) / v``.
 
@@ -154,7 +173,13 @@ def bulk_viscosity(eta, v):
     Spiegelman and Weinstein (2010, eq. 11b).
     """
     v = np.asarray(v, float)
-    return 4.0/3.0 * np.asarray(eta, float) * np.maximum(1.0-v, V_FLOOR)/np.maximum(v, V_FLOOR)
+    return (
+        4.0
+        / 3.0
+        * np.asarray(eta, float)
+        * np.maximum(1.0 - v, V_FLOOR)
+        / np.maximum(v, V_FLOOR)
+    )
 
 
 def hs_shear_bounds(v, kappa_sol, mu_sol, kappa_liq, mu_liq):

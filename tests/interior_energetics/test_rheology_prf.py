@@ -92,6 +92,43 @@ def test_hs_shear_bounds_analytical_limits():
 
 
 @pytest.mark.physics_invariant
+def test_interior_porosity_is_the_volume_fraction_from_the_phase_densities(caplog):
+    """With Aragog's phase-boundary densities the porosity is the melt volume fraction,
+    with the densities averaged from the basic nodes to each layer; it equals the lever
+    rule (rho_s - rho)/(rho_s - rho_l) on the harmonic-mean mush density.
+
+    Without the densities (SPIDER, dummy), with equal phase densities, or with unusable
+    ones (a warning) the mass fraction is returned. At phi = 0.1 and a melt 20 % lighter
+    the volume fraction is 0.122, so the mass fraction is excluded by 22 %.
+    """
+    phi = np.array([0.0, 0.1, 0.5, 1.0])
+    rs_b = np.array([4400.0, 4200.0, 4000.0, 3800.0, 3600.0])  # basic nodes, one more
+    rl_b = 0.8 * rs_b
+    io = types.SimpleNamespace(phi=phi, rho_solid_b=rs_b, rho_melt_b=rl_b)
+    v = rm.interior_porosity(io)
+    rs, rl = 0.5 * (rs_b[1:] + rs_b[:-1]), 0.5 * (rl_b[1:] + rl_b[:-1])
+    rho = 1.0 / (phi / rl + (1.0 - phi) / rs)
+    np.testing.assert_allclose(v, (rs - rho) / (rs - rl), rtol=1e-12)
+    assert v[1] == pytest.approx(0.1 / (0.1 + 0.9 * 0.8), rel=1e-12)
+    assert v[1] / phi[1] - 1.0 > 0.2
+    np.testing.assert_allclose(v[[0, -1]], [0.0, 1.0], atol=1e-15)  # pure phases unchanged
+
+    for bad in (
+        types.SimpleNamespace(phi=phi),  # no densities
+        types.SimpleNamespace(phi=phi, rho_solid_b=rs_b, rho_melt_b=None),
+        types.SimpleNamespace(phi=phi, rho_solid_b=rs_b, rho_melt_b=rs_b),  # equal
+    ):
+        np.testing.assert_allclose(rm.interior_porosity(bad), phi, rtol=1e-12)
+    assert 'unusable' not in caplog.text
+    with caplog.at_level('WARNING'):
+        short = types.SimpleNamespace(phi=phi, rho_solid_b=rs_b[:-1], rho_melt_b=rl_b[:-1])
+        np.testing.assert_allclose(rm.interior_porosity(short), phi, rtol=1e-12)
+        nan = types.SimpleNamespace(phi=phi, rho_solid_b=rs_b, rho_melt_b=rl_b * np.nan)
+        np.testing.assert_allclose(rm.interior_porosity(nan), phi, rtol=1e-12)
+    assert caplog.text.count('unusable') == 2
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 def test_bulk_viscosity_prudhomme_bird_form():
     """zeta = (4/3) eta (1 - v) / v (Prud'homme and Bird 1978; Simpson et al. 2010, eq. 11b).

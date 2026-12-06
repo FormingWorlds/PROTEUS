@@ -1313,7 +1313,7 @@ class Interior_t:
         self.bulk = np.zeros(self.nlev_s)  # Bulk modulus [Pa]
         self.bulkd = None  # Drained bulk modulus [Pa]; zero: not set by the rheology
         self.perm = np.zeros(self.nlev_s)  # Permeability input of the tidal module [m2]
-        self.porosity = None  # Melt volume fraction for the tidal module; None: phi
+        self.porosity = None  # Melt volume fraction for the tidal module
         self.bulk_visc = np.zeros(self.nlev_s)  # Bulk (compaction) viscosity [Pa s]
         self.bulk_liq = None  # Melt bulk modulus [Pa]; zero: not set by the rheology
         self.pres = np.zeros(self.nlev_s)  # Pressure [Pa]
@@ -1479,10 +1479,10 @@ class Interior_t:
 
         from aragog.eos import mobility_function
 
-        # Melt volume fraction (porosity) for the tidal module. Without phase densities the
-        # melt mass fraction stands in for it; the 'nur' profile replaces it with the volume
+        # Melt volume fraction (porosity) for the tidal module and the permeability, from the
+        # interior's phase densities where it has them; 'nur' replaces it with the volume
         # fraction from its PALEOS solid and melt densities.
-        self.porosity = np.clip(np.asarray(self.phi, float), 0.0, 1.0)
+        self.porosity = rheology_prf.interior_porosity(self)
 
         # elastic moduli profiles, only for a tides module that reads them; the config
         # validator rejects any other value
