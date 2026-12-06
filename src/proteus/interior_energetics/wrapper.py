@@ -532,10 +532,10 @@ def _derive_ps_melting_curve(
             T_col_sorted = T_col
             S_sorted = S_grid
 
-        # A row on the ceiling within round-off, or beyond the P grid, is also at the table edge.
+        # A row on the floor or ceiling within round-off, or beyond the P grid, is at the table edge.
         above[i] = T_target[i] >= T_col_sorted[-1] * (1.0 - MARGIN) or P_target[i] > P_grid[-1]
-        floor[i] = T_target[i] < T_col_sorted[0] * (1.0 - MARGIN)
-        if floor[i]:
+        floor[i] = T_target[i] <= T_col_sorted[0] * (1.0 + MARGIN)
+        if T_target[i] < T_col_sorted[0]:
             S_out[i] = S_sorted[0]
             n_clip_below += 1
         elif T_target[i] > T_col_sorted[-1]:

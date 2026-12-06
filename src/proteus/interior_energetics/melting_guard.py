@@ -185,37 +185,45 @@ def file_limit(name: str, solidus_path) -> dict | None:
 def _check_start(lim: dict, P_min: float) -> None:
     """Warn once per run, or raise with ``stop``, when P_min [Pa] is less than a first row."""
     low = [st for st in lim['starts'] if P_min < st[1]]
-    key = (FILE_START, lim['set'], tuple(st[0] for st in low))
-    if not low or (key in _warned_records and not lim.get('stop')):
+    if not low:
         return
     rows = '; '.join(f'the {w} of {p} ({P0 / 1e9:.1f} GPa, {T0:.1f} K)' for p, P0, T0, w in low)
     name = f'melting curves {lim["set"]!r}'
-    if lim.get('stop'):  # the Zalmoxis mesh top is its surface anchor, P_surf
+    if lim.get('stop'):
         raise MeltingCurveRangeError(
-            f'{name}: the surface pressure P_surf is {P_min / 1e9:.3g} GPa, less than {rows}; the '
-            'structure reads no value there and takes the solid phase. Add a first row at 0 GPa '
-            'to the set'
+            f'{name}: the mantle top, which the structure anchors at the surface pressure P_surf, '
+            f'lies at {P_min / 1e9:.3g} GPa, less than {rows}; the structure reads no value there '
+            'and takes the solid phase. Add a first row at 0 GPa to the set'
         )
-    msg = f'{name}: the mantle reaches {P_min / 1e9:.3g} GPa, less than {rows}'
-    _warned_records.add(key)
-    log.warning('%s; there the readers hold an edge value, not the curve', msg)
+    key = (FILE_START, lim['set'], tuple(st[0] for st in low))
+    if key not in _warned_records:
+        _warned_records.add(key)
+        log.warning(
+            '%s: the mantle reaches %.3g GPa, less than %s; there the readers hold an edge value, '
+            'not the curve',
+            name,
+            P_min / 1e9,
+            rows,
+        )
 
 
 def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
     """Raise MeltingCurveRangeError when P_max [Pa] lies beyond any of the limits.
 
-    A file-start record warns once per run when ``P_min`` [Pa], the lowest mantle pressure, is
-    less than the first row of a file, and raises when it carries ``stop``; the default 0
-    assumes the mantle reaches the surface.
+    A record without a valid row raises only when P_max reaches its first fault; above that
+    fault the mantle lies in the file start. A file-start record warns once per run when
+    ``P_min`` [Pa], the lowest mantle pressure, is less than the first row of a file, and
+    raises when it carries ``stop``; the default 0 assumes the mantle reaches the surface.
     """
     for lim in limits:
         if lim['check'] == FILE_START:
             _check_start(lim, P_min)
         elif lim['valid_to'] is None:
-            raise MeltingCurveRangeError(
-                f'melting curves {lim["set"]!r} fail the {lim["check"]} from their first row at '
-                f'{lim["fault_at"] / 1e9:.1f} GPa; the mantle reaches {P_max / 1e9:.1f} GPa'
-            )
+            if P_max >= lim['fault_at']:
+                raise MeltingCurveRangeError(
+                    f'melting curves {lim["set"]!r} fail the {lim["check"]} from '
+                    f'{lim["fault_at"] / 1e9:.1f} GPa; the mantle reaches {P_max / 1e9:.1f} GPa'
+                )
         elif P_max > lim['valid_to']:
             P_end = lim['valid_to'] / 1e9
             where = f', last row at {P_end:.1f} GPa in {lim["file"]}' if 'file' in lim else ''
@@ -294,16 +302,31 @@ def read_limits(eos_dir: str | None, name: str | None) -> list[dict] | None:
     try:
         with open(path) as f:
             limits = [lim for lim in json.load(f) if lim['set'] == name]
-        for lim in limits:  # every key that check_limits reads
-            if lim['check'] == FILE_START:
-                complete = all(len(st) == 4 for st in lim['starts'])
-            else:
-                complete = lim['valid_to'] is not None or lim['fault_at'] is not None
-            if not complete:
-                raise ValueError(f'incomplete record {lim!r}')
-        return limits
+        bad = [lim for lim in limits if not _complete(lim)]
     except (ValueError, KeyError, TypeError) as exc:
         raise ValueError(f'{path}: the melting-curve limits cannot be read ({exc!r})') from exc
+    if bad:
+        raise ValueError(f'{path}: incomplete melting-curve limit record {bad[0]!r}')
+    return limits
+
+
+def _complete(lim: dict) -> bool:
+    """True when a limit record holds every value check_limits reads, as finite numbers."""
+
+    def number(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool) and np.isfinite(x)
+
+    if lim['check'] == FILE_START:
+        return all(
+            isinstance(st, list)
+            and len(st) == 4
+            and isinstance(st[0], str)
+            and number(st[1])
+            and number(st[2])
+            for st in lim['starts']
+        )
+    v, f = lim['valid_to'], lim['fault_at']
+    return (v is None or number(v)) and (f is None or number(f)) and (v, f) != (None, None)
 
 
 def structure_limits(config) -> list[dict]:
