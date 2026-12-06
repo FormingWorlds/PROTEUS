@@ -69,20 +69,20 @@ On the entropy path the limits are stored in `melting_curve_limits.json` next to
 A set whose liquidus file ends at 10 GPa stops a deeper mantle with:
 
 ```console
-melting curves 'my_set' are valid to 10.0 GPa (file end, last row at 10.0 GPa in Melting_curves/my_set/liquidus_P-T.dat); the mantle reaches 20.0 GPa
+melting curves 'my_set' are valid to 10 GPa (file end, last row at 10 GPa in Melting_curves/my_set/liquidus_P-T.dat); the mantle reaches 20 GPa
 ```
 
 A set whose files start at 1 GPa gives, on the temperature path and the entropy path, 1 warning per run:
 
 ```console
-melting curves 'my_set': the mantle reaches 0.0001 GPa, less than the first row of Melting_curves/my_set/solidus_P-T.dat (1.0 GPa, 1550.0 K); the first row of Melting_curves/my_set/liquidus_P-T.dat (1.0 GPa, 1950.0 K); there the readers hold an edge value, not the curve
+melting curves 'my_set': the mantle reaches 0.0001 GPa, less than the first row of Melting_curves/my_set/solidus_P-T.dat (1 GPa, 1550.0 K); the first row of Melting_curves/my_set/liquidus_P-T.dat (1 GPa, 1950.0 K); there the readers hold an edge value, not the curve
 ```
 
 With the Zalmoxis structure the same set stops the run. The message gives the surface pressure `P_surf`, which sets the top of the Zalmoxis mantle, and ends with "the structure reads no value there and takes the solid phase. Add a first row at 0 GPa to the set". The check runs after each structure solve, so the stop can also come during a run, when `P_surf` falls below the first row.
 
 ### Served sets
 
-`melting_dir` accepts the names of the served sets below, and the name of a folder in `$FWL_DATA/interior_lookup_tables/Melting_curves/`, such as the folders that the exporter writes after a unit conversion (see [Where the checks do not apply](#where-the-checks-do-not-apply)). PROTEUS reads the first column of a P-T file as pressure in Pa and the second as temperature in K. The served sets come with the 1 TPa EOS tables ([Zenodo 19473625](https://doi.org/10.5281/zenodo.19473625)). Their files start at 0 GPa and end at 999 GPa, so the file start gives no warning and the file end lies beyond the limits below:
+`melting_dir` accepts the names of the served sets below, and the name of a folder in `$FWL_DATA/interior_lookup_tables/Melting_curves/`, such as the folders that the exporter writes. PROTEUS reads the first column of a P-T file as pressure in Pa and the second as temperature in K. The served sets come with the 1 TPa EOS tables ([Zenodo 19473625](https://doi.org/10.5281/zenodo.19473625)). Their files start at 0 GPa and end at 999 GPa, so the file start gives no warning and the file end lies beyond the limits below:
 
 | `melting_dir` | Record | Valid to | First fault |
 |---|---|---|---|
@@ -94,7 +94,7 @@ With the Zalmoxis structure the same set stops the run. The message gives the su
 
 - A set from a local folder gets every check except the file limit; the file limit applies only to a served set from its record.
 - The stored file limit of `Wolf_Bower+2018` belongs to record 15728072. The same set from another record or from a local folder gets 1 warning and no file limit.
-- The exporter writes the first column of its P-T files in GPa. Multiply that column by 10<sup>9</sup> before a run reads an exported folder. Without the conversion the set ends at 1000 Pa, and the run stops at the file end with "valid to 0.0 GPa".
+- The exporter writes pressure in Pa and temperature in K, the units that PROTEUS reads. A P-T file with pressure in GPa ends near 1000 Pa when PROTEUS reads it, so the guard stops a run on it at the file end, with "valid to 1e-06 GPa".
 - The exporter does not write every set from 0 to 1000 GPa. With its default arguments (`python tools/solidus_func.py --all`), these sets cover a shorter range:
 
     | Parametrization | Pressure range | Why |
@@ -105,7 +105,7 @@ With the Zalmoxis structure the same set stops the run. The message gives the su
     | `wolf_bower_2018`, `katz_2003` | 0 to 477.2 GPa | as `andrault_2011` |
     | `hirschmann_2000` | 0 to 10 GPa | exported to 10 GPa |
 
-    `belonoshko_2005`, `fiquet_2010` and `lin_2024` cover 0 to 1000 GPa. After the unit conversion, a run with a set that starts above 0 GPa gets the file-start warning, and with the Zalmoxis structure it stops. A mantle deeper than the end of a set stops at the file end. The exported `wolf_bower_2018` folder ends at 477.2 GPa; the served `Wolf_Bower+2018` set ends at 999 GPa.
+    `belonoshko_2005`, `fiquet_2010` and `lin_2024` cover 0 to 1000 GPa. A run with a set that starts above 0 GPa gets the file-start warning, and with the Zalmoxis structure it stops. A mantle deeper than the end of a set stops at the file end. The exported `wolf_bower_2018` folder ends at 477.2 GPa; the served `Wolf_Bower+2018` set ends at 999 GPa.
 - PROTEUS takes the PALEOS melting curves instead of `melting_dir` in 3 cases, so these checks do not apply:
     - the temperature path with the Zalmoxis structure;
     - the entropy path with a PALEOS mantle;
