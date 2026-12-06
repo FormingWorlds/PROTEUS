@@ -113,8 +113,12 @@ melting curves 'my_set': the mantle reaches ... GPa, less than ...; the adiabati
 The mantle reaches a pressure where the set named by `interior_struct.melting_dir` is not valid: the solidus lies above the liquidus, a row lies outside the EOS table, a served set passes its stored file limit, or a file ends.
 
 1. Use a set that covers the mantle pressure. The valid range of each served set is in [Valid pressure range of a melting-curve set](../Reference/melting_curves.md#valid-pressure-range-of-a-melting-curve-set).
-2. If the message gives a pressure of about 10<sup>-6</sup> GPa or less, the P-T files probably hold pressure in GPa. The message then also ends with `a last row below 1e4 Pa points to pressures in GPa, but PROTEUS reads Pa`. Write the first column of the files in Pa.
-3. A set whose files start at a pressure higher than the mantle top stops the run in 2 cases: with the Zalmoxis structure and a `WolfBower2018` or `RTPress100TPa` mantle (the third form), and with the `dummy` or `spider` structure and a two-phase mantle EOS in `interior_struct.zalmoxis.mantle_eos`, such as `PALEOS-2phase:MgSiO3` (the fourth form). Add a first row at 0 GPa to the set.
+2. If the message ends with `a last row below 1e4 Pa points to pressures in GPa, but PROTEUS reads Pa`, the P-T files hold pressure in GPa. Write the first column of the files in Pa.
+3. A set whose files start at a pressure higher than the mantle top stops the run in 2 cases:
+    - the Zalmoxis structure with a `WolfBower2018` or `RTPress100TPa` mantle (the third form);
+    - the `boundary` interior with `melt_model = 'adiabat'` and the `dummy` structure, with a two-phase mantle EOS in `interior_struct.zalmoxis.mantle_eos` such as `PALEOS-2phase:MgSiO3` (the fourth form).
+
+    Add a first row at 0 GPa to the set.
 
 A P-T file with 2 rows at 1 pressure, or with a pressure below 0 Pa, stops the run with a `ValueError` that names the file and the pressure. Give each pressure 1 row, at 0 Pa or more.
 

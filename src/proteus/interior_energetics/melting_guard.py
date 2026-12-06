@@ -51,6 +51,7 @@ STOP_STRUCTURE = (
     'the mantle top, which the structure anchors at the surface pressure P_surf, lies at {P} GPa, '
     'less than {rows}; the structure reads no value there and takes the solid phase'
 )
+UNIT_NOTE = '; a last row below 1e4 Pa points to pressures in GPa, but PROTEUS reads Pa'
 STOP_GRADIENT = (
     'the mantle reaches {P} GPa, less than {rows}; the adiabatic gradient of the two-phase mantle '
     'EOS reads no value there and takes the solid table'
@@ -197,10 +198,11 @@ def file_limit(name: str, solidus_path) -> dict | None:
     return make_limit(name, 'file limit', limit, None)
 
 
-def _check_start(lim: dict, P_min: float) -> None:
+def _check_start(lim: dict, P_min: float, unit: str = '') -> None:
     """Warn once per run, or raise with ``stop``, when P_min [Pa] is less than a first row.
 
-    ``stop`` is the text of the stop message, with the fields ``{P}`` (P_min in GPa) and ``{rows}``.
+    ``stop`` is the text of the stop message, with the fields ``{P}`` (P_min in GPa) and ``{rows}``;
+    ``unit`` ends the stop message.
     """
     low = [st for st in lim['starts'] if P_min < st[1]]
     if not low:
@@ -212,7 +214,9 @@ def _check_start(lim: dict, P_min: float) -> None:
     name = f'melting curves {lim["set"]!r}'
     if lim.get('stop'):
         text = lim['stop'].format(P=P_top, rows=rows)
-        raise MeltingCurveRangeError(f'{name}: {text}. Add a first row at 0 GPa to the set')
+        raise MeltingCurveRangeError(
+            f'{name}: {text}. Add a first row at 0 GPa to the set{unit}'
+        )
     key = (FILE_START, lim['set'], tuple(st[0] for st in low))
     if key not in _warned_records:
         _warned_records.add(key)
@@ -259,20 +263,17 @@ def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
     if not (np.isfinite(P_max) and np.isfinite(P_min)):
         raise ValueError(f'the mantle pressures must be finite, got {P_max!r} and {P_min!r} Pa')
     limits = sorted(limits, key=_fails_from)
-    gpa = any(lim['check'] == FILE_END and lim['valid_to'] < 1.0e4 for lim in limits)
-    unit = (
-        '; a last row below 1e4 Pa points to pressures in GPa, but PROTEUS reads Pa'
-        if gpa
-        else ''
-    )
+    ends = [lim['valid_to'] for lim in limits if lim['check'] == FILE_END]
+    unit = UNIT_NOTE if any(v is not None and v < 1.0e4 for v in ends) else ''
     for lim in limits:
         if lim['check'] == FILE_START:
-            _check_start(lim, P_min)
+            _check_start(lim, P_min, unit)
         elif lim['valid_to'] is None:
             if P_max >= lim['fault_at']:
+                P_fault, P_top = _apart(lim['fault_at'], P_max)
                 raise MeltingCurveRangeError(
-                    f'melting curves {lim["set"]!r} fail the {lim["check"]} from '
-                    f'{lim["fault_at"] / 1e9:.4g} GPa; the mantle reaches {P_max / 1e9:.4g} GPa{unit}'
+                    f'melting curves {lim["set"]!r} fail the {lim["check"]} from {P_fault} GPa; '
+                    f'the mantle reaches {P_top} GPa{unit}'
                 )
         elif P_max > lim['valid_to']:
             P_end, P_top = _apart(lim['valid_to'], P_max)
@@ -380,6 +381,8 @@ def _complete(lim: dict) -> bool:
             )
         )
     v, f = lim['valid_to'], lim['fault_at']
+    if lim['check'] == FILE_END:
+        return number(v) and f is None
     return (
         (v, f) != (None, None)
         and all(x is None or number(x) for x in (v, f))

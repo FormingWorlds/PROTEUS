@@ -6,8 +6,8 @@ and PALEOS-2phase tables into FWL_DATA, so it runs in the slow tier (misc shard 
 
 Invariants checked: the limits that the P-S derivation of a run gives for each served set lie
 where the rows of the record show them; the stored file limit of ``Wolf_Bower+2018`` equals its
-derived liquidus table edge; above the first row of a set the Zalmoxis structure takes the solid
-density and a two-phase mantle EOS the solid adiabatic gradient, which is why both stop there.
+derived liquidus table edge; at a pressure lower than the first row of a set the Zalmoxis structure
+takes the solid density and a two-phase mantle EOS the solid adiabatic gradient, which is why both stop there.
 """
 
 from __future__ import annotations
@@ -158,8 +158,8 @@ def test_monteux_plus_600_fails_its_order_check_from_the_first_row(tables, caplo
 
 
 @pytest.mark.physics_invariant
-def test_zalmoxis_takes_the_solid_density_above_the_first_row(tmp_path):
-    """Zalmoxis reads NaN above the first row of a set and takes the solid density of a molten layer."""
+def test_zalmoxis_takes_the_solid_density_shallower_than_the_first_row(tmp_path):
+    """Zalmoxis reads NaN shallower than the first row of a set and takes the solid density of a melt."""
     from zalmoxis.eos import tdep
 
     from proteus.utils.data import download_zalmoxis_eos, get_zalmoxis_EOS, load_melting_curve
@@ -179,8 +179,8 @@ def test_zalmoxis_takes_the_solid_density_above_the_first_row(tmp_path):
 
 
 @pytest.mark.physics_invariant
-def test_a_two_phase_gradient_takes_the_solid_table_above_the_first_row(tmp_path):
-    """The PALEOS-2phase gradient reads NaN curves above the first row and takes the solid table."""
+def test_a_two_phase_gradient_takes_the_solid_table_shallower_than_the_first_row(tmp_path):
+    """The PALEOS-2phase gradient reads NaN curves shallower than the first row and takes the solid table."""
     from scipy.interpolate import interp1d
     from zalmoxis.mixing import LayerMixture, get_mixed_nabla_ad
 
@@ -196,7 +196,7 @@ def test_a_two_phase_gradient_takes_the_solid_table_above_the_first_row(tmp_path
         for k, T0 in (('s', 1500.0), ('l', 1800.0))
     ]
     nan_curves = [load_melting_curve(p) for p in paths]
-    held = [
+    defined = [
         interp1d(P, T0 + 10.0 * P / GPA, bounds_error=False, fill_value='extrapolate')
         for T0 in (1500.0, 1800.0)
     ]
@@ -207,4 +207,4 @@ def test_a_two_phase_gradient_takes_the_solid_table_above_the_first_row(tmp_path
 
     assert np.isnan(nan_curves[0](0.5 * GPA))
     assert nabla(nan_curves) == nabla(solid)
-    assert nabla(nan_curves) > 2.0 * nabla(held)
+    assert nabla(nan_curves) > 2.0 * nabla(defined)

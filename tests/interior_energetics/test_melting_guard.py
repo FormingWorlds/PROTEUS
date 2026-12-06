@@ -1338,7 +1338,7 @@ def test_the_unit_note_comes_with_any_check_that_fails_first(check, valid_to, fa
 
 @pytest.mark.usefixtures('_fresh_warnings')
 @pytest.mark.parametrize('stop', [mg.STOP_STRUCTURE, mg.STOP_GRADIENT, None])
-def test_a_mantle_top_just_above_the_first_row_prints_apart_from_it(caplog, stop):
+def test_a_mantle_top_that_rounds_to_the_first_row_prints_apart_from_it(caplog, stop):
     """A mantle top that rounds to the first row at 4 digits shows enough digits to differ from it."""
     starts = [['s.dat', 0.1 * GPA, 1500.0, 'first row'], ['l.dat', 0.0, 1800.0, 'first row']]
     lim = mg.make_limit('s', mg.FILE_START, None, None, starts=starts) | {'stop': stop}
