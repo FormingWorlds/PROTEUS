@@ -15,6 +15,8 @@ import logging
 import re
 from typing import TYPE_CHECKING
 
+import equinox as eqx
+import jax
 import numpy as np
 from calliope.oxygen_fugacity import OxygenFugacity
 
@@ -60,6 +62,7 @@ _SPECIES_ELEMENTS = {
 # One EquilibriumModel per signature (species, EOS and solubility law of each, constraint keys,
 # solver settings); atmodeller keeps its compiled solver through update_state/update_constraints.
 _MODEL_CACHE: dict = {}
+_TO_DICT = eqx.filter_jit(lambda output: output.to_dict())
 
 
 def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
@@ -106,6 +109,18 @@ def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
 
         return float(IronWustiteBuffer(offset).log10_fugacity(T, 1.0))
     return float(OxygenFugacity(IW_BUFFER)(T, offset))
+
+
+def _output_dict(output) -> dict:
+    """``output.to_dict(to_numpy=True)``, from a ``to_dict`` that equinox compiles once per model.
+
+    An eager ``to_dict`` compiles new cond and scan programs on every call, and JAX keeps each
+    one, so the memory of a run would grow with every solve.
+    """
+    tree = _TO_DICT(output)
+    return jax.tree_util.tree_map(
+        lambda x: np.asarray(x) if isinstance(x, jax.Array) else x, tree
+    )
 
 
 def _leaf(table: dict, key: str) -> float:
@@ -321,7 +336,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
             f'solver_max_steps = {atm_config.solver_max_steps}. Raise '
             'outgas.atmodeller.solver_multistart or solver_max_steps.'
         )
-    out = output.to_dict(to_numpy=True)
+    out = _output_dict(output)
 
     gas_sp = out['gas']['species']
     melt_sp = out.get('silicate_melt', {}).get('species', {'mass': {}, 'number_moles': {}})
