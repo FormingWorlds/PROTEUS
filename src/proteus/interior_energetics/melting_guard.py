@@ -1,7 +1,7 @@
 """Pressure range over which a melting-curve set is valid, and the check that stops a run beyond it.
 
 A set of solidus and liquidus files is valid up to the last row before its first faulty row.
-Four checks end the valid range at depth, and 1 check at the top:
+Four checks end the valid range:
 
 - order check: the solidus lies above the liquidus;
 - table edge (entropy path): a row lies at or above the temperature ceiling of the EOS table
@@ -10,7 +10,9 @@ Four checks end the valid range at depth, and 1 check at the top:
   limit of a served set whose rows above it are not melting temperatures (``FILE_LIMITS``);
 - file end: the last row of either curve file, beyond which the code that reads the file holds
   the last temperature or entropy;
-- file start: the first row of either curve file, above which the readers hold the first value.
+
+A fifth check, the file start, warns once when the mantle is shallower than the first row of
+either file, where the readers hold the first value; it does not stop the run.
 
 The structure solve and the temperature path compare the highest and lowest pressure of the
 mantle with these limits and raise ``MeltingCurveRangeError`` beyond them. The entropy path writes its limits
@@ -137,9 +139,14 @@ def end_limit(name: str, solidus_path, liquidus_path) -> dict:
 
 
 def start_limit(name: str, solidus_path, liquidus_path) -> dict:
-    """Return the file-start limit of a P-T pair: the higher of its 2 lowest pressures, and that file."""
-    P_start, path = max((read_pt_curve(p)[0][0], str(p)) for p in (solidus_path, liquidus_path))
-    return make_limit(name, FILE_START, None, None, file=path, valid_from=float(P_start))
+    """Return the file-start record of a P-T pair: the higher of its 2 lowest pressures, that file,
+    and the first solidus and liquidus temperatures [K] (``held``) the readers hold above it."""
+    curves = [read_pt_curve(p) for p in (solidus_path, liquidus_path)]
+    P_start, path = max(
+        (c[0][0], str(p)) for c, p in zip(curves, (solidus_path, liquidus_path))
+    )
+    lim = make_limit(name, FILE_START, None, None, file=path, valid_from=float(P_start))
+    return lim | {'held': [float(c[1][0]) for c in curves]}
 
 
 def range_limits(name: str, solidus_path, liquidus_path) -> list[dict]:
@@ -175,17 +182,25 @@ def file_limit(name: str, solidus_path) -> dict | None:
 
 
 def check_limits(limits, P_max: float, P_min: float = 0.0) -> None:
-    """Raise MeltingCurveRangeError when P_max or P_min [Pa] lies beyond any of the limits.
+    """Raise MeltingCurveRangeError when P_max [Pa] lies beyond any of the limits.
 
-    ``P_min`` is the lowest mantle pressure; its default 0 assumes the mantle reaches the surface.
+    A file-start record warns once per set and file when ``P_min`` [Pa], the lowest mantle
+    pressure, lies above its first row; the default 0 assumes the mantle reaches the surface.
     """
     for lim in limits:
         if 'valid_from' in lim:
-            if P_min < lim['valid_from']:
-                raise MeltingCurveRangeError(
-                    f'melting curves {lim["set"]!r} are valid from {lim["valid_from"] / 1e9:.1f} GPa '
-                    f'({lim["check"]}, first row at {lim["valid_from"] / 1e9:.1f} GPa in '
-                    f'{lim["file"]}); the mantle reaches up to {P_min / 1e9:.1f} GPa'
+            key = (FILE_START, lim['set'], lim['file'])
+            if P_min < lim['valid_from'] and key not in _warned_records:
+                _warned_records.add(key)
+                log.warning(
+                    'melting curves %r start at %.1f GPa in %s; the mantle from %.1f to %.1f GPa '
+                    'takes the held solidus %.1f K and liquidus %.1f K',
+                    lim['set'],
+                    lim['valid_from'] / 1e9,
+                    lim['file'],
+                    P_min / 1e9,
+                    lim['valid_from'] / 1e9,
+                    *lim['held'],
                 )
             continue
         if lim['valid_to'] is None:
