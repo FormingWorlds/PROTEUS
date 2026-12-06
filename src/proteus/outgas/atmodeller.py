@@ -22,6 +22,7 @@ from calliope.oxygen_fugacity import OxygenFugacity
 
 from proteus.config._outgas import _ATMODELLER_NAME
 from proteus.interior_chem.redox import IW_BUFFER
+from proteus.outgas.common import VOLATILE_ELEMENT_STOICH
 from proteus.utils.helper import eval_gas_mmw
 
 if TYPE_CHECKING:
@@ -44,20 +45,8 @@ _OWN_IW_BELOW_K = 1000.0
 # Gases with a solubility_<gas> field; a noble gas dissolves by Jambon et al. (1986).
 _SOLUBLE = ('H2O', 'CO2', 'H2', 'N2', 'S2', 'CO', 'CH4')
 
-# The elements each gas needs a budget for; O2 always joins, for the fO2.
-_SPECIES_ELEMENTS = {
-    'H2O': {'H'},
-    'H2': {'H'},
-    'CO2': {'C'},
-    'CO': {'C'},
-    'CH4': {'H', 'C'},
-    'N2': {'N'},
-    'NH3': {'H', 'N'},
-    'S2': {'S'},
-    'SO2': {'S'},
-    'H2S': {'H', 'S'},
-    'O2': set(),
-}
+# The elements each gas needs a budget for (O is buffered or the O budget); O2 always joins.
+_SPECIES_ELEMENTS = {sp: set(st) - {'O'} for sp, st in VOLATILE_ELEMENT_STOICH.items()}
 
 # One EquilibriumModel per signature (species, EOS and solubility law of each, constraint keys,
 # solver settings); atmodeller keeps its compiled solver through update_state/update_constraints.
