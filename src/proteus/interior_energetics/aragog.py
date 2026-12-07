@@ -813,6 +813,10 @@ class RetryLadderExhaustedError(RuntimeError):
     """Every attempt of the retry ladder of one Aragog call failed."""
 
 
+class StepBoundExhaustedError(RetryLadderExhaustedError):
+    """The attempts of one Aragog call reached ``max_steps_per_call`` CVODE steps together."""
+
+
 class AragogRunner:
     def __init__(
         self,
@@ -1177,6 +1181,7 @@ class AragogRunner:
             # an accepted state outside the EOS tables raises; the retry ladder halves the step
             # and the run stops with status 21 after the last attempt
             strict_accepted_range=True,
+            max_steps_per_call=int(config.interior_energetics.aragog.max_steps_per_call),
         )
         if rtol <= _TIGHT_RTOL:
             log.info(
@@ -1342,6 +1347,7 @@ class AragogRunner:
                 config.interior_energetics.eddy_diffusivity_chemical
             ),
             phase_smoothing=config.interior_energetics.aragog.phase_smoothing,
+            mlt_switch_width=float(ar.mlt_switch_width),
             solver_method=config.interior_energetics.aragog.solver_method,
             use_jax_jacobian=(config.interior_energetics.aragog.backend == 'jax'),
             phi_step_cap=phi_step_cap,
@@ -2766,7 +2772,7 @@ class AragogRunner:
         follow-up; the relaxation is measured-safe on this recovery path and the
         guard only fires on a stall.
         """
-        from aragog.solver.entropy_solver import AcceptedStateRangeError
+        from aragog.solver.entropy_solver import AcceptedStateRangeError, AragogStepBoundError
 
         solver = self.aragog_solver
         max_attempts = 6
@@ -2834,6 +2840,9 @@ class AragogRunner:
         # At the 10x ceiling rtol moved E_residual_cons_frac from 1.46e-4 to 1.53e-4 and
         # Phi_global by ~3e-8 on a recovered mush step, with T_core unchanged; not asserted per run.
         rtol_cap = base_rtol * rtol_ceiling
+        # one call takes at most max_steps_per_call CVODE steps over all its attempts
+        step_bound = int(solver.parameters.solver.max_steps_per_call)
+        steps_used = 0
 
         out = None
         # Running counts of CV_TOO_MUCH_WORK and other-mode attempts. stiff_seen
@@ -2850,8 +2859,18 @@ class AragogRunner:
             for attempt in range(1, max_attempts_stiff + 1):
                 exit_if_stopped()
                 _t0 = time.perf_counter()
+                solver.parameters.solver.max_steps_per_call = step_bound - steps_used
                 try:
                     solver.solve()
+                except AragogStepBoundError as exc:
+                    msg = (
+                        f'{exc}; attempt {attempt} of the call at t={hf_row.get("Time", 0.0):.3e} yr, '
+                        f'{steps_used + exc.steps} steps over its attempts, bound {step_bound}'
+                    )
+                    log.error(
+                        'Aragog call stopped at its step bound; skipping the step. %s', msg
+                    )
+                    raise StepBoundExhaustedError(msg) from exc
                 except AcceptedStateRangeError as exc:
                     # An accepted state outside the EOS tables: never accept it; retry with
                     # half the step, and on the last attempt pass the error up (status 21).
@@ -2885,7 +2904,9 @@ class AragogRunner:
                     solver.parameters.solver.end_time = t_start + dt_new
                     solver.reset()
                     solver._S0, solver._last_compression_J = S0_entry.copy(), compression
+                    steps_used += int(getattr(solver, '_call_steps', 0))
                     continue
+                steps_used += int(getattr(solver, '_call_steps', 0))
                 _solve_wall = time.perf_counter() - _t0
                 out = solver.get_state()
                 if _diag_on:
@@ -3099,6 +3120,7 @@ class AragogRunner:
         finally:
             # Always reset atol_sf so subsequent coupling steps start at 1.0x
             solver._atol_sf = 1.0
+            solver.parameters.solver.max_steps_per_call = step_bound
             # Restore the base CVODE controls the stiffness branch may have
             # raised, so the next coupling step starts from the configured
             # rtol and step budget.

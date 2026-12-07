@@ -96,6 +96,21 @@ def _valid_number(instance, attribute, value):
         raise TypeError(f'`{attribute.name}` must be a number, got {value!r}')
 
 
+def _valid_switch_width(instance, attribute, value):
+    """Require a finite number >= 0; refuse a bool."""
+    _valid_number(instance, attribute, value)
+    if not (math.isfinite(value) and value >= 0.0):
+        raise ValueError(f'`{attribute.name}` must be finite and >= 0, got {value!r}')
+
+
+def _valid_step_bound(instance, attribute, value):
+    """Require an int >= 1; refuse a bool and a float."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f'`{attribute.name}` must be an int, got {value!r}')
+    if value < 1:
+        raise ValueError(f'`{attribute.name}` must be at least 1, got {value}')
+
+
 RA_CRIT_EQ16 = 'eq16'
 RA_CRIT_PHASE = 'phase'
 
@@ -738,6 +753,18 @@ class Aragog:
     and a core_bc other than 'gradient'; otherwise Aragog logs it and uses 1 yr. Its
     accuracy is verified at rtol 1e-8; Aragog warns once per solver at an rtol above
     1e-7."""
+
+    mlt_switch_width: float = field(default=1.0e-8, validator=_valid_switch_width)
+    """Width w [J kg^-1 K^-1 m^-1] of the switch of the mixing-length law at dS/dr = 0. With
+    w > 0 the drive is w ln(1 + exp(-(dS/dr) / w)) and the weight of the kappah_floor is
+    1 / (1 + exp((dS/dr) / w)), both smooth across dS/dr = 0. At dS/dr = -20 w the drive
+    differs from the hard switch by a relative 1.0e-10 and the floor weight by 2.1e-9. 0 gives
+    the hard switch (drive max(-dS/dr, 0), floor where dS/dr < 0)."""
+
+    max_steps_per_call: int = field(default=500000, validator=_valid_step_bound)
+    """Bound on the CVODE steps of one Aragog call, summed over the attempts of the retry ladder.
+    A call that reaches it stops with an error that names the call, the time and the steps, and
+    the coupling keeps the previous interior state for that step."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
     """Absolute mass tolerance [kg] for the secant solver in

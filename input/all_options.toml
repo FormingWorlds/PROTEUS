@@ -537,6 +537,8 @@ config_version = "3.1"
         allow_resume_law_change       = false     # let a resume change the two separation laws above from those in the run's init_coupler.toml
         core_bc                       = "energy_balance"  # CMB condition: energy_balance | quasi_steady | gradient | bower2018 | core_module
         tolerance_struct              = 100      # absolute mass tolerance [kg] for the radius secant solver
+        mlt_switch_width              = 1.0e-8   # width of the mixing-length switch at dS/dr = 0 [J/kg/K/m]; 0 = hard switch
+        max_steps_per_call            = 500000   # bound on the CVODE steps of one call over its retry attempts
         scalar_gravity_override       = false    # replace the mesh gravity column with a uniform surface scalar
         # phi_step_cap, temperature_step_cap, entropy_step_cap are omitted, so off (default 0.0).
         # Debugging controls: each ends the sub-solve at a freezing-front crossing and can drive the

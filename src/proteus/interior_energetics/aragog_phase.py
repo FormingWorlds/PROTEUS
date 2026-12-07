@@ -316,6 +316,7 @@ def build_jax_phase_params(config: Config) -> PhaseParams:
         eddy_diff_thermal=inputs.eddy_diff_thermal,
         eddy_diff_chemical=inputs.eddy_diff_chemical,
         kappah_floor=inputs.kappah_floor,
+        mlt_switch_width=float(config.interior_energetics.aragog.mlt_switch_width),
         bottom_up_grav_sep=_JAX_BOTTOM_UP_GRAV_SEP,
         phase_smoothing=inputs.phase_smoothing,
         phase_smoothing_width=_JAX_PHASE_SMOOTHING_WIDTH,

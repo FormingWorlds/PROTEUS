@@ -6356,6 +6356,38 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.aragog.mlt_switch_width",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "float",
+      "accepts_none": false,
+      "default": "1e-08",
+      "choices": null,
+      "bounds": null,
+      "description": "Width w [J kg^-1 K^-1 m^-1] of the switch of the mixing-length law at dS/dr = 0. With w > 0 the drive is w ln(1 + exp(-(dS/dr) / w)) and the weight of the kappah_floor is 1 / (1 + exp((dS/dr) / w)), both smooth across dS/dr = 0. At dS/dr = -20 w the drive differs from the hard switch by a relative 1.0e-10 and the floor weight by 2.1e-9. 0 gives the hard switch (drive max(-dS/dr, 0), floor where dS/dr < 0).",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.max_steps_per_call",
+      "toml_section": "interior_energetics.aragog",
+      "class": "Aragog",
+      "type": "int",
+      "accepts_none": false,
+      "default": "500000",
+      "choices": null,
+      "bounds": null,
+      "description": "Bound on the CVODE steps of one Aragog call, summed over the attempts of the retry ladder. A call that reaches it stops with an error that names the call, the time and the steps, and the coupling keeps the previous interior state for that step.",
+      "doc_source": "field_docstring",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.aragog.tolerance_struct",
       "toml_section": "interior_energetics.aragog",
       "class": "Aragog",

@@ -2377,14 +2377,20 @@ def _aragog_failure_cause(error: RuntimeError) -> str:
     Returns
     -------
     str
+        'Aragog step bound (max_steps_per_call)' when the attempts of the call reached it,
         'Aragog retry-ladder exhaustion' when every attempt of the ladder failed,
         'Aragog CMB closure check failed (CMBClosureError)' for the CMB ledger check of
         aragog, else 'Aragog call failed (<error class>)'.
     """
     from aragog.solver.entropy_solver import CMBClosureError
 
-    from proteus.interior_energetics.aragog import RetryLadderExhaustedError
+    from proteus.interior_energetics.aragog import (
+        RetryLadderExhaustedError,
+        StepBoundExhaustedError,
+    )
 
+    if isinstance(error, StepBoundExhaustedError):
+        return 'Aragog step bound (max_steps_per_call)'
     if isinstance(error, RetryLadderExhaustedError):
         return 'Aragog retry-ladder exhaustion'
     if isinstance(error, CMBClosureError):
