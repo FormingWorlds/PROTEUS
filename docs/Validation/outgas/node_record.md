@@ -99,6 +99,7 @@ The node-record tests also check these rules, which have no published reference:
 - a node entering the mush directly below, or directly above, a mush node of an earlier step keeps within 0.5 % of the same water at 1, 2, 4 and 64 coupling steps over its fall, as does the record as a whole;
 - a mush sealed below a solid node returns exactly nothing, at any concentration, and an open mush returns what its nodes lost;
 - two nodes entering in one step drain into one another only once both have entered;
+- a mush node that becomes liquid in the step a node enters below it returns the share of that burial drained into it, 28 % in a 4-node case, to the melt as remelting, and one that reaches the porosity floor locks its share, 0.3 % there, in its crystal store; in 4 random histories of 12 nodes over 60 steps no node outside the mush holds pore-melt volatiles, and a node that turns liquid holds nothing;
 - a liquid node returns the share of its crystal store that melts, all of it at a melt fraction of 1, so cycles of cooling and heating do not pump volatiles into the record;
 - a solid node that re-enters the mush from below starts with its own pore melt, not the pore melt of the transition, and buries nothing new from the ocean;
 - a node that crosses the whole mush within one step, a mush layer under a solid layer, and the nodes at and below a dense-melt node keep their pore melt, the no-drainage bound;
