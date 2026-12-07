@@ -763,6 +763,15 @@ def _numpy_and_jax_params(tmp_path, config):
 
 
 @pytest.mark.unit
+def test_the_step_bound_reaches_the_aragog_solver_parameters(tmp_path):
+    """The configured max_steps_per_call, not the Aragog default, reaches the solver parameters."""
+    config = _make_aragog_config(struct_module='spider')
+    config.interior_energetics.aragog.max_steps_per_call = 123457
+    kw, _ = _numpy_and_jax_params(tmp_path, config)
+    assert kw['solver'].max_steps_per_call == 123457
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     'thermal, chemical',
     [(0.37, 2.5), (-1.0e-3, -0.2), (2, -3), (np.float64(0.37), np.float64(-0.2))],
@@ -6449,8 +6458,9 @@ def test_the_step_bound_stops_the_ladder_with_the_call_total():
     stiff = _retry_out(-1, cvode_flag=-1, cvode_flag_name='TOO_MUCH_WORK')
     solver, bounds = _bounded_solver([stiff] * 8, [300000, 200000], raise_at=1)
     runner, interior_o, hf_row = _retry_runner(solver, None)
-    with pytest.raises(StepBoundExhaustedError) as info:
+    with pytest.raises(RuntimeError) as info:
         runner._solve_with_retry(hf_row, interior_o)
+    assert type(info.value) is StepBoundExhaustedError
     msg = str(info.value)
     assert bounds == [500000, 200000] and solver.solve.call_count == 2
     for part in ('after 200000 CVODE steps', 'attempt 2 ', 't=1.000e+06 yr', '500000 steps'):
