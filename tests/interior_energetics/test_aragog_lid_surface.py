@@ -309,12 +309,15 @@ def test_update_solver_passes_the_lid_boundary_of_the_row(w, lid):
         equilibrium_temperature=None,
     )
     params = SimpleNamespace(
-        solver=SimpleNamespace(start_time=None, end_time=None),
+        solver=SimpleNamespace(max_steps_per_call=500000, start_time=None, end_time=None),
         boundary_conditions=bc,
         energy=SimpleNamespace(tidal_array=None),
     )
     interior_o = SimpleNamespace(
-        aragog_solver=SimpleNamespace(parameters=params, solution=None), tides=np.zeros(3)
+        aragog_solver=SimpleNamespace(
+            max_steps_per_call=500000, parameters=params, solution=None
+        ),
+        tides=np.zeros(3),
     )
     row = _row(w, G=21.9, T_b=1440.0, T_surf=727.3, F_atm=7000.0, lid_F_open=165000.0)
     row.update(Time=30000.0, T_eqm=255.0)
@@ -363,12 +366,15 @@ def test_update_solver_passes_the_surface_temperature_in_every_mode(obc, lid):
         surface_temperature=-1.0,
     )
     params = SimpleNamespace(
-        solver=SimpleNamespace(start_time=None, end_time=None),
+        solver=SimpleNamespace(max_steps_per_call=500000, start_time=None, end_time=None),
         boundary_conditions=bc,
         energy=SimpleNamespace(tidal_array=None),
     )
     interior_o = SimpleNamespace(
-        aragog_solver=SimpleNamespace(parameters=params, solution=None), tides=np.zeros(3)
+        aragog_solver=SimpleNamespace(
+            max_steps_per_call=500000, parameters=params, solution=None
+        ),
+        tides=np.zeros(3),
     )
     row = _row(0.4 if lid else 0.0, G=21.9, T_b=1440.0, T_surf=727.3, F_atm=7000.0)
     row.update(Time=30000.0, T_eqm=255.0, lid_F_open=165000.0)
@@ -480,12 +486,15 @@ def test_a_weight_without_a_conductance_is_no_lid_on_every_path():
         equilibrium_temperature=None,
     )
     params = SimpleNamespace(
-        solver=SimpleNamespace(start_time=None, end_time=None),
+        solver=SimpleNamespace(max_steps_per_call=500000, start_time=None, end_time=None),
         boundary_conditions=bc,
         energy=SimpleNamespace(tidal_array=None),
     )
     interior_o = SimpleNamespace(
-        aragog_solver=SimpleNamespace(parameters=params, solution=None), tides=np.zeros(3)
+        aragog_solver=SimpleNamespace(
+            max_steps_per_call=500000, parameters=params, solution=None
+        ),
+        tides=np.zeros(3),
     )
     row.update(Time=1.0, T_eqm=255.0)
     AragogRunner.update_solver(1.0, row, interior_o)
@@ -533,7 +542,8 @@ def _corrector(T_end, F_end, tangent=0.0, flux_at=True):
     )
     solver = SimpleNamespace(
         parameters=SimpleNamespace(
-            boundary_conditions=bc, solver=SimpleNamespace(end_time=110.0)
+            boundary_conditions=bc,
+            solver=SimpleNamespace(max_steps_per_call=500000, end_time=110.0),
         ),
         _solution='start',
         _lid_init='lid0',
@@ -705,12 +715,15 @@ def test_update_solver_passes_the_slope_of_the_last_two_rows():
         equilibrium_temperature=None,
     )
     params = SimpleNamespace(
-        solver=SimpleNamespace(start_time=None, end_time=None),
+        solver=SimpleNamespace(max_steps_per_call=500000, start_time=None, end_time=None),
         boundary_conditions=bc,
         energy=SimpleNamespace(tidal_array=None),
     )
     interior_o = SimpleNamespace(
-        aragog_solver=SimpleNamespace(parameters=params, solution=None), tides=np.zeros(3)
+        aragog_solver=SimpleNamespace(
+            max_steps_per_call=500000, parameters=params, solution=None
+        ),
+        tides=np.zeros(3),
     )
     row = _row(0.4, G=21.9, T_b=1440.0, T_surf=727.3, F_atm=7000.0, lid_F_open=165000.0)
     row.update(Time=30000.0, T_eqm=255.0)
@@ -754,7 +767,10 @@ def test_run_solver_runs_the_corrector_on_the_first_solve():
     it builds the helpfile output."""
     seen = []
     solver = SimpleNamespace(
-        _S0=np.zeros(3), parameters=SimpleNamespace(solver=SimpleNamespace(end_time=1.0))
+        _S0=np.zeros(3),
+        parameters=SimpleNamespace(
+            solver=SimpleNamespace(max_steps_per_call=500000, end_time=1.0)
+        ),
     )
 
     second, built = SimpleNamespace(dt_actual=1.0), []

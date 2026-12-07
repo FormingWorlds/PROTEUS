@@ -835,6 +835,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     ie.eddy_diffusivity_thermal, ie.eddy_diffusivity_chemical = 0.13, 0.07
     ie.kappah_floor = 1.0e-6
     ie.aragog.phase_smoothing = 'cubic_hermite'
+    ie.aragog.mlt_switch_width = 3.1e-9
     ie.aragog.rheology.enabled, ie.aragog.rheology.mlt_bottom_slope = True, 0.42
     kw, jax_params = _numpy_and_jax_params(tmp_path, config)
     energy, solid, liquid, mixed = (
@@ -870,6 +871,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
             0.07,
         ),
         'kappah_floor': (energy.kappah_floor, jax_params.kappah_floor, 1.0e-6),
+        'mlt_switch_width': (energy.mlt_switch_width, jax_params.mlt_switch_width, 3.1e-9),
         'rheology.mlt_bottom_slope': (
             solid.rheology.mlt_bottom_slope,
             jax_params.rheology.mlt_bottom_slope,
@@ -909,6 +911,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
         'eddy_diff_thermal',
         'eddy_diff_chemical',
         'kappah_floor',
+        'mlt_switch_width',
     }
     compared |= {'phase_smoothing', 'separation_viscosity', 'separation_buoyancy', 'rheology'}
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
@@ -1367,7 +1370,11 @@ def _retry_ladder_runner(
     solver = SimpleNamespace(
         parameters=SimpleNamespace(
             solver=SimpleNamespace(
-                start_time=0.0, end_time=dt_requested, rtol=1.0e-6, max_steps=1000
+                max_steps_per_call=500000,
+                start_time=0.0,
+                end_time=dt_requested,
+                rtol=1.0e-6,
+                max_steps=1000,
             )
         ),
         _atol_sf=1.0,
@@ -1418,7 +1425,13 @@ def test_a_retry_starts_from_the_state_the_call_started_from(extra):
     starts, overrides = [], []
     solver = SimpleNamespace(
         parameters=SimpleNamespace(
-            solver=SimpleNamespace(start_time=0.0, end_time=100.0, rtol=1.0e-6, max_steps=1000)
+            solver=SimpleNamespace(
+                max_steps_per_call=500000,
+                start_time=0.0,
+                end_time=100.0,
+                rtol=1.0e-6,
+                max_steps=1000,
+            )
         ),
         _atol_sf=1.0,
         _max_steps=1000,
@@ -1760,7 +1773,13 @@ def test_a_failed_call_leaves_the_solver_with_the_state_it_started_from(
     sol_pre = SimpleNamespace(y=y_pre[:, None], status=0)
     solver = _HotStartSolver(
         parameters=SimpleNamespace(
-            solver=SimpleNamespace(start_time=0.0, end_time=100.0, rtol=1.0e-6, max_steps=1000),
+            solver=SimpleNamespace(
+                max_steps_per_call=500000,
+                start_time=0.0,
+                end_time=100.0,
+                rtol=1.0e-6,
+                max_steps=1000,
+            ),
             boundary_conditions=SimpleNamespace(),
             energy=SimpleNamespace(),
         ),
@@ -5500,7 +5519,7 @@ class _MeshCarrier:
         )
         self.parameters = SimpleNamespace(
             mesh=SimpleNamespace(eos_method=1, eos_file=''),
-            solver=SimpleNamespace(start_time=0.0, end_time=0.0),
+            solver=SimpleNamespace(max_steps_per_call=500000, start_time=0.0, end_time=0.0),
             boundary_conditions=SimpleNamespace(core_bc='energy_balance'),
             energy=SimpleNamespace(),
         )
@@ -6157,7 +6176,9 @@ def test_aragog_runner_resume_top_cell_dt_limit_on_caps_first_step():
     hf_all = MagicMock()
     interior_o = SimpleNamespace(aragog_solver=None, ic=2)
     populated_solver = SimpleNamespace(
-        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+        parameters=SimpleNamespace(
+            solver=SimpleNamespace(max_steps_per_call=500000, end_time=0.0)
+        )
     )
     seen_solvers: list[object] = []
     setup_dts: list[float] = []
@@ -6184,7 +6205,9 @@ def test_aragog_runner_resume_top_cell_dt_limit_on_caps_first_step():
     assert populated_solver.parameters.solver.end_time == pytest.approx(3105.25, rel=1e-12)
 
     ic1_solver = SimpleNamespace(
-        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+        parameters=SimpleNamespace(
+            solver=SimpleNamespace(max_steps_per_call=500000, end_time=0.0)
+        )
     )
     interior_ic1 = SimpleNamespace(aragog_solver=None, ic=1)
     ic1_dts: list[float] = []
@@ -6222,7 +6245,9 @@ def test_aragog_runner_existing_solver_top_cell_dt_limit_on_computes_dt_once_bef
     hf_row = {'Time': 3102.5}
     hf_all = MagicMock()
     existing_solver = SimpleNamespace(
-        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+        parameters=SimpleNamespace(
+            solver=SimpleNamespace(max_steps_per_call=500000, end_time=0.0)
+        )
     )
     interior_o = SimpleNamespace(aragog_solver=existing_solver, ic=2)
     setup_dts: list[float] = []
@@ -6259,7 +6284,9 @@ def test_aragog_runner_resume_top_cell_dt_limit_off_no_recompute():
     hf_all = MagicMock()
     interior_o = SimpleNamespace(aragog_solver=None, ic=2)
     populated_solver = SimpleNamespace(
-        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
+        parameters=SimpleNamespace(
+            solver=SimpleNamespace(max_steps_per_call=500000, end_time=0.0)
+        )
     )
 
     def _fake_setup(cfg, row, io, dt, dirs, hf_all=None):
@@ -6366,3 +6393,72 @@ def test_solver_environment_log_names_the_configured_integrator(
         monkeypatch.delenv('PROTEUS_CI_NIGHTLY')
         mod._maybe_log_solver_environment(config)
     assert not [r for r in caplog.records if 'aragog diag: machine=' in r.getMessage()]
+
+
+def _bounded_solver(scripted_outs, steps, *, raise_at=None):
+    """A scripted solver whose attempt k takes ``steps[k]`` CVODE steps; attempt ``raise_at``
+    stops at its step bound, as Aragog does, and ``raise_at`` = 'range' leaves the tables."""
+    from aragog.solver.entropy_solver import AcceptedStateRangeError, AragogStepBoundError
+
+    solver, calls = _retry_solver(scripted_outs)
+    solver.parameters.solver.max_steps_per_call = 500000
+    bounds = []
+
+    def _solve():
+        k = len(bounds)
+        bounds.append(solver.parameters.solver.max_steps_per_call)
+        solver._call_steps = steps[k]
+        if raise_at == k:
+            raise AragogStepBoundError(0.0, 100.0, 40.0, steps[k], bounds[-1])
+        if raise_at == ('range', k):
+            raise AcceptedStateRangeError('entropy outside the tables')
+
+    solver.solve.side_effect = _solve
+    return solver, bounds
+
+
+@pytest.mark.unit
+def test_each_attempt_gets_the_steps_the_earlier_attempts_left():
+    """2 stalled attempts of 120000 steps leave 380000 and 260000 for attempts 2 and 3; the
+    accepted call restores the configured bound for the next call."""
+    stiff = _retry_out(-1, cvode_flag=-1, cvode_flag_name='TOO_MUCH_WORK')
+    solver, bounds = _bounded_solver([stiff, stiff, _retry_out(0)], [120000] * 3)
+    runner, interior_o, hf_row = _retry_runner(solver, None)
+    assert runner._solve_with_retry(hf_row, interior_o).status == 0
+    assert bounds == [500000, 380000, 260000]
+    assert solver.parameters.solver.max_steps_per_call == 500000
+
+
+@pytest.mark.unit
+def test_an_attempt_that_leaves_the_tables_counts_its_steps():
+    """An attempt stopped by AcceptedStateRangeError spends its 1000 steps from the budget."""
+    solver, bounds = _bounded_solver([_retry_out(0)], [1000, 5], raise_at=('range', 0))
+    runner, interior_o, hf_row = _retry_runner(solver, None)
+    runner._solve_with_retry(hf_row, interior_o)
+    assert bounds == [500000, 499000]
+
+
+@pytest.mark.unit
+def test_the_step_bound_stops_the_ladder_with_the_call_total():
+    """After a stalled attempt of 300000 steps, attempt 2 stops at the 200000 left: the ladder
+    raises StepBoundExhaustedError at once, with the Aragog message, the attempt, the time and
+    the total of 500000 steps, and restores the bound; the wrapper names that cause."""
+    from proteus.interior_energetics.aragog import StepBoundExhaustedError
+    from proteus.interior_energetics.wrapper import _aragog_failure_cause
+
+    stiff = _retry_out(-1, cvode_flag=-1, cvode_flag_name='TOO_MUCH_WORK')
+    solver, bounds = _bounded_solver([stiff] * 8, [300000, 200000], raise_at=1)
+    runner, interior_o, hf_row = _retry_runner(solver, None)
+    with pytest.raises(StepBoundExhaustedError) as info:
+        runner._solve_with_retry(hf_row, interior_o)
+    msg = str(info.value)
+    assert bounds == [500000, 200000] and solver.solve.call_count == 2
+    for part in ('after 200000 CVODE steps', 'attempt 2 ', 't=1.000e+06 yr', '500000 steps'):
+        assert part in msg, (part, msg)
+    assert isinstance(info.value, RetryLadderExhaustedError)
+    assert solver.parameters.solver.max_steps_per_call == 500000
+    assert _aragog_failure_cause(info.value) == 'Aragog step bound (max_steps_per_call)'
+    assert (
+        _aragog_failure_cause(RetryLadderExhaustedError('x'))
+        == 'Aragog retry-ladder exhaustion'
+    )

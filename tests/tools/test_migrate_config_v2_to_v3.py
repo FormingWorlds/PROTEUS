@@ -257,6 +257,10 @@ _REVIEWED_NEUTRAL = frozenset(
         # None derives the lid onset thickness from the skin; read only with the lid on.
         'interior_energetics.aragog.lid_delta_on',
         'interior_energetics.aragog.phase_boundary_entropy_margin',
+        # Only stops a call that reaches the bound; a call below it is unchanged.
+        'interior_energetics.aragog.max_steps_per_call',
+        # The smooth switch is the 3.0 law; the hard switch (0) can stall a migrated run.
+        'interior_energetics.aragog.mlt_switch_width',
         'interior_energetics.aragog.phase_boundary_cap',
         'interior_energetics.aragog.phase_smoothing',
         'interior_energetics.aragog.phi_step_cap',
