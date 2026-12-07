@@ -9597,7 +9597,7 @@
       "path": "atmos_clim.agni.solution_atol",
       "toml_section": "atmos_clim.agni",
       "class": "Agni",
-      "type": "float",
+      "type": "float or int",
       "accepts_none": false,
       "default": "0.5",
       "choices": null,
@@ -9607,7 +9607,7 @@
           "value": 0
         }
       ],
-      "description": "Absolute tolerance on the atmosphere solution [W/m2].",
+      "description": "Absolute tolerance on the atmosphere solution [W/m2], a finite number. A TOML integer is read as a float; a boolean or a quoted number stops the config load.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 0,
@@ -9618,9 +9618,9 @@
       "path": "atmos_clim.agni.solution_rtol",
       "toml_section": "atmos_clim.agni",
       "class": "Agni",
-      "type": "float",
+      "type": "float or int",
       "accepts_none": false,
-      "default": "0.15",
+      "default": "0.003",
       "choices": null,
       "bounds": [
         {
@@ -9628,7 +9628,7 @@
           "value": 0
         }
       ],
-      "description": "Relative tolerance on the atmosphere solution.",
+      "description": "Relative tolerance on the atmosphere solution (dimensionless), a finite number. The energy solve is accepted when the norm of the flux residual is below solution_atol plus solution_rtol times the largest absolute net flux at the 4 deepest levels; the transparent solve takes the same two values for its own stopping rule. A TOML integer is read as a float; a boolean or a quoted number stops the config load.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 1,

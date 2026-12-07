@@ -16,16 +16,16 @@ Both checks read the helpfile after a row is appended and change nothing.
   derives again, which leaves ``O_kg_total`` unchanged while ``M_volatile_change`` takes it
   from the structure.
 - The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
-  74, Sect. 5) fits it over 1000-3000 K; CALLIOPE uses the fit at every temperature as its
-  default buffer from 26.11.8 (pyproject.toml: fwl-calliope>=26.11.8), and the atmodeller
-  wrapper takes the same buffer from CALLIOPE, except under ``user_constant`` below 1000 K,
-  where the solve uses atmodeller's own buffer, built on the Fe-"FeO" data of O'Neill &
-  Pownceby (1993, Contrib Mineral Petrol 114, 296) over 833-1184 K: from 833 to 1000 K only
-  the reported ``fO2_shift_IW_derived`` is relative to an extrapolated buffer, below 833 K
-  the fO2 of the solve too. Among the rows whose step ran an outgassing solve
+  74, Sect. 5) fits it over 1000-3000 K. The CALLIOPE check follows CALLIOPE's default buffer
+  (``DEFAULT_FO2_MODEL``), the fit at every temperature. The outgassing solves use ``IW_BUFFER``
+  (sastre27), which equals that fit at 1 bar, except the atmodeller solve under
+  ``user_constant`` below 1000 K, which uses atmodeller's own buffer, built on the Fe-"FeO"
+  data of O'Neill & Pownceby (1993, Contrib Mineral Petrol 114, 296) over 833-1184 K: from 833
+  to 1000 K only the reported ``fO2_shift_IW_derived`` is relative to an extrapolated buffer,
+  below 833 K the fO2 of the solve too. Among the rows whose step ran an outgassing solve
   (``outgas_called``), the first row below and the first row above the range of the module
-  each warn once per run. The input configurations start above 3000 K, so the warning on
-  the hot side is expected at the first outgassing step of most runs.
+  each warn once per run. The input configurations start above 3000 K, so the warning on the
+  hot side is expected at the first outgassing step of most runs.
 
 Each decision reads the rows of the helpfile only, so a run resumed from a written row warns
 on the rows after it as an uninterrupted run. A warning first given on a row that was not

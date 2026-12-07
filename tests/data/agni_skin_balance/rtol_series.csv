@@ -1,0 +1,10 @@
+# The first-row solve of tests/integration/test_slow_agni_skin_balance.py at several solution_rtol and p_top, on one Mac Studio (Apple M1 Ultra), measured once, no test reads this file. max_dev_over_F_t: largest |F_i - F_t| / F_t over the levels; attempts: solver attempts, the last one accepted.
+spectral,p_top_bar,rtol,top_over_F_t,max_dev_over_F_t,max_dev_at_bar,attempts,wall_s
+Honeyside48,1e-06,0.03,1.0102,0.0276,0.5645,2,1019
+Honeyside48,1e-06,0.01,1.0034,0.0087,0.8333,1,619
+Honeyside48,1e-10,0.03,1.3060,0.3060,1e-10,1,488
+Honeyside48,1e-10,0.01,1.0015,0.0080,1.182,1,512
+Honeyside48,1e-10,0.003,1.0000,0.0004,1.182,1,452
+Honeyside48,1e-10,0.001,1.0000,0.0004,1.182,1,449
+Proudspire64,1e-06,0.03,1.3075,0.3075,1e-06,1,384
+Proudspire64,1e-10,0.03,1.0200,0.0321,1.182,2,1090

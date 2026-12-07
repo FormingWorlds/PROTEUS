@@ -433,6 +433,8 @@ def print_system_configuration(dirs: dict):
     log.info('Julia version     ' + _get_julia_version())
     if julia_env.JULIA_THREADS_NOTE:
         log.info(julia_env.JULIA_THREADS_NOTE)
+    if julia_env.JULIA_EXIT_NOTE:
+        log.info(julia_env.JULIA_EXIT_NOTE)
     log.info('System hostname   ' + str(os.uname()[1]))
     log.info('System username   ' + str(username))
     log.info('Platform type     ' + str(platform.system()))

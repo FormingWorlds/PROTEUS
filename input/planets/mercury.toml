@@ -498,7 +498,6 @@ config_version = "3.1"
 
         # Solver tuning (rarely need to change)
         solution_atol         = 0.5          # Newton solver absolute tolerance [W/m2]
-        solution_rtol         = 0.14         # Newton solver relative tolerance
         psurf_thresh          = 0.1          # skip full RCE when P_surf below this [bar]
         dx_max                = 100.0        # max Newton step per iteration [K]; wide cap lets the RCE solve reach equilibrium from a hot start within max_steps
         dx_max_ini            = 200.0         # max Newton step during first few PROTEUS loops [K]
