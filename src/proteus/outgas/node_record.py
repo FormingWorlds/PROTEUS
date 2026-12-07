@@ -323,6 +323,8 @@ class _Transitions:
     release: dict[str, float]  # mass returned to the melt reservoir [kg]
     remelt: dict[str, float]  # of it, by nodes becoming liquid [kg]
     x_prev: np.ndarray  # melt fraction at the previous classification [1]
+    turned: np.ndarray  # nodes that became liquid this step [bool]
+    locked: np.ndarray  # drained nodes that reached the porosity floor this step [bool]
     entry: EntryDrainage | None = None  # the entry-step drainage of the burying nodes
 
 
@@ -498,6 +500,8 @@ def _evolve(record: NodeRecord, mesh: _Mesh, species, times, params, part, conc)
         release=release,
         remelt=remelted,
         x_prev=record.melt_fraction,
+        turned=remelt,
+        locked=exit_drained,
         entry=entry,
     )
     return new, step, moves
@@ -514,7 +518,10 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
     of the mush draw on the pore melt, which the record already holds. These
     new burials are scaled together per species so they never exceed what the
     ocean holds after this step's returns. Frozen pore melt was buried already
-    and moves to the crystal store unscaled.
+    and moves to the crystal store unscaled. Of the entering nodes' burial,
+    what ends the step at a node that became liquid returns with that node,
+    counted as remelting, and what ends it in the pore melt of a node that
+    reached the floor is locked in its crystal store.
     """
     held_melt = mass_fraction_of_volume(np.nan_to_num(new.psi), mesh.rho_l, mesh.rho_s)
     held_melt = held_melt * mesh.mass
@@ -537,12 +544,17 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
         if wanted > available:
             scale = available / wanted
             step.capped.append(sp)
-        entered, kept, left = bury, 0.0, 0.0
+        entered, kept, left, back = bury, 0.0, 0.0, 0.0
         if moves.entry is not None:
             # Draining is linear in the burial, so its outcome scales with it.
             # Melt passing up carries it into the mush above the entering nodes too.
             entered, kept = moves.entry.pore[sp], moves.entry.kept[sp]
             left = moves.entry.left[sp]
+            # _freeze_and_remelt emptied the nodes that became liquid and froze
+            # those at the floor; their share of the burial goes the same way.
+            back = float(np.sum((entered + kept)[moves.turned]))
+            kept = np.where(moves.turned, 0.0, kept + np.where(moves.locked, entered, 0.0))
+            entered = np.where(moves.turned | moves.locked, 0.0, entered)
         new.pore[sp] = new.pore.get(sp, np.zeros(mesh.n)) + scale * entered
         new.crystal[sp] = (
             new.crystal.get(sp, np.zeros(mesh.n))
@@ -550,9 +562,9 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
             + moves.freeze.get(sp, np.zeros(mesh.n))
         )
         step.buried_kg[sp] = scale * wanted
-        step.released_kg[sp] = release + scale * left
-        step.remelt_kg[sp] = float(moves.remelt.get(sp, 0.0))
-        step.moved_kg[sp] = scale * wanted - release - scale * left
+        step.released_kg[sp] = release + scale * (left + back)
+        step.remelt_kg[sp] = float(moves.remelt.get(sp, 0.0)) + scale * back
+        step.moved_kg[sp] = scale * wanted - release - scale * (left + back)
 
 
 def _first_sight(mesh: _Mesh, time_now: float, bury: bool) -> tuple:
@@ -574,6 +586,8 @@ def _first_sight(mesh: _Mesh, time_now: float, bury: bool) -> tuple:
         release={},
         remelt={},
         x_prev=mesh.x,
+        turned=np.zeros(n, dtype=bool),
+        locked=np.zeros(n, dtype=bool),
     )
     return new, step, moves
 

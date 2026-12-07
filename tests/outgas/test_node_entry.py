@@ -9,7 +9,10 @@ to the end of that step. These tests exercise:
 * a node entering in a step that ends with it at the transition, which loses
   next to nothing in that step,
 * two nodes entering one after the other in one step, the lower draining into
-  the upper once the upper has entered.
+  the upper once the upper has entered,
+* a node entering below an older mush node that becomes liquid, or reaches the
+  porosity floor, in the same step: the share of the burial that drained into
+  that node returns to the melt with it, or is locked in its crystals.
 
 The helpers come from ``test_node_record.py``. See ``docs/How-to/testing.md``
 and ``docs/Explanations/test_framework.md`` for the test framework.
@@ -23,7 +26,9 @@ from _layer_reference import kept_share, kept_share_path
 
 from proteus.outgas.compaction import darcy_velocity
 from proteus.outgas.layer_drainage import (
+    PHASE_LIQUID,
     PHASE_MUSH,
+    PHASE_SOLID,
     mass_fraction_of_volume,
     melt_volume_fraction,
     node_geometry,
@@ -253,3 +258,110 @@ def test_a_node_entering_next_to_older_mush_drains_alike_at_any_step_count(order
     burial = _C * 0.5 * _M
     # Discrimination: the node drains, so it keeps well under its burial.
     assert node[0] < 0.5 * burial
+
+
+def _enter_below_a_node_leaving_the_mush(x_older: float):
+    """Node 1 of 4 enters the mush below node 2 while node 2 leaves it.
+
+    Node 2 sits in the mush at x = 0.45 from a step before and holds water.
+    Over one step of 1000 yr node 1 falls from x = 1 to 0.3 and node 2 moves
+    to ``x_older``; CO2 is in the melt only in that step, so all the CO2 the
+    record holds is node 1's burial. Returns the record before the step, the
+    record after it and the step.
+    """
+    kw = _mesh_kwargs(4, melt_visc=_MELT_VISC, mush_visc=_MUSH_VISC)
+    part = {'H2O': _D, 'CO2': _D}
+    x = np.ones(4)
+    record, _ = advance_record(None, time_prev=-1.0, time_now=-1.0, melt_fraction=x, **kw)
+    x[2] = 0.45
+    before, _ = advance_record(
+        record,
+        time_prev=-1.0,
+        time_now=0.0,
+        melt_fraction=x,
+        concentration={'H2O': _C},
+        partition=part,
+        liquid={'H2O': 1e30},
+        **kw,
+    )
+    x[1], x[2] = 0.3, x_older
+    after, step = advance_record(
+        before,
+        time_prev=0.0,
+        time_now=_FALL_YR,
+        melt_fraction=x,
+        concentration={'H2O': _C, 'CO2': _C},
+        partition=part,
+        liquid={'H2O': 1e30, 'CO2': 1e30},
+        **kw,
+    )
+    return before, after, step
+
+
+@pytest.mark.physics_invariant
+def test_burial_drained_into_a_node_that_becomes_liquid_returns_with_it():
+    """Node 2 rises from x = 0.45 to 0.8 and becomes liquid in the step node 1
+    enters below it. Node 1's melt drains up into node 2 during the step, and
+    node 2 returns that share of the burial with everything else it held,
+    counted as remelting: node 2 holds nothing at the end of the step, nor
+    after 5 more steps that take it to x = 1. The CO2 node 2 returns by
+    remelting is node 1's alone, 28 % of its burial. Settling the burial after
+    node 2 had emptied left that share in the pore melt of a liquid node."""
+    before, after, step = _enter_below_a_node_leaving_the_mush(0.8)
+    burial = _C * 0.5 * _M
+    liquid = after.phase == PHASE_LIQUID
+    assert liquid.tolist() == [True, False, True, True]
+    for sp in ('H2O', 'CO2'):
+        assert np.all(after.pore[sp][liquid] == 0.0), sp
+        assert np.all(after.crystal[sp][liquid] == 0.0), sp
+        assert after.trapped(sp) - before.trapped(sp) == pytest.approx(
+            step.moved_kg[sp], abs=1e-12 * burial
+        )
+    assert step.remelt_kg['CO2'] > 0.2 * burial
+    assert after.trapped('CO2') + step.released_kg['CO2'] == pytest.approx(
+        step.buried_kg['CO2'], rel=1e-12
+    )
+    kw = _mesh_kwargs(4, melt_visc=_MELT_VISC, mush_visc=_MUSH_VISC)
+    x = np.array([1.0, 0.3, 0.8, 1.0])
+    record, t = after, _FALL_YR
+    for x_older in (0.85, 0.9, 0.95, 0.98, 1.0):
+        x[2] = x_older
+        record, _ = advance_record(
+            record,
+            time_prev=t,
+            time_now=t + _FALL_YR,
+            melt_fraction=x,
+            concentration={'H2O': _C, 'CO2': _C},
+            partition={'H2O': _D, 'CO2': _D},
+            liquid={'H2O': 1e30, 'CO2': 1e30},
+            **kw,
+        )
+        t += _FALL_YR
+    for sp in ('H2O', 'CO2'):
+        assert record.pore[sp][2] == 0.0, sp
+        assert record.crystal[sp][2] == 0.0, sp
+
+
+@pytest.mark.physics_invariant
+def test_burial_drained_into_a_node_that_reaches_the_floor_is_locked():
+    """Node 2 falls from x = 0.45 to 0.005, below the porosity floor, in the
+    step node 1 enters below it. Node 1's melt drains up into node 2 during
+    the step; what of it is still in node 2's pore melt at the end is locked
+    in node 2's crystal store with node 2's own pore melt, so the solid node
+    holds no pore melt volatiles and the step returns nothing by remelting.
+    Settling the burial after node 2 had frozen left 0.3 % of it in the pore
+    store of a solid node."""
+    before, after, step = _enter_below_a_node_leaving_the_mush(0.005)
+    burial = _C * 0.5 * _M
+    assert after.phase.tolist() == [PHASE_LIQUID, PHASE_MUSH, PHASE_SOLID, PHASE_LIQUID]
+    for sp in ('H2O', 'CO2'):
+        assert after.pore[sp][2] == 0.0, sp
+        assert after.trapped(sp) - before.trapped(sp) == pytest.approx(
+            step.moved_kg[sp], abs=1e-12 * burial
+        )
+        assert step.remelt_kg[sp] == 0.0, sp
+    # Node 2 locks its pore share of node 1's burial, 0.3 % of it.
+    assert after.crystal['CO2'][2] > 1e-3 * burial
+    assert after.trapped('CO2') + step.released_kg['CO2'] == pytest.approx(
+        step.buried_kg['CO2'], rel=1e-12
+    )
