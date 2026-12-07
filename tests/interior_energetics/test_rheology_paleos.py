@@ -480,3 +480,34 @@ def test_pressure_beyond_the_table_takes_the_edge_value(tables):
         assert float(lo[key]) == pytest.approx(_field(key, 'solid', LOG_P[0], lt), rel=1e-9)
     beyond = _field('rho', 'solid', 12.0, lt)
     assert beyond / float(hi['rho']) - 1.0 > 0.15
+
+
+@pytest.mark.physics_invariant
+def test_an_empty_pressure_row_is_bridged_from_its_neighbours(tmp_path):
+    """A pressure row without any valid node (mu NaN at every temperature, away from the
+    high-pressure edge, so it is not extended) is dropped: a query on it, or between it and
+    a neighbour, interpolates linearly between the rows on either side.
+
+    The field is linear in log10 P, so the bridged value equals the analytic one. Keeping
+    the row would give NaN on it and the value of row 6 alone just above it. A table with
+    fewer than two valid rows is refused.
+    """
+    empty = LOG_P[5]
+    path = _write(tmp_path / 's.dat', 'solid', mu_nan=lambda lp, lt: abs(lp - empty) < 1e-9)
+    tab = rpal.PhaseTable(rpal.read_table(path))
+    lt = 0.5 * (LOG_T[2] + LOG_T[3])
+    for lp in (empty, empty + 0.05, empty - 0.15):
+        got = tab(10.0**lp, 10.0**lt)
+        for key in rpal.FIELDS:
+            assert np.isfinite(got[key]), (lp, key)
+            assert float(got[key]) == pytest.approx(_field(key, 'solid', lp, lt), rel=1e-9)
+    # one step above the empty row, the row-6 value alone would be 0.6 % off
+    row6 = _field('rho', 'solid', LOG_P[6], lt)
+    assert abs(row6 / _field('rho', 'solid', empty + 0.05, lt) - 1.0) > 5e-3
+    lo, hi = tab.valid_log_t(10.0**empty)
+    assert float(lo) == pytest.approx(LOG_T[0]) and float(hi) == pytest.approx(LOG_T[-1])
+
+    one = rpal.read_table(_write(tmp_path / 'one.dat', 'solid'))
+    one['rho'][1:] = np.nan  # only the lowest pressure row keeps valid nodes
+    with pytest.raises(ValueError, match='two'):
+        rpal.PhaseTable(one)

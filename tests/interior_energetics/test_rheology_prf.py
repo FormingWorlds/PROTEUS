@@ -72,6 +72,10 @@ def test_hs_shear_bounds_analytical_limits():
     lo, hi = rm.hs_shear_bounds(v, 300e9, 120e9, 150e9, 120e9 * (1 - 1e-9))
     np.testing.assert_allclose(lo, 120e9, rtol=1e-8)
     np.testing.assert_allclose(hi, 120e9, rtol=1e-8)
+    # exactly equal moduli, as plain floats too: the common modulus, no division by zero
+    for vv in (0.3, v):
+        lo, hi = rm.hs_shear_bounds(vv, 300e9, 120e9, 150e9, 120e9)
+        np.testing.assert_allclose([lo, hi], 120e9, rtol=1e-15)
     lo, hi = rm.hs_shear_bounds(v, 300e9, 120e9, 150e9, 10e9)
     voigt = (1 - v) * 120e9 + v * 10e9
     reuss = 1.0 / ((1 - v) / 120e9 + v / 10e9)

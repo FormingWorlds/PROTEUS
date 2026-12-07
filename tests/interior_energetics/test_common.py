@@ -720,16 +720,20 @@ def test_update_rheology_skips_the_moduli_without_a_tides_module_that_reads_them
         assert interior.bulkd is None and interior.bulk_liq is None
         np.testing.assert_array_equal(interior.shear, 0.0)
         np.testing.assert_array_equal(interior.bulk, 0.0)
-        np.testing.assert_allclose(interior.perm, mobility_function(interior.phi, 1e-3))
+        k = interior.phi * mobility_function(interior.phi, 1e-3)
+        np.testing.assert_allclose(interior.perm, k)
         assert np.all(np.diff(interior.perm) > 0.0)
 
 
 @pytest.mark.physics_invariant
 def test_update_rheology_stores_permeability_from_grain_size():
-    """With a config the permeability follows Aragog's three-regime law, rising with phi.
+    """With a config the Darcy permeability is k = phi F, F Aragog's three-regime mobility
+    (k / phi), rising with phi.
 
-    Doubling the grain size multiplies it by 4 (k scales with d^2, not d); without a
-    config the array is left as it was.
+    At phi = 0.01 it is the Blake-Kozeny-Carman k = d^2 phi^3 / (1000 (1 - phi)^2) to the
+    0.12 % of the tanh blend, the mobility F alone is 100 times larger. Doubling the grain
+    size multiplies k by 4 (k scales with d^2, not d), without a config the array is left
+    as it was.
     """
     from types import SimpleNamespace
 
@@ -744,7 +748,11 @@ def test_update_rheology_stores_permeability_from_grain_size():
         orbit=SimpleNamespace(module='obliqua'),
     )
     interior.update_rheology(config=cfg)
-    np.testing.assert_allclose(interior.perm, mobility_function(interior.phi, 1e-3), rtol=1e-12)
+    phi = interior.phi
+    np.testing.assert_allclose(interior.perm, phi * mobility_function(phi, 1e-3), rtol=1e-12)
+    bkc = 1e-6 * phi[0] ** 3 / (1000.0 * (1.0 - phi[0]) ** 2)
+    assert interior.perm[0] == pytest.approx(bkc, rel=2e-3)
+    assert mobility_function(phi[0], 1e-3) / bkc > 90.0  # k / phi is excluded
     assert np.all(np.diff(interior.perm) > 0)
     small = interior.perm.copy()
     cfg.interior_energetics.grain_size = 2e-3
@@ -787,16 +795,17 @@ def test_update_rheology_permeability_follows_the_melt_volume_fraction(monkeypat
     nur = _run('nur')
     v = phi / (phi + (1.0 - phi) * 0.8)
     np.testing.assert_allclose(nur.porosity, v, rtol=1e-12)
-    np.testing.assert_allclose(nur.perm, mobility_function(v, 1e-3), rtol=1e-12)
-    assert nur.perm[1] > 1.1 * mobility_function(phi, 1e-3)[1]
+    np.testing.assert_allclose(nur.perm, v * mobility_function(v, 1e-3), rtol=1e-12)
+    assert nur.perm[1] > 1.1 * phi[1] * mobility_function(phi, 1e-3)[1]
     np.testing.assert_allclose(nur.phi, phi)  # the mass fraction itself is unchanged
     for prf in ('kervazo', 'none'):
         other = _run(prf)
         np.testing.assert_allclose(other.porosity, phi, rtol=1e-12)
-        np.testing.assert_allclose(other.perm, mobility_function(phi, 1e-3), rtol=1e-12)
+        k_mass = phi * mobility_function(phi, 1e-3)
+        np.testing.assert_allclose(other.perm, k_mass, rtol=1e-12)
         aragog = _run(prf, densities=True)
         np.testing.assert_allclose(aragog.porosity, v, rtol=1e-12)
-        np.testing.assert_allclose(aragog.perm, mobility_function(v, 1e-3), rtol=1e-12)
+        np.testing.assert_allclose(aragog.perm, v * mobility_function(v, 1e-3), rtol=1e-12)
 
 
 # ============================================================================

@@ -212,23 +212,25 @@ class PhaseTable:
                 self._filled.sum(),
                 10.0 ** grid['log_p'][np.flatnonzero(self._filled.any(axis=1))[0]],
             )
-        self._g = grid
-        self.log_p, self.log_t = grid['log_p'], grid['log_t']
-        # Temperature range per pressure row where all fields are finite; queries outside it
-        # are clamped onto it (e.g. a layer hotter than the solid table's valid range).
         ok = np.all([np.isfinite(grid[k]) for k in FIELDS], axis=0)
         has = ok.any(axis=1)
-        if not has.any():
+        if np.count_nonzero(has) < 2:
             if dirs is not None:
                 UpdateStatusfile(dirs, 21)  # interior model error
-            raise ValueError('PALEOS table has no node with finite rho, K_S and mu')
-        # First and last valid column of each row; rows without any valid node are left
-        # out, so the interpolation below bridges them from their neighbours.
-        first = np.where(has, ok.argmax(axis=1), 0)
-        last = np.where(has, ok.shape[1] - 1 - ok[:, ::-1].argmax(axis=1), 0)
-        rows = np.flatnonzero(has)
-        self._lt_lo = (self.log_p[rows], self.log_t[first[rows]])
-        self._lt_hi = (self.log_p[rows], self.log_t[last[rows]])
+            raise ValueError(
+                'PALEOS table has no node with finite rho, K_S and mu in at least two '
+                'pressure rows'
+            )
+        # Pressure rows without any valid node are dropped
+        self._g = {**grid, 'log_p': grid['log_p'][has], **{k: grid[k][has] for k in FIELDS}}
+        self._filled = self._filled[has]
+        ok = ok[has]
+        self.log_p, self.log_t = self._g['log_p'], self._g['log_t']
+        # Temperature range per pressure row where all fields are finite
+        first = ok.argmax(axis=1)
+        last = ok.shape[1] - 1 - ok[:, ::-1].argmax(axis=1)
+        self._lt_lo = (self.log_p, self.log_t[first])
+        self._lt_hi = (self.log_p, self.log_t[last])
 
     def valid_log_t(self, pres) -> tuple:
         """Lower and upper log10 T [K] of the valid range at ``pres`` [Pa]."""

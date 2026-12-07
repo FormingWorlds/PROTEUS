@@ -184,20 +184,14 @@ def bulk_viscosity(eta, v):
 
 def hs_shear_bounds(v, kappa_sol, mu_sol, kappa_liq, mu_liq):
     """Hashin-Shtrikman (1963) shear bounds [Pa] for solid with melt fraction ``v``."""
-    lo = mu_liq + (1.0 - v) / (
-        1.0 / (mu_sol - mu_liq)
-        + 6.0
-        * (kappa_liq + 2.0 * mu_liq)
-        * v
-        / (5.0 * mu_liq * (3.0 * kappa_liq + 4.0 * mu_liq))
+    kappa_sol, mu_sol, kappa_liq, mu_liq = (
+        np.asarray(x, float) for x in (kappa_sol, mu_sol, kappa_liq, mu_liq)
     )
-    hi = mu_sol + v / (
-        1.0 / (mu_liq - mu_sol)
-        + 6.0
-        * (kappa_sol + 2.0 * mu_sol)
-        * (1.0 - v)
-        / (5.0 * mu_sol * (3.0 * kappa_sol + 4.0 * mu_sol))
-    )
+    delta = mu_sol - mu_liq
+    a_liq = 6.0 * (kappa_liq + 2.0 * mu_liq) / (5.0 * mu_liq * (3.0 * kappa_liq + 4.0 * mu_liq))
+    a_sol = 6.0 * (kappa_sol + 2.0 * mu_sol) / (5.0 * mu_sol * (3.0 * kappa_sol + 4.0 * mu_sol))
+    lo = mu_liq + (1.0 - v) * delta / (1.0 + a_liq * v * delta)
+    hi = mu_sol - v * delta / (1.0 - a_sol * (1.0 - v) * delta)
     return lo, hi
 
 
