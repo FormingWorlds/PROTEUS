@@ -2,11 +2,12 @@
 
 ## What this page checks
 
-atmodeller is a chemistry code that computes which gases form above a magma ocean and how much of each gas dissolves in the melt. This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets and the fO2 to atmodeller and writes the result to the helpfile. The terms are defined below the list. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 4 cases:
+atmodeller is a chemistry code that computes which gases form above a magma ocean and how much of each gas dissolves in the melt. This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets and the fO2 to atmodeller and writes the result to the helpfile. The terms are defined below the list. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 5 cases:
 
 - the H, C, N and S budgets close on real atmodeller solves;
 - atmodeller gets the same IW buffer as CALLIOPE;
 - the partial pressures of 5 C-H-O atmospheres agree with those of FactSage 8.2, a separate commercial thermochemistry code;
+- the surface pressure is the weight of the atmosphere over the mass below the surface;
 - the result of atmodeller 2.1.1 differs from that of atmodeller 1.0.2 by a known amount, for a known cause.
 
 If one of these is wrong, the element budgets, or the atmosphere that the climate module receives, are wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
@@ -23,6 +24,7 @@ The terms used on this page:
 | `tests/outgas/test_atmodeller_validation.py::test_element_budgets_close_across_temperature_and_redox` | Mass conservation of each element (conservation law) | n/a (conservation law) | 18 real atmodeller 2.1.1 solves with the default settings, at 1000 to 3500 K and IW-2, IW and IW+2: each solve converges, for H, C, N and S the gas, melt and condensed masses sum to the budget of the input row within relative 1e-6, and in at least 1 state graphite holds more than half of the C budget. | 2026-12-06 |
 | `tests/outgas/test_atmodeller_validation.py::test_o2_target_follows_the_buffer_rule_from_500_to_12000_k` | Hirschmann (2021)[^cite-hirschmann2021], through CALLIOPE `OxygenFugacity('hirschmann')` | n/a (identity with the CALLIOPE buffer) | 27 real solves at 500 to 12000 K and IW-2, IW and IW+2: the O2 activity that the wrapper passes is the 1 bar IW plus the offset to 1e-12 dex (atmodeller's own buffer below 1000 K, CALLIOPE's from 1000 K up), and each solve converges. atmodeller's own buffer equals CALLIOPE's at 1000 to 8148 K to 1e-12 dex, and differs from it by the documented amounts at 300 to 700 K and above 8148 K to 0.005 dex. | 2026-12-06 |
 | `tests/outgas/test_atmodeller_validation.py::test_partial_pressures_match_factsage_table_c1` | FactSage 8.2 partial pressures in Bower et al. (2025)[^cite-bower2025] | Table C1, p. 34 | 5 real solves of ideal-gas C-H-O atmospheres of an Earth without melt: the 18 printed partial pressures at 1400 K within 0.05 dex of FactSage, and H2O at 873 K within 0.01 dex. | 2026-12-06 |
+| `tests/outgas/test_atmodeller_validation.py::test_surface_pressure_is_the_weight_of_the_atmosphere_over_the_mass_below` | Bower et al. (2025)[^cite-bower2025], Eq. 8 | Eq. 8, p. 19 | 6 real atmodeller 2.1.1 solves at 2500 K and IW+2 with the default settings, H budgets of $1.6\times10^{20}$, $10^{22}$ and $5\times10^{22}$ kg, melt fractions 1 and 0.4: the surface pressure equals the weight of the atmosphere under the gravity of the dry interior plus the dissolved mass within relative 1e-9. | 2026-12-08 |
 | `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` | atmodeller 1.0.2 results of the same states (stored); the atmodeller changelog for the cause of each change | n/a (documented change) | 8 standalone atmodeller 2.1.1 solves at 3000 K and IW+2: each partial pressure and dissolved mass of a species without S changes by less than 1 % from 1.0.2; with `S2_basalt_boulliung23` the S2 partial pressure falls by 1 to 10 % and the dissolved S2 rises; with the default S2 law every species changes by less than 1 %. | 2026-12-06 |
 
 ## Element budgets close on real solves
@@ -122,6 +124,31 @@ The largest measured offset at 1400 K is 0.042 dex, for CO2 at IW+0.5. At 873 K 
     - Reference: FactSage 8.2 partial pressures in Bower et al. (2025)[^cite-bower2025], Table C1, p. 34.
     - Tolerance: 0.05 dex on each of the 18 partial pressures at 1400 K; 0.01 dex on H2O at 873 K.
     - Test id: `tests/outgas/test_atmodeller_validation.py::test_partial_pressures_match_factsage_table_c1` (the file runs in the slow tier of the nightly CI).
+    - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
+
+## Surface pressure is the weight of the atmosphere
+
+**Why this check exists.** atmodeller computes the surface pressure as the weight of the atmosphere, so the pressure scales with the gravity. The gravity comes from the planet mass that the wrapper passes, to which atmodeller adds the volatiles that dissolve in its solve. If the wrapper passed a mass that already holds the dissolved volatiles, such as `M_planet`, they would count twice. If it held the atmosphere or the condensates, mass above the surface would pull on the atmosphere.
+
+**What it tests.** The wrapper passes `M_int - M_dissolved_target`, the interior mass without its dissolved volatiles, and the core mass `M_core`. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings at 2500 K and IW+2. The states have a dry interior of $5.97\times10^{24}$ kg with a core mass fraction of 0.325, an H budget of $1.6\times10^{20}$, $10^{22}$ or $5\times10^{22}$ kg, and a melt fraction of 1 or 0.4. For each state the test checks:
+
+$$\left| \frac{P_\mathrm{surf}}{P_\mathrm{weight}} - 1 \right| < 10^{-9}, \qquad P_\mathrm{weight} = \frac{M_\mathrm{atm}\, G M_\mathrm{below}}{4 \pi R_\mathrm{int}^4},$$
+
+with $M_\mathrm{atm}$ the sum of the element masses in the gas, $M_\mathrm{below}$ the dry interior mass plus the element masses in the melt, $R_\mathrm{int}$ the radius of the surface and $G$ the gravitational constant of SciPy, which atmodeller uses.
+
+**How we know the right answer.** Bower et al. (2025)[^cite-bower2025] give the surface pressure as $P = M_a g / (4 \pi R_s^2)$ (Eq. 8, p. 19). With $g = G M_\mathrm{below} / R_\mathrm{int}^2$ this is $P_\mathrm{weight}$. The mass below the surface holds the dissolved volatiles once and holds neither the atmosphere nor the condensates. The measured errors are round-off, below $10^{-14}$. If the wrapper passed `M_planet`, which holds every element total, the errors in these states would be $2.7\times10^{-5}$ to $8.1\times10^{-3}$, the largest at $5\times10^{22}$ kg of H.
+
+**Why it matters.** The surface pressure sets the climate solution and the escape rate. The wrapper also checks on every solve of a run that the planet mass of atmodeller is the dry interior plus the dissolved mass, to relative 1e-9. With a dry mantle the melt mass of the solve is `(M_int - M_core) * Phi_global`, the melt mass of CALLIOPE where `M_mantle = M_int - M_core`; a slow test holds this to relative 1e-12 (`tests/outgas/test_slow_atmodeller_solve.py::test_the_melt_background_of_atmodeller_is_the_melt_mass_of_calliope`).
+
+![Relative error of the surface pressure against the weight of the atmosphere, against the H budget](../../assets/validation/outgas_atmodeller_surface_pressure_weight.svg#only-light){ width="80%" }
+![Relative error of the surface pressure against the weight of the atmosphere, against the H budget](../../assets/validation/outgas_atmodeller_surface_pressure_weight_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x axis is the H budget in kg; the y axis is the relative error of the surface pressure against $P_\mathrm{weight}$, without a unit. Both axes are on a log scale. Each point is the larger error of the 2 melt fractions at that budget. An error below $10^{-12}$ is drawn at $10^{-12}$, because its value is round-off and differs between machines. The dashed line is the tolerance $10^{-9}$. A pass means that every point is below the dashed line.
+
+??? info "Test details"
+    - Reference: Bower et al. (2025)[^cite-bower2025], Eq. 8, p. 19, with the gravity of the mass below the surface.
+    - Tolerance: relative 1e-9 on the surface pressure of each of the 6 states.
+    - Test id: `tests/outgas/test_atmodeller_validation.py::test_surface_pressure_is_the_weight_of_the_atmosphere_over_the_mass_below` (the file runs in the slow tier of the nightly CI).
     - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
 
 ## Change from atmodeller 1.0.2

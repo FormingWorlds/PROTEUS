@@ -129,6 +129,8 @@ The outgassing module computes the thermodynamic equilibrium partitioning of vol
 
 **[atmodeller](https://github.com/ExPlanetology/atmodeller)** (Python/JAX) is an alternative outgassing module with a more detailed thermochemical treatment, described by Bower et al. (2025)[^cite-bower2025]. atmodeller provides an independent cross-check on CALLIOPE for the same volatile partitioning problem.
 
+atmodeller gets the interior without its dissolved volatiles, `M_int - M_dissolved_target`, with the core mass `M_core`, and adds the volatiles that dissolve in its solve. Its surface gravity is thus that of the mass below the surface, without the atmosphere and the condensates, and with a dry mantle its melt mass is that of CALLIOPE ([Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere)).
+
 Config section: `[outgas]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 
 For the order of the volatile steps in each iteration, the species-to-element split, the H$_2$ binodal, rock vapour and the trapping of volatiles in the freezing mantle, see [Outgassing, rock vapour and volatile trapping](outgas.md).
@@ -137,7 +139,7 @@ For the order of the volatile steps in each iteration, the species-to-element sp
 
 Each gas is ideal unless `outgas.atmodeller.eos_<species>` names a real-gas equation of state for it. Over a molten mantle the choice acts mainly through the melt: a real-gas fugacity above the partial pressure puts more of the gas into the melt.
 
-Example: an H budget alone over a fully molten mantle (Earth mass, core mass fraction 0.325, 2500 K, IW+2, default solubility laws), with the `*_zhang09` keys of Zhang & Duan (2009)[^cite-zhangduan2009] for H$_2$O, H$_2$ and O$_2$:
+Example: an H budget alone over a molten mantle (dry interior of 1 Earth mass, core mass fraction 0.325, 2500 K, IW+2, default solubility laws), with the `*_zhang09` keys of Zhang & Duan (2009)[^cite-zhangduan2009] for H$_2$O, H$_2$ and O$_2$:
 
 | H budget [kg] | Ideal-gas surface pressure | Above the real-gas value |
 |---|---|---|
@@ -146,7 +148,7 @@ Example: an H budget alone over a fully molten mantle (Earth mass, core mass fra
 
 For H$_2$O, CO$_2$, CH$_4$, CO, H$_2$ and O$_2$, atmodeller makes the `*_zhang09` key ideal below the pressures of its data in Zhang & Duan (2009) Table 5 and holds its compressibility factor fixed above them (20 bar to 7 kbar for H$_2$). For the other gases the `*_zhang09` key has no such pressure limits. No key is limited in temperature, so each is also used above the temperatures of its data (2573 K for H$_2$O, 423 K for H$_2$, 1000 K for O$_2$). The slow test `tests/outgas/test_slow_atmodeller_solve.py::test_the_ideal_gas_surface_pressure_against_zhang09_is_the_documented_one` holds the two ratios.
 
-Each dissolved gas follows the solubility law that `outgas.atmodeller.solubility_<species>` names; with `outgas.module = "atmodeller"`, the config refuses a key that atmodeller does not have for that species. Each solve may take up to `outgas.atmodeller.solver_multistart` attempts, a failed start being perturbed and tried again; a solve in which no attempt converges stops the run with an error, rather than writing the solver's start guess to the helpfile.
+Each dissolved gas follows the solubility law that `outgas.atmodeller.solubility_<species>` names; with `outgas.module = "atmodeller"`, the config refuses a key that atmodeller does not have for that species. Each solve may take up to `outgas.atmodeller.solver_multistart` attempts, a failed start perturbed and tried again; a solve in which no attempt converges stops the run with an error instead of writing the solver's start guess to the helpfile.
 
 A noble gas with fewer than 1000 mol (`NOBLE_MOL_FLOOR` in `outgas/atmodeller.py`; 4 kg of He, 131 kg of Xe) stays out of the solve, because atmodeller does not converge on very small noble-gas constraints. Its kg total is kept and booked in the atmosphere, at its mole share of the surface pressure, so escape can still remove it.
 
