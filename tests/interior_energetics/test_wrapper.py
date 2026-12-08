@@ -4906,6 +4906,7 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     saved_T_magma = hf_row['T_magma']
 
     interior_o = MagicMock(spec=Interior_t)
+    interior_o.radius = np.ones(3)  # a later call: an earlier solve filled the arrays
     interior_o.ic = 2
     interior_o.dt = 0.0
     interior_o.aragog_fail_count = 0
@@ -4983,6 +4984,7 @@ def test_a_skipped_aragog_step_adds_nothing_to_the_energy_ledgers():
     carried = {key: 1.0e27 * (i + 1) for i, key in enumerate(_ARAGOG_CALL_ENERGY_KEYS)}
     hf_row.update(carried, step_dE_Q_tidal_cons_J=np.nan, E_state_cons_J=-3.0e31)
     interior_o = MagicMock(spec=Interior_t)
+    interior_o.radius = np.ones(3)  # a later call: an earlier solve filled the arrays
     interior_o.ic = 2
     interior_o.dt = 0.0
     interior_o.aragog_fail_count = 0
@@ -5035,6 +5037,7 @@ def test_run_interior_hands_the_aragog_runner_the_flux_provider_of_its_row():
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     interior_o = MagicMock(spec=Interior_t)
+    interior_o.radius = np.ones(3)  # a later call: an earlier solve filled the arrays
     interior_o.ic, interior_o.dt, interior_o.aragog_fail_count = 2, 0.0, 0
     provider, built, solved = object(), [], []
 
@@ -5124,6 +5127,7 @@ def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, caus
     before = {k: hf_row[k] for k in ('T_magma', 'Phi_global', 'F_int', 'F_atm')}
     before.update((k, hf_row[k]) for k in hf_row if k.startswith('atm_'))
     interior_o = MagicMock(spec=Interior_t)
+    interior_o.radius = np.ones(3)  # a later call: an earlier solve filled the arrays
     interior_o.ic, interior_o.dt, interior_o.aragog_fail_count = 2, 0.0, 0
     runner_mock = MagicMock()
     runner_mock.run_solver.side_effect = error

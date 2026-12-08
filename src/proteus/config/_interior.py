@@ -784,8 +784,9 @@ class Aragog:
     and over the lid-cap re-solve, which shares the bound with the first solve. A call may take
     this many steps; at the first step past it the call stops with an error that names the call,
     the time and the steps, and the coupling skips the step and keeps the previous interior
-    state, also when a first solve before the re-solve succeeded. Any failed call counts: the
-    run stops at 3 failed calls in a row, so at the default bound up to 3 x 500001 CVODE steps
+    state, also when a first solve before the re-solve succeeded. A failed first call of a
+    start or a resume stops the run, because no interior state exists yet to keep. Any failed
+    call counts: the run stops at 3 failed calls in a row, so at the default bound up to 3 x 500001 CVODE steps
     go into calls that give no result before the run stops. Used only with the CVODE solver of
     Aragog; the scipy methods have no bound."""
 

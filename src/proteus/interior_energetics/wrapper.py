@@ -2807,6 +2807,10 @@ def run_interior(
                     cause,
                 )
                 raise
+            if not np.any(interior_o.radius):
+                # no solve of this process filled the layer arrays that the tides modules read
+                log.error('Aragog failed before its first solve of this run. Aborting.')
+                raise
             # Keep the previous step's hf_row with the call energies at 0; the solver holds
             # the state this call started from, and the other modules advance.
             _skip_aragog_call_energy(hf_row)
