@@ -187,11 +187,25 @@ def test_pandexo_instruments_rejects_bad_lists(instruments):
     'field, good, bad',
     [
         ('star_mag', 12.5, 30.0),
-        ('ref_wave', 1.25, 0.0),
+        ('star_mag', 12.5, -3.0),
+        ('ref_wave', 1.25, 0.5),
+        ('ref_wave', 1.25, 5.0),
         ('n_occultations', 3, 0),
         ('baseline', 0.5, 0.0),
         ('noise_floor', 25.0, -1.0),
         ('sat_level', 100.0, 101.0),
+        ('sat_level', 100.0, 0.0),
+    ],
+    ids=[
+        'star_mag_too_faint',
+        'star_mag_too_bright',
+        'ref_wave_at_blue_bound',
+        'ref_wave_at_red_bound',
+        'n_occultations_zero',
+        'baseline_zero',
+        'noise_floor_negative',
+        'sat_level_over_full_well',
+        'sat_level_zero',
     ],
 )
 def test_pandexo_numeric_bounds(field, good, bad):

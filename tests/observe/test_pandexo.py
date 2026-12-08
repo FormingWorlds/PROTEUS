@@ -85,6 +85,7 @@ class _FakeJdi:
         self.error = error
         self.warning = warning or {'Saturated?': 'All good'}
         self.calls = []
+        self.depths_in = []
 
     def load_exo_dict(self):
         return {'star': {}, 'planet': {}, 'observation': {}}
@@ -92,6 +93,7 @@ class _FakeJdi:
     def run_pandexo(self, exo, instruments, save_file=True, verbose=True):
         self.calls.append((exo, list(instruments)))
         planet = exo['planet']['exopath']
+        self.depths_in.append(np.array(planet['f'], dtype=float))
         wave, depth = np.asarray(planet['w']), np.asarray(planet['f'])
         planet['f'] = None  # PandExo changes its input; a reused dictionary would break
         return {
@@ -133,6 +135,21 @@ def test_transit_duration_of_the_earth_seen_against_the_sun_is_13_hours():
     # Discrimination: dropping the 1/pi or the planet radius moves it well outside.
     assert abs(t - 365.25 * 86400 * (R_SUN + R_EARTH) / const.au) / 3600 > 10
     assert abs(t - 365.25 * 86400 / np.pi * np.arcsin(R_SUN / const.au)) / 3600 > 0.1
+
+
+@pytest.mark.physics_invariant
+def test_transit_duration_keeps_the_arcsin_for_a_close_in_planet():
+    """At a = 3 R_sun the arcsin is 2 % above its small-angle form, so it must be kept.
+
+    (R_s + R_p) / a = 0.33639 gives arcsin = 0.34308; a period of 1 d sets
+    T = 86400 / pi * 0.34308 s = 2.6209 h. Discrimination: the small-angle form gives 2.5698 h.
+    """
+    row = _hf_row(semimajorax=3.0 * R_SUN, orbital_period=86400.0)
+    t = px.transit_duration(row)
+    x = (R_SUN + R_EARTH) / (3.0 * R_SUN)
+    assert t / 3600 == pytest.approx(2.6209, abs=1e-3)
+    small_angle = 86400.0 / np.pi * x
+    assert abs(t - small_angle) / t > 0.015
 
 
 @pytest.mark.physics_invariant
@@ -284,6 +301,14 @@ def test_observe_with_pandexo_writes_one_file_per_source_kind_and_mode(
     # Each mode gets its own input dictionary, as PandExo changes it.
     assert len(jdi.calls) == 4
     assert len({id(exo) for exo, _ in jdi.calls}) == 4
+    # PandExo gets the depth as a fraction, not in ppm: 600 ppm transit, 80 ppm eclipse.
+    kinds = [exo['planet']['f_unit'] for exo, _ in jdi.calls]
+    for unit, depth_in in zip(kinds, jdi.depths_in):
+        expected = 6.0e-4 if unit == 'rp^2/r*^2' else 8.0e-5
+        np.testing.assert_allclose(depth_in, expected, rtol=1e-12)
+    assert jdi.calls[0][0]['planet']['transit_duration'] == pytest.approx(
+        px.transit_duration(_hf_row()), rel=1e-12
+    )
 
 
 def _noisy(monkeypatch, tmp_path, seed):
