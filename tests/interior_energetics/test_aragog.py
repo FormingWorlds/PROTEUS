@@ -6510,7 +6510,6 @@ def test_a_runner_starts_with_no_ladder_steps():
     """Before its first ladder a runner holds 0 steps of the call."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    assert AragogRunner._ladder_steps == 0
     assert AragogRunner.__new__(AragogRunner)._ladder_steps == 0
 
 

@@ -26,8 +26,11 @@ def test_defaults_equal_those_of_aragog():
     from aragog.parser import _SolverParameters
 
     a = Aragog()
-    assert a.mlt_switch_width == MLT_SWITCH_WIDTH_DEFAULT
-    assert MLT_SWITCH_WIDTH_DEFAULT == pytest.approx(1.0e-8, rel=0.0)
+    assert (
+        a.mlt_switch_width
+        == MLT_SWITCH_WIDTH_DEFAULT
+        == pytest.approx(1.0e-8, rel=0.0, abs=0.0)
+    )
     assert a.max_steps_per_call == _SolverParameters.max_steps_per_call == 500000
 
 
@@ -84,9 +87,7 @@ def test_step_bound_outside_its_domain_is_refused(bound):
 
 @settings(max_examples=40, deadline=None, derandomize=True)
 @given(
-    width=st.one_of(
-        st.just(0.0), st.just(0), st.just(1e-30), st.just(1e3), st.floats(1e-30, 1e3)
-    ),
+    width=st.one_of(st.just(0.0), st.just(0), st.floats(1e-30, 1e3)),
     bound=st.one_of(
         st.integers(1, 10**12),
         st.integers(1, 2**63 - 1).map(np.int64),

@@ -5015,7 +5015,8 @@ def test_a_skipped_aragog_step_adds_nothing_to_the_energy_ledgers():
 def test_every_per_step_column_is_zeroed_on_a_skipped_step_or_reset_per_row():
     """A skipped step sets every per-call step_* helpfile column to 0; the rest are impact
     columns the main loop resets on each row (the core ones on Aragog core_module rows),
-    so no column carries a previous call's energy into the ledgers."""
+    so no column carries a previous call's energy into the ledgers. The stable-mixing columns
+    describe the end state, which a skip keeps, so they keep their values."""
     from proteus.interior_energetics.wrapper import _skip_aragog_call_energy
     from proteus.utils.coupler import GetHelpfileKeys
 
@@ -5026,6 +5027,10 @@ def test_every_per_step_column_is_zeroed_on_a_skipped_step_or_reset_per_row():
     assert set(row) - zeroed == reset_per_row
     assert {'step_dE_core_J', 'step_solver_residual_J', 'step_dE_F_cmb_J'} <= zeroed
     assert 'step_dE_F_cmb_down_J' in zeroed
+    end_state = {'stable_mixing_faces': 7, 'stable_mixing_flux_max': 3.5}
+    row |= end_state
+    _skip_aragog_call_energy(row)
+    assert {k: row[k] for k in end_state} == end_state
 
 
 @pytest.mark.unit
@@ -5152,32 +5157,30 @@ def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, caus
     [StepBoundExhaustedError('bound out'), RuntimeError('setup fault')],
     ids=['bound', 'other'],
 )
-@pytest.mark.parametrize('filled', [False, True], ids=['first-call', 'later-call'])
-def test_a_failed_first_aragog_call_stops_the_run(error, filled):
-    """A failed call skips the step only when an earlier call of the process filled the layer
-    arrays of the interior. Before that the radius is all 0, which the tides modules read, so
-    the run stops on the error of the call; a later failure keeps the skip."""
+def test_a_failed_first_aragog_call_stops_the_run(error, caplog):
+    """Until a call of the process completes, the radius of the interior is all 0, which the tides
+    modules read: a failed call stops the run on its own error, with no skip warning, no zeroed call
+    energy and no next step. A later failure keeps the skip (test above)."""
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
+    before = dict(hf_row)
     interior_o = Interior_t(6)
     interior_o.ic = 2
-    if filled:
-        interior_o.radius = np.linspace(3.5e6, 6.4e6, 6)
     runner_mock = MagicMock()
     runner_mock.run_solver.side_effect = error
     with (
         patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner_mock),
-        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
+        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0) as step,
+        caplog.at_level('INFO', logger='fwl.proteus.interior_energetics.wrapper'),
+        pytest.raises(type(error)) as stop,
     ):
-        if filled:
-            run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
-        else:
-            with pytest.raises(type(error)) as stop:
-                run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
-            assert stop.value is error
-    assert np.any(interior_o.radius) == filled
-    assert interior_o.aragog_fail_count == 1
-    assert interior_o.dt == (42.0 if filled else 1.0)
+        run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
+    assert stop.value is error
+    step.assert_not_called()
+    assert hf_row == before
+    assert (interior_o.aragog_fail_count, interior_o.dt) == (1, 1.0)
+    assert not any('Keeping previous interior state' in m for m in caplog.messages)
+    assert any('before the first completed Aragog call' in m for m in caplog.messages)
 
 
 @pytest.mark.unit
@@ -5190,6 +5193,7 @@ def test_the_abort_after_the_last_skipped_aragog_step_names_its_cause(caplog):
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic, interior_o.dt = 2, 0.0
     interior_o.aragog_fail_count = _w._ARAGOG_MAX_CONSECUTIVE_FAILS - 1
+    interior_o.radius = np.ones(3)  # a later call: an earlier solve filled the arrays
     runner_mock = MagicMock()
     runner_mock.run_solver.side_effect = CMBClosureError('ledger miss 5 above 10x the bound')
     with (
