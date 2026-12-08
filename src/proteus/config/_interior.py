@@ -775,7 +775,10 @@ class Aragog:
     """Bound on the CVODE steps of one Aragog call, summed over the attempts of the retry ladder.
     A call may take this many steps; at the first step past it the call stops with an error that
     names the call, the time and the steps, and the coupling keeps the previous interior state
-    for that step. Used only with the CVODE solver of Aragog; the scipy methods have no bound."""
+    for that step. The coupling skips 2 such calls in a row and stops the run at the third, so
+    at the default bound up to 3 x 500001 CVODE steps (about 1.5e6, of order 1 h on one core)
+    go into calls that give no result before the run stops. Used only with the CVODE solver of
+    Aragog; the scipy methods have no bound."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
     """Absolute mass tolerance [kg] for the secant solver in
