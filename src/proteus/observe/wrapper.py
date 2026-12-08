@@ -59,6 +59,11 @@ def calc_synthetic_spectra(hf_row: dict, config: Config, dirs: dict[str, str]):
         PROTEUS config object.
     dirs : dict[str, str]
         Directories dictionary created during startup.
+
+    Returns
+    -------
+    dict[str, list[str]]
+        For each source, the kinds ('transit', 'eclipse') whose spectrum was written.
     """
 
     if config.observe.module == 'petitRADTRANS':
@@ -68,14 +73,21 @@ def calc_synthetic_spectra(hf_row: dict, config: Config, dirs: dict[str, str]):
 
     # First, run synthetic observations
     spectrum_type = _get_observe_spectrum_type(config)
+    written: dict[str, list[str]] = {}
     for source in _get_observe_sources(config):
         log.debug(f"Synthesising observations for atmosphere set by '{source}'")
 
-        # Compute selected transit and/or eclipse spectra.
+        # Compute selected transit and/or eclipse spectra; None means no file was written.
+        kinds = []
         if spectrum_type in ('both', 'transit'):
-            transit_depth(hf_row, config, source, dirs)
+            if transit_depth(hf_row, config, source, dirs) is not None:
+                kinds.append('transit')
         if spectrum_type in ('both', 'eclipse'):
-            eclipse_depth(hf_row, config, source, dirs)
+            if eclipse_depth(hf_row, config, source, dirs) is not None:
+                kinds.append('eclipse')
+        if kinds:
+            written[source] = kinds
+    return written
 
 
 def run_observe(hf_row: dict, config: Config, dirs: dict[str, str]):
@@ -97,13 +109,16 @@ def run_observe(hf_row: dict, config: Config, dirs: dict[str, str]):
 
     log.info('Observing the planet...')
 
-    # Synthetic spectra
-    calc_synthetic_spectra(hf_row, config, dirs)
-
-    # Telescope noise
+    # Check the noise model can run before the slow spectral synthesis.
     if config.observe.noise == 'pandexo':
-        from proteus.observe.pandexo import observe_with_pandexo
+        from proteus.observe.pandexo import load_engine, observe_with_pandexo
 
-        spectrum_type = _get_observe_spectrum_type(config)
-        kinds = ['transit', 'eclipse'] if spectrum_type == 'both' else [spectrum_type]
-        observe_with_pandexo(hf_row, config, dirs, _get_observe_sources(config), kinds)
+        load_engine()
+
+    # Synthetic spectra
+    written = calc_synthetic_spectra(hf_row, config, dirs)
+
+    # Telescope noise, only on the spectra written in this call
+    if config.observe.noise == 'pandexo':
+        for source, kinds in written.items():
+            observe_with_pandexo(hf_row, config, dirs, [source], kinds)

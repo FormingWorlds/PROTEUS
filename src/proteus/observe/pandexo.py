@@ -51,8 +51,21 @@ def check_environment() -> None:
     if bad:
         raise EnvironmentError(
             f'PandExo needs the Pandeia data: set {", ".join(bad)} to existing folders '
-            '(see the synthetic observations section of the postprocessing docs)'
+            '(see the How-to page on synthetic observations)'
         )
+
+
+def load_engine():
+    """Check the Pandeia data and return the ``pandexo.engine.justdoit`` module."""
+    check_environment()
+    try:
+        import pandexo.engine.justdoit as jdi
+    except ImportError as exc:
+        raise ImportError(
+            "observe.noise = 'pandexo' needs the pandexo.engine package "
+            '(pip install "fwl-proteus[pandexo]")'
+        ) from exc
+    return jdi
 
 
 def transit_duration(hf_row: dict) -> float:
@@ -165,15 +178,7 @@ def observe_with_pandexo(
     ``observe/<kind>_<source>_<mode>.csv`` with wavelength [um], the binned depth,
     its 1-sigma error and one noisy draw of it [ppm]. Returns the paths written.
     """
-    check_environment()
-    try:
-        import pandexo.engine.justdoit as jdi
-    except ImportError as exc:
-        raise ImportError(
-            "observe.noise = 'pandexo' needs the pandexo.engine package "
-            '(pip install "fwl-proteus[pandexo]")'
-        ) from exc
-
+    jdi = load_engine()
     outdir = dirs['output']
     star = stellar_spectrum_flam(outdir, config, hf_row['T_star'])
     t_dur = transit_duration(hf_row)

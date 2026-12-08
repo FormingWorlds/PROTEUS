@@ -360,28 +360,63 @@ def test_calc_synthetic_spectra_eclipse_only(monkeypatch):
     assert eclipse_mock.call_count == 3
 
 
-@pytest.mark.parametrize(
-    'spectrum_type, kinds',
-    [('both', ['transit', 'eclipse']), ('transit', ['transit']), ('eclipse', ['eclipse'])],
-)
 @patch('proteus.observe.wrapper.calc_synthetic_spectra')
-def test_run_observe_adds_pandexo_noise_for_each_kind(mock_calc, spectrum_type, kinds):
-    """With observe.noise = 'pandexo' the noise runs after the spectra, for the kinds written."""
-    config = _make_config(atmos_clim_module='dummy', spectrum_type=spectrum_type)
+def test_run_observe_adds_pandexo_noise_to_each_written_spectrum(mock_calc):
+    """With observe.noise = 'pandexo' the noise runs once per source, on the kinds written."""
+    mock_calc.return_value = {'outgas': ['transit', 'eclipse'], 'offchem': ['eclipse']}
+    config = _make_config()
     config.observe.noise = 'pandexo'
-    with patch('proteus.observe.pandexo.observe_with_pandexo') as mock_noise:
+    with (
+        patch('proteus.observe.pandexo.load_engine') as mock_load,
+        patch('proteus.observe.pandexo.observe_with_pandexo') as mock_noise,
+    ):
         run_observe({}, config, _make_dirs())
+    mock_load.assert_called_once()
     mock_calc.assert_called_once()
-    # 'profile' is skipped with a dummy atmosphere, as for the spectra themselves.
-    mock_noise.assert_called_once_with({}, config, _make_dirs(), ['outgas', 'offchem'], kinds)
+    assert [c.args[3:] for c in mock_noise.call_args_list] == [
+        (['outgas'], ['transit', 'eclipse']),
+        (['offchem'], ['eclipse']),
+    ]
 
 
 @patch('proteus.observe.wrapper.calc_synthetic_spectra')
-def test_run_observe_without_noise_does_not_import_pandexo(mock_calc):
+def test_run_observe_checks_pandexo_before_the_spectra(mock_calc):
+    """A missing PandExo setup fails before the slow spectral synthesis runs."""
+    config = _make_config()
+    config.observe.noise = 'pandexo'
+    with patch('proteus.observe.pandexo.load_engine', side_effect=EnvironmentError('PSF_DIR')):
+        with pytest.raises(EnvironmentError, match='PSF_DIR'):
+            run_observe({}, config, _make_dirs())
+    mock_calc.assert_not_called()
+
+
+@patch('proteus.observe.wrapper.calc_synthetic_spectra')
+def test_run_observe_without_noise_runs_no_pandexo(mock_calc):
     """With observe.noise unset only the spectra are made."""
     config = _make_config()
     config.observe.noise = None
-    with patch('proteus.observe.pandexo.observe_with_pandexo') as mock_noise:
+    with (
+        patch('proteus.observe.pandexo.load_engine') as mock_load,
+        patch('proteus.observe.pandexo.observe_with_pandexo') as mock_noise,
+    ):
         run_observe({}, config, _make_dirs())
     mock_calc.assert_called_once()
+    mock_load.assert_not_called()
     mock_noise.assert_not_called()
+
+
+def test_calc_synthetic_spectra_returns_only_the_spectra_written(monkeypatch):
+    """A spectrum whose atmosphere could not be read (backend returns None) is not listed,
+    so no noise is added to a missing or stale file.
+    """
+    _install_fake_petitradtrans(monkeypatch)
+    backend = importlib.import_module('proteus.observe.petitRADTRANS')
+    # offchem has no chemistry result: both its spectra return None.
+    monkeypatch.setattr(
+        backend, 'transit_depth', lambda _h, _c, s, _d: None if s == 'offchem' else [[1.0]]
+    )
+    monkeypatch.setattr(
+        backend, 'eclipse_depth', lambda _h, _c, s, _d: None if s != 'outgas' else [[1.0]]
+    )
+    written = calc_synthetic_spectra({}, _make_config(), _make_dirs())
+    assert written == {'outgas': ['transit', 'eclipse'], 'profile': ['transit']}
