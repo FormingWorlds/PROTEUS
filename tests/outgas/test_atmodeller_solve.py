@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
 
+from proteus.interior_chem.redox import IW_BUFFER
 from tests.outgas._atmodeller_fake import FakeModel, element_totals, molar_mass, solved
 from tests.outgas._atmodeller_fake import make_config as _config
 from tests.outgas._atmodeller_fake import make_row as _row
@@ -33,7 +34,7 @@ from proteus.outgas.atmodeller import NOBLE_MOL_FLOOR, _o2_log10_fugacity  # noq
 from proteus.outgas.fo2_warnings import BUFFER_T_RANGE_K  # noqa: E402
 from proteus.utils.constants import noble_gases  # noqa: E402
 
-_IW = OxygenFugacity('hirschmann')
+_IW = OxygenFugacity(IW_BUFFER)
 
 
 def _h_output(T: float, log10_fO2: float, **kw):

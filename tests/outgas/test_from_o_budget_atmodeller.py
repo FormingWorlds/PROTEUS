@@ -20,6 +20,8 @@ import numpy as np
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
 
+from proteus.interior_chem.redox import IW_BUFFER
+
 pytest.importorskip('atmodeller')
 
 from proteus.utils.constants import noble_gases  # noqa: E402
@@ -34,7 +36,7 @@ from tests.outgas._atmodeller_fake import (  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
-_IW = OxygenFugacity('hirschmann')
+_IW = OxygenFugacity(IW_BUFFER)
 _T = 1800.0
 
 

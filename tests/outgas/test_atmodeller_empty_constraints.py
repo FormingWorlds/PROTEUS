@@ -19,6 +19,8 @@ import numpy as np
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
 
+from proteus.interior_chem.redox import IW_BUFFER
+
 pytest.importorskip('atmodeller')
 pytest.importorskip('hypothesis')
 
@@ -40,7 +42,7 @@ from tests.outgas._atmodeller_fake import (  # noqa: E402
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 _THRESH = 1e8  # config.outgas.mass_thresh of make_config
-_IW = OxygenFugacity('hirschmann')
+_IW = OxygenFugacity(IW_BUFFER)
 
 
 def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
@@ -176,7 +178,7 @@ def test_an_o2_only_solve_replaces_a_stale_atmosphere():
     """With no budget above the threshold under user_constant, the O2-only output replaces a
     stale atmosphere: CO2, H2O and N2, seeded in all fields, report 0 in each, every other gas
     has 0 bar, P_surf is the O2 pressure and O_kg_total = O_kg_atm."""
-    target = OxygenFugacity('hirschmann')(2200.0, 2.0)
+    target = OxygenFugacity(IW_BUFFER)(2200.0, 2.0)
     row = make_row(2200.0)
     seeded = ('CO2', 'H2O', 'N2')
     for sp in seeded:

@@ -17,6 +17,8 @@ import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
 from scipy.constants import G
 
+from proteus.interior_chem.redox import IW_BUFFER
+
 pytest.importorskip('atmodeller')
 
 from jax import monitoring  # noqa: E402
@@ -106,7 +108,7 @@ def test_empty_constraints_user_constant_solves_o2_only():
 
     wrapper.calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row)
 
-    p_o2 = 10.0 ** OxygenFugacity('hirschmann')(2200.0, 2.0)
+    p_o2 = 10.0 ** OxygenFugacity(IW_BUFFER)(2200.0, 2.0)
     g_planet = G * hf_row['M_planet'] / hf_row['R_int'] ** 2
     column = p_o2 * 1e5 * 4.0 * np.pi * hf_row['R_int'] ** 2 / g_planet
     assert hf_row['O2_bar'] == pytest.approx(p_o2, rel=1e-9)
