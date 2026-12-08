@@ -227,6 +227,43 @@ def matrix_time(mush_visc: float, delta_rho: float, gravity: float, thickness: f
     return float(mush_visc) / denom
 
 
+def harmonic_mean_viscosity(viscosity: np.ndarray, weights: np.ndarray) -> float:
+    """Weighted harmonic mean of a viscosity [Pa s], ``sum(w) / sum(w / mu)``.
+
+    A parcel that crosses a matrix at constant speed spends a time proportional to
+    the thickness ``w`` of each part, and where the matrix controls its drainage
+    it loses porosity at the rate ``1 / tau_s``, inversely proportional to the
+    viscosity ``mu`` there. The mean rate over the crossing is therefore that of
+    the harmonic mean of ``mu`` weighted by thickness, which the weakest part
+    dominates. A uniform viscosity returns itself exactly.
+
+    Parameters
+    ----------
+    viscosity : ndarray
+        Matrix viscosity of each part [Pa s], positive and finite.
+    weights : ndarray
+        Thickness of each part [m], or any weight proportional to it,
+        non-negative with a positive sum.
+
+    Raises
+    ------
+    ValueError
+        If the two arrays differ in size, a viscosity is not positive and finite,
+        or a weight is negative or they do not sum to a positive value.
+    """
+    mu = np.asarray(viscosity, dtype=float).ravel()
+    w = np.asarray(weights, dtype=float).ravel()
+    if mu.size != w.size or mu.size == 0:
+        raise ValueError(f'{mu.size} viscosities against {w.size} weights')
+    if not np.all(np.isfinite(mu) & (mu > 0.0)):
+        raise ValueError(f'viscosities must be positive and finite, got {mu!r}')
+    if not np.all(np.isfinite(w) & (w >= 0.0)) or not np.sum(w) > 0.0:
+        raise ValueError(f'weights must be non-negative with a positive sum, got {w!r}')
+    if np.all(mu == mu[0]):
+        return float(mu[0])
+    return float(np.sum(w) / np.sum(w / mu))
+
+
 def drainage_integral(
     porosity_top: float,
     t_res: float,
