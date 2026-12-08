@@ -5023,6 +5023,7 @@ def test_every_per_step_column_is_zeroed_on_a_skipped_step_or_reset_per_row():
     zeroed = {k for k, v in row.items() if v == 0.0}
     assert set(row) - zeroed == reset_per_row
     assert {'step_dE_core_J', 'step_solver_residual_J', 'step_dE_F_cmb_J'} <= zeroed
+    assert 'step_dE_F_cmb_down_J' in zeroed
 
 
 @pytest.mark.unit

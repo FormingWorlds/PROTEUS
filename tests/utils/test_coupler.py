@@ -1077,6 +1077,22 @@ def test_condensate_mass_is_resumable_state_and_its_activity_a_diagnostic():
         assert (hf['C_kg_total'] > 0.0).all()
 
 
+STABLE_MIXING_KEYS = ('stable_mixing_faces', 'stable_mixing_flux_max', 'step_dE_F_cmb_down_J')
+
+
+@pytest.mark.unit
+def test_a_helpfile_without_the_stable_mixing_columns_resumes_with_zeros():
+    """The 3 per-call Aragog diagnostics are diagnostic columns: a run written before them resumes
+    with zeros there and keeps every other column."""
+    assert set(STABLE_MIXING_KEYS) <= set(GetHelpfileDiagnosticKeys())
+    assert not set(STABLE_MIXING_KEYS) & set(GetHelpfileCoreKeys())
+    with tempfile.TemporaryDirectory() as tmpdir:
+        _write_drifted_helpfile(tmpdir, list(STABLE_MIXING_KEYS), n_rows=2)
+        hf = ReadHelpfileFromCSV(tmpdir)
+    assert all((hf[k] == 0.0).all() for k in STABLE_MIXING_KEYS)
+    assert hf['step_dE_F_cmb_J'].iloc[-1] > 0.0
+
+
 @pytest.mark.unit
 def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
     """A helpfile short only of a diagnostic column loads, with that column zeroed.

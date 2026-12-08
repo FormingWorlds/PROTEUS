@@ -3721,6 +3721,26 @@ def test_helpfile_output_t_cmb_node_is_cmb_basic_node():
 
 
 @pytest.mark.unit
+def test_helpfile_output_copies_the_stable_mixing_and_downward_cmb_fields():
+    """The 3 per-call diagnostics reach the helpfile row under the names of their aragog fields."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    out = MagicMock()
+    out.T_basic = np.array([4100.0, 3900.0, 3500.0, 3000.0])
+    out.r_basic = np.array([3.5e6, 4.5e6, 5.5e6, 6.4e6])
+    out.mass_stag = np.ones(3)
+    out.stable_mixing_faces, out.stable_mixing_flux_max = 4, 123.5
+    out.step_dE_F_cmb_down_J = -7.25e25
+
+    with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
+        res = AragogRunner._build_helpfile_output(out, {'F_atm': 1e5})
+
+    assert res['stable_mixing_faces'] == 4
+    assert res['stable_mixing_flux_max'] == 123.5
+    assert res['step_dE_F_cmb_down_J'] == -7.25e25
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ('mantle_eos', 'eos_dir', 'tables'),
     [
