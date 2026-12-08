@@ -135,7 +135,7 @@ def test_the_core_columns_change_the_output_only_until_the_call_is_committed():
         _core_impact_booked=(1.79e30, 5.2e29),
         _core_struct_booked=3.1e29,
         _core_t_end=5000.0,
-        aragog_solver=SimpleNamespace(max_steps_per_call=500000, _core_module_budget=budget),
+        aragog_solver=SimpleNamespace(_core_module_budget=budget),
     )
     out = SimpleNamespace(dt_actual=75.0, T_core=4500.0)
     output = {}

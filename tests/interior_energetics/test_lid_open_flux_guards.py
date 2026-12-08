@@ -37,14 +37,12 @@ def _runner_bc(lid=True):
         surface_temperature=-1.0,
     )
     params = SimpleNamespace(
-        solver=SimpleNamespace(max_steps_per_call=500000, start_time=None, end_time=None),
+        solver=SimpleNamespace(start_time=None, end_time=None),
         boundary_conditions=bc,
         energy=SimpleNamespace(tidal_array=None),
     )
     interior_o = SimpleNamespace(
-        aragog_solver=SimpleNamespace(
-            max_steps_per_call=500000, parameters=params, solution=None
-        ),
+        aragog_solver=SimpleNamespace(parameters=params, solution=None),
         tides=np.zeros(3),
     )
     return bc, interior_o

@@ -5530,7 +5530,7 @@ class _MeshCarrier:
         )
         self.parameters = SimpleNamespace(
             mesh=SimpleNamespace(eos_method=1, eos_file=''),
-            solver=SimpleNamespace(max_steps_per_call=500000, start_time=0.0, end_time=0.0),
+            solver=SimpleNamespace(start_time=0.0, end_time=0.0),
             boundary_conditions=SimpleNamespace(core_bc='energy_balance'),
             energy=SimpleNamespace(),
         )
@@ -6187,9 +6187,7 @@ def test_aragog_runner_resume_top_cell_dt_limit_on_caps_first_step():
     hf_all = MagicMock()
     interior_o = SimpleNamespace(aragog_solver=None, ic=2)
     populated_solver = SimpleNamespace(
-        parameters=SimpleNamespace(
-            solver=SimpleNamespace(max_steps_per_call=500000, end_time=0.0)
-        )
+        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
     )
     seen_solvers: list[object] = []
     setup_dts: list[float] = []
@@ -6216,9 +6214,7 @@ def test_aragog_runner_resume_top_cell_dt_limit_on_caps_first_step():
     assert populated_solver.parameters.solver.end_time == pytest.approx(3105.25, rel=1e-12)
 
     ic1_solver = SimpleNamespace(
-        parameters=SimpleNamespace(
-            solver=SimpleNamespace(max_steps_per_call=500000, end_time=0.0)
-        )
+        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
     )
     interior_ic1 = SimpleNamespace(aragog_solver=None, ic=1)
     ic1_dts: list[float] = []
@@ -6256,9 +6252,7 @@ def test_aragog_runner_existing_solver_top_cell_dt_limit_on_computes_dt_once_bef
     hf_row = {'Time': 3102.5}
     hf_all = MagicMock()
     existing_solver = SimpleNamespace(
-        parameters=SimpleNamespace(
-            solver=SimpleNamespace(max_steps_per_call=500000, end_time=0.0)
-        )
+        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
     )
     interior_o = SimpleNamespace(aragog_solver=existing_solver, ic=2)
     setup_dts: list[float] = []
@@ -6295,9 +6289,7 @@ def test_aragog_runner_resume_top_cell_dt_limit_off_no_recompute():
     hf_all = MagicMock()
     interior_o = SimpleNamespace(aragog_solver=None, ic=2)
     populated_solver = SimpleNamespace(
-        parameters=SimpleNamespace(
-            solver=SimpleNamespace(max_steps_per_call=500000, end_time=0.0)
-        )
+        parameters=SimpleNamespace(solver=SimpleNamespace(end_time=0.0))
     )
 
     def _fake_setup(cfg, row, io, dt, dirs, hf_all=None):
