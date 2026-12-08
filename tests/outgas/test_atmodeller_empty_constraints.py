@@ -80,6 +80,18 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
     assert hf_row['P_surf'] == 0.0
 
 
+@pytest.mark.physics_invariant
+def test_a_noble_rest_without_a_solve_is_booked_in_the_atmosphere_at_zero_bar():
+    """Under from_O_budget with every budget below its threshold, a noble gas below the mole
+    floor keeps its total in the atmosphere columns, at 0 bar since P_surf is 0."""
+    hf_row = make_row(2200.0, H=1e7, O=5e7, He=3.0)
+    run(make_config('from_O_budget'), hf_row, FakeModel())
+    assert hf_row['P_surf'] == hf_row['He_bar'] == 0.0
+    assert hf_row['He_kg_atm'] == hf_row['He_kg_total'] == 3.0
+    assert hf_row['He_mol_atm'] == hf_row['He_mol_total'] == 3.0 / eval_gas_mmw('He')
+    assert hf_row['He_kg_liquid'] == 0.0
+
+
 def test_empty_from_o_budget_row_keeps_a_composition_agni_accepts(monkeypatch):
     """The empty from_O_budget return keeps the columns run_desiccated keeps (every vmr
     and atm_kg_per_mol), so the next AGNI call builds its composition without the

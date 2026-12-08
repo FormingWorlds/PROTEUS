@@ -241,8 +241,8 @@ def test_mol_columns_written_across_solve_noble_and_excluded_species(atm):
     """Mole columns: from atmodeller for a solved species, from kg_total for a noble below the floor.
 
     H2O moles are the output's number_moles; Ar (solved) keeps its escape-owned kg_total
-    with the matching mol_total; He below the floor has 0 atmosphere and melt moles and
-    mol_total from its kg_total; NH3 outside the solve reports 0 everywhere.
+    with the matching mol_total; He below the floor is booked in the gas, its atmosphere moles
+    the mol_total of its kg_total; NH3 outside the solve reports 0 everywhere.
     """
     gas = {'H2O': (40.0, 4.0e20), 'H2': (4.0, 1.0e19), 'Ar': (1e-3, 4.0e15), 'O2': _o2()}
     out = solved(gas, melt={'H2O': 1.0e20, 'Ar': 1.0e15})
@@ -256,7 +256,8 @@ def test_mol_columns_written_across_solve_noble_and_excluded_species(atm):
     assert row['H2O_mol_solid'] == 0.0
     assert row['Ar_kg_total'] == totals['Ar']
     assert row['Ar_mol_total'] == pytest.approx(totals['Ar'] / eval_gas_mmw('Ar'), rel=1e-12)
-    assert (row['He_mol_atm'], row['He_mol_liquid'], row['He_kg_total']) == (0.0, 0.0, 1.0)
+    assert (row['He_kg_atm'], row['He_mol_liquid'], row['He_kg_total']) == (1.0, 0.0, 1.0)
+    assert row['He_mol_atm'] == row['He_mol_total']
     assert row['He_mol_total'] == pytest.approx(1.0 / eval_gas_mmw('He'), rel=1e-12)
     assert [row[f'NH3_{c}'] for c in ('kg_atm', 'mol_atm', 'mol_liquid', 'mol_total')] == [
         0.0
@@ -266,7 +267,8 @@ def test_mol_columns_written_across_solve_noble_and_excluded_species(atm):
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('elements', [('H', 'S'), ('S',), ('H',)])
 def test_a_species_that_leaves_the_solve_reports_zero_in_every_field(atm, elements):
-    """Each species outside this solve reports 0 in every field; a noble gas keeps its total.
+    """Each species outside this solve reports 0 in every field; a noble gas below the floor
+    keeps its total and is booked in the gas.
 
     The vmrs sum to 1 and the partial pressures to P_surf.
     """
@@ -291,10 +293,15 @@ def test_a_species_that_leaves_the_solve_reports_zero_in_every_field(atm, elemen
         f'{sp}_{f}': row[f'{sp}_{f}']
         for sp in carried
         for f in FIELDS
-        if not (sp in noble_gases and f in ('kg_total', 'mol_total'))
+        if not (
+            sp in noble_gases
+            and f in ('kg_total', 'mol_total', 'kg_atm', 'mol_atm', 'bar', 'vmr')
+        )
     }
     assert stale == dict.fromkeys(stale, 0.0)
-    assert {row[f'{g}_kg_total'] for g in noble_gases} == {1.0}
+    assert {row[f'{g}_{c}'] for g in noble_gases for c in ('kg_total', 'kg_atm')} == {1.0}
+    assert all(row[f'{g}_mol_atm'] == row[f'{g}_mol_total'] > 0.0 for g in noble_gases)
+    assert all(0.0 < row[f'{g}_bar'] < 1e-12 * row['P_surf'] for g in noble_gases)
     assert sum(row[f'{s}_vmr'] for s in gas_list) == pytest.approx(1.0, rel=1e-12)
     assert sum(row.get(f'{s}_bar', 0.0) for s in gas_list) == pytest.approx(
         row['P_surf'], rel=1e-12

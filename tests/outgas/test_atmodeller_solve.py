@@ -391,6 +391,17 @@ def test_an_output_that_breaks_an_invariant_raises(change, match):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('value', [-1e-30, -1.0])
+def test_a_negative_written_value_raises(value):
+    """No real solve of the sweep wrote a negative value, so any negative output raises."""
+    T = 2500.0
+    gas = {'H2O': (40.0, 2.0e20), 'H2': (value, 1.0e19), 'O2': (10.0 ** _IW(T, 2.0), 1.0e12)}
+    out = solved(gas, melt={'H2O': 5.0e19})
+    with pytest.raises(RuntimeError, match=r"not finite and >= 0: \['H2_bar'\]"):
+        _run(_config(), _row(T, H=element_totals(out)['H']), FakeModel(out))
+
+
+@pytest.mark.physics_invariant
 def test_the_own_buffer_switch_is_the_lower_bound_of_the_buffer_warning():
     """The cold warning describes the rows below its lower bound as rows on atmodeller's own
     buffer, so the target must switch from CALLIOPE's to atmodeller's buffer exactly there."""
