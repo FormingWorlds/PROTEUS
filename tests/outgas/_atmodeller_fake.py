@@ -179,7 +179,6 @@ def make_config(source: str = 'user_constant', shift: float = 2.0, condensates: 
     for gas in _GASES:
         setattr(atm, f'eos_{gas}', None)
     config.planet.fO2_source = source
-    config.interior_struct.core_frac = 0.55
     return config
 
 

@@ -215,7 +215,8 @@ def test_partial_pressures_match_factsage_table_c1(validation_plot):
         config.outgas.T_floor = 500.0
         config.outgas.atmodeller.solubility_H2O = None
         row = make_row(T, phi=0.0, H=oceans * ocean, C=c_to_h * oceans * ocean)
-        row.update(M_planet=float(earth.mass), R_int=float(earth.radius))
+        M_int, cmf = float(earth.mass), float(earth.core_mass_fraction)
+        row.update(M_int=M_int, M_core=cmf * M_int, R_int=float(earth.radius))
         calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
         for gas, (factsage, paper) in gases.items():
             dev[case, gas] = (
@@ -255,7 +256,7 @@ def test_partial_pressures_match_factsage_table_c1(validation_plot):
 _H_WEIGHT = (1.6e20, 1.0e22, 5.0e22)  # H budgets [kg]: one Earth ocean to a 16 kbar atmosphere
 _PHI_WEIGHT = (1.0, 0.4)
 _WEIGHT_RTOL = 1e-9
-_WEIGHT_FLOOR = 1e-15  # relative error drawn at this value when smaller (round-off)
+_WEIGHT_FLOOR = 1e-12  # relative error drawn at this value when smaller (round-off)
 
 
 @pytest.mark.physics_invariant
@@ -287,13 +288,15 @@ def test_surface_pressure_is_the_weight_of_the_atmosphere_over_the_mass_below(va
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6.4, 3.6))
-        for i, (phi, marker) in enumerate(zip(_PHI_WEIGHT, ('o', 'D'))):
-            y = np.maximum(err[i], _WEIGHT_FLOOR)
-            ax.loglog(_H_WEIGHT, y, marker=marker, ms=5, label=f'melt fraction {phi:g}')
+        # round-off differs per platform, so the committed plot draws it at the floor
+        y = np.maximum(err.max(axis=0), _WEIGHT_FLOOR)
+        label = f'larger of the 2\nmelt fractions\n(at {_WEIGHT_FLOOR:.0e} if smaller)'
+        ax.loglog(_H_WEIGHT, y, marker='o', ms=4, label=label)
         ax.axhline(_WEIGHT_RTOL, color='0.5', ls='--', lw=1, label='tolerance')
         ax.set_xlabel('H budget [kg]')
-        ax.set_ylabel(f'Relative error of P_surf\n(at {_WEIGHT_FLOOR:.0e} if smaller)')
-        ax.set_ylim(1e-16, 1e-6)
+        ax.set_ylabel('Relative error of P_surf')
+        ax.set_xlim(5e19, 2e23)
+        ax.set_ylim(1e-13, 1e-4)
         ax.minorticks_off()
         legend = ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5))
         fig.tight_layout()

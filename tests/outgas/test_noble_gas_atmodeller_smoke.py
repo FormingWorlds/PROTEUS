@@ -31,14 +31,14 @@ def _atmodeller_config():
     config.outgas.atmodeller.solver_max_steps = 256
     config.outgas.atmodeller.solver_multistart = 20
     config.outgas.mass_thresh = 1e10
-    config.interior_struct.core_frac = 0.325
     return config
 
 
 def _hf_row(He_kg):
     hf = {
-        'M_mantle': 4.0e24,
-        'M_int': 4.5e24,
+        'M_mantle': 4.03e24,
+        'M_core': 1.94e24,
+        'M_int': 5.97e24,
         'M_planet': 5.97e24,
         'gravity': 9.81,
         'R_int': 6.37e6,

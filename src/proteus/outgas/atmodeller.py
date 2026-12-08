@@ -37,6 +37,7 @@ NOBLE_MOL_FLOOR = 1.0e3
 _CLOSURE_RTOL = 1e-6
 _PRESSURE_RTOL = 1e-10
 _FO2_ATOL_DEX = 1e-6
+_GRAVITY_RTOL = 1e-9
 
 # Under user_constant below this temperature [K] the O2 target uses atmodeller's own IW buffer.
 _OWN_IW_BELOW_K = 1000.0
@@ -152,17 +153,21 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
 
     Raises
     ------
+    KeyError
+        If a solve runs and the row has no ``M_int`` or ``M_core``.
     ValueError
-        If the kg total of a constrained element or a noble gas, or the temperature or
-        IW offset of a buffered fO2 source, is not finite, or if
+        If a solve runs and ``M_core`` is not in [0, ``M_int - M_dissolved_target``), if the
+        kg total of a constrained element or a noble gas, or the temperature or IW offset
+        of a buffered fO2 source, is not finite, or if
         ``planet.fO2_source = "from_O_budget"``, the O budget is at or below
         ``outgas.mass_thresh``, and another element has a mass constraint (H, C,
         N or S above the threshold, or a noble gas above ``NOBLE_MOL_FLOOR``).
     RuntimeError
         If the solve does not converge, or if its output breaks a check: every
         written value finite and >= 0, ``P_surf`` equal to the sum of the partial
-        pressures, the mass of each constrained element equal to its constraint, and
-        the O2 activity equal to the fugacity target of a buffered source.
+        pressures, the mass of each constrained element equal to its constraint, the
+        O2 activity equal to the fugacity target of a buffered source, and the planet mass
+        of the solve equal to the dry interior mass plus the dissolved species mass.
 
     Notes
     -----
@@ -178,6 +183,12 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     atmosphere (at 0 bar), the vmrs and ``atm_kg_per_mol`` keep their values as in
     ``run_desiccated``, ``fO2_shift_IW_derived`` and ``O_res`` are NaN, and
     ``outgas_called`` is 0.
+
+    atmodeller gets the interior mass without its dissolved target,
+    ``M_int - M_dissolved_target``, with the core fraction ``M_core`` over it, and adds the
+    dissolved species of the solve: its gravity is that of the mass below the surface. With
+    a dry mantle its background melt mass is ``(M_int - M_core) * Phi_global``, the melt mass
+    of CALLIOPE where ``M_mantle = M_int - M_core``.
     """
     from atmodeller import (
         ChemicalSpecies,
@@ -192,8 +203,8 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     )
     from atmodeller.parameters import FixedActivityConstraint
 
+    from proteus.interior_struct.common import stored_dissolved_target
     from proteus.utils.constants import (
-        M_earth,
         condensate_density,
         gas_list,
         noble_gases,
@@ -225,7 +236,6 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     }
     active = [sp for sp, els in species_elements.items() if els <= set(mass_constraints)]
 
-    M_planet = float(hf_row.get('M_planet', 1.0 * M_earth))
     R_int = float(hf_row.get('R_int', 6.371e6))
     T_magma = float(hf_row.get('T_magma', 3000.0))
     Phi_global = float(hf_row.get('Phi_global', 1.0))
@@ -264,6 +274,13 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
             'or switch to fO2_source = "user_constant".'
         )
 
+    M_dry = float(hf_row['M_int']) - stored_dissolved_target(hf_row)
+    M_core = float(hf_row['M_core'])
+    if not (np.isfinite(M_dry) and 0.0 <= M_core < M_dry):
+        raise ValueError(
+            f'M_core = {M_core!r} kg is not in [0, {M_dry!r}) kg, the interior mass less '
+            'M_dissolved_target: the row is not a planet.'
+        )
     eos_models, solubility_models = get_eos_models(), get_solubility_models()
     gas, melt, cond, physics = [], [], [], []
     for sp in active:
@@ -294,8 +311,8 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         'max_starts': atm_config.solver_multistart,
     }
     state = {
-        'planet_mass': M_planet,
-        'core_mass_fraction': config.interior_struct.core_frac,
+        'planet_mass': M_dry,
+        'core_mass_fraction': M_core / M_dry,
         'mantle_melt_fraction': Phi_global,
         'surface_radius': R_int,
         'temperature': T_magma,
@@ -410,6 +427,12 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
             raise RuntimeError(
                 f'{el} closure: solve holds {got:.9e} kg, constraint {target:.9e} kg'
             )
+    M_below = M_dry + sum(hf_row[f'{sp}_kg_liquid'] for sp in active)
+    M_gravity = _leaf(out['state'], 'planet_mass')
+    if abs(M_gravity - M_below) > _GRAVITY_RTOL * M_below:
+        raise RuntimeError(
+            f'gravity mass {M_gravity:.12e} kg != dry interior + dissolved {M_below:.12e} kg'
+        )
     log10_aO2 = float(np.log10(_leaf(gas_sp['activity'], 'O2_g')))
     if log10_fO2 is not None and abs(log10_aO2 - log10_fO2) > _FO2_ATOL_DEX:
         raise RuntimeError(

@@ -653,7 +653,6 @@
         "escape",
         "interior_energetics",
         "orbit",
-        "outgas",
         "plot",
         "utils"
       ],
@@ -2195,7 +2194,8 @@
       ],
       "consumers": [
         "interior_energetics",
-        "interior_struct"
+        "interior_struct",
+        "outgas"
       ],
       "consumers_possible": []
     },

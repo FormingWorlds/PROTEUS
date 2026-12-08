@@ -27,18 +27,19 @@ _BUDGET = {'H': 1.6e20, 'C': 1.0e20, 'N': 4.0e18, 'S': 3.0e20}
 _COLUMNS = ('_bar', '_kg_atm', '_kg_liquid', '_kg_condensed')
 
 
-def _config(source='user_constant', shift=2.0, core_frac=0.55, **fields):
+def _config(source='user_constant', shift=2.0, **fields):
     """Config with the default ``outgas.atmodeller`` settings and ``fields`` changed."""
     config = make_config(source, shift=shift)
     config.outgas.atmodeller = Atmodeller(**fields)
-    config.interior_struct.core_frac = core_frac
     return config
 
 
-def _solve(config, T, phi=1.0, scale=1.0, **budget):
-    """Solve one row at ``T`` and melt fraction ``phi``, with M_planet and R_int times ``scale``."""
-    row = make_row(T, phi, **budget)
-    row['M_planet'] *= scale
+def _solve(config, T, phi=1.0, scale=1.0, cmf=0.55, **budget):
+    """Solve one row at ``T``, melt fraction ``phi`` and core mass fraction ``cmf``, with the
+    interior mass times ``scale`` and R_int times ``scale ** (1 / 3)``."""
+    row = make_row(T, phi, cmf, **budget)
+    for key in ('M_int', 'M_core', 'M_mantle', 'M_planet'):
+        row[key] *= scale
     row['R_int'] *= scale ** (1 / 3)
     _calc({'output': '/tmp'}, config, row)
     return row
@@ -49,10 +50,10 @@ def test_a_cached_model_moved_to_a_new_state_gives_the_fresh_result():
     _MODEL_CACHE.clear()
     budget = _BUDGET | {'H': 0.5 * _BUDGET['H'], 'C': 2.0 * _BUDGET['C']}
     first = _solve(_config(), 2500.0, **_BUDGET)
-    cached = _solve(_config(core_frac=0.325), 2000.0, 0.4, 1.5, **budget)
+    cached = _solve(_config(), 2000.0, 0.4, 1.5, 0.325, **budget)
     assert len(_MODEL_CACHE) == 1
     _MODEL_CACHE.clear()
-    fresh = _solve(_config(core_frac=0.325), 2000.0, 0.4, 1.5, **budget)
+    fresh = _solve(_config(), 2000.0, 0.4, 1.5, 0.325, **budget)
     keys = [k for k in fresh if k.endswith(_COLUMNS) and isinstance(fresh[k], float)]
     assert len(keys) > 40
     assert cached['P_surf'] == pytest.approx(fresh['P_surf'], rel=1e-9)
@@ -67,8 +68,8 @@ def test_a_cached_model_moved_to_a_new_state_gives_the_fresh_result():
 def test_the_ideal_gas_surface_pressure_against_zhang09_is_the_documented_one(H, ratio):
     """Ideal over zhang09 (H2O, H2, O2) surface pressure over a fully molten mantle, H only, 2500 K, IW+2."""
     eos = {f'eos_{sp}': f'{sp}_zhang09' for sp in ('H2O', 'H2', 'O2')}
-    ideal = _solve(_config(core_frac=0.325), 2500.0, H=H)
-    real = _solve(_config(core_frac=0.325, **eos), 2500.0, H=H)
+    ideal = _solve(_config(), 2500.0, cmf=0.325, H=H)
+    real = _solve(_config(**eos), 2500.0, cmf=0.325, H=H)
     assert ideal['P_surf'] / real['P_surf'] == pytest.approx(ratio, abs=0.005)
     assert real['H_kg_atm'] + real['H_kg_liquid'] + real['H_kg_condensed'] == pytest.approx(
         H, rel=1e-9
