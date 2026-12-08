@@ -168,6 +168,45 @@ def critical_melt_fraction(config: Config) -> float:
     return float(config.interior_energetics.rfront_loc)
 
 
+def mush_viscosity(config: Config, solver_visc, n: int) -> np.ndarray:
+    """Matrix viscosity the mush compacts with at each of ``n`` nodes [Pa s].
+
+    The single definition for both trapping schemes. A positive
+    ``outgas.trap_mush_log10visc`` sets every node. Otherwise each node takes
+    ``solver_visc``, the solid branch of the interior solver's viscosity blend at
+    that node, so the drainage compacts the matrix that the solver deforms. When the
+    solver gives no such profile, or one that is mis-sized or not positive and
+    finite, every node takes ``interior_energetics.solid_log10visc``, which is that
+    branch with the Aragog rheology off. It warns when the rheology is on or when
+    the profile is present but unusable.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration.
+    solver_visc : array_like or None
+        Solid viscosity of the interior solver at each node [Pa s].
+    n : int
+        Number of nodes.
+    """
+    log10_set = float(config.outgas.trap_mush_log10visc)
+    if log10_set > 0.0:
+        return np.full(n, 10.0**log10_set)
+    mu = None if solver_visc is None else np.asarray(solver_visc, dtype=float).ravel()
+    if mu is not None and mu.size == n and np.all(np.isfinite(mu) & (mu > 0.0)):
+        return mu.copy()
+    solid = 10.0 ** float(config.interior_energetics.solid_log10visc)
+    if mu is not None or config.interior_energetics.aragog.rheology.enabled:
+        log.warning(
+            'Trapping: no usable solid viscosity from the interior solver (%s for %d '
+            'nodes); the mush compacts at interior_energetics.solid_log10visc, %.3g Pa s.',
+            'none' if mu is None else f'{mu.size} values',
+            n,
+            solid,
+        )
+    return np.full(n, solid)
+
+
 def partition_coefficients(config: Config) -> dict[str, float]:
     """Crystal/melt partition coefficient per species, from config.
 

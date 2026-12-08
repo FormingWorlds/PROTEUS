@@ -500,10 +500,14 @@ class Outgas:
         Porosity below which a node counts as solid [1]. Needed because
         the density-derived porosity never reaches exactly zero.
     trap_mush_log10visc: float
-        Log10 viscosity of the mush near the solidus [log10(Pa s)],
-        entering the matrix deformation time. A value of zero or below
-        selects the default of 20, mid-range of the 18 to 22 the
-        literature allows.
+        Log10 viscosity of the mush matrix [log10(Pa s)], entering the
+        matrix deformation time. A value above zero sets it for every node.
+        Zero or below, the default, takes the solid viscosity of the interior
+        solver at each node, the solid branch of Aragog's viscosity blend:
+        `interior_energetics.solid_log10visc` with the rheology off, the
+        creep viscosity with `interior_energetics.aragog.rheology.enabled`.
+        The layer scheme compacts each node with its own value. The front
+        scheme does not read the solver yet and takes 1e20 Pa s.
     trap_n_front_min: int
         Fewest nodes a freezing front must span before its drainage is
         integrated rather than bounded above.

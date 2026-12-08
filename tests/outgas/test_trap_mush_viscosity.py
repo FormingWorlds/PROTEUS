@@ -1,0 +1,149 @@
+"""The matrix viscosity the trapping step compacts the mush with.
+
+``proteus.outgas.trap_bookkeeping.mush_viscosity`` resolves it for both schemes: a
+positive ``outgas.trap_mush_log10visc`` sets every node; otherwise each node takes the
+solid branch of the interior solver's viscosity blend, and without that profile the
+solid phase viscosity ``interior_energetics.solid_log10visc`` stands in. These tests
+check the resolution and that the layer step drains with it. The doubles come from
+``test_layer_trapping.py``. See ``docs/How-to/testing.md`` and
+``docs/Explanations/test_framework.md`` for the test framework.
+"""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from proteus.outgas.trap_bookkeeping import mush_viscosity
+from proteus.outgas.trapping import run_trapping
+from proteus.utils.constants import secs_per_year
+
+from .test_layer_trapping import _N, _X_FREEZE, _config, _hf_all, _hf_row, _interior
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+_LOGGER = 'fwl.proteus.outgas.trap_bookkeeping'
+
+
+def _resolver_config(log10visc: float = -1.0, rheology: bool = False):
+    """Config double with the fields ``mush_viscosity`` reads; the solid phase is 1e22 Pa s."""
+    return SimpleNamespace(
+        outgas=SimpleNamespace(trap_mush_log10visc=log10visc),
+        interior_energetics=SimpleNamespace(
+            solid_log10visc=22.0,
+            aragog=SimpleNamespace(rheology=SimpleNamespace(enabled=rheology)),
+        ),
+    )
+
+
+@pytest.mark.physics_invariant
+def test_a_set_mush_viscosity_overrides_the_solver_profile():
+    """``trap_mush_log10visc = 19`` gives 1e19 Pa s at every node, whatever the solver
+    gives, and neither the solver's profile nor the solid phase value of 1e22 Pa s."""
+    profile = np.geomspace(1.0e18, 1.0e24, 5)
+    mu = mush_viscosity(_resolver_config(19.0), profile, 5)
+    np.testing.assert_array_equal(mu, np.full(5, 1.0e19))
+    assert not np.any(np.isclose(mu, profile, rtol=1e-3))
+
+
+@pytest.mark.physics_invariant
+def test_zero_or_below_takes_the_solver_viscosity_of_each_node(caplog):
+    """At 0 and at the default of -1, each node takes the solver's value bit for bit,
+    in its order, without a warning; the result is a copy, so the solver's array is
+    left as it was when the trapping step changes it."""
+    caplog.set_level(logging.WARNING, logger=_LOGGER)
+    profile = np.array([3.0e18, 1.0e20, 4.0e21, 2.5e22])
+    kept = profile.copy()
+    for log10visc in (0.0, -1.0):
+        mu = mush_viscosity(_resolver_config(log10visc), profile, 4)
+        np.testing.assert_array_equal(mu, kept)
+        mu[0] = 1.0
+        np.testing.assert_array_equal(profile, kept)
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    'profile, rheology, warns',
+    [
+        (None, False, False),
+        (None, True, True),
+        (np.full(5, 1.0e20), False, True),
+        (np.array([1.0e20, np.nan, 1.0e20, 1.0e20]), False, True),
+        (np.array([1.0e20, 0.0, 1.0e20, 1.0e20]), True, True),
+    ],
+    ids=['absent', 'absent-rheology-on', 'basic-node-size', 'nan', 'zero'],
+)
+def test_without_a_usable_profile_the_solid_phase_viscosity_stands_in(
+    caplog, profile, rheology, warns
+):
+    """No profile, or one that is mis-sized or not positive and finite, gives 1e22 Pa s,
+    ``solid_log10visc``, at every node. That is the solver's solid branch when the
+    Aragog rheology is off, so only a missing profile with the rheology on, or a
+    profile that is present but unusable, warns."""
+    caplog.set_level(logging.WARNING, logger=_LOGGER)
+    mu = mush_viscosity(_resolver_config(rheology=rheology), profile, 4)
+    np.testing.assert_array_equal(mu, np.full(4, 1.0e22))
+    assert any('solid_log10visc' in r.getMessage() for r in caplog.records) == warns
+
+
+def _layer_step(**interior_fields) -> dict:
+    """The helpfile row of a first freezing step of the layer scheme, nodes 6 and 7 in the mush."""
+    hf_row = _hf_row(_X_FREEZE)
+    run_trapping(_config(), hf_row, _hf_all(), _interior(_X_FREEZE, **interior_fields))
+    return hf_row
+
+
+@pytest.mark.physics_invariant
+def test_the_layer_step_compacts_the_mush_with_the_solver_viscosity():
+    """With the solver at 1e19 and 1e21 Pa s in nodes 6 and 7 and 1e22 Pa s below, the
+    matrix time of the mush layer is that of the harmonic mean of the two nodes,
+    ``2 / (1e-19 + 1e-21)`` Pa s, over |drho| g L. Discrimination: the solid phase value
+    of the double, 1e20 Pa s, makes it 5 times longer, and the profile taken upside
+    down, 1e22 Pa s in both nodes, 500 times longer."""
+    profile = np.full(_N, 1.0e22)
+    profile[6:] = [1.0e19, 1.0e21]
+    row = _layer_step(visc_solid=profile)
+    g = np.linspace(10.5, 9.8, 2 * _N + 1)[1::2]
+    load = 400.0 * float(np.mean(g[6:])) * 2.0 * 3.5e5
+    expected = 2.0 / (1.0e-19 + 1.0e-21) / load / secs_per_year
+    assert row['trap_tau_s'] == pytest.approx(expected, rel=1e-6)
+    assert _layer_step()['trap_tau_s'] > 4.0 * expected
+    assert _layer_step(visc_solid=profile[::-1].copy())['trap_tau_s'] > 400.0 * expected
+
+
+def _two_layer_steps(**interior_fields) -> dict:
+    """The helpfile row of a second step of 1e4 yr that holds nodes 6 and 7 in the mush.
+
+    A 1 cm grain and a 0.1 Pa s melt let the matrix, not the permeability, limit
+    the drainage of the double at 1e20 Pa s and above.
+    """
+    config = _config(melt_log10visc=-1.0)
+    config.interior_energetics.grain_size = 1.0e-2
+    first = _hf_row(_X_FREEZE)
+    interior = _interior(_X_FREEZE, **interior_fields)
+    run_trapping(config, first, _hf_all(), interior)
+    row = dict(first, Time=3.0e4)
+    run_trapping(config, row, pd.DataFrame([first]), interior)
+    return row
+
+
+@pytest.mark.physics_invariant
+def test_a_uniform_solver_profile_steps_as_the_solid_phase_viscosity():
+    """A solver profile of 1e20 Pa s at every node, which Aragog gives with its rheology
+    off and ``solid_log10visc = 20``, drains the mush bit for bit as the double without
+    one, which falls back to that value. The solver's matrix sets the drainage: at
+    1e18 Pa s the solid keeps under half the water it keeps at 1e20 Pa s, and at
+    1e22 Pa s over 5 times as much."""
+    fallback = _two_layer_steps()
+    uniform = _two_layer_steps(visc_solid=np.full(_N, 1.0e20))
+    keys = sorted(k for k in fallback if k.startswith(('trap_', 'H2O_', 'H_', 'O_')))
+    assert 'trap_kg_step' in keys and 'H2O_kg_solid' in keys
+    np.testing.assert_equal({k: uniform[k] for k in keys}, {k: fallback[k] for k in keys})
+
+    kept = fallback['H2O_kg_solid']
+    assert 0.0 < _two_layer_steps(visc_solid=np.full(_N, 1.0e18))['H2O_kg_solid'] < 0.5 * kept
+    assert _two_layer_steps(visc_solid=np.full(_N, 1.0e22))['H2O_kg_solid'] > 5.0 * kept

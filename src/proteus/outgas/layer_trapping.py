@@ -6,7 +6,9 @@ interior. The scheme runs on the staggered nodes of the Aragog mesh, the cells
 between its basic nodes: the melt fraction and the node masses are the
 solver's own staggered fields, and the phase-boundary densities and the
 gravity, which the solver writes at the basic nodes, are taken as the mean of
-each node's two boundaries.
+each node's two boundaries. Each node's matrix compacts with the solid
+viscosity the solver writes at the staggered nodes, unless the configuration
+sets one (:func:`~proteus.outgas.trap_bookkeeping.mush_viscosity`).
 
 Each step moves the net mass of every species the record trapped minus what it
 returned from the melt into the solid reservoir. The move goes through the
@@ -31,7 +33,6 @@ from proteus.outgas.compaction import (
     BRANCH_GUARD,
     BRANCH_NONE,
     BRANCH_REMELT,
-    DEFAULT_MUSH_LOG10VISC,
 )
 from proteus.outgas.layer_drainage import node_geometry
 from proteus.outgas.node_record import (
@@ -47,6 +48,7 @@ from proteus.outgas.trap_bookkeeping import (
     critical_melt_fraction,
     front_speed,
     melt_concentration,
+    mush_viscosity,
     partition_coefficients,
     record_step,
     species_carried,
@@ -504,7 +506,6 @@ def run_layer_trapping(
         for sp, kg in liquid.items()
         if kg > 0.0 and species_carried(hf_row, sp)
     }
-    mush_log10 = float(tr.trap_mush_log10visc)
     new_record, layers = advance_record(
         record,
         time_prev=float(prev['Time']),
@@ -519,7 +520,9 @@ def run_layer_trapping(
         phi_min=float(tr.trap_phi_min),
         grain_size=float(config.interior_energetics.grain_size),
         melt_visc=10.0 ** float(config.interior_energetics.melt_log10visc),
-        mush_visc=10.0 ** (mush_log10 if mush_log10 > 0.0 else DEFAULT_MUSH_LOG10VISC),
+        mush_visc=mush_viscosity(
+            config, getattr(interior_o, 'visc_solid', None), profiles['n']
+        ),
         buoyancy=config.interior_energetics.aragog.separation_buoyancy,
         concentration=concentration,
         partition=partition_coefficients(config),
