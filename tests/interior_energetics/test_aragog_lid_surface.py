@@ -549,9 +549,11 @@ def _corrector(T_end, F_end, tangent=0.0, flux_at=True):
         _lid_init='lid0',
         _last_compression_J=1.0,
     )
-    seen = []
+    seen, used = [], []
 
-    def solve(hf_row, interior_o, S0_entry=None):
+    def solve(hf_row, interior_o, S0_entry=None, steps_used=0):
+        used.append(steps_used)
+        runner._ladder_steps = steps_used + 1000
         seen.append(
             (
                 bc.lid_surface_flux_slope,
@@ -566,7 +568,9 @@ def _corrector(T_end, F_end, tangent=0.0, flux_at=True):
         return SimpleNamespace(lid_T_surface=T_end[len(seen) - 1])
 
     runner = SimpleNamespace(
-        _solve_with_retry=solve, _lid_flux_at=(lambda T: F_end) if flux_at else None
+        _solve_with_retry=solve,
+        _lid_flux_at=(lambda T: F_end) if flux_at else None,
+        steps_seen=used,
     )
     interior_o = SimpleNamespace(aragog_solver=solver)
     return runner, solver, interior_o, seen
@@ -609,6 +613,16 @@ def test_resolve_takes_the_secant_from_the_start_of_the_call():
     assert seen[1] == (pytest.approx(87.0, rel=1e-12), 'start', 'lid0', 110.0, 'S0')
     assert io.lid_cap_resolves == 1
     assert io.lid_cap_resolve_wall >= 0.0
+
+
+def test_the_resolve_gets_the_steps_the_first_solve_left():
+    """The re-solve continues the step count of the call: its ladder starts at the 1000 steps of
+    the first solve, so the 2 solves share one max_steps_per_call."""
+    runner, solver, io, seen = _corrector([710.0, 705.0], 15870.0, tangent=0.0)
+    snap = _call_start(solver)
+    out = runner._solve_with_retry({}, io, 'S0')
+    AragogRunner._correct_lid_cap(runner, {'F_atm': 15000.0}, io, 'S0', out, snap)
+    assert runner.steps_seen == [0, 1000]
 
 
 def test_a_resolve_keeps_one_stall_window_entry_per_step():

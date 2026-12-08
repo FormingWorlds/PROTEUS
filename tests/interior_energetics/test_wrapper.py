@@ -32,7 +32,10 @@ import numpy as np
 import pytest
 from aragog.solver.entropy_solver import CMBClosureError
 
-from proteus.interior_energetics.aragog import RetryLadderExhaustedError
+from proteus.interior_energetics.aragog import (
+    RetryLadderExhaustedError,
+    StepBoundExhaustedError,
+)
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.wrapper import (
     _ARAGOG_CALL_ENERGY_KEYS,
@@ -5102,6 +5105,7 @@ def test_run_interior_aragog_fallback_aborts_after_max_consecutive():
             'Aragog call failed (CMBClosureError) #1/3.',
         ),
         (RetryLadderExhaustedError('ladder out'), 'Aragog retry-ladder exhaustion #1/3.'),
+        (StepBoundExhaustedError('bound out'), 'Aragog step bound (max_steps_per_call) #1/3.'),
         (
             type('Sub', (RetryLadderExhaustedError,), {})('sub'),
             'Aragog retry-ladder exhaustion #1/3.',

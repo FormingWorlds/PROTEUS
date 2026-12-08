@@ -6448,6 +6448,47 @@ def test_an_attempt_that_leaves_the_tables_counts_its_steps():
 
 
 @pytest.mark.unit
+def test_a_ladder_started_with_used_steps_gets_only_the_rest():
+    """A ladder that starts after 450000 steps of the same call (the first solve before a lid-cap
+    re-solve) gives its attempt the 50000 left and keeps the call total for the next ladder."""
+    solver, bounds = _bounded_solver([_retry_out(0)], [30000])
+    runner, interior_o, hf_row = _retry_runner(solver, None)
+    assert runner._solve_with_retry(hf_row, interior_o, steps_used=450000).status == 0
+    assert bounds == [50000]
+    assert runner._ladder_steps == 480000
+    assert solver.parameters.solver.max_steps_per_call == 500000
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('used', [500000, 500001])
+def test_a_ladder_with_no_steps_left_stops_at_once(used):
+    """A ladder whose call has no steps left raises StepBoundExhaustedError before any solve and
+    restores the bound."""
+    from proteus.interior_energetics.aragog import StepBoundExhaustedError
+
+    solver, bounds = _bounded_solver([_retry_out(0)], [1])
+    runner, interior_o, hf_row = _retry_runner(solver, None)
+    with pytest.raises(StepBoundExhaustedError, match=f'{used} steps over its attempts'):
+        runner._solve_with_retry(hf_row, interior_o, steps_used=used)
+    assert bounds == [] and solver.solve.call_count == 0
+    assert solver.parameters.solver.max_steps_per_call == 500000
+
+
+@pytest.mark.unit
+def test_an_exhausted_ladder_restores_the_bound():
+    """A ladder that runs out of attempts without reaching the step bound raises the plain
+    RetryLadderExhaustedError and restores the configured bound for the next call."""
+    stiff = _retry_out(-1, cvode_flag=-1, cvode_flag_name='TOO_MUCH_WORK')
+    solver, bounds = _bounded_solver([stiff] * 20, [10] * 20)
+    runner, interior_o, hf_row = _retry_runner(solver, None)
+    with pytest.raises(RetryLadderExhaustedError) as info:
+        runner._solve_with_retry(hf_row, interior_o)
+    assert type(info.value) is RetryLadderExhaustedError
+    assert bounds[1:] == [500000 - 10 * k for k in range(1, len(bounds))]
+    assert solver.parameters.solver.max_steps_per_call == 500000
+
+
+@pytest.mark.unit
 def test_the_step_bound_stops_the_ladder_with_the_call_total():
     """After a stalled attempt of 300000 steps, attempt 2 stops at the 200000 left: the ladder
     raises StepBoundExhaustedError at once, with the Aragog message, the attempt, the time and
