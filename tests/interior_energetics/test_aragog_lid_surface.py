@@ -635,8 +635,8 @@ def test_a_resolve_keeps_one_stall_window_entry_per_step():
     io.aragog_step_progress = list(full)
     solve = runner._solve_with_retry
 
-    def solve_and_book(hf_row, interior_o, S0_entry=None):
-        out = solve(hf_row, interior_o, S0_entry)
+    def solve_and_book(hf_row, interior_o, S0_entry=None, steps_used=0):
+        out = solve(hf_row, interior_o, S0_entry, steps_used)
         dt = float(len(seen))  # 1.0 for the first solve, 2.0 for the re-solve
         AragogRunner._track_step_progress(runner, interior_o, dt, dt, {'Time': 10.0})
         return out
@@ -872,9 +872,9 @@ def test_the_resolve_gives_the_open_part_the_secant_too():
     seen_G = []
     solve = runner._solve_with_retry
 
-    def solve_and_record(hf_row, interior_o, S0_entry=None):
+    def solve_and_record(hf_row, interior_o, S0_entry=None, steps_used=0):
         seen_G.append(bc.open_surface_slope)
-        return solve(hf_row, interior_o, S0_entry)
+        return solve(hf_row, interior_o, S0_entry, steps_used)
 
     runner._solve_with_retry = solve_and_record
     snap = _call_start(solver)
@@ -900,9 +900,9 @@ def test_the_resolve_records_the_guard_of_its_secant():
     seen_G = []
     solve = runner._solve_with_retry
 
-    def solve_and_record(hf_row, interior_o, S0_entry=None):
+    def solve_and_record(hf_row, interior_o, S0_entry=None, steps_used=0):
         seen_G.append(bc.open_surface_slope)
-        return solve(hf_row, interior_o, S0_entry)
+        return solve(hf_row, interior_o, S0_entry, steps_used)
 
     runner._solve_with_retry = solve_and_record
     snap = _call_start(solver)

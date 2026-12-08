@@ -2690,7 +2690,9 @@ class AragogRunner:
         bc.lid_surface_flux_slope = secant
         if code is not None:
             bc.open_surface_slope, hf_row['lid_slope_guard'] = secant, code
-        out2 = self._solve_with_retry(hf_row, interior_o, S0_entry)
+        out2 = self._solve_with_retry(
+            hf_row, interior_o, S0_entry, steps_used=self._ladder_steps
+        )
         wall = time.perf_counter() - t0
         interior_o.lid_cap_resolves = getattr(interior_o, 'lid_cap_resolves', 0) + 1
         interior_o.lid_cap_resolve_wall = (
@@ -2709,7 +2711,9 @@ class AragogRunner:
         )
         return out2
 
-    def _solve_with_retry(self, hf_row, interior_o, S0_entry=None) -> SolverOutput:
+    def _solve_with_retry(
+        self, hf_row, interior_o, S0_entry=None, steps_used: int = 0
+    ) -> SolverOutput:
         """Run aragog_solver.solve() with a failure-mode-branched retry ladder.
 
         On CVODE failure the recovery lever depends on the failure mode.
@@ -2735,6 +2739,10 @@ class AragogRunner:
         S0_entry : np.ndarray, optional
             State vector of the solver at the start of the call; the solver's
             ``_S0`` when not given.
+        steps_used : int, optional
+            CVODE steps the call took before this ladder (the first solve before a lid-cap
+            re-solve); they count against ``max_steps_per_call``. The total after the ladder is
+            kept on ``self._ladder_steps``.
 
         Returns
         -------
@@ -2842,7 +2850,7 @@ class AragogRunner:
         rtol_cap = base_rtol * rtol_ceiling
         # one call takes at most max_steps_per_call CVODE steps over all its attempts
         step_bound = int(solver.parameters.solver.max_steps_per_call)
-        steps_used = 0
+        at = f'the call at t={hf_row.get("Time", 0.0):.3e} yr'
 
         out = None
         # Running counts of CV_TOO_MUCH_WORK and other-mode attempts. stiff_seen
@@ -2859,13 +2867,18 @@ class AragogRunner:
             for attempt in range(1, max_attempts_stiff + 1):
                 exit_if_stopped()
                 _t0 = time.perf_counter()
-                solver.parameters.solver.max_steps_per_call = step_bound - steps_used
+                left = step_bound - steps_used
+                if left < 1:
+                    msg = f'{at}: {steps_used} steps over its attempts, bound {step_bound}, none left'
+                    log.error('Aragog call has no steps left; skipping the step. %s', msg)
+                    raise StepBoundExhaustedError(msg)
+                solver.parameters.solver.max_steps_per_call = left
                 try:
                     solver.solve()
                 except AragogStepBoundError as exc:
                     msg = (
-                        f'{exc}; attempt {attempt} of the call at t={hf_row.get("Time", 0.0):.3e} yr, '
-                        f'{steps_used + exc.steps} steps over its attempts, bound {step_bound}'
+                        f'{exc}; attempt {attempt} of {at}: {steps_used + exc.steps} steps over its '
+                        f'attempts, bound {step_bound} for the call, {left} left for this attempt'
                     )
                     log.error(
                         'Aragog call stopped at its step bound; skipping the step. %s', msg
@@ -3121,6 +3134,7 @@ class AragogRunner:
             # Always reset atol_sf so subsequent coupling steps start at 1.0x
             solver._atol_sf = 1.0
             solver.parameters.solver.max_steps_per_call = step_bound
+            self._ladder_steps = steps_used
             # Restore the base CVODE controls the stiffness branch may have
             # raised, so the next coupling step starts from the configured
             # rtol and step budget.

@@ -1905,6 +1905,7 @@ def test_solve_with_retry_ladder_exhaustion_names_the_solver_that_actually_ran(
         solver = MagicMock()
         solver.parameters.solver.start_time = 0.0
         solver.parameters.solver.end_time = 1.0
+        solver.parameters.solver.max_steps_per_call, solver._call_steps = 500000, 0
         solver.get_current_dSdr_cmb.return_value = None
         solver._dSdr_cmb_init = None
         solver.get_state.return_value = out
@@ -3001,6 +3002,7 @@ def _retry_solver(scripted_outs, *, with_max_steps=True):
     solver.parameters.solver.end_time = _RETRY_DT0
     solver.parameters.solver.rtol = _RETRY_BASE_RTOL
     solver.parameters.solver.max_steps = _RETRY_BASE_MAX_STEPS
+    solver.parameters.solver.max_steps_per_call, solver._call_steps = 500000, 0
     if with_max_steps:
         solver._max_steps = _RETRY_BASE_MAX_STEPS
     else:
@@ -6410,7 +6412,6 @@ def _bounded_solver(scripted_outs, steps, *, raise_at=None):
     from aragog.solver.entropy_solver import AcceptedStateRangeError, AragogStepBoundError
 
     solver, calls = _retry_solver(scripted_outs)
-    solver.parameters.solver.max_steps_per_call = 500000
     bounds = []
 
     def _solve():
