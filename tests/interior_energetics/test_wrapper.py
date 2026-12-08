@@ -5143,6 +5143,40 @@ def test_a_skipped_aragog_step_names_the_error_that_stopped_the_call(error, caus
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'error',
+    [StepBoundExhaustedError('bound out'), RuntimeError('setup fault')],
+    ids=['bound', 'other'],
+)
+@pytest.mark.parametrize('filled', [False, True], ids=['first-call', 'later-call'])
+def test_a_failed_first_aragog_call_stops_the_run(error, filled):
+    """A failed call skips the step only when an earlier call of the process filled the layer
+    arrays of the interior. Before that the radius is all 0, which the tides modules read, so
+    the run stops on the error of the call; a later failure keeps the skip."""
+    config = _make_run_interior_config(prevent_warming=False, module='aragog')
+    hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
+    interior_o = Interior_t(6)
+    interior_o.ic = 2
+    if filled:
+        interior_o.radius = np.linspace(3.5e6, 6.4e6, 6)
+    runner_mock = MagicMock()
+    runner_mock.run_solver.side_effect = error
+    with (
+        patch('proteus.interior_energetics.aragog.AragogRunner', return_value=runner_mock),
+        patch('proteus.interior_energetics.timestep.next_step', return_value=42.0),
+    ):
+        if filled:
+            run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
+        else:
+            with pytest.raises(type(error)) as stop:
+                run_interior({}, config, hf_all, hf_row, interior_o, verbose=False)
+            assert stop.value is error
+    assert np.any(interior_o.radius) == filled
+    assert interior_o.aragog_fail_count == 1
+    assert interior_o.dt == (42.0 if filled else 1.0)
+
+
+@pytest.mark.unit
 def test_the_abort_after_the_last_skipped_aragog_step_names_its_cause(caplog):
     """The third failed call in a row stops the run, and the abort line names its cause."""
     from proteus.interior_energetics import wrapper as _w
