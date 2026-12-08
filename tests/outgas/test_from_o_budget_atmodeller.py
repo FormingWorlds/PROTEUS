@@ -24,7 +24,9 @@ from proteus.interior_chem.redox import IW_BUFFER
 
 pytest.importorskip('atmodeller')
 
+from proteus.outgas.atmodeller import NOBLE_MOL_FLOOR  # noqa: E402
 from proteus.utils.constants import noble_gases  # noqa: E402
+from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 from tests.outgas._atmodeller_fake import (  # noqa: E402
     FakeModel,
     element_totals,
@@ -165,6 +167,22 @@ def test_from_o_budget_with_o_below_the_threshold_raises():
         run(config, row, model)
     assert model.parameters == []
     assert row == before  # raised before any column was reset
+
+
+@pytest.mark.parametrize('M_core', [None, -1.0])
+def test_o_below_the_threshold_raises_with_only_a_noble_gas_and_before_the_core_guard(M_core):
+    """With O at or below mass_thresh and only a noble gas above its floor, from_O_budget
+    raises its O budget error, also when M_core is invalid: that error comes first."""
+    config, row, model, _ = _case('from_O_budget', _IW(_T, -0.5))
+    row.update({f'{e}_kg_total': 0.0 for e in ('H', 'C', 'N', 'S')})
+    row.update(O_kg_total=1.0, He_kg_total=4.0 * NOBLE_MOL_FLOOR * eval_gas_mmw('He'))
+    if M_core is not None:
+        row['M_core'] = M_core
+    before = dict(row)
+    with pytest.raises(ValueError, match='from_O_budget'):
+        run(config, row, model)
+    assert row == before
+    assert model.parameters == []
 
 
 def test_temperature_below_the_floor_is_clamped(caplog):

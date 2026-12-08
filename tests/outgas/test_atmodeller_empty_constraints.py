@@ -48,9 +48,11 @@ _IW = OxygenFugacity(IW_BUFFER)
 def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
     """Under from_O_budget with O also at or below the threshold no model is built, the
     atmosphere left from an earlier call is replaced by an empty one with its vmrs kept,
-    and the derived IW offset and the O residual are undefined."""
+    and the derived IW offset and the O residual are undefined. No solve runs, so a row
+    without the planet masses is accepted."""
     config = make_config('from_O_budget')
     hf_row = make_row(2200.0)
+    del hf_row['M_int'], hf_row['M_core']
     hf_row.update({f'{s}_{f}': 1.0 for s in vol_list + noble_gases for f in _FIELDS})
     totals = {'H': 1e7, 'C': 2e7, 'N': 3e7, 'S': 4e7, 'O': 5e7,
               'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
@@ -62,6 +64,7 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
     model = FakeModel()
     run(config, hf_row, model)
     assert model.parameters == [] and model.solves == 0
+    assert hf_row['outgas_called'] == 0.0
     assert np.isnan(hf_row['fO2_shift_IW_derived'])
     assert np.isnan(hf_row['O_res'])
     columns = {f'{s}_{f}': hf_row[f'{s}_{f}'] for s in vol_list + noble_gases
@@ -80,16 +83,6 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
     }
     assert reservoirs == dict.fromkeys(reservoirs, 0.0)
     assert hf_row['P_surf'] == 0.0
-
-
-def test_a_row_without_a_solve_needs_no_interior_or_core_mass():
-    """With no solve (from_O_budget, every budget below its threshold) the planet masses are
-    not read, so a row without them gives the empty atmosphere."""
-    hf_row = make_row(2200.0, H=1e7, O=5e7)
-    del hf_row['M_int'], hf_row['M_core']
-    run(make_config('from_O_budget'), hf_row, FakeModel())
-    assert hf_row['P_surf'] == 0.0
-    assert hf_row['outgas_called'] == 0.0
 
 
 @pytest.mark.physics_invariant

@@ -11,7 +11,9 @@ Testing standards:
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
+from scipy.constants import gravitational_constant
 
 pytest.importorskip('atmodeller')
 pytest.importorskip('calliope')  # the wrapper module imports calliope constants
@@ -119,7 +121,10 @@ def test_a_helium_rest_below_the_mole_floor_passes_the_trapping_closure():
     hf = _hf_row(he)
     calc_surface_pressures_atmodeller({}, _atmodeller_config(), hf)
     assert hf['He_kg_atm'] == hf['He_kg_total'] == he
-    assert hf['He_bar'] > 0.0  # booked at its weight
+    M_below = hf['M_int'] + sum(hf.get(f'{s}_kg_liquid', 0.0) for s in gas_list)
+    R = hf['R_int']
+    weight = he * gravitational_constant * M_below / R**2 / (4.0 * np.pi * R**2) / 1e5
+    assert hf['He_bar'] == pytest.approx(weight, rel=1e-9, abs=0.0)  # booked at its weight
     hf['M_atm'] = hf['M_vol_atm'] = sum(hf.get(f'{s}_kg_atm', 0.0) for s in vol_gas_list)
     assert_mass_conservation(
         hf, check_element_closure=True, derived_elements=('O',), closure_rtol=1e-4

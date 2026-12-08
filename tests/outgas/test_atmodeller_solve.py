@@ -34,6 +34,7 @@ from hypothesis import strategies as st  # noqa: E402
 from proteus.outgas.atmodeller import NOBLE_MOL_FLOOR, _o2_log10_fugacity  # noqa: E402
 from proteus.outgas.fo2_warnings import BUFFER_T_RANGE_K  # noqa: E402
 from proteus.utils.constants import gas_list, noble_gases  # noqa: E402
+from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 
 _IW = OxygenFugacity(IW_BUFFER)
 
@@ -61,7 +62,7 @@ def test_buffered_fo2_target_is_calliope_iw_plus_the_offset(source, T):
     offset = 2.0 if source == 'user_constant' else -1.7
     got = _o2_log10_fugacity(_config(source, shift=2.0), row, T)
     assert got == _IW(T, offset)
-    assert got != _IW(T, 3.7 - offset)  # the offset of the other source is not used
+    assert got != _IW(T, 0.3 - offset)  # the offset of the other source is not used
 
 
 @pytest.mark.parametrize('T,gap', [(700.0, -0.180013), (999.0, -0.018892), (999.99, -0.018641)])
@@ -102,7 +103,22 @@ def test_the_target_is_the_buffer_of_the_rule_over_the_valid_domain(source, T, o
     got = _o2_log10_fugacity(_config(source, shift=offset), {'fO2_shift_IW_mantle': offset}, T)
     own = source == 'user_constant' and T < 1000.0
     assert got == (_own_iw(T, offset) if own else _IW(T, offset))
-    assert np.isfinite(got)
+    base = _own_iw(T, 0.0) if own else _IW(T, 0.0)
+    assert got - offset == pytest.approx(base, abs=1e-9)  # the offset adds in dex
+
+
+@pytest.mark.parametrize(
+    'source,key', [('user_constant', 'T_magma'), ('from_mantle_redox', 'fO2_shift_IW_mantle')]
+)
+def test_a_non_finite_fo2_input_raises_before_any_column_is_reset(source, key):
+    """A NaN temperature or IW offset raises in the wrapper before a species column is reset."""
+    row = _row(2500.0, H=1e20)
+    row.update({'fO2_shift_IW_mantle': 2.0, 'H2O_bar': 123.0, key: float('nan')})
+    before = dict(row)
+    with pytest.raises(ValueError, match='not finite'):
+        _run(_config(source), row, FakeModel())
+    assert row == before
+    assert row['H2O_bar'] == before['H2O_bar']
 
 
 def test_from_o_budget_has_no_fo2_target():
@@ -282,6 +298,16 @@ def test_the_pressure_sum_check_holds_the_solved_gas_without_the_rest():
     bar = trace * _bar_per_kg(row['M_int'], row['R_int'])
     assert row['P_surf'] == pytest.approx(p_O2 + bar, rel=1e-12, abs=0.0)
     assert row['He_vmr'] > 0.9
+
+
+def test_a_noble_gas_at_exactly_the_floor_stays_out():
+    """A noble gas of exactly NOBLE_MOL_FLOOR moles stays out of the solve, with its total kept."""
+    kr = 83.798  # Kr: a kg total that is exactly 1000 mol in floating point
+    assert kr / eval_gas_mmw('Kr') == NOBLE_MOL_FLOOR
+    row = _row(2500.0, H=1e20, Kr=kr)
+    _, k_spy = _run(_config(), row, FakeModel())
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H'}
+    assert row['Kr_kg_total'] == kr
 
 
 def test_totals_below_their_thresholds_are_not_constrained():
@@ -563,7 +589,7 @@ def test_every_element_reservoir_column_is_a_float():
         for r in ('atm', 'liquid', 'condensed')
     ]
     assert {c: type(row[c]) for c in cols} == dict.fromkeys(cols, float)
-    assert row['H_kg_atm'] > 0.0  # the solve wrote the row
+    assert row['H_kg_atm'] + row['H_kg_liquid'] == pytest.approx(row['H_kg_total'], rel=1e-12)
 
 
 @pytest.mark.parametrize(
