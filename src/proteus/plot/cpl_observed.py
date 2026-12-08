@@ -92,6 +92,9 @@ def _plot_kind(
         wave, err = df[WAVE_KEY].values, df['Error/ppm'].values
         wb, noisy, eb = bin_spectrum(wave, df['Noisy/ppm'].values, err, res)
         _, model, _ = bin_spectrum(wave, df['Depth/ppm'].values, err, res)
+        if wb.size == 0:  # every point saturated (NaN error)
+            log.warning(f'No finite {kind} point for {instrument}; it is left out of the plot')
+            continue
         ax.plot(wb, model, color=neutral, lw=lw, zorder=3)
         ax.errorbar(
             wb,

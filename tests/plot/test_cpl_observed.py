@@ -227,3 +227,32 @@ def test_plot_observed_resolution_overrides_the_default_for_named_modes(monkeypa
     top = fig.axes[0]
     assert [t.get_text() for t in top.get_legend().get_texts()] == ['MIRI LRS (R = 30)']
     assert 25 <= len(top.containers[0].lines[0].get_xdata()) <= 28
+
+
+def test_plot_observed_leaves_out_a_fully_saturated_mode(monkeypatch, tmp_path):
+    """A mode whose errors are all NaN (saturated) is left out; the other mode still sets the axis.
+
+    Discrimination: without the guard the saturated mode gets a legend entry, and when it
+    is the only mode ``y_range`` takes ``np.min`` of an empty array and raises ValueError.
+    """
+    saturated = _pandexo_table(0.6, 5.3, 200, 2000.0, 80.0)
+    saturated['Error/ppm'] = np.nan
+    tables = {
+        ('transit', 'nirspec_prism'): saturated,
+        ('transit', 'miri_lrs'): _pandexo_table(5.0, 12.0, 200, 2000.0, 80.0),
+    }
+    _readers(monkeypatch, tables)
+    path, fig = _draw(monkeypatch, tmp_path, ['NIRSpec Prism', 'MIRI LRS'])
+
+    assert path.endswith('plot_observed_profile.png')
+    top = fig.axes[0]
+    labels = [t.get_text() for t in top.get_legend().get_texts()]
+    assert labels == ['MIRI LRS (R = 50)']
+    lo, hi = top.get_ylim()
+    assert lo < 2000.0 < hi
+
+    # With the saturated mode alone the panel says there is nothing to show.
+    _readers(monkeypatch, {('transit', 'nirspec_prism'): saturated})
+    _, fig_alone = _draw(monkeypatch, tmp_path, ['NIRSpec Prism'])
+    texts = [t.get_text() for t in fig_alone.axes[0].texts]
+    assert texts == ['No simulated transit spectrum']
