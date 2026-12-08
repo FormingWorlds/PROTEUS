@@ -13,6 +13,7 @@ step-by-step guide or the advice below,
 |---|---|
 | `Aragog retry ladder exhausted` / T_core jumps >1500 K on coupled runs | [Numerically fragile coupled runs](#numerically-fragile-coupled-runs) |
 | `Aragog CMB closure check failed (CMBClosureError)` | [The CMB closure check of Aragog fails](#the-cmb-closure-check-of-aragog-fails) |
+| `... before the first completed Aragog call of this run. Aborting.` | [A run stops on its first Aragog call](#a-run-stops-on-its-first-aragog-call) |
 | `was written before N column(s) of the current output schema existed` | [Resuming an older run](#resuming-a-run-written-by-an-older-proteus) |
 | `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
@@ -71,7 +72,7 @@ For broader convergence problems, see [stabilising simulations](stabilise_run.md
 
 With `interior_energetics.aragog.core_bc = "energy_balance"`, `"gradient"` or `"core_module"`, Aragog checks the heat budget at the core-mantle boundary (CMB) after each call; `"quasi_steady"` and `"bower2018"` have no such check. With `"energy_balance"` or `"gradient"`, the change of the core heat in the call must match the heat that crossed the CMB. With `"core_module"`, the CMB node must follow the change of the core top. A miss above the bound of the check gives a warning. A miss above 10 times that bound, or a slope (dT/dS)_P of the CMB node that is not finite and positive, raises `CMBClosureError`.
 
-PROTEUS then logs `Aragog CMB closure check failed (CMBClosureError) #n/3` with the message of Aragog. It keeps the interior state of the previous step for this step, sets the energy columns of the call to 0, and goes on with the other modules. Three failed Aragog calls in a row stop the run. The retry ladder does not run for this error.
+PROTEUS then logs `Aragog CMB closure check failed (CMBClosureError) #n/3` with the message of Aragog. It keeps the interior state of the previous step for this step, sets the energy columns of the call to 0, and goes on with the other modules. Three failed Aragog calls in a row stop the run, and so does a failed first call of a start or a resume ([A run stops on its first Aragog call](#a-run-stops-on-its-first-aragog-call)). The retry ladder does not run for this error.
 
 What to check, by the message of Aragog:
 
@@ -101,7 +102,18 @@ The runs of aragog issue 138 show the effect and the cost:
 
 A call that takes its maximum number of CVODE steps without reaching its end (`CV_TOO_MUCH_WORK`) is retried by the retry ladder, first with a larger step budget and a looser `rtol`, then with a halved step. The looser `rtol` has an upper limit: at most 2 times the value you set when that value is 1e-10 or below, and at most 10 times above 1e-10. The runs of aragog issue 138 at 1e-10 needed no such retry, so the limit does not change them; it keeps a stiff retry within 2 times the `rtol` you set. The limit applies only at 1e-10 or below: a value above 1e-10, for example 2e-10 or 5e-10, keeps the factors 2, 5 and 10, so its retries can reach 1e-9 or looser. Set exactly `rtol = 1e-10`. The `rtol` row of the [interior configuration reference](../Reference/config/interior.md) states the same limit.
 
-### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
+### A run stops on its first Aragog call {#a-run-stops-on-its-first-aragog-call}
+
+A failed Aragog call later in a run is skipped: PROTEUS keeps the interior state of the previous step and goes on. The first call of a start or a resume has no previous state, and the tides modules read the layer arrays that only a completed call fills. So a failed first call stops the run with the error of Aragog, and the log names its cause: `<cause> before the first completed Aragog call of this run. Aborting. Error: ...`.
+
+A common cause is the step bound: the first call reaches `interior_energetics.aragog.max_steps_per_call` CVODE steps and raises `StepBoundExhaustedError`. It can happen where CVODE stalls at the hard switch of the mixing-length law, `mlt_switch_width = 0`. Two remedies:
+
+- Keep the default `mlt_switch_width` ($10^{-8}$).
+- Resume with shorter calls (`params.dt.maximum`) until the run passes the time of the stall.
+
+In a resume of a 3 Earth-mass case at `mlt_switch_width = 0`, a first call of 136 yr reached the bound 16 yr into the call. The same resume passed that time with 1 yr calls, and at the default width with its normal first call.
+
+ {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
 `proteus start` with `interior_energetics.module = "aragog"` stops before any work with `ImportError: Aragog needs the SUNDIALS CVODE solver (solver_method = "cvode"), but scikits_odes_sundials.cvode cannot be imported`. The default Aragog integrator is CVODE from the SUNDIALS library; the Aragog package alone would switch to scipy Radau with only a log warning, so PROTEUS refuses to start instead.
 
