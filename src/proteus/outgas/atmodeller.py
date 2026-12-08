@@ -114,6 +114,23 @@ def _output_dict(output) -> dict:
     )
 
 
+def _book_noble_rest(hf_row: dict, gases: list, P_surf: float) -> None:
+    """Book each noble gas outside the solve with a positive total in the gas phase.
+
+    Its kg and mole totals become its atmosphere columns, so escape can remove it and its
+    reservoirs sum to its total; its partial pressure is its mole share of ``P_surf``.
+    """
+    from proteus.utils.constants import noble_gases
+
+    rest = [g for g in noble_gases if g not in gases and hf_row[f'{g}_kg_total'] > 0.0]
+    n_gas = sum(hf_row[f'{sp}_mol_atm'] for sp in gases)
+    n_gas += sum(hf_row[f'{g}_mol_total'] for g in rest)
+    for g in rest:
+        hf_row[f'{g}_kg_atm'] = hf_row[f'{g}_kg_total']
+        hf_row[f'{g}_mol_atm'] = hf_row[f'{g}_mol_total']
+        hf_row[f'{g}_bar'] = P_surf * hf_row[f'{g}_mol_atm'] / n_gas
+
+
 def _leaf(table: dict, key: str) -> float:
     """One value of atmodeller's ``Output.to_dict`` (a (1, 1) array) as a float."""
     return float(np.ravel(table[key])[0])
@@ -155,13 +172,15 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     The network holds a gas for every species whose elements have budgets (H, C, N, S
     above ``outgas.mass_thresh``, O under ``from_O_budget``, a noble gas above
     ``NOBLE_MOL_FLOOR`` moles), a dissolved species for each gas with a solubility law
-    when ``Phi_global > 0``, and the condensates of the active elements. Under
-    ``user_constant`` with no budget above the threshold, the O2-only network is
-    solved against the buffer. Under ``from_O_budget`` with no budget above the
-    threshold, no solve runs: every species column but the vmr is 0, ``P_surf`` is 0,
-    each noble gas keeps its kg total with the matching mole total, the vmrs and
-    ``atm_kg_per_mol`` keep their values as in ``run_desiccated``, and
-    ``fO2_shift_IW_derived`` and ``O_res`` are NaN, and ``outgas_called`` is 0.
+    when ``Phi_global > 0``, and the condensates of the active elements. A noble gas
+    below the floor keeps its kg total and is booked in the atmosphere, at its mole
+    share of ``P_surf``. Under ``user_constant`` with no budget above the threshold,
+    the O2-only network is solved against the buffer. Under ``from_O_budget`` with no
+    budget above the threshold, no solve runs: ``P_surf`` is 0, every species column
+    but the vmr is 0 except the kg and mole columns of a noble gas booked in the
+    atmosphere (at 0 bar), the vmrs and ``atm_kg_per_mol`` keep their values as in
+    ``run_desiccated``, ``fO2_shift_IW_derived`` and ``O_res`` are NaN, and
+    ``outgas_called`` is 0.
     """
     from atmodeller import (
         ChemicalSpecies,
@@ -238,6 +257,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         hf_row['fO2_shift_IW_derived'] = float('nan')
         hf_row['O_res'] = float('nan')
         hf_row['outgas_called'] = 0.0  # no solve, so no buffer was evaluated
+        _book_noble_rest(hf_row, [], 0.0)
         return
     if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
         raise ValueError(
@@ -345,6 +365,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
 
     P_surf = _leaf(out['gas']['phase'], 'pressure')
     hf_row['P_surf'] = P_surf
+    _book_noble_rest(hf_row, active, P_surf)
     for s in gas_list:
         hf_row[f'{s}_vmr'] = float(hf_row.get(f'{s}_bar', 0.0)) / P_surf if P_surf > 0 else 0.0
     hf_row['atm_kg_per_mol'] = _leaf(out['gas']['phase'], 'molar_mass')
@@ -352,7 +373,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     # Element reservoirs from atmodeller's element tables; condensed mass apart from the mantle.
     def _element_kg(phases, el):
         tables = [out[p]['elements']['mass'] for p in phases if p in out]
-        return sum(_leaf(t, el) for t in tables if el in t)
+        return sum((_leaf(t, el) for t in tables if el in t), 0.0)
 
     condensed = [p for p in out if p.endswith('_cd')]
     for el in vol_element_list:
