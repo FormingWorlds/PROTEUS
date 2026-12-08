@@ -28,7 +28,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 atmodeller = pytest.importorskip('atmodeller')
 pytest.importorskip('hypothesis')
 
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.outgas.atmodeller import NOBLE_MOL_FLOOR, _o2_log10_fugacity  # noqa: E402
@@ -492,6 +492,9 @@ _MASS = st.one_of(
 
 @settings(max_examples=300, deadline=None)
 @given(M_int=_MASS, M_core=_MASS, dissolved=st.floats(allow_nan=True, allow_infinity=True))
+@example(
+    M_int=float('inf'), M_core=1.0e24, dissolved=0.0
+)  # every core is below an infinite mass
 def test_an_interior_that_is_not_a_planet_raises_before_the_solve(M_int, M_core, dissolved):
     """Non-finite, negative or non-numeric masses, and a core at or above the dry interior mass,
     raise ValueError before atmodeller runs; every other state reaches the solve."""
