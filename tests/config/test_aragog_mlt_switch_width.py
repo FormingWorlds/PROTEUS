@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
-from proteus.config._interior import Aragog
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.config import _interior  # noqa: E402
+from proteus.config._interior import Aragog  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -23,8 +26,17 @@ def test_defaults_equal_those_of_aragog():
     from aragog.parser import _SolverParameters
 
     a = Aragog()
-    assert a.mlt_switch_width == MLT_SWITCH_WIDTH_DEFAULT == 1.0e-8
+    assert a.mlt_switch_width == MLT_SWITCH_WIDTH_DEFAULT
+    assert MLT_SWITCH_WIDTH_DEFAULT == pytest.approx(1.0e-8, rel=0.0)
     assert a.max_steps_per_call == _SolverParameters.max_steps_per_call == 500000
+
+
+def test_width_limits_equal_those_of_aragog():
+    """The width limits of the PROTEUS check are the limits of the aragog check."""
+    from aragog.config import energy
+
+    assert _interior.MLT_SWITCH_WIDTH_MIN == energy.MLT_SWITCH_WIDTH_MIN
+    assert _interior.MLT_SWITCH_WIDTH_MAX == energy.MLT_SWITCH_WIDTH_MAX
 
 
 _BAD_WIDTH = st.one_of(
@@ -33,8 +45,10 @@ _BAD_WIDTH = st.one_of(
     st.text(max_size=3),
     st.floats(max_value=-1e-300),
     st.floats(5e-324, 1e-30, exclude_max=True),
-    st.sampled_from([float('nan'), float('inf'), float('-inf')]),
+    st.floats(1e3, 1e308, exclude_min=True),
+    st.sampled_from([float('nan'), float('inf'), float('-inf'), 10**400]),
     st.integers(max_value=-1),
+    st.integers(min_value=1001),
 )
 _BAD_BOUND = st.one_of(
     st.booleans(),
@@ -48,8 +62,8 @@ _BAD_BOUND = st.one_of(
 @settings(max_examples=60, deadline=None, derandomize=True)
 @given(width=_BAD_WIDTH)
 def test_width_outside_its_domain_is_refused(width):
-    """A bool (a TOML true), None, a string, a negative, a width in (0, 1e-30), NaN or +-inf is
-    refused."""
+    """A bool (a TOML true), None, a string, a negative, a width in (0, 1e-30) or above 1e3
+    (also an int too large for a float), NaN or +-inf is refused."""
     with pytest.raises((TypeError, ValueError), match='mlt_switch_width'):
         Aragog(mlt_switch_width=width)
     a = Aragog()
@@ -70,16 +84,20 @@ def test_step_bound_outside_its_domain_is_refused(bound):
 
 @settings(max_examples=40, deadline=None, derandomize=True)
 @given(
-    width=st.one_of(st.just(0.0), st.just(0), st.just(1e-30), st.floats(1e-30, 1e300)),
+    width=st.one_of(
+        st.just(0.0), st.just(0), st.just(1e-30), st.just(1e3), st.floats(1e-30, 1e3)
+    ),
     bound=st.one_of(
         st.integers(1, 10**12),
-        st.integers(1, 2**62).map(np.int64),
-        st.integers(1, 2**31).map(np.int32),
+        st.integers(1, 2**63 - 1).map(np.int64),
+        st.integers(1, 2**31 - 1).map(np.int32),
     ),
 )
+@example(width=1e3, bound=np.int32(2**31 - 1))
+@example(width=1e-30, bound=np.int64(2**63 - 1))
 def test_values_inside_the_domains_are_kept(width, bound):
-    """0 (also the int 0), finite widths from 1e-30, and ints from 1 (also numpy ints) are kept;
-    the bound is stored as a Python int."""
+    """0 (also the int 0), widths from 1e-30 to 1e3, and ints from 1 (also numpy ints up to
+    their maxima) are kept; the bound is stored as a Python int."""
     a = Aragog(mlt_switch_width=width, max_steps_per_call=bound)
     assert (a.mlt_switch_width, a.max_steps_per_call) == (width, bound)
     assert type(a.max_steps_per_call) is int
