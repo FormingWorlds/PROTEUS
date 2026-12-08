@@ -122,9 +122,8 @@ inference = [
     "gpytorch",
 ]
 
-# pandexo: JWST noise on the synthetic spectra, selected via
-# observe.noise = "pandexo". It installs the Pandeia engine, which also needs
-# its reference data, PSFs and synphot data (pandeia_refdata, PSF_DIR, PYSYN_CDBS).
+# JWST noise for observe.noise = "pandexo"; the Pandeia engine it installs also needs
+# its data under pandeia_refdata, PSF_DIR and PYSYN_CDBS.
 pandexo = ["pandexo.engine>=2026.7.2"]
 
 develop = [
