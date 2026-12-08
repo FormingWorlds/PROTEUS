@@ -29,9 +29,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
-# A noble gas at or below this many moles stays out of the solve. atmodeller 2.1.1 does not
-# converge on 3 mol of He, and at 2500 K, IW+2 and 1e22 kg of H its He pressure at 10 and 30
-# mol is 62 % and 6 % below proportional to the amount; from 100 mol up it is proportional.
+# A noble gas at or below this many moles stays out of the solve. At 2500 K, IW+2, 1e22 kg of H
+# and core mass fraction 0.325 or 0.55, atmodeller 2.1.1 fails on 10 or 3 mol of He, is 6 to
+# 62 % below proportional at 10 to 30 mol, and is proportional to 2e-4 from 100 mol up.
 NOBLE_MOL_FLOOR = 1.0e3
 
 # Checks on every accepted solve: element closure and pressure sum (relative), O2 target (dex).
@@ -241,7 +241,8 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         T_magma = float(config.outgas.T_floor)
         log.warning('Outgassing temperature clipped to %.1f K' % T_magma)
     solve = bool(mass_constraints) or fO2_source != 'from_O_budget'
-    if solve:  # every error a solve can meet before it starts is raised before the reset
+    log10_fO2 = None
+    if solve:  # each check of the inputs of the solve raises before the reset
         if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
             raise ValueError(
                 'planet.fO2_source = "from_O_budget" requires '
@@ -256,6 +257,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
                 f'M_core = {M_core!r} kg is not in [0, {M_dry!r}) kg, the interior mass less '
                 'M_dissolved_target: the row is not a planet.'
             )
+        log10_fO2 = _o2_log10_fugacity(config, hf_row, T_magma)
 
     # Every species column is rewritten; a species outside the solve reports 0, as in CALLIOPE.
     for sp in species_elements:
@@ -302,7 +304,6 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
             if set(re.findall(r'[A-Z][a-z]?', formula)) - {'O'} <= set(mass_constraints):
                 cond.append(PurePhase.from_formula(formula))
 
-    log10_fO2 = _o2_log10_fugacity(config, hf_row, T_magma)
     activity = {} if log10_fO2 is None else {'O2_g': FixedActivityConstraint(10.0**log10_fO2)}
     solver = {
         'atol': config.outgas.solver_atol,

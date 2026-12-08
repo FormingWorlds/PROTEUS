@@ -12,9 +12,15 @@ For the current pinned versions of every module, see the
 
 ## The kinds of pin
 
-PROTEUS pins a module in one of 3 ways, and the way depends on how the module is
-distributed: a PyPI floor, a PyPI exact version or a git ref. atmodeller has 2
-pins: the exact version applies when pip installs it from PyPI
+PROTEUS pins a module in one of 4 ways, and the way depends on how the module is
+distributed:
+
+- a PyPI floor, the oldest release that PROTEUS supports;
+- a PyPI exact version, one release;
+- a git ref, a commit, tag or branch of a clone;
+- the SHA-256 of a source archive (PETSc only, see below).
+
+atmodeller has 2 pins: the exact version applies when pip installs it from PyPI
 (`pip install "fwl-proteus[atmodeller]"`), and the git ref applies to the editable
 clone that `tools/get_atmodeller.sh` makes.
 
@@ -26,7 +32,7 @@ clone that `tools/get_atmodeller.sh` makes.
 | Git ref | `[tool.proteus.modules.<name>]` | Exact commit SHA, tag, or branch in a `ref` field | AGNI, SOCRATES, SPIDER, BOREAS, LovePy, Obliqua, atmodeller |
 
 
-One more entry, PETSc, is pinned in `[tool.proteus.modules.petsc]` by the SHA-256
+PETSc is pinned in `[tool.proteus.modules.petsc]` by the SHA-256
 of its source archive rather than a git ref: `tools/get_petsc.sh` downloads it from
 Zenodo (`url`), or from the DataverseNL mirror (`mirror`) when Zenodo fails, and
 refuses a file with another SHA-256.

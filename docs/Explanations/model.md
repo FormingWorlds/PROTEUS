@@ -129,17 +129,13 @@ The outgassing module computes the thermodynamic equilibrium partitioning of vol
 
 **[atmodeller](https://github.com/ExPlanetology/atmodeller)** (Python/JAX) is an alternative outgassing module with a more detailed thermochemical treatment, described by Bower et al. (2025)[^cite-bower2025]. atmodeller provides an independent cross-check on CALLIOPE for the same volatile partitioning problem.
 
-atmodeller computes the surface gravity from the mass below the surface. The wrapper passes the interior mass without its dissolved volatiles (`M_int - M_dissolved_target`) and the core mass `M_core`. atmodeller then adds the volatiles that dissolve in its own solve. The atmosphere and the condensates are not in this mass ([Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere)). The volatiles that trapping buries in the solid mantle are not in it either, so with trapping on, the gravity is low by about the trapped mass over `M_int` (the known limit of that case). With a dry mantle the melt mass of atmodeller, `(M_int - M_core) * Phi_global` with `Phi_global` the melt fraction, is the melt mass of CALLIOPE; the slow test `tests/outgas/test_slow_atmodeller_solve.py::test_the_melt_background_of_atmodeller_is_the_melt_mass_of_calliope` holds the 2 equal to relative 1e-12.
-
 Config section: `[outgas]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 
 For the order of the volatile steps in each iteration, the species-to-element split, the H$_2$ binodal, rock vapour and the trapping of volatiles in the freezing mantle, see [Outgassing, rock vapour and volatile trapping](outgas.md).
 
-### Real gases, solubility laws and the solver in atmodeller
+### Real gases in atmodeller
 
 Each gas is ideal unless `outgas.atmodeller.eos_<species>` names a real-gas equation of state for it. Over a molten mantle the choice acts mainly through the melt: a real-gas fugacity above the partial pressure puts more of the gas into the melt.
-
-Each dissolved gas follows the solubility law that `outgas.atmodeller.solubility_<species>` names; with `outgas.module = "atmodeller"`, the config refuses a key that atmodeller does not have for that species. Each solve may take up to `outgas.atmodeller.solver_multistart` attempts, a failed start perturbed and tried again; a solve in which no attempt converges stops the run with an error instead of writing the solver's start guess to the helpfile.
 
 Example: an H budget alone over a molten mantle (dry interior of 1 Earth mass, core mass fraction 0.325, 2500 K, IW+2, default solubility laws), with the `*_zhang09` keys of Zhang & Duan (2009)[^cite-zhangduan2009] for H$_2$O, H$_2$ and O$_2$:
 
@@ -152,9 +148,31 @@ For H$_2$O, CO$_2$, CH$_4$, CO, H$_2$ and O$_2$, atmodeller treats the gas of a 
 
 **Where this is checked.** The slow test `tests/outgas/test_slow_atmodeller_solve.py::test_the_ideal_gas_surface_pressure_against_zhang09_is_the_documented_one` holds the 2 percentages of the table, 4 % and 53 %.
 
+### Solubility laws and solver attempts in atmodeller
+
+Each dissolved gas follows the solubility law that `outgas.atmodeller.solubility_<species>` names. With `outgas.module = "atmodeller"`, the config refuses a key that atmodeller does not have for that species. Each solve can take up to `outgas.atmodeller.solver_multistart` attempts: the solver perturbs a failed start and tries again. When no attempt converges, the run stops with an error, and the solver's start guess does not go into the helpfile.
+
+### The planet mass behind the surface gravity in atmodeller
+
+atmodeller computes the surface gravity from the mass below the surface. The wrapper passes the interior mass without its dissolved volatiles, `M_int - M_dissolved_target`, and the core mass `M_core`; atmodeller then adds the volatiles that dissolve in its own solve. The atmosphere and the condensates are not in this mass. With a dry mantle the melt mass of atmodeller, `(M_int - M_core) * Phi_global` with `Phi_global` the melt fraction, is the melt mass of CALLIOPE.
+
+With trapping on, the volatiles that trapping buries in the solid mantle are not in this mass either. The gravity is then too low by a relative amount of about the trapped mass divided by `M_int` (the known limit of [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere)).
+
+**Where this is checked.** [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere) checks the gravity mass. The slow test `tests/outgas/test_slow_atmodeller_solve.py::test_the_melt_background_of_atmodeller_is_the_melt_mass_of_calliope` holds the 2 melt masses equal to relative 1e-12.
+
 ### Noble gases with very small amounts
 
-A noble gas with at most 1000 mol (`NOBLE_MOL_FLOOR` in `outgas/atmodeller.py`; 4 kg of He, 131 kg of Xe) stays out of the solve. atmodeller 2.1.1 does not converge on 3 mol of He, and at 10 and 30 mol its He pressure is 62 % and 6 % below the value proportional to the amount (2500 K, IW+2, $10^{22}$ kg of H); from 100 mol up it is proportional. The whole mass of such a gas is put in the atmosphere, so escape can still remove it. When a solve runs, its partial pressure is the weight of its mass under the surface gravity of the solve, and it adds to the surface pressure. Its mixing ratio is then a share of the pressure, not of the moles, so the mean molar mass `atm_kg_per_mol` (total mass over total moles) differs from the mean of the molar masses weighted by the mixing ratios. When no solve runs, its partial pressure is 0.
+A noble gas with at most 1000 mol stays out of the solve (`NOBLE_MOL_FLOOR` in `outgas/atmodeller.py`). This is 4 kg of He or 131 kg of Xe. Its whole mass goes into the atmosphere, so escape can still remove it.
+
+The floor exists because atmodeller 2.1.1 does not solve small amounts of a noble gas well. One probe of He at 2500 K, IW+2 and $10^{22}$ kg of H, with core mass fractions 0.325 and 0.55, gave:
+
+- no convergence on 10 mol (core mass fraction 0.325) and on 3 mol (0.55);
+- at 10 to 30 mol, a He partial pressure 6 to 62 % below the value proportional to the amount, scaled from the pressure at 999 mol;
+- from 100 mol up, a pressure proportional to the amount to $2\times10^{-4}$.
+
+When a solve runs, the partial pressure of such a gas is its weight per surface area: its mass times the surface gravity of the solve, divided by the surface area of the solve. This pressure adds to the surface pressure. The mixing ratio of the gas is then a share of the pressure, not of the moles, so the mean molar mass `atm_kg_per_mol` (total mass over total moles) differs from the mean of the molar masses weighted by the mixing ratios. When no solve runs, the partial pressure of the gas is 0.
+
+**Where this is checked.** `tests/outgas/test_atmodeller_solve.py::test_a_noble_rest_beside_a_thin_atmosphere_adds_its_weight_and_the_vmrs_sum_to_one` holds the pressure, the mixing ratios and the mean molar mass of a rest, and `tests/outgas/test_atmodeller_empty_constraints.py::test_a_noble_rest_without_a_solve_is_booked_in_the_atmosphere_at_zero_bar` the case with no solve. No test holds the probe values.
 
 ### When only oxygen is left
 
@@ -181,7 +199,7 @@ The output column `fO2_shift_IW_derived` is the offset of the solved fO$_2$ from
 
 ### Change from atmodeller 1.0.2
 
-In the 8 states of [Change from atmodeller 1.0.2](../Validation/outgas/atmodeller.md#change-from-atmodeller-102) (an Earth-mass planet, 3000 K, IW+2), the 6 states with the default solubility laws differ from atmodeller 1.0.2 by less than 1 % in every partial pressure and dissolved mass. In the 2 states with an S$_2$ law that has a sulfate part (`S2_basalt_boulliung23`), the S$_2$ partial pressure falls by up to 8 %, and H$_2$S and SO$_2$ fall by 1.3 to about 4 %; that page gives the cause.
+In the 8 states of [Change from atmodeller 1.0.2](../Validation/outgas/atmodeller.md#change-from-atmodeller-102) (an Earth-mass planet, 3000 K, IW+2), the 6 states with the default solubility laws differ from atmodeller 1.0.2 by less than 1 % in every partial pressure and dissolved mass. In the 2 states with an S$_2$ law that has a sulfate part (`S2_basalt_boulliung23`), the S$_2$ partial pressure falls by up to 8 %; that page gives the cause. In these 2 states H$_2$S and SO$_2$ fell by 1.3 to about 4 % in one measurement; the test of that case does not assert these 2 values.
 
 ### Warnings outside the calibrated range
 
