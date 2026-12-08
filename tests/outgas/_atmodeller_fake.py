@@ -16,6 +16,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
+from scipy.constants import gravitational_constant
 
 from proteus.utils.constants import element_mmw, noble_gases
 
@@ -125,12 +126,16 @@ class FakeModel:
     Each solve returns the next output of ``outputs`` (the last one repeats); without
     outputs the solve raises :class:`Stop`, for a test of the network and constraints only.
     As atmodeller does, the output's ``state.planet_mass`` is the ``planet_mass`` given plus
-    the dissolved species mass, times ``1 + gravity_mass_error``.
+    the dissolved species mass (left out with ``omit_dissolved``), times
+    ``1 + gravity_mass_error``; ``surface_gravity`` and ``surface_area`` follow from it.
     """
 
-    def __init__(self, *outputs: FakeOutput, gravity_mass_error: float = 0.0):
+    def __init__(
+        self, *outputs: FakeOutput, gravity_mass_error: float = 0.0, omit_dissolved=False
+    ):
         self.outputs = list(outputs)
         self.gravity_mass_error = gravity_mass_error
+        self.omit_dissolved = omit_dissolved
         self.parameters = []
         self.updates = []
         self.solves = 0
@@ -138,11 +143,13 @@ class FakeModel:
     def __call__(self, parameters):
         self.parameters.append(parameters)
         self.planet_mass = float(parameters.state.background_planet_mass)
+        self.radius = float(np.ravel(parameters.state.surface_radius)[0])
         return self
 
     def update_state(self, **kwargs):
         self.updates.append(('state', kwargs))
         self.planet_mass = float(kwargs['planet_mass'])
+        self.radius = float(kwargs['surface_radius'])
         return self
 
     def update_constraints(self, **kwargs):
@@ -155,8 +162,13 @@ class FakeModel:
             raise Stop
         out = self.outputs[min(self.solves, len(self.outputs)) - 1]
         melt = out.data.get('silicate_melt', {'species': {'mass': {}}})['species']['mass']
-        mass = self.planet_mass + sum(float(kg[0, 0]) for kg in melt.values())
-        state = {'planet_mass': _a(mass * (1.0 + self.gravity_mass_error))}
+        dissolved = 0.0 if self.omit_dissolved else sum(float(kg[0, 0]) for kg in melt.values())
+        mass = (self.planet_mass + dissolved) * (1.0 + self.gravity_mass_error)
+        state = {
+            'planet_mass': _a(mass),
+            'surface_gravity': _a(gravitational_constant * mass / self.radius**2),
+            'surface_area': _a(4.0 * np.pi * self.radius**2),
+        }
         return FakeOutput(out.data | {'state': state}, bool(out.checked_solution.success[0]))
 
 

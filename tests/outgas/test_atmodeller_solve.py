@@ -15,6 +15,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
+from scipy.constants import gravitational_constant as G
 
 from proteus.interior_chem.redox import IW_BUFFER
 from tests.outgas._atmodeller_fake import FakeModel, element_totals, molar_mass, solved
@@ -32,7 +33,7 @@ from hypothesis import strategies as st  # noqa: E402
 
 from proteus.outgas.atmodeller import NOBLE_MOL_FLOOR, _o2_log10_fugacity  # noqa: E402
 from proteus.outgas.fo2_warnings import BUFFER_T_RANGE_K  # noqa: E402
-from proteus.utils.constants import noble_gases  # noqa: E402
+from proteus.utils.constants import gas_list, noble_gases  # noqa: E402
 
 _IW = OxygenFugacity(IW_BUFFER)
 
@@ -214,7 +215,7 @@ def test_no_melt_builds_the_network_without_dissolved_species():
 @pytest.mark.parametrize('gas', noble_gases)
 def test_a_noble_gas_below_the_mole_floor_is_booked_in_the_atmosphere(gas):
     """A noble total below NOBLE_MOL_FLOOR stays out of the solve and is booked in the gas, so
-    escape can remove it and its reservoirs sum to its total; its pressure is its mole share."""
+    escape can remove it and its reservoirs sum to its total; its pressure is its weight."""
     T = 2500.0
     out = _h_output(T, _IW(T, 2.0))
     trace = 0.5 * NOBLE_MOL_FLOOR * molar_mass(gas)
@@ -226,11 +227,40 @@ def test_a_noble_gas_below_the_mole_floor_is_booked_in_the_atmosphere(gas):
     assert row[f'{gas}_kg_liquid'] == 0.0
     assert row[f'{gas}_mol_atm'] == row[f'{gas}_mol_total']
     assert row[f'{gas}_mol_total'] == pytest.approx(0.5 * NOBLE_MOL_FLOOR, rel=1e-12)
-    n_gas = sum(row[f'{s}_mol_atm'] for s in ('H2O', 'H2', 'O2'))
-    share = row[f'{gas}_mol_atm'] / (n_gas + row[f'{gas}_mol_atm'])
-    assert row[f'{gas}_bar'] == pytest.approx(share * row['P_surf'], rel=1e-12)
-    assert row[f'{gas}_vmr'] == pytest.approx(share, rel=1e-12)
-    assert 0.0 < row[f'{gas}_bar'] < 1e-12 * row['P_surf']
+    bar = trace * _bar_per_kg(row['M_int'] + 5.0e19, row['R_int'])
+    solved_bar = sum(row[f'{s}_bar'] for s in ('H2O', 'H2', 'O2'))
+    assert row[f'{gas}_bar'] == pytest.approx(bar, rel=1e-12, abs=0.0)
+    assert row['P_surf'] == pytest.approx(solved_bar + bar, rel=1e-12, abs=0.0)
+    assert row[f'{gas}_vmr'] == pytest.approx(bar / row['P_surf'], rel=1e-12, abs=0.0)
+
+
+def _bar_per_kg(M_below: float, R: float) -> float:
+    """Surface pressure [bar] of 1 kg of gas over the mass ``M_below`` [kg] of radius ``R`` [m]."""
+    return G * M_below / R**2 / (4.0 * np.pi * R**2) / 1e5
+
+
+@pytest.mark.physics_invariant
+def test_a_noble_rest_beside_a_thin_atmosphere_adds_its_weight_and_the_vmrs_sum_to_one():
+    """500 mol He beside 1 mol O2: the He pressure is its weight, P_surf the solved pressure
+    plus it, the vmrs sum to 1 and the mean molar mass holds the He."""
+    T = 2500.0
+    p_O2 = 10.0 ** _IW(T, 2.0)
+    out = solved({'O2': (p_O2, molar_mass('O2'))}, molar_mass_gas=molar_mass('O2'))
+    trace = 0.5 * NOBLE_MOL_FLOOR * molar_mass('He')
+    row = _row(T, He=trace)
+    _run(_config(), row, FakeModel(out))
+    bar = trace * _bar_per_kg(row['M_int'], row['R_int'])
+    assert row['He_bar'] == pytest.approx(bar, rel=1e-12, abs=0.0)
+    assert row['P_surf'] == pytest.approx(p_O2 + bar, rel=1e-12, abs=0.0)
+    assert sum(row.get(f'{s}_bar', 0.0) for s in gas_list) == pytest.approx(
+        row['P_surf'], rel=1e-12
+    )
+    assert sum(row.get(f'{s}_vmr', 0.0) for s in gas_list) == pytest.approx(
+        1.0, rel=1e-12, abs=0.0
+    )
+    n = 1.0 + 0.5 * NOBLE_MOL_FLOOR
+    mmw = (molar_mass('O2') + trace) / n
+    assert row['atm_kg_per_mol'] == pytest.approx(mmw, rel=1e-12, abs=0.0)
 
 
 def test_totals_below_their_thresholds_are_not_constrained():
@@ -387,10 +417,11 @@ def test_a_row_without_the_interior_or_core_mass_raises(key):
     """No Earth default stands in for a missing structure column."""
     out, row = _h_row()
     del row[key]
-    model = FakeModel(out)
+    model, before = FakeModel(out), dict(row)
     with pytest.raises(KeyError, match=key):
         _run(_config(), row, model)
     assert model.solves == 0
+    assert row == before
 
 
 def _valid_interior(M_int, M_core, dissolved) -> bool:
@@ -424,9 +455,33 @@ def test_an_interior_that_is_not_a_planet_raises_before_the_solve(M_int, M_core,
         _run(_config(), row, model)
         assert model.solves == 1
     else:
+        before = dict(row)
         with pytest.raises(ValueError):
             _run(_config(), row, model)
         assert model.solves == 0
+        assert row == before  # the guard runs before any column is reset
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    M_int=st.floats(1e20, 1e27),
+    wet=st.floats(0.0, 0.5),
+    core=st.floats(0.0, 1.0, exclude_max=True),
+)
+def test_every_planet_reaches_the_solve_with_its_dry_mass_and_core_fraction(M_int, wet, core):
+    """A dissolved target below half the interior mass and any core below the dry mass give
+    atmodeller the dry mass and the core fraction of it."""
+    from proteus.outgas.atmodeller import _MODEL_CACHE
+
+    _MODEL_CACHE.clear()
+    dissolved = wet * M_int
+    M_core = core * (M_int - dissolved)
+    _, row = _h_row(M_int=M_int, M_core=M_core, M_dissolved_target=dissolved)
+    model = FakeModel()
+    p_spy, _ = _run(_config(), row, model)
+    assert model.solves == 1
+    assert p_spy.call_args.kwargs['planet_mass'] == M_int - dissolved
+    assert p_spy.call_args.kwargs['core_mass_fraction'] == M_core / (M_int - dissolved)
 
 
 @pytest.mark.parametrize(
@@ -438,19 +493,33 @@ def test_the_core_mass_bounds_of_the_interior(M_core, raises):
     """The core mass runs from 0 to just below the dry interior mass."""
     out, row = _h_row(M_core=M_core)
     if raises:
+        before = dict(row)
         with pytest.raises(ValueError, match='M_core'):
             _run(_config(), row, FakeModel(out))
+        assert row == before
     else:
         _run(_config(), row, FakeModel(out))
         assert row['P_surf'] > 0.0
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(('error', 'raises'), [(0.5e-9, False), (2e-9, True)])
-def test_the_gravity_mass_check_holds_its_threshold(error, raises):
-    """atmodeller's planet mass is the dry interior plus the dissolved mass within 1e-9."""
+@pytest.mark.parametrize(
+    ('error', 'omit', 'raises'),
+    [
+        (0.5e-9, False, False),
+        (-0.5e-9, False, False),
+        (2e-9, False, True),
+        (-2e-9, False, True),
+        (float('nan'), False, True),
+        (0.0, True, True),
+    ],
+    ids=['in-above', 'in-below', 'out-above', 'out-below', 'nan', 'no-dissolved'],
+)
+def test_the_gravity_mass_check_holds_its_threshold(error, omit, raises):
+    """atmodeller's planet mass is the dry interior plus the dissolved mass within 1e-9; a
+    NaN mass and a mass without the dissolved species fail."""
     out, row = _h_row()
-    model = FakeModel(out, gravity_mass_error=error)
+    model = FakeModel(out, gravity_mass_error=error, omit_dissolved=omit)
     if raises:
         with pytest.raises(RuntimeError, match='gravity mass'):
             _run(_config(), row, model)

@@ -257,32 +257,56 @@ _H_WEIGHT = (1.6e20, 1.0e22, 5.0e22)  # H budgets [kg]: one Earth ocean to a 16 
 _PHI_WEIGHT = (1.0, 0.4)
 _WEIGHT_RTOL = 1e-9
 _WEIGHT_FLOOR = 1e-12  # relative error drawn at this value when smaller (round-off)
+_RESERVOIRS = ('atm', 'liquid', 'condensed')
+_WET = 3.0e21  # dissolved target [kg] of the wet-mantle state, at H = 1e22 kg and Phi = 1
+
+
+def _weight_error(row, M_below):
+    """Relative difference of P_surf from the weight of the atmosphere over ``M_below`` [kg]."""
+    from scipy.constants import gravitational_constant as G
+
+    from proteus.utils.constants import vol_element_list
+
+    M_atm = sum(row[f'{el}_kg_atm'] for el in vol_element_list)
+    weight = M_atm * G * M_below / (4.0 * np.pi * row['R_int'] ** 4) / 1e5
+    return abs(row['P_surf'] / weight - 1.0)
 
 
 @pytest.mark.physics_invariant
 def test_surface_pressure_is_the_weight_of_the_atmosphere_over_the_mass_below(validation_plot):
     """P_surf = M_atm G M_below / (4 pi R_int^4) (Bower et al. 2025, Eq. 8) within relative 1e-9,
     with M_below the dry interior mass plus the dissolved volatile mass, for H budgets from one
-    ocean to 5e22 kg over a fully and a partly molten mantle (2500 K, IW+2, default settings).
+    ocean to 5e22 kg over a fully and a partly molten mantle and one wet mantle (2500 K, IW+2,
+    default settings).
 
-    The atmosphere and the condensates are above the surface and are not in M_below; the
-    dissolved volatiles are below it and count once.
+    The atmosphere is above the surface and is not in M_below; the dissolved volatiles are
+    below it and count once. Solved again with a run's ``M_planet`` as the interior mass, every
+    state misses the weight by more than 1e3 times the tolerance.
     """
-    from scipy.constants import gravitational_constant as G
-
-    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
+    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller as calc
     from proteus.utils.constants import vol_element_list
 
-    err = np.zeros((len(_PHI_WEIGHT), len(_H_WEIGHT)))
+    def dissolved(row):
+        return sum(row[f'{el}_kg_liquid'] for el in vol_element_list)
+
+    err, err_mp = np.zeros((2, len(_PHI_WEIGHT), len(_H_WEIGHT)))
     for i, phi in enumerate(_PHI_WEIGHT):
         for j, H in enumerate(_H_WEIGHT):
             row = make_row(2500.0, phi, cmf=0.325, H=H)
-            calc_surface_pressures_atmodeller({'output': '/tmp'}, _default_config(2.0), row)
-            M_atm = sum(row[f'{el}_kg_atm'] for el in vol_element_list)
-            M_below = row['M_int'] + sum(row[f'{el}_kg_liquid'] for el in vol_element_list)
-            weight = M_atm * G * M_below / (4.0 * np.pi * row['R_int'] ** 4) / 1e5
-            err[i, j] = abs(row['P_surf'] / weight - 1.0)
-    assert err.max() < _WEIGHT_RTOL, err
+            calc({'output': '/tmp'}, _default_config(2.0), row)
+            err[i, j] = _weight_error(row, row['M_int'] + dissolved(row))
+            # a run's M_planet: the interior plus every element total, O included
+            M_ele = sum(row[f'{el}_kg_{r}'] for el in vol_element_list for r in _RESERVOIRS)
+            wrong = make_row(2500.0, phi, cmf=0.325, H=H)
+            wrong['M_int'] += M_ele
+            calc({'output': '/tmp'}, _default_config(2.0), wrong)
+            err_mp[i, j] = _weight_error(wrong, row['M_int'] + dissolved(wrong))
+    wet = make_row(2500.0, 1.0, cmf=0.325, H=1e22)
+    wet.update(M_int=wet['M_int'] + _WET, M_dissolved_target=_WET)
+    calc({'output': '/tmp'}, _default_config(2.0), wet)
+    err_wet = _weight_error(wet, wet['M_int'] - _WET + dissolved(wet))
+    assert max(err.max(), err_wet) < _WEIGHT_RTOL, (err, err_wet)
+    assert err_mp.min() > 1e3 * _WEIGHT_RTOL, err_mp  # the check tells M_planet apart
 
     def figure():
         import matplotlib.pyplot as plt
@@ -290,13 +314,30 @@ def test_surface_pressure_is_the_weight_of_the_atmosphere_over_the_mass_below(va
         fig, ax = plt.subplots(figsize=(6.4, 3.6))
         # round-off differs per platform, so the committed plot draws it at the floor
         y = np.maximum(err.max(axis=0), _WEIGHT_FLOOR)
-        label = f'larger of the 2\nmelt fractions\n(at {_WEIGHT_FLOOR:.0e} if smaller)'
-        ax.loglog(_H_WEIGHT, y, marker='o', ms=4, label=label)
+        (line,) = ax.loglog(_H_WEIGHT, y, marker='o', ms=4, label='dry mantle')
+        ax.loglog(
+            [1e22],
+            [max(err_wet, _WEIGHT_FLOOR)],
+            marker='s',
+            ms=5,
+            ls='',
+            color=line.get_color(),
+            label='wet mantle',
+        )
+        ax.loglog(
+            _H_WEIGHT,
+            err_mp.max(axis=0),
+            marker='o',
+            ms=5,
+            mfc='none',
+            ls=':',
+            label='M_planet',
+        )
         ax.axhline(_WEIGHT_RTOL, color='0.5', ls='--', lw=1, label='tolerance')
         ax.set_xlabel('H budget [kg]')
         ax.set_ylabel('Relative error of P_surf')
         ax.set_xlim(5e19, 2e23)
-        ax.set_ylim(1e-13, 1e-4)
+        ax.set_ylim(1e-13, 1.0)
         ax.minorticks_off()
         legend = ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5))
         fig.tight_layout()

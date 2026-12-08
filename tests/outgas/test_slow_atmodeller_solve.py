@@ -2,8 +2,9 @@
 
 Module under test: ``proteus.outgas.atmodeller``. Covered: a cached model moved to a new
 state gives the result of a fresh build, the real-gas EOS changes the surface pressure by the
-documented amount, ``from_O_budget`` gives back the buffer offset of a buffered solve, and the
-melt background of atmodeller is CALLIOPE's melt mass.
+documented amount, ``from_O_budget`` gives back the buffer offset of a buffered solve, the
+melt background of atmodeller is CALLIOPE's melt mass, and a noble gas below the mole floor is
+part of the weight of the atmosphere.
 
 See ``docs/How-to/testing.md``.
 """
@@ -136,7 +137,8 @@ def test_the_molar_columns_of_a_real_solve_use_the_molar_mass_of_each_gas():
 @pytest.mark.parametrize('phi', [1.0, 0.4])
 def test_the_melt_background_of_atmodeller_is_the_melt_mass_of_calliope(phi, monkeypatch):
     """With a dry mantle the background melt mass of the solve is ``M_mantle * Phi_global``, the
-    melt mass CALLIOPE dissolves into, within relative 1e-12 (core fraction 0.325, config 0.55)."""
+    melt mass CALLIOPE dissolves into, within relative 1e-12 (core fraction 0.325 of the row,
+    0.55 in the config)."""
     import numpy as np
 
     from proteus.outgas import atmodeller as wrapper
@@ -145,6 +147,29 @@ def test_the_melt_background_of_atmodeller_is_the_melt_mass_of_calliope(phi, mon
     to_dict = wrapper._output_dict
     monkeypatch.setattr(wrapper, '_output_dict', lambda o: seen.append(to_dict(o)) or seen[-1])
     row = make_row(2500.0, phi, cmf=0.325, H=1e22)
-    _calc({'output': '/tmp'}, _config(), row)
+    config = _config()
+    config.interior_struct.core_frac = 0.55
+    _calc({'output': '/tmp'}, config, row)
     background = float(np.ravel(seen[-1]['silicate_melt']['phase']['background_mass'])[0])
     assert background == pytest.approx(row['M_mantle'] * phi, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_a_noble_rest_over_an_o2_only_atmosphere_is_part_of_its_weight():
+    """3 kg He (750 mol, below the mole floor) over the O2-only atmosphere at 1200 K and IW: the
+    vmrs sum to 1 and P_surf is the weight of the whole gas over the mass below."""
+    import numpy as np
+    from scipy.constants import gravitational_constant as G
+
+    from proteus.utils.constants import gas_list
+
+    row = _solve(_config(shift=0.0), 1200.0, He=3.0)
+    M_atm = sum(row.get(f'{s}_kg_atm', 0.0) for s in gas_list)
+    M_below = row['M_int'] + sum(row.get(f'{s}_kg_liquid', 0.0) for s in gas_list)
+    weight = M_atm * G * M_below / (4.0 * np.pi * row['R_int'] ** 4) / 1e5
+    assert row['He_kg_atm'] == 3.0
+    assert row['He_vmr'] > 1e-3  # the rest is not negligible in this atmosphere
+    assert sum(row.get(f'{s}_vmr', 0.0) for s in gas_list) == pytest.approx(
+        1.0, rel=1e-12, abs=0.0
+    )
+    assert row['P_surf'] == pytest.approx(weight, rel=1e-9, abs=0.0)
