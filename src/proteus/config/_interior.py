@@ -96,11 +96,19 @@ def _valid_number(instance, attribute, value):
         raise TypeError(f'`{attribute.name}` must be a number, got {value!r}')
 
 
+# Width limits of the aragog check (aragog.config.energy): a smaller width overflows the drive,
+# and a larger one puts every face of a magma ocean profile inside the switch.
+MLT_SWITCH_WIDTH_MIN, MLT_SWITCH_WIDTH_MAX = 1.0e-30, 1.0e3
+
+
 def _valid_switch_width(instance, attribute, value):
-    """Require 0 or a finite number >= 1e-30 (a smaller width overflows the drive); refuse a bool."""
+    """Require 0 or a number in [1e-30, 1e3]; refuse a bool."""
     _valid_number(instance, attribute, value)
-    if not (value == 0.0 or (math.isfinite(value) and value >= 1.0e-30)):
-        raise ValueError(f'`{attribute.name}` must be 0 or finite and >= 1e-30, got {value!r}')
+    if not (value == 0.0 or MLT_SWITCH_WIDTH_MIN <= value <= MLT_SWITCH_WIDTH_MAX):
+        raise ValueError(
+            f'`{attribute.name}` must be 0 or in [{MLT_SWITCH_WIDTH_MIN:g}, '
+            f'{MLT_SWITCH_WIDTH_MAX:g}], got {value!r}'
+        )
 
 
 def _int_if_integral(value):
@@ -766,8 +774,8 @@ class Aragog:
     w > 0 the drive is w ln(1 + exp(-(dS/dr) / w)) and the weight of the kappah_floor is
     1 / (1 + exp((dS/dr) / w)), both smooth across dS/dr = 0. At dS/dr = -20 w the drive
     differs from the hard switch by a relative 1.0e-10 and the floor weight by 2.1e-9. 0 gives
-    the hard switch (drive max(-dS/dr, 0), floor where dS/dr < 0); a width above 0 must be at
-    least 1e-30."""
+    the hard switch (drive max(-dS/dr, 0), floor where dS/dr < 0); a width above 0 must lie in
+    [1e-30, 1e3]."""
 
     max_steps_per_call: int = field(
         default=500000, converter=_int_if_integral, validator=_valid_step_bound
