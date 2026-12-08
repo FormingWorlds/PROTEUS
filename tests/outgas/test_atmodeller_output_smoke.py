@@ -82,7 +82,7 @@ def test_the_compiled_output_writes_the_same_row_as_an_eager_to_dict(monkeypatch
         eager_calls.append(1)
         return output.to_dict(to_numpy=True)
 
-    monkeypatch.setattr(wrapper, '_output_dict', eager)
+    monkeypatch.setattr(wrapper, '_TO_DICT', eager)
     reference = solve()
     assert eager_calls == [1]
     assert compiled.keys() == reference.keys()

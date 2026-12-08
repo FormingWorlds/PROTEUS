@@ -39,7 +39,7 @@ def _solve(config, T, phi=1.0, scale=1.0, cmf=0.55, **budget):
     """Solve one row at ``T``, melt fraction ``phi`` and core mass fraction ``cmf``, with the
     interior mass times ``scale`` and R_int times ``scale ** (1 / 3)``."""
     row = make_row(T, phi, cmf, **budget)
-    for key in ('M_int', 'M_core', 'M_mantle', 'M_planet'):
+    for key in ('M_int', 'M_core', 'M_mantle'):
         row[key] *= scale
     row['R_int'] *= scale ** (1 / 3)
     _calc({'output': '/tmp'}, config, row)
@@ -144,8 +144,8 @@ def test_the_melt_background_of_atmodeller_is_the_melt_mass_of_calliope(phi, mon
     from proteus.outgas import atmodeller as wrapper
 
     seen = []
-    to_dict = wrapper._output_dict
-    monkeypatch.setattr(wrapper, '_output_dict', lambda o: seen.append(to_dict(o)) or seen[-1])
+    to_dict = wrapper._TO_DICT
+    monkeypatch.setattr(wrapper, '_TO_DICT', lambda o: seen.append(to_dict(o)) or seen[-1])
     row = make_row(2500.0, phi, cmf=0.325, H=1e22)
     config = _config()
     config.interior_struct.core_frac = 0.55

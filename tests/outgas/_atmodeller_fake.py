@@ -201,7 +201,6 @@ def make_row(T: float = 2500.0, phi: float = 1.0, cmf: float = 0.55, **kg) -> di
         'M_int': M_int,
         'M_core': cmf * M_int,
         'M_mantle': (1.0 - cmf) * M_int,
-        'M_planet': M_int + sum(kg.values()),
         'R_int': 6.371e6,
         'T_magma': T,
         'Phi_global': phi,
