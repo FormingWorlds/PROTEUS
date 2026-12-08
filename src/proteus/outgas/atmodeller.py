@@ -29,8 +29,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
-# A noble gas below this many moles stays out of the solve, with its escape-owned total
-# kept: atmodeller 2.1.1 does not converge on a He constraint of 3 mol or less (10 mol solves).
+# A noble gas at or below this many moles stays out of the solve. atmodeller 2.1.1 does not
+# converge on 3 mol of He, and at 2500 K, IW+2 and 1e22 kg of H its He pressure at 10 and 30
+# mol is 62 % and 6 % below proportional to the amount; from 100 mol up it is proportional.
 NOBLE_MOL_FLOOR = 1.0e3
 
 # Checks on every accepted solve: element closure and pressure sum (relative), O2 target (dex).
@@ -170,7 +171,8 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     when ``Phi_global > 0``, and the condensates of the active elements. A noble gas
     below the floor keeps its kg total and is booked in the atmosphere: its partial pressure
     is the weight of its mass, added to ``P_surf``, so its vmr is a pressure share, not a
-    mole share, and ``atm_kg_per_mol`` holds its mass and moles. Under ``user_constant``
+    mole share. ``atm_kg_per_mol``, total mass over total moles, holds its mass and moles, so
+    the mean of the molar masses weighted by the vmrs differs from it. Under ``user_constant``
     with no budget above the threshold, the O2-only network is solved against the buffer.
     Under ``from_O_budget`` with no budget above the threshold, no solve runs: ``P_surf`` is
     0, every species column but the vmr is 0 except the kg and mole columns of a noble gas
@@ -184,7 +186,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     a dry mantle its background melt mass is ``(M_int - M_core) * Phi_global``, the melt mass
     of CALLIOPE where ``M_mantle = M_int - M_core``. Volatiles that trapping withholds from
     the solve are in neither mass, so with ``outgas.trap_mode`` other than ``'none'`` the
-    gravity and ``P_surf`` are low by the trapped mass over ``M_int``.
+    gravity and ``P_surf`` are low by about the trapped mass over ``M_int``.
     """
     from atmodeller import (
         ChemicalSpecies,
@@ -238,7 +240,15 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     if T_magma < config.outgas.T_floor:
         T_magma = float(config.outgas.T_floor)
         log.warning('Outgassing temperature clipped to %.1f K' % T_magma)
-    if mass_constraints or fO2_source != 'from_O_budget':  # a solve runs
+    solve = bool(mass_constraints) or fO2_source != 'from_O_budget'
+    if solve:  # every error a solve can meet before it starts is raised before the reset
+        if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
+            raise ValueError(
+                'planet.fO2_source = "from_O_budget" requires '
+                'hf_row["O_kg_total"] > outgas.mass_thresh, but the O '
+                'budget is below threshold. Increase planet.elements.O_budget '
+                'or switch to fO2_source = "user_constant".'
+            )
         M_dry = float(hf_row['M_int']) - stored_dissolved_target(hf_row)
         M_core = float(hf_row['M_core'])
         if not (np.isfinite(M_dry) and 0.0 <= M_core < M_dry):
@@ -261,7 +271,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     for formula in condensate_density:
         hf_row[f'{formula}_cd_activity'] = hf_row[f'{formula}_cd_kg'] = 0.0
 
-    if not mass_constraints and fO2_source == 'from_O_budget':
+    if not solve:
         log.warning('No volatile element budgets above threshold; skipping atmodeller')
         # No solve ran: the derived buffer offset and the O residual are undefined.
         hf_row['P_surf'] = 0.0
@@ -270,13 +280,6 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         hf_row['outgas_called'] = 0.0  # no solve, so no buffer was evaluated
         _book_noble_rest(hf_row, [], 0.0)
         return
-    if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
-        raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires '
-            'hf_row["O_kg_total"] > outgas.mass_thresh, but the O '
-            'budget is below threshold. Increase planet.elements.O_budget '
-            'or switch to fO2_source = "user_constant".'
-        )
 
     eos_models, solubility_models = get_eos_models(), get_solubility_models()
     gas, melt, cond, physics = [], [], [], []
