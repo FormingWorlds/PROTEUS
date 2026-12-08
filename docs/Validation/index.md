@@ -41,7 +41,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Orbit | `orbit/satellite.py` | [Satellite angular momentum](orbit/satellite.md) | [Earth-Moon angular momentum](orbit/satellite.md#angular-momentum-of-the-earth-moon-system) |
 | Orbit | `orbit/wrapper.py` | [Orbit module wrapper](orbit/wrapper.md) | [orbital period](orbit/wrapper.md#orbital-period-of-the-earth) |
 | Orbit | `orbit/obliqua.py` | [Tidal Love-number lookup](orbit/obliqua.md) | [Love number](orbit/obliqua.md#love-number-at-a-negative-forcing-frequency) |
-| Outgassing | `outgas/atmodeller.py` | [Element budgets, IW buffer, FactSage and atmodeller 1.0.2](outgas/atmodeller.md) | [element closure](outgas/atmodeller.md#element-budgets-close-on-real-solves) |
+| Outgassing | `outgas/atmodeller.py` | [Element budgets, IW buffer, FactSage, surface pressure and atmodeller 1.0.2](outgas/atmodeller.md) | [element closure](outgas/atmodeller.md#element-budgets-close-on-real-solves) |
 | Outgassing | `outgas/binodal.py` | [H2-MgSiO3 binodal](outgas/binodal.md) | [moles of H2](outgas/binodal.md#moles-of-h2-from-the-molecular-mass) |
 | Outgassing | `outgas/burial_ledger.py` | [Burial ledger for remelting](outgas/burial_ledger.md) | [ledger against a fine grid](outgas/burial_ledger.md#the-ledger-against-a-fine-grid) |
 | Outgassing | `outgas/compaction.py` | [Melt drainage across the freezing front](outgas/compaction.md) | [drainage velocity](outgas/compaction.md#drainage-velocity-in-each-regime) |

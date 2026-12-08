@@ -111,22 +111,22 @@ def _output_dict(output) -> dict:
     return _TO_DICT(output)
 
 
-def _book_noble_rest(hf_row: dict, gases: list, P_surf: float) -> None:
+def _book_noble_rest(hf_row: dict, gases: list, bar_per_kg: float) -> list:
     """Book each noble gas outside the solve with a positive total in the gas phase.
 
     Its kg and mole totals become its atmosphere columns, so escape can remove it and its
-    reservoirs sum to its total; its partial pressure is its mole share of ``P_surf``.
+    reservoirs sum to its total; its partial pressure is its weight, ``bar_per_kg`` [bar/kg]
+    times its mass. Returns the booked gases.
     """
-    from proteus.utils.constants import gas_list, noble_gases
+    from proteus.utils.constants import noble_gases
 
-    rest = {g for g in noble_gases if g not in gases and hf_row[f'{g}_kg_total'] > 0.0}
-    n_gas = sum(hf_row[f'{sp}_mol_atm'] for sp in gas_list if sp in gases)
-    n_gas += sum(hf_row[f'{g}_mol_total'] for g in noble_gases if g in rest)
+    rest = [g for g in noble_gases if g not in gases and hf_row[f'{g}_kg_total'] > 0.0]
     for g in noble_gases:
         if g in rest:
             hf_row[f'{g}_kg_atm'] = hf_row[f'{g}_kg_total']
             hf_row[f'{g}_mol_atm'] = hf_row[f'{g}_mol_total']
-            hf_row[f'{g}_bar'] = P_surf * hf_row[f'{g}_mol_atm'] / n_gas
+            hf_row[f'{g}_bar'] = bar_per_kg * hf_row[f'{g}_kg_atm']
+    return rest
 
 
 def _leaf(table: dict, key: str) -> float:
@@ -164,10 +164,11 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         N or S above the threshold, or a noble gas above ``NOBLE_MOL_FLOOR``).
     RuntimeError
         If the solve does not converge, or if its output breaks a check: every
-        written value finite and >= 0, ``P_surf`` equal to the sum of the partial
-        pressures, the mass of each constrained element equal to its constraint, the
-        O2 activity equal to the fugacity target of a buffered source, and the planet mass
-        of the solve equal to the dry interior mass plus the dissolved species mass.
+        written value finite and >= 0, the solved gas pressure equal to the sum of the
+        partial pressures of the solved species, the mass of each constrained element equal
+        to its constraint, the O2 activity equal to the fugacity target of a buffered source,
+        and the planet mass of the solve equal to the dry interior mass plus the dissolved
+        species mass.
 
     Notes
     -----
@@ -175,12 +176,13 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     above ``outgas.mass_thresh``, O under ``from_O_budget``, a noble gas above
     ``NOBLE_MOL_FLOOR`` moles), a dissolved species for each gas with a solubility law
     when ``Phi_global > 0``, and the condensates of the active elements. A noble gas
-    below the floor keeps its kg total and is booked in the atmosphere, at its mole
-    share of ``P_surf``. Under ``user_constant`` with no budget above the threshold,
-    the O2-only network is solved against the buffer. Under ``from_O_budget`` with no
-    budget above the threshold, no solve runs: ``P_surf`` is 0, every species column
-    but the vmr is 0 except the kg and mole columns of a noble gas booked in the
-    atmosphere (at 0 bar), the vmrs and ``atm_kg_per_mol`` keep their values as in
+    below the floor keeps its kg total and is booked in the atmosphere: its partial pressure
+    is the weight of its mass, added to ``P_surf``, so its vmr is a pressure share, not a
+    mole share, and ``atm_kg_per_mol`` holds its mass and moles. Under ``user_constant``
+    with no budget above the threshold, the O2-only network is solved against the buffer.
+    Under ``from_O_budget`` with no budget above the threshold, no solve runs: ``P_surf`` is
+    0, every species column but the vmr is 0 except the kg and mole columns of a noble gas
+    booked in the atmosphere (at 0 bar), the vmrs and ``atm_kg_per_mol`` keep their values as in
     ``run_desiccated``, ``fO2_shift_IW_derived`` and ``O_res`` are NaN, and
     ``outgas_called`` is 0.
 
@@ -188,7 +190,9 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     ``M_int - M_dissolved_target``, with the core fraction ``M_core`` over it, and adds the
     dissolved species of the solve: its gravity is that of the mass below the surface. With
     a dry mantle its background melt mass is ``(M_int - M_core) * Phi_global``, the melt mass
-    of CALLIOPE where ``M_mantle = M_int - M_core``.
+    of CALLIOPE where ``M_mantle = M_int - M_core``. Volatiles that trapping withholds from
+    the solve are in neither mass, so with ``outgas.trap_mode`` other than ``'none'`` the
+    gravity and ``P_surf`` are low by the trapped mass over ``M_int``.
     """
     from atmodeller import (
         ChemicalSpecies,
@@ -242,6 +246,14 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     if T_magma < config.outgas.T_floor:
         T_magma = float(config.outgas.T_floor)
         log.warning('Outgassing temperature clipped to %.1f K' % T_magma)
+    if mass_constraints or fO2_source != 'from_O_budget':  # a solve runs
+        M_dry = float(hf_row['M_int']) - stored_dissolved_target(hf_row)
+        M_core = float(hf_row['M_core'])
+        if not (np.isfinite(M_dry) and 0.0 <= M_core < M_dry):
+            raise ValueError(
+                f'M_core = {M_core!r} kg is not in [0, {M_dry!r}) kg, the interior mass less '
+                'M_dissolved_target: the row is not a planet.'
+            )
 
     # Every species column is rewritten; a species outside the solve reports 0, as in CALLIOPE.
     for sp in species_elements:
@@ -274,13 +286,6 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
             'or switch to fO2_source = "user_constant".'
         )
 
-    M_dry = float(hf_row['M_int']) - stored_dissolved_target(hf_row)
-    M_core = float(hf_row['M_core'])
-    if not (np.isfinite(M_dry) and 0.0 <= M_core < M_dry):
-        raise ValueError(
-            f'M_core = {M_core!r} kg is not in [0, {M_dry!r}) kg, the interior mass less '
-            'M_dissolved_target: the row is not a planet.'
-        )
     eos_models, solubility_models = get_eos_models(), get_solubility_models()
     gas, melt, cond, physics = [], [], [], []
     for sp in active:
@@ -377,12 +382,23 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
             hf_row[f'{sp}_kg_total'] = hf_row[f'{sp}_kg_atm'] + hf_row[f'{sp}_kg_liquid']
             hf_row[f'{sp}_mol_total'] = hf_row[f'{sp}_mol_atm'] + hf_row[f'{sp}_mol_liquid']
 
-    P_surf = _leaf(out['gas']['phase'], 'pressure')
+    # A noble rest is part of the weight of the atmosphere; atmodeller's gas phase is not.
+    P_solved = _leaf(out['gas']['phase'], 'pressure')
+    n_solved = sum(hf_row[f'{sp}_mol_atm'] for sp in active)
+    solved_state = out['state']
+    rest = _book_noble_rest(
+        hf_row,
+        active,
+        _leaf(solved_state, 'surface_gravity') / _leaf(solved_state, 'surface_area') / 1e5,
+    )
+    P_surf = P_solved + sum(hf_row[f'{g}_bar'] for g in rest)
     hf_row['P_surf'] = P_surf
-    _book_noble_rest(hf_row, active, P_surf)
     for s in gas_list:
         hf_row[f'{s}_vmr'] = float(hf_row.get(f'{s}_bar', 0.0)) / P_surf if P_surf > 0 else 0.0
     hf_row['atm_kg_per_mol'] = _leaf(out['gas']['phase'], 'molar_mass')
+    if rest:  # mean molar mass of the gas with the rest in it
+        kg = hf_row['atm_kg_per_mol'] * n_solved + sum(hf_row[f'{g}_kg_atm'] for g in rest)
+        hf_row['atm_kg_per_mol'] = kg / (n_solved + sum(hf_row[f'{g}_mol_atm'] for g in rest))
 
     # Element reservoirs from atmodeller's element tables; condensed mass apart from the mantle.
     def _element_kg(phases, el):
@@ -416,8 +432,10 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     if bad:
         raise RuntimeError(f'atmodeller output not finite and >= 0: {bad}')
     P_sum = sum(hf_row[f'{sp}_bar'] for sp in active)
-    if abs(P_sum - P_surf) > _PRESSURE_RTOL * P_surf:
-        raise RuntimeError(f'P_surf {P_surf} bar != sum of the partial pressures {P_sum} bar')
+    if abs(P_sum - P_solved) > _PRESSURE_RTOL * P_solved:
+        raise RuntimeError(
+            f'solved P_surf {P_solved} bar != sum of its partial pressures {P_sum} bar'
+        )
     for el, target in mass_constraints.items():
         if el in noble_gases:
             got = hf_row[f'{el}_kg_atm'] + hf_row[f'{el}_kg_liquid']
@@ -428,8 +446,8 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
                 f'{el} closure: solve holds {got:.9e} kg, constraint {target:.9e} kg'
             )
     M_below = M_dry + sum(hf_row[f'{sp}_kg_liquid'] for sp in active)
-    M_gravity = _leaf(out['state'], 'planet_mass')
-    if abs(M_gravity - M_below) > _GRAVITY_RTOL * M_below:
+    M_gravity = _leaf(solved_state, 'planet_mass')
+    if not abs(M_gravity - M_below) <= _GRAVITY_RTOL * M_below:  # also fails on NaN
         raise RuntimeError(
             f'gravity mass {M_gravity:.12e} kg != dry interior + dissolved {M_below:.12e} kg'
         )

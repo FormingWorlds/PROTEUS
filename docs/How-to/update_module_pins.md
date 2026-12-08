@@ -33,6 +33,9 @@ pip resolves the newest release that satisfies every floor. The floor is the
 oldest version PROTEUS supports, not an exact pin, so a user may legitimately
 have a newer release installed than the floor names.
 
+**A PyPI exact version** names one release (`atmodeller==2.1.1`). pip installs
+only that release, and `proteus doctor` reports any other version.
+
 **Git refs** are exact. A commit SHA reproduces the same external source every
 time, which is why CI and local installs of the same PROTEUS commit build
 identical AGNI, SOCRATES, and SPIDER checkouts.
@@ -91,7 +94,7 @@ matching lines in SPIDER.
       `--force` that replaces it; run one of them by hand. The atmodeller
       clone is pinned by a commit: `bash tools/get_atmodeller.sh` prints the
       commands that move it to the pin, and `proteus doctor` prints them for a
-      clone below the floor.
+      clone at another version than the pinned one.
     - Git module: `bash tools/get_<module>.sh` (for SOCRATES, add `--force` to
       discard local modifications to the checkout, that is, changes to tracked
       files or commits not pushed to a remote; the compiled build tree is left

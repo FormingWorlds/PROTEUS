@@ -333,7 +333,8 @@ def test_surface_pressure_is_the_weight_of_the_atmosphere_over_the_mass_below(va
             ls=':',
             label='M_planet',
         )
-        ax.axhline(_WEIGHT_RTOL, color='0.5', ls='--', lw=1, label='tolerance')
+        tol_color = plt.rcParams['text.color']
+        ax.axhline(_WEIGHT_RTOL, color=tol_color, alpha=0.5, ls='--', lw=1, label='tolerance')
         ax.set_xlabel('H budget [kg]')
         ax.set_ylabel('Relative error of P_surf')
         ax.set_xlim(5e19, 2e23)

@@ -129,7 +129,7 @@ The outgassing module computes the thermodynamic equilibrium partitioning of vol
 
 **[atmodeller](https://github.com/ExPlanetology/atmodeller)** (Python/JAX) is an alternative outgassing module with a more detailed thermochemical treatment, described by Bower et al. (2025)[^cite-bower2025]. atmodeller provides an independent cross-check on CALLIOPE for the same volatile partitioning problem.
 
-atmodeller gets the interior without its dissolved volatiles, `M_int - M_dissolved_target`, with the core mass `M_core`, and adds the volatiles that dissolve in its solve. Its surface gravity is thus that of the mass below the surface, without the atmosphere and the condensates, and with a dry mantle its melt mass is that of CALLIOPE ([Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere)).
+atmodeller computes the surface gravity from the mass below the surface. The wrapper passes the interior mass without its dissolved volatiles (`M_int - M_dissolved_target`) and the core mass `M_core`. atmodeller then adds the volatiles that dissolve in its own solve. The atmosphere, the condensates and the volatiles that trapping buries in the solid mantle are not in this mass. With a dry mantle the melt mass of atmodeller is that of CALLIOPE ([Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere)).
 
 Config section: `[outgas]`. Reference: [Escape and outgassing configuration](../Reference/config/escape_outgas.md).
 
@@ -146,11 +146,15 @@ Example: an H budget alone over a molten mantle (dry interior of 1 Earth mass, c
 | $10^{22}$ | about 1 kbar | 4 % |
 | $5\times10^{22}$ | about 16 kbar | 53 % |
 
-For H$_2$O, CO$_2$, CH$_4$, CO, H$_2$ and O$_2$, atmodeller makes the `*_zhang09` key ideal below the pressures of its data in Zhang & Duan (2009) Table 5 and holds its compressibility factor fixed above them (20 bar to 7 kbar for H$_2$). For the other gases the `*_zhang09` key has no such pressure limits. No key is limited in temperature, so each is also used above the temperatures of its data (2573 K for H$_2$O, 423 K for H$_2$, 1000 K for O$_2$). The slow test `tests/outgas/test_slow_atmodeller_solve.py::test_the_ideal_gas_surface_pressure_against_zhang09_is_the_documented_one` holds the two ratios.
+For H$_2$O, CO$_2$, CH$_4$, CO, H$_2$ and O$_2$, atmodeller makes the `*_zhang09` key ideal below the pressures of its data in Zhang & Duan (2009) Table 5 and holds its compressibility factor fixed above them (20 bar to 7 kbar for H$_2$). For the other gases the `*_zhang09` key has no such pressure limits. No key is limited in temperature, so each is also used above the temperatures of its data (2573 K for H$_2$O, 423 K for H$_2$, 1000 K for O$_2$).
+
+**Where this is checked.** The slow test `tests/outgas/test_slow_atmodeller_solve.py::test_the_ideal_gas_surface_pressure_against_zhang09_is_the_documented_one` holds the 2 ratios.
 
 Each dissolved gas follows the solubility law that `outgas.atmodeller.solubility_<species>` names; with `outgas.module = "atmodeller"`, the config refuses a key that atmodeller does not have for that species. Each solve may take up to `outgas.atmodeller.solver_multistart` attempts, a failed start perturbed and tried again; a solve in which no attempt converges stops the run with an error instead of writing the solver's start guess to the helpfile.
 
-A noble gas with fewer than 1000 mol (`NOBLE_MOL_FLOOR` in `outgas/atmodeller.py`; 4 kg of He, 131 kg of Xe) stays out of the solve, because atmodeller does not converge on very small noble-gas constraints. Its kg total is kept and booked in the atmosphere, at its mole share of the surface pressure, so escape can still remove it.
+### Noble gases below the mole floor
+
+A noble gas with at most 1000 mol (`NOBLE_MOL_FLOOR` in `outgas/atmodeller.py`; 4 kg of He, 131 kg of Xe) stays out of the solve, because atmodeller does not converge on such small constraints. Its kg total is booked in the atmosphere, so escape can still remove it. Its partial pressure is the weight of its mass, so its mixing ratio is a pressure share, not a mole share.
 
 ### When only oxygen is left
 
@@ -171,11 +175,13 @@ CALLIOPE uses the buffer of Hirschmann (2021)[^cite-hirschmann2021], calibrated 
 - at every temperature under `"from_mantle_redox"`;
 - from 1000 K up under `"user_constant"`.
 
-Under `"user_constant"` below 1000 K, the wrapper passes atmodeller's own buffer at 1 bar plus the offset. Below 1000 K atmodeller's buffer is its `IronWustiteBufferHirschmann08` form, which rests on the Fe-FeO data of O'Neill & Pownceby (1993)[^cite-oneillpownceby1993] from 833 K to 1184 K. That buffer lies below CALLIOPE's by 0.019 dex at 999 K, 0.18 dex at 700 K (the default `outgas.T_floor`) and 0.505 dex at 500 K. There, the same offset gives a lower fO$_2$ with atmodeller; the target steps by 0.019 dex at 1000 K.
+Under `"user_constant"` below 1000 K, the wrapper passes atmodeller's own buffer at 1 bar plus the offset. Below 1000 K atmodeller's buffer is its `IronWustiteBufferHirschmann08` form, which rests on the Fe-FeO data of O'Neill & Pownceby (1993)[^cite-oneillpownceby1993] from 833 K to 1184 K. That buffer lies below CALLIOPE's by 0.019 dex at 999 K, 0.18 dex at 700 K (the default `outgas.T_floor`) and 0.505 dex at 500 K. There, the same offset gives a lower fO$_2$ with atmodeller: the passed fO$_2$ jumps by 0.019 dex at 1000 K.
 
 The output column `fO2_shift_IW_derived` is the offset of the solved fO$_2$ from CALLIOPE's buffer under every `planet.fO2_source`. Below 1000 K under `"user_constant"` it therefore differs from the configured offset: 1.949 at 900 K for an offset of 2 ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)). It is NaN when atmodeller skips the solve under `"from_O_budget"`.
 
-With the default solubility laws, every partial pressure and dissolved mass of the test states changes by less than 1 % from atmodeller 1.0.2. With an S$_2$ law that has a sulfate part, such as `S2_basalt_boulliung23`, the S$_2$ partial pressure falls by up to 8 %. [Change from atmodeller 1.0.2](../Validation/outgas/atmodeller.md#change-from-atmodeller-102) gives the cause.
+### Change from atmodeller 1.0.2
+
+In the 8 states of [Change from atmodeller 1.0.2](../Validation/outgas/atmodeller.md#change-from-atmodeller-102) (an Earth-mass planet, 3000 K, IW+2), every partial pressure and dissolved mass differs by less than 1 % from atmodeller 1.0.2 with the default solubility laws. With an S$_2$ law that has a sulfate part (`S2_basalt_boulliung23`), the S$_2$ partial pressure falls by up to 8 %; that page gives the cause.
 
 ### Warnings outside the calibrated range
 
