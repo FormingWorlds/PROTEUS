@@ -107,15 +107,17 @@ def test_front_viscosity_is_exact_for_an_inverse_viscosity_linear_in_radius():
     assert front_viscosity(r, np.full(4, value), 1.3e3, 2.2e4) == value
 
 
+@pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_a_parcel_crossing_a_varying_matrix_drains_as_at_the_front_viscosity():
+def test_a_parcel_crossing_a_varying_matrix_drains_as_at_the_front_viscosity(validation_plot):
     """A parcel crossing the front at constant speed, each point at its own matrix time,
     keeps what the drainage integral keeps at the front viscosity.
 
     The matrix spans 6e19 to 2e22 Pa s over a front of 236 km whose ends lie between
     nodes. A 1 cm grain in a 0.1 Pa s melt keeps the percolation at least 9 times
     faster than the matrix along the whole path, so the matrix limits throughout. The
-    path is integrated on its own, ``dphi/dt = -phi / max(tau_D, tau_s(z))``. In this
+    reference integrates the path on its own, ``dphi/dt = -phi / max(tau_D, tau_s(z))``
+    with ``z`` falling from the top of the front to its base at constant speed. In this
     regime the harmonic mean is exact; the arithmetic and geometric means by thickness
     keep 8 and 4 times more melt.
     """
@@ -150,17 +152,19 @@ def test_a_parcel_crossing_a_varying_matrix_drains_as_at_the_front_viscosity():
         rtol=1e-10,
         atol=1e-14,
         max_step=t_res / 2000.0,
+        dense_output=True,
     )
     assert path.success
     assert max(ratios) < 0.12
 
-    def kept(mush_visc):
+    def kept(mush_visc, t=t_res):
         return drainage_integral(
-            phi_top, t_res, length, grain, drho, g, eta, mush_visc, buoyancy='mixture'
+            phi_top, t, length, grain, drho, g, eta, mush_visc, buoyancy='mixture'
         )[0]
 
     reference = float(path.y[0, -1])
-    assert kept(mu_front) == pytest.approx(reference, rel=1e-6)
+    model = kept(mu_front)
+    assert model == pytest.approx(reference, rel=1e-6)
     assert 0.01 < reference < 0.05
 
     z = np.linspace(r_base, r_top, 20001)
@@ -169,6 +173,40 @@ def test_a_parcel_crossing_a_varying_matrix_drains_as_at_the_front_viscosity():
     geometric = 10.0 ** (np.trapezoid(np.log10(mu_z), z) / length)
     assert kept(arithmetic) > 6.0 * reference
     assert kept(geometric) > 3.0 * reference
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8, 3.4))
+        inside = (r > r_base) & (r < r_top)
+        z_plot = np.linspace(r_base, r_top, 100)
+        mu_plot = 1.0 / np.interp(z_plot, r, 1.0 / mu)
+        ax1.plot((r_top - z_plot) / 1.0e3, np.log10(mu_plot))
+        ax1.plot((r_top - r[inside]) / 1.0e3, np.log10(mu[inside]), 'o')
+        means = (('Harmonic', mu_front, '-'), ('Geometric', geometric, '--'))
+        means = (*means, ('Arithmetic', arithmetic, ':'))
+        for _, value, style in means:
+            ax1.axhline(np.log10(value), ls=style, lw=1.0, color='k')
+        ax1.set_xlabel('Depth below the front top [km]')
+        ax1.set_ylabel('log10 viscosity [Pa s]')
+
+        s = np.linspace(0.0, 1.0, 41)
+        ax2.plot(s, path.sol(s * t_res)[0], label='Path')
+        for name, value, style in means:
+            phi = [kept(value, t) for t in s * t_res]
+            ax2.plot(s, phi, ls=style, lw=1.0, color='k', label=name)
+        ax2.plot([1.0], [reference], 'o', ms=8, mfc='none', label='Asserted')
+        ax2.plot([1.0], [model], 's', ms=4)
+        ax2.set_ylim(0.0, 0.42)
+        ax2.set_xlabel('Time / residence time')
+        ax2.set_ylabel('Porosity')
+        ax2.legend(fontsize=7, loc='upper center', ncol=3)
+        for ax, tag in ((ax1, '(a)'), (ax2, '(b)')):
+            ax.set_title(tag, loc='left')
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'compaction_front_viscosity')
 
 
 @pytest.mark.parametrize(
