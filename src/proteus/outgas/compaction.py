@@ -46,7 +46,12 @@ The drainage takes its inputs once per front: the front-mean density
 contrast, the front-mean gravity where the interior gives it (else the surface
 gravity) and the lever-rule porosity of the front top. The matrix
 time keeps the full contrast, ``tau_s = mu_s / (|drho| g L)``, under either
-buoyancy. The drag viscosity is always the melt viscosity. The solver's
+buoyancy. Its viscosity ``mu_s`` is the solid viscosity the interior solver
+gives at the nodes, averaged harmonically over the front by thickness
+(:func:`front_viscosity`): where the matrix limits the drainage, that mean
+drains a parcel crossing a varying matrix exactly as the matrix itself does.
+
+The drag viscosity is always the melt viscosity. The solver's
 ``separation_viscosity`` defaults to ``'mixture'``, the
 rheological-transition-blended value, which exceeds the melt viscosity by ten
 orders of magnitude at the top of the front and by eighteen to twenty in its
@@ -77,11 +82,6 @@ from dataclasses import dataclass
 import numpy as np
 
 log = logging.getLogger('fwl.' + __name__)
-
-# Mush viscosity entering the matrix deformation time [log10 Pa s] when the
-# configuration leaves it unset. The literature spans 1e18 to 1e22 Pa s for a
-# mush near the solidus; this is the middle of that range.
-DEFAULT_MUSH_LOG10VISC = 20.0
 
 # Tolerances of the drainage integral. Its end may pass 0 by 10 atol and phi_top by
 # 10 atol + rtol phi_top, an allowance on the integrator's error scale.
@@ -262,6 +262,57 @@ def harmonic_mean_viscosity(viscosity: np.ndarray, weights: np.ndarray) -> float
     if np.all(mu == mu[0]):
         return float(mu[0])
     return float(np.sum(w) / np.sum(w / mu))
+
+
+def front_viscosity(
+    radius: np.ndarray, viscosity: np.ndarray, r_base: float, r_top: float
+) -> float:
+    """Matrix viscosity of the front between ``r_base`` and ``r_top`` [Pa s].
+
+    :func:`drainage_integral` follows a parcel that crosses the front at constant
+    speed under one matrix time ``mu / (|drho| g L)``. Where the matrix limits its
+    drainage, the porosity it keeps falls as ``exp(-t_res |drho| g L <1/mu>)``, with
+    ``<1/mu>`` the mean inverse viscosity over the thickness, so the harmonic mean
+    by thickness is the one viscosity that gives the same crossing. Where the
+    percolation limits, the viscosity does not enter, and between the two regimes
+    the mean is an approximation. The inverse viscosity is taken linear in radius
+    between the nodes and integrated exactly, which puts a trapezoid weight on every
+    node the front touches; a uniform profile returns its value exactly.
+
+    Parameters
+    ----------
+    radius : ndarray
+        Radius of each node, increasing [m].
+    viscosity : ndarray
+        Matrix viscosity at each node [Pa s], positive and finite.
+    r_base, r_top : float
+        Base and top of the front [m], within the nodes, ``r_base < r_top``.
+
+    Raises
+    ------
+    ValueError
+        If the arrays differ in size, the radii do not increase, or the front is
+        empty or reaches outside the nodes.
+    """
+    r = np.asarray(radius, dtype=float).ravel()
+    mu = np.asarray(viscosity, dtype=float).ravel()
+    if mu.size != r.size or r.size < 2 or not np.all(np.diff(r) > 0.0):
+        raise ValueError(f'{mu.size} viscosities on {r.size} radii that must increase')
+    if not float(r[0]) <= r_base < r_top <= float(r[-1]):
+        raise ValueError(
+            f'the front [{r_base!r}, {r_top!r}] m must be non-empty and lie within the '
+            f'nodes [{float(r[0])!r}, {float(r[-1])!r}] m'
+        )
+    x = np.concatenate(([r_base], r[(r > r_base) & (r < r_top)], [r_top]))
+    half = 0.5 * np.diff(x)
+    trapezoid = np.append(half, 0.0) + np.insert(half, 0, 0.0)
+    k = np.clip(np.searchsorted(r, x, side='right') - 1, 0, r.size - 2)
+    t = (x - r[k]) / (r[k + 1] - r[k])
+    weights = np.zeros(r.size)
+    np.add.at(weights, k, trapezoid * (1.0 - t))
+    np.add.at(weights, k + 1, trapezoid * t)
+    used = weights > 0.0
+    return harmonic_mean_viscosity(mu[used], weights[used])
 
 
 def drainage_integral(

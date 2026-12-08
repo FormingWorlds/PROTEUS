@@ -115,8 +115,8 @@ from proteus.outgas.compaction import (
     BRANCH_MATRIX,
     BRANCH_NONE,
     BRANCH_REMELT,
-    DEFAULT_MUSH_LOG10VISC,
     drainage_integral,
+    front_viscosity,
     locate_front,
     porosity_from_densities,
     volume_to_mass_fraction,
@@ -132,6 +132,7 @@ from proteus.outgas.trap_bookkeeping import (
     front_speed,
     melt_concentration,
     move_mass,
+    mush_viscosity,
     partition_coefficients,
     record_step,
     reservoir_sum,
@@ -542,8 +543,6 @@ def _drainage_fraction(
 
     grain = float(config.interior_energetics.grain_size)
     melt_visc = 10.0 ** float(config.interior_energetics.melt_log10visc)
-    mush_log10 = float(tr.trap_mush_log10visc)
-    mush_visc = 10.0 ** (mush_log10 if mush_log10 > 0.0 else DEFAULT_MUSH_LOG10VISC)
     # Gravity averaged over the front nodes, like the density contrast: a front
     # near the core-mantle boundary sits well below the surface value.
     if g_b is None:
@@ -586,6 +585,8 @@ def _drainage_fraction(
         return step
 
     t_res = geom.thickness / v_f
+    solid_visc = mush_viscosity(config, getattr(interior_o, 'visc_solid_b', None), radius.size)
+    mush_visc = front_viscosity(radius, solid_visc, geom.r_base, geom.r_top)
     f_vol, tau_d, tau_s = drainage_integral(
         geom.porosity_top,
         t_res,

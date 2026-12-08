@@ -506,8 +506,9 @@ class Outgas:
         solver at each node, the solid branch of Aragog's viscosity blend:
         `interior_energetics.solid_log10visc` with the rheology off, the
         creep viscosity with `interior_energetics.aragog.rheology.enabled`.
-        The layer scheme compacts each node with its own value. The front
-        scheme does not read the solver yet and takes 1e20 Pa s.
+        The layer scheme compacts each node with its own value; the front
+        scheme takes their harmonic mean over the front, weighted by
+        thickness.
     trap_n_front_min: int
         Fewest nodes a freezing front must span before its drainage is
         integrated rather than bounded above.

@@ -4,8 +4,9 @@
 positive ``outgas.trap_mush_log10visc`` sets every node; otherwise each node takes the
 solid branch of the interior solver's viscosity blend, and without that profile the
 solid phase viscosity ``interior_energetics.solid_log10visc`` stands in. These tests
-check the resolution and that the layer step drains with it. The doubles come from
-``test_layer_trapping.py``. See ``docs/How-to/testing.md`` and
+check the resolution, that the layer step drains with it node by node, and that the
+front step drains with its harmonic mean over the front. The doubles come from
+``test_layer_trapping.py`` and ``test_trapping.py``. See ``docs/How-to/testing.md`` and
 ``docs/Explanations/test_framework.md`` for the test framework.
 """
 
@@ -23,6 +24,9 @@ from proteus.outgas.trapping import run_trapping
 from proteus.utils.constants import secs_per_year
 
 from .test_layer_trapping import _N, _X_FREEZE, _config, _hf_all, _hf_row, _interior
+from .test_trapping import _N_BASIC, _aragog_interior, _drainage_config
+from .test_trapping import _hf_all as _front_all
+from .test_trapping import _hf_row as _front_row
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -147,3 +151,57 @@ def test_a_uniform_solver_profile_steps_as_the_solid_phase_viscosity():
     kept = fallback['H2O_kg_solid']
     assert 0.0 < _two_layer_steps(visc_solid=np.full(_N, 1.0e18))['H2O_kg_solid'] < 0.5 * kept
     assert _two_layer_steps(visc_solid=np.full(_N, 1.0e22))['H2O_kg_solid'] > 5.0 * kept
+
+
+def _front_step(config=None, **interior_fields):
+    """A front step on the profile of the front tests: nodes 0 to 11, 800 km thick."""
+    interior = _aragog_interior(np.linspace(0.30, 1.0, _N_BASIC))
+    for name, value in interior_fields.items():
+        setattr(interior, name, value)
+    return run_trapping(
+        config or _drainage_config(),
+        _front_row(M_mantle_solid=2.4e24, gravity=9.8),
+        _front_all(M_mantle_solid=2.2e24),
+        interior,
+    )
+
+
+@pytest.mark.physics_invariant
+def test_the_front_compacts_with_the_harmonic_mean_of_the_solver_viscosity():
+    """The front rests on the core-mantle boundary and tops 11.43 node spacings up. With
+    the solver at 1e21 Pa s on nodes 0 to 5 and 1e19 Pa s above, its inverse viscosity
+    integrates to 5 spacings at 1e-21, one over which it rises linearly to 1e-19 and
+    5.43 at 1e-19, so ``tau_s`` takes 11.43 spacings over that integral, 1.91e19 Pa s,
+    over |drho| g L. Discrimination: the solid phase value of the double, 1e20 Pa s,
+    gives a time 5 times longer, and the profile taken upside down, 1e19 Pa s over the
+    whole front, one 1.9 times shorter. A set viscosity overrides the profile."""
+    profile = np.full(_N_BASIC, 1.0e19)
+    profile[:6] = 1.0e21
+    top = 0.2 * 40.0 / 0.7
+    mu = top / (5.0e-21 + 0.5 * (1.0e-21 + 1.0e-19) + (top - 6.0) * 1.0e-19)
+    assert mu == pytest.approx(1.91e19, rel=1e-3)
+    load = 400.0 * 9.8 * 8.0e5 * secs_per_year
+    step = _front_step(visc_solid_b=profile)
+    assert step.guard_reason == ''
+    assert step.tau_s == pytest.approx(mu / load, rel=1e-9)
+    assert _front_step().tau_s == pytest.approx(1.0e20 / load, rel=1e-9)
+    assert _front_step().tau_s > 4.0 * step.tau_s
+    flipped = _front_step(visc_solid_b=profile[::-1].copy())
+    assert flipped.tau_s == pytest.approx(1.0e19 / load, rel=1e-9)
+
+    config = _drainage_config()
+    config.outgas.trap_mush_log10visc = 21.0
+    assert _front_step(config, visc_solid_b=profile).tau_s == pytest.approx(
+        1.0e21 / load, rel=1e-9
+    )
+
+
+def test_a_front_profile_off_the_basic_nodes_falls_back_with_a_warning(caplog):
+    """The front is located on the 41 basic nodes, so a profile on the 40 staggered
+    nodes is refused: the solid phase value of the double, 1e20 Pa s, stands in, with a
+    warning."""
+    caplog.set_level(logging.WARNING, logger=_LOGGER)
+    step = _front_step(visc_solid_b=np.full(_N_BASIC - 1, 1.0e19))
+    load = 400.0 * 9.8 * 8.0e5 * secs_per_year
+    assert step.tau_s == pytest.approx(1.0e20 / load, rel=1e-9)
+    assert any('40 values for 41 nodes' in r.getMessage() for r in caplog.records)
