@@ -818,6 +818,9 @@ class StepBoundExhaustedError(RetryLadderExhaustedError):
 
 
 class AragogRunner:
+    # CVODE steps of the current call over its ladders; a lid-cap re-solve starts from it
+    _ladder_steps: int = 0
+
     def __init__(
         self,
         config: Config,
@@ -2650,7 +2653,9 @@ class AragogRunner:
         the lid part and the open part, and the call runs again from its start; a secant of 0
         (unusable), a cut secant equal to the slope of the call (:func:`lid_resolve_skip`) or no
         flux provider keeps the first solve. The count and the wall time of the re-solves are
-        kept on ``interior_o``.
+        kept on ``interior_o``. The re-solve shares ``max_steps_per_call`` with the first solve:
+        when its ladder finds the bound spent it raises StepBoundExhaustedError, and the coupling
+        skips the step without the result of the first solve.
 
         Returns
         -------
@@ -2690,9 +2695,7 @@ class AragogRunner:
         bc.lid_surface_flux_slope = secant
         if code is not None:
             bc.open_surface_slope, hf_row['lid_slope_guard'] = secant, code
-        out2 = self._solve_with_retry(
-            hf_row, interior_o, S0_entry, steps_used=self._ladder_steps
-        )
+        out2 = self._solve_with_retry(hf_row, interior_o, S0_entry, self._ladder_steps)
         wall = time.perf_counter() - t0
         interior_o.lid_cap_resolves = getattr(interior_o, 'lid_cap_resolves', 0) + 1
         interior_o.lid_cap_resolve_wall = (
@@ -2741,8 +2744,8 @@ class AragogRunner:
             ``_S0`` when not given.
         steps_used : int, optional
             CVODE steps the call took before this ladder (the first solve before a lid-cap
-            re-solve); they count against ``max_steps_per_call``. The total after the ladder is
-            kept on ``self._ladder_steps``.
+            re-solve); they count against ``max_steps_per_call``. The total of the call after
+            the ladder, also when it raises, is kept on ``self._ladder_steps``.
 
         Returns
         -------
@@ -2876,8 +2879,9 @@ class AragogRunner:
                 try:
                     solver.solve()
                 except AragogStepBoundError as exc:
+                    steps_used += exc.steps
                     msg = (
-                        f'{exc}; attempt {attempt} of {at}: {steps_used + exc.steps} steps over its '
+                        f'{exc}; attempt {attempt} of {at}: {steps_used} steps over its '
                         f'attempts, bound {step_bound} for the call, {left} left for this attempt'
                     )
                     log.error(

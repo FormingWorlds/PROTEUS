@@ -780,11 +780,12 @@ class Aragog:
     max_steps_per_call: int = field(
         default=500000, converter=_int_if_integral, validator=_valid_step_bound
     )
-    """Bound on the CVODE steps of one Aragog call, summed over the attempts of the retry ladder.
-    A call may take this many steps; at the first step past it the call stops with an error that
-    names the call, the time and the steps, and the coupling keeps the previous interior state
-    for that step. The coupling skips 2 such calls in a row and stops the run at the third, so
-    at the default bound up to 3 x 500001 CVODE steps (about 1.5e6, of order 1 h on one core)
+    """Bound on the CVODE steps of one Aragog call, summed over the attempts of the retry ladder
+    and over the lid-cap re-solve, which shares the bound with the first solve. A call may take
+    this many steps; at the first step past it the call stops with an error that names the call,
+    the time and the steps, and the coupling skips the step and keeps the previous interior
+    state, also when a first solve before the re-solve succeeded. Any failed call counts: the
+    run stops at 3 failed calls in a row, so at the default bound up to 3 x 500001 CVODE steps
     go into calls that give no result before the run stops. Used only with the CVODE solver of
     Aragog; the scipy methods have no bound."""
 
