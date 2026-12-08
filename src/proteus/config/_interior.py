@@ -97,10 +97,17 @@ def _valid_number(instance, attribute, value):
 
 
 def _valid_switch_width(instance, attribute, value):
-    """Require a finite number >= 0; refuse a bool."""
+    """Require 0 or a finite number >= 1e-30 (a smaller width overflows the drive); refuse a bool."""
     _valid_number(instance, attribute, value)
-    if not (math.isfinite(value) and value >= 0.0):
-        raise ValueError(f'`{attribute.name}` must be finite and >= 0, got {value!r}')
+    if not (value == 0.0 or (math.isfinite(value) and value >= 1.0e-30)):
+        raise ValueError(f'`{attribute.name}` must be 0 or finite and >= 1e-30, got {value!r}')
+
+
+def _int_if_integral(value):
+    """Store an integer (also a numpy integer) as a Python int; leave a bool for the check."""
+    if isinstance(value, numbers.Integral) and not isinstance(value, bool):
+        return int(value)
+    return value
 
 
 def _valid_step_bound(instance, attribute, value):
@@ -759,12 +766,16 @@ class Aragog:
     w > 0 the drive is w ln(1 + exp(-(dS/dr) / w)) and the weight of the kappah_floor is
     1 / (1 + exp((dS/dr) / w)), both smooth across dS/dr = 0. At dS/dr = -20 w the drive
     differs from the hard switch by a relative 1.0e-10 and the floor weight by 2.1e-9. 0 gives
-    the hard switch (drive max(-dS/dr, 0), floor where dS/dr < 0)."""
+    the hard switch (drive max(-dS/dr, 0), floor where dS/dr < 0); a width above 0 must be at
+    least 1e-30."""
 
-    max_steps_per_call: int = field(default=500000, validator=_valid_step_bound)
+    max_steps_per_call: int = field(
+        default=500000, converter=_int_if_integral, validator=_valid_step_bound
+    )
     """Bound on the CVODE steps of one Aragog call, summed over the attempts of the retry ladder.
-    A call that reaches it stops with an error that names the call, the time and the steps, and
-    the coupling keeps the previous interior state for that step."""
+    A call may take this many steps; at the first step past it the call stops with an error that
+    names the call, the time and the steps, and the coupling keeps the previous interior state
+    for that step. Used only with the CVODE solver of Aragog; the scipy methods have no bound."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
     """Absolute mass tolerance [kg] for the secant solver in
