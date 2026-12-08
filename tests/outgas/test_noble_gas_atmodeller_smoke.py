@@ -115,9 +115,11 @@ def test_atmodeller_no_noble_budget_leaves_helium_absent():
 def test_a_helium_rest_below_the_mole_floor_passes_the_trapping_closure():
     """He of 3 kg (750 mol) stays out of the solve; booked in the atmosphere it closes, so the
     per-element check that runs with trapping on passes and escape can still remove it."""
-    hf = _hf_row(3.0)
+    he = 3.0
+    hf = _hf_row(he)
     calc_surface_pressures_atmodeller({}, _atmodeller_config(), hf)
-    assert hf['He_kg_atm'] == hf['He_kg_total'] == 3.0
+    assert hf['He_kg_atm'] == hf['He_kg_total'] == he
+    assert hf['He_bar'] > 0.0  # booked at its weight
     hf['M_atm'] = hf['M_vol_atm'] = sum(hf.get(f'{s}_kg_atm', 0.0) for s in vol_gas_list)
     assert_mass_conservation(
         hf, check_element_closure=True, derived_elements=('O',), closure_rtol=1e-4

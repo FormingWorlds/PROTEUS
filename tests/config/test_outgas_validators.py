@@ -352,7 +352,8 @@ def test_atmodeller_refuses_a_key_its_species_does_not_have(field, key):
 
     with pytest.raises(ValueError, match=rf'outgas.atmodeller.{field} = {key!r}.*valid keys'):
         Outgas(module='atmodeller', atmodeller=Atmodeller(**{field: key}))
-    Outgas(module='calliope', atmodeller=Atmodeller(**{field: key}))
+    unchecked = Outgas(module='calliope', atmodeller=Atmodeller(**{field: key}))
+    assert getattr(unchecked.atmodeller, field) == key  # only the atmodeller module checks keys
 
 
 @pytest.mark.unit
@@ -376,6 +377,7 @@ def test_atmodeller_accepts_every_key_of_each_species():
     atmodeller = pytest.importorskip('atmodeller')
     from proteus.config._outgas import _ATMODELLER_NAME, Atmodeller, Outgas
 
+    accepted = set()
     for prefix, catalogue in (('eos', atmodeller.get_eos_models()), ('solubility', None)):
         catalogue = catalogue or atmodeller.get_solubility_models()
         for field in (f for f in Atmodeller.__attrs_attrs__ if f.name.startswith(prefix + '_')):
@@ -384,6 +386,8 @@ def test_atmodeller_accepts_every_key_of_each_species():
             assert keys or prefix == 'solubility', f'no {prefix} key for {gas}'
             for key in keys:
                 Outgas(module='atmodeller', atmodeller=Atmodeller(**{field.name: key}))
+                accepted.add(key)
+    assert {'H2O_peridotite_sossi23', 'H2O_zhang09'} <= accepted
 
 
 @pytest.mark.unit
@@ -395,6 +399,8 @@ def test_atmodeller_has_an_eos_field_for_every_gas():
     a = Atmodeller()
     for gas in (*_ATM_GASES, *noble_gases):
         assert getattr(a, f'eos_{gas}') is None
+    eos = {f.name for f in Atmodeller.__attrs_attrs__ if f.name.startswith('eos_')}
+    assert eos == {f'eos_{gas}' for gas in (*_ATM_GASES, *noble_gases)}
 
 
 @pytest.mark.unit
@@ -419,6 +425,7 @@ def test_atmodeller_key_fields_hypothesis_over_wrong_types():
             Atmodeller(**{field: value})
 
     check()
+    assert Atmodeller(eos_H2O='none').eos_H2O is None  # the string 'none' is the ideal gas
 
 
 @pytest.mark.unit

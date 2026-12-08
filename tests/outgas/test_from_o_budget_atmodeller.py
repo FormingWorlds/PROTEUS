@@ -119,10 +119,10 @@ def test_from_o_budget_writes_the_solve_offset_and_keeps_the_o_target():
 def test_user_constant_keeps_the_input_offset_and_writes_the_solved_o():
     """fO2_shift_IW_derived keeps its pre-dispatch value; O_kg_total is the O of the solve."""
     config, row, model, totals = _case('user_constant')
-    row['fO2_shift_IW_derived'] = 4.0
+    offset = row['fO2_shift_IW_derived'] = 4.0
     row['O_kg_total'] = 5.5e21
     run(config, row, model)
-    assert row['fO2_shift_IW_derived'] == 4.0
+    assert row['fO2_shift_IW_derived'] == offset
     assert row['O_kg_total'] == pytest.approx(totals['O'], rel=1e-12)
     assert abs(row['O_kg_total'] - 5.5e21) > 1e21
     assert row['O_res'] == 0.0
@@ -137,7 +137,7 @@ def test_species_kg_total_is_atm_plus_liquid_and_not_stale():
     for sp in ('H2O', 'CO2', 'N2', 'S2'):
         parts = sum(row[f'{sp}_kg_{r}'] for r in ('atm', 'liquid', 'solid'))
         assert row[f'{sp}_kg_total'] == pytest.approx(parts, rel=1e-12)
-    assert row['H2O_kg_total'] == 3.2e20
+    assert row['H2O_kg_total'] == pytest.approx(3.2e20, rel=0.0, abs=0.0)
 
 
 @pytest.mark.physics_invariant
@@ -160,19 +160,21 @@ def test_from_o_budget_with_o_below_the_threshold_raises():
     """With H, C, N, S budgets but O at or below mass_thresh, from_O_budget raises."""
     config, row, model, _ = _case('from_O_budget', _IW(_T, -0.5))
     row['O_kg_total'] = 1.0
+    before = dict(row)
     with pytest.raises(ValueError, match='from_O_budget'):
         run(config, row, model)
     assert model.parameters == []
+    assert row == before  # raised before any column was reset
 
 
 def test_temperature_below_the_floor_is_clamped(caplog):
     """T_magma below T_floor solves at T_floor and logs the clip."""
     config, row, model, _ = _case('user_constant')
-    config.outgas.T_floor = 2000.0
+    T_floor = config.outgas.T_floor = 2000.0
     model = FakeModel()
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.atmodeller'):
         p_spy, _ = run(config, row, model)
-    assert p_spy.call_args.kwargs['temperature'] == 2000.0
+    assert p_spy.call_args.kwargs['temperature'] == T_floor
     assert model.solves == 1
     assert any('clipped' in r.message for r in caplog.records)
 
@@ -187,6 +189,7 @@ def test_a_solver_exception_propagates():
     model.solve_with_default = fail
     with pytest.raises(RuntimeError, match='contrived solver failure'):
         run(config, row, model)
+    assert len(model.parameters) == 1  # the model was built before the solve failed
 
 
 @pytest.mark.physics_invariant

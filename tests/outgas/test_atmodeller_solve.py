@@ -59,7 +59,9 @@ def test_buffered_fo2_target_is_calliope_iw_plus_the_offset(source, T):
     every temperature, user_constant from 1000 K up, above 8148 K too."""
     row = {'fO2_shift_IW_mantle': -1.7}
     offset = 2.0 if source == 'user_constant' else -1.7
-    assert _o2_log10_fugacity(_config(source, shift=2.0), row, T) == _IW(T, offset)
+    got = _o2_log10_fugacity(_config(source, shift=2.0), row, T)
+    assert got == _IW(T, offset)
+    assert got != _IW(T, 3.7 - offset)  # the offset of the other source is not used
 
 
 @pytest.mark.parametrize('T,gap', [(700.0, -0.180013), (999.0, -0.018892), (999.99, -0.018641)])
@@ -85,6 +87,7 @@ def test_a_non_finite_temperature_or_offset_raises(source, T, offset):
     row = {'fO2_shift_IW_mantle': offset}
     with pytest.raises(ValueError, match=f'{source}.*not finite.*T = {T} K'):
         _o2_log10_fugacity(_config(source, shift=offset), row, T)
+    assert row == {'fO2_shift_IW_mantle': offset}
 
 
 @settings(max_examples=200, deadline=None, derandomize=True)
@@ -99,11 +102,14 @@ def test_the_target_is_the_buffer_of_the_rule_over_the_valid_domain(source, T, o
     got = _o2_log10_fugacity(_config(source, shift=offset), {'fO2_shift_IW_mantle': offset}, T)
     own = source == 'user_constant' and T < 1000.0
     assert got == (_own_iw(T, offset) if own else _IW(T, offset))
+    assert np.isfinite(got)
 
 
 def test_from_o_budget_has_no_fo2_target():
     """Under from_O_budget the O budget constrains O, so no fugacity target exists."""
     assert _o2_log10_fugacity(_config('from_O_budget'), {}, 2500.0) is None
+    buffered = _o2_log10_fugacity(_config('user_constant'), {}, 2500.0)
+    assert buffered == pytest.approx(_IW(2500.0, 2.0), abs=1e-12)
 
 
 def test_solve_passes_the_target_and_writes_the_buffered_columns():
@@ -118,11 +124,11 @@ def test_solve_passes_the_target_and_writes_the_buffered_columns():
     assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H'}
     assert row['P_surf'] == pytest.approx(44.0 + 10.0**target, rel=1e-12)
     assert row['H2O_vmr'] == pytest.approx(40.0 / row['P_surf'], rel=1e-12)
-    assert row['H2O_kg_liquid'] == 5.0e19
+    assert row['H2O_kg_liquid'] == pytest.approx(5.0e19, rel=0.0, abs=0.0)
     totals = element_totals(out)
     assert row['O_kg_total'] == pytest.approx(totals['O'], rel=1e-12)
     assert row['H_kg_atm'] + row['H_kg_liquid'] == pytest.approx(totals['H'], rel=1e-12)
-    assert row['atm_kg_per_mol'] == 0.02
+    assert row['atm_kg_per_mol'] == pytest.approx(0.02, rel=0.0, abs=0.0)
     assert row['O_res'] == 0.0
 
 
@@ -241,33 +247,50 @@ def _bar_per_kg(M_below: float, R: float) -> float:
 
 @pytest.mark.physics_invariant
 def test_a_noble_rest_beside_a_thin_atmosphere_adds_its_weight_and_the_vmrs_sum_to_one():
-    """500 mol He beside 1 mol O2: the He pressure is its weight, P_surf the solved pressure
-    plus it, the vmrs sum to 1 and the mean molar mass holds the He."""
+    """500 mol He and 200 mol Ne beside 1 mol O2: each rest pressure is its weight, P_surf the
+    solved pressure plus both, the vmrs sum to 1 and the mean molar mass holds the rest."""
     T = 2500.0
     p_O2 = 10.0 ** _IW(T, 2.0)
     out = solved({'O2': (p_O2, molar_mass('O2'))}, molar_mass_gas=molar_mass('O2'))
-    trace = 0.5 * NOBLE_MOL_FLOOR * molar_mass('He')
-    row = _row(T, He=trace)
+    mol = {'He': 0.5 * NOBLE_MOL_FLOOR, 'Ne': 0.2 * NOBLE_MOL_FLOOR}
+    kg = {g: n * molar_mass(g) for g, n in mol.items()}
+    row = _row(T, **kg)
     _run(_config(), row, FakeModel(out))
-    bar = trace * _bar_per_kg(row['M_int'], row['R_int'])
-    assert row['He_bar'] == pytest.approx(bar, rel=1e-12, abs=0.0)
-    assert row['P_surf'] == pytest.approx(p_O2 + bar, rel=1e-12, abs=0.0)
+    bar = {g: m * _bar_per_kg(row['M_int'], row['R_int']) for g, m in kg.items()}
+    for g in mol:
+        assert row[f'{g}_bar'] == pytest.approx(bar[g], rel=1e-12, abs=0.0)
+    assert row['P_surf'] == pytest.approx(p_O2 + sum(bar.values()), rel=1e-12, abs=0.0)
     assert sum(row.get(f'{s}_bar', 0.0) for s in gas_list) == pytest.approx(
         row['P_surf'], rel=1e-12
     )
     assert sum(row.get(f'{s}_vmr', 0.0) for s in gas_list) == pytest.approx(
         1.0, rel=1e-12, abs=0.0
     )
-    n = 1.0 + 0.5 * NOBLE_MOL_FLOOR
-    mmw = (molar_mass('O2') + trace) / n
+    mmw = (molar_mass('O2') + sum(kg.values())) / (1.0 + sum(mol.values()))
     assert row['atm_kg_per_mol'] == pytest.approx(mmw, rel=1e-12, abs=0.0)
+
+
+@pytest.mark.physics_invariant
+def test_the_pressure_sum_check_holds_the_solved_gas_without_the_rest():
+    """A He rest of most of the surface pressure passes the pressure-sum check, which holds
+    the solved partial pressures to the solved gas pressure only."""
+    p_O2 = 1.0e-20
+    out = solved({'O2': (p_O2, 2.0e8)})
+    trace = 0.5 * NOBLE_MOL_FLOOR * molar_mass('He')
+    row = _row(2500.0, O=element_totals(out)['O'], He=trace)
+    _run(_config('from_O_budget'), row, FakeModel(out))
+    bar = trace * _bar_per_kg(row['M_int'], row['R_int'])
+    assert row['P_surf'] == pytest.approx(p_O2 + bar, rel=1e-12, abs=0.0)
+    assert row['He_vmr'] > 0.9
 
 
 def test_totals_below_their_thresholds_are_not_constrained():
     """An element at or below mass_thresh and a noble gas below the mole floor stay out."""
-    row = _row(2500.0, H=1e20, C=0.5e8, Ar=0.5 * NOBLE_MOL_FLOOR * molar_mass('Ar'))
+    ar = 0.5 * NOBLE_MOL_FLOOR * molar_mass('Ar')
+    row = _row(2500.0, H=1e20, C=0.5e8, Ar=ar)
     _, k_spy = _run(_config(), row, FakeModel())
     assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H'}
+    assert row['Ar_kg_total'] == ar  # a noble total below the floor is kept
 
 
 def test_a_noble_gas_above_the_floor_is_solved_and_keeps_its_escape_total():
@@ -286,16 +309,16 @@ def test_a_noble_gas_above_the_floor_is_solved_and_keeps_its_escape_total():
 
 def test_the_model_is_built_once_and_updated_for_the_next_state():
     """A second solve of the same network updates the cached model instead of building one."""
-    T1, T2 = 2500.0, 2400.0
+    T1, T2, phi2 = 2500.0, 2400.0, 0.8
     out1, out2 = _h_output(T1, _IW(T1, 2.0)), _h_output(T2, _IW(T2, 2.0))
     model = FakeModel(out1, out2)
     H = element_totals(out1)['H']
     _run(_config(), _row(T1, H=H), model)
-    _run(_config(), _row(T2, 0.8, H=H), model)
+    _run(_config(), _row(T2, phi2, H=H), model)
     assert len(model.parameters) == 1
     assert [kind for kind, _ in model.updates] == ['state', 'constraints']
     (_, state), (_, constraints) = model.updates
-    assert state['temperature'] == T2 and state['mantle_melt_fraction'] == 0.8
+    assert state['temperature'] == T2 and state['mantle_melt_fraction'] == phi2
     assert constraints['activity_constraints'] is not None
     target = np.log10(constraints['activity_constraints']['O2_g'].activity)
     assert float(target) == pytest.approx(_IW(T2, 2.0), abs=1e-12)
@@ -540,6 +563,7 @@ def test_every_element_reservoir_column_is_a_float():
         for r in ('atm', 'liquid', 'condensed')
     ]
     assert {c: type(row[c]) for c in cols} == dict.fromkeys(cols, float)
+    assert row['H_kg_atm'] > 0.0  # the solve wrote the row
 
 
 @pytest.mark.parametrize(
@@ -560,9 +584,10 @@ def test_an_output_that_breaks_an_invariant_raises(change, match):
     if 'nan' in change:
         gas[change['nan']] = (float('nan'), 1.0e19)
     out = solved(gas, melt={'H2O': 5.0e19}, pressure=change.get('pressure'))
-    row = _row(T, H=element_totals(out)['H'] * change.get('budget', 1.0))
+    row, model = _row(T, H=element_totals(out)['H'] * change.get('budget', 1.0)), FakeModel(out)
     with pytest.raises(RuntimeError, match=match):
-        _run(_config(), row, FakeModel(out))
+        _run(_config(), row, model)
+    assert model.solves == 1
 
 
 @pytest.mark.physics_invariant
@@ -572,8 +597,10 @@ def test_a_negative_written_value_raises(value):
     T = 2500.0
     gas = {'H2O': (40.0, 2.0e20), 'H2': (value, 1.0e19), 'O2': (10.0 ** _IW(T, 2.0), 1.0e12)}
     out = solved(gas, melt={'H2O': 5.0e19})
+    model = FakeModel(out)
     with pytest.raises(RuntimeError, match=r"not finite and >= 0: \['H2_bar'\]"):
-        _run(_config(), _row(T, H=element_totals(out)['H']), FakeModel(out))
+        _run(_config(), _row(T, H=element_totals(out)['H']), model)
+    assert model.solves == 1  # the check of the output raised, not the solve
 
 
 @pytest.mark.physics_invariant

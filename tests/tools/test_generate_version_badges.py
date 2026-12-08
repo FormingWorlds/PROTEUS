@@ -172,3 +172,5 @@ def test_optional_pin_reads_an_exact_pin_and_a_floor(req, label):
         label,
         link,
     )
+    others = {'atmodeller': ['lineax>=0.1.1', req]}  # another package in the extra is skipped
+    assert _gvb._optional_pin_from_extra(others, 'atmodeller', 'atmodeller') == (label, link)

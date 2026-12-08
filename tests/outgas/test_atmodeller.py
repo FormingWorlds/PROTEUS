@@ -195,12 +195,13 @@ def test_condensates_join_when_their_elements_have_budgets(atm):
     }
     out = solved(gas, melt={'H2O': 5.0e19}, cd={'C': (0.1, 1.0), 'H2O': (1e-9, 1.0)})
     totals = element_totals(out)
-    p_spy, _ = run(
+    p_spy, k_spy = run(
         make_config(shift=0.0, condensates=True),
         make_row(_T, H=totals['H'], C=totals['C']),
         FakeModel(out),
     )
     assert [c.name for c in p_spy.call_args.kwargs['condensates']] == ['C_cd', 'H2O_cd']
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'C'}
 
 
 @pytest.mark.parametrize('source', ['from_O_budget', 'user_constant'])

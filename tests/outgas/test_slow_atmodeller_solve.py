@@ -152,6 +152,7 @@ def test_the_melt_background_of_atmodeller_is_the_melt_mass_of_calliope(phi, mon
     _calc({'output': '/tmp'}, config, row)
     background = float(np.ravel(seen[-1]['silicate_melt']['phase']['background_mass'])[0])
     assert background == pytest.approx(row['M_mantle'] * phi, rel=1e-12)
+    assert abs(background / ((1.0 - 0.55) * row['M_int'] * phi) - 1.0) > 0.1  # not the config
 
 
 @pytest.mark.physics_invariant
@@ -163,11 +164,12 @@ def test_a_noble_rest_over_an_o2_only_atmosphere_is_part_of_its_weight():
 
     from proteus.utils.constants import gas_list
 
-    row = _solve(_config(shift=0.0), 1200.0, He=3.0)
+    he = 3.0
+    row = _solve(_config(shift=0.0), 1200.0, He=he)
     M_atm = sum(row.get(f'{s}_kg_atm', 0.0) for s in gas_list)
     M_below = row['M_int'] + sum(row.get(f'{s}_kg_liquid', 0.0) for s in gas_list)
     weight = M_atm * G * M_below / (4.0 * np.pi * row['R_int'] ** 4) / 1e5
-    assert row['He_kg_atm'] == 3.0
+    assert row['He_kg_atm'] == he
     assert row['He_vmr'] > 1e-3  # the rest is not negligible in this atmosphere
     assert sum(row.get(f'{s}_vmr', 0.0) for s in gas_list) == pytest.approx(
         1.0, rel=1e-12, abs=0.0
