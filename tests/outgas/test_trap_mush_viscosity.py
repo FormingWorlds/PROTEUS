@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from proteus.outgas import trap_bookkeeping
 from proteus.outgas.trap_bookkeeping import mush_viscosity
 from proteus.outgas.trapping import run_trapping
 from proteus.utils.constants import secs_per_year
@@ -31,6 +32,12 @@ from .test_trapping import _hf_row as _front_row
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 _LOGGER = 'fwl.proteus.outgas.trap_bookkeeping'
+
+
+@pytest.fixture(autouse=True)
+def _fresh_fallback_log(monkeypatch):
+    """Each test starts with no fallback cause logged, as a new run does."""
+    monkeypatch.setattr(trap_bookkeeping, '_FALLBACK_LOGGED', set())
 
 
 def _resolver_config(log10visc: float = -1.0, rheology: bool = False):
@@ -92,6 +99,21 @@ def test_without_a_usable_profile_the_solid_phase_viscosity_stands_in(
     mu = mush_viscosity(_resolver_config(rheology=rheology), profile, 4)
     np.testing.assert_array_equal(mu, np.full(4, 1.0e22))
     assert any('solid_log10visc' in r.getMessage() for r in caplog.records) == warns
+
+
+def test_each_fallback_cause_warns_once_per_run(caplog):
+    """The step falls back on every iteration, so a missing profile with the rheology on
+    warns on the first of 3 calls only, and a mis-sized profile, a second cause, warns
+    once more; the value stays 1e22 Pa s throughout."""
+    caplog.set_level(logging.WARNING, logger=_LOGGER)
+    config = _resolver_config(rheology=True)
+    for profile in (None, None, None, np.ones(5), np.ones(5)):
+        np.testing.assert_array_equal(mush_viscosity(config, profile, 4), np.full(4, 1.0e22))
+    messages = [r.getMessage() for r in caplog.records]
+    assert [('none for 4' in m, '5 values for 4' in m) for m in messages] == [
+        (True, False),
+        (False, True),
+    ]
 
 
 def _layer_step(**interior_fields) -> dict:

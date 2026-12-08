@@ -26,6 +26,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
+# Causes of the mush viscosity fallback already logged; each warns once per process.
+_FALLBACK_LOGGED: set[str] = set()
+
 # Dissolved species the step can bury: the volatiles and the noble gases.
 TRAPPED_SPECIES = tuple(vol_list) + tuple(noble_gases)
 # Every trapped reservoir once: the species, then the volatile elements.
@@ -178,7 +181,8 @@ def mush_viscosity(config: Config, solver_visc, n: int) -> np.ndarray:
     solver gives no such profile, or one that is mis-sized or not positive and
     finite, every node takes ``interior_energetics.solid_log10visc``, which is that
     branch with the Aragog rheology off. It warns when the rheology is on or when
-    the profile is present but unusable.
+    the profile is present but unusable, once per cause, as the step repeats every
+    iteration.
 
     Parameters
     ----------
@@ -196,10 +200,14 @@ def mush_viscosity(config: Config, solver_visc, n: int) -> np.ndarray:
     if mu is not None and mu.size == n and np.all(np.isfinite(mu) & (mu > 0.0)):
         return mu.copy()
     solid = 10.0 ** float(config.interior_energetics.solid_log10visc)
-    if mu is not None or config.interior_energetics.aragog.rheology.enabled:
+    cause = 'absent' if mu is None else 'unusable'
+    warns = mu is not None or config.interior_energetics.aragog.rheology.enabled
+    if warns and cause not in _FALLBACK_LOGGED:
+        _FALLBACK_LOGGED.add(cause)
         log.warning(
             'Trapping: no usable solid viscosity from the interior solver (%s for %d '
-            'nodes); the mush compacts at interior_energetics.solid_log10visc, %.3g Pa s.',
+            'nodes); the mush compacts at interior_energetics.solid_log10visc, %.3g Pa s. '
+            'Later steps that fall back for this reason are not logged.',
             'none' if mu is None else f'{mu.size} values',
             n,
             solid,
