@@ -2790,8 +2790,10 @@ def test_get_socrates_runs_setup_script_when_missing(mock_run, tmp_path, monkeyp
     dirs = {'proteus': str(tmp_path), 'tools': str(tmp_path / 'tools')}
     (tmp_path / 'tools').mkdir()
 
-    # Make sure RAD_DIR is unset to start
-    monkeypatch.delenv('RAD_DIR', raising=False)
+    # setenv records the previous value, including when RAD_DIR is unset.
+    # delenv(raising=False) records nothing in that case, so the path
+    # get_socrates writes would stay set for later tests.
+    monkeypatch.setenv('RAD_DIR', 'previous')
 
     get_socrates(dirs=dirs)
 
@@ -3313,6 +3315,9 @@ def test_get_socrates_uses_none_dirs_when_not_given(mock_run, tmp_path, monkeypa
     (tmp_path / 'tools').mkdir()
 
     monkeypatch.setattr(data_mod, '_none_dirs', lambda: fake_dirs)
+    # setenv records the previous value so the path get_socrates writes
+    # is removed again at teardown.
+    monkeypatch.setenv('RAD_DIR', 'previous')
 
     get_socrates(dirs=None)
 
