@@ -2701,6 +2701,55 @@
       "consumers_possible": []
     },
     {
+      "name": "step_dE_F_cmb_down_J",
+      "unit": "J",
+      "description": "per-call ∫ min(F_cmb*A_cmb, 0) dt, the CMB heat into the core (<= 0)",
+      "group": "Energy-conservation columns",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/wrapper.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "stable_mixing_faces",
+      "unit": "1",
+      "description": "Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond|",
+      "group": "Energy-conservation columns",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "stable_mixing_flux_max",
+      "unit": "W m-2",
+      "description": "Aragog end state: largest |F_conv| on an interior face with dS/dr > 0",
+      "group": "Energy-conservation columns",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "step_dE_Q_radio_J",
       "unit": "J",
       "description": "per-call ∫ +Q_radio dt (live-density, predicted side)",

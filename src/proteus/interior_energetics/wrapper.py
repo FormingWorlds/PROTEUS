@@ -116,6 +116,7 @@ _ARAGOG_MAX_CONSECUTIVE_FAILS = 3
 _ARAGOG_CALL_ENERGY_KEYS = (
     'step_dE_F_int_J',
     'step_dE_F_cmb_J',
+    'step_dE_F_cmb_down_J',
     'step_dE_Q_radio_J',
     'step_dE_Q_tidal_J',
     'step_dE_Q_radio_cons_J',

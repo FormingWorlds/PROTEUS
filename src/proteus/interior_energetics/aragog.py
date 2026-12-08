@@ -3382,6 +3382,9 @@ class AragogRunner:
             # in the live-density frame shared with state-side entropy heat.
             'step_dE_F_int_J': out.step_dE_F_int_J,
             'step_dE_F_cmb_J': out.step_dE_F_cmb_J,
+            'step_dE_F_cmb_down_J': out.step_dE_F_cmb_down_J,
+            'stable_mixing_faces': out.stable_mixing_faces,
+            'stable_mixing_flux_max': out.stable_mixing_flux_max,
             'step_dE_Q_radio_J': out.step_dE_Q_radio_J,
             'step_dE_Q_tidal_J': out.step_dE_Q_tidal_J,
             # Frozen-mass source integrals retained as Lagrangian diagnostic.

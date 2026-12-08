@@ -1224,6 +1224,9 @@ def GetHelpfileKeys():
         'Q_tidal_W',         # instantaneous mantle-integrated tidal power [W]
         'step_dE_F_int_J',   # per-call ∫ -F_int*A_int dt [J]
         'step_dE_F_cmb_J',   # per-call ∫ +F_cmb*A_cmb dt [J]
+        'step_dE_F_cmb_down_J',  # per-call ∫ min(F_cmb*A_cmb, 0) dt, the CMB heat into the core (<= 0) [J]
+        'stable_mixing_faces',  # Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond| [1]
+        'stable_mixing_flux_max',  # Aragog end state: largest |F_conv| on an interior face with dS/dr > 0 [W m-2]
         'step_dE_Q_radio_J', # per-call ∫ +Q_radio dt [J] (live-density, predicted side)
         'step_dE_Q_tidal_J', # per-call ∫ +Q_tidal dt [J] (live-density, predicted side)
         'step_dE_Q_radio_cons_J',  # per-call ∫ +Q_radio dt [J] (frozen-mass, diagnostic)
@@ -1955,6 +1958,9 @@ _DIAGNOSTIC_KEYS = (
     'step_dE_core_J',
     'E_core_residual_J',
     'E_core_residual_frac',
+    'step_dE_F_cmb_down_J',
+    'stable_mixing_faces',
+    'stable_mixing_flux_max',
     # Condensate activity from atmodeller; the saturation skin reads it, and a zero-filled
     # value is still safe there. The mass is state: prevent_desaturation holds the layer.
     *(f'{c}_cd_activity' for c in condensate_density.keys()),

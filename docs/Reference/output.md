@@ -248,6 +248,9 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `Q_tidal_W` | `W` | instantaneous mantle-integrated tidal power | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
 | `step_dE_F_int_J` | `J` | per-call ∫ -F_int*A_int dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_F_cmb_J` | `J` | per-call ∫ +F_cmb*A_cmb dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
+| `step_dE_F_cmb_down_J` | `J` | per-call ∫ min(F_cmb*A_cmb, 0) dt, the CMB heat into the core (<= 0) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
+| `stable_mixing_faces` | `1` | Aragog end state: interior faces with dS/dr > 0 and \|F_conv\| > \|F_cond\| | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
+| `stable_mixing_flux_max` | `W m-2` | Aragog end state: largest \|F_conv\| on an interior face with dS/dr > 0 | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
 | `step_dE_Q_radio_J` | `J` | per-call ∫ +Q_radio dt (live-density, predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_tidal_J` | `J` | per-call ∫ +Q_tidal dt (live-density, predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_radio_cons_J` | `J` | per-call ∫ +Q_radio dt (frozen-mass, diagnostic) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" |   |
