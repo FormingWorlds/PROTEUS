@@ -145,7 +145,7 @@ develop = [
 ]
 
 docs = [
-    "zensical==0.0.39",
+    "zensical==0.0.59",
     "mkdocs-material",
     "markdown-include",
     "mkdocs",
