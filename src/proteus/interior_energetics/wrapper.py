@@ -2793,6 +2793,14 @@ def run_interior(
             exit_if_stopped()
             interior_o.aragog_fail_count += 1
             cause = _aragog_failure_cause(e)
+            if not np.any(interior_o.radius):
+                # no completed call of this process filled the layer arrays the tides modules read
+                log.error(
+                    '%s before the first completed Aragog call of this run. Aborting. Error: %s',
+                    cause,
+                    str(e)[:200],
+                )
+                raise
             log.warning(
                 '%s #%d/%d. Keeping previous interior state for this step. Error: %s',
                 cause,
@@ -2806,10 +2814,6 @@ def run_interior(
                     interior_o.aragog_fail_count,
                     cause,
                 )
-                raise
-            if not np.any(interior_o.radius):
-                # no solve of this process filled the layer arrays that the tides modules read
-                log.error('Aragog failed before its first solve of this run. Aborting.')
                 raise
             # Keep the previous step's hf_row with the call energies at 0; the solver holds
             # the state this call started from, and the other modules advance.

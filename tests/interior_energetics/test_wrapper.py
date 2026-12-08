@@ -5083,6 +5083,7 @@ def test_run_interior_aragog_fallback_aborts_after_max_consecutive():
     interior_o.dt = 0.0
     # Seed counter to (cap - 1) so the next failure crosses the threshold.
     interior_o.aragog_fail_count = _w._ARAGOG_MAX_CONSECUTIVE_FAILS - 1
+    interior_o.radius = np.ones(3)  # a later call: an earlier solve filled the arrays
 
     runner_mock = MagicMock()
     runner_mock.run_solver.side_effect = RuntimeError('terminal aragog failure')

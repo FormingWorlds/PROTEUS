@@ -2744,8 +2744,8 @@ class AragogRunner:
             ``_S0`` when not given.
         steps_used : int, optional
             CVODE steps the call took before this ladder (the first solve before a lid-cap
-            re-solve); they count against ``max_steps_per_call``. The total of the call after
-            the ladder, also when it raises, is kept on ``self._ladder_steps``.
+            re-solve); they count against ``max_steps_per_call``. The total of the call is kept
+            on ``self._ladder_steps`` when the ladder returns or stops on the step bound.
 
         Returns
         -------

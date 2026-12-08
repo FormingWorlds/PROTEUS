@@ -785,10 +785,11 @@ class Aragog:
     this many steps; at the first step past it the call stops with an error that names the call,
     the time and the steps, and the coupling skips the step and keeps the previous interior
     state, also when a first solve before the re-solve succeeded. A failed first call of a
-    start or a resume stops the run, because no interior state exists yet to keep. Any failed
-    call counts: the run stops at 3 failed calls in a row, so at the default bound up to 3 x 500001 CVODE steps
-    go into calls that give no result before the run stops. Used only with the CVODE solver of
-    Aragog; the scipy methods have no bound."""
+    start or a resume stops the run, because no interior state exists yet to keep. A stalled
+    interior or an accepted state outside the EOS tables stops the run at once; after any other
+    failed call the run stops at 3 failed calls in a row, so at the default bound up to
+    3 x 500001 CVODE steps go into calls that give no result before the run stops. Used only
+    with the CVODE solver of Aragog; the scipy methods have no bound."""
 
     tolerance_struct: float = field(default=1e2, validator=gt(0))
     """Absolute mass tolerance [kg] for the secant solver in

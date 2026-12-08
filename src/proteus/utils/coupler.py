@@ -1204,6 +1204,8 @@ def GetHelpfileKeys():
         'T_pot',            # characteristic mantle potential temperature [K]
         'boundary_layer_thickness',  # conductive skin thickness given to the atmosphere, written by the skin step over any interior value; 0 for a fixed surface under 'saturation' [m]
         'boundary_layer_conductivity',  # conductive skin conductivity given to the atmosphere, 0 for a fixed surface under 'saturation' [W m-1 K-1]
+        'stable_mixing_faces',  # Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond|; 0 at mlt_switch_width = 0 with a positive eddy_diffusivity_thermal; kept on a skipped step [1]
+        'stable_mixing_flux_max',  # Aragog end state: largest |F_conv| on an interior face with dS/dr > 0; kept on a skipped step [W m-2]
 
         # Core evolution diagnostic keys for core_module mode
         'core_r_icb',           # inner-core boundary radius; computed only with core_bc = core_module, 0 otherwise [m]
@@ -1225,8 +1227,6 @@ def GetHelpfileKeys():
         'step_dE_F_int_J',   # per-call ∫ -F_int*A_int dt [J]
         'step_dE_F_cmb_J',   # per-call ∫ +F_cmb*A_cmb dt [J]
         'step_dE_F_cmb_down_J',  # per-call ∫ min(F_cmb*A_cmb, 0) dt, the CMB heat into the core (<= 0) [J]
-        'stable_mixing_faces',  # Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond| [1]
-        'stable_mixing_flux_max',  # Aragog end state: largest |F_conv| on an interior face with dS/dr > 0 [W m-2]
         'step_dE_Q_radio_J', # per-call ∫ +Q_radio dt [J] (live-density, predicted side)
         'step_dE_Q_tidal_J', # per-call ∫ +Q_tidal dt [J] (live-density, predicted side)
         'step_dE_Q_radio_cons_J',  # per-call ∫ +Q_radio dt [J] (frozen-mass, diagnostic)

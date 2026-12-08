@@ -2459,6 +2459,36 @@
       "consumers_possible": []
     },
     {
+      "name": "stable_mixing_faces",
+      "unit": "1",
+      "description": "Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond|; 0 at mlt_switch_width = 0 with a positive eddy_diffusivity_thermal; kept on a skipped step",
+      "group": "Planet interior properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "stable_mixing_flux_max",
+      "unit": "W m-2",
+      "description": "Aragog end state: largest |F_conv| on an interior face with dS/dr > 0; kept on a skipped step",
+      "group": "Planet interior properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "core_r_icb",
       "unit": "m",
       "description": "inner-core boundary radius; computed only with core_bc = core_module, 0 otherwise",
@@ -2713,36 +2743,6 @@
         },
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
-          "condition": "interior_energetics.module = \"aragog\""
-        }
-      ],
-      "consumers": [],
-      "consumers_possible": []
-    },
-    {
-      "name": "stable_mixing_faces",
-      "unit": "1",
-      "description": "Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond|",
-      "group": "Energy-conservation columns",
-      "origin": "literal",
-      "producers": [
-        {
-          "file": "src/proteus/interior_energetics/aragog.py",
-          "condition": "interior_energetics.module = \"aragog\""
-        }
-      ],
-      "consumers": [],
-      "consumers_possible": []
-    },
-    {
-      "name": "stable_mixing_flux_max",
-      "unit": "W m-2",
-      "description": "Aragog end state: largest |F_conv| on an interior face with dS/dr > 0",
-      "group": "Energy-conservation columns",
-      "origin": "literal",
-      "producers": [
-        {
-          "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
         }
       ],

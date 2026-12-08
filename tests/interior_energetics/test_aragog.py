@@ -6552,7 +6552,7 @@ def test_the_step_bound_docstring_names_the_limit_of_failed_calls():
     )
     doc = ' '.join(body[at + 1].value.value.split())
     bound = _interior.Aragog().max_steps_per_call
-    assert f'Any failed call counts: the run stops at {n} failed calls in a row' in doc
+    assert f'the run stops at {n} failed calls in a row' in doc
     assert f'{n} x {bound + 1} CVODE steps' in doc
 
 
