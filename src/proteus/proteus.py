@@ -756,7 +756,7 @@ class Proteus:
         from proteus.atmos_clim import run_atmosphere
         from proteus.atmos_clim.common import Atmos_t
         from proteus.atmos_clim.surface_skin import update_surface_skin
-        from proteus.atmos_clim.wrapper import write_atmosphere_snapshot
+        from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
         #    interior
         from proteus.interior_energetics.common import Interior_t
@@ -1155,6 +1155,11 @@ class Proteus:
             # Get last row from helpfile dataframe
             self.hf_row = self.hf_all.iloc[-1].to_dict()
 
+            # The layer trapping record of that row, from its interior snapshot.
+            from proteus.outgas.layer_trapping import restore_node_record
+
+            restore_node_record(self.config, self.directories, self.hf_row, self.interior_o)
+
             # Resume banner. The '==== RESUME' prefix is added to output,
             # since this makes log triage (grep, tail -f, cron filters) easy
             log.info(
@@ -1191,12 +1196,9 @@ class Proteus:
                     self.hf_row['seal_t_close'],
                 )
 
-            # Restore the count of consecutive unresolved atmosphere solves, so
-            # a run that stalls is not handed a fresh allowance by every
-            # resume. Absent in helpfiles written before the column existed,
-            # which read as a run that has not stalled.
-            stale = self.hf_row.get('atm_levels_stale', 0.0)
-            self.atmos_o.levels_stale_iters = int(stale) if np.isfinite(stale) else 0
+            # Restore the atmosphere counts, so a run that stalls is not handed a
+            # fresh allowance by every resume.
+            restore_atmos_counts(self.atmos_o, self.hf_row)
 
             # Escape runs before the first climate solve, so give it the column
             # the uninterrupted run would hold, not the isothermal stand-in.
@@ -1478,6 +1480,7 @@ class Proteus:
                 self.hf_all,
                 self.interior_o,
                 init_stage=self.init_stage,
+                dirs=self.directories,
             )
             # Mass a remelt returns to a desiccated planet must reach escape and outgassing.
             self.desiccated = desiccated_after_trapping(
@@ -1564,14 +1567,9 @@ class Proteus:
                     self.directories, self.config, self.hf_row, first_iter
                 )
 
-                # Issue #677 IC consistency check. Fires once at the first
-                # outgas call (subsequent init_stage calls find the sentinel
-                # set to -1 and skip). Compares the user-supplied O_budget
-                # against CALLIOPE's equilibrium-derived O_kg_total; hard-
-                # fails on >50% divergence. Skipped when O_mode='ic_chemistry'
-                # or when planet.fO2_source != 'user_constant' (a derived
-                # fO2 makes the user O budget authoritative, so there is
-                # no divergence).
+                # Issue #677: once, at the first outgas call, compare the user O budget with the
+                # derived O_kg_total and stop above 50 % divergence (not with ic_chemistry or
+                # from_O_budget, where the user budget is the input).
                 from proteus.outgas.wrapper import check_ic_oxygen_budget
 
                 check_ic_oxygen_budget(self.config, self.hf_row)
@@ -1799,8 +1797,11 @@ class Proteus:
             and self.interior_o.aragog_solver.solution is not None
         ):
             from proteus.interior_energetics.aragog import write_final_snapshot
+            from proteus.outgas.layer_trapping import persist_node_record
 
             write_final_snapshot(self.config, self.interior_o, self.directories, self.hf_row)
+            # The rewrite holds the solver fields alone; the layer trapping state goes back in.
+            persist_node_record(self.directories, self.hf_row, self.interior_o)
             self._save_zalmoxis_output()
 
         # Ensure the final atmosphere state is on disk, since it won't always happen to

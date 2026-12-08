@@ -433,6 +433,8 @@ def print_system_configuration(dirs: dict):
     log.info('Julia version     ' + _get_julia_version())
     if julia_env.JULIA_THREADS_NOTE:
         log.info(julia_env.JULIA_THREADS_NOTE)
+    if julia_env.JULIA_EXIT_NOTE:
+        log.info(julia_env.JULIA_EXIT_NOTE)
     log.info('System hostname   ' + str(os.uname()[1]))
     log.info('System username   ' + str(username))
     log.info('Platform type     ' + str(platform.system()))
@@ -716,9 +718,10 @@ def assert_mass_conservation(
         guards; without trapping, desiccation empties the reservoirs and keeps
         the totals, so the closure does not hold and is not asked for.
     derived_elements : tuple of str
-        Elements whose whole-planet total the chemistry recomputes rather than
-        conserving, so the per-element reservoir closure does not apply to
-        them. Supplied by ``outgas.trapping.derived_total_elements``.
+        Elements whose total is not the sum of their reservoirs (a total the
+        chemistry derives, or the dummy oxygen), so the per-element reservoir
+        closure does not apply to them. Supplied by
+        ``outgas.trapping.derived_total_elements``.
     closure_rtol : float or None
         Relative tolerance for the per-element reservoir closure and the
         condensed-mass bound only. The
@@ -978,6 +981,10 @@ def CreateLockFile(output_dir: str):
 # Other columns carry physical state, where zero is invalid; see ReadHelpfileFromCSV.
 RESUMABLE_ZERO_FILL_KEYS = frozenset(
     {
+        # zero is a row with the fluxes of its own solve
+        'atm_fluxes_carried',
+        # zero is no column since the last converged solve that could not set the energy balance
+        'atm_nonphysical_iters',
         'boundary_layer_conductivity',
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
@@ -1174,8 +1181,10 @@ def GetHelpfileKeys():
         'tau_atm_surface',  # optical depth at surface, at ref wavelength [1]
         'atm_Ra_max',      # maximum Rayleigh number across levels [1]
         'atm_t_conv_over_t_rad',  # convective vs radiative timescale ratio [1]
-        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected, 0 no solve [1]
+        'atm_converged',    # atmosphere solve outcome: +1 converged, -1 rejected or unusable column, 0 no solve [1]
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
+        'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
+        'atm_fluxes_carried',  # 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve [1]
         'F_tidal',          # tidal heat flux arising at surface [W m-2]
         'F_radio',          # radiogenic heat flux arising at surface [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]
@@ -1301,18 +1310,24 @@ def GetHelpfileKeys():
 
         # Solid-phase volatile trapping
         'trap_dM_RM',       # mantle mass crystallised this step, negative when it remelted [kg]
-        'trap_F_tl',        # trapped melt fraction applied this step [1]
-        'trap_kg_step',     # volatile mass buried this step, negative when remelting released it [kg]
-        'trap_kg_cumulative',  # net volatile mass buried since the run began [kg]
-        'trap_branch',      # drainage regime code: 0 no front (a freezing step still buries by crystal partitioning), 1 Darcy, 2 matrix, 3 guard, 6 no interior state, 7 remelting [1]
-        'trap_tau_D',       # percolation time at the top of the front [yr]
-        'trap_tau_s',       # matrix deformation time [yr]
-        'trap_t_res',       # parcel residence time in the front [yr]
-        'trap_n_front',     # nodes spanned by the freezing front [1]
-        'trap_L_front',     # freezing-front thickness [m]
-        'trap_v_front',     # freezing-front speed [m s-1]
+        'trap_F_tl',        # melt mass fraction the mantle that solidified this step keeps [1]
+        'trap_kg_step',     # net volatile mass moved from the melt into the solid this step, negative when trapping returned more than it took [kg]
+        'trap_kg_cumulative',  # net volatile mass trapped since the run began [kg]
+        'trap_branch',      # diagnostic regime code: 0 no front and no node drained (a freezing step still traps by crystal partitioning), 1 Darcy, 2 matrix, 3 no-drainage bound, 6 no interior profiles, 7 return by remelting [1]
+        'trap_tau_D',       # percolation time at the top of the freezing front, the thickest mush layer in the layer scheme [yr]
+        'trap_tau_s',       # matrix deformation time of the freezing front, the thickest mush layer in the layer scheme [yr]
+        'trap_t_res',       # residence time in the mush of the melt that reached the porosity floor [yr]
+        'trap_n_front',     # nodes of the freezing front, the thickest mush layer in the layer scheme [1]
+        'trap_L_front',     # thickness of the freezing front, the thickest mush layer in the layer scheme [m]
+        'trap_v_front',     # front speed from the mass crystallised, at the base of the front or of the thickest mush layer [m s-1]
         'trap_front_courant',  # front advance over one step, in front thicknesses [1]
-        'trap_w_matrix_over_vf',  # matrix speed over front speed [1]
+        'trap_w_matrix_over_vf',  # matrix speed at the top of the front over the front speed, 0 in the layer scheme [1]
+        'trap_n_exited',    # mush nodes that reached the porosity floor this step, layer scheme [1]
+        'trap_frac_bound',  # mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed [1]
+        'trap_n_substeps',  # drainage sub-steps of the layer scheme this step [1]
+        'trap_n_mush',      # mush nodes of the whole mesh, layer scheme; 0 in the front scheme [1]
+        'trap_kg_returned',  # volatile mass trapping returned to the melt this step, by remelting or by drainage [kg]
+        'trap_Phi_ocean',   # melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it [1]
 
         # Giant-impact accretion ledger: cumulative rock mass added to interior
         # mass anchor to enable reconstruction on resume.
@@ -2551,15 +2566,17 @@ def select_resumable_snapshot(
 ) -> tuple[pd.DataFrame, list[int]]:
     """Trim the helpfile to the latest row backed by a complete snapshot pair.
 
-    On resume the interior loads its snapshot keyed off ``hf_row['Time']``
-    and the atmosphere loads the latest ``*_atm.nc``. A crash mid-write can
+    On resume the interior loads its snapshot keyed off ``hf_row['Time']``,
+    and the AGNI build of the evolution seeds its profile from the ``*_atm.nc``
+    of the newest helpfile row that has one; JANUS and the dummy atmosphere read no
+    ``*_atm.nc``. A crash mid-write can
     truncate either half of the most recent pair independently of the
     (atomic) helpfile, which then aborts the resume when a module opens the
     corrupt file. Walk the helpfile from its last row backward to the first
     row whose interior (when the interior module writes one) and atmosphere
     (when ``require_atm``) snapshots both open cleanly, move the unreadable
-    files of the dropped rows aside (``.incomplete`` suffix) so the modules'
-    latest-file globs land on the complete pair, and return the helpfile
+    files of the dropped rows aside (``.incomplete`` suffix), out of the name
+    patterns of the snapshot readers, and return the helpfile
     truncated to that row. Each file moves to the first free name of
     ``<name>.incomplete``, ``<name>.incomplete.1``, ..., so no earlier file is
     overwritten. An unreadable snapshot file recorded after the kept row, which

@@ -14,6 +14,7 @@ These tests build a minimal in-memory ``hf_all`` frame and a mocked
 
 from __future__ import annotations
 
+import logging
 from types import SimpleNamespace
 
 import numpy as np
@@ -374,6 +375,80 @@ class TestHysteresis:
     def _hf_forcing_speed_up(self, n_rows=12, dt_prev=1e3):
         """hf_all with flat F_atm / Phi_global so ``speed_up`` is True."""
         return _make_hf_all(n_rows=n_rows, dt_prev=dt_prev, phi=1.0)
+
+    @pytest.mark.parametrize(
+        ('carried', 'converged', 'expected'),
+        [
+            ([0.0] * 11 + [1.0], [1.0] * 11 + [-1.0], 1.0e3),
+            ([1.0] * 11 + [0.0], [-1.0] * 11 + [1.0], 1.6e3),
+            ([0.0] * 12, [1.0] * 11 + [-1.0], 1.6e3),
+        ],
+        ids=['last-row-carried', 'only-earlier-rows-carried', 'last-row-rejected-own-fluxes'],
+    )
+    def test_carried_last_row_holds_the_step(self, carried, converged, expected, caplog):
+        """Only a last row that took its fluxes from the last converged solve holds
+        dt where the controller would speed up. Earlier carried rows, and a rejected
+        last row that keeps the fluxes of its own solve, let dt grow."""
+        from proteus.interior_energetics.timestep import next_step
+
+        config = _make_config(hysteresis_iters=0, mushy_maximum=0.0)
+        hf_all = self._hf_forcing_speed_up(n_rows=12, dt_prev=1.0e3)
+        hf_all['atm_fluxes_carried'] = carried
+        hf_all['atm_converged'] = converged
+        hf_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
+        with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.timestep'):
+            dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=_make_interior_o())
+        assert dt == pytest.approx(expected, rel=1e-9)
+        intents = [r.getMessage() for r in caplog.records if 'intent' in r.getMessage()]
+        assert intents[-1].startswith(
+            'Time-stepping intent: hold' if carried[-1] else 'Time-stepping intent: speed up'
+        )
+
+    def test_held_step_keeps_the_hysteresis_counter(self):
+        """A held step is no speed-up, so the gentler window after a slow-down
+        is not used up on carried rows."""
+        from proteus.interior_energetics.timestep import next_step
+
+        config = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1, mushy_maximum=0.0)
+        hf_all = self._hf_forcing_speed_up(dt_prev=1.0e3)
+        hf_all['atm_fluxes_carried'] = 0.0
+        hf_all.loc[hf_all.index[-1], 'atm_fluxes_carried'] = 1.0
+        interior_o = _make_interior_o()
+        interior_o.dt_hysteresis_remaining = 2
+        hf_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
+        dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
+        assert dt == pytest.approx(1.0e3, rel=1e-9)
+        assert interior_o.dt_hysteresis_remaining == 2
+
+    def test_rejected_row_with_its_own_fluxes_uses_the_hysteresis_window(self):
+        """A rejected last row that keeps its own fluxes is a real speed-up: the step
+        grows by the gentler factor and the window counts down by 1."""
+        from proteus.interior_energetics.timestep import next_step
+
+        config = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1, mushy_maximum=0.0)
+        hf_all = self._hf_forcing_speed_up(dt_prev=1.0e3)
+        hf_all['atm_fluxes_carried'] = 0.0
+        hf_all['atm_converged'] = 1.0
+        hf_all.loc[hf_all.index[-1], 'atm_converged'] = -1.0
+        interior_o = _make_interior_o()
+        interior_o.dt_hysteresis_remaining = 2
+        hf_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
+        dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
+        assert dt == pytest.approx(1.0e3 * 1.1, rel=1e-9)
+        assert interior_o.dt_hysteresis_remaining == 1
+
+    def test_carried_last_row_still_slows_down(self):
+        """The hold replaces only a speed-up; a slow-down on a carried row stays."""
+        from proteus.interior_energetics.timestep import next_step
+
+        config = _make_config(hysteresis_iters=2, mushy_maximum=0.0)
+        hf_all = self._hf_forcing_slow_down()
+        hf_all['atm_fluxes_carried'] = 1.0
+        hf_row = {'Time': 1e5, 'F_atm': 1.0e6, 'Phi_global': 1.0}
+        interior_o = _make_interior_o()
+        dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
+        assert dt == pytest.approx(0.8e3, rel=1e-9)
+        assert interior_o.dt_hysteresis_remaining == 2  # the slow-down armed the window
 
     def test_slow_down_arms_counter(self):
         """A slow-down decision sets ``dt_hysteresis_remaining``."""

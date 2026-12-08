@@ -23,15 +23,16 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Process | Source file | Page | Plot |
 |---|---|---|---|
 | Accretion | `accretion/dummy.py` | [Analytical accretion](accretion/dummy.md) | [collision speed](accretion/dummy.md#collision-speed-and-the-mutual-escape-speed) |
-| Accretion | `accretion/wrapper.py` | [Impact atmosphere-loss dispatch](accretion/wrapper.md) | [Kegerreis loss law](accretion/wrapper.md#kegerreis-et-al-2020-loss-law) |
-| Atmosphere climate | `atmos_clim/agni.py` | [Transparent black-body limit](atmos_clim/agni.md) | [grey-gas column](atmos_clim/agni.md#black-body-emission-of-a-grey-gas-transparent-column) |
+| Accretion | `accretion/wrapper.py` | [Impact atmosphere loss and impactor mass](accretion/wrapper.md) | [Kegerreis loss law](accretion/wrapper.md#kegerreis-et-al-2020-loss-law) |
+| Atmosphere climate | `atmos_clim/agni.py` | [Transparent black-body limit and energy balance](atmos_clim/agni.md) | [grey-gas column](atmos_clim/agni.md#black-body-emission-of-a-grey-gas-transparent-column), [skin flux](atmos_clim/agni.md#energy-balance-of-a-hot-thick-column) |
 | Atmosphere climate | `atmos_clim/common.py` | [Lid and open surface in the call](atmos_clim/common.md) | [parallel sum](atmos_clim/common.md#the-atmosphere-call-sees-the-lid-and-the-open-surface-in-parallel) |
+| Atmosphere climate | `atmos_clim/wrapper.py` | [Column that cannot set the energy balance](atmos_clim/wrapper.md) | [steam column at the fill value](atmos_clim/wrapper.md#a-failed-steam-column-at-the-fill-value-takes-the-last-converged-fluxes) |
 | Escape | `escape/dispatcher.py` | [Coupling to the ZEPHYRUS dispatcher](escape/dispatcher.md) | [energy-limited rate](escape/dispatcher.md#an-energy-limited-state-escapes-at-the-energy-limited-rate) |
 | Interior energetics | `interior_energetics/adiabat.py` | [Mantle adiabat and melt fraction](interior_energetics/adiabat.md) | |
 | Interior energetics | `interior_energetics/boundary.py` | [Boundary backend on a mantle adiabat](interior_energetics/boundary.md) | |
 | Interior energetics | `interior_energetics/common.py` | [Radiogenic decay and solidification front](interior_energetics/common.md) | |
 | Interior energetics | `interior_energetics/aragog.py` | [Mixing length at the core-mantle boundary](interior_energetics/aragog.md) | [core heat flux](interior_energetics/aragog.md#the-constant-length-keeps-the-heat-flux-out-of-the-core-on-every-mesh) |
-| Interior chemistry | `interior_chem/redox.py` | [Melt Fe3+/Fe2+ against Schaefer et al. (2024)](interior_chem/redox.md) |
+| Interior chemistry | `interior_chem/redox.py` | [Melt Fe3+/Fe2+ against Schaefer et al. (2024)](interior_chem/redox.md)[^cite-schaefer2024] | [melt ferric fraction](interior_chem/redox.md#crystallisation-on-the-schaefer-et-al-2024-sequence) |
 | Interior energetics | `interior_energetics/remelt.py` | [Partial giant-impact re-melt](interior_energetics/remelt.md) | [melt front](interior_energetics/remelt.md#melt-front-against-the-closed-form) |
 | Interior structure | `interior_struct/core_temperature.py` | [Core temperature in the structure solve](interior_struct/core_temperature.md) | [2 independent paths](interior_struct/core_temperature.md#the-core-table-gives-the-structure-of-2-independent-paths) |
 | Interior structure | `interior_struct/zalmoxis.py` | [Liquidus-super IC anchor](interior_struct/zalmoxis.md) | [MgSiO3 liquidus](interior_struct/zalmoxis.md#mgsio3-liquidus-at-135-gpa) |
@@ -46,6 +47,10 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Outgassing | `outgas/compaction.py` | [Melt drainage across the freezing front](outgas/compaction.md) | [drainage velocity](outgas/compaction.md#drainage-velocity-in-each-regime) |
 | Outgassing | `outgas/fractionated_debit.py` | [Escape from a frozen atmosphere](outgas/fractionated_debit.md) | [water losing hydrogen](outgas/fractionated_debit.md#water-that-loses-hydrogen-leaves-its-oxygen-as-o2) |
 | Outgassing | `outgas/lavatmos.py` | [Rock-vapour molar masses](outgas/lavatmos.md) | [molar masses](outgas/lavatmos.md#molar-masses-from-fastchem-formulas) |
+| Outgassing | `outgas/layer_drainage.py` | [Pore-melt drainage of the layer scheme](outgas/layer_drainage.md) | [single node](outgas/layer_drainage.md#one-node-drains-as-the-front-schemes-parcel), [compaction-limited node](outgas/layer_drainage.md#a-node-limited-by-its-crystal-framework-loses-melt-exponentially), [kinematic wave](outgas/layer_drainage.md#a-draining-column-follows-the-kinematic-wave) |
+| Outgassing | `outgas/node_record.py` | [Per-node record of the layer scheme](outgas/node_record.md) | [matrix-limited node](outgas/node_record.md#a-node-limited-by-its-crystal-framework-keeps-the-exponential-share-of-its-melt), [freezing within a step](outgas/node_record.md#a-node-that-freezes-within-a-step-keeps-what-the-continuous-drainage-keeps) |
+| Outgassing | `outgas/node_entry.py` | [Per-node record of the layer scheme](outgas/node_record.md) | [entry within a step](outgas/node_record.md#a-node-that-enters-the-mush-within-a-step-keeps-what-the-continuous-drainage-keeps) |
+| Outgassing | `outgas/layer_trapping.py` | [Layer trapping step](outgas/layer_trapping.md) | [no-drainage bound](outgas/layer_trapping.md#a-mush-that-cannot-drain-traps-the-front-schemes-no-drainage-bound), [draining mush](outgas/layer_trapping.md#a-draining-mush-traps-what-the-continuous-drainage-of-its-nodes-keeps) |
 | Outgassing | `outgas/lid_seal.py` | [Volatiles under a closed crust](outgas/lid_seal.md) | [held mass against the exponential at a constant floor](outgas/lid_seal.md#at-a-constant-floor-the-held-mass-relaxes-as-the-exponential-for-any-step-length) |
 | Outgassing | `outgas/trapping.py` | [Solid-phase volatile trapping](outgas/trapping.md) | [interstitial-melt trapping](outgas/trapping.md#trapping-through-the-interstitial-melt) |
 | Star | `star/dummy.py` | [Stellar luminosity and instellation](star/dummy.md) | [solar luminosity](star/dummy.md#luminosity-of-the-sun) |
@@ -62,3 +67,5 @@ cross-implementation setup the test compares against.
 ## Adding a plot
 
 Give the test the `validation_plot` fixture and call it after the asserts with a function that draws a new figure from the tested values, and a case name: `validation_plot(figure, '<case>')`. The fixture writes `<case>.svg` and `<case>_dark.svg` (`kind='map'` writes AVIF for maps), at most 60 kB per file. Commit both files and show them on the page with the `#only-light` and `#only-dark` suffixes, followed by the reference, the tolerance, the test id and the command.
+
+[^cite-schaefer2024]: L. Schaefer, K. Pahlevan, L. T. Elkins-Tanton, *[Ferric Iron Evolution During Crystallization of the Earth and Mars](https://doi.org/10.1029/2023JE008262)*, Journal of Geophysical Research: Planets, 129, e2023JE008262, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908262S/abstract).

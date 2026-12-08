@@ -1489,7 +1489,8 @@ def test_resolve_oxygen_budget_mantle_plus_core_reservoir():
 
 
 @pytest.mark.unit
-def test_check_ic_oxygen_budget_passes_within_tolerance():
+@pytest.mark.parametrize('source', ['user_constant', 'from_mantle_redox'])
+def test_check_ic_oxygen_budget_passes_within_tolerance(source):
     """IC consistency check accepts user budget within 50% of CALLIOPE's.
 
     Discriminating: user budget 1.0e23 vs chem 1.4e23 has rel divergence
@@ -1497,7 +1498,7 @@ def test_check_ic_oxygen_budget_passes_within_tolerance():
     flipped to -1 so subsequent calls do not re-fire.
     """
     config = MagicMock()
-    config.planet.fO2_source = 'user_constant'
+    config.planet.fO2_source = source
     hf_row = {
         'O_kg_user_ic': 1.0e23,
         'O_kg_total': 1.4e23,  # CALLIOPE's value
@@ -1514,21 +1515,30 @@ def test_check_ic_oxygen_budget_passes_within_tolerance():
 
 
 @pytest.mark.unit
-def test_check_ic_oxygen_budget_hard_fails_above_threshold():
+@pytest.mark.parametrize(
+    'source, remedy, other',
+    [
+        ('user_constant', 'outgas.fO2_shift_IW', 'ferric_fraction_initial'),
+        ('from_mantle_redox', 'planet.interior_chem.ferric_fraction_initial', 'fO2_shift_IW'),
+    ],
+)
+def test_check_ic_oxygen_budget_hard_fails_above_threshold(source, remedy, other):
     """IC consistency check raises ValueError when divergence > 50%.
 
     Discriminating: user 1e23, chem 1e24 has rel divergence
-    (1e24 - 1e23) / 1e24 = 0.9 > 0.5, must hard-fail. Error message
-    should name the divergence percentage and the threshold.
+    (1e24 - 1e23) / 1e24 = 0.9 > 0.5, must hard-fail. The remedy names the
+    config key that sets the fO2 of that source, and only that key.
     """
     config = MagicMock()
-    config.planet.fO2_source = 'user_constant'
+    config.planet.fO2_source = source
     hf_row = {
         'O_kg_user_ic': 1.0e23,
         'O_kg_total': 1.0e24,
     }
-    with pytest.raises(ValueError, match='IC oxygen budget mismatch'):
+    with pytest.raises(ValueError, match='IC oxygen budget mismatch') as err:
         check_ic_oxygen_budget(config, hf_row, threshold_frac=0.5)
+    assert remedy in str(err.value)
+    assert other not in str(err.value)
     # On hard-fail the sentinel must stay set to the original user value,
     # not be silently flipped to -1.0. A regression that flipped the
     # sentinel before raising would let a retry mask the failure on the
@@ -1581,7 +1591,7 @@ def test_check_ic_oxygen_budget_skipped_when_chem_zero():
 
 @pytest.mark.unit
 def test_check_ic_oxygen_budget_skipped_under_from_o_budget():
-    """Under planet.fO2_source != 'user_constant' the user O is the
+    """Under planet.fO2_source = 'from_O_budget' the user O is the
     authoritative input that drives chemistry, so the check is skipped.
 
     Discriminating: a divergence that would normally hard-fail under
@@ -1728,6 +1738,69 @@ def test_run_outgassing_tells_the_dummy_whether_it_is_the_init_stage(initial):
             run_outgassing({'output': '/tmp/test'}, config, {}, initial=initial)
     assert mock_dummy.call_count == 1
     assert mock_dummy.call_args.kwargs == {'initial': initial}
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_run_outgassing_dissolves_into_the_ocean_melt_of_the_layer_scheme():
+    """With ``trap_mode = 'layers'`` the backend sees the ocean melt fraction
+    the trapping step wrote in place of ``Phi_global`` for its solve, and the
+    row keeps the global value after it; the front scheme and a row without
+    an ocean melt fraction, NaN or the 0 of a fresh row, leave ``Phi_global``
+    to the backend unchanged."""
+    seen = []
+
+    def dummy(*args, **kwargs):
+        seen.append(args[-1]['Phi_global'] if args else None)
+        raise _StopAfterDispatch
+
+    for mode, ocean, expected in (
+        ('layers', 0.25, 0.25),
+        ('front', 0.25, 0.6),
+        ('layers', float('nan'), 0.6),
+        # A fresh row stores 0 for a column no layer step wrote: not an empty ocean.
+        ('layers', 0.0, 0.6),
+    ):
+        config = MagicMock()
+        config.outgas.module = 'dummy'
+        config.outgas.trap_mode = mode
+        config.planet.fO2_source = 'user_constant'
+        config.outgas.fO2_shift_IW = 2.0
+        row = {'Phi_global': 0.6, 'trap_Phi_ocean': ocean}
+        with patch('proteus.outgas.wrapper._solve_chemistry') as solve:
+            solve.side_effect = lambda dirs, cfg, hf_row, initial: dummy(hf_row)
+            with pytest.raises(_StopAfterDispatch):
+                run_outgassing({'output': '/tmp/test'}, config, row, initial=False)
+        assert seen[-1] == pytest.approx(expected, rel=0.0)
+        assert row['Phi_global'] == pytest.approx(0.6, rel=0.0)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_drainage_return_after_desiccation_returns_the_planet_its_volatiles():
+    """In the layer scheme melt draining back to the ocean returns trapped mass
+    on a step that remelts nothing. A desiccated planet whose melt it brings
+    above mass_thresh is desiccated no longer; the same return below the
+    threshold leaves the flag, and a step that only traps never clears it."""
+    from proteus.outgas.trap_bookkeeping import TrappingStep
+
+    config = MagicMock()
+    config.outgas.vapourise = False
+    config.outgas.mass_thresh = 1e16
+    config.outgas.trap_mode = 'layers'
+    config.planet.fO2_source = 'from_O_budget'
+    row = _nearly_dry_row(H_kg_total=4.0e19, H_kg_liquid=4.0e19, H2O_kg_liquid=3.6e20)
+    step = TrappingStep(mode='layers', dm_rm=1.0e21, f_tl=0.0, melt_mass=1.0e23)
+    step.trapped_kg = {'H2O': -3.6e20}
+    assert not step.remelted
+    assert desiccated_after_trapping(config, row, True, step) is False
+    dry = _nearly_dry_row(H_kg_total=4.0e15, H_kg_liquid=4.0e15)
+    small = TrappingStep(mode='layers', dm_rm=1.0e21, f_tl=0.0, melt_mass=1.0e23)
+    small.trapped_kg = {'H2O': -3.6e16}
+    assert desiccated_after_trapping(config, dry, True, small) is True
+    burying = TrappingStep(mode='layers', dm_rm=1.0e21, f_tl=0.0, melt_mass=1.0e23)
+    burying.trapped_kg = {'H2O': 3.6e18}
+    assert desiccated_after_trapping(config, row, True, burying) is True
 
 
 @pytest.mark.unit
@@ -2850,7 +2923,10 @@ def test_a_remelt_after_desiccation_returns_the_planet_its_volatiles():
     # trapping step at all leave the flag as it was.
     assert desiccated_after_trapping(config, row, False, step) is False
     assert desiccated_after_trapping(config, row, True, None) is True
-    frozen = MagicMock(remelted=False, total_trapped=1.0e18)
+    from proteus.outgas.trap_bookkeeping import TrappingStep
+
+    frozen = TrappingStep(mode='front', dm_rm=1.0e22, f_tl=0.1, melt_mass=1.0e23)
+    frozen.trapped_kg = {'H2O': 1.0e18}
     assert desiccated_after_trapping(config, row, True, frozen) is True
     # Error contract: a release too small to clear mass_thresh stays desiccated.
     tiny = _nearly_dry_row(H_kg_total=4.0e15, H_kg_solid=4.0e15, H_kg_trapped=4.0e15)

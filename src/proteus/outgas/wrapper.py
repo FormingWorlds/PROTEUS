@@ -12,6 +12,7 @@ from proteus.interior_struct.common import record_volatile_change
 from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS, expected_keys, set_element_ratios
 from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
+from proteus.outgas.layer_trapping import ocean_melt_for_chemistry
 from proteus.outgas.lid_seal import clear_seal, seal_enabled, sealed_mass
 from proteus.outgas.trapping import (
     escapable_inventory,
@@ -173,9 +174,10 @@ def check_ic_oxygen_budget(
         so any "divergence" between it and the derived O inventory is
         zero by construction. The check is meaningful whenever fO2 is
         the input and O is the derived output, which holds for both
-        "user_constant" (static offset) and "from_mantle_redox" (tracked
-        melt-redox offset) -- in both, O_kg_total is a chemistry output,
-        not a user-supplied target.
+        "user_constant" (offset ``outgas.fO2_shift_IW``) and
+        "from_mantle_redox" (offset of the melt redox state, seeded by
+        ``planet.interior_chem.ferric_fraction_initial``): in both,
+        O_kg_total is a chemistry output, not a user-supplied target.
       - ``O_kg_user_ic`` is the sentinel (-1.0), which marks
         ``O_mode == 'ic_chemistry'`` (the user opted into chemistry-
         derived O so any discrepancy is, by definition, accepted).
@@ -222,6 +224,11 @@ def check_ic_oxygen_budget(
     )
 
     if rel_div > threshold_frac:
+        fo2_key = (
+            'planet.interior_chem.ferric_fraction_initial'
+            if config.planet.fO2_source == 'from_mantle_redox'
+            else 'outgas.fO2_shift_IW'
+        )
         raise ValueError(
             f'IC oxygen budget mismatch (issue #677 consistency check): '
             f'user O_budget implies {user_O:.3e} kg, CALLIOPE equilibrium at IC '
@@ -229,7 +236,7 @@ def check_ic_oxygen_budget(
             f'threshold {threshold_frac * 100:.0f}%). Either: '
             f'(a) adjust planet.elements.O_budget closer to the chemistry value; '
             f'(b) switch to O_mode="ic_chemistry" to defer to CALLIOPE; '
-            f'(c) change outgas.fO2_shift_IW to bring chemistry into line with '
+            f'(c) change {fo2_key} to bring chemistry into line with '
             f'the budget. Persistent disagreement usually indicates the implied '
             f'mantle FeO reservoir is being over- or under-drawn.'
         )
@@ -353,10 +360,12 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
 def desiccated_after_trapping(config: Config, hf_row: dict, desiccated: bool, step) -> bool:
     """Whether a desiccated planet is still desiccated after this step's trapping.
 
-    A remelting step returns buried mass to the melt, where :func:`run_desiccated`
-    keeps it while trapping is on. Once the mass the melt holds brings an element
-    above ``mass_thresh`` the planet holds volatiles again, and the flag clears so
-    that escape and outgassing take that mass from there.
+    A step whose trapping returns mass to the melt, by remelting or, in
+    ``layers``, by melt draining back to the ocean, puts it where
+    :func:`run_desiccated` keeps it while trapping is on. Once the mass the
+    melt holds brings an element above ``mass_thresh`` the planet holds
+    volatiles again, and the flag clears so that escape and outgassing take
+    that mass from there.
 
     Parameters
     ----------
@@ -374,13 +383,12 @@ def desiccated_after_trapping(config: Config, hf_row: dict, desiccated: bool, st
     bool
         Whether the planet is desiccated now.
     """
-    if not desiccated or step is None or not step.remelted or step.total_trapped >= 0.0:
+    returned = 0.0 if step is None else float(sum(step.returned_kg.values()))
+    if not desiccated or not returned > 0.0:
         return desiccated
     still = check_desiccation(config, hf_row)
     if not still:
-        log.info(
-            'Remelting returned %.3e kg to the melt; no longer desiccated', -step.total_trapped
-        )
+        log.info('Trapping returned %.3e kg to the melt; no longer desiccated', returned)
     return still
 
 
@@ -464,15 +472,16 @@ def condensed_mass_withheld(config: Config, hf_row: dict, *, initial: bool):
 def outgassing_derives_o_kg_total(config: Config) -> bool:
     """Whether each outgassing call derives ``O_kg_total`` from the melt fO2.
 
-    CALLIOPE and atmodeller derive the O budget from the fixed fO2 under
-    ``planet.fO2_source = 'user_constant'``; ``O_mode = 'ic_chemistry'``
-    requires that source at config load. The dummy outgassing derives an empty
-    ``O_kg_total`` only in the init stage and otherwise keeps it as given, and
-    ``from_O_budget`` takes the O budget as input.
+    CALLIOPE and atmodeller derive the O budget from the fO2 that each call holds: the
+    config offset ``outgas.fO2_shift_IW`` under ``planet.fO2_source = 'user_constant'``,
+    or the offset of the melt redox state ``fO2_shift_IW_mantle`` under
+    ``'from_mantle_redox'``. The dummy outgassing derives an empty ``O_kg_total`` only in
+    the init stage and otherwise keeps it as given, and ``from_O_budget`` takes the O
+    budget as input.
     """
-    return (
-        config.outgas.module in ('calliope', 'atmodeller')
-        and config.planet.fO2_source == 'user_constant'
+    return config.outgas.module in ('calliope', 'atmodeller') and config.planet.fO2_source in (
+        'user_constant',
+        'from_mantle_redox',
     )
 
 
@@ -520,14 +529,12 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     hf_row['O_res'] = 0.0
     hf_row['outgas_called'] = 1.0
 
-    # The chemistry partitions a whole-planet inventory and rewrites every
-    # `_kg_solid` column (0.0 in CALLIOPE and atmodeller; atmodeller writes its
-    # condensates to `_kg_condensed`), so the trapped mass is hidden for the solve
-    # and put back after it. Condensed mass is handled the same way when it is kept
-    # from re-vapourising.
+    # The solve rewrites every `_kg_solid` column, so trapped and kept condensed mass
+    # are withheld and put back; with the layer scheme it sees the ocean melt alone.
     with (
         condensed_mass_withheld(config, hf_row, initial=initial),
         trapped_mass_withheld(hf_row),
+        ocean_melt_for_chemistry(config, hf_row),
     ):
         _solve_chemistry(dirs, config, hf_row, initial=initial)
 

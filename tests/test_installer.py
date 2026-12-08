@@ -5988,9 +5988,12 @@ class TestJuliaDepot:
         """A start file of the user can write to ~/.julia before the depot is set."""
         text = INSTALL_SH.read_text()
         before = text[text.index('\nsetup_conda_env\n') : text.index('\nsetup_julia_depot\n')]
-        calls = [ln for ln in before.splitlines() if '"$PYTHON_JULIAPKG_EXE" ' in ln]
-        assert len(calls) == 2
-        assert all('--startup-file=no' in ln for ln in calls)
+        assert '$(julia_arch)' in before
+        before += next(ln for ln in text.splitlines() if ln.startswith('julia_arch() {'))
+        julia = re.compile(r'"\$\{?PYTHON_JULIAPKG_EXE(:-julia)?\}?"\s|(^|[\s;(|&])julia\s+-')
+        calls = [ln for ln in before.splitlines() if julia.search(ln)]
+        assert calls
+        assert [ln for ln in calls if '--startup-file=no' not in ln] == []
 
     @pytest.mark.parametrize(
         ('text', 'called'),
