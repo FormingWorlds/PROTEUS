@@ -354,6 +354,111 @@ def test_each_check_on_an_accepted_solve_holds_its_threshold(change, raises):
         assert row['P_surf'] == p_sum * change.get('pressure', 1.0)
 
 
+def _h_row(**cols):
+    """H-O fake solve and its row at 2500 K, IW+2, with the planet columns ``cols`` changed."""
+    out = _h_output(2500.0, _IW(2500.0, 2.0))
+    row = _row(2500.0, H=element_totals(out)['H'], cmf=0.3)
+    row.update(cols)
+    return out, row
+
+
+@pytest.mark.parametrize('dissolved', [0.0, 3.0e21], ids=['dry-mantle', 'wet-mantle'])
+def test_the_solve_gets_the_dry_interior_mass_and_the_structure_core_mass(dissolved):
+    """planet_mass is M_int less the dissolved target, its core fraction M_core / planet_mass,
+    also with a radius core fraction in the config, on the build and on a cached model."""
+    out, row = _h_row(M_dissolved_target=dissolved)
+    config = _config()
+    config.interior_struct.core_frac_mode = 'radius'
+    config.interior_struct.core_frac = 0.828
+    model = FakeModel(out)
+    p_spy, _ = _run(config, row, model)
+    dry = row['M_int'] - dissolved
+    assert p_spy.call_args.kwargs['planet_mass'] == dry
+    assert p_spy.call_args.kwargs['core_mass_fraction'] == row['M_core'] / dry
+    moved = dict(row, M_int=1.1 * row['M_int'], M_core=0.4 * row['M_int'])
+    _run(config, moved, model)
+    state = model.updates[-2][1]
+    assert state['planet_mass'] == moved['M_int'] - dissolved
+    assert state['core_mass_fraction'] == moved['M_core'] / (moved['M_int'] - dissolved)
+
+
+@pytest.mark.parametrize('key', ['M_int', 'M_core'])
+def test_a_row_without_the_interior_or_core_mass_raises(key):
+    """No Earth default stands in for a missing structure column."""
+    out, row = _h_row()
+    del row[key]
+    model = FakeModel(out)
+    with pytest.raises(KeyError, match=key):
+        _run(_config(), row, model)
+    assert model.solves == 0
+
+
+def _valid_interior(M_int, M_core, dissolved) -> bool:
+    """A dry interior mass above a core mass of at least 0, all finite numbers."""
+    try:
+        M_int, M_core = float(M_int), float(M_core)
+    except ValueError:
+        return False
+    if not all(np.isfinite((M_int, M_core, dissolved))) or dissolved < 0.0:
+        return False
+    return 0.0 <= M_core < M_int - dissolved
+
+
+_MASS = st.one_of(
+    st.floats(allow_nan=True, allow_infinity=True),
+    st.sampled_from([0.0, -0.0, -1.0, 1.0e24, 5.97e24, 'abc', '']),
+)
+
+
+@settings(max_examples=300, deadline=None)
+@given(M_int=_MASS, M_core=_MASS, dissolved=st.floats(allow_nan=True, allow_infinity=True))
+def test_an_interior_that_is_not_a_planet_raises_before_the_solve(M_int, M_core, dissolved):
+    """Non-finite, negative or non-numeric masses, and a core at or above the dry interior mass,
+    raise ValueError before atmodeller runs; every other state reaches the solve."""
+    from proteus.outgas.atmodeller import _MODEL_CACHE
+
+    _MODEL_CACHE.clear()  # the autouse fixture clears once per test, not per example
+    _, row = _h_row(M_int=M_int, M_core=M_core, M_dissolved_target=dissolved)
+    model = FakeModel()
+    if _valid_interior(M_int, M_core, dissolved):
+        _run(_config(), row, model)
+        assert model.solves == 1
+    else:
+        with pytest.raises(ValueError):
+            _run(_config(), row, model)
+        assert model.solves == 0
+
+
+@pytest.mark.parametrize(
+    ('M_core', 'raises'),
+    [(0.0, False), (5.97e24 * (1.0 - 1e-12), False), (5.97e24, True), (-1e-300, True)],
+    ids=['no-core', 'just-below', 'all-core', 'negative'],
+)
+def test_the_core_mass_bounds_of_the_interior(M_core, raises):
+    """The core mass runs from 0 to just below the dry interior mass."""
+    out, row = _h_row(M_core=M_core)
+    if raises:
+        with pytest.raises(ValueError, match='M_core'):
+            _run(_config(), row, FakeModel(out))
+    else:
+        _run(_config(), row, FakeModel(out))
+        assert row['P_surf'] > 0.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('error', 'raises'), [(0.5e-9, False), (2e-9, True)])
+def test_the_gravity_mass_check_holds_its_threshold(error, raises):
+    """atmodeller's planet mass is the dry interior plus the dissolved mass within 1e-9."""
+    out, row = _h_row()
+    model = FakeModel(out, gravity_mass_error=error)
+    if raises:
+        with pytest.raises(RuntimeError, match='gravity mass'):
+            _run(_config(), row, model)
+    else:
+        _run(_config(), row, model)
+        assert row['P_surf'] > 0.0
+
+
 def test_every_element_reservoir_column_is_a_float():
     """An element absent from a phase table is written as 0.0, not the int 0 of an empty sum."""
     T = 2500.0

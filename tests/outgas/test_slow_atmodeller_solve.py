@@ -2,7 +2,8 @@
 
 Module under test: ``proteus.outgas.atmodeller``. Covered: a cached model moved to a new
 state gives the result of a fresh build, the real-gas EOS changes the surface pressure by the
-documented amount, and ``from_O_budget`` gives back the buffer offset of a buffered solve.
+documented amount, ``from_O_budget`` gives back the buffer offset of a buffered solve, and the
+melt background of atmodeller is CALLIOPE's melt mass.
 
 See ``docs/How-to/testing.md``.
 """
@@ -128,3 +129,21 @@ def test_the_molar_columns_of_a_real_solve_use_the_molar_mass_of_each_gas():
         assert row[f'{sp}_kg_liquid'] / row[f'{sp}_mol_liquid'] == pytest.approx(
             eval_gas_mmw(sp), rel=3e-4
         ), sp
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('phi', [1.0, 0.4])
+def test_the_melt_background_of_atmodeller_is_the_melt_mass_of_calliope(phi, monkeypatch):
+    """With a dry mantle the background melt mass of the solve is ``M_mantle * Phi_global``, the
+    melt mass CALLIOPE dissolves into, within relative 1e-12 (core fraction 0.325, config 0.55)."""
+    import numpy as np
+
+    from proteus.outgas import atmodeller as wrapper
+
+    seen = []
+    to_dict = wrapper._output_dict
+    monkeypatch.setattr(wrapper, '_output_dict', lambda o: seen.append(to_dict(o)) or seen[-1])
+    row = make_row(2500.0, phi, cmf=0.325, H=1e22)
+    _calc({'output': '/tmp'}, _config(), row)
+    background = float(np.ravel(seen[-1]['silicate_melt']['phase']['background_mass'])[0])
+    assert background == pytest.approx(row['M_mantle'] * phi, rel=1e-12)

@@ -124,20 +124,25 @@ class FakeModel:
     Call the instance as the class: ``patch('atmodeller.EquilibriumModel', new=FakeModel(out))``.
     Each solve returns the next output of ``outputs`` (the last one repeats); without
     outputs the solve raises :class:`Stop`, for a test of the network and constraints only.
+    As atmodeller does, the output's ``state.planet_mass`` is the ``planet_mass`` given plus
+    the dissolved species mass, times ``1 + gravity_mass_error``.
     """
 
-    def __init__(self, *outputs: FakeOutput):
+    def __init__(self, *outputs: FakeOutput, gravity_mass_error: float = 0.0):
         self.outputs = list(outputs)
+        self.gravity_mass_error = gravity_mass_error
         self.parameters = []
         self.updates = []
         self.solves = 0
 
     def __call__(self, parameters):
         self.parameters.append(parameters)
+        self.planet_mass = float(parameters.state.background_planet_mass)
         return self
 
     def update_state(self, **kwargs):
         self.updates.append(('state', kwargs))
+        self.planet_mass = float(kwargs['planet_mass'])
         return self
 
     def update_constraints(self, **kwargs):
@@ -148,7 +153,11 @@ class FakeModel:
         self.solves += 1
         if not self.outputs:
             raise Stop
-        return self.outputs[min(self.solves, len(self.outputs)) - 1]
+        out = self.outputs[min(self.solves, len(self.outputs)) - 1]
+        melt = out.data.get('silicate_melt', {'species': {'mass': {}}})['species']['mass']
+        mass = self.planet_mass + sum(float(kg[0, 0]) for kg in melt.values())
+        state = {'planet_mass': _a(mass * (1.0 + self.gravity_mass_error))}
+        return FakeOutput(out.data | {'state': state}, bool(out.checked_solution.success[0]))
 
 
 def make_config(source: str = 'user_constant', shift: float = 2.0, condensates: bool = False):
@@ -174,10 +183,14 @@ def make_config(source: str = 'user_constant', shift: float = 2.0, condensates: 
     return config
 
 
-def make_row(T: float = 2500.0, phi: float = 1.0, **kg) -> dict:
-    """Helpfile row with planet state and element totals [kg] (others 0)."""
+def make_row(T: float = 2500.0, phi: float = 1.0, cmf: float = 0.55, **kg) -> dict:
+    """Helpfile row of a dry mantle with core mass fraction ``cmf`` and element totals [kg]."""
+    M_int = 5.97e24
     row = {
-        'M_planet': 5.97e24,
+        'M_int': M_int,
+        'M_core': cmf * M_int,
+        'M_mantle': (1.0 - cmf) * M_int,
+        'M_planet': M_int + sum(kg.values()),
         'R_int': 6.371e6,
         'T_magma': T,
         'Phi_global': phi,

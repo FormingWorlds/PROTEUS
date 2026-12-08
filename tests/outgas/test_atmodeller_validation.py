@@ -252,6 +252,59 @@ def test_partial_pressures_match_factsage_table_c1(validation_plot):
     validation_plot(figure, 'outgas_atmodeller_factsage_table_c1')
 
 
+_H_WEIGHT = (1.6e20, 1.0e22, 5.0e22)  # H budgets [kg]: one Earth ocean to a 16 kbar atmosphere
+_PHI_WEIGHT = (1.0, 0.4)
+_WEIGHT_RTOL = 1e-9
+_WEIGHT_FLOOR = 1e-15  # relative error drawn at this value when smaller (round-off)
+
+
+@pytest.mark.physics_invariant
+def test_surface_pressure_is_the_weight_of_the_atmosphere_over_the_mass_below(validation_plot):
+    """P_surf = M_atm G M_below / (4 pi R_int^4) (Bower et al. 2025, Eq. 8) within relative 1e-9,
+    with M_below the dry interior mass plus the dissolved volatile mass, for H budgets from one
+    ocean to 5e22 kg over a fully and a partly molten mantle (2500 K, IW+2, default settings).
+
+    The atmosphere and the condensates are above the surface and are not in M_below; the
+    dissolved volatiles are below it and count once.
+    """
+    from scipy.constants import gravitational_constant as G
+
+    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
+    from proteus.utils.constants import vol_element_list
+
+    err = np.zeros((len(_PHI_WEIGHT), len(_H_WEIGHT)))
+    for i, phi in enumerate(_PHI_WEIGHT):
+        for j, H in enumerate(_H_WEIGHT):
+            row = make_row(2500.0, phi, cmf=0.325, H=H)
+            calc_surface_pressures_atmodeller({'output': '/tmp'}, _default_config(2.0), row)
+            M_atm = sum(row[f'{el}_kg_atm'] for el in vol_element_list)
+            M_below = row['M_int'] + sum(row[f'{el}_kg_liquid'] for el in vol_element_list)
+            weight = M_atm * G * M_below / (4.0 * np.pi * row['R_int'] ** 4) / 1e5
+            err[i, j] = abs(row['P_surf'] / weight - 1.0)
+    assert err.max() < _WEIGHT_RTOL, err
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 3.6))
+        for i, (phi, marker) in enumerate(zip(_PHI_WEIGHT, ('o', 'D'))):
+            y = np.maximum(err[i], _WEIGHT_FLOOR)
+            ax.loglog(_H_WEIGHT, y, marker=marker, ms=5, label=f'melt fraction {phi:g}')
+        ax.axhline(_WEIGHT_RTOL, color='0.5', ls='--', lw=1, label='tolerance')
+        ax.set_xlabel('H budget [kg]')
+        ax.set_ylabel(f'Relative error of P_surf\n(at {_WEIGHT_FLOOR:.0e} if smaller)')
+        ax.set_ylim(1e-16, 1e-6)
+        ax.minorticks_off()
+        legend = ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5))
+        fig.tight_layout()
+        fig.canvas.draw()
+        assert legend.get_window_extent().x0 > ax.get_window_extent().x1  # no text on a line
+        assert ax.yaxis.label.get_window_extent().y1 <= fig.bbox.y1  # label not clipped
+        return fig
+
+    validation_plot(figure, 'outgas_atmodeller_surface_pressure_weight')
+
+
 _V102 = Path(__file__).parent / 'fixtures' / 'atmodeller_1.0.2_states.csv'
 _GASES = ('H2O', 'H2', 'O2', 'CO', 'CO2', 'CH4', 'N2', 'H3N', 'S2', 'O2S', 'H2S')
 _SOL_HO = {'H2O': 'H2O_peridotite_sossi23', 'H2': 'H2_basalt_hirschmann12'}
