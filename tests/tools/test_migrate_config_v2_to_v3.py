@@ -73,8 +73,8 @@ _DROP_PREFIXES = (
 )
 
 # 3.0-only fields whose default changes the result of a migrated config on
-# purpose; config.md names each one and the value that keeps the 2.0 law.
-_DELIBERATE_CHANGES = frozenset({'interior_energetics.aragog.mlt_switch_width'})
+# purpose, each with the value, named in config.md, that keeps the 2.0 law.
+_DELIBERATE_CHANGES = {'interior_energetics.aragog.mlt_switch_width': '0'}
 
 # 3.0-only fields whose 3.0 default reproduces the 2.0 behaviour, reviewed by hand.
 # test_new_field_classified fails on a 3.0 field in no set: pin it (OVERRIDES),
@@ -657,10 +657,10 @@ def test_new_field_classified():
     v3_defaults, _ = _v3()
     pm = _compute_pm(v3_defaults)
     overridden = set(mig.OVERRIDES)
-    classified = _REVIEWED_NEUTRAL | _DELIBERATE_CHANGES
-    assert not _REVIEWED_NEUTRAL & _DELIBERATE_CHANGES
+    classified = _REVIEWED_NEUTRAL | _DELIBERATE_CHANGES.keys()
+    assert not _REVIEWED_NEUTRAL & _DELIBERATE_CHANGES.keys()
     guide = (Path(__file__).resolve().parents[2] / 'docs' / 'How-to' / 'config.md').read_text()
-    assert all(f'`{f}`' in guide for f in _DELIBERATE_CHANGES)
+    assert all(f'`{f} = {v}`' in guide for f, v in _DELIBERATE_CHANGES.items())
     assert (pm - overridden) == classified, (
         '3.0-only fields changed; classify the difference as override or neutral. '
         f'new (unclassified): {sorted((pm - overridden) - classified)}; '
