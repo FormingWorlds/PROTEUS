@@ -76,6 +76,10 @@ _DROP_PREFIXES = (
 # behaviour (no field present), reviewed once by hand. A new 3.0 field not in
 # this set and not in OVERRIDES fails test_new_field_classified, forcing a
 # decision: pin it (OVERRIDES) or certify it neutral (add it here).
+# 3.0-only fields whose default changes the result of a migrated config on
+# purpose; config.md names each one and the value that keeps the 2.0 law.
+_DELIBERATE_CHANGES = frozenset({'interior_energetics.aragog.mlt_switch_width'})
+
 _REVIEWED_NEUTRAL = frozenset(
     {
         # Solid-phase volatile trapping. Inert on a migrated config:
@@ -259,8 +263,6 @@ _REVIEWED_NEUTRAL = frozenset(
         'interior_energetics.aragog.phase_boundary_entropy_margin',
         # Only stops a call that reaches the bound; a call below it is unchanged.
         'interior_energetics.aragog.max_steps_per_call',
-        # The smooth switch is the 3.0 law; the hard switch (0) can stall a migrated run.
-        'interior_energetics.aragog.mlt_switch_width',
         'interior_energetics.aragog.phase_boundary_cap',
         'interior_energetics.aragog.phase_smoothing',
         'interior_energetics.aragog.phi_step_cap',
@@ -647,7 +649,7 @@ def _compute_pm(v3_defaults):
 
 
 def test_new_field_classified():
-    """Every 3.0-only field is an override or in the reviewed-neutral allowlist.
+    """Every 3.0-only field is an override, reviewed neutral, or a deliberate change.
 
     Exact set equality (both directions): a new 3.0 schema field lands in neither
     set and fails here, and a removed field leaves a stale allowlist entry that
@@ -656,10 +658,14 @@ def test_new_field_classified():
     v3_defaults, _ = _v3()
     pm = _compute_pm(v3_defaults)
     overridden = set(mig.OVERRIDES)
-    assert (pm - overridden) == _REVIEWED_NEUTRAL, (
+    classified = _REVIEWED_NEUTRAL | _DELIBERATE_CHANGES
+    assert not _REVIEWED_NEUTRAL & _DELIBERATE_CHANGES
+    guide = (Path(__file__).resolve().parents[2] / 'docs' / 'How-to' / 'config.md').read_text()
+    assert all(f'`{f}`' in guide for f in _DELIBERATE_CHANGES)
+    assert (pm - overridden) == classified, (
         '3.0-only fields changed; classify the difference as override or neutral. '
-        f'new (unclassified): {sorted((pm - overridden) - _REVIEWED_NEUTRAL)}; '
-        f'stale allowlist entries: {sorted(_REVIEWED_NEUTRAL - (pm - overridden))}'
+        f'new (unclassified): {sorted((pm - overridden) - classified)}; '
+        f'stale allowlist entries: {sorted(classified - (pm - overridden))}'
     )
     # The known behaviour-changing new fields are pinned, not neutral.
     assert 'interior_energetics.kappah_floor' in overridden
