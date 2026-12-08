@@ -6461,7 +6461,10 @@ def test_a_ladder_with_no_steps_left_stops_at_once(used):
 
     solver, bounds = _bounded_solver([_retry_out(0)], [1])
     runner, interior_o, hf_row = _retry_runner(solver, None)
-    with pytest.raises(StepBoundExhaustedError, match=f'{used} steps over its attempts'):
+    with pytest.raises(
+        StepBoundExhaustedError,
+        match=f'{used} steps over its attempts, bound 500000, none left',
+    ):
         runner._solve_with_retry(hf_row, interior_o, steps_used=used)
     assert bounds == [] and solver.solve.call_count == 0
     assert solver.parameters.solver.max_steps_per_call == 500000
@@ -6477,8 +6480,61 @@ def test_an_exhausted_ladder_restores_the_bound():
     with pytest.raises(RetryLadderExhaustedError) as info:
         runner._solve_with_retry(hf_row, interior_o)
     assert type(info.value) is RetryLadderExhaustedError
+    assert len(bounds) == 8 and solver.solve.call_count == 8
     assert bounds[1:] == [500000 - 10 * k for k in range(1, len(bounds))]
     assert solver.parameters.solver.max_steps_per_call == 500000
+
+
+@pytest.mark.unit
+def test_a_runner_starts_with_no_ladder_steps():
+    """Before its first ladder a runner holds 0 steps of the call."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    assert AragogRunner._ladder_steps == 0
+    assert AragogRunner.__new__(AragogRunner)._ladder_steps == 0
+
+
+@pytest.mark.unit
+def test_two_ladders_of_a_call_share_its_bound():
+    """A first ladder of 300000 steps leaves 200000 to a second ladder of the same call; its
+    attempt stops there, the second ladder raises StepBoundExhaustedError and the call total
+    of 500000 steps stays on the runner."""
+    from proteus.interior_energetics.aragog import StepBoundExhaustedError
+
+    solver, bounds = _bounded_solver([_retry_out(0)] * 2, [300000, 200000], raise_at=1)
+    runner, interior_o, hf_row = _retry_runner(solver, None)
+    assert runner._solve_with_retry(hf_row, interior_o).status == 0
+    assert runner._ladder_steps == 300000
+    with pytest.raises(StepBoundExhaustedError, match='200000 left for this attempt'):
+        runner._solve_with_retry(hf_row, interior_o, None, runner._ladder_steps)
+    assert bounds == [500000, 200000] and runner._ladder_steps == 500000
+    assert solver.parameters.solver.max_steps_per_call == 500000
+
+
+@pytest.mark.unit
+def test_the_step_bound_docstring_names_the_limit_of_failed_calls():
+    """The max_steps_per_call docstring takes its count of failed calls in a row and its worst
+    case from the wrapper limit and the default bound."""
+    import ast
+    import inspect
+
+    from proteus.config import _interior
+    from proteus.interior_energetics.wrapper import _ARAGOG_MAX_CONSECUTIVE_FAILS as n
+
+    body = next(
+        c.body
+        for c in ast.parse(inspect.getsource(_interior)).body
+        if isinstance(c, ast.ClassDef) and c.name == 'Aragog'
+    )
+    at = next(
+        i
+        for i, s in enumerate(body)
+        if isinstance(s, ast.AnnAssign) and s.target.id == 'max_steps_per_call'
+    )
+    doc = ' '.join(body[at + 1].value.value.split())
+    bound = _interior.Aragog().max_steps_per_call
+    assert f'Any failed call counts: the run stops at {n} failed calls in a row' in doc
+    assert f'{n} x {bound + 1} CVODE steps' in doc
 
 
 @pytest.mark.unit
@@ -6497,8 +6553,15 @@ def test_the_step_bound_stops_the_ladder_with_the_call_total():
     assert type(info.value) is StepBoundExhaustedError
     msg = str(info.value)
     assert bounds == [500000, 200000] and solver.solve.call_count == 2
-    for part in ('after 200000 CVODE steps', 'attempt 2 ', 't=1.000e+06 yr', '500000 steps'):
+    for part in (
+        'after 200000 CVODE steps',
+        'attempt 2 ',
+        't=1.000e+06 yr',
+        '500000 steps over its attempts',
+        'bound 500000 for the call, 200000 left for this attempt',
+    ):
         assert part in msg, (part, msg)
+    assert runner._ladder_steps == 500000
     assert isinstance(info.value, RetryLadderExhaustedError)
     assert solver.parameters.solver.max_steps_per_call == 500000
     assert _aragog_failure_cause(info.value) == 'Aragog step bound (max_steps_per_call)'

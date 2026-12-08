@@ -619,6 +619,25 @@ def test_the_resolve_gets_the_steps_the_first_solve_left():
     assert runner.steps_seen == [0, 1000]
 
 
+def test_a_resolve_past_the_step_bound_skips_the_step():
+    """A re-solve whose ladder finds the bound of the call spent raises StepBoundExhaustedError:
+    the first solve is not kept, and the coupling skips the step."""
+    from proteus.interior_energetics.aragog import StepBoundExhaustedError
+
+    runner, solver, io, seen = _corrector([710.0, 705.0], 15870.0, tangent=0.0)
+    snap = _call_start(solver)
+    out = runner._solve_with_retry({}, io, 'S0')
+
+    def spent(hf_row, interior_o, S0_entry=None, steps_used=0):
+        runner.steps_seen.append(steps_used)
+        raise StepBoundExhaustedError('bound 500000 for the call, none left')
+
+    runner._solve_with_retry = spent
+    with pytest.raises(StepBoundExhaustedError, match='none left'):
+        AragogRunner._correct_lid_cap(runner, {'F_atm': 15000.0}, io, 'S0', out, snap)
+    assert runner.steps_seen == [0, 1000] and len(seen) == 1
+
+
 def test_a_resolve_keeps_one_stall_window_entry_per_step():
     """The re-solve of the corrector runs the step again from its start: the stall window holds
     the entry of the re-solve only, not also the one of the discarded first solve."""
