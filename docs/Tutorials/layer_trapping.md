@@ -139,5 +139,5 @@ The CO$_2$ and N$_2$ pressures of a run can fall while the mass of carbon and ni
 
 - Set `interior_energetics.grain_size` to `1e-2`: grains 10 times larger make a mush 100 times more permeable, so more melt drains and the mantle keeps less.
 - Set `outgas.trap_phi_min` to `0.03`: nodes count as solid, and lock their pore melt, at a higher porosity.
-- Set `outgas.trap_mush_log10visc` to `18`: a softer crystal framework compacts faster and pushes out more melt.
+- Set `outgas.trap_mush_log10visc` to `18`: the crystal framework then compacts at $10^{18}$ Pa s rather than at the solver's solid viscosity, $10^{22}$ Pa s in this configuration, so it compacts faster and pushes out more melt.
 - Switch the atmosphere to AGNI, as in `input/tutorials/tutorial_earth.toml`: the run takes hours, and the 3 runs then freeze at different times, because the atmosphere they keep sets how fast they cool.

@@ -375,7 +375,19 @@ $$
 \tau_s = \frac{\mu_s}{|\Delta\rho|\, g\, L},
 $$
 
-where $\mu_s$ is the mush viscosity \[Pa s\], set by `outgas.trap_mush_log10visc` ($10^{20}$ Pa s by default).
+where $\mu_s$ is the viscosity of the crystal matrix \[Pa s\].
+
+By default $\mu_s$ comes from the interior solver. Aragog blends a solid and a melt viscosity across the rheological transition, and its solid branch is the viscosity of the matrix at each node. With the rheology off, that is `interior_energetics.solid_log10visc`, $10^{22}$ Pa s by default. With `interior_energetics.aragog.rheology.enabled = true`, it is the creep viscosity, which changes from node to node.
+
+The front scheme takes one value for the whole front, the harmonic mean of the node viscosities $\mu(r)$ weighted by thickness:
+
+$$
+\mu_s = \frac{r_\mathrm{top} - r_\mathrm{base}}{\int_{r_\mathrm{base}}^{r_\mathrm{top}} \mathrm{d}r / \mu(r)},
+$$
+
+with $1/\mu$ linear in radius between the nodes. A parcel crosses the front at a constant speed, so it spends the same time at every depth. Where the matrix limits the drainage, the logarithm of its porosity then falls in proportion to the mean of $1/\mu$ over the front, and this $\mu_s$ gives the same fall. The weakest parts of the front count most.
+
+Set `outgas.trap_mush_log10visc` above 0 to use one value of your own instead.
 
 ### The drainage equation
 
@@ -393,7 +405,7 @@ $$
 F_\mathrm{tl} = \frac{\rho_l\, f}{\rho_l\, f + \rho_s\,(1 - f)}.
 $$
 
-**Example.** Take the Mars-like front of the [drainage Validation case](../Validation/outgas/compaction.md). It is 60 km thick, with $\Delta\rho = 330$ kg m$^{-3}$ and $g = 3.711$ m s$^{-2}$, and a parcel enters it at $\phi = 0.3$. Use 1 mm grains, a melt viscosity of 100 Pa s and the default mush viscosity. For the mass fraction, take melt and solid densities of 2800 and 3130 kg m$^{-3}$.
+**Example.** Take the Mars-like front of the [drainage Validation case](../Validation/outgas/compaction.md). It is 60 km thick, with $\Delta\rho = 330$ kg m$^{-3}$ and $g = 3.711$ m s$^{-2}$, and a parcel enters it at $\phi = 0.3$. Use 1 mm grains, a melt viscosity of 100 Pa s and a matrix viscosity of $10^{20}$ Pa s. For the mass fraction, take melt and solid densities of 2800 and 3130 kg m$^{-3}$.
 
 | Front speed | $t_\mathrm{res}$ | $\tau_D$ at entry | $\tau_s$ | Trapped melt, volume fraction | $F_\mathrm{tl}$ (mass fraction) |
 |---|---|---|---|---|---|
@@ -459,9 +471,9 @@ $$
 q_k = \min\left(A_k\,\psi_k\,w_D(\psi_k),\; q_{k-1} + \frac{\psi_k V_k}{\tau_{s,k}}\right), \qquad q_\mathrm{base} = 0 .
 $$
 
-$A_k$ \[m$^2$\] is the area of the node's upper face and $V_k$ \[m$^3$\] its volume. $w_D$ is the percolation speed of the front scheme at the node's own density contrast and gravity. $\tau_{s,k} = \mu_s / (|\Delta\rho|\,g\,d_k)$ is the matrix time at depth $d_k$ \[m\]. The first term is the most the permeability passes. The second is the melt that compaction of the node and of the nodes below it supplies.
+$A_k$ \[m$^2$\] is the area of the node's upper face and $V_k$ \[m$^3$\] its volume. $w_D$ is the percolation speed of the front scheme at the node's own density contrast and gravity. $\tau_{s,k} = \mu_{s,k} / (|\Delta\rho|\,g\,d_k)$ is the matrix time at depth $d_k$ \[m\], with $\mu_{s,k}$ the solver's solid viscosity at the node itself. The first term is the most the permeability passes. The second is the melt that compaction of the node and of the nodes below it supplies.
 
-A single node with $L = V/A$ follows the front scheme's drainage equation exactly on the percolation branch. On the matrix branch it does not: its matrix time uses the depth of its centre, $L/2$, so it is twice the front's $\mu_s / (|\Delta\rho|\,g\,L)$.
+A single node with $L = V/A$ follows the front scheme's drainage equation exactly on the percolation branch. On the matrix branch it does not: its matrix time uses the depth of its centre, $L/2$, so at the same viscosity it is twice the front's $\mu_s / (|\Delta\rho|\,g\,L)$.
 
 The solver's own porosity of the node bounds its pore melt, taken linear in time between its values at the start and the end of the step. Pore melt beyond it crystallises in place and stays crystalline: when drainage later lowers the pore melt below the bound, those crystals do not melt back into it. A node receives from below no more than it passes on plus its free pore space, its solver porosity less its pore melt, so no node fills beyond the melt the solver gives it.
 
@@ -520,7 +532,7 @@ If the history does not account for all of the trapped mass, the rest returns in
 - `outgas.D_const_<species>`: 0 or more.
 - `interior_energetics.rfront_loc`: above 0 and below 1.
 - `interior_energetics.grain_size`: above 0 \[m\].
-- `outgas.trap_mush_log10visc`: log10 of the mush viscosity in Pa s. It has no limit. Set it above 0 to give your own value. The default, -1, and any value of 0 or below give $10^{20}$ Pa s.
+- `outgas.trap_mush_log10visc`: log10 of the matrix viscosity in Pa s. It has no limit. Set it above 0 to give your own value for every node. The default, -1, and any value of 0 or below take the solid viscosity of the interior solver at each node; without one, the step uses `interior_energetics.solid_log10visc`.
 
 During a run, an $F_\mathrm{tl}$ outside 0 to 1 stops the run with an error. A front that the mesh cannot resolve gives a warning and an upper bound, not an error; see [When the front cannot be integrated](#when-the-front-cannot-be-integrated).
 
