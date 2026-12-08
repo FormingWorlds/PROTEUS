@@ -20,7 +20,8 @@ pytest.importorskip('atmodeller')
 pytest.importorskip('calliope')  # the wrapper module imports calliope constants
 
 from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
-from proteus.utils.constants import element_list, gas_list, noble_gases
+from proteus.utils.constants import element_list, gas_list, noble_gases, vol_gas_list
+from proteus.utils.coupler import assert_mass_conservation
 from tests.outgas._atmodeller_fake import make_config
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
@@ -118,3 +119,16 @@ def test_atmodeller_no_noble_budget_leaves_helium_absent():
     assert hf.get('He_bar', 0.0) == 0.0
     # The C-H-O-N-S solve still ran.
     assert hf['H2O_bar'] > 0.0
+
+
+@pytest.mark.physics_invariant
+def test_a_helium_rest_below_the_mole_floor_passes_the_trapping_closure():
+    """He of 3 kg (750 mol) stays out of the solve; booked in the atmosphere it closes, so the
+    per-element check that runs with trapping on passes and escape can still remove it."""
+    hf = _hf_row(3.0)
+    calc_surface_pressures_atmodeller({}, _atmodeller_config(), hf)
+    assert hf['He_kg_atm'] == hf['He_kg_total'] == 3.0
+    hf['M_atm'] = hf['M_vol_atm'] = sum(hf.get(f'{s}_kg_atm', 0.0) for s in vol_gas_list)
+    assert_mass_conservation(
+        hf, check_element_closure=True, derived_elements=('O',), closure_rtol=1e-4
+    )

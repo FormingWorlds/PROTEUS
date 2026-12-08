@@ -209,9 +209,11 @@ def test_no_melt_builds_the_network_without_dissolved_species():
         assert kwargs['mantle_melt_fraction'] == phi
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('gas', noble_gases)
-def test_a_noble_gas_below_the_mole_floor_stays_out_of_the_solve(gas):
-    """A noble total below NOBLE_MOL_FLOOR is not constrained; its columns are 0 and its total stays."""
+def test_a_noble_gas_below_the_mole_floor_is_booked_in_the_atmosphere(gas):
+    """A noble total below NOBLE_MOL_FLOOR stays out of the solve and is booked in the gas, so
+    escape can remove it and its reservoirs sum to its total; its pressure is its mole share."""
     T = 2500.0
     out = _h_output(T, _IW(T, 2.0))
     trace = 0.5 * NOBLE_MOL_FLOOR * molar_mass(gas)
@@ -219,9 +221,15 @@ def test_a_noble_gas_below_the_mole_floor_stays_out_of_the_solve(gas):
     p_spy, k_spy = _run(_config(), row, FakeModel(out))
     assert gas not in k_spy.call_args.kwargs['mass_constraints']
     assert f'{gas}_g' not in [s.name for s in p_spy.call_args.args[0]]
-    assert row[f'{gas}_kg_total'] == trace
-    assert row[f'{gas}_kg_atm'] == row[f'{gas}_kg_liquid'] == row[f'{gas}_bar'] == 0.0
+    assert row[f'{gas}_kg_total'] == row[f'{gas}_kg_atm'] == trace
+    assert row[f'{gas}_kg_liquid'] == 0.0
+    assert row[f'{gas}_mol_atm'] == row[f'{gas}_mol_total']
     assert row[f'{gas}_mol_total'] == pytest.approx(0.5 * NOBLE_MOL_FLOOR, rel=1e-12)
+    n_gas = sum(row[f'{s}_mol_atm'] for s in ('H2O', 'H2', 'O2'))
+    share = row[f'{gas}_mol_atm'] / (n_gas + row[f'{gas}_mol_atm'])
+    assert row[f'{gas}_bar'] == pytest.approx(share * row['P_surf'], rel=1e-12)
+    assert row[f'{gas}_vmr'] == pytest.approx(share, rel=1e-12)
+    assert 0.0 < row[f'{gas}_bar'] < 1e-12 * row['P_surf']
 
 
 def test_totals_below_their_thresholds_are_not_constrained():
@@ -276,6 +284,87 @@ def test_a_changed_eos_or_solubility_law_builds_a_new_model(field, value):
     _run(config, _row(T, H=H), model)
     assert len(model.parameters) == 2
     assert model.updates == []
+
+
+@pytest.mark.parametrize(
+    ('section', 'field', 'name', 'value'),
+    [
+        ('outgas', 'solver_atol', 'atol', 1e-9),
+        ('outgas', 'solver_rtol', 'rtol', 1e-8),
+        ('atmodeller', 'solver_max_steps', 'max_steps', 64),
+        ('atmodeller', 'solver_multistart', 'max_starts', 3),
+    ],
+)
+def test_a_changed_solver_setting_builds_a_new_model(section, field, name, value):
+    """update_state and update_constraints keep the SolverParameters a model was built with,
+    so the cache key must hold each solver setting."""
+    T = 2500.0
+    out = _h_output(T, _IW(T, 2.0))
+    model, config, H = FakeModel(out, out), _config(), element_totals(out)['H']
+    _run(config, _row(T, H=H), model)
+    target = config.outgas if section == 'outgas' else config.outgas.atmodeller
+    setattr(target, field, value)
+    _run(config, _row(T, H=H), model)
+    assert len(model.parameters) == 2
+    assert model.updates == []
+    assert getattr(model.parameters[1].solver_parameters, name) == value
+
+
+@pytest.mark.physics_invariant
+def test_a_noble_total_is_kept_when_the_solve_holds_a_slightly_different_mass():
+    """The noble kg_total is the escape-owned input, not the sum the solve writes back."""
+    T = 2500.0
+    gas = {'H2O': (40.0, 2.0e20), 'H2': (4.0, 1.0e19), 'O2': (10.0 ** _IW(T, 2.0), 1.0e12)}
+    gas['Ar'] = (1e-3, 4.0e15)
+    out = solved(gas, melt={'H2O': 5.0e19, 'Ar': 1.0e15})
+    total = element_totals(out)['Ar'] * (1.0 + 1e-7)
+    row = _row(T, H=element_totals(out)['H'], Ar=total)
+    _run(_config(), row, FakeModel(out))
+    assert row['Ar_kg_total'] == total
+    assert row['Ar_kg_total'] != row['Ar_kg_atm'] + row['Ar_kg_liquid']
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('change', 'raises'),
+    [
+        ({'budget': 1.0 + 0.5e-6}, False),
+        ({'budget': 1.0 + 2e-6}, True),
+        ({'pressure': 1.0 + 5e-11}, False),
+        ({'pressure': 1.0 + 2e-10}, True),
+        ({'fO2': 5e-7}, False),
+        ({'fO2': 2e-6}, True),
+    ],
+    ids=['closure-in', 'closure-out', 'pressure-in', 'pressure-out', 'fo2-in', 'fo2-out'],
+)
+def test_each_check_on_an_accepted_solve_holds_its_threshold(change, raises):
+    """Element closure 1e-6 relative, pressure sum 1e-10 relative, O2 target 1e-6 dex."""
+    T = 2500.0
+    target = _IW(T, 2.0) + change.get('fO2', 0.0)
+    gas = {'H2O': (40.0, 2.0e20), 'H2': (4.0, 1.0e19), 'O2': (10.0**target, 1.0e12)}
+    p_sum = sum(p for p, _ in gas.values())
+    out = solved(gas, melt={'H2O': 5.0e19}, pressure=p_sum * change.get('pressure', 1.0))
+    row = _row(T, H=element_totals(out)['H'] * change.get('budget', 1.0))
+    if raises:
+        with pytest.raises(RuntimeError, match='closure|P_surf|O2 activity'):
+            _run(_config(), row, FakeModel(out))
+    else:
+        _run(_config(), row, FakeModel(out))
+        assert row['P_surf'] == p_sum * change.get('pressure', 1.0)
+
+
+def test_every_element_reservoir_column_is_a_float():
+    """An element absent from a phase table is written as 0.0, not the int 0 of an empty sum."""
+    T = 2500.0
+    out = _h_output(T, _IW(T, 2.0))
+    row = _row(T, 0.0, H=element_totals(out)['H'])
+    _run(_config(), row, FakeModel(out))
+    cols = [
+        f'{el}_kg_{r}'
+        for el in ('H', 'C', 'N', 'S', 'O')
+        for r in ('atm', 'liquid', 'condensed')
+    ]
+    assert {c: type(row[c]) for c in cols} == dict.fromkeys(cols, float)
 
 
 @pytest.mark.parametrize(
