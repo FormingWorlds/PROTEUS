@@ -72,14 +72,13 @@ _DROP_PREFIXES = (
     'outgas.atmodeller.',
 )
 
-# Hard-coded list of 3.0-only fields whose 3.0 default reproduces the 2.0
-# behaviour (no field present), reviewed once by hand. A new 3.0 field not in
-# this set and not in OVERRIDES fails test_new_field_classified, forcing a
-# decision: pin it (OVERRIDES) or certify it neutral (add it here).
 # 3.0-only fields whose default changes the result of a migrated config on
 # purpose; config.md names each one and the value that keeps the 2.0 law.
 _DELIBERATE_CHANGES = frozenset({'interior_energetics.aragog.mlt_switch_width'})
 
+# 3.0-only fields whose 3.0 default reproduces the 2.0 behaviour, reviewed by hand.
+# test_new_field_classified fails on a 3.0 field in no set: pin it (OVERRIDES),
+# add it here, or add it to _DELIBERATE_CHANGES.
 _REVIEWED_NEUTRAL = frozenset(
     {
         # Solid-phase volatile trapping. Inert on a migrated config:
