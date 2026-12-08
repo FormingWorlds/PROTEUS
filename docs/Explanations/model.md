@@ -135,13 +135,24 @@ For the order of the volatile steps in each iteration, the species-to-element sp
 
 ### Real gases, solubility laws and the solver in atmodeller
 
-Each gas is ideal unless `outgas.atmodeller.eos_<species>` names a real-gas equation of state for it. Over a molten mantle the choice acts mainly through the melt: a real-gas fugacity above the partial pressure puts more of the gas into the melt. The `*_zhang09` keys for H$_2$O, H$_2$ and O$_2$ follow Zhang & Duan (2009)[^cite-zhangduan2009]. With them, an H budget alone of $10^{22}$ or $5\times10^{22}$ kg over a fully molten mantle (Earth mass, core mass fraction 0.325, 2500 K, IW+2, default solubility laws) gives an ideal-gas surface pressure of about 1 or 16 kbar, 4 % or 53 % above the real-gas one. atmodeller makes each `*_zhang09` key ideal below the pressures of its data in Zhang & Duan (2009) Table 5 and holds its compressibility factor fixed above them (20 bar to 7 kbar for H$_2$); H$_2$ and O$_2$ are also used above the temperatures of their data (423 K and 1000 K).
+Each gas is ideal unless `outgas.atmodeller.eos_<species>` names a real-gas equation of state for it. Over a molten mantle the choice acts mainly through the melt: a real-gas fugacity above the partial pressure puts more of the gas into the melt.
+
+Example: an H budget alone over a fully molten mantle (Earth mass, core mass fraction 0.325, 2500 K, IW+2, default solubility laws), with the `*_zhang09` keys of Zhang & Duan (2009)[^cite-zhangduan2009] for H$_2$O, H$_2$ and O$_2$:
+
+| H budget [kg] | Ideal-gas surface pressure | Above the real-gas value |
+|---|---|---|
+| $10^{22}$ | about 1 kbar | 4 % |
+| $5\times10^{22}$ | about 16 kbar | 53 % |
+
+For H$_2$O, CO$_2$, CH$_4$, CO, H$_2$ and O$_2$, atmodeller makes the `*_zhang09` key ideal below the pressures of its data in Zhang & Duan (2009) Table 5 and holds its compressibility factor fixed above them (20 bar to 7 kbar for H$_2$). For the other gases the `*_zhang09` key has no such pressure limits. No key is limited in temperature, so each is also used above the temperatures of its data (2573 K for H$_2$O, 423 K for H$_2$, 1000 K for O$_2$). The slow test `tests/outgas/test_slow_atmodeller_solve.py::test_the_ideal_gas_surface_pressure_against_zhang09_is_the_documented_one` holds the two ratios.
 
 Each dissolved gas follows the solubility law that `outgas.atmodeller.solubility_<species>` names; with `outgas.module = "atmodeller"`, the config refuses a key that atmodeller does not have for that species. Each solve may take up to `outgas.atmodeller.solver_multistart` attempts, a failed start being perturbed and tried again; a solve in which no attempt converges stops the run with an error, rather than writing the solver's start guess to the helpfile.
 
+A noble gas with fewer than 1000 mol (`NOBLE_MOL_FLOOR` in `outgas/atmodeller.py`; 4 kg of He, 131 kg of Xe) stays out of the solve, because atmodeller does not converge on very small noble-gas constraints. Its kg total is kept and booked in the atmosphere, at its mole share of the surface pressure, so escape can still remove it.
+
 ### When only oxygen is left
 
-When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas remains, atmodeller solves for a pure O$_2$ atmosphere. Its fO$_2$ depends on `planet.fO2_source`:
+When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas is above 1000 mol, atmodeller solves for a pure O$_2$ atmosphere. Its fO$_2$ depends on `planet.fO2_source`:
 
 - `"user_constant"`: the IW buffer plus the configured offset;
 - `"from_mantle_redox"`: the IW buffer plus the offset of the melt redox state;
@@ -153,16 +164,16 @@ Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_
 
 The iron-wüstite (IW) buffer is the fO$_2$ at which iron metal and FeO are in equilibrium. It is evaluated at 1 bar and at the magma temperature `T_magma`, raised to `outgas.T_floor` where it is lower. An offset from the buffer is given in dex: a difference of 1 dex is a factor of 10 in fO$_2$.
 
-CALLIOPE uses the buffer of Hirschmann (2021)[^cite-hirschmann2021], calibrated from 1000 K to 3000 K, at every temperature. The atmodeller wrapper calls the same CALLIOPE function, adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. So the two modules use one buffer:
+CALLIOPE uses the buffer of Hirschmann (2021)[^cite-hirschmann2021], calibrated from 1000 K to 3000 K, at every temperature. The atmodeller wrapper calls the same CALLIOPE function, `OxygenFugacity(IW_BUFFER)` (`"sastre27"`, equal to this fit at 1 bar), adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. So the two modules use one buffer:
 
 - at every temperature under `"from_mantle_redox"`;
 - from 1000 K up under `"user_constant"`.
 
-Under `"user_constant"` below 1000 K, the wrapper passes atmodeller's own buffer at 1 bar plus the offset. Below 1000 K atmodeller's buffer is its `IronWustiteBufferHirschmann08` form, which rests on the Fe-FeO data of O'Neill & Pownceby (1993)[^cite-oneillpownceby1993] from 833 K to 1184 K. That buffer lies below CALLIOPE's by 0.019 dex at 999 K, 0.18 dex at 700 K (the default `outgas.T_floor`) and 0.505 dex at 500 K. There, the same offset gives a lower fO$_2$ with atmodeller than with CALLIOPE.
+Under `"user_constant"` below 1000 K, the wrapper passes atmodeller's own buffer at 1 bar plus the offset. Below 1000 K atmodeller's buffer is its `IronWustiteBufferHirschmann08` form, which rests on the Fe-FeO data of O'Neill & Pownceby (1993)[^cite-oneillpownceby1993] from 833 K to 1184 K. That buffer lies below CALLIOPE's by 0.019 dex at 999 K, 0.18 dex at 700 K (the default `outgas.T_floor`) and 0.505 dex at 500 K. There, the same offset gives a lower fO$_2$ with atmodeller; the target steps by 0.019 dex at 1000 K.
 
-The output column `fO2_shift_IW_derived` is the offset of the solved fO$_2$ from CALLIOPE's buffer under every `planet.fO2_source`; it is NaN when no solve runs. Below 1000 K under `"user_constant"` it therefore differs from the configured offset: 1.949 at 900 K for an offset of 2 ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)).
+The output column `fO2_shift_IW_derived` is the offset of the solved fO$_2$ from CALLIOPE's buffer under every `planet.fO2_source`. Below 1000 K under `"user_constant"` it therefore differs from the configured offset: 1.949 at 900 K for an offset of 2 ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)). It is NaN when atmodeller skips the solve under `"from_O_budget"`.
 
-The result depends on the atmodeller version, mainly through the S$_2$ solubility laws with a sulfate part. [Change from atmodeller 1.0.2](../Validation/outgas/atmodeller.md#change-from-atmodeller-102) gives the size of the change and its cause.
+With the default solubility laws, every partial pressure and dissolved mass of the test states changes by less than 1 % from atmodeller 1.0.2. With an S$_2$ law that has a sulfate part, such as `S2_basalt_boulliung23`, the S$_2$ partial pressure falls by up to 8 %. [Change from atmodeller 1.0.2](../Validation/outgas/atmodeller.md#change-from-atmodeller-102) gives the cause.
 
 ### Warnings outside the calibrated range
 

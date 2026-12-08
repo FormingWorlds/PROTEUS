@@ -18,7 +18,8 @@ module is distributed.
 | Pin type | Where it lives in `pyproject.toml` | Pin value | Modules |
 |----------|------------------------------------|-----------|---------|
 | PyPI floor | `[project] dependencies` | Minimum version bound, e.g. `fwl-aragog>=26.05.13` | fwl-janus, fwl-mors, fwl-calliope, fwl-zephyrus, fwl-aragog, fwl-zalmoxis |
-| PyPI floor (extras) | `[project.optional-dependencies]` | Minimum version bound on a package extra | fwl-vulcan, atmodeller, fwl-morrigan |
+| PyPI floor (extras) | `[project.optional-dependencies]` | Minimum version bound on a package extra | fwl-vulcan, fwl-morrigan |
+| PyPI exact version (extras) | `[project.optional-dependencies]` | One version, e.g. `atmodeller==2.1.1` | atmodeller |
 | Git ref | `[tool.proteus.modules.<name>]` | Exact commit SHA, tag, or branch in a `ref` field | AGNI, SOCRATES, SPIDER, BOREAS, LovePy, Obliqua, atmodeller |
 
 
@@ -196,7 +197,7 @@ follow upstream, not a default.
     `[project.optional-dependencies]`. Their setup scripts check out the git tag
     matching that floor for a new clone, so the clone and the published release
     hold the same code. Do not add a second pin for these in
-    `[tool.proteus.modules]`. atmodeller is the exception: it has a floor in
+    `[tool.proteus.modules]`. atmodeller is the exception: it has an exact version in
     `[project.optional-dependencies]` and a commit `ref` under
     `[tool.proteus.modules.atmodeller]`, which the installer clones. A bump
     of atmodeller changes both.

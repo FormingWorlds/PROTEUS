@@ -54,7 +54,7 @@ The terms used on this page:
 
 **Why this check exists.** The fO2 sets the speciation of H, C, N and S in the atmosphere. If atmodeller used a different IW buffer than CALLIOPE, the same `outgas.fO2_shift_IW` would give a different atmosphere with each module, and `fO2_shift_IW_derived` would not compare between them.
 
-**What it tests.** The wrapper computes the fO2 with CALLIOPE, `OxygenFugacity('hirschmann')` at 1 bar plus the offset, and passes it to atmodeller as a fixed O2 activity. Under `planet.fO2_source = "user_constant"` below 1000 K it takes atmodeller's own buffer at 1 bar instead. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings and an H budget of $1.6\times10^{20}$ kg, at 9 temperatures from 500 to 12000 K, among them 8148 and 8149 K, and at IW-2, IW and IW+2. It checks:
+**What it tests.** The wrapper computes the fO2 with CALLIOPE, `OxygenFugacity(IW_BUFFER)` at 1 bar plus the offset (`IW_BUFFER = 'sastre27'`, equal to the Hirschmann (2021) fit at 1 bar), and passes it to atmodeller as a fixed O2 activity. Under `planet.fO2_source = "user_constant"` below 1000 K it takes atmodeller's own buffer at 1 bar instead. The test runs atmodeller 2.1.1 through `calc_surface_pressures_atmodeller` with the default settings and an H budget of $1.6\times10^{20}$ kg, at 9 temperatures from 500 to 12000 K, among them 8148 and 8149 K, and at IW-2, IW and IW+2. It checks:
 
 - that the O2 activity passed to atmodeller differs from the value of that buffer (atmodeller's own at 500 K, CALLIOPE's from 1000 K up) by less than $10^{-12}$ dex;
 - that each solve converges and gives a surface pressure above 0 (the wrapper then holds the solved O2 activity to the target to $10^{-6}$ dex);
