@@ -5021,16 +5021,14 @@ def test_every_per_step_column_is_zeroed_on_a_skipped_step_or_reset_per_row():
     from proteus.utils.coupler import GetHelpfileKeys
 
     reset_per_row = {'step_dE_impact_J', 'step_dE_impact_core_J', 'step_dE_impact_core_refit_J'}
-    row = {k: 1.0 for k in GetHelpfileKeys() if k.startswith('step_')}
+    end_state = {'stable_mixing_faces': 7, 'stable_mixing_flux_max': 3.5}
+    row = {k: 1.0 for k in GetHelpfileKeys() if k.startswith('step_')} | end_state
     _skip_aragog_call_energy(row)
     zeroed = {k for k, v in row.items() if v == 0.0}
-    assert set(row) - zeroed == reset_per_row
+    assert set(row) - zeroed == reset_per_row | set(end_state)
+    assert {k: row[k] for k in end_state} == end_state
     assert {'step_dE_core_J', 'step_solver_residual_J', 'step_dE_F_cmb_J'} <= zeroed
     assert 'step_dE_F_cmb_down_J' in zeroed
-    end_state = {'stable_mixing_faces': 7, 'stable_mixing_flux_max': 3.5}
-    row |= end_state
-    _skip_aragog_call_energy(row)
-    assert {k: row[k] for k in end_state} == end_state
 
 
 @pytest.mark.unit

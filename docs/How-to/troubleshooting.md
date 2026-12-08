@@ -109,11 +109,11 @@ A failed Aragog call later in a run is skipped: PROTEUS keeps the interior state
 A common cause is the step bound: the first call reaches `interior_energetics.aragog.max_steps_per_call` CVODE steps and raises `StepBoundExhaustedError`. It can happen where CVODE stalls at the hard switch of the mixing-length law, `mlt_switch_width = 0`. Two remedies:
 
 - Keep the default `mlt_switch_width` ($10^{-8}$).
-- Resume with shorter calls (`params.dt.maximum`) until the run passes the time of the stall.
+- Resume with shorter calls until the run passes the time of the stall: set `params.dt.maximum` to the call length and `params.dt.maximum_rel = 0`, since the cap on a step is `maximum + maximum_rel * time`.
 
-In a resume of a 3 Earth-mass case at `mlt_switch_width = 0`, a first call of 136 yr reached the bound 16 yr into the call. The same resume passed that time with 1 yr calls, and at the default width with its normal first call.
+In a resume of the 3 Earth-mass case of [aragog issue 133](https://github.com/FormingWorlds/aragog/issues/133) at `mlt_switch_width = 0`, a first call of 136 yr reached the bound 16 yr into the call. The same resume passed that time with 1 yr calls (`maximum = 1`, `maximum_rel = 0`), and at the default width with its normal first call.
 
- {#aragog-stops-at-setup-cvode-cannot-be-imported}
+### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
 `proteus start` with `interior_energetics.module = "aragog"` stops before any work with `ImportError: Aragog needs the SUNDIALS CVODE solver (solver_method = "cvode"), but scikits_odes_sundials.cvode cannot be imported`. The default Aragog integrator is CVODE from the SUNDIALS library; the Aragog package alone would switch to scipy Radau with only a log warning, so PROTEUS refuses to start instead.
 
