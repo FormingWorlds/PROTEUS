@@ -2461,7 +2461,7 @@
     {
       "name": "stable_mixing_faces",
       "unit": "1",
-      "description": "Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond|; 0 at mlt_switch_width = 0 with a positive eddy_diffusivity_thermal; kept on a skipped step",
+      "description": "Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond|; 0 at mlt_switch_width = 0 and convective_threshold = 0 with a positive eddy_diffusivity_thermal; kept on a skipped step",
       "group": "Planet interior properties",
       "origin": "literal",
       "producers": [

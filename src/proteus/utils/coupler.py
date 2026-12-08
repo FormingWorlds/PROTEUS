@@ -1204,7 +1204,7 @@ def GetHelpfileKeys():
         'T_pot',            # characteristic mantle potential temperature [K]
         'boundary_layer_thickness',  # conductive skin thickness given to the atmosphere, written by the skin step over any interior value; 0 for a fixed surface under 'saturation' [m]
         'boundary_layer_conductivity',  # conductive skin conductivity given to the atmosphere, 0 for a fixed surface under 'saturation' [W m-1 K-1]
-        'stable_mixing_faces',  # Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond|; 0 at mlt_switch_width = 0 with a positive eddy_diffusivity_thermal; kept on a skipped step [1]
+        'stable_mixing_faces',  # Aragog end state: interior faces with dS/dr > 0 and |F_conv| > |F_cond|; 0 at mlt_switch_width = 0 and convective_threshold = 0 with a positive eddy_diffusivity_thermal; kept on a skipped step [1]
         'stable_mixing_flux_max',  # Aragog end state: largest |F_conv| on an interior face with dS/dr > 0; kept on a skipped step [W m-2]
 
         # Core evolution diagnostic keys for core_module mode
