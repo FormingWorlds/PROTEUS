@@ -16,7 +16,6 @@ import re
 from typing import TYPE_CHECKING
 
 import equinox as eqx
-import jax
 import numpy as np
 from calliope.oxygen_fugacity import OxygenFugacity
 
@@ -103,15 +102,12 @@ def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
 
 
 def _output_dict(output) -> dict:
-    """``output.to_dict(to_numpy=True)``, from a ``to_dict`` that equinox compiles once per model.
+    """``output.to_dict()``, from a function that equinox compiles once per model.
 
     An eager ``to_dict`` compiles new cond and scan programs on every call, and JAX keeps each
     one, so the memory of a run would grow with every solve.
     """
-    tree = _TO_DICT(output)
-    return jax.tree_util.tree_map(
-        lambda x: np.asarray(x) if isinstance(x, jax.Array) else x, tree
-    )
+    return _TO_DICT(output)
 
 
 def _book_noble_rest(hf_row: dict, gases: list, P_surf: float) -> None:
@@ -120,15 +116,16 @@ def _book_noble_rest(hf_row: dict, gases: list, P_surf: float) -> None:
     Its kg and mole totals become its atmosphere columns, so escape can remove it and its
     reservoirs sum to its total; its partial pressure is its mole share of ``P_surf``.
     """
-    from proteus.utils.constants import noble_gases
+    from proteus.utils.constants import gas_list, noble_gases
 
-    rest = [g for g in noble_gases if g not in gases and hf_row[f'{g}_kg_total'] > 0.0]
-    n_gas = sum(hf_row[f'{sp}_mol_atm'] for sp in gases)
-    n_gas += sum(hf_row[f'{g}_mol_total'] for g in rest)
-    for g in rest:
-        hf_row[f'{g}_kg_atm'] = hf_row[f'{g}_kg_total']
-        hf_row[f'{g}_mol_atm'] = hf_row[f'{g}_mol_total']
-        hf_row[f'{g}_bar'] = P_surf * hf_row[f'{g}_mol_atm'] / n_gas
+    rest = {g for g in noble_gases if g not in gases and hf_row[f'{g}_kg_total'] > 0.0}
+    n_gas = sum(hf_row[f'{sp}_mol_atm'] for sp in gas_list if sp in gases)
+    n_gas += sum(hf_row[f'{g}_mol_total'] for g in noble_gases if g in rest)
+    for g in noble_gases:
+        if g in rest:
+            hf_row[f'{g}_kg_atm'] = hf_row[f'{g}_kg_total']
+            hf_row[f'{g}_mol_atm'] = hf_row[f'{g}_mol_total']
+            hf_row[f'{g}_bar'] = P_surf * hf_row[f'{g}_mol_atm'] / n_gas
 
 
 def _leaf(table: dict, key: str) -> float:

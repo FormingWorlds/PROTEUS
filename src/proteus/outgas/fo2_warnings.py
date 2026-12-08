@@ -126,18 +126,15 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     T = np.where(_column(hf_all.get('outgas_called'), len(hf_all)) > 0, T, np.nan)
     source = config.planet.fO2_source
     own_below = module == 'atmodeller' and source == 'user_constant'
+    derived = 'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
     for outside, cold in ((T < lo, True), (T > hi, False)):
         if outside[-1] and not outside[:-1].any():
-            subject = f'IW buffer of {module}'
-            if source == 'from_O_budget' or (cold and own_below):
-                effect = (
-                    'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
-                )
-            else:
-                effect = 'its fO2 there is an extrapolation'
+            subject, effect = f'IW buffer of {module}', 'its fO2 there is an extrapolation'
+            if source == 'from_O_budget':
+                effect = derived
             if cold and own_below:  # the solve holds atmodeller's own buffer, data from 833 K
                 subject = 'CALLIOPE IW buffer of fO2_shift_IW_derived'
-                effect += (
+                effect = derived + (
                     '; below 833 K the fO2 of the solve also rests on an extrapolated buffer, '
                     "atmodeller's own after the 833-1184 K data of O'Neill & Pownceby (1993, "
                     'Contrib Mineral Petrol 114, 296)'

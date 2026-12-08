@@ -4,15 +4,12 @@ import math
 import sys
 import warnings
 
-from attrs import define, field, validators
-
-from proteus.utils.constants import noble_gases
+from attrs import define, field, fields, validators
 
 from ._converters import none_if_none
 
 # atmodeller names a species by its Hill formula; these PROTEUS gases differ.
 _ATMODELLER_NAME = {'NH3': 'H3N', 'SO2': 'O2S'}
-_ATMODELLER_GASES = ('H2O', 'CO2', 'H2', 'CH4', 'CO', 'N2', 'NH3', 'S2', 'SO2', 'H2S', 'O2')
 
 
 def _key(default=None):
@@ -621,9 +618,8 @@ class Outgas:
 
 
 # Thematic grouping for the generated configuration reference. Each entry is
-# ``(heading, qualifier, option names)``; a heading of ``None`` renders the
-# section's opening table with no heading of its own. Order here is the order
-# on the page, and is independent of the order the fields are declared in.
+# ``(heading, qualifier, option names)``; a heading of ``None`` renders the section's opening
+# table with no heading of its own. Order here is the order on the page; eos_* keep field order.
 DOC_GROUPS = {
     'Calliope': (
         (
@@ -677,7 +673,7 @@ DOC_GROUPS = {
         (
             'Real gas EOS',
             'set to `"none"` for ideal gas',
-            tuple(f'eos_{g}' for g in (*_ATMODELLER_GASES, *noble_gases)),
+            tuple(f.name for f in fields(Atmodeller) if f.name.startswith('eos_')),
         ),
     ),
 }
