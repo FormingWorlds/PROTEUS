@@ -406,14 +406,18 @@ def _instellation_ratio(outdir: str, hf_row: dict) -> float:
     The star module writes a spectrum only every ``params.dt.starspec`` years, while the
     instellation ``F_ins`` [W m-2] follows the stellar luminosity and the orbit at every
     step. Scaling the file by this ratio brings it to the star and orbit of `hf_row`. The
-    file's time is its name [yr]; its instellation is that of the last helpfile row at or
-    before that time, or of the first row for the ``-1.sflux`` backup.
+    spectrum's time is `star_spec_time` [yr], or the file name, which is that time cut to
+    whole years, when the row has none; its instellation is that of the last helpfile row
+    at or before that time, or of the first row for the ``-1.sflux`` backup.
     """
-    t_file = float(latest_sflux_path(outdir).stem)
+    if hf_row.get('star_spec_dist', 0.0) > 0:
+        t_file = float(hf_row['star_spec_time'])
+    else:
+        t_file = float(latest_sflux_path(outdir).stem)
     from proteus.utils.coupler import read_helpfile_table
 
     hf_all = read_helpfile_table(Path(outdir) / 'runtime_helpfile.csv', min_rows=1)
-    earlier = hf_all[hf_all['Time'] <= t_file]
+    earlier = hf_all[hf_all['Time'] <= t_file + 1.0e-9 * abs(t_file)]
     f_then = float(earlier['F_ins'].iloc[-1] if len(earlier) else hf_all['F_ins'].iloc[0])
     f_now = float(hf_row['F_ins'])
     if not (f_then > 0 and f_now > 0):

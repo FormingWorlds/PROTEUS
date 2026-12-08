@@ -1025,6 +1025,27 @@ def test_instellation_ratio_matches_the_file_time(monkeypatch, tmp_path):
         mod._instellation_ratio(str(tmp_path), {'F_ins': 0.0})
 
 
+def test_instellation_ratio_uses_the_spectrum_time_not_the_cut_file_name(monkeypatch, tmp_path):
+    """A spectrum written at t = 10.6 yr is stored as 10.sflux; the ratio takes the row of
+    10.6 yr from `star_spec_time`, not the row of 0 yr before the cut file time.
+    """
+    mod = _import_backend(monkeypatch)
+    data_dir = tmp_path / 'data'
+    data_dir.mkdir()
+    _write_helpfile(tmp_path, [0.0, 10.6, 20.7], [3000.0, 2000.0, 1000.0])
+    (data_dir / '10.sflux').write_text('400 1\n500 1\n')
+    now = {'F_ins': 1000.0, 'star_spec_time': 10.6, 'star_spec_dist': 1.5e11}
+    ratio = mod._instellation_ratio(str(tmp_path), now)
+    assert ratio == pytest.approx(0.5, rel=1e-12)
+    # The row before the cut file time would give 1000 / 3000.
+    assert abs(ratio - 1.0 / 3.0) > 0.1
+    # Without a written spectrum in the row, the file name is the fallback.
+    now_no_spec = {'F_ins': 1000.0, 'star_spec_time': 0.0, 'star_spec_dist': 0.0}
+    assert mod._instellation_ratio(str(tmp_path), now_no_spec) == pytest.approx(
+        1.0 / 3.0, rel=1e-12
+    )
+
+
 def test_eclipse_depth_rescales_an_old_stellar_spectrum_to_the_current_star(
     monkeypatch, tmp_path
 ):
