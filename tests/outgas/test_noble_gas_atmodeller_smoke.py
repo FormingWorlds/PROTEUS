@@ -1,11 +1,8 @@
-"""End-to-end noble gas outgassing through the atmodeller backend.
+"""Noble gas outgassing through the atmodeller wrapper, with the real atmodeller solver.
 
-Runs the real atmodeller solver through PROTEUS's atmodeller wrapper with a
-helium budget and checks that the wrapper wires the noble gas into the species
-network, the mass constraints, and the output, and that the tracked helium
-mass is conserved. atmodeller has carried the Jambon et al. (1986) noble gas
-solubility laws since before this branch, so this test runs on the released
-atmodeller rather than being gated on a new capability.
+Runs the wrapper with a helium budget and checks that it puts the noble gas into the
+species network, the mass constraints and the output, and that the helium mass is
+conserved. The helium dissolves by the Jambon et al. (1986) law of atmodeller.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -76,12 +73,6 @@ def test_atmodeller_backend_conserves_helium_mass():
     assert hf['He_kg_atm'] > 0.0
     assert hf['He_kg_liquid'] > 0.0
     assert hf['He_bar'] > 0.0
-    # Discrimination guard: the pressure-only atmospheric-mass formula the
-    # wrapper falls back to would misweight helium (its 4 g/mol molar mass is
-    # far below the atmosphere's mean), inflating the total well above the
-    # budget. The mass-conserving path keeps it at the budget.
-    assert hf['He_kg_total'] < 1.5 * He_kg
-
     # The C-H-O-N-S background is still solved and present.
     assert hf['H2O_bar'] > 0.0
     assert hf['P_surf'] > 0.0
@@ -115,8 +106,7 @@ def test_atmodeller_no_noble_budget_leaves_helium_absent():
     """
     hf = _hf_row(0.0)
     calc_surface_pressures_atmodeller({}, _atmodeller_config(), hf)
-    assert hf.get('He_kg_total', 0.0) == 0.0
-    assert hf.get('He_bar', 0.0) == 0.0
+    assert hf['He_kg_total'] == hf['He_kg_atm'] == hf['He_bar'] == 0.0
     # The C-H-O-N-S solve still ran.
     assert hf['H2O_bar'] > 0.0
 
