@@ -3211,7 +3211,8 @@
       ],
       "consumers": [
         "atmos_clim",
-        "main loop"
+        "main loop",
+        "observe"
       ],
       "consumers_possible": []
     },
@@ -3245,7 +3246,8 @@
         }
       ],
       "consumers": [
-        "main loop"
+        "main loop",
+        "observe"
       ],
       "consumers_possible": []
     },
