@@ -59,11 +59,10 @@ class rheo_t:
     phist: float
 
 
-# Lookup parameters for rheological properties
-#     Taken from Kervazo+21 (https://doi.org/10.1051/0004-6361/202039433), Table 3.
-#     Their phi_* is the critical crystal fraction of Costa et al. (2009); the law below
-#     takes the melt fraction, so phist is the critical melt fraction 1 - phi_*.
-# The melt viscosity of the fit is 1 Pa s, whatever the configured melt viscosity is.
+# Kervazo+21 (https://doi.org/10.1051/0004-6361/202039433) Table 3. Their phi_* is the
+# critical crystal fraction of Costa et al. (2009), so phist is the critical melt fraction
+# 1 - phi_*. The melt viscosity of the fit is 1 Pa s, whatever the configured melt
+# viscosity is.
 par_visc = rheo_t(1.0, 25.7, 1.17e-9, 5.0, 1.0 - 0.569)
 # The melt shear modulus of the fit is 10 Pa, far below the 1e10 Pa commonly adopted for
 # the unrelaxed melt shear modulus.
@@ -180,6 +179,21 @@ def bulk_viscosity(eta, v):
         * np.maximum(1.0 - v, V_FLOOR)
         / np.maximum(v, V_FLOOR)
     )
+
+
+def limit_bulk_viscosity(interior_o: Interior_t, config: Config) -> None:
+    """Stop compaction below Obliqua's percolation threshold.
+
+    Isolated melt cannot leave its pores, so a layer with porosity below
+    ``orbit.obliqua.solid.porosity_thresh`` takes ``zeta = (4/3) eta / V_FLOOR``.
+    The complex bulk modulus is then elastic.
+    """
+    if config.orbit.module != 'obliqua' or interior_o.bulk_visc is None:
+        return
+    thresh = float(config.orbit.obliqua.solid.porosity_thresh)
+    isolated = np.asarray(interior_o.porosity, float) < thresh
+    cap = 4.0 / 3.0 * np.asarray(interior_o.visc, float) / V_FLOOR
+    interior_o.bulk_visc = np.where(isolated, cap, np.asarray(interior_o.bulk_visc, float))
 
 
 def hs_shear_bounds(v, kappa_sol, mu_sol, kappa_liq, mu_liq):
@@ -346,29 +360,33 @@ def update_rheology_nur(
 # ============================================================================
 
 
-def viscous_critical_melt_fraction(config: Config) -> tuple[float, str]:
-    """Melt fraction by which the interior viscosity has dropped to its melt branch, and
-    where it comes from.
+# Critical melt fractions closer than this count as coincident: the profiles differ in shape,
+# and a melt volume fraction exceeds its mass fraction by up to about 0.025 at a 10 % contrast
+ORDER_TOL = 0.02
 
-    The dummy interior uses the Kervazo et al. (2021) viscosity fit, whose critical melt
-    fraction is ``par_visc.phist``. The other interiors blend the viscosity across
-    ``rfront_loc`` with the width ``rfront_wid`` (``phase_transition_width`` for the
-    boundary module), so the transition is complete near centre plus width.
+
+def viscous_critical_melt_fraction(config: Config) -> tuple[float | None, str]:
+    """Critical melt fraction of the interior viscosity, and its source.
+
+    ``rfront_loc``, the centre of the viscosity blend of Aragog, SPIDER and the boundary
+    interior. None when the tides take the Kervazo et al. (2021) viscosity fit.
     """
     ie = config.interior_energetics
-    if ie.module == 'dummy':
-        return float(par_visc.phist), 'the Kervazo et al. (2021) viscosity fit'
-    if ie.module == 'boundary':
-        return float(ie.rfront_loc + ie.phase_transition_width), (
-            'rfront_loc + phase_transition_width'
-        )
-    return float(ie.rfront_loc + ie.rfront_wid), 'rfront_loc + rfront_wid'
+    boundary = getattr(ie, 'boundary', None)
+    if ie.module == 'dummy' or (
+        ie.module == 'boundary' and getattr(boundary, 'tidal_viscosity', '') == 'kervazo'
+    ):
+        return None, ''
+    return float(ie.rfront_loc), 'rfront_loc'
 
 
 def rigidity_critical_melt_fraction(config: Config) -> tuple[float | None, str]:
-    """Melt fraction at which the elastic moduli lose the crystal framework, and where it
-    comes from: the Nur critical melt volume fraction, or the critical melt fraction of the
-    Kervazo et al. (2021) shear fit. None without elastic moduli."""
+    """Melt fraction at which the elastic moduli lose the crystal framework, and its source.
+
+    For Nur the critical melt volume fraction, where the modified Voigt bound gives way to
+    the Reuss bound; for the Kervazo shear fit 1 - phi_*, the critical solid fraction of
+    Costa et al. (2009). None without elastic moduli.
+    """
     prf = config.interior_energetics.rheology_elastic_prf
     if prf == 'nur':
         value = config.interior_energetics.rheology.nur_critical_melt_volume_fraction
@@ -382,35 +400,39 @@ def warn_tidal_rheology(config: Config) -> list[str]:
     """Warn at the start of a run about the elastic moduli the tides take.
 
     Only for the tides modules that read the moduli. With the Kervazo fits, warns that
-    their melt shear modulus is the relaxed one. For any profile, warns when the viscous
-    transition lies above the melt fraction at which the moduli lose the crystal
-    framework: the viscosity rises steeply as the crystals approach maximum packing (a
-    critical melt fraction near 0.45, Costa et al. 2009), while a connected crystal
-    network keeps a finite rigidity below maximum packing, up to a melt fraction near 0.6
-    (Mader et al. 2013; Saar et al. 2001). Returns the warnings.
+    their melt shear modulus is the relaxed one. Warns when the critical melt fraction of
+    the viscosity lies more than ``ORDER_TOL`` above that of the moduli: the viscosity
+    rises steeply below the critical melt fraction of Costa et al. (2009), on average near
+    0.43 in their fits, while a connected crystal network keeps a finite rigidity up to a
+    melt fraction near 0.6 (Mader et al. 2013; Saar et al. 2001). Returns the warnings.
     """
     if config.orbit.module not in TIDES_WITH_MODULI:
         return []
     messages = []
     if config.interior_energetics.rheology_elastic_prf == 'kervazo':
-        messages.append(
+        from proteus.config._config import NUR_TABLES_AVAILABLE
+
+        message = (
             'Tidal elastic moduli from the Kervazo et al. (2021) fits: their melt shear '
             f'modulus is {par_shear.dotl:.0f} Pa, the relaxed modulus, while the '
             'viscoelastic laws of the tides take the unrelaxed modulus, which levels off '
-            'near 1e10 Pa. Partially molten layers are far too soft in shear; '
-            'rheology_elastic_prf = "nur" takes the unrelaxed melt modulus from PALEOS.'
+            'near 1e10 Pa. Partially molten layers are far too soft in shear.'
         )
+        if NUR_TABLES_AVAILABLE:
+            message += (
+                ' rheology_elastic_prf = "nur" takes the unrelaxed melt modulus from PALEOS.'
+            )
+        messages.append(message)
     v_eta, eta_from = viscous_critical_melt_fraction(config)
     v_mu, mu_from = rigidity_critical_melt_fraction(config)
-    # the 1e-9 margin keeps the round-off of centre + width from flagging equal values
-    if v_mu is not None and v_eta > v_mu + 1e-9:
+    if v_eta is not None and v_mu is not None and v_eta > v_mu + ORDER_TOL:
         message = (
-            f'The interior viscosity reaches its melt branch near a melt fraction of '
-            f'{v_eta:.3g} ({eta_from}), above the {v_mu:.3g} at which the elastic moduli '
-            f'lose the crystal framework ({mu_from}). A crystal network keeps its rigidity '
-            'below maximum packing, so the viscous transition should come first (near 0.45, '
-            'with the moduli vanishing near 0.6); the tidal response of the mush mixes the '
-            'two out of order.'
+            f'The interior viscosity reaches its critical melt fraction at {v_eta:.3g} '
+            f'({eta_from}), above the {v_mu:.3g} at which the elastic moduli lose the '
+            f'crystal framework ({mu_from}), by more than {ORDER_TOL:g}. Literature orders '
+            'these transitions: the viscosity rises steeply below a critical melt fraction '
+            'near 0.43, while a crystal network keeps its rigidity up to near 0.6. Out of '
+            'order, the mush is rigid where it is already fluid.'
         )
         if config.interior_energetics.rheology_elastic_prf == 'nur':
             message += (

@@ -1492,6 +1492,7 @@ class Interior_t:
                 rheology_prf.update_rheology_nur(self, config, dirs)
             elif prf == 'kervazo':
                 rheology_prf.update_rheology_kervazo(self, dirs)
+            rheology_prf.limit_bulk_viscosity(self, config)
 
         # Darcy permeability k [m2] for the tides; Aragog's mobility function is k / porosity
         self.perm = self.porosity * mobility_function(

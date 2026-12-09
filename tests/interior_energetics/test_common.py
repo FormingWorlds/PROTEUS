@@ -614,13 +614,21 @@ def test_resume_tides_length_mismatch_logs_error_but_does_not_raise(tmp_path, ca
 # ============================================================================
 
 
+def _obliqua_orbit(tides, porosity_thresh=3e-2):
+    """Orbit config with the tides module and Obliqua's percolation threshold (default)."""
+    from types import SimpleNamespace
+
+    solid = SimpleNamespace(porosity_thresh=porosity_thresh)
+    return SimpleNamespace(module=tides, obliqua=SimpleNamespace(solid=solid))
+
+
 def _rheology_cfg(prf, grain_size=1e-3, tides='obliqua'):
     """Minimal config for update_rheology: the elastic profile, grain size and tides module."""
     from types import SimpleNamespace
 
     return SimpleNamespace(
         interior_energetics=SimpleNamespace(rheology_elastic_prf=prf, grain_size=grain_size),
-        orbit=SimpleNamespace(module=tides),
+        orbit=_obliqua_orbit(tides),
     )
 
 
@@ -745,7 +753,7 @@ def test_update_rheology_stores_permeability_from_grain_size():
     np.testing.assert_allclose(interior.perm, 0.0)
     cfg = SimpleNamespace(
         interior_energetics=SimpleNamespace(rheology_elastic_prf='none', grain_size=1e-3),
-        orbit=SimpleNamespace(module='obliqua'),
+        orbit=_obliqua_orbit('obliqua'),
     )
     interior.update_rheology(config=cfg)
     phi = interior.phi

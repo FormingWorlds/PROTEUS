@@ -9062,3 +9062,57 @@ def test_structure_trigger_state_before_the_first_update_is_stored_as_zero():
     assert dirs == {}
     # A row without the columns at all (a helpfile older than them) reads the same.
     assert restore_structure_trigger_state({'Time': 5.0, 'T_magma': 2000.0}, dirs) is None
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_run_interior_hands_the_config_to_the_rheology():
+    """run_interior passes the config and run directories to the rheology update, which
+    then sets the melt volume fraction, the Darcy permeability and the Kervazo moduli the
+    tides read. Without the config the update returns after the viscosity and leaves
+    those profiles unset."""
+    from proteus.interior_energetics.common import Interior_t
+    from proteus.interior_energetics.rheology_prf import eval_rheoparam
+    from proteus.interior_energetics.wrapper import run_interior
+
+    config = _make_run_interior_config(prevent_warming=False, module='dummy')
+    config.interior_energetics.rheology_elastic_prf = 'kervazo'
+    config.interior_energetics.grain_size = 1e-3
+    config.orbit.module = 'obliqua'
+    config.orbit.obliqua.solid.porosity_thresh = 3e-2
+    hf_all, hf_row = _make_run_interior_state()
+    out = {k: hf_row[k] for k in ('T_magma', 'T_surf', 'Phi_global', 'F_int', 'M_mantle',
+                                   'M_mantle_liquid', 'M_mantle_solid', 'M_core')}  # fmt: skip
+    interior_o = Interior_t(nlev_b=5)
+    interior_o.ic = 2
+    # melt fractions on both sides of the 0.403 shear-fit transition, and fully solid
+    interior_o.phi = np.array([0.0, 0.05, 0.3, 0.8])
+    dirs = {'output': '/nonexistent'}
+    calls = []
+    real = Interior_t.update_rheology
+
+    def spy(self, *args, **kwargs):
+        calls.append(kwargs)
+        return real(self, *args, **kwargs)
+
+    with (
+        patch('proteus.interior_energetics.dummy.run_dummy_int', return_value=(110.0, out)),
+        patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+        patch.object(Interior_t, 'update_rheology', spy),
+    ):
+        run_interior(dirs, config, hf_all, hf_row, interior_o, MagicMock(), verbose=False)
+
+    assert len(calls) == 1
+    assert calls[0]['config'] is config and calls[0]['dirs'] is dirs
+    assert calls[0]['visc'] is True  # the dummy interior takes the Kervazo viscosity
+    # no phase densities on the dummy interior: the porosity is the melt fraction
+    np.testing.assert_allclose(interior_o.porosity, interior_o.phi, rtol=0, atol=0)
+    want = [eval_rheoparam(p, 'shear') for p in interior_o.phi]
+    np.testing.assert_allclose(interior_o.shear, want, rtol=1e-12)
+    assert interior_o.shear[0] / interior_o.shear[-1] > 1e8  # rigid solid, soft melt
+    assert np.all(interior_o.perm[1:] > 0.0) and np.all(np.diff(interior_o.perm) > 0.0)
+    np.testing.assert_allclose(interior_o.bulkd, 0.0, atol=0)
+    # 0.05 and 0.3 lie above the 3e-2 threshold: Kervazo eq. 4 there
+    np.testing.assert_allclose(
+        interior_o.bulk_visc[1:3], interior_o.visc[1:3] / interior_o.phi[1:3], rtol=1e-12
+    )
