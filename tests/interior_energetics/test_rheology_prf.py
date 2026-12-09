@@ -886,7 +886,7 @@ def test_ordering_of_the_critical_melt_fractions_is_checked(
     if warned:
         assert f'({source})' in ordering[0] and f'{loc:.3g}' in ordering[0]
         assert rigidity_source in ordering[0] and 'more than 0.02' in ordering[0]
-        assert 'resonances' in ordering[0]
+        assert 'rigid where it is already fluid' in ordering[0]
         # the mass-versus-volume caveat belongs to the Nur critical fraction only
         assert ('volume fraction' in ordering[0]) is (prf == 'nur')
     cfg.interior_energetics.rfront_wid = 0.9
