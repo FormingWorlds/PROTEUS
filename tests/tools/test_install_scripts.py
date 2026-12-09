@@ -91,6 +91,7 @@ from helpers import (
 )
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1240,13 +1241,12 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     extras = data['project']['optional-dependencies']
     # Membership, not exact-list: an extra may gain a second requirement
     # later (e.g. a transitive pin) without this guard going stale.
-    # The extra installs fwl-atmodeller from the fork commit that the clone pin names.
+    # The extra installs fwl-atmodeller from PyPI with a floor.
     atmo = [
         r for r in map(Requirement, extras.get('atmodeller', [])) if r.name == 'fwl-atmodeller'
     ]
     assert len(atmo) == 1 and atmo[0].marker is None, extras.get('atmodeller')
-    ref = data['tool']['proteus']['modules']['atmodeller']['ref']
-    assert atmo[0].url == f'git+https://github.com/FormingWorlds/atmodeller.git@{ref}', atmo[0]
+    assert atmo[0].url is None and str(atmo[0].specifier).startswith('>='), atmo[0]
     assert 'fwl-vulcan>=26.12.2' in extras.get('vulcan', []), (
         f'vulcan extra must keep its pin, got {extras.get("vulcan")!r}'
     )
@@ -5093,9 +5093,13 @@ def _obliqua_site(tmp_path: Path) -> dict:
     return {**site, 'log': log, 'pip_log': tmp_path / 'pip.log'}
 
 
+# The commit of each fwl-atmodeller release tag, so the clone ref and the PyPI floor move together.
+ATMODELLER_RELEASE_COMMITS = {'26.12.9': '210b76c8679b704f4e7a1d80dc53df75f9f407d5'}
+
+
 @pytest.mark.unit
 def test_atmodeller_single_pin_in_pyproject():
-    """Verify the exact atmodeller extra pin and the pinned url and ref in pyproject.toml."""
+    """Verify the fwl-atmodeller floor and that the clone ref is the commit of that release."""
     repo_root = Path(__file__).resolve().parents[2]
     data = tomllib.loads((repo_root / 'pyproject.toml').read_text(encoding='utf-8'))
     deps = data['project']['dependencies']
@@ -5105,10 +5109,11 @@ def test_atmodeller_single_pin_in_pyproject():
     extras = data['project']['optional-dependencies']
     table = data['tool']['proteus']['modules']['atmodeller']
     assert table['url'] == 'https://github.com/FormingWorlds/atmodeller.git'
-    assert re.fullmatch(r'[0-9a-f]{40}', table['ref'])
-    assert extras.get('atmodeller', []) == [
-        f'fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@{table["ref"]}'
-    ]
+    (req,) = map(Requirement, extras.get('atmodeller', []))
+    assert (req.name, req.url, req.marker) == ('fwl-atmodeller', None, None), req
+    (floor,) = req.specifier
+    assert floor.operator == '>=', floor
+    assert table['ref'] == ATMODELLER_RELEASE_COMMITS[str(Version(floor.version))]
 
 
 @pytest.mark.unit
