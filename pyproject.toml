@@ -98,9 +98,10 @@ changelog = "https://github.com/FormingWorlds/PROTEUS/releases"
 # vulcan is licensed GPL-3.0; atmodeller and morrigan are Apache-2.0.
 
 # atmodeller: alternative outgassing module (Bower+2025, ApJ 995:59), selected via
-# outgas.module = "atmodeller", also installable editable via tools/get_atmodeller.sh.
+# outgas.module = "atmodeller". The distribution fwl-atmodeller comes from the FormingWorlds
+# fork and keeps the import name atmodeller; also installable editable via tools/get_atmodeller.sh.
 # The PROTEUS wrapper uses the 2.1 interface (EquilibriumModel.solve_with_default).
-atmodeller = ["atmodeller==2.1.1"]
+atmodeller = ["fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@e7ada2a8dc3e219f01a08c7236a407ef93a5a347"]
 # vulcan: atmospheric photochemistry module, selected via
 # atmos_chem.module = "vulcan". The wheel holds the package only; VULCAN
 # runs from the clone that tools/get_vulcan.sh sets up.
@@ -284,8 +285,8 @@ ref = "c9a3fd4301c7008291d4f4921506d36b6288f8ca"
 [tool.proteus.modules.atmodeller]
 # Volatile outgassing module selected by outgas.module = "atmodeller".
 # Cloned and installed editable by tools/get_atmodeller.sh.
-url = "https://github.com/ExPlanetology/atmodeller.git"
-ref = "f00e09ddbdf01360448f14f067c8c198d55c3615"
+url = "https://github.com/FormingWorlds/atmodeller.git"
+ref = "e7ada2a8dc3e219f01a08c7236a407ef93a5a347"
 
 # VULCAN has no entry here on purpose: like fwl-aragog and fwl-zalmoxis,
 # it is a single-source PyPI package. tools/get_vulcan.sh checks out the

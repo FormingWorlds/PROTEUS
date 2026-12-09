@@ -49,7 +49,7 @@ pinned commit.
 | Module | Role | Pin | Docs |
 |--------|------|-----|------|
 | LovePy | Solid-phase tidal heating (Julia) | [![LovePy](https://img.shields.io/badge/LovePy-main-lightgrey)](https://github.com/nichollsh/LovePy){target="_blank" rel="noopener"} | [GitHub](https://github.com/nichollsh/LovePy) |
-| atmodeller | Alternative outgassing module (Apache-2.0) | [![atmodeller](https://img.shields.io/badge/atmodeller-2.1.1-blue)](https://pypi.org/project/atmodeller/2.1.1/){target="_blank" rel="noopener"} [![atmodeller](https://img.shields.io/badge/atmodeller-f00e09dd-green)](https://github.com/ExPlanetology/atmodeller/commit/f00e09ddbdf01360448f14f067c8c198d55c3615){target="_blank" rel="noopener"} | [GitHub](https://github.com/ExPlanetology/atmodeller) |
+| atmodeller | Alternative outgassing module (Apache-2.0) | [![atmodeller](https://img.shields.io/badge/atmodeller-any-blue)](https://pypi.org/project/fwl-atmodeller/){target="_blank" rel="noopener"} [![atmodeller](https://img.shields.io/badge/atmodeller-e7ada2a8-green)](https://github.com/FormingWorlds/atmodeller/commit/e7ada2a8dc3e219f01a08c7236a407ef93a5a347){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/atmodeller) |
 | VULCAN | Atmospheric chemistry (GPL-3.0) | [![VULCAN](https://img.shields.io/badge/VULCAN-%3E%3D26.12.2-blue)](https://pypi.org/project/fwl-vulcan/26.12.2/){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/VULCAN) |
 | Morrigan | Protoplanet accretion via giant impacts | [![Morrigan](https://img.shields.io/badge/Morrigan-%3E%3D26.10.23-blue)](https://pypi.org/project/fwl-morrigan/26.10.23/){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/Morrigan) |
 <!-- END OPTIONAL_TABLE -->

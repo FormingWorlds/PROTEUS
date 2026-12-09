@@ -87,9 +87,12 @@ bash tools/get_prt.sh
 
 The installer sets atmodeller up automatically as an editable clone in `Atmodeller/`.
 [atmodeller](https://github.com/ExPlanetology/atmodeller) is an alternative to
-CALLIOPE, selected with `outgas.module = "atmodeller"`. The clone comes from
-[ExPlanetology/atmodeller](https://github.com/ExPlanetology/atmodeller) at the
-commit that `pyproject.toml` pins under `[tool.proteus.modules.atmodeller]`.
+CALLIOPE, selected with `outgas.module = "atmodeller"`. PROTEUS uses the
+FormingWorlds fork [FormingWorlds/atmodeller](https://github.com/FormingWorlds/atmodeller),
+distributed as `fwl-atmodeller` with the import name `atmodeller`. The clone comes from
+the fork at the commit that `pyproject.toml` pins under `[tool.proteus.modules.atmodeller]`.
+The setup script first uninstalls the upstream distribution `atmodeller` when it is
+installed, since it provides the same import package; `proteus doctor` warns about it.
 `bash tools/get_atmodeller.sh --force` replaces whatever is in `Atmodeller/`
 with a new clone, also a folder with files that is not a git clone.
 To repeat the setup step by hand:

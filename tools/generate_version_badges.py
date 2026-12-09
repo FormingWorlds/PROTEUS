@@ -112,7 +112,7 @@ OPTIONAL = [
         None,
         None,
         'GitHub',
-        ('atmodeller', 'atmodeller'),
+        ('atmodeller', 'fwl-atmodeller'),
     ),
     (
         'VULCAN',
@@ -197,7 +197,7 @@ def _optional_pin_from_extra(extras: dict, extra_key: str, dist_name: str):
     if the extra or floor cannot be resolved.
     """
     for req in extras.get(extra_key, []):
-        if req.split('>')[0].split('=')[0].split('[')[0].strip() != dist_name:
+        if re.match(r'[A-Za-z0-9._-]*', req.strip()).group() != dist_name:
             continue
         match = re.search(r'(>=|==)([0-9.]+)', req)
         if match:

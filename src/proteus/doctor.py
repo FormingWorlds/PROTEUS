@@ -119,6 +119,11 @@ def _module_pins() -> dict[str, dict]:
     return cfg.get('tool', {}).get('proteus', {}).get('modules', {})
 
 
+def _module_pin(dist_name: str) -> dict:
+    """Return the [tool.proteus.modules] entry of a distribution; ``fwl-<name>`` reads ``<name>``."""
+    return _module_pins().get(dist_name.lower().removeprefix('fwl-'), {})
+
+
 def _dependency_specs() -> dict[str, Requirement | None]:
     """Return dependencies as {name: Requirement|None} for FWL and standard packages.
 
@@ -310,7 +315,7 @@ _MODULE_FOLDERS = {
     'fwl-zalmoxis': 'Zalmoxis',
     'fwl-morrigan': 'Morrigan',
     'fwl-vulcan': 'VULCAN',
-    'atmodeller': 'Atmodeller',
+    'fwl-atmodeller': 'Atmodeller',
 }
 
 # The modules whose setup script gives a new clone the branch named like the PROTEUS feature branch.
@@ -516,7 +521,7 @@ def _release_tag_note(checkout: str, short: str | None, spec: Requirement | None
     if (
         _floor_version(spec) is None
         or not _is_own_clone(checkout)
-        or spec.name.lower() in _module_pins()
+        or bool(_module_pin(spec.name))
     ):
         return ''
     branch = _git_note_output(checkout, 'symbolic-ref', '-q', '--short', 'HEAD')
@@ -617,7 +622,7 @@ def _below_floor_advice(
     folder = _MODULE_FOLDERS.get(dist_name.lower())
     in_folder = bool(folder) and os.path.realpath(checkout) == os.path.realpath(root / folder)
     replace = f'cd {shlex.quote(str(root))} && bash {setup}'
-    ref = _module_pins().get(dist_name.lower(), {}).get('ref')
+    ref = _module_pin(dist_name).get('ref')
     if not _is_own_clone(checkout):
         if in_folder:
             if ref:
@@ -1298,7 +1303,7 @@ def check_git_module(name: str, dirs: dict, required: bool = True) -> CheckResul
 _STANDARD_DISTRIBUTIONS = {
     'morrigan': 'fwl-morrigan',
     'vulcan': 'fwl-vulcan',
-    'atmodeller': 'atmodeller',
+    'atmodeller': 'fwl-atmodeller',
 }
 
 
@@ -1330,6 +1335,46 @@ def is_standard_module_installed(name: str, root: Path | str) -> bool:
     return False
 
 
+def check_atmodeller_source(spec: Requirement | None) -> CheckResult | None:
+    """Check that only fwl-atmodeller provides the ``atmodeller`` import package.
+
+    The upstream distribution ``atmodeller`` installs the same package, so with both
+    installed ``import atmodeller`` can load the upstream code.
+
+    Parameters
+    ----------
+    spec : Requirement or None
+        The fwl-atmodeller requirement of pyproject.toml, used in the fix without a setup script.
+
+    Returns
+    -------
+    CheckResult or None
+        WARN when the upstream distribution is installed, PASS when only fwl-atmodeller is,
+        None when neither is.
+    """
+    name = 'atmodeller source'
+    if not _is_installed('atmodeller'):
+        if not _is_installed('fwl-atmodeller'):
+            return None
+        return CheckResult(name, 'versions', PASS, 'only fwl-atmodeller provides atmodeller')
+    setup = _setup_command('fwl-atmodeller')
+    fix = (
+        f'cd {shlex.quote(str(_repo_root()))} && bash {setup}'
+        if setup
+        else 'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps '
+        f'"{spec or "fwl-atmodeller"}"'
+    )
+    upstream = importlib.metadata.version('atmodeller')
+    return CheckResult(
+        name,
+        'versions',
+        WARN,
+        f'the upstream distribution atmodeller {upstream} is installed, and '
+        'import atmodeller can load it instead of fwl-atmodeller',
+        fix_cmd=fix,
+    )
+
+
 # ─── Main entry points ──────────────────────────────────────────────
 
 
@@ -1358,7 +1403,7 @@ PYTHON_PACKAGES = [
 STANDARD_MODULE_PACKAGES = [
     'fwl-morrigan',
     'fwl-vulcan',
-    'atmodeller',
+    'fwl-atmodeller',
 ]
 
 GIT_MODULES = ['AGNI', 'SOCRATES']
@@ -1479,6 +1524,9 @@ def run_all_checks() -> list[CheckResult]:
                 )
             )
 
+    if (source := check_atmodeller_source(specs.get('fwl-atmodeller'))) is not None:
+        results.append(source)
+
     # Git module versions (against pyproject.toml commit pins)
     for mod in (*GIT_MODULES, *STANDARD_GIT_MODULES):
         try:
@@ -1541,6 +1589,7 @@ _ENV_PACKAGES = (
     'fwl-zalmoxis',
     'fwl-vulcan',
     'fwl-morrigan',
+    'fwl-atmodeller',
     'atmodeller',
     'juliacall',
     'juliapkg',

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Clone atmodeller into ./Atmodeller/ at the pinned commit and install it editable; an
-# existing folder is installed as it is, and --force replaces it.
+# Clone fwl-atmodeller (the FormingWorlds fork of atmodeller) into ./Atmodeller/ at the pinned
+# commit and install it editable; an existing folder is installed as it is, and --force replaces it.
 
 set -euo pipefail
 
@@ -16,6 +16,12 @@ get_parse_args "$@"
 workpath="$root/Atmodeller/"
 
 resolve_module_pin atmodeller
+
+# The upstream distribution atmodeller provides the same import package; remove it first.
+if pip show -q atmodeller >/dev/null 2>&1; then
+    pip uninstall -y atmodeller || { echo "ERROR: pip could not uninstall atmodeller" >&2; exit 1; }
+fi
+
 install_existing_clone atmodeller "$workpath" get_atmodeller.sh "" "$module_ref"
 
 # Detect SSH access to GitHub.
@@ -26,7 +32,7 @@ echo "Cloning from GitHub"
 echo "    $uri -> ${workpath%/}.tmp.$$"
 clone_at_ref "$uri" "$module_ref" "$workpath"
 
-# Install atmodeller package as editable
+# Install fwl-atmodeller as editable
 pip install -U -e "$workpath" || { echo "ERROR: editable install failed" >&2; exit 1; }
 
 # Done

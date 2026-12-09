@@ -1240,11 +1240,13 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     extras = data['project']['optional-dependencies']
     # Membership, not exact-list: an extra may gain a second requirement
     # later (e.g. a transitive pin) without this guard going stale.
-    # The wrapper is written for the atmodeller 2.1.1 interface, so the extra admits that release only.
-    atmo = [r for r in map(Requirement, extras.get('atmodeller', [])) if r.name == 'atmodeller']
+    # The extra installs fwl-atmodeller from the fork commit that the clone pin names.
+    atmo = [
+        r for r in map(Requirement, extras.get('atmodeller', [])) if r.name == 'fwl-atmodeller'
+    ]
     assert len(atmo) == 1 and atmo[0].marker is None, extras.get('atmodeller')
-    versions = ['1.0.2', '2.0.0', '2.1.0', '2.1.1', '2.1.2', '3.0.0']
-    assert list(atmo[0].specifier.filter(versions)) == ['2.1.1'], atmo[0]
+    ref = data['tool']['proteus']['modules']['atmodeller']['ref']
+    assert atmo[0].url == f'git+https://github.com/FormingWorlds/atmodeller.git@{ref}', atmo[0]
     assert 'fwl-vulcan>=26.12.2' in extras.get('vulcan', []), (
         f'vulcan extra must keep its pin, got {extras.get("vulcan")!r}'
     )

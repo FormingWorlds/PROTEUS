@@ -7,7 +7,7 @@ interior and atmosphere).
 Submodule documentation:
 [ZEPHYRUS](https://github.com/FormingWorlds/ZEPHYRUS) |
 [CALLIOPE](https://proteus-framework.org/CALLIOPE/) |
-[atmodeller](https://github.com/ExPlanetology/atmodeller).
+[atmodeller](https://github.com/FormingWorlds/atmodeller).
 See also [Model description](../../Explanations/model.md#atmospheric-escape-zephyrus).
 
 ## Atmospheric escape `[escape]`
