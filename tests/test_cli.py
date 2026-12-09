@@ -3704,7 +3704,7 @@ def test_update_all_warns_when_standard_modules_missing(monkeypatch, tmp_path):
     real_version = importlib.metadata.version
 
     def fake_version(pkg):
-        if pkg in ('fwl-morrigan', 'fwl-vulcan', 'atmodeller'):
+        if pkg in ('fwl-morrigan', 'fwl-vulcan', 'fwl-atmodeller'):
             raise importlib.metadata.PackageNotFoundError(pkg)
         return real_version(pkg)
 
@@ -3737,7 +3737,7 @@ def test_update_all_warns_only_for_absent_module(monkeypatch, tmp_path):
     def fake_version(pkg):
         if pkg == 'fwl-vulcan':
             raise importlib.metadata.PackageNotFoundError(pkg)
-        if pkg in ('fwl-morrigan', 'atmodeller'):
+        if pkg in ('fwl-morrigan', 'fwl-atmodeller'):
             return '1.0.0'
         return real_version(pkg)
 

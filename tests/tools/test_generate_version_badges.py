@@ -174,3 +174,14 @@ def test_optional_pin_reads_an_exact_pin_and_a_floor(req, label):
     )
     others = {'atmodeller': ['lineax>=0.1.1', req]}  # another package in the extra is skipped
     assert _gvb._optional_pin_from_extra(others, 'atmodeller', 'atmodeller') == (label, link)
+
+
+def test_optional_pin_reads_a_direct_reference():
+    """An extra that names a git commit of the distribution shows 'any' and the project page."""
+    req = 'fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@' + 'a' * 40
+    assert _gvb._optional_pin_from_extra(
+        {'atmodeller': [req]}, 'atmodeller', 'fwl-atmodeller'
+    ) == (
+        'any',
+        'https://pypi.org/project/fwl-atmodeller/',
+    )

@@ -2250,7 +2250,7 @@ CLONE_CASES = (
         'get_atmodeller.sh',
         (),
         '{root}/Atmodeller.tmp.<pid>',
-        'git@github.com:ExPlanetology/atmodeller.git',
+        'git@github.com:FormingWorlds/atmodeller.git',
         1,
     ),
     ('get_socrates.sh', (), '{root}/socrates', 'git@github.com:FormingWorlds/SOCRATES.git', 1),
@@ -5044,12 +5044,12 @@ def _atmodeller_site(tmp_path: Path) -> dict:
     """A pinned-commit site for atmodeller, with the pip stub of ``_floor_tag_site``."""
     pyproject = (
         '[project]\nname = "fixture"\ndependencies = []\n'
-        '[project.optional-dependencies]\natmodeller = ["atmodeller>=1.0.2"]\n'
+        '[project.optional-dependencies]\natmodeller = ["fwl-atmodeller>=1.0.2"]\n'
         '[tool.proteus.modules.atmodeller]\n'
         'url = "https://github.com/FormingWorlds/atmodeller.git"\n'
         'ref = "@REF@"\n'
     )
-    files = {'pyproject.toml': '[project]\nname = "atmodeller"\nversion = "1.0.2"\n'}
+    files = {'pyproject.toml': '[project]\nname = "fwl-atmodeller"\nversion = "1.0.2"\n'}
     return _pinned_module_site(tmp_path, 'atmodeller', files, pyproject)
 
 
@@ -5101,11 +5101,12 @@ def test_atmodeller_single_pin_in_pyproject():
         'atmodeller is not a mandatory dependency'
     )
     extras = data['project']['optional-dependencies']
-    pin = extras.get('atmodeller', [])
-    assert len(pin) == 1 and re.fullmatch(r'atmodeller==\d+\.\d+\.\d+', pin[0]), pin
     table = data['tool']['proteus']['modules']['atmodeller']
-    assert table['url'] == 'https://github.com/ExPlanetology/atmodeller.git'
+    assert table['url'] == 'https://github.com/FormingWorlds/atmodeller.git'
     assert re.fullmatch(r'[0-9a-f]{40}', table['ref'])
+    assert extras.get('atmodeller', []) == [
+        f'fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@{table["ref"]}'
+    ]
 
 
 @pytest.mark.unit
@@ -5119,6 +5120,31 @@ def test_atmodeller_new_clone_and_editable_install(tmp_path):
     assert git(clone, 'rev-parse', 'HEAD') == site['target_sha']
     pip_log = site['log'].read_text()
     assert f'install -U -e {clone}' in pip_log
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+@pytest.mark.parametrize('upstream', [True, False], ids=['upstream', 'no_upstream'])
+def test_atmodeller_removes_the_upstream_distribution_before_install(
+    tmp_path, existing, upstream
+):
+    """Verify the upstream distribution atmodeller is uninstalled before fwl-atmodeller installs."""
+    site = _atmodeller_site(tmp_path)
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
+    show = '' if upstream else 'case "$1" in show) exit 1 ;; esac\n'
+    _write_stub(site['stubs'], 'pip', f'#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\n{show}')
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    lines = site['log'].read_text().splitlines()
+    install = [i for i, ln in enumerate(lines) if ln.startswith('install -U -e ')]
+    assert len(install) == 1, lines
+    assert lines.index('show -q atmodeller') < install[0]
+    if upstream:
+        assert lines.index('uninstall -y atmodeller') < install[0]
+    else:
+        assert not any(ln.startswith('uninstall') for ln in lines), lines
 
 
 @pytest.mark.unit

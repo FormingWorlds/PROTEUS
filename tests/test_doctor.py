@@ -31,6 +31,7 @@ from helpers import (
     scratch_proteus_root,
 )
 
+from proteus import doctor
 from proteus.doctor import (
     _ENV_PATH_VARS,
     _ENV_VARS,
@@ -101,7 +102,7 @@ def mock_own_clone(tmp_path):
 @pytest.mark.unit
 def test_python_packages_excludes_standard_module_packages():
     """`proteus doctor` must list standard package extras in STANDARD_MODULE_PACKAGES."""
-    assert set(STANDARD_MODULE_PACKAGES) == {'fwl-vulcan', 'atmodeller', 'fwl-morrigan'}
+    assert set(STANDARD_MODULE_PACKAGES) == {'fwl-vulcan', 'fwl-atmodeller', 'fwl-morrigan'}
     assert set(STANDARD_MODULE_PACKAGES).isdisjoint(PYTHON_PACKAGES), (
         f'doctor must not check standard module extras as mandatory: '
         f'{set(STANDARD_MODULE_PACKAGES) & set(PYTHON_PACKAGES)}'
@@ -124,7 +125,11 @@ def test_git_modules_excludes_standard_git_modules():
 @pytest.mark.unit
 def test_standard_distributions_matches_standard_module_packages(tmp_path):
     """_STANDARD_DISTRIBUTIONS maps the 3 standard modules to their distribution packages."""
-    assert set(_STANDARD_DISTRIBUTIONS.values()) == {'fwl-morrigan', 'fwl-vulcan', 'atmodeller'}
+    assert set(_STANDARD_DISTRIBUTIONS.values()) == {
+        'fwl-morrigan',
+        'fwl-vulcan',
+        'fwl-atmodeller',
+    }
     assert set(_STANDARD_DISTRIBUTIONS.values()) == set(STANDARD_MODULE_PACKAGES)
     assert is_standard_module_installed('NoSuchModule', tmp_path) is False
 
@@ -183,7 +188,7 @@ def test_python_packages_covers_every_pinned_fwl_dependency():
 def test_dependency_specs_reads_standard_module_packages_and_omits_other_extras():
     """Dependency specs reader loads standard modules from pyproject extras and omits other extras."""
     specs = _dependency_specs()
-    assert 'atmodeller' in specs
+    assert 'fwl-atmodeller' in specs
     assert 'fwl-vulcan' in specs
     assert 'fwl-morrigan' in specs
     assert 'torch' not in specs
@@ -776,7 +781,7 @@ class TestCheckPythonPackage:
         [
             ('fwl-vulcan', 'tools/get_vulcan.sh'),
             ('fwl-morrigan', 'tools/get_morrigan.sh'),
-            ('atmodeller', 'tools/get_atmodeller.sh'),
+            ('fwl-atmodeller', 'tools/get_atmodeller.sh'),
         ],
     )
     def test_warn_when_standard_module_not_installed(self, pkg, script, tmp_path):
@@ -803,7 +808,7 @@ class TestCheckPythonPackage:
         [
             ('fwl-vulcan', 'vulcan'),
             ('fwl-morrigan', 'morrigan'),
-            ('atmodeller', 'atmodeller'),
+            ('fwl-atmodeller', 'atmodeller'),
         ],
     )
     def test_absent_standard_module_without_setup_script_suggests_pip_extra(self, pkg, extra):
@@ -1413,7 +1418,7 @@ class TestReleaseTagNote:
 
         checkout = tmp_path / 'Atmodeller'
         _init_test_repo(checkout)
-        spec = Requirement('atmodeller>=1.0.2')
+        spec = Requirement('fwl-atmodeller>=1.0.2')
         with (
             patch('proteus.doctor.importlib.metadata.version', return_value='1.0.2'),
             patch('proteus.doctor._editable_checkout_path', return_value=str(checkout)),
@@ -1425,7 +1430,7 @@ class TestReleaseTagNote:
                 'proteus.doctor._module_pins', return_value={'atmodeller': {'ref': 'abc1234'}}
             ),
         ):
-            r = check_python_package('atmodeller', spec)
+            r = check_python_package('fwl-atmodeller', spec)
         assert r.status == PASS
         assert 'atmodeller' in r.name
         assert '1.0.2' in r.message
@@ -1438,14 +1443,14 @@ class TestReleaseTagNote:
 
         checkout = tmp_path / 'Atmodeller'
         _init_test_repo(checkout)
-        spec = Requirement('atmodeller>=1.0.2')
+        spec = Requirement('fwl-atmodeller>=1.0.2')
         pins = {'atmodeller': {'ref': '77e81aac5147bad7eec727fba5b299e055db2d4d'}}
         with (
             patch('proteus.doctor._repo_root', return_value=tmp_path),
             patch('proteus.doctor._module_pins', return_value=pins),
         ):
             adv = _below_floor_advice(
-                'atmodeller', str(checkout), spec, 'tools/get_atmodeller.sh'
+                'fwl-atmodeller', str(checkout), spec, 'tools/get_atmodeller.sh'
             )
         path_q = shlex.quote(os.path.abspath(str(checkout)))
         ref_q = shlex.quote('77e81aac5147bad7eec727fba5b299e055db2d4d')
@@ -1513,9 +1518,9 @@ class TestReleaseTagNote:
             patch('proteus.doctor._is_own_clone', return_value=False),
         ):
             adv = _below_floor_advice(
-                'atmodeller',
+                'fwl-atmodeller',
                 str(checkout),
-                Requirement('atmodeller>=1.0.2'),
+                Requirement('fwl-atmodeller>=1.0.2'),
                 'tools/get_atmodeller.sh',
             )
         path_q = shlex.quote(os.path.abspath(str(checkout)))
@@ -1729,7 +1734,7 @@ class TestRunAllChecks:
             results = run_all_checks()
         errors = [r for r in results if r.message == 'check error: boom']
         assert len(errors) >= len(STANDARD_MODULE_PACKAGES)
-        assert any(r.name == 'atmodeller' for r in errors)
+        assert any(r.name == 'fwl-atmodeller' for r in errors)
 
 
 class TestCheckGitModulePinMismatch:
@@ -4071,3 +4076,84 @@ class TestJuliaDepot:
         """The failure log prints both variables, and neither gets a path check."""
         assert {'JULIA_DEPOT_PATH', 'JULIAUP_DEPOT_PATH'} <= set(_ENV_VARS)
         assert 'JULIA_DEPOT_PATH' not in _ENV_PATH_VARS
+
+
+class TestAtmodellerSource:
+    """check_atmodeller_source: only fwl-atmodeller may provide the atmodeller import package."""
+
+    @staticmethod
+    def _installed(*names):
+        """A version() stand-in that knows only the given distributions."""
+        from importlib.metadata import PackageNotFoundError
+
+        def version(name):
+            if name in names:
+                return '26.12.9' if name == 'fwl-atmodeller' else '2.1.1'
+            raise PackageNotFoundError(name)
+
+        return version
+
+    def test_no_result_when_neither_distribution_is_installed(self):
+        """Without either distribution there is nothing to report."""
+        with patch('proteus.doctor.importlib.metadata.version', side_effect=self._installed()):
+            assert doctor.check_atmodeller_source(None) is None
+
+    def test_pass_when_only_the_fork_is_installed(self):
+        """fwl-atmodeller alone passes."""
+        with patch(
+            'proteus.doctor.importlib.metadata.version',
+            side_effect=self._installed('fwl-atmodeller'),
+        ):
+            r = doctor.check_atmodeller_source(None)
+        assert r.status == PASS
+        assert r.name == 'atmodeller source'
+
+    @pytest.mark.parametrize('names', [('atmodeller',), ('atmodeller', 'fwl-atmodeller')])
+    def test_upstream_distribution_warns_with_the_setup_script(self, names, tmp_path):
+        """The upstream distribution warns; the fix reruns the setup script, which removes it."""
+        (tmp_path / 'tools').mkdir()
+        (tmp_path / 'tools' / 'get_atmodeller.sh').touch()
+        with (
+            patch(
+                'proteus.doctor.importlib.metadata.version', side_effect=self._installed(*names)
+            ),
+            patch('proteus.doctor._repo_root', return_value=tmp_path),
+        ):
+            r = doctor.check_atmodeller_source(None)
+        assert r.status == WARN
+        assert 'atmodeller 2.1.1' in r.message
+        assert r.fix_cmd == f'cd {shlex.quote(str(tmp_path))} && bash tools/get_atmodeller.sh'
+
+    def test_upstream_distribution_without_setup_script_reinstalls_the_fork(self, tmp_path):
+        """Without the setup script the fix removes upstream, then reinstalls the fork files."""
+        from packaging.requirements import Requirement
+
+        spec = Requirement('fwl-atmodeller>=26.12.9')
+        with (
+            patch(
+                'proteus.doctor.importlib.metadata.version',
+                side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
+            ),
+            patch('proteus.doctor._repo_root', return_value=tmp_path),
+        ):
+            r = doctor.check_atmodeller_source(spec)
+        assert r.status == WARN
+        assert r.fix_cmd == (
+            'pip uninstall -y atmodeller && '
+            'pip install --force-reinstall --no-deps "fwl-atmodeller>=26.12.9"'
+        )
+
+    def test_run_all_checks_reports_the_upstream_distribution(self):
+        """run_all_checks carries the source check."""
+        with (
+            patch('proteus.doctor._dependency_specs', return_value={}),
+            patch('proteus.doctor._module_pins', return_value={}),
+            patch(
+                'proteus.doctor.importlib.metadata.version',
+                side_effect=self._installed('atmodeller'),
+            ),
+        ):
+            results = run_all_checks()
+        source = [r for r in results if r.name == 'atmodeller source']
+        assert len(source) == 1
+        assert source[0].status == WARN
