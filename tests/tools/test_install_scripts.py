@@ -5113,7 +5113,9 @@ def test_atmodeller_single_pin_in_pyproject():
     assert (req.name, req.url, req.marker) == ('fwl-atmodeller', None, None), req
     (floor,) = req.specifier
     assert floor.operator == '>=', floor
-    assert table['ref'] == ATMODELLER_RELEASE_COMMITS[str(Version(floor.version))]
+    release = str(Version(floor.version))
+    assert release in ATMODELLER_RELEASE_COMMITS, f'no release commit recorded for {floor}'
+    assert table['ref'] == ATMODELLER_RELEASE_COMMITS[release]
 
 
 @pytest.mark.unit
@@ -5149,6 +5151,7 @@ def test_atmodeller_removes_the_upstream_distribution_before_install(
     assert len(install) == 1, lines
     assert lines.index('show -q atmodeller') < install[0]
     if upstream:
+        assert 'uninstall -y atmodeller' in lines, lines
         assert lines.index('uninstall -y atmodeller') < install[0]
     else:
         assert not any(ln.startswith('uninstall') for ln in lines), lines

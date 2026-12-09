@@ -4093,18 +4093,25 @@ class TestAtmodellerSource:
 
         return version
 
+    def _source(self, *names):
+        """Run the check with only ``names`` installed; it must not ask for a missing one."""
+        from importlib.metadata import PackageNotFoundError
+
+        with patch(
+            'proteus.doctor.importlib.metadata.version', side_effect=self._installed(*names)
+        ):
+            try:
+                return doctor.check_atmodeller_source(None)
+            except PackageNotFoundError as err:
+                pytest.fail(f'the check asked for the version of a missing distribution: {err}')
+
     def test_no_result_when_neither_distribution_is_installed(self):
         """Without either distribution there is nothing to report."""
-        with patch('proteus.doctor.importlib.metadata.version', side_effect=self._installed()):
-            assert doctor.check_atmodeller_source(None) is None
+        assert self._source() is None
 
     def test_pass_when_only_the_fork_is_installed(self):
         """fwl-atmodeller alone passes."""
-        with patch(
-            'proteus.doctor.importlib.metadata.version',
-            side_effect=self._installed('fwl-atmodeller'),
-        ):
-            r = doctor.check_atmodeller_source(None)
+        r = self._source('fwl-atmodeller')
         assert r.status == PASS
         assert r.name == 'atmodeller source'
 
