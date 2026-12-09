@@ -4108,9 +4108,13 @@ class TestAtmodellerSource:
         assert r.status == PASS
         assert r.name == 'atmodeller source'
 
-    @pytest.mark.parametrize('names', [('atmodeller',), ('atmodeller', 'fwl-atmodeller')])
-    def test_upstream_distribution_warns_with_the_setup_script(self, names, tmp_path):
-        """The upstream distribution warns; the fix reruns the setup script, which removes it."""
+    @pytest.mark.parametrize(
+        ('names', 'editable'),
+        [(('atmodeller',), None), (('atmodeller', 'fwl-atmodeller'), '/repo/Atmodeller')],
+        ids=['fork_absent', 'fork_editable'],
+    )
+    def test_upstream_distribution_warns_with_the_setup_script(self, names, editable, tmp_path):
+        """Without the fork or with its editable clone, the fix reruns the setup script."""
         (tmp_path / 'tools').mkdir()
         (tmp_path / 'tools' / 'get_atmodeller.sh').touch()
         with (
@@ -4118,11 +4122,33 @@ class TestAtmodellerSource:
                 'proteus.doctor.importlib.metadata.version', side_effect=self._installed(*names)
             ),
             patch('proteus.doctor._repo_root', return_value=tmp_path),
+            patch('proteus.doctor._editable_checkout_path', return_value=editable),
         ):
             r = doctor.check_atmodeller_source(None)
         assert r.status == WARN
         assert 'atmodeller 2.1.1' in r.message
         assert r.fix_cmd == f'cd {shlex.quote(str(tmp_path))} && bash tools/get_atmodeller.sh'
+
+    def test_wheel_install_of_the_fork_gets_the_pip_fix(self, tmp_path):
+        """A wheel of the fork (the pip extra) keeps its install path: the fix is the pip commands."""
+        from packaging.requirements import Requirement
+
+        (tmp_path / 'tools').mkdir()
+        (tmp_path / 'tools' / 'get_atmodeller.sh').touch()
+        with (
+            patch(
+                'proteus.doctor.importlib.metadata.version',
+                side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
+            ),
+            patch('proteus.doctor._repo_root', return_value=tmp_path),
+            patch('proteus.doctor._editable_checkout_path', return_value=None),
+        ):
+            r = doctor.check_atmodeller_source(Requirement('fwl-atmodeller>=26.12.9'))
+        assert r.status == WARN
+        assert r.fix_cmd == (
+            'pip uninstall -y atmodeller && '
+            'pip install --force-reinstall --no-deps "fwl-atmodeller>=26.12.9"'
+        )
 
     def test_upstream_distribution_without_setup_script_reinstalls_the_fork(self, tmp_path):
         """Without the setup script the fix removes upstream, then reinstalls the fork files."""
