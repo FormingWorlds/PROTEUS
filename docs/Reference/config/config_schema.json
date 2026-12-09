@@ -13923,18 +13923,6 @@
       "doc": "ZEPHYRUS escape with JANUS requires the escape stop criterion to be enabled."
     },
     {
-      "validator": "kervazo_rheology_excludes_two_phase_tides",
-      "module": "_config.py",
-      "attached_to": [
-        "interior_energetics"
-      ],
-      "touches": [
-        "orbit.module",
-        "orbit.obliqua"
-      ],
-      "doc": "The two-phase Obliqua solvers need moduli that the Kervazo fits do not set."
-    },
-    {
       "validator": "lid_requires_the_skin_atmosphere",
       "module": "_config.py",
       "attached_to": [
@@ -14219,6 +14207,18 @@
         "orbit.module"
       ],
       "doc": "Obliqua and LovePy solve the tidal response from the interior's elastic moduli."
+    },
+    {
+      "validator": "two_phase_tides_need_nur_moduli",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "orbit.module",
+        "orbit.obliqua"
+      ],
+      "doc": "The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'."
     },
     {
       "validator": "valid_escapedummy",

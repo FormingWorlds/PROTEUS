@@ -469,6 +469,11 @@ def front_trapping_requires_aragog(instance, attribute, value):
         )
 
 
+# The registered PALEOS MgSiO3 tables have no elastic moduli yet; set True (or remove the
+# check) with the PALEOS release that adds the K_T K_S mu columns.
+NUR_TABLES_AVAILABLE = False
+
+
 def tides_need_elastic_moduli(instance, attribute, value):
     """Obliqua and LovePy solve the tidal response from the interior's elastic moduli."""
     tides = instance.orbit.module
@@ -476,20 +481,25 @@ def tides_need_elastic_moduli(instance, attribute, value):
         raise ValueError(
             f'orbit.module = "{tides}" solves the tidal response from the shear and bulk '
             'moduli of the interior, which interior_energetics.rheology_elastic_prf = "none" '
-            'does not set; select "nur" (PALEOS end members) or "kervazo"'
+            f'does not set; select {_elastic_choices()}'
         )
 
 
-def kervazo_rheology_excludes_two_phase_tides(instance, attribute, value):
-    """The two-phase Obliqua solvers need moduli that the Kervazo fits do not set.
+def _elastic_choices() -> str:
+    """The elastic profiles a tides run can select now."""
+    return '"nur" (PALEOS end members) or "kervazo"' if NUR_TABLES_AVAILABLE else '"kervazo"'
 
-    The fits of Kervazo et al. (2021) treat the mush as one phase and leave the drained
-    and melt bulk moduli at zero, which the solvers in
-    ``OBLIQUA_TWO_PHASE_SOLVERS`` read.
+
+def two_phase_tides_need_nur_moduli(instance, attribute, value):
+    """The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'.
+
+    The Kervazo et al. (2021) fits treat the mush as one phase and leave those moduli at
+    zero, so while ``NUR_TABLES_AVAILABLE`` is False the solvers in
+    ``OBLIQUA_TWO_PHASE_SOLVERS`` are refused with every profile.
     """
     from ._orbit import OBLIQUA_TWO_PHASE_SOLVERS
 
-    if instance.orbit.module != 'obliqua' or value.rheology_elastic_prf != 'kervazo':
+    if instance.orbit.module != 'obliqua':
         return
     obliqua = instance.orbit.obliqua
     chosen = [
@@ -497,19 +507,23 @@ def kervazo_rheology_excludes_two_phase_tides(instance, attribute, value):
         for key in ('module_solid', 'module_fluid')
         if getattr(obliqua, key) in OBLIQUA_TWO_PHASE_SOLVERS
     ]
-    if chosen:
-        verb = 'solves' if len(chosen) == 1 else 'solve'
+    if not chosen:
+        return
+    verb = 'solves' if len(chosen) == 1 else 'solve'
+    what = (
+        f'{" and ".join(chosen)} {verb} the mush as a solid and a melt phase, from the '
+        'drained and melt bulk moduli of interior_energetics.rheology_elastic_prf = "nur"'
+    )
+    if not NUR_TABLES_AVAILABLE:
         raise ValueError(
-            f'{" and ".join(chosen)} {verb} the mush as a solid and a melt phase, from the '
-            'drained and melt bulk moduli, which '
-            'interior_energetics.rheology_elastic_prf = "kervazo" does not set; select '
-            '"nur" (PALEOS end members) or a one-phase Obliqua solver'
+            f'{what}, which is not available yet (the PALEOS tables with elastic moduli are '
+            'not released). Select a one-phase Obliqua solver.'
         )
-
-
-# The registered PALEOS MgSiO3 tables have no elastic moduli yet; set True (or remove the
-# check) with the PALEOS release that adds the K_T K_S mu columns.
-NUR_TABLES_AVAILABLE = False
+    if value.rheology_elastic_prf != 'nur':
+        raise ValueError(
+            f'{what}; select "nur" or a one-phase Obliqua solver, not '
+            f'"{value.rheology_elastic_prf}"'
+        )
 
 
 def nur_rheology_requires_aragog_paleos(instance, attribute, value):
@@ -1106,7 +1120,7 @@ class Config:
             dummy_struct_mantle_eos,
             nur_rheology_requires_aragog_paleos,
             tides_need_elastic_moduli,
-            kervazo_rheology_excludes_two_phase_tides,
+            two_phase_tides_need_nur_moduli,
             lowt_extension_requires_aragog,
             lowt_extension_requires_ps_tables,
             spider_struct_needs_mass_from_interior,
