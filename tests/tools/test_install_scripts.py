@@ -89,6 +89,8 @@ from helpers import (
     install_git_guard,
     tree_snapshot,
 )
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1238,21 +1240,29 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     extras = data['project']['optional-dependencies']
     # Membership, not exact-list: an extra may gain a second requirement
     # later (e.g. a transitive pin) without this guard going stale.
-    assert any(r.startswith('atmodeller>=1.0.2') for r in extras.get('atmodeller', [])), (
-        f'atmodeller extra must keep its pin, got {extras.get("atmodeller")!r}'
-    )
+    # atmodeller 2.x needs a new PROTEUS wrapper, so the extra admits 1.x from 1.0.2 and no 2.x.
+    atmo = [r for r in map(Requirement, extras.get('atmodeller', [])) if r.name == 'atmodeller']
+    assert len(atmo) == 1 and atmo[0].marker is None, extras.get('atmodeller')
+    versions = ['1.0.1', '1.0.2', '1.9.0', '2.0.0', '2.1.0', '3.0.0']
+    assert list(atmo[0].specifier.filter(versions)) == ['1.0.2', '1.9.0'], atmo[0]
     assert 'fwl-vulcan>=26.12.2' in extras.get('vulcan', []), (
         f'vulcan extra must keep its pin, got {extras.get("vulcan")!r}'
     )
-    # The default Aragog interior solver runs on JAX and its modules are
-    # equinox Modules, so the jax/equinox stack must stay MANDATORY, not be
-    # gated behind the optional atmodeller extra. The pinned equinox build
-    # targets a jax API that changed in 0.10, which is why jax/jaxlib are held
-    # <0.10; the pin is the combination the Aragog numerics are validated
-    # against. Lifting any of these would break a standard run.
-    assert 'jax<0.10' in deps and 'jaxlib<0.10' in deps, (
-        'jax/jaxlib must stay pinned <0.10 for the default Aragog jax solver'
-    )
+    # The default Aragog and Zalmoxis JAX solvers run on jax and equinox, so they are mandatory:
+    # jax and jaxlib 0.10.x from 0.10.2, the tested release, on every platform.
+    reqs = {canonicalize_name(r.name): r for r in map(Requirement, deps)}
+    assert len(reqs) == len(deps), 'a mandatory dependency is listed twice'
+    versions = ['0.9.2', '0.10.1', '0.10.2', '0.10.3', '0.10.9', '0.11.0', '0.12.1', '1.0.0']
+    for name in ('jax', 'jaxlib'):
+        assert reqs[name].marker is None, reqs[name]
+        assert list(reqs[name].specifier.filter(versions)) == ['0.10.2', '0.10.3', '0.10.9'], (
+            reqs[name]
+        )
+    # lineax 0.1.x from 0.1.0: 0.1.0 and 0.1.1 give the same Zalmoxis structure solve
+    assert 'lineax' in reqs and reqs['lineax'].marker is None, reqs.get('lineax')
+    admitted = ['0.1.0', '0.1.1', '0.1.5']
+    lineax = ['0.0.8', *admitted, '0.2.0']
+    assert list(reqs['lineax'].specifier.filter(lineax)) == admitted, reqs['lineax']
     assert 'equinox==0.13.8' in deps, (
         'equinox must be a mandatory dependency for the default Aragog jax solver; '
         'it was previously pulled only transitively via atmodeller'
@@ -2696,6 +2706,185 @@ def test_install_sh_goes_on_when_cvode_works(tmp_path, marker):
     assert res.returncode == 0, res.stderr
     assert 'WARN' not in res.stderr
     assert 'REACHED' in res.stdout
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('os_name', 'machine', 'stops'),
+    [
+        ('macos', 'x86_64', True),
+        ('macos', 'amd64', True),
+        ('macos', 'arm64', False),
+        ('debian', 'x86_64', False),
+    ],
+    ids=['intel-macos', 'intel-macos-amd64', 'apple-silicon', 'linux-x86_64'],
+)
+def test_install_sh_stops_early_on_an_intel_macos_python(tmp_path, os_name, machine, stops):
+    """An x86_64 Python on macOS stops before the Julia step: jaxlib has no x86_64 macOS 0.10.x."""
+    marker = 'jaxlib, which PROTEUS requires, has no Intel macOS build'
+    lines = (Path(__file__).resolve().parents[2] / 'install.sh').read_text().splitlines()
+    keys = ('info "Python: $python_version', marker, 'phase 2 "Julia"')
+    at = [[i for i, ln in enumerate(lines) if key in ln] for key in keys]
+    assert [len(a) for a in at] == [1, 1, 1] and at[0] < at[1] < at[2], at
+    block = _install_sh_block(marker)
+    _write_stub(tmp_path, 'python3', f'#!/usr/bin/env bash\necho {machine}\n')
+    snippet = (
+        f'OS={os_name}\ndie() {{ echo "DIE: $1" >&2; exit 1; }}\n'
+        + _install_sh_block('python_arch() {')
+        + f'{block}echo REACHED\n'
+    )
+    env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
+    res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
+
+    expected = (1, False) if stops else (0, True)
+    assert (res.returncode, 'REACHED' in res.stdout) == expected, res
+    named = [
+        'DIE: PROTEUS needs an arm64 Python',
+        f'{tmp_path}/python3 is {machine}',
+        'Miniforge3-Darwin-arm64.sh',
+    ]
+    assert [n in res.stderr for n in named] == [stops] * 3, res
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('os_name', 'py', 'jl', 'stops'),
+    [
+        ('macos', 'arm64', 'x86_64', True),
+        ('debian', 'arm64', 'x86_64', True),
+        ('debian', 'x86_64', 'aarch64', True),
+        ('debian', 'amd64', 'aarch64', True),
+        ('macos', 'arm64', 'aarch64', False),
+        ('debian', 'x86_64', '', False),
+        ('debian', 'riscv64', 'x86_64', False),
+    ],
+    ids=[
+        'macos-mismatch',
+        'linux-mismatch',
+        'x86-python-arm-julia',
+        'amd64-python',
+        'same-family',
+        'julia-unread',
+        'unknown-family',
+    ],
+)
+def test_install_sh_arch_mismatch_advice_fits_the_platform(tmp_path, os_name, py, jl, stops):
+    """Only an arm/x86 pair stops, and on macOS the only fix offered is an arm64 Julia; an equal,
+    unread or unknown arch goes on."""
+    _write_stub(tmp_path, 'python3', f'#!/usr/bin/env bash\necho {py}\n')
+    julia = _write_stub(tmp_path, 'julia', f"#!/usr/bin/env bash\necho -n '{jl}'\n")
+    block = _install_sh_block('py_arch=$(python_arch)')
+    assert block.rstrip().endswith('fi') and 'die "Python and Julia CPU architectures' in block
+    snippet = (
+        f'OS={os_name}\nPYTHON_JULIAPKG_EXE={julia}\nfail() {{ echo "FAIL: $1" >&2; }}\n'
+        'warn() { echo "WARN: $1" >&2; }\ndie() { echo "DIE: $1" >&2; exit 1; }\n'
+        + _install_sh_block('python_arch() {')
+        + block
+        + 'echo REACHED\n'
+    )
+    env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
+    res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
+
+    assert (res.returncode, 'REACHED' in res.stdout) == ((1, False) if stops else (0, True)), (
+        res
+    )
+    assert ('DIE: Python and Julia CPU architectures' in res.stderr) == stops, res.stderr
+    assert (f'install a Julia matching Python ({py})' in res.stderr) == stops, res.stderr
+    linux_fix = stops and os_name != 'macos'
+    assert ('use a Python matching Julia' in res.stderr) == linux_fix, res.stderr
+
+
+@pytest.mark.unit
+def test_install_sh_reads_the_julia_on_path_without_python_juliapkg_exe(tmp_path):
+    """With PYTHON_JULIAPKG_EXE unset, the arch check asks the julia first on PATH."""
+    _write_stub(tmp_path, 'python3', '#!/usr/bin/env bash\necho arm64\n')
+    _write_stub(tmp_path, 'julia', '#!/usr/bin/env bash\necho -n x86_64\n')
+    snippet = (
+        'OS=debian\nunset PYTHON_JULIAPKG_EXE\nfail() { echo "FAIL: $1" >&2; }\n'
+        'warn() { echo "WARN: $1" >&2; }\ndie() { echo "DIE: $1" >&2; exit 1; }\n'
+        + _install_sh_block('python_arch() {')
+        + _install_sh_block('py_arch=$(python_arch)')
+    )
+    env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
+    res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
+
+    assert res.returncode == 1, res
+    assert 'FAIL: Python (arm64) and Julia (x86_64) are built for different' in res.stderr
+
+
+_SAME = 'share a CPU family, so the Python/Julia pair is not the cause.'
+_OPEN = 'so the Python/Julia pair cannot be ruled out.'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('os_name', 'py', 'jl', 'verdict'),
+    [
+        ('macos', 'arm64', 'x86_64', None),
+        ('debian', 'aarch64', 'x86_64', None),
+        ('debian', 'x86_64', 'aarch64', None),
+        ('macos', 'arm64', 'aarch64', f'Python (arm64) and Julia (aarch64) {_SAME}'),
+        ('macos', 'arm64', '', f'Could not read the Julia architecture, {_OPEN}'),
+        ('debian', 'x86_64', 'x86_64', f'Python (x86_64) and Julia (x86_64) {_SAME}'),
+        ('macos', '', 'x86_64', f'Could not read the Python architecture, {_OPEN}'),
+        ('debian', '', '', f'Could not read the Python and Julia architecture, {_OPEN}'),
+        ('debian', 'amd64', 'x86_64', f'Python (amd64) and Julia (x86_64) {_SAME}'),
+        (
+            'debian',
+            'riscv64',
+            'x86_64',
+            f'Python (riscv64) and Julia (x86_64) are not both of a known CPU family, {_OPEN}',
+        ),
+    ],
+    ids=[
+        'macos-mismatch',
+        'linux-arm-python',
+        'linux-x86-python',
+        'same-family',
+        'julia-unread',
+        'same-arch',
+        'python-unread',
+        'both-unread',
+        'amd64-same-family',
+        'unknown-family',
+    ],
+)
+def test_import_check_arch_advice_fits_the_cause(tmp_path, os_name, py, jl, verdict):
+    """An import that fails on 'incompatible architecture' names a Julia fix only for an arm/x86
+    pair (on macOS only an arm64 Julia); otherwise it says whether the pair is ruled out, naming an
+    unread side, and advises a reinstall of the library."""
+    _write_stub(
+        tmp_path,
+        'python3',
+        '#!/usr/bin/env bash\ncase "$*" in *"import proteus"*) '
+        f'echo "dlopen: incompatible architecture" >&2; exit 1 ;; *) echo {py} ;; esac\n',
+    )
+    julia = _write_stub(tmp_path, 'julia-stub', f"#!/usr/bin/env bash\necho -n '{jl}'\n")
+    snippet = (
+        f'set -euo pipefail\nOS={os_name}\nPYTHON_JULIAPKG_EXE={julia}\n'
+        'info() { :; }\nfail() { echo "FAIL: $1" >&2; }\nwarn() { echo "WARN: $1" >&2; }\n'
+        'die() { echo "DIE: $1" >&2; exit 1; }\n'
+        + _install_sh_block('python_arch() {')
+        + _install_sh_block('verify_proteus_import() {')
+        + 'verify_proteus_import\n'
+    )
+    env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ["PATH"]}'}
+    res = subprocess.run(['bash', '-c', snippet], capture_output=True, text=True, env=env)
+
+    assert (
+        res.returncode == 1 and 'DIE: PROTEUS Python package failed to import' in res.stderr
+    ), res
+    differ = verdict is None
+    named = f'Python ({py}) and Julia ({jl}) are built for different CPU architectures'
+    assert (named in res.stderr) == differ, res.stderr
+    assert (f'install a Julia matching Python ({py})' in res.stderr) == differ, res.stderr
+    linux_fix = differ and os_name != 'macos'
+    assert (f'use a Python matching Julia ({jl})' in res.stderr) == linux_fix, res.stderr
+    said = [ln for ln in res.stderr.splitlines() if 'Python/Julia pair' in ln]
+    assert said == ([] if differ else [f'WARN: {verdict}']), said
+    reinstall = 'architecture of this machine, then re-run install.sh.'
+    assert (reinstall in res.stderr) == (not differ), res.stderr
+    assert 'recreate' not in res.stderr, res.stderr
 
 
 @pytest.mark.unit

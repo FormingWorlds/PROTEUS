@@ -46,7 +46,7 @@ dependencies = [
     "cattrs>=23.1.2",
     "fwl-janus>=26.11.5",
     "fwl-mors>=26.10.6",
-    "fwl-calliope>=26.11.8",
+    "fwl-calliope>=26.12.5",
     "fwl-zephyrus>=26.11.14",
     "fwl-aragog>=26.11.24",
 
@@ -54,12 +54,13 @@ dependencies = [
     # PROTEUS builds from the core state (#135); 26.11.14 adds adiabat_seed and the full-adiabat
     # start-up check (#133), the liquid EOS table (#79) and the JAX path for unified PALEOS (#78).
     "fwl-zalmoxis>=26.11.22",
-    # Aragog (the default interior solver) and atmodeller run on JAX and equinox. The three are
-    # held to the combination the Aragog numerics are validated against (equinox 0.13.8 on jax
-    # and jaxlib below 0.10); lift a bound only after the Aragog entropy solve is validated again.
-    "jax<0.10",
-    "jaxlib<0.10",
+    # Aragog, the Zalmoxis JAX structure solve and atmodeller run on JAX and equinox, tested with
+    # equinox 0.13.8, jax/jaxlib 0.10.2, lineax 0.1.0 and 0.1.1; the bounds admit later patches.
+    # Lift a bound only after the Aragog and Zalmoxis numerics are compared on the new release.
+    "jax>=0.10.2,<0.11",
+    "jaxlib>=0.10.2,<0.11",
     "equinox==0.13.8",
+    "lineax>=0.1.0,<0.2",  # the Zalmoxis JAX structure solve calls lineax through optimistix
     "cmcrameri",
     # Pinned >=0.9.35: 0.9.33-0.9.34 mis-resolve the PythonCall.jl dev-path on
     # conda envs, and 0.9.35 restores resolution by registered version.
@@ -96,10 +97,10 @@ changelog = "https://github.com/FormingWorlds/PROTEUS/releases"
 # up atmodeller, vulcan and morrigan as editable clones with tools/get_<name>.sh.
 # atmodeller and vulcan are licensed GPL-3.0; morrigan is Apache-2.0.
 
-# atmodeller: alternative outgassing module (Bower+2025, ApJ 995:59),
-# selected via outgas.module = "atmodeller". Also installable editable
-# via tools/get_atmodeller.sh.
-atmodeller = ["atmodeller>=1.0.2"]
+# atmodeller: alternative outgassing module (Bower+2025, ApJ 995:59), selected via
+# outgas.module = "atmodeller", also installable editable via tools/get_atmodeller.sh.
+# Held below 2.0: the PROTEUS wrapper uses the 1.x interface.
+atmodeller = ["atmodeller>=1.0.2,<2"]
 # vulcan: atmospheric photochemistry module, selected via
 # atmos_chem.module = "vulcan". The wheel holds the package only; VULCAN
 # runs from the clone that tools/get_vulcan.sh sets up.

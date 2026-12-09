@@ -1283,6 +1283,9 @@ class Interior_t:
 
         self.aragog_solver = None
 
+        # Per-node record of outgas.trap_mode = 'layers', carried between steps.
+        self.trap_record = None
+
         # Melt-redox tracker state (interior_chem/redox.py), created on the first
         # update_melt_redox call under planet.fO2_source = 'from_mantle_redox'.
         self.redox_state = None

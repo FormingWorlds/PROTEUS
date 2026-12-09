@@ -174,6 +174,10 @@ def _restored_crystallization(hf_all, phi_crit: float, remelt_mode: str) -> bool
     return latched
 
 
+# Helpfile keys of the time [yr], T_magma [K] and Phi_global of the last structure update
+_STRUCT_REF_KEYS = ('struct_ref_time', 'struct_ref_T_magma', 'struct_ref_Phi')
+
+
 class Proteus:
     def __init__(self, *, config_path: Path | str) -> None:
         # Read and parse configuration file. Keys the schema cannot accept are
@@ -300,11 +304,6 @@ class Proteus:
 
         # Giant impacts scheduled for this run, empty when accretion is off
         self.impact_events: list = []
-
-        # State at which structure was last re-computed via Zalmoxis
-        self.last_struct_time = -np.inf
-        self.last_struct_Tmagma = np.inf
-        self.last_struct_Phi = np.inf
 
     def _get_initial_tmagma(self) -> float:
         """Get the initial surface temperature from the solver config.
@@ -464,25 +463,18 @@ class Proteus:
             self._baseline_structure_done = True
             return
 
-        new_time, new_Tmagma, new_Phi = update_structure_from_interior(
-            self.directories,
-            self.config,
-            self.hf_row,
-            self.interior_o,
-            self.last_struct_time,
-            self.last_struct_Tmagma,
-            self.last_struct_Phi,
-            force=True,
+        ref_time, ref_T_magma, ref_Phi = (self.hf_row[k] for k in _STRUCT_REF_KEYS)
+        update_structure_from_interior(
+            self.directories, self.config, self.hf_row, self.interior_o, force=True
         )
 
         # Commit the baseline only when the solve converged. On a fall-back the
         # structure is the stale initial-condition one; retry on the next step.
         if self.interior_o.structure_stale:
+            self.hf_row['struct_ref_time'] = ref_time
+            self.hf_row['struct_ref_T_magma'] = ref_T_magma
+            self.hf_row['struct_ref_Phi'] = ref_Phi
             return
-
-        self.last_struct_time = new_time
-        self.last_struct_Tmagma = new_Tmagma
-        self.last_struct_Phi = new_Phi
         self._baseline_structure_done = True
 
     def _match_ps_tables_to_mass(self):
@@ -1025,11 +1017,10 @@ class Proteus:
             )
             _t_init['structure'] = time.perf_counter() - _t0
 
-            # Initialize structure-update sentinels so the first dynamic
-            # update uses the post-init state as its baseline
-            self.last_struct_time = 0.0
-            self.last_struct_Tmagma = self.hf_row.get('T_magma', np.inf)
-            self.last_struct_Phi = self.hf_row.get('Phi_global', np.inf)
+            # The first dynamic structure update compares with the state after init
+            self.hf_row['struct_ref_time'] = 0.0
+            self.hf_row['struct_ref_T_magma'] = self.hf_row['T_magma']
+            self.hf_row['struct_ref_Phi'] = self.hf_row['Phi_global']
 
             # Store partial pressures and list of included volatiles
             inc_gases = []
@@ -1091,9 +1082,8 @@ class Proteus:
                     self.directories['output'],
                 )
                 _t_init['equilibrate'] = time.perf_counter() - _t0
-                # Update sentinels with post-equilibration state
-                self.last_struct_Tmagma = self.hf_row.get('T_magma', np.inf)
-                self.last_struct_Phi = self.hf_row.get('Phi_global', np.inf)
+                self.hf_row['struct_ref_T_magma'] = self.hf_row['T_magma']
+                self.hf_row['struct_ref_Phi'] = self.hf_row['Phi_global']
 
         else:
             # Resuming from disk
@@ -1156,8 +1146,19 @@ class Proteus:
 
                 restore_dissolved_target(self.config, self.hf_all)
 
+            # A helpfile older than the structure references takes its last row as the reference
+            last = self.hf_all.index[-1]
+            if not self.hf_all.iloc[-1].get('struct_ref_T_magma', 0.0) > 0:
+                state = self.hf_all.loc[last, ['Time', 'T_magma', 'Phi_global']].to_numpy()
+                self.hf_all.loc[last, list(_STRUCT_REF_KEYS)] = state
+
             # Get last row from helpfile dataframe
             self.hf_row = self.hf_all.iloc[-1].to_dict()
+
+            # The layer trapping record of that row, from its interior snapshot.
+            from proteus.outgas.layer_trapping import restore_node_record
+
+            restore_node_record(self.config, self.directories, self.hf_row, self.interior_o)
 
             # Resume banner. The '==== RESUME' prefix is added to output,
             # since this makes log triage (grep, tail -f, cron filters) easy
@@ -1279,19 +1280,6 @@ class Proteus:
                 if os.path.isfile(liquidus_ps):
                     self.directories['spider_liquidus_ps'] = liquidus_ps
                 log.info('Restored spider_eos_dir: %s', eos_dir_restored)
-
-            # Structure-update triggers: the references of the last update, stored in the row.
-            # A helpfile written before they were stored falls back to the row itself.
-            from proteus.interior_energetics.wrapper import restore_structure_trigger_state
-
-            refs = restore_structure_trigger_state(self.hf_row, self.directories)
-            if refs is None:
-                refs = (
-                    self.hf_row.get('Time', 0.0),
-                    self.hf_row.get('T_magma', np.inf),
-                    self.hf_row.get('Phi_global', np.inf),
-                )
-            self.last_struct_time, self.last_struct_Tmagma, self.last_struct_Phi = refs
 
             if (
                 self.config.interior_struct.module == 'zalmoxis'
@@ -1450,18 +1438,8 @@ class Proteus:
                 from proteus.interior_energetics.wrapper import update_structure_from_interior
 
                 _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
-                (
-                    self.last_struct_time,
-                    self.last_struct_Tmagma,
-                    self.last_struct_Phi,
-                ) = update_structure_from_interior(
-                    self.directories,
-                    self.config,
-                    self.hf_row,
-                    self.interior_o,
-                    self.last_struct_time,
-                    self.last_struct_Tmagma,
-                    self.last_struct_Phi,
+                update_structure_from_interior(
+                    self.directories, self.config, self.hf_row, self.interior_o
                 )
                 if _IT_TIMING_ENABLED:
                     _t_mod['structure'] = time.perf_counter() - _t0
@@ -1479,6 +1457,7 @@ class Proteus:
                 self.hf_all,
                 self.interior_o,
                 init_stage=self.init_stage,
+                dirs=self.directories,
             )
             # Mass a remelt returns to a desiccated planet must reach escape and outgassing.
             self.desiccated = desiccated_after_trapping(
@@ -1703,13 +1682,6 @@ class Proteus:
                 self.interior_o.ic = 2
 
             # Update full helpfile
-            from proteus.interior_energetics.wrapper import store_structure_trigger_state
-
-            store_structure_trigger_state(
-                self.hf_row,
-                self.directories,
-                (self.last_struct_time, self.last_struct_Tmagma, self.last_struct_Phi),
-            )
             if self.loops['total'] > 1:
                 # append row
                 self.hf_all = ExtendHelpfile(self.hf_all, self.hf_row)
@@ -1795,8 +1767,11 @@ class Proteus:
             and self.interior_o.aragog_solver.solution is not None
         ):
             from proteus.interior_energetics.aragog import write_final_snapshot
+            from proteus.outgas.layer_trapping import persist_node_record
 
             write_final_snapshot(self.config, self.interior_o, self.directories, self.hf_row)
+            # The rewrite holds the solver fields alone; the layer trapping state goes back in.
+            persist_node_record(self.directories, self.hf_row, self.interior_o)
             self._save_zalmoxis_output()
 
         # Ensure the final atmosphere state is on disk, since it won't always happen to
