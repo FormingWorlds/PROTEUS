@@ -23,7 +23,7 @@ MODULES: tuple[str, ...] = ('morrigan', 'vulcan', 'atmodeller')
 DOCTOR_NAMES: tuple[str, ...] = (
     'fwl-morrigan',
     'fwl-vulcan',
-    'atmodeller',
+    'fwl-atmodeller',
     'Obliqua',
 )
 
