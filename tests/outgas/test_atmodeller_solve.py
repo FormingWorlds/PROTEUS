@@ -294,7 +294,10 @@ def test_the_pressure_sum_check_holds_the_solved_gas_without_the_rest():
     out = solved({'O2': (p_O2, 2.0e8)})
     trace = 0.5 * NOBLE_MOL_FLOOR * molar_mass('He')
     row = _row(2500.0, O=element_totals(out)['O'], He=trace)
-    _run(_config('from_O_budget'), row, FakeModel(out))
+    try:
+        _run(_config('from_O_budget'), row, FakeModel(out))
+    except RuntimeError as err:
+        pytest.fail(f'the pressure-sum check refused a valid row: {err}')
     bar = trace * _bar_per_kg(row['M_int'], row['R_int'])
     assert row['P_surf'] == pytest.approx(p_O2 + bar, rel=1e-12, abs=0.0)
     assert row['He_vmr'] > 0.9
