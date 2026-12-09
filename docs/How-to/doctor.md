@@ -177,7 +177,7 @@ The doctor checks these packages:
 |-----------|--------|-------------|-------------------------|
 | A required package is not installed | FAIL | `pip install <name>` | Yes |
 | A standard module package is not installed | warn | `bash tools/get_morrigan.sh`, `bash tools/get_vulcan.sh` or `bash tools/get_atmodeller.sh` | Yes |
-| The upstream distribution `atmodeller` is installed next to fwl-atmodeller, so `import atmodeller` can load it (line `atmodeller source`) | warn | `bash tools/get_atmodeller.sh` for the editable clone; for a wheel install, `pip uninstall -y atmodeller && pip install --force-reinstall --no-deps "<fwl-atmodeller requirement>"` | Yes |
+| The upstream distribution `atmodeller` is installed next to fwl-atmodeller, so `import atmodeller` can load it (line `atmodeller source`) | warn | `pip uninstall -y atmodeller`; for a wheel install of fwl-atmodeller it adds `pip install --force-reinstall --no-deps "fwl-atmodeller==<installed version>"`, which puts back the files that the two share | Yes |
 | The version is below the minimum, in a wheel install | FAIL | `pip install -U "<name>>=<version>"` | Yes |
 | The version is below the minimum, in an editable git clone of its own that no setup script makes | FAIL | `cd <checkout> && git pull && pip install -e .` | Yes |
 | The version is below the minimum, in an editable clone that a setup script makes | FAIL | See [Rare cases](#rare-cases) | No |
