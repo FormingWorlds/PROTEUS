@@ -5158,6 +5158,34 @@ def test_atmodeller_removes_the_upstream_distribution_before_install(
 
 
 @pytest.mark.unit
+def test_atmodeller_refuses_a_clone_of_the_upstream_project(tmp_path):
+    """Verify an Atmodeller folder of the upstream distribution is neither installed nor removed."""
+    site = _atmodeller_site(tmp_path)
+    old = site['root'] / 'Atmodeller'
+    old.mkdir()
+    (old / 'pyproject.toml').write_text('[project]\nname = "atmodeller"\nversion = "2.1.1"\n')
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert 'get_atmodeller.sh --force' in res.stderr, res.stderr
+    lines = site['log'].read_text().splitlines()
+    assert not any(ln.startswith(('install', 'uninstall')) for ln in lines), lines
+
+
+@pytest.mark.unit
+def test_atmodeller_keeps_the_upstream_distribution_when_the_clone_fails(tmp_path):
+    """Verify a failed clone leaves the installed upstream distribution in place."""
+    site = _atmodeller_site(tmp_path)
+    pyproject = site['root'] / 'pyproject.toml'
+    pyproject.write_text(pyproject.read_text().replace(site['target_sha'], '0' * 40))
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode != 0, res.stdout + res.stderr
+    lines = site['log'].read_text().splitlines()
+    assert not any(ln.startswith(('install', 'uninstall')) for ln in lines), lines
+
+
+@pytest.mark.unit
 def test_atmodeller_existing_folder_at_pin_stays_and_installs(tmp_path):
     """Verify an existing folder at the pinned commit stays and is reinstalled."""
     site = _atmodeller_site(tmp_path)

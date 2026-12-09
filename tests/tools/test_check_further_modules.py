@@ -108,6 +108,15 @@ def test_check_doctor_verifies_pass_status_and_reports_anomalies():
     ]
 
 
+def test_check_doctor_reports_a_non_pass_atmodeller_source():
+    """An upstream atmodeller next to the fork fails the check, also when every module passes."""
+    ok = [types.SimpleNamespace(name=n, status='pass', message='ok') for n in cfm.DOCTOR_NAMES]
+    source = types.SimpleNamespace(name='atmodeller source', status='warn', message='upstream')
+    assert cfm.check_doctor([*ok, source]) == ['atmodeller source: doctor says warn: upstream']
+    source.status = 'pass'
+    assert cfm.check_doctor([*ok, source]) == []
+
+
 def test_check_obliqua_default_loader_invokes_import_obliqua(monkeypatch, tmp_path):
     """Default loader imports proteus.orbit.obliqua and passes custom path mapping."""
     received: list[dict[str, str]] = []

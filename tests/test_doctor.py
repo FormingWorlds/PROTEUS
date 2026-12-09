@@ -4093,21 +4093,25 @@ class TestAtmodellerSource:
 
         return version
 
-    def _source(self, *names):
+    def _source(self, *names, editable=None):
         """Run the check with only ``names`` installed; it must not ask for a missing one."""
         from importlib.metadata import PackageNotFoundError
 
-        with patch(
-            'proteus.doctor.importlib.metadata.version', side_effect=self._installed(*names)
+        with (
+            patch(
+                'proteus.doctor.importlib.metadata.version', side_effect=self._installed(*names)
+            ),
+            patch('proteus.doctor._editable_checkout_path', return_value=editable),
         ):
             try:
-                return doctor.check_atmodeller_source(None)
+                return doctor.check_atmodeller_source()
             except PackageNotFoundError as err:
                 pytest.fail(f'the check asked for the version of a missing distribution: {err}')
 
-    def test_no_result_when_neither_distribution_is_installed(self):
-        """Without either distribution there is nothing to report."""
+    def test_no_result_without_the_fork(self):
+        """Without fwl-atmodeller its own check reports the fix; the source check adds no second one."""
         assert self._source() is None
+        assert self._source('atmodeller') is None
 
     def test_pass_when_only_the_fork_is_installed(self):
         """fwl-atmodeller alone passes."""
@@ -4116,77 +4120,48 @@ class TestAtmodellerSource:
         assert r.name == 'atmodeller source'
 
     @pytest.mark.parametrize(
-        ('names', 'editable'),
-        [(('atmodeller',), None), (('atmodeller', 'fwl-atmodeller'), '/repo/Atmodeller')],
-        ids=['fork_absent', 'fork_editable'],
-    )
-    def test_upstream_distribution_warns_with_the_setup_script(self, names, editable, tmp_path):
-        """Without the fork or with its editable clone, the fix reruns the setup script."""
-        (tmp_path / 'tools').mkdir()
-        (tmp_path / 'tools' / 'get_atmodeller.sh').touch()
-        with (
-            patch(
-                'proteus.doctor.importlib.metadata.version', side_effect=self._installed(*names)
+        ('editable', 'fix'),
+        [
+            ('/home/me/atmodeller', 'pip uninstall -y atmodeller'),
+            (
+                None,
+                'pip uninstall -y atmodeller && '
+                'pip install --force-reinstall --no-deps "fwl-atmodeller==26.12.9"',
             ),
-            patch('proteus.doctor._repo_root', return_value=tmp_path),
-            patch('proteus.doctor._editable_checkout_path', return_value=editable),
-        ):
-            r = doctor.check_atmodeller_source(None)
+        ],
+        ids=['fork_editable', 'fork_wheel'],
+    )
+    def test_upstream_next_to_the_fork_gets_a_fix_that_keeps_the_fork(self, editable, fix):
+        """The fix removes upstream and keeps the installed fork: its clone, or its release."""
+        r = self._source('atmodeller', 'fwl-atmodeller', editable=editable)
         assert r.status == WARN
         assert 'atmodeller 2.1.1' in r.message
-        assert r.fix_cmd == f'cd {shlex.quote(str(tmp_path))} && bash tools/get_atmodeller.sh'
-
-    def test_wheel_install_of_the_fork_gets_the_pip_fix(self, tmp_path):
-        """A wheel of the fork (the pip extra) keeps its install path: the fix is the pip commands."""
-        from packaging.requirements import Requirement
-
-        (tmp_path / 'tools').mkdir()
-        (tmp_path / 'tools' / 'get_atmodeller.sh').touch()
-        with (
-            patch(
-                'proteus.doctor.importlib.metadata.version',
-                side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
-            ),
-            patch('proteus.doctor._repo_root', return_value=tmp_path),
-            patch('proteus.doctor._editable_checkout_path', return_value=None),
-        ):
-            r = doctor.check_atmodeller_source(Requirement('fwl-atmodeller>=26.12.9'))
-        assert r.status == WARN
-        assert r.fix_cmd == (
-            'pip uninstall -y atmodeller && '
-            'pip install --force-reinstall --no-deps "fwl-atmodeller>=26.12.9"'
-        )
-
-    def test_upstream_distribution_without_setup_script_reinstalls_the_fork(self, tmp_path):
-        """Without the setup script the fix removes upstream, then reinstalls the fork files."""
-        from packaging.requirements import Requirement
-
-        spec = Requirement('fwl-atmodeller>=26.12.9')
-        with (
-            patch(
-                'proteus.doctor.importlib.metadata.version',
-                side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
-            ),
-            patch('proteus.doctor._repo_root', return_value=tmp_path),
-        ):
-            r = doctor.check_atmodeller_source(spec)
-        assert r.status == WARN
-        assert r.fix_cmd == (
-            'pip uninstall -y atmodeller && '
-            'pip install --force-reinstall --no-deps "fwl-atmodeller>=26.12.9"'
-        )
+        assert r.fix_cmd == fix
 
     def test_run_all_checks_reports_the_upstream_distribution(self):
         """run_all_checks carries the source check."""
         with (
             patch('proteus.doctor._dependency_specs', return_value={}),
             patch('proteus.doctor._module_pins', return_value={}),
+            patch('proteus.doctor._editable_checkout_path', return_value=None),
             patch(
                 'proteus.doctor.importlib.metadata.version',
-                side_effect=self._installed('atmodeller'),
+                side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
             ),
         ):
             results = run_all_checks()
         source = [r for r in results if r.name == 'atmodeller source']
         assert len(source) == 1
         assert source[0].status == WARN
+
+    def test_run_all_checks_reports_an_error_of_the_source_check(self):
+        """An exception in the source check is a FAIL row; the other checks still report."""
+        with (
+            patch('proteus.doctor._dependency_specs', return_value={}),
+            patch('proteus.doctor._module_pins', return_value={}),
+            patch('proteus.doctor.check_atmodeller_source', side_effect=RuntimeError('boom')),
+        ):
+            results = run_all_checks()
+        source = [(r.status, r.message) for r in results if r.name == 'atmodeller source']
+        assert source == [(FAIL, 'check error: boom')]
+        assert any(r.name == 'fwl-atmodeller' for r in results)
