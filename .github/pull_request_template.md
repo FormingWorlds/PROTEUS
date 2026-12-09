@@ -1,12 +1,18 @@
+## Motivation
+Why is this change needed? One line is enough, for example:
+- closes #xxx
+- follows up on #xxx or on a discussion (add a link)
+- a problem you found, for example "run X waits at exit" or "module A is the bottleneck in grid Y"
+
+Reviewers need the reason to judge whether the change is the right approach.
+
 ## Description
 A short summary of the changes made in this pull-request.
-
-Tag the [related issue](https://github.com/FormingWorlds/PROTEUS/issues); e.g. closes #xxx
 
 Include screenshots or log files if appropriate.
 
 ## Validation of changes
-Describe what you did to verify that these changes address the tagged issue.
+Describe what you did to verify that these changes do what the motivation asks for.
 
 Outline your test configuration; e.g. MacOS with Python 3.12.
 
