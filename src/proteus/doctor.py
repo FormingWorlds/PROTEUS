@@ -1344,7 +1344,8 @@ def check_atmodeller_source(spec: Requirement | None) -> CheckResult | None:
     Parameters
     ----------
     spec : Requirement or None
-        The fwl-atmodeller requirement of pyproject.toml, used in the fix without a setup script.
+        The fwl-atmodeller requirement of pyproject.toml, used in the pip fix: for a wheel of the
+        fork, or without a setup script.
 
     Returns
     -------
@@ -1357,10 +1358,12 @@ def check_atmodeller_source(spec: Requirement | None) -> CheckResult | None:
         if not _is_installed('fwl-atmodeller'):
             return None
         return CheckResult(name, 'versions', PASS, 'only fwl-atmodeller provides atmodeller')
+    # A wheel of the fork keeps its install path; the setup script makes an editable clone.
     setup = _setup_command('fwl-atmodeller')
+    wheel = _is_installed('fwl-atmodeller') and not _editable_checkout_path('fwl-atmodeller')
     fix = (
         f'cd {shlex.quote(str(_repo_root()))} && bash {setup}'
-        if setup
+        if setup and not wheel
         else 'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps '
         f'"{spec or "fwl-atmodeller"}"'
     )
