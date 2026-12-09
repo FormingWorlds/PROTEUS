@@ -97,9 +97,8 @@ changelog = "https://github.com/FormingWorlds/PROTEUS/releases"
 # up atmodeller, vulcan and morrigan as editable clones with tools/get_<name>.sh.
 # vulcan is licensed GPL-3.0; atmodeller and morrigan are Apache-2.0.
 
-# atmodeller: alternative outgassing module (Bower+2025, ApJ 995:59), selected via
-# outgas.module = "atmodeller". The distribution fwl-atmodeller comes from the FormingWorlds
-# fork and keeps the import name atmodeller; also installable editable via tools/get_atmodeller.sh.
+# atmodeller: outgassing module (Bower+2025, ApJ 995:59), outgas.module = "atmodeller". fwl-atmodeller
+# is the FormingWorlds fork (import name atmodeller); tools/get_atmodeller.sh clones it editable.
 # The PROTEUS wrapper uses the 2.1 interface (EquilibriumModel.solve_with_default).
 atmodeller = ["fwl-atmodeller>=26.12.9"]
 # vulcan: atmospheric photochemistry module, selected via
