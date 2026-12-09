@@ -48,7 +48,7 @@ _INSTALLED = _tables_with_moduli()
     _INSTALLED is None,
     reason='installed PALEOS MgSiO3 tables have no elastic moduli columns',
 )
-def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path):
+def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path, validation_plot):
     """Cross-check with the PALEOS Python API at 50 GPa and 2000 K.
 
     Reference values from ``paleos.mgsio3_eos`` (Wolf15 bridgmanite, Wolf18 melt):
@@ -73,3 +73,21 @@ def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path):
     # the phases are not swapped: solid and melt shear moduli differ by a factor 3
     assert float(em['mu_sol']) > 3.0 * float(em['mu_liq'])
     rpal.clear_mush_cache()
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        keys = list(ref)
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.axhspan(-2.0, 2.0, alpha=0.2, label='Tolerance, 2e-3')
+        ax.plot(range(len(keys)), [1e3 * (float(em[k]) / ref[k] - 1.0) for k in keys], 'o',
+                label='Tables / PALEOS API - 1')  # fmt: skip
+        ax.axhline(0.0, ls='--')
+        ax.set_xticks(range(len(keys)), keys)
+        ax.set_ylabel('Relative difference [1e-3]')
+        ax.set_xlabel('End member at 50 GPa, 2000 K')
+        ax.legend(fontsize=8)
+        fig.tight_layout()
+        return fig
+
+    validation_plot(figure, 'rheology_paleos_api_crosscheck')

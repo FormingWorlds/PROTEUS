@@ -416,6 +416,25 @@ def test_table_paths_and_cache_dir_follow_fwl_data(tmp_path, monkeypatch):
     assert rpal.cache_dir() == tmp_path / 'fwl' / 'interior_lookup_tables' / 'rheology'
 
 
+def test_table_names_are_the_downloaded_pair():
+    """The reader opens the two files the data download fetches, picked by suffix, so a
+    renamed pair in the download list moves the reader with it. A list without exactly one
+    solid and one liquid table is refused instead of reading a stale name."""
+    import proteus.utils.data as data
+
+    assert set(rpal.TABLE_NAMES.values()) == set(data._PALEOS_2PHASE_FILES)
+    assert rpal.TABLE_NAMES['solid'].endswith('_solid.dat')
+    renamed = rpal._table_names(('mgsio3_v2_liquid.dat', 'mgsio3_v2_solid.dat'))
+    assert renamed == {'solid': 'mgsio3_v2_solid.dat', 'liquid': 'mgsio3_v2_liquid.dat'}
+    # the highres pair must not be matched by the plain suffix
+    assert rpal._table_names(data._PALEOS_2PHASE_FILES) != rpal._table_names(
+        data._PALEOS_2PHASE_HIGHRES_FILES + ('a_solid.dat', 'a_liquid.dat')
+    )
+    for bad in (('mgsio3_liquid.dat',), ('a_solid.dat', 'b_solid.dat', 'a_liquid.dat')):
+        with pytest.raises(ValueError, match='one solid and one liquid'):
+            rpal._table_names(bad)
+
+
 def test_table_without_any_valid_node_raises(tmp_path):
     """A table whose mu is NaN everywhere cannot supply end members."""
     path = _write(tmp_path / 's.dat', 'solid', mu_nan=lambda lp, lt: True)

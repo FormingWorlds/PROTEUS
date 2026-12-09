@@ -9,16 +9,25 @@ from pathlib import Path
 
 import numpy as np
 
+from proteus.utils.data import _PALEOS_2PHASE_FILES
 from proteus.utils.helper import UpdateStatusfile, resolve_fwl_data_dir
 
 log = logging.getLogger('fwl.' + __name__)
 
 CACHE_ENV = 'PROTEUS_RHEOLOGY_CACHE_DIR'
 CACHE_SUBDIR = Path('interior_lookup_tables') / 'rheology'
-TABLE_NAMES = {
-    'solid': 'paleos_mgsio3_tables_pt_proteus_solid.dat',
-    'liquid': 'paleos_mgsio3_tables_pt_proteus_liquid.dat',
-}
+
+
+def _table_names(files) -> dict[str, str]:
+    """Solid and liquid table of a file list, picked by their suffix."""
+    names = {p: [f for f in files if f.endswith(f'_{p}.dat')] for p in ('solid', 'liquid')}
+    if any(len(v) != 1 for v in names.values()):
+        raise ValueError(f'Expected one solid and one liquid PALEOS table in {files}')
+    return {p: v[0] for p, v in names.items()}
+
+
+# The downloaded pair, so a renamed or re-released pair changes in one place
+TABLE_NAMES = _table_names(_PALEOS_2PHASE_FILES)
 # Column layout of the PALEOS tables with elastic moduli (PALEOS issue #11)
 COLUMNS = (
     'P',
