@@ -12,23 +12,21 @@ For the current pinned versions of every module, see the
 
 ## The kinds of pin
 
-PROTEUS pins a module in one of 4 ways, and the way depends on how the module is
+PROTEUS pins a module in one of 3 ways, and the way depends on how the module is
 distributed:
 
 - a PyPI floor, the oldest release that PROTEUS supports;
-- a PyPI exact version, one release;
 - a git ref, a commit, tag or branch of a clone;
 - the SHA-256 of a source archive (PETSc only, see below).
 
-atmodeller has 2 pins: the exact version applies when pip installs it from PyPI
-(`pip install "fwl-proteus[atmodeller]"`), and the git ref applies to the editable
-clone that `tools/get_atmodeller.sh` makes.
+atmodeller has 2 pins: the floor applies when pip installs fwl-atmodeller from PyPI
+(`pip install "fwl-proteus[atmodeller]"`), and the git ref, the commit of the release
+that the floor names, applies to the editable clone that `tools/get_atmodeller.sh` makes.
 
 | Pin type | Where it lives in `pyproject.toml` | Pin value | Modules |
 |----------|------------------------------------|-----------|---------|
 | PyPI floor | `[project] dependencies` | Minimum version bound, e.g. `fwl-aragog>=26.05.13` | fwl-janus, fwl-mors, fwl-calliope, fwl-zephyrus, fwl-aragog, fwl-zalmoxis |
-| PyPI floor (extras) | `[project.optional-dependencies]` | Minimum version bound on a package extra | fwl-vulcan, fwl-morrigan |
-| PyPI exact version (extras) | `[project.optional-dependencies]` | One version, e.g. `atmodeller==2.1.1` | atmodeller |
+| PyPI floor (extras) | `[project.optional-dependencies]` | Minimum version bound on a package extra | fwl-vulcan, fwl-morrigan, fwl-atmodeller |
 | Git ref | `[tool.proteus.modules.<name>]` | Exact commit SHA, tag, or branch in a `ref` field | AGNI, SOCRATES, SPIDER, BOREAS, LovePy, Obliqua, atmodeller |
 
 
@@ -41,9 +39,6 @@ refuses a file with another SHA-256.
 pip resolves the newest release that satisfies every floor. The floor is the
 oldest version PROTEUS supports, not an exact pin, so a user may legitimately
 have a newer release installed than the floor names.
-
-**A PyPI exact version** names one release (`atmodeller==2.1.1`). pip installs
-only that release, and `proteus doctor` reports any other version.
 
 **Git refs** are exact. A commit SHA reproduces the same external source every
 time, which is why CI and local installs of the same PROTEUS commit build
@@ -209,9 +204,10 @@ follow upstream, not a default.
     `[project.optional-dependencies]`. Their setup scripts check out the git tag
     matching that floor for a new clone, so the clone and the published release
     hold the same code. Do not add a second pin for these in
-    `[tool.proteus.modules]`. atmodeller is the exception: it has an exact version in
+    `[tool.proteus.modules]`. atmodeller is the exception: it has a floor in
     `[project.optional-dependencies]` and a commit `ref` under
-    `[tool.proteus.modules.atmodeller]`, which the installer clones. A bump
+    `[tool.proteus.modules.atmodeller]`, the commit of the release that the
+    floor names, which the installer clones. A bump
     of atmodeller changes both.
 
 ### Case 4: change the PETSc archive

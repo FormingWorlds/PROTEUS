@@ -321,7 +321,7 @@ bash tools/get_atmodeller.sh
 bash tools/get_obliqua.sh
 ```
 
-To match what CI runs, which takes atmodeller from PyPI and VULCAN from a fresh clone at its release tag (the fwl-vulcan wheel has no network files; `--force` replaces an existing `VULCAN/` folder):
+To match what CI runs, which takes fwl-atmodeller from PyPI and VULCAN from a fresh clone at its release tag (the fwl-vulcan wheel has no network files; `--force` replaces an existing `VULCAN/` folder):
 
 ```console
 python -m pip install -e ".[develop,vulcan,atmodeller,inference]"
