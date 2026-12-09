@@ -55,6 +55,8 @@ def check_imports(
 def check_doctor(results: list[Any]) -> list[str]:
     """Check that the doctor report includes each of the four modules with pass status.
 
+    A non-pass ``atmodeller source`` result is also a problem.
+
     Parameters
     ----------
     results : list of CheckResult
@@ -77,6 +79,12 @@ def check_doctor(results: list[Any]) -> list[str]:
         res = matches[0]
         if res.status != PASS:
             problems.append(f'{name}: doctor says {res.status}: {res.message}')
+    # An upstream atmodeller next to the fork can shadow it at import.
+    problems += [
+        f'{r.name}: doctor says {r.status}: {r.message}'
+        for r in results
+        if getattr(r, 'name', None) == 'atmodeller source' and r.status != PASS
+    ]
     return problems
 
 

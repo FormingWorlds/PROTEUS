@@ -1335,38 +1335,28 @@ def is_standard_module_installed(name: str, root: Path | str) -> bool:
     return False
 
 
-def check_atmodeller_source(spec: Requirement | None) -> CheckResult | None:
+def check_atmodeller_source() -> CheckResult | None:
     """Check that only fwl-atmodeller provides the ``atmodeller`` import package.
 
     The upstream distribution ``atmodeller`` installs the same package, so with both
     installed ``import atmodeller`` can load the upstream code.
 
-    Parameters
-    ----------
-    spec : Requirement or None
-        The fwl-atmodeller requirement of pyproject.toml, used in the pip fix: for a wheel of the
-        fork, or without a setup script.
-
     Returns
     -------
     CheckResult or None
-        WARN when the upstream distribution is installed, PASS when only fwl-atmodeller is,
-        None when neither is.
+        WARN when the upstream distribution is installed next to fwl-atmodeller, PASS when
+        only fwl-atmodeller is, None without fwl-atmodeller (its own check gives the fix).
     """
     name = 'atmodeller source'
+    if not _is_installed('fwl-atmodeller'):
+        return None
     if not _is_installed('atmodeller'):
-        if not _is_installed('fwl-atmodeller'):
-            return None
         return CheckResult(name, 'versions', PASS, 'only fwl-atmodeller provides atmodeller')
-    # A wheel of the fork keeps its install path; the setup script makes an editable clone.
-    setup = _setup_command('fwl-atmodeller')
-    wheel = _is_installed('fwl-atmodeller') and not _editable_checkout_path('fwl-atmodeller')
-    fix = (
-        f'cd {shlex.quote(str(_repo_root()))} && bash {setup}'
-        if setup and not wheel
-        else 'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps '
-        f'"{spec or "fwl-atmodeller"}"'
-    )
+    # An editable clone keeps its files outside site-packages; a wheel shares them with upstream.
+    fix = 'pip uninstall -y atmodeller'
+    if not _editable_checkout_path('fwl-atmodeller'):
+        release = importlib.metadata.version('fwl-atmodeller')
+        fix += f' && pip install --force-reinstall --no-deps "fwl-atmodeller=={release}"'
     upstream = importlib.metadata.version('atmodeller')
     return CheckResult(
         name,
@@ -1527,8 +1517,18 @@ def run_all_checks() -> list[CheckResult]:
                 )
             )
 
-    if (source := check_atmodeller_source(specs.get('fwl-atmodeller'))) is not None:
-        results.append(source)
+    try:
+        if (source := check_atmodeller_source()) is not None:
+            results.append(source)
+    except Exception as exc:
+        results.append(
+            CheckResult(
+                name='atmodeller source',
+                category='versions',
+                status=FAIL,
+                message=f'check error: {exc}',
+            )
+        )
 
     # Git module versions (against pyproject.toml commit pins)
     for mod in (*GIT_MODULES, *STANDARD_GIT_MODULES):
