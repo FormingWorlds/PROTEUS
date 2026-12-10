@@ -5231,6 +5231,7 @@ def test_atmodeller_removes_the_upstream_distribution_after_install(
     lines = site['log'].read_text().splitlines()
     install = [i for i, ln in enumerate(lines) if ln.startswith('install -U -e ')]
     assert len(install) == 1, lines
+    assert 'show -q atmodeller' in lines, lines
     assert lines.index('show -q atmodeller') > install[0]
     if upstream:
         assert 'uninstall -y atmodeller' in lines, lines
@@ -5464,10 +5465,9 @@ def test_atmodeller_failed_install_after_a_move_prints_working_commands(tmp_path
     delete = res.stdout.split('delete it with: ', 1)[1].splitlines()[0]
     assert shlex.split(delete) == ['rm', '-rf', str(moved[0])]
     assert 'start no PROTEUS run until then' in res.stderr, res.stderr
-    restore = res.stderr.split(f'ERROR: the old folder is at {moved[0]}; to put it back: ', 1)[
-        1
-    ]
-    restore = restore.splitlines()[0]
+    marker = f'ERROR: the old folder is at {moved[0]}; to put it back: '
+    assert marker in res.stderr, res.stderr
+    restore = res.stderr.split(marker, 1)[1].splitlines()[0]
     assert shlex.split(restore) == [
         'rm',
         '-rf',

@@ -4247,7 +4247,11 @@ class TestAtmodellerSource:
         """direct_url.json reads as its record; absent, broken or not an object, as no record."""
         dist = Mock(read_text=lambda name: text)
         with patch('proteus.doctor.importlib.metadata.distribution', return_value=dist):
-            assert doctor._direct_url_info('fwl-atmodeller') == info
+            try:
+                got = doctor._direct_url_info('fwl-atmodeller')
+            except ValueError as exc:
+                pytest.fail(f'a record that is not JSON raised {exc!r}')
+        assert got == info
         with patch(
             'proteus.doctor.importlib.metadata.distribution',
             side_effect=importlib.metadata.PackageNotFoundError('fwl-atmodeller'),
