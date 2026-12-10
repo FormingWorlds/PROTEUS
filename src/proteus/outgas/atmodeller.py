@@ -234,7 +234,6 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     }
     active = [sp for sp, els in species_elements.items() if els <= set(mass_constraints)]
 
-    R_int = float(hf_row.get('R_int', 6.371e6))
     T_magma = float(hf_row.get('T_magma', 3000.0))
     Phi_global = float(hf_row.get('Phi_global', 1.0))
     if T_magma < config.outgas.T_floor:
@@ -251,7 +250,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
                 'or switch to fO2_source = "user_constant".'
             )
         M_dry = float(hf_row['M_int']) - stored_dissolved_target(hf_row)
-        M_core = float(hf_row['M_core'])
+        M_core, R_int = float(hf_row['M_core']), float(hf_row['R_int'])
         if not (np.isfinite(M_dry) and 0.0 <= M_core < M_dry):
             raise ValueError(
                 f'M_core = {M_core!r} kg is not in [0, {M_dry!r}) kg, the interior mass less '
