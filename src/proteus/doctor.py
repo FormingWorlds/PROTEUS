@@ -1349,17 +1349,21 @@ def _direct_url_info(dist_name: str) -> dict:
 def _fork_requirement(info: dict) -> str:
     """Return the pip requirement that reinstalls fwl-atmodeller from where it came.
 
-    That is the git commit, or the folder or file of ``info`` (a ``direct_url.json`` record)
-    while it exists, else the installed release.
+    That is the git commit or the URL of ``info`` (a ``direct_url.json`` record), with a
+    local source only while it exists, else the installed release.
     """
     url, vcs, sub = info.get('url'), info.get('vcs_info'), info.get('subdirectory')
+    if isinstance(url, str) and url.startswith('file://'):
+        url = url if os.path.exists(unquote(url.removeprefix('file://'))) else None
     src = None
-    if isinstance(url, str) and isinstance(vcs, dict):
-        if isinstance(vcs.get('vcs'), str) and isinstance(vcs.get('commit_id'), str):
+    if isinstance(url, str) and 'vcs_info' in info:
+        if (
+            isinstance(vcs, dict)
+            and isinstance(vcs.get('vcs'), str)
+            and isinstance(vcs.get('commit_id'), str)
+        ):
             src = f'{vcs["vcs"]}+{url}@{vcs["commit_id"]}'
-    elif isinstance(url, str) and (
-        not url.startswith('file://') or os.path.exists(unquote(url.removeprefix('file://')))
-    ):
+    elif isinstance(url, str):
         src = url
     if src and isinstance(sub, str) and sub:
         src += f'#subdirectory={sub}'
