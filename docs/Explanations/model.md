@@ -167,11 +167,13 @@ When trapping is on (`outgas.trap_mode` `'front'` or `'layers'`), the volatiles 
 
 ### The gravity that the other modules read
 
-Which gravity do the other modules use? They use the surface gravity of the structure. It does not hold the volatiles that atmodeller dissolves in its own solve, so the gravity of atmodeller is higher.
+Which gravity do the other modules use? They use the surface gravity of the structure. It does not hold the volatiles that atmodeller dissolves in its own solve, so the atmodeller gravity is higher.
 
 The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the radius of the interior. CALLIOPE, AGNI, VULCAN and LavAtmos, among others, read it from the column `gravity`; JANUS computes the same value from `M_int` and `R_int`. The escape step reads the planet mass `M_planet` instead.
 
-The column follows `M_int` and `R_int` on every step: after a structure solve, and when the interior step changes `M_int` to its own mantle mass plus the core mass. The coupling loop stops a run in which it differs by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)). With a dry mantle `M_int` holds no dissolved volatiles, so the gravity of atmodeller is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
+The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after an interior step that sets `M_int` to its own mantle mass plus the core mass. The coupling loop stops a run in which `gravity` differs from $G M_\mathrm{int}/R_\mathrm{int}^2$ by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)).
+
+With a dry mantle `M_int` holds no dissolved volatiles, so the atmodeller gravity is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
 
 The table is for an H budget alone over a molten mantle, with:
 
@@ -179,9 +181,9 @@ The table is for an H budget alone over a molten mantle, with:
 - a core mass fraction of 0.325 and a melt fraction of 1;
 - 2500 K and IW+2, with the default solubility laws.
 
-| H budget (kg) | Dissolved mass (kg) | Gravity of atmodeller above `gravity` |
+| H budget (kg) | Dissolved mass (kg) | Atmodeller gravity above `gravity` |
 |---|---|---|
-| $1.6\times10^{20}$ | $1.4\times10^{21}$ | $2.3\times10^{-4}$ |
+| $1.6\times10^{20}$ | $1.4\times10^{21}$ | 0.023 % |
 | $10^{22}$ | $8.0\times10^{22}$ | 1.3 % |
 | $5\times10^{22}$ | $3.4\times10^{23}$ | 5.8 % |
 
@@ -191,11 +193,11 @@ A climate module that takes `P_surf` from atmodeller and `gravity` from the help
 
 ### The gravity with dissolved volatiles
 
-Which gravity is right when the mantle holds dissolved volatiles? The wet gravity: the `gravity` of the wet structure (`interior_struct.zalmoxis.dry_mantle = false`), which solves the mass and the radius together with the dissolved mass inside `M_int`. The dry gravity, of the default dry structure, is closer to it than the atmodeller gravity: the dry gravity raised by the dissolved mass over `M_int`.
+Which gravity is consistent when the mantle holds dissolved volatiles? That of the wet structure (`interior_struct.zalmoxis.dry_mantle = false`), which solves the mass and the radius together with the dissolved mass inside `M_int`. Its `gravity` is the wet gravity; that of the default dry structure is the dry gravity. The atmodeller gravity is the dry gravity raised by the dissolved mass over `M_int`. The dry gravity is closer to the wet gravity than the atmodeller gravity is.
 
 At the surface the gravity is $G$ times all the mass below $R_\mathrm{int}$, divided by $R_\mathrm{int}^2$ (the shell theorem). The dissolved volatiles are part of that mass, but they also make the mantle larger. With a dry structure atmodeller adds the dissolved mass at the dry radius, so its gravity is too high.
 
-The table compares the wet and the dry structure for an H budget alone (`input/all_options.toml` with `H_mode = "kg"` and no C, N or S), at the initial state of the run: a melt fraction of 1, a magma temperature of 3921 K, IW+2 and CALLIOPE. These states differ from those of the previous table, and so do the dissolved masses.
+The table compares the wet and the dry structure for an H budget alone (`input/all_options.toml` with `H_mode = "kg"` and no C, N or S), at the initial state of the run: a melt fraction of 1, a magma temperature of 3921 K, IW+2 and CALLIOPE. The previous table uses other states (2500 K, a dry interior of $5.97\times10^{24}$ kg).
 
 | H budget (kg) | Dissolved mass over the dry `M_int` | Wet radius above the dry radius | Wet gravity below the dry gravity | Wet gravity below the atmodeller gravity |
 |---|---|---|---|---|
@@ -203,12 +205,12 @@ The table compares the wet and the dry structure for an H budget alone (`input/a
 | $10^{22}$ | 1.3 % | 1.1 % | 0.92 % | 2.2 % |
 | $5\times10^{22}$ | 4.9 % | 4.0 % | 3.1 % | 7.6 % |
 
-For a large H budget, `dry_mantle = false` gives a gravity in which the mass and the radius agree.
+For a large H budget, use `dry_mantle = false`.
 
 **Known limits.**
 
-- The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or with another code.
-- With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). The same note says that atmodeller with the wet structure is not verified for wet-path conservation.
+- The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
+- With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 
 **Where this is checked.** No test holds the table.

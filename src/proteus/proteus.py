@@ -1681,6 +1681,7 @@ class Proteus:
                 self.interior_o.ic = 2
 
             # Update full helpfile
+            assert_gravity_follows_mass(self.hf_row)
             if self.loops['total'] > 1:
                 # append row
                 self.hf_all = ExtendHelpfile(self.hf_all, self.hf_row)

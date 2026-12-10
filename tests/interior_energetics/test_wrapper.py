@@ -2590,6 +2590,7 @@ def _make_run_interior_state(prev_f_int: float = 0.1):
         'M_mantle_liquid': 1.0e24,
         'M_mantle_solid': 3.0e24,
         'M_core': 2.0e24,
+        'M_int': 6.0e24,
         'R_int': 6.371e6,
     }
     return hf_all, hf_row

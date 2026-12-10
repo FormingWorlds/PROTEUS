@@ -2751,6 +2751,7 @@ def run_interior(
             )
             interior_o._spider_cumulative_time += dtswitch
             interior_o.dt = dtswitch
+            update_gravity(hf_row)  # the kept row can come from an older helpfile
             return
         sim_time, output = ReadSPIDER(
             dirs,
@@ -2814,6 +2815,7 @@ def run_interior(
                 interior_o=interior_o,
             )
             interior_o.dt = dtswitch
+            update_gravity(hf_row)  # the kept row can come from an older helpfile
             return
 
     elif config.interior_energetics.module == 'boundary':
