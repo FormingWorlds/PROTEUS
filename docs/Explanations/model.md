@@ -139,7 +139,7 @@ Each gas is ideal unless `outgas.atmodeller.eos_<species>` names a real-gas equa
 
 Example: an H budget alone over a molten mantle (dry interior of 1 Earth mass, core mass fraction 0.325, 2500 K, IW+2, default solubility laws), with the `*_zhang09` keys of Zhang & Duan (2009)[^cite-zhangduan2009] for H$_2$O, H$_2$ and O$_2$:
 
-| H budget [kg] | Ideal-gas surface pressure | Above the real-gas value |
+| H budget (kg) | Ideal-gas surface pressure | Above the real-gas value |
 |---|---|---|
 | $10^{22}$ | about 1 kbar | 4 % |
 | $5\times10^{22}$ | about 16 kbar | 53 % |
@@ -177,7 +177,7 @@ The table is for an H budget alone over a molten mantle, with:
 - a core mass fraction of 0.325 and a melt fraction of 1;
 - 2500 K and IW+2, with the default solubility laws.
 
-| H budget [kg] | Dissolved mass [kg] | Gravity of atmodeller above `gravity` |
+| H budget (kg) | Dissolved mass (kg) | Gravity of atmodeller above `gravity` |
 |---|---|---|
 | $1.6\times10^{20}$ | $1.4\times10^{21}$ | $2.3\times10^{-4}$ |
 | $10^{22}$ | $8.0\times10^{22}$ | 1.3 % |
