@@ -4208,6 +4208,116 @@ class TestAtmodellerSource:
         )
         assert 'atmodeller 2.1.1' in r.message
 
+    @staticmethod
+    def _state_version(state):
+        """A version() stand-in that reads the installed versions from ``state``."""
+
+        def version(name):
+            if name not in state:
+                raise importlib.metadata.PackageNotFoundError(name)
+            return state[name]
+
+        return version
+
+    @pytest.mark.parametrize(
+        ('installed', 'floor', 'req'),
+        [
+            ('26.12.10', 'fwl-atmodeller>=26.12.9', 'fwl-atmodeller==26.12.10'),
+            ('26.12.9', 'fwl-atmodeller>=27.1.1', "'fwl-atmodeller>=27.1.1'"),
+            ('26.12.10.dev3+gabc1234', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
+            ('27.1.1.dev2', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
+            ('26.12.9+local', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
+            ('not-a-version', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
+        ],
+        ids=[
+            'release_at_floor',
+            'release_below_floor',
+            'local_dev',
+            'dev',
+            'local',
+            'unparsed',
+        ],
+    )
+    def test_reinstall_without_a_source_keeps_a_release_only_at_the_floor(
+        self, installed, floor, req
+    ):
+        """Without a source record the fork comes back at its release only if that release is
+        on the index and meets the pyproject floor; else pip reinstalls from the floor."""
+        from packaging.requirements import Requirement
+
+        state = {'fwl-atmodeller': installed, 'atmodeller': '2.1.1'}
+        with (
+            patch(
+                'proteus.doctor.importlib.metadata.version',
+                side_effect=self._state_version(state),
+            ),
+            patch('proteus.doctor._direct_url_info', return_value={}),
+            patch(
+                'proteus.doctor._dependency_specs',
+                return_value={'fwl-atmodeller': Requirement(floor)},
+            ),
+        ):
+            fix = doctor.check_atmodeller_source().fix_cmd
+        assert (
+            fix
+            == f'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps {req}'
+        )
+
+    @pytest.mark.parametrize('order', ['checks', 'reversed'])
+    def test_update_with_the_fork_below_its_floor_and_upstream_ends_at_the_floor(
+        self, tmp_path, order
+    ):
+        """Both fixes of one update, with versions read at check time, leave only the fork, at or
+        above its floor; run_all_checks gives the floor fix first."""
+        from packaging.requirements import Requirement
+        from packaging.version import Version
+
+        floor = Requirement('fwl-atmodeller>=27.1.1')
+        index = ['26.12.9', '27.1.1', '27.1.2']
+        state = {'fwl-atmodeller': '26.12.9', 'atmodeller': '2.1.1'}
+
+        def pip(cmd, cwd):
+            for part in cmd.split(' && '):
+                words = shlex.split(part)
+                if words[:3] == ['pip', 'uninstall', '-y']:
+                    state.pop(words[3], None)
+                    continue
+                req = Requirement(words[-1])
+                hits = [v for v in index if req.specifier.contains(v, prereleases=True)]
+                if words[:2] != ['pip', 'install'] or not hits:
+                    return 1
+                state[req.name] = max(hits, key=Version)
+            return 0
+
+        with (
+            patch(
+                'proteus.doctor.importlib.metadata.version',
+                side_effect=self._state_version(state),
+            ),
+            patch('proteus.doctor._direct_url_info', return_value={}),
+            patch('proteus.doctor._editable_checkout_path', return_value=None),
+            patch('proteus.doctor._dependency_specs', return_value={'fwl-atmodeller': floor}),
+            patch('proteus.doctor._module_pins', return_value={}),
+        ):
+            names = [r.name for r in run_all_checks()]
+            rows = [doctor.check_python_package('fwl-atmodeller', floor)]
+            rows.append(doctor.check_atmodeller_source())
+        assert names.index('fwl-atmodeller') < names.index('atmodeller source')
+        assert [r.status for r in rows] == [FAIL, WARN]
+        (tmp_path / 'tools').mkdir()
+        with (
+            patch(
+                'proteus.doctor.run_all_checks',
+                return_value=rows[:: 1 if order == 'checks' else -1],
+            ),
+            patch('proteus.doctor._repo_root', return_value=tmp_path),
+            patch('proteus.doctor._run_fix_command', side_effect=pip),
+            patch('proteus.doctor.doctor_entry', return_value=True),
+        ):
+            assert update_entry(dry_run=False)
+        assert 'atmodeller' not in state
+        assert floor.specifier.contains(state['fwl-atmodeller'])
+
     def test_fix_passes_the_requirement_through_the_shell_unchanged(self):
         """A $ or a backtick in the source URL reaches pip as written."""
         url = 'https://x/$HOME/`id`/a.git'
