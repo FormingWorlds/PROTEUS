@@ -1,20 +1,13 @@
 """
 Integration test: calliope vs atmodeller at the same initial condition.
 
-Runs PROTEUS twice from an identical IC, swapping only the outgas backend
-between calliope (Fischer 2011 IW buffer by default, fsolve-based, ideal
-gas) and atmodeller (Hirschmann composite buffer, JAX-based, ideal gas
-where the EOS options are toggled off). The CALLIOPE
-``cross_backend_comparison`` docs page (Fig. 3, Fig. 4 bar 2) reports that
-with the Fischer default the two backends agree to within ~0.16 dex in
-ΔIW at Earth-like inputs and below ~0.3 dex in magnitude across the
-1800-3000 K magma-ocean range; the previous O'Neill default had a much
-larger ~1 dex gap that motivated the buffer-default flip in CALLIOPE PR
-#20.
+Runs PROTEUS twice from an identical IC, swapping only the outgas module
+between calliope (fsolve-based) and atmodeller (JAX-based). Both use ideal
+gases (the atmodeller ``eos_*`` fields default to none) and the Hirschmann
+IW buffer that PROTEUS passes (``IW_BUFFER``).
 
-The test sweeps the fO2 axis across three scenarios so the cross-backend
-ratio is checked along the redox dimension that the docs identify as the
-primary driver of divergence:
+The test sweeps the fO2 axis across three scenarios, so the ratio of the
+two surface pressures is checked along the redox axis:
 
 - ``earth_IWp2``: nominal Earth anchor, IW+2.
 - ``reducing_IWm2``: IW-2, exercises the reducing branch of the chemistry
@@ -22,12 +15,12 @@ primary driver of divergence:
 - ``oxidising_IWp4``: IW+4, exercises the upper-oxidation branch.
 
 A factor-of-3 (~0.48 dex) window is pinned on the P_surf ratio in each
-scenario. The window is ~1.6x the documented worst-case (0.3 dex at 3000 K
-in Figure 3 panel b) and ~2.8x the observed ~0.17 dex at the nominal
-IW+2 fiducial. A regression that swapped CALLIOPE back to the O'Neill
-buffer (5-10x ratio at hot oxidising conditions), or that introduced a
-sign / unit error in either backend, would push the ratio outside the
-window.
+scenario. It checks that both modules give a surface pressure of the same
+size, not the same value; a unit error in either module (bar against Pa,
+kg against g) moves the ratio by 3 orders of magnitude or more. With
+atmodeller 2.1.1 on macOS arm64 the ratios atmodeller/calliope of the final
+row (1000 yr) are +0.068 dex (IW+2), -0.039 dex (IW-2) and +0.044 dex
+(IW+4), about 1/7 of the window.
 
 Per ``tests/AGENTS.md`` the file also includes an error-contract test
 exercising the outgas module schema validator.
@@ -35,7 +28,6 @@ exercising the outgas module schema validator.
 See also:
 - docs/How-to/testing.md
 - docs/Explanations/test_framework.md
-- CALLIOPE docs/Explanations/cross_backend_comparison.md
 """
 
 from __future__ import annotations
@@ -112,20 +104,16 @@ def _per_element_closure(hf_row, rel: float = 2e-2) -> None:
 def test_calliope_atmodeller_cross_consistency(proteus_multi_timestep_run, scenario):
     """Same IC, two backends, factor-of-3 P_surf agreement across fO2 axis.
 
-    For each scenario, run PROTEUS twice: once with outgas=calliope (Fischer
-    2011 buffer by default) and once with outgas=atmodeller (Hirschmann
-    composite). Compare the final surface pressure of both runs.
+    For each scenario, run PROTEUS twice, with outgas=calliope and with
+    outgas=atmodeller, both on the Hirschmann IW buffer that PROTEUS passes.
+    Compare the final surface pressure of both runs.
 
     Verifies per scenario:
     - Both runs complete and produce >= 2 helpfile rows.
     - Both P_surf are finite, positive, and below 1 Mbar (sign + scale).
-    - The ratio of the two P_surf values is within [1/3, 3] (~0.48 dex).
-      The window is derived from the CALLIOPE cross_backend_comparison
-      doc and gives ~1.6x headroom over the documented hot-end (0.3 dex
-      at 3000 K) and ~2.8x over the observed ~0.17 dex at the IW+2
-      fiducial. Holding the bound across reducing, nominal, and oxidising
-      scenarios checks that the agreement is robust to the redox axis
-      that drives most of the documented divergence.
+    - The ratio of the two P_surf values is within [1/3, 3] (~0.48 dex),
+      at IW-2, IW+2 and IW+4; the module docstring gives the window and
+      the measured ratios.
     - Per-element mass closure holds INDEPENDENTLY in each run (a per-run
       bookkeeping bug would slip through the cross-backend ratio).
     - Sign guards on both P_surf separately, so a zero-result regression
@@ -140,7 +128,7 @@ def test_calliope_atmodeller_cross_consistency(proteus_multi_timestep_run, scena
         proteus_multi_timestep_run,
         'atmodeller',
         scenario,
-        outgas__atmodeller__solver_mode='robust',
+        outgas__atmodeller__solver_multistart=1,
     )
 
     hf_c = runner_c.hf_all

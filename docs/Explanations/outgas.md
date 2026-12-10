@@ -95,9 +95,9 @@ You can also set an O budget, with `planet.elements.O_mode` set to `"kg"`, `"ppm
 
 ## From species to elements
 
-**Question.** The chemistry solver returns masses of molecules. How does the code turn them into the element masses that escape and the budget use?
+**Question.** When the code moves the mass of a molecule from one reservoir to another, how does it move the element masses with it?
 
-**Short answer.** It splits each molecule's mass over its elements by their share of the molecule's molar mass.
+**Short answer.** It splits each molecule's mass over its elements by their share of the molecule's molar mass. Trapping and the lid seal use this split (`element_masses_from_species` in `proteus.outgas.common`) for the species they bury or hold.
 
 For an element $e$ with $n_e$ atoms in a molecule, the share $f_e$ of the molecule's mass that is element $e$ is
 
@@ -111,9 +111,9 @@ where $n_i$ is the number of atoms of element $i$ in the molecule, $m_i$ is the 
 
 The shares of one molecule always add up to 1, so the split conserves mass for any table of molar masses.
 
-The atmodeller module writes this split for the atmosphere, melt and solid reservoirs. It does not write `{e}_kg_total` for H, C, N or S: the escape step keeps those totals up to date. Oxygen is the exception described above. Trapping uses the same rule (`element_masses_from_species`) to move element masses with the species it traps.
+CALLIOPE and atmodeller give their own element masses. The atmodeller module takes the element masses of the gas, the melt and the condensates from the element tables that atmodeller returns, and writes them to `{e}_kg_atm`, `{e}_kg_liquid` and `{e}_kg_condensed`. It does not write `{e}_kg_total` for H, C, N or S: the escape step keeps those totals up to date. Oxygen is the exception described above.
 
-**Where this is checked.** [Species-to-element mass split](../Validation/outgas/atmodeller.md).
+**Where this is checked.** [Element budgets close on real solves](../Validation/outgas/atmodeller.md#element-budgets-close-on-real-solves) checks that the element masses that atmodeller returns sum to the budget. No validation case checks `element_masses_from_species` itself.
 
 ## Hydrogen and silicate melt: the binodal
 

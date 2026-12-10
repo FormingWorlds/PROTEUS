@@ -8,8 +8,6 @@ integration-tier portions of that boundary:
 
 - Pair-wise schema validators round-trip ``atmos_clim.module='agni'``
   with ``outgas.module='atmodeller'``.
-- Atmodeller's solver_mode enum is exactly {'robust', 'basic'};
-  the documented defaults round-trip.
 - solver_max_steps and solver_multistart are strictly positive
   (the ``gt(0)`` contract; 0 / -1 raise).
 - The optical-depth aggregator at the AGNI side returns a
@@ -67,36 +65,6 @@ def test_outgas_module_atmodeller_round_trips_through_schema():
         assert o.module == known
     with pytest.raises(ValueError, match=r'(?i)module'):
         Outgas(module='not_a_real_outgas_module')
-
-
-def test_atmodeller_solver_mode_enum_is_robust_or_basic():
-    """``Atmodeller.solver_mode`` is restricted to {'robust', 'basic'}.
-
-    Discrimination: pin the enum AS A SET (catches a regression that
-    silently broadened it to a third value), confirm both members
-    round-trip, default is 'robust', and a non-member is rejected.
-    """
-    import attrs
-
-    from proteus.config._outgas import Atmodeller
-
-    # Pin the exact enum at the validator level so a regression that
-    # added (or removed) a member fails here, even if all the named
-    # members still round-trip.
-    allowed = attrs.fields(Atmodeller).solver_mode.validator.options
-    assert set(allowed) == {'robust', 'basic'}, (
-        f'solver_mode enum drifted from documented {{robust, basic}}: {allowed}'
-    )
-    for known in ('robust', 'basic'):
-        a = Atmodeller(solver_mode=known)
-        assert a.solver_mode == known
-    with pytest.raises(ValueError, match=r'(?i)solver_mode'):
-        Atmodeller(solver_mode='turbo')
-    # Discrimination on the default: the production default is
-    # documented as 'robust'; a regression that flipped the default
-    # would surface here.
-    default = Atmodeller()
-    assert default.solver_mode == 'robust'
 
 
 def test_atmodeller_solver_step_and_multistart_must_be_positive():
@@ -157,15 +125,15 @@ def test_atmodeller_none_sentinel_coerced_to_python_none_on_eos_fields():
 
 def test_atmodeller_eos_and_solubility_field_counts_pin_documented_set():
     """Pin the count of converter-bearing fields on Atmodeller so a
-    regression that silently adds an eleventh solubility law (e.g.
-    solubility_O2) or a sixth EOS table is caught at the schema layer.
+    regression that silently adds an eighth solubility law (e.g.
+    solubility_O2) or a seventeenth EOS field is caught at the schema layer.
 
-    Documented from ``_outgas.py:115-128``: 7 ``solubility_*`` fields
-    (H2O, CO2, H2, N2, S2, CO, CH4) and 5 ``eos_*`` fields (H2O,
-    CO2, H2, CH4, CO). Each carries the ``none_if_none`` converter.
+    7 ``solubility_*`` fields (H2O, CO2, H2, N2, S2, CO, CH4) and one
+    ``eos_*`` field for each of the 11 reactive gases and 5 noble gases.
+    Each carries the ``none_if_none`` converter.
 
     Discrimination: a regression that broadened the field set
-    without changing the seven/five documented names would flow into
+    without changing the documented names would flow into
     atmodeller's dispatch invisibly; the count check fails loudly.
     """
     import attrs
@@ -179,8 +147,8 @@ def test_atmodeller_eos_and_solubility_field_counts_pin_documented_set():
         f'Expected 7 solubility_* fields on Atmodeller, '
         f'got {len(solubility_fields)}: {solubility_fields}'
     )
-    assert len(eos_fields) == 5, (
-        f'Expected 5 eos_* fields on Atmodeller, got {len(eos_fields)}: {eos_fields}'
+    assert len(eos_fields) == 16, (
+        f'Expected 16 eos_* fields on Atmodeller, got {len(eos_fields)}: {eos_fields}'
     )
 
 

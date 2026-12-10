@@ -43,13 +43,13 @@ pinned commit.
 
 ### Further modules
 
-`bash install.sh` sets up atmodeller, VULCAN, Morrigan and Obliqua. In `pyproject.toml`, atmodeller, VULCAN and Morrigan are package extras with a version floor. The installer clones atmodeller at the commit under `[tool.proteus.modules.atmodeller]`; the table above gives the commit of Obliqua. LovePy follows the branch under `[tool.proteus.modules.lovepy]`.
+`bash install.sh` sets up atmodeller, VULCAN, Morrigan and Obliqua. In `pyproject.toml`, VULCAN, Morrigan and atmodeller are package extras with a version floor. The installer clones atmodeller at the commit under `[tool.proteus.modules.atmodeller]`; the table above gives the commit of Obliqua. LovePy follows the branch under `[tool.proteus.modules.lovepy]`.
 
 <!-- BEGIN OPTIONAL_TABLE -->
 | Module | Role | Pin | Docs |
 |--------|------|-----|------|
 | LovePy | Solid-phase tidal heating (Julia) | [![LovePy](https://img.shields.io/badge/LovePy-main-lightgrey)](https://github.com/nichollsh/LovePy){target="_blank" rel="noopener"} | [GitHub](https://github.com/nichollsh/LovePy) |
-| atmodeller | Alternative outgassing module (GPL-3.0) | [![atmodeller](https://img.shields.io/badge/atmodeller-%3E%3D1.0.2-blue)](https://pypi.org/project/atmodeller/1.0.2/){target="_blank" rel="noopener"} [![atmodeller](https://img.shields.io/badge/atmodeller-77e81aac-green)](https://github.com/FormingWorlds/atmodeller/commit/77e81aac5147bad7eec727fba5b299e055db2d4d){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/atmodeller) |
+| atmodeller | Alternative outgassing module (Apache-2.0) | [![atmodeller](https://img.shields.io/badge/atmodeller-%3E%3D26.12.9-blue)](https://pypi.org/project/fwl-atmodeller/26.12.9/){target="_blank" rel="noopener"} [![atmodeller](https://img.shields.io/badge/atmodeller-210b76c8-green)](https://github.com/FormingWorlds/atmodeller/commit/210b76c8679b704f4e7a1d80dc53df75f9f407d5){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/atmodeller) |
 | VULCAN | Atmospheric chemistry (GPL-3.0) | [![VULCAN](https://img.shields.io/badge/VULCAN-%3E%3D26.12.2-blue)](https://pypi.org/project/fwl-vulcan/26.12.2/){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/VULCAN) |
 | Morrigan | Protoplanet accretion via giant impacts | [![Morrigan](https://img.shields.io/badge/Morrigan-%3E%3D26.10.23-blue)](https://pypi.org/project/fwl-morrigan/26.10.23/){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/Morrigan) |
 <!-- END OPTIONAL_TABLE -->

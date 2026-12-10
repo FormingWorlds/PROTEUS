@@ -685,7 +685,6 @@ config_version = "3.1"
         p_guess_max           = 1e5          # upper bound [bar] of the cold-start surface-pressure draw
 
     [outgas.atmodeller]
-        solver_mode           = "robust"     # robust (better convergence) | basic (faster)
         solver_max_steps      = 1024         # root-finder max iterations
         solver_multistart     = 50           # maximum attempts per solve; a failed start is perturbed and retried
         include_condensates   = true         # condensed phases: graphite, sulfur, water, sulfuric acid
@@ -698,12 +697,23 @@ config_version = "3.1"
         solubility_CO         = "CO_basalt_yoshioka19"       # none | CO_basalt_yoshioka19 | CO_basalt_armstrong15
         solubility_CH4        = "CH4_basalt_ardia13"         # none | CH4_basalt_ardia13
         # H2S, NH3: included as gas-only species (no solubility laws available yet)
-        # Real gas EOS per species ("none" = ideal gas; important at high pressures >100 bar)
-        eos_H2O               = "none"       # none | H2O_holland_powell91 | H2O_zhang_duan06
-        eos_CO2               = "none"       # none | CO2_zhang_duan06 | CO2_holland_powell91
-        eos_H2                = "none"       # none | H2_chabrier21 | H2_zhang_duan06
-        eos_CH4               = "none"       # none | CH4_zhang_duan06
-        eos_CO                = "none"       # none (no real gas EOS available)
+        # Real gas EOS per species ("none" = ideal gas; keys of NH3 and SO2 use H3N and O2S)
+        eos_H2O               = "none"       # none | H2O_cork_holland98 | H2O_zhang09
+        eos_CO2               = "none"       # none | CO2_cork_holland98 | CO2_zhang09
+        eos_H2                = "none"       # none | H2_chabrier21 | H2_zhang09
+        eos_CH4               = "none"       # none | CH4_cork_cs_holland91 | CH4_zhang09
+        eos_CO                = "none"       # none | CO_cork_cs_holland91 | CO_zhang09
+        eos_N2                = "none"       # none | N2_cork_cs_holland91 | N2_zhang09
+        eos_NH3               = "none"       # none | H3N_zhang09
+        eos_S2                = "none"       # none | S2_cork_cs_holland11 | S2_cs_shi92
+        eos_SO2               = "none"       # none | O2S_zhang09 | O2S_shi92
+        eos_H2S               = "none"       # none | H2S_cork_cs_holland11 | H2S_zhang09
+        eos_O2                = "none"       # none | O2_zhang09 | O2_cs_shi92
+        eos_He                = "none"       # none | He_chabrier21 | He_zhang09
+        eos_Ne                = "none"       # none | Ne_zhang09
+        eos_Ar                = "none"       # none | Ar_zhang09 | Ar_cs_saxena87
+        eos_Kr                = "none"       # none | Kr_zhang09
+        eos_Xe                = "none"       # none | Xe_zhang09
 
     [outgas.lavatmos]                        # rock vapour (requires vapourise = true)
         T_min                 = 1500.0       # minimum LavAtmos surface temperature [K]

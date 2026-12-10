@@ -52,6 +52,15 @@ def test_check_imports_handles_clean_and_failing_imports():
     assert clean_called == ['morrigan', 'vulcan', 'atmodeller']
 
 
+def test_doctor_names_are_the_further_modules_the_doctor_reports():
+    """Each name the tool looks up is a result name of the doctor's further-module checks."""
+    from proteus import doctor
+
+    expected = [*doctor.STANDARD_MODULE_PACKAGES, *doctor.STANDARD_GIT_MODULES]
+    assert sorted(cfm.DOCTOR_NAMES) == sorted(expected)
+    assert len(cfm.DOCTOR_NAMES) == 4
+
+
 def test_check_doctor_verifies_pass_status_and_reports_anomalies():
     """Doctor check verifies pass status for each module and flags missing or warning checks."""
     clean_results = [
@@ -72,10 +81,10 @@ def test_check_doctor_verifies_pass_status_and_reports_anomalies():
     missing_atmodeller = [
         types.SimpleNamespace(name=name, status='pass', message='ok')
         for name in cfm.DOCTOR_NAMES
-        if name != 'atmodeller'
+        if name != 'fwl-atmodeller'
     ]
     missing_problems = cfm.check_doctor(missing_atmodeller)
-    assert missing_problems == ['atmodeller: not in the doctor report']
+    assert missing_problems == ['fwl-atmodeller: not in the doctor report']
 
     message_results = [
         types.SimpleNamespace(name='Obliqua', status='fail', message='broken build')
@@ -97,6 +106,15 @@ def test_check_doctor_verifies_pass_status_and_reports_anomalies():
     assert cfm.check_doctor(duplicate_results) == [
         'Obliqua: 2 results in the doctor report, 1 expected'
     ]
+
+
+def test_check_doctor_reports_a_non_pass_atmodeller_source():
+    """An upstream atmodeller next to the fork fails the check, also when every module passes."""
+    ok = [types.SimpleNamespace(name=n, status='pass', message='ok') for n in cfm.DOCTOR_NAMES]
+    source = types.SimpleNamespace(name='atmodeller source', status='warn', message='upstream')
+    assert cfm.check_doctor([*ok, source]) == ['atmodeller source: doctor says warn: upstream']
+    source.status = 'pass'
+    assert cfm.check_doctor([*ok, source]) == []
 
 
 def test_check_obliqua_default_loader_invokes_import_obliqua(monkeypatch, tmp_path):

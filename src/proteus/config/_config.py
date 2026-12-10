@@ -235,7 +235,7 @@ def check_module_dependencies(instance, attribute, value):
         'atmodeller': (
             instance.outgas.module == 'atmodeller',
             'atmodeller',
-            'outgas.module = "atmodeller" needs the atmodeller package (GPL-3.0 licensed), '
+            'outgas.module = "atmodeller" needs the atmodeller package (Apache-2.0 licensed), '
             'which is not installed. bash install.sh sets it up; to add it alone, run '
             'bash tools/get_atmodeller.sh in the PROTEUS folder, or pip install '
             '"fwl-proteus[atmodeller]".',

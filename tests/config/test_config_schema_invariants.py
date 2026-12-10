@@ -292,10 +292,10 @@ def test_check_module_dependencies_raises_when_atmodeller_missing():
     with patch('importlib.import_module', side_effect=_fake_import):
         with pytest.raises(ImportError, match=r'fwl-proteus\[atmodeller\]') as excinfo:
             check_module_dependencies(instance, None, None)
-    # The hint must name the GPL-3.0 license and setup script before pip install.
+    # The hint must name the Apache-2.0 license and setup script before pip install.
     msg = str(excinfo.value)
     assert 'outgas.module = "atmodeller"' in msg
-    assert 'needs the atmodeller package (GPL-3.0 licensed), which is not installed.' in msg
+    assert 'needs the atmodeller package (Apache-2.0 licensed), which is not installed.' in msg
     assert 'bash install.sh sets it up;' in msg
     assert msg.index('bash tools/get_atmodeller.sh in the PROTEUS folder') < msg.index(
         'pip install "fwl-proteus[atmodeller]"'

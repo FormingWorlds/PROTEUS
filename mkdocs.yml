@@ -102,7 +102,7 @@ nav:
           - Tidal Love-number lookup (obliqua.py): Validation/orbit/obliqua.md
           - Prescribed migration laws (parameterized.py): Validation/orbit/parameterized.md
       - Outgas:
-          - Species-to-element mass split (atmodeller.py): Validation/outgas/atmodeller.md
+          - Element budgets, IW buffer, FactSage and atmodeller 1.0.2 (atmodeller.py): Validation/outgas/atmodeller.md
           - H2-MgSiO3 binodal (binodal.py): Validation/outgas/binodal.md
           - Rock-vapour molar masses (lavatmos.py): Validation/outgas/lavatmos.md
           - Melt drainage across the freezing front (compaction.py): Validation/outgas/compaction.md

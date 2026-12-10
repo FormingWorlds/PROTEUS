@@ -86,12 +86,37 @@ bash tools/get_prt.sh
 ## Alternative outgassing (atmodeller)
 
 The installer sets atmodeller up automatically as an editable clone in `Atmodeller/`.
-[atmodeller](https://github.com/djbower/atmodeller) is an alternative to
-CALLIOPE, selected with `outgas.module = "atmodeller"`. The clone comes from
-[FormingWorlds/atmodeller](https://github.com/FormingWorlds/atmodeller) at the
-commit that `pyproject.toml` pins under `[tool.proteus.modules.atmodeller]`.
+atmodeller is an alternative to CALLIOPE, selected with `outgas.module = "atmodeller"`.
+
+PROTEUS does not use the [upstream project](https://github.com/ExPlanetology/atmodeller).
+It uses the FormingWorlds fork [FormingWorlds/atmodeller](https://github.com/FormingWorlds/atmodeller),
+distributed as `fwl-atmodeller` with the import name `atmodeller`. The clone comes from
+the fork at the commit that `pyproject.toml` pins under `[tool.proteus.modules.atmodeller]`.
+
+Both packages provide the Python import name `atmodeller`. If both are installed,
+`import atmodeller` can load the upstream code instead of the fork. The setup script
+therefore uninstalls the upstream package `atmodeller`, when it is installed, once the
+fork is installed; `proteus doctor` warns when both are installed.
+
+What the setup script does with an existing `Atmodeller/` folder depends on what the folder holds:
+
+- **The fork**, a `pyproject.toml` that names `fwl-atmodeller`: the script installs it as it is.
+- **Another project**, for example an old clone of the upstream project. This means a
+  `pyproject.toml` that does not name `fwl-atmodeller`, or a `setup.py` with no
+  `pyproject.toml`. The script makes a new clone of the fork next to the folder. Once
+  the clone is complete, it moves the old folder, with every file in it, to
+  `Atmodeller.upstream-<date>-<time>`. If that name exists, it adds the process ID of
+  the script. Then it moves the clone to `Atmodeller/` and prints where the old folder
+  is and the command that deletes it.
+  If the clone fails, or the script is stopped before the clone is complete, the old
+  folder stays as it was. If the install of the new clone fails, the script prints the
+  commands that put the old folder back; start no PROTEUS run until you run them or
+  the script succeeds.
+- **Files but no project**: the folder stays, and the script stops with advice.
+
 `bash tools/get_atmodeller.sh --force` replaces whatever is in `Atmodeller/`
-with a new clone, also a folder with files that is not a git clone.
+with a new clone, also a folder with files that is not a git clone. It deletes the
+old folder and keeps no copy.
 To repeat the setup step by hand:
 
 ```console
@@ -105,7 +130,7 @@ pip install "fwl-proteus[atmodeller]"
 ```
 
 !!! warning "License"
-    atmodeller is distributed under the GPL-3.0 license; review its terms
+    atmodeller is distributed under the Apache-2.0 license; review its terms
     before installing.
 
 ## Rock vapours (LavAtmos + ThermoEngineLite)
