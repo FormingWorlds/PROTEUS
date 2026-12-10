@@ -1443,6 +1443,8 @@ class Proteus:
                 # gc.collect() already called inside update_structure_from_interior()
 
             ############### / INTERIOR AND STRUCTURE
+            # Trapping, escape, outgassing and the atmosphere read the gravity column below.
+            assert_gravity_follows_mass(self.hf_row)
 
             ############### VOLATILE TRAPPING
             # The front has moved and any structure re-solve is done, and escape and
@@ -1572,7 +1574,6 @@ class Proteus:
             # a code path updating P_surf without keeping the partial
             # pressures in sync.
             assert_surface_pressure_consistency(self.config, self.hf_row)
-            assert_gravity_follows_mass(self.hf_row)
 
             # Conductive skin for the atmosphere step, from the condensates just solved for
             update_surface_skin(self.config, self.hf_row)

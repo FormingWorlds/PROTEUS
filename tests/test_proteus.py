@@ -4273,11 +4273,11 @@ def _run_main_loop_recording_mass(
 def test_main_loop_stops_on_a_gravity_column_that_lags_the_interior_mass(
     tmp_path, monkeypatch, lag
 ):
-    """The loop checks the gravity column against G M_int / R_int^2 after every outgas step.
+    """The loop checks the gravity column against G M_int / R_int^2 after every structure step.
 
     A column left at the gravity of the old interior mass (6.7e-4 high, the size of one
-    Aragog mantle-mass step) stops the run on the first step; a column that follows the
-    mass lets the loop reach its second step.
+    Aragog mantle-mass step) stops the run before a second row is written; a column that
+    follows the mass lets the loop reach its second step.
     """
     from proteus.utils.constants import const_G
 

@@ -946,6 +946,13 @@ def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
     ``gravity * R_int^2`` with ``G * M_int``, so an all-zero row before the initial
     condition passes and a NaN or an infinite value fails.
 
+    Parameters
+    ----------
+    hf_row : dict
+        Helpfile row with the columns ``gravity``, ``M_int`` and ``R_int``.
+    rtol : float
+        Largest accepted difference of the two sides, relative to the larger one.
+
     Raises
     ------
     RuntimeError
@@ -953,7 +960,7 @@ def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
     """
     lhs = float(hf_row['gravity']) * float(hf_row['R_int']) ** 2
     rhs = const_G * float(hf_row['M_int'])
-    if not (math.isfinite(lhs) and abs(lhs - rhs) <= rtol * max(abs(lhs), abs(rhs))):
+    if not (math.isfinite(lhs) and math.isclose(lhs, rhs, rel_tol=rtol)):
         raise RuntimeError(
             f'gravity={hf_row["gravity"]!r} m s-2 is not G M_int / R_int^2 for '
             f'M_int={hf_row["M_int"]!r} kg, R_int={hf_row["R_int"]!r} m: a code path '

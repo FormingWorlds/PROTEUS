@@ -4134,7 +4134,10 @@ def zalmoxis_solver(
     hf_row['M_int'] = mass_enclosed[-1]
     hf_row['M_core'] = hf_row['M_core_solve'] = float(cmb_mass)  # the mass inside R_core
     _mantle = float(mass_enclosed[-1]) - hf_row['M_core']
-    hf_row['gravity'] = gravity[-1]
+    # The column is G M_int / R_int^2, not the last node of the integrated g(r) profile.
+    from proteus.interior_energetics.wrapper import update_gravity
+
+    update_gravity(hf_row)
 
     if seed_boundary_temperatures:
         _seed_boundary_temperatures(config, hf_row, temperature)
