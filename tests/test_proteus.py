@@ -4273,10 +4273,10 @@ def _run_main_loop_recording_mass(
 def test_main_loop_stops_on_a_gravity_column_that_lags_the_interior_mass(
     tmp_path, monkeypatch, lag
 ):
-    """The loop checks the gravity column against G M_int / R_int^2 after every structure step.
+    """The loop checks the gravity column against G M_int / R_int^2 before it writes the row.
 
-    A column left at the gravity of the old interior mass (6.7e-4 high, the size of one
-    Aragog mantle-mass step) stops the run before a second row is written; a column that
+    A column that a later step leaves 6.7e-4 off (inside the measured lag of one Aragog
+    mantle-mass step) stops the run before the row reaches the helpfile; a column that
     follows the mass lets the loop reach its second step.
     """
     from proteus.utils.constants import const_G
@@ -4284,7 +4284,7 @@ def test_main_loop_stops_on_a_gravity_column_that_lags_the_interior_mass(
     noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith('assert_gravity_follows_mass')]
     assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 1
     monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
-    rows = []
+    rows, appended = [], []
 
     def _writer(hf_row, step):
         row = _write_post_outgas_row(hf_row, step, vapour=False)
@@ -4295,13 +4295,58 @@ def test_main_loop_stops_on_a_gravity_column_that_lags_the_interior_mass(
     p = _make_main_loop_proteus(
         tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
     )
+    run = dict(stop_at_loop=2, rows=rows, row_writer=_writer, appended=appended)
+    if lag:
+        with pytest.raises(RuntimeError, match='without update_gravity'):
+            _run_main_loop_recording_mass(p, **run)
+        assert (len(rows), appended) == (1, [])
+    else:
+        _run_main_loop_recording_mass(p, **run)
+        assert len(rows) >= 2 and len(appended) >= 2
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lag', [0.0, 6.7e-4], ids=['column_follows_mass', 'column_lags_mass'])
+def test_main_loop_checks_the_gravity_column_before_trapping_reads_it(
+    tmp_path, monkeypatch, lag
+):
+    """An interior step that leaves the gravity column off G M_int / R_int^2 stops the loop
+    before trapping and outgassing read the column; a column that follows the mass reaches
+    trapping and the outgas step."""
+    from proteus.outgas import trapping
+    from proteus.utils.constants import const_G
+
+    drop = ('assert_gravity_follows_mass', 'wrapper.run_interior')
+    noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith(drop)]
+    assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 2
+    monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
+    rows, trapped = [], []
+    real_trapping = trapping.run_trapping
+
+    def _interior(dirs, config, hf_all, hf_row, *args, **kwargs):
+        hf_row.update(M_int=5.9e24, R_int=6.371e6)
+        hf_row['gravity'] = const_G * 5.9e24 / 6.371e6**2 * (1.0 + lag)
+
+    def _trapping(*args, **kwargs):
+        trapped.append(1)
+        return real_trapping(*args, **kwargs)
+
+    def _writer(hf_row, step):
+        return _write_post_outgas_row(hf_row, step, vapour=False)
+
+    p = _make_main_loop_proteus(
+        tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
+    )
+    monkeypatch.setattr('proteus.interior_energetics.wrapper.run_interior', _interior)
+    monkeypatch.setattr('proteus.outgas.trapping.run_trapping', _trapping)
     if lag:
         with pytest.raises(RuntimeError, match='without update_gravity'):
             _run_main_loop_recording_mass(p, stop_at_loop=2, rows=rows, row_writer=_writer)
-        assert len(rows) == 1
+        assert (trapped, rows) == ([], [])
     else:
         _run_main_loop_recording_mass(p, stop_at_loop=2, rows=rows, row_writer=_writer)
-        assert len(rows) >= 2
+        assert len(trapped) >= 1 and len(rows) >= 2
 
 
 def _escalation_records(caplog):

@@ -3849,11 +3849,12 @@ def test_zalmoxis_solver_guard_preserves_anderson_and_excludes_jax_without_temp_
 def test_zalmoxis_solver_writes_the_gravity_of_its_mass_and_radius(tmp_path, monkeypatch):
     """The surface gravity column is G M_int / R_int^2 of the solve, not the last node of the
     integrated gravity profile, so the coupling-loop check holds after every structure solve.
-    The stand-in solve has a surface node gravity 1 % below G M / R^2."""
+    The stand-in solve has a surface node gravity 2 % off G M / R^2."""
     from proteus.utils.constants import const_G
     from proteus.utils.coupler import assert_gravity_follows_mass
 
     results = _plausible_model_results()
+    results['gravity'] = results['gravity'] * 1.02
     _, _, _, hf_row, _, _, _ = _run_gate_solver(
         tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=results
     )

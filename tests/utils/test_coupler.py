@@ -7437,6 +7437,7 @@ def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
 
     row = {'M_int': M_earth, 'R_int': R_earth, 'gravity': const_G * M_earth / R_earth**2}
     assert assert_gravity_follows_mass(row) is None
+    assert assert_gravity_follows_mass({**row, 'gravity': row['gravity'] * (1 + 5e-10)}) is None
     assert 9.6 < row['gravity'] < 10.0  # Earth scale, not a vacuous pass
     zero = ZeroHelpfileRow()
     assert (zero['gravity'], zero['M_int'], zero['R_int']) == (0.0, 0.0, 0.0)
@@ -7449,6 +7450,7 @@ def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
     'field, factor',
     [
         ('gravity', 1 + 6.7e-4),
+        ('gravity', 1 + 2e-9),
         ('gravity', float('nan')),
         ('gravity', float('inf')),
         ('M_int', float('nan')),
@@ -7458,6 +7460,7 @@ def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
     ],
     ids=[
         'lagging_mass',
+        'just_above_tolerance',
         'nan_gravity',
         'inf_gravity',
         'nan_mass',
