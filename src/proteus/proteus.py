@@ -799,6 +799,7 @@ class Proteus:
             UpdatePlots,
             WriteHelpfileToCSV,
             ZeroHelpfileRow,
+            assert_gravity_follows_mass,
             assert_mass_conservation,
             assert_surface_pressure_consistency,
             print_citation,
@@ -1571,6 +1572,7 @@ class Proteus:
             # a code path updating P_surf without keeping the partial
             # pressures in sync.
             assert_surface_pressure_consistency(self.config, self.hf_row)
+            assert_gravity_follows_mass(self.hf_row)
 
             # Conductive skin for the atmosphere step, from the condensates just solved for
             update_surface_skin(self.config, self.hf_row)

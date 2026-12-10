@@ -28,6 +28,7 @@ import pandas as pd
 from proteus.utils import julia_env
 from proteus.utils.constants import (
     condensate_density,
+    const_G,
     element_list,
     gas_list,
     noble_gases,
@@ -934,6 +935,29 @@ def assert_surface_pressure_consistency(
             f'P_vap={P_vap:.6e}, relative difference {rel * 100:.3f}%). '
             'One of the outgassing code paths updated P_surf without '
             'keeping P_vol/P_vap in sync.'
+        )
+
+
+def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
+    """Runtime invariant: the surface gravity column is G M_int / R_int^2.
+
+    The atmosphere and outgassing modules read ``gravity`` [m s-2], so it must follow
+    every change of ``M_int`` [kg] and ``R_int`` [m]. The check compares
+    ``gravity * R_int^2`` with ``G * M_int``, so an all-zero row before the initial
+    condition passes and a NaN or an infinite value fails.
+
+    Raises
+    ------
+    RuntimeError
+        If the two sides differ by more than ``rtol`` of the larger one.
+    """
+    lhs = float(hf_row['gravity']) * float(hf_row['R_int']) ** 2
+    rhs = const_G * float(hf_row['M_int'])
+    if not (math.isfinite(lhs) and abs(lhs - rhs) <= rtol * max(abs(lhs), abs(rhs))):
+        raise RuntimeError(
+            f'gravity={hf_row["gravity"]!r} m s-2 is not G M_int / R_int^2 for '
+            f'M_int={hf_row["M_int"]!r} kg, R_int={hf_row["R_int"]!r} m: a code path '
+            'changed the interior mass or radius without update_gravity.'
         )
 
 

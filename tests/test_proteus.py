@@ -3522,6 +3522,7 @@ _MAIN_LOOP_NOOP_PATCHES = [
     'proteus.outgas.wrapper.check_desiccation',
     'proteus.escape.wrapper.run_escape',
     'proteus.utils.coupler.assert_surface_pressure_consistency',
+    'proteus.utils.coupler.assert_gravity_follows_mass',
     'proteus.atmos_clim.run_atmosphere',
     'proteus.utils.coupler.PrintCurrentState',
     'proteus.utils.coupler.WriteHelpfileToCSV',
@@ -4264,6 +4265,43 @@ def _run_main_loop_recording_mass(
         )
 
         p.start(resume=False, offline=True)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lag', [0.0, 6.7e-4], ids=['column_follows_mass', 'column_lags_mass'])
+def test_main_loop_stops_on_a_gravity_column_that_lags_the_interior_mass(
+    tmp_path, monkeypatch, lag
+):
+    """The loop checks the gravity column against G M_int / R_int^2 after every outgas step.
+
+    A column left at the gravity of the old interior mass (6.7e-4 high, the size of one
+    Aragog mantle-mass step) stops the run on the first step; a column that follows the
+    mass lets the loop reach its second step.
+    """
+    from proteus.utils.constants import const_G
+
+    noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith('assert_gravity_follows_mass')]
+    assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 1
+    monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
+    rows = []
+
+    def _writer(hf_row, step):
+        row = _write_post_outgas_row(hf_row, step, vapour=False)
+        row.update(M_int=5.9e24, R_int=6.371e6)
+        row['gravity'] = const_G * 5.9e24 / 6.371e6**2 * (1.0 + lag)
+        return row
+
+    p = _make_main_loop_proteus(
+        tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
+    )
+    if lag:
+        with pytest.raises(RuntimeError, match='without update_gravity'):
+            _run_main_loop_recording_mass(p, stop_at_loop=2, rows=rows, row_writer=_writer)
+        assert len(rows) == 1
+    else:
+        _run_main_loop_recording_mass(p, stop_at_loop=2, rows=rows, row_writer=_writer)
+        assert len(rows) >= 2
 
 
 def _escalation_records(caplog):
