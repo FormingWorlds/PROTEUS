@@ -454,11 +454,11 @@ is_empty_dir() {
     [ -z "$entries" ]
 }
 
-# Usage: install_existing_clone <dist> <clone-dir> <label> [prepare-fn] [pin]. Returns
-# under --force or with nothing or an empty folder at <clone-dir>; else reports what is there, runs the
-# prepare function on it, installs it editable as it is and exits 0. No git call writes to it.
+# Usage: install_existing_clone <dist> <clone-dir> <label> [prepare-fn] [pin] [finish-fn]. Returns
+# under --force or with nothing or an empty folder at <clone-dir>; else reports it, runs the prepare
+# function, installs it editable as it is, runs the finish function and exits 0; no git call writes it.
 install_existing_clone() {
-    local dist="$1" dir="${2%/}" label="$3" prepare="${4:-}" pin="${5:-}"
+    local dist="$1" dir="${2%/}" label="$3" prepare="${4:-}" pin="${5:-}" finish="${6:-}"
     if [ "${get_force:-false}" = true ] || { [ ! -e "$dir" ] && [ ! -L "$dir" ]; } ||
         is_empty_dir "$dir"; then
         return 0
@@ -476,6 +476,7 @@ install_existing_clone() {
         fi
         exit 1
     fi
+    [ -z "$finish" ] || "$finish" "$dir" || exit 1
     echo "Done!"
     exit 0
 }

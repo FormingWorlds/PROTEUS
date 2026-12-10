@@ -1335,6 +1335,16 @@ def is_standard_module_installed(name: str, root: Path | str) -> bool:
     return False
 
 
+def _direct_url_info(dist_name: str) -> dict:
+    """Return the ``direct_url.json`` record of an installed distribution, or ``{}``."""
+    try:
+        return json.loads(
+            importlib.metadata.distribution(dist_name).read_text('direct_url.json') or '{}'
+        )
+    except (PackageNotFoundError, json.JSONDecodeError):
+        return {}
+
+
 def check_atmodeller_source() -> CheckResult | None:
     """Check that only fwl-atmodeller provides the ``atmodeller`` import package.
 
@@ -1352,11 +1362,18 @@ def check_atmodeller_source() -> CheckResult | None:
         return None
     if not _is_installed('atmodeller'):
         return CheckResult(name, 'versions', PASS, 'only fwl-atmodeller provides atmodeller')
-    # An editable clone keeps its files outside site-packages; a wheel shares them with upstream.
+    # An editable clone keeps its files outside site-packages; other installs share them with upstream.
     fix = 'pip uninstall -y atmodeller'
-    if not _editable_checkout_path('fwl-atmodeller'):
-        release = importlib.metadata.version('fwl-atmodeller')
-        fix += f' && pip install --force-reinstall --no-deps "fwl-atmodeller=={release}"'
+    info = _direct_url_info('fwl-atmodeller')
+    if not info.get('dir_info', {}).get('editable'):
+        url, vcs = info.get('url'), info.get('vcs_info')
+        if vcs:
+            req = f'fwl-atmodeller @ {vcs["vcs"]}+{url}@{vcs["commit_id"]}'
+        elif url:
+            req = f'fwl-atmodeller @ {url}'
+        else:
+            req = f'fwl-atmodeller=={importlib.metadata.version("fwl-atmodeller")}'
+        fix += f' && pip install --force-reinstall --no-deps "{req}"'
     upstream = importlib.metadata.version('atmodeller')
     return CheckResult(
         name,

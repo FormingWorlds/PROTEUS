@@ -5149,7 +5149,7 @@ def test_atmodeller_removes_the_upstream_distribution_after_install(
     lines = site['log'].read_text().splitlines()
     install = [i for i, ln in enumerate(lines) if ln.startswith('install -U -e ')]
     assert len(install) == 1, lines
-    assert lines.index('show -q atmodeller') < install[0]
+    assert lines.index('show -q atmodeller') > install[0]
     if upstream:
         assert 'uninstall -y atmodeller' in lines, lines
         assert lines.index('uninstall -y atmodeller') > install[0]
@@ -5203,7 +5203,11 @@ def test_atmodeller_replaces_a_clean_clone_of_the_upstream_project(tmp_path, dir
         return
     assert res.returncode == 0, res.stdout + res.stderr
     assert git(clone, 'rev-parse', 'HEAD') == site['target_sha']
-    assert lines[-2:] == [f'install -U -e {clone}/', 'uninstall -y atmodeller'], lines
+    assert lines[-3:] == [
+        f'install -U -e {clone}/',
+        'show -q atmodeller',
+        'uninstall -y atmodeller',
+    ], lines
 
 
 @pytest.mark.unit
