@@ -169,7 +169,7 @@ When trapping is on (`outgas.trap_mode` `'front'` or `'layers'`), the volatiles 
 
 Which gravity do the other modules use? They use the surface gravity of the structure. It does not hold the volatiles that atmodeller dissolves in its own solve, so the gravity of atmodeller is higher.
 
-The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the radius of the interior. CALLIOPE, AGNI, VULCAN and LavAtmos, among others, read it from the column `gravity`; JANUS computes the same value from `M_int` and `R_int`. With a dry mantle `M_int` holds no dissolved volatiles, so the gravity of atmodeller is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
+The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the radius of the interior. CALLIOPE, AGNI, VULCAN and LavAtmos, among others, read it from the column `gravity`; JANUS computes the same value from `M_int` and `R_int`. The escape step does not read `gravity`: it takes the planet mass `M_planet`. The column follows `M_int` on every step, also when the interior step changes `M_int` to its own mantle mass plus the core mass. With a dry mantle `M_int` holds no dissolved volatiles, so the gravity of atmodeller is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
 
 The table is for an H budget alone over a molten mantle, with:
 
@@ -185,7 +185,25 @@ The table is for an H budget alone over a molten mantle, with:
 
 A climate module that takes `P_surf` from atmodeller and `gravity` from the helpfile row therefore puts up to this fraction more gas in its column than the solve put in the atmosphere.
 
-**Where this is checked.** No test holds the table. Its 3 states are the dry states with a melt fraction of 1 in the case [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere).
+**Where this is checked.** No test holds the table. Its 3 states are the dry states with a melt fraction of 1 in the case [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere). `tests/interior_energetics/test_wrapper.py::test_gravity_follows_the_interior_mass_that_run_interior_writes` holds `gravity` equal to $G M_\mathrm{int}/R_\mathrm{int}^2$ after the interior step changes `M_int`.
+
+### The gravity with dissolved volatiles
+
+Which gravity is right when the mantle holds dissolved volatiles? At the surface the gravity is $G$ times all the mass below $R_\mathrm{int}$, divided by $R_\mathrm{int}^2$ (the shell theorem). The dissolved volatiles are part of that mass, but they also make the mantle larger. A gravity that adds the dissolved mass at the dry radius, as atmodeller does in its own solve, is therefore too high. The wet structure (`interior_struct.zalmoxis.dry_mantle = false`) solves the mass and the radius together, with the dissolved mass inside `M_int`, so its `gravity` holds both effects.
+
+The table compares the wet and the dry structure for an H budget alone (`input/all_options.toml` with `H_mode = "kg"` and no C, N or S), at the initial state of the run: a melt fraction of 1, a magma temperature of 3921 K, IW+2 and CALLIOPE.
+
+| H budget (kg) | Dissolved mass over the dry `M_int` | Wet radius above the dry radius | Wet gravity below the dry `gravity` | Wet gravity below the dissolved mass at the dry radius |
+|---|---|---|---|---|
+| $1.6\times10^{20}$ | $2.4\times10^{-4}$ | $2.1\times10^{-4}$ | $1.7\times10^{-4}$ | $4.1\times10^{-4}$ |
+| $10^{22}$ | 1.3 % | 1.1 % | 0.92 % | 2.2 % |
+| $5\times10^{22}$ | 4.9 % | 4.0 % | 3.1 % | 7.6 % |
+
+The dry `gravity` is closer to the wet gravity than the gravity with the dissolved mass at the dry radius. For a large H budget, use `dry_mantle = false` to get a gravity in which the mass and the radius agree.
+
+**Known limit.** The wet radius comes from the volume-additive mixing of Zalmoxis. With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). No test compares this radius with data or with another code. `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
+
+**Where this is checked.** No test holds the table.
 
 ### Noble gases with very small amounts
 
