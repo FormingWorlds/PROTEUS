@@ -30,8 +30,6 @@ from helpers import (
     install_git_guard,
     scratch_proteus_root,
 )
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus import doctor
 from proteus.doctor import (
@@ -4200,6 +4198,9 @@ class TestAtmodellerSource:
         url = 'https://x/$HOME/`id`/a.git'
         direct = {'url': url, 'vcs_info': {'vcs': 'git', 'commit_id': 'abc'}}
         fix = self._source('atmodeller', 'fwl-atmodeller', direct=direct).fix_cmd
+        assert fix.startswith(
+            'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps '
+        )
         echo = fix.replace(
             'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps',
             'printf %s',
@@ -4238,51 +4239,49 @@ class TestAtmodellerSource:
         ):
             assert doctor._direct_url_info('fwl-atmodeller') == {}
 
-    @given(
-        st.recursive(
+    def test_any_direct_url_record_gives_a_fix_that_keeps_the_fork(self):
+        """Any JSON value in direct_url.json gives a WARN whose reinstall is one fork requirement."""
+        hypothesis = pytest.importorskip('hypothesis')
+        st = hypothesis.strategies
+        keys = [
+            'url',
+            'vcs_info',
+            'dir_info',
+            'archive_info',
+            'subdirectory',
+            'vcs',
+            'commit_id',
+        ]
+        records = st.recursive(
             st.none() | st.booleans() | st.integers() | st.text(max_size=12),
             lambda kids: (
                 st.lists(kids, max_size=3)
                 | st.dictionaries(
-                    st.sampled_from(
-                        [
-                            'url',
-                            'vcs_info',
-                            'dir_info',
-                            'archive_info',
-                            'subdirectory',
-                            'vcs',
-                            'commit_id',
-                            'editable',
-                        ]
-                    )
-                    | st.text(max_size=5),
-                    kids,
-                    max_size=4,
+                    st.sampled_from([*keys, 'editable']) | st.text(max_size=5), kids, max_size=4
                 )
             ),
             max_leaves=12,
         )
-    )
-    @settings(max_examples=200, deadline=None)
-    def test_any_direct_url_record_gives_a_fix_that_keeps_the_fork(self, record):
-        """Any JSON value in direct_url.json gives a WARN whose reinstall is one fork requirement."""
-        dist = Mock(read_text=lambda name: json.dumps(record))
-        with (
-            patch('proteus.doctor.importlib.metadata.distribution', return_value=dist),
-            patch(
-                'proteus.doctor.importlib.metadata.version',
-                side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
-            ),
-        ):
-            r = doctor.check_atmodeller_source()
-        words = shlex.split(r.fix_cmd)
-        assert (r.status, words[:4]) == (WARN, ['pip', 'uninstall', '-y', 'atmodeller'])
-        assert words[4:] in (
-            [],
-            ['&&', 'pip', 'install', '--force-reinstall', '--no-deps', words[-1]],
-        )
-        assert words[-1].startswith(('atmodeller', 'fwl-atmodeller==', 'fwl-atmodeller @ '))
+
+        @hypothesis.settings(max_examples=200, deadline=None)
+        @hypothesis.given(records)
+        def check(record):
+            dist = Mock(read_text=lambda name: json.dumps(record))
+            with (
+                patch('proteus.doctor.importlib.metadata.distribution', return_value=dist),
+                patch(
+                    'proteus.doctor.importlib.metadata.version',
+                    side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
+                ),
+            ):
+                r = doctor.check_atmodeller_source()
+            words = shlex.split(r.fix_cmd)
+            assert (r.status, words[:4]) == (WARN, ['pip', 'uninstall', '-y', 'atmodeller'])
+            reinstall = ['&&', 'pip', 'install', '--force-reinstall', '--no-deps', words[-1]]
+            assert words[4:] in ([], reinstall)
+            assert words[-1].startswith(('atmodeller', 'fwl-atmodeller==', 'fwl-atmodeller @ '))
+
+        check()
 
     def test_run_all_checks_reports_the_upstream_distribution(self):
         """run_all_checks carries the source check."""

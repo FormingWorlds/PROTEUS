@@ -1338,11 +1338,34 @@ def is_standard_module_installed(name: str, root: Path | str) -> bool:
 def _direct_url_info(dist_name: str) -> dict:
     """Return the ``direct_url.json`` record of an installed distribution, or ``{}``."""
     try:
-        return json.loads(
+        info = json.loads(
             importlib.metadata.distribution(dist_name).read_text('direct_url.json') or '{}'
         )
     except (PackageNotFoundError, json.JSONDecodeError):
         return {}
+    return info if isinstance(info, dict) else {}
+
+
+def _fork_requirement(info: dict) -> str:
+    """Return the pip requirement that reinstalls fwl-atmodeller from where it came.
+
+    That is the git commit, or the folder or file of ``info`` (a ``direct_url.json`` record)
+    while it exists, else the installed release.
+    """
+    url, vcs, sub = info.get('url'), info.get('vcs_info'), info.get('subdirectory')
+    src = None
+    if isinstance(url, str) and isinstance(vcs, dict):
+        if isinstance(vcs.get('vcs'), str) and isinstance(vcs.get('commit_id'), str):
+            src = f'{vcs["vcs"]}+{url}@{vcs["commit_id"]}'
+    elif isinstance(url, str) and (
+        not url.startswith('file://') or os.path.exists(unquote(url.removeprefix('file://')))
+    ):
+        src = url
+    if src and isinstance(sub, str) and sub:
+        src += f'#subdirectory={sub}'
+    if src:
+        return f'fwl-atmodeller @ {src}'
+    return f'fwl-atmodeller=={importlib.metadata.version("fwl-atmodeller")}'
 
 
 def check_atmodeller_source() -> CheckResult | None:
@@ -1365,15 +1388,11 @@ def check_atmodeller_source() -> CheckResult | None:
     # An editable clone keeps its files outside site-packages; other installs share them with upstream.
     fix = 'pip uninstall -y atmodeller'
     info = _direct_url_info('fwl-atmodeller')
-    if not info.get('dir_info', {}).get('editable'):
-        url, vcs = info.get('url'), info.get('vcs_info')
-        if vcs:
-            req = f'fwl-atmodeller @ {vcs["vcs"]}+{url}@{vcs["commit_id"]}'
-        elif url:
-            req = f'fwl-atmodeller @ {url}'
-        else:
-            req = f'fwl-atmodeller=={importlib.metadata.version("fwl-atmodeller")}'
-        fix += f' && pip install --force-reinstall --no-deps "{req}"'
+    dir_info = info.get('dir_info')
+    if not (isinstance(dir_info, dict) and dir_info.get('editable')):
+        fix += ' && pip install --force-reinstall --no-deps ' + shlex.quote(
+            _fork_requirement(info)
+        )
     upstream = importlib.metadata.version('atmodeller')
     return CheckResult(
         name,

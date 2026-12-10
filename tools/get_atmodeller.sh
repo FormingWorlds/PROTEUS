@@ -1,6 +1,7 @@
 #!/bin/bash
 # Clone fwl-atmodeller (the FormingWorlds fork of atmodeller) into ./Atmodeller/ at the pinned
-# commit and install it editable; an existing folder is installed as it is, and --force replaces it.
+# commit and install it editable; an existing fork folder is installed as it is, a folder with another
+# package moves aside, and --force replaces any folder.
 
 set -euo pipefail
 
@@ -24,19 +25,17 @@ remove_upstream() {
     fi
 }
 
-# An existing package folder is installed as it is, so it must hold the fork. A clone of another
-# package (the upstream project) without local work is replaced as under --force; other folders stay.
+# An existing package folder is installed as it is, so it must hold the fork. A folder with another
+# package (the upstream project) moves aside whole, with every file in it, and a new clone follows.
 fork_name="^[[:space:]]*name[[:space:]]*=[[:space:]]*[\"']fwl[-_.]atmodeller[\"']"
+moved=""
 if [ "${get_force:-false}" != true ] && { [ -f "$workpath/pyproject.toml" ] || [ -f "$workpath/setup.py" ]; } &&
     ! grep -qiE "$fork_name" "$workpath/pyproject.toml" 2>/dev/null; then
-    if [ ! -d "$workpath/.git" ]; then
-        echo "ERROR: ${workpath%/} does not hold fwl-atmodeller; to replace it with a new clone, run" >&2
-        echo "       bash tools/get_atmodeller.sh --force  from the PROTEUS folder" >&2
-        exit 1
-    fi
-    guard_dirty_checkout "$workpath" get_atmodeller.sh
-    echo "atmodeller: ${workpath%/} holds another package; a new clone of fwl-atmodeller replaces it"
-    get_force=true
+    moved="${workpath%/}.upstream-$(date +%Y%m%d-%H%M%S)"
+    while [ -e "$moved" ]; do moved="$moved-$$"; done
+    mv "${workpath%/}" "$moved" || { echo "ERROR: could not move ${workpath%/} to $moved" >&2; exit 1; }
+    echo "atmodeller: ${workpath%/} holds another package; it is now at $moved"
+    echo "            when nothing in it is needed any more, delete it with: rm -rf \"$moved\""
 fi
 
 install_existing_clone atmodeller "$workpath" get_atmodeller.sh "" "$module_ref" remove_upstream
@@ -47,10 +46,14 @@ uri="$module_url"
 
 echo "Cloning from GitHub"
 echo "    $uri -> ${workpath%/}.tmp.$$"
-clone_at_ref "$uri" "$module_ref" "$workpath"
+( clone_at_ref "$uri" "$module_ref" "$workpath" ) ||
+    { [ -z "$moved" ] || echo "ERROR: the old folder stays at $moved" >&2; exit 1; }
 
 # Install fwl-atmodeller as editable
-pip install -U -e "$workpath" || { echo "ERROR: editable install failed" >&2; exit 1; }
+pip install -U -e "$workpath" || {
+    echo "ERROR: editable install failed; an installed upstream distribution atmodeller stays until this script succeeds" >&2
+    exit 1
+}
 remove_upstream
 
 # Done
