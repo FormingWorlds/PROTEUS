@@ -201,10 +201,10 @@ The reinstall of fwl-atmodeller puts back the files that the two packages share.
 
 1. the version-control commit (for example a git commit) that fwl-atmodeller came from, for a local repository only while it still exists;
 2. for a source without version control, the web address (URL) that it came from, or its folder or file while that still exists;
-3. the installed release, when it is a public release (no `.dev` part and no local `+` part) that meets the floor in `pyproject.toml`;
-4. the floor in `pyproject.toml`, for example `fwl-atmodeller>=26.12.9`, with which pip installs the newest release that meets it.
+3. the installed release, when it is a public release (no `.dev` part and no local `+` part) that meets the minimum version in `pyproject.toml`;
+4. that minimum version, for example `fwl-atmodeller>=26.12.9`; pip then installs the newest release that meets it.
 
-So `proteus update` ends at or above the floor when it also upgrades fwl-atmodeller in the same run, and a local development version that is not on the package index is not asked for.
+A development or local version is not on the package index, so without a recorded source the fix never asks pip for it. When `proteus update` also upgrades fwl-atmodeller in the same run, the update ends at or above the minimum version.
 
 For an `Atmodeller/` folder with another project, for example an old clone of the upstream project, `bash tools/get_atmodeller.sh` first clones the fork next to it. Once the clone is complete, it moves the old folder aside and puts the clone in its place; see [atmodeller setup](optionalmodules_installation.md#alternative-outgassing-atmodeller).
 

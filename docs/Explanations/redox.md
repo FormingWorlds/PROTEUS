@@ -454,7 +454,7 @@ The profile is diagnostic only: it is written to the interior snapshot and does 
 
 ### The IW buffer of atmodeller
 
-The atmodeller wrapper evaluates the same CALLIOPE buffer, `OxygenFugacity(IW_BUFFER)`, at 1 bar and at the temperature of the solve. `IW_BUFFER` is `'sastre27'`, which there gives the Hirschmann (2021) fit. The wrapper adds the surface offset and passes the result to atmodeller as a fixed O$_2$ activity. With atmodeller, as with CALLIOPE, the outgassing therefore receives the tracker's $f_{\rm O_2}$ at every temperature. atmodeller's own IW buffer lies 0.18 log units lower at 700 K and switches to the hcp branch above 8148 K; the wrapper uses it only under `planet.fO2_source = "user_constant"` below 1000 K ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)).
+The atmodeller wrapper evaluates the same CALLIOPE buffer, `OxygenFugacity(IW_BUFFER)`, at 1 bar and at the temperature of the solve. `IW_BUFFER` is `'sastre27'`, the name of a CALLIOPE buffer that gives the value of the Hirschmann (2021) fit at 1 bar. The wrapper adds the surface offset and passes the result to atmodeller as a fixed O$_2$ activity. With atmodeller, as with CALLIOPE, the outgassing therefore receives the tracker's $f_{\rm O_2}$ at every temperature. atmodeller's own IW buffer lies 0.18 log units lower at 700 K and switches to the hcp branch above 8148 K; the wrapper uses it only under `planet.fO2_source = "user_constant"` below 1000 K ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)).
 
 ## Outputs
 
