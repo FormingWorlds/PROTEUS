@@ -34,9 +34,8 @@ if [ "${get_force:-false}" != true ] && { [ -f "$workpath/pyproject.toml" ] || [
     keep="${workpath%/}.upstream-$(date +%Y%m%d-%H%M%S)"
     while [ -e "$keep" ] || [ -L "$keep" ]; do keep="$keep-$$"; done
     echo "atmodeller: ${workpath%/} holds another package; it moves to $keep once the new clone is in place"
-else
-    install_existing_clone atmodeller "$workpath" get_atmodeller.sh "" "$module_ref" remove_upstream
 fi
+[ -n "$keep" ] || install_existing_clone atmodeller "$workpath" get_atmodeller.sh "" "$module_ref" remove_upstream
 
 # Detect SSH access to GitHub.
 uri="$module_url"
@@ -45,6 +44,7 @@ uri="$module_url"
 echo "Cloning from GitHub"
 echo "    $uri -> ${workpath%/}.tmp.$$"
 clone_at_ref "$uri" "$module_ref" "$workpath" "$keep"
+[ -e "$keep" ] || [ -L "$keep" ] || keep=""
 if [ -n "$keep" ]; then
     echo "atmodeller: the old folder is now at $keep"
     echo "            when nothing in it is needed any more, delete it with: rm -rf $(printf '%q' "$keep")"
@@ -52,7 +52,7 @@ fi
 
 # Install fwl-atmodeller as editable
 pip install -U -e "$workpath" || {
-    echo "ERROR: editable install failed; an installed upstream distribution atmodeller stays until this script succeeds" >&2
+    echo "ERROR: editable install failed; an installed upstream distribution atmodeller stays until this script succeeds; start no PROTEUS run until then" >&2
     [ -z "$keep" ] || echo "ERROR: the old folder is at $keep; to put it back:" \
         "rm -rf $(printf '%q' "${workpath%/}") && mv $(printf '%q %q' "$keep" "${workpath%/}")" >&2
     exit 1

@@ -497,7 +497,7 @@ swap_in_checkout() {
     fi
     if [ -e "$dest" ] || [ -L "$dest" ]; then
         old="${keep:-$dest.old.$$}"
-        while [ -e "$old" ] || [ -L "$old" ]; do
+        while [ -z "$keep" ] && { [ -e "$old" ] || [ -L "$old" ]; }; do
             n=$((n + 1))
             old="$dest.old.$$.$n"
         done
