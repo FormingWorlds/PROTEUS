@@ -2871,8 +2871,9 @@ def run_interior(
         UpdateStatusfile(dirs, 21)
         raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
 
-    # Update dry interior mass
+    # Update dry interior mass and the surface gravity that the other modules read
     hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
+    update_gravity(hf_row)
 
     # Update planet mass
     update_planet_mass(hf_row)
