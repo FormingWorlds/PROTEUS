@@ -146,11 +146,11 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     Raises
     ------
     KeyError
-        If a solve runs and the row has no ``M_int`` or ``M_core``.
+        If a solve runs and the row has no ``M_int``, ``M_core`` or ``R_int``.
     ValueError
-        If a solve runs and ``M_core`` is not in [0, ``M_int - M_dissolved_target``), if the
-        kg total of a constrained element or a noble gas, or the temperature or IW offset
-        of a buffered fO2 source, is not finite, or if
+        If a solve runs and ``M_core`` is not in [0, ``M_int - M_dissolved_target``) or
+        ``R_int`` is not positive and finite, if the kg total of a constrained element or a
+        noble gas, or the temperature or IW offset of a buffered fO2 source, is not finite, or if
         ``planet.fO2_source = "from_O_budget"``, the O budget is at or below
         ``outgas.mass_thresh``, and another element has a mass constraint (H, C,
         N or S above the threshold, or a noble gas above ``NOBLE_MOL_FLOOR``).
@@ -254,6 +254,8 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
                 f'M_core = {M_core!r} kg is not in [0, {M_dry!r}) kg, the interior mass less '
                 'M_dissolved_target: the row is not a planet.'
             )
+        if not (np.isfinite(R_int) and R_int > 0.0):
+            raise ValueError(f'R_int = {R_int!r} m is not positive and finite')
     log10_fO2 = _o2_log10_fugacity(config, hf_row, T_magma)
 
     # Every species column is rewritten; a species outside the solve reports 0, as in CALLIOPE.

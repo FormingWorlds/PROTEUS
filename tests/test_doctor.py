@@ -4238,7 +4238,7 @@ class TestAtmodellerSource:
             'unparsed',
         ],
     )
-    def test_reinstall_without_a_source_keeps_a_release_only_at_the_floor(
+    def test_reinstall_without_a_source_keeps_a_release_that_meets_the_floor(
         self, installed, floor, req
     ):
         """Without a source record the fork comes back at its release only if that release is

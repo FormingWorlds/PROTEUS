@@ -1368,7 +1368,11 @@ def _fork_requirement(info: dict) -> str:
         version = Version(importlib.metadata.version('fwl-atmodeller'))
     except InvalidVersion:
         return str(spec)
-    if version.local or version.is_devrelease or version not in spec.specifier:
+    if (
+        version.local
+        or version.is_devrelease
+        or not spec.specifier.contains(version, prereleases=True)
+    ):
         return str(spec)
     return f'fwl-atmodeller=={version}'
 
