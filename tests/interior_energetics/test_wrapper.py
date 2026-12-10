@@ -9042,7 +9042,7 @@ def test_run_interior_hands_the_config_to_the_rheology():
                                    'M_mantle_liquid', 'M_mantle_solid', 'M_core')}  # fmt: skip
     interior_o = Interior_t(nlev_b=5)
     interior_o.ic = 2
-    # melt fractions on both sides of the 0.403 shear-fit transition; 0.01 lies below the
+    # melt fractions on both sides of the 0.356 shear-fit midpoint; 0.01 lies below the
     # 3e-2 porosity threshold
     interior_o.phi = np.array([0.01, 0.05, 0.3, 0.8])
     dirs = {'output': '/nonexistent'}

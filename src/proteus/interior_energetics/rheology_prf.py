@@ -361,8 +361,8 @@ def update_rheology_nur(
 # ============================================================================
 
 
-# Critical melt fractions closer than this count as coincident: the profiles differ in shape,
-# and a melt volume fraction exceeds its mass fraction by up to about 0.05 at a 20 % contrast
+# Critical melt fractions closer than this count as coincident: the profiles differ in shape
+# and their critical fractions are uncertain to a few hundredths
 ORDER_TOL = 0.05
 
 
@@ -449,7 +449,7 @@ def warn_tidal_rheology(config: Config) -> list[str]:
         if config.interior_energetics.rheology_elastic_prf == 'nur':
             message += (
                 ' The viscosity takes the melt mass fraction and the Nur critical fraction '
-                'the volume fraction, so values close together compare only roughly.'
+                'the larger volume fraction, so the check is lenient by a few hundredths.'
             )
         messages.append(message)
     for message in messages:
