@@ -154,25 +154,49 @@ Each dissolved gas follows the solubility law that `outgas.atmodeller.solubility
 
 ### The planet mass behind the surface gravity in atmodeller
 
-atmodeller computes the surface gravity from the mass below the surface. The wrapper passes the interior mass without its dissolved volatiles, `M_int - M_dissolved_target`, and the core mass `M_core`; atmodeller then adds the volatiles that dissolve in its own solve. The atmosphere and the condensates are not in this mass. With a dry mantle the melt mass of atmodeller, `(M_int - M_core) * Phi_global` with `Phi_global` the melt fraction, is the melt mass of CALLIOPE.
+Which mass sets the surface gravity of atmodeller, and so its surface pressure? The surface pressure is the weight of the atmosphere, so it scales with the gravity. atmodeller computes the gravity from the mass below the surface. The wrapper passes 2 values:
 
-With trapping on, the volatiles that trapping buries in the solid mantle are not in this mass either. The gravity is then too low by a relative amount of about the trapped mass divided by `M_int` (the known limit of [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere)).
+- the interior mass without its dissolved volatiles, `M_int - M_dissolved_target`, where `M_dissolved_target` is the dissolved volatile mass that `M_int` holds from the last structure solve (0 with a dry mantle);
+- the core mass `M_core`.
+
+atmodeller then adds the volatiles that dissolve in its own solve. The atmosphere and the condensates are not in this mass. With a dry mantle the melt mass of atmodeller, `(M_int - M_core) * Phi_global` with `Phi_global` the melt fraction, is the melt mass of CALLIOPE.
+
+The other modules use another gravity: CALLIOPE and AGNI read the column `gravity`, the surface gravity of the structure, $G M_\mathrm{int}/R_\mathrm{int}^2$. With a dry mantle `M_int` holds no dissolved volatiles, so the gravity of atmodeller is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve. For an H budget alone over a molten mantle (dry interior of 1 Earth mass, core mass fraction 0.325, 2500 K, IW+2, default solubility laws) this is:
+
+| H budget [kg] | Dissolved mass [kg] | Gravity of atmodeller above `gravity` |
+|---|---|---|
+| $1.6\times10^{20}$ | $1.4\times10^{21}$ | $2.3\times10^{-4}$ |
+| $10^{22}$ | $8.0\times10^{22}$ | 1.3 % |
+| $5\times10^{22}$ | $3.4\times10^{23}$ | 5.8 % |
+
+A climate module that takes `P_surf` from atmodeller and `gravity` from the helpfile row therefore puts up to this fraction more gas in its column than the solve put in the atmosphere.
+
+When trapping is on (`outgas.trap_mode` `'front'` or `'layers'`), the volatiles that trapping buries in the solid mantle are not in this mass either. The gravity is then too low by a relative amount of about the trapped mass divided by `M_int` (the known limit of [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere)).
 
 **Where this is checked.** [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere) checks the gravity mass. The slow test `tests/outgas/test_slow_atmodeller_solve.py::test_the_melt_background_of_atmodeller_is_the_melt_mass_of_calliope` holds the 2 melt masses equal to relative 1e-12.
 
 ### Noble gases with very small amounts
 
-A noble gas with at most 1000 mol stays out of the solve (`NOBLE_MOL_FLOOR` in `outgas/atmodeller.py`). This is 4 kg of He or 131 kg of Xe. Its whole mass goes into the atmosphere, so escape can still remove it.
+What happens to a noble gas with too little mass for atmodeller to solve? A noble gas with at most 1000 mol stays out of the solve (`NOBLE_MOL_FLOOR` in `outgas/atmodeller.py`). This is 4 kg of He or 131 kg of Xe. Such a gas is called a rest. Its whole mass goes into the atmosphere, so escape can still remove it.
 
 The floor exists because atmodeller 2.1.1 does not solve small amounts of a noble gas well. One probe of He at 2500 K, IW+2 and $10^{22}$ kg of H, with core mass fractions 0.325 and 0.55, gave:
 
 - no convergence on 10 mol (core mass fraction 0.325) and on 3 mol (0.55);
 - at 10 to 30 mol, a He partial pressure 6 to 62 % below the value proportional to the amount, scaled from the pressure at 999 mol;
-- from 100 mol up, a pressure proportional to the amount to $2\times10^{-4}$.
+- from 100 mol up, a pressure proportional to the amount, within a relative $2\times10^{-4}$.
 
-When a solve runs, the partial pressure of such a gas is its weight per surface area: its mass times the surface gravity of the solve, divided by the surface area of the solve. This pressure adds to the surface pressure. The mixing ratio of the gas is then a share of the pressure, not of the moles, so the mean molar mass `atm_kg_per_mol` (total mass over total moles) differs from the mean of the molar masses weighted by the mixing ratios. When no solve runs, the partial pressure of the gas is 0.
+When a solve runs, the partial pressure of a rest is its weight per surface area: its mass times the surface gravity of the solve, divided by the surface area of the solve. This pressure adds to the surface pressure, and the solved gases keep the partial pressures of the solve.
 
-**Where this is checked.** `tests/outgas/test_atmodeller_solve.py::test_a_noble_rest_beside_a_thin_atmosphere_adds_its_weight_and_the_vmrs_sum_to_one` holds the pressure, the mixing ratios and the mean molar mass of a rest, and `tests/outgas/test_atmodeller_empty_constraints.py::test_a_noble_rest_without_a_solve_is_booked_in_the_atmosphere_at_zero_bar` the case with no solve. No test holds the probe values.
+**Known limit.** The mixing ratio of a rest, its partial pressure over the surface pressure, is its share of the mass, not of the moles. AGNI, JANUS and the escape step read a mixing ratio as a mole fraction, and the mean molar mass `atm_kg_per_mol` (total mass over total moles) differs from the mean of the molar masses weighted by the mixing ratios. A rest holds at most 1000 mol, so the difference matters only when the whole atmosphere holds of the order of $10^4$ mol or less; on an Earth-mass planet that is a surface pressure of the order of $10^{-16}$ bar. Two solves with 3 kg of He (dry interior of 1 Earth mass, core mass fraction 0.55, default solubility laws) give:
+
+| State | He mixing ratio | He mole fraction | Weighted mean molar mass | `atm_kg_per_mol` |
+|---|---|---|---|---|
+| O$_2$ alone, 1200 K, IW, $6\times10^{-17}$ bar | 0.0093 | 0.070 | 0.0317 kg/mol | 0.0300 kg/mol |
+| H, C, N and S budgets, 2500 K, IW+2, 77 bar | $7.5\times10^{-21}$ | $8.1\times10^{-20}$ | 0.04311 kg/mol | 0.04311 kg/mol |
+
+When no solve runs, a rest goes into the atmosphere at a partial pressure of 0 bar. The surface pressure is then 0, and the mixing ratios and `atm_kg_per_mol` keep the values that the row held before the call.
+
+**Where this is checked.** `tests/outgas/test_atmodeller_solve.py::test_a_noble_rest_beside_a_thin_atmosphere_adds_its_weight_and_the_vmrs_sum_to_one` holds the pressure, the mixing ratios and the mean molar mass of a rest when a solve runs, and `tests/outgas/test_atmodeller_empty_constraints.py::test_a_noble_rest_without_a_solve_is_booked_in_the_atmosphere_at_zero_bar` holds them when no solve runs. No test holds the probe values.
 
 ### When only oxygen is left
 
@@ -188,7 +212,7 @@ Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_
 
 The iron-wüstite (IW) buffer is the fO$_2$ at which iron metal and FeO are in equilibrium. It is evaluated at 1 bar and at the magma temperature `T_magma`, raised to `outgas.T_floor` where it is lower. An offset from the buffer is given in dex: a difference of 1 dex is a factor of 10 in fO$_2$.
 
-CALLIOPE uses the buffer of Hirschmann (2021)[^cite-hirschmann2021], calibrated from 1000 K to 3000 K, at every temperature. The atmodeller wrapper calls the same CALLIOPE function, `OxygenFugacity(IW_BUFFER)` (`"sastre27"`, equal to this fit at 1 bar), adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. So the two modules use one buffer:
+CALLIOPE uses the buffer of Hirschmann (2021)[^cite-hirschmann2021], calibrated from 1000 K to 3000 K, at every temperature. The atmodeller wrapper calls the same CALLIOPE function, `OxygenFugacity(IW_BUFFER)`. `IW_BUFFER` is `"sastre27"`, the name of a CALLIOPE buffer that gives the value of this fit at 1 bar. The wrapper adds the offset and passes the result to atmodeller as a fixed O$_2$ activity. So the two modules use one buffer:
 
 - at every temperature under `"from_mantle_redox"`;
 - from 1000 K up under `"user_constant"`.

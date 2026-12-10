@@ -97,8 +97,9 @@ matching lines in SPIDER.
       clone in the module's folder of the PROTEUS root, the setup script with
       `--force` that replaces it; run one of them by hand. The atmodeller
       clone is pinned by a commit: `bash tools/get_atmodeller.sh` prints the
-      commands that move it to the pin, and `proteus doctor` prints them for a
-      clone at another version than the pinned one.
+      commands that move it to the pin, and `proteus doctor` prints them only
+      for a clone below the floor; a clone at or above the floor on another
+      commit passes with no note.
     - Git module: `bash tools/get_<module>.sh` (for SOCRATES, add `--force` to
       discard local modifications to the checkout, that is, changes to tracked
       files or commits not pushed to a remote; the compiled build tree is left
