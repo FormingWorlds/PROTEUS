@@ -571,8 +571,9 @@ def test_a_radius_that_is_not_positive_and_finite_stops_the_solve(R_int, raises)
         _run(_config(), row, model)
         assert model.solves == 1
         return
-    with pytest.raises(ValueError, match='R_int'):
+    with pytest.raises(Exception) as err:
         _run(_config(), row, model)
+    assert err.type is ValueError and 'R_int' in str(err.value)
     assert model.solves == 0
     assert row == before
 
