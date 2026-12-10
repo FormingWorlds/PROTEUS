@@ -432,7 +432,7 @@ def lookup_from_interior(dirs: dict, config: Config):
         radius = _jlarr(np.array(d['radius'], copy=True, dtype=float))
         visc_np = np.array(d['visc'], copy=True, dtype=float)
         visc = _jlarr(visc_np)
-        # bulk viscosity from the file, else Obliqua's former law eta / phi
+        # bulk viscosity from the file, else eta / phi
         if 'bulk_visc' in d:
             bulk_visc = _jlarr(np.array(d['bulk_visc'], copy=True, dtype=float))
         else:

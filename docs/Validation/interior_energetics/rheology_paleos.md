@@ -16,9 +16,7 @@ The interpolation, the handling of missing nodes, the bridging of empty pressure
 
 **Why it matters.** The Nur profile takes all six end members from these tables in every layer.
 
-The test runs in the slow nightly tier, once the installed PALEOS 2-phase MgSiO3 tables in `FWL_DATA` carry the `K_T K_S mu` columns. Its plot pair, `rheology_paleos_api_crosscheck`, is made with those tables.
-
-**How to read the plot.** The x-axis names the six end members and the y-axis gives the relative difference between the tables and the API, in units of 1e-3. The shaded band is the tolerance. A pass means that all six points lie inside the band.
+The plot is not available yet: the PALEOS tables with elastic moduli are not released.
 
 ??? info "Test details"
     - Reference: PALEOS Python API, `paleos.mgsio3_eos` (cross-implementation check).

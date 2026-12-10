@@ -31,8 +31,8 @@ def test_obliqua_solid_has_no_bulk_modulus_law_options(removed):
 
 
 def test_module_fluid_accepts_fluid1d_relax_and_rejects_unknown():
-    """module_fluid accepts 'fluid1d-relax' beside the segment models; the former name
-    'fluid1d_relax', which Obliqua no longer reads, raises."""
+    """module_fluid accepts 'fluid1d-relax' beside the segment models; 'fluid1d_relax',
+    a name Obliqua does not read, raises."""
     assert Obliqua().module_fluid == 'fluid0d'
     assert Obliqua(module_fluid='fluid1d-relax').module_fluid == 'fluid1d-relax'
     with pytest.raises(ValueError):
