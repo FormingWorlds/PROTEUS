@@ -4282,6 +4282,9 @@ class TestAtmodellerSource:
                 r = doctor.check_atmodeller_source()
             words = shlex.split(r.fix_cmd)
             assert (r.status, words[:4]) == (WARN, ['pip', 'uninstall', '-y', 'atmodeller'])
+            dir_info = record.get('dir_info') if isinstance(record, dict) else None
+            editable = isinstance(dir_info, dict) and bool(dir_info.get('editable'))
+            assert bool(words[4:]) is not editable
             if words[4:]:
                 reinstall = ['&&', 'pip', 'install', '--force-reinstall', '--no-deps']
                 assert words[4:-1] == reinstall

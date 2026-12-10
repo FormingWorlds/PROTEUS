@@ -1845,6 +1845,39 @@ def _checkout_dir(path: Path, marker: str) -> Path:
 
 
 @pytest.mark.parametrize('strict', [False, True], ids=['plain shell', 'errexit shell'])
+def test_swap_with_a_keep_path_keeps_the_old_checkout_there(tmp_path, strict):
+    """With a keep path and no --force, the new checkout takes the path and the old one goes, whole,
+    to the keep path."""
+    dest = _checkout_dir(tmp_path / 'MORS', 'old')
+    (dest / 'sub').mkdir()
+    (dest / 'sub' / 'notes.txt').write_text('kept\n')
+    new = _checkout_dir(tmp_path / 'MORS.tmp.1', 'new')
+    keep = tmp_path / 'MORS.keep'
+    body = (
+        f'rc=0\nswap_in_checkout "{new}" "{dest}" "{keep}" || rc=$?\necho "SWAP_STATUS $rc"\n'
+    )
+    res = _run_bash(_with_common(body, strict=strict), timeout=20)
+    assert 'SWAP_STATUS 0' in res.stdout, res.stderr
+    assert sorted(p.name for p in dest.iterdir()) == ['new.txt']
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['MORS', 'MORS.keep']
+    assert (keep / 'old.txt').read_text() == 'old\n'
+    assert (keep / 'sub' / 'notes.txt').read_text() == 'kept\n'
+    assert res.stderr == ''
+
+
+def test_swap_without_force_or_keep_path_refuses_a_folder_with_files(tmp_path):
+    """Without --force and without a keep path, a folder with files at the path stays and the swap
+    returns 1."""
+    dest = _checkout_dir(tmp_path / 'MORS', 'old')
+    new = _checkout_dir(tmp_path / 'MORS.tmp.1', 'new')
+    body = f'rc=0\nswap_in_checkout "{new}" "{dest}" || rc=$?\necho "SWAP_STATUS $rc"\n'
+    res = _run_bash(_with_common(body, strict=False), timeout=20)
+    assert 'SWAP_STATUS 1' in res.stdout, res.stderr
+    assert sorted(p.name for p in dest.iterdir()) == ['old.txt']
+    assert f'ERROR: {dest} appeared while the new clone was made; it is unchanged' in res.stderr
+
+
+@pytest.mark.parametrize('strict', [False, True], ids=['plain shell', 'errexit shell'])
 def test_swap_puts_the_new_checkout_in_place_of_the_old(tmp_path, strict):
     """The new checkout takes the path, the old copy is gone and no sibling is left.
 
@@ -3075,7 +3108,7 @@ def _default_signals() -> None:
 
 
 def _run_tool(
-    site: dict, script: str, *argv: str, cwd: Path | None = None
+    site: dict, script: str, *argv: str, cwd: Path | None = None, **kwargs
 ) -> subprocess.CompletedProcess:
     """Run ``tools/<script>`` of the site copy with ``argv``, from outside the copy."""
     return subprocess.run(
@@ -3086,6 +3119,7 @@ def _run_tool(
         text=True,
         timeout=60,
         preexec_fn=_default_signals,
+        **kwargs,
     )
 
 
@@ -5260,8 +5294,8 @@ def test_atmodeller_move_keeps_an_earlier_moved_folder(tmp_path):
 
 
 @pytest.mark.unit
-def test_atmodeller_failed_clone_after_a_move_puts_the_folder_back(tmp_path):
-    """Verify a failed clone moves the old folder back whole and says so."""
+def test_atmodeller_failed_clone_leaves_the_old_folder_in_place(tmp_path):
+    """Verify a failed clone leaves a folder of another package where and as it was."""
     site = _atmodeller_site(tmp_path)
     folder = _upstream_folder(tmp_path, site, 'clean_clone')
     before = _tree(folder)
@@ -5269,17 +5303,18 @@ def test_atmodeller_failed_clone_after_a_move_puts_the_folder_back(tmp_path):
     pyproject.write_text(pyproject.read_text().replace(site['target_sha'], '0' * 40))
     res = _run_tool(site, 'get_atmodeller.sh')
     assert res.returncode != 0, res.stdout + res.stderr
-    assert list(site['root'].glob('Atmodeller.upstream-*')) == []
+    assert list(site['root'].glob('Atmodeller.*')) == []
     assert _tree(folder) == before
-    assert f'ERROR: the old folder is back at {folder}' in res.stderr, res.stderr
+    assert f'ERROR: git checkout failed; {folder} is unchanged' in res.stderr, res.stderr
     assert not any(
         ln.startswith(('install', 'uninstall')) for ln in site['log'].read_text().splitlines()
     )
 
 
 @pytest.mark.unit
-def test_atmodeller_interrupt_during_the_clone_puts_the_folder_back(tmp_path):
-    """Verify an interrupt during the clone after a move puts the old folder back whole."""
+@pytest.mark.parametrize('sig', ['INT', 'HUP', 'TERM'])
+def test_atmodeller_signal_during_the_clone_leaves_the_old_folder_in_place(tmp_path, sig):
+    """Verify a signal to the whole job during the clone leaves the old folder whole and no clone."""
     site = _atmodeller_site(tmp_path)
     folder = _upstream_folder(tmp_path, site, 'clean_clone')
     before = _tree(folder)
@@ -5287,22 +5322,41 @@ def test_atmodeller_interrupt_during_the_clone_puts_the_folder_back(tmp_path):
     _write_stub(
         site['stubs'],
         'git',
-        f'#!/bin/sh\n[ "$1" = clone ] && kill -INT 0\nexec {real_git} "$@"\n',
+        f'#!/bin/sh\nif [ "$1" = clone ]; then mkdir -p "$3"; kill -{sig} 0; sleep 5; fi\n'
+        f'exec {real_git} "$@"\n',
     )
-    res = subprocess.run(
-        ['bash', str(site['root'] / 'tools' / 'get_atmodeller.sh')],
-        cwd=site['root'].parent,
-        env=site['env'],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        preexec_fn=_default_signals,
-        start_new_session=True,
-    )
+    res = _run_tool(site, 'get_atmodeller.sh', start_new_session=True)
     assert res.returncode != 0, res.stdout + res.stderr
-    assert list(site['root'].glob('Atmodeller.upstream-*')) == []
+    assert list(site['root'].glob('Atmodeller.*')) == []
     assert _tree(folder) == before
-    assert f'ERROR: the old folder is back at {folder}' in res.stderr, res.stderr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('sig', 'status'), [('TERM', 143), ('HUP', 129), ('INT', 130)])
+def test_atmodeller_signal_during_the_swap_puts_the_old_folder_back(tmp_path, sig, status):
+    """Verify a signal between the 2 moves of the swap puts the old folder back whole."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    before = _tree(folder)
+    count = tmp_path / 'mv.count'
+    count.write_text('0\n')
+    _write_stub(
+        site['stubs'],
+        'mv',
+        '#!/bin/sh\n'
+        f'n=$(( $(cat {shlex.quote(str(count))}) + 1 ))\n'
+        f'echo "$n" > {shlex.quote(str(count))}\n'
+        f'if [ "$n" -eq 2 ]; then kill -{sig} "$PPID"; exit 1; fi\n'
+        'exec /bin/mv "$@"\n',
+    )
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == status, res.stdout + res.stderr
+    assert list(site['root'].glob('Atmodeller.*')) == []
+    assert _tree(folder) == before
+    assert (
+        f'ERROR: interrupted while replacing {folder}; the old checkout is back in place'
+        in res.stderr
+    )
 
 
 @pytest.mark.unit
@@ -5339,8 +5393,34 @@ def test_atmodeller_force_replaces_a_folder_of_another_package(tmp_path):
 
 
 @pytest.mark.unit
+def test_atmodeller_printed_commands_work_in_a_path_that_needs_quoting(tmp_path):
+    """Verify the delete and put-back commands the script prints work in a path with a space and a $."""
+    base = tmp_path / 'a b$c'
+    base.mkdir()
+    site = _atmodeller_site(base)
+    folder = _upstream_folder(base, site, 'clean_clone')
+    before = _tree(folder)
+    _write_stub(
+        site['stubs'],
+        'pip',
+        '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\ncase "$1" in install) exit 1 ;; esac\n',
+    )
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode != 0, res.stdout + res.stderr
+    moved = list(site['root'].glob('Atmodeller.upstream-*'))
+    assert len(moved) == 1, moved
+    delete = res.stdout.split('delete it with: ', 1)[1].splitlines()[0]
+    assert shlex.split(delete) == ['rm', '-rf', str(moved[0])]
+    restore = res.stderr.split('to put it back: ', 1)[1].splitlines()[0]
+    subprocess.run(['bash', '-c', restore], check=True, timeout=30)
+    assert list(site['root'].glob('Atmodeller.upstream-*')) == []
+    assert _tree(folder) == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root moves a folder out of a read-only folder')
+@pytest.mark.unit
 def test_atmodeller_failed_move_keeps_the_folder(tmp_path):
-    """Verify a move that the file system refuses stops the script and keeps the folder whole."""
+    """Verify a PROTEUS folder that takes no new folder stops the script and keeps the folder whole."""
     site = _atmodeller_site(tmp_path)
     folder = _upstream_folder(tmp_path, site, 'setup_py_only')
     before = _tree(folder)
@@ -5351,9 +5431,8 @@ def test_atmodeller_failed_move_keeps_the_folder(tmp_path):
     finally:
         site['root'].chmod(mode)
     assert res.returncode != 0, res.stdout + res.stderr
-    assert (
-        f'ERROR: could not move {folder} to {site["root"]}/Atmodeller.upstream-' in res.stderr
-    ), res.stderr
+    assert f'ERROR: git clone failed; {folder} is unchanged' in res.stderr, res.stderr
+    assert list(site['root'].glob('Atmodeller.*')) == []
     assert _tree(folder) == before
 
 
