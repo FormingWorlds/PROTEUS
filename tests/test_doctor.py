@@ -4088,12 +4088,12 @@ class TestAtmodellerSource:
 
         def version(name):
             if name in names:
-                return '26.12.9' if name == 'fwl-atmodeller' else '2.1.1'
+                return '26.12.10' if name == 'fwl-atmodeller' else '2.1.1'
             raise PackageNotFoundError(name)
 
         return version
 
-    def _source(self, *names, editable=None):
+    def _source(self, *names, direct=None):
         """Run the check with only ``names`` installed; it must not ask for a missing one."""
         from importlib.metadata import PackageNotFoundError
 
@@ -4101,7 +4101,7 @@ class TestAtmodellerSource:
             patch(
                 'proteus.doctor.importlib.metadata.version', side_effect=self._installed(*names)
             ),
-            patch('proteus.doctor._editable_checkout_path', return_value=editable),
+            patch('proteus.doctor._direct_url_info', return_value=direct or {}),
         ):
             try:
                 return doctor.check_atmodeller_source()
@@ -4120,30 +4120,60 @@ class TestAtmodellerSource:
         assert r.name == 'atmodeller source'
 
     @pytest.mark.parametrize(
-        ('editable', 'fix'),
+        ('direct', 'fix'),
         [
-            ('/home/me/atmodeller', 'pip uninstall -y atmodeller'),
             (
-                None,
-                'pip uninstall -y atmodeller && '
-                'pip install --force-reinstall --no-deps "fwl-atmodeller==26.12.9"',
+                {'url': 'file:///home/me/atmodeller', 'dir_info': {'editable': True}},
+                'pip uninstall -y atmodeller',
+            ),
+            ({}, '"fwl-atmodeller==26.12.10"'),
+            (
+                {
+                    'url': 'https://github.com/FormingWorlds/atmodeller.git',
+                    'vcs_info': {'vcs': 'git', 'commit_id': '210b76c8'},
+                },
+                '"fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@210b76c8"',
+            ),
+            (
+                {'url': 'file:///home/me/atmodeller', 'dir_info': {}},
+                '"fwl-atmodeller @ file:///home/me/atmodeller"',
             ),
         ],
-        ids=['fork_editable', 'fork_wheel'],
+        ids=['editable', 'index_wheel', 'git', 'local_folder'],
     )
-    def test_upstream_next_to_the_fork_gets_a_fix_that_keeps_the_fork(self, editable, fix):
-        """The fix removes upstream and keeps the installed fork: its clone, or its release."""
-        r = self._source('atmodeller', 'fwl-atmodeller', editable=editable)
+    def test_upstream_next_to_the_fork_gets_a_fix_that_keeps_the_fork(self, direct, fix):
+        """The fix removes upstream, then reinstalls the fork from where it came, unless editable."""
+        r = self._source('atmodeller', 'fwl-atmodeller', direct=direct)
         assert r.status == WARN
         assert 'atmodeller 2.1.1' in r.message
-        assert r.fix_cmd == fix
+        if direct.get('dir_info', {}).get('editable'):
+            assert r.fix_cmd == fix
+        else:
+            assert (
+                r.fix_cmd
+                == f'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps {fix}'
+            )
+
+    @pytest.mark.parametrize(
+        'text', [None, '{not json', '{}'], ids=['absent', 'bad_json', 'empty']
+    )
+    def test_direct_url_info_reads_what_pip_wrote(self, text):
+        """direct_url.json that is absent or broken reads as no direct reference."""
+        dist = Mock(read_text=lambda name: text)
+        with patch('proteus.doctor.importlib.metadata.distribution', return_value=dist):
+            assert doctor._direct_url_info('fwl-atmodeller') == {}
+        with patch(
+            'proteus.doctor.importlib.metadata.distribution',
+            side_effect=importlib.metadata.PackageNotFoundError('fwl-atmodeller'),
+        ):
+            assert doctor._direct_url_info('fwl-atmodeller') == {}
 
     def test_run_all_checks_reports_the_upstream_distribution(self):
         """run_all_checks carries the source check."""
         with (
             patch('proteus.doctor._dependency_specs', return_value={}),
             patch('proteus.doctor._module_pins', return_value={}),
-            patch('proteus.doctor._editable_checkout_path', return_value=None),
+            patch('proteus.doctor._direct_url_info', return_value={}),
             patch(
                 'proteus.doctor.importlib.metadata.version',
                 side_effect=self._installed('atmodeller', 'fwl-atmodeller'),

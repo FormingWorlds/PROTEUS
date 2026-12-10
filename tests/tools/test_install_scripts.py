@@ -5134,10 +5134,10 @@ def test_atmodeller_new_clone_and_editable_install(tmp_path):
 @pytest.mark.unit
 @pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
 @pytest.mark.parametrize('upstream', [True, False], ids=['upstream', 'no_upstream'])
-def test_atmodeller_removes_the_upstream_distribution_before_install(
+def test_atmodeller_removes_the_upstream_distribution_after_install(
     tmp_path, existing, upstream
 ):
-    """Verify the upstream distribution atmodeller is uninstalled before fwl-atmodeller installs."""
+    """Verify the upstream distribution atmodeller is uninstalled once fwl-atmodeller is in."""
     site = _atmodeller_site(tmp_path)
     if existing:
         assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
@@ -5152,24 +5152,94 @@ def test_atmodeller_removes_the_upstream_distribution_before_install(
     assert lines.index('show -q atmodeller') < install[0]
     if upstream:
         assert 'uninstall -y atmodeller' in lines, lines
-        assert lines.index('uninstall -y atmodeller') < install[0]
+        assert lines.index('uninstall -y atmodeller') > install[0]
     else:
         assert not any(ln.startswith('uninstall') for ln in lines), lines
 
 
 @pytest.mark.unit
-def test_atmodeller_refuses_a_clone_of_the_upstream_project(tmp_path):
-    """Verify an Atmodeller folder of the upstream distribution is neither installed nor removed."""
+@pytest.mark.parametrize(
+    'files',
+    [
+        {'pyproject.toml': '[project]\nname = "atmodeller"\nversion = "2.1.1"\n'},
+        {'setup.py': 'from setuptools import setup\nsetup(name="atmodeller")\n'},
+    ],
+    ids=['upstream_pyproject', 'setup_py_only'],
+)
+def test_atmodeller_refuses_a_folder_of_another_package(tmp_path, files):
+    """Verify a folder that does not hold fwl-atmodeller and is no git clone is kept as it is."""
     site = _atmodeller_site(tmp_path)
     old = site['root'] / 'Atmodeller'
     old.mkdir()
-    (old / 'pyproject.toml').write_text('[project]\nname = "atmodeller"\nversion = "2.1.1"\n')
-    site['log'].write_text('')
+    for name, text in files.items():
+        (old / name).write_text(text)
     res = _run_tool(site, 'get_atmodeller.sh')
     assert res.returncode != 0, res.stdout + res.stderr
     assert 'get_atmodeller.sh --force' in res.stderr, res.stderr
+    assert sorted(p.name for p in old.iterdir()) == sorted(files)
     lines = site['log'].read_text().splitlines()
     assert not any(ln.startswith(('install', 'uninstall')) for ln in lines), lines
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('dirty', [False, True], ids=['clean', 'dirty'])
+def test_atmodeller_replaces_a_clean_clone_of_the_upstream_project(tmp_path, dirty):
+    """Verify a clone of upstream atmodeller without local work gives way to the fork."""
+    site = _atmodeller_site(tmp_path)
+    upstream = tmp_path / 'upstream' / 'ExPlanetology'
+    upstream.mkdir(parents=True)
+    pyproject = '[project]\nname = "atmodeller"\nversion = "2.1.1"\n'
+    _bare_remote(upstream, 'atmodeller', 'v2.1.1', {'pyproject.toml': pyproject})
+    clone = site['root'] / 'Atmodeller'
+    git(tmp_path, 'clone', '-q', str(upstream / 'atmodeller.git'), str(clone))
+    if dirty:
+        (clone / 'version.txt').write_text('local work\n')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    lines = site['log'].read_text().splitlines()
+    if dirty:
+        assert res.returncode != 0, res.stdout + res.stderr
+        assert (clone / 'version.txt').read_text() == 'local work\n'
+        assert not any(ln.startswith(('install', 'uninstall')) for ln in lines), lines
+        return
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert git(clone, 'rev-parse', 'HEAD') == site['target_sha']
+    assert lines[-2:] == [f'install -U -e {clone}/', 'uninstall -y atmodeller'], lines
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'spelling', ["'fwl-atmodeller'", '"fwl_atmodeller"', '"FWL-Atmodeller"']
+)
+def test_atmodeller_installs_a_fork_folder_in_any_name_spelling(tmp_path, spelling):
+    """Verify the fork check accepts each spelling of the name that pip treats as fwl-atmodeller."""
+    site = _atmodeller_site(tmp_path)
+    folder = site['root'] / 'Atmodeller'
+    folder.mkdir()
+    (folder / 'pyproject.toml').write_text(f'[project]\nname  =  {spelling}\n')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    lines = site['log'].read_text().splitlines()
+    assert f'install -U -e {folder}' in lines, lines
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+def test_atmodeller_keeps_the_upstream_distribution_when_the_install_fails(tmp_path, existing):
+    """Verify a failed editable install of the fork leaves the upstream distribution installed."""
+    site = _atmodeller_site(tmp_path)
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
+    _write_stub(
+        site['stubs'],
+        'pip',
+        '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\ncase "$1" in install) exit 1 ;; esac\n',
+    )
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode != 0, res.stdout + res.stderr
+    lines = site['log'].read_text().splitlines()
+    assert any(ln.startswith('install -U -e ') for ln in lines), lines
+    assert not any(ln.startswith('uninstall') for ln in lines), lines
 
 
 @pytest.mark.unit
@@ -5180,7 +5250,7 @@ def test_atmodeller_keeps_the_upstream_distribution_when_the_clone_fails(tmp_pat
     pyproject.write_text(pyproject.read_text().replace(site['target_sha'], '0' * 40))
     site['log'].write_text('')
     res = _run_tool(site, 'get_atmodeller.sh')
-    assert res.returncode != 0, res.stdout + res.stderr
+    assert 'ERROR: git checkout failed' in res.stderr, res.stdout + res.stderr
     lines = site['log'].read_text().splitlines()
     assert not any(ln.startswith(('install', 'uninstall')) for ln in lines), lines
 
