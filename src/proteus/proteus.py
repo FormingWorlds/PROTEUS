@@ -1680,8 +1680,10 @@ class Proteus:
             else:
                 self.interior_o.ic = 2
 
-            # Update full helpfile
+            # The solvus R_int of the atmosphere step is restored; the row must follow M_int.
             assert_gravity_follows_mass(self.hf_row)
+
+            # Update full helpfile
             if self.loops['total'] > 1:
                 # append row
                 self.hf_all = ExtendHelpfile(self.hf_all, self.hf_row)

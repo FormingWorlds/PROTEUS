@@ -167,11 +167,11 @@ When trapping is on (`outgas.trap_mode` `'front'` or `'layers'`), the volatiles 
 
 ### The gravity that the other modules read
 
-Which gravity do the other modules use? They use the surface gravity of the structure. It does not hold the volatiles that atmodeller dissolves in its own solve, so the atmodeller gravity is higher.
+Which gravity do the other modules use? They use the surface gravity of the structure. It does not hold the volatiles that atmodeller dissolves, so the atmodeller gravity is higher.
 
-The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the radius of the interior. CALLIOPE, AGNI, VULCAN and LavAtmos, among others, read it from the column `gravity`; JANUS computes the same value from `M_int` and `R_int`. The escape step reads the planet mass `M_planet` instead.
+The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the interior radius. CALLIOPE, AGNI, VULCAN, LavAtmos and others read the column `gravity`; JANUS takes `M_int` and `R_int` and also reads the column. The escape step reads `M_planet` instead.
 
-The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after an interior step that sets `M_int` to its own mantle mass plus the core mass. The coupling loop stops a run in which `gravity` differs from $G M_\mathrm{int}/R_\mathrm{int}^2$ by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)).
+The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after an interior step sets `M_int` to its mantle mass plus the core mass. The coupling loop stops a run in which the column differs by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)). With global miscibility the atmosphere step reads the solvus radius as `R_int` and the unchanged `gravity`.
 
 With a dry mantle `M_int` holds no dissolved volatiles, so the atmodeller gravity is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
 

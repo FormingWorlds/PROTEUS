@@ -944,7 +944,8 @@ def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
     The atmosphere and outgassing modules read ``gravity`` [m s-2], so it must follow
     every change of ``M_int`` [kg] and ``R_int`` [m]. The check compares
     ``gravity * R_int^2`` with ``G * M_int``, so an all-zero row before the initial
-    condition passes and a NaN or an infinite value fails.
+    condition passes, as does any row with ``M_int = R_int = 0``, and a NaN or an
+    infinite value fails.
 
     Parameters
     ----------
