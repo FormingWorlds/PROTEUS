@@ -7446,27 +7446,35 @@ def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
-    'field, value',
+    'field, factor',
     [
-        ('gravity', 9.80 * (1 + 6.7e-4)),
+        ('gravity', 1 + 6.7e-4),
         ('gravity', float('nan')),
         ('gravity', float('inf')),
         ('M_int', float('nan')),
+        ('M_int', float('inf')),
         ('R_int', 0.0),
-        ('gravity', -9.80),
+        ('gravity', -1.0),
     ],
-    ids=['lagging_mass', 'nan_gravity', 'inf_gravity', 'nan_mass', 'zero_radius', 'sign'],
+    ids=[
+        'lagging_mass',
+        'nan_gravity',
+        'inf_gravity',
+        'nan_mass',
+        'inf_mass',
+        'zero_radius',
+        'sign',
+    ],
 )
-def test_gravity_check_rejects_a_column_that_does_not_follow_mass_or_radius(field, value):
-    """A column off by one Aragog mantle-mass step, a non-finite value, a zero radius or a
-    flipped sign raises and names the three values."""
+def test_gravity_check_rejects_a_column_that_does_not_follow_mass_or_radius(field, factor):
+    """A column off by one Aragog mantle-mass step (6.7e-4), a non-finite gravity or mass,
+    a zero radius or a flipped sign raises and names the three values."""
     from proteus.utils.constants import const_G
     from proteus.utils.coupler import assert_gravity_follows_mass
 
     M, R = 5.97e24, 6.371e6
-    row = {'M_int': M, 'R_int': R, 'gravity': 9.80}
-    row['gravity'] = const_G * M / R**2 if field != 'gravity' else value
-    row[field] = value
+    row = {'M_int': M, 'R_int': R, 'gravity': const_G * M / R**2}
+    row[field] *= factor
     with pytest.raises(RuntimeError, match='without update_gravity') as err:
         assert_gravity_follows_mass(row)
     assert f'R_int={row["R_int"]!r}' in str(err.value)
