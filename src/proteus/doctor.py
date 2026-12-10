@@ -518,11 +518,7 @@ def _release_tag_note(checkout: str, short: str | None, spec: Requirement | None
         branch, without a single ``>=`` floor, or when the checkout is not a
         clone of its own that git can read.
     """
-    if (
-        _floor_version(spec) is None
-        or not _is_own_clone(checkout)
-        or bool(_module_pin(spec.name))
-    ):
+    if _floor_version(spec) is None or not _is_own_clone(checkout) or _module_pin(spec.name):
         return ''
     branch = _git_note_output(checkout, 'symbolic-ref', '-q', '--short', 'HEAD')
     if branch is None or branch[0] not in (0, 1):

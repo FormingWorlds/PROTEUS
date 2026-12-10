@@ -114,11 +114,10 @@ def _book_noble_rest(hf_row: dict, gases: list, bar_per_kg: float) -> list:
     from proteus.utils.constants import noble_gases
 
     rest = [g for g in noble_gases if g not in gases and hf_row[f'{g}_kg_total'] > 0.0]
-    for g in noble_gases:
-        if g in rest:
-            hf_row[f'{g}_kg_atm'] = hf_row[f'{g}_kg_total']
-            hf_row[f'{g}_mol_atm'] = hf_row[f'{g}_mol_total']
-            hf_row[f'{g}_bar'] = bar_per_kg * hf_row[f'{g}_kg_atm']
+    for g in rest:
+        hf_row[f'{g}_kg_atm'] = hf_row[f'{g}_kg_total']
+        hf_row[f'{g}_mol_atm'] = hf_row[f'{g}_mol_total']
+        hf_row[f'{g}_bar'] = bar_per_kg * hf_row[f'{g}_kg_atm']
     return rest
 
 
@@ -240,7 +239,6 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         T_magma = float(config.outgas.T_floor)
         log.warning('Outgassing temperature clipped to %.1f K' % T_magma)
     solve = bool(mass_constraints) or fO2_source != 'from_O_budget'
-    log10_fO2 = None
     if solve:  # each check of the inputs of the solve raises before the reset
         if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
             raise ValueError(
@@ -256,7 +254,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
                 f'M_core = {M_core!r} kg is not in [0, {M_dry!r}) kg, the interior mass less '
                 'M_dissolved_target: the row is not a planet.'
             )
-        log10_fO2 = _o2_log10_fugacity(config, hf_row, T_magma)
+    log10_fO2 = _o2_log10_fugacity(config, hf_row, T_magma)
 
     # Every species column is rewritten; a species outside the solve reports 0, as in CALLIOPE.
     for sp in species_elements:
