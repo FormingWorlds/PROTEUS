@@ -307,6 +307,10 @@ prevent the mass budget from silently diverging.
 
 With `outgas.vapourise = true`, rock vapour enters the atmosphere without being taken from the interior, so the first mass conservation check is not applied. See [Model description](model.md#whole-planet-mass-is-not-conserved-when-vapourisation-is-enabled).
 
+## Surface gravity follows the interior mass
+
+After the interior and structure step, `assert_gravity_follows_mass` checks that the column `gravity` equals $G M_\mathrm{int}/R_\mathrm{int}^2$ within a relative tolerance of $10^{-9}$, before trapping, outgassing and the atmosphere read it. A larger difference or a value that is not finite raises a `RuntimeError` and halts the simulation. The row before the initial condition, where every column is 0, passes. See [The gravity that the other modules read](model.md#the-gravity-that-the-other-modules-read); `tests/utils/test_coupler.py` holds the check.
+
 ## Deadlock detection
 
 When using the AGNI atmosphere module, the Newton solver can occasionally fail
