@@ -200,6 +200,8 @@ def test_write_to_a_dead_pipe_is_reported_as_a_crash(runner_factory, tmp_path):
     first_pid = runner._proc.pid
 
     runner._requests.close()
+    # The child reads end-of-file before the next run checks it, as on a slow CI runner.
+    runner._proc.wait(timeout=10)
 
     assert runner.run(cfg, timeout=20) == ('the simulator exited with an error', None)
     assert runner._proc is None
