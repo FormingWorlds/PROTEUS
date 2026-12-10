@@ -3,9 +3,10 @@ Unit tests for the PROTEUS process that inference workers reuse.
 
 Covers the contract of `proteus.inference.runner`: one process serving many
 evaluations, the reason and exit code reported for a run that overran, for one
-whose process died without replying and for one that raised, replacement after
-`max_jobs`, the console file a process shares across its simulations, and an
-import path that leaves out the working directory.
+whose process died without replying, for one whose request pipe broke and for
+one that raised, replacement after `max_jobs` and of a process that died while
+idle, the console file a process shares across its simulations, and an import
+path that leaves out the working directory.
 
 References:
   - docs/How-to/testing.md
@@ -190,29 +191,13 @@ def test_process_is_replaced_after_max_jobs(runner_factory, tmp_path):
     assert runner._proc.pid != first_pid
 
 
-def test_write_to_a_dead_pipe_is_reported_as_a_crash(runner_factory, tmp_path):
-    """A process whose request pipe is gone fails the sample instead of raising
-    out of the worker, and the next evaluation starts a fresh process.
-    """
-    # The child sleeps after replying, so the next run finds it alive with its pipe gone.
-    runner = runner_factory(_reply() + '\ntime.sleep(60)')
-    cfg = tmp_path / 'in.toml'
-    assert runner.run(cfg, timeout=20) is None
-    first_pid = runner._proc.pid
-
-    runner._requests.close()
-
-    assert runner.run(cfg, timeout=20) == ('the simulator exited with an error', None)
-    assert runner._proc is None
-    assert runner.run(cfg, timeout=20) is None
-    assert runner._proc.pid != first_pid
-
-
-def test_a_child_that_closed_its_request_pipe_is_reported_as_a_crash(runner_factory, tmp_path):
-    """A live process whose end of the request pipe is closed makes the write fail
-    with a broken pipe; the sample fails instead of the worker, and the next
+@pytest.mark.parametrize('parent_closes', [True, False], ids=['parent_end', 'child_end'])
+def test_a_broken_request_pipe_is_reported_as_a_crash(runner_factory, tmp_path, parent_closes):
+    """A live process whose request pipe is closed at either end fails the sample
+    instead of raising out of the worker, its streams are closed, and the next
     evaluation starts a fresh process.
     """
+    # The child closes its end and sleeps, so the next run finds it alive with a dead pipe.
     runner = runner_factory(
         _reply() + "\nrequests.close()\nprint('closed', flush=True)\ntime.sleep(60)"
     )
@@ -223,7 +208,11 @@ def test_a_child_that_closed_its_request_pipe_is_reported_as_a_crash(runner_fact
     deadline = time.monotonic() + 10
     while 'closed' not in console.read_text() and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert runner._proc.poll() is None, console.read_text()
+    assert 'closed' in console.read_text()
+    assert runner._proc.poll() is None
+    streams = [runner._replies, runner._out]
+    if parent_closes:
+        runner._requests.close()
 
     try:
         outcome = runner.run(cfg, timeout=20)
@@ -231,6 +220,7 @@ def test_a_child_that_closed_its_request_pipe_is_reported_as_a_crash(runner_fact
         pytest.fail(f'run() raised {err!r} instead of reporting a crash')
     assert outcome == ('the simulator exited with an error', None)
     assert runner._proc is None
+    assert all(stream.closed for stream in streams)
     assert runner.run(cfg, timeout=20) is None
     assert runner._proc.pid != first_pid
 
