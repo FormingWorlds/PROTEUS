@@ -469,6 +469,109 @@ def trapping_requires_aragog(instance, attribute, value):
         )
 
 
+# The registered PALEOS MgSiO3 tables have no elastic moduli yet; set True (or remove the
+# check) with the PALEOS release that adds the K_T K_S mu columns.
+NUR_TABLES_AVAILABLE = False
+
+
+def tides_need_elastic_moduli(instance, attribute, value):
+    """Obliqua and LovePy solve the tidal response from the interior's elastic moduli."""
+    tides = instance.orbit.module
+    if tides in ('obliqua', 'lovepy') and value.rheology_elastic_prf == 'none':
+        raise ValueError(
+            f'orbit.module = "{tides}" solves the tidal response from the shear and bulk '
+            'moduli of the interior, which interior_energetics.rheology_elastic_prf = "none" '
+            f'does not set; select {_elastic_choices()}'
+        )
+
+
+def _elastic_choices() -> str:
+    """The elastic profiles a tides run can select now."""
+    return '"nur" (PALEOS end members) or "kervazo"' if NUR_TABLES_AVAILABLE else '"kervazo"'
+
+
+def two_phase_tides_need_nur_moduli(instance, attribute, value):
+    """The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'.
+
+    The Kervazo et al. (2021) fits treat the mush as one phase and leave those moduli at
+    zero, so while ``NUR_TABLES_AVAILABLE`` is False the solvers in
+    ``OBLIQUA_TWO_PHASE_SOLVERS`` are refused with every profile.
+    """
+    from ._orbit import OBLIQUA_TWO_PHASE_SOLVERS
+
+    if instance.orbit.module != 'obliqua':
+        return
+    obliqua = instance.orbit.obliqua
+    chosen = [
+        f'orbit.obliqua.{key} = "{getattr(obliqua, key)}"'
+        for key in ('module_solid', 'module_fluid')
+        if getattr(obliqua, key) in OBLIQUA_TWO_PHASE_SOLVERS
+    ]
+    if not chosen:
+        return
+    verb = 'solves' if len(chosen) == 1 else 'solve'
+    what = (
+        f'{" and ".join(chosen)} {verb} the mush as a solid and a melt phase, from the '
+        'drained and melt bulk moduli of interior_energetics.rheology_elastic_prf = "nur"'
+    )
+    if not NUR_TABLES_AVAILABLE:
+        raise ValueError(
+            f'{what}, which is not available yet (the PALEOS tables with elastic moduli are '
+            'not released). Select a one-phase Obliqua solver.'
+        )
+    if value.rheology_elastic_prf != 'nur':
+        raise ValueError(
+            f'{what}; select "nur" or a one-phase Obliqua solver, not '
+            f'"{value.rheology_elastic_prf}"'
+        )
+
+
+def nur_rheology_requires_aragog_paleos(instance, attribute, value):
+    """The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
+
+    It is refused outright while ``NUR_TABLES_AVAILABLE`` is False.
+
+    The Nur profile also needs its critical melt volume fraction. The scheme reads the
+    per-layer pressure and temperature that only the Aragog interior resolves, and takes
+    its solid and melt end members from the PALEOS MgSiO3 solid and liquid tables, so the
+    mantle EOS must have a PALEOS energetics key
+    (:func:`proteus.utils.helper.energetics_eos_key`) for the moduli to follow the same
+    thermodynamics as the interior.
+    """
+    from proteus.utils.constants import PALEOS_REGISTRY_KEYS
+    from proteus.utils.helper import energetics_eos_key
+
+    prf = getattr(value, 'rheology_elastic_prf', 'none')
+    if prf != 'nur':
+        return
+    if not NUR_TABLES_AVAILABLE:
+        raise ValueError(
+            'interior_energetics.rheology_elastic_prf = "nur" is not available yet: it needs '
+            'the PALEOS MgSiO3 tables with elastic moduli (K_T K_S mu columns), which the '
+            'registered PALEOS release does not include. Select "kervazo" or "none".'
+        )
+    if value.rheology.nur_critical_melt_volume_fraction is None:
+        raise ValueError(
+            'interior_energetics.rheology_elastic_prf = "nur" needs '
+            'interior_energetics.rheology.nur_critical_melt_volume_fraction (melt volume '
+            'fraction in (0, 1)); a sandstone value is not assumed for the crystal-melt mush'
+        )
+    if value.module != 'aragog':
+        raise ValueError(
+            f'interior_energetics.rheology_elastic_prf = "{prf}" requires '
+            f'interior_energetics.module = "aragog", not "{value.module}". The scheme reads '
+            'the per-layer pressure and temperature that only the Aragog interior resolves.'
+        )
+    mantle = getattr(getattr(instance.interior_struct, 'zalmoxis', None), 'mantle_eos', None)
+    key = energetics_eos_key(mantle or '')
+    if key not in PALEOS_REGISTRY_KEYS:
+        raise ValueError(
+            f'interior_energetics.rheology_elastic_prf = "{prf}" requires a PALEOS mantle EOS, '
+            f'not interior_struct.zalmoxis.mantle_eos = "{mantle}" (energetics key: {key}). '
+            'The end members come from the PALEOS MgSiO3 solid and liquid tables.'
+        )
+
+
 def lid_seal_requirements(instance, attribute, value):
     """The lid seal reads the Aragog mesh, freezes the CALLIOPE chemistry while it holds,
     and applies unfractionated escape; it handles front trapping but not the layer scheme."""
@@ -1021,6 +1124,9 @@ class Config:
             energetics_needs_a_thermal_mantle_eos,
             aragog_needs_melting_curves,
             dummy_struct_mantle_eos,
+            nur_rheology_requires_aragog_paleos,
+            tides_need_elastic_moduli,
+            two_phase_tides_need_nur_moduli,
             lowt_extension_requires_aragog,
             lowt_extension_requires_ps_tables,
             spider_struct_needs_mass_from_interior,

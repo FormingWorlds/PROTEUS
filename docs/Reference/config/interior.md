@@ -295,6 +295,7 @@ controlled parity tests.
 | `rfront_loc` | float | `0.4` | Centre of rheological transition in terms of melt fraction. SPIDER receives it as ``-phi_critical``. Aragog centres its viscosity blend, its reported rheological front and the melt-fraction ramp of ``kappah_floor`` on it; the boundary module uses it as the transition point of its viscosity models. SPIDER and Aragog use melt mass fraction (0.4 by volume is about 0.375 by mass at a 10 percent melt-solid density contrast); the boundary module takes its melt fraction linearly in temperature between solidus and liquidus and its rheological transition width from ``phase_transition_width``, not ``rfront_wid``. Must be > 0 and < 1. |
 | `rfront_wid` | float | `0.2` | Width of rheological transition in terms of melt fraction. Must be > 0 and < 1. |
 | `grain_size` | float | `0.001` | Crystal settling grain size \[m\]. Must be > 0. |
+| `rheology_elastic_prf` | str | `"kervazo"` | Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'. Choices: `"none"`, `"kervazo"`, `"nur"`. |
 | `mixing_length` | str | `"constant"` | Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true. Choices: `"constant"`, `"nearest"`. |
 | `kappah_floor` | float | `10.0` | Eddy diffusivity floor \[m2 s-1\]; prevents mixing-length transport from freezing out. Must be >= 0. |
 
@@ -527,6 +528,59 @@ with prescribed solidus and liquidus and parameterised convective heat transport
 | `core_density` | float or none | `none` | Deprecated and ignored: the boundary interior takes its core mass and radius from the structure. |
 <!-- END GENERATED: config-table [interior_energetics.boundary] -->
 
+### Mush rheology `[interior_energetics.rheology]`
+
+Crystal-melt mush rheology for the tidal interior profiles, used with
+`rheology_elastic_prf = "nur"`: the critical-porosity model of Nur et al. (1998), whose one
+elastic parameter is the critical melt volume fraction `nur_critical_melt_volume_fraction`.
+It needs `module = "aragog"` and a PALEOS mantle EOS: the end members (density, adiabatic
+bulk modulus and unrelaxed shear modulus of the solid and of the melt) come from the PALEOS
+MgSiO3 solid and liquid tables at each layer's pressure and temperature, with the crystals
+of a layer above the liquidus taken at the liquidus. The tables must carry the elastic
+moduli columns (`K_T K_S mu`); tables without them stop the run with an error. The parsed
+tables are cached under `FWL_DATA/interior_lookup_tables/rheology` (or
+`$PROTEUS_RHEOLOGY_CACHE_DIR`), keyed on the table file. The shear, grain bulk, drained
+bulk and melt bulk moduli and the bulk viscosity are passed to the tidal module, which builds
+the undrained (Gassmann) modulus from them; the viscosity stays the interior module's own.
+
+With Obliqua or LovePy tides, a run starts with a warning when the Kervazo et al. (2021)
+fits supply the moduli: their melt shear modulus is the relaxed one (10 Pa), while the
+viscoelastic tidal laws take the unrelaxed modulus near 1e10 Pa. It also warns when the
+critical melt fraction of the viscosity, `rfront_loc` (the centre of the viscosity blend of
+Aragog, SPIDER and the boundary interior), lies more than 0.05 above the melt fraction at
+which the moduli lose the crystal framework: `nur_critical_melt_volume_fraction`, where the
+Nur profile goes from the modified Voigt to the Reuss bound, or 0.356 for the Kervazo shear
+fit, where log10 of the modulus lies halfway between its solid and melt values. Literature
+orders these transitions; out of order, the mush has lost its rigidity while its viscosity
+is still solid-like. The 0.05 allows for the different shapes of the profiles and the
+uncertainty of their critical fractions. The check targets clear misordering, and is lenient
+in two ways. The Kervazo shear fit falls to the relaxed 10 Pa, so its midpoint lies past the
+drop below the unrelaxed melt modulus (near 0.3); the default `rfront_loc = 0.4` lies 0.044
+above 0.356 and does not warn, while values from about 0.41 do. The Nur critical fraction is
+a volume fraction, larger than the matching mass fraction, so the comparison with `rfront_loc`
+lets through a few hundredths more. A viscosity from the Kervazo fit (the dummy interior, or
+the boundary interior with `tidal_viscosity = "kervazo"`) is not checked: its critical
+fraction is fixed by the fit.
+
+With Obliqua, a layer whose melt volume fraction is below
+`orbit.obliqua.solid.porosity_thresh` takes the bulk viscosity `(4/3) eta / 1e-15`: its melt
+is isolated and cannot leave the pores, so the layer does not compact and its bulk
+modulus is elastic.
+
+The Kervazo fits treat the mush as one phase: they set the shear and bulk moduli and the
+bulk viscosity, and leave the drained and melt bulk moduli at zero. The
+two-phase Obliqua solvers (`solid1d-mush`, `solid1d-mush-relax` and `fluid1d-relax`) read
+those moduli, which only `"nur"` sets. Until the PALEOS tables with elastic moduli are
+released, `"nur"` and these solvers are not available, and a config that selects one of
+them is refused at load.
+
+<!-- BEGIN GENERATED: config-table [interior_energetics.rheology] -->
+<!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `nur_critical_melt_volume_fraction` | float or none | `none` | Critical melt volume fraction v_c of the Nur et al. (1998) model \[-\], above which the crystals no longer support the load. Must be > 0 and < 1. |
+<!-- END GENERATED: config-table [interior_energetics.rheology] -->
+
 ## Constraints
 
 <!-- BEGIN GENERATED: config-constraints interior -->
@@ -544,8 +598,11 @@ Cross-field constraints enforced when the config file loads:
 - Require a PALEOS or temperature-dependent energetics key for SPIDER or Aragog.
 - The low-temperature solid extension is run only with the Aragog interior.
 - The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy structures build from the standard PALEOS solid table.
+- The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
 - Refuse the SPIDER structure with an interior that takes its mass from the structure.
 - Interior tidal heating requires an tides module to be enabled.
+- Obliqua and LovePy solve the tidal response from the interior's elastic moduli.
+- The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'.
 - Aragog requires at least one energy transport term to be enabled.
 - Validate Boundary backend's solidus/liquidus ordering.
 - Dummy interior requires the liquidus to sit above the solidus.

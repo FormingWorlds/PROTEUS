@@ -3,13 +3,10 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.special import erf
 
-from proteus.utils.constants import B_ein
 from proteus.utils.data import find_lookup_table_dir
 from proteus.utils.helper import MissingDataError, generates_paleos_tables
 
@@ -19,54 +16,6 @@ if TYPE_CHECKING:
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
-
-
-@dataclass
-class rheo_t:
-    dotl: float
-    delta: float
-    xi: float
-    gamma: float
-    phist: float
-
-
-# Lookup parameters for rheological properties
-#     Taken from Kervazo+21 (https://doi.org/10.1051/0004-6361/202039433).
-#     Note that the phi_star value of 0.4 differs from their Table 3,
-#     however, this value is required to replicate their Figure 2 with
-#     a rheological transition centred at 30% melt fraction.
-par_visc = rheo_t(1.0, 25.7, 1.17e-9, 5.0, 0.4)
-par_shear = rheo_t(10.0, 2.10, 7.08e-7, 5.0, 0.4)
-par_bulk = rheo_t(1e9, 2.62, 0.102, 5.0, 0.4)
-
-
-# Evaluate big Phi at a given layer
-def _bigphi(phi: float, par: rheo_t):
-    return (1.0 - phi) / (1.0 - par.phist)
-
-
-# Evaluate big F at a given layer
-def _bigf(phi: float, par: rheo_t):
-    numer = np.pi**0.5 * _bigphi(phi, par) * (1.0 + _bigphi(phi, par) ** par.gamma)
-    denom = 2.0 * (1.0 - par.xi)
-    return (1.0 - par.xi) * erf(numer / denom)
-
-
-# Evaluate rheological parameter at a given layer
-def eval_rheoparam(phi: float, which: str):
-    match which:
-        case 'visc':
-            par = par_visc
-        case 'shear':
-            par = par_shear
-        case 'bulk':
-            par = par_bulk
-        case _:
-            raise ValueError(f"Invalid rheological parameter 'f{which}'")
-    # Evaluate parameter
-    numer = 1.0 + _bigphi(phi, par) ** par.delta
-    denom = (1.0 - _bigf(phi, par)) ** (B_ein * (1 - par.phist))
-    return par.dotl * numer / denom
 
 
 def melt_fraction_linear(tmp: float, tmp_sol: float, tmp_liq: float) -> float:
@@ -1365,6 +1314,11 @@ class Interior_t:
         self.mass = np.zeros(self.nlev_s)  # Mass of shell [kg]
         self.shear = np.zeros(self.nlev_s)  # Shear modulus [Pa]
         self.bulk = np.zeros(self.nlev_s)  # Bulk modulus [Pa]
+        self.bulkd = None  # Drained bulk modulus [Pa]; zero: not set by the rheology
+        self.perm = np.zeros(self.nlev_s)  # Permeability input of the tidal module [m2]
+        self.porosity = None  # Melt volume fraction for the tidal module
+        self.bulk_visc = np.zeros(self.nlev_s)  # Bulk (compaction) viscosity [Pa s]
+        self.bulk_liq = None  # Melt bulk modulus [Pa]; zero: not set by the rheology
         self.pres = np.zeros(self.nlev_s)  # Pressure [Pa]
         self.temp = np.zeros(self.nlev_s)  # Temperature [K]
         # Resolved mantle adiabat (radius [m], pressure [Pa], temperature [K]) for the
@@ -1511,13 +1465,42 @@ class Interior_t:
             log.warning('Could not parse stale-structure flag file; assuming fresh')
             self.structure_stale = False
 
-    def update_rheology(self, visc: bool = False):
-        # Update shear and bulk moduli arrays based on the melt fraction at each layer.
-        for i, p in enumerate(self.phi):
-            self.shear[i] = eval_rheoparam(p, 'shear')
-            self.bulk[i] = eval_rheoparam(p, 'bulk')
-            if visc:
-                self.visc[i] = eval_rheoparam(p, 'visc')
+    def update_rheology(
+        self, visc: bool = False, config: Config | None = None, dirs: dict | None = None
+    ):
+        """Update the elastic moduli, bulk viscosity and permeability from the layer state.
+
+        ``dirs`` (the run directories) lets the rheology write the error status before it
+        raises.
+        """
+        from proteus.interior_energetics import rheology_prf
+
+        if visc:
+            rheology_prf.update_viscosity_kervazo(self, dirs)
+        if config is None:
+            return
+
+        from aragog.eos import mobility_function
+
+        # Melt volume fraction (porosity) for the tidal module and the permeability, from the
+        # interior's phase densities where it has them; 'nur' replaces it with the volume
+        # fraction from its PALEOS solid and melt densities.
+        self.porosity = rheology_prf.interior_porosity(self)
+
+        # elastic moduli profiles, only for a tides module that reads them; the config
+        # validator rejects any other value
+        prf = config.interior_energetics.rheology_elastic_prf
+        if rheology_prf.tides_read_moduli(config):
+            if prf == 'nur':
+                rheology_prf.update_rheology_nur(self, config, dirs)
+            elif prf == 'kervazo':
+                rheology_prf.update_rheology_kervazo(self, dirs)
+            rheology_prf.limit_bulk_viscosity(self, config)
+
+        # Darcy permeability k [m2] for the tides; Aragog's mobility function is k / porosity
+        self.perm = self.porosity * mobility_function(
+            self.porosity, float(config.interior_energetics.grain_size)
+        )
 
 
 def get_C_planet(hf_row: dict, config: Config, interior_o: Interior_t):

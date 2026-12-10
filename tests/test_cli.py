@@ -749,7 +749,8 @@ def test_get_interiordata_reports_an_unknown_config_key_cleanly(monkeypatch, tmp
 def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
     """``proteus get interiordata`` downloads the structure EOS tables when the
     config selects the zalmoxis structure module, forwarding the configured
-    core / mantle / ice EOS identifiers.
+    core / mantle / ice EOS identifiers. Without the 'nur' rheology it asks for no
+    2-phase moduli pair; with it, the same call asks for that pair.
     """
     from types import SimpleNamespace
 
@@ -757,10 +758,10 @@ def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
     calls = []
 
     def fake_download_zalmoxis_eos(
-        *, mantle_eos, core_eos, ice_layer_eos, volatile_eos, anchor_pair
+        *, mantle_eos, core_eos, ice_layer_eos, volatile_eos, anchor_pair, rheology_pair
     ):
         calls.append(
-            ('zalmoxis_eos', mantle_eos, core_eos, ice_layer_eos, volatile_eos, anchor_pair)
+            (mantle_eos, core_eos, ice_layer_eos, volatile_eos, anchor_pair, rheology_pair)
         )
 
     fake_config = SimpleNamespace(
@@ -788,10 +789,17 @@ def test_get_interiordata_fetches_zalmoxis_eos(monkeypatch, tmp_path):
     cfg.write_text('unused')
 
     res = runner.invoke(cli.cli, ['get', 'interiordata', '--config-path', str(cfg)])
-    assert res.exit_code == 0
+    assert res.exit_code == 0, res.output
     # ice_layer_eos None must be coerced to '' (the downloader's no-ice value),
     # not passed through as None.
-    assert calls == [('zalmoxis_eos', 'PALEOS:MgSiO3', 'PALEOS:iron', '', '', False)]
+    assert calls == [('PALEOS:MgSiO3', 'PALEOS:iron', '', '', False, False)]
+
+    # the 'nur' rheology adds the 2-phase moduli pair to the same call
+    calls.clear()
+    fake_config.interior_energetics = SimpleNamespace(rheology_elastic_prf='nur')
+    res = runner.invoke(cli.cli, ['get', 'interiordata', '--config-path', str(cfg)])
+    assert res.exit_code == 0, res.output
+    assert calls == [('PALEOS:MgSiO3', 'PALEOS:iron', '', '', False, True)]
 
 
 @pytest.mark.unit

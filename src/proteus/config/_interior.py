@@ -5,7 +5,7 @@ import numbers
 import warnings
 
 from attrs import define, field
-from attrs.validators import ge, gt, in_, le, lt
+from attrs.validators import ge, gt, in_, le, lt, optional
 
 from ._converters import none_if_none
 
@@ -1041,6 +1041,22 @@ class InteriorDummy:
 
 
 @define
+class MushRheology:
+    """Crystal-melt mush rheology of the mantle (moduli of ``rheology_elastic_prf = 'nur'``).
+
+    Attributes
+    ----------
+    nur_critical_melt_volume_fraction: float or None
+        Critical melt volume fraction v_c of the Nur et al. (1998) model [-], above which
+        the crystals no longer support the load.
+    """
+
+    nur_critical_melt_volume_fraction: float | str | None = field(
+        default=None, converter=none_if_none, validator=optional((gt(0), lt(1)))
+    )
+
+
+@define
 class Interior:
     """Magma ocean model selection and parameters.
 
@@ -1147,6 +1163,10 @@ class Interior:
         Enable constant-properties mode: bypass the EOS tables and use the
         analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for
         controlled parity tests.
+    rheology_elastic_prf: str
+        Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'.
+    rheology: MushRheology
+        Crystal-melt mush rheology profiles for the elastic moduli.
 
     module: str
         Module for simulating the magma ocean. Choices: 'spider', 'aragog', 'dummy'.
@@ -1216,6 +1236,10 @@ class Interior:
     boundary: InteriorBoundary = field(
         factory=InteriorBoundary, validator=valid_interiorboundary
     )
+    rheology_elastic_prf: str = field(
+        default='kervazo', validator=in_(('none', 'kervazo', 'nur'))
+    )
+    rheology: MushRheology = field(factory=MushRheology)
 
     mixing_length: str = field(default='constant', validator=in_(('constant', 'nearest')))
     grain_size: float = field(default=1e-3, validator=gt(0))
@@ -1533,6 +1557,7 @@ DOC_GROUPS = {
                 'rfront_loc',
                 'rfront_wid',
                 'grain_size',
+                'rheology_elastic_prf',
                 'mixing_length',
                 'kappah_floor',
             ),
