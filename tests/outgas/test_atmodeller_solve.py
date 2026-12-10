@@ -464,8 +464,8 @@ def test_the_solve_gets_the_dry_interior_mass_and_the_structure_core_mass(dissol
     assert state['core_mass_fraction'] == moved['M_core'] / (moved['M_int'] - dissolved)
 
 
-@pytest.mark.parametrize('key', ['M_int', 'M_core'])
-def test_a_row_without_the_interior_or_core_mass_raises(key):
+@pytest.mark.parametrize('key', ['M_int', 'M_core', 'R_int'])
+def test_a_row_without_the_interior_mass_core_mass_or_radius_raises(key):
     """No Earth default stands in for a missing structure column."""
     out, row = _h_row()
     del row[key]
