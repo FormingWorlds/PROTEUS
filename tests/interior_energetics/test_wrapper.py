@@ -9042,8 +9042,9 @@ def test_run_interior_hands_the_config_to_the_rheology():
                                    'M_mantle_liquid', 'M_mantle_solid', 'M_core')}  # fmt: skip
     interior_o = Interior_t(nlev_b=5)
     interior_o.ic = 2
-    # melt fractions on both sides of the 0.403 shear-fit transition, and fully solid
-    interior_o.phi = np.array([0.0, 0.05, 0.3, 0.8])
+    # melt fractions on both sides of the 0.403 shear-fit transition; 0.01 lies below the
+    # 3e-2 porosity threshold
+    interior_o.phi = np.array([0.01, 0.05, 0.3, 0.8])
     dirs = {'output': '/nonexistent'}
     calls = []
     real = Interior_t.update_rheology
@@ -9060,6 +9061,7 @@ def test_run_interior_hands_the_config_to_the_rheology():
         run_interior(dirs, config, hf_all, hf_row, interior_o, MagicMock(), verbose=False)
 
     assert len(calls) == 1
+    assert 'config' in calls[0] and 'dirs' in calls[0]
     assert calls[0]['config'] is config and calls[0]['dirs'] is dirs
     assert calls[0]['visc'] is True  # the dummy interior takes the Kervazo viscosity
     # no phase densities on the dummy interior: the porosity is the melt fraction
@@ -9073,3 +9075,8 @@ def test_run_interior_hands_the_config_to_the_rheology():
     np.testing.assert_allclose(
         interior_o.bulk_visc[1:3], interior_o.visc[1:3] / interior_o.phi[1:3], rtol=1e-12
     )
+    # 0.01 lies below it: the isolated melt does not compact, (4/3) eta / 1e-15 instead of
+    # the 100 eta of eq. 4
+    cap = 4.0 / 3.0 * interior_o.visc[0] / 1e-15
+    assert interior_o.bulk_visc[0] == pytest.approx(cap, rel=1e-12)
+    assert interior_o.bulk_visc[0] > 1e10 * interior_o.visc[0] / interior_o.phi[0]
