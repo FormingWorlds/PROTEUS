@@ -4656,7 +4656,7 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     saved_T_magma = hf_row['T_magma']
     saved_Phi = hf_row['Phi_global']
     # A row from a helpfile whose gravity column lags its interior mass
-    hf_row.update(M_int=6.0e24, gravity=const_G * 6.0e24 / 6.371e6**2 * (1 + 6.7e-4))
+    hf_row.update(M_int=6.01e24, gravity=const_G * 6.01e24 / 6.371e6**2 * (1 + 6.7e-4))
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -4684,8 +4684,8 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     assert hf_row['T_magma'] == pytest.approx(saved_T_magma, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(saved_Phi, rel=1e-12)
     # The kept row still has a gravity column that follows its interior mass.
-    assert hf_row['M_int'] == 6.0e24
-    assert hf_row['gravity'] == pytest.approx(const_G * 6.0e24 / 6.371e6**2, rel=1e-12)
+    assert hf_row['M_int'] == pytest.approx(6.01e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # interior_o cumulative time advanced by dtswitch.
     assert interior_o._spider_cumulative_time == pytest.approx(150.0, rel=1e-12)
     assert interior_o.dt == pytest.approx(50.0, rel=1e-12)
@@ -4913,7 +4913,7 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     saved_T_magma = hf_row['T_magma']
     # A row from a helpfile whose gravity column lags its interior mass
-    hf_row.update(M_int=6.0e24, gravity=const_G * 6.0e24 / 6.371e6**2 * (1 - 6.7e-4))
+    hf_row.update(M_int=6.01e24, gravity=const_G * 6.01e24 / 6.371e6**2 * (1 - 6.7e-4))
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -4940,8 +4940,8 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     # hf_row preserved (stale).
     assert hf_row['T_magma'] == pytest.approx(saved_T_magma, rel=1e-12)
     # The kept row still has a gravity column that follows its interior mass.
-    assert hf_row['M_int'] == 6.0e24
-    assert hf_row['gravity'] == pytest.approx(const_G * 6.0e24 / 6.371e6**2, rel=1e-12)
+    assert hf_row['M_int'] == pytest.approx(6.01e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # dt advanced to next_step's return.
     assert interior_o.dt == pytest.approx(42.0, rel=1e-12)
     mock_next_step.assert_called_once()

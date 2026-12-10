@@ -4307,13 +4307,14 @@ def test_main_loop_stops_on_a_gravity_column_that_lags_the_interior_mass(
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['interior', 'structure'])
 @pytest.mark.parametrize('lag', [0.0, 6.7e-4], ids=['column_follows_mass', 'column_lags_mass'])
 def test_main_loop_checks_the_gravity_column_before_trapping_reads_it(
-    tmp_path, monkeypatch, lag
+    tmp_path, monkeypatch, lag, source
 ):
-    """An interior step that leaves the gravity column off G M_int / R_int^2 stops the loop
-    before trapping and outgassing read the column; a column that follows the mass reaches
-    trapping and the outgas step."""
+    """An interior or structure step that leaves the gravity column off G M_int / R_int^2
+    stops the loop before trapping and outgassing read the column; a column that follows
+    the mass reaches trapping and the outgas step."""
     from proteus.outgas import trapping
     from proteus.utils.constants import const_G
 
@@ -4321,32 +4322,37 @@ def test_main_loop_checks_the_gravity_column_before_trapping_reads_it(
     noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith(drop)]
     assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 2
     monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
-    rows, trapped = [], []
-    real_trapping = trapping.run_trapping
+    rows = []
+
+    def _set(hf_row, off):
+        hf_row.update(M_int=5.9e24, R_int=6.371e6)
+        hf_row['gravity'] = const_G * 5.9e24 / 6.371e6**2 * (1.0 + off)
 
     def _interior(dirs, config, hf_all, hf_row, *args, **kwargs):
-        hf_row.update(M_int=5.9e24, R_int=6.371e6)
-        hf_row['gravity'] = const_G * 5.9e24 / 6.371e6**2 * (1.0 + lag)
-
-    def _trapping(*args, **kwargs):
-        trapped.append(1)
-        return real_trapping(*args, **kwargs)
-
-    def _writer(hf_row, step):
-        return _write_post_outgas_row(hf_row, step, vapour=False)
+        _set(hf_row, lag if source == 'interior' else 0.0)
 
     p = _make_main_loop_proteus(
         tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
     )
+    if source == 'structure':
+        monkeypatch.setattr(
+            type(p), '_solve_structure_baseline_if_needed', lambda self: _set(self.hf_row, lag)
+        )
+    trapped = MagicMock(wraps=trapping.run_trapping)
     monkeypatch.setattr('proteus.interior_energetics.wrapper.run_interior', _interior)
-    monkeypatch.setattr('proteus.outgas.trapping.run_trapping', _trapping)
+    monkeypatch.setattr('proteus.outgas.trapping.run_trapping', trapped)
+    run = dict(
+        stop_at_loop=2,
+        rows=rows,
+        row_writer=lambda hf_row, step: _write_post_outgas_row(hf_row, step, vapour=False),
+    )
     if lag:
         with pytest.raises(RuntimeError, match='without update_gravity'):
-            _run_main_loop_recording_mass(p, stop_at_loop=2, rows=rows, row_writer=_writer)
-        assert (trapped, rows) == ([], [])
+            _run_main_loop_recording_mass(p, **run)
+        assert (trapped.call_count, rows) == (0, [])
     else:
-        _run_main_loop_recording_mass(p, stop_at_loop=2, rows=rows, row_writer=_writer)
-        assert len(trapped) >= 1 and len(rows) >= 2
+        _run_main_loop_recording_mass(p, **run)
+        assert trapped.call_count >= 1 and len(rows) >= 2
 
 
 def _escalation_records(caplog):
