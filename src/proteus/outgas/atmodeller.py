@@ -114,10 +114,11 @@ def _book_noble_rest(hf_row: dict, gases: list, bar_per_kg: float) -> list:
     from proteus.utils.constants import noble_gases
 
     rest = [g for g in noble_gases if g not in gases and hf_row[f'{g}_kg_total'] > 0.0]
-    for g in rest:
-        hf_row[f'{g}_kg_atm'] = hf_row[f'{g}_kg_total']
-        hf_row[f'{g}_mol_atm'] = hf_row[f'{g}_mol_total']
-        hf_row[f'{g}_bar'] = bar_per_kg * hf_row[f'{g}_kg_atm']
+    for g in noble_gases:  # the output reference scan resolves keys over a named list
+        if g in rest:
+            hf_row[f'{g}_kg_atm'] = hf_row[f'{g}_kg_total']
+            hf_row[f'{g}_mol_atm'] = hf_row[f'{g}_mol_total']
+            hf_row[f'{g}_bar'] = bar_per_kg * hf_row[f'{g}_kg_atm']
     return rest
 
 
