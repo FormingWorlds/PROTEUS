@@ -49,10 +49,10 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
     """Under from_O_budget with O also at or below the threshold no model is built, the
     atmosphere left from an earlier call is replaced by an empty one with its vmrs kept,
     and the derived IW offset and the O residual are undefined. No solve runs, so a row
-    without the planet masses is accepted."""
+    without the planet masses and radius is accepted."""
     config = make_config('from_O_budget')
     hf_row = make_row(2200.0)
-    del hf_row['M_int'], hf_row['M_core']
+    del hf_row['M_int'], hf_row['M_core'], hf_row['R_int']
     hf_row.update({f'{s}_{f}': 1.0 for s in vol_list + noble_gases for f in _FIELDS})
     totals = {'H': 1e7, 'C': 2e7, 'N': 3e7, 'S': 4e7, 'O': 5e7,
               'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
@@ -88,10 +88,15 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
 @pytest.mark.physics_invariant
 def test_a_noble_rest_without_a_solve_is_booked_in_the_atmosphere_at_zero_bar():
     """Under from_O_budget with every budget below its threshold, a noble gas below the mole
-    floor keeps its total in the atmosphere columns, at 0 bar since P_surf is 0."""
+    floor keeps its total in the atmosphere columns, at 0 bar since P_surf is 0; the vmrs and
+    atm_kg_per_mol keep the values of the row, and the row needs no radius."""
     he = 3.0
     hf_row = make_row(2200.0, H=1e7, O=5e7, He=he)
+    del hf_row['R_int']
+    kept = {'H2O_vmr': 0.6, 'CO2_vmr': 0.4, 'He_vmr': 0.0, 'atm_kg_per_mol': 0.0265}
+    hf_row.update(kept)
     run(make_config('from_O_budget'), hf_row, FakeModel())
+    assert {k: hf_row[k] for k in kept} == kept
     assert hf_row['P_surf'] == hf_row['He_bar'] == 0.0
     assert hf_row['He_kg_atm'] == hf_row['He_kg_total'] == he
     assert hf_row['He_mol_atm'] == hf_row['He_mol_total'] == he / eval_gas_mmw('He')

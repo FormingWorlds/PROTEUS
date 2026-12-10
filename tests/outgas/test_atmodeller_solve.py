@@ -557,6 +557,20 @@ def test_the_core_mass_bounds_of_the_interior(M_core, raises):
         assert row['P_surf'] > 0.0
 
 
+@pytest.mark.parametrize('R_int', [np.nan, np.inf, 0.0, -6.371e6])
+def test_a_radius_that_is_not_positive_and_finite_stops_the_solve(R_int):
+    """A NaN, infinite, zero or negative R_int raises before the solve and leaves the row."""
+    out, row = _h_row(R_int=R_int)
+    model, before = FakeModel(out), dict(row)
+    with pytest.raises(ValueError, match='R_int'):
+        _run(_config(), row, model)
+    assert model.solves == 0
+    assert row.keys() == before.keys()
+    assert all(
+        row[k] == before[k] or (row[k] != row[k] and before[k] != before[k]) for k in row
+    )
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('error', 'omit', 'raises'),
