@@ -47,13 +47,12 @@ reply.flush()
 """
 
 
-def _stub_child(tmp_path, body: str, after: str = '') -> list[str]:
+def _stub_child(tmp_path, body: str) -> list[str]:
     """Command for a stand-in child speaking the runner protocol.
 
     The real child imports PROTEUS and Julia, far beyond a unit test's budget,
     so a small script answers on the same pipes instead. `body` runs once per
-    request, with `job`, `reply` and `os` in scope; `after` runs once at
-    end-of-file on the request pipe.
+    request, with `job`, `reply` and `os` in scope.
     """
     lines = [
         'import json, os, sys, time',
@@ -63,7 +62,6 @@ def _stub_child(tmp_path, body: str, after: str = '') -> list[str]:
         '    job = json.loads(line)',
     ]
     lines += ['    ' + line for line in textwrap.dedent(body).strip('\n').splitlines()]
-    lines += textwrap.dedent(after).strip('\n').splitlines()
 
     script = tmp_path / 'stub_child.py'
     script.write_text('\n'.join(lines) + '\n')
@@ -80,9 +78,9 @@ def runner_factory(tmp_path):
     """Build runners against a stub child, and stop them when the test ends."""
     started = []
 
-    def build(body: str, max_jobs: int = 0, after: str = '') -> ProteusRunner:
+    def build(body: str, max_jobs: int = 0) -> ProteusRunner:
         runner = ProteusRunner(
-            tmp_path / 'runner_console.log', max_jobs, _stub_child(tmp_path, body, after)
+            tmp_path / 'runner_console.log', max_jobs, _stub_child(tmp_path, body)
         )
         started.append(runner)
         return runner
@@ -196,23 +194,60 @@ def test_write_to_a_dead_pipe_is_reported_as_a_crash(runner_factory, tmp_path):
     """A process whose request pipe is gone fails the sample instead of raising
     out of the worker, and the next evaluation starts a fresh process.
     """
-    # The child outlives end-of-file, so the next run finds it alive and its pipe gone.
-    runner = runner_factory(_reply(), after="print('eof', flush=True)\ntime.sleep(60)")
+    # The child sleeps after replying, so the next run finds it alive with its pipe gone.
+    runner = runner_factory(_reply() + '\ntime.sleep(60)')
     cfg = tmp_path / 'in.toml'
     assert runner.run(cfg, timeout=20) is None
     first_pid = runner._proc.pid
 
     runner._requests.close()
-    console = tmp_path / 'runner_console.log'
-    deadline = time.monotonic() + 10
-    while 'eof' not in console.read_text() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert 'eof' in console.read_text() and runner._proc.poll() is None
 
     assert runner.run(cfg, timeout=20) == ('the simulator exited with an error', None)
     assert runner._proc is None
     assert runner.run(cfg, timeout=20) is None
     assert runner._proc.pid != first_pid
+
+
+def test_a_child_that_closed_its_request_pipe_is_reported_as_a_crash(runner_factory, tmp_path):
+    """A live process whose end of the request pipe is closed makes the write fail
+    with a broken pipe; the sample fails instead of the worker, and the next
+    evaluation starts a fresh process.
+    """
+    runner = runner_factory(
+        _reply() + "\nrequests.close()\nprint('closed', flush=True)\ntime.sleep(60)"
+    )
+    cfg = tmp_path / 'in.toml'
+    assert runner.run(cfg, timeout=20) is None
+    first_pid = runner._proc.pid
+    console = tmp_path / 'runner_console.log'
+    deadline = time.monotonic() + 10
+    while 'closed' not in console.read_text() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert runner._proc.poll() is None, console.read_text()
+
+    try:
+        outcome = runner.run(cfg, timeout=20)
+    except BrokenPipeError as err:
+        pytest.fail(f'run() raised {err!r} instead of reporting a crash')
+    assert outcome == ('the simulator exited with an error', None)
+    assert runner._proc is None
+    assert runner.run(cfg, timeout=20) is None
+    assert runner._proc.pid != first_pid
+
+
+def test_a_process_that_died_between_evaluations_is_replaced(runner_factory, tmp_path):
+    """A process that died while idle is replaced at the next evaluation, which runs
+    normally instead of reporting a crash.
+    """
+    runner = runner_factory(_reply())
+    cfg = tmp_path / 'in.toml'
+    assert runner.run(cfg, timeout=20) is None
+    first = runner._proc
+    first.kill()
+    first.wait(timeout=10)
+
+    assert runner.run(cfg, timeout=20) is None
+    assert runner._proc.pid != first.pid
 
 
 @pytest.mark.parametrize(
