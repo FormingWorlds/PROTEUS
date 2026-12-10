@@ -2614,6 +2614,44 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'm_mantle',
+    [4.004e24, 3.996e24, 4.0e24],
+    ids=['mantle_mass_rises', 'mantle_mass_falls', 'mantle_mass_unchanged'],
+)
+def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
+    """run_interior keeps the gravity column at G M_int / R_int^2 when it moves M_int.
+
+    Aragog returns the mantle mass of its own EOS cells, so ``M_int = M_mantle + M_core``
+    can change on a step; the atmosphere and outgassing steps of that row read the column.
+    """
+    from proteus.utils.constants import const_G
+
+    config = _make_run_interior_config(prevent_warming=False)
+    hf_all, hf_row = _make_run_interior_state()
+    R_int = 6.371e6
+    stale = const_G * 6.0e24 / R_int**2
+    hf_row.update(M_int=6.0e24, R_int=R_int, gravity=stale)
+    out = {
+        'T_magma': 2990.0,
+        'T_surf': 2790.0,
+        'Phi_global': 0.3,
+        'F_int': 0.1,
+        'M_mantle': m_mantle,
+        'M_mantle_liquid': 1.2e24,
+        'M_mantle_solid': m_mantle - 1.2e24,
+        'M_core': 2.0e24,
+    }
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+    assert hf_row['M_int'] == pytest.approx(m_mantle + 2.0e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * hf_row['M_int'] / R_int**2, rel=1e-12)
+    # A column left at the old mass is off by |dM| / M = 6.7e-4 on the moving rows.
+    moved = abs(hf_row['M_int'] / 6.0e24 - 1.0) > 1e-6
+    assert (abs(hf_row['gravity'] / stale - 1.0) > 6e-4) is moved
+
+
+@pytest.mark.unit
 def test_run_interior_consumes_the_one_shot_impact_flag():
     """run_interior consumes the one-shot impact flag on the step it serves.
 
