@@ -1350,7 +1350,8 @@ def _fork_requirement(info: dict) -> str:
     """Return the pip requirement that reinstalls fwl-atmodeller from where it came.
 
     That is the git commit or the URL of ``info`` (a ``direct_url.json`` record), with a
-    local source only while it exists, else the installed release.
+    local source only while it exists; else the installed release when it is a public release
+    that meets the pyproject requirement, else that requirement.
     """
     url, vcs, sub = info.get('url'), info.get('vcs_info'), info.get('subdirectory')
     if isinstance(url, str) and url.startswith('file://'):
@@ -1366,7 +1367,14 @@ def _fork_requirement(info: dict) -> str:
         src += f'#subdirectory={sub}'
     if src:
         return f'fwl-atmodeller @ {src}'
-    return f'fwl-atmodeller=={importlib.metadata.version("fwl-atmodeller")}'
+    spec = _dependency_specs().get('fwl-atmodeller') or Requirement('fwl-atmodeller')
+    try:
+        version = Version(importlib.metadata.version('fwl-atmodeller'))
+    except InvalidVersion:
+        return str(spec)
+    if version.local or version.is_devrelease or version not in spec.specifier:
+        return str(spec)
+    return f'fwl-atmodeller=={version}'
 
 
 def check_atmodeller_source() -> CheckResult | None:
