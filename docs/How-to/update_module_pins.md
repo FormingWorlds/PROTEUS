@@ -209,8 +209,9 @@ follow upstream, not a default.
     `[tool.proteus.modules.atmodeller]`, the commit of the release that the
     floor names, which the installer clones. A bump
     of atmodeller changes both, and adds the new release and its commit to
-    `ATMODELLER_RELEASE_COMMITS` in `tests/tools/test_install_scripts.py`, which
-    checks that the `ref` is the commit of the release that the floor names.
+    `ATMODELLER_RELEASE_COMMITS` in `tests/tools/test_install_scripts.py`. A test
+    there checks that the `ref` matches the commit that this table lists for the
+    release of the floor.
 
 ### Case 4: change the PETSc archive
 

@@ -94,11 +94,13 @@ distributed as `fwl-atmodeller` with the import name `atmodeller`. The clone com
 the fork at the commit that `pyproject.toml` pins under `[tool.proteus.modules.atmodeller]`.
 
 Both distributions provide the import package `atmodeller`. The setup script therefore
-uninstalls the upstream distribution `atmodeller`, when it is installed, just before it
-installs the fork; `proteus doctor` warns when both are installed.
+uninstalls the upstream distribution `atmodeller`, when it is installed, once the fork is
+installed; `proteus doctor` warns when both are installed.
 
-An existing `Atmodeller/` folder must hold the fork: the script stops at a folder whose
-`pyproject.toml` names another package, such as a clone of the upstream project.
+An existing `Atmodeller/` folder that holds a package (a `pyproject.toml` or a `setup.py`)
+must hold the fork. A git clone of another package, such as the upstream project, is
+replaced by a new clone of the fork when it has no changed tracked files and no commits that
+are missing on its remote. The script stops at any other folder with a package in it.
 `bash tools/get_atmodeller.sh --force` replaces whatever is in `Atmodeller/`
 with a new clone, also a folder with files that is not a git clone.
 To repeat the setup step by hand:
