@@ -5493,6 +5493,9 @@ def test_atmodeller_force_replaces_a_folder_of_another_package(tmp_path):
     assert list(site['root'].glob('Atmodeller.*')) == []
     assert git(folder, 'rev-parse', 'HEAD') == site['target_sha']
     assert not (folder / 'my_notebook.ipynb').exists()
+    lines = site['log'].read_text().splitlines()
+    assert {'uninstall -y atmodeller', f'install -U -e {folder}/'} <= set(lines), lines
+    assert lines.index('uninstall -y atmodeller') > lines.index(f'install -U -e {folder}/')
 
 
 @pytest.mark.unit
@@ -5560,6 +5563,30 @@ def test_atmodeller_keeps_the_upstream_distribution_when_the_install_fails(
     assert any(ln.startswith('install -U -e ') for ln in lines), lines
     assert not any(ln.startswith('uninstall') for ln in lines), lines
     assert error in res.stderr, res.stderr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+def test_atmodeller_failed_uninstall_of_the_upstream_distribution_exits_1(tmp_path, existing):
+    """Verify a pip that cannot remove the upstream distribution stops the script with its error."""
+    site = _atmodeller_site(tmp_path)
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
+    _write_stub(
+        site['stubs'],
+        'pip',
+        '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\ncase "$1" in uninstall) exit 1 ;; esac\n',
+    )
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert 'ERROR: pip could not uninstall atmodeller' in res.stderr, res.stderr
+    assert 'Done!' not in res.stdout
+    assert ('is at the pinned commit' in res.stdout) is existing, res.stdout
+    lines = site['log'].read_text().splitlines()
+    install = [ln for ln in lines if ln.startswith('install -U -e ')]
+    assert len(install) == 1 and 'uninstall -y atmodeller' in lines, lines
+    assert lines.index('uninstall -y atmodeller') > lines.index(install[0])
 
 
 @pytest.mark.unit
