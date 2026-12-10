@@ -197,14 +197,14 @@ PROTEUS uses the FormingWorlds fork of atmodeller, installed as the package `fwl
 | The upstream package `atmodeller` is installed next to an editable clone of fwl-atmodeller | warn | `pip uninstall -y atmodeller` | Yes |
 | The upstream package `atmodeller` is installed next to another install of fwl-atmodeller | warn | `pip uninstall -y atmodeller`, then a reinstall of fwl-atmodeller (see the list below the table) | Yes |
 
-The reinstall of fwl-atmodeller puts back the files that the two packages share. It is `pip install --force-reinstall --no-deps` of the first of these sources that applies:
+The reinstall of fwl-atmodeller puts back the files that the two packages share. It is `pip install --force-reinstall --no-deps` of the first of these that applies:
 
 1. the version-control commit (for example a git commit) that fwl-atmodeller came from, for a local repository only while it still exists;
 2. for a source without version control, the web address (URL) that it came from, or its folder or file while that still exists;
 3. the installed release, when it is a public release (no `.dev` part and no local `+` part) that meets the minimum version in `pyproject.toml`;
 4. that minimum version, for example `fwl-atmodeller>=26.12.9`; pip then installs the newest release that meets it.
 
-A development or local version is not on the package index, so without a recorded source the fix never asks pip for it. When `proteus update` also upgrades fwl-atmodeller in the same run, the update ends at or above the minimum version.
+The reinstall never asks pip for a development or local version, because such a version is not on the package index. When neither item 1 nor item 2 applies to such a version, the reinstall uses the minimum version (item 4). When `proteus update` also upgrades fwl-atmodeller in the same run, the update ends at or above the minimum version.
 
 For an `Atmodeller/` folder with another project, for example an old clone of the upstream project, `bash tools/get_atmodeller.sh` first clones the fork next to it. Once the clone is complete, it moves the old folder aside and puts the clone in its place; see [atmodeller setup](optionalmodules_installation.md#alternative-outgassing-atmodeller).
 

@@ -167,7 +167,15 @@ When trapping is on (`outgas.trap_mode` `'front'` or `'layers'`), the volatiles 
 
 ### The gravity that the other modules read
 
-Which gravity do the other modules use? CALLIOPE, AGNI, JANUS and VULCAN read the column `gravity`, the surface gravity of the structure, $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the radius of the interior. With a dry mantle `M_int` holds no dissolved volatiles, so the gravity of atmodeller is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve. For an H budget alone over a molten mantle (dry interior of $5.97\times10^{24}$ kg, `R_int` of $6.371\times10^{6}$ m, core mass fraction 0.325, 2500 K, IW+2, default solubility laws) this is:
+Which gravity do the other modules use? They use the surface gravity of the structure. It does not hold the volatiles that atmodeller dissolves in its own solve, so the gravity of atmodeller is higher.
+
+The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the radius of the interior. CALLIOPE, AGNI, VULCAN and LavAtmos, among others, read it from the column `gravity`; JANUS computes the same value from `M_int` and `R_int`. With a dry mantle `M_int` holds no dissolved volatiles, so the gravity of atmodeller is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
+
+The table is for an H budget alone over a molten mantle, with:
+
+- a dry interior of $5.97\times10^{24}$ kg and `R_int` of $6.371\times10^{6}$ m;
+- a core mass fraction of 0.325 and a melt fraction of 1;
+- 2500 K and IW+2, with the default solubility laws.
 
 | H budget [kg] | Dissolved mass [kg] | Gravity of atmodeller above `gravity` |
 |---|---|---|
@@ -177,7 +185,7 @@ Which gravity do the other modules use? CALLIOPE, AGNI, JANUS and VULCAN read th
 
 A climate module that takes `P_surf` from atmodeller and `gravity` from the helpfile row therefore puts up to this fraction more gas in its column than the solve put in the atmosphere.
 
-**Where this is checked.** No test holds the table. Its states are the dry states with a melt fraction of 1 of [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere).
+**Where this is checked.** No test holds the table. Its 3 states are the dry states with a melt fraction of 1 in the case [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere).
 
 ### Noble gases with very small amounts
 
@@ -189,24 +197,27 @@ The floor exists because atmodeller 2.1.1 does not solve small amounts of a nobl
 - at 10 to 30 mol, a He partial pressure 6 to 62 % below the value proportional to the amount, scaled from the pressure at 999 mol;
 - from 100 mol up, a pressure proportional to the amount, within a relative $2\times10^{-4}$.
 
-When a solve runs, the partial pressure of a rest is its weight per surface area: its mass times the surface gravity of the solve, divided by the surface area of the solve. This pressure adds to the surface pressure, and the solved gases keep the partial pressures of the solve. No test holds the probe values.
+When a solve runs, the partial pressure of a rest is its weight per surface area: its mass times the surface gravity of the solve, divided by the surface area of the solve. This pressure adds to the surface pressure, and the solved gases keep the partial pressures of the solve. When no solve runs, a rest goes into the atmosphere at a partial pressure of 0 bar. The surface pressure is then 0, and the volatile and noble mixing ratios and `atm_kg_per_mol` keep the values that the row held before the atmodeller call.
+
+**Where this is checked.** `tests/outgas/test_atmodeller_empty_constraints.py::test_a_noble_rest_without_a_solve_is_booked_in_the_atmosphere_at_zero_bar` holds the case without a solve. No test holds the probe values.
 
 ### The mixing ratio of a noble gas outside the solve
 
-How does a rest change the mixing ratios? The mixing ratio of a rest, its partial pressure over the surface pressure, is its share of the mass, not of the moles. The mixing ratio of a solved gas is its mole fraction in the solve times the mass share of the solved gases, so it is not its mole fraction in the whole atmosphere either.
+How does a noble gas that stays out of the solve (a rest, defined above) change the mixing ratios? The mixing ratio of a rest, its partial pressure over the surface pressure, is its share of the mass, not of the moles. The mixing ratio of a solved gas is its mole fraction in the solve times the mass share of the solved gases, so it is not its mole fraction in the whole atmosphere either.
 
-**Known limit.** AGNI, JANUS and the escape step read a mixing ratio as a mole fraction. The mean molar mass `atm_kg_per_mol` (total mass over total moles) then differs from the weighted mean molar mass, the sum over the gases of the mixing ratio times the molar mass. A rest holds at most 1000 mol, so the difference matters only when the whole atmosphere holds of the order of $10^4$ mol or less; on an Earth-mass planet that is a surface pressure of the order of $10^{-16}$ bar. Two solves with 3 kg of He (dry interior of $5.97\times10^{24}$ kg, `R_int` of $6.371\times10^{6}$ m, core mass fraction 0.55, default solubility laws) give:
+**Known limit.** AGNI, JANUS and the escape step read a mixing ratio as a mole fraction. The mean molar mass `atm_kg_per_mol` (total mass over total moles) then differs from the weighted mean molar mass, the sum over the gases of the mixing ratio times the molar mass. A rest holds at most 1000 mol, so the difference matters only when the whole atmosphere holds of the order of $10^4$ mol or less, on an Earth-mass planet a surface pressure of the order of $10^{-16}$ bar. Both solves have 3 kg of He, a dry interior of $5.97\times10^{24}$ kg, `R_int` of $6.371\times10^{6}$ m, a core mass fraction of 0.55, a melt fraction of 1, the default solubility laws and a fixed $f_{\rm O_2}$ (`planet.fO2_source = "user_constant"`):
+
+- state 1: no budget but the He, 1200 K and IW, with O$_2$ the only solved gas, at $6\times10^{-17}$ bar;
+- state 2: budgets of $1.6\times10^{20}$ kg of H, $10^{20}$ kg of C, $4\times10^{18}$ kg of N and $3\times10^{20}$ kg of S, 2500 K and IW+2, at 77 bar.
 
 | State | He mixing ratio | He mole fraction | Weighted mean molar mass | `atm_kg_per_mol` |
 |---|---|---|---|---|
-| O$_2$ alone, 1200 K, IW, $6\times10^{-17}$ bar | 0.0093 | 0.070 | 0.0317 kg/mol | 0.0300 kg/mol |
-| $1.6\times10^{20}$ kg of H, $10^{20}$ of C, $4\times10^{18}$ of N and $3\times10^{20}$ of S, 2500 K, IW+2, 77 bar | $7.5\times10^{-21}$ | $8.1\times10^{-20}$ | 0.04311 kg/mol | 0.04311 kg/mol |
+| 1 | 0.0093 | 0.070 | 0.0317 kg/mol | 0.0300 kg/mol |
+| 2 | $7.5\times10^{-21}$ | $8.1\times10^{-20}$ | 0.04311 kg/mol | 0.04311 kg/mol |
 
-In the first state the O$_2$ mixing ratio is 0.991 against an O$_2$ mole fraction of 0.930.
+In state 1 the O$_2$ mixing ratio is 0.991 against an O$_2$ mole fraction of 0.930.
 
-When no solve runs, a rest goes into the atmosphere at a partial pressure of 0 bar. The surface pressure is then 0, and the mixing ratios and `atm_kg_per_mol` keep the values that the helpfile row held before the outgassing step.
-
-**Where this is checked.** `tests/outgas/test_atmodeller_solve.py::test_a_noble_rest_beside_a_thin_atmosphere_adds_its_weight_and_the_vmrs_sum_to_one` holds the pressure, the mixing ratios and the mean molar mass of a rest when a solve runs, and `tests/outgas/test_atmodeller_empty_constraints.py::test_a_noble_rest_without_a_solve_is_booked_in_the_atmosphere_at_zero_bar` holds them when no solve runs.
+**Where this is checked.** `tests/outgas/test_atmodeller_solve.py::test_a_noble_rest_beside_a_thin_atmosphere_adds_its_weight_and_the_vmrs_sum_to_one` holds the pressure, the mixing ratios and the mean molar mass of a rest when a solve runs. No test holds the table.
 
 ### When only oxygen is left
 
