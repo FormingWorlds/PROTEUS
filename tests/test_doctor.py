@@ -4145,6 +4145,18 @@ class TestAtmodellerSource:
                 {'url': 'https://x/a.git', 'vcs_info': {'vcs': 'git'}},
                 'fwl-atmodeller==26.12.10',
             ),
+            ({'url': 'https://x/a.git', 'vcs_info': 'git'}, 'fwl-atmodeller==26.12.10'),
+            (
+                {'url': 'file://@TMP@/a%20b', 'vcs_info': {'vcs': 'git', 'commit_id': 'abc'}},
+                "'fwl-atmodeller @ git+file://@TMP@/a%20b@abc'",
+            ),
+            (
+                {
+                    'url': 'file:///nonexistent/repo',
+                    'vcs_info': {'vcs': 'git', 'commit_id': 'abc'},
+                },
+                'fwl-atmodeller==26.12.10',
+            ),
             (
                 {'url': 'file://@TMP@/a%20b', 'dir_info': {}},
                 "'fwl-atmodeller @ file://@TMP@/a%20b'",
@@ -4172,6 +4184,9 @@ class TestAtmodellerSource:
             'git',
             'git_subdirectory',
             'git_without_commit',
+            'vcs_info_not_object',
+            'local_git',
+            'local_git_gone',
             'local_folder',
             'local_folder_gone',
             'web_wheel',
@@ -4243,22 +4258,12 @@ class TestAtmodellerSource:
         """Any JSON value in direct_url.json gives a WARN whose reinstall is one fork requirement."""
         hypothesis = pytest.importorskip('hypothesis')
         st = hypothesis.strategies
-        keys = [
-            'url',
-            'vcs_info',
-            'dir_info',
-            'archive_info',
-            'subdirectory',
-            'vcs',
-            'commit_id',
-        ]
+        keys = 'url vcs_info dir_info archive_info subdirectory vcs commit_id editable'.split()
         records = st.recursive(
             st.none() | st.booleans() | st.integers() | st.text(max_size=12),
             lambda kids: (
                 st.lists(kids, max_size=3)
-                | st.dictionaries(
-                    st.sampled_from([*keys, 'editable']) | st.text(max_size=5), kids, max_size=4
-                )
+                | st.dictionaries(st.sampled_from(keys) | st.text(max_size=5), kids, max_size=4)
             ),
             max_leaves=12,
         )
@@ -4277,9 +4282,10 @@ class TestAtmodellerSource:
                 r = doctor.check_atmodeller_source()
             words = shlex.split(r.fix_cmd)
             assert (r.status, words[:4]) == (WARN, ['pip', 'uninstall', '-y', 'atmodeller'])
-            reinstall = ['&&', 'pip', 'install', '--force-reinstall', '--no-deps', words[-1]]
-            assert words[4:] in ([], reinstall)
-            assert words[-1].startswith(('atmodeller', 'fwl-atmodeller==', 'fwl-atmodeller @ '))
+            if words[4:]:
+                reinstall = ['&&', 'pip', 'install', '--force-reinstall', '--no-deps']
+                assert words[4:-1] == reinstall
+                assert words[-1].startswith(('fwl-atmodeller==', 'fwl-atmodeller @ '))
 
         check()
 

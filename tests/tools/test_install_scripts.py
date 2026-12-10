@@ -5227,7 +5227,12 @@ def test_atmodeller_moves_a_folder_of_another_package_aside(tmp_path, kind):
     assert len(moved) == 1, moved
     assert _tree(moved[0]) == before
     assert f'{folder} holds another package; it is now at {moved[0]}' in res.stdout, res.stdout
-    assert f'rm -rf "{moved[0]}"' in res.stdout, res.stdout
+    assert f'delete it with: rm -rf {shlex.quote(str(moved[0]))}' in res.stdout, res.stdout
+    repo_root = Path(__file__).resolve().parents[2]
+    ignored = subprocess.run(
+        ['git', 'check-ignore', moved[0].name], cwd=repo_root, capture_output=True, timeout=10
+    )
+    assert ignored.returncode == 0, moved[0].name
     assert git(folder, 'rev-parse', 'HEAD') == site['target_sha']
     assert site['log'].read_text().splitlines()[-3:] == [
         f'install -U -e {folder}/',
@@ -5255,8 +5260,8 @@ def test_atmodeller_move_keeps_an_earlier_moved_folder(tmp_path):
 
 
 @pytest.mark.unit
-def test_atmodeller_failed_clone_after_a_move_names_the_moved_folder(tmp_path):
-    """Verify a failed clone leaves the moved folder whole and the error says where it is."""
+def test_atmodeller_failed_clone_after_a_move_puts_the_folder_back(tmp_path):
+    """Verify a failed clone moves the old folder back whole and says so."""
     site = _atmodeller_site(tmp_path)
     folder = _upstream_folder(tmp_path, site, 'clean_clone')
     before = _tree(folder)
@@ -5264,13 +5269,92 @@ def test_atmodeller_failed_clone_after_a_move_names_the_moved_folder(tmp_path):
     pyproject.write_text(pyproject.read_text().replace(site['target_sha'], '0' * 40))
     res = _run_tool(site, 'get_atmodeller.sh')
     assert res.returncode != 0, res.stdout + res.stderr
-    moved = list(site['root'].glob('Atmodeller.upstream-*'))
-    assert len(moved) == 1, moved
-    assert _tree(moved[0]) == before
-    assert f'ERROR: the old folder stays at {moved[0]}' in res.stderr, res.stderr
+    assert list(site['root'].glob('Atmodeller.upstream-*')) == []
+    assert _tree(folder) == before
+    assert f'ERROR: the old folder is back at {folder}' in res.stderr, res.stderr
     assert not any(
         ln.startswith(('install', 'uninstall')) for ln in site['log'].read_text().splitlines()
     )
+
+
+@pytest.mark.unit
+def test_atmodeller_interrupt_during_the_clone_puts_the_folder_back(tmp_path):
+    """Verify an interrupt during the clone after a move puts the old folder back whole."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    before = _tree(folder)
+    real_git = shutil.which('git')
+    _write_stub(
+        site['stubs'],
+        'git',
+        f'#!/bin/sh\n[ "$1" = clone ] && kill -INT 0\nexec {real_git} "$@"\n',
+    )
+    res = subprocess.run(
+        ['bash', str(site['root'] / 'tools' / 'get_atmodeller.sh')],
+        cwd=site['root'].parent,
+        env=site['env'],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        preexec_fn=_default_signals,
+        start_new_session=True,
+    )
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert list(site['root'].glob('Atmodeller.upstream-*')) == []
+    assert _tree(folder) == before
+    assert f'ERROR: the old folder is back at {folder}' in res.stderr, res.stderr
+
+
+@pytest.mark.unit
+def test_atmodeller_failed_install_after_a_move_names_the_moved_folder(tmp_path):
+    """Verify a failed editable install after a move says where the old folder is and how to put it back."""
+    site = _atmodeller_site(tmp_path)
+    _upstream_folder(tmp_path, site, 'clean_clone')
+    _write_stub(
+        site['stubs'],
+        'pip',
+        '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\ncase "$1" in install) exit 1 ;; esac\n',
+    )
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode != 0, res.stdout + res.stderr
+    moved = list(site['root'].glob('Atmodeller.upstream-*'))
+    assert len(moved) == 1, moved
+    folder = shlex.quote(str(site['root'] / 'Atmodeller'))
+    back = f'rm -rf {folder} && mv {shlex.quote(str(moved[0]))} {folder}'
+    assert f'ERROR: the old folder is at {moved[0]}; to put it back: {back}' in res.stderr, (
+        res.stderr
+    )
+
+
+@pytest.mark.unit
+def test_atmodeller_force_replaces_a_folder_of_another_package(tmp_path):
+    """Verify --force replaces a folder of another package with a new clone and moves nothing."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    res = _run_tool(site, 'get_atmodeller.sh', '--force')
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert list(site['root'].glob('Atmodeller.upstream-*')) == []
+    assert git(folder, 'rev-parse', 'HEAD') == site['target_sha']
+    assert not (folder / 'my_notebook.ipynb').exists()
+
+
+@pytest.mark.unit
+def test_atmodeller_failed_move_keeps_the_folder(tmp_path):
+    """Verify a move that the file system refuses stops the script and keeps the folder whole."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'setup_py_only')
+    before = _tree(folder)
+    mode = site['root'].stat().st_mode
+    site['root'].chmod(0o555)
+    try:
+        res = _run_tool(site, 'get_atmodeller.sh')
+    finally:
+        site['root'].chmod(mode)
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert (
+        f'ERROR: could not move {folder} to {site["root"]}/Atmodeller.upstream-' in res.stderr
+    ), res.stderr
+    assert _tree(folder) == before
 
 
 @pytest.mark.unit
