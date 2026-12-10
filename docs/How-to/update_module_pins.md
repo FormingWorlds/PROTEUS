@@ -1,6 +1,6 @@
 # Updating module pins
 
-PROTEUS pins the exact version of every module it depends on, and `pyproject.toml`
+PROTEUS pins every module it depends on, and `pyproject.toml`
 is the single source of truth for those pins. This page is the maintainer-side
 companion to [Diagnose and update](doctor.md): the doctor page explains how a
 user brings their installation *into line* with the pins, while this page
@@ -10,19 +10,27 @@ through the rest of the stack.
 For the current pinned versions of every module, see the
 [Module versions reference](../Reference/module_versions.md).
 
-## The two kinds of pin
+## The kinds of pin
 
-PROTEUS uses two pinning mechanisms, and which one applies depends on how the
-module is distributed.
+PROTEUS pins a module in one of 3 ways, and the way depends on how the module is
+distributed:
+
+- a PyPI floor, the oldest release that PROTEUS supports;
+- a git ref, a commit, tag or branch of a clone;
+- the SHA-256 of a source archive (PETSc only, see below).
+
+atmodeller has 2 pins: the floor applies when pip installs fwl-atmodeller from PyPI
+(`pip install "fwl-proteus[atmodeller]"`), and the git ref, the commit of the release
+that the floor names, applies to the editable clone that `tools/get_atmodeller.sh` makes.
 
 | Pin type | Where it lives in `pyproject.toml` | Pin value | Modules |
 |----------|------------------------------------|-----------|---------|
 | PyPI floor | `[project] dependencies` | Minimum version bound, e.g. `fwl-aragog>=26.05.13` | fwl-janus, fwl-mors, fwl-calliope, fwl-zephyrus, fwl-aragog, fwl-zalmoxis |
-| PyPI floor (extras) | `[project.optional-dependencies]` | Minimum version bound on a package extra | fwl-vulcan, atmodeller, fwl-morrigan |
+| PyPI floor (extras) | `[project.optional-dependencies]` | Minimum version bound on a package extra | fwl-vulcan, fwl-morrigan, fwl-atmodeller |
 | Git ref | `[tool.proteus.modules.<name>]` | Exact commit SHA, tag, or branch in a `ref` field | AGNI, SOCRATES, SPIDER, BOREAS, LovePy, Obliqua, atmodeller |
 
 
-A third entry, PETSc, is pinned in `[tool.proteus.modules.petsc]` by the SHA-256
+PETSc is pinned in `[tool.proteus.modules.petsc]` by the SHA-256
 of its source archive rather than a git ref: `tools/get_petsc.sh` downloads it from
 Zenodo (`url`), or from the DataverseNL mirror (`mirror`) when Zenodo fails, and
 refuses a file with another SHA-256.
@@ -89,8 +97,9 @@ matching lines in SPIDER.
       clone in the module's folder of the PROTEUS root, the setup script with
       `--force` that replaces it; run one of them by hand. The atmodeller
       clone is pinned by a commit: `bash tools/get_atmodeller.sh` prints the
-      commands that move it to the pin, and `proteus doctor` prints them for a
-      clone below the floor.
+      commands that move it to the pin, and `proteus doctor` prints them only
+      for a clone below the floor; a clone at or above the floor on another
+      commit passes with no note.
     - Git module: `bash tools/get_<module>.sh` (for SOCRATES, add `--force` to
       discard local modifications to the checkout, that is, changes to tracked
       files or commits not pushed to a remote; the compiled build tree is left
@@ -198,8 +207,12 @@ follow upstream, not a default.
     hold the same code. Do not add a second pin for these in
     `[tool.proteus.modules]`. atmodeller is the exception: it has a floor in
     `[project.optional-dependencies]` and a commit `ref` under
-    `[tool.proteus.modules.atmodeller]`, which the installer clones. A bump
-    of atmodeller changes both.
+    `[tool.proteus.modules.atmodeller]`, the commit of the release that the
+    floor names, which the installer clones. A bump
+    of atmodeller changes both, and adds the new release and its commit to
+    `ATMODELLER_RELEASE_COMMITS` in `tests/tools/test_install_scripts.py`, which
+    maps each release to its commit. A test there checks that the `ref` is the
+    commit listed for the release that the floor names.
 
 ### Case 4: change the PETSc archive
 
