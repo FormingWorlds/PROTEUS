@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -94,14 +95,18 @@ class ProteusRunner:
         """Kill the process. The next `run` starts a fresh one."""
         if self._proc is None:
             return
-        self._proc.kill()
-        if self._reap() is None:
-            log.warning('Reused PROTEUS process did not exit after being killed')
-        for stream in (self._requests, self._replies, self._out):
-            if stream is not None:
-                stream.close()
-        self._proc = None
-        self._requests = self._replies = self._out = None
+        try:
+            self._proc.kill()
+            if self._reap() is None:
+                log.warning('Reused PROTEUS process did not exit after being killed')
+            for stream in (self._requests, self._replies, self._out):
+                # Closing flushes a request a broken pipe left in the buffer, which fails again.
+                if stream is not None:
+                    with contextlib.suppress(OSError):
+                        stream.close()
+        finally:
+            self._proc = None
+            self._requests = self._replies = self._out = None
 
     def _reap(self) -> int | None:
         """Exit code of the process, or None if it has yet to produce one.
