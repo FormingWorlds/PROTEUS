@@ -105,15 +105,18 @@ What the setup script does with an existing `Atmodeller/` folder depends on what
   `pyproject.toml` that does not name `fwl-atmodeller`, or a `setup.py` with no
   `pyproject.toml`. The script makes a new clone of the fork next to the folder. Once
   the clone is complete, it moves the old folder, with every file in it, to
-  `Atmodeller.upstream-<date>-<time>` (if that name exists, it adds the process ID of
-  the script) and the clone to `Atmodeller/`. It prints where the old folder is and
-  the command that deletes it. If the clone fails or the script is stopped before the
-  clone is complete, the old folder stays as it was. If the install of the new clone
-  fails, the script prints the commands that put the old folder back.
+  `Atmodeller.upstream-<date>-<time>`. If that name exists, it adds the process ID of
+  the script. Then it moves the clone to `Atmodeller/` and prints where the old folder
+  is and the command that deletes it.
+  If the clone fails, or the script is stopped before the clone is complete, the old
+  folder stays as it was. If the install of the new clone fails, the script prints the
+  commands that put the old folder back; start no PROTEUS run until you run them or
+  the script succeeds.
 - **Files but no project**: the folder stays, and the script stops with advice.
 
 `bash tools/get_atmodeller.sh --force` replaces whatever is in `Atmodeller/`
-with a new clone, also a folder with files that is not a git clone.
+with a new clone, also a folder with files that is not a git clone. It deletes the
+old folder and keeps no copy.
 To repeat the setup step by hand:
 
 ```console

@@ -190,7 +190,7 @@ For an editable install, the line shows the checkout folder, the git commit hash
 
 #### The atmodeller source line
 
-When fwl-atmodeller is installed, the line `atmodeller source` follows. PROTEUS uses the FormingWorlds fork of atmodeller, installed as the package `fwl-atmodeller`. The upstream project installs as the package `atmodeller`. Both provide the import name `atmodeller`, so with both installed `import atmodeller` can load the upstream code. The line reads `[ok]` when only the fork is installed, and `[warn]` when the upstream package is installed too.
+PROTEUS uses the FormingWorlds fork of atmodeller, installed as the package `fwl-atmodeller`. The upstream project installs as the package `atmodeller`. Both provide the import name `atmodeller`, so with both installed `import atmodeller` can load the upstream code. When fwl-atmodeller is installed, the doctor prints the line `atmodeller source`. It reads `[ok]` when only the fork is installed, and `[warn]` when the upstream package is installed too.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
@@ -199,11 +199,11 @@ When fwl-atmodeller is installed, the line `atmodeller source` follows. PROTEUS 
 
 The reinstall of fwl-atmodeller puts back the files that the two packages share. It is `pip install --force-reinstall --no-deps` of the first of these sources that applies:
 
-1. the git commit that fwl-atmodeller came from, for a local repository only while it still exists;
-2. for a source that is not git, the web address (URL) that it came from, or its folder or file while that still exists;
+1. the version-control commit (for example a git commit) that fwl-atmodeller came from, for a local repository only while it still exists;
+2. for a source without version control, the web address (URL) that it came from, or its folder or file while that still exists;
 3. the installed release.
 
-`bash tools/get_atmodeller.sh` moves an old clone of the upstream project in `Atmodeller/` aside and clones the fork; see [atmodeller setup](optionalmodules_installation.md#alternative-outgassing-atmodeller).
+For an `Atmodeller/` folder with another project, for example an old clone of the upstream project, `bash tools/get_atmodeller.sh` first clones the fork next to it. Once the clone is complete, it moves the old folder aside and puts the clone in its place; see [atmodeller setup](optionalmodules_installation.md#alternative-outgassing-atmodeller).
 
 #### Git-pinned modules
 
