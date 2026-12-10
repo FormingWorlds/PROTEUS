@@ -2948,7 +2948,7 @@
         "solid1d-equil-relax"
       ],
       "bounds": null,
-      "description": "Solid-tide module to use (\"none\", \"solid0d\", \"solid1d\", \"solid1d-relax\", \"solid1d-mush\", \"solid1d-mush-relax\", \"solid1d-equil-relax\").",
+      "description": "Solid-tide module to use (\"none\", \"solid0d\", \"solid1d\", \"solid1d-relax\", \"solid1d-mush\", \"solid1d-mush-relax\", \"solid1d-equil-relax\"). The two-phase \"solid1d-mush\" and \"solid1d-mush-relax\" are not available yet.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2984,10 +2984,11 @@
       "choices": [
         "none",
         "fluid0d",
-        "fluid1d"
+        "fluid1d",
+        "fluid1d-relax"
       ],
       "bounds": null,
-      "description": "Fluid-tide module to use (\"none\", \"fluid0d\", \"fluid1d\").",
+      "description": "Fluid-tide module to use (\"none\", \"fluid0d\", \"fluid1d\", \"fluid1d-relax\"). The two-phase \"fluid1d-relax\" is not available yet.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3114,27 +3115,6 @@
       "group_qualifier": null
     },
     {
-      "path": "orbit.obliqua.solid.bulk_l",
-      "toml_section": "orbit.obliqua.solid",
-      "class": "ObliquaSolid",
-      "type": "float",
-      "accepts_none": false,
-      "default": "1000000000.0",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Bulk modulus of the liquid phase [Pa].",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
       "path": "orbit.obliqua.solid.porosity_thresh",
       "toml_section": "orbit.obliqua.solid",
       "class": "ObliquaSolid",
@@ -3148,28 +3128,7 @@
           "value": 0
         }
       ],
-      "description": "Porosity threshold, hard cutoff below which melt fraction is set to zero [dimensionless].",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
-      "path": "orbit.obliqua.solid.dbulk_power",
-      "toml_section": "orbit.obliqua.solid",
-      "class": "ObliquaSolid",
-      "type": "float",
-      "accepts_none": false,
-      "default": "0.5",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Drained bulk modulus powerlaw scaling exponent [dimensionless].",
+      "description": "Porosity threshold, hard cutoff below which melt fraction is set to zero [dimensionless]. Below it the permeability is zero and the bulk viscosity is (4/3) eta / 1e-15, so the layer does not compact.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3319,6 +3278,48 @@
         }
       ],
       "description": "Rayleigh drag efficiency at core interface [dimensionless].",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "orbit.obliqua.fluid.visc_fluid",
+      "toml_section": "orbit.obliqua.fluid",
+      "class": "ObliquaFluid",
+      "type": "float",
+      "accepts_none": false,
+      "default": "100000000.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Viscosity below which a layer is fluid [Pa s]. Read by \"fluid1d-relax\", which is not available yet.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "orbit.obliqua.fluid.n_sub",
+      "toml_section": "orbit.obliqua.fluid",
+      "class": "ObliquaFluid",
+      "type": "int",
+      "accepts_none": false,
+      "default": "10",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 1
+        }
+      ],
+      "description": "Number of sub-layers per interior layer so that the fluid interface moves continuously instead of by whole layers [dimensionless]. Read by \"fluid1d-relax\", which is not available yet.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7055,6 +7056,51 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.rheology_elastic_prf",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"kervazo\"",
+      "choices": [
+        "none",
+        "kervazo",
+        "nur"
+      ],
+      "bounds": null,
+      "description": "Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'.",
+      "doc_source": "attributes",
+      "group_order": 3,
+      "group_position": 3,
+      "group": "Rheology and convection",
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.rheology.nur_critical_melt_volume_fraction",
+      "toml_section": "interior_energetics.rheology",
+      "class": "MushRheology",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        },
+        {
+          "op": "<",
+          "value": 1
+        }
+      ],
+      "description": "Critical melt volume fraction v_c of the Nur et al. (1998) model [-], above which the crystals no longer support the load.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.mixing_length",
       "toml_section": "interior_energetics",
       "class": "Interior",
@@ -7069,7 +7115,7 @@
       "description": "Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true.",
       "doc_source": "attributes",
       "group_order": 3,
-      "group_position": 3,
+      "group_position": 4,
       "group": "Rheology and convection",
       "group_qualifier": null
     },
@@ -7516,7 +7562,7 @@
       "description": "Eddy diffusivity floor [m2 s-1]; prevents mixing-length transport from freezing out.",
       "doc_source": "attributes",
       "group_order": 3,
-      "group_position": 4,
+      "group_position": 5,
       "group": "Rheology and convection",
       "group_qualifier": null
     },
@@ -14092,6 +14138,17 @@
       "doc": "The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy structures build from the standard PALEOS solid table."
     },
     {
+      "validator": "nur_rheology_requires_aragog_paleos",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "interior_struct"
+      ],
+      "doc": "The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS."
+    },
+    {
       "validator": "obliqua_requires_perturber",
       "module": "_config.py",
       "attached_to": [
@@ -14303,6 +14360,17 @@
       "doc": "Interior tidal heating requires an tides module to be enabled."
     },
     {
+      "validator": "tides_need_elastic_moduli",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "orbit.module"
+      ],
+      "doc": "Obliqua and LovePy solve the tidal response from the interior's elastic moduli."
+    },
+    {
       "validator": "trapping_requires_aragog",
       "module": "_config.py",
       "attached_to": [
@@ -14313,6 +14381,18 @@
         "outgas"
       ],
       "doc": "The front and layer trapping schemes read the profiles the Aragog interior exports."
+    },
+    {
+      "validator": "two_phase_tides_need_nur_moduli",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "orbit.module",
+        "orbit.obliqua"
+      ],
+      "doc": "The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'."
     },
     {
       "validator": "valid_escapedummy",

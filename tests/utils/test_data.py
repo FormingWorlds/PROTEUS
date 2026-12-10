@@ -1476,6 +1476,7 @@ def test_get_sufficient_zalmoxis_wolf_bower(
         ice_layer_eos='',
         volatile_eos='',
         anchor_pair=False,
+        rheology_pair=False,
     )
     # SPIDER dynamic EOS still downloaded separately
     mock_dyn.assert_called_once()
@@ -1603,6 +1604,7 @@ def test_get_sufficient_zalmoxis_seager_only(
         ice_layer_eos='',
         volatile_eos='',
         anchor_pair=False,
+        rheology_pair=False,
     )
     mock_dyn.assert_not_called()
 
@@ -1650,6 +1652,7 @@ def test_get_sufficient_zalmoxis_paleos(
         ice_layer_eos='PALEOS:H2O',
         volatile_eos='',
         anchor_pair=False,
+        rheology_pair=False,
     )
     mock_dyn.assert_not_called()
 
@@ -1993,8 +1996,56 @@ def test_download_zalmoxis_eos_for_config_adds_the_volatiles_of_a_wet_mantle(
             ice_layer_eos='',
             volatile_eos=volatiles,
             anchor_pair=pair,
+            rheology_pair=False,
         )
     ]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('struct', 'mantle'),
+    [
+        ('zalmoxis', 'PALEOS-2phase:MgSiO3-highres'),
+        ('zalmoxis', 'PALEOS-API:MgSiO3'),
+        ('dummy', 'PALEOS-2phase:MgSiO3-highres'),
+        ('dummy', 'WolfBower2018:MgSiO3'),  # a dummy structure that builds no PALEOS set
+        ('spider', 'PALEOS-2phase:MgSiO3'),
+    ],
+)
+@patch('proteus.data.fetch_dataset_file')
+@patch('proteus.data.fetch_dataset')
+@patch('proteus.utils.data.download_eos_static')
+def test_nur_rheology_fetches_the_standard_two_phase_pair(
+    mock_static, mock_fetch, mock_file, struct, mantle
+):
+    """The 'nur' rheology reads the standard-resolution MgSiO3 2-phase pair whatever the
+    mantle EOS and structure. A highres or PALEOS-API mantle, or a structure that fetches
+    no EOS, does not fetch that pair by itself; with 'nur' it is added and nothing else
+    changes, with 'kervazo' it is not."""
+    from types import SimpleNamespace
+
+    from proteus.data import EOS_PALEOS_MGSIO3
+    from proteus.utils.data import _PALEOS_2PHASE_FILES, download_zalmoxis_eos_for_config
+
+    def _cfg(prf):
+        zconf = SimpleNamespace(
+            mantle_eos=mantle, core_eos='PALEOS:iron', ice_layer_eos=None, dry_mantle=True
+        )
+        return SimpleNamespace(
+            interior_struct=SimpleNamespace(module=struct, zalmoxis=zconf),
+            interior_energetics=SimpleNamespace(module='aragog', rheology_elastic_prf=prf),
+            planet=SimpleNamespace(temperature_mode='isothermal'),
+        )
+
+    download_zalmoxis_eos_for_config(_cfg('kervazo'))
+    without = set(_fetched_files(mock_file))
+    mock_file.reset_mock()
+    download_zalmoxis_eos_for_config(_cfg('nur'))
+    with_nur = set(_fetched_files(mock_file))
+    pair = {(EOS_PALEOS_MGSIO3, name) for name in _PALEOS_2PHASE_FILES}
+    assert not pair & without
+    assert pair <= with_nur
+    assert with_nur - pair == without
 
 
 @pytest.mark.unit

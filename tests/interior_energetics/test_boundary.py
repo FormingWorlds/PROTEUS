@@ -2720,7 +2720,7 @@ def test_tidal_viscosity_kervazo_hands_the_tides_the_dummy_rheology(
     """tidal_viscosity = "kervazo" publishes the Kervazo et al. (2021) viscosity.
 
     The fixture's own viscosity_model is constant at 1e2 Pa s. With "kervazo"
-    a wholly solid mantle is handed 1.2567e19 Pa s per shell (phi = 0) and a
+    a wholly solid mantle is handed 9.9798e18 Pa s per shell (phi = 0) and a
     wholly molten one 1.0 Pa s (phi = 1), the dummy backend's values, either
     side of LovePy's 1e9 Pa s viscous-block threshold. The viscosity that sets
     the convective heat flux is unchanged.
@@ -2732,7 +2732,8 @@ def test_tidal_viscosity_kervazo_hands_the_tides_the_dummy_rheology(
     mock_config.interior_energetics.boundary.tidal_viscosity = 'kervazo'
     solid, interior_solid = _adiabat_runner(mock_config, tmp_path, monkeypatch, nlev_s=6)
     _run_to(solid, interior_solid, tmp_path, _T_SOLID)
-    np.testing.assert_allclose(interior_solid.visc, 1.2567096326586444e19, rtol=1e-9)
+    # Kervazo+21 Table 3 critical melt fraction 1 - 0.569; phi_* = 0.4 gives 1.2567e19
+    np.testing.assert_allclose(interior_solid.visc, 9.979771409189954e18, rtol=1e-9)
     assert np.all(interior_solid.visc > 1e9)
 
     molten, interior_molten = _adiabat_runner(mock_config, tmp_path, monkeypatch, nlev_s=6)
@@ -2750,7 +2751,7 @@ def test_tidal_viscosity_kervazo_hands_the_tides_the_dummy_rheology(
     interior_lin = _adiabat_interior(1)
     lin = _make_runner(mock_config, tmp_path, interior_lin, 'linear')
     _run_to(lin, interior_lin, tmp_path, _T_SOLID)
-    assert interior_lin.visc[0] == pytest.approx(1.2567096326586444e19, rel=1e-9)
+    assert interior_lin.visc[0] == pytest.approx(9.979771409189954e18, rel=1e-9)
 
 
 @pytest.mark.unit

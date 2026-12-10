@@ -78,6 +78,16 @@ _DROP_PREFIXES = (
 # decision: pin it (OVERRIDES) or certify it neutral (add it here).
 _REVIEWED_NEUTRAL = frozenset(
     {
+        # Elastic moduli profile of the tides. The 3.0 default 'kervazo' sets the shear
+        # and bulk moduli from the Kervazo et al. (2021) fits, as 2.0 always did.
+        'interior_energetics.rheology_elastic_prf',
+        # Crystal-melt mush rheology. Inert on a migrated config: only the 'nur'
+        # elastic profile reads it, and the default profile is 'kervazo'.
+        'interior_energetics.rheology.nur_critical_melt_volume_fraction',
+        # Column fluid solver of Obliqua. Inert on a migrated config: only
+        # orbit.obliqua.module_fluid = 'fluid1d-relax' reads them, a 3.0-only option.
+        'orbit.obliqua.fluid.n_sub',
+        'orbit.obliqua.fluid.visc_fluid',
         # Solid-phase volatile trapping. Inert on a migrated config:
         # trap_mode defaults to 'none', so the partition coefficients and
         # the front parameters are never read and behaviour is unchanged.
@@ -413,9 +423,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'orbit.obliqua.solid.core',
         'orbit.obliqua.solid.core_props',
         'orbit.obliqua.solid.inertial_terms',
-        'orbit.obliqua.solid.bulk_l',
         'orbit.obliqua.solid.porosity_thresh',
-        'orbit.obliqua.solid.dbulk_power',
         'orbit.obliqua.mushy.b_width',
         'orbit.obliqua.mushy.t_width',
         'orbit.obliqua.fluid.sigma_R',
