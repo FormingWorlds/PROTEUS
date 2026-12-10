@@ -30,6 +30,8 @@ from helpers import (
     install_git_guard,
     scratch_proteus_root,
 )
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from proteus import doctor
 from proteus.doctor import (
@@ -4120,53 +4122,167 @@ class TestAtmodellerSource:
         assert r.name == 'atmodeller source'
 
     @pytest.mark.parametrize(
-        ('direct', 'fix'),
+        ('direct', 'req'),
         [
-            (
-                {'url': 'file:///home/me/atmodeller', 'dir_info': {'editable': True}},
-                'pip uninstall -y atmodeller',
-            ),
-            ({}, '"fwl-atmodeller==26.12.10"'),
+            ({'url': 'file:///home/me/atmodeller', 'dir_info': {'editable': True}}, None),
+            ({}, 'fwl-atmodeller==26.12.10'),
+            ({'dir_info': None}, 'fwl-atmodeller==26.12.10'),
             (
                 {
                     'url': 'https://github.com/FormingWorlds/atmodeller.git',
                     'vcs_info': {'vcs': 'git', 'commit_id': '210b76c8'},
                 },
-                '"fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@210b76c8"',
+                "'fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@210b76c8'",
             ),
             (
-                {'url': 'file:///home/me/atmodeller', 'dir_info': {}},
-                '"fwl-atmodeller @ file:///home/me/atmodeller"',
+                {
+                    'url': 'https://github.com/FormingWorlds/atmodeller.git',
+                    'vcs_info': {'vcs': 'git', 'commit_id': '210b76c8'},
+                    'subdirectory': 'pkg',
+                },
+                "'fwl-atmodeller @ git+https://github.com/FormingWorlds/atmodeller.git@210b76c8"
+                "#subdirectory=pkg'",
+            ),
+            (
+                {'url': 'https://x/a.git', 'vcs_info': {'vcs': 'git'}},
+                'fwl-atmodeller==26.12.10',
+            ),
+            (
+                {'url': 'file://@TMP@/a%20b', 'dir_info': {}},
+                "'fwl-atmodeller @ file://@TMP@/a%20b'",
+            ),
+            (
+                {'url': 'file:///nonexistent/atmodeller', 'dir_info': {}},
+                'fwl-atmodeller==26.12.10',
+            ),
+            (
+                {
+                    'url': 'https://x/fwl_atmodeller-26.12.10-py3-none-any.whl',
+                    'archive_info': {},
+                },
+                "'fwl-atmodeller @ https://x/fwl_atmodeller-26.12.10-py3-none-any.whl'",
+            ),
+            (
+                {'url': 'file:///nonexistent/fwl_atmodeller-26.12.10-py3-none-any.whl'},
+                'fwl-atmodeller==26.12.10',
             ),
         ],
-        ids=['editable', 'index_wheel', 'git', 'local_folder'],
+        ids=[
+            'editable',
+            'index_wheel',
+            'dir_info_null',
+            'git',
+            'git_subdirectory',
+            'git_without_commit',
+            'local_folder',
+            'local_folder_gone',
+            'web_wheel',
+            'local_wheel_gone',
+        ],
     )
-    def test_upstream_next_to_the_fork_gets_a_fix_that_keeps_the_fork(self, direct, fix):
-        """The fix removes upstream, then reinstalls the fork from where it came, unless editable."""
+    def test_upstream_next_to_the_fork_gets_a_fix_that_keeps_the_fork(
+        self, tmp_path, direct, req
+    ):
+        """The fix removes upstream, then reinstalls the fork from a source that is still there."""
+        (tmp_path / 'a b').mkdir()
+        tmp = str(tmp_path)
+        direct = json.loads(json.dumps(direct).replace('@TMP@', tmp))
         r = self._source('atmodeller', 'fwl-atmodeller', direct=direct)
-        assert r.status == WARN
+        reinstall = '' if req is None else ' && pip install --force-reinstall --no-deps ' + req
+        assert (r.status, r.fix_cmd) == (
+            WARN,
+            'pip uninstall -y atmodeller' + reinstall.replace('@TMP@', tmp),
+        )
         assert 'atmodeller 2.1.1' in r.message
-        if direct.get('dir_info', {}).get('editable'):
-            assert r.fix_cmd == fix
-        else:
-            assert (
-                r.fix_cmd
-                == f'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps {fix}'
-            )
+
+    def test_fix_passes_the_requirement_through_the_shell_unchanged(self):
+        """A $ or a backtick in the source URL reaches pip as written."""
+        url = 'https://x/$HOME/`id`/a.git'
+        direct = {'url': url, 'vcs_info': {'vcs': 'git', 'commit_id': 'abc'}}
+        fix = self._source('atmodeller', 'fwl-atmodeller', direct=direct).fix_cmd
+        echo = fix.replace(
+            'pip uninstall -y atmodeller && pip install --force-reinstall --no-deps',
+            'printf %s',
+        )
+        out = subprocess.run(['bash', '-c', echo], capture_output=True, text=True, timeout=10)
+        assert out.stdout == f'fwl-atmodeller @ git+{url}@abc'
 
     @pytest.mark.parametrize(
-        'text', [None, '{not json', '{}'], ids=['absent', 'bad_json', 'empty']
+        ('text', 'info'),
+        [
+            (None, {}),
+            ('{not json', {}),
+            ('{}', {}),
+            ('[]', {}),
+            ('null', {}),
+            ('"x"', {}),
+            (
+                '{"url": "https://x/a.git", "vcs_info": {"vcs": "git", "commit_id": "abc"}}',
+                {'url': 'https://x/a.git', 'vcs_info': {'vcs': 'git', 'commit_id': 'abc'}},
+            ),
+            (
+                '{"url": "file:///x", "dir_info": {"editable": true}}',
+                {'url': 'file:///x', 'dir_info': {'editable': True}},
+            ),
+        ],
+        ids=['absent', 'bad_json', 'empty', 'list', 'null', 'string', 'git', 'editable'],
     )
-    def test_direct_url_info_reads_what_pip_wrote(self, text):
-        """direct_url.json that is absent or broken reads as no direct reference."""
+    def test_direct_url_info_reads_what_pip_wrote(self, text, info):
+        """direct_url.json reads as its record; absent, broken or not an object, as no record."""
         dist = Mock(read_text=lambda name: text)
         with patch('proteus.doctor.importlib.metadata.distribution', return_value=dist):
-            assert doctor._direct_url_info('fwl-atmodeller') == {}
+            assert doctor._direct_url_info('fwl-atmodeller') == info
         with patch(
             'proteus.doctor.importlib.metadata.distribution',
             side_effect=importlib.metadata.PackageNotFoundError('fwl-atmodeller'),
         ):
             assert doctor._direct_url_info('fwl-atmodeller') == {}
+
+    @given(
+        st.recursive(
+            st.none() | st.booleans() | st.integers() | st.text(max_size=12),
+            lambda kids: (
+                st.lists(kids, max_size=3)
+                | st.dictionaries(
+                    st.sampled_from(
+                        [
+                            'url',
+                            'vcs_info',
+                            'dir_info',
+                            'archive_info',
+                            'subdirectory',
+                            'vcs',
+                            'commit_id',
+                            'editable',
+                        ]
+                    )
+                    | st.text(max_size=5),
+                    kids,
+                    max_size=4,
+                )
+            ),
+            max_leaves=12,
+        )
+    )
+    @settings(max_examples=200, deadline=None)
+    def test_any_direct_url_record_gives_a_fix_that_keeps_the_fork(self, record):
+        """Any JSON value in direct_url.json gives a WARN whose reinstall is one fork requirement."""
+        dist = Mock(read_text=lambda name: json.dumps(record))
+        with (
+            patch('proteus.doctor.importlib.metadata.distribution', return_value=dist),
+            patch(
+                'proteus.doctor.importlib.metadata.version',
+                side_effect=self._installed('atmodeller', 'fwl-atmodeller'),
+            ),
+        ):
+            r = doctor.check_atmodeller_source()
+        words = shlex.split(r.fix_cmd)
+        assert (r.status, words[:4]) == (WARN, ['pip', 'uninstall', '-y', 'atmodeller'])
+        assert words[4:] in (
+            [],
+            ['&&', 'pip', 'install', '--force-reinstall', '--no-deps', words[-1]],
+        )
+        assert words[-1].startswith(('atmodeller', 'fwl-atmodeller==', 'fwl-atmodeller @ '))
 
     def test_run_all_checks_reports_the_upstream_distribution(self):
         """run_all_checks carries the source check."""
