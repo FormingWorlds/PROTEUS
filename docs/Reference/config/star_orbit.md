@@ -198,9 +198,9 @@ for arbitrary eccentricity and tidal mode.
 | `material_k` | str | `"andrade"` | Rheology model for complex bulk modulus ("andrade" or "maxwell"). Choices: `"andrade"`, `"maxwell"`, `"elastic"`. |
 | `alpha` | float | `0.3` | Andrade power-law exponent. Must be > 0. |
 | `verbosity` | int | `1` | Logging verbosity level (0=silent, 1=info, 2=debug). Choices: `0`, `1`, `2`. |
-| `module_solid` | str | `"solid0d"` | Solid-tide module to use ("none", "solid0d", "solid1d", "solid1d-relax", "solid1d-mush", "solid1d-mush-relax", "solid1d-equil-relax"). Choices: `"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`. |
+| `module_solid` | str | `"solid0d"` | Solid-tide module to use ("none", "solid0d", "solid1d", "solid1d-relax", "solid1d-mush", "solid1d-mush-relax", "solid1d-equil-relax"). The two-phase "solid1d-mush" and "solid1d-mush-relax" are not available yet. Choices: `"none"`, `"solid0d"`, `"solid1d"`, `"solid1d-relax"`, `"solid1d-mush"`, `"solid1d-mush-relax"`, `"solid1d-equil-relax"`. |
 | `module_mushy` | str | `"none"` | Mushy-tide module to use ("none", "interp"). Choices: `"none"`, `"interp"`. |
-| `module_fluid` | str | `"fluid0d"` | Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d-relax"). Choices: `"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"`. |
+| `module_fluid` | str | `"fluid0d"` | Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d-relax"). The two-phase "fluid1d-relax" is not available yet. Choices: `"none"`, `"fluid0d"`, `"fluid1d"`, `"fluid1d-relax"`. |
 <!-- END GENERATED: config-table [orbit.obliqua] -->
 
 #### Solid tides `[orbit.obliqua.solid]`
@@ -215,7 +215,7 @@ for arbitrary eccentricity and tidal mode.
 | `core` | str | `"liquid"` | Core solution vector ("liquid", "solid", "inertial-liquid", or "inertial"). Choices: `"liquid"`, `"solid"`, `"inertial-liquid"`, `"inertial"`. |
 | `core_props` | str | `"core"` | Core properties to use ("core" or "mantle"). Choices: `"core"`, `"mantle"`. |
 | `inertial_terms` | bool | `true` | Whether to include inertial terms in the solid-tide solution. |
-| `porosity_thresh` | float | `0.03` | Porosity threshold, hard cutoff below which melt fraction is set to zero \[dimensionless\]. Must be > 0. |
+| `porosity_thresh` | float | `0.03` | Porosity threshold, hard cutoff below which melt fraction is set to zero \[dimensionless\]. Below it the permeability is zero and the bulk viscosity is (4/3) eta / 1e-15, so the layer does not compact. Must be > 0. |
 <!-- END GENERATED: config-table [orbit.obliqua.solid] -->
 
 #### Mushy tides `[orbit.obliqua.mushy]`
@@ -239,8 +239,8 @@ for arbitrary eccentricity and tidal mode.
 | `sigma_R_prf` | str | `"exp"` | Radial heating distribution profile \[dimensionless\]. Choices: `"uniform"`, `"exp"`, `"linear"`, `"quadratic"`, `"dynamic"`, `"dynamic_interp"`. |
 | `H_R` | float | `10000.0` | Scale height to be used by heating profile \[m\]. Must be > 0. |
 | `efficiency` | float | `0.3` | Rayleigh drag efficiency at core interface \[dimensionless\]. Must be > 0. |
-| `visc_fluid` | float | `100000000.0` | Viscosity below which a layer is fluid \[Pa s\]. Must be > 0. |
-| `n_sub` | int | `10` | Number of sub-layers per interior layer so that the fluid interface moves continuously instead of by whole layers \[dimensionless\]. Must be >= 1. |
+| `visc_fluid` | float | `100000000.0` | Viscosity below which a layer is fluid \[Pa s\]. Read by "fluid1d-relax", which is not available yet. Must be > 0. |
+| `n_sub` | int | `10` | Number of sub-layers per interior layer so that the fluid interface moves continuously instead of by whole layers \[dimensionless\]. Read by "fluid1d-relax", which is not available yet. Must be >= 1. |
 <!-- END GENERATED: config-table [orbit.obliqua.fluid] -->
 
 ## Constraints
