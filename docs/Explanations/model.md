@@ -167,13 +167,13 @@ When trapping is on (`outgas.trap_mode` `'front'` or `'layers'`), the volatiles 
 
 ### The gravity that the other modules read
 
-Which gravity do the other modules use? They use the surface gravity of the structure. It does not hold the volatiles that atmodeller dissolves, so the atmodeller gravity is higher.
+The other modules use the surface gravity of the structure, not the atmodeller gravity.
 
 The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the interior radius. CALLIOPE, AGNI, VULCAN, LavAtmos and others read the column `gravity`; JANUS takes `M_int` and `R_int` and also reads the column. The escape step reads `M_planet` instead.
 
-The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after an interior step sets `M_int` to its mantle mass plus the core mass. The coupling loop stops a run in which the column differs by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)). With global miscibility the atmosphere step reads the solvus radius as `R_int` and the unchanged `gravity`.
+The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after each interior step sets `M_int` to mantle plus core mass. The coupling loop stops a run in which the column differs by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)). With global miscibility the atmosphere step reads the solvus radius as `R_int` and the unchanged `gravity`.
 
-With a dry mantle `M_int` holds no dissolved volatiles, so the atmodeller gravity is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
+With a dry mantle `M_int` holds no dissolved volatiles, so the atmodeller gravity is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve, plus the offset of the interior mass integral from the structure mass.
 
 The table is for an H budget alone over a molten mantle, with:
 
@@ -187,7 +187,7 @@ The table is for an H budget alone over a molten mantle, with:
 | $10^{22}$ | $8.0\times10^{22}$ | 1.3 % |
 | $5\times10^{22}$ | $3.4\times10^{23}$ | 5.8 % |
 
-A climate module that takes `P_surf` from atmodeller and `gravity` from the helpfile row therefore puts up to this fraction more gas in its column than the solve put in the atmosphere.
+A climate module that takes `P_surf` from atmodeller and `gravity` from the helpfile row thus puts up to this fraction more gas in its column than atmodeller put in the atmosphere.
 
 **Where this is checked.** No test holds the table. Its 3 states are the dry states with a melt fraction of 1 in the case [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere). `tests/interior_energetics/test_wrapper.py::test_gravity_follows_the_interior_mass_that_run_interior_writes` holds `gravity` equal to $G M_\mathrm{int}/R_\mathrm{int}^2$ after the interior step changes `M_int`, and `tests/interior_struct/test_zalmoxis.py::test_zalmoxis_solver_writes_the_gravity_of_its_mass_and_radius` after a structure solve.
 
