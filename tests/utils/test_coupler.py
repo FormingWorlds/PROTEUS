@@ -7484,6 +7484,8 @@ def test_gravity_check_tolerance_separates_round_off_from_a_lag():
     from proteus.utils.constants import const_G
     from proteus.utils.coupler import assert_gravity_follows_mass
 
+    seen = {'passed': 0, 'raised': 0}
+
     @settings(max_examples=200, deadline=None)
     @given(
         m=st.floats(6e22, 1.2e26),
@@ -7495,9 +7497,13 @@ def test_gravity_check_tolerance_separates_round_off_from_a_lag():
     def _check(m, r, small, big, sign):
         g = const_G * m / r**2
         assert_gravity_follows_mass({'M_int': m, 'R_int': r, 'gravity': g * (1 + small)})
+        seen['passed'] += 1
         with pytest.raises(RuntimeError):
             assert_gravity_follows_mass(
                 {'M_int': m, 'R_int': r, 'gravity': g * (1 + sign * big)}
             )
+        seen['raised'] += 1
 
     _check()
+    assert seen['passed'] == seen['raised']
+    assert seen['passed'] >= 50  # Hypothesis ran the examples, not a vacuous pass
