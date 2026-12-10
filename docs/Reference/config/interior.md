@@ -553,13 +553,13 @@ Nur profile goes from the modified Voigt to the Reuss bound, or 0.356 for the Ke
 fit, where log10 of the modulus lies halfway between its solid and melt values. Literature
 orders these transitions; out of order, the mush has lost its rigidity while its viscosity
 is still solid-like. The 0.05 allows for the different shapes of the profiles and the
-uncertainty of their critical fractions. The check targets clear misordering, and is lenient 
-in two ways. The Kervazo shear fit falls to the relaxed 10 Pa, so its midpoint lies past the 
-drop below the unrelaxed melt modulus (near 0.3); the default `rfront_loc = 0.4` lies 0.044 
+uncertainty of their critical fractions. The check targets clear misordering, and is lenient
+in two ways. The Kervazo shear fit falls to the relaxed 10 Pa, so its midpoint lies past the
+drop below the unrelaxed melt modulus (near 0.3); the default `rfront_loc = 0.4` lies 0.044
 above 0.356 and does not warn, while values from about 0.41 do. The Nur critical fraction is
 a volume fraction, larger than the matching mass fraction, so the comparison with `rfront_loc`
 lets through a few hundredths more. A viscosity from the Kervazo fit (the dummy interior, or
-the boundary interior with `tidal_viscosity = "kervazo"`) is not checked: its critical 
+the boundary interior with `tidal_viscosity = "kervazo"`) is not checked: its critical
 fraction is fixed by the fit.
 
 With Obliqua, a layer whose melt volume fraction is below
