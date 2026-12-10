@@ -103,11 +103,13 @@ What the setup script does with an existing `Atmodeller/` folder depends on what
 - **The fork**, a `pyproject.toml` that names `fwl-atmodeller`: the script installs it as it is.
 - **Another project**, for example an old clone of the upstream project. This means a
   `pyproject.toml` that does not name `fwl-atmodeller`, or a `setup.py` with no
-  `pyproject.toml`. The script moves the folder, with every file in it, to
-  `Atmodeller.upstream-<date>-<time>` next to it; if that name exists, it adds the
-  number of the script process. Then it makes a new clone of the fork and prints the
-  new path and the command that deletes the moved folder. If the clone fails or is
-  stopped, the script moves the folder back to `Atmodeller/`.
+  `pyproject.toml`. The script makes a new clone of the fork next to the folder. Once
+  the clone is complete, it moves the old folder, with every file in it, to
+  `Atmodeller.upstream-<date>-<time>` (if that name exists, it adds the process ID of
+  the script) and the clone to `Atmodeller/`. It prints where the old folder is and
+  the command that deletes it. If the clone fails or the script is stopped before the
+  clone is complete, the old folder stays as it was. If the install of the new clone
+  fails, the script prints the commands that put the old folder back.
 - **Files but no project**: the folder stays, and the script stops with advice.
 
 `bash tools/get_atmodeller.sh --force` replaces whatever is in `Atmodeller/`
