@@ -4224,6 +4224,7 @@ class TestAtmodellerSource:
         [
             ('26.12.10', 'fwl-atmodeller>=26.12.9', 'fwl-atmodeller==26.12.10'),
             ('26.12.9', 'fwl-atmodeller>=27.1.1', "'fwl-atmodeller>=27.1.1'"),
+            ('26.12.10rc1', 'fwl-atmodeller>=26.12.9', 'fwl-atmodeller==26.12.10rc1'),
             ('26.12.10.dev3+gabc1234', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
             ('27.1.1.dev2', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
             ('26.12.9+local', 'fwl-atmodeller>=26.12.9', "'fwl-atmodeller>=26.12.9'"),
@@ -4232,6 +4233,7 @@ class TestAtmodellerSource:
         ids=[
             'release_at_floor',
             'release_below_floor',
+            'pre_release',
             'local_dev',
             'dev',
             'local',
