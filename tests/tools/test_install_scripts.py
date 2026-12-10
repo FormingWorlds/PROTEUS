@@ -5260,7 +5260,8 @@ def test_atmodeller_moves_a_folder_of_another_package_aside(tmp_path, kind):
     moved = list(site['root'].glob('Atmodeller.upstream-*'))
     assert len(moved) == 1, moved
     assert _tree(moved[0]) == before
-    assert f'{folder} holds another package; it is now at {moved[0]}' in res.stdout, res.stdout
+    assert f'{folder} holds another package; it moves to {moved[0]}' in res.stdout, res.stdout
+    assert f'atmodeller: the old folder is now at {moved[0]}' in res.stdout, res.stdout
     assert f'delete it with: rm -rf {shlex.quote(str(moved[0]))}' in res.stdout, res.stdout
     repo_root = Path(__file__).resolve().parents[2]
     ignored = subprocess.run(
@@ -5305,7 +5306,7 @@ def test_atmodeller_failed_clone_leaves_the_old_folder_in_place(tmp_path):
     assert res.returncode != 0, res.stdout + res.stderr
     assert list(site['root'].glob('Atmodeller.*')) == []
     assert _tree(folder) == before
-    assert f'ERROR: git checkout failed; {folder} is unchanged' in res.stderr, res.stderr
+    assert f'ERROR: git checkout failed; {folder}/ is unchanged' in res.stderr, res.stderr
     assert not any(
         ln.startswith(('install', 'uninstall')) for ln in site['log'].read_text().splitlines()
     )
@@ -5431,7 +5432,7 @@ def test_atmodeller_failed_move_keeps_the_folder(tmp_path):
     finally:
         site['root'].chmod(mode)
     assert res.returncode != 0, res.stdout + res.stderr
-    assert f'ERROR: git clone failed; {folder} is unchanged' in res.stderr, res.stderr
+    assert f'ERROR: git clone failed; {folder}/ is unchanged' in res.stderr, res.stderr
     assert list(site['root'].glob('Atmodeller.*')) == []
     assert _tree(folder) == before
 

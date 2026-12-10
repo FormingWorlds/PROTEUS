@@ -481,18 +481,22 @@ install_existing_clone() {
     exit 0
 }
 
-# Usage: swap_in_checkout <new-dir> <workpath>. Moves an existing <workpath> aside (without --force only
-# an empty folder), <new-dir> into its place, then removes the old copy; a copy that will not go is a
-# warning. Returns 1, with what was at <workpath> back there, when <new-dir> may not or cannot go there.
+# Usage: swap_in_checkout <new-dir> <workpath> [keep]. Moves <workpath> aside (without --force or <keep> only
+# an empty folder), <new-dir> into its place, then removes the old copy (a warning if it stays) or leaves it
+# at a new <keep>. Returns 1, with <workpath> as it was, when <new-dir> may not or cannot go there.
 swap_in_checkout() {
-    local new="${1%/}" dest="${2%/}" old="" n=0 back
-    if [ "${get_force:-false}" != true ] && { [ -e "$dest" ] || [ -L "$dest" ]; } &&
+    local new="${1%/}" dest="${2%/}" keep="${3:-}" old="" n=0 back
+    if [ -n "$keep" ] && { [ -e "$keep" ] || [ -L "$keep" ]; }; then
+        echo "ERROR: $keep exists; $dest is unchanged" >&2
+        return 1
+    fi
+    if [ "${get_force:-false}" != true ] && [ -z "$keep" ] && { [ -e "$dest" ] || [ -L "$dest" ]; } &&
         ! is_empty_dir "$dest"; then
         echo "ERROR: $dest appeared while the new clone was made; it is unchanged" >&2
         return 1
     fi
     if [ -e "$dest" ] || [ -L "$dest" ]; then
-        old="$dest.old.$$"
+        old="${keep:-$dest.old.$$}"
         while [ -e "$old" ] || [ -L "$old" ]; do
             n=$((n + 1))
             old="$dest.old.$$.$n"
@@ -520,7 +524,7 @@ swap_in_checkout() {
         return 1
     fi
     trap - HUP INT TERM
-    if [ -n "$old" ] && ! rm -rf "$old" 2>/dev/null; then
+    if [ -n "$old" ] && [ -z "$keep" ] && ! rm -rf "$old" 2>/dev/null; then
         echo "WARNING: the old checkout could not be removed completely; delete $old by hand" >&2
     fi
     return 0
@@ -540,10 +544,11 @@ _swap_interrupted() {
     exit "$3"
 }
 
-# Usage: clone_at_ref <url> <ref> <dest>. Clones <url> beside <dest>, checks out <ref> and swaps the
-# clone in at <dest>, so that <dest> stays as it is when a step fails; sets tmp_clone. Exits 1 on failure.
+# Usage: clone_at_ref <url> <ref> <dest> [keep]. Clones <url> beside <dest>, checks out <ref> and swaps
+# the clone in at <dest> (see swap_in_checkout for <keep>), so that <dest> stays as it is when a step
+# fails; sets tmp_clone. Exits 1 on failure.
 clone_at_ref() {
-    local url="$1" ref="$2" dest="$3"
+    local url="$1" ref="$2" dest="$3" keep="${4:-}"
     tmp_clone="${dest%/}.tmp.$$"
     rm -rf "$tmp_clone"
     trap 'rm -rf "$tmp_clone"' EXIT
@@ -551,7 +556,7 @@ clone_at_ref() {
         { echo "ERROR: git clone failed$(unchanged_note "$dest")" >&2; exit 1; }
     git -C "$tmp_clone" checkout --quiet "$ref" ||
         { echo "ERROR: git checkout failed$(unchanged_note "$dest")" >&2; exit 1; }
-    swap_in_checkout "$tmp_clone" "$dest" || exit 1
+    swap_in_checkout "$tmp_clone" "$dest" "$keep" || exit 1
     trap - EXIT
 }
 

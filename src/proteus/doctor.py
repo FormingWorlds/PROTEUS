@@ -1357,11 +1357,8 @@ def _fork_requirement(info: dict) -> str:
         url = url if os.path.exists(unquote(url.removeprefix('file://'))) else None
     src = None
     if isinstance(url, str) and 'vcs_info' in info:
-        if (
-            isinstance(vcs, dict)
-            and isinstance(vcs.get('vcs'), str)
-            and isinstance(vcs.get('commit_id'), str)
-        ):
+        vcs = vcs if isinstance(vcs, dict) else {}
+        if isinstance(vcs.get('vcs'), str) and isinstance(vcs.get('commit_id'), str):
             src = f'{vcs["vcs"]}+{url}@{vcs["commit_id"]}'
     elif isinstance(url, str):
         src = url
