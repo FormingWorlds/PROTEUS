@@ -547,12 +547,14 @@ With Obliqua or LovePy tides, a run starts with a warning when the Kervazo et al
 fits supply the moduli: their melt shear modulus is the relaxed one (10 Pa), while the
 viscoelastic tidal laws take the unrelaxed modulus near 1e10 Pa. It also warns when the
 critical melt fraction of the viscosity, `rfront_loc` (the centre of the viscosity blend of
-Aragog, SPIDER and the boundary interior), lies more than 0.02 above the melt fraction at
+Aragog, SPIDER and the boundary interior), lies more than 0.05 above the melt fraction at
 which the moduli lose the crystal framework: `nur_critical_melt_volume_fraction`, where the
-Nur profile goes from the modified Voigt to the Reuss bound, or 0.403 for the Kervazo shear
-fit (1 - phi_*, the critical solid fraction of Costa et al. 2009). Literature orders these
-transitions, and out of order the mush keeps its rigidity where it is already fluid.
-The 0.02 covers the different shapes of the profiles and the gap between mass and volume
+Nur profile goes from the modified Voigt to the Reuss bound, or 0.356 for the Kervazo shear
+fit, where log10 of the modulus lies halfway between its solid and melt values (the same
+measure as `rfront_loc`). Literature orders these transitions; out of order, the mush has
+lost its rigidity while its viscosity is still solid-like. With the Kervazo moduli the
+default `rfront_loc = 0.4` lies 0.044 above 0.356 and does not warn; from 0.41 it does.
+The 0.05 covers the different shapes of the profiles and the gap between mass and volume
 fractions. A viscosity from the Kervazo fit (the dummy interior, or the boundary interior
 with `tidal_viscosity = "kervazo"`) is not checked: its critical fraction is fixed by the fit.
 

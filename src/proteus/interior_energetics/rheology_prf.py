@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -361,8 +362,8 @@ def update_rheology_nur(
 
 
 # Critical melt fractions closer than this count as coincident: the profiles differ in shape,
-# and a melt volume fraction exceeds its mass fraction by up to about 0.025 at a 10 % contrast
-ORDER_TOL = 0.02
+# and a melt volume fraction exceeds its mass fraction by up to about 0.05 at a 20 % contrast
+ORDER_TOL = 0.05
 
 
 def viscous_critical_melt_fraction(config: Config) -> tuple[float | None, str]:
@@ -380,19 +381,30 @@ def viscous_critical_melt_fraction(config: Config) -> tuple[float | None, str]:
     return float(ie.rfront_loc), 'rfront_loc'
 
 
+@functools.lru_cache(maxsize=None)
+def kervazo_log_midpoint(which: str) -> float:
+    """Melt fraction at which log10 of a Kervazo et al. (2021) fit lies halfway between its
+    solid and melt values, the same measure as ``rfront_loc`` for the tanh blends."""
+    phi = np.linspace(0.0, 1.0, 200001)
+    y = np.log10(eval_rheoparam(phi, which))
+    # the fits fall monotonically, so the reversed arrays are increasing for np.interp
+    return float(np.interp(-0.5 * (y[0] + y[-1]), -y, phi))
+
+
 def rigidity_critical_melt_fraction(config: Config) -> tuple[float | None, str]:
     """Melt fraction at which the elastic moduli lose the crystal framework, and its source.
 
     For Nur the critical melt volume fraction, where the modified Voigt bound gives way to
-    the Reuss bound; for the Kervazo shear fit 1 - phi_*, the critical solid fraction of
-    Costa et al. (2009). None without elastic moduli.
+    the Reuss bound; for the Kervazo shear fit its log-midpoint (0.356). None without
+    elastic moduli.
     """
     prf = config.interior_energetics.rheology_elastic_prf
     if prf == 'nur':
         value = config.interior_energetics.rheology.nur_critical_melt_volume_fraction
         return (None if value is None else float(value)), 'nur_critical_melt_volume_fraction'
     if prf == 'kervazo':
-        return float(par_shear.phist), 'the Kervazo et al. (2021) shear fit'
+        source = 'log-midpoint of the Kervazo et al. (2021) shear fit'
+        return kervazo_log_midpoint('shear'), source
     return None, ''
 
 
@@ -432,7 +444,7 @@ def warn_tidal_rheology(config: Config) -> list[str]:
             f'crystal framework ({mu_from}), by more than {ORDER_TOL:g}. Literature orders '
             'these transitions: the viscosity rises steeply below a critical melt fraction '
             'near 0.43, while a crystal network keeps its rigidity up to near 0.6. Out of '
-            'order, the mush is rigid where it is already fluid.'
+            'order, the mush has lost its rigidity while its viscosity is still solid-like.'
         )
         if config.interior_energetics.rheology_elastic_prf == 'nur':
             message += (

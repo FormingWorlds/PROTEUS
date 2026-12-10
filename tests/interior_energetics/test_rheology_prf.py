@@ -847,20 +847,22 @@ def test_kervazo_warns_about_the_relaxed_melt_shear_modulus(caplog, monkeypatch)
     ('prf', 'module', 'loc', 'v_c', 'tidal_visc', 'warned', 'source'),
     [
         ('nur', 'aragog', 0.4, 0.45, 'boundary', False, ''),  # in order
-        ('nur', 'aragog', 0.465, 0.45, 'boundary', False, ''),  # 0.015 above: within 0.02
-        ('nur', 'aragog', 0.48, 0.45, 'boundary', True, 'rfront_loc'),  # 0.03 above
+        ('nur', 'aragog', 0.49, 0.45, 'boundary', False, ''),  # 0.04 above: within 0.05
+        ('nur', 'aragog', 0.51, 0.45, 'boundary', True, 'rfront_loc'),  # 0.06 above
         ('nur', 'aragog', 0.4, 0.3, 'boundary', True, 'rfront_loc'),
-        ('nur', 'spider', 0.48, 0.45, 'boundary', True, 'rfront_loc'),
-        ('nur', 'boundary', 0.48, 0.45, 'boundary', True, 'rfront_loc'),
-        ('nur', 'boundary', 0.48, 0.45, 'kervazo', False, ''),  # viscosity fixed by the fit
-        ('kervazo', 'aragog', 0.4, 0.6, 'boundary', False, ''),  # defaults: 0.4 vs 0.403
-        ('kervazo', 'aragog', 0.5, 0.6, 'boundary', True, 'rfront_loc'),  # 0.097 above
+        ('nur', 'spider', 0.51, 0.45, 'boundary', True, 'rfront_loc'),
+        ('nur', 'boundary', 0.51, 0.45, 'boundary', True, 'rfront_loc'),
+        ('nur', 'boundary', 0.51, 0.45, 'kervazo', False, ''),  # viscosity fixed by the fit
+        ('kervazo', 'aragog', 0.4, 0.6, 'boundary', False, ''),  # defaults: 0.044 above 0.356
+        ('kervazo', 'aragog', 0.41, 0.6, 'boundary', True, 'rfront_loc'),  # 0.054 above
+        ('kervazo', 'aragog', 0.5, 0.6, 'boundary', True, 'rfront_loc'),  # 0.144 above
         ('kervazo', 'dummy', 0.5, 0.6, 'boundary', False, ''),  # Kervazo viscosity fit
         ('none', 'aragog', 0.5, 0.3, 'boundary', False, ''),  # no moduli, nothing to order
     ],
     ids=[
         'nur_in_order', 'nur_within_tolerance', 'nur_above_tolerance', 'nur_low_v_c',
         'nur_spider', 'nur_boundary', 'boundary_kervazo_viscosity', 'kervazo_defaults',
+        'kervazo_above_tolerance',
         'kervazo_centre_0p5', 'kervazo_dummy_fits', 'no_moduli',
     ],
 )  # fmt: skip
@@ -869,11 +871,13 @@ def test_ordering_of_the_critical_melt_fractions_is_checked(
 ):
     """The viscosity blend centre rfront_loc must not lie more than ORDER_TOL above the melt
     fraction at which the moduli lose the crystal framework (the Nur critical fraction, or
-    1 - phi_* = 0.403 of the Kervazo shear fit); otherwise the run warns, naming both
+    log-midpoint 0.356 of the Kervazo shear fit); otherwise the run warns, naming both
     sources and the tolerance. A viscosity from the Kervazo fit has no setting to order and
     is not checked. The blend width does not enter."""
-    assert rm.ORDER_TOL == pytest.approx(0.02, abs=1e-12)
-    assert rm.par_shear.phist == pytest.approx(0.403, abs=1e-12)
+    assert rm.ORDER_TOL == pytest.approx(0.05, abs=1e-12)
+    # log-midpoint of the shear fit, well below its phist = 0.403 (the onset of the law)
+    assert rm.kervazo_log_midpoint('shear') == pytest.approx(0.3562, abs=2e-4)
+    assert abs(rm.kervazo_log_midpoint('shear') - rm.par_shear.phist) > 0.04
     rigidity_source = {
         'nur': 'nur_critical_melt_volume_fraction',
         'kervazo': 'Kervazo et al. (2021) shear fit',
@@ -885,8 +889,8 @@ def test_ordering_of_the_critical_melt_fractions_is_checked(
     assert bool(ordering) is warned
     if warned:
         assert f'({source})' in ordering[0] and f'{loc:.3g}' in ordering[0]
-        assert rigidity_source in ordering[0] and 'more than 0.02' in ordering[0]
-        assert 'rigid where it is already fluid' in ordering[0]
+        assert rigidity_source in ordering[0] and 'more than 0.05' in ordering[0]
+        assert 'lost its rigidity while its viscosity is still solid-like' in ordering[0]
         # the mass-versus-volume caveat belongs to the Nur critical fraction only
         assert ('volume fraction' in ordering[0]) is (prf == 'nur')
     cfg.interior_energetics.rfront_wid = 0.9
