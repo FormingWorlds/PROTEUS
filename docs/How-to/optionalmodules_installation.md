@@ -93,14 +93,20 @@ It uses the FormingWorlds fork [FormingWorlds/atmodeller](https://github.com/For
 distributed as `fwl-atmodeller` with the import name `atmodeller`. The clone comes from
 the fork at the commit that `pyproject.toml` pins under `[tool.proteus.modules.atmodeller]`.
 
-Both distributions provide the import package `atmodeller`. The setup script therefore
-uninstalls the upstream distribution `atmodeller`, when it is installed, once the fork is
-installed; `proteus doctor` warns when both are installed.
+Both packages provide the Python import name `atmodeller`. If both are installed,
+`import atmodeller` can load the upstream code instead of the fork. The setup script
+therefore uninstalls the upstream package `atmodeller`, when it is installed, once the
+fork is installed; `proteus doctor` warns when both are installed.
 
-An existing `Atmodeller/` folder that holds a package (a `pyproject.toml` or a `setup.py`)
-must hold the fork. A git clone of another package, such as the upstream project, is
-replaced by a new clone of the fork when it has no changed tracked files and no commits that
-are missing on its remote. The script stops at any other folder with a package in it.
+What the setup script does with an existing `Atmodeller/` folder depends on what it holds:
+
+- The fork: the script installs it as it is.
+- Another package (a `pyproject.toml` that does not name `fwl-atmodeller`, or a `setup.py`
+  without a `pyproject.toml`), such as an old clone of the upstream project: the script moves the folder, with every
+  file in it, to `Atmodeller.upstream-<date>-<time>` next to it, and makes a new clone of
+  the fork. It prints the new path and the command that deletes the folder.
+- Files but no package: the folder stays, and the script stops with advice.
+
 `bash tools/get_atmodeller.sh --force` replaces whatever is in `Atmodeller/`
 with a new clone, also a folder with files that is not a git clone.
 To repeat the setup step by hand:
