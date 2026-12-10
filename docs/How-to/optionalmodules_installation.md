@@ -98,14 +98,17 @@ Both packages provide the Python import name `atmodeller`. If both are installed
 therefore uninstalls the upstream package `atmodeller`, when it is installed, once the
 fork is installed; `proteus doctor` warns when both are installed.
 
-What the setup script does with an existing `Atmodeller/` folder depends on what it holds:
+What the setup script does with an existing `Atmodeller/` folder depends on what the folder holds:
 
-- The fork: the script installs it as it is.
-- Another package (a `pyproject.toml` that does not name `fwl-atmodeller`, or a `setup.py`
-  without a `pyproject.toml`), such as an old clone of the upstream project: the script moves the folder, with every
-  file in it, to `Atmodeller.upstream-<date>-<time>` next to it, and makes a new clone of
-  the fork. It prints the new path and the command that deletes the folder.
-- Files but no package: the folder stays, and the script stops with advice.
+- **The fork**, a `pyproject.toml` that names `fwl-atmodeller`: the script installs it as it is.
+- **Another project**, for example an old clone of the upstream project. This means a
+  `pyproject.toml` that does not name `fwl-atmodeller`, or a `setup.py` with no
+  `pyproject.toml`. The script moves the folder, with every file in it, to
+  `Atmodeller.upstream-<date>-<time>` next to it; if that name exists, it adds the
+  number of the script process. Then it makes a new clone of the fork and prints the
+  new path and the command that deletes the moved folder. If the clone fails or is
+  stopped, the script moves the folder back to `Atmodeller/`.
+- **Files but no project**: the folder stays, and the script stops with advice.
 
 `bash tools/get_atmodeller.sh --force` replaces whatever is in `Atmodeller/`
 with a new clone, also a folder with files that is not a git clone.

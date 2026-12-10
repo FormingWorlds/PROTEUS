@@ -173,20 +173,26 @@ The doctor checks these packages:
 - Required: fwl-proteus, fwl-io, fwl-aragog, fwl-calliope, fwl-janus, fwl-mors, fwl-zephyrus, fwl-zalmoxis.
 - Standard module packages: fwl-morrigan, fwl-vulcan, fwl-atmodeller.
 
-When fwl-atmodeller is installed, the line `atmodeller source` follows. PROTEUS uses the FormingWorlds fork of atmodeller, installed as the package `fwl-atmodeller`; the upstream project installs as the package `atmodeller`. Both provide the import name `atmodeller`. The line reads `[ok]` when only the fork is installed, and `[warn]` when the upstream package is installed too, because `import atmodeller` can then load the upstream code.
+When fwl-atmodeller is installed, the line `atmodeller source` follows. PROTEUS uses the FormingWorlds fork of atmodeller, installed as the package `fwl-atmodeller`. The upstream project installs as the package `atmodeller`. Both provide the import name `atmodeller`, so with both installed `import atmodeller` can load the upstream code. The line reads `[ok]` when only the fork is installed, and `[warn]` when the upstream package is installed too.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
 | A required package is not installed | FAIL | `pip install <name>` | Yes |
 | A standard module package is not installed | warn | `bash tools/get_morrigan.sh`, `bash tools/get_vulcan.sh` or `bash tools/get_atmodeller.sh` | Yes |
 | The upstream package `atmodeller` is installed next to an editable clone of fwl-atmodeller (line `atmodeller source`) | warn | `pip uninstall -y atmodeller` | Yes |
-| The upstream package `atmodeller` is installed next to another install of fwl-atmodeller (line `atmodeller source`) | warn | `pip uninstall -y atmodeller`, then a reinstall of fwl-atmodeller (see below the table) | Yes |
+| The upstream package `atmodeller` is installed next to another install of fwl-atmodeller (line `atmodeller source`) | warn | `pip uninstall -y atmodeller`, then a reinstall of fwl-atmodeller (see the list below the table) | Yes |
 | The version is below the minimum, in a wheel install | FAIL | `pip install -U "<name>>=<version>"` | Yes |
 | The version is below the minimum, in an editable git clone of its own that no setup script makes | FAIL | `cd <checkout> && git pull && pip install -e .` | Yes |
 | The version is below the minimum, in an editable clone that a setup script makes | FAIL | See [Rare cases](#rare-cases) | No |
 | The version cannot be parsed | warn | `pip install -U "<name>>=<version>"` | Yes |
 
-The reinstall of fwl-atmodeller puts back the files that the two packages share. It is `pip install --force-reinstall --no-deps` of the source that fwl-atmodeller came from: the git commit, or the folder or file while it still exists, else the installed release. `bash tools/get_atmodeller.sh` moves an old clone of the upstream project in `Atmodeller/` aside and clones the fork; see [atmodeller setup](optionalmodules_installation.md#alternative-outgassing-atmodeller).
+The reinstall of fwl-atmodeller puts back the files that the two packages share. It is `pip install --force-reinstall --no-deps` of the first of these sources that applies:
+
+1. the git commit that fwl-atmodeller came from, for a local repository only while it still exists;
+2. the web address (URL) that it came from, or its folder or file while that still exists;
+3. the installed release.
+
+`bash tools/get_atmodeller.sh` moves an old clone of the upstream project in `Atmodeller/` aside and clones the fork; see [atmodeller setup](optionalmodules_installation.md#alternative-outgassing-atmodeller).
 
 For example, if `pyproject.toml` requires `fwl-aragog>=26.05.13` and you have `25.1.1` installed, the check fails.
 
