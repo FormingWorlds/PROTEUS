@@ -12,9 +12,12 @@ See also:
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pytest
 
+from proteus.outgas import fo2_start
 from proteus.outgas.calliope import calc_surface_pressures
 from proteus.utils.constants import gas_list
 
@@ -133,3 +136,49 @@ def test_smoke_from_o_budget_mass_conservation_invariant():
         f'from_O_budget atmosphere ({M_atm:.3e} kg) exceeds tracked planet '
         f'mass lower bound ({M_planet_lb:.3e} kg), issue #677 regression?'
     )
+
+
+def _start_mode_config(dIW: float):
+    config = _make_from_o_budget_config(fO2_shift_IW=dIW)
+    config.planet.elements.O_mode = 'ic_chemistry'
+    return config
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('dIW', [-4.0, 2.0])
+def test_smoke_start_mode_seed_call_equals_the_fixed_offset_call(dIW):
+    """The seed call of the fO2 start mode is the user_constant solve: every
+    atmosphere mass, P_surf and O_kg_total equal the fixed-offset call bit for bit.
+    """
+    dirs = {'output': '/tmp/test'}
+    fixed = _make_from_o_budget_config(fO2_shift_IW=dIW)
+    fixed.planet.fO2_source = 'user_constant'
+    row_fixed, row_seed = _earth_hf_row(O_kg_total=0.0), _earth_hf_row(O_kg_total=0.0)
+    calc_surface_pressures(dirs, fixed, row_fixed)
+    calc_surface_pressures(dirs, _start_mode_config(dIW), row_seed)
+    keys = [k for k in row_fixed if k.endswith(('_kg_atm', '_bar', '_kg_liquid'))]
+    keys += ['P_surf', 'O_kg_total', 'fO2_shift_IW_derived']
+    assert len(keys) > 10
+    assert {k: row_seed[k] for k in keys} == {k: row_fixed[k] for k in keys}
+    assert row_seed['O_kg_total'] > 0.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('dIW', [-4.0, 2.0])
+def test_smoke_start_mode_first_conserving_call_returns_the_start_offset(dIW, caplog):
+    """After the seed, the conserving solve at the same state gives back the start
+    offset within max(1e-3, 10 fO2_shift_uncertainty), closes O and warns nothing.
+    """
+    dirs = {'output': '/tmp/test'}
+    config, row = _start_mode_config(dIW), _earth_hf_row(O_kg_total=0.0)
+    calc_surface_pressures(dirs, config, row)
+    fo2_start.store_seed(row)
+    seed = row['O_kg_seed']
+    calc_surface_pressures(dirs, config, row)
+    u = row['fO2_shift_uncertainty']
+    assert np.isfinite(u) and u >= 0.0
+    assert abs(row['fO2_shift_IW_derived'] - dIW) <= max(1.0e-3, 10.0 * u)
+    assert row['O_kg_total'] == pytest.approx(seed, rel=1e-15)  # the budget is input
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
+        fo2_start.check_conserving_call(config, row, initial=True, prev_uncertainty=u)
+    assert caplog.text == ''

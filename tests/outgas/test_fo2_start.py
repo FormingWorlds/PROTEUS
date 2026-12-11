@@ -229,8 +229,14 @@ def test_closure_warning_fires_on_a_nan_residual(caplog):
 
 @pytest.mark.parametrize(
     ('shift', 'u', 'warns'),
-    [(1.1e-3, 0.0, True), (0.9e-3, 0.0, False), (0.15, 0.02, False), (0.25, 0.02, True)],
-    ids=['above-floor', 'below-floor', 'within-10u', 'above-10u'],
+    [
+        (1.1e-3, 0.0, True),
+        (0.9e-3, 0.0, False),
+        (0.15, 0.02, False),
+        (0.25, 0.02, True),
+        (5.0, float('inf'), False),
+    ],
+    ids=['above-floor', 'below-floor', 'within-10u', 'above-10u', 'unbounded'],
 )
 def test_start_offset_warning_uses_max_of_floor_and_ten_uncertainties(caplog, shift, u, warns):
     """In the init stage |dIW_derived - dIW_start| warns above max(1e-3, 10 fO2_shift_uncertainty)."""
@@ -268,8 +274,21 @@ def test_start_offset_is_not_checked_after_the_init_stage(caplog):
         (0.2, 0.3, None),
         (0.05, 0.08, None),
         (0.2, float('nan'), None),
+        (0.05, float('inf'), 'rises above'),
+        (float('inf'), 0.05, 'falls below'),
+        (float('inf'), float('inf'), None),
     ],
-    ids=['up', 'up-from-none', 'down', 'stays-above', 'stays-below', 'no-value'],
+    ids=[
+        'up',
+        'up-from-none',
+        'down',
+        'stays-above',
+        'stays-below',
+        'no-value',
+        'up-to-unbounded',
+        'down-from-unbounded',
+        'stays-unbounded',
+    ],
 )
 def test_uncertainty_warning_only_on_crossing_a_tenth_dex(caplog, prev, u, text):
     """fO2_shift_uncertainty warns when it crosses 0.1 dex up or down, not while it stays."""
