@@ -56,13 +56,13 @@ Each case below has the same layout: why the check exists, what it tests, how we
 <figure markdown>
 ![IW offset and atmospheric O share against the melt fraction at a start offset of IW-4](../../assets/validation/outgas_fo2_start_freezing_iw_m4.svg#only-light)
 ![IW offset and atmospheric O share against the melt fraction at a start offset of IW-4](../../assets/validation/outgas_fo2_start_freezing_iw_m4_dark.svg#only-dark)
-<figcaption>Freezing at a fixed O budget, start offset IW$-$4.</figcaption>
+<figcaption>Freezing at a fixed O budget, start offset IW−4.</figcaption>
 </figure>
 
 <figure markdown>
 ![IW offset and atmospheric O share against the melt fraction at a start offset of IW+2](../../assets/validation/outgas_fo2_start_freezing_iw_p2.svg#only-light)
 ![IW offset and atmospheric O share against the melt fraction at a start offset of IW+2](../../assets/validation/outgas_fo2_start_freezing_iw_p2_dark.svg#only-dark)
-<figcaption>Freezing at a fixed O budget, start offset IW$+$2.</figcaption>
+<figcaption>Freezing at a fixed O budget, start offset IW+2.</figcaption>
 </figure>
 
 **How to read the plot.** The x axis is the melt fraction, from full melt on the left to none on the right. The top panel is the IW offset in dex; the bottom panel is the atmospheric O over $O_\mathrm{seed}$. The solid line with dots is the start mode, and the dashed line is the fixed-offset mode. The test asserts the last dot of the bottom panel at 1. At IW$-$4 the offset rises by 5.7 dex as the melt freezes.
