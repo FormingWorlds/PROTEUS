@@ -264,6 +264,25 @@ def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
     assert proc.wait(timeout=10) == -signal.SIGKILL
 
 
+def test_stop_closes_the_other_streams_and_clears_the_state_when_a_close_raises(
+    runner_factory, tmp_path
+):
+    """A close that fails with an error other than OSError leaves stop() only after
+    the other streams are closed and the state cleared."""
+    runner = runner_factory(_reply())
+    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
+    proc, requests = runner._proc, runner._requests
+    streams = [runner._replies, runner._out]
+    runner._requests = mock.Mock(close=mock.Mock(side_effect=ValueError('close failed')))
+
+    with pytest.raises(ValueError, match='close failed'):
+        runner.stop()
+    requests.close()
+    assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
+    assert all(stream.closed for stream in streams)
+    assert proc.wait(timeout=10) == -signal.SIGKILL
+
+
 @pytest.mark.parametrize(
     'error',
     [BrokenPipeError(errno.EPIPE, 'Broken pipe'), OSError(errno.EIO, 'Input/output error')],
