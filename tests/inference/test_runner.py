@@ -15,6 +15,7 @@ References:
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import select
@@ -243,12 +244,15 @@ def test_a_process_that_died_between_evaluations_is_replaced(runner_factory, tmp
 
 
 class _CloseFails:
-    """A stream whose close() fails like a flush into a broken pipe."""
+    """A stream whose close() fails with `error`, as a flush into a broken pipe does."""
 
     closed = False
 
+    def __init__(self, error):
+        self.error = error
+
     def close(self):
-        raise BrokenPipeError(32, 'Broken pipe')
+        raise self.error
 
 
 def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
@@ -272,8 +276,13 @@ def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
     assert proc.wait(timeout=10) is not None
 
 
+@pytest.mark.parametrize(
+    'error',
+    [BrokenPipeError(errno.EPIPE, 'Broken pipe'), OSError(errno.EIO, 'Input/output error')],
+    ids=['broken_pipe', 'other_os_error'],
+)
 def test_stop_logs_a_stream_that_fails_to_close_and_closes_the_others(
-    runner_factory, tmp_path, caplog
+    runner_factory, tmp_path, caplog, error
 ):
     """A close that fails with OSError is logged at debug level; stop() returns
     with the other streams closed and the state cleared."""
@@ -281,15 +290,22 @@ def test_stop_logs_a_stream_that_fails_to_close_and_closes_the_others(
     assert runner.run(tmp_path / 'in.toml', timeout=20) is None
     proc, replies = runner._proc, runner._replies
     streams = [runner._requests, runner._out]
-    runner._replies = _CloseFails()
+    runner._replies = _CloseFails(error)
 
+    escaped = []
     with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):
-        runner.stop()
+        try:
+            runner.stop()
+        except OSError as err:
+            escaped.append(err)
     replies.close()
+    assert escaped == []
     assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
     assert all(stream.closed for stream in streams)
     assert proc.poll() is not None
-    assert [r.levelname for r in caplog.records if 'Broken pipe' in r.getMessage()] == ['DEBUG']
+    assert [r.levelname for r in caplog.records if error.strerror in r.getMessage()] == [
+        'DEBUG'
+    ]
 
 
 @pytest.mark.parametrize(
