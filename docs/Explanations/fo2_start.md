@@ -71,3 +71,5 @@ With atmodeller the column is NaN: the 2 derivatives would need 2 more solves at
 - CALLIOPE has no condensed phase. When water condenses, its O stays in the atmosphere in CALLIOPE, and goes to the condensate in atmodeller.
 
 **Where this is checked.** [Validation: fO$_2$ start mode](../Validation/outgas/fo2_start.md).
+
+The code is in [`proteus.outgas.fo2_start`](../Reference/api/outgas_fo2_start.md).

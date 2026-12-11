@@ -160,6 +160,7 @@ nav:
               - Node record I/O: Reference/api/outgas_node_record_io.md
               - Layer trapping: Reference/api/outgas_layer_trapping.md
               - Lid seal: Reference/api/outgas_lid_seal.md
+              - fO2 start mode: Reference/api/outgas_fo2_start.md
 
   - Community:
       - Contact: Community/contact.md
