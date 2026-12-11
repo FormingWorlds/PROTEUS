@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere[2.0]; command: pytest 'tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere[2.0]' --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[7, 0.0, 1.0, 0.4428571428571429, -0.2285714285714286, 2.0000000000612133, 2.797174265849131, 2.1737446565778105, 0.14563236183307726], [7, 0.0, 1.0, 0.4428571428571429, -0.2285714285714286, 2.0, 2.0, 2.0, -6.344131569286608e-17]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [null, null], "lines": [[7, 0.0, 1.0, 0.4428571428571429, -0.2285714285714286, 0.023366048100793343, 1.0000000000000004, 0.18474906435640404, 0.1510045577172837], [7, 0.0, 1.0, 0.4428571428571429, -0.2285714285714286, 0.023366048100593215, 0.7086153329286728, 0.14279081973355762, 0.10919848557995408]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere[2.0]; command: pytest 'tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere[2.0]' --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[7, 0.0, 1.0, 0.4428571428571429, -0.2285714285714286, 2.0000000030544043, 2.7971742658757686, 2.1737446581833266, 0.1456323610955662], [7, 0.0, 1.0, 0.4428571428571429, -0.2285714285714286, 2.0, 2.0, 2.0, -6.344131569286608e-17]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [null, null], "lines": [[7, 0.0, 1.0, 0.4428571428571429, -0.2285714285714286, 0.02336604810951564, 0.9999999999999956, 0.18474906436259353, 0.15100455771501978], [7, 0.0, 1.0, 0.4428571428571429, -0.2285714285714286, 0.023366048099846704, 0.7086153327714433, 0.1427908048735264, 0.10919847526849247]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -474,11 +474,11 @@ z
     </g>
    </g>
    <g id="line2d_11">
-    <path d="M 76.916953 171.583972 
+    <path d="M 76.916953 171.583971 
 L 150.266013 171.020943 
-L 223.615074 170.386662 
+L 223.615074 170.386661 
 L 296.964134 168.03818 
-L 370.313194 150.874285 
+L 370.313194 150.874284 
 L 406.987725 115.30532 
 L 443.662255 15.027808 
 " clip-path="url(#p6db757d97a)" style="fill: none; stroke: #10151b; stroke-width: 2.2; stroke-linecap: square"/>
@@ -496,11 +496,11 @@ z
 " style="stroke: #10151b"/>
     </defs>
     <g clip-path="url(#p6db757d97a)">
-     <use xlink:href="#m4e214ecc18" x="76.916953" y="171.583972" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="76.916953" y="171.583971" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#m4e214ecc18" x="150.266013" y="171.020943" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="223.615074" y="170.386662" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="223.615074" y="170.386661" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#m4e214ecc18" x="296.964134" y="168.03818" style="fill: #10151b; stroke: #10151b"/>
-     <use xlink:href="#m4e214ecc18" x="370.313194" y="150.874285" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m4e214ecc18" x="370.313194" y="150.874284" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#m4e214ecc18" x="406.987725" y="115.30532" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#m4e214ecc18" x="443.662255" y="15.027808" style="fill: #10151b; stroke: #10151b"/>
     </g>
@@ -1079,8 +1079,8 @@ L 443.662255 196.740068
 L 150.266013 353.053506 
 L 223.615074 352.697476 
 L 296.964134 351.968508 
-L 370.313194 348.455063 
-L 406.987725 336.145261 
+L 370.313194 348.455062 
+L 406.987725 336.145279 
 L 443.662255 243.44955 
 " clip-path="url(#pbb9ccab69a)" style="fill: none; stroke-dasharray: 8.14,3.52; stroke-dashoffset: 0; stroke: #e23d28; stroke-width: 2.2"/>
    </g>

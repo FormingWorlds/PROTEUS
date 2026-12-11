@@ -7,9 +7,11 @@ atmosphere holds the whole O budget, because nothing is dissolved.
 
 from __future__ import annotations
 
+import attrs
 import numpy as np
 import pytest
 
+from proteus.config._outgas import Outgas
 from proteus.outgas import fo2_start
 from proteus.outgas.calliope import calc_surface_pressures
 
@@ -24,6 +26,8 @@ def _config(dIW, source='from_O_budget'):
     config = _make_from_o_budget_config(fO2_shift_IW=dIW)
     config.planet.fO2_source = source
     config.planet.elements.O_mode = 'ic_chemistry'
+    for name in ('solver_rtol', 'solver_atol', 'mass_thresh'):  # the tolerances of a run
+        setattr(config.outgas, name, attrs.fields_dict(Outgas)[name].default)
     return config
 
 
@@ -31,7 +35,7 @@ PLOT_FLOOR_DEX = 1e-6  # lowest offset error drawn [dex]
 
 
 def _solve(config, row):
-    np.random.set_state(np.random.RandomState(1).get_state())
+    np.random.seed(1)
     calc_surface_pressures(DIRS, config, row)
     return row
 
