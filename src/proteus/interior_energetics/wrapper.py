@@ -29,12 +29,12 @@ from proteus.utils.constants import (
     TDEP_EOS_PREFIXES,
     M_earth,
     R_earth,
-    const_G,
     noble_gases,
     vol_element_list,
 )
 from proteus.utils.helper import MissingDataError, UpdateStatusfile, energetics_eos_key
 from proteus.utils.julia_env import exit_if_stopped
+from proteus.utils.phys import surface_gravity
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -151,10 +151,16 @@ def get_core_heatcap(config: Config, hf_row: dict) -> float:
 
 
 def update_gravity(hf_row: dict):
+    """Set the column ``gravity`` [m s-2] to G ``M_int`` / ``R_int``^2.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Helpfile row with ``M_int`` [kg] and ``R_int`` [m]; ``R_int`` must be greater
+        than zero. A missing column raises KeyError, and a zero Python float ``R_int``
+        raises ZeroDivisionError (see ``utils.phys.surface_gravity``).
     """
-    Update surface gravity.
-    """
-    hf_row['gravity'] = const_G * hf_row['M_int'] / (hf_row['R_int'] * hf_row['R_int'])
+    hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
 
 def _prevent_warming_clamp_active(config: Config) -> bool:

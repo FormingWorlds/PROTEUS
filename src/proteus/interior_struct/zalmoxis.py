@@ -42,7 +42,6 @@ from proteus.utils.constants import (
     VOLATILE_EOS_MAP,
     M_earth,
     R_earth,
-    const_G,
     element_list,
     noble_gases,
     vol_element_list,
@@ -60,6 +59,7 @@ from proteus.utils.helper import (
     snapshot_path_for_time,
     twophase_registry_key,
 )
+from proteus.utils.phys import surface_gravity
 
 # Set up logging
 log = logging.getLogger('fwl.' + __name__)
@@ -4136,7 +4136,7 @@ def zalmoxis_solver(
     hf_row['M_core'] = hf_row['M_core_solve'] = float(cmb_mass)  # the mass inside R_core
     _mantle = float(mass_enclosed[-1]) - hf_row['M_core']
     # The column is G M_int / R_int^2 (as update_gravity), not the last node of the g(r) profile.
-    hf_row['gravity'] = const_G * hf_row['M_int'] / (hf_row['R_int'] * hf_row['R_int'])
+    hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
     if seed_boundary_temperatures:
         _seed_boundary_temperatures(config, hf_row, temperature)

@@ -943,9 +943,16 @@ def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
 
     The atmosphere and outgassing modules read ``gravity`` [m s-2], so it must follow
     every change of ``M_int`` [kg] and ``R_int`` [m]. The check compares
-    ``gravity * R_int^2`` with ``G * M_int``, so an all-zero row before the initial
-    condition passes, as does any row with ``M_int = R_int = 0``, and a NaN or an
-    infinite value fails.
+    ``gravity * R_int^2`` with ``G * M_int`` and does not divide, so:
+
+    - a row with ``M_int = R_int = 0`` passes for any finite gravity (the all-zero row
+      before the initial condition);
+    - a zero ``R_int`` with a non-zero ``M_int``, a NaN or infinite value in any of the
+      three columns, a flipped sign of gravity or mass, and a zero gravity with a
+      non-zero mass raise RuntimeError;
+    - a negative ``R_int`` passes when ``gravity`` follows ``M_int / R_int^2``;
+    - a missing column raises KeyError, and a value that ``float()`` rejects (None)
+      raises TypeError or ValueError.
 
     Parameters
     ----------
@@ -957,7 +964,10 @@ def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
     Raises
     ------
     RuntimeError
-        If the two sides differ by more than ``rtol`` of the larger one.
+        If the two sides differ by more than ``rtol`` of the larger one, or a side is
+        not finite.
+    KeyError, TypeError, ValueError
+        If a column is missing or does not convert to float.
     """
     lhs = float(hf_row['gravity']) * float(hf_row['R_int']) ** 2
     rhs = const_G * float(hf_row['M_int'])
