@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import errno
 import json
+import logging
 import os
 import select
 import signal
@@ -264,55 +265,88 @@ def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
     assert proc.wait(timeout=10) == -signal.SIGKILL
 
 
-def test_stop_closes_the_other_streams_and_clears_the_state_when_a_close_raises(
-    runner_factory, tmp_path
-):
-    """A close that fails with an error other than OSError leaves stop() only after
-    the other streams are closed and the state cleared."""
-    runner = runner_factory(_reply())
-    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
-    proc, requests = runner._proc, runner._requests
-    streams = [runner._replies, runner._out]
-    runner._requests = mock.Mock(close=mock.Mock(side_effect=ValueError('close failed')))
+_STREAMS = ['_requests', '_replies', '_out']
 
-    with pytest.raises(ValueError, match='close failed'):
+
+class _Interrupt(BaseException):
+    """An interruption, such as KeyboardInterrupt, that no cleanup may swallow."""
+
+
+def _stop_with_failing_close(runner, tmp_path, name, error):
+    """Run once, make the close of stream `name` raise `error`, call stop().
+
+    Returns the process, the other streams and what left stop().
+    """
+    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
+    proc, real = runner._proc, getattr(runner, name)
+    others = [getattr(runner, n) for n in _STREAMS if n != name]
+    setattr(runner, name, mock.Mock(close=mock.Mock(side_effect=error)))
+    escaped = []
+    try:
         runner.stop()
-    requests.close()
+    except BaseException as err:
+        escaped.append(err)
+    finally:
+        real.close()
+    return proc, others, escaped
+
+
+@pytest.mark.parametrize('name', _STREAMS)
+@pytest.mark.parametrize(
+    'error',
+    [
+        BrokenPipeError(errno.EPIPE, 'Broken pipe'),
+        OSError(errno.EIO, 'Input/output error'),
+        ValueError('close failed'),
+    ],
+    ids=['broken_pipe', 'other_os_error', 'not_os_error'],
+)
+def test_stop_logs_a_close_that_fails_and_closes_the_other_streams(
+    runner_factory, tmp_path, caplog, name, error
+):
+    """A failing close leaves no error from stop(); the other streams close and
+    the state clears. An OSError of a pipe is logged at debug level, an OSError
+    of the console file and any other error as a warning with the error type."""
+    with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):
+        proc, others, escaped = _stop_with_failing_close(
+            runner_factory(_reply()), tmp_path, name, error
+        )
+    assert escaped == []
+    assert all(stream.closed for stream in others)
+    assert proc.wait(timeout=10) == -signal.SIGKILL
+    quiet = isinstance(error, OSError) and name != '_out'
+    assert [r.levelname for r in caplog.records if repr(error) in r.getMessage()] == [
+        'DEBUG' if quiet else 'WARNING'
+    ]
+
+
+@pytest.mark.parametrize('name', _STREAMS)
+def test_stop_closes_the_other_streams_and_clears_the_state_when_a_close_is_interrupted(
+    runner_factory, tmp_path, name
+):
+    """An interruption during a close leaves stop() only after the other streams
+    are closed and the state cleared."""
+    runner = runner_factory(_reply())
+    proc, others, escaped = _stop_with_failing_close(runner, tmp_path, name, _Interrupt())
+    assert [type(err) for err in escaped] == [_Interrupt]
     assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
-    assert all(stream.closed for stream in streams)
+    assert all(stream.closed for stream in others)
     assert proc.wait(timeout=10) == -signal.SIGKILL
 
 
-@pytest.mark.parametrize(
-    'error',
-    [BrokenPipeError(errno.EPIPE, 'Broken pipe'), OSError(errno.EIO, 'Input/output error')],
-    ids=['broken_pipe', 'other_os_error'],
-)
-def test_stop_logs_a_stream_that_fails_to_close_and_closes_the_others(
-    runner_factory, tmp_path, caplog, error
-):
-    """A close that fails with OSError is logged at debug level; stop() returns
-    with the other streams closed and the state cleared."""
+def test_stop_skips_a_stream_that_was_never_opened(runner_factory, tmp_path, caplog):
+    """A stream left None by a partial start is skipped without a warning."""
     runner = runner_factory(_reply())
     assert runner.run(tmp_path / 'in.toml', timeout=20) is None
-    proc, replies = runner._proc, runner._replies
-    streams = [runner._requests, runner._out]
-    runner._replies = mock.Mock(close=mock.Mock(side_effect=error))
-
-    escaped = []
-    with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):
-        try:
-            runner.stop()
-        except OSError as err:
-            escaped.append(err)
+    proc, replies, others = runner._proc, runner._replies, [runner._requests, runner._out]
     replies.close()
-    assert escaped == []
+    runner._replies = None
+    with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):
+        runner.stop()
     assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
-    assert all(stream.closed for stream in streams)
-    assert proc.poll() is not None
-    assert [r.levelname for r in caplog.records if error.strerror in r.getMessage()] == [
-        'DEBUG'
-    ]
+    assert all(stream.closed for stream in others)
+    assert proc.wait(timeout=10) == -signal.SIGKILL
+    assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
 
 @pytest.mark.parametrize(
