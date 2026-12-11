@@ -22,6 +22,7 @@ from calliope.oxygen_fugacity import OxygenFugacity
 from proteus.config._outgas import _ATMODELLER_NAME
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import VOLATILE_ELEMENT_STOICH
+from proteus.outgas.fo2_start import call_fO2_source
 from proteus.utils.helper import eval_gas_mmw
 
 if TYPE_CHECKING:
@@ -79,14 +80,15 @@ def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
     Returns
     -------
     float or None
-        log10 fO2 [bar]; None under ``from_O_budget``, where the O budget constrains O.
+        log10 fO2 [bar]; None under ``from_O_budget``, where the O budget constrains O, except
+        at the seed call of the fO2 start mode (``proteus.outgas.fo2_start``).
 
     Raises
     ------
     ValueError
         If ``T`` or the offset is NaN or infinite.
     """
-    source = config.planet.fO2_source
+    source = call_fO2_source(config, hf_row)
     if source == 'user_constant':
         offset = config.outgas.fO2_shift_IW
     elif source == 'from_mantle_redox':
@@ -210,7 +212,7 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     )
 
     atm_config = config.outgas.atmodeller
-    fO2_source = config.planet.fO2_source
+    fO2_source = call_fO2_source(config, hf_row)
     species_elements = _SPECIES_ELEMENTS | {g: {g} for g in noble_gases}
 
     # O joins the mass constraints only under from_O_budget; otherwise the fO2 fixes it.

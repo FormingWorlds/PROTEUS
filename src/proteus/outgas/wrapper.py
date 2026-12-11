@@ -9,6 +9,7 @@ import numpy as np
 
 from proteus.escape.wrapper import readable_total
 from proteus.interior_struct.common import record_volatile_change
+from proteus.outgas import fo2_start
 from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS, expected_keys, set_element_ratios
 from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
@@ -133,8 +134,10 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
         if float(hf_row.get('O_kg_user_ic', 0.0)) >= 0.0:
             hf_row['O_kg_user_ic'] = o_kg_user
     else:
-        # ic_chemistry mode: leave O_kg_total at 0; first CALLIOPE call writes it.
+        # ic_chemistry: the first outgassing call writes O; in the fO2 start mode the seed stays.
         hf_row['O_kg_user_ic'] = -1.0  # sentinel: no user budget supplied
+        if fo2_start.seeds_o_budget(config):
+            hf_row['O_kg_total'] = float(hf_row.get('O_kg_seed', 0.0))
 
     # Update total mass of tracked volatiles+noble gases. This includes oxygen and
     # therefore reflects the atmospheric+dissolved O mass that CALLIOPE
@@ -520,13 +523,18 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             'invert against; outgas.module = "dummy" has none.'
         )
 
-    # Pre-seed the derived offset with the constraint (from_O_budget backends replace
-    # it), so the dummy backend and skipped solves do not report 0, i.e. exactly IW.
-    if fO2_source == 'from_mantle_redox':
+    # Pre-seed the derived offset with the constraint, so the dummy backend and skipped
+    # solves do not report 0 (exactly IW); from_O_budget keeps the last one as its warm start.
+    source = fo2_start.call_fO2_source(config, hf_row)
+    if source == 'from_mantle_redox':
         hf_row['fO2_shift_IW_derived'] = float(hf_row['fO2_shift_IW_mantle'])
+    elif source == 'from_O_budget':
+        hf_row.setdefault('fO2_shift_IW_derived', float(config.outgas.fO2_shift_IW))
     else:
         hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
     hf_row['O_res'] = 0.0
+    prev_uncertainty = float(hf_row.get('fO2_shift_uncertainty', np.nan))
+    hf_row['fO2_shift_uncertainty'] = np.nan
     hf_row['outgas_called'] = 1.0
 
     # The solve rewrites every `_kg_solid` column, so trapped and kept condensed mass
@@ -537,6 +545,12 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         ocean_melt_for_chemistry(config, hf_row),
     ):
         _solve_chemistry(dirs, config, hf_row, initial=initial)
+    if source != fO2_source:
+        fo2_start.store_seed(hf_row)
+    elif fo2_start.seeds_o_budget(config):
+        fo2_start.check_conserving_call(
+            config, hf_row, initial=initial, prev_uncertainty=prev_uncertainty
+        )
 
     # P_surf here is the volatile+noble gas total
     hf_row['P_vol'] = hf_row['P_surf']

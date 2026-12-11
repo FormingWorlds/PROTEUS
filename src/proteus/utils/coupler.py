@@ -998,6 +998,9 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_profile_source',
         'esc_rate_branch',
         'esc_regime',
+        # the fO2 start mode: zero is no seed yet and no uncertainty
+        'fO2_shift_uncertainty',
+        'O_kg_seed',
         'esc_T_esc_neutral',
         'esc_T_esc_plasma',
         'esc_T_exo',
@@ -1279,8 +1282,10 @@ def GetHelpfileKeys():
         # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
         # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
         'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
+        'fO2_shift_uncertainty',  # offset error of the O-budget solve, rtol / |dlnO/dlog10fO2| [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
+        'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
 

@@ -19,6 +19,7 @@ from calliope.solve import (
 
 from proteus.interior_chem.redox import IW_BUFFER
 from proteus.outgas.common import expected_keys
+from proteus.outgas.fo2_start import call_fO2_source
 from proteus.utils.constants import (
     C_solar,
     N_solar,
@@ -372,7 +373,9 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     and copies the partial pressures [bar], mixing ratios and reservoir masses
     [kg] of ``expected_keys`` into the row. Under ``planet.fO2_source =
     'from_O_budget'`` the O budget is a constraint and ``O_kg_total`` keeps its
-    input value; otherwise the fO2 is fixed at ``outgas.fO2_shift_IW``.
+    input value, except at the seed call of the fO2 start mode
+    (``proteus.outgas.fo2_start``); otherwise the fO2 is fixed at ``outgas.fO2_shift_IW``.
+    A conserving call writes ``fO2_shift_uncertainty`` [dex] of the CALLIOPE result.
 
     Raises
     ------
@@ -402,12 +405,13 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     # forbids the combination with O_mode = "ic_chemistry", where this
     # value would not be available.
     # CALLIOPE handles the volatile elements and the noble gases.
+    fO2_source = call_fO2_source(config, hf_row)
     target_elements = vol_element_list + noble_gases
     target = {}
     for e in element_list:
         if e in target_elements:
             target[e] = hf_row[e + '_kg_total']
-    if config.planet.fO2_source == 'from_O_budget':
+    if fO2_source == 'from_O_budget':
         if 'O_kg_total' not in hf_row:
             raise ValueError(
                 'planet.fO2_source = "from_O_budget" requires '
@@ -422,6 +426,8 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
 
     # check if gas is included or not
     p_incl = flag_included_volatiles(p_guess, config)
+    if fO2_source == 'from_O_budget' and p_guess is not None:
+        p_guess['fO2_shift_IW'] = float(hf_row['fO2_shift_IW_derived'])
 
     # Set included
     for s in vol_list:
@@ -436,7 +442,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     # consumers are agnostic; the 'from_O_budget' source adds two extra keys
     # (fO2_shift_derived, O_res) that we plumb into hf_row below.
     try:
-        if config.planet.fO2_source == 'from_O_budget':
+        if fO2_source == 'from_O_budget':
             solvevol_result = equilibrium_atmosphere_authoritative_O(
                 target,
                 opts,
@@ -490,15 +496,18 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     # hf_row['O_kg_total'] would propagate a tiny non-conservation across
     # iterations and into the escape pipeline that reads this column to
     # compute the next debit. Restore the authoritative value.
-    if config.planet.fO2_source == 'from_O_budget':
+    if fO2_source == 'from_O_budget':
         hf_row['O_kg_total'] = float(target['O'])
 
     # Derived offset and O residual: solved for 'from_O_budget'; otherwise the offset
     # used as the constraint is echoed, and O is an output, so its residual is 0.
-    if config.planet.fO2_source == 'from_O_budget':
+    if fO2_source == 'from_O_budget':
         hf_row['fO2_shift_IW_derived'] = float(solvevol_result['fO2_shift_derived'])
         hf_row['O_res'] = float(solvevol_result['O_res'])
-    elif config.planet.fO2_source == 'from_mantle_redox':
+        hf_row['fO2_shift_uncertainty'] = float(
+            solvevol_result.get('fO2_shift_uncertainty', np.nan)
+        )
+    elif fO2_source == 'from_mantle_redox':
         hf_row['fO2_shift_IW_derived'] = float(hf_row['fO2_shift_IW_mantle'])
         hf_row['O_res'] = 0.0
     else:

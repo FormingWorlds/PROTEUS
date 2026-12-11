@@ -895,11 +895,10 @@ def planet_fO2_source_compat(instance, attribute, value):
        partition-coefficient regime and track a fictitious one-cell
        "profile" instead of real fractional crystallization.
 
-    2. ``fO2_source = "from_O_budget"`` requires the O budget to be
-       authoritative. ``O_mode = "ic_chemistry"`` defers the O inventory
-       to the chemistry solver, so there is nothing to invert against.
-       Require a concrete O budget
-       ("ppmw" / "kg" / "FeO_mantle_wt_pct") instead.
+    2. ``fO2_source = "from_O_budget"`` with ``O_mode = "ic_chemistry"`` is
+       the fO2 start mode (``proteus.outgas.fo2_start``): the first
+       outgassing call solves at ``outgas.fO2_shift_IW`` and its O mass is
+       the budget from then on. It is accepted; rules 3 and 4 apply.
 
     3. ``fO2_source = "from_O_budget"`` requires the volatile budget to
        be set element-wise. ``volatile_mode = "gas_prs"`` supplies
@@ -921,11 +920,11 @@ def planet_fO2_source_compat(instance, attribute, value):
 
     Warning rule:
 
-    - ``fO2_source = "from_O_budget"`` with a non-default
-      ``outgas.fO2_shift_IW`` emits a UserWarning. With this source the
-      buffer offset is *derived*, so a user-supplied value is silently
-      ignored. The warning surfaces the misconfiguration without
-      blocking the run.
+    - ``fO2_source = "from_O_budget"`` with an explicit O budget and a
+      non-default ``outgas.fO2_shift_IW`` emits a UserWarning. With this
+      source the buffer offset is *derived*, so a user-supplied value is
+      only the solver start. In the fO2 start mode the offset sets the
+      O budget, so no warning is given.
     """
     fO2_source = instance.planet.fO2_source
     O_mode = instance.planet.elements.O_mode
@@ -942,15 +941,6 @@ def planet_fO2_source_compat(instance, attribute, value):
                 'module, or set fO2_source back to "user_constant" or '
                 '"from_O_budget".'
             )
-
-    if fO2_source == 'from_O_budget' and O_mode == 'ic_chemistry':
-        raise ValueError(
-            'planet.fO2_source = "from_O_budget" requires an authoritative '
-            'O budget but planet.elements.O_mode = "ic_chemistry" defers '
-            'the O inventory to the chemistry solver. Pick an explicit O '
-            'budget mode ("ppmw", "kg", or "FeO_mantle_wt_pct") or switch '
-            'fO2_source back to "user_constant".'
-        )
 
     if fO2_source == 'from_O_budget' and volatile_mode == 'gas_prs':
         raise ValueError(
@@ -975,7 +965,7 @@ def planet_fO2_source_compat(instance, attribute, value):
             '"user_constant".'
         )
 
-    if fO2_source == 'from_O_budget':
+    if fO2_source == 'from_O_budget' and O_mode != 'ic_chemistry':
         import warnings
 
         fO2_shift_IW = instance.outgas.fO2_shift_IW
