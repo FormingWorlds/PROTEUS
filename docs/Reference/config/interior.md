@@ -361,6 +361,8 @@ controlled parity tests.
 | `const_S_ref` | float | `3000.0` | Reference entropy for T(S) \[J/kg/K\]. No positivity constraint since entropy reference states can be zero or negative. |
 <!-- END GENERATED: config-table [interior_energetics] -->
 
+The viscosity blend that `rfront_loc` and `rfront_wid` set, and its slope against creep experiments, are explained in [The rheological transition](../../Explanations/model.md#the-rheological-transition).
+
 ### Aragog `[interior_energetics.aragog]`
 
 Aragog is the default interior thermal evolution module. It solves the
