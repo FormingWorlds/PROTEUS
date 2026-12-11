@@ -3767,7 +3767,7 @@
     {
       "name": "fO2_shift_uncertainty",
       "unit": "dex",
-      "description": "offset change the solver tolerance allows, from_O_budget",
+      "description": "derived IW offset change inside the solver tolerance, 0 if not computed",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [

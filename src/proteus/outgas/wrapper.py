@@ -57,7 +57,8 @@ def _resolve_oxygen_budget(config: Config, hf_row: dict) -> float | None:
     PROTEUS should NOT pre-populate O_kg_total and instead let CALLIOPE
     (or atmodeller) supply the equilibrium-derived value on the first
     outgas call. This is the default and defers the IC O budget to the
-    fO2-buffered equilibrium.
+    fO2-buffered equilibrium. In the fO2 start mode (``fo2_start``) the
+    caller then takes ``O_kg_seed`` once the first call has set it.
 
     Modes:
         'ppmw' : O_kg = O_budget * 1e-6 * M_reservoir, where M_reservoir
@@ -102,8 +103,9 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
     Calculate total amount of volatile elements in the planet.
 
     This function pre-populates ``hf_row['O_kg_total']`` from the user's O_mode/
-    O_budget settings (unless O_mode == 'ic_chemistry', in which case the
-    first outgas call sets it). The atmosphere+dissolved O thus enters
+    O_budget settings, or from ``O_kg_seed`` in the fO2 start mode once the first
+    call has set it; otherwise, with O_mode == 'ic_chemistry', the first outgas
+    call sets it. The atmosphere+dissolved O thus enters
     the M_ele aggregation and the Zalmoxis dry-mass subtraction, closing
     the bookkeeping asymmetry that can let M_atm exceed M_planet.
     """
@@ -480,7 +482,7 @@ def outgassing_derives_o_kg_total(config: Config) -> bool:
     or the offset of the melt redox state ``fO2_shift_IW_mantle`` under
     ``'from_mantle_redox'``. The dummy outgassing derives an empty ``O_kg_total`` only in
     the init stage and otherwise keeps it as given, and ``from_O_budget`` takes the O
-    budget as input.
+    budget as input; in its start mode the seed call alone derives it (``fo2_start``).
     """
     return config.outgas.module in ('calliope', 'atmodeller') and config.planet.fO2_source in (
         'user_constant',

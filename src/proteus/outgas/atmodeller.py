@@ -248,7 +248,8 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
                 'planet.fO2_source = "from_O_budget" requires '
                 'hf_row["O_kg_total"] > outgas.mass_thresh, but the O '
                 'budget is below threshold. Increase planet.elements.O_budget '
-                'or switch to fO2_source = "user_constant".'
+                '(in the fO2 start mode, outgas.fO2_shift_IW) or switch to '
+                'fO2_source = "user_constant".'
             )
         M_dry = float(hf_row['M_int']) - stored_dissolved_target(hf_row)
         M_core, R_int = float(hf_row['M_core']), float(hf_row['R_int'])

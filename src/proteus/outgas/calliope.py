@@ -395,15 +395,8 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     # make solvevol options
     opts = construct_options(dirs, config, hf_row)
 
-    # convert masses to dict for calliope. Under planet.fO2_source =
-    # "from_O_budget" we additionally pass the running O budget
-    # so the authoritative-O entry point can invert against it. The
-    # 'from_O_budget' source
-    # requires hf_row['O_kg_total'] to be populated by
-    # calc_target_elemental_inventories (IC) and maintained by the escape
-    # debits (subsequent iterations); the Config-level validator already
-    # forbids the combination with O_mode = "ic_chemistry", where this
-    # value would not be available.
+    # Under from_O_budget the O-conserving solve inverts O_kg_total (a user budget, or
+    # O_kg_seed in the start mode, less escape); the start-mode seed call is buffered.
     # CALLIOPE handles the volatile elements and the noble gases.
     fO2_source = call_fO2_source(config, hf_row)
     target_elements = vol_element_list + noble_gases

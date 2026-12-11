@@ -998,14 +998,13 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'esc_profile_source',
         'esc_rate_branch',
         'esc_regime',
-        # the fO2 start mode: zero is no seed yet and no uncertainty
-        'fO2_shift_uncertainty',
-        'O_kg_seed',
         'esc_T_esc_neutral',
         'esc_T_esc_plasma',
         'esc_T_exo',
         'esc_T_wind',
         'f_remelt',
+        # fO2 start mode: zero is no uncertainty computed
+        'fO2_shift_uncertainty',
         # the Aragog lid: zero is no lid, and the interior writes them at every step
         'lid_conductance',
         'lid_delta',
@@ -1026,6 +1025,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_dissolved_target',
         'M_volatile_change',
         'n_impacts_applied',
+        # fO2 start mode: zero is no seed yet
+        'O_kg_seed',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
@@ -1282,7 +1283,7 @@ def GetHelpfileKeys():
         # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
         # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
         'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
-        'fO2_shift_uncertainty',  # offset change the solver tolerance allows, from_O_budget [dex]
+        'fO2_shift_uncertainty',  # derived IW offset change inside the solver tolerance, 0 if not computed [dex]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
