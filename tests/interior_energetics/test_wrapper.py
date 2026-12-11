@@ -2654,6 +2654,38 @@ def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_resumed_row_with_a_lagging_gravity_passes_the_loop_check_after_run_interior():
+    """A resumed helpfile row whose gravity lags its M_int by 1e-4 passes the loop check.
+
+    A helpfile written before the interior step updated the column can hold such a row; the
+    first iteration after the resume runs run_interior before the check reads the column.
+    """
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    config = _make_run_interior_config(prevent_warming=False)
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row['gravity'] = const_G * hf_row['M_int'] / hf_row['R_int'] ** 2 * (1.0 - 1e-4)
+    with pytest.raises(RuntimeError, match='without update_gravity'):
+        assert_gravity_follows_mass(hf_row)
+    out = {
+        'T_magma': 2990.0,
+        'T_surf': 2790.0,
+        'Phi_global': 0.3,
+        'F_int': 0.1,
+        'M_mantle': 4.0e24,
+        'M_mantle_liquid': 1.0e24,
+        'M_mantle_solid': 3.0e24,
+        'M_core': 2.0e24,
+    }
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+    assert hf_row['M_int'] == 6.0e24
+    assert hf_row['gravity'] == pytest.approx(const_G * 6.0e24 / hf_row['R_int'] ** 2, rel=1e-12)
+    assert_gravity_follows_mass(hf_row)
+
+
+@pytest.mark.unit
 def test_run_interior_consumes_the_one_shot_impact_flag():
     """run_interior consumes the one-shot impact flag on the step it serves.
 
