@@ -552,8 +552,9 @@ def test_resume_from_a_helpfile_without_outgas_called_repeats_the_buffer_warning
 
 @pytest.mark.physics_invariant
 def test_a_skipped_atmodeller_solve_records_no_outgassing_call(caplog):
-    """Under from_O_budget with no budget above the threshold atmodeller evaluates no buffer, so
-    the row records no call and a hot temperature gives no buffer warning."""
+    """Under from_O_budget with a given O budget (no seed call) and no budget above the
+    threshold, atmodeller evaluates no buffer, so the row records no call and a hot
+    temperature gives no buffer warning."""
     from proteus.config import read_config_object
     from proteus.outgas.wrapper import run_outgassing
     from proteus.utils.coupler import ZeroHelpfileRow
@@ -562,6 +563,7 @@ def test_a_skipped_atmodeller_solve_records_no_outgassing_call(caplog):
     config = read_config_object(QUICK)
     object.__setattr__(config.outgas, 'module', 'atmodeller')
     object.__setattr__(config.planet, 'fO2_source', 'from_O_budget')
+    object.__setattr__(config.planet.elements, 'O_mode', 'kg')
     row = ZeroHelpfileRow()
     row.update(T_magma=3500.0, outgas_called=1.0)
     run_outgassing({'output': ''}, config, row, initial=False)
