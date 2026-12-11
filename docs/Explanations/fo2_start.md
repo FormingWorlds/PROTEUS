@@ -63,7 +63,7 @@ The code checks each solve after the seed. A warning does not stop the run.
 
 The output column `fO2_shift_uncertainty` \[dex\] says how far the derived offset can move while every element budget stays inside the solver tolerance. CALLIOPE computes it as $r\,(1 + c) / |s|$. Here $s = \mathrm{d} \ln O / \mathrm{d} \log_{10} f\mathrm{O_2}$ is the change of the O budget with the offset, and $c$ is the sum of $|\mathrm{d} \ln O / \mathrm{d} \ln M_e|$ over the other element budgets $M_e$. When nearly all O sits in H$_2$O, CO$_2$ and SO$_2$, $s$ is small and $u$ is large: the O budget then says little about fO$_2$. The value is infinite when $s$ is 0.
 
-With atmodeller the column is NaN: the 2 derivatives would need 2 more solves at each step. Without $u$, the start offset check uses $10^{-3}$ dex alone.
+With atmodeller the code does not compute $u$: the 2 derivatives would need 2 more solves at each step. The column then holds 0, as in the fixed-offset modes, and the start offset check uses $10^{-3}$ dex alone.
 
 ## Limits
 

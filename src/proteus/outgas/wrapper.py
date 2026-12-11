@@ -551,6 +551,8 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         fo2_start.check_conserving_call(
             config, hf_row, initial=initial, prev_uncertainty=prev_uncertainty
         )
+    if np.isnan(hf_row['fO2_shift_uncertainty']):  # not computed: the schema's 0 dex
+        hf_row['fO2_shift_uncertainty'] = 0.0
 
     # P_surf here is the volatile+noble gas total
     hf_row['P_vol'] = hf_row['P_surf']
