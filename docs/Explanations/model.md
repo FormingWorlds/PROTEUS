@@ -77,6 +77,20 @@ By default the core below the Aragog mantle is a heat reservoir of fixed heat ca
 
 Config section: `[interior_energetics]`. Reference: [Interior configuration](../Reference/config/interior.md).
 
+### The rheological transition
+
+How does the viscosity change between solid and molten mantle? Aragog and SPIDER blend the logarithms of the solid viscosity $\eta_s$ (`solid_log10visc`) and the melt viscosity $\eta_l$ (`melt_log10visc`):
+
+$$\log_{10}\eta = (1 - w)\log_{10}\eta_s + w\log_{10}\eta_l, \qquad w = \tfrac{1}{2}\left(1 + \tanh\frac{\phi - \phi_c}{\Delta\phi}\right),$$
+
+with $\phi$ the melt mass fraction, $\phi_c$ the centre `rfront_loc` (default 0.4) and $\Delta\phi$ the width `rfront_wid` (default 0.2). The width is the scale of the tanh: the melt weight $w$ is 0.12 at $\phi_c - \Delta\phi$ and 0.88 at $\phi_c + \Delta\phi$.
+
+Creep experiments give the viscosity as $\eta \propto \exp(-\alpha\phi_v)$ in the melt volume fraction $\phi_v$. Scott & Kohlstedt (2006)[^cite-scott2006] find $\alpha = 21 \pm 1$ for diffusion creep and $32 \pm 1$ for grain-boundary sliding, for $\phi_v$ from 0 to 0.25. The mass fraction is $\phi = \phi_v/[\phi_v + r(1 - \phi_v)]$, with $r$ the ratio of solid to melt density, 1.22 to 1.29 between 25 and 120 GPa on the PALEOS tables. At the default width the mean slope of the blend over $\phi_v$ from 0 to 0.25 is 21 to 23, close to diffusion creep; a width of 0.15 gives 12 to 14. See [Rheological transition](../Validation/interior_energetics/rheological_transition.md).
+
+The blend is not an exponential in $\phi_v$, and its mean slope scales with $\log_{10}(\eta_s/\eta_l)$. A run with another viscosity contrast has another slope.
+
+The critical Rayleigh number of the core-mantle boundary layer (`ra_crit_cmb = "phase"`) uses `rfront_wid` in another way: its weight is 0.05 and 0.95 at $\phi_c \mp \Delta\phi/2$, so it reads the width as the full band of the blend.
+
 ## Atmosphere climate: AGNI, JANUS
 
 The atmosphere climate module solves the radiative-convective equilibrium structure of the atmosphere given the surface temperature, surface pressure, atmospheric composition, and incoming stellar spectrum.
@@ -569,3 +583,4 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
  [^cite-kimura2025]: Kimura, T., Hoshino, H., Kokubo, E., Matsumoto, Y. & Ikoma, M., *[Semi-analytical model for the dynamical evolution of planetary systems via giant impacts](https://doi.org/10.3847/1538-4357/ade992)*, The Astrophysical Journal, 989, 109, 2025.
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026.
+[^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006.

@@ -235,7 +235,7 @@ Trapped mass cannot escape or outgas: the escape step and the desiccation check 
 - **Percolation (Darcy flow)**: the flow of melt through the pores of the matrix. The output reference calls branch 1 "Darcy" after it.
 - **Parcel**: a small piece of mush. As the front moves up, a parcel enters the front at the top and leaves it at the base.
 - **Mesh and nodes**: the radial grid of the interior solver, and its cells (see [Terms used on this page](#terms-used-on-this-page)).
-- **Critical melt fraction** $\Phi_c$: `interior_energetics.rfront_loc` (default 0.4), the melt fraction at the centre of the transition where the interior solver changes the mantle from melt-like to solid-like flow. It is not the solid limit `params.stop.solid.phi_crit`.
+- **Critical melt fraction** $\Phi_c$: `interior_energetics.rfront_loc` (default 0.4), the melt fraction at the centre of the transition where the interior solver changes the mantle from melt-like to solid-like flow (see [The rheological transition](model.md#the-rheological-transition)). It is not the solid limit `params.stop.solid.phi_crit`.
 
 ### Where the front is
 
