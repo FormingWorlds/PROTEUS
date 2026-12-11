@@ -1399,11 +1399,12 @@ class Interior:
         default=0.1,
         validator=(gt(0), lt(1)),
     )
-    """Width [fraction] of the mushy-zone transition in Aragog's
-    _PhaseMixedParameters. Sets the width of the phase boundary in
-    Aragog's mixed-phase blending (viscosity, thermal conductivity
-    etc.). Distinct from ``[interior_energetics.spider].matprop_smooth_width``
-    which is SPIDER's corresponding setting for its own solver."""
+    """Width [melt fraction] of the tanh in the aggregate viscosity of the boundary
+    module (``boundary.viscosity_model = 2``), centred on ``rfront_loc``. PROTEUS also
+    passes it to Aragog's _PhaseMixedParameters, which stores it; Aragog does not read
+    it. Aragog and SPIDER blend the viscosity with ``rfront_wid`` and smooth the
+    material properties next to the solidus and the liquidus with
+    ``[interior_energetics.spider].matprop_smooth_width``."""
 
     # Core thermal model (Bower et al. 2018, Eq. 20 and Table 2).
     core_tfac_avg: float = field(default=1.147, validator=gt(0))
