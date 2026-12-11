@@ -89,7 +89,7 @@ Creep experiments give $\eta \propto \exp(-\alpha\phi_v)$, with $\phi_v$ the mel
 
 The critical Rayleigh number of the core-mantle boundary layer (`ra_crit_cmb = "phase"`) reads `rfront_wid` in another way. Its weight goes from 0.05 to 0.95 over a band $\Delta\phi$ wide, centred on $\phi_c$; the viscosity weight goes only from 0.12 to 0.88 over $2\Delta\phi$.
 
-**Where this is checked.** [Rheological transition](../Validation/interior_energetics/rheological_transition.md).
+**Where this is checked.** [Rheological transition](../Validation/interior_energetics/aragog_phase.md).
 
 ## Atmosphere climate: AGNI, JANUS
 

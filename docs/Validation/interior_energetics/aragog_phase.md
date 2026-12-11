@@ -31,7 +31,7 @@ The pinned slopes, rounded to 0.1:
 | 1.25 | 21.1 | 12.5 |
 | 1.30 | 19.8 | 11.5 |
 
-**How we know the right answer.** The pinned slopes are values of the blend formula, and the independent calculation above gives the same viscosity. Laboratory experiments are the comparison, not an assertion. Scott & Kohlstedt (2006)[^cite-scott2006] deformed olivine mixed with 15 to 30 weight percent of mid-ocean ridge basalt (MORB), at 300 MPa and 1498 to 1556 K. With earlier data below a melt fraction of 0.15, they fit $\eta \propto \exp(-\alpha\phi_v)$ by least squares, with $\phi_v$ named the volume fraction of melt (their Eq. 1). They find $\alpha = 21 \pm 1$ for diffusion creep and $\alpha = 32 \pm 1$ for dislocation-accommodated grain-boundary sliding, both over $\phi_v$ from 0 to 0.25.
+**How we know the right answer.** The independent calculation above is the blend formula of the code itself, so the pinned slopes guard against a change of the code, not against the experiments. Laboratory experiments are the comparison, not an assertion. Scott & Kohlstedt (2006)[^cite-scott2006] deformed olivine mixed with 15 to 30 weight percent of mid-ocean ridge basalt (MORB), at 300 MPa and 1498 to 1556 K. With earlier data below a melt fraction of 0.15, they fit $\eta \propto \exp(-\alpha\phi_v)$ by least squares, with $\phi_v$ named the volume fraction of melt (their Eq. 1). They find $\alpha = 21 \pm 1$ for diffusion creep and $\alpha = 32 \pm 1$ for dislocation-accommodated grain-boundary sliding, both over $\phi_v$ from 0 to 0.25.
 
 **Why it matters.** The width sets how fast the mantle stiffens as the magma ocean freezes. Which width gives the slope of the experiments depends on $r$.
 

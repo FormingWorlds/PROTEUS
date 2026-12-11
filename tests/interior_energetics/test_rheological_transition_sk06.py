@@ -13,7 +13,7 @@ of r, for the default width and a width of 0.15. The slopes are pinned and check
 closed form of the blend; alpha = 21 +- 1 (diffusion creep) and 32 +- 1 (grain-boundary
 sliding) of Scott & Kohlstedt (2006) are the comparison in the plot, not an assertion.
 
-See ``docs/Validation/interior_energetics/rheological_transition.md``.
+See ``docs/Validation/interior_energetics/aragog_phase.md``.
 """
 
 from __future__ import annotations
