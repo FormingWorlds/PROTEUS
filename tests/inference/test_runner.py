@@ -265,6 +265,27 @@ def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
     assert proc.wait(timeout=10) == -signal.SIGKILL
 
 
+def test_stop_warns_when_the_killed_process_gives_no_exit_code(
+    runner_factory, tmp_path, monkeypatch, caplog
+):
+    """When the reap times out after the kill, stop() logs a warning, closes the
+    streams and clears the state."""
+    runner = runner_factory(_reply())
+    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
+    proc = runner._proc
+    streams = [runner._requests, runner._replies, runner._out]
+
+    monkeypatch.setattr(runner, '_reap', mock.Mock(return_value=None))
+    with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):
+        runner.stop()
+    assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
+        ('WARNING', 'Reused PROTEUS process did not exit after being killed')
+    ]
+    assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
+    assert all(stream.closed for stream in streams)
+    assert proc.wait(timeout=10) == -signal.SIGKILL
+
+
 _STREAMS = ['_requests', '_replies', '_out']
 
 
