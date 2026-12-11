@@ -313,7 +313,12 @@ With `outgas.vapourise = true`, rock vapour enters the atmosphere without being 
 
 Which gravity do the other modules read? The helpfile column `gravity` (m s$^{-2}$). It must equal $G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`, kg) the interior mass and $R_\mathrm{int}$ (`R_int`, m) the interior radius.
 
-`assert_gravity_follows_mass` checks this within a relative tolerance of $10^{-9}$ at 2 points of each iteration: after the interior and structure step, before trapping, outgassing and the atmosphere read `gravity`, and before the row is written to the helpfile. A larger difference, or a value that is not finite, raises a `RuntimeError` and halts the simulation. See [The gravity that the other modules read](model.md#the-gravity-that-the-other-modules-read).
+`assert_gravity_follows_mass` checks this within a relative tolerance of $10^{-9}$ at 2 points of each iteration:
+
+1. after the interior and structure step, before trapping, outgassing and the atmosphere read `gravity`;
+2. before the row is written to the helpfile.
+
+A larger difference, or a value that is not finite, raises a `RuntimeError` and halts the simulation. See [The gravity that the other modules read](model.md#the-gravity-that-the-other-modules-read).
 
 **Where this is checked.** `tests/utils/test_coupler.py` holds the check, and `tests/test_proteus.py` holds the 2 points in the loop.
 

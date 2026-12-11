@@ -1447,7 +1447,7 @@ class Proteus:
                 # gc.collect() already called inside update_structure_from_interior()
 
             ############### / INTERIOR AND STRUCTURE
-            # Trapping, escape, outgassing and the atmosphere read the gravity column below.
+            # Trapping, outgassing and the atmosphere read the gravity column below.
             assert_gravity_follows_mass(self.hf_row)
 
             ############### VOLATILE TRAPPING

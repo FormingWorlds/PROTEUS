@@ -169,11 +169,11 @@ When trapping is on (`outgas.trap_mode` `'front'` or `'layers'`), the volatiles 
 
 The other modules use the surface gravity of the structure, not the atmodeller gravity.
 
-The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the interior radius. CALLIOPE, AGNI, VULCAN, LavAtmos and others read the column `gravity`; JANUS takes `M_int` and `R_int` and also reads the column. The escape step reads `M_planet` instead.
+The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the interior radius. CALLIOPE, VULCAN, LavAtmos and others read the column `gravity`; AGNI and JANUS take `M_int` and `R_int` and also read the column. The escape step reads `M_planet` instead.
 
-The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after each interior step sets `M_int` to mantle plus core mass. The coupling loop stops a run in which the column differs by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)). With global miscibility the atmosphere step reads the solvus radius as `R_int` and the unchanged `gravity`.
+The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after each interior step sets `M_int` to mantle plus core mass. The coupling loop stops a run in which the column differs by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)). The configuration rejects `interior_struct.zalmoxis.global_miscibility = true`.
 
-With a dry mantle `M_int` holds no dissolved volatiles, so the atmodeller gravity is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve, plus the offset of the interior mass integral from the structure mass.
+With a dry mantle `M_int` holds no dissolved volatiles, so the atmodeller gravity is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
 
 The table is for an H budget alone over a molten mantle, with:
 
@@ -205,7 +205,7 @@ The table compares the wet and the dry structure for an H budget alone (`input/a
 | $10^{22}$ | 1.3 % | 1.1 % | 0.92 % | 2.2 % |
 | $5\times10^{22}$ | 4.9 % | 4.0 % | 3.1 % | 7.6 % |
 
-For a large H budget, use `dry_mantle = false`.
+For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below apply.
 
 **Known limits.**
 

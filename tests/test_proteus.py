@@ -4275,9 +4275,9 @@ def test_main_loop_stops_on_a_gravity_column_that_lags_the_interior_mass(
 ):
     """The loop checks the gravity column against G M_int / R_int^2 before it writes the row.
 
-    A column that a later step leaves 6.7e-4 off (inside the measured lag of one Aragog
-    mantle-mass step) stops the run before the row reaches the helpfile; a column that
-    follows the mass lets the loop reach its second step.
+    A column that a later step leaves 6.7e-4 off G M_int / R_int^2 (the size of the mass
+    step in the run_interior gravity test) stops the run before the row reaches the
+    helpfile; a column that follows the mass lets the loop reach its second step.
     """
     from proteus.utils.constants import const_G
 

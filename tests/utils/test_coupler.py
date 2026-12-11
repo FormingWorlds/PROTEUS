@@ -7472,8 +7472,9 @@ def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
     ],
 )
 def test_gravity_check_rejects_a_column_that_does_not_follow_mass_or_radius(field, factor):
-    """A column off by one Aragog mantle-mass step (6.7e-4), a non-finite gravity or mass,
-    both infinite, a zero radius or a flipped sign raises and names the three values."""
+    """A column off by 6.7e-4 (the mass step of the run_interior gravity test), a non-finite
+    gravity or mass, both infinite, a zero radius or a flipped sign raises and names the
+    three values."""
     from proteus.utils.constants import const_G
     from proteus.utils.coupler import assert_gravity_follows_mass
 
