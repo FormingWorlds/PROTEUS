@@ -1,0 +1,170 @@
+# Start at a buffer offset and keep the oxygen
+
+This tutorial shows the fO$_2$ start mode: the run starts at a set offset from the iron-wüstite (IW) buffer, and then keeps the oxygen (O) that this start gives.
+You run the same planet twice, once in the start mode and once at a fixed offset.
+Then you read the seed, follow the offset as the magma ocean freezes, and check the O budget of both runs.
+
+In the start mode, the first chemistry solve holds the oxygen fugacity (fO$_2$) at `outgas.fO2_shift_IW`.
+The free O of that solve becomes the O budget `O_kg_seed`.
+Every later solve keeps this budget, less the O that escapes, and finds the fO$_2$ that matches it.
+[Start at a buffer offset and keep the oxygen](../Explanations/fo2_start.md) explains the rule.
+
+## Prerequisites
+
+- PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior, and its environment active (`conda activate proteus`).
+- `FWL_DATA` set; the first run downloads the interior data.
+- `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
+
+Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
+Each run took about 50 minutes on a workstation, on 1 thread.
+
+## Step 1: the configuration
+
+The configuration is `input/tutorials/tutorial_fo2_start.toml`.
+An Earth-mass planet at 1 AU cools from a magma ocean under a grey (dummy) atmosphere, with the Aragog interior and the CALLIOPE chemistry.
+The run stops when the melt fraction of the mantle falls to 0.01.
+Its fO$_2$ settings are:
+
+```toml
+[planet]
+    fO2_source    = "from_O_budget"  # with O_mode = "ic_chemistry": the fO2 start mode
+    [planet.elements]
+        O_mode   = "ic_chemistry"
+
+[outgas]
+    module       = "calliope"
+    fO2_shift_IW = -2                # [log10 units]; the start offset that sets the O budget
+```
+
+The H budget is 1 Earth ocean and the C budget $2.73 \times 10^{18}$ kg; the run has no N or S.
+
+## Step 2: run the planet in the start mode
+
+```console
+proteus start --offline -c input/tutorials/tutorial_fo2_start.toml
+```
+
+The output goes to `output/tutorial_fo2_start/`.
+
+## Step 3: run the same planet at a fixed offset
+
+The block writes a copy of the configuration with `fO2_source = "user_constant"` and its own output folder.
+In this mode every solve holds fO$_2$ at IW$-$2:
+
+```python
+import tomlkit
+
+cfg = tomlkit.parse(open('input/tutorials/tutorial_fo2_start.toml').read())
+cfg['params']['out']['path'] = 'tutorial_fo2_fixed'
+cfg['planet']['fO2_source'] = tomlkit.item('user_constant').comment(
+    'the offset outgas.fO2_shift_IW at every solve'
+)
+open('input/tutorials/tutorial_fo2_fixed.toml', 'w').write(tomlkit.dumps(cfg))
+```
+
+```console
+proteus start --offline -c input/tutorials/tutorial_fo2_fixed.toml
+```
+
+## Step 4: the seed
+
+```python
+import numpy as np
+import pandas as pd
+
+start = pd.read_csv('output/tutorial_fo2_start/runtime_helpfile.csv', sep=r'\s+')
+fixed = pd.read_csv('output/tutorial_fo2_fixed/runtime_helpfile.csv', sep=r'\s+')
+s0, f0 = start.iloc[0], fixed.iloc[0]
+print(f"seed: {s0['O_kg_seed']:.4e} kg O, {s0['O_kg_atm'] / s0['O_kg_seed']:.1%} of it in the atmosphere")
+print(f"first row: IW{s0['fO2_shift_IW_derived']:+.3f} (start mode), IW{f0['fO2_shift_IW_derived']:+.3f} (fixed offset)")
+print(f"uncertainty of the derived offset: {s0['fO2_shift_uncertainty']:.1e} dex")
+```
+
+The run printed:
+
+```text
+seed: 1.1358e+21 kg O, 1.3% of it in the atmosphere
+first row: IW-2.000 (start mode), IW-2.000 (fixed offset)
+uncertainty of the derived offset: 1.4e-03 dex
+```
+
+At the start both runs sit at IW$-$2, as they must: the seed is the O of a solve at the start offset.
+Almost all of this O is dissolved in the melt, mostly as water.
+`fO2_shift_uncertainty` says how far the derived offset can move while the budgets stay inside the solver tolerance; here it is small, so the O budget fixes the offset well.
+
+## Step 5: the offset as the melt freezes
+
+```python
+print(' melt fraction   time [yr]   start mode   fixed offset   P_surf start / fixed [bar]')
+for phi in (0.9, 0.5, 0.2, 0.05):
+    a = start[start['Phi_global'] <= phi].iloc[0]
+    b = fixed[fixed['Phi_global'] <= phi].iloc[0]
+    print(f"{phi:14.2f} {a['Time']:11.0f} {a['fO2_shift_IW_derived']:+12.2f} {b['fO2_shift_IW_derived']:+14.2f}"
+          f" {a['P_surf']:12.1f} / {b['P_surf']:.1f}")
+ea, eb = start.iloc[-1], fixed.iloc[-1]
+print(f"end: t = {ea['Time']:.0f} yr, melt fraction {ea['Phi_global']:.3f}; IW{ea['fO2_shift_IW_derived']:+.2f} against IW{eb['fO2_shift_IW_derived']:+.2f}")
+```
+
+The run printed:
+
+```text
+ melt fraction   time [yr]   start mode   fixed offset   P_surf start / fixed [bar]
+          0.90       13071        -1.90          -2.00          4.0 / 4.3
+          0.50       54250        -1.07          -2.00          6.2 / 9.8
+          0.20       94445        +0.24          -2.00         15.5 / 19.4
+          0.05      343100        +2.24          -2.00         63.4 / 22.6
+end: t = 592458 yr, melt fraction 0.010; IW+3.07 against IW-2.00
+```
+
+The time column is the time of the start-mode run.
+As the melt freezes, the dissolved water leaves it, and its O goes to the atmosphere.
+With the same H and C, more O in the atmosphere means a higher fO$_2$, so the offset of the start mode rises by about 5 dex.
+At the fixed offset the solver removes that O at each solve instead, and the offset stays at IW$-$2.
+
+## Step 6: the O budget of both runs
+
+```python
+budget = start['O_kg_total'] / start['O_kg_seed']
+print(f"start mode: O budget / seed from {budget.max():.6f} to {budget.min():.6f}")
+print(f"start mode: largest |O_res| / O_kg_seed = {np.max(np.abs(start['O_res']) / start['O_kg_seed']):.1e}")
+print(f"fixed offset: O_kg_total from {fixed['O_kg_total'].iloc[0]:.4e} kg to {fixed['O_kg_total'].iloc[-1]:.4e} kg")
+```
+
+The run printed:
+
+```text
+start mode: O budget / seed from 1.000000 to 0.999017
+start mode: largest |O_res| / O_kg_seed = 9.4e-08
+fixed offset: O_kg_total from 1.1357e+21 kg to 5.1876e+19 kg
+```
+
+In the start mode the O budget falls by 0.1 %, the O that escapes.
+`O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}| / O_\mathrm{seed}$ is above $10\,(r + a / O_\mathrm{seed})$, with $r$ = `outgas.solver_rtol` and $a$ = `outgas.mass_thresh`; here that limit is $1.1 \times 10^{-3}$, more than 10 000 times the largest residual.
+At the fixed offset the O total falls to 4.6 % of its start value: the solver removed that O to hold the buffer, and no reservoir received it.
+
+The block plots the offset and the O total of both runs against the melt fraction:
+
+```python
+import matplotlib.pyplot as plt
+
+fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7.5, 6), sharex=True)
+ax.plot(start['Phi_global'], start['fO2_shift_IW_derived'], label='start mode')
+ax.plot(fixed['Phi_global'], fixed['fO2_shift_IW_derived'], '--', label='fixed offset')
+ax.set_ylabel('IW offset [dex]')
+ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
+ax2.semilogy(start['Phi_global'], start['O_kg_total'])
+ax2.semilogy(fixed['Phi_global'], fixed['O_kg_total'], '--')
+ax2.set_ylabel('O total [kg]')
+ax2.set_xlabel('Melt fraction')
+ax2.invert_xaxis()
+fig.tight_layout()
+fig.savefig('output/tutorial_fo2_start/offset.png', dpi=150)
+```
+
+The offset curve of the start mode has a few small steps, of 0.01 to 0.02 dex. Each sits on a step of `T_magma` of 50 to 70 K within one row, while the surface pressure and the dissolved water stay the same: the IW buffer moves with temperature, so the offset from it moves too.
+
+## Step 7: try it yourself
+
+- Set `fO2_shift_IW` to `2` and run again: the seed holds more O, because the O budget rises with fO$_2$ at a fixed state.
+- Set `outgas.module = "atmodeller"`: the seed differs, because the solubility laws of the 2 modules differ, and `fO2_shift_uncertainty` is 0, because atmodeller does not compute it.
+- Set `O_mode = "kg"` and `O_budget` to the seed of Step 4: the run then takes that O budget as input, and `fO2_shift_IW` is only the first guess of the solver.

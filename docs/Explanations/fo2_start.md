@@ -72,4 +72,4 @@ With atmodeller the code does not compute $u$: the 2 derivatives would need 2 mo
 
 **Where this is checked.** [Validation: fO$_2$ start mode](../Validation/outgas/fo2_start.md).
 
-The code is in [`proteus.outgas.fo2_start`](../Reference/api/outgas_fo2_start.md).
+The tutorial [Start at a buffer offset and keep the oxygen](../Tutorials/fo2_start.md) runs the mode on an Earth-mass planet. The code is in [`proteus.outgas.fo2_start`](../Reference/api/outgas_fo2_start.md).
