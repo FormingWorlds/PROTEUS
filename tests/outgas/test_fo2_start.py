@@ -403,11 +403,12 @@ def test_seed_call_output_equals_the_buffered_call():
 
 
 class _NoUncertainty(_Chemistry):
-    """A module that computes no uncertainty, as atmodeller: the conserving call leaves NaN."""
+    """A module that computes no uncertainty, as atmodeller: it leaves the column as it finds it."""
 
     def __call__(self, dirs, config, hf_row, *, initial):
+        u = hf_row['fO2_shift_uncertainty']
         super().__call__(dirs, config, hf_row, initial=initial)
-        hf_row['fO2_shift_uncertainty'] = float('nan')
+        hf_row['fO2_shift_uncertainty'] = u
 
 
 @pytest.mark.parametrize(
@@ -427,6 +428,7 @@ def test_a_call_that_computes_no_uncertainty_writes_zero(source, seed):
     row = _row(
         T_magma=2500.0, Time=1.0e3, O_kg_seed=seed, O_kg_total=O_SEED, fO2_shift_IW_mantle=-1.0
     )
+    row['fO2_shift_uncertainty'] = 0.3  # the previous call's value must not stay
     seen = []
     with patch.object(
         fo2_start,

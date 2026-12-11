@@ -441,7 +441,7 @@ def test_start_mode_after_the_seed_conserves_o_and_warm_starts_from_the_last_off
         calc_surface_pressures({'output': '/tmp/test'}, config, hf_row)
     call = conserving.call_args
     assert call.args[0]['O'] == pytest.approx(6.9e21, rel=0.0)
-    assert call.kwargs['p_guess']['fO2_shift_IW'] == pytest.approx(-3.6, abs=0.0)
+    assert call.kwargs['p_guess'].get('fO2_shift_IW') == pytest.approx(-3.6, abs=0.0)
     assert call.kwargs['fO2_hint'] == pytest.approx(-4.0, abs=0.0)
     assert hf_row['O_kg_total'] == pytest.approx(6.9e21, rel=0.0)  # the input, not the solver's
     assert hf_row['fO2_shift_IW_derived'] == pytest.approx(-3.55, abs=0.0)
