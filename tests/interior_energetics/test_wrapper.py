@@ -2681,7 +2681,9 @@ def test_a_resumed_row_with_a_lagging_gravity_passes_the_loop_check_after_run_in
     }
     _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
     assert hf_row['M_int'] == 6.0e24
-    assert hf_row['gravity'] == pytest.approx(const_G * 6.0e24 / hf_row['R_int'] ** 2, rel=1e-12)
+    assert hf_row['gravity'] == pytest.approx(
+        const_G * 6.0e24 / hf_row['R_int'] ** 2, rel=1e-12
+    )
     assert_gravity_follows_mass(hf_row)
 
 
