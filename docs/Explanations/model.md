@@ -193,7 +193,7 @@ A climate module that takes `P_surf` from atmodeller and `gravity` from the help
 
 ### The gravity with dissolved volatiles
 
-Which gravity is consistent when the mantle holds dissolved volatiles? That of the wet structure (`interior_struct.zalmoxis.dry_mantle = false`), which solves the mass and the radius together with the dissolved mass inside `M_int`. Its `gravity` is the wet gravity; that of the default dry structure is the dry gravity. The atmodeller gravity is the dry gravity raised by the dissolved mass over `M_int`. The dry gravity is closer to the wet gravity than the atmodeller gravity is.
+Which gravity is consistent when the mantle holds dissolved volatiles? That of the wet structure (`interior_struct.zalmoxis.dry_mantle = false`), which solves the mass and the radius together with the dissolved mass inside `M_int`. Its `gravity` is the wet gravity; that of the default dry structure is the dry gravity. The atmodeller gravity is the dry gravity raised by the dissolved mass over `M_int`.
 
 At the surface the gravity is $G$ times all the mass below $R_\mathrm{int}$, divided by $R_\mathrm{int}^2$ (the shell theorem). The dissolved volatiles are part of that mass, but they also make the mantle larger. With a dry structure atmodeller adds the dissolved mass at the dry radius, so its gravity is too high.
 
