@@ -20,15 +20,18 @@ _REAP_TIMEOUT_S = 10.0
 _CRASHED = 'the simulator exited with an error'
 
 
-def _close_stream(stream) -> None:
-    """Close `stream`; a close that fails with OSError is logged at debug level.
+def _close_stream(stream, quiet: bool) -> None:
+    """Close `stream` and log a failure in place of raising it.
 
-    Closing flushes a request that a broken pipe left in the buffer, which fails again.
+    With `quiet`, an OSError is logged at debug level: closing a request pipe flushes
+    a request that a broken pipe left in the buffer, which fails again. Any other
+    failure is logged as a warning with its type.
     """
     try:
         stream.close()
-    except OSError as err:
-        log.debug('Closing a stream of the reused PROTEUS process failed: %r', err)
+    except Exception as err:
+        level = logging.DEBUG if quiet and isinstance(err, OSError) else logging.WARNING
+        log.log(level, 'Closing a stream of the reused PROTEUS process failed: %r', err)
 
 
 class ProteusRunner:
@@ -105,8 +108,8 @@ class ProteusRunner:
     def stop(self) -> None:
         """Kill the process and close its streams. The next `run` starts a fresh one.
 
-        The streams close and the state clears even when the kill, the reap or a
-        close raises.
+        A failing close is logged, not raised. The streams close and the state clears
+        even when the kill, the reap or an interruption of a close raises.
         """
         if self._proc is None:
             return
@@ -114,7 +117,7 @@ class ProteusRunner:
             with contextlib.ExitStack() as streams:
                 for stream in (self._requests, self._replies, self._out):
                     if stream is not None:
-                        streams.callback(_close_stream, stream)
+                        streams.callback(_close_stream, stream, stream is not self._out)
                 self._proc.kill()
                 if self._reap() is None:
                     log.warning('Reused PROTEUS process did not exit after being killed')
