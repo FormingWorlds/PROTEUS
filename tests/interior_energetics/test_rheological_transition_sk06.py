@@ -32,14 +32,13 @@ PRESSURES_GPA = (25.0, 50.0, 120.0)
 P_REF_GPA = 50.0
 WIDTHS = (0.2, 0.15)
 R = np.linspace(1.0, 1.3, 31)
-R_PIN = R[::5]
 R_MID = 15
 PHI_V = np.linspace(0.0, 0.30, 31)
 FIT = (PHI_V > 0.015) & (PHI_V < 0.255)
 I25, I30 = (int(np.flatnonzero(np.isclose(PHI_V, p))[0]) for p in (0.25, 0.30))
 SK06_ALPHA = (21.0, 32.0)
 
-# Least-squares alpha at R_PIN = 1.00, 1.05, ..., 1.30, per width.
+# Least-squares alpha at R[::5] = 1.00, 1.05, ..., 1.30, per width.
 ALPHA_PINNED = {
     0.2: (30.88028, 28.39116, 26.21502, 24.30248, 22.61315, 21.11389, 19.77732),
     0.15: (20.61749, 18.45207, 16.61791, 15.05288, 13.70816, 12.54512, 11.53301),
@@ -73,7 +72,13 @@ def blend(tmp_path_factory):
     cfg = read_config_object(_CONFIG)
     assert cfg.interior_energetics.rfront_wid == WIDTHS[0]
     assert not cfg.interior_energetics.aragog.rheology.enabled
-    inp = _phase_params_from_config(cfg)
+    inp, ie = _phase_params_from_config(cfg), cfg.interior_energetics
+    assert inp.rheological_transition_melt_fraction == ie.rfront_loc
+    assert inp.rheological_transition_width == ie.rfront_wid
+    assert inp.matprop_smooth_width == ie.spider.matprop_smooth_width
+    assert np.log10([inp.viscosity_solid, inp.viscosity_liquid]) == pytest.approx(
+        [ie.solid_log10visc, ie.melt_log10visc], rel=1e-12
+    )
     eos_dir = generate_spider_tables(cfg, str(tmp_path_factory.mktemp('eos')))['eos_dir']
     eos = EntropyEOS(eos_dir)
 
@@ -128,13 +133,11 @@ def test_blend_slope_against_density_ratio(blend, validation_plot):
         assert np.all(np.diff(np.log(visc[w]), axis=1) < 0)
         assert np.all(np.diff(alpha[w]) < 0), f'alpha does not fall with r at width {w}'
         np.testing.assert_allclose(alpha[w][::5], ALPHA_PINNED[w], rtol=1e-6)
-        for k, r in enumerate(R):
-            phi = _phi_m(r)
-            smth = 0.5 * (1.0 + np.tanh(phi / inp.matprop_smooth_width))
-            wt = 0.5 * (1.0 + np.tanh((phi - inp.rheological_transition_melt_fraction) / w))
-            np.testing.assert_allclose(
-                np.log10(visc[w][k]), ls - smth * wt * (ls - ll), rtol=0, atol=1e-12
-            )
+        phi = _phi_m(R[:, None])
+        smth = 0.5 * (1.0 + np.tanh(phi / inp.matprop_smooth_width))
+        wt = 0.5 * (1.0 + np.tanh((phi - inp.rheological_transition_melt_fraction) / w))
+        expected = ls - smth * wt * (ls - ll)
+        np.testing.assert_allclose(np.log10(visc[w]), expected, rtol=0, atol=1e-12)
     assert np.all(alpha[WIDTHS[1]] < alpha[WIDTHS[0]])
     drop = np.log10(visc[WIDTHS[0]][[0, -1], I25] / visc[WIDTHS[0]][[0, -1], I30])
     np.testing.assert_allclose(drop, DROP_PINNED, rtol=1e-6)
@@ -206,10 +209,9 @@ def test_blend_slope_scales_with_contrast_and_holds_at_every_pressure(blend):
 @pytest.mark.physics_invariant
 def test_paleos_density_ratio_and_volume_fraction_from_aragog_densities(blend):
     """The PALEOS r at 25, 50 and 120 GPa is pinned (it follows the table build), and the
-    volume fraction from the Aragog mixed density equals PHI_V within 1e-4 from 0.02 up."""
+    volume fraction from the Aragog mixed density equals PHI_V within 1e-4 from 0.01 up."""
     np.testing.assert_allclose(blend['r_paleos'], R_PALEOS, rtol=1e-3)
     for P_gpa, r in zip(PRESSURES_GPA, blend['r_paleos']):
         ev = blend['make_evaluator'](WIDTHS[0], P_gpa, _phi_m(r))
-        rho_l = ev.phase_boundary_densities()[1]
-        phi_v = _phi_m(r) * np.asarray(ev.density()) / rho_l
+        phi_v = _phi_m(r) * ev.density() / ev.phase_boundary_densities()[1]
         np.testing.assert_allclose(phi_v[1:], PHI_V[1:], rtol=0, atol=1e-4)
