@@ -6,7 +6,7 @@ This page checks the viscosity of partially molten mantle in Aragog: the blend f
 
 ## Slope of the viscosity in melt volume fraction
 
-**Why this check exists.** Aragog blends the viscosity $\eta$ with a smooth step (a tanh) in the melt mass fraction $\phi$, but creep experiments give $\eta \propto \exp(-\alpha\phi_v)$ in the melt volume fraction $\phi_v$. The slope $\alpha$ of the blend in $\phi_v$ depends on `rfront_loc`, `rfront_wid`, the viscosity contrast and the ratio $r$ of solid to melt density. A change to the blend, to these settings or to the JAX version of the phase evaluator changes $\alpha$. A run then has a mush that stiffens at another rate, with no error message; the tests fail on each of these changes.
+**Why this check exists.** Aragog blends the viscosity $\eta$ with a smooth step (a tanh) in the melt mass fraction $\phi$, but creep experiments give $\eta \propto \exp(-\alpha\phi_v)$ in the melt volume fraction $\phi_v$. The slope $\alpha$ of the blend in $\phi_v$ depends on `rfront_loc`, `rfront_wid`, the viscosity contrast and the ratio $r$ of solid to melt density. A change to the blend or to the values of these settings in `input/all_options.toml` changes $\alpha$. A run then has a mush that stiffens at another rate, with no error message; the tests fail on each of these changes.
 
 **What it tests.** The tests make the pressure-entropy (P-S) tables from PALEOS with the same call as a run. They run the Aragog phase evaluator (the part that gives the melt fraction and the viscosity at a given pressure and entropy) with the settings of `input/all_options.toml`. For each $r$ from 1.0 to 1.3 they set $\phi = \phi_v/[\phi_v + r(1 - \phi_v)]$ for $\phi_v$ from 0 to 0.30 and fit a straight line to $\ln\eta$ over $\phi_v$ = 0.02, 0.03, ..., 0.25. The negative slope of that line is $\alpha$. The tests assert these results:
 
@@ -17,7 +17,7 @@ This page checks the viscosity of partially molten mantle in Aragog: the blend f
 - at the default width, $\log_{10}\eta$ drops by 1.73 from $\phi_v$ = 0.25 to 0.30 at $r$ = 1.0, and by 1.12 at $r$ = 1.3;
 - at $r$ = 1.15, $\alpha$ halves when the contrast $\log_{10}(\eta_s/\eta_l)$ halves, and it is the same at 25, 50 and 120 GPa; both follow from the formula, because the solid and melt viscosities are constants;
 - at $r$ = 1.15 and 50 GPa, the JAX version of the phase evaluator gives the same viscosity as the numpy version;
-- at 25, 50 and 120 GPa the PALEOS tables give $r$ = 1.29, 1.26 and 1.22, and the volume fraction computed back from the densities of Aragog equals $\phi_v$ within $10^{-4}$ for $\phi_v$ of 0.02 and above.
+- at 25, 50 and 120 GPa the PALEOS tables give $r$ = 1.29, 1.26 and 1.22, and the volume fraction computed back from the densities of Aragog equals $\phi_v$ within $10^{-4}$ for $\phi_v$ of 0.01 and above.
 
 The pinned slopes, rounded to 0.1:
 
@@ -46,15 +46,16 @@ The pinned slopes, rounded to 0.1:
 
 - The slope of a tanh blend is not a material constant. It scales with the contrast between the solid and melt viscosities, so it changes with `solid_log10visc` and `melt_log10visc`.
 - $\alpha$ depends on the fit range. A fit from $\phi_v$ = 0.05 in place of 0.02 gives an $\alpha$ about 10 to 15 percent higher, and a fit from 0.10 gives about 30 to 45 percent higher.
-- Next to the solidus, a second tanh step of scale `interior_energetics.spider.matprop_smooth_width` (0.01; Aragog reads it as well as SPIDER) mixes the blend with the solid viscosity. The weight of the blend is 0.5 at zero melt, 0.88 at a melt mass fraction of 0.01 and 0.98 at 0.02. At zero melt the viscosity is therefore $6.6\times10^{21}$ Pa s, not $10^{22}$ Pa s. At the first fit point, $\phi_v$ = 0.02, the step still gives the solid viscosity 2 to 4 percent of the weight.
+- Next to the solidus, a second tanh step of scale `interior_energetics.spider.matprop_smooth_width` (0.01; Aragog reads it as well as SPIDER) mixes the blend with the solid viscosity. The weight of the blend in this mix is 0.5 at zero melt, 0.88 at a melt mass fraction of 0.01 and 0.98 at 0.02. At zero melt and the default width the viscosity is therefore $6.6\times10^{21}$ Pa s, not $10^{22}$ Pa s. At the first fit point, $\phi_v$ = 0.02, the step still gives the solid viscosity 2 to 4 percent of the weight. The tests reach a melt mass fraction of 0.30 at most, so they check this step next to the solidus only, not the step next to the liquidus.
 - The tests use a constant solid viscosity (`interior_energetics.aragog.rheology.enabled = false`). With the solid rheology on, the solid viscosity depends on temperature and pressure, and the slopes above do not hold.
 - Scott & Kohlstedt (2006) report a drop of more than 2 orders of magnitude between $\phi_v$ = 0.25 and 0.30, from an upper bound on the viscosity at 0.30. The blend at the default width gives 1.7 orders at $r$ = 1.0 and 1.1 orders at $r$ = 1.3.
 - The experiments ran at 300 MPa on olivine and basalt. The plot compares their slope with a blend for MgSiO3 at 25 to 120 GPa.
-- Scott & Kohlstedt (2006) name $\phi$ a volume fraction, but they label each sample by the weight percent of MORB powder mixed in.
+- Scott & Kohlstedt (2006) call their melt fraction a volume fraction, but they label each sample by the weight percent of MORB powder mixed in.
 - Below a pressure between 3 and 10 GPa the P-S tables from PALEOS give a melt denser than the solid at the phase boundary: at 1 GPa the solid is 0.87 times as dense as the melt. The defect is [PALEOS issue 7](https://github.com/maraattia/PALEOS/issues/7), and no released table holds its fix yet.
 
 ??? info "Test details"
-    - Reference: Scott & Kohlstedt (2006), $\alpha = 21 \pm 1$ (diffusion creep) and $32 \pm 1$ (grain-boundary sliding) for melt volume fractions of 0 to 0.25.
+    - Reference: the blend formula of the code ([rheological transition](../../Explanations/model.md#the-rheological-transition)), computed again in the test. Comparison only, not asserted: Scott & Kohlstedt (2006), $\alpha = 21 \pm 1$ (diffusion creep) and $32 \pm 1$ (grain-boundary sliding) for melt volume fractions of 0 to 0.25.
+    - Last compared: 2026-12-11.
     - Tolerance: $\alpha$ pinned to a relative $10^{-6}$; the blend formula and JAX against numpy to $10^{-12}$ in $\log_{10}\eta$; the contrast and pressure checks to a relative $10^{-9}$; the PALEOS $r$ to a relative $10^{-3}$, because it follows the table build.
     - Test ids: `tests/interior_energetics/test_rheological_transition_sk06.py::test_blend_slope_against_density_ratio` (the plot), `::test_blend_slope_scales_with_contrast_and_holds_at_every_pressure`, `::test_paleos_density_ratio_and_volume_fraction_from_aragog_densities`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_rheological_transition_sk06.py --validation-plots`
