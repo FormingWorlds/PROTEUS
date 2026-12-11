@@ -20,6 +20,17 @@ _REAP_TIMEOUT_S = 10.0
 _CRASHED = 'the simulator exited with an error'
 
 
+def _close_stream(stream) -> None:
+    """Close `stream`; a close that fails with OSError is logged at debug level.
+
+    Closing flushes a request that a broken pipe left in the buffer, which fails again.
+    """
+    try:
+        stream.close()
+    except OSError as err:
+        log.debug('Closing a stream of the reused PROTEUS process failed: %r', err)
+
+
 class ProteusRunner:
     """One PROTEUS process, reused across the evaluations of one worker.
 
@@ -92,18 +103,20 @@ class ProteusRunner:
         return _CRASHED, 1
 
     def stop(self) -> None:
-        """Kill the process. The next `run` starts a fresh one."""
+        """Kill the process and close its streams. The next `run` starts a fresh one.
+
+        The streams close even when the kill or the reap raises.
+        """
         if self._proc is None:
             return
         try:
-            self._proc.kill()
-            if self._reap() is None:
-                log.warning('Reused PROTEUS process did not exit after being killed')
-            for stream in (self._requests, self._replies, self._out):
-                # Closing flushes a request a broken pipe left in the buffer, which fails again.
-                if stream is not None:
-                    with contextlib.suppress(OSError):
-                        stream.close()
+            with contextlib.ExitStack() as streams:
+                for stream in (self._requests, self._replies, self._out):
+                    if stream is not None:
+                        streams.callback(_close_stream, stream)
+                self._proc.kill()
+                if self._reap() is None:
+                    log.warning('Reused PROTEUS process did not exit after being killed')
         finally:
             self._proc = None
             self._requests = self._replies = self._out = None
