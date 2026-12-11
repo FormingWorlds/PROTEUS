@@ -219,6 +219,17 @@ def test_closure_warning_fires_above_ten_times_the_solver_bound(caplog):
     assert 'O closure' in caplog.text
 
 
+def test_closure_warning_follows_the_o_budget_of_the_call(caplog):
+    """After escape the bound is 10 times the solver bound of the call's O budget, not of the seed."""
+    O_kg = 0.01 * O_SEED
+    bound = 10.0 * (1e-4 * O_kg + 1e16)  # [kg]
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
+        _check(_conserved(O_kg_total=O_kg, O_res=0.99 * bound))
+        assert 'O closure' not in caplog.text
+        _check(_conserved(O_kg_total=O_kg, O_res=1.01 * bound))
+    assert 'O closure' in caplog.text
+
+
 def test_closure_warning_fires_on_a_nan_residual(caplog):
     """A NaN O residual is no closure and warns."""
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
@@ -235,8 +246,20 @@ def test_closure_warning_fires_on_a_nan_residual(caplog):
         (0.15, 0.02, False),
         (0.25, 0.02, True),
         (5.0, float('inf'), False),
+        (-1.1e-3, 0.0, True),
+        (-0.9e-3, 0.0, False),
+        (-0.25, 0.02, True),
     ],
-    ids=['above-floor', 'below-floor', 'within-10u', 'above-10u', 'unbounded'],
+    ids=[
+        'above-floor',
+        'below-floor',
+        'within-10u',
+        'above-10u',
+        'unbounded',
+        'below-start',
+        'below-start-in-floor',
+        'below-start-above-10u',
+    ],
 )
 def test_start_offset_warning_uses_max_of_floor_and_ten_uncertainties(caplog, shift, u, warns):
     """In the init stage |dIW_derived - dIW_start| warns above max(1e-3, 10 fO2_shift_uncertainty)."""
