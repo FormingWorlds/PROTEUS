@@ -139,7 +139,7 @@ fixed offset: O_kg_total from 1.1357e+21 kg to 5.1876e+19 kg
 ```
 
 In the start mode the O budget falls by 0.1 %, the O that escapes.
-`O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}|$ is above 10 times the solver bound ([Warnings and errors](../Explanations/fo2_start.md#warnings-and-errors)); here that limit is $1.1 \times 10^{-3}$ of the seed, more than 10 000 times the largest residual.
+`O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}|$ is above 10 times the solver bound ([Warnings and errors](../Explanations/fo2_start.md#warnings-and-errors)); here that limit is $10^{-3}$ of the O budget, more than 10 000 times the largest residual.
 At the fixed offset the O total falls to 4.6 % of its start value: the solver removed that O to hold the buffer, and no reservoir received it.
 
 The block plots the offset and the O total of both runs against the melt fraction:

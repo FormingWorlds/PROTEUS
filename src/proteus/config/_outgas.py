@@ -448,7 +448,9 @@ class Outgas:
     module: str
         Outgassing module to be used. Choices: 'calliope', 'atmodeller', 'dummy'.
     fO2_shift_IW: float
-        Oxygen fugacity relative to Iron-Wustite [log10 units].
+        Oxygen fugacity relative to Iron-Wustite [log10 units]. With
+        planet.fO2_source = 'from_O_budget' and O_mode = 'ic_chemistry' it is the start
+        offset that sets the O budget.
     mass_thresh: float
         Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
         as absent; escape empties a non-noble element whose reachable mass (its total

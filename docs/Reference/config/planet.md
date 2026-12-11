@@ -96,7 +96,7 @@ the unit) and a budget (the value in that unit).
 | `N_budget` | float | `0.0` | Nitrogen inventory value (units depend on N_mode). Must be >= 0. |
 | `S_mode` | str | `"S/H"` | How S_budget is interpreted: 'S/H', 'ppmw', 'kg'. Choices: `"S/H"`, `"ppmw"`, `"kg"`. |
 | `S_budget` | float | `0.0` | Sulfur inventory value (units depend on S_mode). Must be >= 0. |
-| `O_mode` | str | `"ic_chemistry"` | How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry'. Choices: `"ppmw"`, `"kg"`, `"FeO_mantle_wt_pct"`, `"ic_chemistry"`. |
+| `O_mode` | str | `"ic_chemistry"` | How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the first outgassing call sets the O budget. Choices: `"ppmw"`, `"kg"`, `"FeO_mantle_wt_pct"`, `"ic_chemistry"`. |
 | `O_budget` | float | `0.0` | Oxygen inventory value (units depend on O_mode). Ignored when O_mode = 'ic_chemistry'. Must be >= 0. |
 | `use_metallicity` | bool | `false` | Scale C/N/S from solar metallicity (overrides C/N/S mode+budget). |
 | `metallicity` | float | `1000.0` | Metallicity relative to solar, by mass (only if use_metallicity=True). Must be >= 0. |

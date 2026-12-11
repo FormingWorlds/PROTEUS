@@ -10,7 +10,7 @@ The short answer: the first chemistry solve holds the oxygen fugacity (fO$_2$) a
 - **IW buffer**: the fO$_2$ at which iron metal and wüstite (FeO) coexist, at the same temperature.
 - **IW offset**: $\log_{10}$ fO$_2$ minus $\log_{10}$ fO$_2$ of the IW buffer at the same temperature, in dex ($\log_{10}$ units). A positive offset is more oxidised than IW.
 - **Melt fraction** $\Phi$: the mass fraction of the mantle that is liquid \[1\], `Phi_global` in the output.
-- **Free O**: the oxygen that the chemistry solver books. It is the O in the atmosphere and in the dissolved volatiles (H$_2$O, CO$_2$, CO). With atmodeller it also includes the O in condensates, for example a water ocean. The O of the silicate rock is not part of it.
+- **Free O**: the oxygen that the chemistry solver counts. It is the O in the atmosphere and in the dissolved volatiles (H$_2$O, CO$_2$, CO). With atmodeller it also includes the O in condensates, for example a water ocean. The O of the silicate rock is not part of it.
 - **Seed**: the free O of the first solve, written to the output column `O_kg_seed` \[kg\].
 
 ## How to turn it on
@@ -57,11 +57,11 @@ The [Validation case](../Validation/outgas/fo2_start.md#freezing-at-a-fixed-o-bu
 
 ## The seed depends on the module
 
-CALLIOPE and atmodeller give different seeds for the same planet and start offset. Their solubility laws differ, and atmodeller books the O of condensates as free O. Each module keeps its own seed through the run. Compare runs of the 2 modules by their start offset, not by their O budget.
+CALLIOPE and atmodeller give different seeds for the same planet and start offset. Their solubility laws differ, and atmodeller counts the O of condensates as free O. Each module keeps its own seed through the run. Compare runs of the 2 modules by their start offset, not by their O budget.
 
 ## How firmly the O budget fixes the fO$_2$
 
-The output column `fO2_shift_uncertainty` \[dex\] says how far the derived offset can move while every element budget stays inside the solver tolerance. CALLIOPE computes it as $r\,(1 + c) / |s|$. Here $s = \mathrm{d} \ln O / \mathrm{d} \log_{10} f\mathrm{O_2}$ is the change of the O budget with the offset, and $c$ is the sum of $|\mathrm{d} \ln O / \mathrm{d} \ln M_e|$ over the other element budgets $M_e$. When nearly all O sits in H$_2$O, CO$_2$ and SO$_2$, $s$ is small and $u$ is large: the O budget then says little about fO$_2$. The value is infinite when $s$ is 0.
+The output column `fO2_shift_uncertainty` \[dex\], called $u$ below, says how far the derived offset can move while every element budget stays inside the solver tolerance. CALLIOPE computes it as $r\,(1 + c) / |s|$. Here $r$ is `outgas.solver_rtol`, the relative tolerance of the solver, and $s = \mathrm{d} \ln O / \mathrm{d} \log_{10} f\mathrm{O_2}$ is the change of the O budget with the offset, and $c$ is the sum of $|\mathrm{d} \ln O / \mathrm{d} \ln M_e|$ over the other element budgets $M_e$. When nearly all O sits in H$_2$O, CO$_2$ and SO$_2$, $s$ is small and $u$ is large: the O budget then says little about fO$_2$. The value is infinite when $s$ is 0 or when the 2 derivatives cannot be computed.
 
 With atmodeller the code does not compute $u$: the 2 derivatives would need 2 more solves at each step. The column then holds 0, as in the fixed-offset modes, and the start offset check uses $10^{-3}$ dex alone.
 
@@ -69,7 +69,7 @@ With atmodeller the code does not compute $u$: the 2 derivatives would need 2 mo
 
 The code checks each solve after the seed. A warning does not stop the run.
 
-- **O closure.** The solve must match the O budget $O$ = `O_kg_total` \[kg\]. The code warns when the O residual of the solve, $|O_\mathrm{res}|$ \[kg\], is above 10 times the solver bound, $10\,(r\,O + a)$. Here $r$ is `outgas.solver_rtol`, and $a$ is `outgas.mass_thresh` \[kg\].
+- **O closure.** The solve must match its O budget $O$ \[kg\]: `O_kg_total` less the trapped O and the condensed O that the run holds back. CALLIOPE accepts a solve when its O residual $|O_\mathrm{res}|$ \[kg\] is at most $r\,O$. The code warns when $|O_\mathrm{res}|$ is above $10\,r\,O$. atmodeller stops the run itself when its closure error is above $10^{-6}\,O$, so this warning does not fire with atmodeller.
 - **Start offset.** In the initialisation stage the state hardly changes, so the derived offset must stay at the start offset. The code warns when they differ by more than $10^{-3}$ dex or $10\,u$, whichever is larger. Here $u$ is `fO2_shift_uncertainty` (section above).
 - **Weak O constraint.** The code warns when $u$ goes above 0.1 dex, and again when it falls below 0.1 dex. Each warning gives the value and the time.
 - **Errors.** The run stops when the seed is not a finite mass above 0, or when a later `O_kg_total` is not finite or is below 0.
@@ -77,8 +77,8 @@ The code checks each solve after the seed. A warning does not stop the run.
 ## Limits
 
 - The seed is the free O of one solve. It does not include the O of the rock, so a change of the mantle redox state does not enter the budget. For a melt redox model, use `fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
-- The seed is made at the first solve. When a later step of the initialisation stage changes the other budgets, for example a ppmw budget after the structure solve changes the mantle mass, the derived offset moves away from the start offset; the start offset warning reports a move above its limit.
-- The IW buffer of both modules is a fit over 1000 to 3000 K. A seed above 3000 K is made at an extrapolated buffer, so the O budget of the whole run comes from it.
+- The seed is made at the first solve. A later step of the initialisation stage can change the other budgets. For example, a budget in ppmw (parts per million by weight of the mantle) changes when the structure solve changes the mantle mass. The derived offset then moves away from the start offset, and the start offset warning reports a move above its limit.
+- The IW buffer of both modules is a fit over 1000 to 3000 K. A seed above 3000 K is made at an extrapolated buffer, so the O budget of the whole run depends on that extrapolation.
 - CALLIOPE has no condensed phase. When water condenses, its O stays in the atmosphere in CALLIOPE, and goes to the condensate in atmodeller.
 
 **Where this is checked.** [Validation: fO$_2$ start mode](../Validation/outgas/fo2_start.md).

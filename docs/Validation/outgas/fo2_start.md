@@ -6,7 +6,7 @@ This page checks the fO$_2$ start mode (`proteus.outgas.fo2_start`). In this mod
 
 Validation here means that a test runs the code on a case with a known right answer and checks that the result is inside a stated tolerance. If this part of the code is wrong, the run starts from a different oxygen budget than the set offset gives, or it gains or loses oxygen that no process moved, and the fO$_2$ of the whole evolution is wrong.
 
-Each case below has the same layout: why the check exists, what it tests, how we know the right answer, why it matters, and a box "Test details". Both cases run the real CALLIOPE solver. Symbols used on this page:
+Each case below has the same layout: why the check exists, what it tests, how we know the right answer, why it matters, a plot with a note on how to read it, and a box "Test details". Both cases run the real CALLIOPE solver. An offset is in dex ($\log_{10}$ units). Symbols used on this page:
 
 - $\Delta\mathrm{IW}_\mathrm{start}$: the start offset, `outgas.fO2_shift_IW` \[dex\];
 - $\Delta\mathrm{IW}$: the offset that a solve derives from the O budget, `fO2_shift_IW_derived` \[dex\];
@@ -23,7 +23,7 @@ Each case below has the same layout: why the check exists, what it tests, how we
 
 ## The conserving solve gives back the start offset
 
-**Why this check exists.** The mode switches from a solve at a fixed offset to a solve at a fixed O mass. If the 2 solves book the O in different ways, or the seed is stored from the wrong value, the first conserving solve lands at a different offset. The run then jumps in fO$_2$ at its start, with no change of the planet. The test fails then, because the offset moves by more than its limit.
+**Why this check exists.** The mode switches from a solve at a fixed offset to a solve at a fixed O mass. If the 2 solves count the O in different ways, or the seed is stored from the wrong value, the first conserving solve lands at a different offset. The run then jumps in fO$_2$ at its start, with no change of the planet. The test fails then, because the offset moves by more than its limit.
 
 **What it tests.** For 5 start offsets from IW$-$4 to IW$+$4, an Earth-like mantle at 1800 K and full melt is solved twice. The first solve is the seed call. It must equal the fixed-offset solve value for value. The second solve takes $O_\mathrm{seed}$ as the O budget at the same state. Its uncertainty $u$ must be finite and above 0. Its offset must differ from $\Delta\mathrm{IW}_\mathrm{start}$ by at most $\max(10^{-3}, 10\,u)$ dex, and its O residual must be below the closure limit of the run ([Warnings and errors](../../Explanations/fo2_start.md#warnings-and-errors)). The solver tolerances are the defaults of a run.
 
@@ -41,7 +41,7 @@ Each case below has the same layout: why the check exists, what it tests, how we
 
 ??? info "Test details"
     - Reference: uniqueness of fO$_2$ at a fixed O budget and state; the seed call against the `user_constant` solve, exact.
-    - Tolerance: $\max(10^{-3}, 10\,u)$ dex on the offset; $|O_\mathrm{res}| / O_\mathrm{seed} \le 10\,(r + a / O_\mathrm{seed})$, with $r$ = `outgas.solver_rtol` and $a$ = `outgas.mass_thresh`.
+    - Tolerance: $\max(10^{-3}, 10\,u)$ dex on the offset; $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$, with $r$ = `outgas.solver_rtol`, the closure warning bound of the code.
     - Test id: `tests/outgas/test_fo2_start_smoke.py::test_the_conserving_solve_gives_back_the_start_offset`
     - Command: `pytest tests/outgas/test_fo2_start_smoke.py -m reference_pinned`
 
@@ -71,6 +71,6 @@ Each case below has the same layout: why the check exists, what it tests, how we
 
 ??? info "Test details"
     - Reference: mass balance at $\Phi = 0$; the dissolved mass of CALLIOPE is proportional to $\Phi$.
-    - Tolerance: derived offset at $\Phi = 1$ within $10^{-3}$ dex of the start offset; atmospheric O at $\Phi = 0$ equal to $O_\mathrm{seed}$ within $10\,(r + a / O_\mathrm{seed})$; the same bound on the O residual of each solve; fixed-offset contrast above 0.1 %.
+    - Tolerance: derived offset at $\Phi = 1$ within $10^{-3}$ dex of the start offset; atmospheric O at $\Phi = 0$ equal to $O_\mathrm{seed}$ within $|O_\mathrm{res}| / O_\mathrm{seed} + 10^{-12}$ of that solve; $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$ for each solve; fixed-offset contrast above 0.1 %.
     - Test id: `tests/outgas/test_fo2_start_smoke.py::test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere`
     - Command: `pytest tests/outgas/test_fo2_start_smoke.py -m reference_pinned`

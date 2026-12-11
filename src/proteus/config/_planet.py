@@ -65,7 +65,9 @@ class Elements:
         Sulfur inventory value (units depend on S_mode).
     O_mode: str
         How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct',
-        'ic_chemistry'.
+        'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at
+        outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the first outgassing
+        call sets the O budget.
     O_budget: float
         Oxygen inventory value (units depend on O_mode). Ignored when
         O_mode = 'ic_chemistry'.
