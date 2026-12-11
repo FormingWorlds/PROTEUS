@@ -67,8 +67,8 @@ def check_conserving_call(
 ) -> None:
     """Check a conserving call of the start mode and warn; only a broken O total raises.
 
-    The O closure ``|O_res| / O_kg_seed`` warns above ``CLOSURE_WARN_FACTOR`` times
-    ``solver_rtol + mass_thresh / O_kg_seed``. In the init stage the derived offset warns
+    The O closure ``|O_res|`` [kg] warns above ``CLOSURE_WARN_FACTOR`` times the solver bound
+    ``solver_rtol * O_kg_total + mass_thresh`` of the call's O budget. In the init stage the derived offset warns
     when it differs from ``outgas.fO2_shift_IW`` by more than ``START_SHIFT_FLOOR_DEX`` or
     ``CLOSURE_WARN_FACTOR`` times ``fO2_shift_uncertainty`` [dex], whichever is larger; a NaN
     uncertainty (atmodeller) leaves the floor, an infinite one (O fixes no offset) no limit.
@@ -80,20 +80,19 @@ def check_conserving_call(
     RuntimeError
         If ``O_kg_total`` is not finite and non-negative.
     """
-    O_kg, seed = float(hf_row['O_kg_total']), float(hf_row['O_kg_seed'])
+    O_kg = float(hf_row['O_kg_total'])
     if not (np.isfinite(O_kg) and O_kg >= 0.0):
         raise RuntimeError(f'O_kg_total of the conserving call is {O_kg} kg')
-    res = abs(float(hf_row['O_res'])) / seed
-    bound = CLOSURE_WARN_FACTOR * (config.outgas.solver_rtol + config.outgas.mass_thresh / seed)
+    res = abs(float(hf_row['O_res']))
+    bound = CLOSURE_WARN_FACTOR * (config.outgas.solver_rtol * O_kg + config.outgas.mass_thresh)
     if not res <= bound:
-        log.warning('O closure |O_res| / O_kg_seed = %.3e is above %.3e', res, bound)
+        log.warning('O closure |O_res| = %.3e kg is above %.3e kg', res, bound)
     u = float(hf_row['fO2_shift_uncertainty'])
     if initial:
         shift = abs(float(hf_row['fO2_shift_IW_derived']) - config.outgas.fO2_shift_IW)
         limit = max(START_SHIFT_FLOOR_DEX, CLOSURE_WARN_FACTOR * u if not np.isnan(u) else 0.0)
-        log.info('Derived offset differs from the start offset by %.3e dex', shift)
-        if not shift <= limit:
-            log.warning('Derived offset differs from the start offset by %.3e dex', shift)
+        level = logging.INFO if shift <= limit else logging.WARNING
+        log.log(level, 'Derived offset differs from the start offset by %.3e dex', shift)
     if not np.isnan(u) and (u > FO2_UNCERTAINTY_WARN_DEX) != (
         prev_uncertainty > FO2_UNCERTAINTY_WARN_DEX
     ):
