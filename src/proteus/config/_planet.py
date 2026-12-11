@@ -38,7 +38,9 @@ class Elements:
             outgas call (CALLIOPE / atmodeller) populate it from the
             fO2-buffered equilibrium given the H/C/N/S budgets at IC.
             The O inventory is then defined entirely by the chemistry
-            solver rather than a user-supplied budget.
+            solver rather than a user-supplied budget. With
+            ``fO2_source = 'from_O_budget'`` the O of that first call is
+            the O budget of the run (the fO2 start mode).
 
     use_metallicity: when True, C/N/S are scaled from solar metallicity
     relative to H, overriding C_mode/N_mode/S_mode settings.
@@ -466,9 +468,11 @@ class Planet:
             fO2 is *derived* by the chemistry solver as the IW-buffer
             offset that produces the supplied O inventory. Use this when
             you want whole-planet O accounting to drive the redox state
-            instead of buffering to a fixed dIW. Requires
-            ``O_mode != 'ic_chemistry'`` (the chemistry needs an O
-            target to invert against).
+            instead of buffering to a fixed dIW. With
+            ``O_mode = 'ic_chemistry'`` the first outgassing call solves at
+            ``outgas.fO2_shift_IW`` and its free O [kg] is the budget from
+            then on (``O_kg_seed``); the fO2 then follows that budget less
+            the escaped O.
         'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked
             through fractional crystallization of the melt (Schaefer
             et al. 2024 / issue #653; see

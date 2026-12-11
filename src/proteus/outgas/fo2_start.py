@@ -70,7 +70,8 @@ def check_conserving_call(
     The O closure ``|O_res| / O_kg_seed`` warns above ``CLOSURE_WARN_FACTOR`` times
     ``solver_rtol + mass_thresh / O_kg_seed``. In the init stage the derived offset warns
     when it differs from ``outgas.fO2_shift_IW`` by more than ``START_SHIFT_FLOOR_DEX`` or
-    ``CLOSURE_WARN_FACTOR`` times ``fO2_shift_uncertainty`` [dex], whichever is larger.
+    ``CLOSURE_WARN_FACTOR`` times ``fO2_shift_uncertainty`` [dex], whichever is larger; a NaN
+    uncertainty (atmodeller) leaves the floor, an infinite one (O fixes no offset) no limit.
     ``fO2_shift_uncertainty`` warns when it crosses ``FO2_UNCERTAINTY_WARN_DEX`` up or down
     from ``prev_uncertainty``, the value of the previous call.
 
@@ -89,11 +90,11 @@ def check_conserving_call(
     u = float(hf_row['fO2_shift_uncertainty'])
     if initial:
         shift = abs(float(hf_row['fO2_shift_IW_derived']) - config.outgas.fO2_shift_IW)
-        limit = max(START_SHIFT_FLOOR_DEX, CLOSURE_WARN_FACTOR * u if np.isfinite(u) else 0.0)
+        limit = max(START_SHIFT_FLOOR_DEX, CLOSURE_WARN_FACTOR * u if not np.isnan(u) else 0.0)
         log.info('Derived offset differs from the start offset by %.3e dex', shift)
         if not shift <= limit:
             log.warning('Derived offset differs from the start offset by %.3e dex', shift)
-    if np.isfinite(u) and (u > FO2_UNCERTAINTY_WARN_DEX) != (
+    if not np.isnan(u) and (u > FO2_UNCERTAINTY_WARN_DEX) != (
         prev_uncertainty > FO2_UNCERTAINTY_WARN_DEX
     ):
         log.warning(
