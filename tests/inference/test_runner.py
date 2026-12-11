@@ -198,9 +198,9 @@ def test_a_broken_request_pipe_is_reported_as_a_crash(runner_factory, tmp_path, 
     instead of raising out of the worker, the process is killed, its streams are
     closed, and the next evaluation starts a fresh process.
 
-    child_end: the child closed its end, so writing the request raises
-    BrokenPipeError in the parent. parent_end: the parent's own end is closed, the
-    path of an earlier stop.
+    child_end guards the fix: the child closed its end, so writing the request
+    raises BrokenPipeError in the parent. parent_end, with the parent's own end
+    closed, is a regression guard of the crash report.
     """
     # The child closes its end and sleeps, so the next run finds it alive with a dead pipe.
     runner = runner_factory(
@@ -230,7 +230,8 @@ def test_a_broken_request_pipe_is_reported_as_a_crash(runner_factory, tmp_path, 
 
 def test_a_process_that_died_between_evaluations_is_replaced(runner_factory, tmp_path):
     """A process that died while idle is replaced at the next evaluation, which runs
-    normally instead of reporting a crash: the liveness check before a request.
+    normally instead of reporting a crash. A regression guard of the liveness check
+    before a request.
     """
     runner = runner_factory(_reply())
     cfg = tmp_path / 'in.toml'
