@@ -199,7 +199,11 @@ def test_conserving_call_keeps_the_previous_derived_offset_for_the_warm_start():
 
 def _check(row, *, initial=True, prev=float('nan'), config=None):
     fo2_start.check_conserving_call(
-        config or _config(), row, initial=initial, prev_uncertainty=prev
+        config or _config(),
+        row,
+        initial=initial,
+        prev_uncertainty=prev,
+        O_budget=row['O_kg_total'],
     )
 
 
@@ -228,7 +232,9 @@ def test_closure_bound_is_on_the_o_the_solve_sees(caplog, factor, warns):
 
     def chem(dirs, config, hf_row, *, initial):
         bound = 10.0 * 1e-4 * hf_row['O_kg_total']
-        hf_row.update(fO2_shift_IW_derived=-1.0, fO2_shift_uncertainty=0.02, O_res=factor * bound)
+        hf_row.update(
+            fO2_shift_IW_derived=-1.0, fO2_shift_uncertainty=0.02, O_res=factor * bound
+        )
 
     trapped = O_SEED - reachable
     row = _row(T_magma=2000.0, O_kg_seed=O_SEED, O_kg_total=O_SEED, O_kg_trapped=trapped)
@@ -239,7 +245,9 @@ def test_closure_bound_is_on_the_o_the_solve_sees(caplog, factor, warns):
     assert row['O_kg_total'] == pytest.approx(O_SEED, rel=1e-15)  # trapped O is back
 
 
-@pytest.mark.parametrize(('shift', 'level'), [(0.9e-3, logging.INFO), (1.1e-3, logging.WARNING)])
+@pytest.mark.parametrize(
+    ('shift', 'level'), [(0.9e-3, logging.INFO), (1.1e-3, logging.WARNING)]
+)
 def test_start_offset_is_logged_once(caplog, shift, level):
     """The init-stage offset line is one record, at INFO within the limit and WARNING above it."""
     row = _conserved(fO2_shift_IW_derived=-4.0 + shift, fO2_shift_uncertainty=0.0)
@@ -359,7 +367,9 @@ def test_run_outgassing_checks_every_conserving_call_of_the_start_mode():
     row['fO2_shift_uncertainty'] = 0.3
     with patch.object(fo2_start, 'check_conserving_call') as check:
         _outgas(config, row, chem, initial=False)
-    check.assert_called_once_with(config, row, initial=False, prev_uncertainty=0.3)
+    check.assert_called_once_with(
+        config, row, initial=False, prev_uncertainty=0.3, O_budget=O_SEED
+    )
     assert row['fO2_shift_uncertainty'] == pytest.approx(0.02, abs=0.0)  # the solve's value
 
 

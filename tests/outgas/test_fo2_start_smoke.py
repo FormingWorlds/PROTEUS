@@ -40,12 +40,6 @@ def _solve(config, row):
     return row
 
 
-def _closure_bound(config, O_kg):
-    return fo2_start.CLOSURE_WARN_FACTOR * (
-        config.outgas.solver_rtol + config.outgas.mass_thresh / O_kg
-    )
-
-
 def _assert_legend_clear(fig):
     """No legend box holds a vertex of a plotted line or marker, and no 2 axis labels
     overlap, in display coordinates."""
@@ -88,9 +82,7 @@ def test_the_conserving_solve_gives_back_the_start_offset(validation_plot):
         errors.append(abs(row['fO2_shift_IW_derived'] - dIW))
         limits.append(max(fo2_start.START_SHIFT_FLOOR_DEX, fo2_start.CLOSURE_WARN_FACTOR * u))
         assert errors[-1] <= limits[-1], dIW
-        assert abs(row['O_res']) / row['O_kg_seed'] <= _closure_bound(
-            _config(dIW), row['O_kg_seed']
-        )
+        assert abs(row['O_res']) <= fo2_start.closure_bound(_config(dIW), row['O_kg_total'])
     assert max(errors) > 0.0  # a solve, not a copy of the start offset
 
     def figure():
@@ -129,14 +121,15 @@ def test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere(dIW, validati
         row.update(Phi_global=phi, O_kg_seed=seed)
         _solve(_config(dIW), row)
         assert row['O_kg_total'] == pytest.approx(seed, rel=1e-15)
-        assert abs(row['O_res']) / seed <= _closure_bound(_config(dIW), seed), phi
+        assert abs(row['O_res']) <= fo2_start.closure_bound(_config(dIW), seed), phi
         derived.append(row['fO2_shift_IW_derived'])
         atm_start.append(row['O_kg_atm'] / seed)
         fixed = _earth_hf_row(O_kg_total=0.0)
         fixed['Phi_global'] = phi
         atm_fixed.append(_solve(_config(dIW, 'user_constant'), fixed)['O_kg_atm'] / seed)
     assert derived[0] == pytest.approx(dIW, abs=1e-3)
-    assert atm_start[-1] == pytest.approx(1.0, abs=_closure_bound(_config(dIW), seed))
+    # nothing dissolved: the atmosphere holds the budget up to the residual of the solve
+    assert abs(atm_start[-1] - 1.0) <= abs(row['O_res']) / seed + 1e-12
     assert np.all(np.diff(atm_start) >= -1e-12)  # O leaves the melt as it freezes
     assert abs(atm_fixed[-1] - 1.0) > 1e-3  # the fixed offset does not keep the budget
 

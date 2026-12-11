@@ -180,5 +180,7 @@ def test_smoke_start_mode_first_conserving_call_returns_the_start_offset(dIW, ca
     assert abs(row['fO2_shift_IW_derived'] - dIW) <= max(1.0e-3, 10.0 * u)
     assert row['O_kg_total'] == pytest.approx(seed, rel=1e-15)  # the budget is input
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
-        fo2_start.check_conserving_call(config, row, initial=True, prev_uncertainty=u)
+        fo2_start.check_conserving_call(
+            config, row, initial=True, prev_uncertainty=u, O_budget=seed
+        )
     assert caplog.text == ''

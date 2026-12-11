@@ -41,7 +41,10 @@ def seed_due(config: Config, hf_row: dict) -> bool:
 
 
 def call_fO2_source(config: Config, hf_row: dict) -> str:
-    """fO2 source of this outgassing call: ``'user_constant'`` at the seed call, else the config's."""
+    """fO2 source of this outgassing call.
+
+    ``'user_constant'`` at the seed call, else ``config.planet.fO2_source``.
+    """
     return 'user_constant' if seed_due(config, hf_row) else config.planet.fO2_source
 
 
@@ -62,16 +65,23 @@ def store_seed(hf_row: dict) -> None:
     log.info('O budget seeded at the start offset: O_kg_seed = %.6e kg', O_kg)
 
 
+def closure_bound(config: Config, O_budget: float) -> float:
+    """Return the O closure warning bound [kg]: 10 times the CALLIOPE acceptance bound
+    ``solver_rtol * O_budget`` of the O budget [kg] passed to the solve."""
+    return CLOSURE_WARN_FACTOR * config.outgas.solver_rtol * O_budget
+
+
 def check_conserving_call(
-    config: Config, hf_row: dict, *, initial: bool, prev_uncertainty: float
+    config: Config, hf_row: dict, *, initial: bool, prev_uncertainty: float, O_budget: float
 ) -> None:
     """Check a conserving call of the start mode and warn; only a broken O total raises.
 
-    The O closure ``|O_res|`` [kg] warns above ``CLOSURE_WARN_FACTOR`` times the solver bound
-    ``solver_rtol * O_kg_total + mass_thresh`` of the call's O budget. In the init stage the derived offset warns
-    when it differs from ``outgas.fO2_shift_IW`` by more than ``START_SHIFT_FLOOR_DEX`` or
-    ``CLOSURE_WARN_FACTOR`` times ``fO2_shift_uncertainty`` [dex], whichever is larger; a NaN
-    uncertainty (atmodeller) leaves the floor, an infinite one (O fixes no offset) no limit.
+    The O closure ``|O_res|`` [kg] warns above ``closure_bound`` of ``O_budget`` [kg], the
+    O passed to the solve (``O_kg_total`` less trapped and held O). In the init stage the
+    derived offset warns when it differs from ``outgas.fO2_shift_IW`` by more than
+    ``START_SHIFT_FLOOR_DEX`` or ``CLOSURE_WARN_FACTOR`` times ``fO2_shift_uncertainty``
+    [dex], whichever is larger; a NaN uncertainty (atmodeller) leaves the floor, an infinite
+    one (O fixes no offset) no limit.
     ``fO2_shift_uncertainty`` warns when it crosses ``FO2_UNCERTAINTY_WARN_DEX`` up or down
     from ``prev_uncertainty``, the value of the previous call.
 
@@ -84,7 +94,7 @@ def check_conserving_call(
     if not (np.isfinite(O_kg) and O_kg >= 0.0):
         raise RuntimeError(f'O_kg_total of the conserving call is {O_kg} kg')
     res = abs(float(hf_row['O_res']))
-    bound = CLOSURE_WARN_FACTOR * (config.outgas.solver_rtol * O_kg + config.outgas.mass_thresh)
+    bound = closure_bound(config, O_budget)
     if not res <= bound:
         log.warning('O closure |O_res| = %.3e kg is above %.3e kg', res, bound)
     u = float(hf_row['fO2_shift_uncertainty'])

@@ -546,12 +546,17 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         trapped_mass_withheld(hf_row),
         ocean_melt_for_chemistry(config, hf_row),
     ):
+        o_budget = float(hf_row.get('O_kg_total', np.nan))  # the O the solve sees [kg]
         _solve_chemistry(dirs, config, hf_row, initial=initial)
     if source != fO2_source:
         fo2_start.store_seed(hf_row)
     elif fo2_start.seeds_o_budget(config):
         fo2_start.check_conserving_call(
-            config, hf_row, initial=initial, prev_uncertainty=prev_uncertainty
+            config,
+            hf_row,
+            initial=initial,
+            prev_uncertainty=prev_uncertainty,
+            O_budget=o_budget,
         )
     if np.isnan(hf_row['fO2_shift_uncertainty']):  # not computed: the schema's 0 dex
         hf_row['fO2_shift_uncertainty'] = 0.0
