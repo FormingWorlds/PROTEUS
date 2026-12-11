@@ -348,3 +348,42 @@ def test_seed_call_output_equals_the_buffered_call():
     for k in rows[0]:
         a, b = rows[0][k], rows[1][k]
         assert (a == b) or (np.isnan(a) and np.isnan(b)), k
+
+
+class _NoUncertainty(_Chemistry):
+    """A module that computes no uncertainty, as atmodeller: the conserving call leaves NaN."""
+
+    def __call__(self, dirs, config, hf_row, *, initial):
+        super().__call__(dirs, config, hf_row, initial=initial)
+        hf_row.pop('fO2_shift_uncertainty', None)
+        hf_row.setdefault('fO2_shift_uncertainty', float('nan'))
+
+
+@pytest.mark.parametrize(
+    ('source', 'seed'),
+    [
+        ('user_constant', 0.0),
+        ('from_mantle_redox', 0.0),
+        ('from_O_budget', 0.0),
+        ('from_O_budget', O_SEED),
+    ],
+    ids=['buffered', 'redox', 'seed-call', 'conserving-without-u'],
+)
+def test_a_call_that_computes_no_uncertainty_writes_zero(source, seed):
+    """The row leaves the call with 0 dex, the schema's no-uncertainty value, not NaN that the
+    helpfile writer would replace with a warning at every step; the check still sees NaN."""
+    config = _config(source=source)
+    row = _row(
+        T_magma=2500.0, Time=1.0e3, O_kg_seed=seed, O_kg_total=O_SEED, fO2_shift_IW_mantle=-1.0
+    )
+    seen = []
+    with patch.object(
+        fo2_start,
+        'check_conserving_call',
+        lambda c, r, **k: seen.append(r['fO2_shift_uncertainty']),
+    ):
+        _outgas(config, row, _NoUncertainty(config), initial=False)
+    assert row['fO2_shift_uncertainty'] == 0.0
+    assert all(np.isnan(u) for u in seen) and len(seen) == (
+        source == 'from_O_budget' and seed > 0
+    )
