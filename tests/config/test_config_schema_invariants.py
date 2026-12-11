@@ -38,8 +38,6 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.config import read_config_object
 from proteus.config._config import (
@@ -70,6 +68,11 @@ from proteus.config._config import (
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+pytest.importorskip('hypothesis')
+
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 # Every test here is unit tier, including the 5184-combo cross-product. Keep it
 # that way: a second tier marker on any function combines with the module mark
@@ -672,9 +675,10 @@ def test_fO2_source_from_O_budget_accepts_ic_chemistry_as_the_start_mode():
             'outgas.fO2_shift_IW': -4.0,
         }
     )
-    with warnings.catch_warnings():
-        warnings.simplefilter('error')
-        planet_fO2_source_compat(instance, None, None)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        assert planet_fO2_source_compat(instance, None, None) is None
+    assert caught == []
 
 
 @pytest.mark.unit
@@ -696,8 +700,9 @@ def test_fO2_source_start_mode_still_rejects_gas_prs_and_dummy(override, match):
             **override,
         }
     )
-    with pytest.raises(ValueError, match=match):
+    with pytest.raises(ValueError, match=match) as excinfo:
         planet_fO2_source_compat(instance, None, None)
+    assert 'ic_chemistry' not in str(excinfo.value)  # the start mode itself is not the fault
 
 
 @settings(max_examples=40, deadline=None)
@@ -716,7 +721,8 @@ def test_fO2_source_accepts_every_O_mode_with_elements_and_calliope(source, O_mo
             'interior_energetics.module': 'aragog',
         }
     )
-    planet_fO2_source_compat(instance, None, None)
+    assert planet_fO2_source_compat(instance, None, None) is None
+    assert instance.planet.fO2_source == source  # the validator changes nothing
 
 
 @pytest.mark.unit

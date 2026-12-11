@@ -1970,13 +1970,9 @@ def test_config_rejects_from_mantle_redox_with_dummy_interior(tmp_path):
 
 
 @pytest.mark.unit
-def test_config_rejects_from_O_budget_with_ic_chemistry(tmp_path):
-    """planet.fO2_source = 'from_O_budget' requires an authoritative O
-    budget. O_mode = 'ic_chemistry' defers O to the chemistry solver,
-    which contradicts from_O_budget; there is nothing to invert against.
-
-    Discriminating: error message names both fields so the user knows
-    which one to change.
+def test_config_loads_from_O_budget_with_ic_chemistry_as_the_start_mode(tmp_path):
+    """planet.fO2_source = 'from_O_budget' with O_mode = 'ic_chemistry' loads: the first
+    outgassing call seeds the O budget at outgas.fO2_shift_IW (proteus.outgas.fo2_start).
     """
     from proteus.config import read_config_object
 
@@ -1986,15 +1982,9 @@ def test_config_rejects_from_O_budget_with_ic_chemistry(tmp_path):
         'from_O_budget_ic_chem.toml',
         _minimal_valid_toml(extra_planet='    fO2_source = "from_O_budget"\n'),
     )
-
-    with pytest.raises(ValueError, match='ic_chemistry'):
-        read_config_object(str(cfg_path))
-    # The error must also name the other half of the incompatible
-    # pair so a user reading the message in isolation can find both
-    # fields. A regression that dropped fO2_source from the wording
-    # would still match 'ic_chemistry' but offer half a clue.
-    with pytest.raises(ValueError, match='from_O_budget'):
-        read_config_object(str(cfg_path))
+    config = read_config_object(str(cfg_path))
+    assert config.planet.fO2_source == 'from_O_budget'
+    assert config.planet.elements.O_mode == 'ic_chemistry'
 
 
 @pytest.mark.unit

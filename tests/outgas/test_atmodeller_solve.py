@@ -687,7 +687,7 @@ def test_start_mode_seed_call_solves_at_the_start_offset():
     assert float(np.log10(constraint.activity)) == pytest.approx(_IW(T, -4.0), abs=1e-12)
     assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H'}
     assert row['O_kg_total'] == pytest.approx(element_totals(out)['O'], rel=1e-12)
-    assert row['O_res'] == 0.0
+    assert row['O_res'] == pytest.approx(0.0, abs=0.0)
 
 
 def test_start_mode_after_the_seed_constrains_o():

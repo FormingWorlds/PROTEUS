@@ -22,7 +22,7 @@ from unittest.mock import patch
 import pytest
 
 from proteus.outgas.calliope import calc_surface_pressures
-from proteus.utils.constants import element_list, gas_list
+from proteus.utils.constants import element_list, gas_list, vol_list
 from proteus.utils.coupler import GetHelpfileKeys
 
 from ._from_o_budget_helpers import _earth_hf_row, _make_from_o_budget_config
@@ -419,10 +419,10 @@ def test_start_mode_seed_call_solves_at_the_fixed_offset():
         calc_surface_pressures({'output': '/tmp/test'}, config, hf_row)
     buffered.assert_called_once()
     conserving.assert_not_called()
-    assert 'O' not in buffered.call_args.args[0]  # the fixed offset sets O, no O target
-    assert hf_row['O_kg_total'] == 6.96e21
-    assert hf_row['fO2_shift_IW_derived'] == -4.0
-    assert hf_row['O_res'] == 0.0
+    assert buffered.call_args.args[0]['O'] == pytest.approx(0.0, abs=0.0)  # no O budget yet
+    assert hf_row['O_kg_total'] == pytest.approx(6.96e21, rel=0.0)
+    assert hf_row['fO2_shift_IW_derived'] == pytest.approx(-4.0, abs=0.0)
+    assert hf_row['O_res'] == pytest.approx(0.0, abs=0.0)
 
 
 @pytest.mark.unit
@@ -431,7 +431,7 @@ def test_start_mode_after_the_seed_conserves_o_and_warm_starts_from_the_last_off
     config = _start_mode_config()
     hf_row = _earth_hf_row(O_kg_total=6.9e21)
     hf_row.update({'O_kg_seed': 6.96e21, 'Time': 2.0e3, 'fO2_shift_IW_derived': -3.6})
-    for s in ('H2O', 'CO2', 'N2', 'S2', 'O2'):
+    for s in vol_list:
         hf_row[f'{s}_bar'] = 10.0
     fake = _make_solvevol_result(fO2_derived=-3.55, O_kg_total_out=6.9e21 * (1 + 1e-9))
     fake['fO2_shift_uncertainty'] = 0.04
@@ -440,12 +440,12 @@ def test_start_mode_after_the_seed_conserves_o_and_warm_starts_from_the_last_off
     ) as conserving:
         calc_surface_pressures({'output': '/tmp/test'}, config, hf_row)
     call = conserving.call_args
-    assert call.args[0]['O'] == 6.9e21
-    assert call.kwargs['p_guess']['fO2_shift_IW'] == -3.6
-    assert call.kwargs['fO2_hint'] == -4.0
-    assert hf_row['O_kg_total'] == 6.9e21  # the input budget, not the solver's
-    assert hf_row['fO2_shift_IW_derived'] == -3.55
-    assert hf_row['fO2_shift_uncertainty'] == 0.04
+    assert call.args[0]['O'] == pytest.approx(6.9e21, rel=0.0)
+    assert call.kwargs['p_guess']['fO2_shift_IW'] == pytest.approx(-3.6, abs=0.0)
+    assert call.kwargs['fO2_hint'] == pytest.approx(-4.0, abs=0.0)
+    assert hf_row['O_kg_total'] == pytest.approx(6.9e21, rel=0.0)  # the input, not the solver's
+    assert hf_row['fO2_shift_IW_derived'] == pytest.approx(-3.55, abs=0.0)
+    assert hf_row['fO2_shift_uncertainty'] == pytest.approx(0.04, abs=0.0)
 
 
 @pytest.mark.unit
@@ -458,6 +458,7 @@ def test_from_o_budget_without_an_uncertainty_key_writes_nan():
     ):
         calc_surface_pressures({'output': '/tmp/test'}, config, hf_row)
     assert hf_row['fO2_shift_uncertainty'] != hf_row['fO2_shift_uncertainty']
+    assert hf_row['fO2_shift_IW_derived'] == pytest.approx(4.0, abs=0.0)  # the result's offset
 
 
 @pytest.mark.unit

@@ -11,13 +11,15 @@ after each init reset; the other modes never seed. Commands: docs/How-to/testing
 from __future__ import annotations
 
 import logging
-import math
 from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
+
+pytest.importorskip('hypothesis')
+
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 from proteus.outgas import fo2_start
 from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
@@ -97,7 +99,11 @@ def test_seed_is_due_only_in_the_start_mode_before_a_seed(source, O_mode, seed, 
 @given(seed=st.floats(allow_nan=True, allow_infinity=True))
 def test_seed_is_due_for_every_seed_that_is_not_positive(seed):
     """Any seed that is not a positive number (0, negative, NaN) leaves the seed due."""
-    assert fo2_start.seed_due(_config(), {'O_kg_seed': seed}) is (not seed > 0.0)
+    due = fo2_start.seed_due(_config(), {'O_kg_seed': seed})
+    assert due is (not seed > 0.0)
+    assert fo2_start.call_fO2_source(_config(), {'O_kg_seed': seed}) == (
+        'user_constant' if due else 'from_O_budget'
+    )
 
 
 @pytest.mark.physics_invariant
@@ -105,7 +111,8 @@ def test_store_seed_keeps_the_o_mass_of_the_seed_call():
     """The seed is the O mass of the fixed-offset solve, and O_kg_total equals it."""
     row = {'O_kg_total': O_SEED, 'Time': 0.0}
     fo2_start.store_seed(row)
-    assert row['O_kg_seed'] == O_SEED == row['O_kg_total']
+    assert row['O_kg_seed'] == O_SEED
+    assert row['O_kg_total'] == row['O_kg_seed']  # the seed call leaves O_kg_total as solved
 
 
 @pytest.mark.parametrize('bad', [0.0, -1.0e21, float('nan'), float('inf')])
@@ -115,6 +122,7 @@ def test_store_seed_refuses_an_o_mass_that_is_not_positive_and_finite(bad):
     with pytest.raises(RuntimeError, match='O_kg_seed'):
         fo2_start.store_seed(row)
     assert 'O_kg_seed' not in row
+    assert row['O_kg_total'] is bad  # the row keeps the solved value
 
 
 @pytest.mark.physics_invariant
@@ -140,7 +148,7 @@ def test_init_reset_restores_the_seed_and_keeps_the_sentinel():
     with patch('proteus.outgas.calliope.calc_target_masses'):
         calc_target_elemental_inventories({}, config, row)
     assert row['O_kg_total'] == O_SEED
-    assert row['O_kg_user_ic'] == -1.0
+    assert row['O_kg_user_ic'] == pytest.approx(-1.0, abs=0.0)
     assert row['M_ele'] == pytest.approx(O_SEED, rel=1e-15)
 
 
@@ -150,7 +158,8 @@ def test_init_reset_leaves_o_at_zero_in_the_buffered_mode():
     row = {'O_kg_seed': O_SEED, 'Time': 0.0}
     with patch('proteus.outgas.calliope.calc_target_masses'):
         calc_target_elemental_inventories({}, config, row)
-    assert row['O_kg_total'] == 0.0
+    assert row['O_kg_total'] == pytest.approx(0.0, abs=0.0)
+    assert row['O_kg_user_ic'] == pytest.approx(-1.0, abs=0.0)
 
 
 @pytest.mark.physics_invariant
@@ -185,6 +194,7 @@ def test_conserving_call_keeps_the_previous_derived_offset_for_the_warm_start():
 
     _outgas(config, row, chem, initial=False)
     assert seen == [-2.7]
+    assert row['fO2_shift_IW_derived'] == pytest.approx(-2.7, abs=0.0)  # the stand-in kept it
 
 
 def _check(row, *, initial=True, prev=float('nan'), config=None):
@@ -214,6 +224,7 @@ def test_closure_warning_fires_on_a_nan_residual(caplog):
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
         _check(_conserved(O_res=float('nan')))
     assert 'O closure' in caplog.text
+    assert 'start offset' not in caplog.text  # only the closure fails
 
 
 @pytest.mark.parametrize(
@@ -227,6 +238,7 @@ def test_start_offset_warning_uses_max_of_floor_and_ten_uncertainties(caplog, sh
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
         _check(row, prev=u)
     assert ('start offset' in caplog.text) is warns
+    assert 'O closure' not in caplog.text
 
 
 def test_start_offset_warning_falls_back_to_the_floor_without_an_uncertainty(caplog):
@@ -235,6 +247,7 @@ def test_start_offset_warning_falls_back_to_the_floor_without_an_uncertainty(cap
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
         _check(row)
     assert 'start offset' in caplog.text
+    assert '2.000e-03 dex' in caplog.text
 
 
 def test_start_offset_is_not_checked_after_the_init_stage(caplog):
@@ -243,6 +256,7 @@ def test_start_offset_is_not_checked_after_the_init_stage(caplog):
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
         _check(row, initial=False, prev=0.02)
     assert 'start offset' not in caplog.text
+    assert caplog.text == ''  # no closure or uncertainty warning either
 
 
 @pytest.mark.parametrize(
@@ -271,8 +285,10 @@ def test_uncertainty_warning_only_on_crossing_a_tenth_dex(caplog, prev, u, text)
 @pytest.mark.parametrize('bad', [-1.0, float('nan'), float('inf')])
 def test_conserving_call_refuses_an_o_total_that_is_not_finite_and_non_negative(bad):
     """An accepted conserving row holds a finite O_kg_total >= 0."""
+    row = _conserved(O_kg_total=bad)
     with pytest.raises(RuntimeError, match='O_kg_total'):
-        _check(_conserved(O_kg_total=bad))
+        _check(row)
+    assert row['O_kg_seed'] == O_SEED  # nothing was changed
 
 
 def test_run_outgassing_checks_every_conserving_call_of_the_start_mode():
@@ -283,6 +299,7 @@ def test_run_outgassing_checks_every_conserving_call_of_the_start_mode():
     with patch.object(fo2_start, 'check_conserving_call') as check:
         _outgas(config, row, chem, initial=False)
     check.assert_called_once_with(config, row, initial=False, prev_uncertainty=0.3)
+    assert row['fO2_shift_uncertainty'] == pytest.approx(0.02, abs=0.0)  # the solve's value
 
 
 def test_run_outgassing_runs_no_start_checks_in_the_kg_budget_mode():
@@ -296,7 +313,7 @@ def test_run_outgassing_runs_no_start_checks_in_the_kg_budget_mode():
         _outgas(config, row, _Chemistry(config), initial=False)
     check.assert_not_called()
     store.assert_not_called()
-    assert math.isnan(row['fO2_shift_uncertainty'])  # no CALLIOPE value from the stand-in
+    assert 'O_kg_seed' not in row
 
 
 def test_seed_call_output_equals_the_buffered_call():
