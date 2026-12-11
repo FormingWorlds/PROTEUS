@@ -79,17 +79,17 @@ Config section: `[interior_energetics]`. Reference: [Interior configuration](../
 
 ### The rheological transition
 
-How does the viscosity change between solid and molten mantle? Aragog and SPIDER blend the logarithms of the solid viscosity $\eta_s$ (`solid_log10visc`) and the melt viscosity $\eta_l$ (`melt_log10visc`):
+How does the viscosity change between solid and molten mantle? Solid rock flows slowly and melt flows fast, so the viscosity falls by many orders of magnitude through the partly molten zone. Aragog and SPIDER blend the logarithms of the solid viscosity $\eta_s$ (`solid_log10visc`) and the melt viscosity $\eta_l$ (`melt_log10visc`):
 
 $$\log_{10}\eta = (1 - w)\log_{10}\eta_s + w\log_{10}\eta_l, \qquad w = \tfrac{1}{2}\left(1 + \tanh\frac{\phi - \phi_c}{\Delta\phi}\right),$$
 
-with $\phi$ the melt mass fraction, $\phi_c$ the centre `rfront_loc` (default 0.4) and $\Delta\phi$ the width `rfront_wid` (default 0.2). The width is the scale of the tanh: the melt weight $w$ is 0.12 at $\phi_c - \Delta\phi$ and 0.88 at $\phi_c + \Delta\phi$.
+with $\phi$ the melt mass fraction, $\phi_c$ the centre `rfront_loc` (default 0.4) and $\Delta\phi$ the width `rfront_wid` (default 0.2). The melt weight $w$ is 0.12 at $\phi_c - \Delta\phi$ and 0.88 at $\phi_c + \Delta\phi$. Over a melt fraction of `matprop_smooth_width` next to the solidus and the liquidus, a second smooth step mixes this blend with the pure solid or pure melt viscosity. With `interior_energetics.aragog.rheology.enabled = true`, $\eta_s$ is a solid viscosity that depends on temperature and pressure.
 
-Creep experiments give the viscosity as $\eta \propto \exp(-\alpha\phi_v)$ in the melt volume fraction $\phi_v$. Scott & Kohlstedt (2006)[^cite-scott2006] find $\alpha = 21 \pm 1$ for diffusion creep and $32 \pm 1$ for grain-boundary sliding, for $\phi_v$ from 0 to 0.25. The mass fraction is $\phi = \phi_v/[\phi_v + r(1 - \phi_v)]$, with $r$ the ratio of solid to melt density, 1.22 to 1.29 between 25 and 120 GPa on the PALEOS tables. At the default width the mean slope of the blend over $\phi_v$ from 0 to 0.25 is 21 to 23, close to diffusion creep; a width of 0.15 gives 12 to 14. See [Rheological transition](../Validation/interior_energetics/rheological_transition.md).
+Creep experiments give $\eta \propto \exp(-\alpha\phi_v)$ in the melt volume fraction $\phi_v$. Scott & Kohlstedt (2006)[^cite-scott2006] find $\alpha = 21 \pm 1$ for diffusion creep and $32 \pm 1$ for grain-boundary sliding, for $\phi_v$ from 0 to 0.25. The mass fraction is $\phi = \phi_v/[\phi_v + r(1 - \phi_v)]$, with $r$ the ratio of solid to melt density, so the slope of the blend in $\phi_v$ depends on $r$. At the default width the least-squares slope over $\phi_v$ from 0.02 to 0.25 falls from 30.9 at $r$ = 1.0 to 19.8 at $r$ = 1.3; a width of 0.15 gives 20.6 to 11.5. The slope also scales with $\log_{10}(\eta_s/\eta_l)$.
 
-The blend is not an exponential in $\phi_v$, and its mean slope scales with $\log_{10}(\eta_s/\eta_l)$. A run with another viscosity contrast has another slope.
+The critical Rayleigh number of the core-mantle boundary layer (`ra_crit_cmb = "phase"`) reads `rfront_wid` in another way. Its weight goes from 0.05 to 0.95 over a band $\Delta\phi$ wide, centred on $\phi_c$; the viscosity weight goes only from 0.12 to 0.88 over $2\Delta\phi$.
 
-The critical Rayleigh number of the core-mantle boundary layer (`ra_crit_cmb = "phase"`) uses `rfront_wid` in another way: its weight is 0.05 and 0.95 at $\phi_c \mp \Delta\phi/2$, so it reads the width as the full band of the blend.
+**Where this is checked.** [Rheological transition](../Validation/interior_energetics/rheological_transition.md).
 
 ## Atmosphere climate: AGNI, JANUS
 
