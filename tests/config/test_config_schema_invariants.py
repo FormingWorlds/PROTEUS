@@ -38,6 +38,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from proteus.config import read_config_object
 from proteus.config._config import (
@@ -656,25 +658,65 @@ def test_fO2_source_from_mantle_redox_rejects_incompatible_interior_module():
 
 
 @pytest.mark.unit
-def test_fO2_source_from_O_budget_rejects_ic_chemistry():
-    """from_O_budget (from_O_budget) cannot use O_mode = ic_chemistry because
-    ic_chemistry defers O to the chemistry solver, leaving nothing to
-    invert against.
+def test_fO2_source_from_O_budget_accepts_ic_chemistry_as_the_start_mode():
+    """from_O_budget with O_mode = ic_chemistry is the start mode: the first outgassing call
+    seeds the O budget at outgas.fO2_shift_IW, so a non-zero offset gives no UserWarning.
     """
+    import warnings
+
     instance = _make_config_instance(
         **{
             'planet.fO2_source': 'from_O_budget',
             'planet.elements': SimpleNamespace(O_mode='ic_chemistry'),
+            'outgas.module': 'calliope',
+            'outgas.fO2_shift_IW': -4.0,
         }
     )
-    with pytest.raises(ValueError, match=r'authoritative O budget') as excinfo:
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
         planet_fO2_source_compat(instance, None, None)
-    # Discrimination: the message must name 'ic_chemistry' (the offending mode)
-    # and at least one concrete-budget alternative. A regression that raised a
-    # generic "incompatible" without naming the offending mode would fail.
-    msg = str(excinfo.value)
-    assert 'ic_chemistry' in msg
-    assert 'ppmw' in msg or 'kg' in msg or 'FeO_mantle_wt_pct' in msg
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('override', 'match'),
+    [
+        ({'planet.volatile_mode': 'gas_prs'}, 'volatile_mode'),
+        ({'outgas.module': 'dummy'}, 'dummy'),
+    ],
+    ids=['gas-pressures', 'dummy-outgas'],
+)
+def test_fO2_source_start_mode_still_rejects_gas_prs_and_dummy(override, match):
+    """The start mode keeps the from_O_budget rules on the volatile mode and the module."""
+    instance = _make_config_instance(
+        **{
+            'planet.fO2_source': 'from_O_budget',
+            'planet.elements': SimpleNamespace(O_mode='ic_chemistry'),
+            'outgas.module': 'calliope',
+            **override,
+        }
+    )
+    with pytest.raises(ValueError, match=match):
+        planet_fO2_source_compat(instance, None, None)
+
+
+@settings(max_examples=40, deadline=None)
+@given(
+    source=st.sampled_from(['user_constant', 'from_O_budget', 'from_mantle_redox']),
+    O_mode=st.sampled_from(['ic_chemistry', 'kg', 'ppmw', 'FeO_mantle_wt_pct']),
+)
+def test_fO2_source_accepts_every_O_mode_with_elements_and_calliope(source, O_mode):
+    """With element budgets, CALLIOPE and Aragog every pair of fO2_source and O_mode loads."""
+    instance = _make_config_instance(
+        **{
+            'planet.fO2_source': source,
+            'planet.elements': SimpleNamespace(O_mode=O_mode),
+            'outgas.module': 'calliope',
+            'outgas.fO2_shift_IW': 0.0,
+            'interior_energetics.module': 'aragog',
+        }
+    )
+    planet_fO2_source_compat(instance, None, None)
 
 
 @pytest.mark.unit

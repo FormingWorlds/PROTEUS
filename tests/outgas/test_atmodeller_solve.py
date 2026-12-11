@@ -668,3 +668,37 @@ def test_the_own_buffer_switch_is_the_lower_bound_of_the_buffer_warning():
         _own_iw(below, 2.0), abs=1e-12
     )
     assert abs(_own_iw(below, 2.0) - _IW(below, 2.0)) > 0.01
+
+
+def _start_config(shift: float = -4.0):
+    config = _config('from_O_budget', shift=shift)
+    config.planet.elements.O_mode = 'ic_chemistry'
+    return config
+
+
+def test_start_mode_seed_call_solves_at_the_start_offset():
+    """from_O_budget with ic_chemistry and no seed: the O2 target is CALLIOPE's IW plus the start
+    offset, O joins no mass constraint, and O_kg_total is the O of the solve."""
+    T = 3000.0
+    out = _h_output(T, _IW(T, -4.0))
+    row = _row(T, H=element_totals(out)['H'])
+    _, k_spy = _run(_start_config(), row, FakeModel(out))
+    constraint = k_spy.call_args.kwargs['activity_constraints']['O2_g']
+    assert float(np.log10(constraint.activity)) == pytest.approx(_IW(T, -4.0), abs=1e-12)
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H'}
+    assert row['O_kg_total'] == pytest.approx(element_totals(out)['O'], rel=1e-12)
+    assert row['O_res'] == 0.0
+
+
+def test_start_mode_after_the_seed_constrains_o():
+    """With a positive seed the start mode is from_O_budget: O is a mass constraint, no target."""
+    T = 3000.0
+    out = _h_output(T, _IW(T, -3.7))
+    totals = element_totals(out)
+    row = _row(T, H=totals['H'], O=totals['O'])
+    row['O_kg_seed'] = totals['O']
+    assert _o2_log10_fugacity(_start_config(), row, T) is None
+    _, k_spy = _run(_start_config(), row, FakeModel(out))
+    assert k_spy.call_args.kwargs['activity_constraints'] == {}
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'O'}
+    assert row['fO2_shift_IW_derived'] == pytest.approx(-3.7, abs=1e-12)

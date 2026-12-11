@@ -394,3 +394,78 @@ def test_mantle_redox_path_buffers_calliope_to_the_tracked_offset():
     assert opts['fO2_shift_IW'] == pytest.approx(1.7)
     assert hf_row['fO2_shift_IW_derived'] == pytest.approx(1.7)
     assert hf_row['O_res'] == pytest.approx(0.0)
+
+
+# ---------------------------------------------------------------------------
+# Start mode: from_O_budget with O_mode = 'ic_chemistry' (proteus.outgas.fo2_start)
+# ---------------------------------------------------------------------------
+
+
+def _start_mode_config():
+    config = _make_from_o_budget_config(fO2_shift_IW=-4.0)
+    config.planet.elements.O_mode = 'ic_chemistry'
+    return config
+
+
+@pytest.mark.unit
+def test_start_mode_seed_call_solves_at_the_fixed_offset():
+    """Before the seed the wrapper calls the buffered solve and keeps its O mass as O_kg_total."""
+    config, hf_row = _start_mode_config(), _earth_hf_row(O_kg_total=0.0)
+    fake = _make_solvevol_result(O_kg_total_out=6.96e21)
+    with (
+        patch('proteus.outgas.calliope.equilibrium_atmosphere', return_value=fake) as buffered,
+        patch('proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O') as conserving,
+    ):
+        calc_surface_pressures({'output': '/tmp/test'}, config, hf_row)
+    buffered.assert_called_once()
+    conserving.assert_not_called()
+    assert 'O' not in buffered.call_args.args[0]  # the fixed offset sets O, no O target
+    assert hf_row['O_kg_total'] == 6.96e21
+    assert hf_row['fO2_shift_IW_derived'] == -4.0
+    assert hf_row['O_res'] == 0.0
+
+
+@pytest.mark.unit
+def test_start_mode_after_the_seed_conserves_o_and_warm_starts_from_the_last_offset():
+    """After the seed: the authoritative-O solve, its fO2 start the last derived offset."""
+    config = _start_mode_config()
+    hf_row = _earth_hf_row(O_kg_total=6.9e21)
+    hf_row.update({'O_kg_seed': 6.96e21, 'Time': 2.0e3, 'fO2_shift_IW_derived': -3.6})
+    for s in ('H2O', 'CO2', 'N2', 'S2', 'O2'):
+        hf_row[f'{s}_bar'] = 10.0
+    fake = _make_solvevol_result(fO2_derived=-3.55, O_kg_total_out=6.9e21 * (1 + 1e-9))
+    fake['fO2_shift_uncertainty'] = 0.04
+    with patch(
+        'proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O', return_value=fake
+    ) as conserving:
+        calc_surface_pressures({'output': '/tmp/test'}, config, hf_row)
+    call = conserving.call_args
+    assert call.args[0]['O'] == 6.9e21
+    assert call.kwargs['p_guess']['fO2_shift_IW'] == -3.6
+    assert call.kwargs['fO2_hint'] == -4.0
+    assert hf_row['O_kg_total'] == 6.9e21  # the input budget, not the solver's
+    assert hf_row['fO2_shift_IW_derived'] == -3.55
+    assert hf_row['fO2_shift_uncertainty'] == 0.04
+
+
+@pytest.mark.unit
+def test_from_o_budget_without_an_uncertainty_key_writes_nan():
+    """A CALLIOPE result without fO2_shift_uncertainty leaves the column NaN, not 0 dex."""
+    config, hf_row = _make_from_o_budget_config(), _earth_hf_row()
+    with patch(
+        'proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O',
+        return_value=_make_solvevol_result(),
+    ):
+        calc_surface_pressures({'output': '/tmp/test'}, config, hf_row)
+    assert hf_row['fO2_shift_uncertainty'] != hf_row['fO2_shift_uncertainty']
+
+
+@pytest.mark.unit
+def test_helpfile_schema_has_the_start_mode_columns_and_resumes_without_them():
+    """O_kg_seed and fO2_shift_uncertainty are columns that an older helpfile may lack."""
+    from proteus.utils.coupler import RESUMABLE_ZERO_FILL_KEYS
+
+    keys = GetHelpfileKeys()
+    for k in ('O_kg_seed', 'fO2_shift_uncertainty'):
+        assert k in keys
+        assert k in RESUMABLE_ZERO_FILL_KEYS
