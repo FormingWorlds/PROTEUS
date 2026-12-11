@@ -352,6 +352,7 @@ jobs:
               tests/inference/test_bo_convergence.py
               tests/inference/test_inference_slow.py
           # ---- shard: misc (hypothesis fuzz, dummy integration, PALEOS moduli tables, viscosity-blend slope) ----
+          # The viscosity-blend slope fixture takes about 240 s (Linux) and 390 s (macOS) under --cov.
           - shard: misc
             tier: critical
             os: ubuntu-latest

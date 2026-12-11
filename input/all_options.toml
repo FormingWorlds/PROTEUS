@@ -516,7 +516,7 @@ config_version = "3.1"
 
     # Phase transition thermodynamics
     latent_heat_of_fusion     = 4.0e6        # silicate latent heat of fusion [J/kg]
-    phase_transition_width    = 0.1          # width of the mushy-zone blend [melt fraction]
+    phase_transition_width    = 0.1          # tanh width of the boundary-module aggregate viscosity [melt fraction]
 
     # Core thermal model
     core_tfac_avg             = 1.147        # T_avg/T_cmb ratio from adiabatic gradient
