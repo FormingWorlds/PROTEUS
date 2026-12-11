@@ -27,6 +27,9 @@ def _config(dIW, source='from_O_budget'):
     return config
 
 
+PLOT_FLOOR_DEX = 1e-6  # lowest offset error drawn [dex]
+
+
 def _solve(config, row):
     np.random.set_state(np.random.RandomState(1).get_state())
     calc_surface_pressures(DIRS, config, row)
@@ -90,12 +93,12 @@ def test_the_conserving_solve_gives_back_the_start_offset(validation_plot):
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6.4, 3.6), layout='constrained')
-        floor = np.full_like(starts, 1e-16)
+        # Errors near round-off are drawn at the floor, so the plot data is platform-stable.
         ax.semilogy(starts, limits, 's-', label='Warning limit')
-        ax.semilogy(starts, np.maximum(errors, floor), 'o', label='Conserving solve')
+        ax.semilogy(starts, np.maximum(errors, PLOT_FLOOR_DEX), 'o', label='Conserving solve')
         ax.set_xlabel('Start offset from IW [dex]')
         ax.set_ylabel('Offset error [dex]')
-        ax.set_yticks([1e-12, 1e-8, 1e-4, 1e0])
+        ax.set_yticks([1e-7, 1e-5, 1e-3, 1e-1])
         fig.legend(loc='outside lower center', ncols=2)
         _assert_legend_clear(fig)
         return fig
