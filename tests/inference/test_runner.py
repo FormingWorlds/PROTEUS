@@ -194,8 +194,12 @@ def test_process_is_replaced_after_max_jobs(runner_factory, tmp_path):
 @pytest.mark.parametrize('parent_closes', [True, False], ids=['parent_end', 'child_end'])
 def test_a_broken_request_pipe_is_reported_as_a_crash(runner_factory, tmp_path, parent_closes):
     """A live process whose request pipe is closed at either end fails the sample
-    instead of raising out of the worker, its streams are closed, and the next
-    evaluation starts a fresh process.
+    instead of raising out of the worker, the process is killed, its streams are
+    closed, and the next evaluation starts a fresh process.
+
+    child_end: the child closed its end, so writing the request raises
+    BrokenPipeError in the parent. parent_end: the parent's own end is closed, the
+    path of an earlier stop.
     """
     # The child closes its end and sleeps, so the next run finds it alive with a dead pipe.
     runner = runner_factory(
@@ -210,16 +214,14 @@ def test_a_broken_request_pipe_is_reported_as_a_crash(runner_factory, tmp_path, 
         time.sleep(0.01)
     assert 'closed' in console.read_text()
     assert runner._proc.poll() is None
-    streams = [runner._replies, runner._out]
+    proc = runner._proc
+    streams = [runner._requests, runner._replies, runner._out]
     if parent_closes:
         runner._requests.close()
 
-    try:
-        outcome = runner.run(cfg, timeout=20)
-    except BrokenPipeError as err:
-        pytest.fail(f'run() raised {err!r} instead of reporting a crash')
-    assert outcome == ('the simulator exited with an error', None)
+    assert runner.run(cfg, timeout=20) == ('the simulator exited with an error', None)
     assert runner._proc is None
+    assert proc.poll() is not None
     assert all(stream.closed for stream in streams)
     assert runner.run(cfg, timeout=20) is None
     assert runner._proc.pid != first_pid
@@ -227,7 +229,7 @@ def test_a_broken_request_pipe_is_reported_as_a_crash(runner_factory, tmp_path, 
 
 def test_a_process_that_died_between_evaluations_is_replaced(runner_factory, tmp_path):
     """A process that died while idle is replaced at the next evaluation, which runs
-    normally instead of reporting a crash.
+    normally instead of reporting a crash: the liveness check before a request.
     """
     runner = runner_factory(_reply())
     cfg = tmp_path / 'in.toml'
@@ -238,6 +240,56 @@ def test_a_process_that_died_between_evaluations_is_replaced(runner_factory, tmp
 
     assert runner.run(cfg, timeout=20) is None
     assert runner._proc.pid != first.pid
+
+
+class _CloseFails:
+    """A stream whose close() fails like a flush into a broken pipe."""
+
+    closed = False
+
+    def close(self):
+        raise BrokenPipeError(32, 'Broken pipe')
+
+
+def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
+    runner_factory, tmp_path, monkeypatch
+):
+    """An error of the reap leaves stop() but not before the streams are closed,
+    the process killed and the state cleared."""
+    runner = runner_factory(_reply())
+    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
+    proc = runner._proc
+    streams = [runner._requests, runner._replies, runner._out]
+
+    def reap_fails():
+        raise RuntimeError('reap failed')
+
+    monkeypatch.setattr(runner, '_reap', reap_fails)
+    with pytest.raises(RuntimeError, match='reap failed'):
+        runner.stop()
+    assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
+    assert all(stream.closed for stream in streams)
+    assert proc.wait(timeout=10) is not None
+
+
+def test_stop_logs_a_stream_that_fails_to_close_and_closes_the_others(
+    runner_factory, tmp_path, caplog
+):
+    """A close that fails with OSError is logged at debug level; stop() returns
+    with the other streams closed and the state cleared."""
+    runner = runner_factory(_reply())
+    assert runner.run(tmp_path / 'in.toml', timeout=20) is None
+    proc, replies = runner._proc, runner._replies
+    streams = [runner._requests, runner._out]
+    runner._replies = _CloseFails()
+
+    with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):
+        runner.stop()
+    replies.close()
+    assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
+    assert all(stream.closed for stream in streams)
+    assert proc.poll() is not None
+    assert [r.levelname for r in caplog.records if 'Broken pipe' in r.getMessage()] == ['DEBUG']
 
 
 @pytest.mark.parametrize(
