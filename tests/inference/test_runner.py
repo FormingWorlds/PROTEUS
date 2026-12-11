@@ -5,8 +5,9 @@ Covers the contract of `proteus.inference.runner`: one process serving many
 evaluations, the reason and exit code reported for a run that overran, for one
 whose process died without replying, for one whose request pipe broke and for
 one that raised, replacement after `max_jobs` and of a process that died while
-idle, the console file a process shares across its simulations, and an import
-path that leaves out the working directory.
+idle, the console file a process shares across its simulations, the streams
+that `stop` closes when the reap or a close fails, and an import path that
+leaves out the working directory.
 
 References:
   - docs/How-to/testing.md
@@ -25,6 +26,7 @@ import sys
 import textwrap
 import time
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -244,18 +246,6 @@ def test_a_process_that_died_between_evaluations_is_replaced(runner_factory, tmp
     assert runner._proc.pid != first.pid
 
 
-class _CloseFails:
-    """A stream whose close() fails with `error`, as a flush into a broken pipe does."""
-
-    closed = False
-
-    def __init__(self, error):
-        self.error = error
-
-    def close(self):
-        raise self.error
-
-
 def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
     runner_factory, tmp_path, monkeypatch
 ):
@@ -266,10 +256,7 @@ def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
     proc = runner._proc
     streams = [runner._requests, runner._replies, runner._out]
 
-    def reap_fails():
-        raise RuntimeError('reap failed')
-
-    monkeypatch.setattr(runner, '_reap', reap_fails)
+    monkeypatch.setattr(runner, '_reap', mock.Mock(side_effect=RuntimeError('reap failed')))
     with pytest.raises(RuntimeError, match='reap failed'):
         runner.stop()
     assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
@@ -291,7 +278,7 @@ def test_stop_logs_a_stream_that_fails_to_close_and_closes_the_others(
     assert runner.run(tmp_path / 'in.toml', timeout=20) is None
     proc, replies = runner._proc, runner._replies
     streams = [runner._requests, runner._out]
-    runner._replies = _CloseFails(error)
+    runner._replies = mock.Mock(close=mock.Mock(side_effect=error))
 
     escaped = []
     with caplog.at_level('DEBUG', logger='fwl.proteus.inference.runner'):

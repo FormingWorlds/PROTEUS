@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import os
@@ -110,14 +109,13 @@ class ProteusRunner:
         if self._proc is None:
             return
         try:
-            with contextlib.ExitStack() as streams:
-                for stream in (self._requests, self._replies, self._out):
-                    if stream is not None:
-                        streams.callback(_close_stream, stream)
-                self._proc.kill()
-                if self._reap() is None:
-                    log.warning('Reused PROTEUS process did not exit after being killed')
+            self._proc.kill()
+            if self._reap() is None:
+                log.warning('Reused PROTEUS process did not exit after being killed')
         finally:
+            for stream in (self._requests, self._replies, self._out):
+                if stream is not None:
+                    _close_stream(stream)
             self._proc = None
             self._requests = self._replies = self._out = None
 
