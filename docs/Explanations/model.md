@@ -225,7 +225,7 @@ When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas is
 
 - `"user_constant"`: the IW buffer plus the configured offset;
 - `"from_mantle_redox"`: the IW buffer plus the offset of the melt redox state;
-- `"from_O_budget"`: the O budget constrains the solve.
+- `"from_O_budget"`: the O budget constrains the solve ([Start at a buffer offset and keep the oxygen](fo2_start.md)).
 
 Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K ([The iron-wüstite buffer of both modules](#the-iron-wustite-buffer-of-both-modules)). Under `"from_O_budget"` with the O budget also at or below the threshold, atmodeller skips the solve. It then writes an empty atmosphere that keeps the last mixing ratios, as after desiccation.
 

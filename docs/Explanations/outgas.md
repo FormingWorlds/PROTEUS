@@ -85,7 +85,7 @@ On the normal path, the step does 3 things:
 
 **Oxygen.** With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the solver holds the fO$_2$ at a set value: `outgas.fO2_shift_IW`, or the offset that the melt redox state gives ([Mantle redox evolution](redox.md)). To do that, it adds or removes oxygen, so `O_kg_total` is a result of each solve and not a fixed budget.
 
-With `"from_O_budget"`, the O budget is the input, and the solver finds the fO$_2$ that matches it. The dummy module computes an O total in each call of the initialisation stage while the O total is still 0. In all other calls it keeps the O total as it is.
+With `"from_O_budget"`, the O budget is the input, and the solver finds the fO$_2$ that matches it. With `planet.elements.O_mode = "ic_chemistry"`, the first solve sets that budget at `outgas.fO2_shift_IW` ([Start at a buffer offset and keep the oxygen](fo2_start.md)). The dummy module computes an O total in each call of the initialisation stage while the O total is still 0. In all other calls it keeps the O total as it is.
 
 **Initialisation check.** In the initialisation stage, the code writes the element budgets to `{e}_kg_total`. They come from `planet.elements` with the default `planet.volatile_mode = "elements"` ([config](../Reference/config/planet.md#parameters-planet)), or from the initial partial pressures of `planet.gas_prs` with `"gas_prs"` ([config](../Reference/config/planet.md#partial-pressures-planetgas_prs)).
 

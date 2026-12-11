@@ -63,6 +63,7 @@ nav:
           - Outgassing, rock vapour and volatile trapping: Explanations/outgas.md
           - Volatiles held under a closed crust: Explanations/lid_seal.md
           - Mantle redox evolution: Explanations/redox.md
+          - Start at a buffer offset and keep the oxygen: Explanations/fo2_start.md
       - Software design:
           - Code architecture: Explanations/code_architecture.md
           - Coupling loop: Explanations/coupling_loop.md
@@ -115,6 +116,7 @@ nav:
           - Per-node record of the layer scheme (node_record.py): Validation/outgas/node_record.md
           - Layer trapping step (layer_trapping.py): Validation/outgas/layer_trapping.md
           - Volatiles under a closed crust (lid_seal.py): Validation/outgas/lid_seal.md
+          - fO2 start mode (fo2_start.py): Validation/outgas/fo2_start.md
       - Star:
           - Stellar luminosity and instellation (dummy.py): Validation/star/dummy.md
           - Stellar wrapper dispatch (wrapper.py): Validation/star/wrapper.md
