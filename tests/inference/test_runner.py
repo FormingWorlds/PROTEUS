@@ -259,8 +259,8 @@ class _CloseFails:
 def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
     runner_factory, tmp_path, monkeypatch
 ):
-    """An error of the reap leaves stop() but not before the streams are closed,
-    the process killed and the state cleared."""
+    """When the reap raises, stop() still kills the process, closes the streams and
+    clears the state before the error leaves it."""
     runner = runner_factory(_reply())
     assert runner.run(tmp_path / 'in.toml', timeout=20) is None
     proc = runner._proc
@@ -274,7 +274,7 @@ def test_stop_closes_the_streams_and_kills_the_process_when_reaping_fails(
         runner.stop()
     assert (runner._proc, runner._requests, runner._replies, runner._out) == (None,) * 4
     assert all(stream.closed for stream in streams)
-    assert proc.wait(timeout=10) is not None
+    assert proc.wait(timeout=10) == -signal.SIGKILL
 
 
 @pytest.mark.parametrize(
