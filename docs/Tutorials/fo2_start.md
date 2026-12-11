@@ -59,11 +59,11 @@ cfg['params']['out']['path'] = 'tutorial_fo2_fixed'
 cfg['planet']['fO2_source'] = tomlkit.item('user_constant').comment(
     'the offset outgas.fO2_shift_IW at every solve'
 )
-open('input/tutorials/tutorial_fo2_fixed.toml', 'w').write(tomlkit.dumps(cfg))
+open('output/tutorial_fo2_fixed.toml', 'w').write(tomlkit.dumps(cfg))
 ```
 
 ```console
-proteus start --offline -c input/tutorials/tutorial_fo2_fixed.toml
+proteus start --offline -c output/tutorial_fo2_fixed.toml
 ```
 
 ## Step 4: the seed
@@ -116,7 +116,7 @@ The run printed:
 end: t = 592458 yr, melt fraction 0.010; IW+3.07 against IW-2.00
 ```
 
-The time column is the time of the start-mode run.
+Each line is the first output row whose melt fraction is at or below the value in the first column. The time column is the time of the start-mode run.
 As the melt freezes, the dissolved water leaves it, and its O goes to the atmosphere.
 With the same H and C, more O in the atmosphere means a higher fO$_2$, so the offset of the start mode rises by about 5 dex.
 At the fixed offset the solver removes that O at each solve instead, and the offset stays at IW$-$2.
@@ -139,7 +139,7 @@ fixed offset: O_kg_total from 1.1357e+21 kg to 5.1876e+19 kg
 ```
 
 In the start mode the O budget falls by 0.1 %, the O that escapes.
-`O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}| / O_\mathrm{seed}$ is above $10\,(r + a / O_\mathrm{seed})$, with $r$ = `outgas.solver_rtol` and $a$ = `outgas.mass_thresh`; here that limit is $1.1 \times 10^{-3}$, more than 10 000 times the largest residual.
+`O_res` is the O mass-balance residual of each solve. The run warns when $|O_\mathrm{res}|$ is above 10 times the solver bound ([Warnings and errors](../Explanations/fo2_start.md#warnings-and-errors)); here that limit is $1.1 \times 10^{-3}$ of the seed, more than 10 000 times the largest residual.
 At the fixed offset the O total falls to 4.6 % of its start value: the solver removed that O to hold the buffer, and no reservoir received it.
 
 The block plots the offset and the O total of both runs against the melt fraction:
@@ -161,7 +161,7 @@ fig.tight_layout()
 fig.savefig('output/tutorial_fo2_start/offset.png', dpi=150)
 ```
 
-The offset curve of the start mode has a few small steps, of 0.01 to 0.02 dex. Each sits on a step of `T_magma` of 50 to 70 K within one row, while the surface pressure and the dissolved water stay the same: the IW buffer moves with temperature, so the offset from it moves too.
+The offset curve of the start mode has a few small steps, of 0.01 to 0.02 dex. Each one comes with a drop of `T_magma` of 50 to 70 K within one row, while the surface pressure and the dissolved water stay the same. The IW buffer moves with temperature. The offset from it moves too.
 
 ## Step 7: try it yourself
 

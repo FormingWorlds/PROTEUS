@@ -6,7 +6,8 @@ The short answer: the first chemistry solve holds the oxygen fugacity (fO$_2$) a
 
 ## Terms used on this page
 
-- **fO$_2$**: the oxygen fugacity of the atmosphere at the surface \[bar\].
+- **fO$_2$**: the oxygen fugacity, the effective partial pressure of O$_2$, of the atmosphere at the surface \[bar\].
+- **IW buffer**: the fO$_2$ at which iron metal and wüstite (FeO) coexist, at the same temperature.
 - **IW offset**: $\log_{10}$ fO$_2$ minus $\log_{10}$ fO$_2$ of the IW buffer at the same temperature, in dex ($\log_{10}$ units). A positive offset is more oxidised than IW.
 - **Melt fraction** $\Phi$: the mass fraction of the mantle that is liquid \[1\], `Phi_global` in the output.
 - **Free O**: the oxygen that the chemistry solver books. It is the O in the atmosphere and in the dissolved volatiles (H$_2$O, CO$_2$, CO). With atmodeller it also includes the O in condensates, for example a water ocean. The O of the silicate rock is not part of it.
@@ -28,13 +29,13 @@ Set 3 options:
 
 With `O_mode = "ic_chemistry"`, you give no O budget. The first solve makes it. With `O_mode` set to `"kg"`, `"ppmw"` or `"FeO_mantle_wt_pct"`, you give the budget yourself, and `fO2_shift_IW` is only the first guess of the solver ([Outgassing](outgas.md#the-order-of-the-volatile-steps)).
 
-The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing module has no chemistry to solve for fO$_2$, so the configuration check stops such a run, as it does for `volatile_mode = "gas_prs"`.
+The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing module has no chemistry to solve for fO$_2$, so the configuration check stops a run that combines it with this mode. The check also stops `volatile_mode = "gas_prs"` with this mode.
 
 ## What the run does at each solve
 
 1. **First solve (the seed call).** The solver holds fO$_2$ at `outgas.fO2_shift_IW`, as with `fO2_source = "user_constant"`. Its free O goes to `O_kg_total` and to `O_kg_seed`. The result of this solve is the result of the fixed-offset solve, value for value.
 2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. It puts `O_kg_seed` back into `O_kg_total`, so the seed is not made again.
-3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)). The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. It starts from the offset of the solve before.
+3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. It starts from the offset of the solve before.
 
 A resumed run reads `O_kg_seed` from the last row of the output file, so it continues with the same budget.
 
@@ -44,20 +45,19 @@ At full melt, most of the free O sits in the dissolved volatiles. As the melt fr
 
 The fixed-offset mode does the opposite. It keeps fO$_2$ at the set offset, and the solver adds or removes O at each solve to do that. The O it adds or removes is not taken from any reservoir.
 
-**Worked example.** Take an Earth-like mantle (4.03 $\times 10^{24}$ kg) at 1800 K, with budgets of 1.5 $\times 10^{20}$ kg H, 1.5 $\times 10^{19}$ kg C, 8 $\times 10^{18}$ kg N and 8 $\times 10^{20}$ kg S, and a start offset of IW$-$4. The seed is 7.85 $\times 10^{20}$ kg O, and 97 % of it is dissolved. At the same temperature and a melt fraction of 0.1, the solve gives IW$-$0.98, with 19 % of the O in the atmosphere. At a melt fraction of 0, all of the O is in the atmosphere, and the offset is IW$+$1.67. The surface pressure goes from 18 bar to 338 bar, of which 200 bar is H$_2$O. The [Validation case](../Validation/outgas/fo2_start.md#freezing-at-a-fixed-o-budget-puts-all-o-in-the-atmosphere) shows the full curve.
+**Worked example.** Take an Earth-like mantle (4.03 $\times 10^{24}$ kg) at 1800 K, with budgets of 1.5 $\times 10^{20}$ kg H, 1.5 $\times 10^{19}$ kg C, 8 $\times 10^{18}$ kg N and 8 $\times 10^{20}$ kg S, and a start offset of IW$-$4. The seed is 7.85 $\times 10^{20}$ kg O. The solves at the same temperature give:
+
+| Melt fraction $\Phi$ | IW offset | Seed O in the atmosphere | Surface pressure |
+|---|---|---|---|
+| 1 (the seed call) | $-$4 | 3 % | 18 bar |
+| 0.1 | $-$0.97 | 19 % | 51 bar |
+| 0 | $+$1.67 | 100 % | 338 bar, of which 200 bar H$_2$O |
+
+The [Validation case](../Validation/outgas/fo2_start.md#freezing-at-a-fixed-o-budget-puts-all-o-in-the-atmosphere) shows the full curve.
 
 ## The seed depends on the module
 
 CALLIOPE and atmodeller give different seeds for the same planet and start offset. Their solubility laws differ, and atmodeller books the O of condensates as free O. Each module keeps its own seed through the run. Compare runs of the 2 modules by their start offset, not by their O budget.
-
-## Warnings and errors
-
-The code checks each solve after the seed. A warning does not stop the run.
-
-- **O closure.** The solve must match the O budget. The code warns when $|O_\mathrm{res}| / O_\mathrm{seed}$ is above $10\,(r + a / O_\mathrm{seed})$. Here $O_\mathrm{res}$ is the O residual of the solve \[kg\], $r$ is `outgas.solver_rtol`, and $a$ is `outgas.mass_thresh` \[kg\].
-- **Start offset.** In the initialisation stage the state hardly changes, so the derived offset must stay at the start offset. The code warns when they differ by more than $10^{-3}$ dex or $10\,u$, whichever is larger. Here $u$ is `fO2_shift_uncertainty` (next section).
-- **Weak O constraint.** The code warns when $u$ goes above 0.1 dex, and again when it falls below 0.1 dex. Each warning gives the value and the time.
-- **Errors.** The run stops when the seed is not a finite mass above 0, or when a later `O_kg_total` is not finite or is below 0.
 
 ## How firmly the O budget fixes the fO$_2$
 
@@ -65,9 +65,20 @@ The output column `fO2_shift_uncertainty` \[dex\] says how far the derived offse
 
 With atmodeller the code does not compute $u$: the 2 derivatives would need 2 more solves at each step. The column then holds 0, as in the fixed-offset modes, and the start offset check uses $10^{-3}$ dex alone.
 
+## Warnings and errors
+
+The code checks each solve after the seed. A warning does not stop the run.
+
+- **O closure.** The solve must match the O budget $O$ = `O_kg_total` \[kg\]. The code warns when the O residual of the solve, $|O_\mathrm{res}|$ \[kg\], is above 10 times the solver bound, $10\,(r\,O + a)$. Here $r$ is `outgas.solver_rtol`, and $a$ is `outgas.mass_thresh` \[kg\].
+- **Start offset.** In the initialisation stage the state hardly changes, so the derived offset must stay at the start offset. The code warns when they differ by more than $10^{-3}$ dex or $10\,u$, whichever is larger. Here $u$ is `fO2_shift_uncertainty` (section above).
+- **Weak O constraint.** The code warns when $u$ goes above 0.1 dex, and again when it falls below 0.1 dex. Each warning gives the value and the time.
+- **Errors.** The run stops when the seed is not a finite mass above 0, or when a later `O_kg_total` is not finite or is below 0.
+
 ## Limits
 
 - The seed is the free O of one solve. It does not include the O of the rock, so a change of the mantle redox state does not enter the budget. For a melt redox model, use `fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
+- The seed is made at the first solve. When a later step of the initialisation stage changes the other budgets, for example a ppmw budget after the structure solve changes the mantle mass, the derived offset moves away from the start offset; the start offset warning reports a move above its limit.
+- The IW buffer of both modules is a fit over 1000 to 3000 K. A seed above 3000 K is made at an extrapolated buffer, so the O budget of the whole run comes from it.
 - CALLIOPE has no condensed phase. When water condenses, its O stays in the atmosphere in CALLIOPE, and goes to the condensate in atmodeller.
 
 **Where this is checked.** [Validation: fO$_2$ start mode](../Validation/outgas/fo2_start.md).
