@@ -50,10 +50,10 @@ dependencies = [
     "fwl-zephyrus>=26.11.14",
     "fwl-aragog>=26.11.24",
 
-    # 26.11.22: the structure solve takes core_temperature_arrays, the core temperature table that
-    # PROTEUS builds from the core state (#135); 26.11.14 adds adiabat_seed and the full-adiabat
-    # start-up check (#133), the liquid EOS table (#79) and the JAX path for unified PALEOS (#78).
-    "fwl-zalmoxis>=26.11.22",
+    # 26.12.10: the SPIDER phase tables hold PALEOS states at the written liquidus and solidus (#143);
+    # 26.11.22: the structure solve takes core_temperature_arrays (#135); 26.11.14 adds adiabat_seed,
+    # the full-adiabat start-up check (#133), the liquid EOS table (#79) and JAX for unified PALEOS (#78).
+    "fwl-zalmoxis>=26.12.10",
     # Aragog, the Zalmoxis JAX structure solve and atmodeller run on JAX and equinox, tested with
     # equinox 0.13.8, jax/jaxlib 0.10.2 and lineax 0.1.1; the bounds admit later patches.
     # Lift a bound only after the Aragog and Zalmoxis numerics are compared on the new release.
@@ -314,10 +314,10 @@ ref = "main"
 [tool.proteus.modules.obliqua]
 # Multi-phase tides module (Julia, with juliacall bridge).
 # Cloned in-place and instantiated by tools/get_obliqua.sh, mirroring
-# the AGNI pattern. Pinned to a commit on md/phys_tests (pre-main-merge);
-# bump once the branch lands on main.
+# the AGNI pattern. Pinned to the merge of the whole-column fluid1d-relax
+# solver (FormingWorlds/Obliqua#35) on main.
 url = "https://github.com/FormingWorlds/Obliqua.git"
-ref = "ee1ef40deaac47e1ba9e6d344a8541f500bb9e94"
+ref = "1cdf0d04d5abf763db076904b0658e6cbff71214"
 
 [tool.proteus.modules.thermoenginelite]
 # Multi-phase thermodynamics engine (c++ and Python)
