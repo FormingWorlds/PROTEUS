@@ -209,25 +209,44 @@ def _conserved(**extra):
     return row
 
 
-def test_closure_warning_fires_above_ten_times_the_solver_bound(caplog):
-    """|O_res| / O_seed above 10 (rtol + atol / O_seed) warns; just below is silent."""
-    bound = 10.0 * (1e-4 + 1e16 / O_SEED)
-    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
-        _check(_conserved(O_res=0.99 * bound * O_SEED))
-        assert 'O closure' not in caplog.text
-        _check(_conserved(O_res=-1.01 * bound * O_SEED))
-    assert 'O closure' in caplog.text
-
-
-def test_closure_warning_follows_the_o_budget_of_the_call(caplog):
-    """After escape the bound is 10 times the solver bound of the call's O budget, not of the seed."""
-    O_kg = 0.01 * O_SEED
-    bound = 10.0 * (1e-4 * O_kg + 1e16)  # [kg]
+@pytest.mark.parametrize('frac', [1.0, 0.01, 1e-4], ids=['seed', 'after-escape', 'small'])
+def test_closure_warning_fires_above_ten_times_the_solver_bound(caplog, frac):
+    """|O_res| above 10 rtol O_kg_total of the call warns, just below is silent; no atol term."""
+    O_kg = frac * O_SEED
+    bound = 10.0 * 1e-4 * O_kg  # [kg]
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
         _check(_conserved(O_kg_total=O_kg, O_res=0.99 * bound))
         assert 'O closure' not in caplog.text
-        _check(_conserved(O_kg_total=O_kg, O_res=1.01 * bound))
+        _check(_conserved(O_kg_total=O_kg, O_res=-1.01 * bound))
     assert 'O closure' in caplog.text
+
+
+@pytest.mark.parametrize(('factor', 'warns'), [(0.99, False), (1.01, True)])
+def test_closure_bound_is_on_the_o_the_solve_sees(caplog, factor, warns):
+    """Trapped O is withheld from the solve, so the bound is on the reachable O, not the planet's."""
+    reachable = 0.1 * O_SEED
+
+    def chem(dirs, config, hf_row, *, initial):
+        bound = 10.0 * 1e-4 * hf_row['O_kg_total']
+        hf_row.update(fO2_shift_IW_derived=-1.0, fO2_shift_uncertainty=0.02, O_res=factor * bound)
+
+    trapped = O_SEED - reachable
+    row = _row(T_magma=2000.0, O_kg_seed=O_SEED, O_kg_total=O_SEED, O_kg_trapped=trapped)
+    row['O_kg_solid'] = trapped
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
+        _outgas(_config(), row, chem, initial=False)
+    assert ('O closure' in caplog.text) is warns
+    assert row['O_kg_total'] == pytest.approx(O_SEED, rel=1e-15)  # trapped O is back
+
+
+@pytest.mark.parametrize(('shift', 'level'), [(0.9e-3, logging.INFO), (1.1e-3, logging.WARNING)])
+def test_start_offset_is_logged_once(caplog, shift, level):
+    """The init-stage offset line is one record, at INFO within the limit and WARNING above it."""
+    row = _conserved(fO2_shift_IW_derived=-4.0 + shift, fO2_shift_uncertainty=0.0)
+    with caplog.at_level(logging.INFO, logger='fwl.proteus.outgas.fo2_start'):
+        _check(row, prev=0.0)
+    lines = [r.levelno for r in caplog.records if 'start offset' in r.getMessage()]
+    assert lines == [level]
 
 
 def test_closure_warning_fires_on_a_nan_residual(caplog):
