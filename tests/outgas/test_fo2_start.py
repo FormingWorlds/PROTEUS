@@ -112,7 +112,7 @@ def test_store_seed_keeps_the_o_mass_of_the_seed_call():
     row = {'O_kg_total': O_SEED, 'Time': 0.0}
     fo2_start.store_seed(row)
     assert row['O_kg_seed'] == O_SEED
-    assert row['O_kg_total'] == row['O_kg_seed']  # the seed call leaves O_kg_total as solved
+    assert row['O_kg_total'] == O_SEED  # the seed call leaves O_kg_total as solved
 
 
 @pytest.mark.parametrize('bad', [0.0, -1.0e21, float('nan'), float('inf')])
@@ -378,8 +378,7 @@ class _NoUncertainty(_Chemistry):
 
     def __call__(self, dirs, config, hf_row, *, initial):
         super().__call__(dirs, config, hf_row, initial=initial)
-        hf_row.pop('fO2_shift_uncertainty', None)
-        hf_row.setdefault('fO2_shift_uncertainty', float('nan'))
+        hf_row['fO2_shift_uncertainty'] = float('nan')
 
 
 @pytest.mark.parametrize(

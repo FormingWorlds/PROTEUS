@@ -69,11 +69,6 @@ from proteus.config._config import (
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
-pytest.importorskip('hypothesis')
-
-from hypothesis import given, settings  # noqa: E402
-from hypothesis import strategies as st  # noqa: E402
-
 # Every test here is unit tier, including the 5184-combo cross-product. Keep it
 # that way: a second tier marker on any function combines with the module mark
 # above, and the unit and slow filters exclude each other (`unit and not slow`
@@ -705,11 +700,8 @@ def test_fO2_source_start_mode_still_rejects_gas_prs_and_dummy(override, match):
     assert 'ic_chemistry' not in str(excinfo.value)  # the start mode itself is not the fault
 
 
-@settings(max_examples=40, deadline=None)
-@given(
-    source=st.sampled_from(['user_constant', 'from_O_budget', 'from_mantle_redox']),
-    O_mode=st.sampled_from(['ic_chemistry', 'kg', 'ppmw', 'FeO_mantle_wt_pct']),
-)
+@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget', 'from_mantle_redox'])
+@pytest.mark.parametrize('O_mode', ['ic_chemistry', 'kg', 'ppmw', 'FeO_mantle_wt_pct'])
 def test_fO2_source_accepts_every_O_mode_with_elements_and_calliope(source, O_mode):
     """With element budgets, CALLIOPE and Aragog every pair of fO2_source and O_mode loads."""
     instance = _make_config_instance(
