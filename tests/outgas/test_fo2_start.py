@@ -255,6 +255,7 @@ def test_start_offset_is_logged_once(caplog, shift, level):
         _check(row, prev=0.0)
     lines = [r.levelno for r in caplog.records if 'start offset' in r.getMessage()]
     assert lines == [level]
+    assert f'{shift:.3e} dex' in caplog.text
 
 
 def test_closure_warning_fires_on_a_nan_residual(caplog):
