@@ -18,16 +18,14 @@ See ``docs/Validation/interior_energetics/aragog_phase.md``.
 
 from __future__ import annotations
 
-import os
-
 import numpy as np
 import pytest
+from helpers import PROTEUS_ROOT
 
 pytest.importorskip('zalmoxis')
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
-_CONFIG = os.path.join(os.path.dirname(__file__), '..', '..', 'input', 'all_options.toml')
 PRESSURES_GPA = (25.0, 50.0, 120.0)
 P_REF_GPA = 50.0
 WIDTHS = (0.2, 0.15)
@@ -43,7 +41,8 @@ ALPHA_PINNED = {
     0.2: (30.88028, 28.39116, 26.21502, 24.30248, 22.61315, 21.11389, 19.77732),
     0.15: (20.61749, 18.45207, 16.61791, 15.05288, 13.70816, 12.54512, 11.53301),
 }
-# PALEOS r at the phase boundary at PRESSURES_GPA; follows the table build, hence rel 1e-3.
+# PALEOS r at the phase boundary at PRESSURES_GPA, from the Zalmoxis >= 26.12.10 tables;
+# follows the table build, hence rel 1e-3.
 R_PALEOS = (1.2886, 1.2621, 1.2229)
 # Drop of log10(eta) from volume fraction 0.25 to 0.30 at the default width, at r = 1.0 and 1.3.
 DROP_PINNED = (1.730318, 1.116175)
@@ -69,10 +68,14 @@ def blend(tmp_path_factory):
     from proteus.interior_energetics.aragog_phase import _phase_params_from_config
     from proteus.interior_struct.zalmoxis import generate_spider_tables
 
-    cfg = read_config_object(_CONFIG)
-    assert cfg.interior_energetics.rfront_wid == WIDTHS[0]
-    assert not cfg.interior_energetics.aragog.rheology.enabled
-    inp, ie = _phase_params_from_config(cfg), cfg.interior_energetics
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'all_options.toml')
+    ie = cfg.interior_energetics
+    used = (ie.solid_log10visc, ie.melt_log10visc, ie.rfront_loc, ie.rfront_wid)
+    assert used + (ie.spider.matprop_smooth_width,) == pytest.approx(
+        (22.0, 2.0, 0.4, WIDTHS[0], 0.01), rel=1e-12
+    ), 'the pins assume these values of input/all_options.toml'
+    assert not ie.aragog.rheology.enabled, 'the pins assume input/all_options.toml rheology off'
+    inp = _phase_params_from_config(cfg)
     assert inp.rheological_transition_melt_fraction == ie.rfront_loc
     assert inp.rheological_transition_width == ie.rfront_wid
     assert inp.matprop_smooth_width == ie.spider.matprop_smooth_width
@@ -112,7 +115,6 @@ def blend(tmp_path_factory):
     return dict(
         cfg=cfg,
         inp=inp,
-        eos=eos,
         eos_dir=eos_dir,
         make_evaluator=make_evaluator,
         visc=visc,
@@ -126,7 +128,8 @@ def blend(tmp_path_factory):
 def test_blend_slope_against_density_ratio(blend, validation_plot):
     """Scott & Kohlstedt (2006, EPSL 246, 177) fit eta ~ exp(-alpha phi_v): alpha = 21 +- 1
     and 32 +- 1. The blend's alpha(r) is pinned, equals a closed form of the blend, falls
-    with r and with a sharper blend; the 0.25 to 0.30 drop is pinned."""
+    with r and with a sharper blend; the 0.25 to 0.30 drop is pinned. The closed form holds
+    for a melt mass fraction up to 0.5 and with ``rheology.enabled = false``."""
     visc, alpha, inp = blend['visc'], blend['alpha'], blend['inp']
     ls, ll = np.log10(inp.viscosity_solid), np.log10(inp.viscosity_liquid)
     for w in WIDTHS:
@@ -182,7 +185,7 @@ def test_blend_slope_scales_with_contrast_and_holds_at_every_pressure(blend):
 
     from proteus.interior_energetics.aragog_phase import build_jax_phase_params
 
-    make, inp, eos = blend['make_evaluator'], blend['inp'], blend['eos']
+    make, inp = blend['make_evaluator'], blend['inp']
     phi, ref = _phi_m(R[R_MID]), blend['alpha'][WIDTHS[0]][R_MID]
     half = np.sqrt(inp.viscosity_solid * inp.viscosity_liquid)
     visc_half = make(WIDTHS[0], P_REF_GPA, phi, viscosity_liquid=half).viscosity()
@@ -190,19 +193,15 @@ def test_blend_slope_scales_with_contrast_and_holds_at_every_pressure(blend):
     for P_gpa in PRESSURES_GPA:
         assert _alpha(make(WIDTHS[0], P_gpa, phi).viscosity()) == pytest.approx(ref, rel=1e-9)
 
-    P = P_REF_GPA * 1e9
-    S = eos.solidus_entropy(P) + phi * (eos.liquidus_entropy(P) - eos.solidus_entropy(P))
+    ev = make(WIDTHS[0], P_REF_GPA, phi)
     props = evaluate_phase(
         EntropyEOS_JAX(blend['eos_dir']),
         build_jax_phase_params(blend['cfg']),
-        jnp.full(PHI_V.size, P),
-        jnp.asarray(S),
+        jnp.asarray(ev.pressure),
+        jnp.asarray(ev.entropy),
     )
     np.testing.assert_allclose(
-        np.log10(np.asarray(props.viscosity)),
-        np.log10(blend['visc'][WIDTHS[0]][R_MID]),
-        rtol=0,
-        atol=1e-12,
+        np.log10(np.asarray(props.viscosity)), np.log10(ev.viscosity()), rtol=0, atol=1e-12
     )
 
 
