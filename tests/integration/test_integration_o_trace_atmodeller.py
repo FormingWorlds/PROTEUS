@@ -22,7 +22,7 @@ import pytest
 
 pytest.importorskip('atmodeller')
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(600)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
 DATA = Path(__file__).parents[1] / 'data' / 'escape'
 
