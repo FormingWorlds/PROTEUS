@@ -163,7 +163,22 @@ fig.savefig('output/tutorial_fo2_start/offset.png', dpi=150)
 
 The offset curve of the start mode has a few small steps, of 0.01 to 0.02 dex. Each one comes with a drop of `T_magma` of 50 to 70 K within one row, while the surface pressure and the dissolved water stay the same. The IW buffer moves with temperature. The offset from it moves too.
 
-## Step 7: try it yourself
+## Step 7: other start offsets and modules
+
+The same pair of runs at other start offsets, with both outgassing modules, gave these results after $10^4$ yr, at a melt fraction of 0.939. Each pair used the configuration of Step 1 with `params.stop.time.maximum = 1e4`, `params.stop.solid.phi_crit = 0.5`, `params.stop.clock.maximum = 1e6`, and `outgas.module` and `outgas.fO2_shift_IW` as listed; the fixed-offset run of each pair also set `fO2_source = "user_constant"`, as in Step 3.
+
+| Module | Start offset | O total change, fixed offset | Offset change, start mode [dex] |
+|---|---|---|---|
+| CALLIOPE | IW$-$4 | $-$1.91 % | +0.05 |
+| CALLIOPE | IW+0 | $-$0.84 % | +2.24 |
+| CALLIOPE | IW+2 | $-$36.3 % | +2.38 |
+| atmodeller | IW$-$4 | +0.81 % | $-$0.02 |
+| atmodeller | IW+0 | $-$0.37 % | +0.05 |
+| atmodeller | IW+2 | $-$37.2 % | +2.35 |
+
+The third column is the change of `O_kg_total` over the fixed-offset run, the O that the solver removes or adds to hold the buffer. The start-mode run keeps that O, less the escaped O (at most 0.003 % here), so its offset moves instead. A small O change can move the offset by more than 2 dex, as for CALLIOPE at IW+0, where the O budget fixes the fO$_2$ only loosely: there `fO2_shift_uncertainty` was 0.012 dex at the start, for an O tolerance of $10^{-4}$ of the budget. The 2 modules differ at IW+0 by more than 2 dex for O changes of the same sign and order; this tutorial does not explain that difference.
+
+## Step 8: try it yourself
 
 - Set `fO2_shift_IW` to `2` and run again: the seed holds more O, because the O budget rises with fO$_2$ at a fixed state.
 - Set `outgas.module = "atmodeller"`: the seed differs, because the solubility laws of the 2 modules differ, and `fO2_shift_uncertainty` is 0, because atmodeller does not compute it.
