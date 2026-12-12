@@ -37,13 +37,15 @@ def _case(name):
 @pytest.mark.physics_invariant
 def test_the_step_below_mass_thresh_solves_with_trace_oxygen(tmp_path):
     """Escape takes O from 1.0165e16 to 9.2018e15 kg, its escape share; the solve after
-    it returns, and dIW, O_res and P_surf stay continuous. P_surf follows the H loss of
-    the step as on the 5 steps before it, where d ln P_surf / d ln H_total is 1.817-1.828."""
+    it returns, and dIW, O_res and P_surf stay continuous against a solve of the row before
+    the step. P_surf follows the H loss of the step as on the 5 steps before it, where
+    d ln P_surf / d ln H_total is 1.817-1.828."""
     from proteus.escape.wrapper import calc_new_elements
     from proteus.outgas.wrapper import run_outgassing
 
     config, row = _case('o_trace_case32')
     before = copy.deepcopy(row)
+    run_outgassing({'output': str(tmp_path)}, config, before, initial=False)
     parts = {}
     tgt = calc_new_elements(
         copy.deepcopy(row),
@@ -68,7 +70,7 @@ def test_the_step_below_mass_thresh_solves_with_trace_oxygen(tmp_path):
     assert abs(row['O_res']) / row['O_kg_total'] < 1e-4
     ratio = math.log(row['P_surf'] / before['P_surf']) / math.log(
         row['H_kg_total'] / before['H_kg_total']
-    )
+    )  # before: the row solved again on this code, not its stored P_surf
     assert ratio == pytest.approx(1.82, abs=0.02)
 
 
@@ -76,19 +78,20 @@ def test_the_step_below_mass_thresh_solves_with_trace_oxygen(tmp_path):
 def test_the_ten_earth_mass_row_solves_just_above_the_trace_minimum(tmp_path):
     """At 1.01e6 kg O the 10 Earth-mass row solves (atmodeller 1.0.2 fails at 1e3 kg);
     dIW is about -62 (4 IW units per decade of O below 1e12 kg), and P_surf, set by H2,
-    keeps the value of the row."""
+    keeps the value of a solve of the row."""
     from proteus.outgas.common import O_TRACE_MIN_KG
     from proteus.outgas.wrapper import run_outgassing
 
     config, row = _case('o_trace_case106')
-    p_surf = row['P_surf']
+    control = copy.deepcopy(row)
+    run_outgassing({'output': str(tmp_path)}, config, control, initial=False)
     row['O_kg_total'] = 1.01 * O_TRACE_MIN_KG
 
     run_outgassing({'output': str(tmp_path)}, config, row, initial=False)
 
     assert row['fO2_shift_IW_derived'] == pytest.approx(-62.04, abs=0.05)
     assert abs(row['O_res']) / row['O_kg_total'] < 1e-4
-    assert row['P_surf'] == pytest.approx(p_surf, rel=1e-3)
+    assert row['P_surf'] == pytest.approx(control['P_surf'], rel=1e-3)
 
 
 def _legend_clear_of_lines(fig, legend):
