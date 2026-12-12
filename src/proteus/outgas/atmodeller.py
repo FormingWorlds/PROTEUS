@@ -144,18 +144,6 @@ def element_mass_threshold(config: Config, element: str, *, initial: bool) -> fl
     return config.outgas.mass_thresh
 
 
-def element_mass_constraints(
-    config: Config, hf_row: dict, elements, *, initial: bool
-) -> dict[str, float]:
-    """Element totals above :func:`element_mass_threshold`, as solve mass constraints [kg]."""
-    out = {}
-    for element in elements:
-        mass_kg = float(hf_row.get(f'{element}_kg_total', 0.0))
-        if mass_kg > element_mass_threshold(config, element, initial=initial):
-            out[element] = mass_kg
-    return out
-
-
 def calc_surface_pressures_atmodeller(
     dirs: dict, config: Config, hf_row: dict, *, initial: bool = False
 ):
@@ -267,9 +255,11 @@ def calc_surface_pressures_atmodeller(
             raise ValueError(
                 f'{element}_kg_total is not finite ({total}) at the atmodeller call'
             )
-    mass_constraints = element_mass_constraints(
-        config, hf_row, constrained_elements, initial=initial
-    )
+    mass_constraints = {
+        e: totals[e]
+        for e in constrained_elements
+        if totals[e] > element_mass_threshold(config, e, initial=initial)
+    }
     mass_constraints |= {
         g: totals[g] for g in noble_gases if totals[g] / eval_gas_mmw(g) > NOBLE_MOL_FLOOR
     }

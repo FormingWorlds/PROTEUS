@@ -98,7 +98,6 @@ TEMPLATE_OVERRIDES: dict[tuple[str, str, str], TemplateOverride] = {
     ('escape/wrapper.py', 'book_floor_deleted', '<?>_kg_floor_deleted'): _VOL_ELEMENTS,
     ('escape/common.py', 'calc_unfract_fluxes', 'esc_rate_<?>'): _ELEMENTS,
     ('escape/boreas.py', '_set_boreas_params', '<?>_vmr_xuv'): _GASES_POSSIBLE,
-    ('outgas/atmodeller.py', 'element_mass_constraints', '<?>_kg_total'): _ELEMENTS,
     ('outgas/calliope.py', 'calc_target_masses', '<?>_kg_total'): _ELEMENTS,
     ('outgas/wrapper.py', 'run_desiccated', '<?>_kg_total'): _BOTH,
     ('outgas/wrapper.py', 'run_desiccated', '<?>_kg_solid'): _BOTH,

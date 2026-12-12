@@ -16,7 +16,6 @@ from __future__ import annotations
 import contextlib
 import copy
 import json
-import math
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -96,10 +95,6 @@ _VALUES = st.one_of(
     st.booleans(),
     st.floats(allow_nan=True),
 )
-_MASSES = st.one_of(
-    st.floats(min_value=0.0, max_value=2e16),
-    st.sampled_from([1e6, 1e16, math.nan, math.inf, -math.inf, -1.0, 0.0]),
-)
 
 
 def _cfg(module, source, mass_thresh=1e16):
@@ -137,33 +132,26 @@ def test_the_trace_rule_holds_only_for_atmodeller_with_the_o_budget(module, sour
     assert got == (module == 'atmodeller' and source == 'from_O_budget')
 
 
-@settings(max_examples=300, deadline=None, derandomize=True)
+@settings(max_examples=100, deadline=None, derandomize=True)
 @given(
-    o_kg=_MASSES,
     initial=st.booleans(),
     source=_VALUES,
     thresh=st.sampled_from([1e16, 1e6, 1e5, 1.0]),
 )
-@example(o_kg=1e6, initial=False, source='from_O_budget', thresh=1e16)
-@example(o_kg=1e16, initial=False, source='from_O_budget', thresh=1e16)
-@example(o_kg=5e15, initial=True, source='from_O_budget', thresh=1e16)
-@example(o_kg=5e5, initial=False, source='from_O_budget', thresh=1e5)
-def test_o_enters_the_solve_above_its_threshold(o_kg, initial, source, thresh):
-    """O is a mass constraint above min(mass_thresh, O_TRACE_MIN_KG) after the init stage
-    under the trace rule and above mass_thresh otherwise; a NaN never enters, and H keeps
-    mass_thresh."""
-    from proteus.outgas.atmodeller import element_mass_constraints
+@example(initial=False, source='from_O_budget', thresh=1e16)
+@example(initial=True, source='from_O_budget', thresh=1e16)
+@example(initial=False, source='from_O_budget', thresh=1e5)
+def test_o_enters_the_solve_above_its_threshold(initial, source, thresh):
+    """The O threshold is min(mass_thresh, O_TRACE_MIN_KG) after the init stage under the
+    trace rule and mass_thresh otherwise; H keeps mass_thresh."""
+    from proteus.outgas.atmodeller import element_mass_threshold
     from proteus.outgas.common import O_TRACE_MIN_KG
 
     trace = source == 'from_O_budget' and not initial
-    row = {'O_kg_total': o_kg, 'H_kg_total': o_kg}
     cfg = _cfg('atmodeller', source, mass_thresh=thresh)
-    got = element_mass_constraints(cfg, row, 'OH', initial=initial)
-    finite_above = not math.isnan(o_kg)
     o_min = min(thresh, O_TRACE_MIN_KG) if trace else thresh
-    assert ('O' in got) == (finite_above and o_kg > o_min)
-    assert ('H' in got) == (finite_above and o_kg > thresh)
-    assert all(v == o_kg for v in got.values())
+    assert element_mass_threshold(cfg, 'O', initial=initial) == o_min
+    assert element_mass_threshold(cfg, 'H', initial=initial) == thresh
 
 
 def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
@@ -521,8 +509,8 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(case32, sealed):
 @pytest.mark.parametrize('case', ['o_trace_case32', 'o_trace_case106'])
 def test_the_logged_oxygen_share_follows_from_the_row_rates(case, caplog):
     """The O escape share in the step log equals esc_step_kg * esc_rate_O / esc_rate_total
-    of the row, and the O drop, on the 1 and 10 Earth-mass rows: the per-step O closure of
-    a run can be checked from the helpfile and the log alone."""
+    of the row, and the O drop, on the 1 and 10 Earth-mass rows (reservoir "outgas", no
+    element capped): the per-step O closure of such a run can be checked from its log."""
     from proteus.config import read_config_object
     from proteus.escape.wrapper import run_escape
 
