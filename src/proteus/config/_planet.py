@@ -471,8 +471,8 @@ class Planet:
             target to invert against). With atmodeller, escape can take
             the O budget below ``outgas.mass_thresh``; O then stays a
             trace mass constraint, fO2 falls by up to about 4 IW units
-            per decade of O, and the run stops with status 19 at
-            min(mass_thresh, 1e6 kg).
+            per decade of O, and the run stops with status 19 when the O
+            the solve sees is at or below min(mass_thresh, 1e6 kg).
         'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked
             through fractional crystallization of the melt (Schaefer
             et al. 2024 / issue #653; see
