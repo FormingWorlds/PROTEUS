@@ -168,7 +168,9 @@ def _trace_row(o_kg: float) -> dict:
     """Row with H, C, N, S budgets above mass_thresh and ``o_kg`` of O."""
     row = make_row(_T, H=1.5e20, C=1.5e19, N=8.0e18, S=8.0e20, O=o_kg)
     row.update(M_planet=row['M_int'], Time=0.0)
-    row.update({f'{s}_{f}': 0.0 for s in gas_list for f in ('kg_atm', 'kg_liquid', 'vmr', 'bar')})
+    row.update(
+        {f'{s}_{f}': 0.0 for s in gas_list for f in ('kg_atm', 'kg_liquid', 'vmr', 'bar')}
+    )
     return row
 
 
