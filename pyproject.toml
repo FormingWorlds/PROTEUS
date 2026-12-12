@@ -122,6 +122,10 @@ inference = [
     "gpytorch",
 ]
 
+# JWST noise for observe.noise = "pandexo"; the Pandeia engine it installs also needs
+# its data under pandeia_refdata, PSF_DIR and PYSYN_CDBS.
+pandexo = ["pandexo.engine>=2026.7.2"]
+
 develop = [
     # coverage[toml] enables standalone coverage tool with TOML config support (used by ratcheting script)
     # pytest-cov provides pytest integration for "pytest --cov" convenience (slightly different from CI)
@@ -140,7 +144,7 @@ develop = [
 ]
 
 docs = [
-    "zensical==0.0.39",
+    "zensical==0.0.59",
     "mkdocs-material",
     "markdown-include",
     "mkdocs",

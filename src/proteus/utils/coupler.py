@@ -2913,6 +2913,7 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
     # Import utilities
     from proteus.atmos_clim.common import read_atmosphere_data
     from proteus.interior_energetics.wrapper import read_interior_data
+    from proteus.observe.common import OBS_SOURCES
     from proteus.orbit.wrapper import read_tides_data
 
     # Import plotting functions
@@ -2926,6 +2927,7 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
     from proteus.plot.cpl_global import plot_global
     from proteus.plot.cpl_interior import plot_interior
     from proteus.plot.cpl_interior_cmesh import plot_interior_cmesh
+    from proteus.plot.cpl_observed import plot_observed
     from proteus.plot.cpl_orbit import (
         plot_lovenumber,
         plot_orbit,
@@ -3082,6 +3084,16 @@ def UpdatePlots(hf_all: pd.DataFrame, dirs: dict, config: Config, end=False, num
         # Spectral observables
         if observed:
             plot_spectra(output_dir, plot_format=config.params.out.plot_fmt)
+        if observed and config.observe.noise == 'pandexo':
+            pdx = config.observe.pandexo
+            for source in OBS_SOURCES:
+                plot_observed(
+                    output_dir,
+                    list(pdx.instruments),
+                    plot_format=config.params.out.plot_fmt,
+                    source=source,
+                    n_occultations=pdx.n_occultations,
+                )
 
         # Chemical profiles
         if not dummy_atm:

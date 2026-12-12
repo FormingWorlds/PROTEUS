@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.interpolate import PchipInterpolator
 
+from proteus.observe.common import latest_sflux_path, stellar_spectrum
 from proteus.star.wrapper import flux_weighted_distance, scale_spectrum_to_stellar_surface
 from proteus.utils.constants import (
     prt_cia_species,
@@ -371,37 +372,60 @@ def _get_ptr(
 
 
 def _load_stellar_toa_flux(
-    outdir: str, hf_row: dict, target_wavelength_nm: np.ndarray
+    outdir: str,
+    hf_row: dict,
+    target_wavelength_nm: np.ndarray,
+    extension: str | None = None,
+    cache: dict | None = None,
 ) -> np.ndarray:
-    """Load the PROTEUS-written stellar spectrum from the latest ``data/<Number>.sflux`` file.
+    """Stellar flux of the latest ``data/<Number>.sflux`` file at `target_wavelength_nm` [nm].
 
-    The spectrum is scaled to the top of the planet atmosphere, so it carries the
-    reduction by the orbital distance. A consumer that needs the flux at the stellar
-    surface, such as the eclipse-depth denominator, must undo that reduction.
-    Selects the .sflux file with the largest numeric prefix in the filename.
+    Returns erg cm-2 s-1 cm-1. The spectrum is scaled to the top of the planet atmosphere,
+    so it carries the reduction by the orbital distance; a consumer that needs the flux at
+    the stellar surface, such as the eclipse-depth denominator, must undo that reduction.
+    Past the end of the file the spectrum continues with the `extension` file
+    (`observe.stellar_spectrum`) or a Planck curve at `T_star`, as in
+    `proteus.observe.common.stellar_spectrum`. A `cache` dict keeps the joined spectrum
+    between calls, so the leave-one-out columns read it, and warn about it, once.
     """
-
-    data_dir = Path(outdir) / 'data'
-
-    # Find all .sflux files
-    sflux_files = list(data_dir.glob('*.sflux'))
-    if not sflux_files:
-        raise FileNotFoundError(f"No stellar spectrum files (*.sflux) found in '{data_dir}'")
-
-    # Extract numeric part from filename and find the largest
-    def get_numeric_prefix(fpath):
-        try:
-            return float(fpath.stem)
-        except ValueError:
-            return -1
-
-    spectrum_path = max(sflux_files, key=get_numeric_prefix)
-
-    star_data = np.loadtxt(spectrum_path, skiprows=1).T
-    stellar_wavelength_nm = np.array(star_data[0], dtype=float)
-    stellar_flux = np.array(star_data[1], dtype=float)
-    stellar_flux = np.interp(target_wavelength_nm, stellar_wavelength_nm, stellar_flux)
+    wl_max = float(np.max(target_wavelength_nm))
+    if cache is None or 'wl' not in cache or cache['wl'][-1] < wl_max:
+        wl, flux = stellar_spectrum(
+            outdir, extension, hf_row.get('T_star'), wl_max, 'The eclipse spectrum'
+        )
+        if cache is None:
+            cache = {}
+        cache['wl'], cache['flux'] = wl, flux
+    stellar_flux = np.interp(target_wavelength_nm, cache['wl'], cache['flux'])
     return stellar_flux * 1.0e7  # erg cm-2 s-1 nm-1 -> erg cm-2 s-1 cm-1
+
+
+def _instellation_ratio(outdir: str, hf_row: dict) -> float:
+    """Instellation now over that when the latest ``.sflux`` file was written [1].
+
+    The star module writes a spectrum only every ``params.dt.starspec`` years, while the
+    instellation ``F_ins`` [W m-2] follows the stellar luminosity and the orbit at every
+    step. Scaling the file by this ratio brings it to the star and orbit of `hf_row`. The
+    spectrum's time is `star_spec_time` [yr], or the file name, which is that time cut to
+    whole years, when the row has none; its instellation is that of the last helpfile row
+    at or before that time, or of the first row for the ``-1.sflux`` backup.
+    """
+    if hf_row.get('star_spec_dist', 0.0) > 0:
+        t_file = float(hf_row['star_spec_time'])
+    else:
+        t_file = float(latest_sflux_path(outdir).stem)
+    from proteus.utils.coupler import read_helpfile_table
+
+    hf_all = read_helpfile_table(Path(outdir) / 'runtime_helpfile.csv', min_rows=1)
+    earlier = hf_all[hf_all['Time'] <= t_file + 1.0e-9 * abs(t_file)]
+    f_then = float(earlier['F_ins'].iloc[-1] if len(earlier) else hf_all['F_ins'].iloc[0])
+    f_now = float(hf_row['F_ins'])
+    if not (f_then > 0 and f_now > 0):
+        raise ValueError(
+            f'Cannot rescale the stellar spectrum: F_ins is {f_then} W m-2 at its time '
+            f'{t_file:g} yr and {f_now} W m-2 now'
+        )
+    return f_now / f_then
 
 
 def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str]):
@@ -631,6 +655,11 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
     prs, tmp, _, vmrs = _get_ptr(atm, vmrs)
     prs, tmp, vmrs = _interpolate_prt_profiles(prs, tmp, vmrs, n_points=100)
 
+    star_cache: dict = {}
+    lum_ratio = _instellation_ratio(outdir, hf_row)
+    if abs(lum_ratio - 1.0) > 1.0e-3:
+        log.info(f'Stellar spectrum rescaled by {lum_ratio:.4f} to the current instellation')
+
     def _compute_eclipse_column(
         gases_local: list[str],
         vmrs_local: list[np.ndarray],
@@ -666,10 +695,17 @@ def eclipse_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str
         )
         wl_local = np.array(wl_cm_local, dtype=float) * 1e4
         stellar_wavelength_nm = np.array(wl_cm_local, dtype=float) * 1.0e7
-        stellar_toa_flux = _load_stellar_toa_flux(outdir, hf_row, stellar_wavelength_nm)
-        # Undo the distance the stored spectrum was scaled to; this assumes the orbit has not
-        # moved since the file was written, which holds exactly only for a fixed orbit.
-        stellar_surface_flux = scale_spectrum_to_stellar_surface(stellar_toa_flux, sep, Rs)
+        stellar_toa_flux = _load_stellar_toa_flux(
+            outdir,
+            hf_row,
+            stellar_wavelength_nm,
+            extension=config.observe.stellar_spectrum,
+            cache=star_cache,
+        )
+        # Bring the stored spectrum to the current star and orbit, then undo the distance.
+        stellar_surface_flux = scale_spectrum_to_stellar_surface(
+            stellar_toa_flux * lum_ratio, sep, Rs
+        )
         depth_local = (
             np.array(planet_flux_local, dtype=float)
             / stellar_surface_flux
