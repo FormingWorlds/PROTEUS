@@ -86,6 +86,10 @@ from proteus.utils.coupler import (
 )
 from proteus.utils.helper import format_subyear_time
 
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 # =============================================================================
@@ -7558,3 +7562,30 @@ def test_gravity_check_tolerance_separates_round_off_from_a_lag():
     _check()
     assert seen['passed'] == seen['raised']
     assert seen['passed'] >= 50  # Hypothesis ran the examples, not a vacuous pass
+
+
+@settings(max_examples=40, deadline=None, derandomize=True)
+@given(booked=st.floats(min_value=0.0, max_value=1e22), older=st.booleans())
+@example(booked=0.0, older=False)
+@example(booked=9.201782685508326e15, older=True)
+def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory, booked, older):
+    """A resumed run reads <E>_kg_floor_deleted back from its helpfile; a helpfile written
+    before the columns resumes with them at 0."""
+    import pandas as pd
+
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, ZeroHelpfileRow
+
+    out = tmp_path_factory.mktemp('resume')
+    row = ZeroHelpfileRow()
+    row['O_kg_floor_deleted'] = row['S_kg_floor_deleted'] = booked
+    if older:
+        for e in 'HOCNS':
+            del row[f'{e}_kg_floor_deleted']
+    pd.DataFrame([row]).to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
+
+    loaded = ReadHelpfileFromCSV(str(out)).iloc[-1]
+    expect = 0.0 if older else booked
+    assert loaded['O_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+    assert loaded['S_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+    assert loaded['H_kg_floor_deleted'] == 0.0
+    assert set(ReadHelpfileFromCSV(str(out)).columns) == set(GetHelpfileKeys())

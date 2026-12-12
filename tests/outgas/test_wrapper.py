@@ -26,7 +26,10 @@ Mocking strategy:
 
 from __future__ import annotations
 
+import copy
+import json
 import math
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -3257,3 +3260,34 @@ def test_run_outgassing_preseeds_the_derived_offset_from_the_melt_redox_tracker(
 
     assert hf_row['fO2_shift_IW_derived'] == pytest.approx(1.3)
     assert hf_row['O_res'] == pytest.approx(0.0)
+
+
+# Last row of a 1 Earth-mass atmodeller run with from_O_budget, and its step length.
+_O_TRACE_DATA = Path(__file__).parents[1] / 'data' / 'escape' / 'o_trace_case32'
+DT_YR = 0.169
+
+
+@pytest.fixture(scope='module')
+def case32():
+    from proteus.config import read_config_object
+
+    config = read_config_object(_O_TRACE_DATA / 'config.toml')
+    return config, json.loads((_O_TRACE_DATA / 'row.json').read_text())
+
+
+@pytest.mark.parametrize('branch', ['crystallized', 'desiccated'])
+def test_a_step_without_a_solve_does_not_reach_the_trace_stop(case32, branch):
+    """The real crystallized and desiccated steps run no atmodeller solve, so a spent O
+    budget there raises nothing."""
+    from proteus.outgas.wrapper import run_crystallized, run_desiccated
+
+    config, row = case32
+    hf = copy.deepcopy(row)
+    hf['O_kg_total'] = 5.0e5
+    with patch('proteus.outgas.atmodeller.calc_surface_pressures_atmodeller') as solve:
+        if branch == 'crystallized':
+            run_crystallized(config, hf, DT_YR)
+        else:
+            run_desiccated({'output': '/tmp/test'}, config, hf, False)
+    assert not solve.called
+    assert hf['O_kg_total'] <= 5.0e5

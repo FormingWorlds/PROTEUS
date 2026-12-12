@@ -99,7 +99,7 @@ def test_o_below_mass_thresh_is_a_constraint_only_after_the_init_stage():
     except OxygenTraceSpent as exc:
         pytest.fail(f'the solve stopped above O_TRACE_MIN_KG: {exc}')
     assert model.solves == 1
-    assert k_spy.call_args.kwargs['mass_constraints']['O'] == 5.0e7
+    assert k_spy.call_args.kwargs['mass_constraints']['O'] == pytest.approx(5.0e7, rel=1e-12)
     with pytest.raises(ValueError, match='requires hf_row'):
         run(config, _trace_row(5.0e7), FakeModel(), initial=True)
 

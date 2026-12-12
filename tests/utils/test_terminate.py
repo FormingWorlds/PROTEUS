@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -627,3 +628,113 @@ class TestPrintTerminationCriteria:
         assert 'Active termination criteria' in text
         # Discrimination: the advisory is gated on the flag, not always emitted.
         assert 'prevent_warming = true' not in text
+
+
+@pytest.fixture
+def real_statusfile(monkeypatch):
+    """Write the real status file; the stop tests read it back."""
+    from proteus.utils.helper import UpdateStatusfile
+
+    monkeypatch.setattr(terminate, 'UpdateStatusfile', UpdateStatusfile)
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
+    """The stop writes status 19, puts the last helpfile row back as hf_row, marks the run
+    so its interior state is not written, moves aside the interior snapshot the dropped
+    step wrote, and logs the O the solve sees and its threshold."""
+    import pandas as pd
+
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.helper import ReadStatus, format_subyear_time
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    kept, ahead = (data / (format_subyear_time(t) + '_int.nc') for t in (2.0, 3.0))
+    kept.write_bytes(b'kept')
+    ahead.write_bytes(b'ahead')
+    for t in (-1, 2, 3):
+        (data / f'{t}.sflux').write_text(str(t))
+    handler = SimpleNamespace(
+        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='aragog')),
+        hf_all=pd.DataFrame({'Time': [1.0, 2.0], 'O_kg_total': [5e7, 2e6]}),
+        hf_row={'Time': 3.0, 'O_kg_total': 9.99e5},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    with caplog.at_level('WARNING'):
+        stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert ReadStatus(tmp_path) == 19
+    assert handler.finished_both and handler.finished_prev and handler.o_trace_stop
+    assert handler.hf_row == {'Time': 2.0, 'O_kg_total': 2e6}
+    assert kept.read_bytes() == b'kept' and not ahead.exists()
+    assert (data / (ahead.name + '.incomplete')).read_bytes() == b'ahead'
+    assert sorted(f.name for f in data.glob('*sflux*')) == [
+        '-1.sflux',
+        '2.sflux',
+        '3.sflux.incomplete',
+    ]
+    text = caplog.text
+    assert 'the solve sees' in text and 'from_O_budget' in text and '9.990e+05' in text
+    assert 'prevent_desaturation' in text
+    assert '1.0e+06' in text
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_a_failed_move_does_not_hide_the_stop(tmp_path, caplog):
+    """A snapshot that cannot be moved aside is logged; status 19 and the finished flags
+    are still written."""
+    import pandas as pd
+
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.helper import ReadStatus, format_subyear_time
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    (data / (format_subyear_time(3.0) + '_int.nc')).write_bytes(b'ahead')
+    handler = SimpleNamespace(
+        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='aragog')),
+        hf_all=pd.DataFrame({'Time': [2.0], 'O_kg_total': [2e6]}),
+        hf_row={'Time': 3.0},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    with patch('os.rename', side_effect=OSError('read-only')), caplog.at_level('WARNING'):
+        stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert ReadStatus(tmp_path) == 19
+    assert handler.finished_both and handler.o_trace_stop
+    assert 'read-only' in caplog.text
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_the_stop_moves_aside_a_spectrum_newer_than_the_kept_one(tmp_path):
+    """The kept row reads the spectrum of its star_spec_time (400 yr); a spectrum the
+    dropped step wrote in the kept row's whole year (500.9 yr, 500.sflux) moves aside."""
+    import pandas as pd
+
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (-1, 400, 500):
+        (data / f'{t}.sflux').write_text(str(t))
+    handler = SimpleNamespace(
+        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='dummy')),
+        hf_all=pd.DataFrame({'Time': [500.6], 'star_spec_time': [400.0]}),
+        hf_row={'Time': 500.9, 'star_spec_time': 500.9},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert sorted(f.name for f in data.iterdir()) == [
+        '-1.sflux',
+        '400.sflux',
+        '500.sflux.incomplete',
+    ]
+    assert handler.hf_row['star_spec_time'] == pytest.approx(400.0)

@@ -14,6 +14,7 @@ See ``docs/How-to/testing.md``, ``docs/Explanations/test_framework.md``.
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
@@ -41,6 +42,10 @@ from tests.outgas._atmodeller_fake import (
     run,
     solved,
 )
+
+pytest.importorskip('hypothesis')
+from hypothesis import example, given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -310,3 +315,42 @@ def test_a_species_that_leaves_the_solve_reports_zero_in_every_field(atm, elemen
     assert sum(row.get(f'{s}_bar', 0.0) for s in gas_list) == pytest.approx(
         row['P_surf'], rel=1e-12
     )
+
+
+_VALUES = st.one_of(
+    st.sampled_from(['atmodeller', 'calliope', 'dummy', 'from_O_budget', 'user_constant']),
+    st.sampled_from(['Atmodeller', 'from_O_budget ', '']),
+    st.text(max_size=20),
+    st.none(),
+    st.booleans(),
+    st.floats(allow_nan=True),
+)
+
+
+def _cfg(module, source, mass_thresh=1e16):
+    return SimpleNamespace(
+        outgas=SimpleNamespace(module=module, mass_thresh=mass_thresh),
+        planet=SimpleNamespace(fO2_source=source),
+    )
+
+
+@settings(max_examples=100, deadline=None, derandomize=True)
+@given(
+    initial=st.booleans(),
+    source=_VALUES,
+    thresh=st.sampled_from([1e16, 1e6, 1e5, 1.0]),
+)
+@example(initial=False, source='from_O_budget', thresh=1e16)
+@example(initial=True, source='from_O_budget', thresh=1e16)
+@example(initial=False, source='from_O_budget', thresh=1e5)
+def test_o_enters_the_solve_above_its_threshold(initial, source, thresh):
+    """The O threshold is min(mass_thresh, O_TRACE_MIN_KG) after the init stage under the
+    trace rule and mass_thresh otherwise; H keeps mass_thresh."""
+    from proteus.outgas.atmodeller import element_mass_threshold
+    from proteus.outgas.common import O_TRACE_MIN_KG
+
+    trace = source == 'from_O_budget' and not initial
+    cfg = _cfg('atmodeller', source, mass_thresh=thresh)
+    o_min = min(thresh, O_TRACE_MIN_KG) if trace else thresh
+    assert element_mass_threshold(cfg, 'O', initial=initial) == o_min
+    assert element_mass_threshold(cfg, 'H', initial=initial) == thresh

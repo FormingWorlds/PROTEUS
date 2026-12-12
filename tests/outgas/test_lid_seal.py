@@ -13,6 +13,10 @@ bounded by the lower face of the top solid run.
 
 from __future__ import annotations
 
+import contextlib
+import copy
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -1899,3 +1903,57 @@ def test_a_zero_leak_step_with_a_second_solution_stops(falls, stops):
         else:
             leak_step(_config(solubility=True, tau_leak=1.0e3), row, 1.0e3)
     assert row['CO2_kg_sealed'] == m0
+
+
+# Last row of a 1 Earth-mass atmodeller run with from_O_budget, and its step length.
+_O_TRACE_DATA = Path(__file__).parents[1] / 'data' / 'escape' / 'o_trace_case32'
+DT_YR = 0.169
+
+
+@pytest.fixture(scope='module')
+def case32():
+    from proteus.config import read_config_object
+
+    config = read_config_object(_O_TRACE_DATA / 'config.toml')
+    return config, json.loads((_O_TRACE_DATA / 'row.json').read_text())
+
+
+@pytest.mark.parametrize('sealed', [True, False])
+def test_the_lid_seal_step_stops_the_run_only_where_it_solves(case32, sealed):
+    """With a spent O budget, a closed seal runs no solve and raises nothing; an open seal
+    solves and the solve stops the run."""
+    import proteus.outgas.atmodeller as atm
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.outgas.lid_seal import run_lid_seal_step
+
+    config, row = case32
+    hf = copy.deepcopy(row)
+    hf['O_kg_total'] = 5.0e5
+    stop = pytest.raises(OxygenTraceSpent) if not sealed else contextlib.nullcontext()
+    with (
+        patch(
+            'proteus.outgas.lid_seal.closure_state',
+            return_value=(1e9 if sealed else 0.0, 0.0, 1),
+        ),
+        patch('proteus.outgas.lid_seal.leak_step'),
+        patch('proteus.outgas.lid_seal.assert_sealed_row'),
+        patch.object(
+            atm,
+            'calc_surface_pressures_atmodeller',
+            wraps=atm.calc_surface_pressures_atmodeller,
+        ) as solve,
+        stop,
+    ):
+        run_lid_seal_step(
+            {'output': '/tmp/test'},
+            config,
+            hf,
+            SimpleNamespace(impact_reset=False),
+            sealed,
+            hf_all=None,
+            first_iter=False,
+            init_stage=False,
+            dt=DT_YR,
+        )
+    assert solve.call_count == int(not sealed)
+    assert hf['O_kg_total'] == pytest.approx(5.0e5, rel=1e-12)

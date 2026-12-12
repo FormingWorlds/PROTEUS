@@ -13,17 +13,14 @@ Related documentation:
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
 pytest.importorskip('hypothesis')
-from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -116,121 +113,6 @@ def _step(config, row, *, parts=None):
         config=config,
         parts=parts,
     )
-
-
-@settings(max_examples=300, deadline=None, derandomize=True)
-@given(module=_VALUES, source=_VALUES)
-@example(module='atmodeller', source='from_O_budget')
-@example(module='calliope', source='from_O_budget')
-@example(module='atmodeller', source='user_constant')
-def test_the_trace_rule_holds_only_for_atmodeller_with_the_o_budget(module, source):
-    """The predicate is a bool, true only for (atmodeller, from_O_budget), for any value."""
-    from proteus.outgas.common import o_is_trace_constraint
-
-    got = o_is_trace_constraint(_cfg(module, source))
-    assert type(got) is bool
-    assert got == (module == 'atmodeller' and source == 'from_O_budget')
-
-
-@settings(max_examples=100, deadline=None, derandomize=True)
-@given(
-    initial=st.booleans(),
-    source=_VALUES,
-    thresh=st.sampled_from([1e16, 1e6, 1e5, 1.0]),
-)
-@example(initial=False, source='from_O_budget', thresh=1e16)
-@example(initial=True, source='from_O_budget', thresh=1e16)
-@example(initial=False, source='from_O_budget', thresh=1e5)
-def test_o_enters_the_solve_above_its_threshold(initial, source, thresh):
-    """The O threshold is min(mass_thresh, O_TRACE_MIN_KG) after the init stage under the
-    trace rule and mass_thresh otherwise; H keeps mass_thresh."""
-    from proteus.outgas.atmodeller import element_mass_threshold
-    from proteus.outgas.common import O_TRACE_MIN_KG
-
-    trace = source == 'from_O_budget' and not initial
-    cfg = _cfg('atmodeller', source, mass_thresh=thresh)
-    o_min = min(thresh, O_TRACE_MIN_KG) if trace else thresh
-    assert element_mass_threshold(cfg, 'O', initial=initial) == o_min
-    assert element_mass_threshold(cfg, 'H', initial=initial) == thresh
-
-
-def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
-    """The stop writes status 19, puts the last helpfile row back as hf_row, marks the run
-    so its interior state is not written, moves aside the interior snapshot the dropped
-    step wrote, and logs the O the solve sees and its threshold."""
-    import pandas as pd
-
-    from proteus.outgas.common import OxygenTraceSpent
-    from proteus.utils.helper import ReadStatus, format_subyear_time
-    from proteus.utils.terminate import stop_o_trace_spent
-
-    data = tmp_path / 'data'
-    data.mkdir()
-    kept, ahead = (data / (format_subyear_time(t) + '_int.nc') for t in (2.0, 3.0))
-    kept.write_bytes(b'kept')
-    ahead.write_bytes(b'ahead')
-    for t in (-1, 2, 3):
-        (data / f'{t}.sflux').write_text(str(t))
-    handler = SimpleNamespace(
-        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='aragog')),
-        hf_all=pd.DataFrame({'Time': [1.0, 2.0], 'O_kg_total': [5e7, 2e6]}),
-        hf_row={'Time': 3.0, 'O_kg_total': 9.99e5},
-        directories={'output': str(tmp_path), 'output/data': str(data)},
-        finished_prev=False,
-        finished_both=False,
-    )
-    with caplog.at_level('WARNING'):
-        stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
-    assert ReadStatus(tmp_path) == 19
-    assert handler.finished_both and handler.finished_prev and handler.o_trace_stop
-    assert handler.hf_row == {'Time': 2.0, 'O_kg_total': 2e6}
-    assert kept.read_bytes() == b'kept' and not ahead.exists()
-    assert (data / (ahead.name + '.incomplete')).read_bytes() == b'ahead'
-    assert sorted(f.name for f in data.glob('*sflux*')) == [
-        '-1.sflux',
-        '2.sflux',
-        '3.sflux.incomplete',
-    ]
-    text = caplog.text
-    assert 'the solve sees' in text and 'from_O_budget' in text and '9.990e+05' in text
-    assert 'prevent_desaturation' in text
-    assert '1.0e+06' in text
-
-
-def test_a_failed_move_does_not_hide_the_stop(tmp_path, caplog):
-    """A snapshot that cannot be moved aside is logged; status 19 and the finished flags
-    are still written."""
-    import pandas as pd
-
-    from proteus.outgas.common import OxygenTraceSpent
-    from proteus.utils.helper import ReadStatus, format_subyear_time
-    from proteus.utils.terminate import stop_o_trace_spent
-
-    data = tmp_path / 'data'
-    data.mkdir()
-    (data / (format_subyear_time(3.0) + '_int.nc')).write_bytes(b'ahead')
-    handler = SimpleNamespace(
-        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='aragog')),
-        hf_all=pd.DataFrame({'Time': [2.0], 'O_kg_total': [2e6]}),
-        hf_row={'Time': 3.0},
-        directories={'output': str(tmp_path), 'output/data': str(data)},
-        finished_prev=False,
-        finished_both=False,
-    )
-    with patch('os.rename', side_effect=OSError('read-only')), caplog.at_level('WARNING'):
-        stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
-    assert ReadStatus(tmp_path) == 19
-    assert handler.finished_both and handler.o_trace_stop
-    assert 'read-only' in caplog.text
-
-
-def test_status_19_counts_as_completed():
-    """Status 19 is a completed run, with the comment that names the spent O."""
-    from proteus.grid.summarise import status_category
-    from proteus.utils.helper import CommentFromStatus
-
-    assert status_category(19) == 'Completed'
-    assert CommentFromStatus(19) == 'Completed (volatile O spent)'
 
 
 @pytest.mark.parametrize(
@@ -362,147 +244,6 @@ def test_the_frozen_debit_is_checked_against_the_loss_the_gases_gave(case32):
     with pytest.raises(RuntimeError, match='O total'):
         book_floor_deleted(config, hf, before, asked)
     assert all(hf.get(f'{e}_kg_floor_deleted', 0.0) == 0.0 for e in 'HOCNS')
-
-
-@settings(max_examples=40, deadline=None, derandomize=True)
-@given(booked=st.floats(min_value=0.0, max_value=1e22), older=st.booleans())
-@example(booked=0.0, older=False)
-@example(booked=9.201782685508326e15, older=True)
-def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory, booked, older):
-    """A resumed run reads <E>_kg_floor_deleted back from its helpfile; a helpfile written
-    before the columns resumes with them at 0."""
-    import pandas as pd
-
-    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, ZeroHelpfileRow
-
-    out = tmp_path_factory.mktemp('resume')
-    row = ZeroHelpfileRow()
-    row['O_kg_floor_deleted'] = row['S_kg_floor_deleted'] = booked
-    if older:
-        for e in 'HOCNS':
-            del row[f'{e}_kg_floor_deleted']
-    pd.DataFrame([row]).to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
-
-    loaded = ReadHelpfileFromCSV(str(out)).iloc[-1]
-    expect = 0.0 if older else booked
-    assert loaded['O_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
-    assert loaded['S_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
-    assert loaded['H_kg_floor_deleted'] == 0.0
-    assert set(ReadHelpfileFromCSV(str(out)).columns) == set(GetHelpfileKeys())
-
-
-def test_the_end_of_run_summary_counts_the_solved_trace_rows(caplog):
-    """The summary counts solved rows at or below mass_thresh, gives the first time and the
-    lowest offset, and stays silent outside the trace rule or without such a row."""
-    import pandas as pd
-
-    from proteus.outgas.fo2_warnings import summarise_trace_oxygen
-
-    hf_all = pd.DataFrame(
-        {
-            'Time': [1.0, 2.0, 3.0, 4.0, 5.0],
-            'O_kg_total': [2e16, 9e15, 5e15, 1e15, 8e14],
-            'outgas_called': [1.0, 1.0, 0.0, 1.0, 1.0],
-            'fO2_shift_IW_derived': [-19.0, -20.2, -99.0, -23.7, -24.1],
-        }
-    )
-    with caplog.at_level('WARNING'):
-        summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all)
-    assert '3 solved rows from t = 2.000000e+00 yr' in caplog.text
-    assert 'IW-24.10' in caplog.text
-    caplog.clear()
-    summarise_trace_oxygen(_cfg('calliope', 'from_O_budget'), hf_all)
-    summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all.iloc[:1])
-    summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all.iloc[:0])
-    assert caplog.text == ''
-
-
-@pytest.mark.parametrize('branch', ['crystallized', 'desiccated'])
-def test_a_step_without_a_solve_does_not_reach_the_trace_stop(case32, branch):
-    """The real crystallized and desiccated steps run no atmodeller solve, so a spent O
-    budget there raises nothing."""
-    from proteus.outgas.wrapper import run_crystallized, run_desiccated
-
-    config, row = case32
-    hf = copy.deepcopy(row)
-    hf['O_kg_total'] = 5.0e5
-    with patch('proteus.outgas.atmodeller.calc_surface_pressures_atmodeller') as solve:
-        if branch == 'crystallized':
-            run_crystallized(config, hf, DT_YR)
-        else:
-            run_desiccated({'output': '/tmp/test'}, config, hf, False)
-    assert not solve.called
-    assert hf['O_kg_total'] <= 5.0e5
-
-
-def test_the_stop_moves_aside_a_spectrum_newer_than_the_kept_one(tmp_path):
-    """The kept row reads the spectrum of its star_spec_time (400 yr); a spectrum the
-    dropped step wrote in the kept row's whole year (500.9 yr, 500.sflux) moves aside."""
-    import pandas as pd
-
-    from proteus.outgas.common import OxygenTraceSpent
-    from proteus.utils.terminate import stop_o_trace_spent
-
-    data = tmp_path / 'data'
-    data.mkdir()
-    for t in (-1, 400, 500):
-        (data / f'{t}.sflux').write_text(str(t))
-    handler = SimpleNamespace(
-        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='dummy')),
-        hf_all=pd.DataFrame({'Time': [500.6], 'star_spec_time': [400.0]}),
-        hf_row={'Time': 500.9, 'star_spec_time': 500.9},
-        directories={'output': str(tmp_path), 'output/data': str(data)},
-        finished_prev=False,
-        finished_both=False,
-    )
-    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
-    assert sorted(f.name for f in data.iterdir()) == [
-        '-1.sflux',
-        '400.sflux',
-        '500.sflux.incomplete',
-    ]
-    assert handler.hf_row['star_spec_time'] == pytest.approx(400.0)
-
-
-@pytest.mark.parametrize('sealed', [True, False])
-def test_the_lid_seal_step_stops_the_run_only_where_it_solves(case32, sealed):
-    """With a spent O budget, a closed seal runs no solve and raises nothing; an open seal
-    solves and the solve stops the run."""
-    import proteus.outgas.atmodeller as atm
-    from proteus.outgas.common import OxygenTraceSpent
-    from proteus.outgas.lid_seal import run_lid_seal_step
-
-    config, row = case32
-    hf = copy.deepcopy(row)
-    hf['O_kg_total'] = 5.0e5
-    stop = pytest.raises(OxygenTraceSpent) if not sealed else contextlib.nullcontext()
-    with (
-        patch(
-            'proteus.outgas.lid_seal.closure_state',
-            return_value=(1e9 if sealed else 0.0, 0.0, 1),
-        ),
-        patch('proteus.outgas.lid_seal.leak_step'),
-        patch('proteus.outgas.lid_seal.assert_sealed_row'),
-        patch.object(
-            atm,
-            'calc_surface_pressures_atmodeller',
-            wraps=atm.calc_surface_pressures_atmodeller,
-        ) as solve,
-        stop,
-    ):
-        run_lid_seal_step(
-            {'output': '/tmp/test'},
-            config,
-            hf,
-            SimpleNamespace(impact_reset=False),
-            sealed,
-            hf_all=None,
-            first_iter=False,
-            init_stage=False,
-            dt=DT_YR,
-        )
-    assert solve.call_count == int(not sealed)
-    assert hf['O_kg_total'] == pytest.approx(5.0e5, rel=1e-12)
 
 
 @pytest.mark.physics_invariant

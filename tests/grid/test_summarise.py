@@ -368,3 +368,12 @@ def test_status_category_unknown_for_out_of_range_code():
 
     assert status_category(99) == 'Unknown'
     assert status_category(-1) == 'Unknown'
+
+
+def test_status_19_counts_as_completed():
+    """Status 19 is a completed run, with the comment that names the spent O."""
+    from proteus.grid.summarise import status_category
+    from proteus.utils.helper import CommentFromStatus
+
+    assert status_category(19) == 'Completed'
+    assert CommentFromStatus(19) == 'Completed (volatile O spent)'
