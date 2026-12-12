@@ -515,3 +515,31 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(case32, sealed):
         )
     assert solve.call_count == int(not sealed)
     assert hf['O_kg_total'] == pytest.approx(5.0e5, rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('case', ['o_trace_case32', 'o_trace_case106'])
+def test_the_logged_oxygen_share_follows_from_the_row_rates(case, caplog):
+    """The O escape share in the step log equals esc_step_kg * esc_rate_O / esc_rate_total
+    of the row, and the O drop, on the 1 and 10 Earth-mass rows: the per-step O closure of
+    a run can be checked from the helpfile and the log alone."""
+    from proteus.config import read_config_object
+    from proteus.escape.wrapper import run_escape
+
+    data = DATA.parent / case
+    config = read_config_object(data / 'config.toml')
+    hf = json.loads((data / 'row.json').read_text())
+    config.escape.module = 'dummy'
+    config.escape.dummy.rate = hf['esc_rate_total']
+    o_before = hf['O_kg_total']
+    with caplog.at_level('DEBUG', logger='fwl.proteus.escape.wrapper'):
+        run_escape(config, hf, dt=DT_YR)
+    shares = [r.args for r in caplog.records if r.msg.startswith('Escape share of %s')]
+    logged = {e: s for e, s, _ in shares}
+    assert 'O' in logged, 'the step log holds no O escape share'
+    o_share = logged['O']
+    assert hf['esc_rate_O'] > 0.0 and o_share > 0.0
+    assert o_share == pytest.approx(
+        hf['esc_step_kg'] * hf['esc_rate_O'] / hf['esc_rate_total'], rel=1e-9
+    )
+    assert o_share == pytest.approx(o_before - hf['O_kg_total'], rel=1e-9)
