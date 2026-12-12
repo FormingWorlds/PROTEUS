@@ -87,6 +87,23 @@ def test_from_o_budget_constrains_five_element_masses_and_no_activity():
     assert kw['activity_constraints'] == {}
 
 
+def test_o_below_mass_thresh_is_a_constraint_only_after_the_init_stage():
+    """O between O_TRACE_MIN_KG and outgas.mass_thresh (5e7 kg, mass_thresh 1e8 kg) reaches
+    the solve as a mass constraint after the init stage; in the init stage it is an error."""
+    from proteus.outgas.common import OxygenTraceSpent
+
+    config = make_config('from_O_budget')
+    model = FakeModel()
+    try:
+        _, k_spy = run(config, _trace_row(5.0e7), model)
+    except OxygenTraceSpent as exc:
+        pytest.fail(f'the solve stopped above O_TRACE_MIN_KG: {exc}')
+    assert model.solves == 1
+    assert k_spy.call_args.kwargs['mass_constraints']['O'] == 5.0e7
+    with pytest.raises(ValueError, match='requires hf_row'):
+        run(config, _trace_row(5.0e7), FakeModel(), initial=True)
+
+
 def test_user_constant_constrains_four_masses_and_the_buffered_activity():
     """Under user_constant the mass constraints are H, C, N, S and O2 carries IW + offset."""
     config, row, model, _ = _case('user_constant')
@@ -216,13 +233,26 @@ def test_o_at_or_below_its_threshold_stops_only_after_the_init_stage(o_kg, initi
 
 
 @pytest.mark.unit
+def test_the_stop_names_mass_thresh_when_it_is_below_the_trace_minimum():
+    """With mass_thresh 1e5 kg, below O_TRACE_MIN_KG, 5e4 kg of O stops the run at 1e5 kg."""
+    from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
+    from proteus.outgas.common import OxygenTraceSpent
+
+    config = make_config('from_O_budget')
+    config.outgas.mass_thresh = 1.0e5
+    with pytest.raises(OxygenTraceSpent) as err:
+        calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, _trace_row(5.0e4))
+    assert (err.value.o_kg, err.value.o_min) == (5.0e4, 1.0e5)
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     ('trapped', 'held'), [(4.5e6, 0.0), (0.0, 4.5e6), (0.0, 5.0e6 * (1 + 1e-15))]
 )
 def test_withheld_oxygen_does_not_hide_the_lower_end(trapped, held):
     """After the init stage the solve stops the run on the O it sees: of 5e6 kg, 4.5e6 kg
     trapped or held as condensate leaves 5e5 kg, below O_TRACE_MIN_KG, and held condensate
-    1 ulp above the total leaves a round-off below 0. The row keeps its whole O total."""
+    6 ulp above the total leaves a round-off below 0. The row keeps its whole O total."""
     from proteus.outgas.common import OxygenTraceSpent
     from proteus.outgas.wrapper import run_outgassing
 
