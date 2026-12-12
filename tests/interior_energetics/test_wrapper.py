@@ -2590,6 +2590,8 @@ def _make_run_interior_state(prev_f_int: float = 0.1):
         'M_mantle_liquid': 1.0e24,
         'M_mantle_solid': 3.0e24,
         'M_core': 2.0e24,
+        'M_int': 6.0e24,
+        'R_int': 6.371e6,
     }
     return hf_all, hf_row
 
@@ -2611,6 +2613,78 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
     ):
         run_interior({}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False)
     return hf_row
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'm_mantle',
+    [4.004e24, 3.996e24, 4.0e24],
+    ids=['mantle_mass_rises', 'mantle_mass_falls', 'mantle_mass_unchanged'],
+)
+def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
+    """run_interior keeps the gravity column at G M_int / R_int^2 when it moves M_int.
+
+    Aragog returns the mantle mass of its own EOS cells, so ``M_int = M_mantle + M_core``
+    can change on a step; the atmosphere and outgassing steps of that row read the column.
+    """
+    from proteus.utils.constants import const_G
+
+    config = _make_run_interior_config(prevent_warming=False)
+    hf_all, hf_row = _make_run_interior_state()
+    R_int = 6.371e6
+    stale = const_G * 6.0e24 / R_int**2
+    hf_row.update(M_int=6.0e24, R_int=R_int, gravity=stale)
+    out = {
+        'T_magma': 2990.0,
+        'T_surf': 2790.0,
+        'Phi_global': 0.3,
+        'F_int': 0.1,
+        'M_mantle': m_mantle,
+        'M_mantle_liquid': 1.2e24,
+        'M_mantle_solid': m_mantle - 1.2e24,
+        'M_core': 2.0e24,
+    }
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+    assert hf_row['M_int'] == pytest.approx(m_mantle + 2.0e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * hf_row['M_int'] / R_int**2, rel=1e-12)
+    # A column left at the old mass is off by |dM| / M = 6.7e-4 on the moving rows.
+    moved = abs(hf_row['M_int'] / 6.0e24 - 1.0) > 1e-6
+    assert (abs(hf_row['gravity'] / stale - 1.0) > 6e-4) is moved
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_resumed_row_with_a_lagging_gravity_passes_the_loop_check_after_run_interior():
+    """A resumed helpfile row whose gravity lags its M_int by 1e-4 passes the loop check.
+
+    A helpfile written before the interior step updated the column can hold such a row; the
+    first iteration after the resume runs run_interior before the check reads the column.
+    """
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    config = _make_run_interior_config(prevent_warming=False)
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row['gravity'] = const_G * hf_row['M_int'] / hf_row['R_int'] ** 2 * (1.0 - 1e-4)
+    with pytest.raises(RuntimeError, match='without update_gravity'):
+        assert_gravity_follows_mass(hf_row)
+    out = {
+        'T_magma': 2990.0,
+        'T_surf': 2790.0,
+        'Phi_global': 0.3,
+        'F_int': 0.1,
+        'M_mantle': 4.0e24,
+        'M_mantle_liquid': 1.0e24,
+        'M_mantle_solid': 3.0e24,
+        'M_core': 2.0e24,
+    }
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+    assert hf_row['M_int'] == pytest.approx(6.0e24, rel=1e-12)
+    assert hf_row['gravity'] == pytest.approx(
+        const_G * 6.0e24 / hf_row['R_int'] ** 2, rel=1e-12
+    )
+    assert_gravity_follows_mass(hf_row)
 
 
 @pytest.mark.unit
@@ -4609,11 +4683,14 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     from unittest.mock import patch as _patch
 
     from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.constants import const_G
 
     config = _make_run_interior_config(prevent_warming=False, module='spider')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     saved_T_magma = hf_row['T_magma']
     saved_Phi = hf_row['Phi_global']
+    # A row from a helpfile whose gravity column lags its interior mass
+    hf_row.update(M_int=6.01e24, gravity=const_G * 6.01e24 / 6.371e6**2 * (1 + 6.7e-4))
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -4640,6 +4717,9 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     # hf_row left at prior values (stale interior).
     assert hf_row['T_magma'] == pytest.approx(saved_T_magma, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(saved_Phi, rel=1e-12)
+    # The kept row still has a gravity column that follows its interior mass.
+    assert hf_row['M_int'] == pytest.approx(6.01e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # interior_o cumulative time advanced by dtswitch.
     assert interior_o._spider_cumulative_time == pytest.approx(150.0, rel=1e-12)
     assert interior_o.dt == pytest.approx(50.0, rel=1e-12)
@@ -4861,10 +4941,13 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     from unittest.mock import patch as _patch
 
     from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.constants import const_G
 
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     saved_T_magma = hf_row['T_magma']
+    # A row from a helpfile whose gravity column lags its interior mass
+    hf_row.update(M_int=6.01e24, gravity=const_G * 6.01e24 / 6.371e6**2 * (1 - 6.7e-4))
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -4890,6 +4973,9 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     assert interior_o.aragog_fail_count == 1
     # hf_row preserved (stale).
     assert hf_row['T_magma'] == pytest.approx(saved_T_magma, rel=1e-12)
+    # The kept row still has a gravity column that follows its interior mass.
+    assert hf_row['M_int'] == pytest.approx(6.01e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # dt advanced to next_step's return.
     assert interior_o.dt == pytest.approx(42.0, rel=1e-12)
     mock_next_step.assert_called_once()
