@@ -509,7 +509,8 @@ def book_floor_deleted(config: Config, hf_row: dict, before: dict, parts: dict) 
 
     The drop of each element total, read from ``hf_row`` before and after the step,
     must equal its escape share plus the mass the escape floor deleted, to within
-    ``max(1 kg, 1e-12 |before|)``; a mismatch raises.
+    ``max(1 kg, 1e-12 |before|)``; a mismatch raises. Each share and deleted mass goes to the debug log,
+    so the per-step closure of an element can be checked from the log.
 
     Elements whose total the outgassing derives
     (:func:`proteus.outgas.trapping.derived_total_elements`) get no credit: the next
@@ -539,6 +540,7 @@ def book_floor_deleted(config: Config, hf_row: dict, before: dict, parts: dict) 
         if not (np.isfinite(old) and np.isfinite(new)):
             continue
         share, deleted = parts.get(e, (0.0, 0.0))
+        log.debug('Escape share of %s: %.17g kg, floor deleted %.17g kg', e, share, deleted)
         if abs((old - new) - (share + deleted)) > max(1.0, 1e-12 * abs(old)):
             raise RuntimeError(
                 f'Escape changed the {e} total by {old - new:.6e} kg, but its escape '
