@@ -123,7 +123,7 @@ CALLIOPE and atmodeller give their own element masses. The atmodeller module tak
 
 H$_2$ and silicate melt are **miscible** when they form 1 phase. Where they separate into a hydrogen-rich gas and a silicate melt, they are immiscible. The line in pressure and temperature where they separate is the **binodal**.
 
-Rogers et al. [^cite-rogers2025] compute the binodal for H$_2$ and MgSiO$_3$, which stands in for the silicate melt. In their sub-Neptune models, the 2 are miscible above about 4000 K. In the code, the binodal temperature depends on the pressure and on the H$_2$ mass fraction.
+Rogers et al. (2025)[^cite-rogers2025] compute the binodal for H$_2$ and MgSiO$_3$, which stands in for the silicate melt. In their sub-Neptune models, the 2 are miscible above about 4000 K. In the code, the binodal temperature depends on the pressure and on the H$_2$ mass fraction.
 
 With `outgas.h2_binodal = true`, `apply_binodal_h2` would replace the H$_2$ split of the chemistry solver. It takes the fraction $\sigma$ of H$_2$ that dissolves in the melt from the binodal model of the Zalmoxis interior-structure module ([Model description](model.md#interior-structure-zalmoxis)). The inputs are the surface pressure, the magma temperature and the H$_2$ mass fraction. The dissolved mass is $\sigma$ times the total H$_2$ mass, and the rest stays in the atmosphere:
 
@@ -139,7 +139,7 @@ where $M$ is a mass \[kg\] and $M_\mathrm{H_2,\,total}$ is the H$_2$ in the melt
 
 **Question.** A very hot magma ocean also evaporates rock. How does that vapour enter the atmosphere?
 
-**Short answer.** With `outgas.vapourise = true`, the LavAtmos code [^cite-vanbuchem2023] computes the vapour above the melt after the volatile solve, and adds it to the atmosphere.
+**Short answer.** With `outgas.vapourise = true`, the LavAtmos code of van Buchem et al. (2023)[^cite-vanbuchem2023] computes the vapour above the melt after the volatile solve, and adds it to the atmosphere.
 
 LavAtmos computes the vapour that is in equilibrium with the melt surface. FastChem, a separate gas-chemistry package, then combines it with the volatile gas.
 
@@ -195,7 +195,7 @@ The other trapping inputs, such as `outgas.D_const_<species>` and `outgas.trap_p
 
 In one step, the mantle mass $\Delta M$ \[kg\] freezes. The code gets it from the drop of the melt fraction: $\Delta M = M_\mathrm{mantle}\,(\Phi_{n-1} - \Phi_n)$, where $M_\mathrm{mantle}$ is the mantle mass \[kg\] and the index $n$ counts the steps.
 
-Each volatile species $Z$ then locks the mass $\Delta m_Z$ \[kg\] in that frozen mantle [^cite-sim2024]:
+Each volatile species $Z$ then locks the mass $\Delta m_Z$ \[kg\] in that frozen mantle, as in Sim et al. (2024)[^cite-sim2024]:
 
 $$
 \Delta m_Z = \left[(1 - F_\mathrm{tl})\, D_Z + F_\mathrm{tl}\right] C_Z\, \Delta M.
@@ -235,7 +235,7 @@ Trapped mass cannot escape or outgas: the escape step and the desiccation check 
 - **Percolation (Darcy flow)**: the flow of melt through the pores of the matrix. The output reference calls branch 1 "Darcy" after it.
 - **Parcel**: a small piece of mush. As the front moves up, a parcel enters the front at the top and leaves it at the base.
 - **Mesh and nodes**: the radial grid of the interior solver, and its cells (see [Terms used on this page](#terms-used-on-this-page)).
-- **Critical melt fraction** $\Phi_c$: `interior_energetics.rfront_loc` (default 0.4), the melt fraction at the centre of the transition where the interior solver changes the mantle from melt-like to solid-like flow. It is not the solid limit `params.stop.solid.phi_crit`.
+- **Critical melt fraction** $\Phi_c$: `interior_energetics.rfront_loc` (default 0.4), the melt fraction at the centre of the transition where the interior solver changes the mantle from melt-like to solid-like flow (see [The rheological transition](model.md#the-rheological-transition)). It is not the solid limit `params.stop.solid.phi_crit`.
 
 ### Where the front is
 
@@ -258,7 +258,7 @@ $$
 
 Here $w_D$ is the percolation speed \[m s$^{-1}$\] and $\Delta\rho$ is the solid density minus the melt density \[kg m$^{-3}$\], averaged over the front. $g$ is the gravity \[m s$^{-2}$\] from the interior solver, and $\eta_\mathrm{melt}$ is the melt viscosity \[Pa s\], `10**interior_energetics.melt_log10visc`. $F(\phi)$ \[m$^2$\] is the mobility: the permeability $k$ divided by the porosity, as on the [drainage Validation page](../Validation/outgas/compaction.md).
 
-$F(\phi)$ is the same law that Aragog uses for the separation of melt and solid [^cite-bower2018]. It has 3 regimes: Blake-Kozeny-Carman flow at low porosity, Rumpf-Gupte flow at middle porosity and Stokes settling of single grains at high porosity. The Validation page gives the formula of each.
+$F(\phi)$ is the same law that Aragog uses for the separation of melt and solid, from Bower et al. (2018)[^cite-bower2018]. It has 3 regimes: Blake-Kozeny-Carman flow at low porosity, Rumpf-Gupte flow at middle porosity and Stokes settling of single grains at high porosity. The Validation page gives the formula of each.
 
 $F$ grows with the square of the grain size, `interior_energetics.grain_size` \[m\]. With the default buoyancy setting, it rises with $\phi$ and then levels off at the Stokes value $2a^2/9$, with $a$ the grain size.
 
@@ -332,7 +332,7 @@ The code does not use the values 4 and 5.
 
 **Question.** Can the pore melt drain through the whole mush, instead of across one front in one step?
 
-**Short answer.** Yes, with `outgas.trap_mode = "layers"`. Every node of the Aragog mesh that is in the mush keeps its own pore melt from step to step. The melt drains up into the node above, and a node keeps what it still holds when it freezes. This is the per-node drainage of Miyazaki and Korenaga (2019, section 2.4) on the interior mesh [^cite-miyazaki2019]. It needs no front, front speed or residence time. The integration, the bookkeeping, the resume, the output columns and the limits are on [Layer trapping details](../Reference/layer_trapping.md).
+**Short answer.** Yes, with `outgas.trap_mode = "layers"`. Every node of the Aragog mesh that is in the mush keeps its own pore melt from step to step. The melt drains up into the node above, and a node keeps what it still holds when it freezes. This is the per-node drainage of Miyazaki and Korenaga (2019, section 2.4)[^cite-miyazaki2019] on the interior mesh. It needs no front, front speed or residence time. The integration, the bookkeeping, the resume, the output columns and the limits are on [Layer trapping details](../Reference/layer_trapping.md).
 
 ### Phase states
 

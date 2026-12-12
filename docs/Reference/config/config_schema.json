@@ -4571,7 +4571,7 @@
           "value": 1.0
         }
       ],
-      "description": "Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude+2014 for MgSiO3, applied here to the PALEOS liquidus. Must be in [0.7, 1.0]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus).",
+      "description": "Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014] for MgSiO3, applied here to the PALEOS liquidus. Must be in [0.7, 1.0]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 3,
@@ -6258,7 +6258,7 @@
       "default": "\"phase\"",
       "choices": null,
       "bounds": null,
-      "description": "Critical Rayleigh number of the mantle-side boundary layer that sets the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default) takes 450 while the bottom cell is liquid and eq. 16 while it is solid (the switch of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction), blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and 0.95 at the edges of the band [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2], which must lie inside [0, 1]. 'eq16' takes the lower-layer law of Thiriet et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a positive, finite number fixes it, for example 450, their Table 2 value for the upper boundary layer.",
+      "description": "Critical Rayleigh number of the mantle-side boundary layer that sets the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default) takes 450 while the bottom cell is liquid and eq. 16 while it is solid (the switch of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction), blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and 0.95 at the edges of the band [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2], which must lie inside [0, 1]. The viscosity weight of Aragog and SPIDER goes only from 0.12 to 0.88 across 2 * rfront_wid. 'eq16' takes the lower-layer law of Thiriet et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a positive, finite number fixes it, for example 450, their Table 2 value for the upper boundary layer.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7093,7 +7093,7 @@
           "value": 1
         }
       ],
-      "description": "Critical melt volume fraction v_c of the Nur et al. (1998) model [-], above which the crystals no longer support the load.",
+      "description": "Critical melt volume fraction v_c of the Nur et al. (1998)[^cite-nur1998] model [-], above which the crystals no longer support the load.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7492,7 +7492,7 @@
           "value": 1
         }
       ],
-      "description": "Centre of rheological transition in terms of melt fraction. SPIDER receives it as ``-phi_critical``. Aragog centres its viscosity blend, its reported rheological front and the melt-fraction ramp of ``kappah_floor`` on it; the boundary module uses it as the transition point of its viscosity models. SPIDER and Aragog use melt mass fraction (0.4 by volume is about 0.375 by mass at a 10 percent melt-solid density contrast); the boundary module takes its melt fraction linearly in temperature between solidus and liquidus and its rheological transition width from ``phase_transition_width``, not ``rfront_wid``.",
+      "description": "Centre of rheological transition in terms of melt fraction. SPIDER receives it as ``-phi_critical``. Aragog centres its viscosity blend, its reported rheological front and the melt-fraction ramp of ``kappah_floor`` on it; the boundary module uses it as the transition point of its viscosity models. SPIDER and Aragog use melt mass fraction (0.4 by volume is about 0.375 by mass at a 10 percent melt-solid density contrast); the boundary module takes its melt fraction linearly in temperature between solidus and liquidus and its rheological transition width from ``phase_transition_width``, not ``rfront_wid``. See the rheological transition in the Explanations page of the model.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 0,
@@ -7517,7 +7517,7 @@
           "value": 1
         }
       ],
-      "description": "Width of rheological transition in terms of melt fraction",
+      "description": "Width of the rheological transition in melt mass fraction: the scale of the tanh in the viscosity blend of Aragog and SPIDER, whose melt weight is 0.12 and 0.88 at rfront_loc - rfront_wid and rfront_loc + rfront_wid. The CMB critical Rayleigh number reads it as the width of its 5 to 95 percent band (see ``ra_crit_cmb``). See the rheological transition in the Explanations page of the model.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 1,
@@ -7983,7 +7983,7 @@
           "value": 1
         }
       ],
-      "description": "Width [fraction] of the mushy-zone transition in Aragog's _PhaseMixedParameters. Sets the width of the phase boundary in Aragog's mixed-phase blending (viscosity, thermal conductivity etc.). Distinct from ``[interior_energetics.spider].matprop_smooth_width`` which is SPIDER's corresponding setting for its own solver.",
+      "description": "Width [melt fraction] of the tanh in the aggregate viscosity of the boundary module (``boundary.viscosity_model = 2``), centred on ``rfront_loc``. PROTEUS also passes it to Aragog's _PhaseMixedParameters, which stores it; Aragog does not read it. Aragog and SPIDER blend the viscosity with ``rfront_wid`` and smooth the material properties next to the solidus and the liquidus with ``[interior_energetics.spider].matprop_smooth_width``.",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 7,

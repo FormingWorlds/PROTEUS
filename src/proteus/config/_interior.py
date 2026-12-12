@@ -440,7 +440,8 @@ class AragogCoreModule:
         blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the
         bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and
         0.95 at the edges of the band [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2],
-        which must lie inside [0, 1]. 'eq16' takes the lower-layer law of Thiriet et al.
+        which must lie inside [0, 1]. The viscosity weight of Aragog and SPIDER goes only from
+        0.12 to 0.88 across 2 * rfront_wid. 'eq16' takes the lower-layer law of Thiriet et al.
         (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a
         positive, finite number fixes it, for example 450, their Table 2 value for the upper
         boundary layer.
@@ -1047,7 +1048,7 @@ class MushRheology:
     Attributes
     ----------
     nur_critical_melt_volume_fraction: float or None
-        Critical melt volume fraction v_c of the Nur et al. (1998) model [-], above which
+        Critical melt volume fraction v_c of the Nur et al. (1998)[^cite-nur1998] model [-], above which
         the crystals no longer support the load.
     """
 
@@ -1116,9 +1117,14 @@ class Interior:
         mass at a 10 percent melt-solid density contrast); the boundary module
         takes its melt fraction linearly in temperature between solidus and
         liquidus and its rheological transition width from
-        ``phase_transition_width``, not ``rfront_wid``.
+        ``phase_transition_width``, not ``rfront_wid``. See the rheological transition in the
+        Explanations page of the model.
     rfront_wid: float
-        Width of rheological transition in terms of melt fraction
+        Width of the rheological transition in melt mass fraction: the scale of the tanh
+        in the viscosity blend of Aragog and SPIDER, whose melt weight is 0.12 and 0.88 at
+        rfront_loc - rfront_wid and rfront_loc + rfront_wid. The CMB critical Rayleigh
+        number reads it as the width of its 5 to 95 percent band (see ``ra_crit_cmb``). See
+        the rheological transition in the Explanations page of the model.
     num_levels: int
         Number of radial grid levels for the energetics domain.
     num_tolerance: float
@@ -1393,11 +1399,12 @@ class Interior:
         default=0.1,
         validator=(gt(0), lt(1)),
     )
-    """Width [fraction] of the mushy-zone transition in Aragog's
-    _PhaseMixedParameters. Sets the width of the phase boundary in
-    Aragog's mixed-phase blending (viscosity, thermal conductivity
-    etc.). Distinct from ``[interior_energetics.spider].matprop_smooth_width``
-    which is SPIDER's corresponding setting for its own solver."""
+    """Width [melt fraction] of the tanh in the aggregate viscosity of the boundary
+    module (``boundary.viscosity_model = 2``), centred on ``rfront_loc``. PROTEUS also
+    passes it to Aragog's _PhaseMixedParameters, which stores it; Aragog does not read
+    it. Aragog and SPIDER blend the viscosity with ``rfront_wid`` and smooth the
+    material properties next to the solidus and the liquidus with
+    ``[interior_energetics.spider].matprop_smooth_width``."""
 
     # Core thermal model (Bower et al. 2018, Eq. 20 and Table 2).
     core_tfac_avg: float = field(default=1.147, validator=gt(0))
