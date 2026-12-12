@@ -2948,7 +2948,7 @@
         "solid1d-equil-relax"
       ],
       "bounds": null,
-      "description": "Solid-tide module to use (\"none\", \"solid0d\", \"solid1d\", \"solid1d-relax\", \"solid1d-mush\", \"solid1d-mush-relax\", \"solid1d-equil-relax\").",
+      "description": "Solid-tide module to use (\"none\", \"solid0d\", \"solid1d\", \"solid1d-relax\", \"solid1d-mush\", \"solid1d-mush-relax\", \"solid1d-equil-relax\"). The two-phase \"solid1d-mush\" and \"solid1d-mush-relax\" are not available yet.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -2984,10 +2984,11 @@
       "choices": [
         "none",
         "fluid0d",
-        "fluid1d"
+        "fluid1d",
+        "fluid1d-relax"
       ],
       "bounds": null,
-      "description": "Fluid-tide module to use (\"none\", \"fluid0d\", \"fluid1d\").",
+      "description": "Fluid-tide module to use (\"none\", \"fluid0d\", \"fluid1d\", \"fluid1d-relax\"). The two-phase \"fluid1d-relax\" is not available yet.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3114,27 +3115,6 @@
       "group_qualifier": null
     },
     {
-      "path": "orbit.obliqua.solid.bulk_l",
-      "toml_section": "orbit.obliqua.solid",
-      "class": "ObliquaSolid",
-      "type": "float",
-      "accepts_none": false,
-      "default": "1000000000.0",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Bulk modulus of the liquid phase [Pa].",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
       "path": "orbit.obliqua.solid.porosity_thresh",
       "toml_section": "orbit.obliqua.solid",
       "class": "ObliquaSolid",
@@ -3148,28 +3128,7 @@
           "value": 0
         }
       ],
-      "description": "Porosity threshold, hard cutoff below which melt fraction is set to zero [dimensionless].",
-      "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 0,
-      "group": null,
-      "group_qualifier": null
-    },
-    {
-      "path": "orbit.obliqua.solid.dbulk_power",
-      "toml_section": "orbit.obliqua.solid",
-      "class": "ObliquaSolid",
-      "type": "float",
-      "accepts_none": false,
-      "default": "0.5",
-      "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0
-        }
-      ],
-      "description": "Drained bulk modulus powerlaw scaling exponent [dimensionless].",
+      "description": "Porosity threshold, hard cutoff below which melt fraction is set to zero [dimensionless]. Below it the permeability is zero and the bulk viscosity is (4/3) eta / 1e-15, so the layer does not compact.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -3319,6 +3278,48 @@
         }
       ],
       "description": "Rayleigh drag efficiency at core interface [dimensionless].",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "orbit.obliqua.fluid.visc_fluid",
+      "toml_section": "orbit.obliqua.fluid",
+      "class": "ObliquaFluid",
+      "type": "float",
+      "accepts_none": false,
+      "default": "100000000.0",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Viscosity below which a layer is fluid [Pa s]. Read by \"fluid1d-relax\", which is not available yet.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "orbit.obliqua.fluid.n_sub",
+      "toml_section": "orbit.obliqua.fluid",
+      "class": "ObliquaFluid",
+      "type": "int",
+      "accepts_none": false,
+      "default": "10",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">=",
+          "value": 1
+        }
+      ],
+      "description": "Number of sub-layers per interior layer so that the fluid interface moves continuously instead of by whole layers [dimensionless]. Read by \"fluid1d-relax\", which is not available yet.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -4570,7 +4571,7 @@
           "value": 1.0
         }
       ],
-      "description": "Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude+2014 for MgSiO3, applied here to the PALEOS liquidus. Must be in [0.7, 1.0]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus).",
+      "description": "Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014] for MgSiO3, applied here to the PALEOS liquidus. Must be in [0.7, 1.0]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 3,
@@ -6257,7 +6258,7 @@
       "default": "\"phase\"",
       "choices": null,
       "bounds": null,
-      "description": "Critical Rayleigh number of the mantle-side boundary layer that sets the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default) takes 450 while the bottom cell is liquid and eq. 16 while it is solid (the switch of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction), blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and 0.95 at the edges of the band [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2], which must lie inside [0, 1]. 'eq16' takes the lower-layer law of Thiriet et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a positive, finite number fixes it, for example 450, their Table 2 value for the upper boundary layer.",
+      "description": "Critical Rayleigh number of the mantle-side boundary layer that sets the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default) takes 450 while the bottom cell is liquid and eq. 16 while it is solid (the switch of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction), blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and 0.95 at the edges of the band [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2], which must lie inside [0, 1]. The viscosity weight of Aragog and SPIDER goes only from 0.12 to 0.88 across 2 * rfront_wid. 'eq16' takes the lower-layer law of Thiriet et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a positive, finite number fixes it, for example 450, their Table 2 value for the upper boundary layer.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -7055,6 +7056,51 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.rheology_elastic_prf",
+      "toml_section": "interior_energetics",
+      "class": "Interior",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"kervazo\"",
+      "choices": [
+        "none",
+        "kervazo",
+        "nur"
+      ],
+      "bounds": null,
+      "description": "Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'.",
+      "doc_source": "attributes",
+      "group_order": 3,
+      "group_position": 3,
+      "group": "Rheology and convection",
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.rheology.nur_critical_melt_volume_fraction",
+      "toml_section": "interior_energetics.rheology",
+      "class": "MushRheology",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        },
+        {
+          "op": "<",
+          "value": 1
+        }
+      ],
+      "description": "Critical melt volume fraction v_c of the Nur et al. (1998)[^cite-nur1998] model [-], above which the crystals no longer support the load.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.mixing_length",
       "toml_section": "interior_energetics",
       "class": "Interior",
@@ -7069,7 +7115,7 @@
       "description": "Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true.",
       "doc_source": "attributes",
       "group_order": 3,
-      "group_position": 3,
+      "group_position": 4,
       "group": "Rheology and convection",
       "group_qualifier": null
     },
@@ -7446,7 +7492,7 @@
           "value": 1
         }
       ],
-      "description": "Centre of rheological transition in terms of melt fraction. SPIDER receives it as ``-phi_critical``. Aragog centres its viscosity blend, its reported rheological front and the melt-fraction ramp of ``kappah_floor`` on it; the boundary module uses it as the transition point of its viscosity models. SPIDER and Aragog use melt mass fraction (0.4 by volume is about 0.375 by mass at a 10 percent melt-solid density contrast); the boundary module takes its melt fraction linearly in temperature between solidus and liquidus and its rheological transition width from ``phase_transition_width``, not ``rfront_wid``.",
+      "description": "Centre of rheological transition in terms of melt fraction. SPIDER receives it as ``-phi_critical``. Aragog centres its viscosity blend, its reported rheological front and the melt-fraction ramp of ``kappah_floor`` on it; the boundary module uses it as the transition point of its viscosity models. SPIDER and Aragog use melt mass fraction (0.4 by volume is about 0.375 by mass at a 10 percent melt-solid density contrast); the boundary module takes its melt fraction linearly in temperature between solidus and liquidus and its rheological transition width from ``phase_transition_width``, not ``rfront_wid``. See the rheological transition in the Explanations page of the model.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 0,
@@ -7471,7 +7517,7 @@
           "value": 1
         }
       ],
-      "description": "Width of rheological transition in terms of melt fraction",
+      "description": "Width of the rheological transition in melt mass fraction: the scale of the tanh in the viscosity blend of Aragog and SPIDER, whose melt weight is 0.12 and 0.88 at rfront_loc - rfront_wid and rfront_loc + rfront_wid. The CMB critical Rayleigh number reads it as the width of its 5 to 95 percent band (see ``ra_crit_cmb``). See the rheological transition in the Explanations page of the model.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 1,
@@ -7516,7 +7562,7 @@
       "description": "Eddy diffusivity floor [m2 s-1]; prevents mixing-length transport from freezing out.",
       "doc_source": "attributes",
       "group_order": 3,
-      "group_position": 4,
+      "group_position": 5,
       "group": "Rheology and convection",
       "group_qualifier": null
     },
@@ -7937,7 +7983,7 @@
           "value": 1
         }
       ],
-      "description": "Width [fraction] of the mushy-zone transition in Aragog's _PhaseMixedParameters. Sets the width of the phase boundary in Aragog's mixed-phase blending (viscosity, thermal conductivity etc.). Distinct from ``[interior_energetics.spider].matprop_smooth_width`` which is SPIDER's corresponding setting for its own solver.",
+      "description": "Width [melt fraction] of the tanh in the aggregate viscosity of the boundary module (``boundary.viscosity_model = 2``), centred on ``rfront_loc``. PROTEUS also passes it to Aragog's _PhaseMixedParameters, which stores it; Aragog does not read it. Aragog and SPIDER blend the viscosity with ``rfront_wid`` and smooth the material properties next to the solidus and the liquidus with ``[interior_energetics.spider].matprop_smooth_width``.",
       "doc_source": "field_docstring",
       "group_order": 7,
       "group_position": 7,
@@ -8807,15 +8853,12 @@
       "path": "outgas.atmodeller.solver_mode",
       "toml_section": "outgas.atmodeller",
       "class": "Atmodeller",
-      "type": "str",
-      "accepts_none": false,
-      "default": "\"robust\"",
-      "choices": [
-        "robust",
-        "basic"
-      ],
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
       "bounds": null,
-      "description": "Root-finding mode: 'robust' (slower compile, better convergence) or 'basic' (faster compile, less robust).",
+      "description": "Deprecated and ignored: atmodeller 2 has one solver. A set value warns.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8857,7 +8900,7 @@
           "value": 0
         }
       ],
-      "description": "Maximum number of attempts per solve. atmodeller perturbs a start that fails and tries again, up to this many times, so a larger value costs time only on a solve that does not converge at once. A solve that still fails raises.",
+      "description": "Maximum number of attempts per solve (atmodeller's ``max_starts``). atmodeller perturbs a start that fails and tries again, up to this many times, so a larger value costs time only on a solve that does not converge at once. A solve that still fails raises.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,
@@ -8873,7 +8916,7 @@
       "default": "true",
       "choices": null,
       "bounds": null,
-      "description": "Enable condensed phases in the equilibrium: every condensate atmodeller provides for the outgassing elements, which are graphite (C), sulfur (S), water (H2O) and sulfuric acid (H2O4S). Each joins a solve when its elements have budgets and T_magma lies inside its thermodynamic data range.",
+      "description": "Enable condensed phases in the equilibrium: every condensate atmodeller provides for the outgassing elements, which are graphite (C), sulfur (S), water (H2O) and sulfuric acid (H2O4S). Each joins a solve when its elements have budgets; outside the temperature range of its data atmodeller makes it unstable.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 3,
@@ -9069,6 +9112,182 @@
       "doc_source": "attributes",
       "group_order": 2,
       "group_position": 4,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_N2",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for N2. 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 5,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_NH3",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for NH3 (keys H3N_...). 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 6,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_S2",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for S2. 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 7,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_SO2",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for SO2 (keys O2S_...). 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 8,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_H2S",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for H2S. 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 9,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_O2",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for O2. 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 10,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_He",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for He. 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 11,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_Ne",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for Ne. 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 12,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_Ar",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for Ar. 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 13,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_Kr",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for Kr. 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 14,
+      "group": "Real gas EOS",
+      "group_qualifier": "set to `\"none\"` for ideal gas"
+    },
+    {
+      "path": "outgas.atmodeller.eos_Xe",
+      "toml_section": "outgas.atmodeller",
+      "class": "Atmodeller",
+      "type": "str or none",
+      "accepts_none": true,
+      "default": "none",
+      "choices": null,
+      "bounds": null,
+      "description": "Real gas EOS for Xe. 'none' = ideal gas.",
+      "doc_source": "attributes",
+      "group_order": 2,
+      "group_position": 15,
       "group": "Real gas EOS",
       "group_qualifier": "set to `\"none\"` for ideal gas"
     },
@@ -14124,6 +14343,17 @@
       "doc": "The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy structures build from the standard PALEOS solid table."
     },
     {
+      "validator": "nur_rheology_requires_aragog_paleos",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "interior_struct"
+      ],
+      "doc": "The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS."
+    },
+    {
       "validator": "obliqua_requires_perturber",
       "module": "_config.py",
       "attached_to": [
@@ -14335,6 +14565,17 @@
       "doc": "Interior tidal heating requires an tides module to be enabled."
     },
     {
+      "validator": "tides_need_elastic_moduli",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "orbit.module"
+      ],
+      "doc": "Obliqua and LovePy solve the tidal response from the interior's elastic moduli."
+    },
+    {
       "validator": "trapping_requires_aragog",
       "module": "_config.py",
       "attached_to": [
@@ -14345,6 +14586,18 @@
         "outgas"
       ],
       "doc": "The front and layer trapping schemes read the profiles the Aragog interior exports."
+    },
+    {
+      "validator": "two_phase_tides_need_nur_moduli",
+      "module": "_config.py",
+      "attached_to": [
+        "interior_energetics"
+      ],
+      "touches": [
+        "orbit.module",
+        "orbit.obliqua"
+      ],
+      "doc": "The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'."
     },
     {
       "validator": "valid_escapedummy",
@@ -14517,6 +14770,17 @@
         "radio_U235_abund"
       ],
       "doc": "Reject 235U/U + 238U/U above 1 (both mass ratios, kg/kg)."
+    },
+    {
+      "validator": "_atmodeller_keys_known",
+      "module": "_outgas.py",
+      "attached_to": [
+        "outgas.atmodeller"
+      ],
+      "touches": [
+        "module"
+      ],
+      "doc": "With module 'atmodeller', refuse an EOS or solubility key the species does not have."
     },
     {
       "validator": "_delta_open",

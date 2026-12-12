@@ -477,7 +477,6 @@ config_version = "3.1"
         solubility            = true         # melt-gas partitioning (false = all in atmosphere)
 
     [outgas.atmodeller]
-        solver_mode           = "robust"     # robust (better convergence) | basic (faster)
         solver_max_steps      = 1024         # root-finder max iterations
         solver_multistart     = 10           # number of random restarts
         include_condensates   = true         # graphite condensation

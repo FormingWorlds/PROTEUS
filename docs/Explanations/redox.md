@@ -84,7 +84,7 @@ It carries three pieces of state between steps:
     5. **With `metal_saturation = true`:** run the metal step in one melt cell (module docstring of `interior_chem/redox.py`).
     6. Evaluate the radial $\log_{10}f_{\rm O_2}$ profile at each melt cell's $T_i$, at 1 bar or, with the pressure term, at $P_i$, and store the index of the uppermost melt cell (diagnostic only).
     7. Set $T_{\rm out}=\max(T_{\rm magma},T_{\rm floor})$. Evaluate the surface $f_{\rm O_2}$ from $R$ at $T_{\rm out}$ and 1 bar, then $\Delta{\rm IW}$ relative to the Hirschmann (2021)[^cite-hirschmann2021] buffer.
-    8. Write `ferric_frac_mantle` and `fO2_shift_IW_mantle` to the helpfile. CALLIOPE or atmodeller then uses $\Delta{\rm IW}$ as the outgassing $f_{\rm O_2}$ constraint; CALLIOPE applies it to the same Hirschmann (2021) buffer.
+    8. Write `ferric_frac_mantle` and `fO2_shift_IW_mantle` to the helpfile. CALLIOPE or atmodeller then uses $\Delta{\rm IW}$ as the outgassing $f_{\rm O_2}$ constraint; CALLIOPE and the atmodeller wrapper apply it to the same Hirschmann (2021) buffer.
 
 <figure markdown="span">
   ![Position of the redox tracker in one coupling step](../assets/redox/redox_flow.svg#only-light){ width="760" }
@@ -454,7 +454,7 @@ The profile is diagnostic only: it is written to the interior snapshot and does 
 
 ### The IW buffer of atmodeller
 
-atmodeller applies its own IW buffer to the surface offset. At 1 bar that buffer equals the CALLIOPE one from 1000 to 8148 K. Below 1000 K atmodeller switches to a lower-temperature fit, which lies 0.18 log units lower at 700 K, the default `outgas.T_floor`. Above 8148 K it does not hold the boundary temperature $T'$ to 1000-4300 K, so its 1 bar buffer switches to the hcp branch and lies 42 log units lower at 8149 K and 54 log units lower at 10000 K. With atmodeller, the outgassing therefore receives the tracker's $f_{\rm O_2}$ only from 1000 to 8148 K.
+The atmodeller wrapper evaluates the same CALLIOPE buffer, `OxygenFugacity(IW_BUFFER)`, at 1 bar and at the temperature of the solve. `IW_BUFFER` is `'sastre27'`, the name of a CALLIOPE buffer that gives the value of the Hirschmann (2021) fit at 1 bar. The wrapper adds the surface offset and passes the result to atmodeller as a fixed O$_2$ activity. With atmodeller, as with CALLIOPE, the outgassing therefore receives the tracker's $f_{\rm O_2}$ at every temperature. atmodeller's own IW buffer lies 0.18 dex lower at 700 K (1 dex is a factor of 10 in $f_{\rm O_2}$) and switches to the hcp branch above 8148 K; the wrapper uses it only under `planet.fO2_source = "user_constant"` below 1000 K ([One IW buffer for CALLIOPE and atmodeller](../Validation/outgas/atmodeller.md#one-iw-buffer-for-calliope-and-atmodeller)).
 
 ## Outputs
 

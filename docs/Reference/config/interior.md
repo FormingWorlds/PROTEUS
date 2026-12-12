@@ -49,7 +49,7 @@ belong to the experimental binodal-aware mode.
 | `core_eos` | str | `"PALEOS:iron"` | EOS for the core layer. Format: "<source>:<material>". Tabulated: "PALEOS:iron" (default), "Seager2007:iron". Analytic: "Analytic:iron", "Analytic:MgFeSiO3", etc. |
 | `mantle_eos` | str | `"PALEOS:MgSiO3"` | EOS for the mantle layer. Format: "<source>:<material>". Tabulated: "PALEOS:MgSiO3" (default), "PALEOS-2phase:MgSiO3", "Seager2007:MgSiO3", "WolfBower2018:MgSiO3". Analytic: "Analytic:MgSiO3", "Analytic:MgFeSiO3", etc. |
 | `ice_layer_eos` | str or none | `none` | EOS for the ice/water layer (3-layer model). 'none' for 2-layer model (core + mantle only). Tabulated: "PALEOS:H2O", "Seager2007:H2O". Analytic: "Analytic:H2O". |
-| `mushy_zone_factor` | float | `0.8` | Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude+2014 for MgSiO3, applied here to the PALEOS liquidus. Must be in \[0.7, 1.0\]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus). Must be >= 0.7 and <= 1.0. |
+| `mushy_zone_factor` | float | `0.8` | Cryoscopic depression factor controlling the width of the mushy zone (partially molten region) in the PALEOS EOS family. Defines the solidus as T_sol = T_liq * mushy_zone_factor. 1.0 = sharp phase boundary (no mushy zone). 0.8 = solidus at 80% of the liquidus temperature, the constant solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014] for MgSiO3, applied here to the PALEOS liquidus. Must be in \[0.7, 1.0\]. Applies to the PALEOS EOS family (PALEOS, PALEOS-2phase, PALEOS-API, PALEOS-API-2phase); ignored for WolfBower2018 and RTPress100TPa (which use explicit melting curve files) and for Seager2007/Analytic (no derived solidus). Must be >= 0.7 and <= 1.0. |
 | `lowt_extension` | bool | `false` | Extend the solid P-S entropy tables below the 300 K edge of the PALEOS solid table, with the PALEOS phase potentials evaluated down to about 50 K on the rows below 12 GPa (file ``paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`` next to the solid table). PALEOS values are used wherever the solid table has them. Applies to the P-S tables of the PALEOS MgSiO3 mantle and needs interior_energetics.module = 'aragog' and interior_struct.module 'zalmoxis' or 'dummy'; a mantle whose MgSiO3 (energetics) EOS is PALEOS-API or -highres is refused when the config loads, and a mantle without PALEOS tables ignores the switch with a warning. A resumed run keeps the tables it started with, so the switch acts on a fresh table build. The standard data set does not hold the extension file: write it with Zalmoxis's tools/converters/paleos_lowt_extension.py (--paleos-src, --table, and --out with the file name above in the folder of the solid table; see the Zalmoxis coupling page). A missing extension file, or a Zalmoxis whose table generator has no solid_lowt_file, stops the run at start-up (with the dummy structure, at the first table build). The Zalmoxis coupling page gives the range of the extended tables, the accuracy of their lowest entropy interval per planet mass and the entropy zero of each PALEOS phase. Aragog's entropy solver reads its thermodynamic properties from the P-S tables only; the phase P-T tables written for it are not read, so they need no extension. With the switch on, Aragog logs its minimum heat capacity warning at each coupling iteration. |
 | `mantle_mass_fraction` | float | `0` | Fraction of the planet's interior mass corresponding to the mantle. Required for 3-layer models (with ice layer) and for T-dependent 2-layer models (WolfBower2018, RTPress100TPa) where it partitions mass between core and mantle layers. Must be >= 0 and < 1. |
 | `dry_mantle` | bool | `true` | Structure EOS assumes a dry mantle. Set False for melt-fraction-aware dissolved-volatile mixing in the mantle density (per-shell volatile profile); the dissolved mass then stays inside the interior mass target and inside the mass that core_frac refers to. |
@@ -171,7 +171,7 @@ The MgSiO$_3$ mantle EOS resolves through two distinct paths depending on the `<
 
 With `mantle_eos = "PALEOS:MgSiO3"` (the default), the hydrostatic structure solve uses the PALEOS *unified* MgSiO$_3$ table for the density profile.
 The phase-specific property surfaces used by Aragog (density, heat capacity, thermal expansion, adiabatic gradient) and the pressure-entropy lookup tables are built from the PALEOS *two-phase* solid and liquid tables, which keeps the properties well resolved across the melting-curve discontinuity that a single unified table interpolates through.
-The liquidus is the analytic PALEOS curve (Belonoshko et al. 2005[^cite-belonoshko2005] below 2.55 GPa, Fei et al. 2021[^cite-fei2021] above, in Simon-Glatzel form), and the solidus is derived as $T_\mathrm{sol}(P) = f\,T_\mathrm{liq}(P)$ with $f$ the `mushy_zone_factor` (default 0.8).
+The liquidus is the analytic PALEOS curve in Simon-Glatzel form, from Belonoshko et al. (2005)[^cite-belonoshko2005] below 2.55 GPa and Fei et al. (2021)[^cite-fei2021] above, and the solidus is derived as $T_\mathrm{sol}(P) = f\,T_\mathrm{liq}(P)$ with $f$ the `mushy_zone_factor` (default 0.8).
 The default is the constant solidus-to-liquidus ratio ($\approx 0.809$) of the Stixrude (2014)[^cite-stixrude2014] MgSiO$_3$ melting parametrization, applied to the PALEOS liquidus instead of the Stixrude liquidus.
 The derived solidus is therefore a constant depression of the PALEOS liquidus, not the Stixrude solidus curve: its absolute value lies well above the Stixrude solidus at low to moderate pressure (about 2900 K against 1700 K at 20 GPa, and about 10% higher at 140 GPa) and below it above roughly 200 GPa.
 The melt fraction then follows from the lever rule between this solidus and liquidus.
@@ -183,7 +183,7 @@ A run with a PALEOS EOS requires the table of each PALEOS layer, with the MgSiO$
 When one is missing, the run stops before the first solve with an error that names each missing file and the command that fetches them, `proteus get interiordata --config-path <config.toml>`; it does not fall back to another table set.
 With `dry_mantle = false` it also requires the tables of the dissolved volatiles (`PALEOS:H2O` and `Chabrier:H`).
 A resumed SPIDER run that keeps its pressure-entropy tables needs only the tables of its layers. With `temperature_mode = "liquidus_super"` it also needs the two-phase pair that its anchor reads. An Aragog resume always needs the two-phase pair, which it reads when the mesh changes.
-A mixture mantle (a `+` in `mantle_eos`) takes its melting curves, in the structure and in the energetics, and its SPIDER or Aragog tables from its MgSiO$_3$ component: with `PALEOS:MgSiO3` it gets exactly the curves and tables of a `PALEOS:MgSiO3` mantle, and with `WolfBower2018:MgSiO3` the `eos_dir` P-S tables (by default Wolf and Bower 2018[^cite-wolf2018]) and the `melting_dir` curves. The other components enter only the structure density.
+A mixture mantle (a `+` in `mantle_eos`) takes its melting curves, in the structure and in the energetics, and its SPIDER or Aragog tables from its MgSiO$_3$ component: with `PALEOS:MgSiO3` it gets exactly the curves and tables of a `PALEOS:MgSiO3` mantle, and with `WolfBower2018:MgSiO3` the `eos_dir` P-S tables (by default those of Wolf & Bower (2018)[^cite-wolf2018]) and the `melting_dir` curves. The other components enter only the structure density.
 A PALEOS mantle with no MgSiO$_3$ component (for example `mantle_eos = "PALEOS:H2O"`, `"PALEOS:iron"`, or a mixture of the two) uses the density of its own material in the structure, while the PALEOS MgSiO$_3$ melting curves and the two-phase MgSiO$_3$ tables of its PALEOS family stand in for the energetics.
 With SPIDER or Aragog, the energetics must follow a PALEOS, `WolfBower2018` or `RTPress100TPa` EOS; a mantle whose energetics would follow a Seager2007, Chabrier or analytic EOS is rejected when the configuration loads.
 `temperature_mode = "liquidus_super"` solves the initial adiabat on the MgSiO$_3$ two-phase tables for every mantle, so those tables are required at the start of the run.
@@ -292,9 +292,10 @@ controlled parity tests.
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `rfront_loc` | float | `0.4` | Centre of rheological transition in terms of melt fraction. SPIDER receives it as ``-phi_critical``. Aragog centres its viscosity blend, its reported rheological front and the melt-fraction ramp of ``kappah_floor`` on it; the boundary module uses it as the transition point of its viscosity models. SPIDER and Aragog use melt mass fraction (0.4 by volume is about 0.375 by mass at a 10 percent melt-solid density contrast); the boundary module takes its melt fraction linearly in temperature between solidus and liquidus and its rheological transition width from ``phase_transition_width``, not ``rfront_wid``. Must be > 0 and < 1. |
-| `rfront_wid` | float | `0.2` | Width of rheological transition in terms of melt fraction. Must be > 0 and < 1. |
+| `rfront_loc` | float | `0.4` | Centre of rheological transition in terms of melt fraction. SPIDER receives it as ``-phi_critical``. Aragog centres its viscosity blend, its reported rheological front and the melt-fraction ramp of ``kappah_floor`` on it; the boundary module uses it as the transition point of its viscosity models. SPIDER and Aragog use melt mass fraction (0.4 by volume is about 0.375 by mass at a 10 percent melt-solid density contrast); the boundary module takes its melt fraction linearly in temperature between solidus and liquidus and its rheological transition width from ``phase_transition_width``, not ``rfront_wid``. See the rheological transition in the Explanations page of the model. Must be > 0 and < 1. |
+| `rfront_wid` | float | `0.2` | Width of the rheological transition in melt mass fraction: the scale of the tanh in the viscosity blend of Aragog and SPIDER, whose melt weight is 0.12 and 0.88 at rfront_loc - rfront_wid and rfront_loc + rfront_wid. The CMB critical Rayleigh number reads it as the width of its 5 to 95 percent band (see ``ra_crit_cmb``). See the rheological transition in the Explanations page of the model. Must be > 0 and < 1. |
 | `grain_size` | float | `0.001` | Crystal settling grain size \[m\]. Must be > 0. |
+| `rheology_elastic_prf` | str | `"kervazo"` | Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'. Choices: `"none"`, `"kervazo"`, `"nur"`. |
 | `mixing_length` | str | `"constant"` | Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true. Choices: `"constant"`, `"nearest"`. |
 | `kappah_floor` | float | `10.0` | Eddy diffusivity floor \[m2 s-1\]; prevents mixing-length transport from freezing out. Must be >= 0. |
 
@@ -332,7 +333,7 @@ controlled parity tests.
 | `eddy_diffusivity_thermal` | float | `1.0` | Thermal eddy diffusivity. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude \[m2 s-1\] at every node, and 0 sets it to 0. Where kappah_floor > 0, Aragog raises it on cells with dS/dr below the convective threshold to at least kappah_floor times a melt-fraction weight from 0 (solid) to 1 (melt), so 0 turns the convective heat flux off only with kappah_floor = 0. SPIDER: -eddy_diffusivity_thermal (1.0 default). |
 | `eddy_diffusivity_chemical` | float | `1.0` | Chemical eddy diffusivity, which sets the mixing flux. A positive value multiplies the mixing-length diffusivity, a negative value sets a fixed diffusivity of its magnitude \[m2 s-1\] at every node, and 0 turns the mixing flux off. The mixing flux enters the heat flux only with trans_mixing = true; kappah_floor does not apply to it. SPIDER: -eddy_diffusivity_chemical (1.0 default). |
 | `latent_heat_of_fusion` | float | `4000000.0` | Latent heat of fusion of silicate \[J/kg\]. Aragog uses this as a scalar in _PhaseMixedParameters. SPIDER derives it per-(P,S) from dS * T_fus via the EOS tables; the SPIDER derivation is more physically correct but this scalar is good to ~10% at Earth-mantle conditions. TODO: switch Aragog to SPIDER's derivation once the EntropyEOS exposes a dS_fus(P) method. Must be > 0. |
-| `phase_transition_width` | float | `0.1` | Width \[fraction\] of the mushy-zone transition in Aragog's _PhaseMixedParameters. Sets the width of the phase boundary in Aragog's mixed-phase blending (viscosity, thermal conductivity etc.). Distinct from ``[interior_energetics.spider].matprop_smooth_width`` which is SPIDER's corresponding setting for its own solver. Must be > 0 and < 1. |
+| `phase_transition_width` | float | `0.1` | Width \[melt fraction\] of the tanh in the aggregate viscosity of the boundary module (``boundary.viscosity_model = 2``), centred on ``rfront_loc``. PROTEUS also passes it to Aragog's _PhaseMixedParameters, which stores it; Aragog does not read it. Aragog and SPIDER blend the viscosity with ``rfront_wid`` and smooth the material properties next to the solidus and the liquidus with ``[interior_energetics.spider].matprop_smooth_width``. Must be > 0 and < 1. |
 
 **Core thermal model**
 
@@ -359,6 +360,8 @@ controlled parity tests.
 | `const_T_ref` | float | `3500.0` | Reference temperature for T(S) = T_ref * exp((S-S_ref)/Cp) \[K\]. Must be > 0. |
 | `const_S_ref` | float | `3000.0` | Reference entropy for T(S) \[J/kg/K\]. No positivity constraint since entropy reference states can be zero or negative. |
 <!-- END GENERATED: config-table [interior_energetics] -->
+
+The viscosity blend that `rfront_loc` and `rfront_wid` set, and its slope against creep experiments, are explained in [The rheological transition](../../Explanations/model.md#the-rheological-transition).
 
 ### Aragog `[interior_energetics.aragog]`
 
@@ -438,7 +441,7 @@ from the running mesh.
 | `layer_k_mix` | float | `10000000.0` | Eddy diffusivity \[m2 s-1\] of convective mixing in the stratified shell at the reference superadiabatic gradient. Used with the experimental stratification. Must be > 0. |
 | `layer_g_mix` | float | `0.001` | Reference superadiabatic gradient of the shell mixing, as a fraction of the adiabatic gradient at the CMB. Used with the experimental stratification. Must be > 0. |
 | `f_ohm` | float | `1.0` | Ohmic fraction of the dissipation in the field-strength scaling, in (0, 1\]; Christensen et al. (2009)[^cite-christensen2009] adopt 1 for planets. Must be > 0 and <= 1. |
-| `ra_crit_cmb` | float or str | `"phase"` | Critical Rayleigh number of the mantle-side boundary layer that sets the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default) takes 450 while the bottom cell is liquid and eq. 16 while it is solid (the switch of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction), blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and 0.95 at the edges of the band \[rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2\], which must lie inside \[0, 1\]. 'eq16' takes the lower-layer law of Thiriet et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a positive, finite number fixes it, for example 450, their Table 2 value for the upper boundary layer. |
+| `ra_crit_cmb` | float or str | `"phase"` | Critical Rayleigh number of the mantle-side boundary layer that sets the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default) takes 450 while the bottom cell is liquid and eq. 16 while it is solid (the switch of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction), blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and 0.95 at the edges of the band \[rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2\], which must lie inside \[0, 1\]. The viscosity weight of Aragog and SPIDER goes only from 0.12 to 0.88 across 2 * rfront_wid. 'eq16' takes the lower-layer law of Thiriet et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a positive, finite number fixes it, for example 450, their Table 2 value for the upper boundary layer. |
 | `flux_geometry` | str | `"const_flux"` | Which printed Earth-core efficiency factor converts the superadiabatic flux into the field-strength scaling's F: 'const_flux' or 'zero_outer'. Choices: `"const_flux"`, `"zero_outer"`. |
 <!-- END GENERATED: config-table [interior_energetics.aragog.core_module] -->
 
@@ -462,7 +465,7 @@ conservative floor of the field estimate, not an inconsistency.
 ### SPIDER `[interior_energetics.spider]`
 
 SPIDER is the C interior module. It requires PETSc and produces
-results consistent with Bower et al. (2018) [^cite-bower2018].
+results consistent with Bower et al. (2018)[^cite-bower2018].
 
 <!-- BEGIN GENERATED: config-table [interior_energetics.spider] -->
 <!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
@@ -492,7 +495,7 @@ A parameterised cooling model with prescribed solidus and liquidus.
 
 ### Boundary `[interior_energetics.boundary]`
 
-A 0-D box model for the mantle thermal evolution based on Schaefer et al. (2016) [^cite-schaefer2016],
+A 0-D box model for the mantle thermal evolution based on Schaefer et al. (2016)[^cite-schaefer2016],
 with prescribed solidus and liquidus and parameterised convective heat transport.
 
 <!-- BEGIN GENERATED: config-table [interior_energetics.boundary] -->
@@ -527,6 +530,59 @@ with prescribed solidus and liquidus and parameterised convective heat transport
 | `core_density` | float or none | `none` | Deprecated and ignored: the boundary interior takes its core mass and radius from the structure. |
 <!-- END GENERATED: config-table [interior_energetics.boundary] -->
 
+### Mush rheology `[interior_energetics.rheology]`
+
+Crystal-melt mush rheology for the tidal interior profiles, used with
+`rheology_elastic_prf = "nur"`: the critical-porosity model of Nur et al. (1998)[^cite-nur1998], whose one
+elastic parameter is the critical melt volume fraction `nur_critical_melt_volume_fraction`.
+It needs `module = "aragog"` and a PALEOS mantle EOS: the end members (density, adiabatic
+bulk modulus and unrelaxed shear modulus of the solid and of the melt) come from the PALEOS
+MgSiO3 solid and liquid tables at each layer's pressure and temperature, with the crystals
+of a layer above the liquidus taken at the liquidus. The tables must carry the elastic
+moduli columns (`K_T K_S mu`); tables without them stop the run with an error. The parsed
+tables are cached under `FWL_DATA/interior_lookup_tables/rheology` (or
+`$PROTEUS_RHEOLOGY_CACHE_DIR`), keyed on the table file. The shear, grain bulk, drained
+bulk and melt bulk moduli and the bulk viscosity are passed to the tidal module, which builds
+the undrained (Gassmann) modulus from them; the viscosity stays the interior module's own.
+
+With Obliqua or LovePy tides, a run starts with a warning when the Kervazo et al. (2021)
+fits supply the moduli: their melt shear modulus is the relaxed one (10 Pa), while the
+viscoelastic tidal laws take the unrelaxed modulus near 1e10 Pa. It also warns when the
+critical melt fraction of the viscosity, `rfront_loc` (the centre of the viscosity blend of
+Aragog, SPIDER and the boundary interior), lies more than 0.05 above the melt fraction at
+which the moduli lose the crystal framework: `nur_critical_melt_volume_fraction`, where the
+Nur profile goes from the modified Voigt to the Reuss bound, or 0.356 for the Kervazo shear
+fit, where log10 of the modulus lies halfway between its solid and melt values. Literature
+orders these transitions; out of order, the mush has lost its rigidity while its viscosity
+is still solid-like. The 0.05 allows for the different shapes of the profiles and the
+uncertainty of their critical fractions. The check targets clear misordering, and is lenient
+in two ways. The Kervazo shear fit falls to the relaxed 10 Pa, so its midpoint lies past the
+drop below the unrelaxed melt modulus (near 0.3); the default `rfront_loc = 0.4` lies 0.044
+above 0.356 and does not warn, while values from about 0.41 do. The Nur critical fraction is
+a volume fraction, larger than the matching mass fraction, so the comparison with `rfront_loc`
+lets through a few hundredths more. A viscosity from the Kervazo fit (the dummy interior, or
+the boundary interior with `tidal_viscosity = "kervazo"`) is not checked: its critical
+fraction is fixed by the fit.
+
+With Obliqua, a layer whose melt volume fraction is below
+`orbit.obliqua.solid.porosity_thresh` takes the bulk viscosity `(4/3) eta / 1e-15`: its melt
+is isolated and cannot leave the pores, so the layer does not compact and its bulk
+modulus is elastic.
+
+The Kervazo fits treat the mush as one phase: they set the shear and bulk moduli and the
+bulk viscosity, and leave the drained and melt bulk moduli at zero. The
+two-phase Obliqua solvers (`solid1d-mush`, `solid1d-mush-relax` and `fluid1d-relax`) read
+those moduli, which only `"nur"` sets. Until the PALEOS tables with elastic moduli are
+released, `"nur"` and these solvers are not available, and a config that selects one of
+them is refused at load.
+
+<!-- BEGIN GENERATED: config-table [interior_energetics.rheology] -->
+<!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `nur_critical_melt_volume_fraction` | float or none | `none` | Critical melt volume fraction v_c of the Nur et al. (1998)[^cite-nur1998] model \[-\], above which the crystals no longer support the load. Must be > 0 and < 1. |
+<!-- END GENERATED: config-table [interior_energetics.rheology] -->
+
 ## Constraints
 
 <!-- BEGIN GENERATED: config-constraints interior -->
@@ -544,8 +600,11 @@ Cross-field constraints enforced when the config file loads:
 - Require a PALEOS or temperature-dependent energetics key for SPIDER or Aragog.
 - The low-temperature solid extension is run only with the Aragog interior.
 - The low-temperature solid extension acts on the P-S tables that the zalmoxis and dummy structures build from the standard PALEOS solid table.
+- The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
 - Refuse the SPIDER structure with an interior that takes its mass from the structure.
 - Interior tidal heating requires an tides module to be enabled.
+- Obliqua and LovePy solve the tidal response from the interior's elastic moduli.
+- The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'.
 - Aragog requires at least one energy transport term to be enabled.
 - Validate Boundary backend's solidus/liquidus ordering.
 - Dummy interior requires the liquidus to sit above the solidus.
@@ -578,6 +637,7 @@ Cross-field constraints enforced when the config file loads:
 
 [^cite-mckenzie1984]: D. McKenzie, *[The generation and compaction of partially molten rock](https://doi.org/10.1093/petrology/25.3.713)*, Journal of Petrology, 25, 713-765, 1984.
 
+[^cite-nur1998]: A. Nur, G. Mavko, J. Dvorkin, D. Galmudi, *[Critical porosity: A key to relating physical properties to porosity in rocks](https://doi.org/10.1190/1.1437977)*, The Leading Edge, 17, 357-362, 1998.
 [^cite-miyazaki2019b]: Y. Miyazaki, J. Korenaga, *[On the timescale of magma ocean solidification and its chemical consequences: 2. Compositional differentiation under crystal accumulation and matrix compaction](https://doi.org/10.1029/2018JB016928)*, Journal of Geophysical Research: Solid Earth, 124, 3399-3419, 2019. [SciX](https://scixplorer.org/abs/2019JGRB..124.3399M/abstract).
 
 [^cite-nimmo2015]: F. Nimmo, *[Thermal and compositional evolution of the core](https://doi.org/10.1016/b978-0-444-53802-4.00160-3)*, in G. Schubert (ed.), Treatise on Geophysics, 2nd edition, vol. 9, Elsevier, 201-219, 2015.

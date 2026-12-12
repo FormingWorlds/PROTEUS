@@ -117,7 +117,6 @@ backend = "jax"
 solver_method = "cvode"
 
 [outgas.atmodeller]
-solver_mode = "robust"
 solubility_H2O = "H2O_peridotite_sossi23"
 solubility_CO2 = "CO2_basalt_dixon95"
 solubility_H2 = "H2_basalt_hirschmann12"

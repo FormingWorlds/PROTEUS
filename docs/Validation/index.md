@@ -32,8 +32,11 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Interior energetics | `interior_energetics/boundary.py` | [Boundary backend on a mantle adiabat](interior_energetics/boundary.md) | |
 | Interior energetics | `interior_energetics/common.py` | [Radiogenic decay and solidification front](interior_energetics/common.md) | |
 | Interior energetics | `interior_energetics/aragog.py` | [Mixing length at the core-mantle boundary](interior_energetics/aragog.md) | [core heat flux](interior_energetics/aragog.md#the-constant-length-keeps-the-heat-flux-out-of-the-core-on-every-mesh) |
+| Interior energetics | `interior_energetics/aragog_phase.py` | [Rheological transition](interior_energetics/aragog_phase.md) | [slope in melt volume fraction](interior_energetics/aragog_phase.md#slope-of-the-viscosity-in-melt-volume-fraction) |
 | Interior chemistry | `interior_chem/redox.py` | [Melt Fe3+/Fe2+ against Schaefer et al. (2024)](interior_chem/redox.md)[^cite-schaefer2024] | [melt ferric fraction](interior_chem/redox.md#crystallisation-on-the-schaefer-et-al-2024-sequence) |
 | Interior energetics | `interior_energetics/remelt.py` | [Partial giant-impact re-melt](interior_energetics/remelt.md) | [melt front](interior_energetics/remelt.md#melt-front-against-the-closed-form) |
+| Interior energetics | `interior_energetics/rheology_paleos.py` | [Mush end members](interior_energetics/rheology_paleos.md) | |
+| Interior energetics | `interior_energetics/rheology_prf.py` | [Elastic-moduli profiles](interior_energetics/rheology_prf.md) | |
 | Interior structure | `interior_struct/core_temperature.py` | [Core temperature in the structure solve](interior_struct/core_temperature.md) | [2 independent paths](interior_struct/core_temperature.md#the-core-table-gives-the-structure-of-2-independent-paths) |
 | Interior structure | `interior_struct/zalmoxis.py` | [Liquidus-super IC anchor](interior_struct/zalmoxis.md) | [MgSiO3 liquidus](interior_struct/zalmoxis.md#mgsio3-liquidus-at-135-gpa) |
 | Orbit | `orbit/orbit.py` | [Orbital evolution](orbit/orbit.md) | [eccentricity rate](orbit/orbit.md#eccentricity-rate-of-sp0d) |
@@ -41,7 +44,7 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Orbit | `orbit/satellite.py` | [Satellite angular momentum](orbit/satellite.md) | [Earth-Moon angular momentum](orbit/satellite.md#angular-momentum-of-the-earth-moon-system) |
 | Orbit | `orbit/wrapper.py` | [Orbit module wrapper](orbit/wrapper.md) | [orbital period](orbit/wrapper.md#orbital-period-of-the-earth) |
 | Orbit | `orbit/obliqua.py` | [Tidal Love-number lookup](orbit/obliqua.md) | [Love number](orbit/obliqua.md#love-number-at-a-negative-forcing-frequency) |
-| Outgassing | `outgas/atmodeller.py` | [Species-to-element mass split](outgas/atmodeller.md) | [element mass fractions](outgas/atmodeller.md#element-mass-fractions-of-water) |
+| Outgassing | `outgas/atmodeller.py` | [Element budgets, IW buffer, FactSage, surface pressure and atmodeller 1.0.2](outgas/atmodeller.md) | [element closure](outgas/atmodeller.md#element-budgets-close-on-real-solves), [surface pressure](outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere) |
 | Outgassing | `outgas/binodal.py` | [H2-MgSiO3 binodal](outgas/binodal.md) | [moles of H2](outgas/binodal.md#moles-of-h2-from-the-molecular-mass) |
 | Outgassing | `outgas/burial_ledger.py` | [Burial ledger for remelting](outgas/burial_ledger.md) | [ledger against a fine grid](outgas/burial_ledger.md#the-ledger-against-a-fine-grid) |
 | Outgassing | `outgas/compaction.py` | [Melt drainage across the freezing front](outgas/compaction.md) | [drainage velocity](outgas/compaction.md#drainage-velocity-in-each-regime) |

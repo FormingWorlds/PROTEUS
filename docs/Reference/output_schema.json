@@ -604,7 +604,8 @@
         "observe",
         "orbit",
         "outgas",
-        "plot"
+        "plot",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -633,7 +634,8 @@
         "interior_energetics",
         "interior_struct",
         "orbit",
-        "outgas"
+        "outgas",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -655,7 +657,6 @@
         "escape",
         "interior_energetics",
         "orbit",
-        "outgas",
         "plot",
         "utils"
       ],
@@ -969,10 +970,15 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
         }
       ],
       "consumers": [
-        "interior_energetics"
+        "interior_energetics",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -986,10 +992,15 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
         }
       ],
       "consumers": [
-        "interior_energetics"
+        "interior_energetics",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -1003,10 +1014,15 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
         }
       ],
       "consumers": [
-        "interior_energetics"
+        "interior_energetics",
+        "main loop"
       ],
       "consumers_possible": []
     },
@@ -2040,7 +2056,8 @@
         "atmos_clim",
         "interior_energetics",
         "interior_struct",
-        "outgas"
+        "outgas",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -2198,7 +2215,8 @@
       ],
       "consumers": [
         "interior_energetics",
-        "interior_struct"
+        "interior_struct",
+        "outgas"
       ],
       "consumers_possible": []
     },
@@ -3729,7 +3747,7 @@
     {
       "name": "fO2_shift_IW_derived",
       "unit": "log10 bar",
-      "description": "equilibrated IW-buffer offset",
+      "description": "offset of the fO2 from the CALLIOPE IW buffer",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4465,6 +4483,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4510,6 +4529,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4551,6 +4571,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -4592,6 +4613,7 @@
       ],
       "consumers": [
         "atmos_clim",
+        "outgas",
         "plot"
       ],
       "consumers_possible": []
@@ -31220,13 +31242,13 @@
     {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
-      "reason": "dynamic key f'{sp}_kg_{r}'",
-      "function": "_populate_volatile_element_reservoirs"
+      "reason": "dynamic key k",
+      "function": "calc_surface_pressures_atmodeller"
     },
     {
       "file": "src/proteus/outgas/atmodeller.py",
       "kind": "read",
-      "reason": "dynamic key key",
+      "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
     },
     {

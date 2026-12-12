@@ -28,6 +28,7 @@ import pandas as pd
 from proteus.utils import julia_env
 from proteus.utils.constants import (
     condensate_density,
+    const_G,
     element_list,
     gas_list,
     noble_gases,
@@ -937,6 +938,47 @@ def assert_surface_pressure_consistency(
         )
 
 
+def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
+    """Runtime invariant: the surface gravity column is G M_int / R_int^2.
+
+    The atmosphere and outgassing modules read ``gravity`` [m s-2], so it must follow
+    every change of ``M_int`` [kg] and ``R_int`` [m]. The check compares
+    ``gravity * R_int^2`` with ``G * M_int`` and does not divide, so:
+
+    - a row with ``M_int = R_int = 0`` passes for any finite gravity (the all-zero row
+      before the initial condition);
+    - a zero ``R_int`` with a non-zero ``M_int``, a NaN or infinite value in any of the
+      three columns, a flipped sign of gravity or mass, and a zero gravity with a
+      non-zero mass raise RuntimeError;
+    - a negative ``R_int`` passes when ``gravity`` follows ``M_int / R_int^2``;
+    - a missing column raises KeyError, and a value that ``float()`` rejects (None)
+      raises TypeError or ValueError.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Helpfile row with the columns ``gravity``, ``M_int`` and ``R_int``.
+    rtol : float
+        Largest accepted difference of the two sides, relative to the larger one.
+
+    Raises
+    ------
+    RuntimeError
+        If the two sides differ by more than ``rtol`` of the larger one, or a side is
+        not finite.
+    KeyError, TypeError, ValueError
+        If a column is missing or does not convert to float.
+    """
+    lhs = float(hf_row['gravity']) * float(hf_row['R_int']) ** 2
+    rhs = const_G * float(hf_row['M_int'])
+    if not (math.isfinite(lhs) and math.isclose(lhs, rhs, rel_tol=rtol)):
+        raise RuntimeError(
+            f'gravity={hf_row["gravity"]!r} m s-2 is not G M_int / R_int^2 for '
+            f'M_int={hf_row["M_int"]!r} kg, R_int={hf_row["R_int"]!r} m: a code path '
+            'changed the interior mass or radius without update_gravity.'
+        )
+
+
 def PrintCurrentState(hf_row: dict):
     """
     Print the current state of the model to the logger
@@ -1275,10 +1317,10 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # IW offset and O residual of the chemistry: input and 0 under user_constant, solved
-        # under from_O_budget; Hirschmann (2021) IW. Rock-vapour columns: LavAtmos, IW of
+        # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
+        # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
         # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # equilibrated IW-buffer offset [log10 bar]
+        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_res',                 # O mass-balance residual [kg]

@@ -48,6 +48,7 @@ from proteus.config._config import (
     chemistry_climate_needs_agni,
     instmethod_evolve,
     lid_requires_the_skin_atmosphere,
+    nur_rheology_requires_aragog_paleos,
     orbit_requires_tides,
     parameterized_excludes_accretion,
     parameterized_excludes_tides,
@@ -61,7 +62,9 @@ from proteus.config._config import (
     sp0d_obliqua_degree_mismatch,
     spider_struct_needs_mass_from_interior,
     spinless_orbit_keeps_spin_synchronous,
+    tides_need_elastic_moduli,
     trapping_requires_aragog,
+    two_phase_tides_need_nur_moduli,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -292,10 +295,10 @@ def test_check_module_dependencies_raises_when_atmodeller_missing():
     with patch('importlib.import_module', side_effect=_fake_import):
         with pytest.raises(ImportError, match=r'fwl-proteus\[atmodeller\]') as excinfo:
             check_module_dependencies(instance, None, None)
-    # The hint must name the GPL-3.0 license and setup script before pip install.
+    # The hint must name the Apache-2.0 license and setup script before pip install.
     msg = str(excinfo.value)
     assert 'outgas.module = "atmodeller"' in msg
-    assert 'needs the atmodeller package (GPL-3.0 licensed), which is not installed.' in msg
+    assert 'needs the atmodeller package (Apache-2.0 licensed), which is not installed.' in msg
     assert 'bash install.sh sets it up;' in msg
     assert msg.index('bash tools/get_atmodeller.sh in the PROTEUS folder') < msg.index(
         'pip install "fwl-proteus[atmodeller]"'
@@ -1708,6 +1711,310 @@ def test_parameterized_high_ecc_direction_is_enforced_on_config_load(tmp_path):
     assert cfg.orbit.star_planet_model == 'parameterized'
     assert cfg.orbit.parameterized.sma_final == pytest.approx(0.5, rel=1e-12)
     assert cfg.orbit.parameterized.sma_final < cfg.orbit.semimajoraxis
+
+
+# ---------------------------------------------------------------------------
+# nur_rheology_requires_aragog_paleos: Aragog interior and a PALEOS mantle EOS
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def nur_tables_available(monkeypatch):
+    """Lift the refusal of 'nur' that holds until the PALEOS moduli tables are released."""
+    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
+
+
+def _nur_instance(prf, module, mantle_eos, v_crit=0.6):
+    """Validator input with the elastic profile, the interior, the mantle EOS and v_c set."""
+    from proteus.config._interior import MushRheology
+
+    instance = _make_config_instance(**{'interior_energetics.module': module})
+    instance.interior_energetics.rheology_elastic_prf = prf
+    instance.interior_energetics.rheology = MushRheology(
+        nur_critical_melt_volume_fraction=v_crit
+    )
+    instance.interior_struct.zalmoxis = SimpleNamespace(mantle_eos=mantle_eos)
+    return instance
+
+
+def test_nur_rheology_is_refused_until_the_moduli_tables_are_released():
+    """While NUR_TABLES_AVAILABLE is False, 'nur' is refused before any other check, even
+    in a setup that is valid otherwise, and the message names the missing columns and the
+    profiles to use instead; 'kervazo' and 'none' still pass.
+    """
+    from proteus.config import _config
+
+    assert _config.NUR_TABLES_AVAILABLE is False
+    for v_crit in (0.6, None):  # refused before the v_c check
+        instance = _nur_instance('nur', 'aragog', 'PALEOS:MgSiO3', v_crit=v_crit)
+        with pytest.raises(ValueError, match='not available yet') as exc:
+            nur_rheology_requires_aragog_paleos(instance, None, instance.interior_energetics)
+        assert 'K_T K_S mu' in str(exc.value) and '"kervazo"' in str(exc.value)
+        assert 'nur_critical_melt_volume_fraction' not in str(exc.value)
+    for prf in ('kervazo', 'none'):
+        other = _nur_instance(prf, 'spider', 'WolfBower2018:MgSiO3')
+        assert (
+            nur_rheology_requires_aragog_paleos(other, None, other.interior_energetics) is None
+        )
+
+
+@pytest.mark.usefixtures('nur_tables_available')
+@pytest.mark.parametrize(
+    'mantle_eos',
+    [
+        'PALEOS:MgSiO3',
+        'PALEOS-2phase:MgSiO3',
+        'PALEOS:iron',
+        'PALEOS:MgSiO3:0.8+PALEOS:H2O:0.2',
+    ],
+)
+def test_nur_rheology_accepts_aragog_with_a_paleos_mantle(mantle_eos):
+    """The Nur profile loads with Aragog and any mantle EOS whose energetics key is PALEOS.
+
+    An iron or H2O PALEOS mantle follows the PALEOS MgSiO3 2-phase key, so it passes too;
+    a mixture follows its MgSiO3 component.
+    """
+    instance = _nur_instance('nur', 'aragog', mantle_eos)
+    assert (
+        nur_rheology_requires_aragog_paleos(instance, None, instance.interior_energetics)
+        is None
+    )
+    assert instance.interior_energetics.rheology_elastic_prf == 'nur'
+
+
+@pytest.mark.usefixtures('nur_tables_available')
+def test_nur_rheology_needs_the_critical_fraction():
+    """Without v_c the Nur profile is refused before the interior checks run."""
+    instance = _nur_instance('nur', 'aragog', 'PALEOS:MgSiO3', v_crit=None)
+    with pytest.raises(ValueError, match='nur_critical_melt_volume_fraction') as exc:
+        nur_rheology_requires_aragog_paleos(instance, None, instance.interior_energetics)
+    assert 'module = "aragog"' not in str(exc.value)
+
+
+@pytest.mark.usefixtures('nur_tables_available')
+@pytest.mark.parametrize('module', ['spider', 'dummy', 'boundary'])
+def test_nur_rheology_rejects_interiors_without_layer_temperatures(module):
+    """Any interior but Aragog is refused, with both settings named in the message.
+
+    The 'kervazo' and 'none' profiles stay accepted for the same interior, so the check
+    fires on the profile and not on the interior alone.
+    """
+    instance = _nur_instance('nur', module, 'PALEOS:MgSiO3')
+    with pytest.raises(
+        ValueError, match=r'requires interior_energetics.module = "aragog"'
+    ) as exc:
+        nur_rheology_requires_aragog_paleos(instance, None, instance.interior_energetics)
+    assert f'"{module}"' in str(exc.value)
+    for prf in ('kervazo', 'none'):
+        other = _nur_instance(prf, module, 'Seager2007:MgSiO3')
+        assert (
+            nur_rheology_requires_aragog_paleos(other, None, other.interior_energetics) is None
+        )
+
+
+@pytest.mark.usefixtures('nur_tables_available')
+@pytest.mark.parametrize(
+    'mantle_eos',
+    [
+        'WolfBower2018:MgSiO3',
+        'RTPress100TPa:MgSiO3',
+        'Seager2007:MgSiO3',
+        'Seager2007:MgSiO3:0.8+PALEOS:H2O:0.2',
+        None,
+    ],
+)
+def test_nur_rheology_rejects_a_mantle_eos_without_paleos(mantle_eos):
+    """A non-PALEOS or missing mantle EOS is refused even with Aragog.
+
+    The end members come from the PALEOS MgSiO3 table, so a WolfBower2018 or RTPress
+    interior would pair the moduli with another thermodynamic state. A mixture with a
+    non-PALEOS MgSiO3 component is refused although it holds a PALEOS component.
+    """
+    instance = _nur_instance('nur', 'aragog', mantle_eos)
+    with pytest.raises(ValueError, match='requires a PALEOS mantle EOS') as exc:
+        nur_rheology_requires_aragog_paleos(instance, None, instance.interior_energetics)
+    assert f'"{mantle_eos}"' in str(exc.value)
+    assert 'module = "aragog"' not in str(exc.value)  # the interior check passed
+
+
+@pytest.mark.usefixtures('nur_tables_available')
+def test_nur_rheology_rule_is_enforced_on_config_load(tmp_path):
+    """The rule is registered on the Config: minimal.toml (Aragog, PALEOS:MgSiO3) loads with
+    'nur' and v_c = 0.6, the same file is refused with SPIDER or a WolfBower2018 mantle, and
+    'scs' is no longer an option."""
+    from pathlib import Path
+
+    base = (Path(__file__).resolve().parents[2] / 'input' / 'minimal.toml').read_text()
+
+    def _write(name, interior_lines, zalmoxis_lines='', struct_lines=''):
+        text = base.replace(
+            '[interior_struct.zalmoxis]\n', '[interior_struct.zalmoxis]\n' + zalmoxis_lines, 1
+        )
+        if struct_lines:
+            text += '\n[interior_struct]\n' + struct_lines
+        path = tmp_path / f'{name}.toml'
+        path.write_text(text + '\n[interior_energetics]\n' + interior_lines)
+        return path
+
+    nur = (
+        '    rheology_elastic_prf = "nur"\n'
+        '    [interior_energetics.rheology]\n'
+        '    nur_critical_melt_volume_fraction = 0.6\n'
+    )
+    cfg = read_config_object(_write('ok', nur))
+    assert cfg.interior_energetics.rheology_elastic_prf == 'nur'
+    assert cfg.interior_energetics.rheology.nur_critical_melt_volume_fraction == pytest.approx(
+        0.6
+    )
+    assert cfg.interior_energetics.module == 'aragog'
+    with pytest.raises(ValueError, match='"spider"'):
+        read_config_object(_write('spider', '    module = "spider"\n' + nur))
+    with pytest.raises(ValueError):
+        read_config_object(_write('scs', '    rheology_elastic_prf = "scs"\n'))
+    # a WolfBower2018 mantle needs melting curves for Aragog; with them, only this rule fires
+    wolf = '    mantle_eos = "WolfBower2018:MgSiO3"\n'
+    curves = '    melting_dir = "Monteux-600"\n'
+    with pytest.raises(ValueError, match='requires a PALEOS mantle EOS'):
+        read_config_object(_write('wolf', nur, wolf, curves))
+    kervazo = read_config_object(
+        _write('wolf_kervazo', '    rheology_elastic_prf = "kervazo"\n', wolf, curves)
+    )
+    assert kervazo.interior_struct.zalmoxis.mantle_eos == 'WolfBower2018:MgSiO3'
+
+
+# ---------------------------------------------------------------------------
+# tides_need_elastic_moduli: elastic moduli for the tidal solvers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('tides', ['obliqua', 'lovepy'])
+def test_tidal_solvers_refuse_an_interior_without_elastic_moduli(tides, monkeypatch):
+    """Obliqua and LovePy solve the tidal response from the interior's shear and bulk
+    moduli, so the 'none' profile, which leaves them at zero, is refused with both settings
+    named; the message offers "nur" only once its tables are available. 'kervazo' and
+    'nur' pass, and 'none' stays accepted without those solvers."""
+    instance = _make_config_instance(**{'orbit.module': tides})
+    instance.interior_energetics.rheology_elastic_prf = 'none'
+    with pytest.raises(ValueError, match='rheology_elastic_prf = "none"') as exc:
+        tides_need_elastic_moduli(instance, None, instance.interior_energetics)
+    assert f'orbit.module = "{tides}"' in str(exc.value)
+    assert '"kervazo"' in str(exc.value) and '"nur"' not in str(exc.value)
+    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
+    with pytest.raises(ValueError, match='"nur"'):
+        tides_need_elastic_moduli(instance, None, instance.interior_energetics)
+    for prf in ('kervazo', 'nur'):
+        instance.interior_energetics.rheology_elastic_prf = prf
+        assert tides_need_elastic_moduli(instance, None, instance.interior_energetics) is None
+    for other in ('dummy', None):
+        free = _make_config_instance(**{'orbit.module': other})
+        free.interior_energetics.rheology_elastic_prf = 'none'
+        assert tides_need_elastic_moduli(free, None, free.interior_energetics) is None
+
+
+def _obliqua_instance(prf, module_solid='solid0d', module_fluid='fluid0d', tides='obliqua'):
+    """Validator instance with the given elastic profile and Obliqua solvers."""
+    instance = _make_config_instance(**{'orbit.module': tides})
+    instance.orbit.obliqua = SimpleNamespace(
+        module_solid=module_solid, module_fluid=module_fluid
+    )
+    instance.interior_energetics.rheology_elastic_prf = prf
+    return instance
+
+
+@pytest.mark.parametrize(
+    'key, solver',
+    [
+        ('module_solid', 'solid1d-mush'),
+        ('module_solid', 'solid1d-mush-relax'),
+        ('module_fluid', 'fluid1d-relax'),
+    ],
+)
+def test_two_phase_obliqua_solvers_are_not_available_yet(key, solver, monkeypatch):
+    """The two-phase Obliqua solvers read the drained and melt bulk moduli that only 'nur'
+    sets. While the PALEOS moduli tables are not released they are refused with every
+    profile, naming the solver; once available, only 'nur' passes."""
+    from proteus.config._orbit import OBLIQUA_TWO_PHASE_SOLVERS
+
+    assert solver in OBLIQUA_TWO_PHASE_SOLVERS
+    for prf in ('kervazo', 'nur', 'none'):
+        instance = _obliqua_instance(prf, **{key: solver})
+        with pytest.raises(ValueError, match='not available yet') as exc:
+            two_phase_tides_need_nur_moduli(instance, None, instance.interior_energetics)
+        assert f'orbit.obliqua.{key} = "{solver}" solves' in str(exc.value)
+        assert 'one-phase Obliqua solver' in str(exc.value)
+
+    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
+    kervazo = _obliqua_instance('kervazo', **{key: solver})
+    with pytest.raises(ValueError, match='not "kervazo"'):
+        two_phase_tides_need_nur_moduli(kervazo, None, kervazo.interior_energetics)
+    nur = _obliqua_instance('nur', **{key: solver})
+    assert two_phase_tides_need_nur_moduli(nur, None, nur.interior_energetics) is None
+
+
+def test_one_phase_obliqua_solvers_pass_with_every_profile():
+    """Every one-phase Obliqua solver reads only the shear and bulk moduli, the bulk
+    viscosity and the viscosity, so it passes with every profile; so do LovePy and no tides
+    with a two-phase solver configured but unused. With both a two-phase solid and fluid
+    solver the message names both."""
+    for prf in ('kervazo', 'nur', 'none'):
+        for solid in ('none', 'solid0d', 'solid1d', 'solid1d-relax', 'solid1d-equil-relax'):
+            for fluid in ('none', 'fluid0d', 'fluid1d'):
+                ok = _obliqua_instance(prf, solid, fluid)
+                assert (
+                    two_phase_tides_need_nur_moduli(ok, None, ok.interior_energetics) is None
+                ), (prf, solid, fluid)
+    for tides in ('lovepy', 'dummy', None):
+        unused = _obliqua_instance('kervazo', 'solid1d-mush', 'fluid1d-relax', tides=tides)
+        assert two_phase_tides_need_nur_moduli(unused, None, unused.interior_energetics) is None
+    both = _obliqua_instance('kervazo', 'solid1d-mush-relax', 'fluid1d-relax')
+    with pytest.raises(ValueError) as exc:
+        two_phase_tides_need_nur_moduli(both, None, both.interior_energetics)
+    message = str(exc.value)
+    assert 'module_solid = "solid1d-mush-relax" and orbit.obliqua.module_fluid' in message
+    assert '"fluid1d-relax" solve the mush' in message
+
+
+def test_tidal_moduli_rules_are_enforced_on_config_load(tmp_path):
+    """The rules are registered on the Config: minimal.toml with Obliqua or LovePy tides
+    loads with the default profile 'kervazo' and is refused with 'none', which sets no
+    moduli. Without tides 'none' loads, and the removed orbit.obliqua.solid.bulk_l and
+    dbulk_power are unknown keys. With Obliqua the default profile loads with a one-phase
+    solver and is refused with fluid1d-relax."""
+    from pathlib import Path
+
+    base = (Path(__file__).resolve().parents[2] / 'input' / 'minimal.toml').read_text()
+
+    def _load(name, tides, extra=''):
+        orbit = f'    module = "{tides}"\n' + (
+            '    perturber = "star"\n' if tides == 'obliqua' else ''
+        )
+        path = tmp_path / f'{name}.toml'
+        path.write_text(base.replace('[orbit]\n', '[orbit]\n' + orbit, 1) + extra)
+        return read_config_object(path)
+
+    none = '\n[interior_energetics]\nrheology_elastic_prf = "none"\n'
+    for tides in ('obliqua', 'lovepy'):
+        cfg = _load(f'{tides}_default', tides)
+        assert cfg.interior_energetics.rheology_elastic_prf == 'kervazo'
+        assert cfg.orbit.module == tides
+        with pytest.raises(ValueError, match='rheology_elastic_prf = "none"'):
+            _load(f'{tides}_none', tides, none)
+    path = tmp_path / 'no_tides.toml'
+    path.write_text(base + none)
+    assert read_config_object(path).interior_energetics.rheology_elastic_prf == 'none'
+    from proteus.config import UnknownConfigKeyError
+
+    for removed in ('bulk_l', 'dbulk_power'):
+        with pytest.raises(UnknownConfigKeyError, match=f'orbit.obliqua.solid.{removed}'):
+            _load(removed, 'obliqua', f'\n[orbit.obliqua.solid]\n{removed} = 1\n')
+    # the default Kervazo profile loads with a one-phase solver and is refused by a
+    # two-phase one
+    one_phase = '\n[orbit.obliqua]\nmodule_solid = "solid1d-relax"\n'
+    assert _load('one_phase', 'obliqua', one_phase).orbit.obliqua.module_solid == (
+        'solid1d-relax'
+    )
+    with pytest.raises(ValueError, match='module_fluid = "fluid1d-relax" solves'):
+        _load('two_phase', 'obliqua', '\n[orbit.obliqua]\nmodule_fluid = "fluid1d-relax"\n')
 
 
 # lowt_extension_requires_aragog: positive + negative

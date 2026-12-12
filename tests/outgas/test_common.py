@@ -209,3 +209,18 @@ def test_set_element_ratios_orients_and_floors_the_atmospheric_ratios():
         1.0e-38, rel=1e-12, abs=0.0
     )  # 1e-20 kg is above the floor
     assert 'O/H_atm' not in row
+
+
+def test_stoich_table_covers_exactly_the_volatile_species():
+    """The composition table matches constants.vol_list exactly, and SiO vapour is not in it.
+
+    A species of ``vol_list`` absent from the table would drop its element mass; an extra
+    species would track an element the rest of the pipeline ignores.
+    """
+    from proteus.outgas.common import VOLATILE_ELEMENT_STOICH
+    from proteus.utils.constants import element_mmw, vol_list
+
+    assert set(VOLATILE_ELEMENT_STOICH) == set(vol_list)
+    assert 'SiO' not in VOLATILE_ELEMENT_STOICH
+    for comp in VOLATILE_ELEMENT_STOICH.values():
+        assert all(element_mmw[el] > 0.0 for el in comp)

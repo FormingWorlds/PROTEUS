@@ -1,6 +1,6 @@
 """Tests for the 3.0 -> 3.1 config migration tool.
 
-Version 3.1 changed the escape scheme and ``atmos_clim.p_top`` defaults. The tool pins each to its 3.0 value where a file leaves it unset, so a migrated file loads under 3.1 and keeps both. The tests check that the pins reproduce the 3.0 settings in use, that stated values are kept, and that a 3.0 file is refused before migration with the command that fixes it.
+Version 3.1 changed the escape scheme and ``atmos_clim.p_top`` defaults. The tool pins each to its 3.0 value where a file leaves it unset, so a migrated file loads under 3.1 and keeps both. The tests check that the pins reproduce the 3.0 settings in use, that stated values are kept, and that a 3.0 file is refused before migration with the command that fixes it. The tool also removes the Obliqua keys that 3.1 no longer reads, from 3.0 and 3.1 files alike.
 """
 
 from __future__ import annotations
@@ -151,7 +151,8 @@ def test_a_grid_file_only_changes_its_version():
 
 
 def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
-    """Only a 3.0 file is translated, and neither the input nor an existing file is replaced."""
+    """A version other than 3.0 or 3.1 is refused, and neither the input nor an existing
+    file is replaced."""
     src = _write(tmp_path, _V3_0)
     before = src.read_text()
     assert mig.main([str(src), '-o', str(src)]) == 1
@@ -159,6 +160,41 @@ def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     assert mig.main([str(src), '-o', str(taken)]) == 1
     assert src.read_text() == before and taken.read_text() == 'x = 1\n'
 
-    newer = _write(tmp_path, 'config_version = "3.1"\n', name='newer.toml')
+    newer = _write(tmp_path, 'config_version = "3.2"\n', name='newer.toml')
     assert mig.main([str(newer), '-o', str(tmp_path / 'out.toml')]) == 1
     assert not (tmp_path / 'out.toml').exists()
+
+
+_SOLID = """
+[orbit]
+    module = "obliqua"
+    perturber = "star"
+    [orbit.obliqua.solid]
+        porosity_thresh = 0.02  # kept
+        bulk_l = 1e9
+        dbulk_power = 1.5
+"""
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.1'])
+def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
+    """bulk_l and dbulk_power, which the 3.1 loader refuses as unknown, are removed from a
+    3.0 or a 3.1 file; the other solid keys and their comments stay, and the output loads.
+
+    Only the 3.0 file takes the escape and top pins.
+    """
+    src = _write(tmp_path, f'config_version = "{version}"\n' + _SOLID)
+    with pytest.raises(Exception, match='bulk_l|dbulk_power|3.0'):
+        read_config_object(src)
+    out = tmp_path / 'new.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    text = out.read_text()
+    assert 'bulk_l' not in text and 'dbulk_power' not in text
+    assert '# kept' in text
+    cfg = read_config_object(out)
+    assert cfg.config_version == '3.1'
+    assert cfg.orbit.obliqua.solid.porosity_thresh == pytest.approx(0.02, rel=1e-12)
+    assert ('p_top' in text) is (version == '3.0')
+
+    doc = tomlkit.parse(text)
+    assert mig.drop_retired(doc) == []  # nothing left to remove

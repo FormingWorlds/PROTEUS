@@ -93,6 +93,9 @@ nav:
           - Mixing length at the core-mantle boundary (aragog.py): Validation/interior_energetics/aragog.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
           - Melt curve and mantle shells (resolved_mantle.py): Validation/interior_energetics/resolved_mantle.md
+          - Mush end members (rheology_paleos.py): Validation/interior_energetics/rheology_paleos.md
+          - Rheological transition (aragog_phase.py): Validation/interior_energetics/aragog_phase.md
+          - Elastic-moduli profiles (rheology_prf.py): Validation/interior_energetics/rheology_prf.md
       - Interior structure:
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
@@ -103,7 +106,7 @@ nav:
           - Tidal Love-number lookup (obliqua.py): Validation/orbit/obliqua.md
           - Prescribed migration laws (parameterized.py): Validation/orbit/parameterized.md
       - Outgas:
-          - Species-to-element mass split (atmodeller.py): Validation/outgas/atmodeller.md
+          - Element budgets, IW buffer, FactSage and atmodeller 1.0.2 (atmodeller.py): Validation/outgas/atmodeller.md
           - H2-MgSiO3 binodal (binodal.py): Validation/outgas/binodal.md
           - Rock-vapour molar masses (lavatmos.py): Validation/outgas/lavatmos.md
           - Melt drainage across the freezing front (compaction.py): Validation/outgas/compaction.md

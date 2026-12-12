@@ -132,6 +132,10 @@ class TestNoackScalingLaws:
         assert hf_row['M_core'] > 0
         assert hf_row['M_core'] < hf_row['M_int']
         assert hf_row['gravity'] > 0
+        from proteus.utils.constants import const_G
+
+        g_law = const_G * hf_row['M_int'] / hf_row['R_int'] ** 2
+        assert hf_row['gravity'] == pytest.approx(g_law, rel=1e-12)
         assert hf_row['core_density'] > 0
         assert hf_row['core_heatcap'] > 0
 
