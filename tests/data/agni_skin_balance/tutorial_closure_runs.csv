@@ -1,0 +1,31 @@
+# Runs of input/tutorials/tutorial_earth.toml and tutorial_venus.toml on the Habrok cluster, 1 core each on shared nodes, measured once, no test reads this file. Modules: PROTEUS 2608c734b0590f93a4a99b56c1eb916362857243, AGNI 1.15.2 (861d7a33) on Julia 1.12.5, SOCRATES c3296586, Zalmoxis 26.11.22, CALLIOPE 26.11.8, ZEPHYRUS 26.11.14, MORS 26.10.6, Python 3.12.16; aragog: 26.11.24 (2c011f2b) or the later commit 29e9b51070ed351496fd770c900e22a248bc512f; jax: the JAX version. solution_rtol 0.003 is the file as it is, 0.15 adds that value. Run k sets planet.elements.H_budget to its value times (1 + k 1e-10). closure_errors: CMB closure errors of Aragog; after each one the run keeps the interior state of the previous step, and 3 in a row stop it. stop_call_yr: the time of the Aragog call whose error stopped the run. phi_end: melt fraction of the last row.
+aragog,jax,config,solution_rtol,k,status,rows,last_time_yr,phi_end,closure_errors,stop_call_yr
+26.11.24,0.10.2,tutorial_earth,0.15,0,"Error (generic case, or configuration issue)",103,1.0123e+05,0.7637,3,1.0523e+05
+26.11.24,0.10.2,tutorial_earth,0.15,1,Completed (solidified),1045,3.8680e+06,0.0500,2,
+26.11.24,0.10.2,tutorial_earth,0.15,2,Completed (solidified),1051,3.8818e+06,0.0499,5,
+26.11.24,0.10.2,tutorial_earth,0.15,3,Completed (solidified),1048,3.8645e+06,0.0500,1,
+26.11.24,0.10.2,tutorial_earth,0.15,4,Completed (solidified),1053,3.8788e+06,0.0499,4,
+26.11.24,0.9.2,tutorial_earth,0.003,0,Completed (solidified),1036,3.8655e+06,0.0499,0,
+26.11.24,0.9.2,tutorial_earth,0.15,0,Completed (solidified),1046,3.8691e+06,0.0499,2,
+26.11.24,0.9.2,tutorial_earth,0.15,1,Completed (solidified),1049,3.8718e+06,0.0499,2,
+26.11.24,0.9.2,tutorial_earth,0.15,2,"Error (generic case, or configuration issue)",123,1.7837e+05,0.6751,3,1.8237e+05
+26.11.24,0.9.2,tutorial_earth,0.15,3,"Error (generic case, or configuration issue)",119,1.6681e+05,0.6952,5,1.7081e+05
+26.11.24,0.9.2,tutorial_earth,0.15,4,"Error (generic case, or configuration issue)",129,2.0646e+05,0.6673,8,2.1046e+05
+26.11.24,0.9.2,tutorial_venus,0.003,0,Completed (target time),821,3.0000e+06,0.1551,3,
+26.11.24,0.9.2,tutorial_venus,0.15,0,"Error (generic case, or configuration issue)",111,1.2540e+05,0.7567,3,1.2940e+05
+26.11.24,0.9.2,tutorial_venus,0.15,1,Completed (target time),835,3.0000e+06,0.1548,2,
+26.11.24,0.9.2,tutorial_venus,0.15,2,"Error (generic case, or configuration issue)",155,2.9408e+05,0.6180,4,2.9808e+05
+26.11.24,0.9.2,tutorial_venus,0.15,3,Completed (target time),835,3.0000e+06,0.1546,1,
+26.11.24,0.9.2,tutorial_venus,0.15,4,Completed (target time),836,3.0000e+06,0.1551,4,
+29e9b510,0.9.2,tutorial_earth,0.003,0,Completed (solidified),1049,3.9255e+06,0.0500,0,
+29e9b510,0.9.2,tutorial_earth,0.15,0,Completed (solidified),1059,3.9249e+06,0.0499,0,
+29e9b510,0.9.2,tutorial_earth,0.15,1,Completed (solidified),1059,3.9225e+06,0.0500,0,
+29e9b510,0.9.2,tutorial_earth,0.15,2,Completed (solidified),1056,3.9235e+06,0.0499,0,
+29e9b510,0.9.2,tutorial_earth,0.15,3,Completed (solidified),1060,3.9226e+06,0.0499,0,
+29e9b510,0.9.2,tutorial_earth,0.15,4,Completed (solidified),1059,3.9222e+06,0.0500,0,
+29e9b510,0.9.2,tutorial_venus,0.003,0,Completed (target time),818,3.0000e+06,0.1575,0,
+29e9b510,0.9.2,tutorial_venus,0.15,0,Completed (target time),828,3.0000e+06,0.1574,0,
+29e9b510,0.9.2,tutorial_venus,0.15,1,Completed (target time),829,3.0000e+06,0.1574,0,
+29e9b510,0.9.2,tutorial_venus,0.15,2,Completed (target time),829,3.0000e+06,0.1574,0,
+29e9b510,0.9.2,tutorial_venus,0.15,3,Completed (target time),832,3.0000e+06,0.1572,0,
+29e9b510,0.9.2,tutorial_venus,0.15,4,Completed (target time),842,3.0000e+06,0.1553,0,

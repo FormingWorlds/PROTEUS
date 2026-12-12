@@ -94,7 +94,7 @@ class TestOutgasModuleConfig:
         from proteus.config._outgas import Atmodeller
 
         a = Atmodeller()
-        assert a.solver_mode == 'robust'
+        assert a.solver_mode is None
         assert a.include_condensates is True
         assert 'sossi' in a.solubility_H2O.lower()
 

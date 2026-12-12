@@ -9,8 +9,11 @@ root rights or no compiler on the system; on macOS, that tab needs the Xcode com
 line tools.
 
 !!! info "Prerequisites"
-    - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Intel macOS and
-      Linux ARM64 are not tested.
+    - Tested in CI: Linux x86_64 (Ubuntu) and macOS on Apple Silicon. Linux ARM64 is not
+      tested. Intel macOS, and an x86_64 Python under Rosetta on Apple Silicon, are not
+      supported: jaxlib, a required dependency, has no x86_64 macOS build of the 0.10
+      releases PROTEUS requires. `install.sh` stops when its Python is x86_64 on macOS;
+      under Rosetta, `uname -m` prints `x86_64`, so install `Miniforge3-Darwin-arm64.sh`.
     - ~20 GB disk space (conda, Julia, reference data, submodules)
     - Standard command-line tools: `curl`, `wget`, `make`
     - Git
@@ -105,8 +108,18 @@ juliaup add 1.13
 
 Python **3.12** is required, and is installed via
 [miniforge](https://github.com/conda-forge/miniforge) or
-[miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install). If you have neither yet, install miniforge
-(the same two commands on macOS and Linux):
+[miniconda](https://www.anaconda.com/docs/getting-started/miniconda/install). If you have neither yet, install miniforge.
+
+!!! note "macOS: use the arm64 installer"
+    Name the arm64 installer in full. Under Rosetta, `uname -m` prints `x86_64`, so
+    the Linux commands below would install an x86_64 conda.
+
+    ```console
+    curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-Darwin-arm64.sh"
+    bash Miniforge3-Darwin-arm64.sh
+    ```
+
+On Linux:
 
 ```console
 curl -L -O "https://github.com/conda-forge/miniforge/releases/latest/download/Miniforge3-$(uname)-$(uname -m).sh"
@@ -210,7 +223,7 @@ The installer runs through the following phases automatically:
 8. Reference data downloads (by default the essential set: the default-config and tutorial k-tables, stellar spectra and tracks, the PHOENIX grid of the default star, and the interior tables)
 9. Verification via `proteus doctor`: when an installed Python module is still below its minimum version in `pyproject.toml`, for example a VULCAN clone that stays, the installer prints the fix command of each such module and stops with exit status 1
 
-The installer clones the four further modules into the PROTEUS folder, each under its own licence: atmodeller (GPL-3.0), VULCAN (GPL-3.0), Morrigan (Apache-2.0) and Obliqua (MIT). PROTEUS itself is under Apache-2.0.
+The installer clones the four further modules into the PROTEUS folder, each under its own licence: atmodeller (Apache-2.0), VULCAN (GPL-3.0), Morrigan (Apache-2.0) and Obliqua (MIT). PROTEUS itself is under Apache-2.0.
 
 The installer and the setup scripts that can clone over SSH (those of the Python modules, SOCRATES, LavAtmos and ThermoEngineLite) test the SSH access to GitHub without a question on the terminal. When the test fails (no key that GitHub accepts, a key with a passphrase that no SSH agent holds, or no host key of github.com on this machine), they clone over HTTPS. `get_agni.sh`, `get_obliqua.sh` and `get_spider.sh` have no SSH test: they clone the HTTPS URL that `pyproject.toml` gives.
 

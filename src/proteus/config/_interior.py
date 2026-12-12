@@ -5,7 +5,7 @@ import numbers
 import warnings
 
 from attrs import define, field
-from attrs.validators import ge, gt, in_, le, lt
+from attrs.validators import ge, gt, in_, le, lt, optional
 
 from ._converters import none_if_none
 
@@ -440,7 +440,8 @@ class AragogCoreModule:
         blended in the logarithm with the weight (1 + tanh((phi - rfront_loc)/w_s))/2 at the
         bottom-cell melt fraction phi, w_s = (rfront_wid/2)/atanh(0.9), so the weight is 0.05 and
         0.95 at the edges of the band [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2],
-        which must lie inside [0, 1]. 'eq16' takes the lower-layer law of Thiriet et al.
+        which must lie inside [0, 1]. The viscosity weight of Aragog and SPIDER goes only from
+        0.12 to 0.88 across 2 * rfront_wid. 'eq16' takes the lower-layer law of Thiriet et al.
         (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a
         positive, finite number fixes it, for example 450, their Table 2 value for the upper
         boundary layer.
@@ -602,8 +603,8 @@ class Aragog:
     while Aragog's own default stays 'melt' for SPIDER parity. The
     regime boundaries are the porosities where adjacent permeability
     laws cross (Bower et al. (2018)[^cite-bower2018], Section 2.1, Eqs. 13a to 13c). The melt
-    drainage of front trapping (outgas.trap_mode 'front') takes the melt
-    viscosity whatever this setting."""
+    drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers')
+    takes the melt viscosity whatever this setting."""
     separation_buoyancy: str = field(
         default='mixture',
         validator=in_(('mixture', 'solid')),
@@ -614,7 +615,8 @@ class Aragog:
     regime of a grain settling alone keeps (rho_s - rho_l) g; 'solid' takes
     (rho_s - rho_l) g on every regime (Abe (1995)[^cite-abe1995], Eq. 40), as SPIDER does, so
     'solid' with separation_viscosity 'melt' is the SPIDER setting. The melt
-    drainage of front trapping (outgas.trap_mode 'front') takes the same buoyancy.
+    drainage of front and layer trapping (outgas.trap_mode 'front' or 'layers')
+    takes the same buoyancy.
     Up to a porosity of 0.4 'mixture' equals (1 - phi) times 'solid' within 1e-5;
     from a porosity of 0.91 up both modes take the plain-contrast Stokes rate within 1e-2."""
     allow_resume_law_change: bool = field(default=False, validator=_valid_bool)
@@ -1040,6 +1042,22 @@ class InteriorDummy:
 
 
 @define
+class MushRheology:
+    """Crystal-melt mush rheology of the mantle (moduli of ``rheology_elastic_prf = 'nur'``).
+
+    Attributes
+    ----------
+    nur_critical_melt_volume_fraction: float or None
+        Critical melt volume fraction v_c of the Nur et al. (1998)[^cite-nur1998] model [-], above which
+        the crystals no longer support the load.
+    """
+
+    nur_critical_melt_volume_fraction: float | str | None = field(
+        default=None, converter=none_if_none, validator=optional((gt(0), lt(1)))
+    )
+
+
+@define
 class Interior:
     """Magma ocean model selection and parameters.
 
@@ -1099,9 +1117,14 @@ class Interior:
         mass at a 10 percent melt-solid density contrast); the boundary module
         takes its melt fraction linearly in temperature between solidus and
         liquidus and its rheological transition width from
-        ``phase_transition_width``, not ``rfront_wid``.
+        ``phase_transition_width``, not ``rfront_wid``. See the rheological transition in the
+        Explanations page of the model.
     rfront_wid: float
-        Width of rheological transition in terms of melt fraction
+        Width of the rheological transition in melt mass fraction: the scale of the tanh
+        in the viscosity blend of Aragog and SPIDER, whose melt weight is 0.12 and 0.88 at
+        rfront_loc - rfront_wid and rfront_loc + rfront_wid. The CMB critical Rayleigh
+        number reads it as the width of its 5 to 95 percent band (see ``ra_crit_cmb``). See
+        the rheological transition in the Explanations page of the model.
     num_levels: int
         Number of radial grid levels for the energetics domain.
     num_tolerance: float
@@ -1146,6 +1169,10 @@ class Interior:
         Enable constant-properties mode: bypass the EOS tables and use the
         analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for
         controlled parity tests.
+    rheology_elastic_prf: str
+        Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'.
+    rheology: MushRheology
+        Crystal-melt mush rheology profiles for the elastic moduli.
 
     module: str
         Module for simulating the magma ocean. Choices: 'spider', 'aragog', 'dummy'.
@@ -1215,6 +1242,10 @@ class Interior:
     boundary: InteriorBoundary = field(
         factory=InteriorBoundary, validator=valid_interiorboundary
     )
+    rheology_elastic_prf: str = field(
+        default='kervazo', validator=in_(('none', 'kervazo', 'nur'))
+    )
+    rheology: MushRheology = field(factory=MushRheology)
 
     mixing_length: str = field(default='constant', validator=in_(('constant', 'nearest')))
     grain_size: float = field(default=1e-3, validator=gt(0))
@@ -1368,11 +1399,12 @@ class Interior:
         default=0.1,
         validator=(gt(0), lt(1)),
     )
-    """Width [fraction] of the mushy-zone transition in Aragog's
-    _PhaseMixedParameters. Sets the width of the phase boundary in
-    Aragog's mixed-phase blending (viscosity, thermal conductivity
-    etc.). Distinct from ``[interior_energetics.spider].matprop_smooth_width``
-    which is SPIDER's corresponding setting for its own solver."""
+    """Width [melt fraction] of the tanh in the aggregate viscosity of the boundary
+    module (``boundary.viscosity_model = 2``), centred on ``rfront_loc``. PROTEUS also
+    passes it to Aragog's _PhaseMixedParameters, which stores it; Aragog does not read
+    it. Aragog and SPIDER blend the viscosity with ``rfront_wid`` and smooth the
+    material properties next to the solidus and the liquidus with
+    ``[interior_energetics.spider].matprop_smooth_width``."""
 
     # Core thermal model (Bower et al. 2018, Eq. 20 and Table 2).
     core_tfac_avg: float = field(default=1.147, validator=gt(0))
@@ -1532,6 +1564,7 @@ DOC_GROUPS = {
                 'rfront_loc',
                 'rfront_wid',
                 'grain_size',
+                'rheology_elastic_prf',
                 'mixing_length',
                 'kappah_floor',
             ),

@@ -208,9 +208,7 @@ dr_max = 3000
 core = "liquid"
 core_props = "core"
 inertial_terms = true
-bulk_l = 1000000000.0
 porosity_thresh = 0.03
-dbulk_power = 1.0
 
 [orbit.obliqua.mushy]
 b_width = 0.5
@@ -517,7 +515,6 @@ nsolve = 3000
 p_guess_max = 100000.0
 
 [outgas.atmodeller]
-solver_mode = "robust"
 solver_max_steps = 2048
 solver_multistart = 20
 include_condensates = true

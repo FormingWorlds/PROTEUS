@@ -2,10 +2,64 @@ from __future__ import annotations
 
 import math
 import sys
+import warnings
 
-from attrs import define, field, validators
+from attrs import define, field, fields, validators
 
 from ._converters import none_if_none
+
+# atmodeller names a species by its Hill formula; these PROTEUS gases differ.
+_ATMODELLER_NAME = {'NH3': 'H3N', 'SO2': 'O2S'}
+
+
+def _key(default=None):
+    """An atmodeller catalogue key: a string, or 'none' for None."""
+    return field(
+        default=default,
+        converter=none_if_none,
+        validator=validators.optional(validators.instance_of(str)),
+    )
+
+
+def _drop_solver_mode(value):
+    """Warn on a set outgas.atmodeller.solver_mode and ignore it."""
+    if value not in (None, 'none'):
+        warnings.warn(
+            'outgas.atmodeller.solver_mode is deprecated and ignored: atmodeller 2 has one '
+            'solver; remove the key.',
+            FutureWarning,
+            stacklevel=4,
+        )
+    return None
+
+
+def _atmodeller_keys_known(instance, attribute, value):
+    """With module 'atmodeller', refuse an EOS or solubility key the species does not have.
+
+    The keys are read from the installed atmodeller; without it the check is skipped and
+    the run stops at its import.
+    """
+    if instance.module != 'atmodeller':
+        return
+    try:
+        from atmodeller import get_eos_models, get_solubility_models
+    except ImportError:
+        return
+    for prefix, catalogue in (
+        ('eos', get_eos_models()),
+        ('solubility', get_solubility_models()),
+    ):
+        for f in (f for f in value.__attrs_attrs__ if f.name.startswith(prefix + '_')):
+            key = getattr(value, f.name)
+            gas = f.name.removeprefix(prefix + '_')
+            valid = sorted(
+                k for k in catalogue if k.startswith(_ATMODELLER_NAME.get(gas, gas) + '_')
+            )
+            if key is not None and key not in valid:
+                raise ValueError(
+                    f'outgas.atmodeller.{f.name} = {key!r} is not an atmodeller {prefix} key of '
+                    f'{gas}; valid keys: {valid + ["none"]}'
+                )
 
 
 def _reject_enabled_binodal(instance, attribute, value):
@@ -125,23 +179,28 @@ class Atmodeller:
     solubility laws, and condensation. Replaces CALLIOPE for
     thermodynamically consistent magma-atmosphere equilibrium.
 
+    Each solubility and EOS key must be an atmodeller key of that species
+    (``atmodeller.get_solubility_models()``, ``atmodeller.get_eos_models()``, keyed by
+    the Hill formula, so NH3 is ``H3N_...`` and SO2 is ``O2S_...``); with
+    ``outgas.module = 'atmodeller'`` another key is refused at load.
+
     Attributes
     ----------
     solver_mode : str
-        Root-finding mode: 'robust' (slower compile, better convergence)
-        or 'basic' (faster compile, less robust).
+        Deprecated and ignored: atmodeller 2 has one solver. A set value warns.
     solver_max_steps : int
         Maximum iterations for the root-finder.
     solver_multistart : int
-        Maximum number of attempts per solve. atmodeller perturbs a start that
-        fails and tries again, up to this many times, so a larger value costs time
-        only on a solve that does not converge at once. A solve that still fails
-        raises.
+        Maximum number of attempts per solve (atmodeller's ``max_starts``). atmodeller
+        perturbs a start that fails and tries again, up to this many times, so a
+        larger value costs time only on a solve that does not converge at once. A
+        solve that still fails raises.
     include_condensates : bool
         Enable condensed phases in the equilibrium: every condensate atmodeller
         provides for the outgassing elements, which are graphite (C), sulfur (S),
         water (H2O) and sulfuric acid (H2O4S). Each joins a solve when its elements
-        have budgets and T_magma lies inside its thermodynamic data range.
+        have budgets; outside the temperature range of its data atmodeller makes it
+        unstable.
     solubility_H2O : str
         Solubility law for H2O. See atmodeller.solubility.library.
     solubility_CO2 : str
@@ -166,29 +225,57 @@ class Atmodeller:
         Real gas EOS for CH4. 'none' = ideal gas.
     eos_CO : str
         Real gas EOS for CO. 'none' = ideal gas.
+    eos_N2 : str
+        Real gas EOS for N2. 'none' = ideal gas.
+    eos_NH3 : str
+        Real gas EOS for NH3 (keys H3N_...). 'none' = ideal gas.
+    eos_S2 : str
+        Real gas EOS for S2. 'none' = ideal gas.
+    eos_SO2 : str
+        Real gas EOS for SO2 (keys O2S_...). 'none' = ideal gas.
+    eos_H2S : str
+        Real gas EOS for H2S. 'none' = ideal gas.
+    eos_O2 : str
+        Real gas EOS for O2. 'none' = ideal gas.
+    eos_He : str
+        Real gas EOS for He. 'none' = ideal gas.
+    eos_Ne : str
+        Real gas EOS for Ne. 'none' = ideal gas.
+    eos_Ar : str
+        Real gas EOS for Ar. 'none' = ideal gas.
+    eos_Kr : str
+        Real gas EOS for Kr. 'none' = ideal gas.
+    eos_Xe : str
+        Real gas EOS for Xe. 'none' = ideal gas.
     """
 
-    solver_mode: str = field(
-        default='robust',
-        validator=validators.in_(('robust', 'basic')),
-    )
+    solver_mode: str | None = field(default=None, converter=_drop_solver_mode)
     solver_max_steps: int = field(default=1024, validator=validators.gt(0))
     solver_multistart: int = field(default=50, validator=validators.gt(0))
     include_condensates: bool = field(default=True)
-    solubility_H2O: str | None = field(default='H2O_peridotite_sossi23', converter=none_if_none)
-    solubility_CO2: str | None = field(default='CO2_basalt_dixon95', converter=none_if_none)
-    solubility_H2: str | None = field(default='H2_basalt_hirschmann12', converter=none_if_none)
-    solubility_N2: str | None = field(default='N2_basalt_dasgupta22', converter=none_if_none)
-    solubility_S2: str | None = field(
-        default='S2_sulfide_basalt_boulliung23', converter=none_if_none
-    )
-    solubility_CO: str | None = field(default='CO_basalt_yoshioka19', converter=none_if_none)
-    solubility_CH4: str | None = field(default='CH4_basalt_ardia13', converter=none_if_none)
-    eos_H2O: str | None = field(default=None, converter=none_if_none)
-    eos_CO2: str | None = field(default=None, converter=none_if_none)
-    eos_H2: str | None = field(default=None, converter=none_if_none)
-    eos_CH4: str | None = field(default=None, converter=none_if_none)
-    eos_CO: str | None = field(default=None, converter=none_if_none)
+    solubility_H2O: str | None = _key('H2O_peridotite_sossi23')
+    solubility_CO2: str | None = _key('CO2_basalt_dixon95')
+    solubility_H2: str | None = _key('H2_basalt_hirschmann12')
+    solubility_N2: str | None = _key('N2_basalt_dasgupta22')
+    solubility_S2: str | None = _key('S2_sulfide_basalt_boulliung23')
+    solubility_CO: str | None = _key('CO_basalt_yoshioka19')
+    solubility_CH4: str | None = _key('CH4_basalt_ardia13')
+    eos_H2O: str | None = _key()
+    eos_CO2: str | None = _key()
+    eos_H2: str | None = _key()
+    eos_CH4: str | None = _key()
+    eos_CO: str | None = _key()
+    eos_N2: str | None = _key()
+    eos_NH3: str | None = _key()
+    eos_S2: str | None = _key()
+    eos_SO2: str | None = _key()
+    eos_H2S: str | None = _key()
+    eos_O2: str | None = _key()
+    eos_He: str | None = _key()
+    eos_Ne: str | None = _key()
+    eos_Ar: str | None = _key()
+    eos_Kr: str | None = _key()
+    eos_Xe: str | None = _key()
 
 
 @define
@@ -398,9 +485,14 @@ class Outgas:
         module.
     trap_mode: str
         Solid-phase volatile trapping during mantle crystallisation.
-        Choices: 'none' (off) and 'front' (F_tl from the drainage of melt
-        across the freezing front the interior solver resolves; needs
-        `interior_energetics.module = 'aragog'`). The disaggregation melt
+        Choices: 'none' (off), 'front' (F_tl from the drainage of melt
+        across the freezing front the interior solver resolves) and 'layers'
+        (every node buries the volatiles of its pore melt when it enters the
+        mush, drains that melt through the nodes above it, and locks what is
+        left when it reaches `trap_phi_min`; the chemistry then dissolves into
+        the melt of the liquid nodes alone, and a node that melts returns what
+        it holds). Both schemes need
+        `interior_energetics.module = 'aragog'`. The disaggregation melt
         fraction that tops the front is `interior_energetics.rfront_loc`,
         the melt fraction of the solver's own rheological transition, not a
         separate field.
@@ -486,7 +578,9 @@ class Outgas:
     # Solid-phase volatile trapping, run before and apart from the chemistry solve,
     # so it sits beside T_floor rather than under [outgas.calliope]. The default
     # 'none' leaves a run as it was without trapping.
-    trap_mode: str = field(default='none', validator=validators.in_(('none', 'front')))
+    trap_mode: str = field(
+        default='none', validator=validators.in_(('none', 'front', 'layers'))
+    )
 
     # Drainage-integral parameters of the front scheme, which computes the
     # trapped melt fraction from the front the interior solver resolves.
@@ -515,7 +609,7 @@ class Outgas:
     D_const_H2S: float = field(default=0.0, validator=validators.ge(0.0))
 
     calliope: Calliope = field(factory=Calliope)
-    atmodeller: Atmodeller = field(factory=Atmodeller)
+    atmodeller: Atmodeller = field(factory=Atmodeller, validator=_atmodeller_keys_known)
     lavatmos: Lavatmos = field(factory=Lavatmos)
     lid_seal: LidSeal = field(factory=LidSeal)
 
@@ -524,9 +618,8 @@ class Outgas:
 
 
 # Thematic grouping for the generated configuration reference. Each entry is
-# ``(heading, qualifier, option names)``; a heading of ``None`` renders the
-# section's opening table with no heading of its own. Order here is the order
-# on the page, and is independent of the order the fields are declared in.
+# ``(heading, qualifier, option names)``; a heading of ``None`` renders the section's opening
+# table with no heading of its own. Order here is the order on the page; eos_* keep field order.
 DOC_GROUPS = {
     'Calliope': (
         (
@@ -580,7 +673,7 @@ DOC_GROUPS = {
         (
             'Real gas EOS',
             'set to `"none"` for ideal gas',
-            ('eos_H2O', 'eos_CO2', 'eos_H2', 'eos_CH4', 'eos_CO'),
+            tuple(f.name for f in fields(Atmodeller) if f.name.startswith('eos_')),
         ),
     ),
 }

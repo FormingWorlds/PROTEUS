@@ -85,6 +85,7 @@ def test_outgas_custom_solver_params():
 
 
 @pytest.mark.unit
+@pytest.mark.timeout(120)  # module 'atmodeller' imports atmodeller (about 20 s) to check keys
 def test_outgas_prevent_desaturation_defaults_off_and_toggles():
     """Condensates may re-vapourise by default; the flag turns that off."""
     from proteus.config._outgas import Outgas
@@ -285,8 +286,9 @@ def test_lid_seal_hypothesis_over_the_thickness_and_fraction_domains():
 
 def test_lid_seal_cross_field_rules(tmp_path):
     """With the seal on, a non-Aragog interior, freeze_volatiles, vapourise and
-    fractionating escape are refused at load; front trapping is allowed. The
-    seal runs with energy-limited ZEPHYRUS escape, whose split is unfractionated."""
+    layer trapping and fractionating escape are refused at load; front trapping
+    is allowed. The seal runs with energy-limited ZEPHYRUS escape, whose split is
+    unfractionated."""
     import tomllib
 
     from helpers import PROTEUS_ROOT
@@ -311,6 +313,9 @@ def test_lid_seal_cross_field_rules(tmp_path):
         return read_config_object(path)
 
     assert load(lambda c: c['outgas'].update(trap_mode='front')).outgas.lid_seal.enabled
+    # Discrimination: the front case above loads, so the refusal is of the layer scheme alone.
+    with pytest.raises(ValueError, match='lid_seal.*trap_mode = "layers"'):
+        load(lambda c: c['outgas'].update(trap_mode='layers'))
     with pytest.raises(ValueError, match='freeze_volatiles'):
         load(lambda c: c['params']['stop']['solid'].update(freeze_volatiles=True))
     with pytest.raises(ValueError, match='vapourise'):
@@ -329,3 +334,114 @@ def test_lid_seal_cross_field_rules(tmp_path):
     with pytest.raises(ValueError, match='lid_seal.*dry_mantle'):
         load(lambda c: c['interior_struct'].setdefault('zalmoxis', {}).update(dry_mantle=False))
     assert not load(lambda c: None).params.stop.solid.freeze_volatiles
+
+
+_ATM_GASES = ('H2O', 'CO2', 'H2', 'CH4', 'CO', 'N2', 'NH3', 'S2', 'SO2', 'H2S', 'O2')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('field', ['solubility_H2O', 'eos_N2', 'eos_SO2', 'eos_Xe'])
+@pytest.mark.parametrize(
+    'key', ['H2O_nonsense', 'CO2_cork_holland91', 'h2o_peridotite_sossi23']
+)
+@pytest.mark.timeout(120)
+def test_atmodeller_refuses_a_key_its_species_does_not_have(field, key):
+    """With module = 'atmodeller' an unknown key, or a key of another species, is refused at load."""
+    pytest.importorskip('atmodeller')
+    from proteus.config._outgas import Atmodeller, Outgas
+
+    with pytest.raises(ValueError, match=rf'outgas.atmodeller.{field} = {key!r}.*valid keys'):
+        Outgas(module='atmodeller', atmodeller=Atmodeller(**{field: key}))
+    unchecked = Outgas(module='calliope', atmodeller=Atmodeller(**{field: key}))
+    assert getattr(unchecked.atmodeller, field) == key  # only the atmodeller module checks keys
+
+
+@pytest.mark.unit
+def test_atmodeller_key_check_is_skipped_without_atmodeller(monkeypatch):
+    """Without an importable atmodeller the key check is skipped; the run stops at its import."""
+    import sys
+
+    from proteus.config._outgas import Atmodeller, Outgas
+
+    monkeypatch.setitem(sys.modules, 'atmodeller', None)  # import raises ImportError
+    with pytest.raises(ImportError):
+        import atmodeller  # noqa: F401
+    out = Outgas(module='atmodeller', atmodeller=Atmodeller(eos_N2='N2_nonsense'))
+    assert out.atmodeller.eos_N2 == 'N2_nonsense'
+
+
+@pytest.mark.unit
+@pytest.mark.timeout(120)
+def test_atmodeller_accepts_every_key_of_each_species():
+    """Each species takes every EOS and solubility key atmodeller lists for its Hill name."""
+    atmodeller = pytest.importorskip('atmodeller')
+    from proteus.config._outgas import _ATMODELLER_NAME, Atmodeller, Outgas
+
+    accepted = set()
+    for prefix, catalogue in (('eos', atmodeller.get_eos_models()), ('solubility', None)):
+        catalogue = catalogue or atmodeller.get_solubility_models()
+        for field in (f for f in Atmodeller.__attrs_attrs__ if f.name.startswith(prefix + '_')):
+            gas = field.name.removeprefix(prefix + '_')
+            keys = [k for k in catalogue if k.startswith(_ATMODELLER_NAME.get(gas, gas) + '_')]
+            assert keys or prefix == 'solubility', f'no {prefix} key for {gas}'
+            for key in keys:
+                Outgas(module='atmodeller', atmodeller=Atmodeller(**{field.name: key}))
+                accepted.add(key)
+    assert {'H2O_peridotite_sossi23', 'H2O_zhang09'} <= accepted
+
+
+@pytest.mark.unit
+def test_atmodeller_has_an_eos_field_for_every_gas():
+    """Every gas of the atmodeller network has an eos_<gas> field that defaults to the ideal gas."""
+    from proteus.config._outgas import Atmodeller
+    from proteus.utils.constants import noble_gases
+
+    a = Atmodeller()
+    for gas in (*_ATM_GASES, *noble_gases):
+        assert getattr(a, f'eos_{gas}') is None
+    eos = {f.name for f in Atmodeller.__attrs_attrs__ if f.name.startswith('eos_')}
+    assert eos == {f'eos_{gas}' for gas in (*_ATM_GASES, *noble_gases)}
+
+
+@pytest.mark.unit
+def test_atmodeller_key_fields_hypothesis_over_wrong_types():
+    """A key field takes a string or 'none'; any other type is refused at load."""
+    hypothesis = pytest.importorskip('hypothesis')
+    given, settings, st = hypothesis.given, hypothesis.settings, hypothesis.strategies
+    from proteus.config._outgas import Atmodeller
+
+    @given(
+        field=st.sampled_from(['solubility_H2O', 'eos_H2O', 'eos_He']),
+        value=st.one_of(
+            st.booleans(),
+            st.integers(),
+            st.floats(allow_nan=True),
+            st.lists(st.text(), max_size=2),
+        ),
+    )
+    @settings(max_examples=60, deadline=None)
+    def check(field, value):
+        with pytest.raises((TypeError, ValueError)):
+            Atmodeller(**{field: value})
+
+    check()
+    assert Atmodeller(eos_H2O='none').eos_H2O is None  # the string 'none' is the ideal gas
+
+
+@pytest.mark.unit
+def test_atmodeller_solver_mode_is_ignored_with_a_warning():
+    """solver_mode has no 2.x counterpart: a set value warns and is dropped; the default is silent."""
+    import warnings
+
+    from proteus.config._outgas import Atmodeller
+
+    with pytest.warns(
+        FutureWarning, match='outgas.atmodeller.solver_mode is deprecated and ignored'
+    ):
+        a = Atmodeller(solver_mode='robust')
+    assert a.solver_mode is None
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter('always')
+        Atmodeller()
+        Atmodeller(solver_mode='none')
+    assert seen == []

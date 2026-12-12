@@ -16,9 +16,13 @@ Both checks read the helpfile after a row is appended and change nothing.
   derives again, which leaves ``O_kg_total`` unchanged while ``M_volatile_change`` takes it
   from the structure.
 - The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
-  74, Sect. 5) fits it over 1000-3000 K; CALLIOPE uses the fit at every temperature as its
-  default buffer from 26.11.8 (pyproject.toml: fwl-calliope>=26.11.8), atmodeller switches to
-  Hirschmann (2008) below 1000 K. Among the rows whose step ran an outgassing solve
+  74, Sect. 5) fits it over 1000-3000 K. The CALLIOPE check follows CALLIOPE's default buffer
+  (``DEFAULT_FO2_MODEL``), the fit at every temperature. The outgassing solves use ``IW_BUFFER``
+  (sastre27), which equals that fit at 1 bar, except the atmodeller solve under
+  ``user_constant`` below 1000 K, which uses atmodeller's own buffer, built on the Fe-"FeO"
+  data of O'Neill & Pownceby (1993, Contrib Mineral Petrol 114, 296) over 833-1184 K: from 833
+  to 1000 K only the reported ``fO2_shift_IW_derived`` is relative to an extrapolated buffer,
+  below 833 K the fO2 of the solve too. Among the rows whose step ran an outgassing solve
   (``outgas_called``), the first row below and the first row above the range of the module
   each warn once per run. The input configurations start above 3000 K, so the warning on the
   hot side is expected at the first outgassing step of most runs.
@@ -31,7 +35,6 @@ written, or in a helpfile without ``outgas_called`` (read as no call), can repea
 from __future__ import annotations
 
 import logging
-import math
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -46,7 +49,7 @@ log = logging.getLogger('fwl.' + __name__)
 # Fraction of the mantle mass; the oxygen rise of an 8.6 M_E IW+2 case stays within 6e-5.
 O_RISE_WARN_FRAC = 1e-3
 # Temperature range [K] of the IW buffer of each outgassing module.
-BUFFER_T_RANGE_K = {'calliope': (1000.0, 3000.0), 'atmodeller': (-math.inf, 3000.0)}
+BUFFER_T_RANGE_K = {'calliope': (1000.0, 3000.0), 'atmodeller': (1000.0, 3000.0)}
 
 
 def _column(col: pd.Series | None, n: int) -> np.ndarray:
@@ -121,20 +124,29 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     lo, hi = BUFFER_T_RANGE_K[module]
     T = np.maximum(_column(hf_all.get('T_magma'), len(hf_all)), config.outgas.T_floor)
     T = np.where(_column(hf_all.get('outgas_called'), len(hf_all)) > 0, T, np.nan)
-    text = f'{lo:.0f}-{hi:.0f} K' if math.isfinite(lo) else f'(at most {hi:.0f} K)'
-    if config.planet.fO2_source == 'from_O_budget':
-        effect = 'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
-    else:
-        effect = 'its fO2 there is an extrapolation'
-    for outside in (T < lo, T > hi):
+    source = config.planet.fO2_source
+    own_below = module == 'atmodeller' and source == 'user_constant'
+    derived = 'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
+    for outside, cold in ((T < lo, True), (T > hi, False)):
         if outside[-1] and not outside[:-1].any():
+            subject, effect = f'IW buffer of {module}', 'its fO2 there is an extrapolation'
+            if source == 'from_O_budget':
+                effect = derived
+            if cold and own_below:  # the solve holds atmodeller's own buffer, data from 833 K
+                subject = 'CALLIOPE IW buffer of fO2_shift_IW_derived'
+                effect = derived + (
+                    '; below 833 K the fO2 of the solve also rests on an extrapolated buffer, '
+                    "atmodeller's own after the 833-1184 K data of O'Neill & Pownceby (1993, "
+                    'Contrib Mineral Petrol 114, 296)'
+                )
             log.warning(
-                'The IW buffer of %s is evaluated at %.1f K, outside the calibrated temperature '
-                'range %s of Hirschmann (2021, GCA 313, 74); %s. This warning is given once per '
-                'run.',
-                module,
+                'The %s is evaluated at %.1f K, outside the calibrated temperature range '
+                '%.0f-%.0f K of Hirschmann (2021, GCA 313, 74); %s. This warning is given once '
+                'per run.',
+                subject,
                 T[-1],
-                text,
+                lo,
+                hi,
                 effect,
             )
 

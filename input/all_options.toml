@@ -339,9 +339,9 @@ config_version = "3.1"
         verbosity             = 1            # obliqua log level: 0 (silent) | 1 (info) | 2 (debug)
 
         # tidal models, see Obliqua documentation for details.
-        module_solid = "solid1d-relax"       # solid-phase tidal model, options: "none" | "solid0d" | "solid1d" | "solid1d-mush" | "solid1d-relax" | "solid1d-mush-relax" | "solid1d-equil-relax"
+        module_solid = "solid1d-relax"       # solid-phase tidal model, options: "none" | "solid0d" | "solid1d" | "solid1d-mush" | "solid1d-relax" | "solid1d-mush-relax" | "solid1d-equil-relax" (the -mush solvers are not available yet)
         module_mushy = "none"                # mushy-phase tidal model, options: "none" | "interp"
-        module_fluid = "fluid1d"             # fluid-phase tidal model, options: "none" | "fluid0d" | "fluid1d"
+        module_fluid = "fluid1d"             # fluid-phase tidal model, options: "none" | "fluid0d" | "fluid1d" | "fluid1d-relax" (not available yet)
 
         [orbit.obliqua.solid]
             ncalc             = 1000         # number of sublayers to use for dim=1 solid tides (for shooting method)
@@ -350,8 +350,6 @@ config_version = "3.1"
             core              = "liquid"     # core solution to use as CMB boundary condition, options: "liquid", "solid", "inertial-liquid", "inertial"
             core_props        = "core"       # Core properties to use for CMB boundary condition, options: "core", "mantle"
             inertial_terms    = true         # Include inertial terms in the solid tidal response equations
-            bulk_l            = 1e9          # liquid bulk modulus [Pa]
-            dbulk_power       = 1            # drained bulk modulus powerlaw scaling exponent
             porosity_thresh   = 3e-2         # percolation threshold, at which there is a first‐order transition from fully connected to fully isolated pore space [dimensionless]
 
          [orbit.obliqua.mushy]
@@ -364,6 +362,8 @@ config_version = "3.1"
             sigma_R_prf       = "dynamic_interp"# heating profile distribution ("uniform", "exp", "linear", "quadratic", "dynamic", "dynamic_interp")
             H_R               = 1e5          # heating profile scale height [m]
             efficiency        = 1e0          # rayleigh drag efficiency at core interface [dimensionless]
+            visc_fluid        = 1e8          # fluid1d-relax (not available yet): layers connected to the surface below this viscosity are fluid [Pa s]
+            n_sub             = 10           # fluid1d-relax (not available yet): interpolated sub-layers per interior layer
 
 # ----------------------------------------------------
 
@@ -488,6 +488,7 @@ config_version = "3.1"
     rfront_loc                = 0.40         # rheological front centre [melt fraction]
     rfront_wid                = 0.20         # rheological front width [melt fraction]
     grain_size                = 1e-3          # crystal grain size [m]
+    rheology_elastic_prf      = "kervazo"    # tidal elastic moduli: kervazo | nur (aragog + PALEOS) | none (no tides)
     mixing_length             = "constant"   # MLT length scale: constant (D/4) | nearest (boundary)
     kappah_floor              = 10.0         # eddy diffusivity floor [m2/s]; prevents MLT freeze
 
@@ -515,7 +516,7 @@ config_version = "3.1"
 
     # Phase transition thermodynamics
     latent_heat_of_fusion     = 4.0e6        # silicate latent heat of fusion [J/kg]
-    phase_transition_width    = 0.1          # width of the mushy-zone blend [melt fraction]
+    phase_transition_width    = 0.1          # tanh width of the boundary-module aggregate viscosity [melt fraction]
 
     # Core thermal model
     core_tfac_avg             = 1.147        # T_avg/T_cmb ratio from adiabatic gradient
@@ -621,6 +622,10 @@ config_version = "3.1"
         viscosity_phi             = "global"     # melt fraction behind the convective viscosity: mantle average ("global") or the top of the mantle on the adiabat ("top", needs melt_model = "adiabat")
         logging                   = false        # write Boundary diagnostic CSVs
 
+    # Crystal-melt mush rheology for the tidal profiles (moduli used with rheology_elastic_prf = "nur")
+    [interior_energetics.rheology]
+        nur_critical_melt_volume_fraction = "none"  # nur: critical melt volume fraction (required with "nur")
+
 # ----------------------------------------------------
 
 # Outgassing (volatile partitioning between interior and atmosphere)
@@ -638,7 +643,7 @@ config_version = "3.1"
     prevent_desaturation      = false        # true: condensates never re-vapourise, so a condensed layer only grows (its activity can still fall below 1); holds nothing unless atmodeller forms condensates (include_condensates)
 
     # Solid-phase volatile trapping during mantle crystallisation
-    trap_mode                 = "none"       # none | front (needs interior_energetics.module = "aragog")
+    trap_mode                 = "none"       # none | front | layers (needs interior_energetics.module = "aragog")
 
     # Drainage integral over the freezing front the solver resolves
     trap_phi_min              = 0.01         # porosity below which a node counts as solid [1]
@@ -685,7 +690,6 @@ config_version = "3.1"
         p_guess_max           = 1e5          # upper bound [bar] of the cold-start surface-pressure draw
 
     [outgas.atmodeller]
-        solver_mode           = "robust"     # robust (better convergence) | basic (faster)
         solver_max_steps      = 1024         # root-finder max iterations
         solver_multistart     = 50           # maximum attempts per solve; a failed start is perturbed and retried
         include_condensates   = true         # condensed phases: graphite, sulfur, water, sulfuric acid
@@ -698,12 +702,23 @@ config_version = "3.1"
         solubility_CO         = "CO_basalt_yoshioka19"       # none | CO_basalt_yoshioka19 | CO_basalt_armstrong15
         solubility_CH4        = "CH4_basalt_ardia13"         # none | CH4_basalt_ardia13
         # H2S, NH3: included as gas-only species (no solubility laws available yet)
-        # Real gas EOS per species ("none" = ideal gas; important at high pressures >100 bar)
-        eos_H2O               = "none"       # none | H2O_holland_powell91 | H2O_zhang_duan06
-        eos_CO2               = "none"       # none | CO2_zhang_duan06 | CO2_holland_powell91
-        eos_H2                = "none"       # none | H2_chabrier21 | H2_zhang_duan06
-        eos_CH4               = "none"       # none | CH4_zhang_duan06
-        eos_CO                = "none"       # none (no real gas EOS available)
+        # Real gas EOS per species ("none" = ideal gas; keys of NH3 and SO2 use H3N and O2S)
+        eos_H2O               = "none"       # none | H2O_cork_holland98 | H2O_zhang09
+        eos_CO2               = "none"       # none | CO2_cork_holland98 | CO2_zhang09
+        eos_H2                = "none"       # none | H2_chabrier21 | H2_zhang09
+        eos_CH4               = "none"       # none | CH4_cork_cs_holland91 | CH4_zhang09
+        eos_CO                = "none"       # none | CO_cork_cs_holland91 | CO_zhang09
+        eos_N2                = "none"       # none | N2_cork_cs_holland91 | N2_zhang09
+        eos_NH3               = "none"       # none | H3N_zhang09
+        eos_S2                = "none"       # none | S2_cork_cs_holland11 | S2_cs_shi92
+        eos_SO2               = "none"       # none | O2S_zhang09 | O2S_shi92
+        eos_H2S               = "none"       # none | H2S_cork_cs_holland11 | H2S_zhang09
+        eos_O2                = "none"       # none | O2_zhang09 | O2_cs_shi92
+        eos_He                = "none"       # none | He_chabrier21 | He_zhang09
+        eos_Ne                = "none"       # none | Ne_zhang09
+        eos_Ar                = "none"       # none | Ar_zhang09 | Ar_cs_saxena87
+        eos_Kr                = "none"       # none | Kr_zhang09
+        eos_Xe                = "none"       # none | Xe_zhang09
 
     [outgas.lavatmos]                        # rock vapour (requires vapourise = true)
         T_min                 = 1500.0       # minimum LavAtmos surface temperature [K]
@@ -780,7 +795,7 @@ config_version = "3.1"
 
         # Solver tuning (rarely need to change)
         solution_atol         = 0.5          # Newton solver absolute tolerance [W/m2]
-        solution_rtol         = 0.15         # Newton solver relative tolerance
+        solution_rtol         = 3e-3         # Newton solver relative tolerance
         psurf_thresh          = 0.1          # skip full RCE when P_surf below this [bar]
         dx_max                = 200.0        # max Newton step per iteration [K]; wide cap lets the RCE solve reach equilibrium from a hot start within max_steps
         dx_max_ini            = 50.0         # max Newton step during first few PROTEUS loops [K]

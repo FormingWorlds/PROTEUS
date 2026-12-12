@@ -14,9 +14,9 @@ Integration-tier scope:
 
 - The (interior_struct=zalmoxis, outgas=atmodeller) pair round-
   trips through Config. atmodeller lands on its documented defaults
-  (solver_mode='robust', condensates on); Zalmoxis lands on its
+  (condensates on); Zalmoxis lands on its
   production defaults.
-- The atmodeller-side enum (``solver_mode``) and gt(0) boundaries
+- The atmodeller-side gt(0) boundaries
   (``solver_max_steps``, ``solver_multistart``) are re-pinned under
   this pair. Both gt(0) boundaries get the both-edge selectivity
   pattern (=0 rejects, =1 round-trips) so a regression that
@@ -26,7 +26,7 @@ Integration-tier scope:
   layer. Under this pair, exercise both families with both lowercase
   ('none' coerces to None) and uppercase variants (pass through).
 - Field-count + name-set guards on Atmodeller's
-  converter-bearing families: 7 ``solubility_*``, 5 ``eos_*``. A
+  converter-bearing families: 7 ``solubility_*``, 16 ``eos_*``. A
   silent rename surfaces.
 - ``Atmodeller.include_condensates`` defaults True; both states
   round-trip.
@@ -94,7 +94,7 @@ def _base_config_kwargs():
 def test_zalmoxis_atmodeller_round_trips_through_config():
     """The (interior_struct=zalmoxis, outgas=atmodeller) pair round-
     trips through Config without raising. atmodeller lands on its
-    documented defaults (solver_mode='robust', condensates True);
+    documented defaults (condensates True);
     Zalmoxis lands on its production defaults (newton outer solver,
     equilibrate_init True).
     """
@@ -109,7 +109,6 @@ def test_zalmoxis_atmodeller_round_trips_through_config():
     )
     assert cfg.interior_struct.module == 'zalmoxis'
     assert cfg.outgas.module == 'atmodeller'
-    assert cfg.outgas.atmodeller.solver_mode == 'robust'
     assert cfg.outgas.atmodeller.include_condensates is True
     assert cfg.interior_struct.zalmoxis.equilibrate_init is True
 
@@ -117,27 +116,6 @@ def test_zalmoxis_atmodeller_round_trips_through_config():
 # ---------------------------------------------------------------------------
 # Atmodeller-side schema (re-pinned for the zalmoxis pair).
 # ---------------------------------------------------------------------------
-
-
-def test_atmodeller_solver_mode_enum_pinned_as_set_under_zalmoxis_pair():
-    """Pin ``Atmodeller.solver_mode`` as ``{'robust', 'basic'}``. Set
-    equality catches a regression that silently added a third mode
-    while keeping the documented two round-tripping.
-    """
-    import attrs
-
-    from proteus.config._outgas import Atmodeller
-
-    allowed = attrs.fields(Atmodeller).solver_mode.validator.options
-    assert set(allowed) == {'robust', 'basic'}, (
-        f'Atmodeller.solver_mode enum drifted from documented set: {allowed}'
-    )
-    for known in ('robust', 'basic'):
-        a = Atmodeller(solver_mode=known)
-        assert a.solver_mode == known
-    with pytest.raises(ValueError, match=r'(?i)solver_mode'):
-        Atmodeller(solver_mode='turbo')
-    assert Atmodeller().solver_mode == 'robust'
 
 
 def test_atmodeller_solver_max_steps_and_multistart_gt0_under_zalmoxis():
@@ -227,14 +205,28 @@ def test_atmodeller_eos_and_solubility_field_counts_under_zalmoxis_pair():
         'solubility_CH4',
     }
     assert eos_fields == {
-        'eos_H2O',
-        'eos_CO2',
-        'eos_H2',
-        'eos_CH4',
-        'eos_CO',
+        f'eos_{g}'
+        for g in (
+            'H2O',
+            'CO2',
+            'H2',
+            'CH4',
+            'CO',
+            'N2',
+            'NH3',
+            'S2',
+            'SO2',
+            'H2S',
+            'O2',
+            'He',
+            'Ne',
+            'Ar',
+            'Kr',
+            'Xe',
+        )
     }
     assert len(solubility_fields) == 7
-    assert len(eos_fields) == 5
+    assert len(eos_fields) == 16
 
 
 # ---------------------------------------------------------------------------

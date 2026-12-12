@@ -5,7 +5,26 @@ from __future__ import annotations
 
 import numpy as np
 
-from proteus.utils.constants import const_c, const_h, const_k
+from proteus.utils.constants import const_c, const_G, const_h, const_k
+
+
+def surface_gravity(mass: float, radius: float) -> float:
+    """Surface gravity G M / R^2 [m s-2] of a spherically symmetric body.
+
+    Parameters
+    ----------
+    mass : float
+        Mass below the surface [kg].
+    radius : float
+        Surface radius [m], greater than zero.
+
+    Returns
+    -------
+    float
+        ``const_G * mass / (radius * radius)``. A zero Python float radius raises
+        ZeroDivisionError; a zero NumPy radius gives inf (or NaN for a zero mass).
+    """
+    return const_G * mass / (radius * radius)
 
 
 def planck_wav(tmp: float, wav: float):

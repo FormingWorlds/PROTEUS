@@ -359,10 +359,18 @@ def _log10_fO2_profile(
     return prof, valid
 
 
-# CALLIOPE name of this buffer: the outgassing turns fO2_shift_IW_mantle back
-# into an absolute fO2 with it (outgas/calliope.py).
-IW_BUFFER = 'hirschmann'
-_IW = OxygenFugacity(IW_BUFFER)
+# CALLIOPE name of the surface buffer: the outgassing turns fO2_shift_IW_mantle back into
+# an absolute fO2 with it (outgas/calliope.py); at 1 bar it is the Hirschmann (2021) fit.
+IW_BUFFER = 'sastre27'
+try:
+    _IW = OxygenFugacity(IW_BUFFER)
+except ValueError as err:  # a CALLIOPE before 26.12.5 has no sastre27 buffer
+    import calliope
+
+    raise ImportError(
+        f'PROTEUS needs fwl-calliope>=26.12.5 for the {IW_BUFFER} IW buffer; '
+        f'installed: {getattr(calliope, "__version__", "unknown")}'
+    ) from err
 
 # Calibration range of the Hirschmann (2021) IW fit. Delta-IW at depth is NaN above
 # IW_P_MAX_GPA; cells above IW_T_MAX_K are kept and flagged as extrapolated.
@@ -372,7 +380,8 @@ IW_T_MAX_K = 3000.0
 
 def _iw_buffer(T, P_gpa):
     """log10(fO2) of the Hirschmann (2021) IW buffer at (T [K], P [GPa]), from
-    CALLIOPE's ``OxygenFugacity.hirschmann``, the buffer the outgassing uses.
+    CALLIOPE's pressure-dependent ``OxygenFugacity.hirschmann`` fit, called directly. The
+    outgassing uses the surface name ``IW_BUFFER`` (sastre27), which equals this fit at 1 bar.
     Broadcasts over arrays.
 
     CALLIOPE evaluates the fcc-hcp iron boundary (Hirschmann 2021 Eq 18) at T

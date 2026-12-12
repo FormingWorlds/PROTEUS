@@ -47,6 +47,7 @@ def test_main_loop_escape_debit_reaches_the_zalmoxis_target(tmp_path, monkeypatc
 
     def target_solve(config, hf_row):
         hf_row['M_int'] = load_zalmoxis_configuration(config, hf_row)['planet_mass']
+        interior_wrapper.update_gravity(hf_row)  # as the Zalmoxis writer does
         interior_wrapper.update_planet_mass(hf_row)
         calls.append(hf_row['Time'])
 

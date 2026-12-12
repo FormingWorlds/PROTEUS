@@ -28,6 +28,7 @@ import pandas as pd
 from proteus.utils import julia_env
 from proteus.utils.constants import (
     condensate_density,
+    const_G,
     element_list,
     gas_list,
     noble_gases,
@@ -433,6 +434,8 @@ def print_system_configuration(dirs: dict):
     log.info('Julia version     ' + _get_julia_version())
     if julia_env.JULIA_THREADS_NOTE:
         log.info(julia_env.JULIA_THREADS_NOTE)
+    if julia_env.JULIA_EXIT_NOTE:
+        log.info(julia_env.JULIA_EXIT_NOTE)
     log.info('System hostname   ' + str(os.uname()[1]))
     log.info('System username   ' + str(username))
     log.info('Platform type     ' + str(platform.system()))
@@ -935,6 +938,47 @@ def assert_surface_pressure_consistency(
         )
 
 
+def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
+    """Runtime invariant: the surface gravity column is G M_int / R_int^2.
+
+    The atmosphere and outgassing modules read ``gravity`` [m s-2], so it must follow
+    every change of ``M_int`` [kg] and ``R_int`` [m]. The check compares
+    ``gravity * R_int^2`` with ``G * M_int`` and does not divide, so:
+
+    - a row with ``M_int = R_int = 0`` passes for any finite gravity (the all-zero row
+      before the initial condition);
+    - a zero ``R_int`` with a non-zero ``M_int``, a NaN or infinite value in any of the
+      three columns, a flipped sign of gravity or mass, and a zero gravity with a
+      non-zero mass raise RuntimeError;
+    - a negative ``R_int`` passes when ``gravity`` follows ``M_int / R_int^2``;
+    - a missing column raises KeyError, and a value that ``float()`` rejects (None)
+      raises TypeError or ValueError.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Helpfile row with the columns ``gravity``, ``M_int`` and ``R_int``.
+    rtol : float
+        Largest accepted difference of the two sides, relative to the larger one.
+
+    Raises
+    ------
+    RuntimeError
+        If the two sides differ by more than ``rtol`` of the larger one, or a side is
+        not finite.
+    KeyError, TypeError, ValueError
+        If a column is missing or does not convert to float.
+    """
+    lhs = float(hf_row['gravity']) * float(hf_row['R_int']) ** 2
+    rhs = const_G * float(hf_row['M_int'])
+    if not (math.isfinite(lhs) and math.isclose(lhs, rhs, rel_tol=rtol)):
+        raise RuntimeError(
+            f'gravity={hf_row["gravity"]!r} m s-2 is not G M_int / R_int^2 for '
+            f'M_int={hf_row["M_int"]!r} kg, R_int={hf_row["R_int"]!r} m: a code path '
+            'changed the interior mass or radius without update_gravity.'
+        )
+
+
 def PrintCurrentState(hf_row: dict):
     """
     Print the current state of the model to the logger
@@ -1279,10 +1323,10 @@ def GetHelpfileKeys():
         'atm_kg_per_mol',   # outgassed atmosphere MMW [kg mol-1]
         'M_vol_atm',        # atmospheric mass of volatiles and noble gases; rock vapour excluded [kg]
 
-        # IW offset and O residual of the chemistry: input and 0 under user_constant, solved
-        # under from_O_budget; Hirschmann (2021) IW. Rock-vapour columns: LavAtmos, IW of
+        # IW offset (from CALLIOPE's Hirschmann 2021 IW; atmodeller user_constant below 1000 K
+        # differs from the input) and O residual. Rock-vapour columns: LavAtmos, IW of
         # outgas.lavatmos.fO2_buffer_model (O'Neill & Eggins 2002); 0 without vapourisation.
-        'fO2_shift_IW_derived',  # equilibrated IW-buffer offset [log10 bar]
+        'fO2_shift_IW_derived',  # offset of the fO2 from the CALLIOPE IW buffer [log10 bar]
         'fO2_vapourise_derived',         # rock-vapour fO2 [log10 bar]
         'fO2_vapourise_shift_IW_derived',  # rock-vapour IW offset [log10 bar]
         'O_res',                 # O mass-balance residual [kg]
@@ -1319,18 +1363,24 @@ def GetHelpfileKeys():
 
         # Solid-phase volatile trapping
         'trap_dM_RM',       # mantle mass crystallised this step, negative when it remelted [kg]
-        'trap_F_tl',        # trapped melt fraction applied this step [1]
-        'trap_kg_step',     # volatile mass buried this step, negative when remelting released it [kg]
-        'trap_kg_cumulative',  # net volatile mass buried since the run began [kg]
-        'trap_branch',      # drainage regime code: 0 no front (a freezing step still buries by crystal partitioning), 1 Darcy, 2 matrix, 3 guard, 6 no interior state, 7 remelting [1]
-        'trap_tau_D',       # percolation time at the top of the front [yr]
-        'trap_tau_s',       # matrix deformation time [yr]
-        'trap_t_res',       # parcel residence time in the front [yr]
-        'trap_n_front',     # nodes spanned by the freezing front [1]
-        'trap_L_front',     # freezing-front thickness [m]
-        'trap_v_front',     # freezing-front speed [m s-1]
+        'trap_F_tl',        # melt mass fraction the mantle that solidified this step keeps [1]
+        'trap_kg_step',     # net volatile mass moved from the melt into the solid this step, negative when trapping returned more than it took [kg]
+        'trap_kg_cumulative',  # net volatile mass trapped since the run began [kg]
+        'trap_branch',      # diagnostic regime code: 0 no front and no node drained (a freezing step still traps by crystal partitioning), 1 Darcy, 2 matrix, 3 no-drainage bound, 6 no interior profiles, 7 return by remelting [1]
+        'trap_tau_D',       # percolation time at the top of the freezing front, the thickest mush layer in the layer scheme [yr]
+        'trap_tau_s',       # matrix deformation time of the freezing front, the thickest mush layer in the layer scheme [yr]
+        'trap_t_res',       # residence time in the mush of the melt that reached the porosity floor [yr]
+        'trap_n_front',     # nodes of the freezing front, the thickest mush layer in the layer scheme [1]
+        'trap_L_front',     # thickness of the freezing front, the thickest mush layer in the layer scheme [m]
+        'trap_v_front',     # front speed from the mass crystallised, at the base of the front or of the thickest mush layer [m s-1]
         'trap_front_courant',  # front advance over one step, in front thicknesses [1]
-        'trap_w_matrix_over_vf',  # matrix speed over front speed [1]
+        'trap_w_matrix_over_vf',  # matrix speed at the top of the front over the front speed, 0 in the layer scheme [1]
+        'trap_n_exited',    # mush nodes that reached the porosity floor this step, layer scheme [1]
+        'trap_frac_bound',  # mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed [1]
+        'trap_n_substeps',  # drainage sub-steps of the layer scheme this step [1]
+        'trap_n_mush',      # mush nodes of the whole mesh, layer scheme; 0 in the front scheme [1]
+        'trap_kg_returned',  # volatile mass trapping returned to the melt this step, by remelting or by drainage [kg]
+        'trap_Phi_ocean',   # melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it [1]
 
         # Giant-impact accretion ledger: cumulative rock mass added to interior
         # mass anchor to enable reconstruction on resume.
@@ -2616,15 +2666,17 @@ def select_resumable_snapshot(
 ) -> tuple[pd.DataFrame, list[int]]:
     """Trim the helpfile to the latest row backed by a complete snapshot pair.
 
-    On resume the interior loads its snapshot keyed off ``hf_row['Time']``
-    and the atmosphere loads the latest ``*_atm.nc``. A crash mid-write can
+    On resume the interior loads its snapshot keyed off ``hf_row['Time']``,
+    and the AGNI build of the evolution seeds its profile from the ``*_atm.nc``
+    of the newest helpfile row that has one; JANUS and the dummy atmosphere read no
+    ``*_atm.nc``. A crash mid-write can
     truncate either half of the most recent pair independently of the
     (atomic) helpfile, which then aborts the resume when a module opens the
     corrupt file. Walk the helpfile from its last row backward to the first
     row whose interior (when the interior module writes one) and atmosphere
     (when ``require_atm``) snapshots both open cleanly, move the unreadable
-    files of the dropped rows aside (``.incomplete`` suffix) so the modules'
-    latest-file globs land on the complete pair, and return the helpfile
+    files of the dropped rows aside (``.incomplete`` suffix), out of the name
+    patterns of the snapshot readers, and return the helpfile
     truncated to that row. Each file moves to the first free name of
     ``<name>.incomplete``, ``<name>.incomplete.1``, ..., so no earlier file is
     overwritten. An unreadable snapshot file recorded after the kept row, which
