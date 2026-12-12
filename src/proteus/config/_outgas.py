@@ -456,9 +456,10 @@ class Outgas:
         except on a mantle frozen with params.stop.solid.freeze_volatiles. Noble gases
         are exempt, and so is O with atmodeller and planet.fO2_source = 'from_O_budget':
         after the init stage O stays a mass constraint, and the run stops with status 19
-        when the O the solve sees (its total less trapped mass and held condensate) is
-        at or below min(mass_thresh, 1e6 kg). CALLIOPE also uses it as the absolute
-        mass tolerance [kg] of its equilibrium solve.
+        when the O the solve sees (its total less trapped mass and, under
+        prevent_desaturation, held condensate) is at or below min(mass_thresh, 1e6 kg).
+        CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium
+        solve.
     h2_binodal: bool
         Enable binodal-controlled H2 partitioning between atmosphere and
         magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model.

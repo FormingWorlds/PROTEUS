@@ -3265,15 +3265,14 @@ def test_a_step_without_a_solve_does_not_reach_the_trace_stop(branch):
     """The real crystallized and desiccated steps run no atmodeller solve, so a spent O
     budget there raises nothing."""
     from proteus.outgas.wrapper import run_crystallized, run_desiccated
-    from tests.outgas._atmodeller_fake import O_TRACE_DT_YR as DT_YR
-    from tests.outgas._atmodeller_fake import o_trace_case32
+    from tests.outgas._atmodeller_fake import O_TRACE_DT_YR, o_trace_case32
 
     config, row = o_trace_case32()
     hf = copy.deepcopy(row)
     hf['O_kg_total'] = 5.0e5
     with patch('proteus.outgas.atmodeller.calc_surface_pressures_atmodeller') as solve:
         if branch == 'crystallized':
-            run_crystallized(config, hf, DT_YR)
+            run_crystallized(config, hf, O_TRACE_DT_YR)
         else:
             run_desiccated({'output': '/tmp/test'}, config, hf, False)
     assert not solve.called

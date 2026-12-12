@@ -314,26 +314,27 @@ def test_a_species_that_leaves_the_solve_reports_zero_in_every_field(atm, elemen
 
 
 @pytest.mark.parametrize(
-    ('source', 'initial', 'thresh', 'o_min'),
+    ('module', 'source', 'initial', 'thresh', 'o_min'),
     [
-        ('from_O_budget', False, 1e16, 1e6),
-        ('from_O_budget', False, 1e5, 1e5),
-        ('from_O_budget', False, 1e6, 1e6),
-        ('from_O_budget', True, 1e16, 1e16),
-        ('user_constant', False, 1e16, 1e16),
-        ('user_constant', True, 1e5, 1e5),
+        ('atmodeller', 'from_O_budget', False, 1e16, 1e6),
+        ('atmodeller', 'from_O_budget', False, 1e5, 1e5),
+        ('atmodeller', 'from_O_budget', False, 1e6, 1e6),
+        ('atmodeller', 'from_O_budget', True, 1e16, 1e16),
+        ('atmodeller', 'user_constant', False, 1e16, 1e16),
+        ('atmodeller', 'user_constant', True, 1e5, 1e5),
+        ('calliope', 'from_O_budget', False, 1e16, 1e16),
     ],
 )
 def test_the_o_threshold_drops_to_the_trace_minimum_only_after_the_init_stage(
-    source, initial, thresh, o_min
+    module, source, initial, thresh, o_min
 ):
     """Under from_O_budget after the init stage, O stays a constraint down to
-    min(mass_thresh, 1e6 kg); otherwise, and for every other element, the threshold is
-    mass_thresh."""
+    min(mass_thresh, 1e6 kg); otherwise, for another module and for every other element,
+    the threshold is mass_thresh."""
     from proteus.outgas.atmodeller import element_mass_threshold
 
     cfg = SimpleNamespace(
-        outgas=SimpleNamespace(module='atmodeller', mass_thresh=thresh),
+        outgas=SimpleNamespace(module=module, mass_thresh=thresh),
         planet=SimpleNamespace(fO2_source=source),
     )
     assert element_mass_threshold(cfg, 'O', initial=initial) == o_min
