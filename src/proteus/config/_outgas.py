@@ -454,7 +454,9 @@ class Outgas:
         as absent; escape empties a non-noble element whose reachable mass (its total
         less the mass trapped in the solid) is below it, down to the trapped mass,
         except on a mantle frozen with params.stop.solid.freeze_volatiles. Noble gases
-        are exempt. CALLIOPE also uses it as the absolute mass tolerance [kg] of its
+        are exempt, and so is O with atmodeller and planet.fO2_source = 'from_O_budget':
+        after the init stage O stays a mass constraint down to min(mass_thresh, 1e6 kg),
+        where the run stops with status 19. CALLIOPE also uses it as the absolute mass tolerance [kg] of its
         equilibrium solve.
     h2_binodal: bool
         Enable binodal-controlled H2 partitioning between atmosphere and
