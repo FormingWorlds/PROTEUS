@@ -4,8 +4,8 @@ The data are the last rows of a 1 Earth-mass run (``tests/data/escape/o_trace_ca
 and a 10 Earth-mass run (``o_trace_case106``), both atmodeller with ``from_O_budget``.
 The 1 Earth-mass step takes O below ``outgas.mass_thresh``; the solve after it runs
 with O as a mass constraint, and the derived fO2, the O residual and the surface
-pressure stay continuous across the threshold. The 10 Earth-mass row is the state where
-atmodeller 1.0.2 first fails at low O (1e3 kg); it solves just above ``O_TRACE_MIN_KG``.
+pressure stay continuous across the threshold. atmodeller 2.1.1 solves the 10 Earth-mass
+row down to 3 kg of O and fails at 1.5 kg; the test solves it just above ``O_TRACE_MIN_KG``.
 
 atmodeller is an optional dependency, so the module skips without it.
 """
@@ -76,7 +76,7 @@ def test_the_step_below_mass_thresh_solves_with_trace_oxygen(tmp_path):
 
 @pytest.mark.physics_invariant
 def test_the_ten_earth_mass_row_solves_just_above_the_trace_minimum(tmp_path):
-    """At 1.01e6 kg O the 10 Earth-mass row solves (atmodeller 1.0.2 fails at 1e3 kg);
+    """At 1.01e6 kg O the 10 Earth-mass row solves, 5 decades above its first failure;
     dIW is about -62 (4 IW units per decade of O below 1e12 kg), and P_surf, set by H2,
     keeps the value of a solve of the row."""
     from proteus.outgas.common import O_TRACE_MIN_KG

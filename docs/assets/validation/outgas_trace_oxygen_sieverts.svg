@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/integration/test_integration_o_trace_atmodeller.py::test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset; command: pytest tests/integration/test_integration_o_trace_atmodeller.py::test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[6, 8.0, 16.00708793572143, 12.501181322620239, -1.9011813226202374, 3.363, 4.0, 3.874333333333333, 0.1171333333333336], [6, 8.0, 16.00708793572143, 12.501181322620239, -1.9011813226202374, 4.0, 4.0, 4.0, 1.4802973661668753e-16], [3, 11.0, 16.00708793572143, 13.669029311907144, -1.6690293119071435, 3.36, 4.0, 3.782666666666666, 0.21333333333333337]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/integration/test_integration_o_trace_atmodeller.py::test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset; command: pytest tests/integration/test_integration_o_trace_atmodeller.py::test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[6, 8.0, 16.00708793572143, 12.501181322620239, -1.9011813226202374, 3.362, 4.0, 3.874166666666667, 0.11730000000000033], [6, 8.0, 16.00708793572143, 12.501181322620239, -1.9011813226202374, 4.0, 4.0, 4.0, 1.4802973661668753e-16], [3, 11.0, 16.00708793572143, 13.669029311907144, -1.6690293119071435, 3.36, 4.0, 3.782666666666666, 0.21333333333333337]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -991,7 +991,7 @@ z
     </g>
    </g>
    <g id="line2d_23">
-    <path d="M 392.500453 187.100378 
+    <path d="M 392.500453 187.309076 
 L 352.322447 76.281644 
 L 312.427215 56.455316 
 L 232.636752 54.159636 
@@ -1012,7 +1012,7 @@ z
 " style="stroke: #10151b"/>
     </defs>
     <g clip-path="url(#pf12ba005ec)">
-     <use xlink:href="#m6b48c1a66d" x="392.500453" y="187.100378" style="fill: #10151b; stroke: #10151b"/>
+     <use xlink:href="#m6b48c1a66d" x="392.500453" y="187.309076" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#m6b48c1a66d" x="352.322447" y="76.281644" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#m6b48c1a66d" x="312.427215" y="56.455316" style="fill: #10151b; stroke: #10151b"/>
      <use xlink:href="#m6b48c1a66d" x="232.636752" y="54.159636" style="fill: #10151b; stroke: #10151b"/>

@@ -31,7 +31,7 @@ assert set(VOLATILE_ELEMENT_STOICH) == set(vol_list), (
 # mean molar mass is zero.
 EMPTY_ATMOSPHERE_KEPT_KEYS = ('atm_kg_per_mol', *(f'{g}_vmr' for g in gas_list))
 
-# Lowest O budget atmodeller solves as a trace constraint [kg]; the run stops at it.
+# Lowest O budget atmodeller takes as a trace constraint [kg]; the run stops at it.
 O_TRACE_MIN_KG = 1.0e6
 
 
