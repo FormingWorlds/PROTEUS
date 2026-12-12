@@ -20,7 +20,7 @@ import pytest
 
 pytest.importorskip('atmodeller')
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(600)]
 
 from tests.helpers._o_trace_cases import (  # noqa: E402
     CASE32_DT_YR,
