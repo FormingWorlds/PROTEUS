@@ -34,6 +34,17 @@ def _case(name):
     return config, json.loads((DATA / name / 'row.json').read_text())
 
 
+def _trace_solve(tmp_path, config, row):
+    """Solve the row after the init stage; a trace stop here fails the test."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.outgas.wrapper import run_outgassing
+
+    try:
+        run_outgassing({'output': str(tmp_path)}, config, row, initial=False)
+    except OxygenTraceSpent as exc:
+        pytest.fail(f'the solve stopped at {row["O_kg_total"]:.3e} kg O: {exc}')
+
+
 @pytest.mark.physics_invariant
 def test_the_step_below_mass_thresh_solves_with_trace_oxygen(tmp_path):
     """Escape takes O from 1.0165e16 to 9.2018e15 kg, its escape share; the solve after
@@ -62,7 +73,7 @@ def test_the_step_below_mass_thresh_solves_with_trace_oxygen(tmp_path):
     for e, m in tgt.items():
         row[f'{e}_kg_total'] = m
 
-    run_outgassing({'output': str(tmp_path)}, config, row, initial=False)
+    _trace_solve(tmp_path, config, row)
 
     assert row['O_kg_total'] == pytest.approx(tgt['O'], rel=1e-12)
     d_iw = row['fO2_shift_IW_derived'] - before['fO2_shift_IW_derived']
@@ -87,7 +98,7 @@ def test_the_ten_earth_mass_row_solves_just_above_the_trace_minimum(tmp_path):
     run_outgassing({'output': str(tmp_path)}, config, control, initial=False)
     row['O_kg_total'] = 1.01 * O_TRACE_MIN_KG
 
-    run_outgassing({'output': str(tmp_path)}, config, row, initial=False)
+    _trace_solve(tmp_path, config, row)
 
     assert row['fO2_shift_IW_derived'] == pytest.approx(-62.04, abs=0.05)
     assert abs(row['O_res']) / row['O_kg_total'] < 1e-4
