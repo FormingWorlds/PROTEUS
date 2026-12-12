@@ -7591,3 +7591,16 @@ def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory):
         assert set(ReadHelpfileFromCSV(str(out)).columns) == set(GetHelpfileKeys())
 
     check()
+
+
+@pytest.mark.unit
+def test_a_file_at_the_kept_time_stays(tmp_path):
+    """set_aside_after moves only files after the kept time; one at that time stays, also
+    when it is not among the kept names."""
+    from proteus.utils.coupler import set_aside_after
+
+    for t in (2, 3):
+        (tmp_path / f'{t}.sflux').write_text(str(t))
+    set_aside_after(str(tmp_path), 2.0, '.sflux')
+    assert sorted(f.name for f in tmp_path.iterdir()) == ['2.sflux', '3.sflux.incomplete']
+    assert (tmp_path / '2.sflux').read_text() == '2'

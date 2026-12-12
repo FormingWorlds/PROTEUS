@@ -42,8 +42,9 @@ def test_escape_leaves_trace_oxygen_at_its_escape_share(case32):
 
 
 @pytest.mark.physics_invariant
-def test_escape_is_credited_with_all_oxygen_that_left(case32):
-    """run_escape on the same row: the credit equals the drop of every element."""
+def test_escape_is_credited_with_all_oxygen_that_left(case32, caplog):
+    """run_escape on the same row: the credit equals the drop of every element, and the
+    step that takes O below mass_thresh is logged as a warning."""
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list
 
@@ -55,8 +56,10 @@ def test_escape_is_credited_with_all_oxygen_that_left(case32):
     before = {e: hf[f'{e}_kg_total'] for e in element_list}
     cum0 = hf['esc_kg_cumulative']
 
-    run_escape(config, hf, dt=CASE32_DT_YR)
+    with caplog.at_level('WARNING', logger='fwl.proteus.escape.wrapper'):
+        run_escape(config, hf, dt=CASE32_DT_YR)
 
+    assert 'Escape takes O_kg_total from 1.016e+16 to 9.202e+15 kg' in caplog.text
     drop = sum(before[e] - hf[f'{e}_kg_total'] for e in element_list)
     assert hf['esc_step_kg'] == pytest.approx(CASE32_ESC_STEP_KG, rel=1e-3)
     assert hf['O_kg_total'] == pytest.approx(9.2018e15, rel=1e-3)
@@ -241,3 +244,19 @@ def test_the_logged_oxygen_share_follows_from_the_row_rates(case, caplog):
         hf['esc_step_kg'] * hf['esc_rate_O'] / hf['esc_rate_total'], rel=1e-9
     )
     assert o_share == pytest.approx(o_before - hf['O_kg_total'], rel=1e-9)
+
+
+def test_the_step_log_gives_the_floor_deleted_mass(case32, caplog):
+    """For an element the floor empties, the debug log gives its escape share and the mass
+    the floor deleted, each as booked."""
+    from proteus.escape.wrapper import book_floor_deleted
+
+    config, row = case32
+    hf = copy.deepcopy(row)
+    before = {'H': hf['H_kg_total']}
+    hf['H_kg_total'] = before['H'] - 3.0e15 - 2.0e15
+    with caplog.at_level('DEBUG', logger='fwl.proteus.escape.wrapper'):
+        book_floor_deleted(config, hf, before, {'H': (3.0e15, 2.0e15)})
+    logged = [r.args for r in caplog.records if r.msg.startswith('Escape share of %s')]
+    assert logged == [('H', 3.0e15, 2.0e15)]
+    assert hf['H_kg_floor_deleted'] == pytest.approx(2.0e15, rel=1e-12)

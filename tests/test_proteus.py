@@ -6340,15 +6340,20 @@ def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
         (data / name).write_text('step')
 
     def run(terminate_after=10):
+        from proteus.outgas.common import OxygenTraceSpent
+
         with patch.object(p, '_run_escape_step', side_effect=_escape):
-            _run_resumed_loop_until_stop(
-                p,
-                hf_df,
-                _interior,
-                lambda *a, **k: None,
-                terminate_after=terminate_after,
-                fake_outgas=_outgas,
-            )
+            try:
+                _run_resumed_loop_until_stop(
+                    p,
+                    hf_df,
+                    _interior,
+                    lambda *a, **k: None,
+                    terminate_after=terminate_after,
+                    fake_outgas=_outgas,
+                )
+            except OxygenTraceSpent:
+                pytest.fail('the main loop let the trace stop through')
 
     return p, run, solves, steps
 
