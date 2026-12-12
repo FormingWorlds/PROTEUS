@@ -66,7 +66,9 @@ def _config(
     accretion=None,
 ):
     return SimpleNamespace(
-        outgas=SimpleNamespace(module=module, T_floor=T_floor, fO2_shift_IW=2.0),
+        outgas=SimpleNamespace(
+            module=module, T_floor=T_floor, fO2_shift_IW=2.0, mass_thresh=1e16
+        ),
         planet=SimpleNamespace(fO2_source=source),
         accretion=SimpleNamespace(module=accretion),
         interior_struct=SimpleNamespace(
@@ -572,13 +574,6 @@ def test_a_skipped_atmodeller_solve_records_no_outgassing_call(caplog):
     assert _run(config, hf, caplog)[1] == 0
 
 
-def _cfg(module, source, mass_thresh=1e16):
-    return SimpleNamespace(
-        outgas=SimpleNamespace(module=module, mass_thresh=mass_thresh),
-        planet=SimpleNamespace(fO2_source=source),
-    )
-
-
 def test_the_end_of_run_summary_counts_the_solved_trace_rows(caplog):
     """The summary counts solved rows at or below mass_thresh, gives the first time and the
     lowest offset, and stays silent outside the trace rule or without such a row."""
@@ -595,11 +590,11 @@ def test_the_end_of_run_summary_counts_the_solved_trace_rows(caplog):
         }
     )
     with caplog.at_level('WARNING'):
-        summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all)
+        summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all)
     assert '3 solved rows from t = 2.000000e+00 yr' in caplog.text
     assert 'IW-24.10' in caplog.text
     caplog.clear()
-    summarise_trace_oxygen(_cfg('calliope', 'from_O_budget'), hf_all)
-    summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all.iloc[:1])
-    summarise_trace_oxygen(_cfg('atmodeller', 'from_O_budget'), hf_all.iloc[:0])
+    summarise_trace_oxygen(_config('calliope', 'from_O_budget'), hf_all)
+    summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all.iloc[:1])
+    summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all.iloc[:0])
     assert caplog.text == ''

@@ -20,9 +20,6 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip('hypothesis')
-from hypothesis import strategies as st  # noqa: E402
-
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 DATA = Path(__file__).parents[1] / 'data' / 'escape' / 'o_trace_case32'
@@ -84,21 +81,6 @@ MAIN_TOTALS = {
     'N': 4.017683228161328e20,
     'S': 4.017683333926169e20,
 }
-_VALUES = st.one_of(
-    st.sampled_from(['atmodeller', 'calliope', 'dummy', 'from_O_budget', 'user_constant']),
-    st.sampled_from(['Atmodeller', 'from_O_budget ', '']),
-    st.text(max_size=20),
-    st.none(),
-    st.booleans(),
-    st.floats(allow_nan=True),
-)
-
-
-def _cfg(module, source, mass_thresh=1e16):
-    return SimpleNamespace(
-        outgas=SimpleNamespace(module=module, mass_thresh=mass_thresh),
-        planet=SimpleNamespace(fO2_source=source),
-    )
 
 
 def _step(config, row, *, parts=None):

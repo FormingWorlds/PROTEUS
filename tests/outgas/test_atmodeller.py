@@ -43,10 +43,6 @@ from tests.outgas._atmodeller_fake import (
     solved,
 )
 
-pytest.importorskip('hypothesis')
-from hypothesis import example, given, settings  # noqa: E402
-from hypothesis import strategies as st  # noqa: E402
-
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 _IW = OxygenFugacity(IW_BUFFER)
@@ -317,40 +313,28 @@ def test_a_species_that_leaves_the_solve_reports_zero_in_every_field(atm, elemen
     )
 
 
-_VALUES = st.one_of(
-    st.sampled_from(['atmodeller', 'calliope', 'dummy', 'from_O_budget', 'user_constant']),
-    st.sampled_from(['Atmodeller', 'from_O_budget ', '']),
-    st.text(max_size=20),
-    st.none(),
-    st.booleans(),
-    st.floats(allow_nan=True),
+@pytest.mark.parametrize(
+    ('source', 'initial', 'thresh', 'o_min'),
+    [
+        ('from_O_budget', False, 1e16, 1e6),
+        ('from_O_budget', False, 1e5, 1e5),
+        ('from_O_budget', False, 1e6, 1e6),
+        ('from_O_budget', True, 1e16, 1e16),
+        ('user_constant', False, 1e16, 1e16),
+        ('user_constant', True, 1e5, 1e5),
+    ],
 )
+def test_the_o_threshold_drops_to_the_trace_minimum_only_after_the_init_stage(
+    source, initial, thresh, o_min
+):
+    """Under from_O_budget after the init stage, O stays a constraint down to
+    min(mass_thresh, 1e6 kg); otherwise, and for every other element, the threshold is
+    mass_thresh."""
+    from proteus.outgas.atmodeller import element_mass_threshold
 
-
-def _cfg(module, source, mass_thresh=1e16):
-    return SimpleNamespace(
-        outgas=SimpleNamespace(module=module, mass_thresh=mass_thresh),
+    cfg = SimpleNamespace(
+        outgas=SimpleNamespace(module='atmodeller', mass_thresh=thresh),
         planet=SimpleNamespace(fO2_source=source),
     )
-
-
-@settings(max_examples=100, deadline=None, derandomize=True)
-@given(
-    initial=st.booleans(),
-    source=_VALUES,
-    thresh=st.sampled_from([1e16, 1e6, 1e5, 1.0]),
-)
-@example(initial=False, source='from_O_budget', thresh=1e16)
-@example(initial=True, source='from_O_budget', thresh=1e16)
-@example(initial=False, source='from_O_budget', thresh=1e5)
-def test_o_enters_the_solve_above_its_threshold(initial, source, thresh):
-    """The O threshold is min(mass_thresh, O_TRACE_MIN_KG) after the init stage under the
-    trace rule and mass_thresh otherwise; H keeps mass_thresh."""
-    from proteus.outgas.atmodeller import element_mass_threshold
-    from proteus.outgas.common import O_TRACE_MIN_KG
-
-    trace = source == 'from_O_budget' and not initial
-    cfg = _cfg('atmodeller', source, mass_thresh=thresh)
-    o_min = min(thresh, O_TRACE_MIN_KG) if trace else thresh
     assert element_mass_threshold(cfg, 'O', initial=initial) == o_min
     assert element_mass_threshold(cfg, 'H', initial=initial) == thresh

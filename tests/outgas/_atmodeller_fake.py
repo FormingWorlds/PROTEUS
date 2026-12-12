@@ -11,7 +11,9 @@ species masses so that the element closure of the output holds by construction.
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -230,3 +232,14 @@ def run(config, row, model, initial: bool = False):
         except Stop:
             pass
     return p_spy, k_spy
+
+
+O_TRACE_DT_YR = 0.169  # step length of the case 32 row [yr]
+
+
+def o_trace_case32():
+    """Config and last row of the 1 Earth-mass atmodeller run with from_O_budget."""
+    from proteus.config import read_config_object
+
+    data = Path(__file__).parents[1] / 'data' / 'escape' / 'o_trace_case32'
+    return read_config_object(data / 'config.toml'), json.loads((data / 'row.json').read_text())

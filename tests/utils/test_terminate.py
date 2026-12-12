@@ -631,7 +631,7 @@ class TestPrintTerminationCriteria:
 
 
 @pytest.fixture
-def real_statusfile(monkeypatch):
+def real_statusfile(patch_statusfile, monkeypatch):
     """Write the real status file; the stop tests read it back."""
     from proteus.utils.helper import UpdateStatusfile
 

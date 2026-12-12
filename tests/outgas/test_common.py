@@ -24,10 +24,6 @@ import pytest
 from proteus.outgas.common import expected_keys, set_element_ratios
 from proteus.utils.constants import element_list, gas_list, noble_gases
 
-pytest.importorskip('hypothesis')
-from hypothesis import example, given, settings  # noqa: E402
-from hypothesis import strategies as st  # noqa: E402
-
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 # -----------------------------------------------------------------------
@@ -232,32 +228,34 @@ def test_stoich_table_covers_exactly_the_volatile_species():
         assert all(element_mmw[el] > 0.0 for el in comp)
 
 
-_VALUES = st.one_of(
-    st.sampled_from(['atmodeller', 'calliope', 'dummy', 'from_O_budget', 'user_constant']),
-    st.sampled_from(['Atmodeller', 'from_O_budget ', '']),
-    st.text(max_size=20),
-    st.none(),
-    st.booleans(),
-    st.floats(allow_nan=True),
-)
-
-
-def _cfg(module, source, mass_thresh=1e16):
-    return SimpleNamespace(
-        outgas=SimpleNamespace(module=module, mass_thresh=mass_thresh),
-        planet=SimpleNamespace(fO2_source=source),
-    )
-
-
-@settings(max_examples=300, deadline=None, derandomize=True)
-@given(module=_VALUES, source=_VALUES)
-@example(module='atmodeller', source='from_O_budget')
-@example(module='calliope', source='from_O_budget')
-@example(module='atmodeller', source='user_constant')
-def test_the_trace_rule_holds_only_for_atmodeller_with_the_o_budget(module, source):
+def test_the_trace_rule_holds_only_for_atmodeller_with_the_o_budget():
     """The predicate is a bool, true only for (atmodeller, from_O_budget), for any value."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
     from proteus.outgas.common import o_is_trace_constraint
 
-    got = o_is_trace_constraint(_cfg(module, source))
-    assert type(got) is bool
-    assert got == (module == 'atmodeller' and source == 'from_O_budget')
+    values = st.one_of(
+        st.sampled_from(['atmodeller', 'calliope', 'dummy', 'from_O_budget', 'user_constant']),
+        st.sampled_from(['Atmodeller', 'from_O_budget ', '']),
+        st.text(max_size=20),
+        st.none(),
+        st.booleans(),
+        st.floats(allow_nan=True),
+    )
+
+    @settings(max_examples=300, deadline=None, derandomize=True)
+    @given(module=values, source=values)
+    @example(module='atmodeller', source='from_O_budget')
+    @example(module='calliope', source='from_O_budget')
+    @example(module='atmodeller', source='user_constant')
+    def check(module, source):
+        cfg = SimpleNamespace(
+            outgas=SimpleNamespace(module=module), planet=SimpleNamespace(fO2_source=source)
+        )
+        got = o_is_trace_constraint(cfg)
+        assert type(got) is bool
+        assert got == (module == 'atmodeller' and source == 'from_O_budget')
+
+    check()

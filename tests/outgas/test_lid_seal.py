@@ -15,8 +15,6 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import json
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -1905,28 +1903,17 @@ def test_a_zero_leak_step_with_a_second_solution_stops(falls, stops):
     assert row['CO2_kg_sealed'] == m0
 
 
-# Last row of a 1 Earth-mass atmodeller run with from_O_budget, and its step length.
-_O_TRACE_DATA = Path(__file__).parents[1] / 'data' / 'escape' / 'o_trace_case32'
-DT_YR = 0.169
-
-
-@pytest.fixture(scope='module')
-def case32():
-    from proteus.config import read_config_object
-
-    config = read_config_object(_O_TRACE_DATA / 'config.toml')
-    return config, json.loads((_O_TRACE_DATA / 'row.json').read_text())
-
-
 @pytest.mark.parametrize('sealed', [True, False])
-def test_the_lid_seal_step_stops_the_run_only_where_it_solves(case32, sealed):
+def test_the_lid_seal_step_stops_the_run_only_where_it_solves(sealed):
     """With a spent O budget, a closed seal runs no solve and raises nothing; an open seal
     solves and the solve stops the run."""
     import proteus.outgas.atmodeller as atm
     from proteus.outgas.common import OxygenTraceSpent
     from proteus.outgas.lid_seal import run_lid_seal_step
+    from tests.outgas._atmodeller_fake import O_TRACE_DT_YR as DT_YR
+    from tests.outgas._atmodeller_fake import o_trace_case32
 
-    config, row = case32
+    config, row = o_trace_case32()
     hf = copy.deepcopy(row)
     hf['O_kg_total'] = 5.0e5
     stop = pytest.raises(OxygenTraceSpent) if not sealed else contextlib.nullcontext()
