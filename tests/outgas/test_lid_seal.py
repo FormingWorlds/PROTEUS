@@ -1910,9 +1910,9 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(sealed):
     import proteus.outgas.atmodeller as atm
     from proteus.outgas.common import OxygenTraceSpent
     from proteus.outgas.lid_seal import run_lid_seal_step
-    from tests.outgas._atmodeller_fake import O_TRACE_DT_YR, o_trace_case32
+    from tests.helpers._o_trace_cases import CASE32_DT_YR, o_trace_case
 
-    config, row = o_trace_case32()
+    config, row = o_trace_case()
     hf = copy.deepcopy(row)
     hf['O_kg_total'] = 5.0e5
     stop = pytest.raises(OxygenTraceSpent) if not sealed else contextlib.nullcontext()
@@ -1939,7 +1939,7 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(sealed):
             hf_all=None,
             first_iter=False,
             init_stage=False,
-            dt=O_TRACE_DT_YR,
+            dt=CASE32_DT_YR,
         )
     assert solve.call_count == int(not sealed)
     assert hf['O_kg_total'] == pytest.approx(5.0e5, rel=1e-12)

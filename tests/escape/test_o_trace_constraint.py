@@ -14,28 +14,18 @@ Related documentation:
 from __future__ import annotations
 
 import copy
-import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from tests.helpers._o_trace_cases import CASE32_DT_YR, CASE32_ESC_STEP_KG, o_trace_case
+
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
-
-DATA = Path(__file__).parents[1] / 'data' / 'escape' / 'o_trace_case32'
-
-# Capped loss of the last step and its length, as the run logged them.
-ESC_STEP_KG = 4.337e17
-DT_YR = 0.169
 
 
 @pytest.fixture(scope='module')
 def case32():
-    from proteus.config import read_config_object
-
-    config = read_config_object(DATA / 'config.toml')
-    row = json.loads((DATA / 'row.json').read_text())
-    return config, row
+    return o_trace_case()
 
 
 @pytest.mark.physics_invariant
@@ -65,10 +55,10 @@ def test_escape_is_credited_with_all_oxygen_that_left(case32):
     before = {e: hf[f'{e}_kg_total'] for e in element_list}
     cum0 = hf['esc_kg_cumulative']
 
-    run_escape(config, hf, dt=DT_YR)
+    run_escape(config, hf, dt=CASE32_DT_YR)
 
     drop = sum(before[e] - hf[f'{e}_kg_total'] for e in element_list)
-    assert hf['esc_step_kg'] == pytest.approx(ESC_STEP_KG, rel=1e-3)
+    assert hf['esc_step_kg'] == pytest.approx(CASE32_ESC_STEP_KG, rel=1e-3)
     assert hf['O_kg_total'] == pytest.approx(9.2018e15, rel=1e-3)
     assert hf['esc_kg_cumulative'] - cum0 == pytest.approx(drop, rel=1e-9)
 
@@ -88,10 +78,10 @@ def _step(config, row, *, parts=None):
 
     return calc_new_elements(
         copy.deepcopy(row),
-        DT_YR,
+        CASE32_DT_YR,
         config.escape.effective_reservoir,
         min_thresh=config.outgas.mass_thresh,
-        esc_mass=ESC_STEP_KG,
+        esc_mass=CASE32_ESC_STEP_KG,
         config=config,
         parts=parts,
     )
@@ -143,7 +133,7 @@ def test_the_floor_ledger_books_what_the_floor_deleted(case32, module, source, o
     hf['O_kg_floor_deleted'] = 2.0e3  # booked on an earlier step
     o_before = hf['O_kg_total']
 
-    run_escape(config, hf, dt=DT_YR)
+    run_escape(config, hf, dt=CASE32_DT_YR)
 
     # run_escape sizes its own capped step, 1e-6 relative off the logged one.
     assert hf['O_kg_floor_deleted'] == pytest.approx(2.0e3 + o_deleted, rel=1e-5)
@@ -234,17 +224,14 @@ def test_the_logged_oxygen_share_follows_from_the_row_rates(case, caplog):
     """The O escape share in the step log equals esc_step_kg * esc_rate_O / esc_rate_total
     of the row, and the O drop, on the 1 and 10 Earth-mass rows (reservoir "outgas", no
     element capped): the per-step O closure of such a run can be checked from its log."""
-    from proteus.config import read_config_object
     from proteus.escape.wrapper import run_escape
 
-    data = DATA.parent / case
-    config = read_config_object(data / 'config.toml')
-    hf = json.loads((data / 'row.json').read_text())
+    config, hf = o_trace_case(case)
     config.escape.module = 'dummy'
     config.escape.dummy.rate = hf['esc_rate_total']
     o_before = hf['O_kg_total']
     with caplog.at_level('DEBUG', logger='fwl.proteus.escape.wrapper'):
-        run_escape(config, hf, dt=DT_YR)
+        run_escape(config, hf, dt=CASE32_DT_YR)
     shares = [r.args for r in caplog.records if r.msg.startswith('Escape share of %s')]
     logged = {e: s for e, s, _ in shares}
     assert 'O' in logged, 'the step log holds no O escape share'

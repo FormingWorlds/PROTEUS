@@ -13,9 +13,7 @@ atmodeller is an optional dependency, so the module skips without it.
 from __future__ import annotations
 
 import copy
-import json
 import math
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -24,14 +22,11 @@ pytest.importorskip('atmodeller')
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
-DATA = Path(__file__).parents[1] / 'data' / 'escape'
-
-
-def _case(name):
-    from proteus.config import read_config_object
-
-    config = read_config_object(DATA / name / 'config.toml')
-    return config, json.loads((DATA / name / 'row.json').read_text())
+from tests.helpers._o_trace_cases import (  # noqa: E402
+    CASE32_DT_YR,
+    CASE32_ESC_STEP_KG,
+    o_trace_case,
+)
 
 
 def _trace_solve(tmp_path, config, row):
@@ -54,16 +49,16 @@ def test_the_step_below_mass_thresh_solves_with_trace_oxygen(tmp_path):
     from proteus.escape.wrapper import calc_new_elements
     from proteus.outgas.wrapper import run_outgassing
 
-    config, row = _case('o_trace_case32')
+    config, row = o_trace_case('o_trace_case32')
     before = copy.deepcopy(row)
     run_outgassing({'output': str(tmp_path)}, config, before, initial=False)
     parts = {}
     tgt = calc_new_elements(
         copy.deepcopy(row),
-        0.169,
+        CASE32_DT_YR,
         config.escape.effective_reservoir,
         min_thresh=config.outgas.mass_thresh,
-        esc_mass=4.337e17,
+        esc_mass=CASE32_ESC_STEP_KG,
         config=config,
         parts=parts,
     )
@@ -93,7 +88,7 @@ def test_the_ten_earth_mass_row_solves_just_above_the_trace_minimum(tmp_path):
     from proteus.outgas.common import O_TRACE_MIN_KG
     from proteus.outgas.wrapper import run_outgassing
 
-    config, row = _case('o_trace_case106')
+    config, row = o_trace_case('o_trace_case106')
     control = copy.deepcopy(row)
     run_outgassing({'output': str(tmp_path)}, config, control, initial=False)
     row['O_kg_total'] = 1.01 * O_TRACE_MIN_KG
@@ -133,7 +128,7 @@ def test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset(tmp_path, valid
     """
     from proteus.outgas.wrapper import run_outgassing
 
-    config, row0 = _case('o_trace_case32')
+    config, row0 = o_trace_case('o_trace_case32')
 
     def solve(o_kg):
         row = copy.deepcopy(row0)
