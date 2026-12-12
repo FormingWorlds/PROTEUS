@@ -602,7 +602,8 @@
         "observe",
         "orbit",
         "outgas",
-        "plot"
+        "plot",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -631,7 +632,8 @@
         "interior_energetics",
         "interior_struct",
         "orbit",
-        "outgas"
+        "outgas",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -2051,7 +2053,8 @@
         "atmos_clim",
         "interior_energetics",
         "interior_struct",
-        "outgas"
+        "outgas",
+        "utils"
       ],
       "consumers_possible": []
     },

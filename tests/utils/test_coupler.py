@@ -7426,3 +7426,99 @@ def test_a_snapshot_the_run_cannot_open_after_the_check_gives_no_answer(tmp_path
         assert path in str(err)
     else:
         pytest.fail(f'the failed open read as a recorded time of {recorded!r}')
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
+    """A row with gravity = G M_int / R_int^2 passes, and so does the all-zero row before the IC."""
+    from proteus.utils.constants import M_earth, R_earth, const_G
+    from proteus.utils.coupler import ZeroHelpfileRow, assert_gravity_follows_mass
+
+    row = {'M_int': M_earth, 'R_int': R_earth, 'gravity': const_G * M_earth / R_earth**2}
+    assert assert_gravity_follows_mass(row) is None
+    assert assert_gravity_follows_mass({**row, 'gravity': row['gravity'] * (1 + 5e-10)}) is None
+    assert 9.6 < row['gravity'] < 10.0  # Earth scale, not a vacuous pass
+    zero = ZeroHelpfileRow()
+    assert (zero['gravity'], zero['M_int'], zero['R_int']) == (0.0, 0.0, 0.0)
+    assert assert_gravity_follows_mass(zero) is None
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'field, factor',
+    [
+        ('gravity', 1 + 6.7e-4),
+        ('gravity', 1 + 2e-9),
+        ('gravity', float('nan')),
+        ('gravity', float('inf')),
+        ('M_int', float('nan')),
+        ('M_int', float('inf')),
+        ('gravity+M_int', float('inf')),
+        ('R_int', 0.0),
+        ('gravity', -1.0),
+    ],
+    ids=[
+        'lagging_mass',
+        'just_above_tolerance',
+        'nan_gravity',
+        'inf_gravity',
+        'nan_mass',
+        'inf_mass',
+        'inf_gravity_and_mass',
+        'zero_radius',
+        'sign',
+    ],
+)
+def test_gravity_check_rejects_a_column_that_does_not_follow_mass_or_radius(field, factor):
+    """A column off by 6.7e-4 (the mass step of the run_interior gravity test), a non-finite
+    gravity or mass, both infinite, a zero radius or a flipped sign raises and names the
+    three values."""
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    M, R = 5.97e24, 6.371e6
+    row = {'M_int': M, 'R_int': R, 'gravity': const_G * M / R**2}
+    for name in field.split('+'):
+        row[name] *= factor
+    with pytest.raises(RuntimeError, match='without update_gravity') as err:
+        assert_gravity_follows_mass(row)
+    assert f'R_int={row["R_int"]!r}' in str(err.value)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_gravity_check_tolerance_separates_round_off_from_a_lag():
+    """Hypothesis over planets of 0.01 to 20 Earth masses and 0.2 to 4 Earth radii: a relative
+    error of the column up to 1e-10 passes, one of 1e-8 or more raises."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    seen = {'passed': 0, 'raised': 0}
+
+    @settings(max_examples=200, deadline=None)
+    @given(
+        m=st.floats(6e22, 1.2e26),
+        r=st.floats(1.3e6, 2.6e7),
+        small=st.floats(-1e-10, 1e-10),
+        big=st.floats(1e-8, 1.0),
+        sign=st.sampled_from([-1.0, 1.0]),
+    )
+    def _check(m, r, small, big, sign):
+        g = const_G * m / r**2
+        assert_gravity_follows_mass({'M_int': m, 'R_int': r, 'gravity': g * (1 + small)})
+        seen['passed'] += 1
+        with pytest.raises(RuntimeError):
+            assert_gravity_follows_mass(
+                {'M_int': m, 'R_int': r, 'gravity': g * (1 + sign * big)}
+            )
+        seen['raised'] += 1
+
+    _check()
+    assert seen['passed'] == seen['raised']
+    assert seen['passed'] >= 50  # Hypothesis ran the examples, not a vacuous pass

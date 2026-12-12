@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, M_earth, const_G
+from proteus.utils.phys import surface_gravity
 from proteus.utils.structure_estimate import (
     iron_fractions as _iron_fractions,
 )
@@ -98,7 +99,7 @@ def solve_dummy_structure(
     rho_m = (1.0 - x_cmf) * M_p / (4.0 / 3.0 * np.pi * (R_p**3 - R_c**3))
 
     # Eq. 13: Surface gravitational acceleration [m/s^2]
-    g_surf = const_G * M_p / R_p**2
+    g_surf = surface_gravity(M_p, R_p)
 
     # Eq. 14: CMB gravitational acceleration [m/s^2]
     g_cmb = const_G * x_cmf * M_p / R_c**2

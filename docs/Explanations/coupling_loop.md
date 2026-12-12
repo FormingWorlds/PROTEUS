@@ -71,7 +71,9 @@ upstream modules.
 3. **Structure update** (`update_structure_from_interior`): If Zalmoxis is
    active and a structure update is triggered (by elapsed time, melt fraction
    change, or temperature change exceeding configured thresholds), recomputes
-   the hydrostatic density profile and planet radius.
+   the hydrostatic density profile and planet radius. In every iteration the
+   loop then checks that `gravity` follows `M_int` and `R_int` (see
+   [Surface gravity follows the interior mass](#surface-gravity-follows-the-interior-mass)).
 
 4. **Volatile trapping** (`run_trapping`): With `outgas.trap_mode = "front"`,
    buries part of the dissolved volatiles in the mantle that froze over the
@@ -306,6 +308,19 @@ was introduced as part of the whole-planet oxygen accounting framework to
 prevent the mass budget from silently diverging.
 
 With `outgas.vapourise = true`, rock vapour enters the atmosphere without being taken from the interior, so the first mass conservation check is not applied. See [Model description](model.md#whole-planet-mass-is-not-conserved-when-vapourisation-is-enabled).
+
+## Surface gravity follows the interior mass
+
+Which gravity do the other modules read? The helpfile column `gravity` (m s$^{-2}$). It must equal $G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`, kg) the interior mass and $R_\mathrm{int}$ (`R_int`, m) the interior radius.
+
+`assert_gravity_follows_mass` checks this within a relative tolerance of $10^{-9}$ at 2 points of each iteration:
+
+1. after the interior and structure step, before trapping, outgassing and the atmosphere read `gravity`;
+2. before the row is written to the helpfile.
+
+A larger difference, or a value that is not finite, raises a `RuntimeError` and halts the simulation. See [The gravity that the other modules read](model.md#the-gravity-that-the-other-modules-read).
+
+**Where this is checked.** `tests/utils/test_coupler.py` holds the check, and `tests/test_proteus.py` holds the 2 points in the loop.
 
 ## Deadlock detection
 

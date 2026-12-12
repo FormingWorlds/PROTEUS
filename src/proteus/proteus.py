@@ -800,6 +800,7 @@ class Proteus:
             UpdatePlots,
             WriteHelpfileToCSV,
             ZeroHelpfileRow,
+            assert_gravity_follows_mass,
             assert_mass_conservation,
             assert_surface_pressure_consistency,
             print_citation,
@@ -1446,6 +1447,8 @@ class Proteus:
                 # gc.collect() already called inside update_structure_from_interior()
 
             ############### / INTERIOR AND STRUCTURE
+            # Trapping, outgassing and the atmosphere read the gravity column below.
+            assert_gravity_follows_mass(self.hf_row)
 
             ############### VOLATILE TRAPPING
             # The front has moved and any structure re-solve is done, and escape and
@@ -1680,6 +1683,9 @@ class Proteus:
                 self.hf_row['Time'] = 0.0
             else:
                 self.interior_o.ic = 2
+
+            # The solvus R_int of the atmosphere step is restored; the row must follow M_int.
+            assert_gravity_follows_mass(self.hf_row)
 
             # Update full helpfile
             if self.loops['total'] > 1:
