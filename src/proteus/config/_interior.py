@@ -314,29 +314,6 @@ def _check_aragog_lid(interior) -> None:
         )
 
 
-def _check_aragog_cmb_phase_band(interior) -> None:
-    """Reject a transition band of the CMB law by phase that leaves [0, 1].
-
-    The band is ``[rfront_loc - rfront_wid, rfront_loc + rfront_wid]``, checked where the
-    law acts: the Aragog module with ``core_bc = 'core_module'`` and ``ra_crit_cmb = 'phase'``.
-    """
-    aragog = interior.aragog
-    if not (
-        interior.module == 'aragog'
-        and aragog.core_bc == 'core_module'
-        and aragog.core_module.ra_crit_cmb == RA_CRIT_PHASE
-    ):
-        return
-    lo = interior.rfront_loc - interior.rfront_wid
-    hi = interior.rfront_loc + interior.rfront_wid
-    if lo < 0.0 or hi > 1.0:
-        raise ValueError(
-            "interior_energetics.aragog.core_module.ra_crit_cmb = 'phase' blends across "
-            f'[rfront_loc - rfront_wid, rfront_loc + rfront_wid] = [{lo:g}, {hi:g}], which '
-            'must lie inside [0, 1]'
-        )
-
-
 def _check_aragog_top_cell_dt_limit_surface_bc(interior) -> None:
     """Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions."""
     if (
@@ -439,12 +416,13 @@ class AragogCoreModule:
         Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction),
         blended in the logarithm with the melt weight of the Aragog viscosity blend of the
         bottom cell: the tanh of scale rfront_wid at rfront_loc (0.12 and 0.88 at
-        rfront_loc -+ rfront_wid), taken to 0 below the solidus and to 1 above the liquidus by
-        the smoothing of width ``interior_energetics.spider.matprop_smooth_width``. The band
-        [rfront_loc - rfront_wid, rfront_loc + rfront_wid] must lie inside [0, 1]. 'eq16' takes the lower-layer law of Thiriet et al.
-        (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a
-        positive, finite number fixes it, for example 450, their Table 2 value for the upper
-        boundary layer.
+        rfront_loc -+ rfront_wid inside the mush), taken to 0 below the solidus and to 1
+        above the liquidus by the smoothing of width
+        ``interior_energetics.spider.matprop_smooth_width``. The law takes every rfront_loc
+        and rfront_wid that the viscosity takes. 'eq16' takes the lower-layer law of Thiriet
+        et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the
+        mantle; a positive, finite number fixes it, for example 450, their Table 2 value for
+        the upper boundary layer.
     flux_geometry: str
         Which printed Earth-core efficiency factor converts the
         superadiabatic flux into the field-strength scaling's F:
@@ -1122,8 +1100,8 @@ class Interior:
     rfront_wid: float
         Width of the rheological transition in melt mass fraction: the scale of the tanh
         in the viscosity blend of Aragog and SPIDER, whose melt weight is 0.12 and 0.88 at
-        rfront_loc - rfront_wid and rfront_loc + rfront_wid. The CMB critical Rayleigh
-        number by phase takes the same melt weight (see ``ra_crit_cmb``). See
+        rfront_loc - rfront_wid and rfront_loc + rfront_wid inside the mush. The CMB
+        critical Rayleigh number by phase takes the same melt weight (see ``ra_crit_cmb``). See
         the rheological transition in the Explanations page of the model.
     num_levels: int
         Number of radial grid levels for the energetics domain.
@@ -1445,8 +1423,8 @@ class Interior:
         All aliases will be removed in a future release. The Aragog cross-field
         checks run last: the top_cell_dt_rel_dT pair (again, for an aragog section
         changed after its own construction), top_cell_dt_limit against
-        surface_bc_mode = 'grey_body', the solid rheology against the module, the
-        sub-grid lid, and the transition band of the CMB law by phase.
+        surface_bc_mode = 'grey_body', the solid rheology against the module, and the
+        sub-grid lid.
         """
         # Whether each field was supplied is tracked via the sentinel
         # default, not by value-comparison against the resolved default.
@@ -1505,7 +1483,6 @@ class Interior:
         _check_aragog_top_cell_dt_limit_surface_bc(self)
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
-        _check_aragog_cmb_phase_band(self)
 
 
 # Thematic grouping for the generated configuration reference. Each entry is
