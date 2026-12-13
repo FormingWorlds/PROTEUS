@@ -38,6 +38,8 @@ Its fO$_2$ settings are:
 
 The H budget is 1 Earth ocean and the C budget $2.73 \times 10^{18}$ kg; the run has no N or S.
 
+The numbers on this page come from runs with `planet.elements.O_seed_at = "start"`, which makes the seed at the start state. With the default `"reference"`, the seed is made at 2173 K, and row 0 can differ from the start offset ([Where the start offset holds](../Explanations/fo2_start.md#where-the-start-offset-holds)).
+
 ## Step 2: run the planet in the start mode
 
 ```console
