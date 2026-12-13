@@ -1346,20 +1346,20 @@ def GetHelpfileKeys():
         # Desiccation escape-balance baseline (M_vol_initial) and cumulative
         # loss ledger (esc_kg_cumulative) across escape and impact stripping.
         'M_vol_initial',    # bulk volatile inventory baseline [kg]
-        'esc_kg_cumulative', # cumulative mass lost to space [kg] (escape + impact stripping)
+        'esc_kg_cumulative', # cumulative mass lost to space [kg] (escape + impact stripping); with the pxuv reservoir it can include floor-deleted mass
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
-        'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
-        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 under fO2_source 'user_constant' or 'from_mantle_redox', with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is left [kg]
-        'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
-        'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
-        'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
+        'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 under fO2_source 'user_constant' or 'from_mantle_redox', with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is left; can overlap esc_kg_cumulative with the pxuv reservoir [kg]
+        'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir [kg]
+        'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir [kg]
+        'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir [kg]
 
         # Loss the bulk rate asked for on this step, as a fraction of the
         # reservoir escape draws from. Values above the per-step cap mark a
         # step whose loss was limited, so a limited trajectory stays
         # distinguishable from one that ran down on its own.
         'esc_clamp_frac',   # requested per-step loss / escapable reservoir [1]
-        'esc_step_kg',      # loss applied on this step, after the cap [kg]
+        'esc_step_kg',      # loss applied on this step, after the cap; with the pxuv reservoir it can include floor-deleted mass [kg]
 
         # Solid-phase volatile trapping
         'trap_dM_RM',       # mantle mass crystallised this step, negative when it remelted [kg]

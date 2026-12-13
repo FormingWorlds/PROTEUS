@@ -322,15 +322,15 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `n_fe_metal_step_mantle` | `mol` | Fe metal formed on this step | `interior_chem/redox.py` | always |   |
 | `tau_metal_mantle` | `yr` | convective delivery time to the metal cell (-1: not evaluated) | `interior_chem/redox.py` | always |   |
 | `M_vol_initial` | `kg` | bulk volatile inventory baseline | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
-| `esc_kg_cumulative` | `kg` | cumulative mass lost to space (escape + impact stripping) | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
+| `esc_kg_cumulative` | `kg` | cumulative mass lost to space (escape + impact stripping); with the pxuv reservoir it can include floor-deleted mass | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `M_desiccated` | `kg` | element mass removed at desiccation without escape | `escape/wrapper.py`<br>`outgas/wrapper.py` | always | outgas |
-| `H_kg_floor_deleted` | `kg` | cumulative H the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
-| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 under fO2_source 'user_constant' or 'from_mantle_redox', with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is left | `escape/wrapper.py` | always | escape |
-| `C_kg_floor_deleted` | `kg` | cumulative C the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
-| `N_kg_floor_deleted` | `kg` | cumulative N the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
-| `S_kg_floor_deleted` | `kg` | cumulative S the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
+| `H_kg_floor_deleted` | `kg` | cumulative H the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir | `escape/wrapper.py` | always | escape |
+| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 under fO2_source 'user_constant' or 'from_mantle_redox', with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is left; can overlap esc_kg_cumulative with the pxuv reservoir | `escape/wrapper.py` | always | escape |
+| `C_kg_floor_deleted` | `kg` | cumulative C the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir | `escape/wrapper.py` | always | escape |
+| `N_kg_floor_deleted` | `kg` | cumulative N the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir | `escape/wrapper.py` | always | escape |
+| `S_kg_floor_deleted` | `kg` | cumulative S the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir | `escape/wrapper.py` | always | escape |
 | `esc_clamp_frac` | `1` | requested per-step loss / escapable reservoir | `escape/wrapper.py`<br>`proteus.py` | always | escape |
-| `esc_step_kg` | `kg` | loss applied on this step, after the cap | `escape/wrapper.py`<br>`proteus.py` | always | outgas |
+| `esc_step_kg` | `kg` | loss applied on this step, after the cap; with the pxuv reservoir it can include floor-deleted mass | `escape/wrapper.py`<br>`proteus.py` | always | outgas |
 
 ### Solid-phase volatile trapping
 

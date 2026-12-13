@@ -136,9 +136,11 @@ The fall rates above are a result of the `"from_O_budget"` assumption: oxygen do
 
 **Question.** How much mass does the escape floor remove beyond what escape takes?
 
-**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. The escape step adds this extra mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). So in a step, the drop of each of these element totals is its escape share plus its floor-deleted mass. The floor also empties the elements of rock vapour, such as Si, Mg and Fe; no column books their floor-deleted mass.
+**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. The escape step adds this extra mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). So in a step, the drop of each element total is its escape share plus its floor-deleted mass. The floor also empties the elements of rock vapour, such as Si, Mg and Fe; no column books their floor-deleted mass.
 
-On every escape step the code checks this split of each drop. A difference larger than 1 kg, or larger than 10$^{-12}$ of the element total before the step if that is larger, stops the run with an error. The step also checks that its escape shares add up to no more than its capped loss, and that no share exceeds the reachable mass of its element. A set of escaping fractions that sums to less than one passes both checks: the step then removes less than its cap, and escape is credited with the smaller mass that left.
+With the `pxuv` reservoir, the default of the ZEPHYRUS dispatcher, an element gives no more than its atmosphere holds, so the shares can add up to less than the capped loss. The escape credit (`esc_step_kg`, `esc_kg_cumulative`) is the drop of the totals up to that cap, so on a floor step it and the `<E>_kg_floor_deleted` columns can count the same mass.
+
+On every escape step the code checks this split of each drop. A difference larger than 1 kg, or larger than 10$^{-12}$ of the element total before the step if that is larger, stops the run with an error. The step also checks that its escape shares add up to no more than its capped loss, and that no share exceeds the reachable mass of its element. Escaping fractions that sum to less than one pass both checks; escape is then credited with the smaller mass that left.
 
 `O_kg_floor_deleted` stays 0 in 3 cases:
 
@@ -146,7 +148,7 @@ On every escape step the code checks this split of each drop. A difference large
 - with atmodeller under `"from_O_budget"` while H, C, N or S is left, because the floor then skips oxygen;
 - with the dummy outgassing module, because its oxygen total is not tied to its reservoirs.
 
-**Where this is checked.** No Validation case covers these columns. The unit tests in `tests/escape/test_o_trace_constraint.py` and `tests/escape/test_escape_shares.py` check them.
+**Where this is checked.** No Validation case covers these columns; the unit tests in `tests/escape/test_o_trace_constraint.py` and `tests/escape/test_escape_shares.py` do.
 
 ## From species to elements
 
