@@ -57,7 +57,7 @@ The [Validation case](../Validation/outgas/fo2_start.md#freezing-at-a-fixed-o-bu
 
 ## Why the 2 modules move differently on cooling
 
-A hot atmosphere holds part of its O as O$_2$. As the planet cools, the fixed-offset mode lets that O go: the set offset needs less O$_2$ at the lower temperature, and the solver removes the rest from the budget. The start mode keeps that O, so a reduced species must take it up. In the atmosphere these are H$_2$ and CO. atmodeller also dissolves H$_2$ in the melt, and that H$_2$ can take up O as dissolved H$_2$O. CALLIOPE has no solubility law for H$_2$. The offset of the start mode moves by an amount that depends on the kept O against this capacity.
+A hot atmosphere holds part of its O as O$_2$. As the planet cools, the set offset needs less O$_2$, and the fixed-offset mode removes the rest from the budget. The start mode keeps that O, so a reduced species must take it up: H$_2$ and CO in the atmosphere, and in atmodeller also H$_2$ dissolved in the melt, which takes up O as dissolved H$_2$O. CALLIOPE has no solubility law for H$_2$. How far the start-mode offset moves depends on the kept O against this capacity.
 
 The Earth-mass cases of the [tutorial](../Tutorials/fo2_start.md) at IW+0 show both outcomes. Over 10$^4$ yr the magma cools from 4227 K to 3039 K, and the melt fraction falls to 0.94.
 
@@ -66,11 +66,11 @@ The Earth-mass cases of the [tutorial](../Tutorials/fo2_start.md) at IW+0 show b
 | CALLIOPE | 1.05 $\times 10^{19}$ kg | 6.2 $\times 10^{18}$ kg | 0 | IW$+$2.24 |
 | atmodeller | 4.0 $\times 10^{18}$ kg | 4.3 $\times 10^{18}$ kg | 1.6 $\times 10^{20}$ kg | IW$+$0.05 |
 
-With CALLIOPE the kept O is larger than the capacity. The H$_2$ and CO of the atmosphere are used up, and 5.4 $\times 10^{18}$ kg of free O$_2$ stays in the atmosphere. With atmodeller the kept O turns about 2 % of the dissolved H$_2$ into dissolved H$_2$O, and the atmosphere stays close to that of the fixed-offset run.
+With CALLIOPE the kept O is larger than the capacity: the atmospheric H$_2$ and CO are used up, and 5.4 $\times 10^{18}$ kg of free O$_2$ stays in the atmosphere. With atmodeller the kept O turns about 2 % of the dissolved H$_2$ into dissolved H$_2$O, and the atmosphere stays close to the fixed-offset one.
 
-A 5 M$_\oplus$ planet with CALLIOPE at IW+0 moves by only $-$0.02 dex over 10$^4$ yr. It cools by 153 K in that time, and its atmosphere holds 2.6 $\times 10^{21}$ kg CO, which can take up 1.5 $\times 10^{21}$ kg O. The fixed-offset run of this planet ends with 6.3 $\times 10^{18}$ kg more O than the start-mode run.
+A 5 M$_\oplus$ planet with CALLIOPE at IW+0 moves by only $-$0.02 dex over 10$^4$ yr: it cools by 153 K, and its 2.6 $\times 10^{21}$ kg of atmospheric CO can take up 1.5 $\times 10^{21}$ kg O. Its fixed-offset run ends with 6.3 $\times 10^{18}$ kg more O than the start-mode run.
 
-The 2 modules also differ in the O that the fixed-offset run lets go on cooling: on the Earth-mass planet the atmodeller melt takes up O as dissolved H$_2$O, while the CALLIOPE melt gives some off. The cause of this difference is not identified.
+The 2 modules also differ in the O that the fixed-offset run lets go on cooling: on the Earth-mass planet the atmodeller melt takes up O as dissolved H$_2$O, while the CALLIOPE melt gives some off. The cause is not identified.
 
 ## The seed depends on the module
 
