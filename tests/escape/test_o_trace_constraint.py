@@ -364,21 +364,23 @@ def test_a_start_below_every_threshold_desiccates_with_its_trace_oxygen(case32):
     assert hf['M_desiccated'] == pytest.approx(sum(totals.values()), rel=1e-12)
 
 
-def _floor_step(totals, atm_frac=0.9, esc_mass=1.0e14):
+def _floor_step(totals, atm_frac=0.9, esc_mass=1.0e14, extra=None, prevent=False):
     """calc_new_elements on an outgas reservoir under atmodeller and from_O_budget,
-    mass_thresh 1e16 kg; returns the new totals and the (share, floor deleted) parts."""
+    mass_thresh 1e16 kg; ``extra`` row entries go in last. Returns the new totals and the
+    (share, floor deleted) parts."""
     from proteus.escape.wrapper import calc_new_elements
     from proteus.utils.constants import element_list
 
     config = SimpleNamespace(
         outgas=SimpleNamespace(
-            module='atmodeller', mass_thresh=1e16, prevent_desaturation=False
+            module='atmodeller', mass_thresh=1e16, prevent_desaturation=prevent
         ),
         planet=SimpleNamespace(fO2_source='from_O_budget'),
     )
     hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('total', 'atm', 'liquid')}
     for e, kg in totals.items():
         hf[f'{e}_kg_total'], hf[f'{e}_kg_atm'] = kg, atm_frac * kg if np.isfinite(kg) else 0.0
+    hf.update(extra or {})
     parts = {}
     tgt = calc_new_elements(
         hf, 1.0, 'outgas', min_thresh=1e16, esc_mass=esc_mass, floor=True, config=config,
@@ -408,4 +410,20 @@ def test_a_non_finite_other_element_keeps_trace_oxygen():
     assert np.isnan(tgt['H'])
     assert parts['O'][1] == 0.0 and tgt['O'] > 0.0
     tgt, parts = _floor_step(totals | {'H': 0.0})
+    assert tgt['O'] == 0.0 and parts['O'][1] > 0.0
+
+
+@pytest.mark.parametrize(
+    ('elem', 'held', 'prevent'),
+    [('H', 'H_kg_trapped', False), ('C', 'C_kg_condensed', True)],
+)
+def test_held_mass_does_not_keep_trace_oxygen(elem, held, prevent):
+    """The floor takes H to its trapped mass, or C to its condensed mass under
+    prevent_desaturation, 1.2e16 kg in both cases. The solve does not see that mass, so it
+    keeps no other volatile above mass_thresh, and O goes to its unreachable mass too."""
+    totals = {'H': 0.0, 'C': 0.0, 'N': 0.0, 'S': 0.0, 'O': 5.0e15, 'He': 2.0e16}
+    totals[elem] = 1.5e16
+    extra = {held: 1.2e16, f'{elem}_kg_atm': 2.7e15}
+    tgt, parts = _floor_step(totals, extra=extra, prevent=prevent)
+    assert tgt[elem] == pytest.approx(1.2e16, rel=1e-12)
     assert tgt['O'] == 0.0 and parts['O'][1] > 0.0
