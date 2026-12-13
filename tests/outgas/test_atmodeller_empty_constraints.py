@@ -202,3 +202,23 @@ def test_an_o2_only_solve_replaces_a_stale_atmosphere():
     assert not any(row[f'{e}_kg_{r}'] for e in ('C', 'H', 'N') for r in ('atm', 'liquid'))
     assert row['P_surf'] == pytest.approx(10.0**target, rel=1e-12)
     assert row['O_kg_total'] == row['O_kg_atm'] == pytest.approx(3.0e15, rel=1e-12)
+
+
+@pytest.mark.parametrize(('h_kg', 'solves'), [(1e7, 0), (2e8, 1)])
+def test_trace_oxygen_alone_is_left_out_of_the_solve_after_the_init_stage(h_kg, solves):
+    """After the init stage, O between 1e6 kg and mass_thresh with no H, C, N or S above
+    mass_thresh is left out: no model, an empty atmosphere and no stop, as for any element
+    below mass_thresh. With H above mass_thresh the same O stays a trace mass constraint."""
+    config = make_config('from_O_budget')
+    hf_row = make_row(2200.0)
+    totals = {'H': h_kg, 'C': 2e7, 'N': 3e7, 'S': 4e7, 'O': 5e7,
+              'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
+    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+    model = FakeModel()
+    _, k_spy = run(config, hf_row, model, initial=False)
+    assert model.solves == solves
+    assert {e: hf_row[f'{e}_kg_total'] for e in totals} == totals
+    if solves:
+        assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'O'}
+    else:
+        assert hf_row['outgas_called'] == 0.0 and hf_row['P_surf'] == 0.0
