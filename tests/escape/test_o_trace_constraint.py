@@ -285,11 +285,14 @@ def test_the_step_log_gives_the_floor_deleted_mass(case32, caplog):
     assert hf['H_kg_floor_deleted'] == pytest.approx(2.0e15, rel=1e-12)
 
 
-@pytest.mark.parametrize('o_trapped', [0.0, 1.0e15])
-def test_trace_oxygen_goes_with_the_last_other_volatile(case32, o_trapped, monkeypatch):
-    """A pxuv step floors H, C, N and S together; O below mass_thresh then goes to its
-    unreachable mass (the trapped O), the next outgassing step skips the solve without a
-    stop, and every element total equals the sum of its reservoirs."""
+@pytest.mark.parametrize(('o_trapped', 'o0'), [(0.0, 5.0e15), (1.0e15, 5.0e15), (0.0, 1.05e16)])
+def test_trace_oxygen_goes_with_the_last_other_volatile(
+    case32, o_trapped, o0, monkeypatch, caplog
+):
+    """A pxuv step floors H, C, N and S together; O then goes to its unreachable mass
+    (the trapped O), also from above mass_thresh, with no warning that O stays a trace
+    constraint. The next outgassing step skips the solve without a stop, and every element
+    total equals the sum of its reservoirs."""
     import attrs
 
     import proteus.escape.wrapper as wrapper
@@ -306,7 +309,7 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(case32, o_trapped, monke
     hf = {k: (0.0 if v is None else v) for k, v in row.items()}
     for k in [k for k in hf if k.endswith(('_kg_solid', '_kg_trapped', '_kg_condensed'))]:
         hf[k] = 0.0
-    totals = dict(H=1.2e16, C=1.2e16, N=1.2e16, S=1.2e16, O=5.0e15)
+    totals = dict(H=1.2e16, C=1.2e16, N=1.2e16, S=1.2e16, O=o0)
     for e in element_list:
         hf[f'{e}_kg_total'] = totals.get(e, 0.0)
         hf[f'{e}_kg_atm'] = 0.9 * totals.get(e, 0.0)
@@ -314,12 +317,19 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(case32, o_trapped, monke
 
     def rates(*args, **kwargs):
         hf.update({f'esc_rate_{e}': (1.0e5 if e in 'HCNS' else 0.0) for e in element_list})
-        hf['esc_rate_total'] = 4.0e5
+        hf['esc_rate_O'] = 1.0e5 if o0 > 1e16 else 0.0  # takes O across mass_thresh
+        hf['esc_rate_total'] = 4.0e5 + hf['esc_rate_O']
 
     monkeypatch.setattr(wrapper, 'run_escape_module', rates)
-    wrapper.run_escape(config, hf, dt=3.0e3)
+    with caplog.at_level('INFO', logger='fwl.proteus.escape.wrapper'):
+        wrapper.run_escape(config, hf, dt=3.0e3)
+    assert 'trace mass constraint' not in caplog.text
+    assert ('to its unreachable mass' in caplog.text) == (o0 > 1e16)
     assert {e: hf[f'{e}_kg_total'] for e in 'HCNSO'} == dict(H=0, C=0, N=0, S=0, O=o_trapped)
-    assert hf['O_kg_floor_deleted'] == pytest.approx(5.0e15 - o_trapped, rel=1e-12)
+    if o0 > 1e16:
+        assert 0.0 < hf['O_kg_floor_deleted'] < 1e16  # O below mass_thresh after its share
+    else:
+        assert hf['O_kg_floor_deleted'] == pytest.approx(o0 - o_trapped, rel=1e-12)
     run_outgassing({'output': '/tmp/test'}, config, hf, initial=False)
     assert hf['outgas_called'] == 0.0 and hf['P_surf'] == 0.0
     assert hf['O_kg_solid'] == o_trapped == hf['O_kg_total']
