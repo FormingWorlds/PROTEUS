@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import os
 import re
+import tomllib
 from contextlib import ExitStack
 from itertools import chain
 from types import SimpleNamespace
@@ -3869,3 +3870,29 @@ def test_default_config_with_a_dummy_star_loads_and_warns(caplog):
     assert 'Spada' in caplog.text
     with pytest.raises(ValueError, match='Spada'):
         Config(star=star, escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')))
+
+
+TUTORIAL_PATHS = sorted(  # run configs only: a grid spec names its ref_config
+    p
+    for p in (PROTEUS_ROOT / 'input' / 'tutorials').rglob('*.toml')
+    if 'ref_config' not in tomllib.loads(p.read_text())
+)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('path', TUTORIAL_PATHS, ids=lambda p: p.stem)
+def test_aragog_tutorials_take_rtol_1e_9(path):
+    """Every Aragog tutorial config, the CHILI grid configs included, runs at the interior rtol
+    1e-9, the tolerance of the default rate phase-boundary cap; the CHILI cases under input/chili/
+    keep the 1e-8 of the submitted runs."""
+    config = read_config_object(path)
+    if config.interior_energetics.module == 'aragog':
+        assert config.interior_energetics.rtol == pytest.approx(1e-9, rel=0)
+
+
+@pytest.mark.unit
+def test_the_tutorial_rtol_check_sees_the_aragog_tutorials():
+    """Guard for the check above: the Aragog tutorials it must see are present."""
+    stems = {p.stem for p in TUTORIAL_PATHS}
+    assert {'tutorial_earth', 'tutorial_venus', 'tutorial_layer_trapping'} <= stems
+    assert sum(p.parent.name == 'chili_grid' for p in TUTORIAL_PATHS) == 9

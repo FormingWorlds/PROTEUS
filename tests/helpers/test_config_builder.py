@@ -43,7 +43,7 @@ def test_override_is_set_and_other_fields_match_the_file():
 
 
 def test_derived_value_follows_the_overrides():
-    """The unset interior rtol resolves per module: 1e-8 for Aragog, 1e-10 otherwise.
+    """The unset interior rtol resolves per module: 1e-9 for Aragog, 1e-10 otherwise.
 
     A builder that set the module on a loaded config would keep the 1e-10 of the
     dummy interior in dummy.toml.
@@ -51,7 +51,7 @@ def test_derived_value_follows_the_overrides():
     assert make_config().interior_energetics.rtol == pytest.approx(1e-10, rel=0)
     config = make_config(ARAGOG_ON_ZALMOXIS)
     assert config.interior_energetics.module == 'aragog'
-    assert config.interior_energetics.rtol == pytest.approx(1e-8, rel=0)
+    assert config.interior_energetics.rtol == pytest.approx(1e-9, rel=0)
 
 
 def test_base_selects_another_input_file():
