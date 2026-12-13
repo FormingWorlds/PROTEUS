@@ -3779,6 +3779,41 @@
       "group_qualifier": null
     },
     {
+      "path": "planet.elements.O_seed_at",
+      "toml_section": "planet.elements",
+      "class": "Elements",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"reference\"",
+      "choices": [
+        "reference",
+        "start"
+      ],
+      "bounds": null,
+      "description": "State at which the fO2 start mode (fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') takes its O budget at outgas.fO2_shift_IW. 'reference': the start row, fully molten and without condensates, at O_seed_T; the run then starts from that O at its own state. 'start': the start row as it is. A reference seed that fails falls back to the start row; T_O_seed records the temperature used.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "planet.elements.O_seed_T",
+      "toml_section": "planet.elements",
+      "class": "Elements",
+      "type": "float",
+      "accepts_none": false,
+      "default": "2173.0",
+      "choices": null,
+      "bounds": null,
+      "description": "Reference seed temperature [K], 1000-3000 K and not below outgas.T_floor. Default 2173 K, the reference of Sossi et al. (2020, Sci. Adv. 6, eabd1387).",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "planet.elements.use_metallicity",
       "toml_section": "planet.elements",
       "class": "Elements",
@@ -14260,6 +14295,18 @@
         "planet.mass_tot"
       ],
       "doc": "Validate that mass_tot is within range."
+    },
+    {
+      "validator": "planet_o_seed_above_t_floor",
+      "module": "_config.py",
+      "attached_to": [
+        "planet"
+      ],
+      "touches": [
+        "outgas.T_floor",
+        "planet.elements"
+      ],
+      "doc": "The reference seed of the fO2 start mode lies at or above outgas.T_floor."
     },
     {
       "validator": "prevent_desaturation_warns_without_condensates",

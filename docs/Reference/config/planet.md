@@ -98,6 +98,8 @@ the unit) and a budget (the value in that unit).
 | `S_budget` | float | `0.0` | Sulfur inventory value (units depend on S_mode). Must be >= 0. |
 | `O_mode` | str | `"ic_chemistry"` | How O_budget is interpreted: 'ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry'. With 'ic_chemistry' the O comes from the chemistry at outgas.fO2_shift_IW; with fO2_source = 'from_O_budget' the first outgassing call sets the O budget. Choices: `"ppmw"`, `"kg"`, `"FeO_mantle_wt_pct"`, `"ic_chemistry"`. |
 | `O_budget` | float | `0.0` | Oxygen inventory value (units depend on O_mode). Ignored when O_mode = 'ic_chemistry'. Must be >= 0. |
+| `O_seed_at` | str | `"reference"` | State at which the fO2 start mode (fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') takes its O budget at outgas.fO2_shift_IW. 'reference': the start row, fully molten and without condensates, at O_seed_T; the run then starts from that O at its own state. 'start': the start row as it is. A reference seed that fails falls back to the start row; T_O_seed records the temperature used. Choices: `"reference"`, `"start"`. |
+| `O_seed_T` | float | `2173.0` | Reference seed temperature \[K\], 1000-3000 K and not below outgas.T_floor. Default 2173 K, the reference of Sossi et al. (2020, Sci. Adv. 6, eabd1387). |
 | `use_metallicity` | bool | `false` | Scale C/N/S from solar metallicity (overrides C/N/S mode+budget). |
 | `metallicity` | float | `1000.0` | Metallicity relative to solar, by mass (only if use_metallicity=True). Must be >= 0. |
 | `He_mode` | str | `"kg"` | How He_budget is interpreted: 'kg', 'ppmw' (relative to the volatile reservoir), or 'solar' (multiple of the protosolar He/H mass ratio). Choices: `"kg"`, `"ppmw"`, `"solar"`. |
@@ -167,6 +169,7 @@ Cross-field constraints enforced when the config file loads:
 - Validate planet.fO2_source against O_mode, volatile_mode, and against availability.
 - Require a P-S table route for ``temperature_mode = "liquidus_super"``.
 - Validate that mass_tot is within range.
+- The reference seed of the fO2 start mode lies at or above outgas.T_floor.
 <!-- END GENERATED: config-constraints planet -->
 
 ---

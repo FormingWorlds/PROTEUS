@@ -3881,6 +3881,21 @@
       "consumers_possible": []
     },
     {
+      "name": "T_O_seed",
+      "unit": "K",
+      "description": "temperature of the O seed, fO2 start mode; 0 before it",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "a_fe_max_mantle",
       "unit": "1",
       "description": "Fe-metal activity of the tested cell (base or largest)",
@@ -31281,6 +31296,30 @@
       "kind": "read",
       "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
+    },
+    {
+      "file": "src/proteus/outgas/fo2_start.py",
+      "kind": "read",
+      "reason": "template <b>_bar",
+      "function": "ratio"
+    },
+    {
+      "file": "src/proteus/outgas/fo2_start.py",
+      "kind": "read",
+      "reason": "template <a>_bar",
+      "function": "ratio"
+    },
+    {
+      "file": "src/proteus/outgas/fo2_start.py",
+      "kind": "write",
+      "reason": "hf_row.update(...) bulk write",
+      "function": "seed_call"
+    },
+    {
+      "file": "src/proteus/outgas/fo2_start.py",
+      "kind": "write",
+      "reason": "hf_row.update(...) bulk write",
+      "function": "seed_call"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",
