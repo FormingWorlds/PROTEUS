@@ -6,7 +6,7 @@ offline = true
 
 [params.out]
 path = "trace_oxygen_earth_mass"
-logging = "INFO"
+logging = "DEBUG"
 plot_fmt = "png"
 write_mod = 1
 dt_write_rel = 0.001
@@ -105,8 +105,8 @@ bol_scale_start = "none"
 
 [star.mors]
 age_now = 4.567
-star_name = "sun"
-star_path = "stellar_spectra/solar/SunModern.txt"
+star_name = "SunModern"
+star_path = "none"
 rot_pcntle = 50.0
 rot_period = "none"
 tracks = "spada"
