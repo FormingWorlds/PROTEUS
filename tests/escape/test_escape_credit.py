@@ -168,7 +168,10 @@ def _steps(monkeypatch, cfg, hf, rates, steps, dt, fatm):
     o_start, capped = hf.get('O_kg_total', 0.0), 0.0
     for _ in range(steps):
         before = W.readable_total(hf)
-        W.run_escape(cfg, hf, dt=dt)
+        try:
+            W.run_escape(cfg, hf, dt=dt)
+        except RuntimeError as exc:
+            pytest.fail(f'a floor step stopped: {exc}')
         capped += max(0.0, min(before - W.readable_total(hf), seen['cap']))
         if outgassing_derives_o_kg_total(cfg):
             hf['O_kg_total'] = o_start
@@ -337,7 +340,10 @@ def test_a_total_raised_to_its_unreachable_mass_gets_no_credit(monkeypatch, base
     monkeypatch.setattr(
         W, 'run_escape_module', lambda *a, **k: hf.update(esc_rate_H=1e3, esc_rate_total=1e3)
     )
-    W.run_escape(cfg, hf, dt=1e2)
+    try:
+        W.run_escape(cfg, hf, dt=1e2)
+    except RuntimeError as exc:
+        pytest.fail(f'a rising total stopped the step: {exc}')
     assert hf['C_kg_total'] == pytest.approx(2e15, rel=1e-12)
     assert hf['esc_step_kg'] == 0.0
 

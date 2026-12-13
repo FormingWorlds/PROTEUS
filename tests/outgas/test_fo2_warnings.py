@@ -602,3 +602,25 @@ def test_the_end_of_run_summary_counts_the_solved_trace_rows(caplog):
     summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all.iloc[:1])
     summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all.iloc[:0])
     assert caplog.text == ''
+
+
+@pytest.mark.parametrize(
+    ('initial', 'stop'), [(True, 'ValueError'), (False, 'OxygenTraceSpent')]
+)
+def test_an_o_budget_below_the_trace_minimum_stops_by_stage(initial, stop):
+    """With H above mass_thresh and 5e5 kg of O, below O_TRACE_MIN_KG, the init stage
+    refuses the budget and a later stage takes the trace stop."""
+    from proteus.config import read_config_object
+    from proteus.outgas.wrapper import run_outgassing
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    pytest.importorskip('atmodeller')
+    config = read_config_object(QUICK)
+    object.__setattr__(config.outgas, 'module', 'atmodeller')
+    object.__setattr__(config.planet, 'fO2_source', 'from_O_budget')
+    row = ZeroHelpfileRow()
+    row.update(T_magma=3500.0, H_kg_total=1.2e17, O_kg_total=5.0e5)
+    with pytest.raises(Exception) as caught:
+        run_outgassing({'output': ''}, config, row, initial=initial)
+    assert type(caught.value).__name__ == stop
+    assert row['O_kg_total'] == pytest.approx(5.0e5, rel=1e-15)

@@ -286,7 +286,9 @@ def test_the_step_log_gives_the_floor_deleted_mass(case32, caplog):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(('o_trapped', 'o0'), [(0.0, 5.0e15), (1.0e15, 5.0e15), (0.0, 1.05e16)])
+@pytest.mark.parametrize(
+    ('o_trapped', 'o0'), [(0.0, 5.0e15), (1.0e15, 5.0e15), (0.0, 1.05e16), (1.0e15, 1.05e16)]
+)
 def test_trace_oxygen_goes_with_the_last_other_volatile(
     case32, o_trapped, o0, monkeypatch, caplog
 ):
@@ -298,6 +300,7 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
 
     import proteus.escape.wrapper as wrapper
     from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.outgas.common import OxygenTraceSpent
     from proteus.outgas.wrapper import run_outgassing
     from proteus.utils.constants import element_list
     from proteus.utils.coupler import assert_mass_conservation
@@ -331,7 +334,10 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
         assert 0.0 < hf['O_kg_floor_deleted'] < 1e16  # O below mass_thresh after its share
     else:
         assert hf['O_kg_floor_deleted'] == pytest.approx(o0 - o_trapped, rel=1e-12)
-    run_outgassing({'output': '/tmp/test'}, config, hf, initial=False)
+    try:
+        run_outgassing({'output': '/tmp/test'}, config, hf, initial=False)
+    except OxygenTraceSpent:
+        pytest.fail('the solve stopped on trace oxygen with no other volatile left')
     assert hf['outgas_called'] == 0.0 and hf['P_surf'] == 0.0
     assert hf['O_kg_solid'] == o_trapped == hf['O_kg_total']
     update_planet_mass(hf)
