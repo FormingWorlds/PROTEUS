@@ -13,8 +13,7 @@ the tutorials cannot drift apart in any other field; the grid specs
 sweep the ``GRID_AXES``. The standalone grid configs under
 ``input/tutorials/chili_grid/`` are not generated and hold the protocol
 values and the separation buoyancy of ``RUN_SETTINGS`` by hand; like the
-tutorials they take the interior rtol 1e-9, where the cases and the grid
-specs keep the 1e-8 of ``RUN_SETTINGS``. The unit tests in
+tutorials and the cases they take the interior rtol 1e-9. The unit tests in
 ``tests/tools/test_chili_generate.py`` enforce that contract: each
 generated config must equal its tutorial base on every field outside its
 delta list, the grid axes must match the standalone grid configs, every
@@ -144,11 +143,9 @@ PROTOCOL_STOP = {
 }
 
 # Settings of the submitted runs that neither the tutorial configs nor the PROTEUS defaults
-# hold: the separation buoyancy against the solid and the interior rtol of 1e-8 (the tutorials
-# and the standalone grid configs take 1e-9).
+# hold: the separation buoyancy against the solid.
 RUN_SETTINGS = {
     'interior_energetics.aragog.separation_buoyancy': 'solid',
-    'interior_energetics.rtol': tomlkit.value('1e-8'),
 }
 
 # The atmosphere of the submitted runs: their grid, since the tutorials now reach 1e-10 bar,

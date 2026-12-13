@@ -16,8 +16,7 @@ melt-solid separation against the solid
 (`interior_energetics.aragog.separation_buoyancy = "solid"`), the form
 of the submitted runs, where the PROTEUS default takes it against the
 mixture on the Blake-Kozeny-Carman and Rumpf-Gupte regimes. Every case
-keeps the interior rtol of the submitted runs,
-`interior_energetics.rtol = 1e-8`, where the tutorials take 1e-9. The
+takes the interior rtol 1e-9 of its tutorial base. The
 TRAPPIST-1 cases (`tr1b`, `tr1e`, `tr1a`) derive from the Earth base
 with the protocol's star and orbit settings; the escape module is off
 there (`escape.module = "none"`) because ZEPHYRUS pairs only with the
@@ -38,7 +37,7 @@ commit the result. The standalone grid configs under
 `input/tutorials/chili_grid/` are not generated: they hold the
 protocol's oxygen fugacity, inventories and stop rule and the
 separation buoyancy by hand and take the interior rtol 1e-9; the grid
-specs here take the stop rule and the rtol 1e-8 from `earth.toml` and
+specs here take the stop rule and the rtol from `earth.toml` and
 `venus.toml`.
 `tests/tools/test_chili_generate.py` fails CI on any drift between the
 tutorials, these files, and the standalone grid configs.

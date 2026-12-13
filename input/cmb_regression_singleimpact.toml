@@ -225,7 +225,7 @@ newton_absolute_tolerance = 1e-10
 [interior_energetics]
 module = "aragog"
 num_levels = 80
-rtol = 1e-08
+rtol = 1e-09
 atol = 1e-10
 num_tolerance = -1.0
 trans_conduction = true
