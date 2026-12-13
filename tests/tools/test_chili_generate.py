@@ -165,12 +165,27 @@ def test_every_chili_config_stops_only_by_the_protocol_rule():
         assert attrs.asdict(_read_config(str(path)).params.stop) == want, path.name
 
 
+def test_the_chili_cases_keep_rtol_1e_8_and_the_grid_and_tutorials_take_1e_9():
+    """The 5 cases keep the interior rtol 1e-8 of the submitted runs; the 9 grid configs and the 2
+    tutorial bases take 1e-9, the tolerance of the default rate phase-boundary cap."""
+    gen = _load_generator()
+    cases = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    rest = sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    rest += [REPO / 'input' / 'tutorials' / f'tutorial_{n}.toml' for n in ('earth', 'venus')]
+    assert (len(cases), len(rest)) == (5, 11)
+    for path, rtol in [(p, 1e-8) for p in cases] + [(p, 1e-9) for p in rest]:
+        assert _read_config(str(path)).interior_energetics.rtol == rtol, path.name
+
+
 def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     """The 5 cases and the 9 grid configs set separation_buoyancy 'solid', the buoyancy form of the
     submitted runs; the PROTEUS default 'mixture' changes their mush numbers. A case cannot set its
     own value, and the generated key sits at the indent of its table."""
     gen = _load_generator()
-    assert gen.RUN_SETTINGS == {'interior_energetics.aragog.separation_buoyancy': 'solid'}
+    assert gen.RUN_SETTINGS == {
+        'interior_energetics.aragog.separation_buoyancy': 'solid',
+        'interior_energetics.rtol': 1e-8,
+    }
     files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
     files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
     assert len(files) == 14
