@@ -6375,11 +6375,12 @@ def test_trace_oxygen_at_its_lower_end_stops_before_the_solve(tmp_path):
     assert p.finished_both
     assert len(steps) == 2
     assert solves == pytest.approx([1e15], rel=1e-12)
-    last = p.hf_all.iloc[-1]
-    assert p.hf_row['Time'] == last['Time']
+    # 5 checkpoint rows to 400 yr, then the one solved step of 100 yr
+    assert len(p.hf_all) == 6 and p.hf_all['Time'].iloc[-1] == 500.0
+    assert p.hf_row['Time'] == 500.0
     assert p.hf_row['O_kg_total'] == pytest.approx(1e15, rel=1e-12)
     assert not interior_written.called
-    assert atmos_written.call_args.args[3]['Time'] == last['Time']
+    assert atmos_written.call_args.args[3]['Time'] == 500.0
 
 
 @pytest.mark.unit

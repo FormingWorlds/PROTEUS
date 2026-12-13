@@ -317,6 +317,29 @@ def test_a_negative_oxygen_total_is_an_error_before_the_solve():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ('o_kg', 'held', 'match'), [(-1.0, 0.0, 'negative'), (5.0e6, 1.0e7, 'withheld')]
+)
+def test_the_oxygen_guards_also_hold_for_calliope(o_kg, held, match):
+    """Under from_O_budget the 2 accounting guards of the outgassing step (a negative O
+    total, withheld O far above the total) raise before the CALLIOPE solve too."""
+    from proteus.outgas.wrapper import run_outgassing
+
+    config = make_config('from_O_budget')
+    config.outgas.module = 'calliope'
+    config.outgas.prevent_desaturation = True
+    hf_row = _trace_row(o_kg)
+    hf_row.update(O_kg_condensed=held, P_surf=0.0, atm_kg_per_mol=0.0)
+    with (
+        patch('proteus.outgas.wrapper._solve_chemistry') as solve,
+        pytest.raises(ValueError, match=match),
+    ):
+        run_outgassing({'output': '/tmp/test'}, config, hf_row, initial=False)
+    assert not solve.called
+    assert hf_row['O_kg_total'] == o_kg
+
+
+@pytest.mark.unit
 def test_the_trace_log_reads_the_oxygen_the_solve_sees(caplog):
     """The per-step trace log compares the O of the solve with mass_thresh: 1.5e8 kg less
     1e8 kg trapped is 5e7 kg, at or below mass_thresh 1e8 kg, so the step is logged."""

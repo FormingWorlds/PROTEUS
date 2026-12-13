@@ -159,14 +159,19 @@ def test_the_floor_ledger_books_what_the_floor_deleted(case32, module, source, o
     assert share == pytest.approx(9.62762146615270e14, rel=1e-6)
 
 
-def test_the_floor_ledger_counts_each_floor_step():
-    """A molten step that tips H under the floor books the rest; a second step adds on."""
+@pytest.mark.parametrize('elem', ['H', 'C', 'N', 'S'])
+def test_the_floor_ledger_counts_each_floor_step(elem):
+    """A molten step that tips one element under the floor books its rest in its own column
+    only, beside 3 other elements of different masses above the floor; a second step adds on."""
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list
 
+    others = dict(zip([e for e in 'HCNS' if e != elem], (3.0e17, 5.0e17, 7.0e17)))
     hf = {f'{e}_kg_atm': 0.0 for e in element_list}
     hf.update({f'{e}_kg_total': 0.0 for e in element_list})
-    hf.update(H_kg_total=1.2e16, H_kg_atm=1.2e16, esc_kg_cumulative=0.0, M_vol_initial=1.2e16)
+    for e, kg in {elem: 1.001e16, **others}.items():
+        hf[f'{e}_kg_total'] = hf[f'{e}_kg_atm'] = kg
+    hf.update(esc_kg_cumulative=0.0, M_vol_initial=1.001e16 + 1.5e18)
     config = SimpleNamespace(
         escape=SimpleNamespace(
             module='dummy',
@@ -178,15 +183,24 @@ def test_the_floor_ledger_counts_each_floor_step():
         outgas=SimpleNamespace(module='calliope', mass_thresh=1e16, prevent_desaturation=False),
         planet=SimpleNamespace(fO2_source='from_O_budget'),
     )
+    before = sum(hf[f'{e}_kg_total'] for e in 'HCNS')
     run_escape(config, hf, dt=1.0e3)
-    first = hf['H_kg_floor_deleted']
-    assert hf['H_kg_total'] == 0.0
-    assert first + hf['esc_kg_cumulative'] == pytest.approx(1.2e16, rel=1e-12)
-    hf.update(H_kg_total=1.1e16, H_kg_atm=1.1e16)
+    first = hf[f'{elem}_kg_floor_deleted']
+    assert hf[f'{elem}_kg_total'] == 0.0 and first > 0.0
+    assert all(hf.get(f'{e}_kg_floor_deleted', 0.0) == 0.0 for e in others)
+    drop = before - sum(hf[f'{e}_kg_total'] for e in 'HCNS')
+    assert first + hf['esc_kg_cumulative'] == pytest.approx(drop, rel=1e-12)
+    hf.update({f'{elem}_kg_total': 1.0005e16, f'{elem}_kg_atm': 1.0005e16})
+    for e in others:
+        hf[f'{e}_kg_atm'] = hf[f'{e}_kg_total']
+    cum = hf['esc_kg_cumulative']
+    totals = {e: hf[f'{e}_kg_total'] for e in 'HCNS'}
     run_escape(config, hf, dt=1.0e3)
-    assert hf['H_kg_floor_deleted'] - first == pytest.approx(
-        1.1e16 - hf['esc_step_kg'], rel=1e-12
-    )
+    assert hf[f'{elem}_kg_total'] == 0.0
+    step_drop = sum(totals.values()) - sum(hf[f'{e}_kg_total'] for e in 'HCNS')
+    added = hf[f'{elem}_kg_floor_deleted'] - first
+    assert added + hf['esc_kg_cumulative'] - cum == pytest.approx(step_drop, rel=1e-12)
+    assert 0.0 < added < 1.0005e16
 
 
 def test_a_share_far_below_the_total_passes_the_split_check():
