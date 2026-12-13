@@ -1,6 +1,7 @@
-"""Validation of the fO2 start mode (``proteus.outgas.fo2_start``) with the real CALLIOPE.
+"""Validation of the fO2 start mode (``proteus.outgas.fo2_start``) with the real CALLIOPE
+and atmodeller (``proteus.outgas.calliope``, ``proteus.outgas.atmodeller``).
 
-Invariants checked: the seed call is the fixed-offset solve; the first conserving
+Invariants checked: the seed call is the fixed-offset solve with both modules; the first conserving
 solve at the same state gives back the start offset; at a melt fraction of 0 the
 atmosphere holds the whole O budget, because nothing is dissolved.
 """
@@ -160,9 +161,10 @@ def test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere(dIW, validati
 
 
 @pytest.mark.physics_invariant
-def test_atmodeller_seed_call_equals_the_fixed_offset_call():
-    """With atmodeller, the seed call of the start mode writes the same row as the
-    fixed-offset call at the same state, value for value; a 1e-9 dex move of the
+@pytest.mark.parametrize('dIW', [-2.0, 0.0, 2.0])
+def test_atmodeller_seed_call_equals_the_fixed_offset_call(dIW):
+    """The atmodeller module call at the seed of the start mode writes the same row as
+    the fixed-offset call at the same state, value for value; a 1e-9 dex move of the
     fixed offset changes the O mass, so the comparison resolves a small difference.
     """
     pytest.importorskip('atmodeller')
@@ -170,14 +172,14 @@ def test_atmodeller_seed_call_equals_the_fixed_offset_call():
 
     from ._atmodeller_fake import make_config, make_row
 
-    def solve(source, shift=0.0):
+    def solve(source, shift):
         config = make_config(source, shift=shift)
         config.planet.elements.O_mode = 'ic_chemistry'
         row = make_row(T=2500.0, phi=1.0, H=1e20, C=1e20)
         wrapper.calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
         return row
 
-    fixed, seed = solve('user_constant'), solve('from_O_budget')
-    assert seed.keys() >= fixed.keys()
+    fixed, seed = solve('user_constant', dIW), solve('from_O_budget', dIW)
     assert {k: seed[k] for k in fixed} == pytest.approx(fixed, rel=0, abs=0, nan_ok=True)
-    assert solve('user_constant', 1e-9)['O_kg_total'] != fixed['O_kg_total']
+    moved = solve('user_constant', dIW + 1e-9)['O_kg_total']
+    assert moved != fixed['O_kg_total'], 'the comparison does not resolve a 1e-9 dex move'
