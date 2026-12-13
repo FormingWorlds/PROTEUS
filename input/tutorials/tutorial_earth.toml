@@ -93,7 +93,7 @@ config_version = "3.1"
 [interior_energetics]
     module           = "aragog"
     num_levels       = 80
-    rtol             = 1e-8
+    rtol             = 1e-9
     flux_guess       = 1000.0
     trans_conduction = true
     trans_convection = true

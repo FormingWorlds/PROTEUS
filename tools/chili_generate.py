@@ -142,8 +142,11 @@ PROTOCOL_STOP = {
 }
 
 # Settings of the submitted runs that neither the tutorial configs nor the PROTEUS defaults
-# hold: the separation buoyancy against the solid.
-RUN_SETTINGS = {'interior_energetics.aragog.separation_buoyancy': 'solid'}
+# hold: the separation buoyancy against the solid and the interior rtol of 1e-8.
+RUN_SETTINGS = {
+    'interior_energetics.aragog.separation_buoyancy': 'solid',
+    'interior_energetics.rtol': tomlkit.value('1e-8'),
+}
 
 # The atmosphere of the submitted runs: their grid, since the tutorials now reach 1e-10 bar,
 # and no conduction, which AGNI now has on by default.
