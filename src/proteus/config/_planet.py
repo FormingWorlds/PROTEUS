@@ -94,7 +94,8 @@ class Elements:
         that fails falls back to the start row; T_O_seed records the temperature used.
     O_seed_T: float
         Reference seed temperature [K], 1000-3000 K and not below outgas.T_floor.
-        Default 2173 K, the reference of Sossi et al. (2020, Sci. Adv. 6, eabd1387).
+        Default 2173 K (see the Explanation page fO2 start mode). The CALLIOPE fits of
+        the H2O and CO2 equilibrium constants cover 1500-3000 K.
     use_metallicity: bool
         Scale C/N/S from solar metallicity (overrides C/N/S mode+budget).
     metallicity: float

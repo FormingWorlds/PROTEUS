@@ -6,7 +6,7 @@ This page checks the fO$_2$ start mode (`proteus.outgas.fo2_start`). In this mod
 
 Validation here means that a test runs the code on a case with a known right answer and checks that the result is inside a stated tolerance. If this part of the code is wrong, the run starts from a different oxygen budget than the set offset gives, or it gains or loses oxygen that no process moved, and the fO$_2$ of the whole evolution is wrong.
 
-Each case below has the same layout: why the check exists, what it tests, how we know the right answer, why it matters, a plot with a note on how to read it, and a box "Test details". Every case runs the real solvers, CALLIOPE or atmodeller. An offset is in dex ($\log_{10}$ units). Symbols used on this page:
+Each case below has the same layout: why the check exists, what it tests, how we know the right answer, why it matters, a plot with a note on how to read it, and a box "Test details". The last case has no plot, and says why. Every case runs the real solvers. An offset is in dex ($\log_{10}$ units). Symbols used on this page:
 
 - $\Delta\mathrm{IW}_\mathrm{start}$: the start offset, `outgas.fO2_shift_IW` \[dex\];
 - $\Delta\mathrm{IW}$: the offset that a solve derives from the O budget, `fO2_shift_IW_derived` \[dex\];
@@ -23,7 +23,7 @@ Each case below has the same layout: why the check exists, what it tests, how we
 | `tests/outgas/test_fo2_start_validation.py::test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed` | Slope limits of the gas equilibria; O$_2$ uptake of the reduced species | One O budget from 1500 to 4500 K for 12 stored start states, both modules. | 2026-12-13 |
 | `tests/outgas/test_fo2_start_validation.py::test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref` | An independent fixed-offset solve at $T_\mathrm{ref}$ | The seed, its check at $T_\mathrm{ref}$ and row 0 for 13 start states, both modules. | 2026-12-13 |
 
-The first 2 cases call the CALLIOPE solve on one state directly, so they check the seed solve at that state whatever `O_seed_at` is.
+The first 2 cases run CALLIOPE only, on one state, so they check the seed solve at that state whatever `O_seed_at` is. The last 2 cases run both CALLIOPE and atmodeller.
 
 ## The conserving solve gives back the start offset
 
@@ -83,14 +83,14 @@ The first 2 cases call the CALLIOPE solve on one state directly, so they check t
 
 **Why this check exists.** After the seed, the run solves one O budget at the temperature of each step. If a solve lost O, jumped to another root, or moved fO$_2$ in the wrong direction as the planet cools, the fO$_2$ of the whole evolution would be wrong. The test fails then, because the O residual, the step between neighbouring temperatures, or the move of the offset leaves its bound.
 
-**What it tests.** The test takes 12 stored start states: the first output row of 12 runs at a fixed offset, for 1 and 5 Earth masses (M$_\oplus$), IW$-$4, IW+0 and IW+2, with CALLIOPE and with atmodeller. For each state, the start mode with `O_seed_at = "start"` makes the seed at the start temperature $T_0$ (4227 K for 1 M$_\oplus$, 3936 K for 5 M$_\oplus$). Then the same O budget is solved from 1500 to 4500 K in steps of 250 K, with all else fixed. The test asserts 4 things:
+**What it tests.** The test takes 12 stored start states: the first output row of 12 runs at a fixed offset, for 1 and 5 Earth masses (M$_\oplus$), IW$-$4, IW+0 and IW+2, with CALLIOPE and with atmodeller. For each state, the start mode with `O_seed_at = "start"` makes the seed at the start temperature $T_0$ (4227 K for 1 M$_\oplus$, 3936 K for 5 M$_\oplus$). Then the same O budget is solved from 1500 to 4500 K in steps of 250 K, with all else fixed. Two regimes give bounds ([Where the start offset holds](../../Explanations/fo2_start.md#where-the-start-offset-holds)): in regime A, O$_2$ is a negligible part of the O; in regime B, O$_2$ gas holds O that the reduced gases cannot take up. The test asserts 4 things:
 
 1. Each solve holds the seed: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$.
-2. Between neighbouring temperatures, the slope $\mathrm{d}\log_{10} f\mathrm{O_2} / \mathrm{d}(1/T)$ lies between 0 and $2\,\mathrm{d}\log_{10} K / \mathrm{d}(1/T)$ of the steeper of the 2 gas equilibria H$_2$ + ½ O$_2$ = H$_2$O and CO + ½ O$_2$ = CO$_2$, with a margin of 10 %. Here $K$ is the equilibrium constant of the module.
-3. Where O$_2$ gas holds O that the reduced gases cannot take up (regime B below), $\log_{10} f\mathrm{O_2}$ below $T_0$ drops by at most a bound that comes from the seed state alone.
-4. At IW$-$4 and from 2500 K, the offset follows the H$_2$O line (regime A below) to within the gap to the CO$_2$ line plus $10^{-3}$ dex.
+2. Between neighbouring temperatures, the slope $\mathrm{d}\log_{10} f\mathrm{O_2} / \mathrm{d}(1/T)$ lies between 0 and the steep limit $2\,\mathrm{d}\log_{10} K / \mathrm{d}(1/T)$, a negative number, with a margin of 10 %. The steep limit comes from the steeper of the 2 gas equilibria H$_2$O = H$_2$ + ½ O$_2$ and CO$_2$ = CO + ½ O$_2$, in which the oxidised gas splits. Here $K$ is the equilibrium constant of the module.
+3. In regime B, $\log_{10} f\mathrm{O_2}$ below $T_0$ drops by at most a bound that comes from the seed state alone.
+4. In regime A, at IW$-$4 and from 2500 K, the offset lies within one gap of the H$_2$O line, plus $10^{-3}$ dex. The gap is the distance between the H$_2$O line and the CO$_2$ line (below).
 
-**How we know the right answer.** A gas pair at a fixed mole ratio gives $\log_{10} f\mathrm{O_2} = 2 \log_{10} K(T)$ + a constant, the steep end of the slope range. A fixed amount of O$_2$ gas gives a fixed fO$_2$, slope 0. Every state lies between these 2 limits. In regime A, O$_2$ is a negligible part of the O, so the O budget fixes the H$_2$/H$_2$O and CO/CO$_2$ ratios: the offset moves by $2[\log_{10} K(T) - \log_{10} K(T_0)] - [\mathrm{IW}(T) - \mathrm{IW}(T_0)]$. In regime B, the O$_2$ that the reduced gases (H$_2$, CO, CH$_4$, S$_2$, H$_2$S, NH$_3$) and graphite can take up at most sets the largest drop, together with the change of the mean molar mass of the gas and, with atmodeller, of the gravity. All bounds use the constants of the module itself.
+**How we know the right answer.** A gas pair at a fixed mole ratio gives $\log_{10} f\mathrm{O_2} = 2 \log_{10} K(T)$ + a constant, the steep end of the slope range. A fixed amount of O$_2$ gas gives a fixed fO$_2$, slope 0. Every state lies between these 2 limits. In regime A, the O sits in H$_2$O and CO$_2$. Where the H$_2$O couple keeps its ratio, the offset follows the H$_2$O line, $2[\log_{10} K(T) - \log_{10} K(T_0)] - [\mathrm{IW}(T) - \mathrm{IW}(T_0)]$ with the $K$ of H$_2$O = H$_2$ + ½ O$_2$; the CO$_2$ couple gives the CO$_2$ line. O that shifts between the 2 couples moves the offset off the H$_2$O line. The offset need not lie between the 2 lines: the 5 M$_\oplus$ CALLIOPE state lies up to 0.028 dex outside them at 2500 K, on the side away from the CO$_2$ line. So the band is centred on the H$_2$O line. In regime B, the O$_2$ that the reduced gases (H$_2$, CO, CH$_4$, S$_2$, H$_2$S, NH$_3$) and graphite can take up at most sets the largest drop, together with the change of the mean molar mass of the gas and, with atmodeller, of the gravity. All bounds use the constants of the module itself.
 
 **Why it matters.** Every solve after the seed is a solve of this kind. These bounds tie the fO$_2$ path of a run to the chemistry of its seed.
 
@@ -106,19 +106,31 @@ The first 2 cases call the CALLIOPE solve on one state directly, so they check t
 <figcaption>$\log_{10}$ fO$_2$ at a fixed O budget, 1 M$_\oplus$, with the IW buffer at each start offset.</figcaption>
 </figure>
 
-**How to read the plot.** The x axis is the magma temperature in K. In the first plot, the y axis is the IW offset minus the start offset, in dex. In the second, it is $\log_{10}$ fO$_2$ in bar. The colour gives the start offset; solid lines are CALLIOPE, dashed lines atmodeller. The dotted lines are the IW buffer plus each start offset, and the dash-dot line marks 3000 K, the upper end of the IW fit. A line near 0 in the first plot follows the buffer (regime A); a flat line in the second plot is pinned by O$_2$ (regime B). The 5 M$_\oplus$ plots (`outgas_fo2_start_offset_change_m5.svg`, `outgas_fo2_start_log_fo2_m5.svg`) read the same way.
+**How to read the plot.** The x axis is the magma temperature in K. In the first plot, the y axis is the IW offset minus the start offset, in dex. In the second, it is $\log_{10}$ fO$_2$ in bar. The colour gives the start offset; solid lines are CALLIOPE, dashed lines atmodeller. The dotted lines are the IW buffer plus each start offset, and the dash-dot line marks 3000 K, the upper end of the IW fit. A line near 0 in the first plot follows the buffer (regime A); a flat line in the second plot is pinned by O$_2$ (regime B). The 5 M$_\oplus$ plots below read the same way.
 
-The measured values against their bounds, from the same solves:
+<figure markdown>
+![Offset change against magma temperature for a fixed O budget, 5 Earth masses](../../assets/validation/outgas_fo2_start_offset_change_m5.svg#only-light)
+![Offset change against magma temperature for a fixed O budget, 5 Earth masses](../../assets/validation/outgas_fo2_start_offset_change_m5_dark.svg#only-dark)
+<figcaption>Change of the IW offset from the start offset at a fixed O budget, 5 M$_\oplus$.</figcaption>
+</figure>
+
+<figure markdown>
+![log10 fO2 against magma temperature for a fixed O budget, 5 Earth masses](../../assets/validation/outgas_fo2_start_log_fo2_m5.svg#only-light)
+![log10 fO2 against magma temperature for a fixed O budget, 5 Earth masses](../../assets/validation/outgas_fo2_start_log_fo2_m5_dark.svg#only-dark)
+<figcaption>$\log_{10}$ fO$_2$ at a fixed O budget, 5 M$_\oplus$, with the IW buffer at each start offset.</figcaption>
+</figure>
+
+The measured values against their bounds, from the same solves. The regime A bound is one H$_2$O to CO$_2$ gap plus $10^{-3}$ dex, at each temperature.
 
 | State | Regime | Bound | Measured |
 |---|---|---|---|
 | 1 M$_\oplus$, CALLIOPE, IW+0 | B | drop 0.39 dex | 0.207 dex |
 | 1 M$_\oplus$, CALLIOPE, IW+2 | B | drop 0.0016 dex | 6.05e-05 dex |
 | 1 M$_\oplus$, atmodeller, IW+2 | B | drop 0.0668 dex | 0.0362 dex |
-| 1 M$_\oplus$, CALLIOPE, IW$-$4 | A | H$_2$O to CO$_2$ gap + $10^{-3}$ dex, at each temperature | largest gap 0.00016 dex; at most 0.41 % of its bound |
-| 1 M$_\oplus$, atmodeller, IW$-$4 | A | H$_2$O to CO$_2$ gap + $10^{-3}$ dex, at each temperature | largest gap 0.000169 dex; at most 0.79 % of its bound |
-| 5 M$_\oplus$, CALLIOPE, IW$-$4 | A | H$_2$O to CO$_2$ gap + $10^{-3}$ dex, at each temperature | largest gap 0.0278 dex; at most 7.2 % of its bound |
-| 5 M$_\oplus$, atmodeller, IW$-$4 | A | H$_2$O to CO$_2$ gap + $10^{-3}$ dex, at each temperature | largest gap 0.000897 dex; at most 0.29 % of its bound |
+| 1 M$_\oplus$, CALLIOPE, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.00016 dex; at most 0.41 % of its bound |
+| 1 M$_\oplus$, atmodeller, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.000169 dex; at most 0.79 % of its bound |
+| 5 M$_\oplus$, CALLIOPE, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.0278 dex; at most 7.2 % of its bound |
+| 5 M$_\oplus$, atmodeller, IW$-$4 | A | gap + $10^{-3}$ dex | largest distance from the H$_2$O line 0.000897 dex; at most 0.29 % of its bound |
 
 Over all 12 sweeps the slope lies between -2.7e-05 and 0.998 times the steep limit of the same pair of temperatures; the test allows $-0.1$ to 1.1. The largest O residual is 0.00078 $r\,O_\mathrm{seed}$.
 
@@ -126,7 +138,7 @@ Over all 12 sweeps the slope lies between -2.7e-05 and 0.998 times the steep lim
 
 ??? info "Test details"
     - Reference: slope limits of a fixed gas ratio and a fixed O$_2$ amount; regime A from the equilibrium constants of the module (CALLIOPE: JANAF fits; atmodeller: its Gibbs energies) and the IW buffer; regime B from the O$_2$ that the reduced species of the seed can take up.
-    - Tolerance: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$; slope between $1.1$ and $-0.1$ times $2\,\Delta\log_{10} K / \Delta(1/T)$ of the steeper pair; regime B drop at most the bound; regime A gap at most the H$_2$O to CO$_2$ gap plus $10^{-3}$ dex.
+    - Tolerance: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$; slope between $1.1$ and $-0.1$ times $2\,\Delta\log_{10} K / \Delta(1/T)$ of the steeper pair; regime B drop at most the bound; regime A distance from the H$_2$O line at most the H$_2$O to CO$_2$ gap plus $10^{-3}$ dex.
     - Test id: `tests/outgas/test_fo2_start_validation.py::test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed`
     - Command: `pytest tests/outgas/test_fo2_start_validation.py -m reference_pinned`
 
@@ -138,28 +150,28 @@ Over all 12 sweeps the slope lies between -2.7e-05 and 0.998 times the steep lim
 
 1. The seed equals a fixed-offset solve of the start state with $T$ set to 2173 K, $\Phi$ to 1 and the condensates off.
 2. The same O, solved at 2173 K, gives the start offset back: to $10^{-5}$ dex with CALLIOPE and $10^{-9}$ dex with atmodeller.
-3. Row 0 equals an O-budget solve of the seed at the start state, in the derived offset and the surface pressure, and it holds the seed ($|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$).
+3. Row 0 equals an O-budget solve of the seed at the start state: the derived offset to $10^{-5}$ dex (CALLIOPE) or $10^{-9}$ dex (atmodeller), the surface pressure to the same number as a relative and an absolute \[bar\] tolerance. Row 0 holds the seed ($|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$).
 4. In the part-frozen state, a seed at its own melt fraction differs from the seed by more than 0.1 %. So the setting $\Phi = 1$ changes the result.
 
-**How we know the right answer.** The seed rule defines the answer: one fixed-offset solve on the copy. An independent call of the same solver on a copy made in the test gives it. At one state, one O budget has one fO$_2$ (first case on this page), so the solve at 2173 K must give the start offset back.
+**How we know the right answer.** No outside reference exists for this case. The seed rule defines the answer: one fixed-offset solve on a fully molten copy at $T_\mathrm{ref}$ without condensates. The test makes that copy itself and calls the same solver once, apart from the run, then compares the run with this call. At one state, one O budget has one fO$_2$ (first case on this page), so the solve at 2173 K must give the start offset back.
 
 **Why it matters.** The start offset is defined at $T_\mathrm{ref}$, not at the start temperature. Row 0 can lie far from the start offset, and the table below shows by how much for these states.
 
-| State | Start temperature | Row-0 offset | Seed / seed at the start state | Surface pressure at row 0, reference / start seed |
-|---|---|---|---|---|
-| 1 M$_\oplus$, CALLIOPE, IW$-$4 | 4227 K | -4.02 | 0.993 | 10.6 / 10.6 bar |
-| 1 M$_\oplus$, CALLIOPE, IW+0 | 4227 K | -0.57 | 0.992 | 1.8 / 2.26 bar |
-| 1 M$_\oplus$, CALLIOPE, IW+2 | 4227 K | -0.30 | 0.636 | 1.9 / 86.2 bar |
-| 1 M$_\oplus$, atmodeller, IW$-$4 | 4227 K | -4.01 | 0.994 | 2.93 / 2.92 bar |
-| 1 M$_\oplus$, atmodeller, IW+0 | 4227 K | -0.09 | 0.991 | 1.79 / 1.95 bar |
-| 1 M$_\oplus$, atmodeller, IW+2 | 4227 K | +0.86 | 0.625 | 7.23 / 86 bar |
-| 5 M$_\oplus$, CALLIOPE, IW$-$4 | 3936 K | -4.17 | 0.982 | 392 / 391 bar |
-| 5 M$_\oplus$, CALLIOPE, IW+0 | 3936 K | +0.47 | 1.012 | 425 / 424 bar |
-| 5 M$_\oplus$, CALLIOPE, IW+2 | 3937 K | +1.86 | 0.987 | 471 / 491 bar |
-| 5 M$_\oplus$, atmodeller, IW$-$4 | 3936 K | -4.04 | 0.990 | 404 / 405 bar |
-| 5 M$_\oplus$, atmodeller, IW+0 | 3937 K | +0.09 | 1.009 | 469 / 468 bar |
-| 5 M$_\oplus$, atmodeller, IW+2 | 3937 K | +1.47 | 0.925 | 587 / 717 bar |
-| 1 M$_\oplus$, CALLIOPE, IW+2, $\Phi$ = 0.23 | 1823 K | +2.14 | 1.005 | 487 / 483 bar |
+| State | Start temperature | Row-0 offset \[dex\] | Reference seed divided by start-state seed \[1\] | $P_\mathrm{surf}$ at row 0, reference seed \[bar\] | $P_\mathrm{surf}$ at row 0, start-state seed \[bar\] |
+|---|---|---|---|---|---|
+| 1 M$_\oplus$, CALLIOPE, IW$-$4 | 4227 K | -4.02 | 0.993 | 10.6 | 10.6 |
+| 1 M$_\oplus$, CALLIOPE, IW+0 | 4227 K | -0.57 | 0.992 | 1.8 | 2.26 |
+| 1 M$_\oplus$, CALLIOPE, IW+2 | 4227 K | -0.30 | 0.636 | 1.9 | 86.2 |
+| 1 M$_\oplus$, atmodeller, IW$-$4 | 4227 K | -4.01 | 0.994 | 2.93 | 2.92 |
+| 1 M$_\oplus$, atmodeller, IW+0 | 4227 K | -0.09 | 0.991 | 1.79 | 1.95 |
+| 1 M$_\oplus$, atmodeller, IW+2 | 4227 K | +0.86 | 0.625 | 7.23 | 86 |
+| 5 M$_\oplus$, CALLIOPE, IW$-$4 | 3936 K | -4.17 | 0.982 | 392 | 391 |
+| 5 M$_\oplus$, CALLIOPE, IW+0 | 3936 K | +0.47 | 1.012 | 425 | 424 |
+| 5 M$_\oplus$, CALLIOPE, IW+2 | 3937 K | +1.86 | 0.987 | 471 | 491 |
+| 5 M$_\oplus$, atmodeller, IW$-$4 | 3936 K | -4.04 | 0.990 | 404 | 405 |
+| 5 M$_\oplus$, atmodeller, IW+0 | 3937 K | +0.09 | 1.009 | 469 | 468 |
+| 5 M$_\oplus$, atmodeller, IW+2 | 3937 K | +1.47 | 0.925 | 587 | 717 |
+| 1 M$_\oplus$, CALLIOPE, IW+2, $\Phi$ = 0.23 | 1823 K | +2.14 | 1.005 | 487 | 483 |
 
 This case has no plot. Its checks are equalities of single solves; the table above gives the values.
 
@@ -167,6 +179,6 @@ This case has no plot. Its checks are equalities of single solves; the table abo
 
 ??? info "Test details"
     - Reference: an independent fixed-offset solve of the copy at $T_\mathrm{ref}$, $\Phi = 1$, condensates off; uniqueness of fO$_2$ at a fixed O budget and state.
-    - Tolerance: seed equal to the independent solve to a relative $10^{-12}$; offset at $T_\mathrm{ref}$ and row 0 to $10^{-5}$ (CALLIOPE) or $10^{-9}$ (atmodeller) dex; $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$; seed at the own melt fraction more than 0.1 % away.
+    - Tolerance: seed equal to the independent solve to a relative $10^{-12}$; offset at $T_\mathrm{ref}$ and row 0 to $10^{-5}$ (CALLIOPE) or $10^{-9}$ (atmodeller) dex, row-0 $P_\mathrm{surf}$ to the same relative and absolute \[bar\] value; $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$; seed at the own melt fraction more than 0.1 % away.
     - Test id: `tests/outgas/test_fo2_start_validation.py::test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref`
     - Command: `pytest tests/outgas/test_fo2_start_validation.py -m reference_pinned`
