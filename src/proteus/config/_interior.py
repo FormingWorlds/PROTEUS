@@ -768,9 +768,10 @@ class Aragog:
     event-driven CVODE segments with max_step scaled by approach time to the
     nearest phase boundary, clipped to [1, 100] yr. 'rate' needs the CVODE solver
     and a core_bc other than 'gradient'; otherwise Aragog logs it and uses 1 yr. At the
-    default rtol 1e-9 its largest call took 17911 CVODE steps in runs of 1, 3, 5 and 10
-    Earth masses; at rtol 1e-8 a call near a phase boundary can use up max_steps_per_call.
-    Aragog warns once per solver at an rtol above 1e-7."""
+    default rtol 1e-9 its largest call took 17911 CVODE steps, in runs of 1, 5 and 10 Earth
+    masses to a global melt fraction of 0.05 to 0.55; at rtol 1e-8 a call near a phase
+    boundary of the 5 Earth-mass run used up max_steps_per_call. Aragog warns once per
+    solver at an rtol above 1e-7."""
 
     mlt_switch_width: float = field(default=1.0e-8, validator=_valid_switch_width)
     """Width w [J kg^-1 K^-1 m^-1] of the switch of the mixing-length law at dS/dr = 0. With
@@ -1267,8 +1268,8 @@ class Interior:
     maximum number of CVODE steps without reaching its end (CV_TOO_MUCH_WORK) is
     retried with a larger step budget and a looser rtol, then with a halved step;
     the looser rtol is at most 2 times this value at 1e-10 or below, and at most
-    10 times above it, so a value of 2e-10 or 5e-10 can retry at 1e-9 or looser.
-    Must be a finite number above 0."""
+    10 times above it, so the Aragog default 1e-9 can retry at 1e-8 and a value of 2e-10
+    or 5e-10 at 1e-9 or looser. Must be a finite number above 0."""
 
     atol: float = field(default=1e-10, validator=gt(0))
     """Absolute numerical tolerance for the interior ODE solver.
