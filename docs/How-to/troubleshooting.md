@@ -86,7 +86,7 @@ What to check, by the message of Aragog:
 
 #### A run that stops in the mush with energy_balance {#a-run-that-stops-in-the-mush-with-energy-balance}
 
-With `core_bc = "energy_balance"`, the check can stop a run while the bottom of the mantle is in the mush (the partly molten layer). This happens at the Aragog default `interior_energetics.rtol = 1e-8`. `rtol` is the relative tolerance of CVODE, the default Aragog integrator from the SUNDIALS library. In the mush the solve itself then misses the heat balance at the CMB ([aragog issue 138](https://github.com/FormingWorlds/aragog/issues/138)). In the runs of that issue, the 8 starts that stopped at 1e-8 all reached the end at `rtol = 1e-10`.
+With `core_bc = "energy_balance"`, the check can stop a run while the bottom of the mantle is in the mush (the partly molten layer). In the runs of [aragog issue 138](https://github.com/FormingWorlds/aragog/issues/138) this happened at `interior_energetics.rtol = 1e-8`. `rtol` is the relative tolerance of CVODE, the default Aragog integrator from the SUNDIALS library. In the mush the solve itself then misses the heat balance at the CMB. The Aragog default is `rtol = 1e-9`, at which a replayed call of that issue still failed the check (see below). In the runs of that issue, the 8 starts that stopped at 1e-8 all reached the end at `rtol = 1e-10`.
 
 For a run whose CMB heat history matters, set in the config file:
 
