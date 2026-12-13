@@ -329,7 +329,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `C_kg_floor_deleted` | `kg` | cumulative C the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `N_kg_floor_deleted` | `kg` | cumulative N the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `S_kg_floor_deleted` | `kg` | cumulative S the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
-| `esc_kg_floor_deleted` | `kg` | cumulative mass the escape floor removed beyond escape, all elements but a total the outgassing derives | `escape/wrapper.py` | always | escape, outgas |
+| `esc_kg_floor_deleted` | `kg` | cumulative mass the escape floor removed beyond escape, all elements but an O total the next solve writes again | `escape/wrapper.py` | always | escape, outgas |
 | `esc_clamp_frac` | `1` | requested per-step loss / escapable reservoir | `escape/wrapper.py`<br>`proteus.py` | always | escape |
 | `esc_step_kg` | `kg` | mass escape took on this step, after the cap, floor-deleted mass excluded | `escape/wrapper.py`<br>`proteus.py` | always | outgas |
 

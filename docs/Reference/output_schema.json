@@ -4128,7 +4128,7 @@
     {
       "name": "esc_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative mass the escape floor removed beyond escape, all elements but a total the outgassing derives",
+      "description": "cumulative mass the escape floor removed beyond escape, all elements but an O total the next solve writes again",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [

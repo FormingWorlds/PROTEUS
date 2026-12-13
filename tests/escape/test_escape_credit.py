@@ -12,11 +12,12 @@ from pathlib import Path
 
 import pytest
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(300)]
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 DATA = Path(__file__).resolve().parents[1] / 'data' / 'escape' / 'o_trace_case32'
 
-# reservoir, outgas module, fO2 source, sequence, verdict with main's credit and check, verdict now
+# reservoir, outgas module, fO2 source, sequence, verdict with a credit min(drop, cap) and no
+# floor term, verdict of check_desiccation
 VERDICTS = [
     ('pxuv', 'atmodeller', 'from_O_budget', 'S2', True, True),
     ('pxuv', 'atmodeller', 'from_O_budget', 'S2+Orate', True, True),
@@ -146,7 +147,7 @@ def _row(totals, fatm):
 
 
 def _steps(monkeypatch, cfg, hf, rates, steps, dt, fatm):
-    """Run escape steps; returns main's credit (min of drop and capped loss), summed."""
+    """Run escape steps; returns the sum of min(drop of the totals, capped loss)."""
     import proteus.escape.wrapper as W
     from proteus.outgas.wrapper import outgassing_derives_o_kg_total
     from proteus.utils.constants import element_list
@@ -164,18 +165,19 @@ def _steps(monkeypatch, cfg, hf, rates, steps, dt, fatm):
 
     monkeypatch.setattr(W, 'run_escape_module', set_rates)
     monkeypatch.setattr(W, 'calc_new_elements', record)
-    o_start, main = hf.get('O_kg_total', 0.0), 0.0
+    o_start, capped = hf.get('O_kg_total', 0.0), 0.0
     for _ in range(steps):
         before = W.readable_total(hf)
         W.run_escape(cfg, hf, dt=dt)
-        main += max(0.0, min(before - W.readable_total(hf), seen['cap']))
+        capped += max(0.0, min(before - W.readable_total(hf), seen['cap']))
         if outgassing_derives_o_kg_total(cfg):
             hf['O_kg_total'] = o_start
         for e in element_list:
             hf[f'{e}_kg_atm'] = fatm * hf[f'{e}_kg_total']
-    return main
+    return capped
 
 
+@pytest.mark.physics_invariant
 def test_the_credit_counts_escape_alone_and_the_column_the_floor(monkeypatch, base_config):
     """pxuv step: the H share is held to its atmosphere, so the shares fill less than the
     cap, and the floor deletes C. Credit plus column equal the drop of the totals."""
@@ -195,34 +197,40 @@ def test_the_credit_counts_escape_alone_and_the_column_the_floor(monkeypatch, ba
     assert hf['esc_step_kg'] == hf['esc_kg_cumulative']
 
 
-@pytest.mark.parametrize(
-    ('reservoir', 'module', 'source', 'seq', 'main_ok', 'now_ok'), VERDICTS
-)
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('reservoir', 'module', 'source', 'seq', 'nofloor_ok', 'ok'), VERDICTS)
 def test_the_desiccation_verdicts_of_the_floor_sequences(
-    monkeypatch, base_config, reservoir, module, source, seq, main_ok, now_ok
+    monkeypatch, base_config, reservoir, module, source, seq, nofloor_ok, ok
 ):
-    """40 steps of 3000 yr; the verdict of check_desiccation now, and with main's credit
-    and main's check (no floor column), against the pinned table."""
+    """40 steps of 3000 yr; the verdict of check_desiccation, and with a credit that holds
+    floor mass up to the cap and no floor term, against the pinned table. Where only the
+    floor term turns the verdict, the floor removed 34 to 61 % of the lost mass."""
+    import proteus.escape.wrapper as W
     from proteus.outgas.trapping import derived_total_elements
     from proteus.outgas.wrapper import check_desiccation
 
     cfg = _config(base_config, reservoir, module, source)
     totals, rates, fatm = SEQUENCES[seq]
     hf = _row(totals, fatm)
-    main = _steps(monkeypatch, cfg, hf, rates, 40, 3e3, fatm)
-    as_main = dict(hf, esc_kg_cumulative=main, esc_kg_floor_deleted=0.0)
-    assert (check_desiccation(cfg, as_main), check_desiccation(cfg, hf)) == (main_ok, now_ok)
+    capped = _steps(monkeypatch, cfg, hf, rates, 40, 3e3, fatm)
+    nofloor = dict(hf, esc_kg_cumulative=capped, esc_kg_floor_deleted=0.0)
+    assert (check_desiccation(cfg, nofloor), check_desiccation(cfg, hf)) == (nofloor_ok, ok)
     booked = sum(hf[f'{e}_kg_floor_deleted'] for e in 'HOCNS')
     assert hf['esc_kg_floor_deleted'] == pytest.approx(booked, rel=1e-12, abs=1.0)
     if 'O' in derived_total_elements(cfg):
         assert hf['O_kg_floor_deleted'] == 0.0
+    if reservoir != 'pxuv' and ok and not nofloor_ok:
+        share = hf['esc_kg_floor_deleted'] / (hf['M_vol_initial'] - W.readable_total(hf))
+        assert 0.34 <= share <= 0.61
 
 
 def test_the_verdict_table_changes_only_toward_desiccation():
-    """13 sequences flip to desiccated; none flips the other way."""
+    """13 sequences turn to desiccated with the floor term, 11 of them with the outgas or
+    bulk reservoir; none turns the other way."""
     flips = [v for v in VERDICTS if v[4] != v[5]]
     assert len(VERDICTS) == 60 and len(flips) == 13
-    assert all(not main_ok and now_ok for *_, main_ok, now_ok in flips)
+    assert sum(v[0] != 'pxuv' for v in flips) == 11
+    assert all(not nofloor_ok and ok for *_, nofloor_ok, ok in flips)
 
 
 def test_the_column_starts_at_zero_with_the_escape_baseline(monkeypatch, base_config):
@@ -265,8 +273,14 @@ def test_the_column_below_the_element_columns_is_an_error():
         book_floor_deleted(cfg, hf, {'H': 1e18}, {'H': (0.0, 0.0)})
     hf['esc_kg_floor_deleted'] = 1e15
     assert book_floor_deleted(cfg, hf, {'H': 1e18}, {'H': (0.0, 0.0)}) is None
+    hf['esc_kg_floor_deleted'] = float('nan')  # a non-finite column counts 0
+    with pytest.raises(RuntimeError, match='esc_kg_floor_deleted'):
+        book_floor_deleted(cfg, hf, {'H': 1e18}, {'H': (0.0, 0.0)})
+    hf['H_kg_floor_deleted'] = float('nan')  # a non-finite element column skips the check
+    assert book_floor_deleted(cfg, hf, {'H': 1e18}, {'H': (0.0, 0.0)}) is None
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('lost', 'floor', 'ok'),
     [
@@ -326,3 +340,61 @@ def test_a_total_raised_to_its_unreachable_mass_gets_no_credit(monkeypatch, base
     W.run_escape(cfg, hf, dt=1e2)
     assert hf['C_kg_total'] == pytest.approx(2e15, rel=1e-12)
     assert hf['esc_step_kg'] == 0.0
+
+
+def test_floor_deleted_rock_vapour_counts_in_the_column_only():
+    """Si that the floor deletes goes to esc_kg_floor_deleted and to no element column."""
+    from types import SimpleNamespace
+
+    from proteus.escape.wrapper import book_floor_deleted
+
+    cfg = SimpleNamespace(
+        outgas=SimpleNamespace(module='atmodeller'),
+        planet=SimpleNamespace(fO2_source='from_O_budget'),
+    )
+    hf = {'Si_kg_total': 0.0, 'H_kg_total': 1e18, 'esc_kg_floor_deleted': 2e15}
+    book_floor_deleted(cfg, hf, {'Si': 5e15, 'H': 1e18}, {'Si': (0.0, 5e15), 'H': (0.0, 0.0)})
+    assert hf['esc_kg_floor_deleted'] == pytest.approx(7e15, rel=1e-15)
+    assert 'Si_kg_floor_deleted' not in hf
+
+
+@pytest.mark.physics_invariant
+def test_a_wipe_after_a_floor_sequence_is_refused(monkeypatch, base_config, caplog):
+    """After 2 steps in which the floor deleted C, N and S, an upstream failure empties the
+    1.4e16 kg of H left: the floor column does not hold that mass, so the check refuses."""
+    import logging
+
+    from proteus.outgas.wrapper import check_desiccation
+
+    cfg = _config(base_config, 'outgas')
+    totals, rates, fatm = SEQUENCES['S3']
+    hf = _row(totals, fatm)
+    _steps(monkeypatch, cfg, hf, rates, 2, 3e3, fatm)
+    assert hf['H_kg_total'] > cfg.outgas.mass_thresh
+    assert hf['esc_kg_floor_deleted'] > 2e16
+    for e in 'HCNS':
+        hf[f'{e}_kg_total'] = hf[f'{e}_kg_atm'] = 0.0
+    with caplog.at_level(logging.ERROR):
+        assert check_desiccation(cfg, hf) is False
+    assert 'unexplained by cumulative escape' in caplog.text
+
+
+@pytest.mark.parametrize(('m_init', 'ok'), [(3.4e16, True), (3.6e16, False)])
+def test_the_balance_check_takes_both_ledgers_off_the_loss(m_init, ok):
+    """M_desiccated and esc_kg_floor_deleted (1e16 kg each) both come off the lost mass,
+    which then meets 1.5 times a credit of 1e16 kg."""
+    from types import SimpleNamespace
+
+    from proteus.outgas.wrapper import check_desiccation
+    from proteus.utils.constants import element_list
+
+    cfg = SimpleNamespace(outgas=SimpleNamespace(mass_thresh=1e16))
+    hf = {f'{e}_kg_total': 0.0 for e in element_list}
+    hf.update(
+        M_vol_initial=m_init,
+        esc_kg_cumulative=1e16,
+        esc_kg_floor_deleted=1e16,
+        M_desiccated=1e16,
+    )
+    assert check_desiccation(cfg, hf) is ok
+    assert check_desiccation(cfg, dict(hf, M_desiccated=0.0)) is False

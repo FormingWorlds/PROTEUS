@@ -8,6 +8,7 @@ The first section gives the order of the steps. The later sections explain these
 
 - what happens when escape drains the oxygen budget that sets fO$_2$, and the limits of that model;
 - the mass that the escape floor removes beyond escape;
+- the escape credit, which is the mass that escape took, and how the desiccation check uses it;
 - the species-to-element split;
 - the H$_2$ binodal;
 - rock vapour;
@@ -138,12 +139,12 @@ The fall rates above are a result of the `"from_O_budget"` assumption: oxygen do
 
 **Question.** How much mass does the escape floor remove beyond what escape takes?
 
-**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. So in a step, the drop of each element total is its escape share plus its floor-deleted mass. The escape step adds the floor-deleted mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). The floor also empties the elements of rock vapour, such as Si, Mg and Fe. `esc_kg_floor_deleted` sums the floor-deleted mass of every element, rock vapour included, except an oxygen total that the outgassing derives.
+**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. So in a step, the drop of each element total is its escape share plus its floor-deleted mass. The escape step adds the floor-deleted mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). The floor also empties the elements of rock vapour, such as Si, Mg and Fe. `esc_kg_floor_deleted` sums the floor-deleted mass of every element except an oxygen total that the next solve writes again; with the dummy outgassing it holds the oxygen that `O_kg_floor_deleted` leaves out.
 
 **What the code checks.** A failed check stops the run with an error:
 
 - the drop of each element total equals its escape share plus its floor-deleted mass, to within 1 kg or 10$^{-12}$ of the total before the step, whichever is larger;
-- the escape shares add up to no more than the capped loss;
+- the escape shares add up to no more than the capped loss, the most mass that escape can remove in 1 step (a fraction `escape.step_max_frac` of the reservoir that it draws from);
 - no share exceeds the reachable mass of its element.
 
 Shares that add up to less than the capped loss pass. With the `pxuv` reservoir, the default of the ZEPHYRUS dispatcher, this happens because an element gives no more than its atmosphere holds.
@@ -160,13 +161,15 @@ Shares that add up to less than the capped loss pass. With the `pxuv` reservoir,
 
 **Question.** Which mass does the escape credit count, and how does the desiccation check use it?
 
-**Short answer.** The escape credit (`esc_step_kg`, `esc_kg_cumulative`) is the mass that escape took: the drop of the totals less the floor-deleted mass, up to the capped loss. A step whose credit differs from that mass stops with an error. The desiccation check accepts a planet with every element below `outgas.mass_thresh` only if the credit explains the lost mass. It refuses when the lost mass, less `esc_kg_floor_deleted` and `M_desiccated`, is more than 1.5 times `esc_kg_cumulative` plus 10$^3$ kg. The floor-deleted mass is an exact record, so the factor 1.5 does not apply to it.
+**Short answer.** The escape credit (`esc_step_kg` for a step, `esc_kg_cumulative` for the run) is the mass that escape took: the fall of the element totals less the floor-deleted mass, held between 0 and the capped loss. A step in which that mass is above the capped loss stops with an error.
+
+The desiccation check catches an upstream failure that empties the atmosphere. It accepts a planet once H, O, C, N, S and every noble gas have a reachable mass below `outgas.mass_thresh`, and the credit explains the lost mass: `M_vol_initial`, the element totals at the first escape step, less the element totals now. It refuses when the lost mass, less `esc_kg_floor_deleted` and `M_desiccated` (the mass removed at desiccation), is more than 1.5 times `esc_kg_cumulative` plus 10$^3$ kg. The floor-deleted mass is an exact record, so the factor 1.5 does not apply to it.
 
 **Why the check counts the floor.** Where the floor removes a large share of the lost mass, a check without it refuses desiccation and the run goes on. In the 40 floor sequences of `tests/escape/test_escape_credit.py` with the `outgas` and `bulk` reservoirs, the floor removes 34 to 61 % of the lost mass in 11; the check passes these 11 only because it counts the floor.
 
-**Known limit.** Under `"user_constant"` and `"from_mantle_redox"` the credit includes oxygen that the next solve writes again, so the credit can exceed the lost mass it explains.
+**Known limit.** Under `"user_constant"` and `"from_mantle_redox"` the credit includes oxygen that the next solve writes again, so part of the credit is mass that the planet did not lose.
 
-**Where this is checked.** No Validation case covers the credit or the check: they are mass bookkeeping, not a physical law, so there is no published result to compare with. `tests/escape/test_escape_credit.py` checks that the credit and `esc_kg_floor_deleted` add up to the drop of the totals, and pins the verdict of the check for 60 synthetic floor sequences.
+**Where this is checked.** No Validation case covers the credit or the check: they are mass bookkeeping, with no published reference. `tests/escape/test_escape_credit.py` checks that the credit and `esc_kg_floor_deleted` add up to the fall of the totals where no oxygen total is written again, and pins the verdict for 60 synthetic floor sequences and for a wipe after floor steps.
 
 ## From species to elements
 

@@ -504,19 +504,16 @@ def run_escape(
     # first when the other is not a number, so a non-finite one would survive.
     if np.isfinite(drop_kg) and np.isfinite(esc_step_kg):
         removed_kg = max(0.0, min(drop_kg, esc_step_kg))
-        if abs(drop_kg - removed_kg) > max(1.0, 1e-12 * esc_step_kg) + 1e-12 * abs(before_kg):
+        if drop_kg - removed_kg > max(1.0, 1e-12 * esc_step_kg) + 1e-12 * abs(before_kg):
             raise RuntimeError(
-                f'Escape credit {removed_kg:.6e} kg differs from the escaped mass '
-                f'{drop_kg:.6e} kg (drop of the totals less the floor-deleted mass).'
+                f'Escape credit {removed_kg:.6e} kg, held to the capped loss, is below the '
+                f'escaped mass {drop_kg:.6e} kg (drop of the totals less the floor-deleted mass).'
             )
     else:
         removed_kg = 0.0
 
-    # Publish it so every consumer of this step works from the same mass.
-    # `outgas.wrapper.run_crystallized` rescales the atmosphere by this value,
-    # so it has to be the loss the inventories took rather than the one the
-    # rate asked for: a declined debit that still drained the atmosphere would
-    # part the two records of the same step.
+    # `outgas.wrapper.run_crystallized` rescales a frozen atmosphere by this value; the
+    # floor is off on a frozen step, so there it is the whole loss the inventories took.
     hf_row['esc_step_kg'] = removed_kg
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
@@ -576,10 +573,11 @@ def book_floor_deleted(config: Config, hf_row: dict, before: dict, parts: dict) 
     ``max(1 kg, 1e-12 |before|)``; a mismatch raises. Each share and deleted mass goes to the debug log,
     so the per-step closure of an element can be checked from the log.
 
-    ``esc_kg_floor_deleted`` sums the floor-deleted mass of every element. Elements whose
-    total the outgassing derives (:func:`proteus.outgas.trapping.derived_total_elements`)
-    are left out of both: the next solve writes their total again, so the same mass would
-    count each step. The column must hold at least the sum of the element columns.
+    ``esc_kg_floor_deleted`` sums the floor-deleted mass of every element except an O total
+    that the next solve writes again (:func:`proteus.outgas.wrapper.outgassing_derives_o_kg_total`),
+    which would count the same mass each step. The element columns also leave out the dummy
+    O total (:func:`proteus.outgas.trapping.derived_total_elements`), which is not tied to its
+    reservoirs. The column must hold at least the sum of the element columns.
 
     Parameters
     ----------
@@ -600,6 +598,7 @@ def book_floor_deleted(config: Config, hf_row: dict, before: dict, parts: dict) 
         ``esc_kg_floor_deleted`` is below the sum of the element columns.
     """
     from proteus.outgas.trapping import derived_total_elements
+    from proteus.outgas.wrapper import outgassing_derives_o_kg_total
 
     total = float(hf_row.get('esc_kg_floor_deleted', 0.0))
     total = total if np.isfinite(total) else 0.0
@@ -616,13 +615,11 @@ def book_floor_deleted(config: Config, hf_row: dict, before: dict, parts: dict) 
                 f'share {share:.6e} kg and floor-deleted mass {deleted:.6e} kg add up '
                 'to a different mass.'
             )
-        if deleted > 0.0 and e not in derived_total_elements(config):
+        if deleted > 0.0 and not (e == 'O' and outgassing_derives_o_kg_total(config)):
             total += deleted
-            if e in vol_element_list:
-                booked = float(hf_row.get(f'{e}_kg_floor_deleted', 0.0))
-                hf_row[f'{e}_kg_floor_deleted'] = (
-                    booked if np.isfinite(booked) else 0.0
-                ) + deleted
+        if deleted > 0.0 and e in vol_element_list and e not in derived_total_elements(config):
+            booked = float(hf_row.get(f'{e}_kg_floor_deleted', 0.0))
+            hf_row[f'{e}_kg_floor_deleted'] = (booked if np.isfinite(booked) else 0.0) + deleted
     hf_row['esc_kg_floor_deleted'] = total
     booked = sum(float(hf_row.get(f'{e}_kg_floor_deleted', 0.0)) for e in vol_element_list)
     if np.isfinite(booked) and total < booked - max(1.0, 1e-12 * booked):

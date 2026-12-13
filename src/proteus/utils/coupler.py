@@ -1354,7 +1354,7 @@ def GetHelpfileKeys():
         'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
         'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
         'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
-        'esc_kg_floor_deleted',  # cumulative mass the escape floor removed beyond escape, all elements but a total the outgassing derives [kg]
+        'esc_kg_floor_deleted',  # cumulative mass the escape floor removed beyond escape, all elements but an O total the next solve writes again [kg]
 
         # Loss the bulk rate asked for on this step, as a fraction of the
         # reservoir escape draws from. Values above the per-step cap mark a

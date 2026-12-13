@@ -342,20 +342,23 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     if not np.isfinite(removed):
         removed = 0.0
     floored = float(hf_row.get('esc_kg_floor_deleted', 0.0))
-    removed += floored if np.isfinite(floored) else 0.0
+    floored = floored if np.isfinite(floored) else 0.0
     cur_m_ele = readable_total(hf_row)
-    lost = m_init - cur_m_ele - removed
+    lost = m_init - cur_m_ele - removed - floored
     esc_cum = float(hf_row.get('esc_kg_cumulative', 0.0))
 
     # Allow 1.5x scaling slack plus a 1 t absolute floor for noise.
     if lost > 1.5 * esc_cum + 1.0e3:
         log.error(
-            'Desiccation check refused: %.2e kg of volatile mass loss is '
-            'unexplained by cumulative escape (%.2e kg) and the escape floor. Initial=%.2e kg, '
+            'Desiccation check refused: %.2e kg of volatile mass loss, after %.2e kg '
+            'removed by the escape floor and %.2e kg at desiccation, is unexplained by '
+            'cumulative escape (%.2e kg). Initial=%.2e kg, '
             'current=%.2e kg. This usually indicates an AGNI or outgas-side '
             'failure that wiped the atmosphere as a side effect, not real '
             'escape. The deadlock detector should fire on the next iteration.',
             lost - esc_cum,
+            floored,
+            removed,
             esc_cum,
             m_init,
             cur_m_ele,
