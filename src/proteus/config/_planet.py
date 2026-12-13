@@ -470,9 +470,12 @@ class Planet:
             ``O_mode != 'ic_chemistry'`` (the chemistry needs an O
             target to invert against). With atmodeller, escape can take
             the O budget below ``outgas.mass_thresh``; O then stays a
-            trace mass constraint, fO2 falls by up to about 4 IW units
+            trace mass constraint while H, C, N or S is above
+            ``outgas.mass_thresh``, fO2 falls by up to about 4 IW units
             per decade of O, and the run stops with status 19 when the O
-            the solve sees is at or below min(mass_thresh, 1e6 kg).
+            the solve sees is at or below min(mass_thresh, 1e6 kg). With
+            no other budget above ``outgas.mass_thresh``, O above that is
+            left out and the step skips the solve.
         'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked
             through fractional crystallization of the melt (Schaefer
             et al. 2024 / issue #653; see

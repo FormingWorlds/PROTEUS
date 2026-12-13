@@ -31,7 +31,7 @@ from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.outgas.atmodeller import NOBLE_MOL_FLOOR  # noqa: E402
-from proteus.utils.constants import gas_list, noble_gases  # noqa: E402
+from proteus.utils.constants import element_list, gas_list, noble_gases  # noqa: E402
 from proteus.utils.helper import eval_gas_mmw  # noqa: E402
 from tests.outgas._atmodeller_fake import (  # noqa: E402
     FakeModel,
@@ -358,6 +358,26 @@ def test_a_skipped_solve_of_trace_oxygen_alone_logs_no_trace_step(caplog):
     assert hf_row['outgas_called'] == 0.0 and hf_row['P_surf'] == 0.0
     assert 'trace mass constraint' not in caplog.text
     assert hf_row['O_kg_total'] == 5.0e7
+
+
+@pytest.mark.unit
+def test_trace_oxygen_alone_is_removed_by_desiccation():
+    """With H, C, N, S at 0 and 5e7 kg of O, below mass_thresh 1e8 kg, the planet is
+    desiccated once escape explains the loss: the trace O goes with the rest and is
+    booked in M_desiccated."""
+    from proteus.outgas.wrapper import check_desiccation, run_desiccated
+
+    config = make_config('from_O_budget')
+    config.outgas.vapourise = False
+    hf_row = _trace_row(5.0e7)
+    hf_row.update({f'{e}_kg_total': 0.0 for e in ('H', 'C', 'N', 'S')})
+    left = sum(float(hf_row.get(f'{e}_kg_total', 0.0)) for e in element_list)
+    hf_row.update(M_vol_initial=left + 1.0e9, esc_kg_cumulative=1.0e9, M_desiccated=0.0)
+    assert check_desiccation(config, hf_row)
+    run_desiccated({'output': '/tmp/test'}, config, hf_row, first_iter=False)
+    assert hf_row['O_kg_total'] == 0.0
+    assert hf_row['M_desiccated'] == pytest.approx(left, rel=1e-12)
+    assert check_desiccation(config, hf_row)
 
 
 def test_from_o_budget_with_o_below_the_threshold_raises():
