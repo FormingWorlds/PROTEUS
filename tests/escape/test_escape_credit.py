@@ -148,7 +148,7 @@ def _row(totals, fatm):
 def _steps(monkeypatch, cfg, hf, rates, steps, dt, fatm):
     """Run escape steps; returns main's credit (min of drop and capped loss), summed."""
     import proteus.escape.wrapper as W
-    from proteus.outgas.trapping import derived_total_elements
+    from proteus.outgas.wrapper import outgassing_derives_o_kg_total
     from proteus.utils.constants import element_list
 
     def set_rates(*a, **k):
@@ -169,7 +169,7 @@ def _steps(monkeypatch, cfg, hf, rates, steps, dt, fatm):
         before = W.readable_total(hf)
         W.run_escape(cfg, hf, dt=dt)
         main += max(0.0, min(before - W.readable_total(hf), seen['cap']))
-        if 'O' in derived_total_elements(cfg):
+        if outgassing_derives_o_kg_total(cfg):
             hf['O_kg_total'] = o_start
         for e in element_list:
             hf[f'{e}_kg_atm'] = fatm * hf[f'{e}_kg_total']
@@ -292,3 +292,37 @@ def test_the_balance_check_adds_the_floor_column_outside_the_slack(lost, floor, 
     )
     assert check_desiccation(cfg, hf) is ok
     assert check_desiccation(cfg, dict(hf, esc_kg_floor_deleted=0.0)) is (lost <= 1.5e16 + 1e3)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('reservoir', ['pxuv', 'outgas', 'bulk'])
+def test_floor_deleted_oxygen_of_the_dummy_outgassing_is_booked(
+    monkeypatch, base_config, reservoir
+):
+    """The dummy outgassing keeps the O total that escape leaves, so the O the floor deletes
+    is lost mass: the credit and esc_kg_floor_deleted explain the whole loss."""
+    import proteus.escape.wrapper as W
+
+    cfg = _config(base_config, reservoir, 'dummy', 'user_constant')
+    totals, rates, fatm = SEQUENCES['S3']
+    hf = _row(totals, fatm)
+    _steps(monkeypatch, cfg, hf, rates, 40, 3e3, fatm)
+    lost = hf['M_vol_initial'] - W.readable_total(hf)
+    assert hf['O_kg_total'] == 0.0
+    assert hf['esc_kg_cumulative'] + hf['esc_kg_floor_deleted'] == pytest.approx(lost, rel=1e-9)
+
+
+def test_a_total_raised_to_its_unreachable_mass_gets_no_credit(monkeypatch, base_config):
+    """A C total below its trapped mass rises to it in the step: the escaped mass is
+    negative, the credit is 0 and the step does not stop."""
+    import proteus.escape.wrapper as W
+
+    cfg = _config(base_config, 'outgas')
+    hf = _row({'H': 4e20, 'C': 1e15}, 0.5)
+    hf['C_kg_trapped'] = 2e15
+    monkeypatch.setattr(
+        W, 'run_escape_module', lambda *a, **k: hf.update(esc_rate_H=1e3, esc_rate_total=1e3)
+    )
+    W.run_escape(cfg, hf, dt=1e2)
+    assert hf['C_kg_total'] == pytest.approx(2e15, rel=1e-12)
+    assert hf['esc_step_kg'] == 0.0
