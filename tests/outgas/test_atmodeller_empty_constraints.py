@@ -224,3 +224,33 @@ def test_trace_oxygen_alone_is_left_out_of_the_solve_after_the_init_stage(h_kg, 
         assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'O'}
     else:
         assert hf_row['outgas_called'] == 0.0 and hf_row['P_surf'] == 0.0
+
+
+@pytest.mark.physics_invariant
+def test_escape_keeps_trace_oxygen_while_the_solve_sees_graphite_carbon():
+    """Graphite C left over a frozen mantle (esc_graphite_kg) is unreachable for escape but
+    seen by the solve. With 1.5e8 kg of it above mass_thresh and no H, N or S, the escape
+    step keeps O at its escape share, and the next solve takes O as a trace mass constraint
+    beside C, with no stop."""
+    from proteus.escape.wrapper import calc_new_elements
+
+    config = make_config('from_O_budget')
+    hf_row = make_row(2200.0)
+    hf_row.update({f'{e}_kg_{r}': 0.0 for e in 'HCNOS' for r in ('atm', 'liquid', 'solid')})
+    totals = {'H': 0.0, 'C': 1.6e8, 'N': 0.0, 'S': 0.0, 'O': 9.9e7,
+              'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
+    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+    hf_row.update(C_kg_atm=1.0e7, C_kg_condensed=1.5e8, esc_graphite_kg=1.5e8)
+    hf_row.update(O_kg_atm=9.5e7, O_kg_liquid=4.0e6)
+    parts = {}
+    tgt = calc_new_elements(
+        hf_row, 1.0, 'outgas', min_thresh=1e8, esc_mass=1e4, floor=True, config=config,
+        parts=parts,
+    )  # fmt: skip
+    assert tgt['C'] == pytest.approx(1.5e8, rel=1e-12)
+    assert parts['O'][1] == 0.0 and tgt['O'] == pytest.approx(9.9e7 - parts['O'][0], rel=1e-12)
+    hf_row.update({f'{e}_kg_total': tgt[e] for e in 'HCNOS'})
+    model = FakeModel()
+    _, k_spy = run(config, hf_row, model, initial=False)
+    assert model.solves == 1
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'C', 'O'}
