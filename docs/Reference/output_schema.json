@@ -3999,7 +3999,7 @@
     {
       "name": "esc_kg_cumulative",
       "unit": "kg",
-      "description": "cumulative mass lost to space (escape + impact stripping); with the pxuv reservoir it can include floor-deleted mass",
+      "description": "cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4043,7 +4043,7 @@
     {
       "name": "H_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative H the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir",
+      "description": "cumulative H the escape floor removed beyond escape",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4060,7 +4060,7 @@
     {
       "name": "O_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative O the escape floor removed beyond escape; 0 under fO2_source 'user_constant' or 'from_mantle_redox', with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is left; can overlap esc_kg_cumulative with the pxuv reservoir",
+      "description": "cumulative O the escape floor removed beyond escape; 0 under fO2_source 'user_constant' or 'from_mantle_redox', with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is left",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4077,7 +4077,7 @@
     {
       "name": "C_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative C the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir",
+      "description": "cumulative C the escape floor removed beyond escape",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4094,7 +4094,7 @@
     {
       "name": "N_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative N the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir",
+      "description": "cumulative N the escape floor removed beyond escape",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4111,7 +4111,7 @@
     {
       "name": "S_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative S the escape floor removed beyond escape; can overlap esc_kg_cumulative with the pxuv reservoir",
+      "description": "cumulative S the escape floor removed beyond escape",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4122,6 +4122,24 @@
       ],
       "consumers": [
         "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative mass the escape floor removed beyond escape, all elements but a total the outgassing derives",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape",
+        "outgas"
       ],
       "consumers_possible": []
     },
@@ -4149,7 +4167,7 @@
     {
       "name": "esc_step_kg",
       "unit": "kg",
-      "description": "loss applied on this step, after the cap; with the pxuv reservoir it can include floor-deleted mass",
+      "description": "mass escape took on this step, after the cap, floor-deleted mass excluded",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [

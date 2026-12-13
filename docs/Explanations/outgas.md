@@ -138,7 +138,7 @@ The fall rates above are a result of the `"from_O_budget"` assumption: oxygen do
 
 **Question.** How much mass does the escape floor remove beyond what escape takes?
 
-**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. So in a step, the drop of each element total is its escape share plus its floor-deleted mass. The escape step adds the floor-deleted mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). The floor also empties the elements of rock vapour, such as Si, Mg and Fe; no column books their floor-deleted mass.
+**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. So in a step, the drop of each element total is its escape share plus its floor-deleted mass. The escape step adds the floor-deleted mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). The floor also empties the elements of rock vapour, such as Si, Mg and Fe. `esc_kg_floor_deleted` sums the floor-deleted mass of every element, rock vapour included, except an oxygen total that the outgassing derives.
 
 **What the code checks.** A failed check stops the run with an error:
 
@@ -148,8 +148,6 @@ The fall rates above are a result of the `"from_O_budget"` assumption: oxygen do
 
 Shares that add up to less than the capped loss pass. With the `pxuv` reservoir, the default of the ZEPHYRUS dispatcher, this happens because an element gives no more than its atmosphere holds.
 
-**Known limit.** The escape credit (`esc_step_kg`, `esc_kg_cumulative`) is the drop of the totals, up to the capped loss. On a floor step it can hold floor-deleted mass, so the credit and the `<E>_kg_floor_deleted` columns can count the same mass.
-
 `O_kg_floor_deleted` stays 0 in 3 cases:
 
 - under `"user_constant"` and `"from_mantle_redox"`, because the next solve writes the oxygen total again;
@@ -157,6 +155,18 @@ Shares that add up to less than the capped loss pass. With the `pxuv` reservoir,
 - with the dummy outgassing module, because its oxygen total is not tied to its reservoirs.
 
 **Where this is checked.** No Validation case covers these columns. The unit tests in `tests/escape/test_o_trace_constraint.py` and `tests/escape/test_escape_shares.py` check the floor, the shares and the stop; `tests/outgas/` checks the steps without a solve.
+
+## Escape credit and the desiccation check
+
+**Question.** Which mass does the escape credit count, and how does the desiccation check use it?
+
+**Short answer.** The escape credit (`esc_step_kg`, `esc_kg_cumulative`) is the mass that escape took: the drop of the totals less the floor-deleted mass, up to the capped loss. A step whose credit differs from that mass stops with an error. The desiccation check accepts a planet with every element below `outgas.mass_thresh` only if the credit explains the lost mass. It refuses when the lost mass, less `esc_kg_floor_deleted` and `M_desiccated`, is more than 1.5 times `esc_kg_cumulative` plus 10$^3$ kg. The floor-deleted mass is an exact record, so the factor 1.5 does not apply to it.
+
+**Why the check counts the floor.** Where the floor removes a large share of the lost mass, a check without it refuses desiccation and the run goes on. In the 40 floor sequences of `tests/escape/test_escape_credit.py` with the `outgas` and `bulk` reservoirs, the floor removes 34 to 61 % of the lost mass in 11; the check passes these 11 only because it counts the floor.
+
+**Known limit.** Under `"user_constant"` and `"from_mantle_redox"` the credit includes oxygen that the next solve writes again, so the credit can exceed the lost mass it explains.
+
+**Where this is checked.** No Validation case covers the credit or the check: they are mass bookkeeping, not a physical law, so there is no published result to compare with. `tests/escape/test_escape_credit.py` checks that the credit and `esc_kg_floor_deleted` add up to the drop of the totals, and pins the verdict of the check for 60 synthetic floor sequences.
 
 ## From species to elements
 

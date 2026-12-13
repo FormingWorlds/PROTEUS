@@ -279,7 +279,8 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     atmosphere was wiped, and the old check_desiccation reported success
     instead of letting the deadlock detector catch the upstream failure.
 
-    The gate compares (M_vol_initial - current M_ele) against
+    The gate compares (M_vol_initial - current M_ele) less the mass the escape
+    floor deleted (`esc_kg_floor_deleted`, an exact ledger) against
     `1.5 * esc_kg_cumulative + 1e3 kg`. The 1.5x slack absorbs rounding
     and threshold-truncation noise; the 1e3 kg floor prevents the gate
     from firing on pathologically tiny inventories. If the gate is
@@ -340,6 +341,8 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     removed = float(hf_row.get('M_desiccated', 0.0))
     if not np.isfinite(removed):
         removed = 0.0
+    floored = float(hf_row.get('esc_kg_floor_deleted', 0.0))
+    removed += floored if np.isfinite(floored) else 0.0
     cur_m_ele = readable_total(hf_row)
     lost = m_init - cur_m_ele - removed
     esc_cum = float(hf_row.get('esc_kg_cumulative', 0.0))
@@ -348,7 +351,7 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     if lost > 1.5 * esc_cum + 1.0e3:
         log.error(
             'Desiccation check refused: %.2e kg of volatile mass loss is '
-            'unexplained by cumulative escape (%.2e kg). Initial=%.2e kg, '
+            'unexplained by cumulative escape (%.2e kg) and the escape floor. Initial=%.2e kg, '
             'current=%.2e kg. This usually indicates an AGNI or outgas-side '
             'failure that wiped the atmosphere as a side effect, not real '
             'escape. The deadlock detector should fire on the next iteration.',

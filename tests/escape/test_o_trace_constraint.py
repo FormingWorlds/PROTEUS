@@ -142,7 +142,7 @@ def test_the_floor_ledger_books_what_the_floor_deleted(case32, module, source, o
     config.escape.module = 'dummy'
     config.escape.dummy.rate = row['esc_rate_total']
     hf = copy.deepcopy(row)
-    hf['O_kg_floor_deleted'] = 2.0e3  # booked on an earlier step
+    hf['O_kg_floor_deleted'] = hf['esc_kg_floor_deleted'] = 2.0e3  # booked on an earlier step
     o_before = hf['O_kg_total']
 
     run_escape(config, hf, dt=CASE32_DT_YR)

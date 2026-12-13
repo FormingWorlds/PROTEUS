@@ -231,11 +231,13 @@ def test_the_column_starts_at_zero_with_the_escape_baseline(monkeypatch, base_co
     hf = _row({'H': 4e20, 'C': 3e20}, 0.5)
     hf['esc_kg_floor_deleted'] = 5e15
     _steps(monkeypatch, cfg, hf, {'H': 1e3}, 1, 1e2, 0.5)
-    assert hf['esc_kg_floor_deleted'] == 0.0 and hf['esc_kg_cumulative'] > 0.0
+    assert hf['esc_kg_floor_deleted'] == 0.0
+    assert hf['esc_kg_cumulative'] > 0.0
 
 
 def test_a_frozen_step_books_no_floor_mass(monkeypatch, base_config):
-    """With the atmosphere frozen the floor is off: C below mass_thresh stays, nothing is booked."""
+    """With the atmosphere frozen the floor is off: C below mass_thresh loses only its escape
+    share, and nothing is booked."""
     import proteus.escape.wrapper as W
 
     cfg = _config(base_config, 'outgas')
@@ -244,7 +246,8 @@ def test_a_frozen_step_books_no_floor_mass(monkeypatch, base_config):
         W, 'run_escape_module', lambda *a, **k: hf.update(esc_rate_H=1e3, esc_rate_total=1e3)
     )
     W.run_escape(cfg, hf, dt=1e2, atmosphere_only=True)
-    assert hf['esc_kg_floor_deleted'] == 0.0 and hf['C_kg_total'] > 0.0
+    assert hf['esc_kg_floor_deleted'] == 0.0
+    assert hf['C_kg_total'] > 4.9e15  # escape only; the floor would leave 0
 
 
 def test_the_column_below_the_element_columns_is_an_error():
@@ -288,3 +291,4 @@ def test_the_balance_check_adds_the_floor_column_outside_the_slack(lost, floor, 
         M_vol_initial=lost, esc_kg_cumulative=1e16, esc_kg_floor_deleted=floor, M_desiccated=0.0
     )
     assert check_desiccation(cfg, hf) is ok
+    assert check_desiccation(cfg, dict(hf, esc_kg_floor_deleted=0.0)) is (lost <= 1.5e16 + 1e3)

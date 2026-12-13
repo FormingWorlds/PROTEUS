@@ -59,6 +59,21 @@ def test_shares_three_times_the_cap_stop_the_step(case32, monkeypatch):
     assert {k: hf[k] for k in keys} == old
 
 
+@pytest.mark.physics_invariant
+def test_a_credit_below_the_escaped_mass_stops_the_step(case32, monkeypatch):
+    """With the share check off, escaping fractions that sum to 3 drop the totals by 3 times
+    the capped loss; the credit, held to the cap, differs from that mass and the step raises."""
+    import proteus.escape.wrapper as wrapper
+
+    config, hf = _dummy_step(case32)
+    _scaled_fractions(monkeypatch, 3.0)
+    monkeypatch.setattr(wrapper, 'check_escape_shares', lambda *a: None)
+    cum = hf['esc_kg_cumulative']
+    with pytest.raises(RuntimeError, match='Escape credit'):
+        wrapper.run_escape(config, hf, dt=CASE32_DT_YR)
+    assert hf['esc_kg_cumulative'] == cum
+
+
 def test_shares_below_the_cap_pass_and_the_credit_follows_the_drop(case32, monkeypatch):
     """Escaping fractions that sum to 0.3 are not caught; the step removes 0.3 of the
     capped loss and the credit is the mass that left, not the cap."""
