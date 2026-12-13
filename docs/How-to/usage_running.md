@@ -29,6 +29,13 @@ The most useful flags for `proteus start` are:
 
 By default PROTEUS checks whether any lookup tables or data need to be downloaded before it runs; pass `--offline` to disable that check.
 
+**Resume after status 19.** A run that stopped with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)), can be resumed. It goes on from the last row with a complete snapshot pair. That row can be older than the last row:
+
+- with Aragog, because the stop writes no final interior snapshot;
+- with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.
+
+The resumed run starts from a row before the stop, so with unchanged settings it can stop again at its first solve. It runs on only with settings that move the stop value, the lower of `outgas.mass_thresh` and 10$^6$ kg, below the oxygen that the solve sees.
+
 !!! tip "Long runs"
     A coupled simulation can run for hours. Detach it from the terminal so it survives disconnects, for example with `nohup`:
 

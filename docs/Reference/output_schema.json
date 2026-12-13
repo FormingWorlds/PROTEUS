@@ -4060,7 +4060,7 @@
     {
       "name": "O_kg_floor_deleted",
       "unit": "kg",
-      "description": "cumulative O the escape floor removed beyond escape; 0 where outgassing derives O_kg_total or with the dummy outgassing",
+      "description": "cumulative O the escape floor removed beyond escape; 0 under fO2_source 'user_constant' or 'from_mantle_redox', with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is left",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [

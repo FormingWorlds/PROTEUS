@@ -325,7 +325,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `esc_kg_cumulative` | `kg` | cumulative mass lost to space (escape + impact stripping) | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `M_desiccated` | `kg` | element mass removed at desiccation without escape | `escape/wrapper.py`<br>`outgas/wrapper.py` | always | outgas |
 | `H_kg_floor_deleted` | `kg` | cumulative H the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
-| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 where outgassing derives O_kg_total or with the dummy outgassing | `escape/wrapper.py` | always | escape |
+| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 under fO2_source 'user_constant' or 'from_mantle_redox', with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is left | `escape/wrapper.py` | always | escape |
 | `C_kg_floor_deleted` | `kg` | cumulative C the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `N_kg_floor_deleted` | `kg` | cumulative N the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
 | `S_kg_floor_deleted` | `kg` | cumulative S the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |

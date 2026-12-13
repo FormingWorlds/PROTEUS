@@ -466,20 +466,20 @@ class Planet:
             fO2 is *derived* by the chemistry solver as the IW-buffer
             offset that produces the supplied O inventory. Use this when
             you want whole-planet O accounting to drive the redox state
-            instead of buffering to a fixed dIW. Requires
+            instead of buffering to a fixed IW offset. Requires
             ``O_mode != 'ic_chemistry'`` (the chemistry needs an O
             target to invert against). With atmodeller, escape can take
             the O budget below ``outgas.mass_thresh``; O then stays a
             trace mass constraint while H, C, N or S is above
             ``outgas.mass_thresh``, fO2 falls by up to about 4 IW units
-            per decade of O, and the run stops with status 19 when the O
+            per factor of 10 in O, and the run stops with status 19 when the O
             the solve sees is at or below min(mass_thresh, 1e6 kg). The
             escape step that takes the last of H, C, N and S below
             ``outgas.mass_thresh`` takes O to its unreachable mass, and a
             step with none of them above it skips the solve without a stop.
         'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked
             through fractional crystallization of the melt (Schaefer
-            et al. 2024 / issue #653; see
+            et al. (2024)[^cite-schaefer2024]; see
             ``interior_chem/redox.py``), using prescribed
             melt/solid partition coefficients rather than an equilibrium
             constant. The tracker needs a per-cell radial melt-fraction

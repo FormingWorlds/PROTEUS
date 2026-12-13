@@ -451,15 +451,16 @@ class Outgas:
         Oxygen fugacity relative to Iron-Wustite [log10 units].
     mass_thresh: float
         Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
-        as absent; escape empties a non-noble element whose reachable mass (its total
-        less the mass trapped in the solid) is below it, down to the trapped mass,
-        except on a mantle frozen with params.stop.solid.freeze_volatiles. Noble gases
-        are exempt, and so is O with atmodeller and planet.fO2_source = 'from_O_budget':
-        after the init stage O stays a mass constraint, and the run stops with status 19
-        when the O the solve sees (its total less trapped mass and, under
-        prevent_desaturation, held condensate) is at or below min(mass_thresh, 1e6 kg).
-        CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium
-        solve.
+        as absent. Escape empties a non-noble element whose reachable mass is below it,
+        down to its unreachable mass (the mass trapped in the solid, held under a closed
+        crust and, under prevent_desaturation, condensed), except on a mantle frozen with
+        params.stop.solid.freeze_volatiles. Noble gases are exempt. O is exempt with
+        atmodeller and planet.fO2_source = 'from_O_budget' while H, C, N or S keeps more
+        than mass_thresh of reachable mass: after the initialisation stage O then stays a
+        mass constraint, and the run stops with status 19 when the O the solve sees (its
+        total less trapped mass and, under prevent_desaturation, condensed mass) is at or
+        below min(mass_thresh, 1e6 kg). CALLIOPE also uses it as the absolute mass
+        tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
         Enable binodal-controlled H2 partitioning between atmosphere and
         magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model.
