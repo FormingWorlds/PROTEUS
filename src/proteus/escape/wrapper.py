@@ -444,8 +444,11 @@ def run_escape(
             float(hf_row.get('esc_clamp_frac', 0.0)), dt, max_frac=max_frac
         )
 
+    from proteus.outgas.trapping import unreachable_mass
+
     before_kg = readable_total(hf_row)
     before = {e: float(hf_row.get(f'{e}_kg_total', 0.0)) for e in element_list}
+    locked = {e: unreachable_mass(hf_row, e, config) for e in element_list}
     parts: dict = {}
 
     # calculate new elemental inventories from loss over duration `dt`
@@ -471,6 +474,7 @@ def run_escape(
     for e, mass in solvevol_target.items():
         hf_row[f'{e}_kg_total'] = mass
     book_floor_deleted(config, hf_row, before, parts)
+    check_escape_shares(before, locked, parts, esc_step_kg)
     from proteus.outgas.common import o_is_trace_constraint
 
     o_after = float(hf_row.get('O_kg_total', 0.0))
@@ -502,6 +506,52 @@ def run_escape(
     hf_row['esc_step_kg'] = removed_kg
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
+
+
+def check_escape_shares(before: dict, locked: dict, parts: dict, esc_step_kg: float) -> None:
+    """Check the escape shares of a step against its capped loss and each reachable mass.
+
+    The shares come from the escaping fractions and the cap from :func:`limit_escape_step`.
+    Each share is a difference of two element totals, so their sum must not exceed
+    ``esc_step_kg`` by more than ``max(1 kg, 1e-12 esc_step_kg)`` plus 1e-12 of each element
+    total; no share may exceed the reachable mass of its element, its total less its
+    unreachable mass before the step, by more than ``max(1 kg, 1e-12 |total|)``. A sum
+    below the cap passes, since under ``pxuv`` an element gives no more than its
+    atmosphere holds; so a set of fractions that sums to less than one is not caught.
+
+    Parameters
+    ----------
+    before : dict
+        Element totals before the step [kg].
+    locked : dict
+        Unreachable mass of each element before the step [kg].
+    parts : dict
+        ``(escape share, floor deleted)`` per element [kg], as for :func:`book_floor_deleted`.
+    esc_step_kg : float
+        Capped loss of the step [kg].
+
+    Raises
+    ------
+    RuntimeError
+        If the shares add up to more than the capped loss, or a share exceeds the
+        reachable mass of its element.
+    """
+    shares = {e: share for e, (share, _) in parts.items() if np.isfinite(share)}
+    total = sum(shares.values())
+    slack = max(1.0, 1e-12 * esc_step_kg) + 1e-12 * sum(abs(before.get(e, 0.0)) for e in shares)
+    if np.isfinite(esc_step_kg) and total > esc_step_kg + slack:
+        raise RuntimeError(
+            f'The escape shares of this step add up to {total:.6e} kg, more than its '
+            f'capped loss {esc_step_kg:.6e} kg.'
+        )
+    for e, share in shares.items():
+        old = before.get(e, 0.0)
+        reach = max(0.0, old - locked.get(e, 0.0))
+        if np.isfinite(old) and share > reach + max(1.0, 1e-12 * abs(old)):
+            raise RuntimeError(
+                f'The escape share of {e}, {share:.6e} kg, exceeds the {reach:.6e} kg '
+                'that escape can reach of it.'
+            )
 
 
 def book_floor_deleted(config: Config, hf_row: dict, before: dict, parts: dict) -> None:
