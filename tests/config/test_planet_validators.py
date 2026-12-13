@@ -12,10 +12,13 @@ Testing standards:
 from __future__ import annotations
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
-from proteus.config._planet import Elements, InteriorChem, Planet
+pytest.importorskip('hypothesis')
+
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.config._planet import Elements, InteriorChem, Planet  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -238,7 +241,7 @@ def test_unknown_o_seed_at_is_rejected(bad):
 def test_o_seed_t_inside_the_buffer_calibration_is_accepted(T):
     """Any finite T_ref [K] in the calibrated 1000-3000 K range of the IW fit is kept as given."""
     assert Elements(O_seed_T=T).O_seed_T == T
-    assert Elements().O_seed_T == 2173.0
+    assert Elements().O_seed_T == pytest.approx(2173.0, rel=1e-15)
 
 
 @settings(max_examples=200, deadline=None)

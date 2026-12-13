@@ -10,6 +10,7 @@ after each init reset; the other modes never seed. Commands: docs/How-to/testing
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from unittest.mock import MagicMock, patch
 
@@ -24,6 +25,7 @@ from hypothesis import strategies as st  # noqa: E402
 from proteus.outgas import fo2_start
 from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 from proteus.utils.constants import gas_list
+from proteus.utils.helper import ReadStatus, UpdateStatusfile
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -470,7 +472,9 @@ def _o_at(T):
 
 def _start_row(**extra):
     """Start state of a run, hotter than T_REF and part frozen, before any seed."""
-    return _row(**{'T_magma': T0, 'Phi_global': 0.6, 'O_kg_seed': 0.0, **extra})
+    return _row(
+        **{'T_magma': T0, 'Phi_global': 0.6, 'O_kg_seed': 0.0, 'O_kg_total': 0.0, **extra}
+    )
 
 
 class _RefChemistry:
@@ -479,14 +483,17 @@ class _RefChemistry:
 
     def __init__(self, config, *, fail=(), check_shift=0.0, u=0.02, res=1e-9):
         self.config, self.fail, self.calls = config, set(fail), []
-        self.check_shift, self.u, self.res = check_shift, u, res
+        self.check_shift, self.u, self.res, self.O = check_shift, u, res, []
 
     def __call__(self, dirs, config, hf_row, *, initial):
         source = fo2_start.call_fO2_source(config, hf_row)
         cond = config.outgas.atmodeller.include_condensates
         self.calls.append((source, hf_row['T_magma'], hf_row['Phi_global'], cond))
+        self.O.append(hf_row['O_kg_total'])
         if len(self.calls) in self.fail:
             hf_row['O_res'] = hf_row['fO2_shift_IW_derived'] = 1e30
+            if dirs:  # as calc_surface_pressures: status 27 before it raises
+                UpdateStatusfile(dirs, 27)
             raise RuntimeError('no solution')
         if source == 'user_constant':
             hf_row['O_kg_total'] = _o_at(hf_row['T_magma'])
@@ -513,6 +520,7 @@ def test_reference_seed_solves_a_molten_copy_at_t_ref_without_condensates(module
     ]
     assert row['O_kg_seed'] == pytest.approx(_o_at(T_REF), rel=1e-15)
     assert row['O_kg_total'] == row['O_kg_seed']
+    assert chem.O[1:] == [row['O_kg_seed']] * 2  # solves 2 and 3 hold the seed O
     assert row['T_O_seed'] == T_REF
     assert (row['T_magma'], row['Phi_global']) == (T0, 0.6)
     assert row['fO2_shift_IW_derived'] == pytest.approx(-4.0 + ROW0_MOVE, abs=1e-12)
@@ -609,3 +617,33 @@ def test_reference_mode_checks_row_zero_closure_not_the_start_offset(caplog, res
     assert 'start offset by' not in caplog.text
     assert ('O closure' in caplog.text) is warns
     assert f'{ROW0_MOVE:+.3f} dex' in caplog.text
+
+
+@pytest.mark.parametrize(
+    ('fail', 'status'), [((1,), 1), ((1, 2), 27)], ids=['recovered', 'both-fail']
+)
+def test_a_recovered_reference_seed_leaves_the_status_it_found(tmp_path, fail, status):
+    """A solve that writes status 27 and raises, then a start-state seed that works, leaves
+    the status as before the seed; when the start-state seed fails too, 27 stays."""
+    dirs = {'output': str(tmp_path)}
+    UpdateStatusfile(dirs, 1)
+    config = _config(seed_at='reference')
+    raises = pytest.raises(RuntimeError) if status == 27 else contextlib.nullcontext()
+    with (
+        raises,
+        patch('proteus.outgas.wrapper._solve_chemistry', _RefChemistry(config, fail=fail)),
+    ):
+        run_outgassing(dirs, config, _start_row(), initial=True)
+    assert ReadStatus(tmp_path) == status
+
+
+def test_a_reference_seed_that_falls_back_checks_the_start_offset(caplog):
+    """After a fallback the seed is made at the start state, so the init calls that follow
+    report a move from the start offset, as with O_seed_at = 'start'."""
+    config = _config(seed_at='reference')
+    chem, row = _RefChemistry(config, fail=(1,)), _start_row()
+    with caplog.at_level(logging.INFO, logger=LOG):
+        _outgas(config, row, chem)
+        _outgas(config, row, chem)
+    assert row['T_O_seed'] == T0
+    assert 'start offset by' in caplog.text
