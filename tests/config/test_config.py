@@ -3425,8 +3425,11 @@ def test_the_repository_ships_run_configs():
 
 @pytest.mark.unit
 @pytest.mark.parametrize('rel', _RUN_CONFIGS)
-def test_every_shipped_run_config_loads(rel):
+def test_every_shipped_run_config_loads(rel, monkeypatch, tmp_path):
     """Every run config in the repository loads under the current format, so a file the format refuses cannot ship unnoticed."""
+    # The test checks the format, not the FastChem install.
+    if not os.environ.get('FC_DIR'):
+        monkeypatch.setenv('FC_DIR', str(tmp_path))
     obj = read_config_object(PROTEUS_ROOT / rel)
     assert obj.config_version == CURRENT_CONFIG_VERSION
     # The file states the version itself, so it is not read as an older format.
