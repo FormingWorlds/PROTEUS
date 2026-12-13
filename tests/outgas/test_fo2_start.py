@@ -481,8 +481,8 @@ class _RefChemistry:
     """Stand-in module that records (source, T, Phi, condensates) per solve and raises on the
     listed solves after writing junk, so a row restore is visible."""
 
-    def __init__(self, config, *, fail=(), check_shift=0.0, u=0.02, res=1e-9):
-        self.config, self.fail, self.calls = config, set(fail), []
+    def __init__(self, config, *, fail=(), check_shift=0.0, u=0.02, res=1e-9, exc=RuntimeError):
+        self.config, self.fail, self.calls, self.exc = config, set(fail), [], exc
         self.check_shift, self.u, self.res, self.O = check_shift, u, res, []
 
     def __call__(self, dirs, config, hf_row, *, initial):
@@ -494,7 +494,7 @@ class _RefChemistry:
             hf_row['O_res'] = hf_row['fO2_shift_IW_derived'] = 1e30
             if dirs:  # as calc_surface_pressures: status 27 before it raises
                 UpdateStatusfile(dirs, 27)
-            raise RuntimeError('no solution')
+            raise self.exc('no solution')
         if source == 'user_constant':
             hf_row['O_kg_total'] = _o_at(hf_row['T_magma'])
             return
@@ -520,9 +520,7 @@ def test_reference_seed_solves_a_molten_copy_at_t_ref_without_condensates(module
     ]
     assert row['O_kg_seed'] == pytest.approx(_o_at(T_REF), rel=1e-15)
     assert row['O_kg_total'] == row['O_kg_seed']
-    assert (
-        chem.O == [0.0] + [row['O_kg_seed']] * 2
-    )  # solve 1 is buffered; 2 and 3 hold the seed
+    assert chem.O == [0.0, row['O_kg_seed'], row['O_kg_seed']]  # solve 1 is buffered
     assert row['T_O_seed'] == T_REF
     assert (row['T_magma'], row['Phi_global']) == (T0, 0.6)
     assert row['fO2_shift_IW_derived'] == pytest.approx(-4.0 + ROW0_MOVE, abs=1e-12)
@@ -530,15 +528,29 @@ def test_reference_seed_solves_a_molten_copy_at_t_ref_without_condensates(module
 
 
 @pytest.mark.parametrize(
-    ('fail', 'shift', 'solve'),
-    [((1,), 0.0, 1), ((2,), 0.0, 2), ((), 0.3, 2), ((3,), 0.0, 3)],
-    ids=['seed-raises', 'check-raises', 'check-off-the-start-offset', 'row0-raises'],
+    ('fail', 'shift', 'solve', 'exc'),
+    [
+        ((1,), 0.0, 1, RuntimeError),
+        ((2,), 0.0, 2, RuntimeError),
+        ((), 0.3, 2, RuntimeError),
+        ((3,), 0.0, 3, RuntimeError),
+        ((1,), 0.0, 1, ValueError),
+        ((3,), 0.0, 3, ValueError),
+    ],
+    ids=[
+        'seed-raises',
+        'check-raises',
+        'check-off-the-start-offset',
+        'row0-raises',
+        'seed-value-error',
+        'row0-value-error',
+    ],
 )
-def test_failed_reference_seed_falls_back_to_the_start_state(caplog, fail, shift, solve):
+def test_failed_reference_seed_falls_back_to_the_start_state(caplog, fail, shift, solve, exc):
     """A raising solve, or a check off the start offset, seeds at the start state: the
     buffered row with configured condensates, T_O_seed = T0, a WARNING naming the solve."""
     config = _config(seed_at='reference', module='atmodeller')
-    chem, row = _RefChemistry(config, fail=fail, check_shift=shift), _start_row()
+    chem, row = _RefChemistry(config, fail=fail, check_shift=shift, exc=exc), _start_row()
     with caplog.at_level(logging.WARNING, logger=LOG):
         _outgas(config, row, chem)
     assert chem.calls[-1] == ('user_constant', T0, 0.6, True)
@@ -672,7 +684,6 @@ def test_a_fallback_at_a_start_temperature_equal_to_t_ref_still_warns(caplog):
     chem, row = _RefChemistry(config, fail=(1,)), _start_row(T_magma=T_REF)
     with caplog.at_level(logging.WARNING, logger=LOG):
         _outgas(config, row, chem)
-    warned = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warned) == 1 and 'seeding at the start state' in warned[0]
+    assert len(caplog.messages) == 1 and 'seeding at the start state' in caplog.messages[0]
     assert row['T_O_seed'] == T_REF
     assert chem.calls[-1] == ('user_constant', T_REF, 0.6, True)
