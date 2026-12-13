@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from tests.helpers._o_trace_cases import CASE32_DT_YR, CASE32_ESC_STEP_KG, o_trace_case
@@ -349,3 +350,50 @@ def test_a_start_below_every_threshold_desiccates_with_its_trace_oxygen(case32):
     run_desiccated({'output': '/tmp/test'}, config, hf, first_iter=False)
     assert hf['O_kg_total'] == 0.0
     assert hf['M_desiccated'] == pytest.approx(sum(totals.values()), rel=1e-12)
+
+
+def _floor_step(totals, atm_frac=0.9, esc_mass=1.0e14):
+    """calc_new_elements on an outgas reservoir under atmodeller and from_O_budget,
+    mass_thresh 1e16 kg; returns the new totals and the (share, floor deleted) parts."""
+    from proteus.escape.wrapper import calc_new_elements
+    from proteus.utils.constants import element_list
+
+    config = SimpleNamespace(
+        outgas=SimpleNamespace(
+            module='atmodeller', mass_thresh=1e16, prevent_desaturation=False
+        ),
+        planet=SimpleNamespace(fO2_source='from_O_budget'),
+    )
+    hf = {f'{e}_kg_{r}': 0.0 for e in element_list for r in ('total', 'atm', 'liquid')}
+    for e, kg in totals.items():
+        hf[f'{e}_kg_total'], hf[f'{e}_kg_atm'] = kg, atm_frac * kg if np.isfinite(kg) else 0.0
+    parts = {}
+    tgt = calc_new_elements(
+        hf, 1.0, 'outgas', min_thresh=1e16, esc_mass=esc_mass, floor=True, config=config,
+        parts=parts,
+    )  # fmt: skip
+    return tgt, parts
+
+
+@pytest.mark.parametrize('elem', ['H', 'C', 'N', 'S'])
+def test_one_other_element_left_keeps_trace_oxygen(elem):
+    """The step floors 3 of H, C, N and S; the one left above mass_thresh keeps O at its
+    escape share, and O goes with it once the same step leaves none above."""
+    totals = {e: 1.0001e16 for e in 'HCNS'} | {'O': 5.0e15}
+    tgt, parts = _floor_step(totals | {elem: 5.0e16})
+    assert [e for e in 'HCNS' if tgt[e] > 0.0] == [elem]
+    assert parts['O'][1] == 0.0 and tgt['O'] == pytest.approx(5.0e15 - parts['O'][0])
+    tgt, parts = _floor_step(totals)
+    assert tgt['O'] == 0.0 and parts['O'][1] > 0.0
+
+
+def test_a_non_finite_other_element_keeps_trace_oxygen():
+    """A non-finite H total is left as it stands, and O keeps its exemption: the solve
+    raises on the H total instead of finding O spent by the floor. With H at 0 the floor
+    takes O; the 2e16 kg of He keeps the reservoir above mass_thresh."""
+    totals = {'C': 0.0, 'N': 0.0, 'S': 0.0, 'O': 5.0e15, 'He': 2.0e16}
+    tgt, parts = _floor_step(totals | {'H': float('nan')})
+    assert np.isnan(tgt['H'])
+    assert parts['O'][1] == 0.0 and tgt['O'] > 0.0
+    tgt, parts = _floor_step(totals | {'H': 0.0})
+    assert tgt['O'] == 0.0 and parts['O'][1] > 0.0

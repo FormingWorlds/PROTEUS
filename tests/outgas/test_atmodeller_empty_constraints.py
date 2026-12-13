@@ -254,3 +254,35 @@ def test_escape_keeps_trace_oxygen_while_the_solve_sees_graphite_carbon():
     _, k_spy = run(config, hf_row, model, initial=False)
     assert model.solves == 1
     assert set(k_spy.call_args.kwargs['mass_constraints']) == {'C', 'O'}
+
+
+@pytest.mark.parametrize('o_kg', [5e7, 5e5, 0.0])
+def test_trace_oxygen_beside_a_noble_gas_alone_is_an_error(o_kg):
+    """After the init stage with no H, C, N or S above mass_thresh but He above its mole
+    floor, O at or below mass_thresh is left out and the solve of He alone under
+    from_O_budget raises ValueError, as without trace oxygen."""
+    config = make_config('from_O_budget')
+    hf_row = make_row(2200.0)
+    totals = {'H': 0.0, 'C': 2e7, 'N': 0.0, 'S': 0.0, 'O': o_kg,
+              'He': 1e12, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
+    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+    model = FakeModel()
+    with pytest.raises(ValueError, match='requires hf_row\\["O_kg_total"\\] above'):
+        run(config, hf_row, model, initial=False)
+    assert model.solves == 0
+    assert {e: hf_row[f'{e}_kg_total'] for e in totals} == totals
+
+
+@pytest.mark.parametrize('elem', ['H', 'C', 'N', 'S'])
+def test_any_one_other_element_keeps_trace_oxygen_in_the_solve(elem):
+    """After the init stage, one of H, C, N or S above mass_thresh, with the other 3 below,
+    keeps O between 1e6 kg and mass_thresh as a trace mass constraint beside it."""
+    config = make_config('from_O_budget')
+    hf_row = make_row(2200.0)
+    totals = {e: 5e7 for e in 'HCNS'} | {elem: 2e8, 'O': 5e7}
+    totals |= {'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}
+    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+    model = FakeModel()
+    _, k_spy = run(config, hf_row, model, initial=False)
+    assert model.solves == 1
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {elem, 'O'}
