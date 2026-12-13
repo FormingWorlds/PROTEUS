@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from proteus.config._interior import (
     Aragog,
@@ -100,3 +102,43 @@ def test_the_law_by_phase_reaches_aragog_as_phase():
         config, {'M_core': 1.93e24, 'P_center': 3.6e11}, SimpleNamespace(), '.'
     )
     assert eq16['ra_crit_cmb'] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('loc', 'wid'), [(0.1, 0.2), (0.9, 0.2), (0.15, 0.2), (0.4, 0.45)])
+def test_a_band_of_one_width_each_side_that_leaves_zero_to_one_is_refused(loc, wid):
+    """The law by phase takes the melt weight of the viscosity blend, a tanh of scale
+    rfront_wid: the band [rfront_loc - rfront_wid, rfront_loc + rfront_wid] must lie in [0, 1]."""
+    with pytest.raises(ValueError, match='rfront_wid') as err:
+        _interior(loc=loc, wid=wid)
+    assert f'[{loc - wid:g}, {loc + wid:g}]' in str(err.value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('loc', 'wid'), [(0.2, 0.2), (0.8, 0.2), (0.4, 0.2), (0.5, 0.5)])
+def test_a_band_of_one_width_each_side_inside_zero_to_one_is_accepted(loc, wid):
+    ie = _interior(loc=loc, wid=wid)
+    assert (ie.rfront_loc, ie.rfront_wid) == pytest.approx((loc, wid))
+
+
+_NUMBERS = st.one_of(
+    st.floats(0.0, 1.0),
+    st.floats(allow_nan=True, allow_infinity=True),
+    st.booleans(),
+    st.integers(-2, 2),
+)
+
+
+@pytest.mark.unit
+@settings(max_examples=300, deadline=None)
+@given(loc=_NUMBERS, wid=_NUMBERS)
+def test_the_band_check_accepts_exactly_the_bands_inside_zero_to_one(loc, wid):
+    """Over the whole input domain (NaN, inf, zero, negative, a TOML bool) a config with the
+    law by phase is built only for 0 < rfront_wid, rfront_loc < 1 and a band
+    [rfront_loc - rfront_wid, rfront_loc + rfront_wid] inside [0, 1]."""
+    try:
+        ie = _interior(loc=loc, wid=wid)
+    except (ValueError, TypeError):
+        return
+    assert 0.0 < ie.rfront_wid < 1.0 and 0.0 < ie.rfront_loc < 1.0
+    assert ie.rfront_loc - ie.rfront_wid >= 0.0 and ie.rfront_loc + ie.rfront_wid <= 1.0
