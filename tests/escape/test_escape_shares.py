@@ -47,9 +47,11 @@ def test_shares_three_times_the_cap_stop_the_step(case32, monkeypatch):
     from proteus.escape.wrapper import run_escape
 
     config, hf = _dummy_step(case32)
+    cum0 = hf['esc_kg_cumulative']
     _scaled_fractions(monkeypatch, 3.0)
     with pytest.raises(RuntimeError, match='more than its capped loss'):
         run_escape(config, hf, dt=CASE32_DT_YR)
+    assert hf['esc_kg_cumulative'] == cum0  # the refused step is not credited
 
 
 def test_shares_below_the_cap_pass_and_the_credit_follows_the_drop(case32, monkeypatch):
@@ -83,8 +85,9 @@ def test_a_share_above_the_reachable_mass_stops_the_step(share, raises):
 
     args = ({'H': 10.0}, {'H': 4.0}, {'H': (share, 0.0)}, 100.0)
     if raises:
-        with pytest.raises(RuntimeError, match='that escape can reach'):
+        with pytest.raises(RuntimeError, match='that escape can reach') as err:
             check_escape_shares(*args)
+        assert 'share of H' in str(err.value)
     else:
         check_escape_shares(*args)
 
@@ -97,8 +100,9 @@ def test_the_sum_check_allows_one_kilogram(sum_kg, raises):
     before = {'H': 1.0e3, 'C': 1.0e3}
     args = (before, {'H': 0.0, 'C': 0.0}, {'H': (50.0, 0.0), 'C': (sum_kg - 50.0, 0.0)}, 100.0)
     if raises:
-        with pytest.raises(RuntimeError, match='more than its capped loss'):
+        with pytest.raises(RuntimeError, match='more than its capped loss') as err:
             check_escape_shares(*args)
+        assert '1.015000e+02 kg' in str(err.value)
     else:
         check_escape_shares(*args)
 
@@ -155,3 +159,4 @@ def test_real_steps_pass_the_share_check(
         mp.setattr(wrapper, 'run_escape_module', set_rates)
         wrapper.run_escape(config, hf, dt=dt, atmosphere_only=frozen)
     assert hf['esc_step_kg'] >= 0.0
+    assert all(hf[f'{e}_kg_total'] >= 0.0 for e in element_list)

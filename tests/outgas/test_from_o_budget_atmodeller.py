@@ -295,7 +295,7 @@ def test_spent_oxygen_with_no_other_element_left_skips_the_solve():
         hf_row[f'{e}_kg_total'] = 0.0
     calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row, initial=False)
     assert hf_row['outgas_called'] == 0.0 and hf_row['P_surf'] == 0.0
-    assert hf_row['O_kg_total'] == 5.0e5
+    assert hf_row['O_kg_total'] == pytest.approx(5.0e5, rel=1e-15)
 
 
 @pytest.mark.unit
@@ -377,7 +377,7 @@ def test_a_skipped_solve_of_trace_oxygen_alone_logs_no_trace_step(caplog):
         run_outgassing({'output': '/tmp/test'}, config, hf_row, initial=False)
     assert hf_row['outgas_called'] == 0.0 and hf_row['P_surf'] == 0.0
     assert 'trace mass constraint' not in caplog.text
-    assert hf_row['O_kg_total'] == 5.0e7
+    assert hf_row['O_kg_total'] == pytest.approx(5.0e7, rel=1e-15)
 
 
 @pytest.mark.unit
