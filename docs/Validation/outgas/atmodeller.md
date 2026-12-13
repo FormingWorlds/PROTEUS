@@ -231,7 +231,7 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
 - the budget crosses `outgas.mass_thresh` on the first row after 2310.5 yr (at 2327.7 yr, IW$-$20.12 and 0.107 bar), and the step of the surface pressure there ($-$4.51 %) lies inside the range of the 10 steps before it ($-$5.46 to $-$3.95 %);
 - from the crossing to 3000 yr the offset falls by less than 3.4 units per factor of 10 in oxygen (2.62), and by 3.4 to 4 units (3.89) once 2 units per factor of 10 in H$_2$ pressure are added back; the H$_2$ pressure falls by a factor of 79.9;
 - after 3000 yr the oxygen falls only on the rows whose atmosphere starts above `outgas.mass_thresh` (8 rows), and the escape step cap acts on more than 95 % of the rows from the crossing to 3000 yr (308 of 312);
-- the control start equals the run on each row to 2640 yr, and each other start differs from the control in oxygen from its first row on and differs from it by less than `outgas.solver_rtol` (10$^{-4}$) in the oxygen budget, the surface pressure (relative) and the offset (IW units).
+- the control start equals the run on each row to 2640 yr, and each kicked start differs from the control in oxygen from its first row on, but by less than `outgas.solver_rtol` (10$^{-4}$) in the oxygen budget, the surface pressure (relative) and the offset (IW units).
 
 **How we know the right answer.**
 
