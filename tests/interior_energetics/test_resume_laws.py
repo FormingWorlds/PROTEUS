@@ -953,3 +953,24 @@ def test_the_critical_rayleigh_number_is_a_law_of_core_module_runs_only(
     # the setting (the default law by phase) differs from the record, so a core_module pair
     # would compare it
     assert config.interior_energetics.aragog.core_module.ra_crit_cmb == 'phase'
+
+
+def test_a_resume_takes_the_rtol_of_its_config_file(tmp_path, caplog):
+    """rtol is not a law of the record: a run recorded at rtol 1e-8 resumes from a config file
+    that leaves rtol unset at the Aragog default 1e-9, with no refusal and no rtol message, and
+    the record written at the resume holds 1e-9."""
+    out = tmp_path / 'run'
+    out.mkdir()
+    recorded, _ = _user_config(out)
+    recorded.write(out / 'init_coupler.toml')
+    doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    doc['interior_energetics']['rtol'] = 1e-8
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
+    assert read_config_object(out / 'init_coupler.toml').interior_energetics.rtol == 1e-8
+    config, path = _user_config(tmp_path)
+    with caplog.at_level(logging.DEBUG, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, out) == []
+    assert config.interior_energetics.rtol == 1e-9
+    assert not [r for r in caplog.records if 'rtol' in r.getMessage()]
+    config.write(out / 'init_coupler.toml', overrides=RECORD_OVERRIDES)
+    assert read_config_object(out / 'init_coupler.toml').interior_energetics.rtol == 1e-9
