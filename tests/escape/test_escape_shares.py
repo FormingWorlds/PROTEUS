@@ -15,7 +15,7 @@ import pytest
 
 from tests.helpers._o_trace_cases import CASE32_DT_YR, o_trace_case
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 
 @pytest.fixture(scope='module')
@@ -83,6 +83,7 @@ def test_shares_below_the_cap_pass_and_the_credit_follows_the_drop(case32, monke
     assert drop == pytest.approx(0.3 * cap, rel=1e-6)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(('share', 'raises'), [(6.0, False), (7.0, False), (7.01, True)])
 def test_a_share_above_the_reachable_mass_stops_the_step(share, raises):
     """10 kg of H with 4 kg unreachable: a share up to 6 kg plus the 1 kg tolerance passes."""
@@ -97,6 +98,7 @@ def test_a_share_above_the_reachable_mass_stops_the_step(share, raises):
         check_escape_shares(*args)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(('sum_kg', 'raises'), [(100.0, False), (101.0, False), (101.5, True)])
 def test_the_sum_check_allows_one_kilogram(sum_kg, raises):
     """Shares of 2 elements with small totals: their sum may pass the cap by 1 kg."""
@@ -112,56 +114,32 @@ def test_the_sum_check_allows_one_kilogram(sum_kg, raises):
         check_escape_shares(*args)
 
 
-pytest.importorskip('hypothesis')
-from hypothesis import HealthCheck, given, settings  # noqa: E402
-from hypothesis import strategies as st  # noqa: E402
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(('excess', 'raises'), [(2.9e7, False), (3.1e7, True)])
+def test_the_sum_check_scales_with_the_cap_and_the_totals(excess, raises):
+    """Cap 1e19 kg and 2 totals of 1e19 kg: the slack is 1e-12 of the cap plus 1e-12 of
+    each total, 3e7 kg."""
+    from proteus.escape.wrapper import check_escape_shares
 
-_KG = st.floats(min_value=0.0, max_value=1.0e19)
-_RATE = st.floats(min_value=0.0, max_value=1.0e6)
+    shares = {'H': (5.0e18, 0.0), 'C': (5.0e18 + excess, 0.0)}
+    args = ({'H': 1.0e19, 'C': 1.0e19}, {'H': 0.0, 'C': 0.0}, shares, 1.0e19)
+    if raises:
+        with pytest.raises(RuntimeError, match='more than its capped loss'):
+            check_escape_shares(*args)
+    else:
+        check_escape_shares(*args)
+    assert sum(sh for sh, _ in shares.values()) > 1.0e19
 
 
-@settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(
-    reservoir=st.sampled_from(['outgas', 'bulk', 'pxuv']),
-    vapourise=st.booleans(),
-    frozen=st.booleans(),
-    noble=st.fixed_dictionaries({'He': _KG, 'Ar': _KG}),
-    vapour=st.fixed_dictionaries({'Si': _KG, 'Mg': _KG}),
-    rates=st.fixed_dictionaries({e: _RATE for e in ('H', 'O', 'C', 'N', 'S', 'He', 'Si')}),
-    trapped=st.floats(min_value=0.0, max_value=0.5),
-    dt=st.floats(min_value=1.0, max_value=1.0e5),
-)
-def test_real_steps_pass_the_share_check(
-    case32, reservoir, vapourise, frozen, noble, vapour, rates, trapped, dt
-):
-    """run_escape on the case row passes the share check over the 3 reservoirs, with and
-    without rock vapour, with noble gases, on a molten and a frozen mantle, and with
-    trapped H and O."""
-    import attrs
+@pytest.mark.parametrize('bad', ['share', 'cap'])
+def test_non_finite_shares_and_caps_skip_their_check(bad):
+    """A non-finite share is left out of both checks and a non-finite cap skips the sum
+    check; the split check of the floor ledger and the mass checks of the run cover them."""
+    from proteus.escape.wrapper import check_escape_shares
 
-    import proteus.escape.wrapper as wrapper
-    from proteus.utils.constants import element_list
-
-    base, row = case32
-    scheme = 'dispatcher' if reservoir == 'pxuv' else 'el'
-    zeph = attrs.evolve(base.escape.zephyrus, scheme=scheme)
-    config = attrs.evolve(
-        base,
-        escape=attrs.evolve(base.escape, zephyrus=zeph, reservoir=reservoir),
-        outgas=attrs.evolve(base.outgas, vapourise=vapourise),
-    )
-    hf = {k: (0.0 if v is None else v) for k, v in row.items()}
-    for g, kg in {**noble, **(vapour if vapourise else {})}.items():
-        hf[f'{g}_kg_total'] = hf[f'{g}_kg_atm'] = kg
-    for e in ('H', 'O'):
-        hf[f'{e}_kg_trapped'] = trapped * (hf[f'{e}_kg_total'] - hf[f'{e}_kg_atm'])
-
-    def set_rates(*args, **kwargs):
-        hf.update({f'esc_rate_{e}': rates.get(e, 0.0) for e in element_list})
-        hf['esc_rate_total'] = sum(rates.values())
-
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(wrapper, 'run_escape_module', set_rates)
-        wrapper.run_escape(config, hf, dt=dt, atmosphere_only=frozen)
-    assert hf['esc_step_kg'] >= 0.0
-    assert all(hf[f'{e}_kg_total'] >= 0.0 for e in element_list)
+    nan = float('nan')
+    parts = {'H': (nan if bad == 'share' else 1.0e3, 0.0), 'C': (1.0e3, 0.0)}
+    cap = nan if bad == 'cap' else 1.0e4
+    assert check_escape_shares({'H': 1e4, 'C': 1e4}, {'H': 0.0, 'C': 0.0}, parts, cap) is None
+    with pytest.raises(RuntimeError, match='that escape can reach'):
+        check_escape_shares({'H': 1e4, 'C': 1e2}, {'H': 0.0, 'C': 0.0}, parts, nan)

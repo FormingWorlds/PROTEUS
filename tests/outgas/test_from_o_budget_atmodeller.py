@@ -380,6 +380,7 @@ def test_a_skipped_solve_of_trace_oxygen_alone_logs_no_trace_step(caplog):
     assert hf_row['O_kg_total'] == pytest.approx(5.0e7, rel=1e-15)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.unit
 def test_trace_oxygen_alone_is_removed_by_desiccation():
     """With H, C, N, S at 0 and 5e7 kg of O, below mass_thresh 1e8 kg, the planet is

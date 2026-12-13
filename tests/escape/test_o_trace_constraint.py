@@ -285,6 +285,7 @@ def test_the_step_log_gives_the_floor_deleted_mass(case32, caplog):
     assert hf['H_kg_floor_deleted'] == pytest.approx(2.0e15, rel=1e-12)
 
 
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(('o_trapped', 'o0'), [(0.0, 5.0e15), (1.0e15, 5.0e15), (0.0, 1.05e16)])
 def test_trace_oxygen_goes_with_the_last_other_volatile(
     case32, o_trapped, o0, monkeypatch, caplog
@@ -337,6 +338,7 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
     assert_mass_conservation(hf, check_element_closure=True, closure_rtol=1e-6)
 
 
+@pytest.mark.physics_invariant
 def test_a_start_below_every_threshold_desiccates_with_its_trace_oxygen(case32):
     """With every budget below mass_thresh the init solve writes an empty atmosphere, so the
     first escape step finds its outgas reservoir below mass_thresh and debits nothing; the

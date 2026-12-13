@@ -769,3 +769,29 @@ def test_the_stop_moves_aside_a_tides_file_of_the_dropped_step(tmp_path):
         '502_obliqua.nc.incomplete',
     ]
     assert (data / '502_obliqua.nc.incomplete').read_text() == '502'
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_a_tides_file_of_the_same_whole_year_as_the_kept_row_stays(tmp_path):
+    """A dropped step at 500.9 yr after the kept row at 500.6 yr writes 501_obliqua.nc, the
+    name of the kept row, over it: the stop leaves the file, which holds the dropped state."""
+    import pandas as pd
+
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    (data / '499_obliqua.nc').write_text('499')
+    (data / '501_obliqua.nc').write_text('dropped')
+    handler = SimpleNamespace(
+        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='dummy')),
+        hf_all=pd.DataFrame({'Time': [500.6]}),
+        hf_row={'Time': 500.9},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert sorted(f.name for f in data.iterdir()) == ['499_obliqua.nc', '501_obliqua.nc']
+    assert (data / '501_obliqua.nc').read_text() == 'dropped'
