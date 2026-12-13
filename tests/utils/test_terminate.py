@@ -738,3 +738,34 @@ def test_the_stop_moves_aside_a_spectrum_newer_than_the_kept_one(tmp_path):
         '500.sflux.incomplete',
     ]
     assert handler.hf_row['star_spec_time'] == pytest.approx(400.0)
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_the_stop_moves_aside_a_tides_file_of_the_dropped_step(tmp_path):
+    """Obliqua names its file by the whole year of the step (%.0f): the kept row at 500.6
+    yr owns 501_obliqua.nc, and the dropped step at 501.6 yr wrote 502_obliqua.nc, which
+    moves aside; older files stay."""
+    import pandas as pd
+
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (499, 501, 502):
+        (data / f'{t}_obliqua.nc').write_text(str(t))
+    handler = SimpleNamespace(
+        config=SimpleNamespace(interior_energetics=SimpleNamespace(module='dummy')),
+        hf_all=pd.DataFrame({'Time': [500.6]}),
+        hf_row={'Time': 501.6},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert sorted(f.name for f in data.iterdir()) == [
+        '499_obliqua.nc',
+        '501_obliqua.nc',
+        '502_obliqua.nc.incomplete',
+    ]
+    assert (data / '502_obliqua.nc.incomplete').read_text() == '502'
