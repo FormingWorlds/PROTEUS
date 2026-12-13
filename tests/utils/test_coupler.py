@@ -7561,8 +7561,8 @@ def test_gravity_check_tolerance_separates_round_off_from_a_lag():
 
 
 def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory):
-    """A resumed run reads <E>_kg_floor_deleted back from its helpfile; a helpfile written
-    before the columns resumes with them at 0."""
+    """A resumed run reads <E>_kg_floor_deleted and esc_kg_floor_deleted back from its
+    helpfile; a helpfile written before the columns resumes with them at 0."""
     pytest.importorskip('hypothesis')
     import pandas as pd
     from hypothesis import example, given, settings
@@ -7578,9 +7578,11 @@ def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory):
         out = tmp_path_factory.mktemp('resume')
         row = ZeroHelpfileRow()
         row['O_kg_floor_deleted'] = row['S_kg_floor_deleted'] = booked
+        row['esc_kg_floor_deleted'] = 2.0 * booked
         if older:
             for e in 'HOCNS':
                 del row[f'{e}_kg_floor_deleted']
+            del row['esc_kg_floor_deleted']
         pd.DataFrame([row]).to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
 
         loaded = ReadHelpfileFromCSV(str(out)).iloc[-1]
@@ -7588,6 +7590,7 @@ def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory):
         assert loaded['O_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
         assert loaded['S_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
         assert loaded['H_kg_floor_deleted'] == 0.0
+        assert loaded['esc_kg_floor_deleted'] == pytest.approx(2.0 * expect, rel=1e-15, abs=0.0)
         assert set(ReadHelpfileFromCSV(str(out)).columns) == set(GetHelpfileKeys())
 
     check()

@@ -1,0 +1,290 @@
+"""Escape credit, the floor-deleted column and the escape-balance check of desiccation.
+
+Floor sequences run through the real run_escape on synthetic states built from the case 32
+row: fixed escape rates, and after each step the atmosphere is set to a fixed fraction of
+each total and a derived O total is written back, stand-ins for the outgassing solve.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(300)]
+
+DATA = Path(__file__).resolve().parents[1] / 'data' / 'escape' / 'o_trace_case32'
+
+# reservoir, outgas module, fO2 source, sequence, verdict with main's credit and check, verdict now
+VERDICTS = [
+    ('pxuv', 'atmodeller', 'from_O_budget', 'S2', True, True),
+    ('pxuv', 'atmodeller', 'from_O_budget', 'S2+Orate', True, True),
+    ('pxuv', 'atmodeller', 'from_O_budget', 'S3', False, True),
+    ('pxuv', 'atmodeller', 'from_O_budget', 'S2 fatm0.1', False, False),
+    ('pxuv', 'atmodeller', 'from_O_budget', 'bigO', False, False),
+    ('pxuv', 'calliope', 'from_O_budget', 'S2', True, True),
+    ('pxuv', 'calliope', 'from_O_budget', 'S2+Orate', True, True),
+    ('pxuv', 'calliope', 'from_O_budget', 'S3', False, True),
+    ('pxuv', 'calliope', 'from_O_budget', 'S2 fatm0.1', False, False),
+    ('pxuv', 'calliope', 'from_O_budget', 'bigO', False, False),
+    ('pxuv', 'calliope', 'user_constant', 'S2', True, True),
+    ('pxuv', 'calliope', 'user_constant', 'S2+Orate', True, True),
+    ('pxuv', 'calliope', 'user_constant', 'S3', True, True),
+    ('pxuv', 'calliope', 'user_constant', 'S2 fatm0.1', False, False),
+    ('pxuv', 'calliope', 'user_constant', 'bigO', False, False),
+    ('pxuv', 'atmodeller', 'from_mantle_redox', 'S2', True, True),
+    ('pxuv', 'atmodeller', 'from_mantle_redox', 'S2+Orate', True, True),
+    ('pxuv', 'atmodeller', 'from_mantle_redox', 'S3', True, True),
+    ('pxuv', 'atmodeller', 'from_mantle_redox', 'S2 fatm0.1', False, False),
+    ('pxuv', 'atmodeller', 'from_mantle_redox', 'bigO', False, False),
+    ('outgas', 'atmodeller', 'from_O_budget', 'S2', True, True),
+    ('outgas', 'atmodeller', 'from_O_budget', 'S2+Orate', True, True),
+    ('outgas', 'atmodeller', 'from_O_budget', 'S3', False, True),
+    ('outgas', 'atmodeller', 'from_O_budget', 'S2 fatm0.1', False, False),
+    ('outgas', 'atmodeller', 'from_O_budget', 'bigO', True, True),
+    ('outgas', 'calliope', 'from_O_budget', 'S2', False, True),
+    ('outgas', 'calliope', 'from_O_budget', 'S2+Orate', True, True),
+    ('outgas', 'calliope', 'from_O_budget', 'S3', False, True),
+    ('outgas', 'calliope', 'from_O_budget', 'S2 fatm0.1', False, False),
+    ('outgas', 'calliope', 'from_O_budget', 'bigO', True, True),
+    ('outgas', 'calliope', 'user_constant', 'S2', True, True),
+    ('outgas', 'calliope', 'user_constant', 'S2+Orate', True, True),
+    ('outgas', 'calliope', 'user_constant', 'S3', False, True),
+    ('outgas', 'calliope', 'user_constant', 'S2 fatm0.1', False, False),
+    ('outgas', 'calliope', 'user_constant', 'bigO', False, False),
+    ('outgas', 'atmodeller', 'from_mantle_redox', 'S2', True, True),
+    ('outgas', 'atmodeller', 'from_mantle_redox', 'S2+Orate', True, True),
+    ('outgas', 'atmodeller', 'from_mantle_redox', 'S3', False, True),
+    ('outgas', 'atmodeller', 'from_mantle_redox', 'S2 fatm0.1', False, False),
+    ('outgas', 'atmodeller', 'from_mantle_redox', 'bigO', False, False),
+    ('bulk', 'atmodeller', 'from_O_budget', 'S2', True, True),
+    ('bulk', 'atmodeller', 'from_O_budget', 'S2+Orate', True, True),
+    ('bulk', 'atmodeller', 'from_O_budget', 'S3', False, True),
+    ('bulk', 'atmodeller', 'from_O_budget', 'S2 fatm0.1', True, True),
+    ('bulk', 'atmodeller', 'from_O_budget', 'bigO', True, True),
+    ('bulk', 'calliope', 'from_O_budget', 'S2', False, True),
+    ('bulk', 'calliope', 'from_O_budget', 'S2+Orate', True, True),
+    ('bulk', 'calliope', 'from_O_budget', 'S3', False, True),
+    ('bulk', 'calliope', 'from_O_budget', 'S2 fatm0.1', False, True),
+    ('bulk', 'calliope', 'from_O_budget', 'bigO', True, True),
+    ('bulk', 'calliope', 'user_constant', 'S2', True, True),
+    ('bulk', 'calliope', 'user_constant', 'S2+Orate', True, True),
+    ('bulk', 'calliope', 'user_constant', 'S3', False, True),
+    ('bulk', 'calliope', 'user_constant', 'S2 fatm0.1', True, True),
+    ('bulk', 'calliope', 'user_constant', 'bigO', False, False),
+    ('bulk', 'atmodeller', 'from_mantle_redox', 'S2', True, True),
+    ('bulk', 'atmodeller', 'from_mantle_redox', 'S2+Orate', True, True),
+    ('bulk', 'atmodeller', 'from_mantle_redox', 'S3', False, True),
+    ('bulk', 'atmodeller', 'from_mantle_redox', 'S2 fatm0.1', True, True),
+    ('bulk', 'atmodeller', 'from_mantle_redox', 'bigO', False, False),
+]
+SEQUENCES = {
+    'S2': (
+        {'H': 4e16, 'C': 3e16, 'N': 2e16, 'S': 2e16, 'O': 5e15},
+        {'H': 6e4, 'C': 2e4, 'N': 1e4, 'S': 1e4},
+        0.9,
+    ),
+    'S2+Orate': (
+        {'H': 4e16, 'C': 3e16, 'N': 2e16, 'S': 2e16, 'O': 5e15},
+        {'H': 6e4, 'C': 2e4, 'N': 1e4, 'S': 1e4, 'O': 1e4},
+        0.9,
+    ),
+    'S3': (
+        {'H': 2e16, 'C': 1.3e16, 'N': 1.3e16, 'S': 1.3e16, 'O': 5e15},
+        {'H': 9.7e4, 'C': 1e3, 'N': 1e3, 'S': 1e3},
+        0.9,
+    ),
+    'S2 fatm0.1': (
+        {'H': 4e16, 'C': 3e16, 'N': 2e16, 'S': 2e16, 'O': 5e15},
+        {'H': 6e4, 'C': 2e4, 'N': 1e4, 'S': 1e4},
+        0.1,
+    ),
+    'bigO': (
+        {'H': 4e16, 'C': 3e16, 'N': 2e16, 'S': 2e16, 'O': 3e17},
+        {'H': 6e4, 'C': 2e4, 'N': 1e4, 'S': 1e4},
+        0.9,
+    ),
+}
+
+
+@pytest.fixture(scope='module')
+def base_config():
+    from proteus.config import read_config_object
+
+    return read_config_object(str(DATA / 'config.toml'))
+
+
+def _config(base, reservoir, module='atmodeller', source='from_O_budget'):
+    import attrs
+
+    z = attrs.evolve(base.escape.zephyrus, scheme='dispatcher' if reservoir == 'pxuv' else 'el')
+    return attrs.evolve(
+        base,
+        escape=attrs.evolve(base.escape, zephyrus=z, reservoir=reservoir),
+        outgas=attrs.evolve(base.outgas, module=module),
+        planet=attrs.evolve(base.planet, fO2_source=source),
+    )
+
+
+def _row(totals, fatm):
+    from proteus.utils.constants import element_list
+
+    hf = {
+        k: (0.0 if v is None else v)
+        for k, v in json.loads((DATA / 'row.json').read_text()).items()
+    }
+    for e in element_list:
+        hf[f'{e}_kg_total'] = hf[f'{e}_kg_atm'] = hf[f'esc_rate_{e}'] = 0.0
+    for e, v in totals.items():
+        hf[f'{e}_kg_total'], hf[f'{e}_kg_atm'] = v, fatm * v
+    for k in list(hf):
+        if k.endswith(('_kg_solid', '_kg_trapped', '_kg_liquid_held', '_kg_condensed_held')):
+            hf[k] = 0.0
+    hf.update(M_vol_initial=0.0, esc_kg_cumulative=0.0, M_desiccated=0.0)
+    return hf
+
+
+def _steps(monkeypatch, cfg, hf, rates, steps, dt, fatm):
+    """Run escape steps; returns main's credit (min of drop and capped loss), summed."""
+    import proteus.escape.wrapper as W
+    from proteus.outgas.trapping import derived_total_elements
+    from proteus.utils.constants import element_list
+
+    def set_rates(*a, **k):
+        hf.update({f'esc_rate_{e}': r for e, r in rates.items()})
+        hf['esc_rate_total'] = sum(rates.values())
+
+    seen = {}
+    orig = W.calc_new_elements
+
+    def record(*a, **k):
+        seen['cap'] = k['esc_mass']
+        return orig(*a, **k)
+
+    monkeypatch.setattr(W, 'run_escape_module', set_rates)
+    monkeypatch.setattr(W, 'calc_new_elements', record)
+    o_start, main = hf.get('O_kg_total', 0.0), 0.0
+    for _ in range(steps):
+        before = W.readable_total(hf)
+        W.run_escape(cfg, hf, dt=dt)
+        main += max(0.0, min(before - W.readable_total(hf), seen['cap']))
+        if 'O' in derived_total_elements(cfg):
+            hf['O_kg_total'] = o_start
+        for e in element_list:
+            hf[f'{e}_kg_atm'] = fatm * hf[f'{e}_kg_total']
+    return main
+
+
+def test_the_credit_counts_escape_alone_and_the_column_the_floor(monkeypatch, base_config):
+    """pxuv step: the H share is held to its atmosphere, so the shares fill less than the
+    cap, and the floor deletes C. Credit plus column equal the drop of the totals."""
+    import proteus.escape.wrapper as W
+
+    cfg = _config(base_config, 'pxuv')
+    hf = _row({'H': 1e20, 'C': 1.002e16, 'O': 1e18}, 0.0)
+    hf.update(H_kg_atm=1e14, C_kg_atm=5e15, O_kg_atm=1e17)
+    before = W.readable_total(hf)
+    _steps(monkeypatch, cfg, hf, {'H': 9e4, 'C': 1e4}, 1, 1e2, 0.0)
+    drop = before - W.readable_total(hf)
+    assert hf['C_kg_floor_deleted'] > 0.0
+    assert hf['esc_kg_floor_deleted'] == pytest.approx(hf['C_kg_floor_deleted'], rel=1e-15)
+    assert hf['esc_kg_cumulative'] + hf['esc_kg_floor_deleted'] == pytest.approx(
+        drop, rel=1e-12
+    )
+    assert hf['esc_step_kg'] == hf['esc_kg_cumulative']
+
+
+@pytest.mark.parametrize(
+    ('reservoir', 'module', 'source', 'seq', 'main_ok', 'now_ok'), VERDICTS
+)
+def test_the_desiccation_verdicts_of_the_floor_sequences(
+    monkeypatch, base_config, reservoir, module, source, seq, main_ok, now_ok
+):
+    """40 steps of 3000 yr; the verdict of check_desiccation now, and with main's credit
+    and main's check (no floor column), against the pinned table."""
+    from proteus.outgas.trapping import derived_total_elements
+    from proteus.outgas.wrapper import check_desiccation
+
+    cfg = _config(base_config, reservoir, module, source)
+    totals, rates, fatm = SEQUENCES[seq]
+    hf = _row(totals, fatm)
+    main = _steps(monkeypatch, cfg, hf, rates, 40, 3e3, fatm)
+    as_main = dict(hf, esc_kg_cumulative=main, esc_kg_floor_deleted=0.0)
+    assert (check_desiccation(cfg, as_main), check_desiccation(cfg, hf)) == (main_ok, now_ok)
+    booked = sum(hf[f'{e}_kg_floor_deleted'] for e in 'HOCNS')
+    assert hf['esc_kg_floor_deleted'] == pytest.approx(booked, rel=1e-12, abs=1.0)
+    if 'O' in derived_total_elements(cfg):
+        assert hf['O_kg_floor_deleted'] == 0.0
+
+
+def test_the_verdict_table_changes_only_toward_desiccation():
+    """13 sequences flip to desiccated; none flips the other way."""
+    flips = [v for v in VERDICTS if v[4] != v[5]]
+    assert len(VERDICTS) == 60 and len(flips) == 13
+    assert all(not main_ok and now_ok for *_, main_ok, now_ok in flips)
+
+
+def test_the_column_starts_at_zero_with_the_escape_baseline(monkeypatch, base_config):
+    """The first escape step resets the column with M_vol_initial and esc_kg_cumulative."""
+    cfg = _config(base_config, 'outgas')
+    hf = _row({'H': 4e20, 'C': 3e20}, 0.5)
+    hf['esc_kg_floor_deleted'] = 5e15
+    _steps(monkeypatch, cfg, hf, {'H': 1e3}, 1, 1e2, 0.5)
+    assert hf['esc_kg_floor_deleted'] == 0.0 and hf['esc_kg_cumulative'] > 0.0
+
+
+def test_a_frozen_step_books_no_floor_mass(monkeypatch, base_config):
+    """With the atmosphere frozen the floor is off: C below mass_thresh stays, nothing is booked."""
+    import proteus.escape.wrapper as W
+
+    cfg = _config(base_config, 'outgas')
+    hf = _row({'H': 4e20, 'C': 5e15}, 0.5)
+    monkeypatch.setattr(
+        W, 'run_escape_module', lambda *a, **k: hf.update(esc_rate_H=1e3, esc_rate_total=1e3)
+    )
+    W.run_escape(cfg, hf, dt=1e2, atmosphere_only=True)
+    assert hf['esc_kg_floor_deleted'] == 0.0 and hf['C_kg_total'] > 0.0
+
+
+def test_the_column_below_the_element_columns_is_an_error():
+    """The column holds every booked element column; a smaller value raises."""
+    from types import SimpleNamespace
+
+    from proteus.escape.wrapper import book_floor_deleted
+
+    cfg = SimpleNamespace(
+        outgas=SimpleNamespace(module='atmodeller'),
+        planet=SimpleNamespace(fO2_source='from_O_budget'),
+    )
+    hf = {'H_kg_total': 1e18, 'H_kg_floor_deleted': 1e15, 'esc_kg_floor_deleted': 0.0}
+    with pytest.raises(RuntimeError, match='esc_kg_floor_deleted'):
+        book_floor_deleted(cfg, hf, {'H': 1e18}, {'H': (0.0, 0.0)})
+    hf['esc_kg_floor_deleted'] = 1e15
+    assert book_floor_deleted(cfg, hf, {'H': 1e18}, {'H': (0.0, 0.0)}) is None
+
+
+@pytest.mark.parametrize(
+    ('lost', 'floor', 'ok'),
+    [
+        (2.7e16, 1e16, False),
+        (2.4e16, 1e16, True),
+        (2.0e16, float('nan'), False),
+        (1.4e16, 0.0, True),
+    ],
+)
+def test_the_balance_check_adds_the_floor_column_outside_the_slack(lost, floor, ok):
+    """Refuse when lost - floor > 1.5 esc_kg_cumulative + 1e3 kg (credit 1e16 kg): a loss of
+    2.7e16 kg with 1e16 kg floored is refused, though 1.5 (credit + floor) is 3e16 kg; a
+    non-finite column counts as 0."""
+    from types import SimpleNamespace
+
+    from proteus.outgas.wrapper import check_desiccation
+    from proteus.utils.constants import element_list
+
+    cfg = SimpleNamespace(outgas=SimpleNamespace(mass_thresh=1e16))
+    hf = {f'{e}_kg_total': 0.0 for e in element_list}
+    hf.update(
+        M_vol_initial=lost, esc_kg_cumulative=1e16, esc_kg_floor_deleted=floor, M_desiccated=0.0
+    )
+    assert check_desiccation(cfg, hf) is ok
