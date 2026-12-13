@@ -57,7 +57,7 @@ The [Validation case](../Validation/outgas/fo2_start.md#freezing-at-a-fixed-o-bu
 
 ## Why the 2 modules move differently on cooling
 
-On an Earth-mass planet that starts at IW+0, the start-mode offset rises to IW+2.24 with CALLIOPE, but only to IW+0.05 with atmodeller. In the [tutorial](../Tutorials/fo2_start.md) cases, over 10$^4$ yr the magma cools from 4227 K to 3039 K, and the melt fraction falls to 0.94. At IW$-$4 and IW+2 the 2 modules move by nearly the same amount.
+On an Earth-mass planet that starts at IW+0, the start-mode offset rises to IW+2.24 with CALLIOPE, but only to IW+0.05 with atmodeller. In the [tutorial](../Tutorials/fo2_start.md) cases, over 10$^4$ yr the magma cools from 4227 K to 3039 K, and the melt fraction falls to 0.94. At IW$-$4 both offsets move by less than 0.1 dex, in opposite directions (CALLIOPE +0.05, atmodeller $-$0.02); at IW+2 both rise by about 2.4 dex.
 
 As the planet cools, the fixed-offset mode removes or adds O to hold the set offset; here it removes O. The start mode keeps that O. The kept O is the start-mode O minus the fixed-offset O at 10$^4$ yr. At a fixed temperature, the equilibrium H$_2$ + ½ O$_2$ = H$_2$O ties the offset to the H$_2$/H$_2$O mole ratio of the gas. The offset rises by 2 dex when this ratio falls by a factor of 10.
 
@@ -66,11 +66,11 @@ As the planet cools, the fixed-offset mode removes or adds O to hold the set off
 | CALLIOPE | 1.05 $\times 10^{19}$ kg | 0.86 | 0.065 | IW$+$2.24 |
 | atmodeller | 4.0 $\times 10^{18}$ kg | 0.85 | 0.81 | IW$+$0.05 |
 
-CALLIOPE has no solubility law for H$_2$. Its start-mode atmosphere holds 4 % of the H$_2$ and 36 % of the CO of the fixed-offset run. Of the kept O, 30 % turns H$_2$ into H$_2$O, 19 % turns CO into CO$_2$, and 51 % (5.4 $\times 10^{18}$ kg) stays as free O$_2$. atmodeller dissolves H$_2$ in the melt, here 130 times the atmospheric H$_2$. About 2 % of this dissolved H$_2$ turns into dissolved H$_2$O, which holds 99 % of the kept O. The H$_2$/H$_2$O ratio of the gas falls by only 5 %.
+CALLIOPE has no solubility law for H$_2$. Its start-mode atmosphere holds 4 % of the H$_2$ and 36 % of the CO of the fixed-offset run. Of the kept O, 30 % turns H$_2$ into H$_2$O, 19 % turns CO into CO$_2$, and 51 % (5.4 $\times 10^{18}$ kg) stays in the atmosphere as O$_2$ gas. atmodeller dissolves H$_2$ in the melt, here 130 times the atmospheric H$_2$. About 2 % of this dissolved H$_2$ turns into dissolved H$_2$O, which holds 99 % of the kept O. The H$_2$/H$_2$O ratio of the gas falls by only 5 %.
 
 ### A 5 M$_\oplus$ planet
 
-A 5 M$_\oplus$ planet with CALLIOPE at IW+0 cools by 153 K over 10$^4$ yr. There the fixed-offset mode adds O, so the start-mode run ends with 6.3 $\times 10^{18}$ kg less O, 96 % of it in CO and CO$_2$. The atmosphere holds 2.6 $\times 10^{21}$ kg of CO and 5.0 $\times 10^{20}$ kg of CO$_2$, so the CO$_2$/CO and H$_2$/H$_2$O mole ratios change by only 2 %, and the offset falls by 0.02 dex.
+A 5 M$_\oplus$ planet with CALLIOPE at IW+0 cools by 153 K over 10$^4$ yr. There the fixed-offset mode adds O, so the start-mode run ends with 6.3 $\times 10^{18}$ kg less O, 96 % of this difference in CO and CO$_2$. The equilibrium CO + ½ O$_2$ = CO$_2$ ties the offset to the CO$_2$/CO ratio in the same way as H$_2$/H$_2$O. The atmosphere (2.6 $\times 10^{21}$ kg of CO and 5.0 $\times 10^{20}$ kg of CO$_2$) and the melt hold about 370 times this O in CO and CO$_2$, so the CO$_2$/CO and H$_2$/H$_2$O mole ratios change by only 2 %, and the offset falls by 0.02 dex.
 
 ## The seed depends on the module
 
@@ -97,7 +97,7 @@ The code checks each solve after the seed. A warning does not stop the run.
 - The seed is made at the first solve. A later step of the initialisation stage can change the other budgets. For example, a budget in ppmw (parts per million by weight of the mantle) changes when the structure solve changes the mantle mass. The derived offset then moves away from the start offset, and the start offset warning reports a move above its limit.
 - The IW buffer of both modules is a fit over 1000 to 3000 K. A seed above 3000 K is made at an extrapolated buffer, so the O budget of the whole run depends on that extrapolation.
 - CALLIOPE has no condensed phase. When water condenses, its O stays in the atmosphere in CALLIOPE, and goes to the condensate in atmodeller.
-- atmodeller takes its H$_2$ solubility from `H2_basalt_hirschmann12` (the default of `outgas.atmodeller.solubility_H2`), a fit to experiments at 0.7 to 3 GPa and 1400 °C. The law has no temperature term, and the Earth-mass runs at IW+0 use its fugacity exponent of 0.52 at about 0.2 bar of H$_2$, more than 4 orders of magnitude below the fitted pressures. The small offset move of atmodeller rests on this extrapolation.
+- atmodeller takes its H$_2$ solubility from `H2_basalt_hirschmann12` (the default of `outgas.atmodeller.solubility_H2`), a fit to experiments at 0.7 to 3 GPa and 1400 °C. The law has no temperature term, and the Earth-mass runs at IW+0 use its fugacity exponent of 0.52 at about 0.2 bar of H$_2$, more than 4 orders of magnitude below the pressures of the experiments. The small offset move of atmodeller rests on this extrapolation.
 - On the Earth-mass planet at IW+0, the fixed-offset runs also differ in the melt O: on cooling, the atmodeller melt takes up O as H$_2$O, and the CALLIOPE melt gives some off. The cause is not identified.
 
 **Where this is checked.** [Validation: fO$_2$ start mode](../Validation/outgas/fo2_start.md).
