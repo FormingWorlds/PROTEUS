@@ -13,9 +13,9 @@ _TOL_UNSET = -1.0
 
 
 def default_rtol(module: str) -> float:
-    """Interior rtol when unset: 1e-8 for Aragog (the tolerance at which its rate
-    phase-boundary cap is verified), 1e-10 otherwise."""
-    return 1e-8 if module == 'aragog' else 1e-10
+    """Interior rtol when unset: 1e-9 for Aragog (the tolerance of its default rate
+    phase-boundary cap), 1e-10 otherwise."""
+    return 1e-9 if module == 'aragog' else 1e-10
 
 
 def rtol_is_set(ie: dict) -> bool:
@@ -767,9 +767,10 @@ class Aragog:
     whenever any cell is near or inside the two-phase band; 'rate' (default) uses
     event-driven CVODE segments with max_step scaled by approach time to the
     nearest phase boundary, clipped to [1, 100] yr. 'rate' needs the CVODE solver
-    and a core_bc other than 'gradient'; otherwise Aragog logs it and uses 1 yr. Its
-    accuracy is verified at rtol 1e-8; Aragog warns once per solver at an rtol above
-    1e-7."""
+    and a core_bc other than 'gradient'; otherwise Aragog logs it and uses 1 yr. At the
+    default rtol 1e-9 its largest call took 17911 CVODE steps in runs of 1, 3, 5 and 10
+    Earth masses; at rtol 1e-8 a call near a phase boundary can use up max_steps_per_call.
+    Aragog warns once per solver at an rtol above 1e-7."""
 
     mlt_switch_width: float = field(default=1.0e-8, validator=_valid_switch_width)
     """Width w [J kg^-1 K^-1 m^-1] of the switch of the mixing-length law at dS/dr = 0. With
@@ -1260,7 +1261,7 @@ class Interior:
     Aragog: rtol of SUNDIALS CVODE, the default integrator; of scipy solve_ivp only
     with [interior_energetics.aragog].solver_method 'radau' or 'bdf'. The deprecated aliases num_tolerance and
     [interior_energetics.spider].tolerance_rel copy into this field.
-    Resolves to 1e-8 for Aragog and 1e-10 for SPIDER when left unset.
+    Resolves to 1e-9 for Aragog and 1e-10 for SPIDER when left unset.
     With interior_struct.module = 'spider' it also sets the relative tolerance
     of the secant solve for the interior radius. Aragog with CVODE: a call that takes its
     maximum number of CVODE steps without reaching its end (CV_TOO_MUCH_WORK) is
