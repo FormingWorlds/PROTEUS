@@ -170,10 +170,7 @@ def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     submitted runs; the PROTEUS default 'mixture' changes their mush numbers. A case cannot set its
     own value, and the generated key sits at the indent of its table."""
     gen = _load_generator()
-    assert gen.RUN_SETTINGS == {
-        'interior_energetics.aragog.separation_buoyancy': 'solid',
-        'interior_energetics.rtol': 1e-8,
-    }
+    assert gen.RUN_SETTINGS == {'interior_energetics.aragog.separation_buoyancy': 'solid'}
     files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
     files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
     assert len(files) == 14

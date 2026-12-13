@@ -3883,11 +3883,29 @@ TUTORIAL_PATHS = sorted(  # run configs only: a grid spec names its ref_config
 @pytest.mark.parametrize('path', TUTORIAL_PATHS, ids=lambda p: p.stem)
 def test_aragog_tutorials_take_rtol_1e_9(path):
     """Every Aragog tutorial config, the CHILI grid configs included, runs at the interior rtol
-    1e-9, the tolerance of the default rate phase-boundary cap; the CHILI cases under input/chili/
-    keep the 1e-8 of the submitted runs."""
+    1e-9, the tolerance of the default rate phase-boundary cap."""
     config = read_config_object(path)
     if config.interior_energetics.module == 'aragog':
         assert config.interior_energetics.rtol == pytest.approx(1e-9, rel=0)
+
+
+RTOL_1E9_RUNS = [
+    *sorted((PROTEUS_ROOT / 'input' / 'chili' / 'intercomp').glob('*.toml')),
+    PROTEUS_ROOT / 'input' / 'cmb_regression_singleimpact.toml',
+]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('path', RTOL_1E9_RUNS, ids=lambda p: p.stem)
+def test_chili_cases_and_the_cmb_regression_take_rtol_1e_9(path):
+    """The 5 CHILI intercomparison cases, their 2 grid specs and the single-impact CMB regression
+    run Aragog at the interior rtol 1e-9, under which each call stays within its step bound."""
+    if 'ref_config' in tomllib.loads(path.read_text()):  # a grid spec takes its case's rtol
+        path = PROTEUS_ROOT / tomllib.loads(path.read_text())['ref_config']
+    config = read_config_object(path)
+    assert config.interior_energetics.module == 'aragog'
+    assert config.interior_energetics.rtol == pytest.approx(1e-9, rel=0)
+    assert len(RTOL_1E9_RUNS) == 8
 
 
 @pytest.mark.unit
