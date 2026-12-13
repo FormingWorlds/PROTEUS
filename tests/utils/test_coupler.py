@@ -1115,6 +1115,19 @@ def test_helpfile_without_diagnostic_column_resumes_with_zero_fill(caplog):
 
 
 @pytest.mark.unit
+def test_helpfile_without_the_o_seed_columns_resumes_with_no_seed():
+    """A run written before the fO2 start-mode seed columns resumes with both at zero, which
+    reads as no seed, so the start mode refuses that resume instead of seeding a later state."""
+    seed_cols = ['O_kg_seed', 'T_O_seed']
+    assert set(seed_cols) <= set(GetHelpfileKeys())
+    with tempfile.TemporaryDirectory() as tmpdir:
+        _write_drifted_helpfile(tmpdir, seed_cols, n_rows=2)
+        hf = ReadHelpfileFromCSV(tmpdir)
+    assert (hf[seed_cols] == 0.0).all().all()
+    assert hf['T_cmb'].iloc[-1] > 0.0
+
+
+@pytest.mark.unit
 def test_helpfile_written_before_trapping_resumes_with_nothing_trapped(caplog):
     """A run written before the solid-phase trapping columns existed resumes.
 

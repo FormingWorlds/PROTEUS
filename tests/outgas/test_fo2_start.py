@@ -28,13 +28,25 @@ from proteus.utils.constants import gas_list
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 O_SEED = 6.96e21  # O mass of the CALLIOPE seed of a 5 M_E, IW-4 start [kg]
+T_REF = 2173.0  # reference seed temperature [K]
 
 
-def _config(source='from_O_budget', O_mode='ic_chemistry', module='calliope', offset=-4.0):
-    """Config with the fields the start mode reads; rtol and mass_thresh as in the defaults."""
+def _config(
+    source='from_O_budget',
+    O_mode='ic_chemistry',
+    module='calliope',
+    offset=-4.0,
+    seed_at='start',
+):
+    """Config with the fields the start mode reads; rtol, mass_thresh and T_floor as in the defaults."""
     config = MagicMock()
     config.planet.fO2_source = source
     config.planet.elements.O_mode = O_mode
+    config.planet.elements.O_seed_at = seed_at
+    config.planet.elements.O_seed_T = T_REF
+    config.params.resume = False
+    config.outgas.T_floor = 700.0
+    config.outgas.atmodeller.include_condensates = True
     config.planet.volatile_reservoir = 'mantle'
     config.outgas.module = module
     config.outgas.fO2_shift_IW = offset
@@ -441,3 +453,158 @@ def test_a_call_that_computes_no_uncertainty_writes_zero(source, seed):
     assert all(np.isnan(u) for u in seen) and len(seen) == (
         source == 'from_O_budget' and seed > 0
     )
+
+
+# Reference seed (planet.elements.O_seed_at = 'reference'): the seed is made at T_REF on a
+# molten copy of the start row with no condensates; row 0 holds that O at the start state.
+ROW0_MOVE = -0.5  # stand-in move of the row-0 offset from the start offset [dex]
+T0 = 4227.0  # start temperature of the stand-in run [K]
+LOG = 'fwl.proteus.outgas.fo2_start'
+
+
+def _o_at(T):
+    """O mass [kg] the stand-in module gives at the start offset and temperature T [K]."""
+    return O_SEED * (1.0 - 1.0e-4 * (T - 3000.0))
+
+
+def _start_row(**extra):
+    """Start state of a run, hotter than T_REF and part frozen, before any seed."""
+    return _row(**{'T_magma': T0, 'Phi_global': 0.6, 'O_kg_seed': 0.0, **extra})
+
+
+class _RefChemistry:
+    """Stand-in module that records (source, T, Phi, condensates) per solve and raises on the
+    listed solves after writing junk, so a row restore is visible."""
+
+    def __init__(self, config, *, fail=(), check_shift=0.0, u=0.02, res=1e-9):
+        self.config, self.fail, self.calls = config, set(fail), []
+        self.check_shift, self.u, self.res = check_shift, u, res
+
+    def __call__(self, dirs, config, hf_row, *, initial):
+        source = fo2_start.call_fO2_source(config, hf_row)
+        cond = config.outgas.atmodeller.include_condensates
+        self.calls.append((source, hf_row['T_magma'], hf_row['Phi_global'], cond))
+        if len(self.calls) in self.fail:
+            hf_row['O_res'] = hf_row['fO2_shift_IW_derived'] = 1e30
+            raise RuntimeError('no solution')
+        if source == 'user_constant':
+            hf_row['O_kg_total'] = _o_at(hf_row['T_magma'])
+            return
+        move = self.check_shift if hf_row['T_magma'] == T_REF else ROW0_MOVE
+        hf_row['fO2_shift_IW_derived'] = config.outgas.fO2_shift_IW + move
+        hf_row['O_res'] = self.res * hf_row['O_kg_total']
+        hf_row['fO2_shift_uncertainty'] = self.u
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['calliope', 'atmodeller'])
+def test_reference_seed_solves_a_molten_copy_at_t_ref_without_condensates(module):
+    """Seed and inverse check run on a copy at T_REF, Phi = 1, no condensates (atmodeller);
+    row 0 is the O-budget solve of that seed at the start state, which keeps its T and Phi."""
+    config = _config(seed_at='reference', module=module)
+    chem, row = _RefChemistry(config), _start_row()
+    _outgas(config, row, chem)
+    off = module == 'calliope'  # CALLIOPE has no condensates; its flag is left alone
+    assert chem.calls == [
+        ('user_constant', T_REF, 1.0, off),
+        ('from_O_budget', T_REF, 1.0, off),
+        ('from_O_budget', T0, 0.6, True),
+    ]
+    assert row['O_kg_seed'] == pytest.approx(_o_at(T_REF), rel=1e-15)
+    assert row['O_kg_total'] == row['O_kg_seed']
+    assert row['T_O_seed'] == T_REF
+    assert (row['T_magma'], row['Phi_global']) == (T0, 0.6)
+    assert row['fO2_shift_IW_derived'] == pytest.approx(-4.0 + ROW0_MOVE, abs=1e-12)
+    assert config.outgas.atmodeller.include_condensates is True
+
+
+@pytest.mark.parametrize(
+    ('fail', 'shift', 'solve'),
+    [((1,), 0.0, 1), ((2,), 0.0, 2), ((), 0.3, 2), ((3,), 0.0, 3)],
+    ids=['seed-raises', 'check-raises', 'check-off-the-start-offset', 'row0-raises'],
+)
+def test_failed_reference_seed_falls_back_to_the_start_state(caplog, fail, shift, solve):
+    """A raising solve, or a check off the start offset, seeds at the start state: the
+    buffered row with configured condensates, T_O_seed = T0, a WARNING naming the solve."""
+    config = _config(seed_at='reference', module='atmodeller')
+    chem, row = _RefChemistry(config, fail=fail, check_shift=shift), _start_row()
+    with caplog.at_level(logging.WARNING, logger=LOG):
+        _outgas(config, row, chem)
+    assert chem.calls[-1] == ('user_constant', T0, 0.6, True)
+    assert row['O_kg_seed'] == pytest.approx(_o_at(T0), rel=1e-15)
+    assert row['T_O_seed'] == T0
+    assert (row['fO2_shift_IW_derived'], row['O_res']) == (-4.0, 0.0)
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 1
+    assert f'solve {solve}' in warnings[0] and '2173' in warnings[0] and '4227' in warnings[0]
+    assert config.outgas.atmodeller.include_condensates is True
+
+
+@pytest.mark.parametrize(
+    ('u', 'shift', 'kept'),
+    [
+        (0.02, 0.19, True),
+        (0.02, 0.21, False),
+        (float('nan'), 9e-4, True),
+        (float('nan'), 1.1e-3, False),
+    ],
+)
+def test_inverse_check_limit_is_the_start_offset_rule(u, shift, kept):
+    """The check keeps the seed within max(1e-3 dex, 10 u) of the start offset, and the floor
+    alone without an uncertainty (atmodeller); beyond it the run seeds at the start state."""
+    config = _config(seed_at='reference')
+    row = _start_row()
+    _outgas(config, row, _RefChemistry(config, check_shift=shift, u=u))
+    assert row['T_O_seed'] == (T_REF if kept else T0)
+    assert row['O_kg_seed'] == pytest.approx(_o_at(T_REF if kept else T0), rel=1e-15)
+
+
+def test_reference_seed_raises_when_the_start_state_seed_also_fails():
+    """With the reference seed and the start-state seed both failing, nothing is left: raise."""
+    config = _config(seed_at='reference')
+    chem = _RefChemistry(config, fail=(1, 2))
+    with pytest.raises(RuntimeError, match='start state') as err:
+        _outgas(config, _start_row(), chem)
+    assert 'solve 1' in str(err.value)
+    assert len(chem.calls) == 2
+
+
+@pytest.mark.parametrize(
+    ('T', 'expected'), [(T0, T0), (500.0, 700.0)], ids=['hot', 'below-floor']
+)
+def test_start_mode_seeds_once_at_the_start_state(T, expected):
+    """O_seed_at = 'start' makes one buffered solve of the start row with configured
+    condensates; T_O_seed is the solve temperature, T_magma clipped to outgas.T_floor."""
+    config = _config(seed_at='start', module='atmodeller')
+    chem, row = _RefChemistry(config), _start_row(T_magma=T)
+    _outgas(config, row, chem)
+    assert chem.calls == [('user_constant', T, 0.6, True)]
+    assert row['T_O_seed'] == expected
+    assert row['O_kg_seed'] == pytest.approx(_o_at(T), rel=1e-15)
+
+
+def test_a_seed_due_on_resume_raises_before_any_solve():
+    """A resume without a seed in the helpfile raises; with a seed it conserves as usual."""
+    config = _config(seed_at='reference')
+    config.params.resume = True
+    chem = _RefChemistry(config)
+    with pytest.raises(RuntimeError, match='O_kg_seed'):
+        _outgas(config, _start_row(), chem)
+    assert chem.calls == []
+    row = _start_row(O_kg_seed=O_SEED, O_kg_total=O_SEED)
+    _outgas(config, row, chem, initial=False)
+    assert [c[0] for c in chem.calls] == ['from_O_budget']
+
+
+@pytest.mark.parametrize(('res', 'warns'), [(1e-9, False), (1e-2, True)])
+def test_reference_mode_checks_row_zero_closure_not_the_start_offset(caplog, res, warns):
+    """Row 0 and the init calls after a reference seed differ from the start offset by
+    design: no start-offset line; the O closure of row 0 is still checked."""
+    config = _config(seed_at='reference')
+    chem, row = _RefChemistry(config, res=res), _start_row()
+    with caplog.at_level(logging.INFO, logger=LOG):
+        _outgas(config, row, chem)
+        _outgas(config, row, chem)
+    assert 'start offset by' not in caplog.text
+    assert ('O closure' in caplog.text) is warns
+    assert f'{ROW0_MOVE:+.3f} dex' in caplog.text
