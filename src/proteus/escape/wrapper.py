@@ -479,17 +479,26 @@ def run_escape(
 
     o_after = float(hf_row.get('O_kg_total', 0.0))
     if o_is_trace_constraint(config) and before['O'] > config.outgas.mass_thresh >= o_after:
-        log.warning(
-            'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh: '
-            'atmodeller keeps O as a trace mass constraint (from_O_budget). fO2 now follows '
-            'the volatile O alone; it falls by up to about 4 IW units per decade of O.',
-            before['O'],
-            o_after,
-        )
+        if o_after > locked['O']:
+            log.warning(
+                'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh: '
+                'atmodeller keeps O as a trace mass constraint (from_O_budget). fO2 now '
+                'follows the volatile O alone; it falls by up to about 4 IW units per '
+                'factor of 10 in O.',
+                before['O'],
+                o_after,
+            )
+        else:
+            log.info(
+                'Escape takes O_kg_total from %.3e to its unreachable mass %.3e kg, with '
+                'the last H, C, N and S above outgas.mass_thresh.',
+                before['O'],
+                o_after,
+            )
 
     # The mass that left, measured from the inventories since the threshold gate can
-    # decline to debit; bounded by the applied loss since on a molten mantle the floor
-    # zeroes an element under the threshold, and escape is not credited with that.
+    # decline to debit, and bounded by the capped loss; with the pxuv reservoir the
+    # floor-deleted mass can fill the part of the cap that the shares leave.
     drop_kg = before_kg - readable_total(hf_row)
     # Test both operands, not the result: `min` returns whichever argument comes
     # first when the other is not a number, so a non-finite one would survive.

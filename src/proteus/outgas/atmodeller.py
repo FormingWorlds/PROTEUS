@@ -208,8 +208,9 @@ def calc_surface_pressures_atmodeller(
     mole share. ``atm_kg_per_mol``, total mass over total moles, holds its mass and moles, so
     the mean of the molar masses weighted by the vmrs differs from it. Under ``user_constant``
     with no budget above the threshold, the O2-only network is solved against the buffer.
-    Under ``from_O_budget`` in the init stage with no budget above the threshold, no solve
-    runs: ``P_surf`` is 0, every species column but the vmr is 0 except the kg and mole columns of a noble gas
+    Under ``from_O_budget`` with no budget above the threshold in the init stage, or after it
+    with no H, C, N or S above the threshold and no noble gas above its mole floor, no solve
+    runs (with such a noble gas, the solve raises ``ValueError``): ``P_surf`` is 0, every species column but the vmr is 0 except the kg and mole columns of a noble gas
     booked in the atmosphere (at 0 bar), the vmrs and ``atm_kg_per_mol`` keep their values as in
     ``run_desiccated``, ``fO2_shift_IW_derived`` and ``O_res`` are NaN, and
     ``outgas_called`` is 0.
