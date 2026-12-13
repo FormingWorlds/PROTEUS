@@ -343,6 +343,23 @@ def test_the_trace_log_reads_the_oxygen_the_solve_sees(caplog):
     assert hf_row['O_kg_total'] == pytest.approx(1.5e8, rel=1e-12)
 
 
+@pytest.mark.unit
+def test_a_skipped_solve_of_trace_oxygen_alone_logs_no_trace_step(caplog):
+    """With H, C, N, S at 0 and 5e7 kg of O, the step skips the solve (no stop), writes an
+    empty atmosphere and does not log a trace-oxygen step."""
+    from proteus.outgas.wrapper import run_outgassing
+
+    config = make_config('from_O_budget')
+    hf_row = _trace_row(5.0e7)
+    hf_row.update({f'{e}_kg_total': 0.0 for e in ('H', 'C', 'N', 'S')})
+    hf_row.update(P_surf=0.0, atm_kg_per_mol=0.0)
+    with caplog.at_level('INFO', logger='fwl.proteus.outgas.wrapper'):
+        run_outgassing({'output': '/tmp/test'}, config, hf_row, initial=False)
+    assert hf_row['outgas_called'] == 0.0 and hf_row['P_surf'] == 0.0
+    assert 'trace mass constraint' not in caplog.text
+    assert hf_row['O_kg_total'] == 5.0e7
+
+
 def test_from_o_budget_with_o_below_the_threshold_raises():
     """With H, C, N, S budgets but O at or below mass_thresh, from_O_budget raises."""
     config, row, model, _ = _case('from_O_budget', _IW(_T, -0.5))

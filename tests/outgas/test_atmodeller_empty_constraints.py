@@ -5,7 +5,8 @@ Module under test: ``proteus.outgas.atmodeller``.
 Under ``user_constant`` the wrapper solves the O2-only network against the IW
 buffer, as CALLIOPE does (the real solve is in ``test_atmodeller_output_smoke.py``).
 Under ``from_O_budget`` with the O budget also at or below the threshold it returns
-without a solve and writes an empty atmosphere.
+without a solve and writes an empty atmosphere; after the init stage this also holds for
+O above 1e6 kg while no H, C, N or S budget is above the threshold.
 A non-finite total of a constrained element or a noble gas raises with it named.
 
 See ``docs/How-to/testing.md``.
@@ -51,7 +52,8 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere(o_kg):
     atmosphere left from an earlier call is replaced by an empty one with its vmrs kept,
     and the derived IW offset and the O residual are undefined. No solve runs, so a row
     without the planet masses and radius is accepted. This holds in the init stage; after
-    it, the spent O stops the run (OxygenTraceSpent)."""
+    it, O at or below 1e6 kg stops the run (OxygenTraceSpent) and O above that is left out
+    while no other budget is above mass_thresh."""
     config = make_config('from_O_budget')
     hf_row = make_row(2200.0)
     del hf_row['M_int'], hf_row['M_core'], hf_row['R_int']

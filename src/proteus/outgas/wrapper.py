@@ -554,7 +554,8 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             )
         _solve_chemistry(dirs, config, hf_row, initial=initial)
 
-    if not initial and o_is_trace_constraint(config) and o_kg <= config.outgas.mass_thresh:
+    trace = o_is_trace_constraint(config) and hf_row['outgas_called'] == 1.0
+    if not initial and trace and o_kg <= config.outgas.mass_thresh:
         diw = float(hf_row.get('fO2_shift_IW_derived', np.nan))
         log.info(
             'The O the solve sees, %.3e kg, is at or below outgas.mass_thresh %.1e kg: atmodeller keeps '
