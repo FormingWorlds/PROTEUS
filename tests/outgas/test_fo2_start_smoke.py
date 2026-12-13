@@ -157,3 +157,27 @@ def test_freezing_at_a_fixed_o_budget_puts_all_o_in_the_atmosphere(dIW, validati
     validation_plot(
         figure, f'outgas_fo2_start_freezing_iw_{"m" if dIW < 0 else "p"}{abs(dIW):.0f}'
     )
+
+
+@pytest.mark.physics_invariant
+def test_atmodeller_seed_call_equals_the_fixed_offset_call():
+    """With atmodeller, the seed call of the start mode writes the same row as the
+    fixed-offset call at the same state, value for value; a 1e-9 dex move of the
+    fixed offset changes the O mass, so the comparison resolves a small difference.
+    """
+    pytest.importorskip('atmodeller')
+    import proteus.outgas.atmodeller as wrapper
+
+    from ._atmodeller_fake import make_config, make_row
+
+    def solve(source, shift=0.0):
+        config = make_config(source, shift=shift)
+        config.planet.elements.O_mode = 'ic_chemistry'
+        row = make_row(T=2500.0, phi=1.0, H=1e20, C=1e20)
+        wrapper.calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
+        return row
+
+    fixed, seed = solve('user_constant'), solve('from_O_budget')
+    assert seed.keys() >= fixed.keys()
+    assert {k: seed[k] for k in fixed} == pytest.approx(fixed, rel=0, abs=0, nan_ok=True)
+    assert solve('user_constant', 1e-9)['O_kg_total'] != fixed['O_kg_total']
