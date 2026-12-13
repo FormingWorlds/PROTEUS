@@ -582,10 +582,11 @@ def test_inverse_check_limit_is_the_start_offset_rule(u, shift, kept):
     assert row['O_kg_seed'] == pytest.approx(_o_at(T_REF if kept else T0), rel=1e-15)
 
 
-def test_reference_seed_raises_when_the_start_state_seed_also_fails():
+@pytest.mark.parametrize('exc', [RuntimeError, ValueError])
+def test_reference_seed_raises_when_the_start_state_seed_also_fails(exc):
     """With the reference seed and the start-state seed both failing, nothing is left: raise."""
     config = _config(seed_at='reference')
-    chem = _RefChemistry(config, fail=(1, 2))
+    chem = _RefChemistry(config, fail=(1, 2), exc=exc)
     with pytest.raises(RuntimeError, match='start state') as err:
         _outgas(config, _start_row(), chem)
     assert 'solve 1' in str(err.value)
