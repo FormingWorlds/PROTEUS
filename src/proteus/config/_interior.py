@@ -1269,7 +1269,9 @@ class Interior:
     retried with a larger step budget and a looser rtol, then with a halved step;
     the looser rtol is at most 2 times this value at 1e-10 or below, and at most
     10 times above it, so the Aragog default 1e-9 can retry at 1e-8 and a value of 2e-10
-    or 5e-10 at 1e-9 or looser. Must be a finite number above 0."""
+    or 5e-10 at 1e-9 or looser. The CMB ledger bound of Aragog is larger at 1e-9 than at
+    1e-8 (1.3 times in its 15-node ledger tests; coupled runs not measured), so a closure
+    3 % off that is refused at 1e-8 passes at 1e-9. Must be a finite number above 0."""
 
     atol: float = field(default=1e-10, validator=gt(0))
     """Absolute numerical tolerance for the interior ODE solver.
