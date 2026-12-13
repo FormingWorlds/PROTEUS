@@ -66,6 +66,14 @@ def test_escape_is_credited_with_all_oxygen_that_left(case32, caplog):
     assert hf['esc_kg_cumulative'] - cum0 == pytest.approx(drop, rel=1e-9)
 
 
+def _dummy_step(case32):
+    config, row = case32
+    config = copy.deepcopy(config)
+    config.escape.module = 'dummy'
+    config.escape.dummy.rate = row['esc_rate_total']
+    return config, {k: (0.0 if v is None else v) for k, v in row.items()}
+
+
 # Totals of the same step when the escape floor applies to O, which it then empties.
 MAIN_TOTALS = {
     'H': 1.6632087943171635e19,
@@ -302,3 +310,28 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(case32, o_trapped, monke
     assert hf['O_kg_solid'] == o_trapped == hf['O_kg_total']
     update_planet_mass(hf)
     assert_mass_conservation(hf, check_element_closure=True, closure_rtol=1e-6)
+
+
+def test_a_start_below_every_threshold_desiccates_with_its_trace_oxygen(case32):
+    """With every budget below mass_thresh the init solve writes an empty atmosphere, so the
+    first escape step finds its outgas reservoir below mass_thresh and debits nothing; the
+    desiccation check then passes and the desiccated path removes the 5e15 kg of O too."""
+    from proteus.escape.wrapper import run_escape
+    from proteus.outgas.wrapper import check_desiccation, run_desiccated, run_outgassing
+    from proteus.utils.constants import element_list
+
+    config, hf = _dummy_step(case32)
+    assert config.escape.effective_reservoir == 'outgas'
+    for k in [k for k in hf if k.endswith(('_kg_solid', '_kg_trapped', '_kg_condensed'))]:
+        hf[k] = 0.0
+    totals = dict(H=5.0e15, C=5.0e15, N=5.0e15, S=5.0e15, O=5.0e15)
+    hf.update({f'{e}_kg_total': totals.get(e, 0.0) for e in element_list})
+    hf.update(M_vol_initial=0.0, esc_kg_cumulative=0.0, M_desiccated=0.0)
+    run_outgassing({'output': '/tmp/test'}, config, hf, initial=True)
+    assert hf['outgas_called'] == 0.0 and hf['O_kg_atm'] == 0.0
+    run_escape(config, hf, dt=CASE32_DT_YR)
+    assert {e: hf[f'{e}_kg_total'] for e in totals} == totals
+    assert check_desiccation(config, hf)
+    run_desiccated({'output': '/tmp/test'}, config, hf, first_iter=False)
+    assert hf['O_kg_total'] == 0.0
+    assert hf['M_desiccated'] == pytest.approx(sum(totals.values()), rel=1e-12)
