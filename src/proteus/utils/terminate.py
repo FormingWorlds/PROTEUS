@@ -122,7 +122,9 @@ def stop_o_trace_spent(handler: Proteus, exc) -> None:
     The step that raised is dropped: ``hf_row`` returns to the last helpfile row, which
     the end-of-run snapshots then carry. The interior snapshots and stellar spectra the
     step wrote move to ``.incomplete`` names, and ``o_trace_stop`` tells the end of the
-    run not to write the interior state, which is a step ahead of that row.
+    run not to write the interior state, which is a step ahead of that row. A tides file of
+    the dropped step (``<year>_obliqua.nc``) moves aside too, unless it has the whole-year
+    name of the kept row.
     """
     from proteus.utils.coupler import set_aside_after, set_aside_interior_after
 
@@ -144,6 +146,7 @@ def stop_o_trace_spent(handler: Proteus, exc) -> None:
     set_aside_interior_after(data, kept, handler.config.interior_energetics.module)
     spec = float(handler.hf_row.get('star_spec_time', kept))  # the kept row's spectrum
     set_aside_after(data, spec, '.sflux', ['%d.sflux' % spec])
+    set_aside_after(data, kept, '_obliqua.nc', ['%.0f_obliqua.nc' % kept])
 
 
 # Planet has disintegrated
