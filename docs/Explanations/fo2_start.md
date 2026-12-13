@@ -87,7 +87,7 @@ With atmodeller the code does not compute $u$: the 2 derivatives would need 2 mo
 The code checks each solve after the seed. A warning does not stop the run.
 
 - **O closure.** The solve must match its O budget $O$ \[kg\]: `O_kg_total` less the trapped O and the condensed O that the run holds back. CALLIOPE accepts a solve when its O residual $|O_\mathrm{res}|$ \[kg\] is at most $r\,O$. The code warns when $|O_\mathrm{res}|$ is above $10\,r\,O$. atmodeller stops the run itself when its closure error is above $10^{-6}\,O$, so this warning does not fire with atmodeller.
-- **Start offset.** In the initialisation stage the state hardly changes, so the derived offset must stay at the start offset. The code warns when they differ by more than $10^{-3}$ dex or $10\,u$, whichever is larger. Here $u$ is `fO2_shift_uncertainty` (section above).
+- **Start offset.** In the initialisation stage the state hardly changes, so the derived offset must stay at the start offset. The code warns when they differ by more than $10^{-3}$ dex or $10\,u$, whichever is larger. Here $u$ is `fO2_shift_uncertainty` (section above). With atmodeller, a seed below 1000 K is made at atmodeller's own IW buffer, which lies 0.18, 0.10 and 0.019 dex below the CALLIOPE buffer at 700, 800 and 999 K and equals it from 1000 K (`_o2_log10_fugacity` in `src/proteus/outgas/atmodeller.py`); the derived offset is taken from the CALLIOPE buffer, so this warning can fire on a correct start.
 - **Weak O constraint.** The code warns when $u$ goes above 0.1 dex, and again when it falls below 0.1 dex. Each warning gives the value and the time.
 - **Errors.** The run stops when the seed is not a finite mass above 0, or when a later `O_kg_total` is not finite or is below 0.
 
