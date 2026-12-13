@@ -219,6 +219,33 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
     - Test id: `tests/integration/test_integration_o_trace_atmodeller.py::test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset`
     - Command: `pytest -m reference_pinned tests/integration/test_integration_o_trace_atmodeller.py --validation-plots`
 
+## Trace oxygen in a coupled run
+
+**Why this check exists.** The check above holds the atmosphere fixed. In a run, escape removes H$_2$ together with the oxygen, and the escape step, the outgassing solve and the interior solver act on each other. This case shows a full run that crosses `outgas.mass_thresh` and goes on with oxygen as a trace mass in the solve.
+
+**What it shows.** A 1 Earth-mass run with atmodeller, `planet.fO2_source = "from_O_budget"`, `outgas.mass_thresh` = 10$^{16}$ kg and ZEPHYRUS escape at an efficiency of 0.1. It starts at 4066 K, 7.10 bar and IW$-$9.70 and runs to 5000 yr.
+
+- The oxygen budget crosses `outgas.mass_thresh` between 2310.5 and 2327.7 yr, at IW$-$20.12 and 0.107 bar. At that step the surface pressure falls by 4.51 %, inside the range of the 10 steps before it (3.95 to 5.46 %), and the offset by 0.114 units.
+- From the crossing to 3000 yr the oxygen falls from 9.19 $\times$ 10$^{15}$ to 9.34 $\times$ 10$^{12}$ kg and the offset by 2.62 units per factor of 10 in oxygen, while the H$_2$ pressure falls by a factor of 79.9. With the H$_2$ term of the melt law added back (2 units per factor of 10 in H$_2$ pressure), the rate is 3.89, inside the 3.4 to 4 of the fixed atmosphere.
+- After 3000 yr the volatile mass of the atmosphere stays near `outgas.mass_thresh` (9.96 $\times$ 10$^{15}$ kg at 5000 yr), and escape removes oxygen only on the steps where that mass is above it. The oxygen falls by 5.3 % from 3000 to 5000 yr; the run ends at the target time at IW$-$28.01 and 1.39 mbar, without the trace-oxygen stop.
+- On each of the 448 rows where escape removes oxygen, the drop of the oxygen budget equals the escape share in the log to a relative 1.8 $\times$ 10$^{-13}$. No other row changes the oxygen budget.
+- 6 resumed starts from the row at 2310.5 yr run to 2640 yr: a control and 5 starts with the oxygen budget of that row times 1 + $k$ 10$^{-12}$, $k$ = 1 to 5. The control gives each row of the full run up to 2640 yr again, bit for bit except the wall time. While the offset falls from IW$-$20.12 to IW$-$22.26, the 5 kicked starts stay within a relative 7.0 $\times$ 10$^{-7}$ of the control in the oxygen budget, 2.5 $\times$ 10$^{-6}$ units in the offset and a relative 2.8 $\times$ 10$^{-5}$ in the surface pressure; the spread does not grow with $k$. In each start the oxygen budget closes on the escape shares as in the full run.
+
+**Why it matters.** The trace regime takes the offset down by 7.8 IW units in 670 yr. A step that lost oxygen outside escape, or a solve that amplified round-off, would show here as a jump in the budget or a spread between the starts.
+
+**Known limit.** It is one run of one planet, and no test runs it. The resumed starts cover the first 330 yr after the crossing. The run never reaches 10$^6$ kg of oxygen, so it does not test the status 19 stop; unit tests in `tests/test_proteus.py` and `tests/utils/test_terminate.py` cover that stop.
+
+![Oxygen budget and IW offset against time in a 1 Earth-mass run](../../assets/validation/outgas_trace_oxygen_run.svg#only-light){ width="80%" }
+![Oxygen budget and IW offset against time in a 1 Earth-mass run](../../assets/validation/outgas_trace_oxygen_run_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis is the time in years. The upper panel gives the oxygen budget in kg on a log scale, with `outgas.mass_thresh` as the dashed line. The lower panel gives the derived IW offset. The steep part near 2300 yr is the fall of the oxygen budget to `outgas.mass_thresh`; the flat part after 3000 yr is the time when escape removes little oxygen.
+
+??? info "Run details"
+    - Configuration: `tools/verification/trace_oxygen/earth_mass_run.toml`. The run set the output path, the log level, a wall-clock stop and the path of the SunModern spectrum for the local machine.
+    - Command: `proteus start --offline -c tools/verification/trace_oxygen/earth_mass_run.toml`
+    - Output read: `runtime_helpfile.csv` and `proteus_00.log`; the resumed starts write `proteus_01.log`.
+    - The plot is made from the helpfile with `proteus_mpl.validation.save`; no test makes it again.
+
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
 
 [^cite-oneillpownceby1993]: H. St. C. O'Neill, M. I. Pownceby, *[Thermodynamic data from redox reactions at high temperatures. I. An experimental and theoretical assessment of the electrochemical method using stabilized zirconia electrolytes, with revised values for the Fe-"FeO", Co-CoO, Ni-NiO and Cu-Cu$_2$O oxygen buffers, and new data for the W-WO$_2$ buffer](https://doi.org/10.1007/BF01046533)*, Contributions to Mineralogy and Petrology, 114, 296-314, 1993. [SciX](https://scixplorer.org/abs/1993CoMP..114..296O/abstract).
