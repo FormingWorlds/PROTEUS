@@ -1,0 +1,271 @@
+"""Validation of the fO2 start mode: the O budget of one seed, solved from 1500 to 4500 K.
+
+Module under test: ``proteus.outgas.wrapper`` with the real CALLIOPE and atmodeller. Each state
+is row 0 of a run that starts at a fixed IW offset (1 and 5 Earth masses, IW-4, IW+0, IW+2),
+stored in ``tests/data/outgas/fo2_start_states.json``. The start mode seeds the O budget at
+the start state; the same O mass is then solved at each temperature of the sweep, with all else
+of the row fixed. Every bound comes from the seed state and the module's own constants.
+See ``docs/Validation/outgas/fo2_start.md``.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip('atmodeller')
+pytest.importorskip('calliope')
+
+pytestmark = [pytest.mark.slow, pytest.mark.timeout(1800)]
+
+ROOT = Path(__file__).resolve().parents[2]
+STATES = json.loads(
+    (ROOT / 'tests' / 'data' / 'outgas' / 'fo2_start_states.json').read_text()
+)
+T_SWEEP = np.arange(1500.0, 4501.0, 250.0)
+# mol O2 that oxidises 1 mol of each reductant to H2O, CO2, SO2 and N2, and the mol H2O it makes
+O2_DEMAND = {'H2': 0.5, 'CO': 0.5, 'CH4': 2.0, 'S2': 2.0, 'H2S': 1.5, 'NH3': 0.75}
+H2O_MADE = {'H2': 1.0, 'CH4': 2.0, 'H2S': 1.0, 'NH3': 1.5}
+LIGHT = ('H2O', 'N2', 'He', 'Ne')  # gases lighter than O2
+REGIME_B = {'V_m1_call_A_IWp0', 'V_m1_call_A_IWp2', 'V_m1_atmo_A_IWp2'}
+KNOWN_FAILURES = {('V_m1_call_A_IWp2', 1500.0)}  # CALLIOPE finds no root in 1000 attempts
+REGIME_A_SLACK = 1e-3  # [dex]
+SLOPE_MARGIN = 0.1
+
+
+def _case(state, tmp_path):
+    """Config and row of a stored state; the seed is made at the start state."""
+    from proteus.config import read_config_object
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    config = read_config_object(ROOT / state['base'])
+    for key, value in state['overrides'].items():
+        *path, leaf = key.split('.')
+        obj = config
+        for name in path:
+            obj = getattr(obj, name)
+        setattr(obj, leaf, value)
+    config.planet.fO2_source = 'from_O_budget'  # the stored runs held the offset fixed
+    config.planet.elements.O_seed_at = 'start'
+    row = dict(ZeroHelpfileRow())
+    row.update(state['row'])
+    return {'output': str(tmp_path)}, config, row
+
+
+def _iw():
+    """The IW buffer of both modules in PROTEUS."""
+    from calliope.oxygen_fugacity import OxygenFugacity
+
+    from proteus.outgas.atmodeller import IW_BUFFER
+
+    return OxygenFugacity(IW_BUFFER)
+
+
+def _log10_k(module):
+    """log10 K(T) of H2O = H2 + 0.5 O2 and CO2 = CO + 0.5 O2 from the module's own data."""
+    if module == 'calliope':
+        from calliope.chemistry import ModifiedKeq
+
+        h2, co = ModifiedKeq('janaf_H2'), ModifiedKeq('janaf_CO')
+        return lambda T: (h2.callmodel(T)[0], co.callmodel(T)[0])
+    from atmodeller.database import Database
+    from atmodeller.sci_utils import GAS_CONSTANT
+
+    gas = {
+        s: Database.default().get_end_member(s, 'gas') for s in ('H2O', 'H2', 'CO2', 'CO', 'O2')
+    }
+
+    def k(T):
+        g = {s: float(p.gibbs_energy(T)) for s, p in gas.items()}
+        dg = (g['H2'] + 0.5 * g['O2'] - g['H2O'], g['CO'] + 0.5 * g['O2'] - g['CO2'])
+        return tuple(-x / (GAS_CONSTANT * T * math.log(10.0)) for x in dg)
+
+    return k
+
+
+def _sweep(state, tmp_path):
+    """The seed row and the solved rows of the sweep; a failed solve gives its exception."""
+    from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
+
+    dirs, config, row0 = _case(state, tmp_path)
+    seed = copy.deepcopy(row0)
+    calc_target_elemental_inventories(dirs, config, seed)
+    run_outgassing(dirs, config, seed, initial=True)
+    budget = copy.deepcopy(config)
+    budget.planet.fO2_source = 'from_O_budget'
+    budget.planet.elements.O_mode = 'kg'
+    budget.planet.elements.O_budget = seed['O_kg_seed']
+    rows, guess = {}, config.outgas.fO2_shift_IW
+    for T in T_SWEEP:
+        row = copy.deepcopy(row0) | {'T_magma': float(T), 'fO2_shift_IW_derived': guess}
+        calc_target_elemental_inventories(dirs, budget, row)
+        try:
+            run_outgassing(dirs, budget, row, initial=True)
+        except RuntimeError as err:
+            rows[float(T)] = err
+            continue
+        rows[float(T)] = row
+        guess = row['fO2_shift_IW_derived']
+    return config, seed, rows
+
+
+def _regime_b_bound(seed, module):
+    """Largest drop of log10 fO2 below T0 at a fixed melt fraction, from the seed state only:
+    the O2 that the reductants can take, the mean molar mass of the gas that is left (light
+    products in the gas, heavy ones in the melt) and, for atmodeller, the gravity of a planet
+    whose melt mass can fall to zero. None when the reductants can take all the O2."""
+    from proteus.interior_struct.common import stored_dissolved_target
+    from proteus.utils.constants import element_mmw, vol_list
+
+    mu = {
+        'O2': 2 * element_mmw['O'],
+        'H2O': 2 * element_mmw['H'] + element_mmw['O'],
+        'N2': 2 * element_mmw['N'],
+    }
+    n_o2 = seed['O2_mol_atm']
+    demand = sum(
+        f * (seed[f'{s}_mol_atm'] + seed[f'{s}_mol_liquid']) for s, f in O2_DEMAND.items()
+    )
+    demand += seed['C_kg_condensed'] / element_mmw['C']
+    n_min = n_o2 - demand
+    if n_min <= 0.0:
+        return None
+    h2o = sum(f * (seed[f'{s}_mol_atm'] + seed[f'{s}_mol_liquid']) for s, f in H2O_MADE.items())
+    n2 = 0.5 * (seed['NH3_mol_atm'] + seed['NH3_mol_liquid'])
+    n_light = sum(seed.get(f'{s}_mol_atm', 0.0) for s in LIGHT)
+    m_light = sum(seed.get(f'{s}_kg_atm', 0.0) for s in LIGHT)
+    mu_min = (mu['O2'] * n_min + m_light + mu['H2O'] * h2o + mu['N2'] * n2) / (
+        n_min + n_light + h2o + n2
+    )
+    gravity = 0.0
+    if module == 'atmodeller':
+        m_dry = seed['M_int'] - stored_dissolved_target(seed)
+        gravity = math.log10(1.0 + sum(seed[f'{s}_kg_liquid'] for s in vol_list) / m_dry)
+    return gravity + math.log10(n_o2 / n_min) + math.log10(seed['atm_kg_per_mol'] / mu_min)
+
+
+def _check(state, config, seed, rows):
+    """Assert the bounds of one sweep; return its offsets and log10 fO2 for the plot."""
+    module, name = config.outgas.module, state['name']
+    iw, log10_k = _iw(), _log10_k(module)
+    T0, start = seed['T_magma'], config.outgas.fO2_shift_IW
+    failed = {(name, T) for T, r in rows.items() if isinstance(r, Exception)}
+    assert failed == {k for k in KNOWN_FAILURES if k[0] == name}, failed
+    ok = {T: r for T, r in rows.items() if not isinstance(r, Exception)}
+    T = np.array(sorted(ok))
+    shift = np.array([ok[t]['fO2_shift_IW_derived'] for t in T])
+    lf = shift + np.array([iw(t) for t in T])
+    for t in T:  # every solve holds the seed O mass
+        assert abs(ok[t]['O_res']) <= 10.0 * config.outgas.solver_rtol * seed['O_kg_seed'], (
+            name,
+            t,
+        )
+    # neighbours: d log10 fO2 / d(1/T) between 2 d log10 K / d(1/T) of the steeper couple and 0
+    x = 1.0 / T
+    steep = np.array(
+        [
+            2.0 * min((b - a) / (x2 - x1) for a, b in zip(log10_k(t1), log10_k(t2)))
+            for t1, t2, x1, x2 in zip(T[:-1], T[1:], x[:-1], x[1:])
+        ]
+    )
+    slope = np.diff(lf) / np.diff(x)
+    assert np.all(slope >= (1.0 + SLOPE_MARGIN) * steep), (name, slope, steep)
+    assert np.all(slope <= -SLOPE_MARGIN * steep), (name, slope, steep)
+    bound = _regime_b_bound(seed, module)
+    assert (bound is not None) == (name in REGIME_B), (name, bound)
+    if bound is not None:  # the O2 left after the reductants pins fO2
+        f0 = seed['fO2_shift_IW_derived'] + iw(T0)
+        assert np.max(f0 - lf[T < T0]) <= bound, (name, f0 - lf, bound)
+    if start == -4.0:  # the gas couples keep their ratio: the offset follows 2 log10 K - IW
+        k0, hot = log10_k(T0), T >= 2500.0
+        pred = [
+            np.array([2.0 * (log10_k(t)[i] - k0[i]) - (iw(t) - iw(T0)) for t in T[hot]])
+            for i in (0, 1)
+        ]
+        gap = np.abs(shift[hot] - start - pred[0])
+        assert np.all(gap <= np.abs(pred[1] - pred[0]) + REGIME_A_SLACK), (name, gap, pred)
+    return T, shift - start, lf
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('mass', [1, 5])
+def test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed(
+    mass, tmp_path, validation_plot
+):
+    """Validation: the O budget of a seed at the start state, solved at 1500 to 4500 K with all
+    else fixed, holds the seed O mass in every solve; between neighbouring temperatures
+    d log10 fO2 / d(1/T) lies between 0 (O2-pinned) and 2 d log10 K / d(1/T) of the steeper of
+    H2O = H2 + 0.5 O2 and CO2 = CO + 0.5 O2 (buffer-tracking), within 10 percent; where the
+    O2 at the seed exceeds the O2 the reductants can take, log10 fO2 drops below T0 by at most
+    the bound of that seed; at IW-4 from 2500 K the offset follows the H2O line within the gap
+    to the CO2 line plus 1e-3 dex. The slope range: a gas couple at a fixed ratio gives
+    log10 fO2 = 2 log10 K + const, a fixed fO2 gives 0. Constants: CALLIOPE's JANAF fits; atmodeller's NASA Glenn
+    data (McBride et al. 2002, NASA/TP-2002-211556); the IW buffer of Hirschmann (2021)."""
+    curves = []
+    for state in (s for s in STATES if s['name'].startswith(f'V_m{mass}_')):
+        config, seed, rows = _sweep(state, tmp_path / state['name'])
+        curves.append(
+            (
+                config.outgas.module,
+                config.outgas.fO2_shift_IW,
+                *_check(state, config, seed, rows),
+            )
+        )
+    assert len(curves) == 6
+    iw = _iw()
+    colour = {s: f'C{i}' for i, s in enumerate((-4.0, 0.0, 2.0))}
+    style = {'calliope': '-', 'atmodeller': '--'}
+    label = {'calliope': 'CALLIOPE', 'atmodeller': 'atmodeller'}
+
+    def figure(column):
+        import matplotlib.pyplot as plt
+        from matplotlib.lines import Line2D
+
+        fig, ax = plt.subplots(figsize=(6.0, 3.2))
+        for module, start, T, dshift, lf in curves:
+            ax.plot(T, (dshift, lf)[column], style[module], color=colour[start], lw=1.2)
+        handles = [
+            Line2D([], [], color=c, lw=1.2, label=f'IW{s:+.0f}') for s, c in colour.items()
+        ]
+        handles += [
+            Line2D([], [], color='0.4', ls=ls, lw=1.2, label=label[m])
+            for m, ls in style.items()
+        ]
+        if column:  # the buffer at each start offset
+            for start, c in colour.items():
+                ax.plot(
+                    T_SWEEP[::2],
+                    [iw(t) + start for t in T_SWEEP[::2]],
+                    ':',
+                    color=c,
+                    lw=0.9,
+                    alpha=0.6,
+                )
+            handles.append(Line2D([], [], color='0.4', ls=':', lw=0.9, label='buffer'))
+        ax.axvline(3000.0, color='0.5', ls='-.', lw=0.9)
+        handles.append(Line2D([], [], color='0.5', ls='-.', lw=0.9, label='3000 K'))
+        ylabel = '$\\log_{10} f_\\mathrm{O_2}$ [bar]' if column else 'Offset change [dex]'
+        ax.set(xlabel='$T_\\mathrm{magma}$ [K]', ylabel=ylabel)
+        legend = fig.legend(
+            handles=handles,
+            loc='center left',
+            bbox_to_anchor=(0.76, 0.5),
+            fontsize=8,
+            frameon=False,
+        )
+        fig.tight_layout(rect=(0.0, 0.0, 0.75, 1.0))
+        fig.canvas.draw()  # the legend stays outside the axes, so it crosses no line
+        assert not legend.get_window_extent().overlaps(ax.get_window_extent())
+        return fig
+
+    for column, name in enumerate(('offset_change', 'log_fo2')):
+        written = validation_plot(
+            lambda c=column: figure(c), f'outgas_fo2_start_{name}_m{mass}'
+        )
+        assert all(Path(f).stat().st_size <= 40_000 for f in written), written
