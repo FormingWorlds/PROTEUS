@@ -766,7 +766,8 @@ def calc_new_elements(
             the mass escape took, and the mass the floor removed on top of it. The two
             add up to the drop of the element total. Under
             :func:`proteus.outgas.common.o_is_trace_constraint` the floor leaves O
-            alone, so O drops by its escape share only.
+            alone while H, C, N or S keeps more than ``min_thresh`` of reachable mass
+            after the step, so O drops by its escape share only.
 
     Returns
     -------
@@ -822,33 +823,37 @@ def calc_new_elements(
     esc_mass = float(esc_mass)
 
     # compute new TOTAL inventories
-    tgt: dict[str, float] = {}
-    trace_o = o_is_trace_constraint(config)
+    steps: dict[str, tuple | None] = {}
     for e in res:
         # An element cannot lose more than the reservoir holds of it.
         lost = min(esc_mass * emr[e], res[e]) if reservoir == 'pxuv' else esc_mass * emr[e]
         old_total = float(hf_row.get(f'{e}_kg_total', 0.0))
         if not np.isfinite(old_total):
-            # Leave it as it stands. Clamping below would turn it into a zero
-            # that reads as an element escape has depleted, hiding whatever
-            # upstream failure produced it.
+            # Left as it stands: a clamp would hide the upstream failure as a depleted element.
             log.warning(
                 'Whole-planet inventory of %s is not finite, so escape leaves '
                 'it untouched this step; it needs checking upstream.',
                 e,
             )
-            tgt[e] = old_total
+            steps[e] = None
             continue
-        new_total = old_total - lost
-        # A major volatile whose reachable mass, the total less what is trapped in the
-        # solid or held condensed, falls below min_thresh is depleted, as
-        # check_desiccation reads it.
-        locked = unreachable_mass(hf_row, e, config)
+        steps[e] = (old_total, old_total - lost, unreachable_mass(hf_row, e, config))
+
+    # Trace O stays only while H, C, N or S does, as in the solve (element_mass_threshold).
+    trace_o = o_is_trace_constraint(config) and any(
+        steps[e][1] - steps[e][2] > min_thresh for e in ('H', 'C', 'N', 'S') if steps.get(e)
+    )
+    tgt: dict[str, float] = {}
+    for e, step in steps.items():
+        if step is None:
+            tgt[e] = float(hf_row.get(f'{e}_kg_total', 0.0))
+            continue
+        old_total, new_total, locked = step
+        # A volatile whose reachable mass falls below min_thresh is depleted, as
+        # check_desiccation reads it, and goes to its unreachable mass.
         escaped_to = max(locked, new_total)
         floored = floor and e not in noble_gases and not (trace_o and e == 'O')
-        if floored and new_total - locked < min_thresh:
-            new_total = locked
-        tgt[e] = max(locked, new_total)
+        tgt[e] = locked if floored and new_total - locked < min_thresh else escaped_to
         if parts is not None:
             parts[e] = (old_total - escaped_to, escaped_to - tgt[e])
 

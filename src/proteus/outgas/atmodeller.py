@@ -184,7 +184,8 @@ def calc_surface_pressures_atmodeller(
     OxygenTraceSpent
         Under ``planet.fO2_source = "from_O_budget"`` after the init stage, if the O the
         solve sees (the total less trapped and held condensate) is at or below
-        ``min(outgas.mass_thresh, O_TRACE_MIN_KG)``; the run then stops with status 19.
+        ``min(outgas.mass_thresh, O_TRACE_MIN_KG)`` while H, C, N or S is above
+        ``outgas.mass_thresh``; the run then stops with status 19.
     RuntimeError
         If the solve does not converge, or if its output breaks a check: every
         written value finite and >= 0, the solved gas pressure equal to the sum of the
@@ -270,7 +271,7 @@ def calc_surface_pressures_atmodeller(
     }
     active = [sp for sp, els in species_elements.items() if els <= set(mass_constraints)]
     o_min = element_mass_threshold(config, 'O', initial=False)
-    if fO2_source == 'from_O_budget' and not initial and totals['O'] <= o_min:
+    if fO2_source == 'from_O_budget' and not initial and others and totals['O'] <= o_min:
         # also an O that the withheld masses take a round-off below 0
         raise OxygenTraceSpent(totals['O'], o_min)
 
