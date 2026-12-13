@@ -663,3 +663,16 @@ def test_the_reference_seed_keeps_condensates_off_when_the_config_has_them_off()
     _outgas(config, _start_row(), chem)
     assert [c[3] for c in chem.calls] == [False] * 3
     assert config.outgas.atmodeller.include_condensates is False
+
+
+def test_a_fallback_at_a_start_temperature_equal_to_t_ref_still_warns(caplog):
+    """With T0 equal to O_seed_T, a failed reference seed is not told apart from a reference
+    seed by T_O_seed; the fallback itself logs its WARNING when it seeds at the start state."""
+    config = _config(seed_at='reference')
+    chem, row = _RefChemistry(config, fail=(1,)), _start_row(T_magma=T_REF)
+    with caplog.at_level(logging.WARNING, logger=LOG):
+        _outgas(config, row, chem)
+    warned = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warned) == 1 and 'seeding at the start state' in warned[0]
+    assert row['T_O_seed'] == T_REF
+    assert chem.calls[-1] == ('user_constant', T_REF, 0.6, True)
