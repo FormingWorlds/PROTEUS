@@ -42,16 +42,21 @@ def _dummy_step(case32):
     return config, copy.deepcopy(row)
 
 
+@pytest.mark.physics_invariant
 def test_shares_three_times_the_cap_stop_the_step(case32, monkeypatch):
-    """Escaping fractions that sum to 3 remove 3 times the capped loss: run_escape raises."""
+    """Escaping fractions that sum to 3 remove 3 times the capped loss: run_escape raises
+    before it writes any element total, floor-ledger column or credit."""
     from proteus.escape.wrapper import run_escape
 
     config, hf = _dummy_step(case32)
-    cum0 = hf['esc_kg_cumulative']
+    keys = [k for k in hf if k.endswith(('_kg_total', '_kg_floor_deleted'))]
+    keys.append('esc_kg_cumulative')
+    old = {k: hf[k] for k in keys}
     _scaled_fractions(monkeypatch, 3.0)
     with pytest.raises(RuntimeError, match='more than its capped loss'):
         run_escape(config, hf, dt=CASE32_DT_YR)
-    assert hf['esc_kg_cumulative'] == cum0  # the refused step is not credited
+    assert len(keys) > 10
+    assert {k: hf[k] for k in keys} == old
 
 
 def test_shares_below_the_cap_pass_and_the_credit_follows_the_drop(case32, monkeypatch):
