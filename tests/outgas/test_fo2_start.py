@@ -620,13 +620,15 @@ def test_reference_mode_checks_row_zero_closure_not_the_start_offset(caplog, res
 
 
 @pytest.mark.parametrize(
-    ('fail', 'status'), [((1,), 1), ((1, 2), 27)], ids=['recovered', 'both-fail']
+    ('fail', 'before', 'status'),
+    [((1,), 1, 1), ((1,), 0, 0), ((1, 2), 1, 27)],
+    ids=['recovered', 'recovered-from-0', 'both-fail'],
 )
-def test_a_recovered_reference_seed_leaves_the_status_it_found(tmp_path, fail, status):
+def test_a_recovered_reference_seed_leaves_the_status_it_found(tmp_path, fail, before, status):
     """A solve that writes status 27 and raises, then a start-state seed that works, leaves
     the status as before the seed; when the start-state seed fails too, 27 stays."""
     dirs = {'output': str(tmp_path)}
-    UpdateStatusfile(dirs, 1)
+    UpdateStatusfile(dirs, before)
     config = _config(seed_at='reference')
     raises = pytest.raises(RuntimeError) if status == 27 else contextlib.nullcontext()
     with (
