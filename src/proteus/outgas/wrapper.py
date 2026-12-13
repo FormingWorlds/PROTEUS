@@ -563,13 +563,14 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     trace = o_is_trace_constraint(config) and hf_row['outgas_called'] == 1.0
     if not initial and trace and o_kg <= config.outgas.mass_thresh:
         diw = float(hf_row.get('fO2_shift_IW_derived', np.nan))
+        change = diw - diw_before
         log.info(
             'The O the solve sees, %.3e kg, is at or below outgas.mass_thresh %.1e kg: atmodeller keeps '
-            'O as a trace mass constraint (from_O_budget); derived fO2 IW%+.2f, step change %+.2f',
+            'O as a trace mass constraint (from_O_budget); derived fO2 IW%+.2f, step change %s',
             o_kg,
             config.outgas.mass_thresh,
             diw,
-            diw - diw_before,
+            f'{change:+.2f}' if np.isfinite(change) else 'n/a',
         )
 
     # P_surf here is the volatile+noble gas total
