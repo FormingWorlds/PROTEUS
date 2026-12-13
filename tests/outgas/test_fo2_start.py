@@ -647,3 +647,14 @@ def test_a_reference_seed_that_falls_back_checks_the_start_offset(caplog):
         _outgas(config, row, chem)
     assert row['T_O_seed'] == T0
     assert 'start offset by' in caplog.text
+
+
+def test_the_reference_seed_keeps_condensates_off_when_the_config_has_them_off():
+    """With atmodeller condensates off in the config, every solve runs without them and the
+    flag stays off after the seed."""
+    config = _config(seed_at='reference', module='atmodeller')
+    config.outgas.atmodeller.include_condensates = False
+    chem = _RefChemistry(config)
+    _outgas(config, _start_row(), chem)
+    assert [c[3] for c in chem.calls] == [False] * 3
+    assert config.outgas.atmodeller.include_condensates is False

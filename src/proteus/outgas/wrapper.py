@@ -32,6 +32,7 @@ from proteus.utils.constants import (
     vol_element_list,
     vol_gas_list,
 )
+from proteus.utils.helper import STATUS_MISSING, ReadStatus, UpdateStatusfile
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -548,17 +549,22 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     ):
         o_budget = float(hf_row.get('O_kg_total', np.nan))  # the O the solve sees [kg]
         if fo2_start.seed_due(config, hf_row):  # None: the row is the buffered seed
+            status = ReadStatus(dirs['output']) if dirs else STATUS_MISSING
             o_budget = fo2_start.seed_call(
                 config, hf_row, lambda row: _solve_chemistry(dirs, config, row, initial=initial)
             )
+            if status != STATUS_MISSING and ReadStatus(dirs['output']) != status:
+                UpdateStatusfile(dirs, status)  # a failed solve the fallback recovered
         else:
             _solve_chemistry(dirs, config, hf_row, initial=initial)
     if o_budget is not None and fo2_start.seeds_o_budget(config):
-        # A reference seed moves the offset off the start offset by design.
+        # A reference seed moves the offset off the start offset by design; a fallback does not.
+        els = config.planet.elements
         fo2_start.check_conserving_call(
             config,
             hf_row,
-            initial=initial and config.planet.elements.O_seed_at == 'start',
+            initial=initial
+            and (els.O_seed_at == 'start' or hf_row.get('T_O_seed') != els.O_seed_T),
             prev_uncertainty=prev_uncertainty,
             O_budget=o_budget,
         )

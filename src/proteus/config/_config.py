@@ -988,13 +988,12 @@ def planet_o_seed_above_t_floor(instance, attribute, value):
     another temperature than the one set.
     """
     planet, elements = instance.planet, instance.planet.elements
-    if not (
+    if (
         planet.fO2_source == 'from_O_budget'
         and elements.O_mode == 'ic_chemistry'
         and elements.O_seed_at == 'reference'
+        and elements.O_seed_T < instance.outgas.T_floor
     ):
-        return
-    if elements.O_seed_T < instance.outgas.T_floor:
         raise ValueError(
             f'planet.elements.O_seed_T = {elements.O_seed_T} K lies below '
             f'outgas.T_floor = {instance.outgas.T_floor} K, to which the outgassing clips '

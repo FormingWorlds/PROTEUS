@@ -99,25 +99,15 @@ def speciation(hf_row: dict) -> str:
 
 @contextmanager
 def _condensates_off(config: Config):
-    """Turn the atmodeller condensates off for the solves inside, and back on after."""
+    """Turn the atmodeller condensates off for the solves inside, and restore the flag after."""
     atm = config.outgas.atmodeller
-    if config.outgas.module != 'atmodeller' or not atm.include_condensates:
-        yield
-        return
-    atm.include_condensates = False
+    was = atm.include_condensates
+    if config.outgas.module == 'atmodeller':
+        atm.include_condensates = False
     try:
         yield
     finally:
-        atm.include_condensates = True
-
-
-def _molten_copy(hf_row: dict, T_ref: float, O_kg: float = 0.0) -> dict:
-    """Copy of the row at ``T_ref`` [K], fully molten; a positive O mass [kg] makes it an
-    O-budget solve of that mass, zero a buffered solve."""
-    copy = dict(hf_row, T_magma=T_ref, Phi_global=1.0, O_kg_seed=O_kg)
-    if O_kg > 0.0:
-        copy['O_kg_total'] = O_kg
-    return copy
+        atm.include_condensates = was
 
 
 def _seed_at_start(hf_row: dict, solve: Callable[[dict], None], T0: float) -> None:
@@ -164,12 +154,13 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
         return None
     T_ref = float(config.planet.elements.O_seed_T)
     start, step, spec = dict(hf_row), 1, 'no seed state'
+    molten = dict(start, T_magma=T_ref, Phi_global=1.0)
     try:
         with _condensates_off(config):
-            seed = _molten_copy(start, T_ref)
+            seed = dict(molten, O_kg_seed=0.0)
             solve(seed)
             spec, O_kg = speciation(seed), _seed_mass(seed)
-            step, check = 2, _molten_copy(start, T_ref, O_kg)
+            step, check = 2, dict(molten, O_kg_seed=O_kg, O_kg_total=O_kg)
             solve(check)
         shift = abs(float(check['fO2_shift_IW_derived']) - offset)
         limit = start_shift_limit(float(check['fO2_shift_uncertainty']))
