@@ -60,11 +60,13 @@ def o_shares(log: Path, rows: int) -> np.ndarray:
 
 def store(run_dir: Path, starts_dir: Path, npz: Path) -> None:
     """Write the ``.npz`` of the full run and the 6 starts."""
+    from proteus.utils.coupler import read_helpfile_table
+
     arrays = {'config': np.array(CONFIG), 'first': np.array(FIRST), 'kick': np.array(KICK)}
     for case in CASES:
         d = run_dir if case == 'run' else starts_dir / case
         log = sorted(d.glob('proteus_[0-9][0-9].log'))[-1]  # a resume writes the next log
-        hf = pd.read_csv(d / 'runtime_helpfile.csv', sep='\t')
+        hf = read_helpfile_table(d / 'runtime_helpfile.csv')
         share = o_shares(log, len(hf))
         start = 0 if case == 'run' else FIRST
         table = np.column_stack([hf[c].to_numpy(np.float64) for c in COLUMNS] + [share])

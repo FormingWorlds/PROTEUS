@@ -27,7 +27,6 @@ _DIR = _ROOT / 'tools' / 'verification' / 'trace_oxygen'
 DATA = _ROOT / 'tests' / 'data' / 'trace_oxygen' / 'earth_mass_run.npz'
 MASS_THRESH = 1e16  # kg, outgas.mass_thresh of the run config
 SOLVER_RTOL = 1e-4  # outgas.solver_rtol of the run config
-CLOSURE_RTOL = 1e-12  # relative; the ledger assert of the escape step allows the same
 RATE_BAND = (3.4, 4.0)  # IW units per decade, fixed atmosphere at 3700 K (Sieverts case)
 T_LATE = 3000.0  # yr; after it escape removes O only on rows that start above MASS_THRESH
 
@@ -89,12 +88,13 @@ def _figure(run):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_only_escape_removes_oxygen_in_the_run_and_in_each_start(validation_plot):
-    """Each row with a logged O share drops O_kg_total by that share to 1e-12; no other row
-    changes it. Holds for the 5000 yr run and for the 6 resumed starts."""
+    """Each row with a logged O share drops O_kg_total by exactly that share; no other row
+    changes it. The share is the drop the escape step writes, so a step other than escape
+    that changes O breaks the equality. Holds for the run and for the 6 resumed starts."""
     for case in TOOL.CASES:
         misfit, other = _closure(_case(case))
         assert misfit.size > 0, case
-        assert misfit.max() <= CLOSURE_RTOL, (case, misfit.max())
+        assert not np.any(misfit), (case, misfit.max())
         assert not np.any(other), case
     run = _case('run')
     assert _closure(run)[0].size == 448
