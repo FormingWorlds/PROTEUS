@@ -283,22 +283,19 @@ def test_withheld_oxygen_far_above_the_total_is_an_error():
 
 
 @pytest.mark.unit
-def test_spent_oxygen_stops_the_run_when_no_other_element_is_left():
-    """After the init stage, O at or below its threshold stops the run also when no other
-    element budget is above mass_thresh (the init stage skips the solve there:
-    test_empty_constraints_from_o_budget_returns_an_empty_atmosphere)."""
+def test_spent_oxygen_with_no_other_element_left_skips_the_solve():
+    """After the init stage, O at or below its threshold with no other element budget above
+    mass_thresh is left out like the rest: the step skips the solve and does not stop the
+    run, as in the init stage (test_empty_constraints_from_o_budget_returns_an_empty_atmosphere)."""
     from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
-    from proteus.outgas.common import OxygenTraceSpent
 
     config = make_config('from_O_budget')
     hf_row = _trace_row(5.0e5)
     for e in ('H', 'C', 'N', 'S'):
         hf_row[f'{e}_kg_total'] = 0.0
-    with pytest.raises(OxygenTraceSpent) as err:
-        calc_surface_pressures_atmodeller(
-            {'output': '/tmp/test'}, config, hf_row, initial=False
-        )
-    assert (err.value.o_kg, err.value.o_min) == pytest.approx((5.0e5, 1e6))
+    calc_surface_pressures_atmodeller({'output': '/tmp/test'}, config, hf_row, initial=False)
+    assert hf_row['outgas_called'] == 0.0 and hf_row['P_surf'] == 0.0
+    assert hf_row['O_kg_total'] == 5.0e5
 
 
 @pytest.mark.unit
