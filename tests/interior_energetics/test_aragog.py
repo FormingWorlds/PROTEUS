@@ -1078,7 +1078,7 @@ def test_setup_solver_drops_only_active_caps_on_old_aragog(tmp_path, active):
 @pytest.mark.unit
 @pytest.mark.parametrize('rtol', [None, 3e-9])
 def test_setup_solver_passes_the_interior_rtol_to_aragog(tmp_path, rtol):
-    """The interior rtol reaches Aragog's solver parameters: the unset default 1e-8 and an
+    """The interior rtol reaches Aragog's solver parameters: the unset default 1e-9 and an
     explicit value."""
     from proteus.config._interior import Interior
 
@@ -1087,7 +1087,7 @@ def test_setup_solver_passes_the_interior_rtol_to_aragog(tmp_path, rtol):
     config.interior_energetics.rtol = Interior(module='aragog', **kw).rtol
     with patch('proteus.interior_energetics.aragog._SolverParameters') as sp:
         _run_setup_solver(tmp_path, config, lambda **rest: MagicMock())
-    assert sp.call_args.kwargs['rtol'] == pytest.approx(1e-8 if rtol is None else rtol)
+    assert sp.call_args.kwargs['rtol'] == pytest.approx(1e-9 if rtol is None else rtol)
 
 
 @pytest.mark.unit

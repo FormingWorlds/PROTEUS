@@ -2725,7 +2725,7 @@ class TestGridFromConfig:
         assert slurm_called['n'] == 0
 
 
-_UNSET = (1e-8, 1e-10)
+_UNSET = (1e-9, 1e-10)
 
 
 @pytest.mark.parametrize(
@@ -2868,7 +2868,7 @@ def test_all_options_grid_over_the_module_gives_each_its_default_rtol(
     fake_proteus_dir, monkeypatch
 ):
     """input/all_options.toml leaves rtol unset, so a grid over the interior module writes
-    1e-8 for Aragog and 1e-10 for SPIDER."""
+    1e-9 for Aragog and 1e-10 for SPIDER."""
     from helpers import PROTEUS_ROOT
 
     g = Grid(
@@ -2883,7 +2883,7 @@ def test_all_options_grid_over_the_module_gives_each_its_default_rtol(
         c['interior_energetics']['module']: c['interior_energetics']['rtol']
         for c in (toml.load(g._get_tmpcfg(i)) for i in range(2))
     }
-    assert got == pytest.approx({'aragog': 1e-8, 'spider': 1e-10}, rel=1e-12)
+    assert got == pytest.approx({'aragog': 1e-9, 'spider': 1e-10}, rel=1e-12)
 
 
 @pytest.mark.parametrize(

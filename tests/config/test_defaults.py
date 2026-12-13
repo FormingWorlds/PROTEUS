@@ -402,10 +402,10 @@ def test_aragog_phase_boundary_cap_defaults_to_rate_and_rejects_other_values():
 
 @pytest.mark.parametrize(
     ('module', 'expected'),
-    [('aragog', 1e-8), ('spider', 1e-10), ('dummy', 1e-10), ('boundary', 1e-10)],
+    [('aragog', 1e-9), ('spider', 1e-10), ('dummy', 1e-10), ('boundary', 1e-10)],
 )
 def test_unset_interior_rtol_resolves_per_module(module, expected):
-    """An unset rtol resolves to 1e-8 for Aragog and 1e-10 otherwise; an explicit value is kept."""
+    """An unset rtol resolves to 1e-9 for Aragog and 1e-10 otherwise; an explicit value is kept."""
     assert Interior(module=module).rtol == pytest.approx(expected)
     assert Interior(module=module, rtol=3e-9).rtol == pytest.approx(3e-9)
 
