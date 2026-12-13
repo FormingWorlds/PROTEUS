@@ -130,6 +130,23 @@ def test_the_sum_check_allows_one_kilogram(sum_kg, raises):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize(('h_share', 'raises'), [(0.9e15, False), (1.5e15, True)])
+def test_a_negative_share_does_not_hide_a_share_over_the_cap(h_share, raises):
+    """C rises from 1e15 kg to its unreachable 2e15 kg (share -1e15 kg) in the step in which
+    H loses h_share: only the positive shares count against the cap of 1e15 kg."""
+    from proteus.escape.wrapper import check_escape_shares
+
+    before, locked = {'H': 1.0e18, 'C': 1.0e15}, {'H': 0.0, 'C': 2.0e15}
+    args = (before, locked, {'H': (h_share, 0.0), 'C': (-1.0e15, 0.0)}, 1.0e15)
+    if raises:
+        with pytest.raises(RuntimeError, match='more than its capped loss') as err:
+            check_escape_shares(*args)
+        assert '1.500000e+15 kg' in str(err.value)
+    else:
+        check_escape_shares(*args)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(('excess', 'raises'), [(2.9e7, False), (3.1e7, True)])
 def test_the_sum_check_scales_with_the_cap_and_the_totals(excess, raises):
     """Cap 1e19 kg and 2 totals of 1e19 kg: the slack is 1e-12 of the cap plus 1e-12 of

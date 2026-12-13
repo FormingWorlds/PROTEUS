@@ -7465,6 +7465,44 @@ def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'rows', 'kept'),
+    [('aragog', (1.0, 2.0), 2.0), ('spider', (1.2, 2.2), 1.2)],
+)
+def test_a_run_stopped_with_status_19_resumes_from_a_row_with_a_snapshot(
+    tmp_path, monkeypatch, module, rows, kept
+):
+    """After the status 19 stop of the step at 2.4 yr, the resume walk keeps the last row with
+    a snapshot of its own time: the last row with Aragog, whose snapshot of the dropped step
+    is moved aside; the row before with SPIDER, where the dropped step wrote over 2.json."""
+    import proteus.utils.terminate as terminate
+    from proteus.outgas.common import OxygenTraceSpent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (*rows, 2.4):
+        if module == 'aragog':
+            _write_timed_nc(str(data / (format_subyear_time(t) + '_int.nc')), t)
+        else:
+            _write_spider_json(str(data / ('%.0f.json' % t)), t)
+    for t in rows:
+        _write_valid_nc(str(data / (format_subyear_time(t) + '_atm.nc')))
+    handler = types.SimpleNamespace(
+        config=types.SimpleNamespace(interior_energetics=types.SimpleNamespace(module=module)),
+        hf_all=_hf_times(rows),
+        hf_row={'Time': 2.4},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    monkeypatch.setattr(terminate, 'UpdateStatusfile', lambda *a: None)
+    terminate.stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    out, _ = select_resumable_snapshot(str(tmp_path), handler.hf_all, interior_module=module)
+    assert out.iloc[-1]['Time'] == kept
+    assert (module == 'aragog') == (data / '2p400_int.nc.incomplete').exists()
+
+
+@pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
     """A row with gravity = G M_int / R_int^2 passes, and so does the all-zero row before the IC."""

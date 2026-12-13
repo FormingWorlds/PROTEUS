@@ -45,8 +45,8 @@ def test_real_steps_pass_the_share_check(
     case32, reservoir, vapourise, frozen, noble, vapour, rates, trapped, dt
 ):
     """run_escape on the case row passes the share check over the 3 reservoirs, with and
-    without rock vapour, with noble gases, on a molten and a frozen mantle, and with
-    trapped H and O."""
+    without rock vapour in the atmosphere (its totals 0), with noble gases, on a molten and
+    a frozen mantle, and with trapped H and O."""
     import attrs
 
     import proteus.escape.wrapper as wrapper
@@ -61,8 +61,10 @@ def test_real_steps_pass_the_share_check(
         outgas=attrs.evolve(base.outgas, vapourise=vapourise),
     )
     hf = {k: (0.0 if v is None else v) for k, v in row.items()}
-    for g, kg in {**noble, **(vapour if vapourise else {})}.items():
+    for g, kg in noble.items():
         hf[f'{g}_kg_total'] = hf[f'{g}_kg_atm'] = kg
+    for g, kg in (vapour if vapourise else {}).items():
+        hf[f'{g}_kg_atm'], hf[f'{g}_kg_total'] = kg, 0.0  # totals reset by vapourisation
     for e in ('H', 'O'):
         hf[f'{e}_kg_trapped'] = trapped * (hf[f'{e}_kg_total'] - hf[f'{e}_kg_atm'])
 

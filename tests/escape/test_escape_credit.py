@@ -348,20 +348,19 @@ def test_a_total_raised_to_its_unreachable_mass_gets_no_credit(monkeypatch, base
     assert hf['esc_step_kg'] == 0.0
 
 
-def test_floor_deleted_rock_vapour_counts_in_the_column_only():
-    """Si that the floor deletes goes to esc_kg_floor_deleted and to no element column."""
-    from types import SimpleNamespace
-
-    from proteus.escape.wrapper import book_floor_deleted
-
-    cfg = SimpleNamespace(
-        outgas=SimpleNamespace(module='atmodeller'),
-        planet=SimpleNamespace(fO2_source='from_O_budget'),
-    )
-    hf = {'Si_kg_total': 0.0, 'H_kg_total': 1e18, 'esc_kg_floor_deleted': 2e15}
-    book_floor_deleted(cfg, hf, {'Si': 5e15, 'H': 1e18}, {'Si': (0.0, 5e15), 'H': (0.0, 0.0)})
-    assert hf['esc_kg_floor_deleted'] == pytest.approx(7e15, rel=1e-15)
-    assert 'Si_kg_floor_deleted' not in hf
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('reservoir', ['outgas', 'pxuv'])
+def test_rock_vapour_gives_the_floor_no_mass(monkeypatch, base_config, reservoir):
+    """At escape the rock-element totals are 0 (the vapourisation step resets them) while
+    Si is in the atmosphere: Si takes no share and no floor deletion, and the column holds
+    the floor-deleted C alone."""
+    cfg = _config(base_config, reservoir)
+    hf = _row({'H': 1e20, 'C': 1.002e16, 'O': 1e18}, 0.0)
+    hf.update(H_kg_atm=1e14, C_kg_atm=5e15, O_kg_atm=1e17, Si_kg_atm=5e15, Si_kg_total=0.0)
+    _steps(monkeypatch, cfg, hf, {'H': 9e4, 'C': 1e4, 'Si': 1e4}, 1, 1e2, 0.0)
+    assert hf['Si_kg_total'] == 0.0
+    assert hf['C_kg_floor_deleted'] > 0.0
+    assert hf['esc_kg_floor_deleted'] == pytest.approx(hf['C_kg_floor_deleted'], rel=1e-15)
 
 
 @pytest.mark.physics_invariant

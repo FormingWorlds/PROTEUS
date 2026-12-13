@@ -3261,7 +3261,7 @@ def test_run_outgassing_preseeds_the_derived_offset_from_the_melt_redox_tracker(
 
 
 @pytest.mark.parametrize('branch', ['crystallized', 'desiccated'])
-def test_a_step_without_a_solve_does_not_reach_the_trace_stop(branch):
+def test_a_step_without_a_solve_does_not_reach_the_trace_stop(tmp_path, branch):
     """The real crystallized and desiccated steps run no atmodeller solve, so a spent O
     budget there raises nothing."""
     from proteus.outgas.wrapper import run_crystallized, run_desiccated
@@ -3274,6 +3274,6 @@ def test_a_step_without_a_solve_does_not_reach_the_trace_stop(branch):
         if branch == 'crystallized':
             run_crystallized(config, hf, CASE32_DT_YR)
         else:
-            run_desiccated({'output': '/tmp/test'}, config, hf, False)
+            run_desiccated({'output': str(tmp_path)}, config, hf, False)
     assert not solve.called
     assert hf['O_kg_total'] <= 5.0e5

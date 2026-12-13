@@ -290,7 +290,7 @@ def test_the_step_log_gives_the_floor_deleted_mass(case32, caplog):
     ('o_trapped', 'o0'), [(0.0, 5.0e15), (1.0e15, 5.0e15), (0.0, 1.05e16), (1.0e15, 1.05e16)]
 )
 def test_trace_oxygen_goes_with_the_last_other_volatile(
-    case32, o_trapped, o0, monkeypatch, caplog
+    tmp_path, case32, o_trapped, o0, monkeypatch, caplog
 ):
     """A pxuv step floors H, C, N and S together; O then goes to its unreachable mass
     (the trapped O), also from above mass_thresh, with no warning that O stays a trace
@@ -329,13 +329,15 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
         wrapper.run_escape(config, hf, dt=3.0e3)
     assert 'trace mass constraint' not in caplog.text
     assert ('to its unreachable mass' in caplog.text) == (o0 > 1e16)
+    assert ('with the last of H, C, N and S' in caplog.text) == (o0 > 1e16)
+    assert 'status 19' not in caplog.text
     assert {e: hf[f'{e}_kg_total'] for e in 'HCNSO'} == dict(H=0, C=0, N=0, S=0, O=o_trapped)
     if o0 > 1e16:
         assert 0.0 < hf['O_kg_floor_deleted'] < 1e16  # O below mass_thresh after its share
     else:
         assert hf['O_kg_floor_deleted'] == pytest.approx(o0 - o_trapped, rel=1e-12)
     try:
-        run_outgassing({'output': '/tmp/test'}, config, hf, initial=False)
+        run_outgassing({'output': str(tmp_path)}, config, hf, initial=False)
     except OxygenTraceSpent:
         pytest.fail('the solve stopped on trace oxygen with no other volatile left')
     assert hf['outgas_called'] == 0.0 and hf['P_surf'] == 0.0
@@ -345,7 +347,45 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
 
 
 @pytest.mark.physics_invariant
-def test_a_start_below_every_threshold_desiccates_with_its_trace_oxygen(case32):
+def test_escape_that_takes_all_reachable_oxygen_logs_the_coming_stop(
+    case32, monkeypatch, caplog
+):
+    """A pxuv step takes all 1.05e16 kg of O, all in the atmosphere, while 5e17 kg of H stays:
+    O goes to its unreachable mass by its escape share, and the log says that the next solve
+    stops the run with status 19."""
+    import attrs
+
+    import proteus.escape.wrapper as wrapper
+    from proteus.utils.constants import element_list
+
+    base, row = case32
+    zeph = attrs.evolve(base.escape.zephyrus, scheme='dispatcher')
+    config = attrs.evolve(
+        base, escape=attrs.evolve(base.escape, zephyrus=zeph, reservoir='pxuv')
+    )
+    hf = {k: (0.0 if v is None else v) for k, v in row.items()}
+    for k in [k for k in hf if k.endswith(('_kg_solid', '_kg_trapped', '_kg_condensed'))]:
+        hf[k] = 0.0
+    for e in element_list:
+        hf[f'{e}_kg_total'] = hf[f'{e}_kg_atm'] = 0.0
+    hf.update(H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=1.05e16, O_kg_atm=1.05e16)
+    hf['O_kg_floor_deleted'] = 0.0
+
+    def rates(*args, **kwargs):
+        hf.update({f'esc_rate_{e}': 0.0 for e in element_list})
+        hf.update(esc_rate_H=1.0e3, esc_rate_O=1.0e9, esc_rate_total=1.0e9 + 1.0e3)
+
+    monkeypatch.setattr(wrapper, 'run_escape_module', rates)
+    with caplog.at_level('INFO', logger='fwl.proteus.escape.wrapper'):
+        wrapper.run_escape(config, hf, dt=3.0e3)
+    assert (hf['O_kg_total'], hf['O_kg_floor_deleted']) == (0.0, 0.0)
+    assert hf['H_kg_total'] > 1e17
+    assert 'status 19' in caplog.text
+    assert 'with the last of' not in caplog.text
+
+
+@pytest.mark.physics_invariant
+def test_a_start_below_every_threshold_desiccates_with_its_trace_oxygen(tmp_path, case32):
     """With every budget below mass_thresh the init solve writes an empty atmosphere, so the
     first escape step finds its outgas reservoir below mass_thresh and debits nothing; the
     desiccation check then passes and the desiccated path removes the 5e15 kg of O too."""
@@ -360,12 +400,12 @@ def test_a_start_below_every_threshold_desiccates_with_its_trace_oxygen(case32):
     totals = dict(H=5.0e15, C=5.0e15, N=5.0e15, S=5.0e15, O=5.0e15)
     hf.update({f'{e}_kg_total': totals.get(e, 0.0) for e in element_list})
     hf.update(M_vol_initial=0.0, esc_kg_cumulative=0.0, M_desiccated=0.0)
-    run_outgassing({'output': '/tmp/test'}, config, hf, initial=True)
+    run_outgassing({'output': str(tmp_path)}, config, hf, initial=True)
     assert hf['outgas_called'] == 0.0 and hf['O_kg_atm'] == 0.0
     run_escape(config, hf, dt=CASE32_DT_YR)
     assert {e: hf[f'{e}_kg_total'] for e in totals} == totals
     assert check_desiccation(config, hf)
-    run_desiccated({'output': '/tmp/test'}, config, hf, first_iter=False)
+    run_desiccated({'output': str(tmp_path)}, config, hf, first_iter=False)
     assert hf['O_kg_total'] == 0.0
     assert hf['M_desiccated'] == pytest.approx(sum(totals.values()), rel=1e-12)
 

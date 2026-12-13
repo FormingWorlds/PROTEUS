@@ -1904,7 +1904,7 @@ def test_a_zero_leak_step_with_a_second_solution_stops(falls, stops):
 
 
 @pytest.mark.parametrize('sealed', [True, False])
-def test_the_lid_seal_step_stops_the_run_only_where_it_solves(sealed):
+def test_the_lid_seal_step_stops_the_run_only_where_it_solves(tmp_path, sealed):
     """With a spent O budget, a closed seal runs no solve and raises nothing; an open seal
     solves and the solve stops the run."""
     import proteus.outgas.atmodeller as atm
@@ -1931,7 +1931,7 @@ def test_the_lid_seal_step_stops_the_run_only_where_it_solves(sealed):
         stop,
     ):
         run_lid_seal_step(
-            {'output': '/tmp/test'},
+            {'output': str(tmp_path)},
             config,
             hf,
             SimpleNamespace(impact_reset=False),
