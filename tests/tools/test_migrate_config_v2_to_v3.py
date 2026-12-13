@@ -81,6 +81,16 @@ _DELIBERATE_CHANGES = {'interior_energetics.aragog.mlt_switch_width': '0'}
 # add it here, or add it to _DELIBERATE_CHANGES.
 _REVIEWED_NEUTRAL = frozenset(
     {
+        # Elastic moduli profile of the tides. The 3.0 default 'kervazo' sets the shear
+        # and bulk moduli from the Kervazo et al. (2021) fits, as 2.0 always did.
+        'interior_energetics.rheology_elastic_prf',
+        # Crystal-melt mush rheology. Inert on a migrated config: only the 'nur'
+        # elastic profile reads it, and the default profile is 'kervazo'.
+        'interior_energetics.rheology.nur_critical_melt_volume_fraction',
+        # Column fluid solver of Obliqua. Inert on a migrated config: only
+        # orbit.obliqua.module_fluid = 'fluid1d-relax' reads them, a 3.0-only option.
+        'orbit.obliqua.fluid.n_sub',
+        'orbit.obliqua.fluid.visc_fluid',
         # Solid-phase volatile trapping. Inert on a migrated config:
         # trap_mode defaults to 'none', so the partition coefficients and
         # the front parameters are never read and behaviour is unchanged.
@@ -418,9 +428,7 @@ _REVIEWED_NEUTRAL = frozenset(
         'orbit.obliqua.solid.core',
         'orbit.obliqua.solid.core_props',
         'orbit.obliqua.solid.inertial_terms',
-        'orbit.obliqua.solid.bulk_l',
         'orbit.obliqua.solid.porosity_thresh',
-        'orbit.obliqua.solid.dbulk_power',
         'orbit.obliqua.mushy.b_width',
         'orbit.obliqua.mushy.t_width',
         'orbit.obliqua.fluid.sigma_R',
@@ -456,11 +464,22 @@ _REVIEWED_NEUTRAL = frozenset(
         'params.stop.disint_sat.offset_roche',
         'params.stop.disint_sat.spin_enabled',
         'params.stop.disint_sat.offset_spin',
+        'outgas.atmodeller.eos_Ar',
         'outgas.atmodeller.eos_CH4',
         'outgas.atmodeller.eos_CO',
         'outgas.atmodeller.eos_CO2',
         'outgas.atmodeller.eos_H2',
         'outgas.atmodeller.eos_H2O',
+        'outgas.atmodeller.eos_H2S',
+        'outgas.atmodeller.eos_He',
+        'outgas.atmodeller.eos_Kr',
+        'outgas.atmodeller.eos_N2',
+        'outgas.atmodeller.eos_NH3',
+        'outgas.atmodeller.eos_Ne',
+        'outgas.atmodeller.eos_O2',
+        'outgas.atmodeller.eos_S2',
+        'outgas.atmodeller.eos_SO2',
+        'outgas.atmodeller.eos_Xe',
         'outgas.atmodeller.include_condensates',
         'outgas.atmodeller.solubility_CH4',
         'outgas.atmodeller.solubility_CO',

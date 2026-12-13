@@ -12,7 +12,6 @@ from proteus.atmos_clim.common import Atmos_t
 from proteus.interior_energetics.common import (
     Interior_t,
     d_solidification_radius_dT,
-    eval_rheoparam,
     melt_fraction_linear,
     solidification_radius,
 )
@@ -23,6 +22,7 @@ from proteus.interior_energetics.resolved_mantle import (
     publish_shells,
     tidal_power,
 )
+from proteus.interior_energetics.rheology_prf import eval_rheoparam
 from proteus.interior_energetics.timestep import next_step
 from proteus.interior_energetics.wrapper import get_core_heatcap
 from proteus.utils.constants import (

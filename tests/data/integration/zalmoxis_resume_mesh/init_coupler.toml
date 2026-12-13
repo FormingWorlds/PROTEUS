@@ -354,7 +354,6 @@ nsolve = 3000
 p_guess_max = 100000.0
 
 [outgas.atmodeller]
-solver_mode = "robust"
 solver_max_steps = 1024
 solver_multistart = 10
 include_condensates = true

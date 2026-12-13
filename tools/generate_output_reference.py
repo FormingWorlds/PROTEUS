@@ -64,9 +64,6 @@ TOUCHED_PATTERNS: dict[tuple[str, str], str] = {
         'calc_new_elements',
     ): '<element>_kg_total, <element>_kg_atm',
     ('src/proteus/observe/petitRADTRANS.py', '_get_mix'): '<gas>_vmr',
-    ('src/proteus/outgas/atmodeller.py', '_populate_volatile_element_reservoirs'): (
-        '<species>_kg_<reservoir>'
-    ),
     ('src/proteus/outgas/atmodeller.py', 'calc_surface_pressures_atmodeller'): (
         '<element>_kg_total'
     ),

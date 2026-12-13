@@ -91,6 +91,7 @@ from helpers import (
 )
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -1223,7 +1224,7 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     must instead live in ``[project.optional-dependencies]`` under its own
     extra, keeping the published version pins so the optional install is
     reproducible. Re-adding either to ``[project] dependencies`` would force
-    every PROTEUS user to pull a GPL-3.0 package the core does not need.
+    every PROTEUS user to pull a package the core does not need.
     """
     repo_root = Path(__file__).resolve().parents[2]
     data = tomllib.loads((repo_root / 'pyproject.toml').read_text(encoding='utf-8'))
@@ -1240,11 +1241,12 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
     extras = data['project']['optional-dependencies']
     # Membership, not exact-list: an extra may gain a second requirement
     # later (e.g. a transitive pin) without this guard going stale.
-    # atmodeller 2.x needs a new PROTEUS wrapper, so the extra admits 1.x from 1.0.2 and no 2.x.
-    atmo = [r for r in map(Requirement, extras.get('atmodeller', [])) if r.name == 'atmodeller']
+    # The extra installs fwl-atmodeller from PyPI with a floor.
+    atmo = [
+        r for r in map(Requirement, extras.get('atmodeller', [])) if r.name == 'fwl-atmodeller'
+    ]
     assert len(atmo) == 1 and atmo[0].marker is None, extras.get('atmodeller')
-    versions = ['1.0.1', '1.0.2', '1.9.0', '2.0.0', '2.1.0', '3.0.0']
-    assert list(atmo[0].specifier.filter(versions)) == ['1.0.2', '1.9.0'], atmo[0]
+    assert atmo[0].url is None and str(atmo[0].specifier).startswith('>='), atmo[0]
     assert 'fwl-vulcan>=26.12.2' in extras.get('vulcan', []), (
         f'vulcan extra must keep its pin, got {extras.get("vulcan")!r}'
     )
@@ -1258,10 +1260,10 @@ def test_optional_backends_vulcan_atmodeller_are_extras_not_mandatory():
         assert list(reqs[name].specifier.filter(versions)) == ['0.10.2', '0.10.3', '0.10.9'], (
             reqs[name]
         )
-    # lineax 0.1.x from 0.1.0: 0.1.0 and 0.1.1 give the same Zalmoxis structure solve
+    # lineax 0.1.x from 0.1.1, the release atmodeller 2.1.1 needs; Zalmoxis gives the same solve on 0.1.0 and 0.1.1
     assert 'lineax' in reqs and reqs['lineax'].marker is None, reqs.get('lineax')
-    admitted = ['0.1.0', '0.1.1', '0.1.5']
-    lineax = ['0.0.8', *admitted, '0.2.0']
+    admitted = ['0.1.1', '0.1.5']
+    lineax = ['0.0.8', '0.1.0', *admitted, '0.2.0']
     assert list(reqs['lineax'].specifier.filter(lineax)) == admitted, reqs['lineax']
     assert 'equinox==0.13.8' in deps, (
         'equinox must be a mandatory dependency for the default Aragog jax solver; '
@@ -1840,6 +1842,87 @@ def _checkout_dir(path: Path, marker: str) -> Path:
     path.mkdir(parents=True)
     (path / f'{marker}.txt').write_text(f'{marker}\n')
     return path
+
+
+@pytest.mark.parametrize('strict', [False, True], ids=['plain shell', 'errexit shell'])
+def test_swap_with_a_keep_path_keeps_the_old_checkout_there(tmp_path, strict):
+    """With a keep path and no --force, the new checkout takes the path and the old one goes, whole,
+    to the keep path."""
+    dest = _checkout_dir(tmp_path / 'MORS', 'old')
+    (dest / 'sub').mkdir()
+    (dest / 'sub' / 'notes.txt').write_text('kept\n')
+    new = _checkout_dir(tmp_path / 'MORS.tmp.1', 'new')
+    keep = tmp_path / 'MORS.keep'
+    body = (
+        f'rc=0\nswap_in_checkout "{new}" "{dest}" "{keep}" || rc=$?\necho "SWAP_STATUS $rc"\n'
+    )
+    res = _run_bash(_with_common(body, strict=strict), timeout=20)
+    assert 'SWAP_STATUS 0' in res.stdout, res.stderr
+    assert sorted(p.name for p in dest.iterdir()) == ['new.txt']
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['MORS', 'MORS.keep']
+    assert (keep / 'old.txt').read_text() == 'old\n'
+    assert (keep / 'sub' / 'notes.txt').read_text() == 'kept\n'
+    assert res.stderr == ''
+
+
+@pytest.mark.parametrize('strict', [False, True], ids=['plain shell', 'errexit shell'])
+@pytest.mark.parametrize('kind', ['folder', 'file', 'dangling link'])
+def test_swap_refuses_a_keep_path_that_exists(tmp_path, strict, kind):
+    """An existing keep path, also a file or a dangling link, stops the swap before any move."""
+    dest = _checkout_dir(tmp_path / 'MORS', 'old')
+    new = _checkout_dir(tmp_path / 'MORS.tmp.1', 'new')
+    keep = tmp_path / 'MORS.keep'
+    if kind == 'folder':
+        _checkout_dir(keep, 'earlier')
+    elif kind == 'file':
+        keep.write_text('earlier\n')
+    else:
+        keep.symlink_to(tmp_path / 'missing')
+
+    def entries():
+        return {
+            p.name: os.readlink(p)
+            if p.is_symlink()
+            else _tree(p)
+            if p.is_dir()
+            else p.read_bytes()
+            for p in tmp_path.iterdir()
+        }
+
+    before = entries()
+    body = (
+        f'rc=0\nswap_in_checkout "{new}" "{dest}" "{keep}" || rc=$?\necho "SWAP_STATUS $rc"\n'
+    )
+    res = _run_bash(_with_common(body, strict=strict), timeout=20)
+    assert 'SWAP_STATUS 1' in res.stdout, res.stderr
+    assert f'ERROR: {keep} exists; {dest} is unchanged' in res.stderr
+    assert entries() == before
+
+
+def test_swap_with_a_keep_path_and_no_old_checkout_makes_no_keep_path(tmp_path):
+    """With a keep path and nothing at the path, the new checkout goes in and no keep path appears."""
+    dest = tmp_path / 'MORS'
+    new = _checkout_dir(tmp_path / 'MORS.tmp.1', 'new')
+    keep = tmp_path / 'MORS.keep'
+    body = (
+        f'rc=0\nswap_in_checkout "{new}" "{dest}" "{keep}" || rc=$?\necho "SWAP_STATUS $rc"\n'
+    )
+    res = _run_bash(_with_common(body, strict=False), timeout=20)
+    assert 'SWAP_STATUS 0' in res.stdout, res.stderr
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['MORS']
+    assert sorted(p.name for p in dest.iterdir()) == ['new.txt']
+
+
+def test_swap_without_force_or_keep_path_refuses_a_folder_with_files(tmp_path):
+    """Without --force and without a keep path, a folder with files at the path stays and the swap
+    returns 1."""
+    dest = _checkout_dir(tmp_path / 'MORS', 'old')
+    new = _checkout_dir(tmp_path / 'MORS.tmp.1', 'new')
+    body = f'rc=0\nswap_in_checkout "{new}" "{dest}" || rc=$?\necho "SWAP_STATUS $rc"\n'
+    res = _run_bash(_with_common(body, strict=False), timeout=20)
+    assert 'SWAP_STATUS 1' in res.stdout, res.stderr
+    assert sorted(p.name for p in dest.iterdir()) == ['old.txt']
+    assert f'ERROR: {dest} appeared while the new clone was made; it is unchanged' in res.stderr
 
 
 @pytest.mark.parametrize('strict', [False, True], ids=['plain shell', 'errexit shell'])
@@ -3073,7 +3156,7 @@ def _default_signals() -> None:
 
 
 def _run_tool(
-    site: dict, script: str, *argv: str, cwd: Path | None = None
+    site: dict, script: str, *argv: str, cwd: Path | None = None, **kwargs
 ) -> subprocess.CompletedProcess:
     """Run ``tools/<script>`` of the site copy with ``argv``, from outside the copy."""
     return subprocess.run(
@@ -3084,6 +3167,7 @@ def _run_tool(
         text=True,
         timeout=60,
         preexec_fn=_default_signals,
+        **kwargs,
     )
 
 
@@ -5044,12 +5128,12 @@ def _atmodeller_site(tmp_path: Path) -> dict:
     """A pinned-commit site for atmodeller, with the pip stub of ``_floor_tag_site``."""
     pyproject = (
         '[project]\nname = "fixture"\ndependencies = []\n'
-        '[project.optional-dependencies]\natmodeller = ["atmodeller>=1.0.2"]\n'
+        '[project.optional-dependencies]\natmodeller = ["fwl-atmodeller>=1.0.2"]\n'
         '[tool.proteus.modules.atmodeller]\n'
         'url = "https://github.com/FormingWorlds/atmodeller.git"\n'
         'ref = "@REF@"\n'
     )
-    files = {'pyproject.toml': '[project]\nname = "atmodeller"\nversion = "1.0.2"\n'}
+    files = {'pyproject.toml': '[project]\nname = "fwl-atmodeller"\nversion = "1.0.2"\n'}
     return _pinned_module_site(tmp_path, 'atmodeller', files, pyproject)
 
 
@@ -5091,9 +5175,13 @@ def _obliqua_site(tmp_path: Path) -> dict:
     return {**site, 'log': log, 'pip_log': tmp_path / 'pip.log'}
 
 
+# The commit of each fwl-atmodeller release tag, so the clone ref and the PyPI floor move together.
+ATMODELLER_RELEASE_COMMITS = {'26.12.9': '210b76c8679b704f4e7a1d80dc53df75f9f407d5'}
+
+
 @pytest.mark.unit
 def test_atmodeller_single_pin_in_pyproject():
-    """Verify the atmodeller extra floor and the pinned url and ref in pyproject.toml."""
+    """Verify the fwl-atmodeller floor and that the clone ref is the commit of that release."""
     repo_root = Path(__file__).resolve().parents[2]
     data = tomllib.loads((repo_root / 'pyproject.toml').read_text(encoding='utf-8'))
     deps = data['project']['dependencies']
@@ -5101,12 +5189,15 @@ def test_atmodeller_single_pin_in_pyproject():
         'atmodeller is not a mandatory dependency'
     )
     extras = data['project']['optional-dependencies']
-    assert any(r.startswith('atmodeller>=') for r in extras.get('atmodeller', [])), (
-        'atmodeller extra keeps floor'
-    )
     table = data['tool']['proteus']['modules']['atmodeller']
     assert table['url'] == 'https://github.com/FormingWorlds/atmodeller.git'
-    assert re.fullmatch(r'[0-9a-f]{40}', table['ref'])
+    (req,) = map(Requirement, extras.get('atmodeller', []))
+    assert (req.name, req.url, req.marker) == ('fwl-atmodeller', None, None), req
+    (floor,) = req.specifier
+    assert floor.operator == '>=', floor
+    release = str(Version(floor.version))
+    assert release in ATMODELLER_RELEASE_COMMITS, f'no release commit recorded for {floor}'
+    assert table['ref'] == ATMODELLER_RELEASE_COMMITS[release]
 
 
 @pytest.mark.unit
@@ -5120,6 +5211,395 @@ def test_atmodeller_new_clone_and_editable_install(tmp_path):
     assert git(clone, 'rev-parse', 'HEAD') == site['target_sha']
     pip_log = site['log'].read_text()
     assert f'install -U -e {clone}' in pip_log
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+@pytest.mark.parametrize('upstream', [True, False], ids=['upstream', 'no_upstream'])
+def test_atmodeller_removes_the_upstream_distribution_after_install(
+    tmp_path, existing, upstream
+):
+    """Verify the upstream distribution atmodeller is uninstalled once fwl-atmodeller is in."""
+    site = _atmodeller_site(tmp_path)
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
+    show = '' if upstream else 'case "$1" in show) exit 1 ;; esac\n'
+    _write_stub(site['stubs'], 'pip', f'#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\n{show}')
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    lines = site['log'].read_text().splitlines()
+    install = [i for i, ln in enumerate(lines) if ln.startswith('install -U -e ')]
+    assert len(install) == 1, lines
+    assert 'show -q atmodeller' in lines, lines
+    assert lines.index('show -q atmodeller') > install[0]
+    if upstream:
+        assert 'uninstall -y atmodeller' in lines, lines
+        assert lines.index('uninstall -y atmodeller') > install[0]
+    else:
+        assert not any(ln.startswith('uninstall') for ln in lines), lines
+
+
+def _tree(folder: Path) -> dict[str, bytes | None]:
+    """Every path under ``folder``, with the bytes of each file and None for a folder."""
+    return {
+        str(p.relative_to(folder)): None if p.is_dir() else p.read_bytes()
+        for p in folder.rglob('*')
+    }
+
+
+def _upstream_folder(tmp_path: Path, site: dict, kind: str) -> Path:
+    """Fill ``Atmodeller/`` with a package that is not the fork, plus local files git ignores or misses."""
+    folder = site['root'] / 'Atmodeller'
+    pyproject = '[project]\nname = "atmodeller"\nversion = "2.1.1"\n'
+    if kind in ('clean_clone', 'dirty_clone'):
+        upstream = tmp_path / 'upstream' / 'ExPlanetology'
+        upstream.mkdir(parents=True)
+        files = {'pyproject.toml': pyproject, '.gitignore': '*.egg-info/\n__pycache__/\n'}
+        _bare_remote(upstream, 'atmodeller', 'v2.1.1', files)
+        git(tmp_path, 'clone', '-q', str(upstream / 'atmodeller.git'), str(folder))
+        if kind == 'dirty_clone':
+            (folder / 'version.txt').write_text('local work\n')
+            git(folder, 'commit', '-qam', 'local commit')
+    else:
+        folder.mkdir()
+        if kind == 'setup_py_only':
+            (folder / 'setup.py').write_text(
+                'from setuptools import setup\nsetup(name="atmodeller")\n'
+            )
+        else:
+            text = pyproject + 'description = "not fwl-atmodeller"\n'
+            (folder / 'pyproject.toml').write_text(text)
+        if kind == 'empty_git':
+            git(site['root'], 'init', '-q')
+            (folder / '.git').mkdir()
+        if kind == 'nested_repo':
+            (folder / 'inner').mkdir()
+            git(folder / 'inner', 'init', '-q')
+            (folder / 'inner' / 'notes.txt').write_text('inner work\n')
+            git(folder / 'inner', 'add', 'notes.txt')
+            git(folder / 'inner', 'commit', '-qm', 'inner')
+    (folder / 'my_notebook.ipynb').write_text('{"cells": []}\n')
+    (folder / 'atmodeller.egg-info').mkdir()
+    (folder / 'atmodeller.egg-info' / 'PKG-INFO').write_text('Name: atmodeller\n')
+    (folder / 'atmodeller' / '__pycache__').mkdir(parents=True)
+    (folder / 'atmodeller' / '__pycache__' / 'x.cpython-312.pyc').write_bytes(b'\x00\x01pyc')
+    return folder
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'kind',
+    [
+        'clean_clone',
+        'dirty_clone',
+        'empty_git',
+        'nested_repo',
+        'setup_py_only',
+        'fwl_in_description',
+    ],
+)
+def test_atmodeller_moves_a_folder_of_another_package_aside(tmp_path, kind):
+    """Verify a folder that does not hold fwl-atmodeller moves aside whole and a new clone follows."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, kind)
+    before = _tree(folder)
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    moved = list(site['root'].glob('Atmodeller.upstream-*'))
+    assert len(moved) == 1, moved
+    assert _tree(moved[0]) == before
+    assert f'{folder} holds another package; it moves to {moved[0]}' in res.stdout, res.stdout
+    assert f'atmodeller: the old folder is now at {moved[0]}' in res.stdout, res.stdout
+    assert f'delete it with: rm -rf {shlex.quote(str(moved[0]))}' in res.stdout, res.stdout
+    repo_root = Path(__file__).resolve().parents[2]
+    ignored = subprocess.run(
+        ['git', 'check-ignore', moved[0].name], cwd=repo_root, capture_output=True, timeout=10
+    )
+    assert ignored.returncode == 0, moved[0].name
+    assert git(folder, 'rev-parse', 'HEAD') == site['target_sha']
+    assert site['log'].read_text().splitlines()[-3:] == [
+        f'install -U -e {folder}/',
+        'show -q atmodeller',
+        'uninstall -y atmodeller',
+    ]
+
+
+@pytest.mark.unit
+def test_atmodeller_move_keeps_an_earlier_moved_folder(tmp_path):
+    """Verify a move with the timestamp of an earlier moved folder takes a new name."""
+    site = _atmodeller_site(tmp_path)
+    _write_stub(site['stubs'], 'date', '#!/bin/sh\necho 20261210-120000\n')
+    earlier = site['root'] / 'Atmodeller.upstream-20261210-120000'
+    earlier.mkdir()
+    (earlier / 'first.txt').write_text('first move\n')
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    before = _tree(folder)
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert _tree(earlier) == {'first.txt': b'first move\n'}
+    moved = [p for p in site['root'].glob('Atmodeller.upstream-*') if p != earlier]
+    assert len(moved) == 1, moved
+    assert _tree(moved[0]) == before
+
+
+@pytest.mark.unit
+def test_atmodeller_failed_clone_leaves_the_old_folder_in_place(tmp_path):
+    """Verify a failed clone leaves a folder of another package where and as it was."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    before = _tree(folder)
+    pyproject = site['root'] / 'pyproject.toml'
+    pyproject.write_text(pyproject.read_text().replace(site['target_sha'], '0' * 40))
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert list(site['root'].glob('Atmodeller.*')) == []
+    assert _tree(folder) == before
+    assert f'ERROR: git checkout failed; {folder}/ is unchanged' in res.stderr, res.stderr
+    assert not any(
+        ln.startswith(('install', 'uninstall')) for ln in site['log'].read_text().splitlines()
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('sig', ['INT', 'HUP', 'TERM'])
+def test_atmodeller_signal_during_the_clone_leaves_the_old_folder_in_place(tmp_path, sig):
+    """Verify a signal to the whole job during the clone leaves the old folder whole and no clone."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    before = _tree(folder)
+    real_git = shutil.which('git')
+    _write_stub(
+        site['stubs'],
+        'git',
+        f'#!/bin/sh\nif [ "$1" = clone ]; then mkdir -p "$3"; kill -{sig} 0; sleep 5; fi\n'
+        f'exec {real_git} "$@"\n',
+    )
+    res = _run_tool(site, 'get_atmodeller.sh', start_new_session=True)
+    num = getattr(signal, f'SIG{sig}')
+    assert res.returncode in (128 + num, -num), res.stdout + res.stderr
+    assert list(site['root'].glob('Atmodeller.*')) == []
+    assert _tree(folder) == before
+
+
+@pytest.mark.unit
+def test_atmodeller_refused_move_at_the_swap_keeps_the_folder(tmp_path):
+    """Verify a first move of the swap that fails leaves the old folder whole and no clone beside it."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    before = _tree(folder)
+    _write_stub(
+        site['stubs'],
+        'mv',
+        '#!/bin/sh\ncase "$1" in */Atmodeller) exit 1 ;; esac\nexec /bin/mv "$@"\n',
+    )
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode != 0, res.stdout + res.stderr
+    msg = f'ERROR: cannot move {folder} aside to put the new checkout there; it is unchanged'
+    assert msg in res.stderr, res.stderr
+    assert list(site['root'].glob('Atmodeller.*')) == []
+    assert _tree(folder) == before
+
+
+@pytest.mark.unit
+def test_atmodeller_folder_gone_before_the_swap_reports_no_kept_folder(tmp_path):
+    """Verify a folder that is gone when the clone is complete gives the clone and no kept-folder lines."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    real_git = shutil.which('git')
+    _write_stub(
+        site['stubs'],
+        'git',
+        f'#!/bin/sh\n[ "$1" != clone ] || rm -rf {shlex.quote(str(folder))}\nexec {real_git} "$@"\n',
+    )
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert list(site['root'].glob('Atmodeller.upstream-*')) == []
+    assert git(folder, 'rev-parse', 'HEAD') == site['target_sha']
+    assert 'the old folder is now at' not in res.stdout, res.stdout
+    assert 'delete it with' not in res.stdout, res.stdout
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('sig', 'status'), [('TERM', 143), ('HUP', 129), ('INT', 130)])
+def test_atmodeller_signal_during_the_swap_puts_the_old_folder_back(tmp_path, sig, status):
+    """Verify a signal between the 2 moves of the swap puts the old folder back whole."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    before = _tree(folder)
+    _write_stub(
+        site['stubs'],
+        'mv',
+        f'#!/bin/sh\ncase "$1" in *Atmodeller.tmp.*) kill -{sig} "$PPID"; exit 1 ;; esac\n'
+        'exec /bin/mv "$@"\n',
+    )
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == status, res.stdout + res.stderr
+    assert list(site['root'].glob('Atmodeller.*')) == []
+    assert _tree(folder) == before
+    assert (
+        f'ERROR: interrupted while replacing {folder}; the old checkout is back in place'
+        in res.stderr
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('name', ['plain', 'a b$c'])
+def test_atmodeller_failed_install_after_a_move_prints_working_commands(tmp_path, name):
+    """Verify a failed install after a move prints a delete and a put-back command that work, also in a
+    path with a space and a $, and warns against a PROTEUS run."""
+    base = tmp_path / name
+    base.mkdir()
+    site = _atmodeller_site(base)
+    folder = _upstream_folder(base, site, 'clean_clone')
+    before = _tree(folder)
+    _write_stub(
+        site['stubs'],
+        'pip',
+        '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\ncase "$1" in install) exit 1 ;; esac\n',
+    )
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode != 0, res.stdout + res.stderr
+    moved = list(site['root'].glob('Atmodeller.upstream-*'))
+    assert len(moved) == 1, moved
+    delete = res.stdout.split('delete it with: ', 1)[1].splitlines()[0]
+    assert shlex.split(delete) == ['rm', '-rf', str(moved[0])]
+    assert 'start no PROTEUS run until then' in res.stderr, res.stderr
+    marker = f'ERROR: the old folder is at {moved[0]}; to put it back: '
+    assert marker in res.stderr, res.stderr
+    restore = res.stderr.split(marker, 1)[1].splitlines()[0]
+    assert shlex.split(restore) == [
+        'rm',
+        '-rf',
+        str(folder),
+        '&&',
+        'mv',
+        str(moved[0]),
+        str(folder),
+    ]
+    subprocess.run(['bash', '-c', restore], check=True, timeout=30)
+    assert list(site['root'].glob('Atmodeller.upstream-*')) == []
+    assert _tree(folder) == before
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason='root moves a folder out of a read-only folder')
+@pytest.mark.unit
+def test_atmodeller_force_replaces_a_folder_of_another_package(tmp_path):
+    """Verify --force replaces a folder of another package with a new clone and moves nothing."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'clean_clone')
+    res = _run_tool(site, 'get_atmodeller.sh', '--force')
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert list(site['root'].glob('Atmodeller.*')) == []
+    assert git(folder, 'rev-parse', 'HEAD') == site['target_sha']
+    assert not (folder / 'my_notebook.ipynb').exists()
+    lines = site['log'].read_text().splitlines()
+    assert {'uninstall -y atmodeller', f'install -U -e {folder}/'} <= set(lines), lines
+    assert lines.index('uninstall -y atmodeller') > lines.index(f'install -U -e {folder}/')
+
+
+@pytest.mark.unit
+def test_atmodeller_clone_in_a_read_only_folder_keeps_the_folder(tmp_path):
+    """Verify a PROTEUS folder that takes no new folder stops the script and keeps the folder whole."""
+    site = _atmodeller_site(tmp_path)
+    folder = _upstream_folder(tmp_path, site, 'setup_py_only')
+    before = _tree(folder)
+    mode = site['root'].stat().st_mode
+    site['root'].chmod(0o555)
+    try:
+        res = _run_tool(site, 'get_atmodeller.sh')
+    finally:
+        site['root'].chmod(mode)
+    assert res.returncode != 0, res.stdout + res.stderr
+    assert f'ERROR: git clone failed; {folder}/ is unchanged' in res.stderr, res.stderr
+    assert list(site['root'].glob('Atmodeller.*')) == []
+    assert _tree(folder) == before
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'spelling', ["'fwl-atmodeller'", '"fwl_atmodeller"', '"FWL-Atmodeller"']
+)
+def test_atmodeller_installs_a_fork_folder_in_any_name_spelling(tmp_path, spelling):
+    """Verify the fork check accepts each spelling of the name that pip treats as fwl-atmodeller."""
+    site = _atmodeller_site(tmp_path)
+    folder = site['root'] / 'Atmodeller'
+    folder.mkdir()
+    (folder / 'pyproject.toml').write_text(f'[project]\nname  =  {spelling}\n')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    lines = site['log'].read_text().splitlines()
+    assert f'install -U -e {folder}' in lines, lines
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('existing', 'error'),
+    [
+        (
+            False,
+            'an installed upstream distribution atmodeller stays until this script succeeds',
+        ),
+        (True, 'ERROR: pip could not install'),
+    ],
+    ids=['new_clone', 'existing_folder'],
+)
+def test_atmodeller_keeps_the_upstream_distribution_when_the_install_fails(
+    tmp_path, existing, error
+):
+    """Verify a failed editable install of the fork leaves the upstream distribution installed."""
+    site = _atmodeller_site(tmp_path)
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
+    _write_stub(
+        site['stubs'],
+        'pip',
+        '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\ncase "$1" in install) exit 1 ;; esac\n',
+    )
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode != 0, res.stdout + res.stderr
+    lines = site['log'].read_text().splitlines()
+    assert any(ln.startswith('install -U -e ') for ln in lines), lines
+    assert not any(ln.startswith('uninstall') for ln in lines), lines
+    assert error in res.stderr, res.stderr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+def test_atmodeller_failed_uninstall_of_the_upstream_distribution_exits_1(tmp_path, existing):
+    """Verify a pip that cannot remove the upstream distribution stops the script with its error."""
+    site = _atmodeller_site(tmp_path)
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
+    _write_stub(
+        site['stubs'],
+        'pip',
+        '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\ncase "$1" in uninstall) exit 1 ;; esac\n',
+    )
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert 'ERROR: pip could not uninstall atmodeller' in res.stderr, res.stderr
+    assert 'Done!' not in res.stdout
+    assert ('is at the pinned commit' in res.stdout) is existing, res.stdout
+    lines = site['log'].read_text().splitlines()
+    install = [ln for ln in lines if ln.startswith('install -U -e ')]
+    assert len(install) == 1 and 'uninstall -y atmodeller' in lines, lines
+    assert lines.index('uninstall -y atmodeller') > lines.index(install[0])
+
+
+@pytest.mark.unit
+def test_atmodeller_keeps_the_upstream_distribution_when_the_clone_fails(tmp_path):
+    """Verify a failed clone leaves the installed upstream distribution in place."""
+    site = _atmodeller_site(tmp_path)
+    pyproject = site['root'] / 'pyproject.toml'
+    pyproject.write_text(pyproject.read_text().replace(site['target_sha'], '0' * 40))
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert 'ERROR: git checkout failed' in res.stderr, res.stdout + res.stderr
+    lines = site['log'].read_text().splitlines()
+    assert not any(ln.startswith(('install', 'uninstall')) for ln in lines), lines
 
 
 @pytest.mark.unit

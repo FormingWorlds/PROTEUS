@@ -119,7 +119,7 @@ config_version = "3.1"
         verbosity             = 1            # obliqua log level: 0 (silent) | 1 (info) | 2 (debug)
 
         # tidal models, see Obliqua documentation for details.
-        module_solid = "solid1d-relax"       # solid-phase tidal model, options: "none" | "solid0d" | "solid1d" | "solid1d-mush" | "solid1d-relax" | "solid1d-mush-relax" | "solid1d-equil-relax"
+        module_solid = "solid1d-relax"       # solid-phase tidal model, options: "none" | "solid0d" | "solid1d" | "solid1d-mush" | "solid1d-relax" | "solid1d-mush-relax" | "solid1d-equil-relax" (the -mush solvers are not available yet)
         module_mushy = "none"                # mushy-phase tidal model, options: "none" | "interp"
         module_fluid = "fluid1d"             # fluid-phase tidal model, options: "none" | "fluid0d" | "fluid1d"
 

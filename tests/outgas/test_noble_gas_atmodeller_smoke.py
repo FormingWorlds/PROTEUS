@@ -1,11 +1,8 @@
-"""End-to-end noble gas outgassing through the atmodeller backend.
+"""Noble gas outgassing through the atmodeller wrapper, with the real atmodeller solver.
 
-Runs the real atmodeller solver through PROTEUS's atmodeller wrapper with a
-helium budget and checks that the wrapper wires the noble gas into the species
-network, the mass constraints, and the output, and that the tracked helium
-mass is conserved. atmodeller has carried the Jambon et al. (1986) noble gas
-solubility laws since before this branch, so this test runs on the released
-atmodeller rather than being gated on a new capability.
+Runs the wrapper with a helium budget and checks that it puts the noble gas into the
+species network, the mass constraints and the output, and that the helium mass is
+conserved. The helium dissolves by the Jambon et al. (1986) law of atmodeller.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -14,45 +11,36 @@ Testing standards:
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
+import numpy as np
 import pytest
+from scipy.constants import gravitational_constant
 
 pytest.importorskip('atmodeller')
 pytest.importorskip('calliope')  # the wrapper module imports calliope constants
 
 from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
-from proteus.utils.constants import element_list, gas_list, noble_gases
+from proteus.utils.constants import element_list, gas_list, noble_gases, vol_gas_list
+from proteus.utils.coupler import assert_mass_conservation
+from tests.outgas._atmodeller_fake import make_config
 
 pytestmark = [pytest.mark.smoke, pytest.mark.timeout(60)]
 
 
 def _atmodeller_config():
-    """MagicMock config exercising the atmodeller backend, C-H-O-N-S plus He."""
-    config = MagicMock()
-    ac = config.outgas.atmodeller
-    for name in ('H2O', 'CO2', 'H2', 'N2', 'S2', 'CO', 'CH4'):
-        setattr(ac, f'solubility_{name}', None)
-    for name in ('H2O', 'CO2', 'H2', 'CH4', 'CO'):
-        setattr(ac, f'eos_{name}', None)
-    ac.include_condensates = False
-    ac.solver_mode = 'robust'
-    ac.solver_max_steps = 256
-    ac.solver_multistart = 20
+    """Config of the atmodeller wrapper for C-H-O-N-S plus He, ideal gases, no reactive law."""
+    config = make_config(shift=0.0)
+    config.outgas.atmodeller.solubility_H2O = None
+    config.outgas.atmodeller.solver_max_steps = 256
+    config.outgas.atmodeller.solver_multistart = 20
     config.outgas.mass_thresh = 1e10
-    config.outgas.solver_atol = 1e-6
-    config.outgas.solver_rtol = 1e-4
-    config.outgas.fO2_shift_IW = 0.0
-    config.outgas.T_floor = 1200.0
-    config.planet.fO2_source = 'user_constant'
-    config.interior_struct.core_frac = 0.325
     return config
 
 
 def _hf_row(He_kg):
     hf = {
-        'M_mantle': 4.0e24,
-        'M_int': 4.5e24,
+        'M_mantle': 4.03e24,
+        'M_core': 1.94e24,
+        'M_int': 5.97e24,
         'M_planet': 5.97e24,
         'gravity': 9.81,
         'R_int': 6.37e6,
@@ -87,12 +75,6 @@ def test_atmodeller_backend_conserves_helium_mass():
     assert hf['He_kg_atm'] > 0.0
     assert hf['He_kg_liquid'] > 0.0
     assert hf['He_bar'] > 0.0
-    # Discrimination guard: the pressure-only atmospheric-mass formula the
-    # wrapper falls back to would misweight helium (its 4 g/mol molar mass is
-    # far below the atmosphere's mean), inflating the total well above the
-    # budget. The mass-conserving path keeps it at the budget.
-    assert hf['He_kg_total'] < 1.5 * He_kg
-
     # The C-H-O-N-S background is still solved and present.
     assert hf['H2O_bar'] > 0.0
     assert hf['P_surf'] > 0.0
@@ -126,7 +108,24 @@ def test_atmodeller_no_noble_budget_leaves_helium_absent():
     """
     hf = _hf_row(0.0)
     calc_surface_pressures_atmodeller({}, _atmodeller_config(), hf)
-    assert hf.get('He_kg_total', 0.0) == 0.0
-    assert hf.get('He_bar', 0.0) == 0.0
+    assert hf['He_kg_total'] == hf['He_kg_atm'] == hf['He_bar'] == 0.0
     # The C-H-O-N-S solve still ran.
     assert hf['H2O_bar'] > 0.0
+
+
+@pytest.mark.physics_invariant
+def test_a_helium_rest_below_the_mole_floor_passes_the_trapping_closure():
+    """He of 3 kg (750 mol) stays out of the solve; booked in the atmosphere it closes, so the
+    per-element check that runs with trapping on passes and escape can still remove it."""
+    he = 3.0
+    hf = _hf_row(he)
+    calc_surface_pressures_atmodeller({}, _atmodeller_config(), hf)
+    assert hf['He_kg_atm'] == hf['He_kg_total'] == he
+    M_below = hf['M_int'] + sum(hf.get(f'{s}_kg_liquid', 0.0) for s in gas_list)
+    R = hf['R_int']
+    weight = he * gravitational_constant * M_below / R**2 / (4.0 * np.pi * R**2) / 1e5
+    assert hf['He_bar'] == pytest.approx(weight, rel=1e-9, abs=0.0)  # booked at its weight
+    hf['M_atm'] = hf['M_vol_atm'] = sum(hf.get(f'{s}_kg_atm', 0.0) for s in vol_gas_list)
+    assert_mass_conservation(
+        hf, check_element_closure=True, derived_elements=('O',), closure_rtol=1e-4
+    )

@@ -77,12 +77,8 @@ class ObliquaSolid:
         Core properties to use ("core" or "mantle").
     inertial_terms: bool
         Whether to include inertial terms in the solid-tide solution.
-    bulk_l: float
-        Bulk modulus of the liquid phase [Pa].
     porosity_thresh: float
-        Porosity threshold, hard cutoff below which melt fraction is set to zero [dimensionless].
-    dbulk_power: float
-        Drained bulk modulus powerlaw scaling exponent [dimensionless].
+        Porosity threshold, hard cutoff below which melt fraction is set to zero [dimensionless]. Below it the permeability is zero and the bulk viscosity is (4/3) eta / 1e-15, so the layer does not compact.
     """
 
     ncalc: int = field(default=1000, validator=gt(100))
@@ -93,9 +89,7 @@ class ObliquaSolid:
     )
     core_props: str = field(default='core', validator=in_(('core', 'mantle')))
     inertial_terms: bool = field(default=True)
-    bulk_l: float = field(default=1e9, validator=gt(0))
     porosity_thresh: float = field(default=3e-2, validator=gt(0))
-    dbulk_power: float = field(default=0.5, validator=gt(0))
 
 
 @define
@@ -130,6 +124,11 @@ class ObliquaFluid:
         Scale height to be used by heating profile [m].
     efficiency: float
         Rayleigh drag efficiency at core interface [dimensionless].
+    visc_fluid: float
+        Viscosity below which a layer is fluid [Pa s]. Read by "fluid1d-relax", which is not available yet.
+    n_sub: int
+        Number of sub-layers per interior layer so that the fluid interface moves
+        continuously instead of by whole layers [dimensionless]. Read by "fluid1d-relax", which is not available yet.
     """
 
     sigma_R: float = field(default=1e-3, validator=gt(0))
@@ -140,6 +139,13 @@ class ObliquaFluid:
     )
     H_R: float = field(default=1e4, validator=gt(0))
     efficiency: float = field(default=0.3, validator=gt(0))
+    visc_fluid: float = field(default=1e8, validator=gt(0))
+    n_sub: int = field(default=10, validator=ge(1))
+
+
+# Obliqua solvers that treat the mush as a solid and a melt phase: they read the drained
+# and melt bulk moduli, the porosity and the permeability of the interior
+OBLIQUA_TWO_PHASE_SOLVERS = ('solid1d-mush', 'solid1d-mush-relax', 'fluid1d-relax')
 
 
 @define
@@ -185,11 +191,11 @@ class Obliqua:
     verbosity : int
         Logging verbosity level (0=silent, 1=info, 2=debug).
     module_solid : str
-        Solid-tide module to use ("none", "solid0d", "solid1d", "solid1d-relax", "solid1d-mush", "solid1d-mush-relax", "solid1d-equil-relax").
+        Solid-tide module to use ("none", "solid0d", "solid1d", "solid1d-relax", "solid1d-mush", "solid1d-mush-relax", "solid1d-equil-relax"). The two-phase "solid1d-mush" and "solid1d-mush-relax" are not available yet.
     module_mushy : str
         Mushy-tide module to use ("none", "interp").
     module_fluid : str
-        Fluid-tide module to use ("none", "fluid0d", "fluid1d").
+        Fluid-tide module to use ("none", "fluid0d", "fluid1d", "fluid1d-relax"). The two-phase "fluid1d-relax" is not available yet.
     solid : ObliquaSolid
         Solid-tide configuration.
     mushy : ObliquaMushy
@@ -241,7 +247,9 @@ class Obliqua:
         ),
     )
     module_mushy: str = field(default='none', validator=in_(('none', 'interp')))
-    module_fluid: str = field(default='fluid0d', validator=in_(('none', 'fluid0d', 'fluid1d')))
+    module_fluid: str = field(
+        default='fluid0d', validator=in_(('none', 'fluid0d', 'fluid1d', 'fluid1d-relax'))
+    )
 
     # submodules
     solid: ObliquaSolid = field(factory=ObliquaSolid)

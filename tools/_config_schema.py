@@ -299,6 +299,8 @@ def _classify_validators(field, path: str) -> tuple[list, list[dict], list[str]]
         if isinstance(v, types.FunctionType):
             named.append(v.__name__)
             continue
+        if type(v).__name__ == '_InstanceOfValidator':  # the type column shows it
+            continue
         raise _docgen.DocgenError(
             f'unrecognised validator {v!r} on field "{path}"; extend _classify_validators'
         )

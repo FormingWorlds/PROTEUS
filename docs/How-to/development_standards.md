@@ -163,7 +163,7 @@ outside of initialisation are a known source of subtle coupling bugs.
 ## Pull requests
 
 - Title: plain language, under 72 characters
-- Body: follow the PR template (Description, Validation, Checklist)
+- Body: follow the PR template (Motivation, Description, Validation, Checklist)
 - All CI checks must pass before merge
 - PRs modifying > 50 lines of test code receive an independent review
 

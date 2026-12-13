@@ -171,7 +171,7 @@ The doctor checks that the essential data folders inside `$FWL_DATA` are present
 The doctor checks these packages:
 
 - Required: fwl-proteus, fwl-io, fwl-aragog, fwl-calliope, fwl-janus, fwl-mors, fwl-zephyrus, fwl-zalmoxis.
-- Standard module packages: fwl-morrigan, fwl-vulcan, atmodeller.
+- Standard module packages: fwl-morrigan, fwl-vulcan, fwl-atmodeller.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
@@ -187,6 +187,26 @@ For example, if `pyproject.toml` requires `fwl-aragog>=26.05.13` and you have `2
 In a tree with no setup script, the fix for a missing standard module package is `pip install "fwl-proteus[<extra>]"`.
 
 For an editable install, the line shows the checkout folder, the git commit hash and the dirty state. A clone that a setup script makes gets a note when it is behind the release tag of its minimum version or on another commit, for example `on branch main; PROTEUS expects the release tag 26.10.06`. A clone newer than the tag, an Aragog or Zalmoxis clone on the branch that PROTEUS is on, and a commit-pinned module get no note. The note alone does not make the check fail.
+
+#### The atmodeller source line
+
+PROTEUS uses the FormingWorlds fork of atmodeller, installed as the package `fwl-atmodeller`. The upstream project installs as the package `atmodeller`. Both provide the import name `atmodeller`, so with both installed `import atmodeller` can load the upstream code. When fwl-atmodeller is installed, the doctor prints the line `atmodeller source`. It reads `[ok]` when only the fork is installed, and `[warn]` when the upstream package is installed too.
+
+| Situation | Status | What to run | Run by update |
+|-----------|--------|-------------|-------------------------|
+| The upstream package `atmodeller` is installed next to an editable clone of fwl-atmodeller | warn | `pip uninstall -y atmodeller` | Yes |
+| The upstream package `atmodeller` is installed next to another install of fwl-atmodeller | warn | `pip uninstall -y atmodeller`, then a reinstall of fwl-atmodeller (see the list below the table) | Yes |
+
+The reinstall of fwl-atmodeller puts back the files that the two packages share. It is `pip install --force-reinstall --no-deps` of the first of these that applies:
+
+1. the version-control commit (for example a git commit) that fwl-atmodeller came from, for a local repository only while it still exists;
+2. for a source without version control, the web address (URL) that it came from, or its folder or file while that still exists;
+3. the installed release, when it is a public release (no `.dev` part and no local `+` part) that meets the minimum version in `pyproject.toml`;
+4. that minimum version, for example `fwl-atmodeller>=26.12.9`; pip then installs the newest release that meets it.
+
+The reinstall never asks pip for a development or local version, because such a version is not on the package index. When neither item 1 nor item 2 applies to such a version, the reinstall uses the minimum version (item 4). When `proteus update` also upgrades fwl-atmodeller in the same run, the update ends at or above the minimum version.
+
+For an `Atmodeller/` folder with another project, for example an old clone of the upstream project, `bash tools/get_atmodeller.sh` first clones the fork next to it. Once the clone is complete, it moves the old folder aside and puts the clone in its place; see [atmodeller setup](optionalmodules_installation.md#alternative-outgassing-atmodeller).
 
 #### Git-pinned modules
 

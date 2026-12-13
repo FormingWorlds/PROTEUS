@@ -112,9 +112,15 @@ def _make_interior_t(nlev_s: int):
     interior_o.nlev_s = nlev_s
     interior_o.density = np.linspace(3000.0, 5000.0, nlev_s)
     interior_o.visc = np.full(nlev_s, 1e20)
+    interior_o.bulk_visc = np.full(nlev_s, 3e21)
     interior_o.shear = np.full(nlev_s, 6e10)
     interior_o.bulk = np.full(nlev_s, 2e11)
     interior_o.phi = np.zeros(nlev_s)
+    interior_o.perm = np.full(nlev_s, 1e-12)
+    # bulk modulus profiles the interior rheology sets: drained and melt
+    interior_o.bulkd = np.full(nlev_s, 1.5e11)
+    interior_o.bulk_liq = np.full(nlev_s, 2e10)  # a PALEOS-like melt bulk modulus ('nur')
+    interior_o.porosity = None  # the melt mass fraction phi stands in
     interior_o.mass = np.full(nlev_s, 1e20)
     interior_o.radius = np.linspace(3.0e6, 6.4e6, nlev_s + 1)
     interior_o.tides = np.zeros(nlev_s)
@@ -189,8 +195,12 @@ def _make_fake_jl(power_prf, power_blk, nmk, sigma, lnk):
     """
     fake_jl = MagicMock(name='jl')
     fake_jl.Obliqua.interior.get_permeability = MagicMock(return_value='perm')
+    # Scaled copies, so each limited profile is told apart from its input and from the other
     fake_jl.Obliqua.interior.limit_porosity = MagicMock(
-        return_value=('perm_limited', 'phi_limited')
+        side_effect=lambda perm, phi, cfg: (
+            np.asarray(perm, float) * 7.0,
+            np.asarray(phi, float) * 0.5,
+        )
     )
     fake_jl.Obliqua.interior.get_drained_bulk = MagicMock(return_value='bulkd')
     fake_jl.Obliqua.run_tides = MagicMock(return_value=(power_prf, power_blk, nmk, sigma, lnk))
@@ -312,6 +322,158 @@ def test_run_obliqua_spectrum_is_legacy_only_for_sp0d(
 
     cfg_arg = fake_jl.Obliqua.run_tides.call_args[0][-1]
     assert cfg_arg['orbit']['obliqua']['spectrum'] == expected_spectrum
+
+
+def test_run_obliqua_passes_the_interior_drained_bulk_profile(monkeypatch, tmp_path):
+    """The drained bulk modulus of each layer comes from the interior rheology and reaches
+    run_tides as given; Obliqua's own drained law is not called."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    interior_o = _make_interior_t(3)
+    interior_o.bulkd = np.array([2e11, 5e10, 0.0])
+    cfg = _make_config(module='aragog', perturber='star', star_planet_model='sp1d')
+    hf_row = {
+        'Time': 10.0,
+        'axial_period': 86400.0,
+        'orbital_period': 86400.0 * 365.0,
+        'eccentricity': 0.1,
+        'semimajorax': 1.5e11,
+        'M_star': 2.0e30,
+    }
+    fake_jl = _make_fake_jl(
+        power_prf=np.array([1e-7, 2e-7, 3e-7]), power_blk=1.0, nmk=[(2, 0, 1)], sigma=[1e-6],
+        lnk=[0.01 - 0.02j],
+    )  # fmt: skip
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+    obliqua_mod.run_obliqua(
+        hf_row,
+        dirs={'output/data': str(tmp_path), 'output': str(tmp_path)},
+        interior_o=interior_o,
+        tides_o=Tides_t(),
+        config=cfg,
+    )
+    args = fake_jl.Obliqua.run_tides.call_args[0]
+    # bulk viscosity right after the shear viscosity, then shear and grain bulk moduli
+    np.testing.assert_allclose(args[7], 1e20)
+    np.testing.assert_allclose(args[8], 3e21)
+    np.testing.assert_allclose(args[9], 6e10)
+    np.testing.assert_allclose(args[11], [2e11, 5e10, 0.0])
+    fake_jl.Obliqua.interior.get_drained_bulk.assert_not_called()
+    # the permeability profile is the interior's, passed through Obliqua's porosity limit
+    np.testing.assert_allclose(fake_jl.Obliqua.interior.limit_porosity.call_args[0][0], 1e-12)
+    fake_jl.Obliqua.interior.get_permeability.assert_not_called()
+
+
+def _run_args(monkeypatch, tmp_path, interior_o, module='aragog'):
+    """Run ``run_obliqua`` for the star perturber; return the run_tides arguments and the
+    fake Julia namespace."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    cfg = _make_config(module=module, perturber='star', star_planet_model='sp1d')
+    hf_row = {'Time': 10.0, 'axial_period': 86400.0, 'orbital_period': 86400.0 * 365.0,
+              'eccentricity': 0.1, 'semimajorax': 1.5e11, 'M_star': 2.0e30}  # fmt: skip
+    fake_jl = _make_fake_jl(
+        power_prf=np.zeros(3), power_blk=1.0, nmk=[(2, 0, 1)], sigma=[1e-6], lnk=[0.01 - 0.02j]
+    )
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+    dirs = {'output/data': str(tmp_path), 'output': str(tmp_path)}
+    obliqua_mod.run_obliqua(
+        hf_row, dirs=dirs, interior_o=interior_o, tides_o=Tides_t(), config=cfg
+    )
+    return fake_jl.Obliqua.run_tides.call_args[0], fake_jl
+
+
+def test_run_obliqua_passes_the_interior_melt_bulk_profile(monkeypatch, tmp_path):
+    """The melt bulk modulus of each layer comes from the interior rheology (PALEOS for
+    'nur', zero for the one-phase 'kervazo' fits) and reaches run_tides after the drained
+    bulk modulus; Obliqua's config carries no scalar melt bulk modulus."""
+    interior_o = _make_interior_t(3)
+    interior_o.bulk_liq = np.array([500e9, 100e9, 300e9])
+    args, _ = _run_args(monkeypatch, tmp_path, interior_o)
+    np.testing.assert_allclose(args[12], [500e9, 100e9, 300e9])
+    assert not np.allclose(args[12], args[10])  # not the grain bulk modulus
+    assert 'bulk_l' not in args[-1]['orbit']['obliqua']['solid']
+
+
+@pytest.mark.parametrize('profile', ['bulkd', 'bulk_liq'])
+def test_run_obliqua_without_a_rheology_profile_raises(monkeypatch, tmp_path, profile):
+    """An interior whose rheology set no drained or melt bulk modulus (the
+    'none' profile) is refused with the tides error status (26), naming the missing profile
+    and the elastic profiles that set it; with the profile back, the run proceeds."""
+    from proteus.utils.helper import ReadStatus
+
+    interior_o = _make_interior_t(3)
+    kept = getattr(interior_o, profile)
+    setattr(interior_o, profile, None)
+    with pytest.raises(ValueError, match=f"{profile} profile.*'nur' or 'kervazo'"):
+        _run_args(monkeypatch, tmp_path, interior_o)
+    assert ReadStatus(tmp_path) == 26
+    setattr(interior_o, profile, kept)
+    args, _ = _run_args(monkeypatch, tmp_path, interior_o)
+    assert len(args) == 16
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_run_obliqua_passes_the_bulk_profiles_in_order(monkeypatch, tmp_path, module):
+    """Drained and melt bulk moduli reach run_tides in that order after the
+    grain bulk modulus, each from its own interior profile, and are reversed with the other
+    arrays for SPIDER (centre first)."""
+    interior_o = _make_interior_t(3)
+    interior_o.bulk = np.array([3.0e11, 2.9e11, 2.8e11])
+    interior_o.bulkd = np.array([2.0e11, 5.0e10, 0.0])
+    interior_o.bulk_liq = np.array([2.0e10, 2.1e10, 2.2e10])
+    args, _ = _run_args(monkeypatch, tmp_path, interior_o, module=module)
+    order = slice(None, None, -1) if module == 'spider' else slice(None)
+    for slot, name in ((10, 'bulk'), (11, 'bulkd'), (12, 'bulk_liq')):
+        np.testing.assert_allclose(args[slot], getattr(interior_o, name)[order], err_msg=name)
+    assert not np.allclose(args[12], args[11]) and not np.allclose(args[11], args[10])
+    # 16 arguments: no undrained modulus between the melt bulk modulus and the porosity
+    assert len(args) == 16
+
+
+def test_run_obliqua_passes_the_limited_porosity_and_permeability_in_their_slots(
+    monkeypatch, tmp_path
+):
+    """Obliqua's porosity limit returns the permeability first and the porosity second;
+    run_tides takes the porosity at slot 13 and the permeability at slot 14. The fake limit
+    halves the porosity and multiplies the permeability by 7, so a swap of either pair is
+    caught, also in a layer without melt."""
+    interior_o = _make_interior_t(3)
+    interior_o.porosity = np.array([0.0, 0.12, 0.35])
+    interior_o.perm = np.array([0.0, 2e-12, 3e-12])
+    args, fake_jl = _run_args(monkeypatch, tmp_path, interior_o)
+    sent_perm, sent_phi = fake_jl.Obliqua.interior.limit_porosity.call_args[0][:2]
+    np.testing.assert_allclose(sent_perm, interior_o.perm, rtol=1e-12)
+    np.testing.assert_allclose(sent_phi, interior_o.porosity, rtol=1e-12)
+    np.testing.assert_allclose(args[13], [0.0, 0.06, 0.175], rtol=1e-12)
+    np.testing.assert_allclose(args[14], [0.0, 1.4e-11, 2.1e-11], rtol=1e-12)
+    # porosity and permeability differ by ten orders of magnitude: a swap cannot pass
+    assert np.max(args[14]) < 1e-9 < np.max(args[13])
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+def test_run_obliqua_hands_the_melt_volume_fraction_to_obliqua(monkeypatch, tmp_path, module):
+    """Obliqua takes the melt volume fraction (porosity) as phi: the interior's porosity
+    replaces its mass fraction phi, and is reversed with the other arrays for SPIDER.
+
+    A melt 20 % lighter than the crystals makes the volume fraction exceed the mass
+    fraction (0.12 against 0.1 at phi = 0.1); without a porosity, phi is passed.
+    """
+    interior_o = _make_interior_t(3)
+    interior_o.phi = np.array([0.0, 0.1, 0.3])
+    interior_o.porosity = np.array([0.0, 0.1 / 0.82, 0.3 / 0.86])  # rho_liq = 0.8 rho_sol
+    _, fake_jl = _run_args(monkeypatch, tmp_path, interior_o, module=module)
+    sent = np.asarray(fake_jl.Obliqua.interior.limit_porosity.call_args[0][1])
+    expect = interior_o.porosity[::-1] if module == 'spider' else interior_o.porosity
+    np.testing.assert_allclose(sent, expect, rtol=1e-12)
+    assert sent[1] > 0.12 - 1e-3 and not np.allclose(sent, interior_o.phi)
+    np.testing.assert_allclose(interior_o.phi, [0.0, 0.1, 0.3])  # the interior is unchanged
+    interior_o.porosity = None
+    _, fake_jl = _run_args(monkeypatch, tmp_path, interior_o)
+    sent = np.asarray(fake_jl.Obliqua.interior.limit_porosity.call_args[0][1])
+    np.testing.assert_allclose(sent, interior_o.phi, rtol=1e-12)
 
 
 def test_run_obliqua_stores_lnk_and_sigma_as_real_numpy_arrays(monkeypatch, tmp_path):
@@ -1203,7 +1365,7 @@ def test_run_obliqua_stores_love_spectrum_keyed_by_configured_perturber(monkeypa
 # ---------------------------------------------------------------------------
 
 
-def _write_interior_json(path, density, radius, visc, shear, bulk, phi):
+def _write_interior_json(path, density, radius, visc, shear, bulk, phi, **extra):
     payload = {
         'omega': 1e-6,
         'axial': 7e-5,
@@ -1216,6 +1378,7 @@ def _write_interior_json(path, density, radius, visc, shear, bulk, phi):
         'shear': shear,
         'bulk': bulk,
         'phi': phi,
+        **extra,
     }
     with open(path, 'w') as f:
         json.dump(payload, f)
@@ -1279,7 +1442,7 @@ def test_lookup_from_interior_splits_core_density_from_mantle_profile(monkeypatc
     obliqua_mod.lookup_from_interior(dirs={'output/data': str(tmp_path)}, config=cfg)
 
     call_args = fake_jl.Obliqua.run_tides.call_args[0]
-    rho_passed, cfg_passed = call_args[5], call_args[13]
+    rho_passed, cfg_passed = call_args[5], call_args[-1]
 
     np.testing.assert_allclose(rho_passed, [4000.0, 4200.0, 4500.0], rtol=1e-12)
     # Discrimination: the core entry must not leak into rho.
@@ -1327,6 +1490,108 @@ def test_lookup_from_interior_writes_netcdf_matching_run_tides_output(monkeypatc
     np.testing.assert_allclose(out['sigma'], sigma, rtol=1e-12)
     np.testing.assert_allclose(out['LNk_real'], np.real(lnk), rtol=1e-12)
     np.testing.assert_allclose(out['LNk_imag'], np.imag(lnk), rtol=1e-12)
+
+
+def _lookup_args(monkeypatch, tmp_path, cfg, **extra):
+    """Run ``lookup_from_interior`` on a three-layer interior; return the run_tides arguments.
+
+    Layers of 4000, 4200 and 4500 kg/m3 between radii 3.0, 3.8, 4.6 and 5.4 Mm, with melt
+    fractions 0, 0.1 and 0.3.
+    """
+    from proteus.orbit import obliqua as obliqua_mod
+
+    _patch_identity_conversions(monkeypatch, obliqua_mod)
+    json_path = tmp_path / 'interior.json'
+    _write_interior_json(
+        json_path,
+        density=[8000.0, 4000.0, 4200.0, 4500.0],
+        radius=[3.0e6, 3.8e6, 4.6e6, 5.4e6],
+        visc=[1e20, 1e19, 1e18],
+        shear=[6e10, 5e10, 4e10],
+        bulk=[2e11, 1.9e11, 1.8e11],
+        phi=[0.0, 0.1, 0.3],
+        **extra,
+    )
+    cfg.orbit.satellite = types.SimpleNamespace(love_number_sat=str(json_path))
+    fake_jl = _make_fake_jl(
+        power_prf=np.array([1e-6]), power_blk=1.0, nmk=[(2, 0, 1)], sigma=[1e-6],
+        lnk=[0.01 - 0.02j],
+    )  # fmt: skip
+    monkeypatch.setattr(obliqua_mod, 'jl', fake_jl)
+    dirs = {'output/data': str(tmp_path), 'output': str(tmp_path)}
+    obliqua_mod.lookup_from_interior(dirs=dirs, config=cfg)
+    return fake_jl.Obliqua.run_tides.call_args[0]
+
+
+def test_lookup_keeps_the_segment_viscosities_when_the_run_uses_fluid1d_relax(
+    monkeypatch, tmp_path
+):
+    """The lookup runs the 0-D models, which split the interior into solid and fluid layers
+    by viscosity, so it keeps the configured hand-off (5e5 Pa s) even when the run itself
+    uses fluid1d-relax. Infinite thresholds would make every layer fluid and leave solid0d
+    without a layer."""
+    cfg = _make_satellite_config(love_number_sat=None)
+    cfg.orbit.obliqua.module_fluid = 'fluid1d-relax'
+    sent = _lookup_args(monkeypatch, tmp_path, cfg)[-1]['orbit']['obliqua']
+    assert sent['visc_lus'] == pytest.approx(5e5) and sent['visc_sus'] == pytest.approx(5e5)
+    assert np.isfinite(sent['visc_lus']) and np.isfinite(sent['visc_sus'])
+    assert sent['module_solid'] == 'solid0d' and sent['module_fluid'] == 'fluid0d'
+    # the mantle viscosities 1e20, 1e19 and 1e18 Pa s all lie above the hand-off: solid
+    assert min(1e20, 1e19, 1e18) > sent['visc_sus']
+
+
+def test_lookup_passes_zero_profiles_the_0d_models_do_not_read(monkeypatch, tmp_path):
+    """solid0d reads only the shear modulus and viscosity, fluid0d only the density and
+    radius, so the lookup hands Obliqua zero drained and melt bulk moduli and a
+    zero permeability, one per layer, and computes none of them.
+
+    Melt profiles in the interior file are ignored, and the file's porosity and grain bulk
+    modulus reach run_tides unchanged; Obliqua's config carries no scalar melt bulk modulus.
+    """
+    cfg = _make_satellite_config(love_number_sat=None)
+    args = _lookup_args(
+        monkeypatch, tmp_path, cfg,
+        bulk_liq=[500e9, 100e9, 300e9], bulkd=[2.1e11, 1.2e11, 6.0e10],
+    )  # fmt: skip
+    for slot, name in ((11, 'bulkd'), (12, 'bulk_liq'), (14, 'perm')):
+        assert np.shape(args[slot]) == (3,), name
+        np.testing.assert_array_equal(args[slot], 0.0, err_msg=name)
+    np.testing.assert_allclose(args[10], [2e11, 1.9e11, 1.8e11], rtol=1e-12)  # grain bulk
+    np.testing.assert_allclose(args[13], [0.0, 0.1, 0.3], rtol=1e-12)  # file porosity
+    # distinct arrays: an in-place change Obliqua makes to one profile reaches no other
+    assert len({id(args[k]) for k in (11, 12, 14)}) == 3
+    assert 'bulk_l' not in args[-1]['orbit']['obliqua']['solid']
+
+
+def test_lookup_takes_the_bulk_viscosity_from_the_file_else_eta_over_phi(monkeypatch, tmp_path):
+    """A bulk viscosity in the interior file reaches run_tides as given. Without one, the
+    lookup uses eta / phi: 1e20 / 1e-15 in the layer without melt, 1e19 / 0.1 and
+    1e18 / 0.3 above it. The Simpson et al. form (4/3) eta (1 - phi) / phi would give 1.2e20
+    in the middle layer, 20 % above eta / phi."""
+    cfg = _make_satellite_config(love_number_sat=None)
+    args = _lookup_args(monkeypatch, tmp_path, cfg, bulk_visc=[7e35, 3e21, 2e20])
+    np.testing.assert_allclose(args[8], [7e35, 3e21, 2e20], rtol=1e-12)
+    args = _lookup_args(monkeypatch, tmp_path, cfg)
+    expect = np.array([1e20 / 1e-15, 1e19 / 0.1, 1e18 / 0.3])
+    np.testing.assert_allclose(args[8], expect, rtol=1e-12)
+    simpson = 4.0 / 3.0 * 1e19 * 0.9 / 0.1
+    assert abs(simpson - args[8][1]) > 0.1 * args[8][1]
+    assert np.all(np.asarray(args[8]) > 0)
+
+
+def test_lookup_calls_no_obliqua_interior_law(monkeypatch, tmp_path):
+    """The lookup leaves Obliqua's permeability, porosity-limit and drained laws uncalled:
+    the fake porosity limit would replace phi with a placeholder, so the file porosity
+    reaching run_tides as given shows it was not applied."""
+    from proteus.orbit import obliqua as obliqua_mod
+
+    cfg = _make_satellite_config(love_number_sat=None)
+    args = _lookup_args(monkeypatch, tmp_path, cfg)
+    fake_interior = obliqua_mod.jl.Obliqua.interior
+    fake_interior.get_permeability.assert_not_called()
+    fake_interior.limit_porosity.assert_not_called()
+    fake_interior.get_drained_bulk.assert_not_called()
+    np.testing.assert_allclose(args[13], [0.0, 0.1, 0.3], rtol=1e-12)
 
 
 def test_lookup_from_interior_julia_error_wrapped_into_runtime_error(monkeypatch, tmp_path):
@@ -1848,3 +2113,33 @@ def test_sync_log_files_copies_first_line_unchanged_when_no_bracket_present(tmp_
     # Obliqua's own logfile is cleared after the copy, same as the
     # bracket-present case.
     assert obliqua_log.read_text() == ''
+
+
+def test_module_cfg_gives_fluid1d_relax_one_segment_and_keeps_segments_otherwise():
+    """fluid1d-relax needs one fluid segment: the cfg dict gets infinite visc_lus/visc_sus.
+
+    The segment models keep the configured hand-off viscosities, the Config itself is not
+    changed, and the fluid1d-relax options (n_sub, loss criterion) reach Obliqua unchanged.
+    """
+    from proteus.orbit.obliqua import _obliqua_module_cfg
+
+    cfg = _make_config('dummy', 'none')
+    seg = _obliqua_module_cfg(cfg)
+    assert seg['visc_lus'] == pytest.approx(5e5) and seg['visc_sus'] == pytest.approx(5e5)
+
+    cfg.orbit.obliqua.module_fluid = 'fluid1d-relax'
+    col = _obliqua_module_cfg(cfg)
+    assert np.isposinf(col['visc_lus']) and np.isposinf(col['visc_sus'])
+    # any finite mantle viscosity lies below the hand-off, so every layer is one fluid segment
+    assert 1e30 < col['visc_lus']
+    assert cfg.orbit.obliqua.visc_lus == pytest.approx(5e5)  # Config untouched
+    assert col['fluid']['n_sub'] == 10
+    assert col['fluid']['visc_fluid'] == pytest.approx(1e8)
+    assert 'loss_tan' not in col['fluid']
+    assert 'mu_reg' not in col['fluid'] and 'K_min' not in col['fluid']
+    # sigma_R_inf is still derived as sigma_R_factor * sigma_R
+    assert col['fluid']['sigma_R_inf'] == pytest.approx(0.5 * 1e-3)
+    # a call that runs another fluid model (the 0-D lookup) keeps the configured hand-off
+    lookup = _obliqua_module_cfg(cfg, module_fluid='fluid0d')
+    assert lookup['visc_lus'] == pytest.approx(5e5) and lookup['visc_sus'] == pytest.approx(5e5)
+    assert lookup['module_fluid'] == 'fluid1d-relax'  # the configured name is not rewritten
