@@ -1,6 +1,8 @@
 # Shared code for outgassing wrapper
 from __future__ import annotations
 
+import math
+
 from proteus.utils.constants import element_list, gas_list, noble_gases, vol_list
 
 # Atoms per formula unit of every species in constants.vol_list (SiO excluded,
@@ -47,6 +49,22 @@ def o_is_trace_constraint(config) -> bool:
     module = getattr(getattr(config, 'outgas', None), 'module', None)
     source = getattr(getattr(config, 'planet', None), 'fO2_source', None)
     return bool(module == 'atmodeller' and source == 'from_O_budget')
+
+
+def o_trace_others(config, totals: dict) -> bool:
+    """Whether H, C, N or S is above ``outgas.mass_thresh`` in ``totals``.
+
+    ``totals`` are the element totals that the atmodeller solve sees: the whole-planet
+    totals less the trapped mass and, after the init stage, less the condensed mass held
+    under ``outgas.prevent_desaturation``. Under :func:`o_is_trace_constraint` this
+    decides both whether the solve keeps O as a trace mass constraint and whether the
+    escape floor leaves O alone. A non-finite total counts as above; the solve raises on it.
+    """
+    thresh = config.outgas.mass_thresh
+    return any(
+        not math.isfinite(totals.get(e, 0.0)) or totals.get(e, 0.0) > thresh
+        for e in ('H', 'C', 'N', 'S')
+    )
 
 
 class OxygenTraceSpent(Exception):

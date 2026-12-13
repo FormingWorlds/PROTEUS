@@ -337,5 +337,6 @@ def test_the_o_threshold_drops_to_the_trace_minimum_only_after_the_init_stage(
         outgas=SimpleNamespace(module=module, mass_thresh=thresh),
         planet=SimpleNamespace(fO2_source=source),
     )
-    assert element_mass_threshold(cfg, 'O', initial=initial) == o_min
-    assert element_mass_threshold(cfg, 'H', initial=initial) == thresh
+    assert element_mass_threshold(cfg, 'O', initial=initial, others=True) == o_min
+    assert element_mass_threshold(cfg, 'O', initial=initial, others=False) == thresh
+    assert element_mass_threshold(cfg, 'H', initial=initial, others=True) == thresh

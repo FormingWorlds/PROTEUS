@@ -26,6 +26,7 @@ from proteus.outgas.common import (
     VOLATILE_ELEMENT_STOICH,
     OxygenTraceSpent,
     o_is_trace_constraint,
+    o_trace_others,
 )
 from proteus.utils.helper import eval_gas_mmw
 
@@ -133,7 +134,7 @@ def _leaf(table: dict, key: str) -> float:
 
 
 def element_mass_threshold(
-    config: Config, element: str, *, initial: bool, others: bool = True
+    config: Config, element: str, *, initial: bool, others: bool
 ) -> float:
     """Mass above which an element total enters the solve as a mass constraint [kg].
 
@@ -260,7 +261,7 @@ def calc_surface_pressures_atmodeller(
                 f'{element}_kg_total is not finite ({total}) at the atmodeller call'
             )
     # Trace O sets the fO2 through H, C, N or S; without them it is left out, as below.
-    others = any(totals[e] > config.outgas.mass_thresh for e in ('H', 'C', 'N', 'S'))
+    others = o_trace_others(config, totals)
     mass_constraints = {
         e: totals[e]
         for e in constrained_elements
@@ -270,7 +271,7 @@ def calc_surface_pressures_atmodeller(
         g: totals[g] for g in noble_gases if totals[g] / eval_gas_mmw(g) > NOBLE_MOL_FLOOR
     }
     active = [sp for sp, els in species_elements.items() if els <= set(mass_constraints)]
-    o_min = element_mass_threshold(config, 'O', initial=False)
+    o_min = element_mass_threshold(config, 'O', initial=False, others=True)
     if fO2_source == 'from_O_budget' and not initial and others and totals['O'] <= o_min:
         # also an O that the withheld masses take a round-off below 0
         raise OxygenTraceSpent(totals['O'], o_min)

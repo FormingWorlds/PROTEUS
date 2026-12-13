@@ -470,11 +470,11 @@ def run_escape(
         solvevol_target = plan_frozen_debit(hf_row, solvevol_target)
         parts = {e: (kg, 0.0) for e, kg in hf_row['_esc_frozen_atm_kg']['applied_kg'].items()}
 
-    # store new elemental inventories
+    # store new elemental inventories, once the shares pass their check
+    check_escape_shares(before, locked, parts, esc_step_kg)
     for e, mass in solvevol_target.items():
         hf_row[f'{e}_kg_total'] = mass
     book_floor_deleted(config, hf_row, before, parts)
-    check_escape_shares(before, locked, parts, esc_step_kg)
     from proteus.outgas.common import o_is_trace_constraint
 
     o_after = float(hf_row.get('O_kg_total', 0.0))
@@ -816,8 +816,9 @@ def calc_new_elements(
             the mass escape took, and the mass the floor removed on top of it. The two
             add up to the drop of the element total. Under
             :func:`proteus.outgas.common.o_is_trace_constraint` the floor leaves O
-            alone while H, C, N or S keeps more than ``min_thresh`` of reachable mass
-            after the step, so O drops by its escape share only.
+            alone while the next solve keeps it as a trace constraint
+            (:func:`proteus.outgas.common.o_trace_others` on the totals after the step),
+            so O drops by its escape share only.
 
     Returns
     -------
@@ -825,8 +826,12 @@ def calc_new_elements(
             Volatile element whole-planet inventories [kg]
     """
     # Imported here: proteus.outgas imports this module at load.
-    from proteus.outgas.common import o_is_trace_constraint
-    from proteus.outgas.trapping import unreachable_mass
+    from proteus.outgas.common import o_is_trace_constraint, o_trace_others
+    from proteus.outgas.trapping import (
+        locked_condensed_mass,
+        locked_solid_mass,
+        unreachable_mass,
+    )
 
     # which reservoir?
 
@@ -872,9 +877,9 @@ def calc_new_elements(
         esc_mass = float(hf_row.get('esc_rate_total', 0.0)) * secs_per_year * float(dt)
     esc_mass = float(esc_mass)
 
-    # compute new TOTAL inventories
-    steps: dict[str, tuple | None] = {}
-    for e in res:
+    # compute new TOTAL inventories; O last, since its exemption reads the others
+    tgt: dict[str, float] = {}
+    for e in sorted(res, key=lambda x: x == 'O'):
         # An element cannot lose more than the reservoir holds of it.
         lost = min(esc_mass * emr[e], res[e]) if reservoir == 'pxuv' else esc_mass * emr[e]
         old_total = float(hf_row.get(f'{e}_kg_total', 0.0))
@@ -885,24 +890,23 @@ def calc_new_elements(
                 'it untouched this step; it needs checking upstream.',
                 e,
             )
-            steps[e] = None
+            tgt[e] = old_total
             continue
-        steps[e] = (old_total, old_total - lost, unreachable_mass(hf_row, e, config))
-
-    # Trace O stays only while H, C, N or S does, as in the solve (element_mass_threshold).
-    trace_o = o_is_trace_constraint(config) and any(
-        steps[e][1] - steps[e][2] > min_thresh for e in ('H', 'C', 'N', 'S') if steps.get(e)
-    )
-    tgt: dict[str, float] = {}
-    for e, step in steps.items():
-        if step is None:
-            tgt[e] = float(hf_row.get(f'{e}_kg_total', 0.0))
-            continue
-        old_total, new_total, locked = step
+        new_total = old_total - lost
+        locked = unreachable_mass(hf_row, e, config)
+        exempt = e in noble_gases
+        if e == 'O' and o_is_trace_constraint(config):
+            seen = {  # the totals the next solve sees
+                x: tgt.get(x, float(hf_row.get(f'{x}_kg_total', 0.0)))
+                - locked_solid_mass(hf_row, x)
+                - locked_condensed_mass(hf_row, x, config)
+                for x in ('H', 'C', 'N', 'S')
+            }
+            exempt = o_trace_others(config, seen)
         # A volatile whose reachable mass falls below min_thresh is depleted, as
         # check_desiccation reads it, and goes to its unreachable mass.
         escaped_to = max(locked, new_total)
-        floored = floor and e not in noble_gases and not (trace_o and e == 'O')
+        floored = floor and not exempt
         tgt[e] = locked if floored and new_total - locked < min_thresh else escaped_to
         if parts is not None:
             parts[e] = (old_total - escaped_to, escaped_to - tgt[e])
