@@ -169,6 +169,8 @@ config_version = "3.1"
     [planet.elements]
         O_mode                = "ic_chemistry"  # ic_chemistry | ppmw | kg | FeO_mantle_wt_pct
         O_budget              = 0.0          # ignored for ic_chemistry mode
+        O_seed_at             = "reference"  # reference | start: where the fO2 start mode seeds the O budget
+        O_seed_T              = 2173.0       # temperature of the reference seed [K], 1000-3000 and >= outgas.T_floor
         H_mode                = "oceans"     # oceans | ppmw | kg
         H_budget              = 1.0          # unit defined by H_mode
         C_mode                = "C/H"        # C/H mass ratio | ppmw | kg

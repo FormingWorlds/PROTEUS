@@ -254,6 +254,7 @@ jobs:
               tests/integration/test_slow_aragog_separation_buoyancy.py
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
+              tests/outgas/test_fo2_start_validation.py
           - shard: aragog-resume
             tier: critical
             os: ubuntu-latest
