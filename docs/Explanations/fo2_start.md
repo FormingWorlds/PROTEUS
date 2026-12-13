@@ -70,7 +70,7 @@ CALLIOPE has no solubility law for H$_2$. Its start-mode atmosphere holds 4 % of
 
 ### A 5 M$_\oplus$ planet
 
-A 5 M$_\oplus$ planet with CALLIOPE at IW+0 cools by 153 K over 10$^4$ yr. There the fixed-offset mode adds O, so the start-mode run ends with 6.3 $\times 10^{18}$ kg less O, 96 % of this difference in CO and CO$_2$. The equilibrium CO + ½ O$_2$ = CO$_2$ ties the offset to the CO$_2$/CO mole ratio, which rises by a factor of 10 when the offset rises by 2 dex. The atmosphere holds 2.6 $\times 10^{21}$ kg of CO and 5.0 $\times 10^{20}$ kg of CO$_2$. With the melt, the CO$_2$ holds about 96 times the O difference and the CO about 280 times. Each O removed turns CO$_2$ into CO, so CO$_2$/CO falls by 2 %, H$_2$/H$_2$O rises by 2 %, and the offset falls by 0.02 dex.
+A 5 M$_\oplus$ planet with CALLIOPE at IW+0 cools by 153 K over 10$^4$ yr. There the fixed-offset mode adds O, so the start-mode run ends with 6.3 $\times 10^{18}$ kg less O, 96 % of this difference in CO and CO$_2$. The equilibrium CO + ½ O$_2$ = CO$_2$ ties the offset to the CO$_2$/CO mole ratio, which rises by a factor of 10 when the offset rises by 2 dex. The atmosphere holds 2.6 $\times 10^{21}$ kg of CO and 5.0 $\times 10^{20}$ kg of CO$_2$. With the melt, the CO$_2$ holds about 96 times the O difference and the CO about 280 times. Each O removed turns CO$_2$ into CO, so CO$_2$/CO falls by 2 %, H$_2$/H$_2$O rises by 2 %, and the offset falls by 0.02 dex. This move is about 2 times the `fO2_shift_uncertainty` of the start-mode run (0.0095 dex), so the O budget fixes it only loosely.
 
 ## The seed depends on the module
 
