@@ -7466,21 +7466,26 @@ def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('module', 'rows', 'kept'),
-    [('aragog', (1.0, 2.0), 2.0), ('spider', (1.2, 2.2), 1.2)],
+    ('module', 'rows', 'snaps', 'kept'),
+    [
+        ('aragog', (1.0, 2.0), (1.0, 2.0), 2.0),
+        ('aragog', (1.0, 2.0), (1.0,), 1.0),
+        ('spider', (1.2, 2.2), (1.2, 2.2), 1.2),
+    ],
 )
 def test_a_run_stopped_with_status_19_resumes_from_a_row_with_a_snapshot(
-    tmp_path, monkeypatch, module, rows, kept
+    tmp_path, monkeypatch, module, rows, snaps, kept
 ):
     """After the status 19 stop of the step at 2.4 yr, the resume walk keeps the last row with
-    a snapshot of its own time: the last row with Aragog, whose snapshot of the dropped step
-    is moved aside; the row before with SPIDER, where the dropped step wrote over 2.json."""
+    a snapshot of its own time. With Aragog the snapshot of the dropped step is moved aside:
+    the last row is kept, or the row before when the last row wrote no interior snapshot.
+    With SPIDER the dropped step wrote over 2.json, so the row before is kept."""
     import proteus.utils.terminate as terminate
     from proteus.outgas.common import OxygenTraceSpent
 
     data = tmp_path / 'data'
     data.mkdir()
-    for t in (*rows, 2.4):
+    for t in (*snaps, 2.4):
         if module == 'aragog':
             _write_timed_nc(str(data / (format_subyear_time(t) + '_int.nc')), t)
         else:

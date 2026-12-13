@@ -230,7 +230,7 @@ def test_o_at_or_below_its_threshold_stops_only_after_the_init_stage(
     spent = not initial and math.isfinite(o_kg)
     with pytest.raises(OxygenTraceSpent if spent else ValueError) as err:
         calc_surface_pressures_atmodeller(
-            {'output': str(tmp_path_factory.getbasetemp())}, config, hf_row, initial=initial
+            {'output': str(tmp_path_factory.mktemp('o_stop'))}, config, hf_row, initial=initial
         )
     if spent:
         assert (err.value.o_kg, err.value.o_min) == (o_kg, 1e6)
