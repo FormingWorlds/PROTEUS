@@ -355,7 +355,7 @@ def test_rock_vapour_gives_the_floor_no_mass(monkeypatch, base_config, reservoir
     Si is in the atmosphere: Si takes no share and no floor deletion, and the column holds
     the floor-deleted C alone."""
     cfg = _config(base_config, reservoir)
-    hf = _row({'H': 1e20, 'C': 1.002e16, 'O': 1e18}, 0.0)
+    hf = _row({'H': 1e20, 'C': 1.00001e16, 'O': 1e18}, 0.0)
     hf.update(H_kg_atm=1e14, C_kg_atm=5e15, O_kg_atm=1e17, Si_kg_atm=5e15, Si_kg_total=0.0)
     _steps(monkeypatch, cfg, hf, {'H': 9e4, 'C': 1e4, 'Si': 1e4}, 1, 1e2, 0.0)
     assert hf['Si_kg_total'] == 0.0
