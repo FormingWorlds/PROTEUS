@@ -37,7 +37,7 @@ def test_the_default_law_is_the_law_by_phase():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.2), (0.5, 0.1), (0.1, 0.2), (0.9, 0.2)])
+@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.2), (0.5, 0.1), (0.2, 0.2), (0.8, 0.2)])
 def test_a_band_inside_zero_to_one_is_accepted(loc, wid):
     """A band inside [0, 1], its edges included, is accepted."""
     ie = _interior(loc=loc, wid=wid)
@@ -48,11 +48,11 @@ def test_a_band_inside_zero_to_one_is_accepted(loc, wid):
 @pytest.mark.unit
 @pytest.mark.parametrize(('loc', 'wid'), [(0.05, 0.2), (0.95, 0.2), (0.3, 0.8)])
 def test_a_band_that_leaves_zero_to_one_is_refused(loc, wid):
-    """The law by phase blends across [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2];
+    """The law by phase blends across [rfront_loc - rfront_wid, rfront_loc + rfront_wid];
     that band must lie inside [0, 1]."""
     with pytest.raises(ValueError, match='rfront_wid') as err:
         _interior(loc=loc, wid=wid)
-    assert f'[{loc - 0.5 * wid:g}, {loc + 0.5 * wid:g}]' in str(err.value)
+    assert f'[{loc - wid:g}, {loc + wid:g}]' in str(err.value)
 
 
 @pytest.mark.unit
@@ -68,7 +68,7 @@ def test_a_band_that_leaves_zero_to_one_is_refused(loc, wid):
 def test_the_band_is_checked_only_where_the_law_by_phase_acts(kw):
     """A band outside [0, 1] passes where the law by phase does not act."""
     ie = _interior(loc=0.05, wid=0.2, **kw)
-    assert ie.rfront_loc - 0.5 * ie.rfront_wid < 0.0
+    assert ie.rfront_loc - ie.rfront_wid < 0.0
     # the same band is refused once the law by phase acts on this object
     ie.module, ie.aragog.core_bc, ie.aragog.core_module.ra_crit_cmb = (
         'aragog',
