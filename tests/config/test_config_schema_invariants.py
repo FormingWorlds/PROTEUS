@@ -2578,18 +2578,19 @@ def test_chemistry_coupled_to_agni_needs_the_agni_climate():
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('T_ref', 'T_floor', 'seed_at', 'source', 'ok'),
+    ('T_ref', 'T_floor', 'seed_at', 'source', 'O_mode', 'ok'),
     [
-        (2173.0, 700.0, 'reference', 'from_O_budget', True),
-        (1000.0, 1000.0, 'reference', 'from_O_budget', True),
-        (1000.0, 1000.1, 'reference', 'from_O_budget', False),
-        (1000.0, 1500.0, 'start', 'from_O_budget', True),
-        (1000.0, 1500.0, 'reference', 'user_constant', True),
+        (2173.0, 700.0, 'reference', 'from_O_budget', 'ic_chemistry', True),
+        (1000.0, 1000.0, 'reference', 'from_O_budget', 'ic_chemistry', True),
+        (1000.0, 1000.1, 'reference', 'from_O_budget', 'ic_chemistry', False),
+        (1000.0, 1500.0, 'start', 'from_O_budget', 'ic_chemistry', True),
+        (1000.0, 1500.0, 'reference', 'user_constant', 'ic_chemistry', True),
+        (1000.0, 1500.0, 'reference', 'from_O_budget', 'kg', True),
     ],
-    ids=['default', 'at-floor', 'below-floor', 'start-seed', 'buffered-run'],
+    ids=['default', 'at-floor', 'below-floor', 'start-seed', 'buffered-run', 'kg-budget'],
 )
 def test_reference_seed_temperature_must_not_lie_below_t_floor(
-    T_ref, T_floor, seed_at, source, ok
+    T_ref, T_floor, seed_at, source, O_mode, ok
 ):
     """The outgassing clips T_magma to outgas.T_floor, so a reference seed below it would be
     made at another temperature; only a reference seed of the start mode is checked."""
@@ -2599,7 +2600,7 @@ def test_reference_seed_temperature_must_not_lie_below_t_floor(
         **{
             'planet.fO2_source': source,
             'planet.elements': SimpleNamespace(
-                O_mode='ic_chemistry', O_seed_at=seed_at, O_seed_T=T_ref
+                O_mode=O_mode, O_seed_at=seed_at, O_seed_T=T_ref
             ),
             'outgas.T_floor': T_floor,
         }

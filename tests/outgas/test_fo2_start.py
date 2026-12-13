@@ -520,7 +520,9 @@ def test_reference_seed_solves_a_molten_copy_at_t_ref_without_condensates(module
     ]
     assert row['O_kg_seed'] == pytest.approx(_o_at(T_REF), rel=1e-15)
     assert row['O_kg_total'] == row['O_kg_seed']
-    assert chem.O[1:] == [row['O_kg_seed']] * 2  # solves 2 and 3 hold the seed O
+    assert (
+        chem.O == [0.0] + [row['O_kg_seed']] * 2
+    )  # solve 1 is buffered; 2 and 3 hold the seed
     assert row['T_O_seed'] == T_REF
     assert (row['T_magma'], row['Phi_global']) == (T0, 0.6)
     assert row['fO2_shift_IW_derived'] == pytest.approx(-4.0 + ROW0_MOVE, abs=1e-12)
@@ -648,7 +650,8 @@ def test_a_reference_seed_that_falls_back_checks_the_start_offset(caplog):
         _outgas(config, row, chem)
         _outgas(config, row, chem)
     assert row['T_O_seed'] == T0
-    assert 'start offset by' in caplog.text
+    warned = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert any('start offset by 5.000e-01' in r.getMessage() for r in warned)
 
 
 def test_the_reference_seed_keeps_condensates_off_when_the_config_has_them_off():

@@ -163,8 +163,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
             step, check = 2, dict(molten, O_kg_seed=O_kg, O_kg_total=O_kg)
             solve(check)
         shift = abs(float(check['fO2_shift_IW_derived']) - offset)
-        limit = start_shift_limit(float(check['fO2_shift_uncertainty']))
-        if not shift <= limit:
+        if not shift <= start_shift_limit(float(check['fO2_shift_uncertainty'])):
             raise RuntimeError(f'the seed gives the start offset back to {shift:.3e} dex')
         step = 3
         hf_row['O_kg_seed'] = hf_row['O_kg_total'] = O_kg
