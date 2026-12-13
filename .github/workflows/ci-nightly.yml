@@ -270,6 +270,7 @@ jobs:
               tests/integration/test_slow_accretion_oxygen_ledger.py
           # macOS runs the files of the 3 Linux shards above, without the oxygen ledger test and the fO2 start validation, in 1 shard (5 concurrent runner slots).
           # The ledger test checks the booking of impactor oxygen, and src/proteus/accretion has no platform branch, so the Linux run covers it.
+          # The fO2 start validation runs only the outgassing modules, and src/proteus/outgas has no platform branch either.
           - shard: aragog
             tier: critical
             os: macos-latest

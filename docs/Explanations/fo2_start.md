@@ -52,7 +52,7 @@ The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing m
         2. The check solve takes the seed as the O budget on the same copy. It must give the start offset back, to $10^{-3}$ dex or $10\,u$ (below), whichever is larger.
         3. The row-0 solve takes the seed as the O budget at the start state. It fills row 0 and writes `fO2_shift_IW_derived`.
     - If one of the 3 solves fails, or the check solve misses the start offset, the code makes the seed at the start state instead and logs a WARNING.
-    - The output column `T_O_seed` \[K\] gives the temperature of the seed: $T_\mathrm{ref}$, or $T_0$ after this fallback.
+    - The output column `T_O_seed` \[K\] gives the temperature of the seed: $T_\mathrm{ref}$, or after this fallback $T_0$, not below `outgas.T_floor`.
 2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. It puts `O_kg_seed` back into `O_kg_total`, so the seed is not made again.
 3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. It starts from the offset of the solve before.
 
@@ -60,11 +60,11 @@ A resumed run reads `O_kg_seed` from the last row of the output file, so it cont
 
 ## Where the start offset holds
 
-Which state does "start at IW+x" describe? By default the start state at $T_\mathrm{ref}$ = 2173 K, fully molten and without condensates. Sossi et al. (2020)[^cite-sossi2020], Fig. 3, set the O of the atmosphere to give IW+0.5 at 2173 K, the temperature of their experiments on peridotite liquid at 1 bar, and then cool it as a closed system.
+Which state does "start at IW+x" describe? By default the start state at $T_\mathrm{ref}$ = 2173 K, fully molten and without condensates. Sossi et al. (2020)[^cite-sossi2020], Fig. 3, fix fO$_2$ at IW+0.5 at 2173 K, the temperature of their 1 bar experiments on silicate liquid, and cool the resulting atmosphere as a closed system.
 
 Row 0 holds this O at $T_0$, so its offset can differ. How much depends on where the O is:
 
-- **Regime A: O$_2$ is a negligible part of the O.** The O sits in H$_2$O and CO$_2$. Where the H$_2$/H$_2$O ratio stays fixed, the offset moves by $2[\log_{10} K(T_0) - \log_{10} K(T_\mathrm{ref})] - [\mathrm{IW}(T_0) - \mathrm{IW}(T_\mathrm{ref})]$. Here $K$ is the equilibrium constant of H$_2$O = H$_2$ + ½ O$_2$ (water splits). The move is small, because the IW buffer runs nearly parallel to this equilibrium. At 5 M$_\oplus$ and IW$-$4 the offset leaves this line below 2500 K, by 0.11 (CALLIOPE) and 0.34 (atmodeller) dex at 2173 K.
+- **Regime A: O$_2$ is a negligible part of the O.** The O sits in CO and H$_2$O. Where the C stays as CO and the H$_2$/H$_2$O ratio stays fixed, the offset moves by $2[\log_{10} K(T_0) - \log_{10} K(T_\mathrm{ref})] - [\mathrm{IW}(T_0) - \mathrm{IW}(T_\mathrm{ref})]$. Here $K$ is the equilibrium constant of H$_2$O = H$_2$ + ½ O$_2$. The move is small, because the IW buffer runs nearly parallel to this equilibrium. At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 8.7 bar of CH$_4$ at $T_\mathrm{ref}$; its H returns as H$_2$ at $T_0$, and row 0 lies 0.13 dex below the line (atmodeller: 0.001).
 - **Regime B: O$_2$ gas holds O that the reduced gases cannot take up.** This O$_2$ keeps fO$_2$ nearly fixed, so the offset moves with the buffer.
 
 **Worked example.** An Earth-mass planet with CALLIOPE starts at 4227 K ([Validation case](../Validation/outgas/fo2_start.md#the-seed-is-the-o-of-the-molten-start-state-at-the-reference-temperature)):
@@ -77,7 +77,7 @@ Row 0 holds this O at $T_0$, so its offset can differ. How much depends on where
 
 The offset moves by $-$0.02, $-$0.57 and $-$2.30 dex. At IW+2, a start-state seed would hold 1.57 times this O, with a surface pressure of 86.2 bar.
 
-A cooler or part-frozen start also gets the O budget of the molten state at $T_\mathrm{ref}$. With atmodeller condensates, a 5 M$_\oplus$ planet at IW$-$4 would form graphite at 2173 K, and its seed would be 17 % smaller.
+A cooler or part-frozen start also gets the molten O budget at $T_\mathrm{ref}$. With condensates, atmodeller would form graphite at 2173 K on the 5 M$_\oplus$ IW$-$4 planet and seed 17 % less O.
 
 **Where this is checked.** [Validation: the reference seed](../Validation/outgas/fo2_start.md#the-seed-is-the-o-of-the-molten-start-state-at-the-reference-temperature) and [one O budget across temperature](../Validation/outgas/fo2_start.md#one-o-budget-across-temperature-keeps-the-bounds-of-its-seed).
 
@@ -139,7 +139,7 @@ The code checks each solve after the seed. A warning does not stop the run.
 - The seed is the free O of one solve. It does not include the O of the rock, so a change of the mantle redox state does not enter the budget. For a melt redox model, use `fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
 - The seed is made at the first call. A later step of the initialisation stage can change the other budgets. For example, a budget in ppmw (parts per million by weight of the mantle) changes with the mantle mass of the structure solve. The gravity, the melt mass and the temperature also change. The derived offset then moves; with a start-state seed, the start offset warning reports a move above its limit. On the 5 M$_\oplus$ planet at IW+2 with atmodeller and a start-state seed, the fixed-offset run needs $1.3 \times 10^{-4}$ more O, as a fraction of the seed, at its first output, where the start-mode run lies $1.04 \times 10^{-3}$ dex below the start offset.
 - The IW buffer of both modules is a fit over 1000 to 3000 K.
-- The CALLIOPE fits of the H$_2$O and CO$_2$ equilibrium constants cover 1500 to 3000 K (`janaf_H2`, `janaf_CO`). With CALLIOPE, an `O_seed_T` below 1500 K and row 0 of a start above 3000 K use extrapolated constants.
+- The CALLIOPE fits of the H$_2$O and CO$_2$ equilibrium constants cover 1500 to 3000 K (`janaf_H2`, `janaf_CO`). Every CALLIOPE solve outside this range, the seed included, uses extrapolated constants.
 - A start-state seed above 3000 K is made at an extrapolated buffer, and the O budget of the whole run depends on that extrapolation. Row 0 and the offsets of a hot run are read against the extrapolated buffer.
 - CALLIOPE has no condensed phase. When water condenses, its O stays in the atmosphere in CALLIOPE, and goes to the condensate in atmodeller.
 
