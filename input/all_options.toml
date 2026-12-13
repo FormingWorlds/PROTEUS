@@ -1042,7 +1042,7 @@ config_version = "3.1"
 
     [observe.pandexo]
         instruments           = ["MIRI LRS"] # JWST modes by PandExo name, e.g. "NIRSpec Prism", "NIRSpec G395H"
-        star_mag              = 8.0          # apparent stellar magnitude in the band of ref_wave
+        star_mag              = "none"       # apparent stellar magnitude in the band of ref_wave; required with noise = "pandexo"
         ref_wave              = 2.22         # band of star_mag [um]: 1.25 J, 1.60 H, 2.22 K
         n_occultations        = 1            # transits or eclipses observed
         baseline              = 1.0          # out-of-occultation time / occultation duration

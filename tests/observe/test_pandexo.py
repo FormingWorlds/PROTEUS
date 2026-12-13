@@ -271,7 +271,7 @@ def test_simulate_logs_each_warning_that_is_not_all_good(caplog):
 
 @pytest.mark.physics_invariant
 def test_observe_with_pandexo_writes_one_file_per_source_kind_and_mode(
-    monkeypatch, tmp_path, pandeia_env
+    monkeypatch, tmp_path, pandeia_env, caplog
 ):
     """Each spectrum and mode gives a ppm file whose noisy draw scatters by its error."""
     jdi = _FakeJdi(error=50e-6)
@@ -280,10 +280,15 @@ def test_observe_with_pandexo_writes_one_file_per_source_kind_and_mode(
     wave = np.linspace(5.0, 12.0, 400)
     _write_synthesis(tmp_path, 'transit', wave, np.full(400, 600.0))
     _write_synthesis(tmp_path, 'eclipse', wave, np.full(400, 80.0))
-    cfg = _config(instruments=['MIRI LRS', 'NIRSpec G395H'])
-    files = px.observe_with_pandexo(
-        _hf_row(), cfg, {'output': str(tmp_path)}, ['outgas'], ['transit', 'eclipse']
-    )
+    cfg = _config(instruments=['MIRI LRS', 'NIRSpec G395H'], star_mag=9.5, n_occultations=3)
+    with caplog.at_level(logging.INFO, logger=px.log.name):
+        files = px.observe_with_pandexo(
+            _hf_row(), cfg, {'output': str(tmp_path)}, ['outgas'], ['transit', 'eclipse']
+        )
+    # One line names the inputs that set the error, so a forgotten value shows in the log.
+    lines = [r.message for r in caplog.records if 'Simulating JWST noise' in r.message]
+    assert len(lines) == 1
+    assert 'star_mag 9.5 at 2.22 um' in lines[0] and '3 occultation(s)' in lines[0]
     names = sorted(f.split('/')[-1] for f in files)
     assert names == [
         'eclipse_outgas_miri_lrs.csv',

@@ -44,6 +44,16 @@ def valid_stellar_spectrum(instance, attribute, value):
         raise FileNotFoundError(f'observe.stellar_spectrum: no file at {value!r}')
 
 
+def valid_star_mag(instance, attribute, value):
+    """Require none or a number between -2 and 25 (not a bool or a string)."""
+    if value is None:
+        return
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f'observe.pandexo.star_mag must be a number or none, got {value!r}')
+    if not -2 < value < 25:
+        raise ValueError(f'observe.pandexo.star_mag must be > -2 and < 25, got {value}')
+
+
 PANDEXO_INSTRUMENTS = (
     'MIRI LRS',
     'NIRISS SOSS',
@@ -83,8 +93,8 @@ class Pandexo:
     ----------
     instruments: list[str]
         JWST modes to simulate, by their PandExo names, e.g. 'MIRI LRS', 'NIRSpec Prism'.
-    star_mag: float
-        Apparent magnitude of the star in the band of `ref_wave`, which sets the photon count.
+    star_mag: float | None
+        Apparent magnitude of the star in the band of `ref_wave`, which sets the photon count; > -2 and < 25. Required with observe.noise = 'pandexo'.
     ref_wave: float
         Wavelength of the band of `star_mag` [um]: 1.25 for J, 1.60 for H, 2.22 for K.
     n_occultations: int
@@ -105,7 +115,9 @@ class Pandexo:
     """
 
     instruments: list[str] = field(factory=lambda: ['MIRI LRS'], validator=valid_instruments)
-    star_mag: float = field(default=8.0, validator=(gt(-2), lt(25)))
+    star_mag: float | str | None = field(
+        default=None, converter=none_if_none, validator=valid_star_mag
+    )
     ref_wave: float = field(default=2.22, validator=(gt(0.5), lt(5)))
     n_occultations: int = field(default=1, validator=ge(1))
     baseline: float = field(default=1.0, validator=gt(0))
@@ -170,4 +182,12 @@ class Observe:
         if value is not None and self.module is None:
             raise ValueError(
                 f"observe.noise = '{value}' needs the synthetic spectra of observe.module"
+            )
+
+    @pandexo.validator
+    def _pandexo_needs_star_mag(self, attribute, value):
+        if self.noise == 'pandexo' and value.star_mag is None:
+            raise ValueError(
+                "observe.noise = 'pandexo' needs observe.pandexo.star_mag, the apparent "
+                'magnitude of the star in the band of observe.pandexo.ref_wave'
             )

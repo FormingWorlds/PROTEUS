@@ -157,14 +157,32 @@ def test_observe_stellar_spectrum_rejects_missing_file(tmp_path):
 @pytest.mark.unit
 def test_observe_noise_accepts_none_and_pandexo_with_spectra():
     """Observe.noise is off by default and takes 'pandexo' only with a spectrum module."""
-    from proteus.config._observe import Observe
+    from proteus.config._observe import Observe, Pandexo
 
     assert Observe().noise is None
-    assert Observe(module='petitRADTRANS', noise='pandexo').noise == 'pandexo'
+    pdx = Pandexo(star_mag=8.0)
+    assert Observe(module='petitRADTRANS', noise='pandexo', pandexo=pdx).noise == 'pandexo'
     with pytest.raises(ValueError, match='needs the synthetic spectra'):
-        Observe(noise='pandexo')
+        Observe(noise='pandexo', pandexo=pdx)
     with pytest.raises((ValueError, TypeError)):
-        Observe(module='petitRADTRANS', noise='pandeia')
+        Observe(module='petitRADTRANS', noise='pandeia', pandexo=pdx)
+
+
+@pytest.mark.unit
+def test_pandexo_noise_needs_the_star_magnitude():
+    """star_mag has no default: PandExo noise needs it, a run without noise does not."""
+    from proteus.config._observe import Observe, Pandexo
+
+    assert Pandexo().star_mag is None
+    assert Pandexo(star_mag='none').star_mag is None
+    assert Observe(module='petitRADTRANS').pandexo.star_mag is None
+    with pytest.raises(ValueError, match='observe.pandexo.star_mag'):
+        Observe(module='petitRADTRANS', noise='pandexo')
+    obs = Observe(module='petitRADTRANS', noise='pandexo', pandexo=Pandexo(star_mag=11.2))
+    assert obs.pandexo.star_mag == pytest.approx(11.2, rel=1e-12)
+    for bad in (True, '8.0'):
+        with pytest.raises(ValueError, match='must be a number or none'):
+            Pandexo(star_mag=bad)
 
 
 @pytest.mark.unit

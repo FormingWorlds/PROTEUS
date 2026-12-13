@@ -13729,21 +13729,12 @@
       "path": "observe.pandexo.star_mag",
       "toml_section": "observe.pandexo",
       "class": "Pandexo",
-      "type": "float",
-      "accepts_none": false,
-      "default": "8.0",
+      "type": "float or none",
+      "accepts_none": true,
+      "default": "none",
       "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": -2
-        },
-        {
-          "op": "<",
-          "value": 25
-        }
-      ],
-      "description": "Apparent magnitude of the star in the band of `ref_wave`, which sets the photon count.",
+      "bounds": null,
+      "description": "Apparent magnitude of the star in the band of `ref_wave`, which sets the photon count; > -2 and < 25. Required with observe.noise = 'pandexo'.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

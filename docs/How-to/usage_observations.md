@@ -40,11 +40,7 @@ proteus observe -c [cfgfile]
 
 with the configuration file of that run. This writes into the `observe/`
 folder of the run, so to keep the original run unchanged, copy its folder and
-point `params.out.path` of the copied configuration at the copy. A
-configuration file of an older format version has to be translated first; the
-error message names the script, for example
-`python tools/migrate_config_v3_0_to_v3_1.py <file>`, which writes a new file
-next to the old one.
+point `params.out.path` of the copied configuration at the copy.
 
 For a planet with a thick atmosphere the step took about 15 minutes on one
 core, with the leave-one-out spectra (see below) included.
@@ -103,7 +99,7 @@ The `plot_spectra` diagnostic draws three panels that share a wavelength axis:
 - **Middle**: eclipse depth of the full atmosphere.
 - **Bottom**: for each gas, the full transit depth minus the transit depth with that gas removed, which is how much that gas adds to the spectrum. A negative value means that removing the gas deepens the transit, for example because a heavy gas lowers the scale height. Without a transit spectrum this panel uses the eclipse.
 
-Only 0.5 to 20 µm is drawn, and each panel scales its y axis to that range. The gases keep fixed colours (H₂O blue, CO₂ red, CH₄ purple and so on). When [proteus-mpl](https://pypi.org/project/proteus-mpl/) is installed (the `docs` and `develop` extras install it) the figure uses its light style; otherwise it uses the active matplotlib style. It is saved to `plots/plot_spectra_profile.<fmt>`, with the format from `params.out.plot_fmt`.
+Only 0.5 to 20 μm is drawn, and each panel scales its y axis to that range. The gases keep fixed colours (H₂O blue, CO₂ red, CH₄ purple and so on). When [proteus-mpl](https://pypi.org/project/proteus-mpl/) is installed (the `docs` and `develop` extras install it) the figure uses its light style; otherwise it uses the active matplotlib style. It is saved to `plots/plot_spectra_profile.<fmt>`, with the format from `params.out.plot_fmt`.
 
 <figure markdown="span">
   ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum.avif#only-light){ width="90%" }
@@ -141,7 +137,8 @@ and does two things with it:
   depth.
 - **It continues the spectrum past the end of the file**, with the spectrum in
   `observe.stellar_spectrum` or, without one, a Planck curve, and logs a
-  warning in that case.
+  warning in that case. The evolution itself keeps using the star module's
+  spectrum.
 
 !!! warning "Eclipse depths need a stellar spectrum that reaches the observed wavelengths"
     The star module's spectrum ends at 5.5 μm (MUSCLES) or 2.5 μm (PHOENIX). Past that, eclipse depths divide by a Planck curve, which misses the molecular bands of an M dwarf, unless you give a model spectrum such as SPHINX:
@@ -190,14 +187,14 @@ Pandeia reads `pandeia_refdata` in lower case, which `conda env config vars set`
 
     [observe.pandexo]
         instruments    = ["MIRI LRS", "NIRSpec G395H"]
-        star_mag       = 8.0    # apparent magnitude at ref_wave, e.g. from 2MASS
+        star_mag       = 8.0    # required: apparent magnitude at ref_wave, e.g. from 2MASS
         ref_wave       = 2.22   # K band [μm]
         n_occultations = 2
 ```
 
-`star_mag` sets the photon count: where photon noise dominates, 1 magnitude fainter gives errors about 1.6 times larger.
+`star_mag` sets the photon count, so it has no default: give the magnitude of your star in the band of `ref_wave` (K with the default 2.22 μm). Where photon noise dominates, 1 magnitude fainter gives errors about 1.6 times larger.
 
-PROTEUS takes the occultation duration as that of a central transit on a circular orbit, `T = P / pi * arcsin((R_star + R_obs) / a)`, for both transit and eclipse. The stellar spectrum is the one used for the eclipse depth (see [The stellar spectrum](#the-stellar-spectrum)), scaled by PandExo to `star_mag`. If a bright star saturates a mode (NIRSpec Prism first), PROTEUS logs it and the saturated points have no error; choose another mode or lower `sat_level`.
+PROTEUS takes the occultation duration as that of a central transit on a circular orbit, `T = P / pi * arcsin((R_star + R_obs) / a)`, for both transit and eclipse. The stellar spectrum is the one used for the eclipse depth (see [The stellar spectrum](#the-stellar-spectrum)), scaled by PandExo to `star_mag`. If a bright star saturates a mode (NIRSpec Prism first), PROTEUS logs it and the saturated points have no error; choose another mode. Lowering `sat_level` does not help, as it only shortens the integrations further.
 
 **Output.** One file per spectrum and mode, `observe/<kind>_<source>_<mode>.csv` (for example `transit_outgas_miri_lrs.csv`):
 
@@ -213,10 +210,15 @@ At the end of the run, `plot_observed` draws the PandExo spectra of each mode, b
 <figure markdown="span">
   ![Simulated NIRSpec G395H and MIRI LRS spectra with PandExo errors](../assets/example_observed.avif#only-light){ width="90%" }
   ![Simulated NIRSpec G395H and MIRI LRS spectra with PandExo errors](../assets/example_observed_dark.avif#only-dark){ width="90%" }
-  <figcaption><strong>Example <code>plot_observed</code> output</strong> for the planet of the spectrum above, with 4 transits and 4 eclipses per mode, MIRI LRS binned to R = 30. Points: one noisy draw with its PandExo error, photon and detector noise only. Line: the noise-free depth. Error bars that run past the axes belong to the noisiest bins at the red end of MIRI LRS.</figcaption>
+  <figcaption><strong>Example <code>plot_observed</code> output</strong> for the planet of the spectrum above, with 4 transits and 4 eclipses per mode, MIRI LRS binned to R = 30 with the <code>resolution</code> argument. Points: one noisy draw with its PandExo error, photon and detector noise only. Line: the noise-free depth. Error bars that run past the axes belong to the noisiest bins at the red end of MIRI LRS.</figcaption>
 </figure>
 
-**From PandExo errors to a realistic spectrum.** The files have one point per detector pixel column, with photon and detector noise only, so the errors are large per point and keep falling with more occultations. Before comparing with real data, consider how to bin the points and how much systematic noise to allow for; published JWST spectra of similar targets are a good guide. `observe.pandexo.noise_floor` is applied by PandExo per pixel column, so it has little effect at this sampling.
+!!! warning "Check the errors before you use them"
+    The files have one point per detector pixel column, with photon and detector noise only. These errors keep falling with more occultations and coarser bins, while real JWST spectra stop improving at a level set by systematic noise. Before you use them:
+
+    - Read the log line `Simulating JWST noise with PandExo: ...`. `star_mag` must be the magnitude in the band of `ref_wave`, and the duration is that of a central transit, the longest possible; if the known duration is shorter, the errors are too small.
+    - Compare the binned errors in the plot with a published JWST spectrum of a target with a similar star brightness and number of visits.
+    - `observe.pandexo.noise_floor` is not a floor on the binned errors: PandExo applies it to each pixel column, and binning N columns lowers it by √N. Add the systematic noise to the binned spectrum yourself.
 
 **Reference models.** A blackbody planet is a useful comparison for an eclipse spectrum: depth `(R_obs / R_star)^2 * pi * B(T) / F_star`, with `F_star` the flux at the stellar surface. For a tidally locked planet with zero albedo, two temperatures bracket the options: full redistribution, `T_star * sqrt(R_star / (2 a))`, and a bare-rock dayside without redistribution, `T_star * sqrt(R_star / a) * (2/3)^(1/4)`.
 

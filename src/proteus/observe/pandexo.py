@@ -182,14 +182,18 @@ def observe_with_pandexo(
     outdir = dirs['output']
     star = stellar_spectrum_flam(outdir, config, hf_row['T_star'])
     t_dur = transit_duration(hf_row)
-    rng = np.random.default_rng(config.observe.pandexo.seed)
-    log.info(f'Simulating JWST noise with PandExo for a {t_dur / 3600:.2f} h occultation')
+    p = config.observe.pandexo
+    rng = np.random.default_rng(p.seed)
+    log.info(
+        f'Simulating JWST noise with PandExo: star_mag {p.star_mag:g} at {p.ref_wave:g} um, '
+        f'{p.n_occultations} occultation(s) of {t_dur / 3600:.2f} h, baseline {p.baseline:g}'
+    )
 
     written = []
     for source in sources:
         for kind in kinds:
             wave, depth = _read_synthesis(outdir, source, kind)
-            for instrument in config.observe.pandexo.instruments:
+            for instrument in p.instruments:
                 # PandExo changes the input dictionary, so each mode gets a new one.
                 planet = {'w': wave.copy(), 'f': depth.copy()}
                 exo = build_input(jdi, config, star, planet, kind, t_dur)

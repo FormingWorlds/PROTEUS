@@ -59,25 +59,11 @@ The spectrum product set is controlled by `observe.spectrum_type`:
 
 #### Stellar spectrum of the eclipse depth
 
-The eclipse depth is the planet flux divided by the stellar flux, so it needs the
-stellar spectrum at every wavelength of the petitRADTRANS spectrum. It uses the
-latest `data/<time>.sflux` file of the run. These files end where the stellar
-spectrum source ends: 5.5 um for the MUSCLES spectra and 2.5 um for the PHOENIX
-spectra in `$FWL_DATA`, short of the mid-infrared that MIRI observes.
-
-Past the end of the file, the spectrum continues with the file set by
-`observe.stellar_spectrum`, for example a model spectrum of a cool star that
-reaches further into the infrared. That file has two columns, wavelength \[nm\]
-and flux \[erg s-1 cm-2 nm-1\], at any distance: it sets the shape only, and it is
-scaled to the run's spectrum by the median ratio over the reddest factor of 2 in
-wavelength of the run's spectrum, which the file has to overlap. The evolution
-keeps using its own stellar spectrum; this file is read only for the eclipse depth
-and for the photon counts of the JWST noise.
-
-Where the spectrum still ends too early, it continues with a Planck curve at the
-stellar temperature, scaled the same way, and PROTEUS logs a warning. A Planck
-curve misses the molecular bands of cool stars, so for an M dwarf the eclipse
-depth past the end of the file is then an estimate.
+The eclipse depth and the JWST noise use the latest `data/<time>.sflux` file of
+the run, rescaled to the current instellation and continued past its end with
+`observe.stellar_spectrum` or a Planck curve. The
+[synthetic observations page](../../How-to/usage_observations.md#the-stellar-spectrum)
+explains when this matters and how to prepare a spectrum file.
 
 #### Supported line species
 
@@ -149,7 +135,7 @@ gives the setup and the output files.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `instruments` | list | `['MIRI LRS']` | JWST modes to simulate, by their PandExo names, e.g. 'MIRI LRS', 'NIRSpec Prism'. |
-| `star_mag` | float | `8.0` | Apparent magnitude of the star in the band of `ref_wave`, which sets the photon count. Must be > -2 and < 25. |
+| `star_mag` | float or none | `none` | Apparent magnitude of the star in the band of `ref_wave`, which sets the photon count; > -2 and < 25. Required with observe.noise = 'pandexo'. |
 | `ref_wave` | float | `2.22` | Wavelength of the band of `star_mag` \[um\]: 1.25 for J, 1.60 for H, 2.22 for K. Must be > 0.5 and < 5. |
 | `n_occultations` | int | `1` | Number of transits (or eclipses) observed and combined. Must be >= 1. |
 | `baseline` | float | `1.0` | Time observed out of transit or eclipse, as a fraction of its duration. Must be > 0. |
