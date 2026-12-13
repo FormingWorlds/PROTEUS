@@ -24,9 +24,7 @@ pytest.importorskip('calliope')
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(1800)]
 
 ROOT = Path(__file__).resolve().parents[2]
-STATES = json.loads(
-    (ROOT / 'tests' / 'data' / 'outgas' / 'fo2_start_states.json').read_text()
-)
+STATES = json.loads((ROOT / 'tests' / 'data' / 'outgas' / 'fo2_start_states.json').read_text())
 T_SWEEP = np.arange(1500.0, 4501.0, 250.0)
 # mol O2 that oxidises 1 mol of each reductant to H2O, CO2, SO2 and N2, and the mol H2O it makes
 O2_DEMAND = {'H2': 0.5, 'CO': 0.5, 'CH4': 2.0, 'S2': 2.0, 'H2S': 1.5, 'NH3': 0.75}
@@ -36,6 +34,8 @@ REGIME_B = {'V_m1_call_A_IWp0', 'V_m1_call_A_IWp2', 'V_m1_atmo_A_IWp2'}
 KNOWN_FAILURES = {('V_m1_call_A_IWp2', 1500.0)}  # CALLIOPE finds no root in 1000 attempts
 REGIME_A_SLACK = 1e-3  # [dex]
 SLOPE_MARGIN = 0.1
+# two solves of one O mass agree to 10 times the root x tolerance (solver_atol 1e-6) in CALLIOPE
+SOLVE_TOL = {'calliope': 1e-5, 'atmodeller': 1e-9}
 
 
 def _case(state, tmp_path):
@@ -269,3 +269,60 @@ def test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed(
             lambda c=column: figure(c), f'outgas_fo2_start_{name}_m{mass}'
         )
         assert all(Path(f).stat().st_size <= 40_000 for f in written), written
+
+
+def _solve(dirs, config, row, source, O_kg=0.0, guess=None):
+    """Solve a copy of ``row``: buffered at the config offset, or from ``O_kg`` of O."""
+    from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
+
+    c, r = copy.deepcopy(config), copy.deepcopy(row)
+    c.planet.fO2_source = source
+    if source == 'from_O_budget':
+        c.planet.elements.O_mode, c.planet.elements.O_budget = 'kg', O_kg
+        r['fO2_shift_IW_derived'] = guess
+    calc_target_elemental_inventories(dirs, c, r)
+    run_outgassing(dirs, c, r, initial=True)
+    return r
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('state', STATES, ids=[s['name'] for s in STATES])
+def test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref(state, tmp_path):
+    """Validation: the seed of the 'reference' mode is the O of a buffered solve of the start
+    row at T_ref = 2173 K, fully molten (Phi_global = 1) and without condensates (Sossi et al.
+    2020, Sci. Adv. 6, eabd1387); that O solved back at T_ref gives the start offset within the
+    solver tolerance; row 0 is the O-budget solve of the seed at the start state and closes O. In the
+    part-frozen state the seed at the row's own melt fraction differs."""
+    dirs, config, row0 = _case(state, tmp_path)
+    config.planet.elements.O_seed_at = 'reference'
+    module, start, T_ref = (
+        config.outgas.module,
+        config.outgas.fO2_shift_IW,
+        config.planet.elements.O_seed_T,
+    )
+    assert T_ref == 2173.0
+    from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
+
+    row = copy.deepcopy(row0)
+    calc_target_elemental_inventories(dirs, config, row)
+    run_outgassing(dirs, config, row, initial=True)  # the start mode, seeded at T_ref
+    assert row['T_O_seed'] == T_ref  # no fallback to the start state
+    seed = row['O_kg_seed']
+    ref = copy.deepcopy(config)
+    ref.outgas.atmodeller.include_condensates = False
+    molten = row0 | {'T_magma': T_ref, 'Phi_global': 1.0}
+    assert seed == pytest.approx(
+        _solve(dirs, ref, molten, 'user_constant')['O_kg_total'], rel=1e-12
+    )
+    back = _solve(dirs, ref, molten, 'from_O_budget', seed, start)
+    assert abs(back['fO2_shift_IW_derived'] - start) <= SOLVE_TOL[module]
+    again = _solve(dirs, config, row0, 'from_O_budget', seed, row['fO2_shift_IW_derived'])
+    assert abs(row['O_res']) <= 10.0 * config.outgas.solver_rtol * seed
+    for key in ('fO2_shift_IW_derived', 'P_surf'):
+        assert row[key] == pytest.approx(
+            again[key], rel=SOLVE_TOL[module], abs=SOLVE_TOL[module]
+        ), key
+    if row0['Phi_global'] < 1.0:
+        frozen = _solve(dirs, ref, row0 | {'T_magma': T_ref}, 'user_constant')
+        assert abs(frozen['O_kg_total'] / seed - 1.0) > 1e-3
