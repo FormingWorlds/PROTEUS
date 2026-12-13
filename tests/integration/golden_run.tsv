@@ -187,6 +187,7 @@ fO2_vapourise_shift_IW_derived	const	0.0
 O_kg_seed	const	0.0
 O_res	const	0.0
 O_vapourised_kg	const	0.0
+T_O_seed	const	0.0
 a_fe_max_mantle	const	0.0
 a_fe_max_cell_mantle	const	0.0
 fO2_shift_IW_mantle	const	0.0

@@ -981,6 +981,27 @@ def planet_fO2_source_compat(instance, attribute, value):
             )
 
 
+def planet_o_seed_above_t_floor(instance, attribute, value):
+    """The reference seed of the fO2 start mode lies at or above outgas.T_floor.
+
+    The outgassing clips its temperature to T_floor, so a lower O_seed_T would seed at
+    another temperature than the one set.
+    """
+    planet, elements = instance.planet, instance.planet.elements
+    if not (
+        planet.fO2_source == 'from_O_budget'
+        and elements.O_mode == 'ic_chemistry'
+        and elements.O_seed_at == 'reference'
+    ):
+        return
+    if elements.O_seed_T < instance.outgas.T_floor:
+        raise ValueError(
+            f'planet.elements.O_seed_T = {elements.O_seed_T} K lies below '
+            f'outgas.T_floor = {instance.outgas.T_floor} K, to which the outgassing clips '
+            'its temperature. Raise O_seed_T or lower T_floor.'
+        )
+
+
 def boundary_melting_dir_advisory(instance, attribute, value):
     """Advise when a configured melting curve folder is bypassed by the boundary backend.
 
@@ -1101,6 +1122,7 @@ class Config:
             planet_mass_valid,
             planet_oxygen_mode_explicit,
             planet_fO2_source_compat,
+            planet_o_seed_above_t_floor,
             planet_liquidus_super_needs_tables,
         ),
     )

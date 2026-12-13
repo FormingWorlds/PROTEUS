@@ -1027,6 +1027,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'n_impacts_applied',
         # fO2 start mode: zero is no seed yet
         'O_kg_seed',
+        'T_O_seed',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
         'outgas_called',
         # last stellar updates: zero, as in a run that predates them, makes the resume compute a new spectrum
@@ -1289,6 +1290,7 @@ def GetHelpfileKeys():
         'O_kg_seed',             # O budget seeded at the start offset, fO2 start mode [kg]
         'O_res',                 # O mass-balance residual [kg]
         'O_vapourised_kg',         # oxygen released by rock vapourisation (LavAtmos) [kg]
+        'T_O_seed',              # temperature of the O seed, fO2 start mode; 0 before it [K]
 
         # Columns of the melt Fe3+/Fe2+ redox tracker, 0 unless fO2_source is
         # from_mantle_redox; a_fe_max_cell_mantle is -1 when no cell was tested.

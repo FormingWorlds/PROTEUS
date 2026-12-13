@@ -7,6 +7,21 @@ from attrs import define, field
 
 from ._converters import none_if_none
 
+# Range [K] of the reference seed temperature: the calibrated range of the IW buffer fit.
+O_SEED_T_RANGE = (1000.0, 3000.0)
+
+
+def _validate_O_seed_T(instance, attribute, value):
+    """Reference seed temperature [K]: a number inside ``O_SEED_T_RANGE``."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise TypeError(f'planet.elements.O_seed_T must be a temperature in K, got {value!r}')
+    lo, hi = O_SEED_T_RANGE
+    if not lo <= value <= hi:
+        raise ValueError(
+            f'planet.elements.O_seed_T = {value} K lies outside {lo:.0f}-{hi:.0f} K, '
+            'the calibrated range of the IW buffer fit'
+        )
+
 
 @define
 class Elements:
@@ -71,6 +86,15 @@ class Elements:
     O_budget: float
         Oxygen inventory value (units depend on O_mode). Ignored when
         O_mode = 'ic_chemistry'.
+    O_seed_at: str
+        State at which the fO2 start mode (fO2_source = 'from_O_budget', O_mode =
+        'ic_chemistry') takes its O budget at outgas.fO2_shift_IW. 'reference': the
+        start row, fully molten and without condensates, at O_seed_T; the run then starts
+        from that O at its own state. 'start': the start row as it is. A reference seed
+        that fails falls back to the start row; T_O_seed records the temperature used.
+    O_seed_T: float
+        Reference seed temperature [K], 1000-3000 K and not below outgas.T_floor.
+        Default 2173 K, the reference of Sossi et al. (2020, Sci. Adv. 6, eabd1387).
     use_metallicity: bool
         Scale C/N/S from solar metallicity (overrides C/N/S mode+budget).
     metallicity: float
@@ -115,6 +139,8 @@ class Elements:
         validator=in_(('ppmw', 'kg', 'FeO_mantle_wt_pct', 'ic_chemistry')),
     )
     O_budget: float = field(default=0.0, validator=ge(0))
+    O_seed_at: str = field(default='reference', validator=in_(('reference', 'start')))
+    O_seed_T: float = field(default=2173.0, validator=_validate_O_seed_T)
 
     use_metallicity: bool = field(default=False)
     metallicity: float = field(default=1000.0, validator=ge(0))

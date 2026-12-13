@@ -547,14 +547,18 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         ocean_melt_for_chemistry(config, hf_row),
     ):
         o_budget = float(hf_row.get('O_kg_total', np.nan))  # the O the solve sees [kg]
-        _solve_chemistry(dirs, config, hf_row, initial=initial)
-    if source != fO2_source:
-        fo2_start.store_seed(hf_row)
-    elif fo2_start.seeds_o_budget(config):
+        if fo2_start.seed_due(config, hf_row):  # None: the row is the buffered seed
+            o_budget = fo2_start.seed_call(
+                config, hf_row, lambda row: _solve_chemistry(dirs, config, row, initial=initial)
+            )
+        else:
+            _solve_chemistry(dirs, config, hf_row, initial=initial)
+    if o_budget is not None and fo2_start.seeds_o_budget(config):
+        # A reference seed moves the offset off the start offset by design.
         fo2_start.check_conserving_call(
             config,
             hf_row,
-            initial=initial,
+            initial=initial and config.planet.elements.O_seed_at == 'start',
             prev_uncertainty=prev_uncertainty,
             O_budget=o_budget,
         )
