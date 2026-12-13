@@ -1350,11 +1350,11 @@ def GetHelpfileKeys():
         'esc_kg_cumulative', # cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded [kg]
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
         'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
-        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 under fO2_source 'user_constant' or 'from_mantle_redox', with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is left [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees [kg]
         'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
         'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
         'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
-        'esc_kg_floor_deleted',  # cumulative mass the escape floor removed beyond escape, all elements but an O total the next solve writes again [kg]
+        'esc_kg_floor_deleted',  # cumulative mass the escape floor removed beyond escape, every element; O counts except where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox') [kg]
 
         # Loss the bulk rate asked for on this step, as a fraction of the
         # reservoir escape draws from. Values above the per-step cap mark a

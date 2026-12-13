@@ -40,14 +40,24 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
 
 ### Resuming a run that stopped with status 19
 
-A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). Resume it with `--resume`. The run goes on from the last row that has a complete snapshot pair. That row can be older than the last row:
+A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The run ends on the last helpfile row before the step that would solve with too little oxygen. The stop gives the interior snapshots, stellar spectra (`.sflux`) and tides files (`<year>_obliqua.nc`) of the dropped step an `.incomplete` name.
+
+!!! warning "Files that the stop does not move"
+    A tides file with the whole-year name of the last row can keep the state of the dropped step, and so can the files with one name for the whole run: `zalmoxis_output.dat`, `spider_mesh.dat`, `sat_tides.nc` and `fine_evection_data.csv`.
+
+Resume the run:
+
+```console
+proteus start --resume -c <config.toml>
+```
+
+The run goes on from the last row that has a complete snapshot pair. That row can be older than the last row:
 
 - with Aragog, because the stop writes no final interior snapshot;
 - with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.
 
-The stop moves the interior snapshots, stellar spectra and tides files (`<year>_obliqua.nc`) of the dropped step aside. A tides file with the whole-year name of the last row can keep the state of the dropped step, and so can the files with one name for the whole run: `zalmoxis_output.dat`, `spider_mesh.dat`, `sat_tides.nc` and `fine_evection_data.csv`.
-
-With unchanged settings the resumed run can stop again at its first solve. The stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only a `outgas.mass_thresh` below 10$^6$ kg lowers it. A `outgas.mass_thresh` above every H, C, N and S total also lets the run go on: the solve is then skipped.
+!!! note "The resumed run can stop again"
+    With unchanged settings the resumed run can stop again at its first solve. The stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only an `outgas.mass_thresh` below 10$^6$ kg lowers it. An `outgas.mass_thresh` above every H, C, N and S total also lets the run go on: the solve is then skipped. With a noble gas above 1000 mol, that solve raises an error instead.
 
 ## Running PROTEUS on remote machines and servers
 

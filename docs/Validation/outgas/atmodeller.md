@@ -10,7 +10,10 @@ atmodeller is a chemistry code that computes which gases form above a magma ocea
 - the surface pressure is the weight of the atmosphere over the mass below the surface;
 - the result of atmodeller 2.1.1 differs from that of atmodeller 1.0.2 by a known amount, for a known cause;
 - the IW offset falls at a known rate when escape leaves only a trace of oxygen;
-- in a full run on trace oxygen, only escape removes oxygen, and the offset falls at the rate of the case before once the loss of H$_2$ is taken into account; copies of that run resumed with a slightly changed oxygen budget (starts) stay within the solver tolerance of an unchanged copy.
+- in a full run on trace oxygen:
+    - only escape removes oxygen;
+    - the offset falls at the rate of the case before, once the loss of H$_2$ is taken into account;
+    - starts resumed with a slightly changed oxygen budget stay within the solver tolerance of the control start.
 
 If one of these is wrong, the element budgets, or the atmosphere that the climate module receives, are wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
@@ -19,8 +22,8 @@ The terms used on this page:
 - **Helpfile**: the table of results that PROTEUS writes at each step (`runtime_helpfile.csv`).
 - **fO2**, the oxygen fugacity: a measure of how oxidising the melt is, as an effective O2 pressure.
 - **IW buffer**, the iron-wüstite buffer: the fO2 at which iron metal and FeO are in equilibrium. PROTEUS gives the fO2 as an offset from it.
-- **dex**: the unit of an offset in log10; 1 dex is a factor of 10.
-- **Trace oxygen**: an oxygen budget below `outgas.mass_thresh` that atmodeller still uses as a mass constraint, under `planet.fO2_source = "from_O_budget"`.
+- **dex**: the unit of an offset in log10; 1 dex is a factor of 10. The trace-oxygen cases give a rate as IW units per factor of 10 in the oxygen budget; the plot labels a factor of 10 a "decade".
+- **Trace oxygen**: an oxygen budget below `outgas.mass_thresh` that atmodeller still uses as a mass constraint, under `planet.fO2_source = "from_O_budget"` and while H, C, N or S is above `outgas.mass_thresh`.
 - **Escape share**: the mass of one element that the escape step removes in one step; the step writes it to the log.
 - **Start**: a run resumed from a stored row of another run. The control start resumes the row unchanged; a kicked start first multiplies the oxygen budget by 1 + $k$ 10$^{-12}$.
 
@@ -198,7 +201,7 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
 
 ## How fast the oxygen fugacity falls with trace oxygen
 
-**Why this check exists.** With `planet.fO2_source = "from_O_budget"`, the oxygen budget sets the oxygen fugacity (fO$_2$), and escape can take that budget far below `outgas.mass_thresh` ([When escape drains the oxygen budget](../../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The derived IW offset then falls fast. This case checks that the fall has a known physical cause and size. A solve that loses the dissolved oxygen fails the test, and so does one that loses the oxygen in the gas.
+**Why this check exists.** With `planet.fO2_source = "from_O_budget"`, the oxygen budget sets the oxygen fugacity (fO2), and escape can take that budget far below `outgas.mass_thresh` ([When escape drains the oxygen budget](../../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The derived IW offset then falls fast. This case checks that the fall has a known physical cause and size. A solve that loses the dissolved oxygen fails the test, and so does one that loses the oxygen in the gas.
 
 **What it tests.** The test takes the last row of a 1 Earth-mass run at 3703 K with an H$_2$ atmosphere of 0.113 bar. It sets the oxygen budget $M_\mathrm{O}$ to values from 1.0165 $\times$ 10$^{16}$ kg down to 10$^{8}$ kg and runs the atmodeller solve on each. The slope $s = \mathrm{d}\,\Delta\mathrm{IW} / \mathrm{d}\log_{10} M_\mathrm{O}$, with $\Delta$IW the offset in log$_{10}$ units, comes from 2 solves at $M_\mathrm{O}/1.01$ and $1.01\,M_\mathrm{O}$. The test checks:
 
@@ -249,7 +252,7 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
 - It is one run of one planet, and the starts cover 2310.5 to 2641 yr.
 - The escape step cap (`escape.step_max_frac` = 0.5) limits escape on nearly every trace row, so the cap, not the escape rate, sets the times of the run. The rates per factor of 10 in oxygen do not depend on time.
 - The run never reaches 10$^6$ kg of oxygen, so it does not test the status 19 stop. Unit tests in `tests/test_proteus.py` and `tests/utils/test_terminate.py` cover that stop.
-- The test does not bound how much the run amplifies the kick of a start, which can be up to about 10$^{8}$ within the solver tolerance.
+- The test does not bound how much the run amplifies the kick of a start: a tolerance of 10$^{-4}$ on a kick of 10$^{-12}$ allows an amplification of up to about 10$^{8}$.
 - The test reads stored rows, so it checks the code that wrote them (the commit in the field `run.commit` of the data file), not the code under test, until the run is stored again. The integration tests in `tests/integration/test_integration_o_trace_atmodeller.py` run the outgassing step of the code under test on the stored rows of the 1 and 10 Earth-mass cases. The unit tests in `tests/escape/test_o_trace_constraint.py` run its escape step on the 1 Earth-mass row.
 
 ![Oxygen budget and IW offset against time in a 1 Earth-mass run](../../assets/validation/outgas_trace_oxygen_run.svg#only-light){ width="80%" }
@@ -261,7 +264,10 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
     - Reference: mass balance of the escape step; the H$_2$O law of Sossi et al. (2023)[^cite-sossi2023] (exponent ½) with the case above for the band 3.4 to 4; `outgas.solver_rtol` for the starts.
     - Tolerance: exact equality on the mass balance; 3.4 to 4 units per factor of 10 on the corrected rate; 10$^{-4}$ on the starts.
     - Test ids: `tests/outgas/test_trace_oxygen_run_validation.py::test_only_escape_removes_oxygen_in_the_run_and_in_each_start` (with the plot), `::test_the_offset_falls_at_the_fixed_atmosphere_rate_once_the_h2_term_is_taken_out`, `::test_escape_is_capped_on_the_trace_rows_and_stops_below_the_threshold`, `::test_the_resumed_starts_repeat_the_run_and_stay_within_the_solver_tolerance`
-    - Data: `tests/data/trace_oxygen/earth_mass_run.npz`, written by `tools/verification/trace_oxygen/store_run.py` from a run of `tools/verification/trace_oxygen/earth_mass_run.toml` (`proteus start --offline -c tools/verification/trace_oxygen/earth_mass_run.toml`); the config runs AGNI with `chemistry = "eq"`, so a rerun needs FastChem and `FC_DIR` and its 6 starts (`proteus start --offline -r`); the file names the commit of each run.
+    - Data: `tests/data/trace_oxygen/earth_mass_run.npz`, written by `tools/verification/trace_oxygen/store_run.py`; the file names the commit of each run. To make the data again:
+        1. Run `proteus start --offline -c tools/verification/trace_oxygen/earth_mass_run.toml`. The config runs AGNI with `chemistry = "eq"`, so FastChem and `FC_DIR` must be present.
+        2. Copy the run up to row 133 into the 6 start folders `s0` to `s5` under one folder, multiply `O_kg_total` of that row by 1 + $k$ 10$^{-12}$ for start `s`$k$, and resume each with `proteus start --offline -r`.
+        3. Run `python tools/verification/trace_oxygen/store_run.py RUN_DIR STARTS_DIR NPZ`.
     - Command: `pytest -m reference_pinned tests/outgas/test_trace_oxygen_run_validation.py --validation-plots`
 
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
