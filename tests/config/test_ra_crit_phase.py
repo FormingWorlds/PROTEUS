@@ -1,4 +1,4 @@
-"""CMB boundary-layer law by phase: the 'phase' setting and its transition band."""
+"""CMB boundary-layer law by phase: the 'phase' setting and the transitions it takes."""
 
 from __future__ import annotations
 
@@ -6,12 +6,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from proteus.config._interior import (
-    Aragog,
-    AragogCoreModule,
-    Interior,
-    _check_aragog_cmb_phase_band,
-)
+from proteus.config._interior import Aragog, AragogCoreModule, Interior
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -37,46 +32,15 @@ def test_the_default_law_is_the_law_by_phase():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.2), (0.5, 0.1), (0.2, 0.2), (0.8, 0.2)])
-def test_a_band_inside_zero_to_one_is_accepted(loc, wid):
-    """A band inside [0, 1], its edges included, is accepted."""
+@pytest.mark.parametrize(
+    ('loc', 'wid'), [(0.4, 0.2), (0.2, 0.2), (0.05, 0.2), (0.95, 0.2), (0.15, 0.2), (0.3, 0.8)]
+)
+def test_the_law_by_phase_takes_every_transition_of_the_viscosity(loc, wid):
+    """The CMB weight is the melt weight of the viscosity blend, so 'phase' takes a transition
+    whose band rfront_loc -+ rfront_wid leaves [0, 1] as the viscosity does."""
     ie = _interior(loc=loc, wid=wid)
     assert ie.aragog.core_module.ra_crit_cmb == 'phase'
     assert (ie.rfront_loc, ie.rfront_wid) == pytest.approx((loc, wid))
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.05, 0.2), (0.95, 0.2), (0.3, 0.8)])
-def test_a_band_that_leaves_zero_to_one_is_refused(loc, wid):
-    """The law by phase blends across [rfront_loc - rfront_wid, rfront_loc + rfront_wid];
-    that band must lie inside [0, 1]."""
-    with pytest.raises(ValueError, match='rfront_wid') as err:
-        _interior(loc=loc, wid=wid)
-    assert f'[{loc - wid:g}, {loc + wid:g}]' in str(err.value)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    'kw',
-    [
-        dict(ra='eq16'),
-        dict(ra=450.0),
-        dict(core_bc='energy_balance'),
-        dict(module='spider'),
-    ],
-)
-def test_the_band_is_checked_only_where_the_law_by_phase_acts(kw):
-    """A band outside [0, 1] passes where the law by phase does not act."""
-    ie = _interior(loc=0.05, wid=0.2, **kw)
-    assert ie.rfront_loc - ie.rfront_wid < 0.0
-    # the same band is refused once the law by phase acts on this object
-    ie.module, ie.aragog.core_bc, ie.aragog.core_module.ra_crit_cmb = (
-        'aragog',
-        'core_module',
-        'phase',
-    )
-    with pytest.raises(ValueError, match='rfront_wid'):
-        _check_aragog_cmb_phase_band(ie)
 
 
 @pytest.mark.unit
@@ -104,23 +68,6 @@ def test_the_law_by_phase_reaches_aragog_as_phase():
     assert eq16['ra_crit_cmb'] is None
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.1, 0.2), (0.9, 0.2), (0.15, 0.2), (0.4, 0.45)])
-def test_a_band_of_one_width_each_side_that_leaves_zero_to_one_is_refused(loc, wid):
-    """The law by phase takes the melt weight of the viscosity blend, a tanh of scale
-    rfront_wid: the band [rfront_loc - rfront_wid, rfront_loc + rfront_wid] must lie in [0, 1]."""
-    with pytest.raises(ValueError, match='rfront_wid') as err:
-        _interior(loc=loc, wid=wid)
-    assert f'[{loc - wid:g}, {loc + wid:g}]' in str(err.value)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.2, 0.2), (0.8, 0.2), (0.4, 0.2), (0.5, 0.5)])
-def test_a_band_of_one_width_each_side_inside_zero_to_one_is_accepted(loc, wid):
-    ie = _interior(loc=loc, wid=wid)
-    assert (ie.rfront_loc, ie.rfront_wid) == pytest.approx((loc, wid))
-
-
 _NUMBERS = st.one_of(
     st.floats(0.0, 1.0),
     st.floats(allow_nan=True, allow_infinity=True),
@@ -129,16 +76,21 @@ _NUMBERS = st.one_of(
 )
 
 
+def _built(**kw):
+    try:
+        return _interior(**kw)
+    except (ValueError, TypeError):
+        return None
+
+
 @pytest.mark.unit
 @settings(max_examples=300, deadline=None)
 @given(loc=_NUMBERS, wid=_NUMBERS)
-def test_the_band_check_accepts_exactly_the_bands_inside_zero_to_one(loc, wid):
-    """Over the whole input domain (NaN, inf, zero, negative, a TOML bool) a config with the
-    law by phase is built only for 0 < rfront_wid, rfront_loc < 1 and a band
-    [rfront_loc - rfront_wid, rfront_loc + rfront_wid] inside [0, 1]."""
-    try:
-        ie = _interior(loc=loc, wid=wid)
-    except (ValueError, TypeError):
-        return
-    assert 0.0 < ie.rfront_wid < 1.0 and 0.0 < ie.rfront_loc < 1.0
-    assert ie.rfront_loc - ie.rfront_wid >= 0.0 and ie.rfront_loc + ie.rfront_wid <= 1.0
+def test_the_law_by_phase_refuses_exactly_what_eq16_refuses(loc, wid):
+    """Over the whole input domain (NaN, inf, zero, negative, a TOML bool) the law by phase
+    adds no refusal of rfront_loc and rfront_wid: a config builds under 'phase' exactly when
+    it builds under 'eq16'."""
+    phase, eq16 = _built(loc=loc, wid=wid), _built(ra='eq16', loc=loc, wid=wid)
+    assert (phase is None) == (eq16 is None)
+    if phase is not None:
+        assert (phase.rfront_loc, phase.rfront_wid) == (eq16.rfront_loc, eq16.rfront_wid)
