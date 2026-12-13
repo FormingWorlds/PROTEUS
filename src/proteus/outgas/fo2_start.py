@@ -85,15 +85,15 @@ def speciation(hf_row: dict) -> str:
     """Short text of a solved state: surface pressure, O2 mass share of the O, and the
     H2/H2O and CO/CO2 partial-pressure ratios."""
 
-    def ratio(a: str, b: str) -> float:
-        den = float(hf_row.get(f'{b}_bar', 0.0))
-        return float(hf_row.get(f'{a}_bar', 0.0)) / den if den > 0.0 else np.nan
+    def ratio(num, den) -> float:
+        return float(num) / float(den) if float(den) > 0.0 else np.nan
 
     O_kg = float(hf_row.get('O_kg_total', 0.0))
     o2 = float(hf_row.get('O2_kg_atm', 0.0)) / O_kg if O_kg > 0.0 else np.nan
     return (
         f'P_surf {float(hf_row.get("P_surf", np.nan)):.4g} bar, O2 {o2:.3g} of the O, '
-        f'H2/H2O {ratio("H2", "H2O"):.3g}, CO/CO2 {ratio("CO", "CO2"):.3g}'
+        f'H2/H2O {ratio(hf_row.get("H2_bar", 0.0), hf_row.get("H2O_bar", 0.0)):.3g}, '
+        f'CO/CO2 {ratio(hf_row.get("CO_bar", 0.0), hf_row.get("CO2_bar", 0.0)):.3g}'
     )
 
 
@@ -167,7 +167,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
         if not shift <= limit:
             raise RuntimeError(f'the seed gives the start offset back to {shift:.3e} dex')
         step = 3
-        hf_row.update(O_kg_seed=O_kg, O_kg_total=O_kg)
+        hf_row['O_kg_seed'] = hf_row['O_kg_total'] = O_kg
         solve(hf_row)
     except (RuntimeError, ValueError) as err:
         hf_row.clear()

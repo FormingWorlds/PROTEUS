@@ -314,7 +314,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `O_kg_seed` | `kg` | O budget seeded at the start offset, fO2 start mode | `outgas/fo2_start.py` | always | outgas |
 | `O_res` | `kg` | O mass-balance residual | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
-| `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `outgas/fo2_start.py` | always |   |
+| `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `outgas/fo2_start.py` | always | outgas |
 | `a_fe_max_mantle` | `1` | Fe-metal activity of the tested cell (base or largest) | `interior_chem/redox.py` | always | interior_energetics |
 | `a_fe_max_cell_mantle` | `1` | index of the tested cell (-1: none tested) | `interior_chem/redox.py` | always |   |
 | `fO2_shift_IW_mantle` | `log10 bar` | tracked-melt-redox surface Delta-IW | `interior_chem/redox.py` | always | interior_chem, outgas |
@@ -880,7 +880,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `O_kg_atm` | `kg` | mass outgassed to atmosphere | `accretion/wrapper.py`<br>`outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | accretion, escape, interior_struct, outgas, plot, utils |
 | `O_kg_solid` | `kg` | mass in solid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/trap_bookkeeping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
 | `O_kg_liquid` | `kg` | mass in liquid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lid_seal.py`<br>`outgas/trap_bookkeeping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
-| `O_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
+| `O_kg_total` | `kg` | mass in whole planet | `accretion/wrapper.py`<br>`escape/wrapper.py`<br>`outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fo2_start.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | accretion, escape, interior_energetics, interior_struct, outgas, plot, utils |
 | `C_kg_atm` | `kg` | mass outgassed to atmosphere | `accretion/wrapper.py`<br>`outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | accretion, escape, interior_struct, outgas, plot, utils |
 | `C_kg_solid` | `kg` | mass in solid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/trap_bookkeeping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
 | `C_kg_liquid` | `kg` | mass in liquid mantle | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lid_seal.py`<br>`outgas/trap_bookkeeping.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas, utils |
@@ -1290,18 +1290,10 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
-- `src/proteus/outgas/fo2_start.py::ratio`: `template <b>_bar`
-- `src/proteus/outgas/fo2_start.py::ratio`: `template <a>_bar`
 - `src/proteus/plot/cpl_global.py::plot_global`: `dynamic key k` (touches F_int, F_atm, F_olr, F_tidal, F_radio)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key sma_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/plot/cpl_orbit.py::_plot_orbit_snapshot`: `dynamic key ecc_col` (touches semimajorax, semimajorax_sat, eccentricity, eccentricity_sat)
 - `src/proteus/utils/coupler.py::assert_mass_conservation`: `dynamic key f'{e}_kg_{r}'`
-
-### Writes with computed keys
-
-A computed key is a helpfile column name constructed dynamically at runtime through variable lookups or formatted strings. Because static analysis cannot determine the modified column names in advance, these write sites are not attributed to specific columns in the table above.
-
-- `src/proteus/outgas/fo2_start.py::seed_call` (2 sites): `hf_row.update(...) bulk write`
 <!-- END GENERATED: helpfile-matrix -->
 
 ## Synthetic observation CSV columns

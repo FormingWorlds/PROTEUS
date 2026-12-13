@@ -3892,7 +3892,9 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -22704,6 +22706,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -31296,30 +31302,6 @@
       "kind": "read",
       "reason": "dynamic key f'{el}_kg_{r}'",
       "function": "calc_surface_pressures_atmodeller"
-    },
-    {
-      "file": "src/proteus/outgas/fo2_start.py",
-      "kind": "read",
-      "reason": "template <b>_bar",
-      "function": "ratio"
-    },
-    {
-      "file": "src/proteus/outgas/fo2_start.py",
-      "kind": "read",
-      "reason": "template <a>_bar",
-      "function": "ratio"
-    },
-    {
-      "file": "src/proteus/outgas/fo2_start.py",
-      "kind": "write",
-      "reason": "hf_row.update(...) bulk write",
-      "function": "seed_call"
-    },
-    {
-      "file": "src/proteus/outgas/fo2_start.py",
-      "kind": "write",
-      "reason": "hf_row.update(...) bulk write",
-      "function": "seed_call"
     },
     {
       "file": "src/proteus/plot/cpl_global.py",

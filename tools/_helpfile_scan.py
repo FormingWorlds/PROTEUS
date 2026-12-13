@@ -196,6 +196,8 @@ SUPPRESSED_DYNAMIC_WRITES = {
     # on a rejected adaptive step; shared by evolve_orbit_star (orbit.py) and
     # evolve_orbit_satellite (satellite.py).
     ('orbit/common.py', 'run_adaptive_orbit_substeps'),
+    # hf_row.clear(); hf_row.update(start) restores the start row after a failed reference seed.
+    ('outgas/fo2_start.py', 'seed_call'),
 }
 
 # Producers that assemble their key through a local variable the visitor
