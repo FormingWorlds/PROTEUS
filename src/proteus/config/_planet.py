@@ -476,7 +476,8 @@ class Planet:
             the solve sees is at or below min(mass_thresh, 1e6 kg). The
             escape step that takes the last of H, C, N and S below
             ``outgas.mass_thresh`` takes O to its unreachable mass, and a
-            step with none of them above it skips the solve without a stop.
+            step with none of them above it skips the solve without a stop;
+            with a noble gas above 1000 mol that solve raises ValueError.
         'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked
             through fractional crystallization of the melt (Schaefer
             et al. (2024)[^cite-schaefer2024]; see

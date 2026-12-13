@@ -455,11 +455,11 @@ class Outgas:
         down to its unreachable mass (the mass trapped in the solid, held under a closed
         crust and, under prevent_desaturation, condensed), except on a mantle frozen with
         params.stop.solid.freeze_volatiles. Noble gases are exempt. O is exempt with
-        atmodeller and planet.fO2_source = 'from_O_budget' while H, C, N or S keeps more
-        than mass_thresh of reachable mass: after the initialisation stage O then stays a
-        mass constraint, and the run stops with status 19 when the O the solve sees (its
-        total less trapped mass and, under prevent_desaturation, condensed mass) is at or
-        below min(mass_thresh, 1e6 kg). CALLIOPE also uses it as the absolute mass
+        atmodeller and planet.fO2_source = 'from_O_budget' while H, C, N or S stays above
+        mass_thresh in the totals the next solve sees (less trapped mass and, under
+        prevent_desaturation, condensed mass): after the initialisation stage O then stays
+        a mass constraint, and the run stops with status 19 when the O the solve sees is at
+        or below min(mass_thresh, 1e6 kg). CALLIOPE also uses it as the absolute mass
         tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
         Enable binodal-controlled H2 partitioning between atmosphere and

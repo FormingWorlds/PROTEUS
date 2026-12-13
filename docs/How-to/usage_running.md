@@ -29,13 +29,6 @@ The most useful flags for `proteus start` are:
 
 By default PROTEUS checks whether any lookup tables or data need to be downloaded before it runs; pass `--offline` to disable that check.
 
-**Resume after status 19.** A run that stopped with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)), can be resumed. It goes on from the last row with a complete snapshot pair. That row can be older than the last row:
-
-- with Aragog, because the stop writes no final interior snapshot;
-- with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.
-
-The resumed run starts from a row before the stop, so with unchanged settings it can stop again at its first solve. It runs on only with settings that move the stop value, the lower of `outgas.mass_thresh` and 10$^6$ kg, below the oxygen that the solve sees.
-
 !!! tip "Long runs"
     A coupled simulation can run for hours. Detach it from the terminal so it survives disconnects, for example with `nohup`:
 
@@ -44,6 +37,17 @@ The resumed run starts from a row before the stop, so with unchanged settings it
     ```
 
     On a remote machine, `tmux` is usually more convenient (see below).
+
+### Resuming a run that stopped with status 19
+
+A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). Resume it with `--resume`. The run goes on from the last row that has a complete snapshot pair. That row can be older than the last row:
+
+- with Aragog, because the stop writes no final interior snapshot;
+- with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.
+
+The stop moves the interior snapshots, stellar spectra and tides files (`<year>_obliqua.nc`) of the dropped step aside. A tides file with the whole-year name of the last row can keep the state of the dropped step, and so can the files with one name for the whole run: `zalmoxis_output.dat`, `spider_mesh.dat`, `sat_tides.nc` and `fine_evection_data.csv`.
+
+With unchanged settings the resumed run can stop again at its first solve. The stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only a `outgas.mass_thresh` below 10$^6$ kg lowers it. A `outgas.mass_thresh` above every H, C, N and S total also lets the run go on: the solve is then skipped.
 
 ## Running PROTEUS on remote machines and servers
 

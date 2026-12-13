@@ -31,7 +31,7 @@ A section whose part of the code has a Validation case ends with a link to it. F
 - **Solid limit**: `params.stop.solid.phi_crit`, the melt fraction at or below which the mantle counts as solid.
 - **Oxygen fugacity** (fO$_2$): a measure of how oxidising the melt is, in the form of an effective O$_2$ pressure. PROTEUS gives it relative to the iron-wüstite (IW) buffer, the fO$_2$ at which iron metal and FeO are in equilibrium. `outgas.fO2_shift_IW` ([config](../Reference/config/escape_outgas.md#outgassing-outgas)) is that shift in log10 units, so a value of 2 is 100 times the IW fO$_2$.
 - **Mass threshold**: `outgas.mass_thresh` \[kg\]. The chemistry solve treats H, C, N or S with less mass than this as absent. Escape and the desiccation check (see **Desiccated** below) also use it (see [the config reference](../Reference/config/escape_outgas.md#outgassing-outgas)).
-- **Escape floor**: the rule by which the escape step empties an element whose reachable mass falls below the mass threshold. The element then keeps only its unreachable mass: the mass trapped in the solid mantle, the mass held under a closed crust and, with `outgas.prevent_desaturation = true`, the condensed mass. The reachable mass is the element total less the unreachable mass. Noble gases are exempt, and so is oxygen with atmodeller under `"from_O_budget"` while another volatile is left ([When escape drains the oxygen budget](#when-escape-drains-the-oxygen-budget)). It is not the floor of the lid-seal leak.
+- **Escape floor**: the rule by which the escape step empties an element whose reachable mass falls below the mass threshold. The element then keeps only its unreachable mass: the mass trapped in the solid mantle, the mass held under a closed crust and, with `outgas.prevent_desaturation = true`, the condensed mass. The reachable mass is the element total less the unreachable mass. Noble gases are exempt. Oxygen is exempt in one case: with atmodeller under `"from_O_budget"`, while H, C, N or S stays above the mass threshold in the totals that the next solve sees ([When escape drains the oxygen budget](#when-escape-drains-the-oxygen-budget)). The floor is off on a step with a crystallised mantle, a closed lid seal or, with `params.stop.solid.freeze_volatiles`, a melt fraction at or below `params.stop.solid.phi_crit`, and on a step in which trapping returned mass to the melt. It is not the floor of the lid-seal leak.
 - **Trapping**: the step that moves volatiles from the melt into the mantle that froze in the step, set by `outgas.trap_mode`.
 - **Node**: one cell of the 1-D radial mesh of the interior solver (or of the atmosphere), with its mass, melt and volatiles. Aragog calls them staggered cells.
 - **Layer**: a contiguous set of nodes in one phase state: a liquid, mush or solid layer.
@@ -100,9 +100,9 @@ You can also set an O budget, with `planet.elements.O_mode` set to `"kg"`, `"ppm
 
 **Question.** With `planet.fO2_source = "from_O_budget"`, the volatile oxygen sets the oxygen fugacity (fO$_2$). What happens when escape takes that oxygen below `outgas.mass_thresh`?
 
-**Short answer.** With atmodeller, the run goes on with oxygen as a trace mass in the solve while H, C, N or S is above `outgas.mass_thresh`, and the fO$_2$ falls fast. The run stops with [status 19](../Reference/output.md#status-codes) when the oxygen that the solve sees is at or below the lower of 2 masses: `outgas.mass_thresh` and a fixed minimum of 10$^6$ kg (the code constant `O_TRACE_MIN_KG`, not a config key). That oxygen is the total less the trapped mass, and less the condensed mass when `outgas.prevent_desaturation = true`.
+**Short answer.** With atmodeller, the run goes on with oxygen as a trace mass in the solve while H, C, N or S is above `outgas.mass_thresh`, and the fO$_2$ falls fast. The run stops with [status 19](../Reference/output.md#status-codes) when the oxygen that the solve sees is at or below the lower of `outgas.mass_thresh` and a fixed 10$^6$ kg (`O_TRACE_MIN_KG`, a code constant, not a config key). That oxygen is the total less the trapped mass, and less the condensed mass when `outgas.prevent_desaturation = true`.
 
-**Why oxygen is treated apart.** For H, C, N and S, the [escape floor](#terms-used-on-this-page) applies below `outgas.mass_thresh`, and the solve leaves the element out. Under `"from_O_budget"` the solve needs the oxygen budget for the fO$_2$, so with atmodeller the floor skips oxygen while H, C, N or S keeps more than `outgas.mass_thresh` of reachable mass. In the initialisation stage, less oxygen than `outgas.mass_thresh` is an error while another budget is above its threshold.
+**Why oxygen is treated apart.** For H, C, N and S, the [escape floor](#terms-used-on-this-page) applies below `outgas.mass_thresh`, and the solve leaves the element out. Under `"from_O_budget"` the solve needs the oxygen budget for the fO$_2$, so with atmodeller the floor skips oxygen while H, C, N or S stays above `outgas.mass_thresh` in the totals that the next solve sees. In the initialisation stage, less oxygen than `outgas.mass_thresh` is an error while another budget is above its threshold.
 
 **How fast fO$_2$ falls.** Take a fixed H$_2$-dominated atmosphere of an Earth-mass case at 3700 K:
 
@@ -127,28 +127,36 @@ The fall rates above are a result of the `"from_O_budget"` assumption: oxygen do
 - atmodeller 2.1.1 solves the Earth-mass state above down to 1.5 kg of oxygen. It solves a 10 Earth-mass state down to 3 kg, but not at 1.5 kg. So the minimum of 10$^6$ kg is more than 10$^5$ times the lowest oxygen mass that solves.
 - The run stops at the first step whose solve would see that little oxygen. That solve does not run; the output ends on the row before the step.
 - A step without a solve does not stop the run: a crystallised or desiccated mantle, or a closed lid seal.
-- A run can be resumed after status 19; see [Running PROTEUS from the terminal](../How-to/usage_running.md#running-proteus-from-the-terminal).
-- The stop moves aside the interior snapshots, stellar spectra and tides files (`<year>_obliqua.nc`) of the dropped step. A tides file with the whole-year name of the last row, and files with one name for the whole run (`zalmoxis_output.dat`, `spider_mesh.dat`, `sat_tides.nc`, `fine_evection_data.csv`), can keep the state of the dropped step.
-- When no other volatile is left, oxygen goes with them. The escape step that takes the last of H, C, N and S below `outgas.mass_thresh` also takes oxygen to its unreachable mass (booked in `O_kg_floor_deleted`), and a step with none of them above it skips the solve without a stop. Oxygen left above its unreachable mass, by a step with the floor off or in a run that starts with every budget below `outgas.mass_thresh`, goes with the desiccated path once escape explains the lost mass (booked in `M_desiccated`). Unit tests in `tests/escape/test_o_trace_constraint.py` and `tests/outgas/` check these steps.
+- A run can be resumed after status 19; [Resuming a run that stopped with status 19](../How-to/usage_running.md#resuming-a-run-that-stopped-with-status-19) lists the files of the dropped step.
+- When none of H, C, N and S is left above `outgas.mass_thresh` in the totals that the solve sees, the run does not stop with status 19:
+    - The escape step that takes the last of them below the threshold also takes oxygen to its unreachable mass (booked in `O_kg_floor_deleted`). A later step skips the solve.
+    - Oxygen still above its unreachable mass, after a step with the floor off or in a run that starts with every budget below `outgas.mass_thresh`, leaves by the desiccated path once escape explains the lost mass (booked in `M_desiccated`).
+    - With a noble gas above 1000 mol the solve still runs and raises an error, because under `"from_O_budget"` it needs oxygen above `outgas.mass_thresh`.
 - The log gives one line per step with the derived offset and its change. It gives a warning at the step that crosses `outgas.mass_thresh`, and a warning at the end of the run with the number of trace-oxygen rows and the lowest offset. The 2 warnings read the whole oxygen total, not the oxygen that the solve sees.
 
 ## Mass that the escape floor removes
 
 **Question.** How much mass does the escape floor remove beyond what escape takes?
 
-**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. The escape step adds this extra mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). So in a step, the drop of each element total is its escape share plus its floor-deleted mass. The floor also empties the elements of rock vapour, such as Si, Mg and Fe; no column books their floor-deleted mass.
+**Short answer.** Where the floor sets an element to its unreachable mass, it removes more mass than escape took. So in a step, the drop of each element total is its escape share plus its floor-deleted mass. The escape step adds the floor-deleted mass to the columns `H_kg_floor_deleted`, `O_kg_floor_deleted`, `C_kg_floor_deleted`, `N_kg_floor_deleted` and `S_kg_floor_deleted` (kg, summed over the run; see [the output reference](../Reference/output.md#atmospheric-composition-from-outgassing)). The floor also empties the elements of rock vapour, such as Si, Mg and Fe; no column books their floor-deleted mass.
 
-With the `pxuv` reservoir, the default of the ZEPHYRUS dispatcher, an element gives no more than its atmosphere holds, so the shares can add up to less than the capped loss. The escape credit (`esc_step_kg`, `esc_kg_cumulative`) is the drop of the totals up to that cap, so on a floor step it and the `<E>_kg_floor_deleted` columns can count the same mass.
+**What the code checks.** A failed check stops the run with an error:
 
-On every escape step the code checks this split of each drop. A difference larger than 1 kg, or larger than 10$^{-12}$ of the element total before the step if that is larger, stops the run with an error. The step also checks that its escape shares add up to no more than its capped loss, and that no share exceeds the reachable mass of its element. Escaping fractions that sum to less than one pass both checks; escape is then credited with the smaller mass that left.
+- the drop of each element total equals its escape share plus its floor-deleted mass, to within 1 kg or 10$^{-12}$ of the total before the step, whichever is larger;
+- the escape shares add up to no more than the capped loss;
+- no share exceeds the reachable mass of its element.
+
+Shares that add up to less than the capped loss pass. With the `pxuv` reservoir, the default of the ZEPHYRUS dispatcher, this happens because an element gives no more than its atmosphere holds.
+
+**Known limit.** The escape credit (`esc_step_kg`, `esc_kg_cumulative`) is the drop of the totals, up to the capped loss. On a floor step it can hold floor-deleted mass, so the credit and the `<E>_kg_floor_deleted` columns can count the same mass.
 
 `O_kg_floor_deleted` stays 0 in 3 cases:
 
 - under `"user_constant"` and `"from_mantle_redox"`, because the next solve writes the oxygen total again;
-- with atmodeller under `"from_O_budget"` while H, C, N or S is left, because the floor then skips oxygen;
+- with atmodeller under `"from_O_budget"` while the floor exempts oxygen;
 - with the dummy outgassing module, because its oxygen total is not tied to its reservoirs.
 
-**Where this is checked.** No Validation case covers these columns; the unit tests in `tests/escape/test_o_trace_constraint.py` and `tests/escape/test_escape_shares.py` do.
+**Where this is checked.** No Validation case covers these columns. The unit tests in `tests/escape/test_o_trace_constraint.py` and `tests/escape/test_escape_shares.py` check the floor, the shares and the stop; `tests/outgas/` checks the steps without a solve.
 
 ## From species to elements
 
