@@ -19,7 +19,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from tests.helpers._o_trace_cases import CASE32_DT_YR, CASE32_ESC_STEP_KG, o_trace_case
+from tests.helpers._o_trace_cases import (
+    CASE32_DT_YR,
+    CASE32_ESC_STEP_KG,
+    dummy_escape_step,
+    o_trace_case,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -49,11 +54,7 @@ def test_escape_is_credited_with_all_oxygen_that_left(case32, caplog):
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list
 
-    config, row = case32
-    config = copy.deepcopy(config)
-    config.escape.module = 'dummy'
-    config.escape.dummy.rate = row['esc_rate_total']
-    hf = copy.deepcopy(row)
+    config, hf = dummy_escape_step(case32)
     before = {e: hf[f'{e}_kg_total'] for e in element_list}
     cum0 = hf['esc_kg_cumulative']
 
@@ -65,14 +66,6 @@ def test_escape_is_credited_with_all_oxygen_that_left(case32, caplog):
     assert hf['esc_step_kg'] == pytest.approx(CASE32_ESC_STEP_KG, rel=1e-3)
     assert hf['O_kg_total'] == pytest.approx(9.2018e15, rel=1e-3)
     assert hf['esc_kg_cumulative'] - cum0 == pytest.approx(drop, rel=1e-9)
-
-
-def _dummy_step(case32):
-    config, row = case32
-    config = copy.deepcopy(config)
-    config.escape.module = 'dummy'
-    config.escape.dummy.rate = row['esc_rate_total']
-    return config, {k: (0.0 if v is None else v) for k, v in row.items()}
 
 
 # Totals of the same step when the escape floor applies to O, which it then empties.
@@ -136,12 +129,9 @@ def test_the_floor_ledger_books_what_the_floor_deleted(case32, module, source, o
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import vol_element_list
 
-    config, row = case32
-    config = copy.deepcopy(config)
+    config, hf = dummy_escape_step(case32)
+    row = case32[1]
     config.outgas.module, config.planet.fO2_source = module, source
-    config.escape.module = 'dummy'
-    config.escape.dummy.rate = row['esc_rate_total']
-    hf = copy.deepcopy(row)
     hf['O_kg_floor_deleted'] = hf['esc_kg_floor_deleted'] = 2.0e3  # booked on an earlier step
     o_before = hf['O_kg_total']
 
@@ -252,9 +242,7 @@ def test_the_logged_oxygen_share_follows_from_the_row_rates(case, caplog):
     element capped): the per-step O closure of such a run can be checked from its log."""
     from proteus.escape.wrapper import run_escape
 
-    config, hf = o_trace_case(case)
-    config.escape.module = 'dummy'
-    config.escape.dummy.rate = hf['esc_rate_total']
+    config, hf = dummy_escape_step(o_trace_case(case))
     o_before = hf['O_kg_total']
     with caplog.at_level('DEBUG', logger='fwl.proteus.escape.wrapper'):
         run_escape(config, hf, dt=CASE32_DT_YR)
@@ -393,7 +381,7 @@ def test_a_start_below_every_threshold_desiccates_with_its_trace_oxygen(tmp_path
     from proteus.outgas.wrapper import check_desiccation, run_desiccated, run_outgassing
     from proteus.utils.constants import element_list
 
-    config, hf = _dummy_step(case32)
+    config, hf = dummy_escape_step(case32)
     assert config.escape.effective_reservoir == 'outgas'
     for k in [k for k in hf if k.endswith(('_kg_solid', '_kg_trapped', '_kg_condensed'))]:
         hf[k] = 0.0
