@@ -106,12 +106,12 @@ A call that takes its maximum number of CVODE steps without reaching its end (`C
 
 A failed Aragog call later in a run is skipped: PROTEUS keeps the interior state of the previous step and goes on. The first call of a start or a resume has no previous state, and the tides modules read the layer arrays that only a completed call fills. So a failed first call stops the run with the error of Aragog, and the log names its cause: `<cause> before the first completed Aragog call of this run. Aborting. Error: ...`.
 
-A common cause is the step bound: the first call reaches `interior_energetics.aragog.max_steps_per_call` CVODE steps and raises `StepBoundExhaustedError`. It can happen where CVODE stalls at the hard switch of the mixing-length law, `mlt_switch_width = 0`. Two remedies:
+A common cause is the step bound: the first call reaches `interior_energetics.aragog.max_steps_per_call` CVODE steps and raises `StepBoundExhaustedError`. It can happen where CVODE stalls at the hard switch of the mixing-length law, the default `mlt_switch_width = 0`. Two remedies:
 
-- Keep the default `mlt_switch_width` ($10^{-8}$).
+- Set `mlt_switch_width = 1e-8`, the smooth switch. It also weights the chemical eddy diffusivity by $1/(1 + e^{(dS/dr)/w})$, so it changes the mixing flux near $dS/dr = 0$.
 - Resume with shorter calls until the run passes the time of the stall: set `params.dt.maximum` to the call length and `params.dt.maximum_rel = 0`, since the cap on a step is `maximum + maximum_rel * time`.
 
-In a resume of the 3 Earth-mass case of [aragog issue 133](https://github.com/FormingWorlds/aragog/issues/133) at `mlt_switch_width = 0`, a first call of 136 yr reached the bound 16 yr into the call. The same resume passed that time with 1 yr calls (`maximum = 1`, `maximum_rel = 0`), and at the default width with its normal first call.
+In a resume of the 3 Earth-mass case of [aragog issue 133](https://github.com/FormingWorlds/aragog/issues/133) at `mlt_switch_width = 0`, a first call of 136 yr reached the bound 16 yr into the call. The same resume passed that time with 1 yr calls (`maximum = 1`, `maximum_rel = 0`), and at `mlt_switch_width = 1e-8` with its normal first call.
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 

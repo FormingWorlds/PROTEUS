@@ -773,13 +773,13 @@ class Aragog:
     boundary of the 5 Earth-mass run used up max_steps_per_call. Aragog warns once per
     solver at an rtol above 1e-7."""
 
-    mlt_switch_width: float = field(default=1.0e-8, validator=_valid_switch_width)
+    mlt_switch_width: float = field(default=0.0, validator=_valid_switch_width)
     """Width w [J kg^-1 K^-1 m^-1] of the switch of the mixing-length law at dS/dr = 0. With
     w > 0 the drive is w ln(1 + exp(-(dS/dr) / w)) and the weight of the kappah_floor and of the
     chemical eddy diffusivity is 1 / (1 + exp((dS/dr) / w)), both smooth across dS/dr = 0. At dS/dr = -20 w the drive
-    differs from the hard switch by a relative 1.0e-10 and the floor weight by 2.1e-9. 0 gives
-    the hard switch (drive max(-dS/dr, 0), floor where dS/dr < 0); a width above 0 must lie in
-    [1e-30, 1e3]."""
+    differs from the hard switch by a relative 1.0e-10 and the floor weight by 2.1e-9. 0, the
+    default, gives the hard switch (drive max(-dS/dr, 0), floor where dS/dr < 0); a width above 0
+    must lie in [1e-30, 1e3]."""
 
     max_steps_per_call: int = field(
         default=500000, converter=_int_if_integral, validator=_valid_step_bound
