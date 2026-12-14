@@ -94,12 +94,13 @@ def test_the_secant_solve_reaches_the_closed_form_of_a_linear_inventory(tmp_path
     config, a, b = _config(1.0), 2.0e21, 0.2
     hf_row = {'M_volatile_change': 0.0}
     _solve(config, hf_row, tmp_path)
-    solves = equilibrate_dummy_structure(
+    history = equilibrate_dummy_structure(
         config, hf_row, str(tmp_path), _linear_inventory(hf_row, a, b)
     )
     x = hf_row['M_core'] / hf_row['M_int']
     assert hf_row['M_int'] == pytest.approx((M_earth - a) / (1 + b * (1 - x)), rel=1e-10)
-    assert 1 <= solves <= 6
+    assert 1 <= len(history) <= 6
+    assert abs(history[-1]) <= 1e-10 < abs(history[0])
 
 
 def test_the_secant_solve_stops_when_it_does_not_converge(tmp_path):

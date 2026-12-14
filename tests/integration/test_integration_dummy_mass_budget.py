@@ -1,0 +1,149 @@
+"""Integration test: the dummy structure holds the planet mass at planet.mass_tot.
+
+Source: ``proteus.interior_struct.dummy`` (``solve_dummy_structure``,
+``equilibrate_dummy_structure``) and its call in each init loop of
+``Proteus.start``. Two runs of ``input/dummy.toml`` to 3 yr with the dummy
+interior, outgassing and atmosphere: the file as it is (H 1e4 ppmw of the
+mantle) and with H 5e4 ppmw, where the inventory is a fifth of the planet.
+
+Contract clauses checked:
+  - M_planet equals planet.mass_tot M_earth plus M_volatile_change on every row
+  - each ppmw budget is that fraction of the final mantle on every init row
+  - the secant solve of the first init loop converges below 1e-10
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from helpers import PROTEUS_ROOT
+
+from proteus import Proteus
+from proteus.utils.constants import M_earth
+
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(600)]
+
+CASES = {'H 1e4 ppmw': 1.0e4, 'H 5e4 ppmw': 5.0e4}
+FLOOR = 1e-12  # relative errors below this are drawn at it, so the plot does not hold round-off
+TOL = 1e-9
+
+
+@pytest.fixture(scope='module')
+def runs(tmp_path_factory):
+    """Run both cases and return per case the helpfile and the secant residuals per init loop."""
+    import proteus.interior_struct.dummy as dummy
+
+    out = {}
+    for name, h_budget in CASES.items():
+        histories = []
+        solve = dummy.equilibrate_dummy_structure
+        with pytest.MonkeyPatch.context() as mp:
+            mp.setattr(
+                dummy,
+                'equilibrate_dummy_structure',
+                lambda *a, **k: histories.append(solve(*a, **k)) or histories[-1],
+            )
+            runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
+            runner.config.planet.elements.H_budget = h_budget
+            runner.config.params.out.path = str(tmp_path_factory.mktemp('dummy') / 'output')
+            runner.init_directories()
+            runner.config.params.stop.time.minimum = 0.0
+            runner.config.params.stop.time.maximum = 3.0
+            runner.config.params.out.plot_mod = 0
+            runner.config.params.out.archive_mod = 'none'
+            runner.start(resume=False, offline=True)
+        out[name] = (runner.hf_all, histories, runner.config.planet.mass_tot, h_budget)
+    return out
+
+
+def _floored(values):
+    return np.maximum(np.abs(np.asarray(values, dtype=float)), FLOOR)
+
+
+def _assert_no_overlap(fig):
+    """Assert that no legend or text box of the figure covers a plotted point."""
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    artists = [a for ax in fig.axes for a in [*ax.texts, ax.get_legend()] if a is not None]
+    boxes = [a.get_window_extent(renderer) for a in artists]
+    for ax in fig.axes:
+        for line in ax.get_lines():
+            x, y = ax.transData.transform(line.get_xydata()).T
+            for b in boxes:
+                inside = (b.x0 <= x) & (x <= b.x1) & (b.y0 <= y) & (y <= b.y1)
+                assert not inside.any(), line.get_label()
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_planet_mass_and_the_ppmw_budget_close_on_every_row(runs, validation_plot):
+    """M_planet = mass_tot M_earth + M_volatile_change on every row, and H_kg_total /
+    M_mantle = H_budget on every init row, both within 1e-9."""
+    errors = {}
+    for name, (hf, histories, mass_tot, h_budget) in runs.items():
+        target = mass_tot * M_earth + hf['M_volatile_change']
+        mass_err = (hf['M_planet'] - target) / target
+        init = slice(0, len(histories))
+        ppmw_err = (hf['H_kg_total'] / hf['M_mantle'] * 1e6 / h_budget - 1.0).iloc[init]
+        assert len(hf) >= len(histories) + 2, 'the run must leave the init stage'
+        assert np.all(np.abs(mass_err) <= TOL), name
+        assert np.all(np.abs(ppmw_err) <= TOL), name
+        errors[name] = (hf['Time'], mass_err, np.arange(len(ppmw_err)), ppmw_err)
+    # The large inventory makes the interior a fifth lighter than mass_tot.
+    hf_big = runs['H 5e4 ppmw'][0]
+    assert hf_big['M_int'].iloc[-1] < 0.85 * M_earth
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, axes = plt.subplots(1, 2, figsize=(9, 3.6), sharey=True)
+        cases = zip('os', (-0.1, 0.1), errors.items())
+        for marker, dx, (name, (t, mass_err, rows, ppmw_err)) in cases:
+            axes[0].plot(np.arange(len(t)) + dx, _floored(mass_err), marker, label=name)
+            axes[1].plot(rows + dx, _floored(ppmw_err), marker, label=name)
+        for ax, xlabel in zip(axes, ['Row: planet mass', 'Init row: H per mantle mass']):
+            ax.axhline(TOL, ls='--', label='pass mark')
+            ax.set_yscale('log')
+            ax.set_ylim(FLOOR / 10, 1e-6)
+            ax.set_yticks([1e-12, 1e-9, 1e-6])
+            ax.set_xlabel(xlabel)
+        axes[0].set_ylabel('Relative error')
+        axes[1].legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        _assert_no_overlap(fig)
+        return fig
+
+    validation_plot(figure, 'interior_struct_dummy_mass_closure')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_secant_solve_of_the_first_init_loop_converges(runs, validation_plot):
+    """The residual of the first init loop falls below 1e-10 of the planet mass in at
+    most 6 solves; each later init loop starts converged and takes 1 solve."""
+    for name, (_, histories, _, _) in runs.items():
+        first = histories[0]
+        assert abs(first[-1]) <= 1e-10 < abs(first[0]), name
+        assert len(first) <= 6, name
+        assert all(len(h) == 1 for h in histories[1:]), name
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 3.6))
+        for marker, (name, (_, histories, _, _)) in zip('os', runs.items()):
+            first = histories[0]
+            ax.plot(np.arange(1, len(first) + 1), _floored(first), marker + '-', label=name)
+        ax.axhline(1e-10, ls='--', label='tolerance')
+        ax.set_yscale('log')
+        ax.set_ylim(FLOOR / 10, 1.0)
+        ax.set_yticks([1e-12, 1e-8, 1e-4, 1.0])
+        ax.set_xticks(range(1, 7))
+        ax.set_xlabel('Structure solve, first init loop')
+        ax.set_ylabel('Relative residual')
+        ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        _assert_no_overlap(fig)
+        return fig
+
+    validation_plot(figure, 'interior_struct_dummy_mass_secant')

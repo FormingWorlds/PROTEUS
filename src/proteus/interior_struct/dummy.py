@@ -471,7 +471,7 @@ def equilibrate_dummy_structure(
     num_spider_nodes: int = 0,
     rtol: float = 1e-10,
     max_solves: int = 30,
-) -> int:
+) -> list[float]:
     """Solve the dummy interior mass together with the inventory it sets.
 
     A ppmw budget scales with the mantle mass, so the inventory and the
@@ -500,8 +500,8 @@ def equilibrate_dummy_structure(
 
     Returns
     -------
-    int
-        Number of structure solves.
+    list of float
+        Residual of each structure solve, relative to the planet mass.
 
     Raises
     ------
@@ -520,18 +520,20 @@ def equilibrate_dummy_structure(
     r0 = target - inventory_mass(hf_row) - x0
     x1 = x0 + r0
     r1 = residual(x1)
-    solves = 1
+    history = [r1 / target]
     while abs(r1) > rtol * target:
-        if solves >= max_solves:
+        if len(history) >= max_solves:
             raise RuntimeError(
-                f'Dummy structure: interior mass did not converge in {solves} solves '
+                f'Dummy structure: interior mass did not converge in {len(history)} solves '
                 f'(residual {r1 / target:.3e} of the planet mass).'
             )
         x0, r0, x1 = x1, r1, (x1 - r1 * (x1 - x0) / (r1 - r0) if r1 != r0 else x1 + r1)
         r1 = residual(x1)
-        solves += 1
+        history.append(r1 / target)
     m_ratio = x1 / M_EARTH_KG
-    log.info('Dummy structure: interior mass %.6f M_earth after %d solves', m_ratio, solves)
+    log.info(
+        'Dummy structure: interior mass %.6f M_earth after %d solves', m_ratio, len(history)
+    )
     if not NL20_MASS_RANGE[0] <= m_ratio <= NL20_MASS_RANGE[1]:
         log.warning(
             'Dummy structure: interior mass %.3f M_earth is outside the %.1f-%.1f M_earth '
@@ -539,7 +541,7 @@ def equilibrate_dummy_structure(
             m_ratio,
             *NL20_MASS_RANGE,
         )
-    return solves
+    return history
 
 
 def check_planet_mass(config: Config, hf_row: dict, rtol: float = 1e-9) -> None:
