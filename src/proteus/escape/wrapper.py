@@ -480,21 +480,30 @@ def run_escape(
 
     o_after = float(hf_row.get('O_kg_total', 0.0))
     if o_is_trace_constraint(config) and before['O'] > config.outgas.mass_thresh >= o_after:
-        if o_after > locked['O']:
+        others = o_trace_others(config, seen_by_solve(hf_row, config))
+        if others and o_after > locked['O']:
             log.warning(
                 'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh: '
                 'atmodeller keeps O as a trace mass constraint (from_O_budget). fO2 now '
-                'follows the volatile O alone: with graphite it falls by 4 IW units per '
-                'factor of 10 in O once most O is in the melt and by less before, and '
-                'without graphite it can fall by more than 4.',
+                'follows the volatile O alone: with graphite it falls by 1/(0.5 f + '
+                '0.25 (1 - f)) IW units per factor of 10 in O, f the gas share of O, which '
+                'goes to 4 as f goes to 0; without graphite it can fall faster.',
                 before['O'],
                 o_after,
             )
-        elif o_trace_others(config, seen_by_solve(hf_row, config)):
+        elif others:
             log.info(
                 'Escape takes all reachable O, O_kg_total from %.3e to its unreachable mass '
                 '%.3e kg, while H, C, N or S is above outgas.mass_thresh: the next solve '
                 'stops the run with status 19.',
+                before['O'],
+                o_after,
+            )
+        elif o_after > locked['O']:
+            log.info(
+                'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh, with '
+                'H, C, N and S at or below it in the totals that the next solve sees: the '
+                'next solve does not keep O as a mass constraint.',
                 before['O'],
                 o_after,
             )
