@@ -210,3 +210,31 @@ def test_the_interior_mass_is_the_planet_mass_less_the_inventory_or_the_solve_st
     else:
         with pytest.raises(RuntimeError):
             solve_dummy_structure(_config(mass_tot), hf_row, str(tmp))
+
+
+# Last rows of input/dummy.toml runs to 3 yr (M_core, inventory [kg]): on main
+# (whole-mass interior) and on this rule, with dummy, Aragog and SPIDER energetics.
+_RUN_ROWS = [
+    ('main-dummy', 2.1265577187058409e24, 3.6348354851879045e23, True),
+    ('main-aragog', 2.1265577187058409e24, 3.811375951417069e23, True),
+    ('main-spider', 2.1265584596423236e24, 3.6348354851879045e23, True),
+    ('new-dummy', 1.999942579840143e24, 3.430275524870107e23, False),
+    ('new-aragog', 1.999942579840143e24, 3.430275524870107e23, False),
+    ('new-spider', 1.9999423544914068e24, 3.430275524870107e23, False),
+]
+
+
+@pytest.mark.parametrize('name, core, inventory, refused', _RUN_ROWS)
+def test_a_resumed_run_row_is_refused_only_under_the_whole_mass_interior(
+    name, core, inventory, refused
+):
+    from proteus.interior_struct.dummy import refuse_old_mass_rule
+
+    config = _config(1.0)
+    config.interior_struct.core_frac, config.interior_struct.core_frac_mode = 0.55, 'radius'
+    hf_row = {'M_core': core, 'H_kg_total': inventory, 'M_volatile_change': 0.0}
+    if refused:
+        with pytest.raises(RuntimeError, match='Cannot resume'):
+            refuse_old_mass_rule(config, hf_row)
+    else:
+        refuse_old_mass_rule(config, hf_row)

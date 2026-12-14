@@ -3664,6 +3664,50 @@ def test_a_dummy_structure_impact_books_the_volatiles_in_the_ledger(monkeypatch)
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+def test_a_dummy_structure_impact_keeps_the_planet_mass_on_mass_tot_and_the_ledger(
+    monkeypatch, tmp_path
+):
+    """The impact solves the dummy structure before it books the volatiles, so with
+    the ledger the planet mass after the impact is the grown mass_tot plus the ledger."""
+    from proteus.accretion.wrapper import apply_impact
+    from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.interior_struct.dummy import solve_dummy_structure
+    from proteus.utils.constants import M_earth
+
+    handler = _impact_handler(
+        accretion=_impact_accretion(atmloss_module='constant', atmloss_frac=0.5, H=1000.0),
+        structure='dummy',
+    )
+    planet = handler.config.planet
+    planet.temperature_mode, planet.tcenter_init = 'adiabatic', 6000.0
+    planet.f_accretion, planet.f_differentiation = 0.04, 0.5
+    struct = handler.config.interior_struct
+    struct.core_frac_mode, struct.core_heatcap, struct.eos_dir = (
+        'radius',
+        'self',
+        'PALEOS_MgSiO3',
+    )
+    handler.config.interior_energetics.num_levels = 50
+
+    def solve(dirs, config, hf_all, hf_row, outdir, thermal_solve=True):
+        solve_dummy_structure(config, hf_row, str(tmp_path))
+
+    monkeypatch.setattr('proteus.interior_energetics.wrapper.solve_structure', solve)
+    _atm_state(handler.hf_row, H=(4.0e21, 5.0e21))
+    handler.hf_row['M_volatile_change'] = -1.0e20
+    solve(None, handler.config, None, handler.hf_row, None)
+    update_planet_mass(handler.hf_row)
+    assert handler.hf_row['M_planet'] == pytest.approx(M_earth - 1.0e20, rel=1e-12)
+
+    apply_impact(handler, _impact_event())
+    update_planet_mass(handler.hf_row)
+    target = planet.mass_tot * M_earth + handler.hf_row['M_volatile_change']
+    assert planet.mass_tot > 1.0
+    assert handler.hf_row['M_planet'] == pytest.approx(target, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_an_init_stage_impact_keeps_the_dry_target_at_the_rock(monkeypatch):
     """The init stage rebuilds the budgets from config after the impact, so the
     delivered and stripped volatiles must not enter the anchor there; the next
