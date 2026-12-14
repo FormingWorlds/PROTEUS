@@ -5316,12 +5316,16 @@ def test_atmodeller_reads_the_proteus_dependencies_with_the_standard_library(tmp
 
 @pytest.mark.unit
 def test_atmodeller_installs_without_a_writable_tmpdir(tmp_path):
-    """Verify the constraint needs no temporary file: a TMPDIR that does not exist changes nothing."""
-    site = _atmodeller_site(tmp_path)
+    """Verify the constraint needs no temporary file: with a TMPDIR that does not exist, pip still
+    reads the PROTEUS dependency ranges."""
+    site = _constraint_site(tmp_path, ['jax>=0.10.2,<0.11'])
     site['env']['TMPDIR'] = str(tmp_path / 'missing')
+    _write_stub(site['stubs'], 'pip', _CONSTRAINT_STUB)
     res = _run_tool(site, 'get_atmodeller.sh')
     assert res.returncode == 0, res.stdout + res.stderr
-    assert any(ln.startswith('install -U -e ') for ln in site['log'].read_text().splitlines())
+    (call,) = _installs(site)
+    assert call[0].startswith('install -U -e '), call
+    assert [ln.strip() for ln in call[3:]] == ['jax>=0.10.2,<0.11'], call
 
 
 @pytest.mark.unit
@@ -5349,8 +5353,9 @@ def test_atmodeller_stops_before_any_change_without_the_proteus_dependencies(tmp
 
 @pytest.mark.unit
 def test_proteus_dependencies_are_valid_pip_constraints():
-    """Verify each [project] dependency of pyproject.toml can serve as a pip constraint line:
-    pip refuses a constraint with extras or a direct URL."""
+    """Verify the [project] dependencies of pyproject.toml name a package and a version range only:
+    pip refuses a constraint with extras, and a direct URL in a constraint sets where pip takes that
+    package from."""
     data = tomllib.loads((Path(__file__).resolve().parents[2] / 'pyproject.toml').read_text())
     reqs = [Requirement(d) for d in data['project']['dependencies']]
     assert reqs
@@ -5936,13 +5941,18 @@ def test_module_failed_checkout_leaves_existing_folder_unchanged(
 
 
 @pytest.mark.unit
-def test_atmodeller_failed_pip_exits_1(tmp_path):
-    """Verify failing pip exits 1 and reports error."""
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+def test_atmodeller_failed_pip_exits_1(tmp_path, existing):
+    """Verify failing pip exits 1, reports the error and names the PROTEUS constraints, for a new
+    clone and for an existing folder."""
     site = _atmodeller_site(tmp_path)
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
     _write_stub(site['stubs'], 'pip', '#!/bin/sh\nexit 1\n')
     res = _run_tool(site, 'get_atmodeller.sh')
     assert res.returncode == 1
-    assert 'ERROR: editable install failed' in res.stderr
+    error = 'pip could not install' if existing else 'editable install failed'
+    assert f'ERROR: {error}' in res.stderr
     assert 'pip ran with the PROTEUS dependency ranges of pyproject.toml' in res.stderr
 
 
