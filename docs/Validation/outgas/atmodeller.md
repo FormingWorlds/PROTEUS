@@ -13,7 +13,7 @@ atmodeller is a chemistry code that computes which gases form above a magma ocea
 - in a full run on trace oxygen:
     - only escape removes oxygen;
     - the offset falls at the rate of the case before, once the loss of H$_2$ is taken into account;
-    - runs resumed from a stored row with the oxygen budget changed by a relative 10$^{-12}$ or less (called starts) stay within the solver tolerance of the unchanged run (the control start).
+    - runs resumed from a stored row with the oxygen budget changed by a relative $k$ 10$^{-12}$, $k$ = 1 to 5 (called starts), stay within the solver tolerance of the unchanged run (the control start).
 
 If one of these is wrong, the element budgets, or the atmosphere that the climate module receives, are wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
@@ -231,7 +231,7 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
 
 The terms of this case:
 
-- **Escape share**: the mass of one element that the escape step removes in one step; the step writes it to the log.
+- **Escape share**: see [What escape does to the element totals](../../Explanations/outgas.md#what-escape-does-to-the-element-totals); the step writes it to the log.
 - **Start**: a run resumed from a stored row of another run. The control start resumes the row unchanged; a kicked start first multiplies the oxygen budget by 1 + $k$ 10$^{-12}$.
 
 **What it tests.** The test reads a stored 1 Earth-mass run with atmodeller, `planet.fO2_source = "from_O_budget"`, `outgas.mass_thresh` = 10$^{16}$ kg and energy-limited ZEPHYRUS escape at an efficiency of 0.1. The run starts at a magma temperature of 4066 K, a surface pressure of 7.10 bar and IW$-$9.70, and runs to 5000 yr. 6 starts resume it from the row at 2310.5 yr and run to 2641 yr: a control, and 5 starts with the oxygen budget of that row times 1 + $k$ 10$^{-12}$, $k$ = 1 to 5. The test checks:

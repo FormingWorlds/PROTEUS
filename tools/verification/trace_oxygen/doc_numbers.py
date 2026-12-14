@@ -16,13 +16,12 @@ from __future__ import annotations
 import copy
 import json
 import math
-import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-OUT = tempfile.mkdtemp()  # run_outgassing writes its files here; removed at the end
+OUT = ''  # folder that run_outgassing writes to, set by main
 DATA = ROOT / 'tests' / 'data' / 'escape'
 N2_DATA_IW_MIN = -8.3  # N2_basalt_dasgupta22: IW-8.3 to IW+8.7
 N2_DATA_T_MAX_K = 2327.0 + 273.15  # highest temperature of those data, 2327 C
@@ -61,11 +60,11 @@ def solve(config, row0, o_kg, below_stop=False, **totals):
 
 
 def rate(config, row0, o_kg, **totals):
-    """Print and return the IW units per factor of 10 in O at ``o_kg``, with the gas share of
-    O, the carbon activity and the graphite formula there; None if a solve fails."""
+    """Print the IW units per factor of 10 in O at ``o_kg``, with the gas share of O, the
+    carbon activity and the graphite formula there; print nothing more if a solve fails."""
     lo, mid, hi = (solve(config, row0, o_kg * f, **totals) for f in (1 / 1.01, 1.0, 1.01))
     if None in (lo, mid, hi):
-        return None
+        return
     s = (hi['fO2_shift_IW_derived'] - lo['fO2_shift_IW_derived']) / math.log10(1.01**2)
     f_gas = mid['O_kg_atm'] / mid['O_kg_total']
     print(
@@ -73,10 +72,16 @@ def rate(config, row0, o_kg, **totals):
         f'carbon activity {mid["C_cd_activity"]:.3f}, '
         f'graphite formula {1 / (0.5 * f_gas + 0.25 * (1 - f_gas)):.3f}'
     )
-    return s
 
 
 def main():
+    """Print the numbers in the order of the page, with the solve files in a temporary folder."""
+    global OUT
+    with tempfile.TemporaryDirectory() as OUT:
+        numbers()
+
+
+def numbers():
     """Print the numbers in the order of the page."""
     config, row = case('o_trace_case32')
     o_row, t_k = row['O_kg_total'], row['T_magma']
@@ -123,10 +128,12 @@ def main():
             print(f'{name}: solve at {o} kg O {"converges" if ok else "fails"}')
             lowest[name] = o if ok else lowest.get(name, math.inf)
     worst = max(lowest.values())
+    if math.isinf(worst):
+        print('no ratio: a case has no tested O that solves')
+        return
     print(
         f'1e6 kg over the lowest O that solves in both cases ({worst} kg): {1.0e6 / worst:.2e}'
     )
-    shutil.rmtree(OUT, ignore_errors=True)
 
 
 if __name__ == '__main__':

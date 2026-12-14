@@ -160,7 +160,11 @@ The desiccation check catches an upstream failure that empties the atmosphere. I
 - below 10$^{12}$ kg, it falls by 4 units per factor of 10, to about IW$-$60 near 10$^6$ kg;
 - the surface pressure changes by less than 0.1 %.
 
-The rate depends on how the oxygen divides between the gas and the melt. With graphite present and the H$_2$ pressure fixed, the offset falls by 1/(0.5 $f$ + 0.25 (1 $-$ $f$)) units per factor of 10 in oxygen mass, where $f$ is the share of the oxygen in the gas; [How fast the oxygen fugacity falls with trace oxygen](../Validation/outgas/atmodeller.md#how-fast-the-oxygen-fugacity-falls-with-trace-oxygen) derives it. As escape takes the oxygen, $f$ falls and the rate goes to 4. Without graphite the rate can be higher: with 10$^{15}$ kg of carbon, `outgas.mass_thresh` = 10$^{13}$ kg so that the solve keeps the carbon, and the stored oxygen mass, it is 4.6 units per factor of 10, against 3.6 from the formula. In a run, escape also removes H$_2$, so the offset falls less.
+The rate depends on how the oxygen divides between the gas and the melt. With graphite present and the H$_2$ pressure fixed, the offset falls by
+
+$$\frac{1}{0.5\,f + 0.25\,(1 - f)}$$
+
+units per factor of 10 in oxygen mass, where $f$ is the share of the oxygen in the gas. [How fast the oxygen fugacity falls with trace oxygen](../Validation/outgas/atmodeller.md#how-fast-the-oxygen-fugacity-falls-with-trace-oxygen) derives it. As escape takes the oxygen, $f$ falls and the rate goes to 4. Without graphite the rate can be higher: with 10$^{15}$ kg of carbon, `outgas.mass_thresh` = 10$^{13}$ kg so that the solve keeps the carbon, and the stored oxygen mass, it is 4.6 units per factor of 10, against 3.6 from the formula. In a run, escape also removes H$_2$, so the offset falls less.
 
 **Where this is checked.** [How fast the oxygen fugacity falls with trace oxygen](../Validation/outgas/atmodeller.md#how-fast-the-oxygen-fugacity-falls-with-trace-oxygen) and [Trace oxygen in a coupled run](../Validation/outgas/atmodeller.md#trace-oxygen-in-a-coupled-run). `tools/verification/trace_oxygen/doc_numbers.py` prints the numbers of this section and the next 2 from atmodeller solves of the stored rows.
 
@@ -189,7 +193,11 @@ The Earth-mass case at IW$-$20 and 3700 K lies outside the data of the solubilit
     - The escape step that takes the last of them below the threshold also takes oxygen to its unreachable mass, recorded in `O_kg_floor_deleted`. A later step skips the solve.
     - Oxygen still above its unreachable mass leaves at desiccation once escape explains the lost mass, recorded in `M_desiccated`. This happens after a step with the floor off, or in a run that starts with every budget below `outgas.mass_thresh`.
     - With a noble gas above 1000 mol the solve still runs and raises an error, because under `"from_O_budget"` it needs oxygen above `outgas.mass_thresh`.
-- The log gives one line per step with the derived offset and its change. It gives a warning at the step that crosses `outgas.mass_thresh`, and a warning at the end of the run with the number of trace-oxygen rows and the lowest offset. The 2 warnings read the whole oxygen total, not the oxygen that the solve sees.
+- The log gives one line per step with the derived offset and its change. The escape step that takes `O_kg_total` below `outgas.mass_thresh` gives one more line, which reads the totals that the next solve sees:
+    - a warning that oxygen stays a trace mass constraint, while H, C, N or S is above `outgas.mass_thresh` and the oxygen is above the stop value;
+    - an info line that the next solve stops the run with status 19, while H, C, N or S is above `outgas.mass_thresh` and the oxygen is at or below the stop value;
+    - an info line that the next solve does not keep oxygen as a mass constraint, when none of H, C, N and S is above `outgas.mass_thresh`.
+- A warning at the end of the run gives the number of trace-oxygen rows and the lowest offset. It reads the whole oxygen total, not the oxygen that the solve sees.
 - atmodeller 2.1.1 solves the Earth-mass state above down to 1.5 kg of oxygen. It solves a 10 Earth-mass state down to 3 kg, but not at 1.5 kg. So the stop value of 10$^6$ kg is more than 10$^5$ times the lowest oxygen mass that solves.
 
 ## From species to elements

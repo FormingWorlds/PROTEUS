@@ -51,18 +51,18 @@ Resume the run:
 proteus start --resume -c <config.toml>
 ```
 
-The run goes on from the last row that has a complete snapshot pair: an interior snapshot and an atmosphere snapshot of that row that both open. The dummy and boundary interiors write no interior snapshot, and with `atmos_clim.module = 'dummy'` the walk needs no atmosphere snapshot. That row can be older than the last row:
+The run goes on from the last row that has a complete snapshot pair. A snapshot pair is the 2 snapshots of that row, and both must open:
+
+- an interior snapshot; the dummy and boundary interiors write none, so the walk needs none;
+- an atmosphere snapshot; with `atmos_clim.module = 'dummy'` the walk needs none.
+
+That row can be older than the last row:
 
 - with Aragog, because the stop writes no final interior snapshot;
 - with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.
 
 !!! note "The resumed run can stop again"
-    With unchanged settings the resumed run can stop again at its first solve. Two changes let it go on:
-
-    - an `outgas.mass_thresh` below 10$^6$ kg: the stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only such a value lowers it;
-    - an `outgas.mass_thresh` above every H, C, N and S total: the solve is then skipped. Outgassing then treats every H, C, N and S inventory as absent, so the run goes on without volatile chemistry.
-
-    With a noble gas above 1000 mol the solve is not skipped and raises an error instead.
+    With unchanged settings the resumed run can stop again at its first solve. The stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only an `outgas.mass_thresh` below 10$^6$ kg lowers it. Do not raise `outgas.mass_thresh` above every volatile and noble-gas total: the desiccation check can then count the planet as desiccated, and the desiccated path empties the atmosphere and, without solid-phase trapping, the melt.
 
 ## Running PROTEUS on remote machines and servers
 
