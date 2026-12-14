@@ -412,8 +412,8 @@ class AragogCoreModule:
     ra_crit_cmb: float | str
         Critical Rayleigh number of the mantle-side boundary layer that sets
         the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default)
-        takes 450 while the bottom cell is liquid and eq. 16 while it is solid (the switch of
-        Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] at the critical melt fraction),
+        takes 450 while the bottom cell is liquid and eq. 16 while it is solid (Miyazaki &
+        Korenaga (2019b)[^cite-miyazaki2019b] switch at their critical melt fraction 0.4),
         blended in the logarithm with the melt weight of the Aragog viscosity blend of the
         bottom cell: the tanh of scale rfront_wid at rfront_loc (0.12 and 0.88 at
         rfront_loc -+ rfront_wid inside the mush), taken to 0 below the solidus and to 1

@@ -87,9 +87,9 @@ def _built(**kw):
 @settings(max_examples=300, deadline=None)
 @given(loc=_NUMBERS, wid=_NUMBERS)
 def test_the_law_by_phase_refuses_exactly_what_eq16_refuses(loc, wid):
-    """Over the whole input domain (NaN, inf, zero, negative, a TOML bool) the law by phase
-    adds no refusal of rfront_loc and rfront_wid: a config builds under 'phase' exactly when
-    it builds under 'eq16'."""
+    """Over the whole input domain (NaN, inf, zero, negative, a TOML bool) the PROTEUS config
+    of the law by phase adds no refusal of rfront_loc and rfront_wid: a config builds under
+    'phase' exactly when it builds under 'eq16'. Aragog's own setup checks are not covered."""
     phase, eq16 = _built(loc=loc, wid=wid), _built(ra='eq16', loc=loc, wid=wid)
     assert (phase is None) == (eq16 is None)
     if phase is not None:
