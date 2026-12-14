@@ -5218,43 +5218,71 @@ def test_atmodeller_new_clone_and_editable_install(tmp_path):
     assert f'install -U -e {clone}' in pip_log
 
 
+_CONSTRAINT_STUB = (
+    '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\n'
+    'if [ "$1" = install ]; then echo "env ${PIP_CONSTRAINT-unset}" >> "$STUB_PIP_LOG"; prev=\n'
+    '  for a in "$@"; do if [ "$prev" = -c ]; then echo "file $a" >> "$STUB_PIP_LOG"\n'
+    '    sed "s/^/  /" "$a" >> "$STUB_PIP_LOG"; fi; prev=$a; done; fi\n'
+)
+
+
+def _constraint_site(tmp_path: Path, deps: list[str]) -> dict:
+    """An atmodeller site whose PROTEUS pyproject.toml lists ``deps``, with the constraint pip stub."""
+    site = _atmodeller_site(tmp_path)
+    pyproject = site['root'] / 'pyproject.toml'
+    listed = '[' + ', '.join(f'"{d}"' for d in deps) + ']'
+    pyproject.write_text(
+        pyproject.read_text().replace('dependencies = []', f'dependencies = {listed}')
+    )
+    return site
+
+
+def _installs(site: dict) -> list[list[str]]:
+    """The logged pip install calls, each with the lines the stub logged after it."""
+    calls = []
+    for ln in site['log'].read_text().splitlines():
+        if ln.startswith('install '):
+            calls.append([ln])
+        elif calls and (ln.startswith(('env ', 'file ', '  '))):
+            calls[-1].append(ln)
+    return calls
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
 def test_atmodeller_install_keeps_the_proteus_dependency_ranges(tmp_path, existing):
-    """Verify each pip install of atmodeller runs under the PROTEUS dependencies as constraints,
-    so pip cannot move jax out of the PROTEUS range, and the constraint file goes afterwards."""
-    site = _atmodeller_site(tmp_path)
-    pyproject = site['root'] / 'pyproject.toml'
+    """Verify each pip install of atmodeller gets the PROTEUS dependencies as a -c constraint file,
+    so pip cannot move jax out of the PROTEUS range, and the file goes afterwards."""
     deps = ['jax>=0.10.2,<0.11', 'equinox==0.13.8', 'numpy>=2.0.0']
-    pyproject.write_text(
-        pyproject.read_text().replace(
-            'dependencies = []', f'dependencies = {deps!r}'.replace("'", '"')
-        )
-    )
+    site = _constraint_site(tmp_path, deps)
     if existing:
         assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
-    _write_stub(
-        site['stubs'],
-        'pip',
-        '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\n'
-        'if [ "$1" = install ]; then echo "constraint ${PIP_CONSTRAINT-unset}" >> "$STUB_PIP_LOG"; '
-        '[ -z "$PIP_CONSTRAINT" ] || sed "s/^/  /" "$PIP_CONSTRAINT" >> "$STUB_PIP_LOG"; fi\n',
-    )
+    _write_stub(site['stubs'], 'pip', _CONSTRAINT_STUB)
     site['log'].write_text('')
     res = _run_tool(site, 'get_atmodeller.sh')
     assert res.returncode == 0, res.stdout + res.stderr
-    lines = site['log'].read_text().splitlines()
-    i = next(i for i, ln in enumerate(lines) if ln.startswith('install -U -e '))
-    path = lines[i + 1].removeprefix('constraint ')
-    assert path != 'unset', lines
-    assert [ln.strip() for ln in lines[i + 2 : i + 2 + len(deps)]] == deps, lines
+    (call,) = _installs(site)
+    assert call[0].startswith('install -U -e '), call
+    path = call[2].removeprefix('file ')
+    assert call[0].endswith(f' -c {path}') and call[1] == 'env unset', call
+    assert [ln.strip() for ln in call[3:]] == deps, call
     assert not Path(path).exists()
 
 
-_CONSTRAINT_STUB = (
-    '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\n'
-    'if [ "$1" = install ]; then echo "constraint ${PIP_CONSTRAINT-unset}" >> "$STUB_PIP_LOG"; fi\n'
-)
+@pytest.mark.unit
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+def test_atmodeller_install_keeps_a_constraint_the_caller_set(tmp_path, existing):
+    """Verify a PIP_CONSTRAINT set by the caller reaches pip unchanged next to the -c file."""
+    site = _constraint_site(tmp_path, ['jax>=0.10.2,<0.11'])
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
+    site['env']['PIP_CONSTRAINT'] = f'{tmp_path}/site.txt'
+    _write_stub(site['stubs'], 'pip', _CONSTRAINT_STUB)
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    (call,) = _installs(site)
+    assert call[1] == f'env {tmp_path}/site.txt' and call[2].startswith('file '), call
 
 
 @pytest.mark.unit
@@ -5276,28 +5304,36 @@ def test_atmodeller_constraint_file_goes_when_the_clone_fails(tmp_path):
 
 
 @pytest.mark.unit
-def test_atmodeller_install_keeps_a_constraint_the_caller_set(tmp_path):
-    """Verify a PIP_CONSTRAINT set by the caller stays in force next to the PROTEUS ranges."""
-    site = _atmodeller_site(tmp_path)
-    site['env']['PIP_CONSTRAINT'] = f'{tmp_path}/site.txt'
-    _write_stub(site['stubs'], 'pip', _CONSTRAINT_STUB)
-    res = _run_tool(site, 'get_atmodeller.sh')
-    assert res.returncode == 0, res.stdout + res.stderr
-    seen = [ln for ln in site['log'].read_text().splitlines() if ln.startswith('constraint ')]
-    assert len(seen) == 1, seen
-    paths = seen[0].removeprefix('constraint ').split()
-    assert paths[0] == f'{tmp_path}/site.txt' and len(paths) == 2, paths
-
-
-@pytest.mark.unit
-def test_atmodeller_stops_before_pip_without_the_proteus_dependencies(tmp_path):
-    """Verify a pyproject.toml without [project] dependencies stops the script before any install."""
+@pytest.mark.parametrize('folder', ['none', 'other_package'])
+def test_atmodeller_stops_before_any_change_without_the_proteus_dependencies(tmp_path, folder):
+    """Verify a pyproject.toml without [project] dependencies stops the script before it touches
+    Atmodeller/ or runs pip, also when the folder holds another package that a clone would replace."""
     site = _atmodeller_site(tmp_path)
     pyproject = site['root'] / 'pyproject.toml'
     pyproject.write_text(pyproject.read_text().replace('dependencies = []\n', ''))
+    work = site['root'] / 'Atmodeller'
+    if folder == 'other_package':
+        work.mkdir()
+        (work / 'pyproject.toml').write_text('[project]\nname = "atmodeller"\n')
+        (work / 'MARK').write_text('old')
     res = _run_tool(site, 'get_atmodeller.sh')
     assert res.returncode == 1, res.stdout + res.stderr
     assert 'cannot read the PROTEUS dependencies' in res.stderr
+    assert 'install' not in site['log'].read_text()
+    assert sorted(p.name for p in site['root'].glob('Atmodeller*')) == (
+        ['Atmodeller'] if folder == 'other_package' else []
+    )
+    assert folder == 'none' or (work / 'MARK').read_text() == 'old'
+
+
+@pytest.mark.unit
+def test_atmodeller_install_stops_when_no_constraint_file_can_be_made(tmp_path):
+    """Verify that without a writable TMPDIR the script names the cause and runs no install."""
+    site = _atmodeller_site(tmp_path)
+    site['env']['TMPDIR'] = str(tmp_path / 'missing')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert 'cannot create a temporary file for the pip constraints' in res.stderr
     assert 'install' not in site['log'].read_text()
 
 
