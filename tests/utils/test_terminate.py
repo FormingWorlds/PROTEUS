@@ -648,7 +648,7 @@ def _stop_case(tmp_path, hf_all, hf_row, module='dummy'):
         config=SimpleNamespace(interior_energetics=SimpleNamespace(module=module)),
         hf_all=pd.DataFrame(hf_all),
         hf_row=hf_row,
-        directories=dict([('output', str(tmp_path)), ('output/data', str(data))]),
+        directories={'output': str(tmp_path), 'output/data': str(data)},
         finished_prev=False,
         finished_both=False,
     )

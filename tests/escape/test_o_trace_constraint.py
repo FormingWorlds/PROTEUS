@@ -22,7 +22,7 @@ import pytest
 from tests.helpers._o_trace_cases import (
     CASE32_DT_YR,
     CASE32_ESC_STEP_KG,
-    dummy_escape_step,
+    dummy_escape_case,
     o_trace_case,
 )
 
@@ -54,7 +54,7 @@ def test_escape_is_credited_with_all_oxygen_that_left(case32, caplog):
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import element_list
 
-    config, hf = dummy_escape_step(case32)
+    config, hf = dummy_escape_case(case32)
     before = {e: hf[f'{e}_kg_total'] for e in element_list}
     cum0 = hf['esc_kg_cumulative']
 
@@ -129,7 +129,7 @@ def test_the_floor_ledger_books_what_the_floor_deleted(case32, module, source, o
     from proteus.escape.wrapper import run_escape
     from proteus.utils.constants import vol_element_list
 
-    config, hf = dummy_escape_step(case32)
+    config, hf = dummy_escape_case(case32)
     row = case32[1]
     config.outgas.module, config.planet.fO2_source = module, source
     hf['O_kg_floor_deleted'] = hf['esc_kg_floor_deleted'] = 2.0e3  # booked on an earlier step
@@ -242,7 +242,7 @@ def test_the_logged_oxygen_share_follows_from_the_row_rates(case, caplog):
     element capped): the per-step O closure of such a run can be checked from its log."""
     from proteus.escape.wrapper import run_escape
 
-    config, hf = dummy_escape_step(o_trace_case(case))
+    config, hf = dummy_escape_case(o_trace_case(case))
     o_before = hf['O_kg_total']
     with caplog.at_level('DEBUG', logger='fwl.proteus.escape.wrapper'):
         run_escape(config, hf, dt=CASE32_DT_YR)
@@ -433,7 +433,7 @@ def test_a_start_below_every_threshold_desiccates_with_its_trace_oxygen(tmp_path
     from proteus.outgas.wrapper import check_desiccation, run_desiccated, run_outgassing
     from proteus.utils.constants import element_list
 
-    config, hf = dummy_escape_step(case32)
+    config, hf = dummy_escape_case(case32)
     assert config.escape.effective_reservoir == 'outgas'
     for k in [k for k in hf if k.endswith(('_kg_solid', '_kg_trapped', '_kg_condensed'))]:
         hf[k] = 0.0

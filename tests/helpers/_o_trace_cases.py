@@ -26,7 +26,7 @@ def o_trace_case(name: str = 'o_trace_case32'):
     return config, json.loads((DATA / name / 'row.json').read_text())
 
 
-def dummy_escape_step(case):
+def dummy_escape_case(case):
     """Copy of a (config, row) case with the dummy escape at the rate of its row; None reads 0."""
     config, row = case
     config = copy.deepcopy(config)
