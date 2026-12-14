@@ -193,7 +193,7 @@ The Earth-mass case at IW$-$20 and 3700 K lies outside the data of the solubilit
     - The escape step that takes the last of them below the threshold also takes oxygen to its unreachable mass, recorded in `O_kg_floor_deleted`. A later step skips the solve.
     - Oxygen still above its unreachable mass leaves at desiccation once escape explains the lost mass, recorded in `M_desiccated`. This happens after a step with the floor off, or in a run that starts with every budget below `outgas.mass_thresh`.
     - With a noble gas above 1000 mol the solve still runs and raises an error, because under `"from_O_budget"` it needs oxygen above `outgas.mass_thresh`.
-- The log gives one line per step with the derived offset and its change. The escape step that takes `O_kg_total` below `outgas.mass_thresh` gives one more line, which reads the totals that the next solve sees:
+- The log gives one line per step with the derived offset and its change. The escape step that takes `O_kg_total` below `outgas.mass_thresh` gives one more line. On a step with a crystallised mantle, a closed lid seal or, with `params.stop.solid.freeze_volatiles`, a melt fraction at or below `params.stop.solid.phi_crit`, no outgassing solve follows, and the line says so. On other steps it reads the totals that the next solve sees:
     - a warning that oxygen stays a trace mass constraint, while H, C, N or S is above `outgas.mass_thresh` and the oxygen is above the stop value;
     - an info line that the next solve stops the run with status 19, while H, C, N or S is above `outgas.mass_thresh` and the oxygen is at or below the stop value;
     - an info line that the next solve does not keep oxygen as a mass constraint, when none of H, C, N and S is above `outgas.mass_thresh`.

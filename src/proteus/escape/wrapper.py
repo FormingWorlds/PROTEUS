@@ -484,7 +484,15 @@ def run_escape(
 
         seen = seen_by_solve(hf_row, config)
         o_stop = element_mass_threshold(config, 'O', initial=False, others=True)
-        if not o_trace_others(config, seen):
+        if atmosphere_only:
+            log.info(
+                'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh, on a '
+                'step with a frozen interior or a closed lid seal: no outgassing solve '
+                'follows it.',
+                before['O'],
+                o_after,
+            )
+        elif not o_trace_others(config, seen):
             log.info(
                 'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh, with '
                 'H, C, N and S at or below it in the totals that the next solve sees: the '
