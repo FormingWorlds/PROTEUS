@@ -5,7 +5,8 @@ Module under test: ``proteus.outgas.atmodeller``.
 Under ``user_constant`` the wrapper solves the O2-only network against the IW
 buffer, as CALLIOPE does (the real solve is in ``test_atmodeller_output_smoke.py``).
 Under ``from_O_budget`` with the O budget also at or below the threshold it returns
-without a solve and writes an empty atmosphere.
+without a solve and writes an empty atmosphere; after the init stage this holds for any O
+while no H, C, N or S budget is above the threshold.
 A non-finite total of a constrained element or a noble gas raises with it named.
 
 See ``docs/How-to/testing.md``.
@@ -45,16 +46,19 @@ _THRESH = 1e8  # config.outgas.mass_thresh of make_config
 _IW = OxygenFugacity(IW_BUFFER)
 
 
-def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
-    """Under from_O_budget with O also at or below the threshold no model is built, the
+@pytest.mark.parametrize('o_kg', [5e7, 0.0])
+def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere(o_kg):
+    """Under from_O_budget with O also below its threshold no model is built, the
     atmosphere left from an earlier call is replaced by an empty one with its vmrs kept,
     and the derived IW offset and the O residual are undefined. No solve runs, so a row
-    without the planet masses and radius is accepted."""
+    without the planet masses and radius is accepted. This holds in the init stage; after
+    it, the same holds while no other budget is above mass_thresh; O at or below 1e6 kg stops
+    the run (OxygenTraceSpent) only while another budget is above it."""
     config = make_config('from_O_budget')
     hf_row = make_row(2200.0)
     del hf_row['M_int'], hf_row['M_core'], hf_row['R_int']
     hf_row.update({f'{s}_{f}': 1.0 for s in vol_list + noble_gases for f in _FIELDS})
-    totals = {'H': 1e7, 'C': 2e7, 'N': 3e7, 'S': 4e7, 'O': 5e7,
+    totals = {'H': 1e7, 'C': 2e7, 'N': 3e7, 'S': 4e7, 'O': o_kg,
               'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
     hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
     hf_row.update(
@@ -62,7 +66,7 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
     )
     hf_row.update({f'{e}_kg_{r}': 7.0e18 for e in 'HCNOS' for r in ('atm', 'liquid')})
     model = FakeModel()
-    run(config, hf_row, model)
+    run(config, hf_row, model, initial=True)
     assert model.parameters == [] and model.solves == 0
     assert hf_row['outgas_called'] == 0.0
     assert np.isnan(hf_row['fO2_shift_IW_derived'])
@@ -87,15 +91,15 @@ def test_empty_constraints_from_o_budget_returns_an_empty_atmosphere():
 
 @pytest.mark.physics_invariant
 def test_a_noble_rest_without_a_solve_is_booked_in_the_atmosphere_at_zero_bar():
-    """Under from_O_budget with every budget below its threshold, a noble gas below the mole
-    floor keeps its total in the atmosphere columns, at 0 bar since P_surf is 0; the vmrs and
+    """Under from_O_budget in the init stage with every budget below its threshold, a noble
+    gas below the mole floor keeps its total in the atmosphere columns, at 0 bar since P_surf is 0; the vmrs and
     atm_kg_per_mol keep the values of the row, and the row needs no radius."""
     he = 3.0
     hf_row = make_row(2200.0, H=1e7, O=5e7, He=he)
     del hf_row['R_int']
     kept = {'H2O_vmr': 0.6, 'CO2_vmr': 0.4, 'He_vmr': 0.0, 'atm_kg_per_mol': 0.0265}
     hf_row.update(kept)
-    run(make_config('from_O_budget'), hf_row, FakeModel())
+    run(make_config('from_O_budget'), hf_row, FakeModel(), initial=True)
     assert {k: hf_row[k] for k in kept} == kept
     assert hf_row['P_surf'] == hf_row['He_bar'] == 0.0
     assert hf_row['He_kg_atm'] == hf_row['He_kg_total'] == he
@@ -104,8 +108,8 @@ def test_a_noble_rest_without_a_solve_is_booked_in_the_atmosphere_at_zero_bar():
 
 
 def test_empty_from_o_budget_row_keeps_a_composition_agni_accepts(monkeypatch):
-    """The empty from_O_budget return keeps the columns run_desiccated keeps (every vmr
-    and atm_kg_per_mol), so the next AGNI call builds its composition without the
+    """The empty from_O_budget return of the init stage keeps the columns run_desiccated
+    keeps (every vmr and atm_kg_per_mol), so the next AGNI call builds its composition without the
     zero-vmr raise (status 20) and goes to transparent mode on P_surf 0."""
     agni = pytest.importorskip('proteus.atmos_clim.agni')
     from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS
@@ -118,7 +122,7 @@ def test_empty_from_o_budget_row_keeps_a_composition_agni_accepts(monkeypatch):
     status = []
     monkeypatch.setattr(agni, 'UpdateStatusfile', lambda dirs, code: status.append(code))
     model = FakeModel()
-    run(make_config('from_O_budget'), hf_row, model)
+    run(make_config('from_O_budget'), hf_row, model, initial=True)
     assert model.parameters == []
     cfg = MagicMock()
     cfg.atmos_clim.agni.chemistry = 'none'
@@ -200,3 +204,85 @@ def test_an_o2_only_solve_replaces_a_stale_atmosphere():
     assert not any(row[f'{e}_kg_{r}'] for e in ('C', 'H', 'N') for r in ('atm', 'liquid'))
     assert row['P_surf'] == pytest.approx(10.0**target, rel=1e-12)
     assert row['O_kg_total'] == row['O_kg_atm'] == pytest.approx(3.0e15, rel=1e-12)
+
+
+@pytest.mark.parametrize(('h_kg', 'solves'), [(1e7, 0), (2e8, 1)])
+def test_trace_oxygen_alone_is_left_out_of_the_solve_after_the_init_stage(h_kg, solves):
+    """After the init stage, O between 1e6 kg and mass_thresh with no H, C, N or S above
+    mass_thresh is left out: no model, an empty atmosphere and no stop, as for any element
+    below mass_thresh. With H above mass_thresh the same O stays a trace mass constraint."""
+    config = make_config('from_O_budget')
+    hf_row = make_row(2200.0)
+    totals = {'H': h_kg, 'C': 2e7, 'N': 3e7, 'S': 4e7, 'O': 5e7,
+              'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
+    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+    model = FakeModel()
+    _, k_spy = run(config, hf_row, model, initial=False)
+    assert model.solves == solves
+    assert {e: hf_row[f'{e}_kg_total'] for e in totals} == totals
+    if solves:
+        assert set(k_spy.call_args.kwargs['mass_constraints']) == {'H', 'O'}
+    else:
+        assert hf_row['outgas_called'] == 0.0 and hf_row['P_surf'] == 0.0
+
+
+@pytest.mark.physics_invariant
+def test_escape_keeps_trace_oxygen_while_the_solve_sees_graphite_carbon():
+    """Graphite C left over a frozen mantle (esc_graphite_kg) is unreachable for escape but
+    seen by the solve. With 1.5e8 kg of it above mass_thresh and no H, N or S, the escape
+    step keeps O at its escape share, and the next solve takes O as a trace mass constraint
+    beside C, with no stop."""
+    from proteus.escape.wrapper import calc_new_elements
+
+    config = make_config('from_O_budget')
+    hf_row = make_row(2200.0)
+    hf_row.update({f'{e}_kg_{r}': 0.0 for e in 'HCNOS' for r in ('atm', 'liquid', 'solid')})
+    totals = {'H': 0.0, 'C': 1.6e8, 'N': 0.0, 'S': 0.0, 'O': 9.9e7,
+              'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
+    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+    hf_row.update(C_kg_atm=1.0e7, C_kg_condensed=1.5e8, esc_graphite_kg=1.5e8)
+    hf_row.update(O_kg_atm=9.5e7, O_kg_liquid=4.0e6)
+    parts = {}
+    tgt = calc_new_elements(
+        hf_row, 1.0, 'outgas', min_thresh=1e8, esc_mass=1e4, floor=True, config=config,
+        parts=parts,
+    )  # fmt: skip
+    assert tgt['C'] == pytest.approx(1.5e8, rel=1e-12)
+    assert parts['O'][1] == 0.0 and tgt['O'] == pytest.approx(9.9e7 - parts['O'][0], rel=1e-12)
+    hf_row.update({f'{e}_kg_total': tgt[e] for e in 'HCNOS'})
+    model = FakeModel()
+    _, k_spy = run(config, hf_row, model, initial=False)
+    assert model.solves == 1
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {'C', 'O'}
+
+
+@pytest.mark.parametrize('o_kg', [5e7, 5e5, 0.0])
+def test_trace_oxygen_beside_a_noble_gas_alone_is_an_error(o_kg):
+    """After the init stage with no H, C, N or S above mass_thresh but He above its mole
+    floor, O at or below mass_thresh is left out and the solve of He alone under
+    from_O_budget raises ValueError, as without trace oxygen."""
+    config = make_config('from_O_budget')
+    hf_row = make_row(2200.0)
+    totals = {'H': 0.0, 'C': 2e7, 'N': 0.0, 'S': 0.0, 'O': o_kg,
+              'He': 1e12, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}  # fmt: skip
+    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+    model = FakeModel()
+    with pytest.raises(ValueError, match='requires hf_row\\["O_kg_total"\\] above'):
+        run(config, hf_row, model, initial=False)
+    assert model.solves == 0
+    assert {e: hf_row[f'{e}_kg_total'] for e in totals} == totals
+
+
+@pytest.mark.parametrize('elem', ['H', 'C', 'N', 'S'])
+def test_any_one_other_element_keeps_trace_oxygen_in_the_solve(elem):
+    """After the init stage, one of H, C, N or S above mass_thresh, with the other 3 below,
+    keeps O between 1e6 kg and mass_thresh as a trace mass constraint beside it."""
+    config = make_config('from_O_budget')
+    hf_row = make_row(2200.0)
+    totals = {e: 5e7 for e in 'HCNS'} | {elem: 2e8, 'O': 5e7}
+    totals |= {'He': -5.0, 'Ne': -3.0, 'Ar': -2.0, 'Kr': -1.0, 'Xe': -0.5}
+    hf_row.update({f'{e}_kg_total': v for e, v in totals.items()})
+    model = FakeModel()
+    _, k_spy = run(config, hf_row, model, initial=False)
+    assert model.solves == 1
+    assert set(k_spy.call_args.kwargs['mass_constraints']) == {elem, 'O'}

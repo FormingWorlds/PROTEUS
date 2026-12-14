@@ -9,7 +9,12 @@ import numpy as np
 
 from proteus.escape.wrapper import readable_total
 from proteus.interior_struct.common import record_volatile_change
-from proteus.outgas.common import EMPTY_ATMOSPHERE_KEPT_KEYS, expected_keys, set_element_ratios
+from proteus.outgas.common import (
+    EMPTY_ATMOSPHERE_KEPT_KEYS,
+    expected_keys,
+    o_is_trace_constraint,
+    set_element_ratios,
+)
 from proteus.outgas.fractionated_debit import apply_frozen_debit
 from proteus.outgas.lavatmos import run_vapourisation
 from proteus.outgas.layer_trapping import ocean_melt_for_chemistry
@@ -274,7 +279,8 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     atmosphere was wiped, and the old check_desiccation reported success
     instead of letting the deadlock detector catch the upstream failure.
 
-    The gate compares (M_vol_initial - current M_ele) against
+    The gate compares (M_vol_initial - current M_ele) less the mass the escape
+    floor deleted (`esc_kg_floor_deleted`, an exact ledger) against
     `1.5 * esc_kg_cumulative + 1e3 kg`. The 1.5x slack absorbs rounding
     and threshold-truncation noise; the 1e3 kg floor prevents the gate
     from firing on pathologically tiny inventories. If the gate is
@@ -335,19 +341,24 @@ def check_desiccation(config: Config, hf_row: dict) -> bool:
     removed = float(hf_row.get('M_desiccated', 0.0))
     if not np.isfinite(removed):
         removed = 0.0
+    floored = float(hf_row.get('esc_kg_floor_deleted', 0.0))
+    floored = floored if np.isfinite(floored) else 0.0
     cur_m_ele = readable_total(hf_row)
-    lost = m_init - cur_m_ele - removed
+    lost = m_init - cur_m_ele - removed - floored
     esc_cum = float(hf_row.get('esc_kg_cumulative', 0.0))
 
     # Allow 1.5x scaling slack plus a 1 t absolute floor for noise.
     if lost > 1.5 * esc_cum + 1.0e3:
         log.error(
-            'Desiccation check refused: %.2e kg of volatile mass loss is '
-            'unexplained by cumulative escape (%.2e kg). Initial=%.2e kg, '
+            'Desiccation check refused: %.2e kg of volatile mass loss, after %.2e kg '
+            'removed by the escape floor and %.2e kg at desiccation, is unexplained by '
+            'cumulative escape (%.2e kg). Initial=%.2e kg, '
             'current=%.2e kg. This usually indicates an AGNI or outgas-side '
             'failure that wiped the atmosphere as a side effect, not real '
             'escape. The deadlock detector should fire on the next iteration.',
             lost - esc_cum,
+            floored,
+            removed,
             esc_cum,
             m_init,
             cur_m_ele,
@@ -405,7 +416,7 @@ def _solve_chemistry(dirs: dict, config: Config, hf_row: dict, *, initial: bool)
     elif config.outgas.module == 'atmodeller':
         from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
 
-        calc_surface_pressures_atmodeller(dirs, config, hf_row)
+        calc_surface_pressures_atmodeller(dirs, config, hf_row, initial=initial)
     elif config.outgas.module == 'dummy':
         from proteus.outgas.dummy import calc_surface_pressures_dummy
 
@@ -519,7 +530,13 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             'planet.fO2_source = "from_O_budget" requires chemistry to '
             'invert against; outgas.module = "dummy" has none.'
         )
+    o_total = float(hf_row.get('O_kg_total', 0.0))
+    if fO2_source == 'from_O_budget' and o_total < 0.0:
+        raise ValueError(
+            f'O_kg_total is negative ({o_total:.3e} kg) before the outgassing solve'
+        )
 
+    diw_before = float(hf_row.get('fO2_shift_IW_derived', np.nan))
     # Pre-seed the derived offset with the constraint (from_O_budget backends replace
     # it), so the dummy backend and skipped solves do not report 0, i.e. exactly IW.
     if fO2_source == 'from_mantle_redox':
@@ -536,7 +553,25 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         trapped_mass_withheld(hf_row),
         ocean_melt_for_chemistry(config, hf_row),
     ):
+        o_kg = float(hf_row.get('O_kg_total', 0.0))  # the O the solve sees
+        if fO2_source == 'from_O_budget' and o_kg < -max(1.0, 1e-12 * o_total):
+            raise ValueError(
+                f'withheld O exceeds O_kg_total ({o_total:.3e} kg) by {-o_kg:.3e} kg'
+            )
         _solve_chemistry(dirs, config, hf_row, initial=initial)
+
+    trace = o_is_trace_constraint(config) and hf_row['outgas_called'] == 1.0
+    if not initial and trace and o_kg <= config.outgas.mass_thresh:
+        diw = float(hf_row.get('fO2_shift_IW_derived', np.nan))
+        change = diw - diw_before
+        log.info(
+            'The O the solve sees, %.3e kg, is at or below outgas.mass_thresh %.1e kg: atmodeller keeps '
+            'O as a trace mass constraint (from_O_budget); derived fO2 IW%+.2f, step change %s',
+            o_kg,
+            config.outgas.mass_thresh,
+            diw,
+            f'{change:+.2f}' if np.isfinite(change) else 'n/a',
+        )
 
     # P_surf here is the volatile+noble gas total
     hf_row['P_vol'] = hf_row['P_surf']
