@@ -324,13 +324,26 @@ A larger difference, or a value that is not finite, raises a `RuntimeError` and 
 
 ## The Aragog mesh carries no atmospheric load
 
-Does the atmosphere press on the mantle mesh of Aragog? No. With the dummy structure, or any structure that writes no mesh file, Aragog builds its mantle mesh from the Adams-Williamson equation of state (`adams_williamson_rhos`, `adiabatic_bulk_modulus`; see the [interior configuration reference](../Reference/config/interior.md)), with the radii and the surface gravity of the structure. At setup the top pressure of this mesh is the helpfile column `P_surf` (bar), in Pa. In a fresh run no atmosphere step comes before the setup, so `P_surf` is 0 and so is the top pressure. At each step `update_structure` updates the radii and the gravity of the mesh but not its top pressure, which stays at 0 Pa while the surface pressure of the atmosphere grows. The Adams-Williamson mesh of SPIDER also has zero pressure at its top: Bower et al. (2018)[^cite-bower2018] write the Adams-Williamson pressure so that $P = 0$ at depth $z = 0$ (Section 2.2, eq. 16 of [arXiv:1711.07303](https://arxiv.org/abs/1711.07303)).
+Does the weight of the atmosphere press on the mantle mesh of Aragog? No. The top of the mesh stays at 0 Pa while the surface pressure of the atmosphere grows, so the atmosphere adds no load at the top of the mantle.
 
-A resumed run sets the top pressure to the value that its snapshot stores (`mesh_surface_pressure`, Pa; for an older snapshot without it, the value inferred from its profiles), so it continues on the same mesh.
+**Where the mesh comes from.** With a structure that writes no mesh file, such as the dummy structure, Aragog builds its mantle mesh with the radii and the surface gravity of the structure from the Adams-Williamson equation of state, the adiabatic compression of a uniform material (`adams_williamson_rhos`, `adiabatic_bulk_modulus` in the [interior configuration reference](../Reference/config/interior.md)).
 
-The size of the missing load: on `input/dummy.toml` with Aragog the atmosphere holds 8000 to 9200 bar, and a mesh loaded by it gives a magma temperature 15 to 18 K higher and an interior heat flux 1.7 to 1.8 % higher over the first 600 yr. The Zalmoxis structure takes the surface pressure of the atmosphere as its boundary condition.
+**What the top pressure does.**
 
-**Where this is checked.** `tests/interior_energetics/test_aragog_mesh_settings.py::test_setup_solver_sets_the_mesh_top_pressure_from_p_surf` (the setup value), `tests/interior_energetics/test_aragog.py::TestUpdateStructureZalmoxisRefresh::test_the_mesh_surface_pressure_ignores_the_atmosphere` (`update_structure` keeps it) and `tests/integration/test_slow_aragog_resume.py::test_resume_matches_the_uninterrupted_control` (0 Pa in every snapshot of a fresh run and of its resumed run).
+- At setup, the top pressure is the helpfile column `P_surf` (bar), converted to Pa.
+- In a fresh run the interior step comes before the first outgassing and atmosphere steps, so `P_surf` and the top pressure are 0 at setup.
+- At each step, `update_structure` updates the radii and the gravity of the mesh but not its top pressure.
+- A resumed run takes the top pressure from its snapshot (`mesh_surface_pressure`, Pa) or, for an older snapshot, from the stored profiles. Without either, it keeps the value of the restored row and logs a warning.
+
+**The same as in SPIDER.** SPIDER computes the pressure of its Adams-Williamson mesh with no surface term (`EOSAdamsWilliamson_GetPressureFromRadius`), as in Bower et al. (2018)[^cite-bower2018]: $P = 0$ at depth $z = 0$ (Section 2.2, eq. 16 of [arXiv:1711.07303](https://arxiv.org/abs/1711.07303)).
+
+**How large the missing load is.** In the slow resume test below (`input/dummy.toml` with Aragog), the surface pressure is 8000 to 9200 bar over the first 600 yr; this load would raise the magma temperature by 15 to 18 K and the interior heat flux by 1.7 to 1.8 %. Zalmoxis instead takes the surface pressure of the atmosphere as its boundary condition.
+
+**Where this is checked.**
+
+- Setup value (unit): `tests/interior_energetics/test_aragog_mesh_settings.py::test_setup_solver_sets_the_mesh_top_pressure_from_p_surf`.
+- `update_structure` keeps it (unit): `tests/interior_energetics/test_aragog.py::TestUpdateStructureZalmoxisRefresh::test_the_mesh_surface_pressure_ignores_the_atmosphere`.
+- 0 Pa in every snapshot, fresh and resumed (slow, nightly): `tests/integration/test_slow_aragog_resume.py::test_resume_matches_the_uninterrupted_control`.
 
 ## Deadlock detection
 
