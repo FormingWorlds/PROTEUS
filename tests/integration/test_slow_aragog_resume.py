@@ -22,7 +22,8 @@ Invariants asserted:
 - The seam snapshot holds a finite CMB gradient, and the resume hands exactly
   that value to the solver's ``set_initial_dSdr_cmb``; the copy without it
   hands None, so the solver starts from the finite difference.
-- A fresh run's snapshot stores the setup mesh surface pressure, 0 Pa.
+- A fresh run's snapshots store the setup mesh surface pressure, 0 Pa, at every
+  step, and so do the resumed run's: the atmosphere does not load the mesh.
 - The resumed run's first-step ``F_cmb`` and mantle heat release are closer to
   the control than the finite-difference restart's, which moves both visibly.
 - Temperatures stay positive and melt fraction in [0, 1] after the seam.
@@ -123,6 +124,15 @@ def _snapshot_time(path):
         return float(np.asarray(ds['time'][:]).item())
 
 
+def _mesh_pressures(run_dir):
+    """``mesh_surface_pressure`` [Pa] of every snapshot of a run."""
+    out = []
+    for snap in (run_dir / 'data').glob('*_int.nc'):
+        with nc.Dataset(snap) as ds:
+            out.append(float(np.asarray(ds['mesh_surface_pressure'][:]).item()))
+    return out
+
+
 def _cut_back(src, dst, n_rows):
     """Copy run ``src`` to ``dst`` keeping the first ``n_rows`` helpfile rows
     and the snapshots up to the last kept time; return that time and the seam
@@ -219,6 +229,8 @@ def resume_runs(tmp_path_factory):
         'start_fd': start_fd,
         'final': final,
         'mesh_P': mesh_P,
+        'mesh_ctrl': _mesh_pressures(base / 'control'),
+        'mesh_restored': _mesh_pressures(base / 'restored'),
     }
 
 
@@ -288,6 +300,10 @@ def test_resume_matches_the_uninterrupted_control(resume_runs):
     # far from it, so a mesh rebuilt from the row would differ.
     seam_row = int(np.argmin(np.abs(ctrl['Time'].to_numpy() - r['t_seam'])))
     assert abs(float(ctrl['P_surf'].iloc[seam_row]) * 1e5 - r['mesh_P']) > 1e8
+    # Every snapshot of both runs keeps 0 Pa while P_surf grows: the mesh never takes the load.
+    assert len(r['mesh_restored']) == len(r['mesh_ctrl']) > SEAM_ITERS
+    assert max(abs(p) for p in r['mesh_ctrl'] + r['mesh_restored']) < 1.0
+    assert ctrl['P_surf'].iloc[-1] > ctrl['P_surf'].iloc[seam_row]
     assert len(res) == len(ctrl)
     after = (ctrl['Time'] > r['t_seam']).to_numpy()
     np.testing.assert_allclose(res['Time'][after], ctrl['Time'][after], rtol=1e-9)
