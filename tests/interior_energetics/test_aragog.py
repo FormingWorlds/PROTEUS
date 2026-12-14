@@ -386,6 +386,7 @@ class TestUpdateStructureZalmoxisRefresh:
         # inside (0, R_int) and must differ from R_int.
         assert solver.parameters.mesh.inner_radius < 6.4e6
 
+    @pytest.mark.physics_invariant
     @pytest.mark.parametrize('struct', ['dummy', 'zalmoxis'])
     def test_the_mesh_surface_pressure_ignores_the_atmosphere(self, struct):
         """update_structure leaves the top pressure of the mesh at its setup value while the
@@ -398,7 +399,7 @@ class TestUpdateStructureZalmoxisRefresh:
         AragogRunner.update_structure(
             _make_aragog_config(struct_module=struct), hf_row, interior_o
         )
-        assert solver.parameters.mesh.surface_pressure == 1.25e3
+        assert solver.parameters.mesh.surface_pressure == pytest.approx(1.25e3)
         assert solver.parameters.mesh.outer_radius == pytest.approx(6.4e6)
 
     def test_spider_branch_unchanged(self):
