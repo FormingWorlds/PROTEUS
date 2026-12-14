@@ -480,8 +480,19 @@ def run_escape(
 
     o_after = float(hf_row.get('O_kg_total', 0.0))
     if o_is_trace_constraint(config) and before['O'] > config.outgas.mass_thresh >= o_after:
-        others = o_trace_others(config, seen_by_solve(hf_row, config))
-        if others and o_after > locked['O']:
+        from proteus.outgas.atmodeller import element_mass_threshold
+
+        seen = seen_by_solve(hf_row, config)
+        o_stop = element_mass_threshold(config, 'O', initial=False, others=True)
+        if not o_trace_others(config, seen):
+            log.info(
+                'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh, with '
+                'H, C, N and S at or below it in the totals that the next solve sees: the '
+                'next solve does not keep O as a mass constraint.',
+                before['O'],
+                o_after,
+            )
+        elif seen['O'] > o_stop:
             log.warning(
                 'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh: '
                 'atmodeller keeps O as a trace mass constraint (from_O_budget). fO2 now '
@@ -491,29 +502,15 @@ def run_escape(
                 before['O'],
                 o_after,
             )
-        elif others:
-            log.info(
-                'Escape takes all reachable O, O_kg_total from %.3e to its unreachable mass '
-                '%.3e kg, while H, C, N or S is above outgas.mass_thresh: the next solve '
-                'stops the run with status 19.',
-                before['O'],
-                o_after,
-            )
-        elif o_after > locked['O']:
-            log.info(
-                'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh, with '
-                'H, C, N and S at or below it in the totals that the next solve sees: the '
-                'next solve does not keep O as a mass constraint.',
-                before['O'],
-                o_after,
-            )
         else:
             log.info(
-                'Escape takes O_kg_total from %.3e to its unreachable mass %.3e kg with the '
-                'last of H, C, N and S, now at or below outgas.mass_thresh in the totals that '
-                'the next solve sees.',
+                'Escape takes O_kg_total from %.3e to %.3e kg; the next solve sees %.3e kg of '
+                'O, at or below the stop value %.3e kg, while H, C, N or S is above '
+                'outgas.mass_thresh: it stops the run with status 19.',
                 before['O'],
                 o_after,
+                seen['O'],
+                o_stop,
             )
 
     # The mass that escape took: the drop of the inventories less the floor-deleted mass,
@@ -540,8 +537,9 @@ def run_escape(
 
 
 def seen_by_solve(hf_row: dict, config: Config, totals: dict | None = None) -> dict:
-    """H, C, N and S totals that the next solve sees [kg]: ``totals`` (else the row's totals)
-    less the trapped mass and the condensed mass held under ``outgas.prevent_desaturation``."""
+    """H, O, C, N and S totals that the next solve sees [kg]: ``totals`` (else the row's
+    totals) less the trapped mass and the condensed mass held under
+    ``outgas.prevent_desaturation``."""
     from proteus.outgas.trapping import locked_condensed_mass, locked_solid_mass
 
     totals = totals or {}
@@ -549,7 +547,7 @@ def seen_by_solve(hf_row: dict, config: Config, totals: dict | None = None) -> d
         x: totals.get(x, float(hf_row.get(f'{x}_kg_total', 0.0)))
         - locked_solid_mass(hf_row, x)
         - locked_condensed_mass(hf_row, x, config)
-        for x in ('H', 'C', 'N', 'S')
+        for x in ('H', 'O', 'C', 'N', 'S')
     }
 
 

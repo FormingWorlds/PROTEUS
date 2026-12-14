@@ -322,7 +322,6 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
     with caplog.at_level('INFO', logger='fwl.proteus.escape.wrapper'):
         wrapper.run_escape(config, hf, dt=3.0e3)
     assert 'trace mass constraint' not in caplog.text
-    assert ('to its unreachable mass' in caplog.text) == (o0 > 1e16)
     assert ('does not keep O as a mass constraint' in caplog.text) == (o0 > 1e16)
     assert 'status 19' not in caplog.text
     assert {e: hf[f'{e}_kg_total'] for e in 'HCNSO'} == dict(H=0, C=0, N=0, S=0, O=o_trapped)
