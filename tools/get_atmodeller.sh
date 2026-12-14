@@ -18,17 +18,20 @@ workpath="$root/Atmodeller/"
 
 resolve_module_pin atmodeller
 
-# atmodeller shares the environment with PROTEUS: its pip installs run with the PROTEUS dependencies
-# (jax, equinox, ...) as constraints, after any constraint file that the caller set. The file exists
-# only around an install, so the EXIT trap of clone_at_ref cannot leave it behind.
-proteus_constraints() {
-    pins=$(mktemp "${TMPDIR:-/tmp}/proteus-constraints.XXXXXX") ||
-        { echo "ERROR: cannot create a temporary file for the pip constraints" >&2; exit 1; }
-    trap 'rm -f "$pins"' EXIT
-    python -c 'import sys, tomllib; print(*tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"], sep="\n")' \
-        "$root/pyproject.toml" > "$pins" ||
-        { echo "ERROR: cannot read the PROTEUS dependencies from $root/pyproject.toml" >&2; exit 1; }
-    constraints="${PIP_CONSTRAINT:+$PIP_CONSTRAINT }$pins"
+# atmodeller shares the environment with PROTEUS: every pip install of this script, the one in
+# install_existing_clone included, adds the PROTEUS dependencies as a -c constraint file, on top of
+# the constraints of pip.conf and PIP_CONSTRAINT. They are read here, before any folder changes.
+proteus_deps=$(python -c 'import sys, tomllib; print(*tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"], sep="\n")' \
+    "$root/pyproject.toml") ||
+    { echo "ERROR: cannot read the PROTEUS dependencies from $root/pyproject.toml" >&2; exit 1; }
+pip() {
+    [ "$1" = install ] || { command pip "$@"; return; }
+    local file rc=0
+    file=$(mktemp "${TMPDIR:-/tmp}/proteus-constraints.XXXXXX") ||
+        { echo "ERROR: cannot create a temporary file for the pip constraints" >&2; return 1; }
+    { printf '%s\n' "$proteus_deps" > "$file" && command pip "$@" -c "$file"; } || rc=$?
+    rm -f "$file"
+    return "$rc"
 }
 
 # The upstream distribution atmodeller provides the same import package; it goes once the fork is in.
@@ -48,12 +51,7 @@ if [ "${get_force:-false}" != true ] && { [ -f "$workpath/pyproject.toml" ] || [
     while [ -e "$keep" ] || [ -L "$keep" ]; do keep="$keep-$$"; done
     echo "atmodeller: ${workpath%/} holds another package; it moves to $keep once the new clone is in place"
 fi
-if [ -z "$keep" ]; then
-    proteus_constraints
-    PIP_CONSTRAINT="$constraints" install_existing_clone atmodeller "$workpath" get_atmodeller.sh "" \
-        "$module_ref" remove_upstream
-    rm -f "$pins"
-fi
+[ -n "$keep" ] || install_existing_clone atmodeller "$workpath" get_atmodeller.sh "" "$module_ref" remove_upstream
 
 # Detect SSH access to GitHub.
 uri="$module_url"
@@ -69,10 +67,9 @@ if [ -n "$keep" ]; then
 fi
 
 # Install fwl-atmodeller as editable
-proteus_constraints
-PIP_CONSTRAINT="$constraints" pip install -U -e "$workpath" || {
+pip install -U -e "$workpath" || {
     echo "ERROR: editable install failed; an installed upstream distribution atmodeller stays until this script succeeds; start no PROTEUS run until then" >&2
-    echo "       pip ran with the PROTEUS dependency ranges of pyproject.toml as constraints: an atmodeller that needs a version outside them does not install" >&2
+    echo "       pip ran with the PROTEUS dependency ranges of pyproject.toml as constraints; a conflict that pip reports above can come from them" >&2
     [ -z "$keep" ] || echo "ERROR: the old folder is at $keep; to put it back:" \
         "rm -rf $(printf '%q' "${workpath%/}") && mv $(printf '%q %q' "$keep" "${workpath%/}")" >&2
     exit 1

@@ -5129,8 +5129,17 @@ def _pinned_module_site(
     }
 
 
+# Logs the pip arguments without a trailing "-c <file>": the constraint tests use _CONSTRAINT_STUB.
+_PIP_STUB_WITHOUT_CONSTRAINT = (
+    '#!/bin/sh\nn=$#\nif [ $n -ge 2 ] && eval "[ \\"\\${$((n - 1))}\\" = -c ]"; then\n'
+    '  out=$(i=0; for a in "$@"; do i=$((i + 1)); [ $i -lt $((n - 1)) ] && printf "%s " "$a"; done)\n'
+    '  echo "${out% }" >> "$STUB_PIP_LOG"\nelse echo "$@" >> "$STUB_PIP_LOG"; fi\n'
+)
+
+
 def _atmodeller_site(tmp_path: Path) -> dict:
-    """A pinned-commit site for atmodeller, with the pip stub of ``_floor_tag_site``."""
+    """A pinned-commit site for atmodeller, with a pip stub that logs as the one of
+    ``_floor_tag_site`` but leaves out the constraint file that the script adds."""
     pyproject = (
         '[project]\nname = "fixture"\ndependencies = []\n'
         '[project.optional-dependencies]\natmodeller = ["fwl-atmodeller>=1.0.2"]\n'
@@ -5139,7 +5148,9 @@ def _atmodeller_site(tmp_path: Path) -> dict:
         'ref = "@REF@"\n'
     )
     files = {'pyproject.toml': '[project]\nname = "fwl-atmodeller"\nversion = "1.0.2"\n'}
-    return _pinned_module_site(tmp_path, 'atmodeller', files, pyproject)
+    site = _pinned_module_site(tmp_path, 'atmodeller', files, pyproject)
+    _write_stub(site['stubs'], 'pip', _PIP_STUB_WITHOUT_CONSTRAINT)
+    return site
 
 
 def _obliqua_site(tmp_path: Path) -> dict:
@@ -5267,6 +5278,12 @@ def test_atmodeller_install_keeps_the_proteus_dependency_ranges(tmp_path, existi
     assert call[0].endswith(f' -c {path}') and call[1] == 'env unset', call
     assert [ln.strip() for ln in call[3:]] == deps, call
     assert not Path(path).exists()
+    others = [
+        ln
+        for ln in site['log'].read_text().splitlines()
+        if not ln.startswith(('install', 'env', 'file', '  '))
+    ]
+    assert others and not any(' -c ' in ln for ln in others), others
 
 
 @pytest.mark.unit
