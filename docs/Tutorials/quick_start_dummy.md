@@ -68,7 +68,7 @@ PROTEUS visual language, in a light and a dark variant.
   (c) Surface temperature: monotonic cooling to ~1700 K (solidus).
   (d) Atmospheric mole fractions: H<sub>2</sub>O at ~95%, stable throughout.
   (e) Mantle evolution: melt fraction drops from 1 (fully molten) to ~0
-  (solidified) over ~23,000 yr; the rheological front (orange) moves toward
+  (solidified) over ~22,000 yr; the rheological front (orange) moves toward
   the surface as the melt fraction drops. (f) Volatile partitioning: dissolved fraction decreases from
   ~90% to ~0% as the melt fraction drops, transferring volatiles from the
   interior to the atmosphere.</figcaption>
@@ -91,13 +91,14 @@ series. Key columns:
 
 | Column | Units | What to expect |
 |--------|-------|----------------|
-| `Time` | yr | Stays at 0 for the first 3 iterations (init stage), then advances to ~23,000 yr |
+| `Time` | yr | Stays at 0 for the first 3 iterations (init stage), then advances to ~22,000 yr |
 | `T_magma` | K | Decreases monotonically from 4000 to ~1700 |
-| `Phi_global` | 1 | Drops from 1.0 to ~0.003, triggering the solidification stop |
+| `Phi_global` | 1 | Drops from 1.0 to ~0.01, triggering the solidification stop |
 | `P_surf` | bar | Increases from ~7,000 to ~70,000 as volatiles outgas |
 | `F_atm` | W m$^{-2}$ | Net flux at the top of the atmosphere; decreases as the surface cools |
 | `F_int` | W m$^{-2}$ | Interior heat flux; the dummy interior takes the `F_atm` of the step before, so it is a few percent above `F_atm` while the flux falls |
-| `M_planet` | kg | Constant throughout (mass conservation) |
+| `M_planet` | kg | Equal to `planet.mass_tot` (1 Earth mass) on every row |
+| `M_int`, `M_ele` | kg | Interior mass (0.943 Earth masses) and volatile mass (0.057 Earth masses); they add up to `M_planet` |
 
 ## What to look for
 
@@ -117,8 +118,24 @@ series. Key columns:
    with time. The absorbed stellar flux (blue dashed) is
    constant because the star is fixed.
 
-4. **Mass conservation**: `M_planet` should remain constant within rounding.
-   No atmospheric escape occurs in this configuration.
+4. **Mass conservation**: `M_planet` equals `planet.mass_tot` on every row.
+   No atmospheric escape occurs in this configuration. The volatiles are
+   part of the planet mass, so the interior holds the rest
+   ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)).
+   Check it with:
+
+    ```python
+    import pandas as pd
+    from proteus.utils.constants import M_earth
+
+    df = pd.read_csv('output/<run folder>/runtime_helpfile.csv', sep=r'\s+')
+    print((df['M_planet'] / M_earth).agg(['min', 'max']))
+    print(((df['M_int'] + df['M_ele']) / df['M_planet']).agg(['min', 'max']))
+    print(df['H_kg_total'].iloc[2] / df['M_mantle'].iloc[2] * 1e6)  # H, ppmw of the mantle
+    ```
+
+   The first and second prints show 1.0 as minimum and maximum; the third
+   prints 10000 up to rounding, the H budget of `input/dummy.toml`.
 
 ## Next steps
 
@@ -129,7 +146,7 @@ series. Key columns:
   `params.stop.escape.enabled = true` to see atmospheric mass loss
 - **Change volatile inventory**: increase `H_budget` to 50,000 ppmw for a
   thicker steam atmosphere, or decrease it to 1,000 ppmw for a thinner one
-  (~11,000 bar at the end of the run, against ~74,000 bar here). The
+  (~11,000 bar at the end of the run, against ~70,000 bar here). The
   solidification time stays the same, because the grey atmosphere uses a
   fixed greenhouse factor (see the
   [parameter grid tutorial](parameter_grid.md))

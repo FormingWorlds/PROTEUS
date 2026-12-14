@@ -654,6 +654,7 @@
         "atmos_clim",
         "escape",
         "interior_energetics",
+        "interior_struct",
         "orbit",
         "plot",
         "utils"
@@ -2247,6 +2248,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
         }
       ],
       "consumers": [

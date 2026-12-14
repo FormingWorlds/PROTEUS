@@ -376,8 +376,9 @@ class Struct:
         Zalmoxis parameters.
     core_frac_mode: str
         How core_frac is interpreted. 'radius': fraction of planet radius.
-        'mass': mass fraction, of planet.mass_tot with module = 'dummy' and of
-        the mass that core_frac names with module = 'zalmoxis'. Only 'radius'
+        'mass': mass fraction, of the interior mass (planet.mass_tot less the
+        volatile inventory) with module = 'dummy' and of the mass that core_frac
+        names with module = 'zalmoxis'. Only 'radius'
         is supported when module = 'spider'. The zalmoxis module always interprets
         core_frac as a mass fraction and ignores this flag (a warning is
         emitted at runtime if 'radius' is set with module = 'zalmoxis').

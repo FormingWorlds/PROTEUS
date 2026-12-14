@@ -32,7 +32,7 @@ feedbacks, or calibrated parameterisations of the production modules.
 ### Structure: dummy (`interior_struct.module = 'dummy'`)
 
 Uses the Noack & Lasbleis (2020) [^cite-noack2020] analytical scaling laws
-for rocky planet interior structure. Given a total planet mass and iron
+for rocky planet interior structure. Given the interior mass and the iron
 mass fraction, the scaling laws return the core radius, mantle thickness,
 CMB pressure, surface gravity, and radial profiles of density, pressure,
 and temperature. The parameterisation is calibrated against full interior
@@ -50,6 +50,31 @@ still passes Aragog the `melting_dir` curves and the Wolf and Bower lookup
 tables (or `interior_struct.eos_dir`) and requires them to exist, but the
 solve uses the PALEOS P-S set and its curves. When paired with the dummy
 energetics module, the entire interior is analytically specified.
+
+#### How the dummy structure holds the planet mass
+
+How much of `planet.mass_tot` is rock, and how much is the volatile inventory?
+
+`planet.mass_tot` is the total planet mass: the interior plus the volatile elements. The dummy interior holds this mass less the volatile inventory, so the planet mass `M_planet` equals `planet.mass_tot`. A ppmw budget refers to the mantle of that interior, so the init stage solves the interior mass and the inventory together.
+
+The interior mass $M_\mathrm{int}$ [kg] solves
+
+$$M_\mathrm{int} + M_\mathrm{vol}(M_\mathrm{int}) = M_\mathrm{tot} + \Delta M_\mathrm{vol},$$
+
+where $M_\mathrm{vol}$ [kg] is the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`), $M_\mathrm{tot}$ is `planet.mass_tot` in kg, and $\Delta M_\mathrm{vol}$ [kg] is `M_volatile_change`: the volatile mass that impacts delivered and that stripping, escape and desiccation removed. In each init loop, PROTEUS finds $M_\mathrm{int}$ by the secant method: each step solves the structure, the budgets and the outgassing again.
+
+Example: `input/dummy.toml` (H 10000 ppmw of the mantle) gives $M_\mathrm{int}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves.
+
+Limits:
+
+- An interior mass outside 0.8 to 2 Earth masses, the range the scaling laws fit, gives a warning.
+- An inventory at or above the planet mass stops the run with an error.
+- A secant solve that does not converge to 1e-10 of the planet mass in 30 solves stops the run.
+- Rock vapour elements (Si, Mg, Na and others) stay part of the interior mass.
+- With Aragog or SPIDER energetics, the mantle mass of the energetics module replaces the dummy mantle mass after the init stage. For `input/dummy.toml` with Aragog, `M_planet` is then 1.034 times `planet.mass_tot`.
+- A dummy run whose interior holds all of `planet.mass_tot` cannot resume; start it again.
+
+**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
 
 ### Interior energetics: dummy (`interior_energetics.module = 'dummy'`)
 
@@ -106,7 +131,7 @@ A fixed star with no time evolution. The effective temperature
 function at that temperature, scaled to the flux-weighted planet-star distance
 `a (1 - e^2)^(1/4)`.
 The stellar radius is either set explicitly or derived from an
-empirical mass-radius relation (Demircan & Kahraman 1991).
+empirical mass-radius relation of Demircan & Kahraman (1991)[^cite-demircan1991].
 
 Useful for isolating the planetary evolution from stellar evolution
 effects: the instellation stays constant, so all atmospheric and
@@ -154,3 +179,4 @@ running the full LovePy or Obliqua viscoelastic solvers.
 **See also:** [Model description](model.md) | [Quick start tutorial](../Tutorials/quick_start_dummy.md) | [Configuration reference](../Reference/config/params.md)
 
  [^cite-noack2020]: Noack, L. & Lasbleis, M., *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+[^cite-demircan1991]: O. Demircan, G. Kahraman, *[Stellar mass-luminosity and mass-radius relations](https://doi.org/10.1007/BF00639097)*, Astrophysics and Space Science, 181, 313-322, 1991. [SciX](https://scixplorer.org/abs/1991Ap%26SS.181..313D/abstract).
