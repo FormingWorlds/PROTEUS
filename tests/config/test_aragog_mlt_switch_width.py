@@ -21,16 +21,12 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
 def test_defaults_equal_those_of_aragog():
-    """1e-8 and 500000, the defaults of the aragog energy and solver parameters."""
+    """0 (the hard switch) and 500000, the defaults of the aragog energy and solver parameters."""
     from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
     from aragog.parser import _SolverParameters
 
     a = Aragog()
-    assert (
-        a.mlt_switch_width
-        == MLT_SWITCH_WIDTH_DEFAULT
-        == pytest.approx(1.0e-8, rel=0.0, abs=0.0)
-    )
+    assert a.mlt_switch_width == MLT_SWITCH_WIDTH_DEFAULT == 0.0
     assert a.max_steps_per_call == _SolverParameters.max_steps_per_call == 500000
 
 
