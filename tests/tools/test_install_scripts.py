@@ -5302,6 +5302,19 @@ def test_atmodeller_install_keeps_the_proteus_dependency_ranges(tmp_path, existi
 
 
 @pytest.mark.unit
+def test_atmodeller_reads_the_proteus_dependencies_with_the_standard_library(tmp_path):
+    """Verify the script needs no installed package to read the dependencies: python runs without
+    site-packages, as in an environment that holds no PROTEUS yet."""
+    site = _constraint_site(tmp_path, ['jax[cpu]>=0.10.2,<0.11'])
+    _write_stub(site['stubs'], 'python', f'#!/bin/sh\nexec {sys.executable} -S "$@"\n')
+    _write_stub(site['stubs'], 'pip', _CONSTRAINT_STUB)
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    (call,) = _installs(site)
+    assert [ln.strip() for ln in call[3:]] == ['jax>=0.10.2,<0.11'], call
+
+
+@pytest.mark.unit
 def test_atmodeller_installs_without_a_writable_tmpdir(tmp_path):
     """Verify the constraint needs no temporary file: a TMPDIR that does not exist changes nothing."""
     site = _atmodeller_site(tmp_path)
