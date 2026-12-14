@@ -18,20 +18,22 @@ workpath="$root/Atmodeller/"
 
 resolve_module_pin atmodeller
 
-# atmodeller shares the environment with PROTEUS: every pip install of this script, the one in
-# install_existing_clone included, adds the PROTEUS dependencies as a -c constraint file, on top of
-# the constraints of pip.conf and PIP_CONSTRAINT. They are read here, before any folder changes.
-proteus_deps=$(python -c 'import sys, tomllib; print(*tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"], sep="\n")' \
-    "$root/pyproject.toml") ||
+# atmodeller shares the environment with PROTEUS: every `pip install` of this script, the one in
+# install_existing_clone included, gets the PROTEUS dependencies (extras removed, which pip refuses in a
+# constraint) as a -c constraint, on top of those of pip.conf and PIP_CONSTRAINT. Read before any change.
+proteus_deps=$(python -c 'import sys, tomllib
+from packaging.requirements import Requirement
+for dep in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]:
+    req = Requirement(dep)
+    req.extras = set()
+    print(req)' "$root/pyproject.toml") ||
     { echo "ERROR: cannot read the PROTEUS dependencies from $root/pyproject.toml" >&2; exit 1; }
 pip() {
-    [ "$1" = install ] || { command pip "$@"; return; }
-    local file rc=0
-    file=$(mktemp "${TMPDIR:-/tmp}/proteus-constraints.XXXXXX") ||
-        { echo "ERROR: cannot create a temporary file for the pip constraints" >&2; return 1; }
-    { printf '%s\n' "$proteus_deps" > "$file" && command pip "$@" -c "$file"; } || rc=$?
-    rm -f "$file"
-    return "$rc"
+    if [ "${1:-}" = install ]; then
+        command pip "$@" -c <(printf '%s\n' "$proteus_deps")
+    else
+        command pip "$@"
+    fi
 }
 
 # The upstream distribution atmodeller provides the same import package; it goes once the fork is in.
