@@ -410,16 +410,20 @@ class AragogCoreModule:
         Ohmic fraction of the dissipation in the field-strength scaling,
         in (0, 1]; Christensen et al. (2009)[^cite-christensen2009] adopt 1 for planets.
     ra_crit_cmb: float | str
-        Critical Rayleigh number of the mantle-side boundary layer that sets
-        the CMB heat flux from the core-mantle temperature contrast. 'phase' (the default)
-        takes 450 while the bottom cell is liquid and eq. 16 while it is solid (Miyazaki &
-        Korenaga (2019b)[^cite-miyazaki2019b] switch at their critical melt fraction 0.4),
-        blended in the logarithm with the melt weight of the Aragog viscosity blend of the
-        bottom cell: the tanh of scale rfront_wid at rfront_loc (0.12 and 0.88 at
-        rfront_loc -+ rfront_wid inside the mush), taken to 0 below the solidus and to 1
-        above the liquidus by the smoothing of width
-        ``interior_energetics.spider.matprop_smooth_width``. The law takes every rfront_loc
-        and rfront_wid that the viscosity takes. 'eq16' takes the lower-layer law of Thiriet
+        Critical Rayleigh number of the mantle-side boundary layer at the core-mantle
+        boundary (CMB). The layer carries heat out of the core when its Rayleigh number is
+        above this value, so the value sets the CMB heat flux for a given core-mantle
+        temperature contrast. 'phase' (the default) takes 450 while the bottom cell is
+        liquid and eq. 16 while it is solid. Miyazaki & Korenaga
+        (2019b)[^cite-miyazaki2019b] switch between the two at the melt fraction 0.4. Here
+        the two values are blended in the logarithm with the melt weight of the Aragog
+        viscosity blend of the bottom cell. This weight is a tanh centred on rfront_loc
+        (default 0.4) with the scale rfront_wid: it is 0.12 at rfront_loc - rfront_wid and
+        0.88 at rfront_loc + rfront_wid when these melt fractions lie between the solidus and
+        the liquidus. It goes to 0 below the solidus and to 1 above the liquidus over the
+        smoothing width ``interior_energetics.spider.matprop_smooth_width``. The law takes
+        every rfront_loc and rfront_wid that the viscosity takes. A run resumed with
+        fwl-aragog 26.12.14 or later takes this weight from the resume row on. 'eq16' takes the lower-layer law of Thiriet
         et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the
         mantle; a positive, finite number fixes it, for example 450, their Table 2 value for
         the upper boundary layer.
@@ -1099,9 +1103,10 @@ class Interior:
         Explanations page of the model.
     rfront_wid: float
         Width of the rheological transition in melt mass fraction: the scale of the tanh
-        in the viscosity blend of Aragog and SPIDER, whose melt weight is 0.12 and 0.88 at
-        rfront_loc - rfront_wid and rfront_loc + rfront_wid inside the mush. The CMB
-        critical Rayleigh number by phase takes the same melt weight (see ``ra_crit_cmb``). See
+        in the viscosity blend of Aragog and SPIDER. The melt weight of the blend is 0.12 at
+        rfront_loc - rfront_wid and 0.88 at rfront_loc + rfront_wid when these melt
+        fractions lie between the solidus and the liquidus. The CMB critical Rayleigh number
+        by phase takes the same melt weight (see ``ra_crit_cmb``). See
         the rheological transition in the Explanations page of the model.
     num_levels: int
         Number of radial grid levels for the energetics domain.
