@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from proteus.config._interior import Aragog, AragogCoreModule, Interior
 
@@ -84,3 +88,28 @@ def test_the_law_by_phase_builds_inside_and_across_the_band_edge(loc, wid):
     """A transition inside the range builds, also when rfront_loc -+ rfront_wid leaves [0, 1]."""
     ie = _interior(loc=loc, wid=wid)
     assert (ie.rfront_loc, ie.rfront_wid) == (loc, wid)
+
+
+_VALUES = st.one_of(
+    st.floats(allow_nan=True, allow_infinity=True), st.booleans(), st.integers(-2, 2)
+)
+
+
+def _in_range(x):
+    return not isinstance(x, bool) and not math.isnan(x) and 0 < x < 1
+
+
+@pytest.mark.unit
+@settings(max_examples=300, deadline=None)
+@given(loc=_VALUES, wid=_VALUES)
+def test_the_law_by_phase_builds_exactly_inside_the_open_unit_range(loc, wid):
+    """Over NaN, inf, a TOML bool and integers, 'phase' builds when both values lie in (0, 1)
+    and otherwise refuses with a ValueError that names a field out of range."""
+    if _in_range(loc) and _in_range(wid):
+        ie = _interior(loc=loc, wid=wid)
+        assert (ie.rfront_loc, ie.rfront_wid) == (loc, wid)
+        return
+    with pytest.raises(ValueError) as err:
+        _interior(loc=loc, wid=wid)
+    bad = [n for n, x in (('rfront_loc', loc), ('rfront_wid', wid)) if not _in_range(x)]
+    assert any(n in str(err.value) for n in bad)
