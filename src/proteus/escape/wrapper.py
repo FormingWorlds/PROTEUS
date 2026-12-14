@@ -453,13 +453,14 @@ def run_escape(
     parts: dict = {}
 
     # calculate new elemental inventories from loss over duration `dt`
+    floor = not (atmosphere_only or trapping_returned_mass(hf_row))
     solvevol_target = calc_new_elements(
         hf_row,
         dt,
         reservoir,
         min_thresh=config.outgas.mass_thresh,
         esc_mass=esc_step_kg,
-        floor=not (atmosphere_only or trapping_returned_mass(hf_row)),
+        floor=floor,
         config=config,
         elements=elements,
         parts=parts,
@@ -476,50 +477,28 @@ def run_escape(
     for e, mass in solvevol_target.items():
         hf_row[f'{e}_kg_total'] = mass
     book_floor_deleted(config, hf_row, before, parts)
-    from proteus.outgas.common import o_is_trace_constraint, o_trace_others
+    from proteus.outgas.common import o_is_trace_constraint
 
     o_after = float(hf_row.get('O_kg_total', 0.0))
-    if o_is_trace_constraint(config) and before['O'] > config.outgas.mass_thresh >= o_after:
+    thresh = config.outgas.mass_thresh
+    if o_is_trace_constraint(config) and before['O'] > thresh >= o_after:
         from proteus.outgas.atmodeller import element_mass_threshold
 
-        seen = seen_by_solve(hf_row, config)
+        o_seen = seen_by_solve(hf_row, config)['O']
         o_stop = element_mass_threshold(config, 'O', initial=False, others=True)
-        if atmosphere_only:
-            log.info(
-                'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh, on a '
-                'step with a frozen interior or a closed lid seal: no outgassing solve '
-                'follows it.',
-                before['O'],
-                o_after,
-            )
-        elif not o_trace_others(config, seen):
-            log.info(
-                'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh, with '
-                'H, C, N and S at or below it in the totals that the next solve sees: the '
-                'next solve does not keep O as a mass constraint.',
-                before['O'],
-                o_after,
-            )
-        elif seen['O'] > o_stop:
-            log.warning(
-                'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh: '
-                'atmodeller keeps O as a trace mass constraint (from_O_budget). fO2 now '
-                'follows the volatile O alone: with graphite it falls by 1/(0.5 f + '
-                '0.25 (1 - f)) IW units per factor of 10 in O, f the gas share of O, which '
-                'goes to 4 as f goes to 0; without graphite it can fall faster.',
-                before['O'],
-                o_after,
-            )
-        else:
-            log.info(
-                'Escape takes O_kg_total from %.3e to %.3e kg; the next solve sees %.3e kg of '
-                'O, at or below the stop value %.3e kg, while H, C, N or S is above '
-                'outgas.mass_thresh: it stops the run with status 19.',
-                before['O'],
-                o_after,
-                seen['O'],
-                o_stop,
-            )
+        log.warning(
+            'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh %.3e kg; '
+            'escape floor %s on this step, O it deleted %.3e kg; O a solve would see %.3e kg, '
+            '%s the stop value %.3e kg.',
+            before['O'],
+            o_after,
+            thresh,
+            'on' if floor else 'off',
+            parts.get('O', (0.0, 0.0))[1],
+            o_seen,
+            'above' if o_seen > o_stop else 'at or below',
+            o_stop,
+        )
 
     # The mass that escape took: the drop of the inventories less the floor-deleted mass,
     # bounded by the capped loss.
@@ -536,9 +515,7 @@ def run_escape(
     else:
         removed_kg = 0.0
 
-    # `outgas.wrapper.run_crystallized` rescales a frozen atmosphere by this value. On the
-    # step that the crystallisation check freezes, escape ran with the floor, so this value
-    # leaves out the floor-deleted mass.
+    # `outgas.wrapper.run_crystallized` rescales a frozen atmosphere by this value.
     hf_row['esc_step_kg'] = removed_kg
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
