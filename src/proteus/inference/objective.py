@@ -32,8 +32,9 @@ from proteus.utils.helper import ReadStatus
 
 dtype = torch.double
 BAD_OBJ_VALUE = -20.0
-# Completion statuses excluded from every fit, whatever `failure_codes` holds.
-ALWAYS_EXCLUDED_STATUSES = frozenset({29})
+# Completion statuses excluded from every fit, whatever `failure_codes` holds: 19 (volatile
+# O spent, the run ends short of its target) and 29 (planet evaporated).
+ALWAYS_EXCLUDED_STATUSES = frozenset({19, 29})
 log = logging.getLogger('fwl.' + __name__)
 
 # Per-child run timeout, so one wedged run cannot hang the batch. Set per study

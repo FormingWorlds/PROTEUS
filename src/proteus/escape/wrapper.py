@@ -13,6 +13,7 @@ from proteus.utils.constants import (
     noble_gases,
     secs_per_year,
     vap_element_list,
+    vol_element_list,
 )
 from proteus.utils.helper import UpdateStatusfile
 
@@ -396,6 +397,9 @@ def run_escape(
         # ratio (lost vs escaped) starts from a consistent zero.
         hf_row['esc_kg_cumulative'] = 0.0
         hf_row['M_desiccated'] = 0.0
+        for e in vol_element_list:
+            hf_row[f'{e}_kg_floor_deleted'] = 0.0
+        hf_row['esc_kg_floor_deleted'] = 0.0
 
     run_escape_module(config, hf_row, dirs, dt, stellar_track, atmosphere_only, atmos_o)
 
@@ -441,48 +445,206 @@ def run_escape(
             float(hf_row.get('esc_clamp_frac', 0.0)), dt, max_frac=max_frac
         )
 
+    from proteus.outgas.trapping import unreachable_mass
+
     before_kg = readable_total(hf_row)
+    before = {e: float(hf_row.get(f'{e}_kg_total', 0.0)) for e in element_list}
+    locked = {e: unreachable_mass(hf_row, e, config) for e in element_list}
+    parts: dict = {}
 
     # calculate new elemental inventories from loss over duration `dt`
+    floor = not (atmosphere_only or trapping_returned_mass(hf_row))
     solvevol_target = calc_new_elements(
         hf_row,
         dt,
         reservoir,
         min_thresh=config.outgas.mass_thresh,
         esc_mass=esc_step_kg,
-        floor=not (atmosphere_only or trapping_returned_mass(hf_row)),
+        floor=floor,
         config=config,
         elements=elements,
+        parts=parts,
     )
 
     # A frozen atmosphere loses each element from its own gases.
     clear_frozen_debit(hf_row)
     if frozen_pxuv:
         solvevol_target = plan_frozen_debit(hf_row, solvevol_target)
+        parts = {e: (kg, 0.0) for e, kg in hf_row['_esc_frozen_atm_kg']['applied_kg'].items()}
 
-    # store new elemental inventories
+    # store new elemental inventories, once the shares pass their check
+    check_escape_shares(before, locked, parts, esc_step_kg)
     for e, mass in solvevol_target.items():
         hf_row[f'{e}_kg_total'] = mass
+    book_floor_deleted(config, hf_row, before, parts)
+    from proteus.outgas.common import o_is_trace_constraint
 
-    # The mass that left, measured from the inventories since the threshold gate can
-    # decline to debit; bounded by the applied loss since on a molten mantle the floor
-    # zeroes an element under the threshold, and escape is not credited with that.
-    drop_kg = before_kg - readable_total(hf_row)
+    o_after = float(hf_row.get('O_kg_total', 0.0))
+    thresh = config.outgas.mass_thresh
+    if o_is_trace_constraint(config) and before['O'] > thresh >= o_after:
+        from proteus.outgas.atmodeller import element_mass_threshold
+
+        o_seen = seen_by_solve(hf_row, config)['O']
+        o_stop = element_mass_threshold(config, 'O', initial=False, others=True)
+        log.warning(
+            'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh %.3e kg; '
+            'escape floor %s for this step, O it deleted %.3e kg; O a solve would see %.3e kg, '
+            '%s the stop value %.3e kg.',
+            before['O'],
+            o_after,
+            thresh,
+            'on' if floor else 'off',
+            parts.get('O', (0.0, 0.0))[1],
+            o_seen,
+            'above' if o_seen > o_stop else 'at or below',
+            o_stop,
+        )
+
+    # The mass that escape took: the drop of the inventories less the floor-deleted mass,
+    # bounded by the capped loss.
+    drop_kg = before_kg - readable_total(hf_row) - sum(p[1] for p in parts.values())
     # Test both operands, not the result: `min` returns whichever argument comes
     # first when the other is not a number, so a non-finite one would survive.
     if np.isfinite(drop_kg) and np.isfinite(esc_step_kg):
         removed_kg = max(0.0, min(drop_kg, esc_step_kg))
+        if drop_kg - removed_kg > max(1.0, 1e-12 * esc_step_kg) + 1e-12 * abs(before_kg):
+            raise RuntimeError(
+                f'Escape credit {removed_kg:.6e} kg, held to the capped loss, is below the '
+                f'escaped mass {drop_kg:.6e} kg (drop of the totals less the floor-deleted mass).'
+            )
     else:
         removed_kg = 0.0
 
-    # Publish it so every consumer of this step works from the same mass.
-    # `outgas.wrapper.run_crystallized` rescales the atmosphere by this value,
-    # so it has to be the loss the inventories took rather than the one the
-    # rate asked for: a declined debit that still drained the atmosphere would
-    # part the two records of the same step.
+    # `outgas.wrapper.run_crystallized` rescales a frozen atmosphere by this value.
     hf_row['esc_step_kg'] = removed_kg
     if removed_kg > 0.0:
         hf_row['esc_kg_cumulative'] = float(hf_row.get('esc_kg_cumulative', 0.0)) + removed_kg
+
+
+def seen_by_solve(hf_row: dict, config: Config, totals: dict | None = None) -> dict:
+    """H, O, C, N and S totals that the next solve sees [kg]: ``totals`` (else the row's
+    totals) less the trapped mass and the condensed mass held under
+    ``outgas.prevent_desaturation``."""
+    from proteus.outgas.trapping import locked_condensed_mass, locked_solid_mass
+
+    totals = totals or {}
+    return {
+        x: totals.get(x, float(hf_row.get(f'{x}_kg_total', 0.0)))
+        - locked_solid_mass(hf_row, x)
+        - locked_condensed_mass(hf_row, x, config)
+        for x in ('H', 'O', 'C', 'N', 'S')
+    }
+
+
+def check_escape_shares(before: dict, locked: dict, parts: dict, esc_step_kg: float) -> None:
+    """Check the escape shares of a step against its capped loss and each reachable mass.
+
+    The shares come from the escaping fractions and the cap from :func:`limit_escape_step`.
+    Each share is a difference of two element totals, so the sum of the positive shares
+    must not exceed ``esc_step_kg`` by more than ``max(1 kg, 1e-12 esc_step_kg)`` plus 1e-12
+    of each element total; no share may exceed the reachable mass of its element, its total
+    less its unreachable mass before the step, by more than ``max(1 kg, 1e-12 |total|)``. A
+    sum below the cap passes, since under ``pxuv`` an element gives no more than its
+    atmosphere holds; so a set of fractions that sums to less than one is not caught.
+
+    Parameters
+    ----------
+    before : dict
+        Element totals before the step [kg].
+    locked : dict
+        Unreachable mass of each element before the step [kg].
+    parts : dict
+        ``(escape share, floor deleted)`` per element [kg], as for :func:`book_floor_deleted`.
+    esc_step_kg : float
+        Capped loss of the step [kg].
+
+    Raises
+    ------
+    RuntimeError
+        If the positive shares add up to more than the capped loss, or a share exceeds the
+        reachable mass of its element.
+    """
+    shares = {e: share for e, (share, _) in parts.items() if np.isfinite(share)}
+    # A share below 0 is a total raised to its unreachable mass.
+    total = sum(max(0.0, s) for s in shares.values())
+    slack = max(1.0, 1e-12 * esc_step_kg) + 1e-12 * sum(abs(before.get(e, 0.0)) for e in shares)
+    if np.isfinite(esc_step_kg) and total > esc_step_kg + slack:
+        raise RuntimeError(
+            f'The escape shares of this step add up to {total:.6e} kg, more than its '
+            f'capped loss {esc_step_kg:.6e} kg.'
+        )
+    for e, share in shares.items():
+        old = before.get(e, 0.0)
+        reach = max(0.0, old - locked.get(e, 0.0))
+        if np.isfinite(old) and share > reach + max(1.0, 1e-12 * abs(old)):
+            raise RuntimeError(
+                f'The escape share of {e}, {share:.6e} kg, exceeds the {reach:.6e} kg '
+                'that escape can reach of it.'
+            )
+
+
+def book_floor_deleted(config: Config, hf_row: dict, before: dict, parts: dict) -> None:
+    """Check each element's drop and add its floor-deleted mass to ``<E>_kg_floor_deleted``.
+
+    The drop of each element total, read from ``hf_row`` before and after the step,
+    must equal its escape share plus the mass the escape floor deleted, to within
+    ``max(1 kg, 1e-12 |before|)``; a mismatch raises. Each share and deleted mass goes to the debug log,
+    so the per-step closure of an element can be checked from the log.
+
+    ``esc_kg_floor_deleted`` sums the floor-deleted mass of every element except an O total
+    that the next solve writes again (:func:`proteus.outgas.wrapper.outgassing_derives_o_kg_total`),
+    which would count the same mass each step. The element columns also leave out the dummy
+    O total (:func:`proteus.outgas.trapping.derived_total_elements`), which is not tied to its
+    reservoirs. The column must hold at least the sum of the element columns.
+
+    Parameters
+    ----------
+    config : Config
+        Run configuration.
+    hf_row : dict
+        Helpfile row after the new totals are stored.
+    before : dict
+        Element totals before the step [kg].
+    parts : dict
+        ``(escape share, floor deleted)`` per element [kg]: from :func:`calc_new_elements`,
+        or on a frozen atmosphere the loss its gases gave up, with no floor.
+
+    Raises
+    ------
+    RuntimeError
+        If the drop of an element total differs from its two parts, or if
+        ``esc_kg_floor_deleted`` is below the sum of the element columns.
+    """
+    from proteus.outgas.trapping import derived_total_elements
+    from proteus.outgas.wrapper import outgassing_derives_o_kg_total
+
+    total = float(hf_row.get('esc_kg_floor_deleted', 0.0))
+    total = total if np.isfinite(total) else 0.0
+
+    for e, old in before.items():
+        new = float(hf_row.get(f'{e}_kg_total', 0.0))
+        if not (np.isfinite(old) and np.isfinite(new)):
+            continue
+        share, deleted = parts.get(e, (0.0, 0.0))
+        log.debug('Escape share of %s: %.17g kg, floor deleted %.17g kg', e, share, deleted)
+        if abs((old - new) - (share + deleted)) > max(1.0, 1e-12 * abs(old)):
+            raise RuntimeError(
+                f'Escape changed the {e} total by {old - new:.6e} kg, but its escape '
+                f'share {share:.6e} kg and floor-deleted mass {deleted:.6e} kg add up '
+                'to a different mass.'
+            )
+        if deleted > 0.0 and not (e == 'O' and outgassing_derives_o_kg_total(config)):
+            total += deleted
+        if deleted > 0.0 and e in vol_element_list and e not in derived_total_elements(config):
+            booked = float(hf_row.get(f'{e}_kg_floor_deleted', 0.0))
+            hf_row[f'{e}_kg_floor_deleted'] = (booked if np.isfinite(booked) else 0.0) + deleted
+    hf_row['esc_kg_floor_deleted'] = total
+    booked = sum(float(hf_row.get(f'{e}_kg_floor_deleted', 0.0)) for e in vol_element_list)
+    if np.isfinite(booked) and total < booked - max(1.0, 1e-12 * booked):
+        raise RuntimeError(
+            f'esc_kg_floor_deleted {total:.6e} kg is below the sum of the element '
+            f'floor columns {booked:.6e} kg.'
+        )
 
 
 def run_dummy(config: Config, hf_row: dict, atmosphere_only: bool = False):
@@ -653,6 +815,7 @@ def calc_new_elements(
     floor: bool = True,
     config: Config | None = None,
     elements: list[str] | None = None,
+    parts: dict | None = None,
 ):
     """Calculate new elemental inventory based on escape rate.
 
@@ -693,6 +856,14 @@ def calc_new_elements(
             Elements escape can remove; None means all of them. The others keep
             their inventory and are absent from the result, and the escaping
             fractions are shared out over these alone.
+        parts : dict or None
+            If given, filled per element with ``(escape share, floor deleted)`` [kg]:
+            the mass escape took, and the mass the floor removed on top of it. The two
+            add up to the drop of the element total. Under
+            :func:`proteus.outgas.common.o_is_trace_constraint` the floor leaves O
+            alone while the next solve keeps it as a trace constraint
+            (:func:`proteus.outgas.common.o_trace_others` on the totals after the step),
+            so O drops by its escape share only.
 
     Returns
     -------
@@ -700,6 +871,7 @@ def calc_new_elements(
             Volatile element whole-planet inventories [kg]
     """
     # Imported here: proteus.outgas imports this module at load.
+    from proteus.outgas.common import o_is_trace_constraint, o_trace_others
     from proteus.outgas.trapping import unreachable_mass
 
     # which reservoir?
@@ -746,16 +918,14 @@ def calc_new_elements(
         esc_mass = float(hf_row.get('esc_rate_total', 0.0)) * secs_per_year * float(dt)
     esc_mass = float(esc_mass)
 
-    # compute new TOTAL inventories
+    # compute new TOTAL inventories; O last, since its exemption reads the others
     tgt: dict[str, float] = {}
-    for e in res:
+    for e in sorted(res, key=lambda x: x == 'O'):
         # An element cannot lose more than the reservoir holds of it.
         lost = min(esc_mass * emr[e], res[e]) if reservoir == 'pxuv' else esc_mass * emr[e]
         old_total = float(hf_row.get(f'{e}_kg_total', 0.0))
         if not np.isfinite(old_total):
-            # Leave it as it stands. Clamping below would turn it into a zero
-            # that reads as an element escape has depleted, hiding whatever
-            # upstream failure produced it.
+            # Left as it stands: a clamp would hide the upstream failure as a depleted element.
             log.warning(
                 'Whole-planet inventory of %s is not finite, so escape leaves '
                 'it untouched this step; it needs checking upstream.',
@@ -764,12 +934,16 @@ def calc_new_elements(
             tgt[e] = old_total
             continue
         new_total = old_total - lost
-        # A major volatile whose reachable mass, the total less what is trapped in the
-        # solid or held condensed, falls below min_thresh is depleted, as
-        # check_desiccation reads it.
         locked = unreachable_mass(hf_row, e, config)
-        if floor and e not in noble_gases and new_total - locked < min_thresh:
-            new_total = locked
-        tgt[e] = max(locked, new_total)
+        exempt = e in noble_gases
+        if e == 'O' and o_is_trace_constraint(config):
+            exempt = o_trace_others(config, seen_by_solve(hf_row, config, tgt))
+        # A volatile whose reachable mass falls below min_thresh is depleted, as
+        # check_desiccation reads it, and goes to its unreachable mass.
+        escaped_to = max(locked, new_total)
+        floored = floor and not exempt
+        tgt[e] = locked if floored and new_total - locked < min_thresh else escaped_to
+        if parts is not None:
+            parts[e] = (old_total - escaped_to, escaped_to - tgt[e])
 
     return tgt
