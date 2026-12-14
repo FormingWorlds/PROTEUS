@@ -5943,6 +5943,7 @@ def test_atmodeller_failed_pip_exits_1(tmp_path):
     res = _run_tool(site, 'get_atmodeller.sh')
     assert res.returncode == 1
     assert 'ERROR: editable install failed' in res.stderr
+    assert 'pip ran with the PROTEUS dependency ranges of pyproject.toml' in res.stderr
 
 
 @pytest.mark.unit
