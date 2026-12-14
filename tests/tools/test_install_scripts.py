@@ -5251,6 +5251,66 @@ def test_atmodeller_install_keeps_the_proteus_dependency_ranges(tmp_path, existi
     assert not Path(path).exists()
 
 
+_CONSTRAINT_STUB = (
+    '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\n'
+    'if [ "$1" = install ]; then echo "constraint ${PIP_CONSTRAINT-unset}" >> "$STUB_PIP_LOG"; fi\n'
+)
+
+
+@pytest.mark.unit
+def test_atmodeller_constraint_file_goes_when_the_clone_fails(tmp_path):
+    """Verify a failed checkout of the pinned ref leaves no constraint file behind."""
+    site = _atmodeller_site(tmp_path)
+    pyproject = site['root'] / 'pyproject.toml'
+    pyproject.write_text(pyproject.read_text().replace(site['target_sha'], '0' * 40))
+    made = tmp_path / 'made'
+    made.mkdir()
+    site['env']['STUB_TMP'] = str(made)
+    _write_stub(
+        site['stubs'], 'mktemp', '#!/bin/sh\nf="$STUB_TMP/c.$$"\n: > "$f" && echo "$f"\n'
+    )
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert 'git checkout failed' in res.stderr
+    assert list(made.iterdir()) == []
+
+
+@pytest.mark.unit
+def test_atmodeller_install_keeps_a_constraint_the_caller_set(tmp_path):
+    """Verify a PIP_CONSTRAINT set by the caller stays in force next to the PROTEUS ranges."""
+    site = _atmodeller_site(tmp_path)
+    site['env']['PIP_CONSTRAINT'] = f'{tmp_path}/site.txt'
+    _write_stub(site['stubs'], 'pip', _CONSTRAINT_STUB)
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    seen = [ln for ln in site['log'].read_text().splitlines() if ln.startswith('constraint ')]
+    assert len(seen) == 1, seen
+    paths = seen[0].removeprefix('constraint ').split()
+    assert paths[0] == f'{tmp_path}/site.txt' and len(paths) == 2, paths
+
+
+@pytest.mark.unit
+def test_atmodeller_stops_before_pip_without_the_proteus_dependencies(tmp_path):
+    """Verify a pyproject.toml without [project] dependencies stops the script before any install."""
+    site = _atmodeller_site(tmp_path)
+    pyproject = site['root'] / 'pyproject.toml'
+    pyproject.write_text(pyproject.read_text().replace('dependencies = []\n', ''))
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert 'cannot read the PROTEUS dependencies' in res.stderr
+    assert 'install' not in site['log'].read_text()
+
+
+@pytest.mark.unit
+def test_proteus_dependencies_are_valid_pip_constraints():
+    """Verify each [project] dependency of pyproject.toml can serve as a pip constraint line:
+    pip refuses a constraint with extras or a direct URL."""
+    data = tomllib.loads((Path(__file__).resolve().parents[2] / 'pyproject.toml').read_text())
+    reqs = [Requirement(d) for d in data['project']['dependencies']]
+    assert reqs
+    assert [str(r) for r in reqs if r.extras or r.url] == []
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
 @pytest.mark.parametrize('upstream', [True, False], ids=['upstream', 'no_upstream'])
