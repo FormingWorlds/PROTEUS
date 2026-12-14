@@ -330,8 +330,9 @@ def test_floor_deleted_oxygen_of_the_dummy_outgassing_is_booked(
 
 
 def test_a_total_raised_to_its_unreachable_mass_gets_no_credit(monkeypatch, base_config):
-    """A C total below its trapped mass rises to it in the step: the escaped mass is
-    negative, the credit is 0 and the step does not stop."""
+    """A C total below its trapped mass, an accounting fault upstream of escape, rises to it
+    in the step: the escaped mass is negative, the credit is 0 and the step neither stops
+    nor repairs the fault."""
     import proteus.escape.wrapper as W
 
     cfg = _config(base_config, 'outgas')

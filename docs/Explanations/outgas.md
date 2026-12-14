@@ -98,7 +98,7 @@ You can also set an O budget, with `planet.elements.O_mode` set to `"kg"`, `"ppm
 
 The escape step lowers the element totals. The sections below explain the mass that the escape floor removes on top of escape, how escape is credited, and the case of the oxygen budget under `planet.fO2_source = "from_O_budget"`. They use these terms:
 
-- **Unreachable mass**: the part of an element total that escape cannot remove: the mass trapped in the solid mantle, the mass held under a closed crust and, with `outgas.prevent_desaturation = true`, the condensed mass.
+- **Unreachable mass**: the part of an element total that escape cannot remove: the mass trapped in the solid mantle, the mass held under a closed crust, with `outgas.prevent_desaturation = true` the condensed mass, and, whatever `outgas.prevent_desaturation` says, the graphite that escape left over a frozen mantle (`esc_graphite_kg`), at most the condensed carbon.
 - **Reachable mass**: the element total less the unreachable mass.
 - **Mass the solve sees**: the element total less the trapped mass and, after the initialisation stage with `outgas.prevent_desaturation = true`, less the condensed mass.
 - **Escape floor**: the rule by which the escape step sets an element whose reachable mass falls below the mass threshold to its unreachable mass. Noble gases are exempt. [Mass that the escape floor removes](#mass-that-the-escape-floor-removes) gives when the floor acts and its oxygen exemption. It is not the floor of the lid-seal leak.
@@ -128,7 +128,7 @@ A failed check stops the run with an error:
 - no share exceeds the reachable mass of its element;
 - `esc_kg_floor_deleted` is at least the sum of the 5 element floor columns.
 
-A share is below 0 where a total below its unreachable mass rises to that mass. Shares that add up to less than the capped loss pass. With the `pxuv` reservoir, the default of the ZEPHYRUS dispatcher, this happens because an element gives no more than its atmosphere holds.
+A share below 0 comes from a total below its unreachable mass, which the step raises to that mass. Such a total is an accounting fault upstream of escape that this step does not repair, not a normal case. Shares that add up to less than the capped loss pass. With the `pxuv` reservoir, the default of the ZEPHYRUS dispatcher, this happens because an element gives no more than its atmosphere holds.
 
 **Where this is checked.** No Validation case covers these columns. The unit tests in `tests/escape/test_o_trace_constraint.py` and `tests/escape/test_escape_shares.py` check the floor, the shares and the stop; `tests/outgas/` checks the steps without a solve.
 
@@ -154,7 +154,7 @@ The desiccation check catches an upstream failure that empties the atmosphere. I
 
 **Why oxygen is treated apart.** For H, C, N and S, the escape floor applies below `outgas.mass_thresh`, and the solve leaves the element out. Under `"from_O_budget"` the solve needs the oxygen budget for the fO$_2$, so with atmodeller the floor skips oxygen while H, C, N or S stays above `outgas.mass_thresh` in the mass that the next solve sees. In the initialisation stage, oxygen at or below `outgas.mass_thresh` is an error while another budget is above its threshold.
 
-**How fast fO$_2$ falls.** Take a fixed H$_2$-dominated atmosphere of an Earth-mass case at 3700 K, with graphite at the surface:
+**How fast fO$_2$ falls.** Take a fixed H$_2$-dominated atmosphere of an Earth-mass case at 3703 K, with graphite at the surface:
 
 - at 10$^{16}$ kg of oxygen, the derived IW offset falls by 3.4 units per factor of 10 in oxygen mass;
 - below 10$^{12}$ kg, it falls by 4 units per factor of 10, to about IW$-$60 near 10$^6$ kg;
@@ -172,7 +172,7 @@ units per factor of 10 in oxygen mass, where $f$ is the share of the oxygen in t
 
 The fall rates above are a result of the `"from_O_budget"` assumption: oxygen does not move between the volatiles and the FeO of the melt. Deng et al. (2020)[^cite-deng2020] give the reaction FeO(melt) + ¼ O$_2$ = FeO$_{1.5}$(melt) as the one that sets the redox state of a magma ocean away from its base. A melt with several weight percent FeO holds far more oxygen than 10$^{16}$ kg. So a real melt would buffer the fO$_2$ long before the offset falls to IW$-$20, the offset at which the Earth-mass case above crosses `outgas.mass_thresh`. To couple the fO$_2$ to the melt, use `planet.fO2_source = "from_mantle_redox"` ([Mantle redox evolution](redox.md)).
 
-The Earth-mass case at IW$-$20 and 3700 K lies outside the data of the solubility laws it uses:
+The Earth-mass case at IW$-$20 and 3703 K lies outside the data of the solubility laws it uses:
 
 | Law | fO$_2$ dependence | Data | Earth-mass case |
 |---|---|---|---|
@@ -193,10 +193,8 @@ The Earth-mass case at IW$-$20 and 3700 K lies outside the data of the solubilit
     - The escape step that takes the last of them below the threshold also takes oxygen to its unreachable mass, recorded in `O_kg_floor_deleted`. A later step skips the solve.
     - Oxygen still above its unreachable mass leaves at desiccation once escape explains the lost mass, recorded in `M_desiccated`. This happens after a step with the floor off, or in a run that starts with every budget below `outgas.mass_thresh`.
     - With a noble gas above 1000 mol the solve still runs and raises an error, because under `"from_O_budget"` it needs oxygen above `outgas.mass_thresh`.
-- The log gives one line per step with the derived offset and its change. The escape step that takes `O_kg_total` below `outgas.mass_thresh` gives one more line. On a step with a crystallised mantle, a closed lid seal or, with `params.stop.solid.freeze_volatiles`, a melt fraction at or below `params.stop.solid.phi_crit`, no outgassing solve follows, and the line says so. On other steps it reads the totals that the next solve sees:
-    - a warning that oxygen stays a trace mass constraint, while H, C, N or S is above `outgas.mass_thresh` and the oxygen is above the stop value;
-    - an info line that the next solve stops the run with status 19, while H, C, N or S is above `outgas.mass_thresh` and the oxygen is at or below the stop value;
-    - an info line that the next solve does not keep oxygen as a mass constraint, when none of H, C, N and S is above `outgas.mass_thresh`.
+- Each step whose solve sees oxygen at or below `outgas.mass_thresh` logs one line with the derived offset and its change.
+- The escape step that takes `O_kg_total` below `outgas.mass_thresh` logs one warning with what escape knows on that step: whether the escape floor is on, the oxygen it deleted, and the oxygen mass that a solve would see against the stop value. It does not say whether a solve follows: the lid seal can open and the solve run, and a crystallised or desiccated mantle skips the solve.
 - A warning at the end of the run gives the number of trace-oxygen rows and the lowest offset. It reads the whole oxygen total, not the oxygen that the solve sees.
 - atmodeller 2.1.1 solves the Earth-mass state above down to 1.5 kg of oxygen. It solves a 10 Earth-mass state down to 3 kg, but not at 1.5 kg. So the stop value of 10$^6$ kg is more than 10$^5$ times the lowest oxygen mass that solves.
 
