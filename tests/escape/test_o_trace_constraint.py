@@ -323,7 +323,7 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
         wrapper.run_escape(config, hf, dt=3.0e3)
     assert 'trace mass constraint' not in caplog.text
     assert ('to its unreachable mass' in caplog.text) == (o0 > 1e16)
-    assert ('with the last of H, C, N and S' in caplog.text) == (o0 > 1e16)
+    assert ('does not keep O as a mass constraint' in caplog.text) == (o0 > 1e16)
     assert 'status 19' not in caplog.text
     assert {e: hf[f'{e}_kg_total'] for e in 'HCNSO'} == dict(H=0, C=0, N=0, S=0, O=o_trapped)
     if o0 > 1e16:
@@ -340,6 +340,29 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
     assert_mass_conservation(hf, check_element_closure=True, closure_rtol=1e-6)
 
 
+def _pxuv_step(case32, monkeypatch, caplog, rates, mass_thresh=None, **row):
+    """Run one pxuv escape step over 3e3 yr on the case row with every element total 0 except
+    ``row``; ``rates`` are escape rates by element [kg/s]. Returns the config and the row."""
+    import attrs
+
+    import proteus.escape.wrapper as wrapper
+    from proteus.utils.constants import element_list
+
+    config, hf = _pxuv_case(case32)
+    if mass_thresh is not None:
+        config = attrs.evolve(
+            config, outgas=attrs.evolve(config.outgas, mass_thresh=mass_thresh)
+        )
+    hf.update({f'{e}_kg_{k}': 0.0 for e in element_list for k in ('total', 'atm')})
+    hf.update(O_kg_floor_deleted=0.0, **row)
+    esc = {f'esc_rate_{e}': rates.get(e, 0.0) for e in element_list}
+    esc['esc_rate_total'] = sum(rates.values())
+    monkeypatch.setattr(wrapper, 'run_escape_module', lambda *a, **k: hf.update(esc))
+    with caplog.at_level('INFO', logger='fwl.proteus.escape.wrapper'):
+        wrapper.run_escape(config, hf, dt=3.0e3)
+    return config, hf
+
+
 @pytest.mark.physics_invariant
 def test_escape_that_takes_all_reachable_oxygen_logs_the_coming_stop(
     case32, monkeypatch, caplog
@@ -347,79 +370,62 @@ def test_escape_that_takes_all_reachable_oxygen_logs_the_coming_stop(
     """A pxuv step takes all 1.05e16 kg of O, all in the atmosphere, while 5e17 kg of H stays:
     O goes to its unreachable mass by its escape share, and the log says that the next solve
     stops the run with status 19."""
-    import proteus.escape.wrapper as wrapper
-    from proteus.utils.constants import element_list
-
-    config, hf = _pxuv_case(case32)
-    for e in element_list:
-        hf[f'{e}_kg_total'] = hf[f'{e}_kg_atm'] = 0.0
-    hf.update(H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=1.05e16, O_kg_atm=1.05e16)
-    hf['O_kg_floor_deleted'] = 0.0
-
-    def rates(*args, **kwargs):
-        hf.update({f'esc_rate_{e}': 0.0 for e in element_list})
-        hf.update(esc_rate_H=1.0e3, esc_rate_O=1.0e9, esc_rate_total=1.0e9 + 1.0e3)
-
-    monkeypatch.setattr(wrapper, 'run_escape_module', rates)
-    with caplog.at_level('INFO', logger='fwl.proteus.escape.wrapper'):
-        wrapper.run_escape(config, hf, dt=3.0e3)
+    _, hf = _pxuv_step(
+        case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9},
+        H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=1.05e16, O_kg_atm=1.05e16,
+    )  # fmt: skip
     assert (hf['O_kg_total'], hf['O_kg_floor_deleted']) == (0.0, 0.0)
     assert hf['H_kg_total'] > 1e17
     assert 'status 19' in caplog.text
-    assert 'with the last of' not in caplog.text
+    assert 'does not keep O' not in caplog.text
+
+
+@pytest.mark.physics_invariant
+def test_oxygen_at_or_below_the_stop_value_logs_the_coming_stop(case32, monkeypatch, caplog):
+    """With mass_thresh 1e5 kg a pxuv step takes the 2.5e5 kg of atmospheric O and leaves the
+    5e4 kg in the melt, above its unreachable mass of 0 but at or below the stop value, while
+    5e17 kg of H stays: the log says status 19 comes, not that O stays a trace constraint."""
+    _, hf = _pxuv_step(
+        case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9}, mass_thresh=1.0e5,
+        H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=3.0e5, O_kg_atm=2.5e5,
+    )  # fmt: skip
+    assert 0.0 < hf['O_kg_total'] <= 1.0e5
+    assert 'status 19' in caplog.text
+    assert 'trace mass constraint' not in caplog.text
 
 
 @pytest.mark.physics_invariant
 def test_the_oxygen_log_reads_the_mass_the_solve_sees(case32, monkeypatch, caplog):
     """Escape takes all reachable O while 5e17 kg of H stays, 4.95e17 kg of it trapped: the H
-    the next solve sees is below mass_thresh, so the log names the last of H, C, N and S and
-    no status 19 stop."""
-    import proteus.escape.wrapper as wrapper
-    from proteus.utils.constants import element_list
-
-    config, hf = _pxuv_case(case32)
-    for e in element_list:
-        hf[f'{e}_kg_total'] = hf[f'{e}_kg_atm'] = 0.0
-    hf.update(H_kg_total=5.0e17, H_kg_atm=4.0e15, H_kg_trapped=4.95e17)
-    hf.update(O_kg_total=1.05e16, O_kg_atm=1.05e16, O_kg_floor_deleted=0.0)
-
-    def rates(*args, **kwargs):
-        hf.update({f'esc_rate_{e}': 0.0 for e in element_list})
-        hf.update(esc_rate_H=1.0e3, esc_rate_O=1.0e9, esc_rate_total=1.0e9 + 1.0e3)
-
-    monkeypatch.setattr(wrapper, 'run_escape_module', rates)
-    with caplog.at_level('INFO', logger='fwl.proteus.escape.wrapper'):
-        wrapper.run_escape(config, hf, dt=3.0e3)
+    the next solve sees is below mass_thresh, so the log says that the next solve does not
+    keep O as a mass constraint, and names no status 19 stop."""
+    _, hf = _pxuv_step(
+        case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9},
+        H_kg_total=5.0e17, H_kg_atm=4.0e15, H_kg_trapped=4.95e17,
+        O_kg_total=1.05e16, O_kg_atm=1.05e16,
+    )  # fmt: skip
     assert hf['O_kg_total'] == 0.0
-    assert 'with the last of H, C, N and S' in caplog.text
+    assert 'does not keep O as a mass constraint' in caplog.text
     assert 'status 19' not in caplog.text
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('returned', [1.0, 0.0])
 def test_oxygen_below_the_threshold_without_other_volatiles_is_no_trace_constraint(
-    case32, monkeypatch, caplog
+    case32, monkeypatch, caplog, returned
 ):
-    """On a step with the floor off (trapping returned mass), escape takes O below mass_thresh
-    with no H, C, N or S left: the log says that the next solve does not keep O as a mass
-    constraint, not that O stays a trace mass constraint."""
-    import proteus.escape.wrapper as wrapper
-    from proteus.utils.constants import element_list
+    """Escape takes O below mass_thresh with no H, C, N or S left. With the floor off
+    (trapping returned mass) O drops by its escape share, with the floor on it goes to its
+    unreachable mass of 0; either way the log says that the next solve does not keep O as a
+    mass constraint, not that O stays a trace mass constraint."""
+    from proteus.utils.constants import secs_per_year
 
-    config, hf = _pxuv_case(case32)
-    for e in element_list:
-        hf[f'{e}_kg_total'] = hf[f'{e}_kg_atm'] = 0.0
-    hf.update(
-        O_kg_total=1.05e16, O_kg_atm=1.05e16, O_kg_floor_deleted=0.0, trap_kg_returned=1.0
-    )
-
-    def rates(*args, **kwargs):
-        hf.update({f'esc_rate_{e}': 0.0 for e in element_list})
-        hf.update(esc_rate_O=1.0e4, esc_rate_total=1.0e4)
-
-    monkeypatch.setattr(wrapper, 'run_escape_module', rates)
-    with caplog.at_level('INFO', logger='fwl.proteus.escape.wrapper'):
-        wrapper.run_escape(config, hf, dt=3.0e3)
-    assert 0.0 < hf['O_kg_total'] < config.outgas.mass_thresh
+    config, hf = _pxuv_step(
+        case32, monkeypatch, caplog, {'O': 1.0e4},
+        O_kg_total=1.05e16, O_kg_atm=1.05e16, trap_kg_returned=returned,
+    )  # fmt: skip
+    left = 1.05e16 - 1.0e4 * 3.0e3 * secs_per_year if returned else 0.0
+    assert hf['O_kg_total'] == pytest.approx(left, rel=1e-9, abs=0.0)
     assert 'trace mass constraint' not in caplog.text
     assert 'does not keep O as a mass constraint' in caplog.text
 
