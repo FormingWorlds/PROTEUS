@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.config._interior import Aragog, AragogCoreModule, Interior
 
@@ -68,29 +66,21 @@ def test_the_law_by_phase_reaches_aragog_as_phase():
     assert eq16['ra_crit_cmb'] is None
 
 
-_NUMBERS = st.one_of(
-    st.floats(0.0, 1.0),
-    st.floats(allow_nan=True, allow_infinity=True),
-    st.booleans(),
-    st.integers(-2, 2),
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('field', 'loc', 'wid'),
+    [('rfront_wid', 0.4, w) for w in (float('nan'), float('inf'), 0.0, -0.1, 1.0)]
+    + [('rfront_loc', c, 0.2) for c in (0.0, 1.0, -0.2, float('nan'))],
 )
-
-
-def _built(**kw):
-    try:
-        return _interior(**kw)
-    except (ValueError, TypeError):
-        return None
+def test_the_law_by_phase_refuses_a_transition_outside_the_open_unit_range(field, loc, wid):
+    """Under 'phase' a centre or width outside (0, 1), NaN and inf included, is refused."""
+    with pytest.raises(ValueError, match=field):
+        _interior(loc=loc, wid=wid)
 
 
 @pytest.mark.unit
-@settings(max_examples=300, deadline=None)
-@given(loc=_NUMBERS, wid=_NUMBERS)
-def test_the_law_by_phase_refuses_exactly_what_eq16_refuses(loc, wid):
-    """Over the whole input domain (NaN, inf, zero, negative, a TOML bool) the PROTEUS config
-    of the law by phase adds no refusal of rfront_loc and rfront_wid: a config builds under
-    'phase' exactly when it builds under 'eq16'. Aragog's own setup checks are not covered."""
-    phase, eq16 = _built(loc=loc, wid=wid), _built(ra='eq16', loc=loc, wid=wid)
-    assert (phase is None) == (eq16 is None)
-    if phase is not None:
-        assert (phase.rfront_loc, phase.rfront_wid) == (eq16.rfront_loc, eq16.rfront_wid)
+@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.2), (0.05, 0.2)])
+def test_the_law_by_phase_builds_inside_and_across_the_band_edge(loc, wid):
+    """A transition inside the range builds, also when rfront_loc -+ rfront_wid leaves [0, 1]."""
+    ie = _interior(loc=loc, wid=wid)
+    assert (ie.rfront_loc, ie.rfront_wid) == (loc, wid)
