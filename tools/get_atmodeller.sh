@@ -27,7 +27,10 @@ for dep in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]:
     { echo "ERROR: cannot read the PROTEUS dependencies from $root/pyproject.toml" >&2; exit 1; }
 pip() {
     if [ "${1:-}" = install ]; then
-        command pip "$@" -c <(printf '%s\n' "$proteus_deps")
+        command pip "$@" -c <(printf '%s\n' "$proteus_deps") || {
+            echo "NOTE: pip ran with the PROTEUS dependency ranges of pyproject.toml as constraints; a conflict that pip reports above can come from them" >&2
+            return 1
+        }
     else
         command pip "$@"
     fi
@@ -68,7 +71,6 @@ fi
 # Install fwl-atmodeller as editable
 pip install -U -e "$workpath" || {
     echo "ERROR: editable install failed; an installed upstream distribution atmodeller stays until this script succeeds; start no PROTEUS run until then" >&2
-    echo "       pip ran with the PROTEUS dependency ranges of pyproject.toml as constraints; a conflict that pip reports above can come from them" >&2
     [ -z "$keep" ] || echo "ERROR: the old folder is at $keep; to put it back:" \
         "rm -rf $(printf '%q' "${workpath%/}") && mv $(printf '%q %q' "$keep" "${workpath%/}")" >&2
     exit 1
