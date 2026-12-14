@@ -16,11 +16,13 @@ from __future__ import annotations
 import copy
 import json
 import math
+import shutil
 import sys
 import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+OUT = tempfile.mkdtemp()  # run_outgassing writes its files here; removed at the end
 DATA = ROOT / 'tests' / 'data' / 'escape'
 N2_DATA_IW_MIN = -8.3  # N2_basalt_dasgupta22: IW-8.3 to IW+8.7
 N2_DATA_T_MAX_K = 2327.0 + 273.15  # highest temperature of those data, 2327 C
@@ -49,7 +51,7 @@ def solve(config, row0, o_kg, below_stop=False, **totals):
     row.update(O_kg_total=o_kg, **{f'{e}_kg_total': v for e, v in totals.items()})
     stop, A.O_TRACE_MIN_KG = A.O_TRACE_MIN_KG, 0.0 if below_stop else A.O_TRACE_MIN_KG
     try:
-        run_outgassing({'output': tempfile.mkdtemp()}, config, row, initial=False)
+        run_outgassing({'output': OUT}, config, row, initial=False)
     except Exception as exc:  # a failed solve is a result here
         print(f'    solve at {o_kg:.3e} kg O failed: {type(exc).__name__}: {exc}'[:200])
         return None
@@ -59,10 +61,19 @@ def solve(config, row0, o_kg, below_stop=False, **totals):
 
 
 def rate(config, row0, o_kg, **totals):
-    """IW units per factor of 10 in O at ``o_kg``, and the gas share of O there."""
+    """Print and return the IW units per factor of 10 in O at ``o_kg``, with the gas share of
+    O, the carbon activity and the graphite formula there; None if a solve fails."""
     lo, mid, hi = (solve(config, row0, o_kg * f, **totals) for f in (1 / 1.01, 1.0, 1.01))
+    if None in (lo, mid, hi):
+        return None
     s = (hi['fO2_shift_IW_derived'] - lo['fO2_shift_IW_derived']) / math.log10(1.01**2)
-    return s, mid
+    f_gas = mid['O_kg_atm'] / mid['O_kg_total']
+    print(
+        f'  rate at {o_kg:.4e} kg O: {s:.3f} IW units per factor of 10, gas share {f_gas:.4f}, '
+        f'carbon activity {mid["C_cd_activity"]:.3f}, '
+        f'graphite formula {1 / (0.5 * f_gas + 0.25 * (1 - f_gas)):.3f}'
+    )
+    return s
 
 
 def main():
@@ -90,11 +101,7 @@ def main():
     )
 
     for o in (1.0e16, 1.0e11):
-        s, mid = rate(config, row, o)
-        f_gas = mid['O_kg_atm'] / mid['O_kg_total']
-        print(
-            f'  rate at {o:.0e} kg O: {s:.3f} IW units per factor of 10, gas share {f_gas:.4f}'
-        )
+        rate(config, row, o)
     low = solve(config, row, 1.0e6, below_stop=True)
     print(
         f'  at 1e6 kg O: IW{low["fO2_shift_IW_derived"]:+.2f}, P_surf change '
@@ -105,21 +112,21 @@ def main():
 
     c_kg = 1.0e15  # below graphite saturation; mass_thresh below it keeps C in the solve
     cfg_c = attrs.evolve(config, outgas=attrs.evolve(config.outgas, mass_thresh=1.0e13))
-    s, mid = rate(cfg_c, row, o_row, C=c_kg)
-    f_gas = mid['O_kg_atm'] / mid['O_kg_total']
-    print(
-        f'  C {c_kg:.0e} kg: rate {s:.3f} at the row, carbon activity '
-        f'{mid["C_cd_activity"]:.3f}, gas share {f_gas:.3f}, '
-        f'graphite formula {1 / (0.5 * f_gas + 0.25 * (1 - f_gas)):.3f}'
-    )
+    print(f'  C {c_kg:.0e} kg, mass_thresh 1e13 kg:')
+    rate(cfg_c, row, o_row, C=c_kg)
 
-    lows = {'o_trace_case32': (1.5,), 'o_trace_case106': (3.0, 1.5)}
-    for name, masses in lows.items():
+    lowest = {}
+    for name, masses in {'o_trace_case32': (1.5,), 'o_trace_case106': (3.0, 1.5)}.items():
         cfg, r = case(name)
         for o in masses:
             ok = solve(cfg, r, o, below_stop=True) is not None
             print(f'{name}: solve at {o} kg O {"converges" if ok else "fails"}')
-    print(f'O_TRACE_MIN_KG over the lowest O that solves in both cases: {1.0e6 / 3.0:.2e}')
+            lowest[name] = o if ok else lowest.get(name, math.inf)
+    worst = max(lowest.values())
+    print(
+        f'1e6 kg over the lowest O that solves in both cases ({worst} kg): {1.0e6 / worst:.2e}'
+    )
+    shutil.rmtree(OUT, ignore_errors=True)
 
 
 if __name__ == '__main__':

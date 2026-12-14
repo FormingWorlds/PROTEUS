@@ -471,15 +471,10 @@ class Planet:
             target to invert against). With atmodeller, escape can take
             the O budget below ``outgas.mass_thresh``; O then stays a
             trace mass constraint while H, C, N or S is above
-            ``outgas.mass_thresh``. With graphite, fO2 then falls by 4 IW
-            units per factor of 10 in O once most O is in the melt and by
-            less before; without graphite it can fall by more than 4. The
-            run stops with status 19 when the O the solve sees is at or
-            below min(mass_thresh, 1e6 kg). The escape step that takes the
-            last of H, C, N and S below ``outgas.mass_thresh`` takes O to
-            its unreachable mass, and a step with none of them above it
-            skips the solve without a stop; with a noble gas above 1000 mol
-            that solve raises ValueError.
+            ``outgas.mass_thresh``, and the run stops with status 19 when
+            the O the solve sees is at or below min(mass_thresh, 1e6 kg).
+            The fall rate of fO2 and the steps without a solve are in
+            [When escape drains the oxygen budget](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#when-escape-drains-the-oxygen-budget).
         'from_mantle_redox': fO2 is derived from a Fe3+/Fe2+ ratio tracked
             through fractional crystallization of the melt (Schaefer
             et al. (2024)[^cite-schaefer2024]; see
