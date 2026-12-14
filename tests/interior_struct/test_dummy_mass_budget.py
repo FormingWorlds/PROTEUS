@@ -6,9 +6,12 @@ the element inventory that ``M_ele`` sums, so ``M_planet = mass_tot + M_volatile
 
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from proteus.utils.constants import M_earth
 
@@ -72,3 +75,138 @@ def test_the_dummy_structure_records_the_volatile_ledger():
     spider = _config()
     spider.interior_struct.module = 'spider'
     assert tracks_volatile_mass(spider) is False
+
+
+def _linear_inventory(hf_row, a, b):
+    """Inventory A + B M_mantle, set as H (B part) and Ar (A part)."""
+
+    def solve():
+        hf_row['H_kg_total'] = b * hf_row['M_mantle']
+        hf_row['Ar_kg_total'] = a
+
+    return solve
+
+
+@pytest.mark.physics_invariant
+def test_the_secant_solve_reaches_the_closed_form_of_a_linear_inventory(tmp_path):
+    from proteus.interior_struct.dummy import equilibrate_dummy_structure
+
+    config, a, b = _config(1.0), 2.0e21, 0.2
+    hf_row = {'M_volatile_change': 0.0}
+    _solve(config, hf_row, tmp_path)
+    solves = equilibrate_dummy_structure(
+        config, hf_row, str(tmp_path), _linear_inventory(hf_row, a, b)
+    )
+    x = hf_row['M_core'] / hf_row['M_int']
+    assert hf_row['M_int'] == pytest.approx((M_earth - a) / (1 + b * (1 - x)), rel=1e-10)
+    assert 1 <= solves <= 6
+
+
+def test_the_secant_solve_stops_when_it_does_not_converge(tmp_path):
+    from proteus.interior_struct.dummy import equilibrate_dummy_structure
+
+    config = _config(1.0)
+    hf_row = {'M_volatile_change': 0.0}
+    _solve(config, hf_row, tmp_path)
+    with pytest.raises(RuntimeError, match='did not converge in 2 solves'):
+        equilibrate_dummy_structure(
+            config, hf_row, str(tmp_path), _linear_inventory(hf_row, 0.0, 0.5), max_solves=2
+        )
+
+
+@pytest.mark.parametrize('inventory', [M_earth, 2.0 * M_earth, float('nan'), float('inf')])
+def test_the_dummy_structure_refuses_an_inventory_at_or_above_the_planet_mass(
+    tmp_path, inventory
+):
+    with pytest.raises(RuntimeError, match='not finite and positive'):
+        _solve(_config(1.0), {'H_kg_total': inventory}, tmp_path)
+
+
+def test_the_planet_mass_check_raises_off_the_target():
+    from proteus.interior_struct.dummy import check_planet_mass
+
+    hf_row = {'M_volatile_change': 1.0e20, 'M_planet': M_earth + 1.0e20}
+    check_planet_mass(_config(1.0), hf_row)
+    hf_row['M_planet'] *= 1 + 2e-9
+    with pytest.raises(RuntimeError, match='differs from planet.mass_tot'):
+        check_planet_mass(_config(1.0), hf_row)
+
+
+def test_the_secant_solve_warns_outside_the_noack_lasbleis_mass_range(tmp_path, caplog):
+    from proteus.interior_struct.dummy import equilibrate_dummy_structure
+
+    config = _config(1.0)
+    hf_row = {'M_volatile_change': 0.0}
+    _solve(config, hf_row, tmp_path)
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
+        equilibrate_dummy_structure(
+            config, hf_row, str(tmp_path), _linear_inventory(hf_row, 0.0, 0.7)
+        )
+    assert hf_row['M_int'] < 0.8 * M_earth
+    assert 'outside the 0.8-2.0 M_earth range' in caplog.text
+    caplog.clear()
+    hf_row = {'M_volatile_change': 0.0}
+    _solve(config, hf_row, tmp_path)
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
+        equilibrate_dummy_structure(
+            config, hf_row, str(tmp_path), _linear_inventory(hf_row, 0.0, 0.01)
+        )
+    assert 'outside' not in caplog.text
+
+
+def _row_of_rule(config, tmp_path, inventory, old):
+    """A row whose core comes from the dummy interior of one mass rule."""
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    hf_row = {'H_kg_total': inventory, 'M_volatile_change': 0.0}
+    mass = config.planet.mass_tot * M_earth - (0.0 if old else inventory)
+    solve_dummy_structure(config, hf_row, str(tmp_path), mass=mass)
+    return hf_row
+
+
+@pytest.mark.parametrize('shift', [0.0, 3.5e-7, -1.1e-7])
+def test_a_resumed_row_of_the_whole_mass_interior_is_refused(tmp_path, shift):
+    from proteus.interior_struct.dummy import refuse_old_mass_rule
+
+    config = _config(1.0)
+    old = _row_of_rule(config, tmp_path, 3.6e23, old=True)
+    old['M_core'] *= 1 + shift
+    with pytest.raises(RuntimeError, match='Start the run again from t = 0'):
+        refuse_old_mass_rule(config, old)
+    new = _row_of_rule(config, tmp_path, 3.6e23, old=False)
+    new['M_core'] *= 1 + shift
+    refuse_old_mass_rule(config, new)
+
+
+def test_a_resumed_row_with_a_negligible_inventory_resumes(tmp_path):
+    from proteus.interior_struct.dummy import refuse_old_mass_rule
+
+    config = _config(1.0)
+    refuse_old_mass_rule(config, _row_of_rule(config, tmp_path, 1.0e-7 * M_earth, old=True))
+
+
+_SPECIAL = st.sampled_from([0.0, -0.0, float('nan'), float('inf'), float('-inf')])
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    mass_tot=st.floats(0.1, 10.0),
+    inventory=_SPECIAL | st.floats(-0.5, 1.5),
+    ledger=_SPECIAL | st.floats(-0.1, 0.1),
+)
+def test_the_interior_mass_is_the_planet_mass_less_the_inventory_or_the_solve_stops(
+    tmp_path_factory, mass_tot, inventory, ledger
+):
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    total = mass_tot * M_earth
+    hf_row = {'H_kg_total': inventory * total, 'M_volatile_change': ledger * total}
+    expected = total + hf_row['M_volatile_change'] - hf_row['H_kg_total']
+    tmp = tmp_path_factory.mktemp('dummy')
+    if math.isfinite(expected) and expected > 0 and math.isfinite(hf_row['M_volatile_change']):
+        solve_dummy_structure(_config(mass_tot), hf_row, str(tmp))
+        assert hf_row['M_int'] == pytest.approx(expected, rel=1e-12)
+        assert 0 < hf_row['M_core'] < hf_row['M_int']
+    else:
+        with pytest.raises(RuntimeError):
+            solve_dummy_structure(_config(mass_tot), hf_row, str(tmp))

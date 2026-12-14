@@ -14,11 +14,19 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from typing import TYPE_CHECKING
 
 import numpy as np
 
-from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, M_earth, const_G
+from proteus.interior_struct.common import volatile_mass_change
+from proteus.utils.constants import (
+    FEI2021_LIQUIDUS_P_CALIB_PA,
+    M_earth,
+    const_G,
+    noble_gases,
+    vol_element_list,
+)
 from proteus.utils.phys import surface_gravity
 from proteus.utils.structure_estimate import (
     iron_fractions as _iron_fractions,
@@ -36,14 +44,37 @@ log = logging.getLogger('fwl.' + __name__)
 # Earth mass in kg (for scaling law normalization)
 M_EARTH_KG = M_earth
 
+# Interior masses [M_earth] the Noack & Lasbleis (2020) laws are fitted over
+NL20_MASS_RANGE = (0.8, 2.0)
+
+
+def inventory_mass(hf_row: dict) -> float:
+    """Return the element inventory [kg] that ``M_ele`` sums: ``vol_element_list + noble_gases``."""
+    return sum(float(hf_row.get(e + '_kg_total', 0.0)) for e in vol_element_list + noble_gases)
+
+
+def planet_mass_target(config: Config, hf_row: dict) -> float:
+    """Return the total planet mass [kg]: ``planet.mass_tot`` plus the ``M_volatile_change`` ledger."""
+    return config.planet.mass_tot * M_EARTH_KG + volatile_mass_change(hf_row)
+
+
+def interior_mass_target(config: Config, hf_row: dict) -> float:
+    """Return the interior mass [kg]: the planet mass less the element inventory."""
+    return planet_mass_target(config, hf_row) - inventory_mass(hf_row)
+
 
 def solve_dummy_structure(
     config: Config,
     hf_row: dict,
     outdir: str,
     num_spider_nodes: int = 0,
+    mass: float | None = None,
 ):
     """Solve interior structure using Noack & Lasbleis (2020) scaling laws.
+
+    The interior holds the planet mass without the volatile inventory:
+    ``planet.mass_tot`` plus the ``M_volatile_change`` ledger, less the element
+    totals that ``M_ele`` sums (``vol_element_list + noble_gases``).
 
     Parameters
     ----------
@@ -55,14 +86,27 @@ def solve_dummy_structure(
         Output directory.
     num_spider_nodes : int
         Number of SPIDER mesh nodes (0 = no SPIDER mesh file).
+    mass : float or None
+        Interior mass [kg] to solve for; None takes it from the inventory of ``hf_row``.
 
     Returns
     -------
     spider_mesh_file : str or None
         Path to the SPIDER mesh file, if generated.
+
+    Raises
+    ------
+    RuntimeError
+        If the interior mass is not finite and positive, as when the inventory
+        is at least the planet mass.
     """
-    M_p = config.planet.mass_tot * M_EARTH_KG  # planet mass [kg]
-    m_ratio = config.planet.mass_tot  # M_p / M_Earth
+    M_p = interior_mass_target(config, hf_row) if mass is None else float(mass)  # [kg]
+    if not (np.isfinite(M_p) and M_p > 0.0):
+        raise RuntimeError(
+            f'Dummy structure: interior mass {M_p!r} kg is not finite and positive; the '
+            'volatile inventory must stay below planet.mass_tot plus M_volatile_change.'
+        )
+    m_ratio = M_p / M_EARTH_KG
 
     # Iron fractions
     x_cmf, x_fe, x_fem = _iron_fractions(
@@ -417,3 +461,134 @@ def _write_spider_mesh(data_dir, r_stag, P_stag, rho_stag, g_stag, R_c, R_p, num
 
     log.info('Dummy SPIDER mesh: %s (%d basic + %d staggered nodes)', mesh_file, N, N - 1)
     return mesh_file
+
+
+def equilibrate_dummy_structure(
+    config: Config,
+    hf_row: dict,
+    outdir: str,
+    solve_inventory,
+    num_spider_nodes: int = 0,
+    rtol: float = 1e-10,
+    max_solves: int = 30,
+) -> int:
+    """Solve the dummy interior mass together with the inventory it sets.
+
+    A ppmw budget scales with the mantle mass, so the inventory and the
+    interior mass depend on each other. This finds ``M_int`` with
+    ``M_int + M_vol(M_int) = mass_tot M_earth + M_volatile_change`` by the
+    secant method on ``M_int``; each residual solves the structure at ``M_int``
+    and then calls ``solve_inventory`` to set the element totals of ``hf_row``.
+    The first residual takes the totals ``hf_row`` already holds.
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS configuration.
+    hf_row : dict
+        Helpfile row (updated in place).
+    outdir : str
+        Output directory.
+    solve_inventory : callable
+        Sets the element totals of ``hf_row`` for its current structure.
+    num_spider_nodes : int
+        Number of SPIDER mesh nodes (0 = no SPIDER mesh file).
+    rtol : float
+        Residual tolerance, relative to the planet mass.
+    max_solves : int
+        Most structure solves before the solve stops.
+
+    Returns
+    -------
+    int
+        Number of structure solves.
+
+    Raises
+    ------
+    RuntimeError
+        If the residual stays above ``rtol`` after ``max_solves`` solves.
+    """
+    target = planet_mass_target(config, hf_row)
+
+    def residual(x):
+        solve_dummy_structure(config, hf_row, outdir, num_spider_nodes, mass=x)
+        hf_row['M_mantle'] = hf_row['M_int'] - hf_row['M_core']
+        solve_inventory()
+        return target - inventory_mass(hf_row) - x
+
+    x0 = float(hf_row['M_int'])
+    r0 = target - inventory_mass(hf_row) - x0
+    x1 = x0 + r0
+    r1 = residual(x1)
+    solves = 1
+    while abs(r1) > rtol * target:
+        if solves >= max_solves:
+            raise RuntimeError(
+                f'Dummy structure: interior mass did not converge in {solves} solves '
+                f'(residual {r1 / target:.3e} of the planet mass).'
+            )
+        x0, r0, x1 = x1, r1, (x1 - r1 * (x1 - x0) / (r1 - r0) if r1 != r0 else x1 + r1)
+        r1 = residual(x1)
+        solves += 1
+    m_ratio = x1 / M_EARTH_KG
+    log.info('Dummy structure: interior mass %.6f M_earth after %d solves', m_ratio, solves)
+    if not NL20_MASS_RANGE[0] <= m_ratio <= NL20_MASS_RANGE[1]:
+        log.warning(
+            'Dummy structure: interior mass %.3f M_earth is outside the %.1f-%.1f M_earth '
+            'range that the Noack & Lasbleis (2020) laws are fitted over.',
+            m_ratio,
+            *NL20_MASS_RANGE,
+        )
+    return solves
+
+
+def check_planet_mass(config: Config, hf_row: dict, rtol: float = 1e-9) -> None:
+    """Raise when ``M_planet`` differs from ``mass_tot M_earth + M_volatile_change`` by more than ``rtol``.
+
+    Raises
+    ------
+    RuntimeError
+        If the planet mass does not close on the target.
+    """
+    target = planet_mass_target(config, hf_row)
+    miss = float(hf_row['M_planet']) - target
+    if not abs(miss) <= rtol * target:
+        raise RuntimeError(
+            f'Dummy structure: M_planet = {hf_row["M_planet"]:.9e} kg differs from planet.mass_tot '
+            f'plus M_volatile_change = {target:.9e} kg by {miss / target:.3e}.'
+        )
+
+
+def refuse_old_mass_rule(config: Config, hf_row: dict) -> None:
+    """Refuse to resume a dummy run whose interior holds the whole of ``planet.mass_tot``.
+
+    Such a run counts the volatile inventory on top of ``planet.mass_tot``. The
+    core marks the rule a run used: the dummy core of an interior at
+    ``planet.mass_tot M_earth`` or at that mass less the inventory. An energetics
+    module can move the core slightly (SPIDER by about 1e-7 of it), so the row
+    takes the rule of the nearer core. A run with an inventory below 1e-6 of the
+    planet mass has the same structure under both rules and resumes.
+
+    Raises
+    ------
+    RuntimeError
+        If the row's core is nearer the core of an interior at ``planet.mass_tot M_earth``.
+    """
+    m_tot = config.planet.mass_tot * M_EARTH_KG
+    m_vol = inventory_mass(hf_row)
+    if not m_vol > 1e-6 * m_tot:
+        return
+    cores = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for mass in (m_tot, interior_mass_target(config, hf_row)):
+            scratch = {}
+            solve_dummy_structure(config, scratch, tmp, mass=mass)
+            cores.append(scratch['M_core'])
+    core = float(hf_row.get('M_core', 0.0))
+    if abs(core - cores[0]) < abs(core - cores[1]):
+        raise RuntimeError(
+            'Cannot resume: the dummy structure of this run holds the whole of planet.mass_tot '
+            f'({m_tot:.6e} kg) with the volatile inventory of {m_vol:.6e} kg on top, while the '
+            'dummy structure holds planet.mass_tot less that inventory. '
+            'Start the run again from t = 0 (proteus start without --resume).'
+        )

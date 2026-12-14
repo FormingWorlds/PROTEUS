@@ -124,6 +124,9 @@ _START_PATCHES = [
     'proteus.interior_energetics.wrapper.run_interior',
     'proteus.interior_energetics.wrapper.solve_structure',
     'proteus.interior_energetics.wrapper.update_planet_mass',
+    'proteus.interior_struct.dummy.check_planet_mass',
+    'proteus.interior_struct.dummy.equilibrate_dummy_structure',
+    'proteus.interior_struct.dummy.refuse_old_mass_rule',
     'proteus.observe.wrapper.run_observe',
     'proteus.orbit.wrapper.run_orbit',
     'proteus.outgas.wrapper.calc_target_elemental_inventories',
@@ -562,7 +565,9 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('struct, expected', [('zalmoxis', -3.0e21), ('dummy', 0.0)])
+@pytest.mark.parametrize(
+    'struct, expected', [('zalmoxis', -3.0e21), ('dummy', -3.0e21), ('spider', 0.0)]
+)
 @pytest.mark.parametrize(
     'crystallized, freeze, phi, sealed, frozen',
     [
@@ -573,12 +578,12 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
         (False, False, 0.5, True, True),  # a closed lid seal draws on the atmosphere alone
     ],
 )
-def test_the_escape_step_records_the_removed_mass_for_the_zalmoxis_target(
+def test_the_escape_step_records_the_removed_mass_for_the_whole_planet_target(
     tmp_path, struct, expected, crystallized, freeze, phi, sealed, frozen
 ):
     """The main-loop escape step books the element mass escape removed into
-    M_volatile_change with the Zalmoxis structure, and nothing with the dummy
-    structure, whose mass_tot is the dry anchor."""
+    M_volatile_change with the Zalmoxis and dummy structures, which solve a
+    whole-planet target, and nothing with the SPIDER structure."""
     from types import SimpleNamespace
 
     p = _make_proteus_instance(tmp_path, struct_module=struct)
@@ -635,13 +640,18 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'struct, change, logged',
-    [('dummy', -2.0e21, True), ('dummy', 0.0, False), ('zalmoxis', -2.0e21, False)],
+    [
+        ('spider', -2.0e21, True),
+        ('spider', 0.0, False),
+        ('zalmoxis', -2.0e21, False),
+        ('dummy', -2.0e21, False),
+    ],
 )
 def test_resume_notes_a_volatile_change_the_structure_does_not_read(
     tmp_path, caplog, struct, change, logged
 ):
     """A non-zero M_volatile_change resumed under a structure that does not read
-    it is noted; a zero column, or one Zalmoxis reads, is not."""
+    it is noted; a zero column, or one the Zalmoxis or dummy structure reads, is not."""
     p = _make_proteus_instance(tmp_path, struct_module=struct, interior_module='aragog')
     (tmp_path / 'data').mkdir(exist_ok=True)
     hf = _make_hf_df()
@@ -3509,6 +3519,9 @@ _MAIN_LOOP_NOOP_PATCHES = [
     'proteus.utils.terminate.print_termination_criteria',
     'proteus.interior_energetics.wrapper.run_interior',
     'proteus.interior_energetics.wrapper.update_planet_mass',
+    'proteus.interior_struct.dummy.check_planet_mass',
+    'proteus.interior_struct.dummy.equilibrate_dummy_structure',
+    'proteus.interior_struct.dummy.refuse_old_mass_rule',
     'proteus.orbit.wrapper.run_orbit',
     'proteus.star.wrapper.scale_spectrum_to_toa',
     'proteus.star.wrapper.update_stellar_mass',

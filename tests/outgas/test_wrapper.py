@@ -928,13 +928,13 @@ def test_a_non_finite_ledger_on_entry_stays_desiccated():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('module', ['zalmoxis', 'dummy'])
+@pytest.mark.parametrize('module', ['zalmoxis', 'dummy', 'spider'])
 def test_a_desiccated_row_gives_the_same_verdict_again(module):
     """check_desiccation gives the same verdict before and after run_desiccated, as in
     the loop and on resume; a second run_desiccated books nothing.
 
     Physical scenario: desiccation with one element total left unreadable by an
-    upstream failure. Edge case: without the Zalmoxis structure the ledger stays.
+    upstream failure. Edge case: with a structure that does not record it, the ledger stays.
     """
     config = MagicMock()
     config.outgas.vapourise = False
@@ -958,7 +958,7 @@ def test_a_desiccated_row_gives_the_same_verdict_again(module):
     booked = (hf_row['M_desiccated'], hf_row['M_volatile_change'])
     run_desiccated({}, config, hf_row, False)
     assert (hf_row['M_desiccated'], hf_row['M_volatile_change']) == booked
-    assert booked[1] == (-1.05e17 if module == 'zalmoxis' else -1.0e17)
+    assert booked[1] == (-1.0e17 if module == 'spider' else -1.05e17)
 
 
 @pytest.mark.physics_invariant

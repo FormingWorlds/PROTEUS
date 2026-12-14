@@ -590,7 +590,7 @@ class Proteus:
         return wl, scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
 
     def _run_escape_step(self) -> bool:
-        """Run escape and record the element mass it removed for the Zalmoxis target.
+        """Run escape and record the element mass it removed for the whole-planet structure target.
 
         Escape draws on the atmosphere alone from the iteration the mantle
         freezes, read here because the check that records it runs later in the
@@ -1314,11 +1314,15 @@ class Proteus:
         # applied. Runs after the timeline is resolved, so a re-run dynamical
         # model still selects its body against the configured planet.
         restore_accretion_state(self)
+        if resume and self.config.interior_struct.module == 'dummy':
+            from proteus.interior_struct.dummy import refuse_old_mass_rule
+
+            refuse_old_mass_rule(self.config, self.hf_row)
         change = volatile_mass_change(self.hf_row) if resume else 0.0
         if change != 0.0 and not tracks_volatile_mass(self.config):
             log.info(
-                'M_volatile_change = %.3e kg is carried over but only the Zalmoxis '
-                'structure reads or updates it; it stays stale under %s',
+                'M_volatile_change = %.3e kg is carried over but only the Zalmoxis and '
+                'dummy structures read or update it; it stays stale under %s',
                 change,
                 self.config.interior_struct.module,
             )
@@ -1564,8 +1568,34 @@ class Proteus:
                 stop_o_trace_spent(self, exc)
                 break
 
+            # The dummy interior holds the planet mass less the inventory this loop sets
+            dummy_init = self.init_stage and self.config.interior_struct.module == 'dummy'
+            if dummy_init:
+                from proteus.interior_struct.dummy import equilibrate_dummy_structure
+
+                def _inventory():
+                    calc_target_elemental_inventories(
+                        self.directories, self.config, self.hf_row
+                    )
+                    run_outgassing_and_vapourisation(
+                        self.directories, self.config, self.hf_row, True
+                    )
+
+                spider = self.config.interior_energetics.module == 'spider'
+                equilibrate_dummy_structure(
+                    self.config,
+                    self.hf_row,
+                    self.directories['output'],
+                    _inventory,
+                    num_spider_nodes=get_nlevb(self.config) if spider else 0,
+                )
+
             # Add mass of total tracked element mass (M_ele) to total mass of mantle+core
             update_planet_mass(self.hf_row)
+            if dummy_init:
+                from proteus.interior_struct.dummy import check_planet_mass
+
+                check_planet_mass(self.config, self.hf_row)
 
             # Vapourisation moves non-volatile mass into M_atm that M_planet
             # does not track, so only the M_atm <= M_planet half is dropped in

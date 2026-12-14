@@ -981,8 +981,9 @@ def _oxygen_impact(monkeypatch, fO2_source, outgas, structure='zalmoxis', frac=0
         ('user_constant', 'dummy', 0.5, False),
     ],
 )
+@pytest.mark.parametrize('structure', ['zalmoxis', 'dummy'])
 def test_impactor_oxygen_counts_as_rock_when_the_fO2_sets_the_o_budget(
-    monkeypatch, fO2_source, outgas, frac, o_rock
+    monkeypatch, fO2_source, outgas, frac, o_rock, structure
 ):
     """Under a held fO2 with an outgassing solver, set by the config or by the melt
     redox state, delivered O is rock: it enters neither the baseline credit nor the
@@ -990,7 +991,9 @@ def test_impactor_oxygen_counts_as_rock_when_the_fO2_sets_the_o_budget(
     budget. The O lost with the impactor atmosphere leaves in every case, so mass closes."""
     from proteus.utils.constants import M_earth
 
-    handler, event, h, o = _oxygen_impact(monkeypatch, fO2_source, outgas, frac=frac)
+    handler, event, h, o = _oxygen_impact(
+        monkeypatch, fO2_source, outgas, structure=structure, frac=frac
+    )
     kept = 1.0 - 0.5 * frac
     rock = event.mass_delta - h - o + (kept * o if o_rock else 0.0)
     assert handler.hf_row['M_accreted_rock'] == pytest.approx(rock, rel=1e-12)
@@ -1286,22 +1289,6 @@ def test_the_impact_split_closes_each_element(content, o_rock, delivered, lost, 
     with pytest.raises(RuntimeError, match='does not close') as err:
         _check_impact_split(content, o_rock, grown[1], grown[0])
     assert f'{e} parts' in str(err.value)
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
-def test_delivered_oxygen_stays_in_the_dry_anchor_of_the_dummy_structure(monkeypatch):
-    """With the dummy structure mass_tot is the whole anchor: delivered O
-    joins the rock there, since the outgassing would drop it from the budget."""
-    from proteus.utils.constants import M_earth
-
-    handler, event, h, o = _oxygen_impact(
-        monkeypatch, 'user_constant', 'calliope', structure='dummy'
-    )
-    gain = (handler.config.planet.mass_tot - 1.0) * M_earth
-    assert gain == pytest.approx(event.mass_delta - h - 0.25 * o, rel=1e-12)
-    assert handler.hf_row['M_vol_initial'] == pytest.approx(1.0e20 + 0.75 * h, rel=1e-12)
-    assert 'M_volatile_change' not in handler.hf_row
 
 
 @pytest.mark.unit
@@ -3488,9 +3475,9 @@ def test_a_resumed_run_rebuilds_the_mass_and_orbit_the_impacts_moved():
 
 
 @pytest.mark.unit
-def test_debit_escaped_mass_records_escape_with_zalmoxis_with_or_without_accretion():
-    """Escape lowers the ledger with the Zalmoxis structure, also without an
-    accretion module, never mass_tot, and nothing with the dummy structure."""
+def test_debit_escaped_mass_records_escape_with_or_without_accretion():
+    """Escape lowers the ledger with the Zalmoxis and dummy structures, also without
+    an accretion module, never mass_tot, and nothing with the SPIDER structure."""
     from proteus.interior_struct.common import debit_escaped_mass, record_volatile_change
 
     def cfg(module, structure='zalmoxis'):
@@ -3500,13 +3487,18 @@ def test_debit_escaped_mass_records_escape_with_zalmoxis_with_or_without_accreti
             planet=SimpleNamespace(mass_tot=1.0),
         )
 
-    for config, start in ((cfg('dummy'), 1.0e22), (cfg(None), 0.0)):
+    for config, start in (
+        (cfg('dummy'), 1.0e22),
+        (cfg(None), 0.0),
+        (cfg('dummy', structure='dummy'), 1.0e22),
+        (cfg(None, structure='dummy'), 0.0),
+    ):
         row = {'M_volatile_change': start}
         debit_escaped_mass(config, row, 3.0e21)
         assert config.planet.mass_tot == pytest.approx(1.0, rel=1e-15)
         assert row['M_volatile_change'] == pytest.approx(start - 3.0e21, rel=1e-15)
 
-    for config in (cfg('dummy', structure='dummy'), cfg(None, structure='dummy')):
+    for config in (cfg('dummy', structure='spider'), cfg(None, structure='spider')):
         row = {'M_volatile_change': 0.0}
         debit_escaped_mass(config, row, 3.0e21)
         assert config.planet.mass_tot == pytest.approx(1.0, rel=1e-15)
@@ -3642,9 +3634,9 @@ def test_resume_rebuilds_the_rock_anchor_and_reads_the_volatiles_from_the_row():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_the_dummy_structure_anchor_takes_the_rock_only(monkeypatch):
-    """With the dummy structure mass_tot is the dry mass, so a wet, stripping
-    impact grows it by the rock alone and the volatiles stay in the budgets."""
+def test_a_dummy_structure_impact_books_the_volatiles_in_the_ledger(monkeypatch):
+    """With the dummy structure a wet, stripping impact grows mass_tot by the rock
+    alone and books the delivered less the stripped volatiles in the ledger."""
     from proteus.accretion.wrapper import apply_impact
     from proteus.utils.constants import M_earth
 
@@ -3662,12 +3654,12 @@ def test_the_dummy_structure_anchor_takes_the_rock_only(monkeypatch):
     content = event.M_impactor * 1000.0 / 1.0e6
     rock = event.mass_delta - content
     assert handler.config.planet.mass_tot == pytest.approx(1.0 + rock / M_earth, rel=1e-12)
-    assert handler.hf_row.get('M_volatile_change', 0.0) == pytest.approx(0.0, abs=0.0)
-    # The volatiles moved in the budgets: half the atmosphere stripped, and the
-    # content delivered less the exposed (mirrored f_atm) part the loss takes.
+    # Half the atmosphere is stripped, and the content is delivered less the
+    # exposed (mirrored f_atm) part the loss takes.
     f_atm = 4.0e21 / 5.0e21
     delivered = content * (1.0 - f_atm * 0.5)
     assert handler.hf_row['H_kg_total'] == pytest.approx(5.0e21 - 2.0e21 + delivered, rel=1e-9)
+    assert handler.hf_row['M_volatile_change'] == pytest.approx(delivered - 2.0e21, rel=1e-9)
 
 
 @pytest.mark.unit
