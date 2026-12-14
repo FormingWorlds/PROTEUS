@@ -18,6 +18,14 @@ workpath="$root/Atmodeller/"
 
 resolve_module_pin atmodeller
 
+# atmodeller shares the environment with PROTEUS, so every pip install here keeps the PROTEUS
+# dependencies (jax, equinox, ...) in their pyproject.toml ranges.
+PIP_CONSTRAINT=$(mktemp) && export PIP_CONSTRAINT
+trap 'rm -f "$PIP_CONSTRAINT"' EXIT
+python -c 'import sys, tomllib; print(*tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"], sep="\n")' \
+    "$root/pyproject.toml" > "$PIP_CONSTRAINT" ||
+    { echo "ERROR: cannot read the PROTEUS dependencies from $root/pyproject.toml" >&2; exit 1; }
+
 # The upstream distribution atmodeller provides the same import package; it goes once the fork is in.
 remove_upstream() {
     if pip show -q atmodeller >/dev/null 2>&1; then
@@ -44,6 +52,7 @@ uri="$module_url"
 echo "Cloning from GitHub"
 echo "    $uri -> ${workpath%/}.tmp.$$"
 clone_at_ref "$uri" "$module_ref" "$workpath" "$keep"
+trap 'rm -f "$PIP_CONSTRAINT"' EXIT
 [ -e "$keep" ] || [ -L "$keep" ] || keep=""
 if [ -n "$keep" ]; then
     echo "atmodeller: the old folder is now at $keep"
