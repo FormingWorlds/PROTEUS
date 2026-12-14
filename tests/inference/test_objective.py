@@ -810,6 +810,13 @@ def test_J_treats_the_documented_error_codes_as_failures(monkeypatch, tmp_path):
         objective_mod.CATEGORY_EXCLUDED,
     )
     assert recorded[0]['category'] == objective_mod.CATEGORY_FAILURE
+    # A run stopped on spent volatile O ends short of its target and is kept out too.
+    assert _score(19, worker=2) == pytest.approx(objective_mod.BAD_OBJ_VALUE)
+    recorded = {r['worker']: r for r in failures_mod.read_failure_records(tmp_path)}
+    assert (recorded[2]['status'], recorded[2]['category']) == (
+        19,
+        objective_mod.CATEGORY_EXCLUDED,
+    )
     # Discrimination: other completion codes are still scored on their
     # observables, -log10(0 + 1e-10) = 10 for an exact match, so status 29 is
     # not excluded by a range that also catches 13.

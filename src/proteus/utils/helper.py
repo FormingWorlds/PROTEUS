@@ -627,6 +627,7 @@ STATUS_COMMENTS = {
     16: 'Completed (planet disintegrated)',
     17: 'Completed (satellite escaped)',
     18: 'Completed (satellite disintegrated)',
+    19: 'Completed (volatile O spent)',
     29: 'Completed (planet evaporated)',
     # Error cases
     20: 'Error (generic case, or configuration issue)',

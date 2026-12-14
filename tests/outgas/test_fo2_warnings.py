@@ -66,7 +66,9 @@ def _config(
     accretion=None,
 ):
     return SimpleNamespace(
-        outgas=SimpleNamespace(module=module, T_floor=T_floor, fO2_shift_IW=2.0),
+        outgas=SimpleNamespace(
+            module=module, T_floor=T_floor, fO2_shift_IW=2.0, mass_thresh=1e16
+        ),
         planet=SimpleNamespace(fO2_source=source),
         accretion=SimpleNamespace(module=accretion),
         interior_struct=SimpleNamespace(
@@ -552,8 +554,9 @@ def test_resume_from_a_helpfile_without_outgas_called_repeats_the_buffer_warning
 
 @pytest.mark.physics_invariant
 def test_a_skipped_atmodeller_solve_records_no_outgassing_call(caplog):
-    """Under from_O_budget with no budget above the threshold atmodeller evaluates no buffer, so
-    the row records no call and a hot temperature gives no buffer warning."""
+    """Under from_O_budget with no budget above the threshold in the init stage atmodeller
+    evaluates no buffer, so the row records no call and a hot temperature gives no buffer
+    warning."""
     from proteus.config import read_config_object
     from proteus.outgas.wrapper import run_outgassing
     from proteus.utils.coupler import ZeroHelpfileRow
@@ -564,8 +567,56 @@ def test_a_skipped_atmodeller_solve_records_no_outgassing_call(caplog):
     object.__setattr__(config.planet, 'fO2_source', 'from_O_budget')
     row = ZeroHelpfileRow()
     row.update(T_magma=3500.0, outgas_called=1.0)
-    run_outgassing({'output': ''}, config, row, initial=False)
+    run_outgassing({'output': ''}, config, row, initial=True)
     assert math.isnan(row['fO2_shift_IW_derived'])
     assert row['outgas_called'] == 0.0
     hf = pd.DataFrame([{**row, 'T_magma': 2000.0, 'outgas_called': 1.0}, row])
     assert _run(config, hf, caplog)[1] == 0
+
+
+def test_the_end_of_run_summary_counts_the_solved_trace_rows(caplog):
+    """The summary counts solved rows at or below mass_thresh, gives the first time and the
+    lowest offset, and stays silent outside the trace rule or without such a row."""
+    import pandas as pd
+
+    from proteus.outgas.fo2_warnings import summarise_trace_oxygen
+
+    hf_all = pd.DataFrame(
+        {
+            'Time': [1.0, 2.0, 3.0, 4.0, 5.0],
+            'O_kg_total': [2e16, 9e15, 5e15, 1e15, 8e14],
+            'outgas_called': [1.0, 1.0, 0.0, 1.0, 1.0],
+            'fO2_shift_IW_derived': [-19.0, -20.2, -99.0, -23.7, -24.1],
+        }
+    )
+    with caplog.at_level('WARNING'):
+        summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all)
+    assert '3 solved rows from t = 2.000000e+00 yr' in caplog.text
+    assert 'IW-24.10' in caplog.text
+    caplog.clear()
+    summarise_trace_oxygen(_config('calliope', 'from_O_budget'), hf_all)
+    summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all.iloc[:1])
+    summarise_trace_oxygen(_config('atmodeller', 'from_O_budget'), hf_all.iloc[:0])
+    assert caplog.text == ''
+
+
+@pytest.mark.parametrize(
+    ('initial', 'stop'), [(True, 'ValueError'), (False, 'OxygenTraceSpent')]
+)
+def test_an_o_budget_below_the_trace_minimum_stops_by_stage(initial, stop):
+    """With H above mass_thresh and 5e5 kg of O, below O_TRACE_MIN_KG, the init stage
+    refuses the budget and a later stage takes the trace stop."""
+    from proteus.config import read_config_object
+    from proteus.outgas.wrapper import run_outgassing
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    pytest.importorskip('atmodeller')
+    config = read_config_object(QUICK)
+    object.__setattr__(config.outgas, 'module', 'atmodeller')
+    object.__setattr__(config.planet, 'fO2_source', 'from_O_budget')
+    row = ZeroHelpfileRow()
+    row.update(T_magma=3500.0, H_kg_total=1.2e17, O_kg_total=5.0e5)
+    with pytest.raises(Exception) as caught:
+        run_outgassing({'output': ''}, config, row, initial=initial)
+    assert type(caught.value).__name__ == stop
+    assert row['O_kg_total'] == pytest.approx(5.0e5, rel=1e-15)
