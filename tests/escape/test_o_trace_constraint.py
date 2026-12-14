@@ -15,7 +15,9 @@ from __future__ import annotations
 
 import copy
 from types import SimpleNamespace
+from unittest import mock
 
+import attrs
 import numpy as np
 import pytest
 
@@ -296,9 +298,9 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
     tmp_path, case32, o_trapped, o0, monkeypatch, caplog
 ):
     """A pxuv step floors H, C, N and S together; O then goes to its unreachable mass
-    (the trapped O), also from above mass_thresh, with no warning that O stays a trace
-    constraint. The next outgassing step skips the solve without a stop, and every element
-    total equals the sum of its reservoirs."""
+    (the trapped O), also from above mass_thresh, and the crossing line gives the floor on,
+    the deleted O and no O for a solve. The next outgassing step skips the solve without a
+    stop, and every element total equals the sum of its reservoirs."""
     import proteus.escape.wrapper as wrapper
     from proteus.interior_energetics.wrapper import update_planet_mass
     from proteus.outgas.common import OxygenTraceSpent
@@ -321,10 +323,17 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
     monkeypatch.setattr(wrapper, 'run_escape_module', rates)
     with caplog.at_level('INFO', logger='fwl.proteus.escape.wrapper'):
         wrapper.run_escape(config, hf, dt=3.0e3)
-    assert 'trace mass constraint' not in caplog.text
-    assert ('does not keep O as a mass constraint' in caplog.text) == (o0 > 1e16)
-    assert 'status 19' not in caplog.text
     assert {e: hf[f'{e}_kg_total'] for e in 'HCNSO'} == dict(H=0, C=0, N=0, S=0, O=o_trapped)
+    if o0 > 1e16:
+        _, _, _, floor, deleted, seen, rel, _ = _crossing(caplog)
+        assert (floor, deleted, seen, rel) == (
+            'on',
+            hf['O_kg_floor_deleted'],
+            0.0,
+            'at or below',
+        )
+    else:
+        assert not [r for r in caplog.records if r.msg.startswith('Escape takes O_kg_total')]
     if o0 > 1e16:
         assert 0.0 < hf['O_kg_floor_deleted'] < 1e16  # O below mass_thresh after its share
     else:
@@ -360,112 +369,157 @@ def _pxuv_step(case32, monkeypatch, caplog, rates, outgas=None, frozen=False, **
     return config, hf
 
 
+def _crossing(caplog) -> tuple:
+    """Arguments of the one oxygen crossing line of an escape step, which must name no
+    outcome of a later solve: O before and after, mass_thresh, floor on or off, O the floor
+    deleted, O a solve would see, its relation to the stop value, the stop value."""
+    lines = [r for r in caplog.records if r.msg.startswith('Escape takes O_kg_total')]
+    assert len(lines) == 1 and lines[0].levelname == 'WARNING'
+    text = lines[0].getMessage()
+    for claim in ('next solve', 'status 19', 'no outgassing solve', 'keep', 'stops'):
+        assert claim not in text
+    return lines[0].args
+
+
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('o_trapped', [0.0, 1.0e15], ids=['no_trapped_O', 'trapped_O'])
-def test_escape_that_takes_all_reachable_oxygen_logs_the_coming_stop(
+def test_escape_that_takes_all_reachable_oxygen_logs_no_oxygen_for_a_solve(
     case32, monkeypatch, caplog, o_trapped
 ):
     """A pxuv step takes all reachable O of 1.05e16 kg, all in the atmosphere except the
-    trapped O, while 5e17 kg of H stays: O goes to its unreachable mass by its escape share.
-    The next solve sees no O, also with 1e15 kg trapped, so the log says that it stops the
-    run with status 19."""
-    _, hf = _pxuv_step(
+    trapped O, while 5e17 kg of H stays: O goes to its unreachable mass by its escape share,
+    with the floor on and no O deleted by it, and a solve would see no O."""
+    config, hf = _pxuv_step(
         case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9},
         H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=1.05e16,
         O_kg_atm=1.05e16 - o_trapped, O_kg_trapped=o_trapped,
     )  # fmt: skip
     assert (hf['O_kg_total'], hf['O_kg_floor_deleted']) == (o_trapped, 0.0)
     assert hf['H_kg_total'] > 1e17
-    assert 'status 19' in caplog.text
-    assert 'does not keep O' not in caplog.text
+    assert _crossing(caplog) == (
+        1.05e16,
+        o_trapped,
+        1.0e16,
+        'on',
+        0.0,
+        0.0,
+        'at or below',
+        1.0e6,
+    )
 
 
 @pytest.mark.physics_invariant
-def test_oxygen_at_or_below_the_stop_value_logs_the_coming_stop(case32, monkeypatch, caplog):
+def test_oxygen_at_or_below_the_stop_value_is_logged_against_it(case32, monkeypatch, caplog):
     """With mass_thresh 1e5 kg a pxuv step takes the 2.5e5 kg of atmospheric O and leaves the
-    5e4 kg in the melt, above its unreachable mass of 0 but at or below the stop value, while
-    5e17 kg of H stays: the log says status 19 comes, not that O stays a trace constraint."""
+    5e4 kg in the melt, above its unreachable mass of 0: the line gives 5e4 kg for a solve,
+    at or below the stop value min(mass_thresh, 1e6 kg) = 1e5 kg."""
     _, hf = _pxuv_step(
         case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9}, {'mass_thresh': 1.0e5},
         H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=3.0e5, O_kg_atm=2.5e5,
     )  # fmt: skip
-    assert 0.0 < hf['O_kg_total'] <= 1.0e5
-    assert 'status 19' in caplog.text
-    assert 'trace mass constraint' not in caplog.text
+    assert hf['O_kg_total'] == pytest.approx(5.0e4, rel=1e-12)
+    assert _crossing(caplog)[5:] == (hf['O_kg_total'], 'at or below', 1.0e5)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('held', ['trapped', 'condensed'])
-def test_the_oxygen_log_reads_the_mass_the_solve_sees(case32, monkeypatch, caplog, held):
-    """Escape takes all reachable O while 5e17 kg of H stays, 4.95e17 kg of it trapped or
-    held as condensate under prevent_desaturation: the H the next solve sees is below
-    mass_thresh, so the log says that the next solve does not keep O as a mass constraint,
-    and names no status 19 stop."""
+def test_the_oxygen_log_reads_the_mass_a_solve_sees(case32, monkeypatch, caplog, held):
+    """Escape takes all reachable O while 5e17 kg of H stays and 5e6 kg of O is trapped or
+    held as condensate under prevent_desaturation: O_kg_total stays 5e6 kg, above the stop
+    value, but a solve would see 0 kg, at or below it."""
     _, hf = _pxuv_step(
         case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9},
         {'prevent_desaturation': held == 'condensed'},
-        H_kg_total=5.0e17, H_kg_atm=4.0e15, **{f'H_kg_{held}': 4.95e17},
-        O_kg_total=1.05e16, O_kg_atm=1.05e16,
+        H_kg_total=5.0e17, H_kg_atm=4.5e17, **{f'O_kg_{held}': 5.0e6},
+        O_kg_total=1.05e16, O_kg_atm=1.05e16 - 5.0e6,
     )  # fmt: skip
-    assert hf['O_kg_total'] == 0.0
-    assert 'does not keep O as a mass constraint' in caplog.text
-    assert 'status 19' not in caplog.text
+    assert hf['O_kg_total'] == 5.0e6
+    assert _crossing(caplog)[5:] == (0.0, 'at or below', 1.0e6)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('left', [1.0e6, 1.0e6 + 4.0], ids=['at_stop_value', 'above_it'])
 def test_the_oxygen_log_splits_at_the_stop_value(case32, monkeypatch, caplog, left):
     """A pxuv step takes all atmospheric O of 2**54 kg and leaves ``left`` kg in the melt
-    while 5e17 kg of H stays: O at the stop value of 1e6 kg gives the status 19 line, 4 kg
-    above it (the next float) the trace constraint warning."""
+    while 5e17 kg of H stays: O at the stop value of 1e6 kg is at or below it, 4 kg above it
+    (the next float) is above it."""
     _, hf = _pxuv_step(
         case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9},
         H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=2.0**54, O_kg_atm=2.0**54 - left,
     )  # fmt: skip
     assert hf['O_kg_total'] == left
-    assert ('status 19' in caplog.text) == (left == 1.0e6)
-    assert ('trace mass constraint' in caplog.text) == (left > 1.0e6)
+    assert _crossing(caplog)[5:] == (left, 'at or below' if left == 1.0e6 else 'above', 1.0e6)
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     ('thresh', 'o0'), [(1.0e16, 1.05e16), (1.0e5, 1.5e5)], ids=['above_stop', 'at_stop']
 )
-def test_a_frozen_step_names_no_solve_after_the_oxygen_crossing(
+def test_a_frozen_step_logs_the_oxygen_crossing_with_the_floor_off(
     case32, monkeypatch, caplog, thresh, o0
 ):
     """On a step with atmosphere_only (crystallised mantle, closed lid seal) escape takes O
-    below mass_thresh while 5e17 kg of H stays; no outgassing solve follows, so the log names
-    neither the trace constraint nor a status 19 stop."""
+    below mass_thresh while 5e17 kg of H stays: the line gives the floor off and no deleted
+    O, and names no later solve."""
     _, hf = _pxuv_step(
         case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9}, {'mass_thresh': thresh},
         frozen=True, H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=o0, O_kg_atm=o0,
     )  # fmt: skip
     assert hf['O_kg_total'] <= thresh
-    assert 'no outgassing solve follows' in caplog.text
-    assert 'status 19' not in caplog.text
-    assert 'trace mass constraint' not in caplog.text
+    assert _crossing(caplog)[:6] == (o0, hf['O_kg_total'], thresh, 'off', 0.0, hf['O_kg_total'])
+
+
+@pytest.mark.physics_invariant
+def test_a_sealed_step_that_opens_solves_after_the_oxygen_crossing(
+    tmp_path, case32, monkeypatch, caplog
+):
+    """A step that starts with the lid seal closed runs escape with atmosphere_only, which
+    takes O to 5e4 kg, below mass_thresh 1e5 kg; the seal then opens in the same step and
+    the solve runs once and stops on trace oxygen. The crossing line claims no outcome."""
+    import proteus.outgas.atmodeller as atm
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.outgas.lid_seal import run_lid_seal_step
+
+    _, hf = _pxuv_step(
+        case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9}, {'mass_thresh': 1.0e5},
+        frozen=True, H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=3.0e5, O_kg_atm=2.5e5,
+    )  # fmt: skip
+    assert _crossing(caplog)[3] == 'off'
+    config, row = o_trace_case()
+    config = attrs.evolve(config, outgas=attrs.evolve(config.outgas, mass_thresh=1.0e5))
+    row = {**row, 'O_kg_total': hf['O_kg_total']}
+    solve = mock.Mock(wraps=atm.calc_surface_pressures_atmodeller)
+    monkeypatch.setattr(atm, 'calc_surface_pressures_atmodeller', solve)
+    monkeypatch.setattr('proteus.outgas.lid_seal.closure_state', lambda *a, **k: (0.0, 1.0, 1))
+    with pytest.raises(OxygenTraceSpent):
+        run_lid_seal_step(
+            {'output': str(tmp_path)}, config, row, SimpleNamespace(impact_reset=False), True,
+            hf_all=None, first_iter=False, init_stage=False, dt=CASE32_DT_YR,
+        )  # fmt: skip
+    assert solve.call_count == 1
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('returned', [1.0, 0.0], ids=['floor_off', 'floor_on'])
-def test_oxygen_below_the_threshold_without_other_volatiles_is_no_trace_constraint(
+def test_oxygen_crossing_without_other_volatiles_logs_the_floor_state(
     case32, monkeypatch, caplog, returned
 ):
     """Escape takes O below mass_thresh with no H, C, N or S left. With the floor off
-    (trapping returned mass) O drops by its escape share, with the floor on it goes to its
-    unreachable mass of 0; either way the log says that the next solve does not keep O as a
-    mass constraint, not that O stays a trace mass constraint."""
+    (trapping returned mass) O drops by its escape share; with the floor on it goes to its
+    unreachable mass of 0 and the line gives the O the floor deleted."""
     from proteus.utils.constants import secs_per_year
 
-    config, hf = _pxuv_step(
+    _, hf = _pxuv_step(
         case32, monkeypatch, caplog, {'O': 1.0e4},
         O_kg_total=1.05e16, O_kg_atm=1.05e16, trap_kg_returned=returned,
     )  # fmt: skip
-    left = 1.05e16 - 1.0e4 * 3.0e3 * secs_per_year if returned else 0.0
+    after_share = 1.05e16 - 1.0e4 * 3.0e3 * secs_per_year
+    left = after_share if returned else 0.0
     assert hf['O_kg_total'] == pytest.approx(left, rel=1e-9, abs=0.0)
-    assert 'trace mass constraint' not in caplog.text
-    assert 'does not keep O as a mass constraint' in caplog.text
+    args = _crossing(caplog)
+    assert args[3] == ('off' if returned else 'on')
+    assert args[4] == pytest.approx(0.0 if returned else after_share, rel=1e-9, abs=0.0)
+    assert args[5] == pytest.approx(left, rel=1e-9, abs=0.0)
 
 
 @pytest.mark.physics_invariant
