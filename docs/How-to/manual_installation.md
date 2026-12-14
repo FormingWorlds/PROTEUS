@@ -241,10 +241,10 @@ bash src/get_fastchem.sh
 cd ../
 ```
 
-The empty `LD_LIBRARY_PATH` keeps a conda `lib/` folder on that variable, as
-the [Kapteyn cluster guide](kapteyn_cluster_guide.md) sets it for SOCRATES,
-away from Julia's own libraries; with it, Julia can fail to unpack its package
-registry.
+The [Kapteyn cluster guide](kapteyn_cluster_guide.md) puts a conda `lib/` folder
+on `LD_LIBRARY_PATH` for SOCRATES. The empty value in the command above keeps that
+folder from shadowing the libraries that Julia ships; with the folder on the
+variable, Julia can fail to unpack its package registry.
 
 Use `get_agni.sh` to keep AGNI and its data files up to date. AGNI must be
 available at `./AGNI/` inside your PROTEUS folder (either a symbolic link or
