@@ -5220,6 +5220,39 @@ def test_atmodeller_new_clone_and_editable_install(tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+def test_atmodeller_install_keeps_the_proteus_dependency_ranges(tmp_path, existing):
+    """Verify each pip install of atmodeller runs under the PROTEUS dependencies as constraints,
+    so pip cannot move jax out of the PROTEUS range, and the constraint file goes afterwards."""
+    site = _atmodeller_site(tmp_path)
+    pyproject = site['root'] / 'pyproject.toml'
+    deps = ['jax>=0.10.2,<0.11', 'equinox==0.13.8', 'numpy>=2.0.0']
+    pyproject.write_text(
+        pyproject.read_text().replace(
+            'dependencies = []', f'dependencies = {deps!r}'.replace("'", '"')
+        )
+    )
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
+    _write_stub(
+        site['stubs'],
+        'pip',
+        '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\n'
+        'if [ "$1" = install ]; then echo "constraint ${PIP_CONSTRAINT-unset}" >> "$STUB_PIP_LOG"; '
+        '[ -z "$PIP_CONSTRAINT" ] || sed "s/^/  /" "$PIP_CONSTRAINT" >> "$STUB_PIP_LOG"; fi\n',
+    )
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    lines = site['log'].read_text().splitlines()
+    i = next(i for i, ln in enumerate(lines) if ln.startswith('install -U -e '))
+    path = lines[i + 1].removeprefix('constraint ')
+    assert path != 'unset', lines
+    assert [ln.strip() for ln in lines[i + 2 : i + 2 + len(deps)]] == deps, lines
+    assert not Path(path).exists()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
 @pytest.mark.parametrize('upstream', [True, False], ids=['upstream', 'no_upstream'])
 def test_atmodeller_removes_the_upstream_distribution_after_install(
     tmp_path, existing, upstream
