@@ -233,22 +233,18 @@ conda deactivate && conda activate proteus
     which make && which unzip && which cmake
     ```
 
+From the PROTEUS folder:
+
 ```console
-git clone https://github.com/nichollsh/AGNI.git
-cd AGNI
-LD_LIBRARY_PATH="" bash src/get_agni.sh 0
-bash src/get_fastchem.sh
-cd ../
+bash tools/get_agni.sh 0
+(cd AGNI && bash src/get_fastchem.sh)
 ```
 
-The [Kapteyn cluster guide](kapteyn_cluster_guide.md) puts a conda `lib/` folder
-on `LD_LIBRARY_PATH` for SOCRATES. The empty value in the command above keeps that
-folder from shadowing the libraries that Julia ships; with the folder on the
-variable, Julia can fail to unpack its package registry.
-
-Use `get_agni.sh` to keep AGNI and its data files up to date. AGNI must be
-available at `./AGNI/` inside your PROTEUS folder (either a symbolic link or
-the true location).
+`tools/get_agni.sh` clones AGNI into `./AGNI/` at the version that `pyproject.toml`
+pins and sets it up with the Julia that `PYTHON_JULIAPKG_EXE` names (else the one
+on `PATH`); the argument `0` skips the AGNI tests. Run it again to update AGNI
+and its data files. AGNI must be available at `./AGNI/` inside your PROTEUS
+folder (either a symbolic link or the true location).
 
 Set the FastChem environment variable:
 
