@@ -388,17 +388,17 @@ class TestUpdateStructureZalmoxisRefresh:
 
     @pytest.mark.parametrize('struct', ['dummy', 'zalmoxis'])
     def test_the_mesh_surface_pressure_ignores_the_atmosphere(self, struct):
-        """update_structure leaves the top pressure of the mesh at its setup value, 0 Pa,
-        while the atmosphere holds 8000 bar: the atmosphere does not load the mesh."""
+        """update_structure leaves the top pressure of the mesh at its setup value while the
+        atmosphere holds 8000 bar: the atmosphere does not load the mesh."""
         from proteus.interior_energetics.aragog import AragogRunner
 
         solver, interior_o = self._make_solver()
-        solver.parameters.mesh.surface_pressure = 0.0
+        solver.parameters.mesh.surface_pressure = 1.25e3
         hf_row = {'R_int': 6.4e6, 'R_core': 3.5e6, 'gravity': 9.8, 'P_surf': 8.0e3, 'Time': 1e2}
         AragogRunner.update_structure(
             _make_aragog_config(struct_module=struct), hf_row, interior_o
         )
-        assert solver.parameters.mesh.surface_pressure == 0.0
+        assert solver.parameters.mesh.surface_pressure == 1.25e3
         assert solver.parameters.mesh.outer_radius == pytest.approx(6.4e6)
 
     def test_spider_branch_unchanged(self):

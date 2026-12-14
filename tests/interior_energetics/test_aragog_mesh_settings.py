@@ -185,7 +185,7 @@ def test_an_int_cell_beyond_the_float_range_is_refused_as_not_finite():
     assert 'cmb_cell_thickness` must be 0 or finite' in str(exc.value)
 
 
-def _setup_mesh(tmp_path, mixing_length='constant', **aragog_fields):
+def _setup_mesh(tmp_path, mixing_length='constant', hf_extra=None, **aragog_fields):
     """Run AragogRunner.setup_solver with aragog mocked; return the mesh parameters it built."""
     from proteus.interior_energetics.aragog import AragogRunner
     from tests.interior_energetics.test_aragog import (
@@ -200,7 +200,7 @@ def _setup_mesh(tmp_path, mixing_length='constant', **aragog_fields):
         setattr(config.interior_energetics.aragog, key, value)
     hf_row = {
         'R_int': 6.371e6, 'R_core': 3.48e6, 'gravity': 9.81, 'T_magma': 3000.0,
-        'T_eqm': 255.0, 'F_atm': 100.0,
+        'T_eqm': 255.0, 'F_atm': 100.0, **(hf_extra or {}),
     }  # fmt: skip
     interior_o = MagicMock()
     interior_o.tides = np.zeros(20)
@@ -235,6 +235,13 @@ def test_setup_solver_passes_the_mixing_length_profile(tmp_path, mixing_length, 
     mesh = _setup_mesh(tmp_path, mixing_length)
     assert mesh.mixing_length_profile == profile
     assert mesh.mixing_length_constant_fraction == pytest.approx(0.25)
+
+
+@pytest.mark.parametrize(('hf_extra', 'pascal'), [({}, 0.0), ({'P_surf': 8.0e3}, 8.0e8)])
+def test_setup_solver_sets_the_mesh_top_pressure_from_p_surf(tmp_path, hf_extra, pascal):
+    """The top pressure of the mesh is P_surf [bar] in Pa at setup: 0 in a fresh run, whose row
+    has no P_surf yet, and 8e8 Pa under 8000 bar."""
+    assert _setup_mesh(tmp_path, hf_extra=hf_extra).surface_pressure == pascal
 
 
 def _rheology_config(enabled, slope):
