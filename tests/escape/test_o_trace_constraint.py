@@ -363,17 +363,20 @@ def _pxuv_step(case32, monkeypatch, caplog, rates, mass_thresh=None, **row):
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.parametrize('o_trapped', [0.0, 1.0e15])
 def test_escape_that_takes_all_reachable_oxygen_logs_the_coming_stop(
-    case32, monkeypatch, caplog
+    case32, monkeypatch, caplog, o_trapped
 ):
-    """A pxuv step takes all 1.05e16 kg of O, all in the atmosphere, while 5e17 kg of H stays:
-    O goes to its unreachable mass by its escape share, and the log says that the next solve
-    stops the run with status 19."""
+    """A pxuv step takes all reachable O of 1.05e16 kg, all in the atmosphere except the
+    trapped O, while 5e17 kg of H stays: O goes to its unreachable mass by its escape share.
+    The next solve sees no O, also with 1e15 kg trapped, so the log says that it stops the
+    run with status 19."""
     _, hf = _pxuv_step(
         case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9},
-        H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=1.05e16, O_kg_atm=1.05e16,
+        H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=1.05e16,
+        O_kg_atm=1.05e16 - o_trapped, O_kg_trapped=o_trapped,
     )  # fmt: skip
-    assert (hf['O_kg_total'], hf['O_kg_floor_deleted']) == (0.0, 0.0)
+    assert (hf['O_kg_total'], hf['O_kg_floor_deleted']) == (o_trapped, 0.0)
     assert hf['H_kg_total'] > 1e17
     assert 'status 19' in caplog.text
     assert 'does not keep O' not in caplog.text
