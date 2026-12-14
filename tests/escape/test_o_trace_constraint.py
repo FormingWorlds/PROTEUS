@@ -339,31 +339,29 @@ def test_trace_oxygen_goes_with_the_last_other_volatile(
     assert_mass_conservation(hf, check_element_closure=True, closure_rtol=1e-6)
 
 
-def _pxuv_step(case32, monkeypatch, caplog, rates, mass_thresh=None, **row):
+def _pxuv_step(case32, monkeypatch, caplog, rates, outgas=None, frozen=False, **row):
     """Run one pxuv escape step over 3e3 yr on the case row with every element total 0 except
-    ``row``; ``rates`` are escape rates by element [kg/s]. Returns the config and the row."""
+    ``row``; ``rates`` are escape rates by element [kg/s], ``outgas`` overrides config.outgas
+    and ``frozen`` passes atmosphere_only. Returns the config and the row."""
     import attrs
 
     import proteus.escape.wrapper as wrapper
     from proteus.utils.constants import element_list
 
     config, hf = _pxuv_case(case32)
-    if mass_thresh is not None:
-        config = attrs.evolve(
-            config, outgas=attrs.evolve(config.outgas, mass_thresh=mass_thresh)
-        )
+    config = attrs.evolve(config, outgas=attrs.evolve(config.outgas, **(outgas or {})))
     hf.update({f'{e}_kg_{k}': 0.0 for e in element_list for k in ('total', 'atm')})
     hf.update(O_kg_floor_deleted=0.0, **row)
     esc = {f'esc_rate_{e}': rates.get(e, 0.0) for e in element_list}
     esc['esc_rate_total'] = sum(rates.values())
     monkeypatch.setattr(wrapper, 'run_escape_module', lambda *a, **k: hf.update(esc))
     with caplog.at_level('INFO', logger='fwl.proteus.escape.wrapper'):
-        wrapper.run_escape(config, hf, dt=3.0e3)
+        wrapper.run_escape(config, hf, dt=3.0e3, atmosphere_only=frozen)
     return config, hf
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('o_trapped', [0.0, 1.0e15])
+@pytest.mark.parametrize('o_trapped', [0.0, 1.0e15], ids=['no_trapped_O', 'trapped_O'])
 def test_escape_that_takes_all_reachable_oxygen_logs_the_coming_stop(
     case32, monkeypatch, caplog, o_trapped
 ):
@@ -388,7 +386,7 @@ def test_oxygen_at_or_below_the_stop_value_logs_the_coming_stop(case32, monkeypa
     5e4 kg in the melt, above its unreachable mass of 0 but at or below the stop value, while
     5e17 kg of H stays: the log says status 19 comes, not that O stays a trace constraint."""
     _, hf = _pxuv_step(
-        case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9}, mass_thresh=1.0e5,
+        case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9}, {'mass_thresh': 1.0e5},
         H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=3.0e5, O_kg_atm=2.5e5,
     )  # fmt: skip
     assert 0.0 < hf['O_kg_total'] <= 1.0e5
@@ -397,13 +395,16 @@ def test_oxygen_at_or_below_the_stop_value_logs_the_coming_stop(case32, monkeypa
 
 
 @pytest.mark.physics_invariant
-def test_the_oxygen_log_reads_the_mass_the_solve_sees(case32, monkeypatch, caplog):
-    """Escape takes all reachable O while 5e17 kg of H stays, 4.95e17 kg of it trapped: the H
-    the next solve sees is below mass_thresh, so the log says that the next solve does not
-    keep O as a mass constraint, and names no status 19 stop."""
+@pytest.mark.parametrize('held', ['trapped', 'condensed'])
+def test_the_oxygen_log_reads_the_mass_the_solve_sees(case32, monkeypatch, caplog, held):
+    """Escape takes all reachable O while 5e17 kg of H stays, 4.95e17 kg of it trapped or
+    held as condensate under prevent_desaturation: the H the next solve sees is below
+    mass_thresh, so the log says that the next solve does not keep O as a mass constraint,
+    and names no status 19 stop."""
     _, hf = _pxuv_step(
         case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9},
-        H_kg_total=5.0e17, H_kg_atm=4.0e15, H_kg_trapped=4.95e17,
+        {'prevent_desaturation': held == 'condensed'},
+        H_kg_total=5.0e17, H_kg_atm=4.0e15, **{f'H_kg_{held}': 4.95e17},
         O_kg_total=1.05e16, O_kg_atm=1.05e16,
     )  # fmt: skip
     assert hf['O_kg_total'] == 0.0
@@ -412,7 +413,42 @@ def test_the_oxygen_log_reads_the_mass_the_solve_sees(case32, monkeypatch, caplo
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('returned', [1.0, 0.0])
+@pytest.mark.parametrize('left', [1.0e6, 1.0e6 + 4.0], ids=['at_stop_value', 'above_it'])
+def test_the_oxygen_log_splits_at_the_stop_value(case32, monkeypatch, caplog, left):
+    """A pxuv step takes all atmospheric O of 2**54 kg and leaves ``left`` kg in the melt
+    while 5e17 kg of H stays: O at the stop value of 1e6 kg gives the status 19 line, 4 kg
+    above it (the next float) the trace constraint warning."""
+    _, hf = _pxuv_step(
+        case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9},
+        H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=2.0**54, O_kg_atm=2.0**54 - left,
+    )  # fmt: skip
+    assert hf['O_kg_total'] == left
+    assert ('status 19' in caplog.text) == (left == 1.0e6)
+    assert ('trace mass constraint' in caplog.text) == (left > 1.0e6)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('thresh', 'o0'), [(1.0e16, 1.05e16), (1.0e5, 1.5e5)], ids=['above_stop', 'at_stop']
+)
+def test_a_frozen_step_names_no_solve_after_the_oxygen_crossing(
+    case32, monkeypatch, caplog, thresh, o0
+):
+    """On a step with atmosphere_only (crystallised mantle, closed lid seal) escape takes O
+    below mass_thresh while 5e17 kg of H stays; no outgassing solve follows, so the log names
+    neither the trace constraint nor a status 19 stop."""
+    _, hf = _pxuv_step(
+        case32, monkeypatch, caplog, {'H': 1.0e3, 'O': 1.0e9}, {'mass_thresh': thresh},
+        frozen=True, H_kg_total=5.0e17, H_kg_atm=4.5e17, O_kg_total=o0, O_kg_atm=o0,
+    )  # fmt: skip
+    assert hf['O_kg_total'] <= thresh
+    assert 'no outgassing solve follows' in caplog.text
+    assert 'status 19' not in caplog.text
+    assert 'trace mass constraint' not in caplog.text
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('returned', [1.0, 0.0], ids=['floor_off', 'floor_on'])
 def test_oxygen_below_the_threshold_without_other_volatiles_is_no_trace_constraint(
     case32, monkeypatch, caplog, returned
 ):
