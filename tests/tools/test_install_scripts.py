@@ -48,6 +48,9 @@ of any kind, which, with pip and make stubbed, stays byte-equal and is
 installed as it is, while an empty folder counts as absent; that the printed
 hand commands work; and that the last two pair a branch only for a new clone
 or ``--force``.
+``get_agni.sh`` runs against a local bare remote whose ``src/get_agni.sh``
+prints its environment, to pin that the AGNI setup runs with
+``LD_LIBRARY_PATH`` empty and the rest of the environment kept.
 
 Also pins invariants that live in checked-in configuration and documentation
 rather than in shell, each of which fails silently when its counterpart moves:
@@ -7929,3 +7932,49 @@ def test_thermoenginelite_import_check_rejects_regular_package_in_clone(tmp_path
     clone = site['root'] / 'ThermoEngineLite'
     assert (clone / 'thermoengine' / '__init__.py').is_file()
     assert not (site['site_packages'] / 'thermoengine').exists()
+
+
+@pytest.mark.unit
+def test_get_agni_runs_the_agni_setup_with_the_library_path_empty(tmp_path):
+    """AGNI's setup runs Julia, so a conda ``lib/`` on ``LD_LIBRARY_PATH`` must not reach it.
+
+    Julia then loads the conda libzstd in place of its own and cannot verify
+    the registry download; the setup sees the variable empty, other variables kept.
+    """
+    work = tmp_path / 'agni_work'
+    (work / 'src').mkdir(parents=True)
+    (work / 'src' / 'get_agni.sh').write_text(
+        'echo "setup $1 LD=[${LD_LIBRARY_PATH-unset}] KEEP=[$PROTEUS_TEST_KEEP]"\n'
+    )
+    git(work, 'init', '-q', '-b', 'main')
+    git(work, 'add', '-A')
+    git(work, 'commit', '-q', '-m', 'AGNI')
+    bare = tmp_path / 'AGNI.git'
+    git(tmp_path, 'clone', '-q', '--bare', str(work), str(bare))
+    root = tmp_path / 'proteus'
+    (root / 'tools').mkdir(parents=True)
+    for name in ('get_agni.sh', '_get_common.sh'):
+        shutil.copy2(TOOLS_DIR / name, root / 'tools' / name)
+    bindir = tmp_path / 'bin'
+    bindir.mkdir()
+    _write_stub(bindir, 'julia', '#!/bin/bash\nexit 0\n')
+    env = {k: v for k, v in os.environ.items() if k != 'PYTHON_JULIAPKG_EXE'}
+    env.update(
+        PATH=f'{bindir}{os.pathsep}{env["PATH"]}',
+        AGNI_GIT_URL=str(bare),
+        AGNI_GIT_REF='main',
+        LD_LIBRARY_PATH=str(tmp_path / 'conda' / 'lib'),
+        PROTEUS_TEST_KEEP='kept',
+    )
+
+    res = subprocess.run(
+        ['bash', str(root / 'tools' / 'get_agni.sh'), '0'],
+        env=env,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+        preexec_fn=_default_signals,
+    )
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert 'setup 0 LD=[] KEEP=[kept]' in res.stdout.splitlines()
