@@ -236,10 +236,15 @@ conda deactivate && conda activate proteus
 ```console
 git clone https://github.com/nichollsh/AGNI.git
 cd AGNI
-bash src/get_agni.sh 0
+LD_LIBRARY_PATH="" bash src/get_agni.sh 0
 bash src/get_fastchem.sh
 cd ../
 ```
+
+The empty `LD_LIBRARY_PATH` keeps a conda `lib/` folder on that variable, as
+the [Kapteyn cluster guide](kapteyn_cluster_guide.md) sets it for SOCRATES,
+away from Julia's own libraries; with it, Julia can fail to unpack its package
+registry.
 
 Use `get_agni.sh` to keep AGNI and its data files up to date. AGNI must be
 available at `./AGNI/` inside your PROTEUS folder (either a symbolic link or
