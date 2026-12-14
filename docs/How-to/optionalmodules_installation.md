@@ -115,8 +115,9 @@ What the setup script does with an existing `Atmodeller/` folder depends on what
 - **Files but no project**: the folder stays, and the script stops with advice.
 
 atmodeller and PROTEUS share one Python environment. The setup script therefore
-installs atmodeller with the PROTEUS dependencies of `pyproject.toml` as pip
-constraints, together with any constraint file that `PIP_CONSTRAINT` already names.
+installs atmodeller with the PROTEUS dependencies of `pyproject.toml` as a pip
+constraint file (`pip install -c`), in addition to any constraints that `pip.conf`
+or `PIP_CONSTRAINT` set.
 pip then keeps jax and the other shared packages in the PROTEUS ranges, and an
 atmodeller version that needs a package outside them does not install.
 
