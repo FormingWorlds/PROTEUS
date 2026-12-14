@@ -86,8 +86,14 @@ class _Chemistry:
 
 
 def _outgas(config, row, chem, *, initial=True):
+    """Run the wrapper on ``row``; a RuntimeError passes, any other error fails the test."""
     with patch('proteus.outgas.wrapper._solve_chemistry', chem):
-        run_outgassing({}, config, row, initial=initial)
+        try:
+            run_outgassing({}, config, row, initial=initial)
+        except RuntimeError:
+            raise
+        except Exception as err:
+            pytest.fail(f'run_outgassing raised {err!r}')
 
 
 @pytest.mark.parametrize(
@@ -492,6 +498,7 @@ class _RefChemistry:
         self.O.append(hf_row['O_kg_total'])
         if len(self.calls) in self.fail:
             hf_row['O_res'] = hf_row['fO2_shift_IW_derived'] = 1e30
+            hf_row['solve_marker'] = 1.0  # a key the start row does not hold
             if dirs:  # as calc_surface_pressures: status 27 before it raises
                 UpdateStatusfile(dirs, 27)
             raise self.exc('no solution')
@@ -534,6 +541,7 @@ def test_reference_seed_solves_a_molten_copy_at_t_ref_without_condensates(module
         ((2,), 0.0, 2, RuntimeError),
         ((), 0.3, 2, RuntimeError),
         ((3,), 0.0, 3, RuntimeError),
+        ((), float('nan'), 2, RuntimeError),
         ((1,), 0.0, 1, ValueError),
         ((3,), 0.0, 3, ValueError),
     ],
@@ -542,6 +550,7 @@ def test_reference_seed_solves_a_molten_copy_at_t_ref_without_condensates(module
         'check-raises',
         'check-off-the-start-offset',
         'row0-raises',
+        'check-gives-nan',
         'seed-value-error',
         'row0-value-error',
     ],
@@ -555,7 +564,7 @@ def test_failed_reference_seed_falls_back_to_the_start_state(caplog, fail, shift
         _outgas(config, row, chem)
     assert chem.calls[-1] == ('user_constant', T0, 0.6, True)
     assert row['O_kg_seed'] == pytest.approx(_o_at(T0), rel=1e-15)
-    assert row['T_O_seed'] == T0
+    assert row['T_O_seed'] == T0 and 'solve_marker' not in row
     assert (row['fO2_shift_IW_derived'], row['O_res']) == (-4.0, 0.0)
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1

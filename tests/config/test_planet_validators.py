@@ -240,7 +240,10 @@ def test_unknown_o_seed_at_is_rejected(bad):
 @given(st.floats(min_value=1000.0, max_value=3000.0))
 def test_o_seed_t_inside_the_buffer_calibration_is_accepted(T):
     """Any finite T_ref [K] in the calibrated 1000-3000 K range of the IW fit is kept as given."""
-    assert Elements(O_seed_T=T).O_seed_T == T
+    try:
+        assert Elements(O_seed_T=T).O_seed_T == T
+    except ValueError as err:
+        pytest.fail(f'a calibrated temperature was refused: {err}')
     assert Elements().O_seed_T == pytest.approx(2173.0, rel=1e-15)
 
 
@@ -262,6 +265,7 @@ def test_o_seed_t_outside_the_calibration_or_not_finite_is_rejected(T):
 @pytest.mark.parametrize('bad', [True, False, '2173', None])
 def test_o_seed_t_of_the_wrong_type_is_rejected(bad):
     """A TOML boolean or a string is not a temperature, even where it would compare as one."""
-    with pytest.raises(TypeError, match='O_seed_T'):
+    with pytest.raises((TypeError, ValueError), match='O_seed_T') as err:
         Elements(O_seed_T=bad)
+    assert err.type is TypeError
     assert Elements(O_seed_T=2173).O_seed_T == 2173

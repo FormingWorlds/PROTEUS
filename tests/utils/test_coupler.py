@@ -1122,7 +1122,10 @@ def test_helpfile_without_the_o_seed_columns_resumes_with_no_seed():
     assert set(seed_cols) <= set(GetHelpfileKeys())
     with tempfile.TemporaryDirectory() as tmpdir:
         _write_drifted_helpfile(tmpdir, seed_cols, n_rows=2)
-        hf = ReadHelpfileFromCSV(tmpdir)
+        try:
+            hf = ReadHelpfileFromCSV(tmpdir)
+        except HelpfileSchemaDriftError as err:
+            pytest.fail(f'a helpfile without the seed columns was refused: {err}')
     assert (hf[seed_cols] == 0.0).all().all()
     assert hf['T_cmb'].iloc[-1] > 0.0
 

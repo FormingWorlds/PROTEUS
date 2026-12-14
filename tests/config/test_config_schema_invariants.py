@@ -2606,8 +2606,32 @@ def test_reference_seed_temperature_must_not_lie_below_t_floor(
         }
     )
     if ok:
-        assert planet_o_seed_above_t_floor(instance, None, None) is None
+        try:
+            assert planet_o_seed_above_t_floor(instance, None, None) is None
+        except ValueError as err:
+            pytest.fail(f'a valid seed temperature was refused: {err}')
         return
     with pytest.raises(ValueError, match='O_seed_T') as exc:
         planet_o_seed_above_t_floor(instance, None, None)
     assert 'T_floor' in str(exc.value) and '1000.1' in str(exc.value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('T_floor', 'ok'), [(700.0, True), (1500.0, False)])
+def test_the_config_reader_checks_the_reference_seed_against_t_floor(tmp_path, T_floor, ok):
+    """read_config_object runs the T_floor check of a reference seed at 1000 K."""
+    from pathlib import Path
+
+    import tomlkit
+
+    root = Path(__file__).resolve().parents[2]
+    doc = tomlkit.parse((root / 'input' / 'tutorials' / 'tutorial_fo2_start.toml').read_text())
+    doc['planet']['elements'].update({'O_seed_at': 'reference', 'O_seed_T': 1000.0})
+    doc['outgas']['T_floor'] = T_floor
+    path = tmp_path / 'seed.toml'
+    path.write_text(tomlkit.dumps(doc))
+    if ok:
+        assert read_config_object(path).planet.elements.O_seed_T == 1000.0
+        return
+    with pytest.raises(ValueError, match='lies below outgas.T_floor'):
+        read_config_object(path)
