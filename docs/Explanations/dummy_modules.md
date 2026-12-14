@@ -31,7 +31,7 @@ feedbacks, or calibrated parameterisations of the production modules.
 
 ### Structure: dummy (`interior_struct.module = 'dummy'`)
 
-Uses the Noack & Lasbleis (2020) [^cite-noack2020] analytical scaling laws
+Uses the Noack & Lasbleis (2020)[^cite-noack2020] analytical scaling laws
 for rocky planet interior structure. Given a total planet mass and iron
 mass fraction, the scaling laws return the core radius, mantle thickness,
 CMB pressure, surface gravity, and radial profiles of density, pressure,
@@ -53,18 +53,10 @@ energetics module, the entire interior is analytically specified.
 
 With Aragog as the interior energetics module, the dummy structure writes no
 mesh file, and Aragog builds its mantle mesh from the Adams-Williamson equation
-of state (`adams_williamson_rhos`, `adiabatic_bulk_modulus`) with the radii and
-the surface gravity of the dummy structure. This mesh has zero pressure at its
-top, as the mesh of SPIDER and eq. 16 of Bower et al. (2018)[^cite-bower2018]
-(Section 2.2; equation number of arXiv:1711.07303): the atmosphere does not
-load the mantle, and the mesh pressures stay fixed while the surface pressure
-of the atmosphere changes. A resumed run restores the mesh pressure stored in
-its snapshot (`mesh_surface_pressure`), so it continues on the same mesh. The
-size of the missing load: on `input/dummy.toml` with Aragog the atmosphere
-holds 8000 to 8900 bar, and a mesh loaded by it gives a magma temperature 15 to
-18 K higher and an interior heat flux 1.7 to 1.8 % higher over the first
-600 yr. The Zalmoxis structure takes the surface pressure of the atmosphere as
-its boundary condition.
+of state with the radii and the surface gravity of the dummy structure. The
+atmosphere does not load this mesh: see
+[The Aragog mesh carries no atmospheric load](coupling_loop.md#the-aragog-mesh-carries-no-atmospheric-load)
+for the mechanism, a resumed run and the size of the missing load.
 
 ### Interior energetics: dummy (`interior_energetics.module = 'dummy'`)
 
@@ -121,7 +113,7 @@ A fixed star with no time evolution. The effective temperature
 function at that temperature, scaled to the flux-weighted planet-star distance
 `a (1 - e^2)^(1/4)`.
 The stellar radius is either set explicitly or derived from an
-empirical mass-radius relation (Demircan & Kahraman 1991)[^cite-demircan1991].
+empirical mass-radius relation of Demircan & Kahraman (1991)[^cite-demircan1991].
 
 Useful for isolating the planetary evolution from stellar evolution
 effects: the instellation stays constant, so all atmospheric and
@@ -135,7 +127,7 @@ abundance (unfractionated). No dependence on XUV flux, planet mass, or
 atmospheric structure.
 
 Useful for testing that the element-tracking machinery (per-element
-escape rates, cumulative escaped mass, desiccation gate) works correctly
+escape rates, cumulative escaped mass, desiccation check) works correctly
 with a known, constant input rate.
 
 ### Outgassing: dummy (`outgas.module = 'dummy'`)
@@ -168,8 +160,6 @@ running the full LovePy or Obliqua viscoelastic solvers.
 
 **See also:** [Model description](model.md) | [Quick start tutorial](../Tutorials/quick_start_dummy.md) | [Configuration reference](../Reference/config/params.md)
 
- [^cite-bower2018]: Bower, D.J., Sanan, P. & Wolf, A.S., *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
+ [^cite-demircan1991]: O. Demircan, G. Kahraman, *[Stellar mass-luminosity and mass-radius relations](https://doi.org/10.1007/BF00639097)*, Astrophysics and Space Science, 181, 313-322, 1991. [SciX](https://scixplorer.org/abs/1991Ap%26SS.181..313D/abstract).
 
- [^cite-demircan1991]: Demircan, O. & Kahraman, G., *[Stellar mass-luminosity and mass-radius relations](https://doi.org/10.1007/BF00639097)*, Astrophysics and Space Science, 181, 313-322, 1991. [SciX](https://scixplorer.org/abs/1991Ap%26SS.181..313D/abstract).
-
- [^cite-noack2020]: Noack, L. & Lasbleis, M., *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+ [^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).

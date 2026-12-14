@@ -322,6 +322,16 @@ A larger difference, or a value that is not finite, raises a `RuntimeError` and 
 
 **Where this is checked.** `tests/utils/test_coupler.py` holds the check, and `tests/test_proteus.py` holds the 2 points in the loop.
 
+## The Aragog mesh carries no atmospheric load
+
+Does the atmosphere press on the mantle mesh of Aragog? No. With the dummy structure, or any structure that writes no mesh file, Aragog builds its mantle mesh from the Adams-Williamson equation of state (`adams_williamson_rhos`, `adiabatic_bulk_modulus`; see the [interior configuration reference](../Reference/config/interior.md)), with the radii and the surface gravity of the structure. At setup the top pressure of this mesh is the helpfile column `P_surf` (bar), in Pa. In a fresh run no atmosphere step comes before the setup, so `P_surf` is 0 and so is the top pressure. At each step `update_structure` updates the radii and the gravity of the mesh but not its top pressure, which stays at 0 Pa while the surface pressure of the atmosphere grows. The Adams-Williamson mesh of SPIDER also has zero pressure at its top: Bower et al. (2018)[^cite-bower2018] write the Adams-Williamson pressure so that $P = 0$ at depth $z = 0$ (Section 2.2, eq. 16 of [arXiv:1711.07303](https://arxiv.org/abs/1711.07303)).
+
+A resumed run sets the top pressure to the value that its snapshot stores (`mesh_surface_pressure`, Pa; for an older snapshot without it, the value inferred from its profiles), so it continues on the same mesh.
+
+The size of the missing load: on `input/dummy.toml` with Aragog the atmosphere holds 8000 to 9200 bar, and a mesh loaded by it gives a magma temperature 15 to 18 K higher and an interior heat flux 1.7 to 1.8 % higher over the first 600 yr. The Zalmoxis structure takes the surface pressure of the atmosphere as its boundary condition.
+
+**Where this is checked.** `tests/interior_energetics/test_aragog_mesh_settings.py::test_setup_solver_sets_the_mesh_top_pressure_from_p_surf` (the setup value), `tests/interior_energetics/test_aragog.py::TestUpdateStructureZalmoxisRefresh::test_the_mesh_surface_pressure_ignores_the_atmosphere` (`update_structure` keeps it) and `tests/integration/test_slow_aragog_resume.py::test_resume_matches_the_uninterrupted_control` (0 Pa in every snapshot of a fresh run and of its resumed run).
+
 ## Deadlock detection
 
 When using the AGNI atmosphere module, the Newton solver can occasionally fail
@@ -489,3 +499,5 @@ the helpfile quantify the residual. Typical values are below 5% of the
 total cooling over multi-Myr runs. These columns are written on every run.
 For a finer per-component flux decomposition in the Aragog NetCDF output,
 set `write_flux_diagnostics = true` (disabled by default).
+
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).

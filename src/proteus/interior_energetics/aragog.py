@@ -1286,9 +1286,9 @@ class AragogRunner:
             mass_coordinates=config.interior_energetics.aragog.mass_coordinates,
             cmb_cell_thickness=config.interior_energetics.aragog.cmb_cell_thickness,
             surface_cell_thickness=config.interior_energetics.aragog.surface_cell_thickness,
-            # Top pressure of the Adams-Williamson mesh: 0 in a fresh run, so the atmosphere does
-            # not load the mesh (SPIDER; Bower et al. 2018, eq. 16); update_structure keeps it and
-            # a resume restores the stored mesh_surface_pressure. bar -> Pa.
+            # Top pressure of the Adams-Williamson mesh: 0 in a fresh run, so the atmosphere does not
+            # load the mesh (as in SPIDER; Bower et al. 2018: P = 0 at depth 0); update_structure keeps
+            # it and a resume restores the stored mesh_surface_pressure. bar -> Pa.
             surface_pressure=float(hf_row.get('P_surf', 0.0)) * 1e5,
         )
 
