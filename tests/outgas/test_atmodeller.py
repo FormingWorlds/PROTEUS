@@ -14,6 +14,7 @@ See ``docs/How-to/testing.md``, ``docs/Explanations/test_framework.md``.
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
 import pytest
 from calliope.oxygen_fugacity import OxygenFugacity
@@ -208,14 +209,16 @@ def test_condensates_join_when_their_elements_have_budgets(atm):
 def test_no_budget_left_resets_every_condensate_column_to_zero(atm, source):
     """With no budget above the threshold every condensate column reads 0, from stale values.
 
-    Under from_O_budget no solve runs; under user_constant the O2-only network has no condensate.
+    Under from_O_budget no solve runs in the init stage (after it the run stops); under
+    user_constant the O2-only network has no condensate.
     """
     row = make_row(_T)
     stale = [f'{c}_cd_{q}' for c in condensate_density for q in ('activity', 'kg')]
     stale += [f'{e}_kg_condensed' for e in vol_element_list]
     row.update(dict.fromkeys(stale, 1.0e20))
     model = FakeModel(solved({'O2': _o2()}))
-    p_spy, _ = run(make_config(source, shift=0.0, condensates=True), row, model)
+    config = make_config(source, shift=0.0, condensates=True)
+    p_spy, _ = run(config, row, model, initial=source == 'from_O_budget')
     assert [row[k] for k in stale] == [0.0] * len(stale)
     if source == 'from_O_budget':
         assert model.solves == 0
@@ -308,3 +311,32 @@ def test_a_species_that_leaves_the_solve_reports_zero_in_every_field(atm, elemen
     assert sum(row.get(f'{s}_bar', 0.0) for s in gas_list) == pytest.approx(
         row['P_surf'], rel=1e-12
     )
+
+
+@pytest.mark.parametrize(
+    ('module', 'source', 'initial', 'thresh', 'o_min'),
+    [
+        ('atmodeller', 'from_O_budget', False, 1e16, 1e6),
+        ('atmodeller', 'from_O_budget', False, 1e5, 1e5),
+        ('atmodeller', 'from_O_budget', False, 1e6, 1e6),
+        ('atmodeller', 'from_O_budget', True, 1e16, 1e16),
+        ('atmodeller', 'user_constant', False, 1e16, 1e16),
+        ('atmodeller', 'user_constant', True, 1e5, 1e5),
+        ('calliope', 'from_O_budget', False, 1e16, 1e16),
+    ],
+)
+def test_the_o_threshold_drops_to_the_trace_minimum_only_after_the_init_stage(
+    module, source, initial, thresh, o_min
+):
+    """Under from_O_budget after the init stage, O stays a constraint down to
+    min(mass_thresh, 1e6 kg); otherwise, for another module and for every other element,
+    the threshold is mass_thresh."""
+    from proteus.outgas.atmodeller import element_mass_threshold
+
+    cfg = SimpleNamespace(
+        outgas=SimpleNamespace(module=module, mass_thresh=thresh),
+        planet=SimpleNamespace(fO2_source=source),
+    )
+    assert element_mass_threshold(cfg, 'O', initial=initial, others=True) == o_min
+    assert element_mass_threshold(cfg, 'O', initial=initial, others=False) == thresh
+    assert element_mass_threshold(cfg, 'H', initial=initial, others=True) == thresh

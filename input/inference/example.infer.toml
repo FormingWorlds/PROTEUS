@@ -18,7 +18,7 @@ ref_config = "input/inference/example.toml"
 init_samps = 6                                     # Number of random samples if init_grid = 'none'
 init_grid  = 'none'                                # Path to pre-computed grid (relative to PROTEUS output folder)
 
-# Completion codes to exclude from the fit. Evaporated (29) is always excluded.
+# Completion codes to exclude from the fit. Volatile O spent (19) and evaporated (29) are always excluded.
 failure_codes = [11, ] # e.g. solidified (10), max_runtime (11), escaped (15)
 
 # Stop the whole inference run at the first simulation that fails.

@@ -25,7 +25,7 @@ ABORT_ON_FAILURE_ENV = 'PROTEUS_INFERENCE_ABORT_ON_FAILURE'
 CHILD_CONSOLE_SUFFIX = '_console.log'
 
 # A failure produced no result and is a fault. An excluded run completed on a
-# status the study does not fit against (`failure_codes`, or status 29).
+# status the study does not fit against (`failure_codes`, or status 19 or 29).
 CATEGORY_FAILURE = 'failure'
 CATEGORY_EXCLUDED = 'excluded'
 

@@ -38,6 +38,32 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
 
     On a remote machine, `tmux` is usually more convenient (see below).
 
+### Resuming a run that stopped with status 19
+
+A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The run ends on the last helpfile row before the step that would solve with too little oxygen. The stop gives the interior snapshots, stellar spectra (`.sflux`) and tides files (`<year>_obliqua.nc`) of the dropped step an `.incomplete` name.
+
+!!! warning "Files that the stop does not move"
+    A tides file with the whole-year name of the last row can keep the state of the dropped step, and so can the files with one name for the whole run: `zalmoxis_output.dat`, `spider_mesh.dat`, `sat_tides.nc` and `fine_evection_data.csv`.
+
+Resume the run:
+
+```console
+proteus start --resume -c <config.toml>
+```
+
+The run goes on from the last row that has a complete snapshot pair. A snapshot pair is the 2 snapshots of that row, and both must open:
+
+- an interior snapshot; the dummy and boundary interiors write none, so the walk needs none;
+- an atmosphere snapshot; with `atmos_clim.module = 'dummy'` the walk needs none.
+
+That row can be older than the last row:
+
+- with Aragog, because the stop writes no final interior snapshot;
+- with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.
+
+!!! note "The resumed run can stop again"
+    With unchanged settings the resumed run can stop again at its first solve. The stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only an `outgas.mass_thresh` below 10$^6$ kg lowers it. Do not raise `outgas.mass_thresh` above every volatile and noble-gas total: the desiccation check can then count the planet as desiccated, and the desiccated path empties the atmosphere and, without solid-phase trapping, the melt.
+
 ## Running PROTEUS on remote machines and servers
 
 Using PROTEUS on a remote machine (for example Habrok or the Kapteyn cluster) is best done through `tmux`, which keeps programs running in the background for long periods. Full documentation is [here](https://tmuxcheatsheet.com/).
