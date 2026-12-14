@@ -167,3 +167,22 @@ def test_non_finite_shares_and_caps_skip_their_check(bad):
     assert check_escape_shares({'H': 1e4, 'C': 1e4}, {'H': 0.0, 'C': 0.0}, parts, cap) is None
     with pytest.raises(RuntimeError, match='that escape can reach'):
         check_escape_shares({'H': 1e4, 'C': 1e2}, {'H': 0.0, 'C': 0.0}, parts, nan)
+
+
+@pytest.mark.physics_invariant
+def test_the_share_check_bounds_each_share_by_the_reachable_mass(case32, monkeypatch):
+    """run_escape passes the unreachable mass of each element to the share check, so a share
+    is bounded by the reachable mass: with 1e15 kg of trapped O the check gets 1e15 kg for O."""
+    import proteus.escape.wrapper as wrapper
+    from proteus.outgas.trapping import unreachable_mass
+
+    config, hf = dummy_escape_case(case32)
+    hf['O_kg_trapped'] = 1.0e15
+    seen = []
+    real = wrapper.check_escape_shares
+    monkeypatch.setattr(
+        wrapper, 'check_escape_shares', lambda *a: (seen.append(a[1]), real(*a))[1]
+    )
+    wrapper.run_escape(config, copy.deepcopy(hf), dt=CASE32_DT_YR)
+    assert len(seen) == 1
+    assert seen[0]['O'] == unreachable_mass(hf, 'O', config) == pytest.approx(1.0e15, rel=1e-12)
