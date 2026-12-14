@@ -488,7 +488,7 @@ def run_escape(
         o_stop = element_mass_threshold(config, 'O', initial=False, others=True)
         log.warning(
             'Escape takes O_kg_total from %.3e to %.3e kg, below outgas.mass_thresh %.3e kg; '
-            'escape floor %s on this step, O it deleted %.3e kg; O a solve would see %.3e kg, '
+            'escape floor %s for this step, O it deleted %.3e kg; O a solve would see %.3e kg, '
             '%s the stop value %.3e kg.',
             before['O'],
             o_after,

@@ -473,9 +473,10 @@ def test_a_frozen_step_logs_the_oxygen_crossing_with_the_floor_off(
 def test_a_sealed_step_that_opens_solves_after_the_oxygen_crossing(
     tmp_path, case32, monkeypatch, caplog
 ):
-    """A step that starts with the lid seal closed runs escape with atmosphere_only, which
-    takes O to 5e4 kg, below mass_thresh 1e5 kg; the seal then opens in the same step and
-    the solve runs once and stops on trace oxygen. The crossing line claims no outcome."""
+    """Escape with atmosphere_only, as on a step that starts with the lid seal closed, takes
+    O to 5e4 kg, below mass_thresh 1e5 kg, and its line claims no outcome. A seal step on the
+    case row with that O and the seal opening then runs the solve once, which stops on trace
+    oxygen."""
     import proteus.outgas.atmodeller as atm
     from proteus.outgas.common import OxygenTraceSpent
     from proteus.outgas.lid_seal import run_lid_seal_step
