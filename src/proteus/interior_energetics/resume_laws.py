@@ -14,7 +14,9 @@ the run; ``aragog_resume.refuse_another_mesh`` then compares the radii of the sn
 when the rheology is on in the run and in the resume.
 
 ``interior_energetics.aragog.core_module.ra_crit_cmb`` is a law of a run with
-``core_bc = 'core_module'`` on both sides; a record without it ran under 450.
+``core_bc = 'core_module'`` on both sides; a record without it ran under 450. The weight of
+``'phase'`` comes from Aragog: a run resumed with fwl-aragog 26.12.14 or later takes the weight
+of that version from the resume row on, with no check.
 
 ``interior_energetics.mixing_length`` is a law of an Aragog and of a SPIDER run alike; a record of
 either module or of no named module holds it, one of a module without convection does not.
