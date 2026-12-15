@@ -108,7 +108,7 @@ A failed Aragog call later in a run is skipped: PROTEUS keeps the interior state
 
 A common cause is the step bound: the first call reaches `interior_energetics.aragog.max_steps_per_call` CVODE steps and raises `StepBoundExhaustedError`. It can happen where CVODE stalls at the hard switch of the mixing-length law, `mlt_switch_width = 0`. Two remedies:
 
-- Keep the default `mlt_switch_width` ($10^{-8}$).
+- Remove `mlt_switch_width = 0` from the config file, so that the default ($10^{-8}$) applies.
 - Resume with shorter calls until the run passes the time of the stall: set `params.dt.maximum` to the call length and `params.dt.maximum_rel = 0`, since the cap on a step is `maximum + maximum_rel * time`.
 
 In a resume of the 3 Earth-mass case of [aragog issue 133](https://github.com/FormingWorlds/aragog/issues/133) from 3950 yr at `rtol = 1e-9`, the first call at `mlt_switch_width = 0` reached the bound 0.2 to 0.4 yr into the call in 3 resumes whose start states differ by a relative $10^{-12}$. At the default width the same 3 resumes reached 4000 yr with no CVODE failure.
