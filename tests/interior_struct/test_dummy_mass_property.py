@@ -17,12 +17,13 @@ pytest.importorskip('hypothesis')
 from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
-pytestmark = [pytest.mark.unit, pytest.mark.timeout(120)]
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
 _SPECIAL = st.sampled_from([0.0, -0.0, float('nan'), float('inf'), float('-inf')])
 
 
+@pytest.mark.physics_invariant
 @settings(max_examples=200, deadline=None)
 @given(
     mass_tot=st.floats(0.1, 10.0),
@@ -46,3 +47,4 @@ def test_the_interior_mass_is_the_planet_mass_less_the_inventory_or_the_solve_st
     else:
         with pytest.raises(RuntimeError):
             solve_dummy_structure(_config(mass_tot), hf_row, str(tmp))
+        assert 'M_int' not in hf_row and not any(tmp.rglob('*.dat'))

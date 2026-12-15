@@ -176,14 +176,11 @@ def test_the_secant_solve_refuses_a_non_finite_inventory(tmp_path):
     from proteus.interior_struct.dummy import equilibrate_dummy_structure
 
     config = _config(1.0)
-    hf_row = {'M_volatile_change': 0.0}
-    _solve(config, hf_row, tmp_path)
-
-    def nan_inventory():
-        hf_row['H_kg_total'] = float('nan')
-
+    hf_row = _solve(config, {'M_volatile_change': 0.0}, tmp_path)
     with pytest.raises(RuntimeError, match='inventory is not finite'):
-        equilibrate_dummy_structure(config, hf_row, str(tmp_path), nan_inventory)
+        equilibrate_dummy_structure(
+            config, hf_row, str(tmp_path), lambda: hf_row.update(H_kg_total=float('nan'))
+        )
     assert hf_row['H_kg_total'] != hf_row['H_kg_total']
 
 
@@ -271,25 +268,21 @@ def test_a_resumed_row_with_a_negligible_inventory_resumes(tmp_path):
         refuse_whole_mass_interior(config, _row_of_rule(config, tmp_path, 1e-5 * M_earth, True))
 
 
-@pytest.mark.parametrize(
-    'fraction, whole_mass, refused',
-    [(3e-6, True, True), (3e-6, False, False), (1e-3, True, True), (1e-3, False, False)]
-    + [(5e-7, True, False)],
-)
-def test_the_resume_refusal_starts_at_an_inventory_of_1e_6_of_the_planet(
-    tmp_path, fraction, whole_mass, refused
-):
+@pytest.mark.parametrize('fraction', [5e-7, 3e-6, 1e-3])
+def test_the_resume_refusal_starts_at_an_inventory_of_1e_6_of_the_planet(tmp_path, fraction):
     """Rows above 1e-6 of the planet mass are refused only with the whole-mass core."""
     from proteus.interior_struct.dummy import refuse_whole_mass_interior
 
     config = _config(1.0)
-    hf_row = _row_of_rule(config, tmp_path, fraction * M_earth, whole_mass=whole_mass)
-    assert refused == (whole_mass and fraction > 1e-6)
-    if refused:
+    less = _row_of_rule(config, tmp_path, fraction * M_earth, whole_mass=False)
+    refuse_whole_mass_interior(config, less)
+    whole = _row_of_rule(config, tmp_path, fraction * M_earth, whole_mass=True)
+    assert whole['M_core'] > less['M_core']
+    if fraction > 1e-6:
         with pytest.raises(RuntimeError, match='Cannot resume'):
-            refuse_whole_mass_interior(config, hf_row)
+            refuse_whole_mass_interior(config, whole)
     else:
-        refuse_whole_mass_interior(config, hf_row)
+        refuse_whole_mass_interior(config, whole)
 
 
 # Last rows of input/dummy.toml runs to 3 yr (M_core, inventory [kg]) with a whole-mass
