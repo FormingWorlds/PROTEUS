@@ -170,7 +170,8 @@ def test_every_row_splits_the_solved_mantle_and_takes_the_orbit_from_it(runs):
                 hf['breakup_period'] / (2 * np.pi / np.sqrt(const_G * m / r**3)) - 1.0,
             ]
         )
-        assert np.abs(np.concatenate([split, orbit])).max() < 1e-12
+        assert np.abs(split).max() < 1e-12
+        assert np.abs(orbit).max() < 1e-12
 
 
 @pytest.mark.physics_invariant

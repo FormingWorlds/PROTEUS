@@ -5517,8 +5517,9 @@ def test_solve_structure_refuses_an_explicit_mass_without_the_dummy_structure(mo
     config = MagicMock()
     config.planet.mass_tot = 1.0
     config.interior_struct.module = module
-    with pytest.raises(ValueError, match='explicit interior mass'):
+    with pytest.raises(ValueError, match='explicit interior mass') as exc:
         solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
+    assert 'dummy' in str(exc.value)
 
 
 @pytest.mark.unit
@@ -5535,7 +5536,8 @@ def test_solve_structure_dummy_module_passes_the_mass_on():
         'proteus.interior_energetics.wrapper.determine_interior_radius_with_dummy'
     ) as mock_dummy:
         solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
-    assert mock_dummy.call_args.kwargs['mass'] == 5.0e24
+    assert mock_dummy.call_count == 1
+    assert mock_dummy.call_args.kwargs['mass'] == pytest.approx(5.0e24, rel=0.0)
 
 
 @pytest.mark.unit

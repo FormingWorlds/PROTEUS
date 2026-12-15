@@ -3767,6 +3767,7 @@ def test_a_post_init_dummy_impact_grows_the_structure_mass_by_the_rock(
     row = handler.hf_row
     d_struct = row.get('M_int_struct', 0.0) - before.get('M_int_struct', 0.0)
     d_rock = row['M_accreted_rock'] - before.get('M_accreted_rock', 0.0)
+    assert d_rock > 0.1 * _impact_event().mass_delta  # the impact added rock
     assert d_struct == pytest.approx(d_rock, rel=1e-12)
 
 
@@ -3796,6 +3797,9 @@ def test_a_post_init_dummy_impact_without_a_structure_mass_is_refused(monkeypatc
     handler.hf_row['M_int_struct'] = 0.0
     with pytest.raises(RuntimeError, match='M_int_struct'):
         apply_impact(handler, _impact_event())
+    # Refused before anything moved
+    assert handler.config.planet.mass_tot == pytest.approx(1.0, abs=0.0)
+    assert handler.hf_row.get('M_accreted_rock', 0.0) == 0.0
 
 
 @pytest.mark.unit

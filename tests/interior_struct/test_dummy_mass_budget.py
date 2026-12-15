@@ -409,9 +409,11 @@ def test_a_dummy_solve_outside_the_noack_lasbleis_range_warns(tmp_path, caplog, 
     """A structure solve outside the 0.8-2.0 Earth-mass fit range warns, also after the init stage."""
     from proteus.interior_struct.dummy import solve_dummy_structure
 
+    hf_row = {}
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
-        solve_dummy_structure(_config(m), {}, str(tmp_path), mass=m * M_earth)
+        solve_dummy_structure(_config(m), hf_row, str(tmp_path), mass=m * M_earth)
     assert 'outside the 0.8-2.0 M_earth range' in caplog.text
+    assert hf_row['M_int'] == pytest.approx(m * M_earth, rel=1e-15)  # warned, still solved
 
 
 @pytest.mark.parametrize('m', [2.0, 0.8 * (1 + 1e-12), 1.0])
@@ -419,9 +421,11 @@ def test_a_dummy_solve_inside_the_noack_lasbleis_range_does_not_warn(tmp_path, c
     """The range ends belong to the fit range."""
     from proteus.interior_struct.dummy import solve_dummy_structure
 
+    hf_row = {}
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
-        solve_dummy_structure(_config(m), {}, str(tmp_path), mass=m * M_earth)
+        solve_dummy_structure(_config(m), hf_row, str(tmp_path), mass=m * M_earth)
     assert 'outside' not in caplog.text
+    assert hf_row['M_int'] == pytest.approx(m * M_earth, rel=1e-15)
 
 
 def test_a_run_outside_the_noack_lasbleis_range_warns_once(tmp_path, caplog):
@@ -433,12 +437,14 @@ def test_a_run_outside_the_noack_lasbleis_range_warns_once(tmp_path, caplog):
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
         for m in (2.1, 2.2, 2.3, 2.4):
             solve_dummy_structure(config, hf_row, str(tmp_path), mass=m * M_earth)
+        above = caplog.text.count('outside the 0.8-2.0 M_earth range')
         config, hf_row = _config(1.0), {'M_volatile_change': 0.0}
         _solve(config, hf_row, tmp_path)
         for _ in range(4):
             equilibrate_dummy_structure(
                 config, hf_row, str(tmp_path), _linear_inventory(hf_row, 0.0, 0.7)
             )
+    assert above == 1
     assert caplog.text.count('outside the 0.8-2.0 M_earth range') == 2
 
 
@@ -457,6 +463,7 @@ def test_the_dummy_core_density_closes_on_the_core_mass(tmp_path, mode, m):
     hf_row = {}
     solve_dummy_structure(config, hf_row, str(tmp_path), mass=m * M_earth)
     core = 4.0 / 3.0 * np.pi * hf_row['R_core'] ** 3 * hf_row['core_density']
+    assert 0.0 < hf_row['R_core'] < hf_row['R_int']
     assert core == pytest.approx(hf_row['M_core'], rel=1e-12)
 
 
@@ -468,6 +475,7 @@ def test_the_dummy_structure_records_the_mass_it_solved_for(tmp_path):
     hf_row = {}
     solve_dummy_structure(_config(1.0), hf_row, str(tmp_path), mass=0.9 * M_earth)
     assert hf_row.get('M_int_struct') == pytest.approx(0.9 * M_earth, rel=1e-15)
+    assert hf_row['M_int_struct'] == hf_row['M_int']
 
 
 def test_another_structure_module_leaves_the_structure_mass_at_zero():
@@ -501,9 +509,11 @@ def test_the_resume_check_names_a_non_finite_input(tmp_path, column, name):
     config, inventory = _config(1.0), 1e-3 * M_earth
     hf_row = {'H_kg_total': inventory, 'M_volatile_change': 0.0, 'M_accreted_rock': 0.0}
     solve_dummy_structure(config, hf_row, str(tmp_path), mass=M_earth - inventory)
+    refuse_whole_mass_interior(config, dict(hf_row))  # the finite row resumes
     hf_row[column] = float('nan')
-    with pytest.raises(RuntimeError, match=f'{name} of the last init row is not finite'):
+    with pytest.raises(RuntimeError, match=f'{name} of the last init row is not finite') as exc:
         refuse_whole_mass_interior(config, hf_row)
+    assert 'leaves no interior' not in str(exc.value)
 
 
 @pytest.mark.physics_invariant
@@ -515,6 +525,5 @@ def test_the_mantle_split_takes_the_solved_mantle(trial, scale):
 
     row = {'M_mantle': 3.0e24, 'M_mantle_liquid': 1.5e24, 'M_mantle_solid': 0.5e24}
     rescale_mantle_split(row, trial)
-    assert [row['M_mantle_liquid'], row['M_mantle_solid']] == pytest.approx(
-        [1.5e24 * scale, 0.5e24 * scale], rel=1e-15
-    )
+    assert row['M_mantle_liquid'] == pytest.approx(1.5e24 * scale, rel=1e-15)
+    assert row['M_mantle_solid'] == pytest.approx(0.5e24 * scale, rel=1e-15)

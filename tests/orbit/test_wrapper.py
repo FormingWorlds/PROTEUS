@@ -1576,6 +1576,6 @@ def test_the_mass_dependent_orbit_follows_a_new_interior_mass(satellite):
     row['M_int'] = 8.0 * M_earth
     refresh_mass_dependent_orbit(row, config)
     ratios = [row[k] / before[k] for k in ('hill_radius', 'roche_limit', 'breakup_period')]
-    ratios.append(row.get('roche_limit_sat', np.nan) / before['roche_limit_sat'])
-    expected = [2.0, 0.5, 8.0**-0.5, 2.0 if satellite else np.nan]
-    np.testing.assert_allclose(ratios, expected, rtol=1e-12)
+    assert ratios == pytest.approx([2.0, 0.5, 8.0**-0.5], rel=1e-12)
+    sat_ratio = row.get('roche_limit_sat', np.nan) / before['roche_limit_sat']
+    assert sat_ratio == pytest.approx(2.0, rel=1e-12) if satellite else np.isnan(sat_ratio)
