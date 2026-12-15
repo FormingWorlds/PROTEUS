@@ -1570,8 +1570,12 @@ class Proteus:
 
             # The dummy interior holds the planet mass less the inventory this loop sets
             dummy_init = self.init_stage and self.config.interior_struct.module == 'dummy'
+            from proteus.interior_struct.dummy import (
+                check_planet_mass,
+                equilibrate_dummy_structure,
+            )
+
             if dummy_init:
-                from proteus.interior_struct.dummy import equilibrate_dummy_structure
 
                 def _inventory():
                     calc_target_elemental_inventories(
@@ -1582,19 +1586,21 @@ class Proteus:
                     )
 
                 spider = self.config.interior_energetics.module == 'spider'
-                equilibrate_dummy_structure(
-                    self.config,
-                    self.hf_row,
-                    self.directories['output'],
-                    _inventory,
-                    num_spider_nodes=get_nlevb(self.config) if spider else 0,
-                )
+                try:
+                    equilibrate_dummy_structure(
+                        self.config,
+                        self.hf_row,
+                        self.directories['output'],
+                        _inventory,
+                        num_spider_nodes=get_nlevb(self.config) if spider else 0,
+                    )
+                except OxygenTraceSpent as exc:
+                    stop_o_trace_spent(self, exc)
+                    break
 
             # Add mass of total tracked element mass (M_ele) to total mass of mantle+core
             update_planet_mass(self.hf_row)
             if dummy_init:
-                from proteus.interior_struct.dummy import check_planet_mass
-
                 check_planet_mass(self.config, self.hf_row)
 
             # Vapourisation moves non-volatile mass into M_atm that M_planet
