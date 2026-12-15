@@ -580,14 +580,14 @@ def check_planet_mass(config: Config, hf_row: dict, rtol: float = 1e-9) -> None:
         )
 
 
-def refuse_old_mass_rule(config: Config, hf_row: dict) -> None:
+def refuse_whole_mass_interior(config: Config, hf_row: dict) -> None:
     """Refuse to resume a dummy run whose interior holds the whole of ``planet.mass_tot``.
 
-    Such a run counts the volatile inventory on top of ``planet.mass_tot``. The
-    core marks the rule a run used: the dummy core of an interior at
+    In such a run the volatile inventory is added on top of ``planet.mass_tot``. The
+    core marks which interior a run holds: the dummy core of an interior at
     ``planet.mass_tot M_earth`` or at that mass less the inventory. An energetics
     module can move the core slightly (SPIDER by about 1e-7 of it), so the row
-    takes the rule of the nearer core. A run with an inventory below 1e-6 of the
+    takes the interior of the nearer core. A run with an inventory below 1e-6 of the
     planet mass has the same structure under both rules and resumes.
 
     Raises

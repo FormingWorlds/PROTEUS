@@ -126,7 +126,7 @@ _START_PATCHES = [
     'proteus.interior_energetics.wrapper.update_planet_mass',
     'proteus.interior_struct.dummy.check_planet_mass',
     'proteus.interior_struct.dummy.equilibrate_dummy_structure',
-    'proteus.interior_struct.dummy.refuse_old_mass_rule',
+    'proteus.interior_struct.dummy.refuse_whole_mass_interior',
     'proteus.observe.wrapper.run_observe',
     'proteus.orbit.wrapper.run_orbit',
     'proteus.outgas.wrapper.calc_target_elemental_inventories',
@@ -3521,7 +3521,7 @@ _MAIN_LOOP_NOOP_PATCHES = [
     'proteus.interior_energetics.wrapper.update_planet_mass',
     'proteus.interior_struct.dummy.check_planet_mass',
     'proteus.interior_struct.dummy.equilibrate_dummy_structure',
-    'proteus.interior_struct.dummy.refuse_old_mass_rule',
+    'proteus.interior_struct.dummy.refuse_whole_mass_interior',
     'proteus.orbit.wrapper.run_orbit',
     'proteus.star.wrapper.scale_spectrum_to_toa',
     'proteus.star.wrapper.update_stellar_mass',
@@ -6512,8 +6512,8 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_row(
     tmp_path, monkeypatch, resume
 ):
     """A resume of a dummy structure checks the mass rule of the row; a fresh start does not."""
-    _drop_noop(monkeypatch, 'refuse_old_mass_rule')
-    with patch('proteus.interior_struct.dummy.refuse_old_mass_rule') as refuse:
+    _drop_noop(monkeypatch, 'refuse_whole_mass_interior')
+    with patch('proteus.interior_struct.dummy.refuse_whole_mass_interior') as refuse:
         if resume:
             p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
 

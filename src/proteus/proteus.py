@@ -1315,9 +1315,9 @@ class Proteus:
         # model still selects its body against the configured planet.
         restore_accretion_state(self)
         if resume and self.config.interior_struct.module == 'dummy':
-            from proteus.interior_struct.dummy import refuse_old_mass_rule
+            from proteus.interior_struct.dummy import refuse_whole_mass_interior
 
-            refuse_old_mass_rule(self.config, self.hf_row)
+            refuse_whole_mass_interior(self.config, self.hf_row)
         change = volatile_mass_change(self.hf_row) if resume else 0.0
         if change != 0.0 and not tracks_volatile_mass(self.config):
             log.info(
