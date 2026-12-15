@@ -153,9 +153,9 @@ In words, for this dummy setup:
 - **Hydrogen budget raises the surface pressure.** More hydrogen outgasses a
   thicker atmosphere (a factor of 6 in surface pressure from 1000 to 9000 ppmw).
   In this dummy setup it changes the cooling only through the interior mass.
-  A larger inventory leaves a lighter interior, whose mantle and core lose more
-  heat capacity than its surface loses area, so the planet solidifies a few
-  percent earlier: 22,594 yr at 1,000 ppmw and 21,768 yr at 10,000 ppmw for
+  A larger inventory leaves a lighter interior. Its heat capacity falls by a
+  larger fraction than its surface area, so it cools faster: the planet
+  solidifies at 22,594 yr at 1,000 ppmw and at 21,768 yr at 10,000 ppmw for
   `input/dummy.toml`.
 
 ## Monitoring progress

@@ -91,7 +91,7 @@ series. Key columns:
 
 | Column | Units | What to expect |
 |--------|-------|----------------|
-| `Time` | yr | The first 4 rows are the init stage, the coupling iterations that set up the planet: 0 on the first 3 and 1 on the 4th. Then it advances to ~22,000 yr |
+| `Time` | yr | 0 on the first 3 rows and 1 on the 4th. These 4 rows are the init stage, the coupling iterations that set up the planet. After them `Time` advances to ~22,000 yr |
 | `T_magma` | K | Decreases monotonically from 4000 to ~1700 |
 | `Phi_global` | 1 | Drops from 1.0 to ~0.01, triggering the solidification stop |
 | `P_surf` | bar | Increases from ~7,000 to ~70,000 as volatiles outgas |
@@ -149,8 +149,7 @@ series. Key columns:
   (~11,000 bar at the end of the run, against ~70,000 bar here). The run
   solidifies earlier with more H: after 20,030 yr at 50,000 ppmw and
   22,594 yr at 1,000 ppmw. A larger inventory leaves a lighter interior,
-  whose mantle and core lose more heat capacity than its surface loses area
-  (see the [parameter grid tutorial](parameter_grid.md))
+  whose heat capacity falls by a larger fraction than its surface area (see the [parameter grid tutorial](parameter_grid.md))
 - **Move to production modules**: the [Earth analogue tutorial](earth_analogue.md)
   uses Aragog, Zalmoxis, CALLIOPE, and AGNI for a quantitatively meaningful
   simulation
