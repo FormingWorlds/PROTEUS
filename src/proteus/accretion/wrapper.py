@@ -563,9 +563,9 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
 
     The impactor's rock is added to the planet's total mass and the interior
     structure is re-solved, so the radius, gravity and the core/mantle split
-    follow the new mass at the configured core fraction. With the Zalmoxis
-    structure the delivered volatiles minus the stripped atmosphere are added
-    to ``M_volatile_change``, which the Zalmoxis target adds to ``mass_tot``.
+    follow the new mass at the configured core fraction. With the Zalmoxis or
+    the dummy structure the delivered volatiles minus the stripped atmosphere
+    are added to ``M_volatile_change``, which their target adds to ``mass_tot``.
     The orbit change updates the running row base (which tides evolve) and the
     configuration reflects the current post-impact orbit.
 
@@ -694,7 +694,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     # the tracked-element total the budgets aggregate into.
     _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
 
-    # The Zalmoxis target follows the volatile change; not in the init stage,
+    # The Zalmoxis and dummy targets follow the volatile change; not in the init stage,
     # which rebuilds the budgets from config this iteration.
     if not getattr(handler, 'init_stage', False):
         record_volatile_change(config, hf_row, net_volatiles)

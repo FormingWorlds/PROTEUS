@@ -1390,8 +1390,8 @@ def GetHelpfileKeys():
         'n_impacts_applied',  # count of giant impacts applied [1]
         'f_remelt',  # largest melt mass fraction a giant impact re-melted on this row, 0 without one [1]
 
-        # Element mass the Zalmoxis whole-planet target adds to mass_tot (Zalmoxis only).
-        'M_volatile_change',  # cumulative element mass added to the Zalmoxis target [kg]: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation
+        # Element mass the whole-planet target adds to mass_tot (Zalmoxis and dummy structures).
+        'M_volatile_change',  # cumulative element mass added to the Zalmoxis or dummy target [kg]: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation
     ]
 
     # Condensates from atmodeller; zero when a condensate was not solved for

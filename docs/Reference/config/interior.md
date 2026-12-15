@@ -22,7 +22,7 @@ with an equation of state (EOS).
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `core_frac` | float | `0.325` | Core fraction of the planet, by mass or by radius (see core_frac_mode). With module = 'zalmoxis' the core mass is this fraction of the planet mass without the volatile inventories that the outgassing takes as inputs (H, C, N, S, noble gases; O when it is an input), or without their atmosphere part with zalmoxis.dry_mantle = false. It is set when the init stage ends and then kept. Must be > 0 and < 1. |
-| `core_frac_mode` | str | `"mass"` | How core_frac is interpreted. 'radius': fraction of planet radius. 'mass': mass fraction, of the interior mass (planet.mass_tot less the volatile inventory) with module = 'dummy' and of the mass that core_frac names with module = 'zalmoxis'. Only 'radius' is supported when module = 'spider'. The zalmoxis module always interprets core_frac as a mass fraction and ignores this flag (a warning is emitted at runtime if 'radius' is set with module = 'zalmoxis'). Choices: `"radius"`, `"mass"`. |
+| `core_frac_mode` | str | `"mass"` | How core_frac is interpreted. 'radius': fraction of planet radius. 'mass': mass fraction, of the interior mass with module = 'dummy' (planet.mass_tot plus M_volatile_change, less the volatile inventory) and of the mass given under core_frac with module = 'zalmoxis'. Only 'radius' is supported when module = 'spider'. The zalmoxis module always interprets core_frac as a mass fraction and ignores this flag (a warning is emitted at runtime if 'radius' is set with module = 'zalmoxis'). Choices: `"radius"`, `"mass"`. |
 | `module` | str or none | `"zalmoxis"` | Module for solving the planet's interior structure. Choices: `none`, `"dummy"`, `"spider"`, `"zalmoxis"`. |
 | `core_density` | float or str | `"self"` | Density of the planet's core \[kg m-3\]. Set to 'self' for self-consistent calculation by Zalmoxis (requires module = 'zalmoxis'). |
 | `core_heatcap` | float or str | `"self"` | Specific heat capacity of the planet's core \[J kg-1 K-1\]. Set to 'self' for self-consistent calculation by Zalmoxis (requires module = 'zalmoxis'). |
@@ -33,7 +33,7 @@ with an equation of state (EOS).
 ### Zalmoxis `[interior_struct.zalmoxis]`
 
 Zalmoxis solves the full hydrostatic structure with tabulated EOS (PALEOS,
-Chabrier, or Seager 2007). It supports 2-layer (core + mantle) and 3-layer
+Chabrier, or Seager et al. (2007)[^cite-seager2007]). It supports 2-layer (core + mantle) and 3-layer
 (core + mantle + ice/water) models. The `newton_*` parameters apply when
 `outer_solver = "newton"`; the `update_*` and `mesh_*` parameters control
 the structure update triggers (Zalmoxis structure updates are expensive and
@@ -191,7 +191,7 @@ The run logs one warning that names the cases that apply at the start of each ru
 
 !!! note "`mushy_zone_factor` and the two-phase structure solve"
     In a PROTEUS-coupled run, `load_zalmoxis_solidus_liquidus_functions` builds the `mushy_zone_factor * liquidus` solidus described above and passes it into the Zalmoxis structure solve. The same curve pair sets the SPIDER/Aragog table boundaries, the adiabatic gradient in the mushy zone, and the two-phase density (`PALEOS-2phase`, `PALEOS-API-2phase`), so `mushy_zone_factor` acts consistently in the tables and in the structure.
-    A standalone Zalmoxis run uses its own `rock_solidus` and `rock_liquidus` keys (Stixrude 2014 by default). With those defaults a two-phase mantle does not depend on `mushy_zone_factor`; with no unified PALEOS layer elsewhere (for example a `Seager2007:iron` core), a value below 1.0 is rejected at validation. A unified PALEOS layer such as a `PALEOS:iron` core does honor the factor in its own density, so validation accepts it, but it does not change the two-phase mantle. Setting `rock_liquidus = "PALEOS-liquidus"` selects the PALEOS liquidus and derives the solidus as `mushy_zone_factor * liquidus`, as in the coupled case.
+    A standalone Zalmoxis run uses its own `rock_solidus` and `rock_liquidus` keys (by default those of Stixrude (2014)). With those defaults a two-phase mantle does not depend on `mushy_zone_factor`; with no unified PALEOS layer elsewhere (for example a `Seager2007:iron` core), a value below 1.0 is rejected at validation. A unified PALEOS layer such as a `PALEOS:iron` core does honor the factor in its own density, so validation accepts it, but it does not change the two-phase mantle. Setting `rock_liquidus = "PALEOS-liquidus"` selects the PALEOS liquidus and derives the solidus as `mushy_zone_factor * liquidus`, as in the coupled case.
     For a 1 $M_\oplus$ planet with a `Seager2007:iron` core and a `PALEOS-2phase:MgSiO3` mantle in a standalone Zalmoxis run with a linear temperature profile, the default Stixrude (2014) curves give a radius that does not depend on `mushy_zone_factor`, whereas `rock_liquidus = "PALEOS-liquidus"` makes the resolved radius respond to `mushy_zone_factor`, so `mushy_zone_factor = 0.8` and `1.0` give different radii. Run this standalone case to quantify the shift for a given planet and table set.
 
 !!! note "Two-phase table versions"
@@ -622,6 +622,8 @@ Cross-field constraints enforced when the config file loads:
 [^cite-schaefer2016]: L. Schaefer, R. D. Wordsworth, Z. Berta-Thompson, D. Sasselov, *[Predictions of the atmospheric composition of GJ 1132b](https://doi.org/10.3847/0004-637X/829/2/63)*, The Astrophysical Journal, 829, 63, 2016. [SciX](https://scixplorer.org/abs/2016ApJ...829...63S/abstract).
 
 [^cite-stixrude2014]: L. Stixrude, *[Melting in super-earths](https://doi.org/10.1098/rsta.2013.0076)*, Philosophical Transactions of the Royal Society A, 372, 20130076, 2014. [SciX](https://scixplorer.org/abs/2014RSPTA.37230076S/abstract).
+
+[^cite-seager2007]: S. Seager, M. Kuchner, C. A. Hier-Majumder, B. Militzer, *[Mass-radius relationships for solid exoplanets](https://doi.org/10.1086/521346)*, The Astrophysical Journal, 669, 1279-1297, 2007. [SciX](https://scixplorer.org/abs/2007ApJ...669.1279S/abstract).
 
 [^cite-anzellini2013]: S. Anzellini, A. Dewaele, M. Mezouar, P. Loubeyre, G. Morard, *[Melting of iron at Earth's inner core boundary based on fast X-ray diffraction](https://doi.org/10.1126/science.1233514)*, Science, 340, 464-466, 2013.
 
