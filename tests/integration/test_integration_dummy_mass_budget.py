@@ -10,6 +10,7 @@ Contract clauses checked:
   - M_planet equals planet.mass_tot M_earth plus M_volatile_change on every row
   - each ppmw budget is that fraction of the final mantle on every init row
   - the secant solve of the first init loop converges below 1e-10
+  - with CALLIOPE, M_planet moves after the init stage by the change of O_kg_total
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from helpers import PROTEUS_ROOT
 from proteus import Proteus
 from proteus.utils.constants import M_earth
 
-pytestmark = [pytest.mark.integration, pytest.mark.timeout(600)]
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
 CASES = {'H 1e4 ppmw': 1.0e4, 'H 5e4 ppmw': 5.0e4}
 FLOOR = 1e-12  # relative errors below this are drawn at it, so the plot does not hold round-off
@@ -147,3 +148,30 @@ def test_the_secant_solve_of_the_first_init_loop_converges(runs, validation_plot
         return fig
 
     validation_plot(figure, 'interior_struct_dummy_mass_secant')
+
+
+@pytest.mark.physics_invariant
+def test_with_calliope_the_planet_mass_moves_by_the_oxygen_the_buffer_takes(tmp_path):
+    """With CALLIOPE, M_planet closes on the target on the init rows; after them it moves
+    by the change of O_kg_total, the O that the fO2 buffer takes, within 1e-9."""
+    runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
+    runner.config.outgas.module = 'calliope'
+    runner.config.params.out.path = str(tmp_path / 'output')
+    runner.init_directories()
+    runner.config.params.stop.time.minimum = 0.0
+    runner.config.params.stop.time.maximum = 3.0
+    runner.config.params.out.plot_mod = 0
+    runner.config.params.out.archive_mod = 'none'
+    runner.start(resume=False, offline=True)
+    hf = runner.hf_all
+    target = runner.config.planet.mass_tot * M_earth + hf['M_volatile_change']
+    last_t0 = int(np.flatnonzero(hf['Time'] == 0.0)[-1])
+    assert len(hf) >= last_t0 + 3, 'the run must leave the init stage'
+    init_err = ((hf['M_planet'] - target) / target).iloc[: last_t0 + 1]
+    assert np.all(np.abs(init_err) <= TOL)
+    after = slice(last_t0, None)
+    d_planet = (hf['M_planet'] - hf['M_planet'].iloc[last_t0]).iloc[after]
+    d_oxygen = (hf['O_kg_total'] - hf['O_kg_total'].iloc[last_t0]).iloc[after]
+    assert np.all(np.abs(d_planet - d_oxygen) <= TOL * target.iloc[after])
+    # The buffer moves O by more than the tolerance, so the case can tell the 2 apart.
+    assert np.abs(d_oxygen).max() > 10 * TOL * target.iloc[-1]
