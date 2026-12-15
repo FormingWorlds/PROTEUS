@@ -166,7 +166,7 @@ def test_with_calliope_the_planet_mass_moves_by_the_oxygen_the_buffer_takes(tmp_
     hf = runner.hf_all
     target = runner.config.planet.mass_tot * M_earth + hf['M_volatile_change']
     last_init = runner.loops['init_loops']
-    assert hf['Time'].iloc[last_init] == 1.0 and hf['Time'].iloc[last_init - 1] == 0.0
+    assert list(hf['Time'].iloc[last_init - 1 : last_init + 1]) == pytest.approx([0.0, 1.0])
     assert len(hf) >= last_init + 3, 'the run must leave the init stage'
     init_err = ((hf['M_planet'] - target) / target).iloc[: last_init + 1]
     assert np.all(np.abs(init_err) <= TOL)
