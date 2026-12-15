@@ -3230,7 +3230,8 @@
       "consumers": [
         "atmos_clim",
         "main loop",
-        "observe"
+        "observe",
+        "utils"
       ],
       "consumers_possible": []
     },
@@ -4004,7 +4005,7 @@
     {
       "name": "esc_kg_cumulative",
       "unit": "kg",
-      "description": "cumulative mass lost to space (escape + impact stripping)",
+      "description": "cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [
@@ -4046,6 +4047,109 @@
       "consumers_possible": []
     },
     {
+      "name": "H_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative H the escape floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "O_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "C_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative C the escape floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "N_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative N the escape floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "S_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative S the escape floor removed beyond escape",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "esc_kg_floor_deleted",
+      "unit": "kg",
+      "description": "cumulative mass the escape floor removed beyond escape, every element; O counts except where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox')",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/escape/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "escape",
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "esc_clamp_frac",
       "unit": "1",
       "description": "requested per-step loss / escapable reservoir",
@@ -4069,7 +4173,7 @@
     {
       "name": "esc_step_kg",
       "unit": "kg",
-      "description": "loss applied on this step, after the cap",
+      "description": "mass escape took on this step, after the cap, floor-deleted mass excluded",
       "group": "Atmospheric composition from outgassing",
       "origin": "literal",
       "producers": [

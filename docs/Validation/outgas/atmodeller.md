@@ -2,13 +2,18 @@
 
 ## What this page checks
 
-atmodeller is a chemistry code that computes which gases form above a magma ocean and how much of each gas dissolves in the melt. This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets, the fO2 and the planet and core masses to atmodeller and writes the result to the helpfile. The terms are defined below the list. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 5 cases:
+atmodeller is a chemistry code that computes which gases form above a magma ocean and how much of each gas dissolves in the melt. This page checks the atmodeller wrapper, `proteus.outgas.atmodeller`: the part of PROTEUS that passes the element budgets, the fO2 and the planet and core masses to atmodeller and writes the result to the helpfile. The terms are defined below the list. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 7 cases:
 
 - the H, C, N and S budgets close on real atmodeller solves;
 - atmodeller gets the same IW buffer as CALLIOPE;
 - the partial pressures of 5 C-H-O atmospheres agree with those of FactSage 8.2, a separate commercial thermochemistry code;
 - the surface pressure is the weight of the atmosphere over the mass below the surface;
-- the result of atmodeller 2.1.1 differs from that of atmodeller 1.0.2 by a known amount, for a known cause.
+- the result of atmodeller 2.1.1 differs from that of atmodeller 1.0.2 by a known amount, for a known cause;
+- the IW offset falls at a known rate when escape leaves only a trace of oxygen;
+- in a full run on trace oxygen:
+    - only escape removes oxygen;
+    - the offset falls at the rate of the case before, once the loss of H$_2$ is taken into account;
+    - runs resumed from a stored row with the oxygen budget changed by a relative $k$ 10$^{-12}$, $k$ = 1 to 5 (called starts), stay within the solver tolerance of the unchanged run (the control start).
 
 If one of these is wrong, the element budgets, or the atmosphere that the climate module receives, are wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
@@ -17,7 +22,8 @@ The terms used on this page:
 - **Helpfile**: the table of results that PROTEUS writes at each step (`runtime_helpfile.csv`).
 - **fO2**, the oxygen fugacity: a measure of how oxidising the melt is, as an effective O2 pressure.
 - **IW buffer**, the iron-wüstite buffer: the fO2 at which iron metal and FeO are in equilibrium. PROTEUS gives the fO2 as an offset from it.
-- **dex**: the unit of an offset in log10; 1 dex is a factor of 10.
+- **dex**: the unit of an offset in log10; 1 dex is a factor of 10. The trace-oxygen cases give a rate as IW units per factor of 10 in the oxygen budget; the plot labels a factor of 10 a "decade".
+- **Trace oxygen**: an oxygen budget below `outgas.mass_thresh` that atmodeller still uses as a mass constraint, under `planet.fO2_source = "from_O_budget"` and while H, C, N or S is above `outgas.mass_thresh`.
 
 | Test id | Reference | Source page | Scope | Last compared |
 |---|---|---|---|---|
@@ -26,6 +32,8 @@ The terms used on this page:
 | `tests/outgas/test_atmodeller_validation.py::test_partial_pressures_match_factsage_table_c1` | FactSage 8.2 partial pressures in Bower et al. (2025)[^cite-bower2025] | Table C1, p. 34 | 5 real solves of ideal-gas C-H-O atmospheres of an Earth without melt: the 18 printed partial pressures at 1400 K within 0.05 dex of FactSage, and H2O at 873 K within 0.01 dex. | 2026-12-06 |
 | `tests/outgas/test_atmodeller_validation.py::test_surface_pressure_is_the_weight_of_the_atmosphere_over_the_mass_below` | Bower et al. (2025)[^cite-bower2025], Eq. 8 | Eq. 8, p. 19 | 7 real atmodeller 2.1.1 solves at 2500 K and IW+2 with the default settings: 6 dry states (H budgets of $1.6\times10^{20}$, $10^{22}$ and $5\times10^{22}$ kg, melt fractions 1 and 0.4) and 1 wet mantle (dissolved target $3\times10^{21}$ kg, $10^{22}$ kg of H, melt fraction 1). The surface pressure equals the weight of the atmosphere under the gravity of the dry interior plus the dissolved mass within relative 1e-9; each dry state solved again with a run's `M_planet` misses it by more than 1e-6. | 2026-12-08 |
 | `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` | atmodeller 1.0.2 results of the same states (stored); the atmodeller changelog for the cause of each change | n/a (documented change) | 8 standalone atmodeller 2.1.1 solves at 3000 K and IW+2: each partial pressure and dissolved mass of a species without S changes by less than 1 % from 1.0.2; with `S2_basalt_boulliung23` the S2 partial pressure falls by 1 to 10 % and the dissolved S2 rises; with the default S2 law every species changes by less than 1 %. | 2026-12-06 |
+| `tests/integration/test_integration_o_trace_atmodeller.py::test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset` | Sossi et al. (2023)[^cite-sossi2023], Eqs. 6, 7 and 11; analytic slope from H2O = H2 + ½ O2 at fixed pH2 and C(graphite) + ½ O2 = CO at unit carbon activity | PDF p. 6 (printed p. 5) of the HAL copy | Pins the fall of the IW offset per factor of 10 in the O budget under `from_O_budget`: the local slope of the solve against 1/(0.5 f_gas + 0.25 f_melt) to relative 5e-3 at the 1.0165e16 kg row and at 1e14 kg, and the trace limit 4 to 1e-3 at 1e11 kg. | 2026-12-12 |
+| `tests/outgas/test_trace_oxygen_run_validation.py::test_only_escape_removes_oxygen_in_the_run_and_in_each_start` | Mass balance of the escape step; Sossi et al. (2023)[^cite-sossi2023] H2O law for the corrected rate | n/a (conservation law and the case above) | A stored 1 Earth-mass run to 5000 yr and 6 resumed starts: the O budget drops by exactly the logged escape share on each row, the rate corrected for the H2 loss lies in 3.4 to 4 units per factor of 10, and kicked starts differ from the control by less than relative 1e-4. | 2026-12-13 |
 
 ## Element budgets close on real solves
 
@@ -189,7 +197,84 @@ The S bound comes from the first change. The HCNSO_sulfide network has no sulfat
     - Test id: `tests/outgas/test_atmodeller_validation.py::test_change_from_atmodeller_1_0_2_is_the_documented_one` (the file runs in the slow tier of the nightly CI).
     - Command: `pytest -m reference_pinned tests/outgas/test_atmodeller_validation.py --validation-plots`
 
+## How fast the oxygen fugacity falls with trace oxygen
+
+**Why this check exists.** With `planet.fO2_source = "from_O_budget"`, the oxygen budget sets the oxygen fugacity (fO2), and escape can take that budget far below `outgas.mass_thresh` ([When escape drains the oxygen budget](../../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The derived IW offset then falls fast. This case checks that the fall has a known physical cause and size. A solve that loses the dissolved oxygen fails the test, and so does one that loses the oxygen in the gas.
+
+**What it tests.** The test takes the last row of a 1 Earth-mass run at 3703 K with an H$_2$ atmosphere of 0.113 bar. It sets the oxygen budget $M_\mathrm{O}$ to values from 1.0165 $\times$ 10$^{16}$ kg down to 10$^{8}$ kg and runs the atmodeller solve on each. The slope $s = \mathrm{d}\,\Delta\mathrm{IW} / \mathrm{d}\log_{10} M_\mathrm{O}$, with $\Delta$IW the offset in log$_{10}$ units, comes from 2 solves at $M_\mathrm{O}/1.01$ and $1.01\,M_\mathrm{O}$. The test checks:
+
+- $s$ against $1 / (0.5 f_\mathrm{gas} + 0.25 f_\mathrm{melt})$ at the row and at 10$^{14}$ kg, to a relative 5 $\times$ 10$^{-3}$, with $f_\mathrm{gas}$ and $f_\mathrm{melt}$ the shares of the oxygen in the gas and in the melt, taken from the solve;
+- $s$ against 4 at 10$^{11}$ kg, to an absolute 10$^{-3}$;
+- that the formula gives less than 3.5 at the row, so the gas share counts there;
+- that the carbon activity of graphite is 1 in each of the 6 solves.
+
+**How we know the right answer.** Water in the gas follows H$_2$O = H$_2$ + ½ O$_2$. The H$_2$ pressure does not change with the oxygen, so the water fugacity $f_\mathrm{H_2O}$ scales as fO$_2^{1/2}$. Water dissolves in the melt as OH, and its concentration scales as $f_\mathrm{H_2O}^{1/2}$: this follows from Eqs. 6 and 7 of Sossi et al. (2023)[^cite-sossi2023]. The law that atmodeller uses here, `H2O_peridotite_sossi23`, is the H$_2$O term of their Eq. 11, with 647 ppmw bar$^{-1/2}$. So the oxygen in the melt scales as fO$_2^{1/4}$, apart from the dissolved CO: its law, `CO_basalt_yoshioka19`, scales as $f_\mathrm{CO}^{0.8}$, so as fO$_2^{0.4}$ over graphite. At the row the dissolved CO holds 0.36 % of the oxygen, and counting it at 0.4 lowers the slope of the formula by 0.18 %, within the tolerance. Nearly all the oxygen in the gas is in CO: at the row, CO is about 2.5 $\times$ 10$^6$ times more abundant than H$_2$O by partial pressure. Graphite is present in the 6 solves of the curve, with a carbon activity of 1, so C(graphite) + ½ O$_2$ = CO also gives a CO pressure that scales as fO$_2^{1/2}$. Summed over the 2 parts, $s = 1 / (0.5 f_\mathrm{gas} + 0.25 f_\mathrm{melt})$. When nearly all the oxygen is in the melt, $s$ is 4. In the solves, the melt holds 81 % of the oxygen at the row and more than 99.99 % below 10$^{12}$ kg.
+
+**Why it matters.** This slope is how the IW offset of a run on trace oxygen falls with each escape step. A solve without dissolved oxygen would give 2, and a run would then reach a given offset after a much larger loss of oxygen.
+
+**Known limit.** The trace limit 4 follows from the exponent ½ of the solubility law. The free fit of Sossi et al. (2023) Eq. 4 gives an exponent of 0.47 $\pm$ 0.02, which would give a limit of 4.26. Without graphite, the carbon budget fixes the CO pressure, and the formula does not hold where the gas holds a large share of the oxygen. The check uses one atmospheric state; it does not test other temperatures or H$_2$ pressures.
+
+![Fall of the IW offset per factor of 10 in the oxygen budget against the oxygen budget](../../assets/validation/outgas_trace_oxygen_sieverts.svg#only-light){ width="80%" }
+![Fall of the IW offset per factor of 10 in the oxygen budget against the oxygen budget](../../assets/validation/outgas_trace_oxygen_sieverts_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis is log$_{10}$ of the oxygen budget in kg. The y-axis is the slope $s$, the fall of the IW offset per factor of 10 in the oxygen budget. The solid line with dots is the formula with $f_\mathrm{gas}$ from 6 solves. The dashed line is the trace limit 4. The hollow squares are the slopes of the solve at the 3 checked budgets. A pass means that each square sits on the solid line, and the square at 10$^{11}$ kg on the dashed line.
+
+??? info "Test details"
+    - Reference: Sossi et al. (2023), Eqs. 6, 7 and 11, read on PDF page 6 (printed page 5) of the HAL author copy (insu-03947011); analytic slope from H2O = H2 + ½ O2 at fixed pH2 and C(graphite) + ½ O2 = CO at unit carbon activity.
+    - Tolerance: relative 5e-3 on the slope at the row and at 1e14 kg; absolute 1e-3 on the slope 4 at 1e11 kg.
+    - Test id: `tests/integration/test_integration_o_trace_atmodeller.py::test_trace_oxygen_in_the_melt_sets_the_fall_of_the_iw_offset`
+    - Command: `pytest -m reference_pinned tests/integration/test_integration_o_trace_atmodeller.py --validation-plots`
+
+## Trace oxygen in a coupled run
+
+**Why this check exists.** The check above holds the atmosphere fixed, but in a run escape removes H$_2$ with the oxygen, and the escape step, the outgassing solve and the interior solver act on each other. This case checks a full run that crosses `outgas.mass_thresh` and goes on with oxygen as a trace mass in the solve. A step other than escape that changes the oxygen budget fails the test, and so does a run whose starts differ from the control by more than the solver tolerance.
+
+The terms of this case:
+
+- **Escape share**: see [What escape does to the element totals](../../Explanations/outgas.md#what-escape-does-to-the-element-totals); the step writes it to the log.
+- **Start**: a run resumed from a stored row of another run. The control start resumes the row unchanged; a kicked start first multiplies the oxygen budget by 1 + $k$ 10$^{-12}$.
+
+**What it tests.** The test reads a stored 1 Earth-mass run with atmodeller, `planet.fO2_source = "from_O_budget"`, `outgas.mass_thresh` = 10$^{16}$ kg and energy-limited ZEPHYRUS escape at an efficiency of 0.1. The run starts at a magma temperature of 4066 K, a surface pressure of 7.10 bar and IW$-$9.70, and runs to 5000 yr. 6 starts resume it from the row at 2310.5 yr and run to 2641 yr: a control, and 5 starts with the oxygen budget of that row times 1 + $k$ 10$^{-12}$, $k$ = 1 to 5. The test checks:
+
+- on each row with an oxygen escape share in the log, the oxygen budget drops by exactly that share, and no other row changes it, in the run (448 rows) and in each start;
+- the budget crosses `outgas.mass_thresh` on the first row after 2310.5 yr (at 2327.7 yr, IW$-$20.12 and 0.107 bar), and the step of the surface pressure there ($-$4.51 %) lies inside the range of the 10 steps before it ($-$5.46 to $-$3.95 %);
+- from the crossing to 3000 yr the offset falls by less than 3.4 units per factor of 10 in oxygen (2.62), and by 3.4 to 4 units (3.89) once 2 units per factor of 10 in H$_2$ pressure are added back; the H$_2$ pressure falls by a factor of 79.4;
+- after 3000 yr the oxygen falls only on the rows whose atmosphere starts above `outgas.mass_thresh` (9 rows), and the escape step cap acts on more than 95 % of the rows from the crossing to 3000 yr (307 of 311);
+- the control start equals the run on each row to 2641 yr, and each kicked start differs from the control in oxygen from its first row on, but by less than `outgas.solver_rtol` (10$^{-4}$) in the oxygen budget, the surface pressure (relative) and the offset (IW units).
+
+**How we know the right answer.**
+
+- Mass balance: trapping, rock vapour and accretion are off in this run, so only escape removes oxygen. The escape step logs the drop it writes, so a step other than escape that changes the oxygen budget breaks the equality.
+- The H$_2$O law of the case above: the dissolved oxygen scales as $f_\mathrm{H_2O}^{1/2}$ and $f_\mathrm{H_2O}$ as $p_\mathrm{H_2}\,$fO$_2^{1/2}$, so at a fixed dissolved oxygen the offset rises by 2 units per factor of 10 that $p_\mathrm{H_2}$ falls. With that term added back the rate must lie in the 3.4 to 4 of the fixed atmosphere.
+- The control start repeats the run bit for bit, so a difference between a kicked start and the control comes from the kick. The starts stay within the solver tolerance of the control. The kicks grow to at most a relative 7.0 $\times$ 10$^{-7}$ in the oxygen budget, 2.5 $\times$ 10$^{-6}$ units in the offset and a relative 2.8 $\times$ 10$^{-5}$ in the surface pressure; the spread is not proportional to $k$. It appears at the first row whose step size differs from the control, and the rows are compared by index while their times differ by up to a relative 1.0 $\times$ 10$^{-7}$.
+
+**Why it matters.** In the 672 yr from the crossing to 3000 yr the offset falls by 7.8 IW units. A step that lost oxygen outside escape would break the mass balance, and a solve that let a small change grow would break the bound on the starts.
+
+**Known limit.**
+
+- It is one run of one planet, and the starts cover 2310.5 to 2641 yr.
+- The escape step cap (`escape.step_max_frac` = 0.5) limits escape on nearly every trace row, so the cap, not the escape rate, sets the times of the run. The rates per factor of 10 in oxygen do not depend on time.
+- The run never reaches 10$^6$ kg of oxygen, so it does not test the status 19 stop. Unit tests in `tests/test_proteus.py` and `tests/utils/test_terminate.py` cover that stop.
+- The test does not bound how much the run amplifies the kick of a start: a tolerance of 10$^{-4}$ on a kick of 10$^{-12}$ allows an amplification of up to about 10$^{8}$.
+- The test reads stored rows, so it checks the code that wrote them (the commit in the field `run.commit` of the data file), not the code under test, until the run is stored again. The integration tests in `tests/integration/test_integration_o_trace_atmodeller.py` run the outgassing step of the code under test on the stored rows of the 1 and 10 Earth-mass cases. The unit tests in `tests/escape/test_o_trace_constraint.py` run its escape step on the 1 Earth-mass row.
+
+![Oxygen budget and IW offset against time in a 1 Earth-mass run](../../assets/validation/outgas_trace_oxygen_run.svg#only-light){ width="80%" }
+![Oxygen budget and IW offset against time in a 1 Earth-mass run](../../assets/validation/outgas_trace_oxygen_run_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The x-axis is the time in years. The upper panel gives the oxygen budget `O_kg_total` in kg on a log scale; the dashed line is `outgas.mass_thresh`, 10$^{16}$ kg. The lower panel gives $\Delta$IW, the derived IW offset in log$_{10}$ units. Near 2300 yr the budget falls steeply to the dashed line. From the crossing to 3000 yr oxygen is a trace mass in the solve: the budget falls by about 3 factors of 10 and $\Delta$IW by 7.8 units; after 3000 yr both lines are flat, because escape removes little oxygen. The plot gives the run for context only and draws none of the asserted quantities; a pass means that the mass balance, the corrected rate (3.4 to 4 units per factor of 10) and the bound on the starts hold.
+
+??? info "Test details"
+    - Reference: mass balance of the escape step; the H$_2$O law of Sossi et al. (2023)[^cite-sossi2023] (exponent ½) with the case above for the band 3.4 to 4; `outgas.solver_rtol` for the starts.
+    - Tolerance: exact equality on the mass balance; 3.4 to 4 units per factor of 10 on the corrected rate; 10$^{-4}$ on the starts.
+    - Test ids: `tests/outgas/test_trace_oxygen_run_validation.py::test_only_escape_removes_oxygen_in_the_run_and_in_each_start` (with the plot), `::test_the_offset_falls_at_the_fixed_atmosphere_rate_once_the_h2_term_is_taken_out`, `::test_escape_is_capped_on_the_trace_rows_and_stops_below_the_threshold`, `::test_the_resumed_starts_repeat_the_run_and_stay_within_the_solver_tolerance`
+    - Data: `tests/data/trace_oxygen/earth_mass_run.npz`, written by `tools/verification/trace_oxygen/store_run.py`; the file names the commit of each run. To make the data again:
+        1. Run `proteus start --offline -c tools/verification/trace_oxygen/earth_mass_run.toml`. The config runs AGNI with `chemistry = "eq"`, so FastChem and `FC_DIR` must be present.
+        2. Copy the run up to row 133 into the 6 start folders `s0` to `s5` under one folder, multiply `O_kg_total` of that row by 1 + $k$ 10$^{-12}$ for start `s`$k$, and resume each with `proteus start --offline -r`.
+        3. Run `python tools/verification/trace_oxygen/store_run.py RUN_DIR STARTS_DIR NPZ`.
+    - Command: `pytest -m reference_pinned tests/outgas/test_trace_oxygen_run_validation.py --validation-plots`
+
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
 
 [^cite-oneillpownceby1993]: H. St. C. O'Neill, M. I. Pownceby, *[Thermodynamic data from redox reactions at high temperatures. I. An experimental and theoretical assessment of the electrochemical method using stabilized zirconia electrolytes, with revised values for the Fe-"FeO", Co-CoO, Ni-NiO and Cu-Cu$_2$O oxygen buffers, and new data for the W-WO$_2$ buffer](https://doi.org/10.1007/BF01046533)*, Contributions to Mineralogy and Petrology, 114, 296-314, 1993. [SciX](https://scixplorer.org/abs/1993CoMP..114..296O/abstract).
 [^cite-bower2025]: D. J. Bower, M. A. Thompson, K. Hakim, M. Tian, P. A. Sossi, *[Diversity of low-mass planet atmospheres in the C-H-O-N-S-Cl system with interior dissolution, nonideality, and condensation: application to TRAPPIST-1e and sub-Neptunes](https://doi.org/10.3847/1538-4357/ae1479)*, The Astrophysical Journal, 995, 59, 2025. [SciX](https://scixplorer.org/abs/2025ApJ...995...59B/abstract).
+[^cite-sossi2023]: P. A. Sossi, P. M. E. Tollan, J. Badro, D. J. Bower, *[Solubility of water in peridotite liquids and the prevalence of steam atmospheres on rocky planets](https://doi.org/10.1016/j.epsl.2022.117894)*, Earth and Planetary Science Letters, 601, 117894, 2023. [SciX](https://scixplorer.org/abs/2023E%26PSL.60117894S/abstract).

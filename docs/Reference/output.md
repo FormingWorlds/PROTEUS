@@ -53,6 +53,7 @@ description. The codes are:
 | 16 | Completed: planet disintegrated |
 | 17 | Completed: satellite escaped |
 | 18 | Completed: satellite disintegrated |
+| 19 | Completed: volatile O spent (with atmodeller under `planet.fO2_source = "from_O_budget"`, the O that the solve sees is at or below the lower of `outgas.mass_thresh` and 10$^6$ kg while H, C, N or S is above `outgas.mass_thresh`) |
 | 20 | Error: configuration |
 | 21 | Error: interior module |
 | 22 | Error: atmosphere module |
@@ -278,7 +279,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `age_star` | `yr` | age relative to deuterium fusion 'stellar birthline' | `proteus.py` | always | escape, main loop, star |
 | `T_star` | `K` | photospheric temperature | `star/wrapper.py` | always | observe, star |
 | `star_inst_time` | `yr` | time of the last update of the stellar radius, temperature and fluxes | `proteus.py` | always | main loop |
-| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe |
+| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe, utils |
 | `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop |
 | `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | main loop, observe |
 
@@ -321,10 +322,16 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `n_fe_metal_step_mantle` | `mol` | Fe metal formed on this step | `interior_chem/redox.py` | always |   |
 | `tau_metal_mantle` | `yr` | convective delivery time to the metal cell (-1: not evaluated) | `interior_chem/redox.py` | always |   |
 | `M_vol_initial` | `kg` | bulk volatile inventory baseline | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
-| `esc_kg_cumulative` | `kg` | cumulative mass lost to space (escape + impact stripping) | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
+| `esc_kg_cumulative` | `kg` | cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `M_desiccated` | `kg` | element mass removed at desiccation without escape | `escape/wrapper.py`<br>`outgas/wrapper.py` | always | outgas |
+| `H_kg_floor_deleted` | `kg` | cumulative H the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
+| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees | `escape/wrapper.py` | always | escape |
+| `C_kg_floor_deleted` | `kg` | cumulative C the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
+| `N_kg_floor_deleted` | `kg` | cumulative N the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
+| `S_kg_floor_deleted` | `kg` | cumulative S the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
+| `esc_kg_floor_deleted` | `kg` | cumulative mass the escape floor removed beyond escape, every element; O counts except where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox') | `escape/wrapper.py` | always | escape, outgas |
 | `esc_clamp_frac` | `1` | requested per-step loss / escapable reservoir | `escape/wrapper.py`<br>`proteus.py` | always | escape |
-| `esc_step_kg` | `kg` | loss applied on this step, after the cap | `escape/wrapper.py`<br>`proteus.py` | always | outgas |
+| `esc_step_kg` | `kg` | mass escape took on this step, after the cap, floor-deleted mass excluded | `escape/wrapper.py`<br>`proteus.py` | always | outgas |
 
 ### Solid-phase volatile trapping
 
@@ -1343,22 +1350,25 @@ always the wavelength grid; subsequent columns are depth values in ppm:
 
 | Column | Description |
 |--------|-------------|
-| `Wavelength/um` | Wavelength [μm] on a log-spaced grid |
-| `None/ppm` | Baseline depth [ppm] — all detected line species included |
-| `<SPECIES>_removed/ppm` | Depth [ppm] with `<SPECIES>` removed (one column per line species found in the gas mixture) |
+| `Wavelength/um` | Wavelength \[μm\] on a log-spaced grid |
+| `None/ppm` | Baseline depth \[ppm\] — all detected line species included |
+| `<SPECIES>_removed/ppm` | Depth \[ppm\] with `<SPECIES>` removed (one column per line species found in the gas mixture) |
 
 The number of `*_removed` columns varies depending on which species have
 opacity tables present in `$FWL_DATA/prt/input_data` and exceed the
 `clip_vmr` threshold at the time of the calculation.
 
-The `plot_spectra` diagnostic draws the baseline (`None/ppm`) of the transit and
-the eclipse in the top two panels, and in the bottom panel, per species, the
-baseline minus its `<SPECIES>_removed/ppm` column.
+The `plot_spectra` diagnostic overlays all columns on a two-panel figure:
+the upper panel shows transit depths, the lower shows eclipse depths.
+The baseline (`None/ppm`) is drawn in black; each removed-species line is
+coloured by species identity.
 
 <figure markdown="span">
-  ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum.avif#only-light){ width="90%" }
-  ![Example synthetic spectrum: transit depth, eclipse depth and the contribution of each gas](../assets/example_spectrum_dark.avif#only-dark){ width="90%" }
-  <figcaption><strong>Example <code>plot_spectra</code> output</strong> for a rocky planet around L 98-59 at 2 Gyr, all depths in ppm. Top: transit depth. Middle: eclipse depth. Bottom: transit depth that each gas adds, the full spectrum minus the spectrum without that gas.</figcaption>
+  ![Example synthetic spectrum: transit and eclipse depth with per-species overlays](../assets/example_spectrum.png)
+  <figcaption><b>Example <code>plot_spectra</code> output.</b>
+  Upper panel: primary transit depth \[ppm\]. Lower panel: secondary eclipse depth \[ppm\].
+  The black line is the baseline (all species present); coloured lines show the spectrum
+  with each gas removed in turn.</figcaption>
 </figure>
 
 ## Diagnostic plots
@@ -1385,6 +1395,5 @@ PROTEUS generates diagnostic plots at intervals controlled by
 | `plot_orbit` | Semi-major axis and eccentricity evolution |
 | `plot_population` | Mass-radius diagram with exoplanet population overlay |
 | `plot_visual` | Rendered disk image of planet and star |
-| `plot_spectra` | Transit and eclipse depth spectra and the depth from each gas |
-| `plot_observed` | Simulated JWST transit and eclipse spectra with PandExo errors, binned per mode (`observe.noise = "pandexo"`) |
+| `plot_spectra` | Transit and eclipse depth spectra (baseline + per-species removed overlays) |
 | `plot_chem_atmosphere` | Atmospheric chemical species mixing ratios |

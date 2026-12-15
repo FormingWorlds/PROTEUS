@@ -136,6 +136,11 @@ affiliations:
  - name: University of Washington, Seattle, WA, USA
    index: 17
 
+reviewers:
+  - github: Henrik-Knierim
+    name: Henrik Knierim
+    orcid: 0009-0003-0637-9170
+
 date: 16 October 2026
 bibliography: paper.bib
 

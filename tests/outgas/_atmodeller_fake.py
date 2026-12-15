@@ -211,8 +211,11 @@ def make_row(T: float = 2500.0, phi: float = 1.0, cmf: float = 0.55, **kg) -> di
     return row
 
 
-def run(config, row, model):
-    """Run the wrapper with ``model`` as EquilibriumModel; return the Planet and Parameters spies."""
+def run(config, row, model, initial: bool = False):
+    """Run the wrapper with ``model`` as EquilibriumModel; return the Planet and Parameters spies.
+
+    ``initial`` is the init-stage flag of the wrapper call.
+    """
     import atmodeller
 
     from proteus.outgas.atmodeller import calc_surface_pressures_atmodeller
@@ -223,7 +226,7 @@ def run(config, row, model):
     params = patch('atmodeller.Parameters', side_effect=atmodeller.Parameters)
     with patch('atmodeller.EquilibriumModel', new=model), planet as p_spy, params as k_spy:
         try:
-            calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row)
+            calc_surface_pressures_atmodeller({'output': '/tmp'}, config, row, initial=initial)
         except Stop:
             pass
     return p_spy, k_spy

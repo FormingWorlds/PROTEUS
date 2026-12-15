@@ -89,9 +89,9 @@ This section writes the melt mass fraction as $\phi$ and the melt volume fractio
 
 Creep experiments give $\eta \propto \exp(-\alpha\phi_v)$, with $\alpha$ a constant. Scott & Kohlstedt (2006)[^cite-scott2006] find $\alpha = 21 \pm 1$ for diffusion creep and $32 \pm 1$ for grain-boundary sliding, for $\phi_v$ from 0 to 0.25. The mass fraction is $\phi = \phi_v/[\phi_v + r(1 - \phi_v)]$, with $r$ the ratio of solid to melt density, so the slope of the blend in $\phi_v$ depends on $r$. The blend is not an exponential in $\phi_v$, so its $\alpha$ is the negative slope of a straight line fitted to $\ln\eta$ against $\phi_v$ from 0.02 to 0.25. This $\alpha$ is proportional to $\log_{10}(\eta_s/\eta_l)$. With the default viscosities and the solid rheology off, $\alpha$ falls from 30.9 at $r$ = 1.0 to 19.8 at $r$ = 1.3 at the default width; a width of 0.15 gives 20.6 to 11.5.
 
-With `interior_energetics.aragog.core_bc = "core_module"`, the critical Rayleigh number of the boundary layer above the core-mantle boundary also reads `rfront_wid`, in another way. With `ra_crit_cmb = "phase"` (the default), it blends its liquid and its solid value with a weight that goes from 0.05 to 0.95 across a band $\Delta\phi$ wide, centred on $\phi_c$. The viscosity weight $w$ goes only from 0.12 to 0.88, across a band $2\Delta\phi$ wide.
+The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer above the core-mantle boundary sets its thickness: the layer is as thick as a layer whose Rayleigh number equals $\mathrm{Ra}_\mathrm{crit}$. So the core heat flux at a given temperature contrast scales as $\mathrm{Ra}_\mathrm{crit}^{-1/3}$. With `interior_energetics.aragog.core_bc = "core_module"` and `ra_crit_cmb = "phase"` (the default), Aragog blends a liquid and a solid $\mathrm{Ra}_\mathrm{crit}$ with the melt weight $w$ of the bottom cell.
 
-**Where this is checked.** [Rheological transition](../Validation/interior_energetics/aragog_phase.md).
+**Where this is checked.** [Critical Rayleigh number by phase](https://proteus-framework.org/aragog/Validation/core.html#15-critical-rayleigh-number-by-phase) on the core Validation page of Aragog.
 
 ## Atmosphere climate: AGNI, JANUS
 
@@ -265,13 +265,17 @@ In state 1 the O$_2$ mixing ratio is 0.991 against an O$_2$ mole fraction of 0.9
 
 ### When only oxygen is left
 
-When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas is above 1000 mol, atmodeller solves for a pure O$_2$ atmosphere. Its fO$_2$ depends on `planet.fO2_source`:
+When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas is above 1000 mol, only oxygen is left. What atmodeller does then depends on `planet.fO2_source`:
 
-- `"user_constant"`: the IW buffer plus the configured offset;
-- `"from_mantle_redox"`: the IW buffer plus the offset of the melt redox state;
-- `"from_O_budget"`: the O budget constrains the solve.
+- `"user_constant"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the configured offset;
+- `"from_mantle_redox"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the offset of the melt redox state;
+- `"from_O_budget"`: the result depends on the oxygen in the [mass that the solve sees](outgas.md#what-escape-does-to-the-element-totals):
+    - above `outgas.mass_thresh`: the O budget constrains a pure O$_2$ solve;
+    - at or below `outgas.mass_thresh`: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. This holds in every stage of the run.
 
-Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K ([The iron-wüstite buffer of both modules](#the-iron-wustite-buffer-of-both-modules)). Under `"from_O_budget"` with the O budget also at or below the threshold, atmodeller skips the solve. It then writes an empty atmosphere that keeps the last mixing ratios, as after desiccation.
+Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K ([The iron-wüstite buffer of both modules](#the-iron-wustite-buffer-of-both-modules)).
+
+The [status 19](../Reference/output.md#status-codes) stop does not apply in this case: it applies only while H, C, N or S is above `outgas.mass_thresh` ([When escape drains the oxygen budget](outgas.md#when-escape-drains-the-oxygen-budget)).
 
 ### The iron-wüstite buffer of both modules
 

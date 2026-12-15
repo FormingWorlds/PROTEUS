@@ -7435,6 +7435,85 @@ def test_a_snapshot_the_run_cannot_open_after_the_check_gives_no_answer(tmp_path
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'kept_time', 'kept_name', 'later'),
+    [
+        ('aragog', 2.0006, '2p001_int.nc', '2p999_int.nc'),
+        ('spider', 1000.6, '1001.json', '1002.json'),
+    ],
+)
+def test_set_aside_keeps_the_kept_row_and_names_without_a_time(
+    tmp_path, module, kept_time, kept_name, later
+):
+    """A kept-row name that rounds above the kept time stays, a later snapshot moves to the
+    first free .incomplete name, and names without a finite time stay."""
+    from proteus.utils.coupler import set_aside_interior_after
+
+    suffix = '_int.nc' if module == 'aragog' else '.json'
+    others = [f'inf{suffix}', f'nan{suffix}', f'recent{suffix}', later + '.incomplete']
+    for name in [kept_name, later, *others]:
+        (tmp_path / name).write_text(name)
+    set_aside_interior_after(str(tmp_path), kept_time, module)
+    moved = later + '.incomplete.1'
+    assert sorted(os.listdir(tmp_path)) == sorted([kept_name, *others, moved])
+    assert (tmp_path / moved).read_text() == later
+
+
+@pytest.mark.unit
+def test_set_aside_leaves_a_module_without_snapshots_alone(tmp_path):
+    """The dummy interior writes no snapshot, so nothing is moved."""
+    from proteus.utils.coupler import set_aside_interior_after
+
+    (tmp_path / '5_int.nc').write_text('x')
+    set_aside_interior_after(str(tmp_path), 1.0, 'dummy')
+    assert os.listdir(tmp_path) == ['5_int.nc']
+    assert (tmp_path / '5_int.nc').read_text() == 'x'
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('module', 'rows', 'snaps', 'kept'),
+    [
+        ('aragog', (1.0, 2.0), (1.0, 2.0), 2.0),
+        ('aragog', (1.0, 2.0), (1.0,), 1.0),
+        ('spider', (1.2, 2.2), (1.2, 2.2), 1.2),
+    ],
+)
+def test_a_run_stopped_with_status_19_resumes_from_a_row_with_a_snapshot(
+    tmp_path, monkeypatch, module, rows, snaps, kept
+):
+    """After the status 19 stop of the step at 2.4 yr, the resume walk keeps the last row with
+    a snapshot of its own time. With Aragog the snapshot of the dropped step is moved aside:
+    the last row is kept, or the row before when the last row wrote no interior snapshot.
+    With SPIDER the dropped step wrote over 2.json, so the row before is kept."""
+    import proteus.utils.terminate as terminate
+    from proteus.outgas.common import OxygenTraceSpent
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    for t in (*snaps, 2.4):
+        if module == 'aragog':
+            _write_timed_nc(str(data / (format_subyear_time(t) + '_int.nc')), t)
+        else:
+            _write_spider_json(str(data / ('%.0f.json' % t)), t)
+    for t in rows:
+        _write_valid_nc(str(data / (format_subyear_time(t) + '_atm.nc')))
+    handler = types.SimpleNamespace(
+        config=types.SimpleNamespace(interior_energetics=types.SimpleNamespace(module=module)),
+        hf_all=_hf_times(rows),
+        hf_row={'Time': 2.4},
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    monkeypatch.setattr(terminate, 'UpdateStatusfile', lambda *a: None)
+    terminate.stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    out, _ = select_resumable_snapshot(str(tmp_path), handler.hf_all, interior_module=module)
+    assert out.iloc[-1]['Time'] == kept
+    assert (module == 'aragog') == (data / '2p400_int.nc.incomplete').exists()
+
+
+@pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_gravity_check_accepts_the_newtonian_column_and_an_all_zero_row():
     """A row with gravity = G M_int / R_int^2 passes, and so does the all-zero row before the IC."""
@@ -7528,3 +7607,52 @@ def test_gravity_check_tolerance_separates_round_off_from_a_lag():
     _check()
     assert seen['passed'] == seen['raised']
     assert seen['passed'] >= 50  # Hypothesis ran the examples, not a vacuous pass
+
+
+def test_the_floor_ledger_is_restored_on_resume(tmp_path_factory):
+    """A resumed run reads <E>_kg_floor_deleted and esc_kg_floor_deleted back from its
+    helpfile; a helpfile written before the columns resumes with them at 0."""
+    pytest.importorskip('hypothesis')
+    import pandas as pd
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, ZeroHelpfileRow
+
+    @settings(max_examples=40, deadline=None, derandomize=True)
+    @given(booked=st.floats(min_value=0.0, max_value=1e22), older=st.booleans())
+    @example(booked=0.0, older=False)
+    @example(booked=9.201782685508326e15, older=True)
+    def check(booked, older):
+        out = tmp_path_factory.mktemp('resume')
+        row = ZeroHelpfileRow()
+        row['O_kg_floor_deleted'] = row['S_kg_floor_deleted'] = booked
+        row['esc_kg_floor_deleted'] = 2.0 * booked
+        if older:
+            for e in 'HOCNS':
+                del row[f'{e}_kg_floor_deleted']
+            del row['esc_kg_floor_deleted']
+        pd.DataFrame([row]).to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
+
+        loaded = ReadHelpfileFromCSV(str(out)).iloc[-1]
+        expect = 0.0 if older else booked
+        assert loaded['O_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+        assert loaded['S_kg_floor_deleted'] == pytest.approx(expect, rel=1e-15, abs=0.0)
+        assert loaded['H_kg_floor_deleted'] == 0.0
+        assert loaded['esc_kg_floor_deleted'] == pytest.approx(2.0 * expect, rel=1e-15, abs=0.0)
+        assert set(ReadHelpfileFromCSV(str(out)).columns) == set(GetHelpfileKeys())
+
+    check()
+
+
+@pytest.mark.unit
+def test_a_file_at_the_kept_time_stays(tmp_path):
+    """set_aside_after moves only files after the kept time; one at that time stays, also
+    when it is not among the kept names."""
+    from proteus.utils.coupler import set_aside_after
+
+    for t in (2, 3):
+        (tmp_path / f'{t}.sflux').write_text(str(t))
+    set_aside_after(str(tmp_path), 2.0, '.sflux')
+    assert sorted(f.name for f in tmp_path.iterdir()) == ['2.sflux', '3.sflux.incomplete']
+    assert (tmp_path / '2.sflux').read_text() == '2'

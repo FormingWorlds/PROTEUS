@@ -48,7 +48,7 @@ dependencies = [
     "fwl-mors>=26.10.6",
     "fwl-calliope>=26.12.5",
     "fwl-zephyrus>=26.11.14",
-    "fwl-aragog>=26.11.24",
+    "fwl-aragog>=26.12.14",
 
     # 26.12.10: the SPIDER phase tables hold PALEOS states at the written liquidus and solidus (#143);
     # 26.11.22: the structure solve takes core_temperature_arrays (#135); 26.11.14 adds adiabat_seed,
