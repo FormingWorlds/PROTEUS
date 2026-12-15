@@ -1007,6 +1007,44 @@ def test_a_hard_switch_run_refuses_a_resume_at_the_default_width(tmp_path, recor
         check_resume_separation_laws(config, path, out)
     assert 'written with 0.0' in str(err.value)
     assert 'the default' in str(err.value)
+    if recorded is None:
+        assert f'not recorded in {out / "init_coupler.toml"}' in str(err.value)
+        assert "'aragog version' line" in str(err.value)
+    else:
+        assert f'0.0 ({out / "init_coupler.toml"})' in str(err.value)
+
+
+@pytest.mark.parametrize(
+    'recorded, new',
+    [(True, 1.0), ('1e-08', 1.0e-8), (1.0e-8 * (1 + 1e-9), 1.0e-8)],
+    ids=['true for 1', 'string', 'relative 1e-9'],
+)
+def test_a_recorded_width_that_only_looks_equal_refuses(tmp_path, recorded, new):
+    """A TOML true, a string, or a number a relative 1e-9 away is not the new width."""
+    out = _width_run(tmp_path, recorded)
+    config, path = _user_config(tmp_path, mlt_switch_width=new)
+    with pytest.raises(ResumeSeparationLawError, match='mlt_switch_width is '):
+        check_resume_separation_laws(config, path, out)
+
+
+def test_a_record_without_an_aragog_table_notes_the_unchecked_width(tmp_path, caplog):
+    """A record that names no module and holds no Aragog table leaves the width unchecked and
+    says so in the log."""
+    out = tmp_path / 'run'
+    out.mkdir()
+    (out / 'init_coupler.toml').write_text(
+        "[interior_energetics]\nmixing_length = 'constant'\n"
+    )
+    config, path = _user_config(
+        tmp_path, 'constant', separation_viscosity='mixture', separation_buoyancy='solid'
+    )
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, out) == []
+    noted = [r.getMessage() for r in caplog.records if r.name == LOGGER]
+    assert any(
+        m.startswith('interior_energetics.aragog.mlt_switch_width is not recorded')
+        for m in noted
+    )
 
 
 def test_a_hard_switch_run_resumes_with_the_width_set_to_0_or_the_allow_switch(
