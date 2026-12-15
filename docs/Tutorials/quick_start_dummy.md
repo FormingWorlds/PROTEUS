@@ -147,14 +147,11 @@ series. Key columns:
   it toward 0 for faster cooling (more transparent)
 - **Enable escape**: set `escape.dummy.rate = 1e4` and
   `params.stop.escape.enabled = true` to see atmospheric mass loss
-- **Change volatile inventory**: increase `planet.elements.H_budget` to 50,000 ppmw for a
-  thicker steam atmosphere, or decrease it to 1,000 ppmw for a thinner one
-  (~11,000 bar at the end of the run, against ~70,000 bar here). The run
-  solidifies earlier with more H: after 20,030 yr at 50,000 ppmw and
-  22,594 yr at 1,000 ppmw. A larger inventory leaves a lighter interior,
-  whose heat capacity falls by a larger fraction than its surface area (see the [parameter grid tutorial](parameter_grid.md)).
-  At 50,000 ppmw the interior is 0.774 Earth masses, below the 0.8 to 2 Earth-mass
-  fit range of the dummy structure, and the run logs a warning
+- **Change the volatile inventory**: set `planet.elements.H_budget` to 50,000 ppmw for a thicker steam atmosphere, or to 1,000 ppmw for a thinner one. Compare with the default run:
+    - Surface pressure at the end of the run: ~11,000 bar at 1,000 ppmw, against ~70,000 bar here.
+    - Solidification time: 22,594 yr at 1,000 ppmw and 20,030 yr at 50,000 ppmw.
+    - Reason: a larger inventory leaves a lighter interior ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)). Its heat capacity falls by a larger fraction than its surface area, so it cools faster (see the [parameter grid tutorial](parameter_grid.md)).
+    - At 50,000 ppmw the interior is 0.774 Earth masses, below the 0.8 to 2 Earth-mass fit range of the dummy structure, and the run logs a warning ([limits](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve)).
 - **Move to production modules**: the [Earth analogue tutorial](earth_analogue.md)
   uses Aragog, Zalmoxis, CALLIOPE, and AGNI for a quantitatively meaningful
   simulation

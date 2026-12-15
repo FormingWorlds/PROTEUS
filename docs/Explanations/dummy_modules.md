@@ -57,30 +57,35 @@ How much of `planet.mass_tot` is rock, and how much is the volatile inventory?
 
 `planet.mass_tot` is the total planet mass: the interior plus the volatile inventory. The dummy interior holds this mass less the volatile inventory. A budget in ppmw (parts per million by mass) refers to the mantle of that interior, so the inventory depends on the interior mass. For this reason the init stage (the first 4 coupling iterations, which set up the planet) solves the interior mass and the inventory together.
 
-In symbols, the interior mass $M_\mathrm{int}$ (kg) solves
+In symbols, the mass of the dummy structure $M_\mathrm{struct}$ (kg) solves
 
-$$M_\mathrm{int} + M_\mathrm{vol}(M_\mathrm{int}) = M_\mathrm{tot} + \Delta M_\mathrm{vol},$$
+$$M_\mathrm{struct} + M_\mathrm{vol}(M_\mathrm{struct}) = M_\mathrm{tot} + \Delta M_\mathrm{vol},$$
 
 so that interior and inventory make up the planet mass `M_planet`. The symbols are:
 
+- $M_\mathrm{struct}$ (kg), the interior mass of the dummy structure. The helpfile column `M_int_struct` keeps the value of the last structure solve.
 - $M_\mathrm{vol}$ (kg), the volatile inventory: the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`). The rock vapour elements (Si, Mg, Na and others) stay part of the interior mass.
 - $M_\mathrm{tot}$ (kg), `planet.mass_tot` (set in Earth masses) times the Earth mass.
 - $\Delta M_\mathrm{vol}$ (kg), the helpfile column `M_volatile_change`: the volatile mass that impacts delivered, less the mass that stripping, escape and desiccation removed.
 
-The secant method, a root finder that draws a straight line through the last 2 trial masses, finds $M_\mathrm{int}$. Each trial solves the structure, the budgets and the outgassing again. The helpfile column `M_int_struct` keeps the interior mass of the last structure solve.
+The secant method, a root finder that draws a straight line through the last 2 trial masses, finds $M_\mathrm{struct}$. Each trial solves the structure, the budgets and the outgassing again.
 
-Example: `input/dummy.toml` (budgets of the mantle: H 10000, C 1000, N 500 and S 500 ppmw) gives $M_\mathrm{int}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves. The limits of the solve are on the [Validation page](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve).
+Example: `input/dummy.toml` (budgets of the mantle: H 10000, C 1000, N 500 and S 500 ppmw) gives $M_\mathrm{struct}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves. With the dummy energetics the helpfile column `M_int` holds the same value. The limits of the solve are on the [Validation page](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve).
+
+#### What the solved mass sets
+
+Each init loop ends with the solved structure mass. The interior step of that loop split the mantle of the trial structure into melt and solid. The code scales `M_mantle_liquid` and `M_mantle_solid` to the solved mantle `M_mantle` (`rescale_mantle_split`), so the melt fraction of the split stays the same. It then recomputes `hill_radius`, `roche_limit` and `breakup_period` from the solved interior mass (`refresh_mass_dependent_orbit`), and `roche_limit_sat` too when `orbit.satellite.include_satellite` is true. The other values of the interior and orbit steps on the init rows, such as the radiogenic and tidal heat fluxes and the satellite periods, still come from the trial structure.
+
+The surface gravity of the dummy structure uses the interior mass and leaves out the volatile inventory, so at the same radius it is 0.9426 of the gravity of the whole planet mass for `input/dummy.toml` ([issue 1213](https://github.com/FormingWorlds/PROTEUS/issues/1213)).
 
 #### When the planet mass moves after the init stage
 
-Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? With the dummy energetics and outgassing it does. A giant impact moves the target: it adds the rock of the impactor to `planet.mass_tot`, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`. The interior grows by the rock alone: the structure is solved again at `M_int_struct` plus the rock.
+Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? With the dummy energetics and outgassing it does. A giant impact moves the target: it adds the rock of the impactor to `planet.mass_tot`, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`. The structure is solved again at `M_int_struct` plus the rock, so the interior grows by the rock alone.
 
 2 module choices move `M_planet` off its target:
 
-- Aragog or SPIDER energetics set their own mantle mass, and the interior mass `M_int` becomes that mantle plus the core. For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER. `M_int_struct` stays the mass of the dummy structure ([issue 1212](https://github.com/FormingWorlds/PROTEUS/issues/1212)).
-- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The interior mass stays fixed, also across an impact, so `M_planet` changes with `O_kg_total`. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
-
-The surface gravity of the dummy structure uses the interior mass and leaves out the volatile inventory, so at the same radius it is 0.9426 of the gravity of the whole planet mass for `input/dummy.toml` ([issue 1213](https://github.com/FormingWorlds/PROTEUS/issues/1213)).
+- Aragog or SPIDER energetics set their own mantle mass, and `M_int` becomes that mantle plus the core. For this reason `M_int` no longer equals the mass of the dummy structure, and `M_int_struct` keeps that mass ([issue 1212](https://github.com/FormingWorlds/PROTEUS/issues/1212)). For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER.
+- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
 
