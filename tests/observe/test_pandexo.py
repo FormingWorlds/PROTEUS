@@ -328,6 +328,40 @@ def _noisy(monkeypatch, tmp_path, seed):
     return pd.read_csv(path, sep=r'\s+')['Noisy/ppm'].to_numpy()
 
 
+def test_each_source_kind_and_mode_gets_its_own_noise(monkeypatch, tmp_path, pandeia_env):
+    """Two sources with the same spectrum, written in separate calls as the wrapper does,
+    get uncorrelated residuals, so their difference keeps the noise of both."""
+    _install_fake_pandexo(monkeypatch, _FakeJdi(error=50e-6))
+    _write_sflux(tmp_path, np.linspace(500.0, 40_000.0, 50), np.ones(50))
+    wave = np.linspace(5.0, 12.0, 2000)
+    for source in ('outgas', 'profile'):
+        _write_synthesis(tmp_path, 'transit', wave, np.full(2000, 600.0), source=source)
+        _write_synthesis(tmp_path, 'eclipse', wave, np.full(2000, 600.0), source=source)
+    cfg = _config(instruments=['MIRI LRS', 'NIRSpec G395H'], seed=5)
+    for source in ('outgas', 'profile'):
+        px.observe_with_pandexo(
+            _hf_row(), cfg, {'output': str(tmp_path)}, [source], ['transit', 'eclipse']
+        )
+
+    def z(kind, source, mode):
+        t = pd.read_csv(tmp_path / 'observe' / f'{kind}_{source}_{mode}.csv', sep=r'\s+')
+        return ((t['Noisy/ppm'] - t['Depth/ppm']) / t['Error/ppm']).to_numpy()
+
+    draws = [
+        z(k, s, m)
+        for s in ('outgas', 'profile')
+        for k in ('transit', 'eclipse')
+        for m in ('miri_lrs', 'nirspec_g395h')
+    ]
+    # One shared generator per call made the two sources identical (correlation 1).
+    for i in range(len(draws)):
+        for j in range(i + 1, len(draws)):
+            assert abs(np.corrcoef(draws[i], draws[j])[0, 1]) < 0.1
+    # The difference of the two sources scatters by sqrt(2) times one error.
+    diff = z('transit', 'outgas', 'miri_lrs') - z('transit', 'profile', 'miri_lrs')
+    assert diff.std() == pytest.approx(np.sqrt(2.0), rel=0.06)
+
+
 def test_the_seed_fixes_the_noisy_draw(monkeypatch, tmp_path, pandeia_env):
     """The same seed repeats the noisy draw; another seed changes it."""
     a = _noisy(monkeypatch, tmp_path, 7)

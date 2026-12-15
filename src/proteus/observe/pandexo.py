@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import zlib
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -98,6 +99,19 @@ def stellar_spectrum_flam(outdir: str, config: Config, t_star: float) -> dict:
     return {'w': wl_nm * 1.0e-3, 'f': flux * 0.1}
 
 
+def noise_rng(seed: int | None, source: str, kind: str, instrument: str):
+    """Random generator of the noisy draw of one spectrum, independent of every other one.
+
+    Seeded from `seed` and the key ``source/kind/instrument``, so the same seed repeats
+    each draw while two sources, kinds or modes never share one. A `seed` of None
+    draws from fresh entropy.
+    """
+    if seed is None:
+        return np.random.default_rng()
+    key = zlib.crc32(f'{source}/{kind}/{instrument}'.encode())
+    return np.random.default_rng(np.random.SeedSequence([seed, key]))
+
+
 def build_input(jdi, config: Config, star: dict, planet: dict, kind: str, t_dur: float):
     """PandExo input dictionary for one spectrum.
 
@@ -183,7 +197,6 @@ def observe_with_pandexo(
     star = stellar_spectrum_flam(outdir, config, hf_row['T_star'])
     t_dur = transit_duration(hf_row)
     p = config.observe.pandexo
-    rng = np.random.default_rng(p.seed)
     log.info(
         f'Simulating JWST noise with PandExo: star_mag {p.star_mag:g} at {p.ref_wave:g} um, '
         f'{p.n_occultations} occultation(s) of {t_dur / 3600:.2f} h, baseline {p.baseline:g}'
@@ -198,6 +211,7 @@ def observe_with_pandexo(
                 planet = {'w': wave.copy(), 'f': depth.copy()}
                 exo = build_input(jdi, config, star, planet, kind, t_dur)
                 w, d, e = simulate(jdi, exo, instrument)
+                rng = noise_rng(p.seed, source, kind, instrument)
                 noisy = d + e * rng.standard_normal(len(d))
                 get_fpath = get_transit_fpath if kind == 'transit' else get_eclipse_fpath
                 fpath = get_fpath(outdir, source, instrument_slug(instrument))
