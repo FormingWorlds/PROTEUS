@@ -644,7 +644,7 @@ class Aragog:
     holds only the mixing length, a record that names no module holds the mixing length and
     the laws of its Aragog table, and a record of another interior module holds none of these
     laws. A missing record, or one that names no module and holds no Aragog table, leaves the
-    rheology and the lid unchecked. init_coupler.toml records false."""
+    rheology, the lid and the switch width unchecked. init_coupler.toml records false."""
     solver_method: str = field(
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),
@@ -763,7 +763,8 @@ class Aragog:
     chemical eddy diffusivity is 1 / (1 + exp((dS/dr) / w)), both smooth across dS/dr = 0. At dS/dr = -20 w the drive
     differs from the hard switch by a relative 1.0e-10 and the floor weight by 2.1e-9. 0 gives
     the hard switch (drive max(-dS/dr, 0), floor where dS/dr < 0); a width above 0 must lie in
-    [1e-30, 1e3]."""
+    [1e-30, 1e3]. A resume that changes it from the value in the run's init_coupler.toml
+    stops unless allow_resume_law_change is true."""
 
     max_steps_per_call: int = field(
         default=500000, converter=_int_if_integral, validator=_valid_step_bound

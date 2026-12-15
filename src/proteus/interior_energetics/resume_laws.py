@@ -268,7 +268,14 @@ def check_resume_separation_laws(
         if module in (None, 'aragog') and (
             isinstance(old, (bool, str)) or old != aragog.mlt_switch_width
         ):
-            switch('mlt_switch_width', WIDTH_KEY, old, aragog.mlt_switch_width)
+            source = f' ({stored_path})'
+            if 'mlt_switch_width' not in stored:
+                source = (
+                    f' (not recorded in {stored_path}: the hard switch, unless the Aragog of the '
+                    "run had the smooth switch as its default; see the 'aragog version' line of "
+                    "the run's proteus_NN.log files)"
+                )
+            switch('mlt_switch_width', WIDTH_KEY, old, aragog.mlt_switch_width, source)
     _check_mesh(aragog, stored, stored_path, config_path, refusals, notes)
     rheology = stored.get('rheology')
     if aragog.rheology.enabled and isinstance(rheology, dict) and rheology.get('enabled'):

@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Translate a PROTEUS configuration file from format version 3.0 to 3.1.
 
-Version 3.1 changed two defaults:
+Version 3.1 changed three defaults; this tool pins the first two:
 
 - ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on. 3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the tidal factor off, which ``scheme = "el"`` reproduces.
 - ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher lies inside the atmosphere column.
+- ``interior_energetics.aragog.mlt_switch_width`` went from 0, the hard switch of the mixing-length law, to 1e-8. The tool does not set it; add ``mlt_switch_width = 0`` to keep the 3.0 law.
 
-A 3.0 file that leaves these two unset would run differently under 3.1 without saying so, so the loader refuses it. This tool sets each of them to its 3.0 value where the file leaves it unset, keeps every value the file states, and writes ``config_version = "3.1"``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
+A 3.0 file that leaves the first two unset would run differently under 3.1 without saying so, so the loader refuses it. This tool sets each of them to its 3.0 value where the file leaves it unset, keeps every value the file states, and writes ``config_version = "3.1"``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
 The tool also removes the keys that 3.1 no longer reads (``RETIRED``), which the loader refuses as unknown. A 3.1 file only has these keys removed.
 
