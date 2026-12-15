@@ -285,6 +285,22 @@ def test_a_resumed_row_with_a_negligible_inventory_resumes(tmp_path):
         refuse_whole_mass_interior(config, _row_of_rule(config, tmp_path, 1e-5 * M_earth, True))
 
 
+def test_the_resume_check_takes_the_rock_an_impact_added_before_the_row(tmp_path):
+    """A row solved at mass_tot plus accreted rock less the inventory resumes; a row of an
+    interior at mass_tot plus that rock is refused."""
+    from proteus.interior_struct.dummy import refuse_whole_mass_interior, solve_dummy_structure
+
+    config, rock, inventory = _config(1.0), 0.1 * M_earth, 1e-3 * M_earth
+    rows = []
+    for mass in (M_earth + rock - inventory, M_earth + rock):
+        row = {'H_kg_total': inventory, 'M_volatile_change': 0.0, 'M_accreted_rock': rock}
+        solve_dummy_structure(config, row, str(tmp_path), mass=mass)
+        rows.append(row)
+    refuse_whole_mass_interior(config, rows[0])
+    with pytest.raises(RuntimeError, match='Cannot resume'):
+        refuse_whole_mass_interior(config, rows[1])
+
+
 @pytest.mark.parametrize('fraction', [5e-7, 3e-6, 1e-3])
 def test_the_resume_refusal_starts_at_an_inventory_of_1e_6_of_the_planet(tmp_path, fraction):
     """Rows above 1e-6 of the planet mass are refused only with the whole-mass core."""

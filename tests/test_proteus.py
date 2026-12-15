@@ -6468,7 +6468,9 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     stages = []
 
     def _record(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
+        calls = outgas.call_count
         solve_inventory()
+        assert outgas.call_count == calls + 1
         stages.append((p.init_stage, num_spider_nodes, outgas.call_args.args[3]))
         return [0.0]
 
