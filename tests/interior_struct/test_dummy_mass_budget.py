@@ -119,7 +119,7 @@ def test_the_secant_solve_stops_when_it_does_not_converge(tmp_path):
 def test_the_dummy_structure_refuses_an_inventory_at_or_above_the_planet_mass(
     tmp_path, inventory
 ):
-    with pytest.raises(RuntimeError, match='not finite and positive'):
+    with pytest.raises(RuntimeError, match='not finite'):
         _solve(_config(1.0), {'H_kg_total': inventory}, tmp_path)
 
 

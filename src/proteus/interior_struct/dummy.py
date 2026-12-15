@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import logging
 import os
-import tempfile
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -63,6 +62,22 @@ def interior_mass_target(config: Config, hf_row: dict) -> float:
     return planet_mass_target(config, hf_row) - inventory_mass(hf_row)
 
 
+def _interior_mass(config: Config, hf_row: dict) -> float:
+    """Return ``interior_mass_target`` [kg]; raise when it is not finite and positive."""
+    m_vol = inventory_mass(hf_row)
+    if not np.isfinite(m_vol):
+        raise RuntimeError(
+            f'Dummy structure: the volatile inventory is not finite ({m_vol!r} kg).'
+        )
+    M_p = interior_mass_target(config, hf_row)
+    if not (np.isfinite(M_p) and M_p > 0.0):
+        raise RuntimeError(
+            f'Dummy structure: interior mass {M_p!r} kg is not finite and positive; the '
+            'volatile inventory must stay below planet.mass_tot plus M_volatile_change.'
+        )
+    return M_p
+
+
 def solve_dummy_structure(
     config: Config,
     hf_row: dict,
@@ -71,10 +86,6 @@ def solve_dummy_structure(
     mass: float | None = None,
 ):
     """Solve interior structure using Noack & Lasbleis (2020) scaling laws.
-
-    The interior holds the planet mass without the volatile inventory:
-    ``planet.mass_tot`` plus the ``M_volatile_change`` ledger, less the element
-    totals that ``M_ele`` sums (``vol_element_list + noble_gases``).
 
     Parameters
     ----------
@@ -87,7 +98,8 @@ def solve_dummy_structure(
     num_spider_nodes : int
         Number of SPIDER mesh nodes (0 = no SPIDER mesh file).
     mass : float or None
-        Interior mass [kg] to solve for; None takes it from the inventory of ``hf_row``.
+        Interior mass [kg] to solve for; None takes ``interior_mass_target``: the
+        planet mass of ``planet_mass_target`` less the inventory of ``hf_row``.
 
     Returns
     -------
@@ -97,15 +109,18 @@ def solve_dummy_structure(
     Raises
     ------
     RuntimeError
-        If the interior mass is not finite and positive, as when the inventory
-        is at least the planet mass.
+        If the inventory is not finite, or the interior mass is not finite and
+        positive, as when the inventory is at least the planet mass.
     """
-    M_p = interior_mass_target(config, hf_row) if mass is None else float(mass)  # [kg]
-    if not (np.isfinite(M_p) and M_p > 0.0):
-        raise RuntimeError(
-            f'Dummy structure: interior mass {M_p!r} kg is not finite and positive; the '
-            'volatile inventory must stay below planet.mass_tot plus M_volatile_change.'
-        )
+    if mass is None:
+        M_p = _interior_mass(config, hf_row)  # [kg]
+    else:
+        M_p = float(mass)
+        if not (np.isfinite(M_p) and M_p > 0.0):
+            raise RuntimeError(
+                f'Dummy structure: trial interior mass {M_p!r} kg of the secant solve is not '
+                'finite and positive.'
+            )
     m_ratio = M_p / M_EARTH_KG
 
     # Iron fractions
@@ -506,7 +521,8 @@ def equilibrate_dummy_structure(
     Raises
     ------
     RuntimeError
-        If the residual stays above ``rtol`` after ``max_solves`` solves.
+        If the inventory is not finite, or the residual stays above ``rtol`` after
+        ``max_solves`` solves.
     """
     target = planet_mass_target(config, hf_row)
 
@@ -521,13 +537,16 @@ def equilibrate_dummy_structure(
     x1 = x0 + r0
     r1 = residual(x1)
     history = [r1 / target]
-    while abs(r1) > rtol * target:
+    while not abs(r1) <= rtol * target:
+        if not np.isfinite(r1):
+            raise RuntimeError('Dummy structure: the volatile inventory is not finite.')
         if len(history) >= max_solves:
             raise RuntimeError(
                 f'Dummy structure: interior mass did not converge in {len(history)} solves '
                 f'(residual {r1 / target:.3e} of the planet mass).'
             )
-        x0, r0, x1 = x1, r1, (x1 - r1 * (x1 - x0) / (r1 - r0) if r1 != r0 else x1 + r1)
+        secant = x1 != x0 and r1 != r0
+        x0, r0, x1 = x1, r1, (x1 - r1 * (x1 - x0) / (r1 - r0) if secant else x1 + r1)
         r1 = residual(x1)
         history.append(r1 / target)
     m_ratio = x1 / M_EARTH_KG
@@ -580,12 +599,14 @@ def refuse_old_mass_rule(config: Config, hf_row: dict) -> None:
     m_vol = inventory_mass(hf_row)
     if not m_vol > 1e-6 * m_tot:
         return
-    cores = []
-    with tempfile.TemporaryDirectory() as tmp:
-        for mass in (m_tot, interior_mass_target(config, hf_row)):
-            scratch = {}
-            solve_dummy_structure(config, scratch, tmp, mass=mass)
-            cores.append(scratch['M_core'])
+    struct = config.interior_struct
+    cores = [
+        _iron_fractions(
+            struct.core_frac, struct.core_frac_mode, mass_tot_M_earth=m / M_EARTH_KG
+        )[0]
+        * m
+        for m in (m_tot, _interior_mass(config, hf_row))
+    ]
     core = float(hf_row.get('M_core', 0.0))
     if abs(core - cores[0]) < abs(core - cores[1]):
         raise RuntimeError(
