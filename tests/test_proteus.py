@@ -6487,35 +6487,6 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     assert target.call_count >= 2 * rows
 
 
-@pytest.mark.unit
-def test_an_oxygen_trace_stop_in_the_secant_solve_ends_the_run_cleanly(tmp_path, monkeypatch):
-    """OxygenTraceSpent from the secant solve goes to the same stop as the outgassing step."""
-    from proteus.outgas.common import O_TRACE_MIN_KG, OxygenTraceSpent
-
-    _drop_noop(monkeypatch, 'equilibrate_dummy_structure')
-    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
-    calls = []
-
-    def _second_call_spends(*args, **kwargs):
-        calls.append(1)
-        if len(calls) == 2:
-            raise OxygenTraceSpent(0.5 * O_TRACE_MIN_KG, O_TRACE_MIN_KG)
-        return [0.0]
-
-    with patch('proteus.utils.terminate.stop_o_trace_spent') as stop:
-        _run_main_loop_capturing_plots(
-            p,
-            patch(
-                'proteus.interior_struct.dummy.equilibrate_dummy_structure',
-                side_effect=_second_call_spends,
-            ),
-            stop_at_loop=6,
-        )
-    assert len(calls) == 2
-    assert stop.call_count == 1
-    assert isinstance(stop.call_args.args[1], OxygenTraceSpent)
-
-
 @pytest.mark.parametrize(
     'resume, struct', [(True, 'dummy'), (True, 'spider'), (False, 'dummy')]
 )

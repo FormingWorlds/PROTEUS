@@ -494,7 +494,9 @@ def equilibrate_dummy_structure(
     ``M_int + M_vol(M_int) = mass_tot M_earth + M_volatile_change`` by the
     secant method on ``M_int``; each residual solves the structure at ``M_int``
     and then calls ``solve_inventory`` to set the element totals of ``hf_row``.
-    The first residual takes the totals ``hf_row`` already holds.
+    The first residual takes the totals ``hf_row`` already holds. A step that would
+    leave no interior scales the trial mass by ``target / (M_int + M_vol)`` instead,
+    which is exact for an inventory proportional to ``M_int``.
 
     Parameters
     ----------
@@ -526,27 +528,34 @@ def equilibrate_dummy_structure(
     """
     target = planet_mass_target(config, hf_row)
 
+    def finite(r):
+        if not np.isfinite(r):
+            raise RuntimeError('Dummy structure: the volatile inventory is not finite.')
+        return r
+
     def residual(x):
         solve_dummy_structure(config, hf_row, outdir, num_spider_nodes, mass=x)
         hf_row['M_mantle'] = hf_row['M_int'] - hf_row['M_core']
         solve_inventory()
-        return target - inventory_mass(hf_row) - x
+        return finite(target - inventory_mass(hf_row) - x)
+
+    def step(x, r):
+        return x + r if x + r > 0.0 else x * target / (target - r)
 
     x0 = float(hf_row['M_int'])
-    r0 = target - inventory_mass(hf_row) - x0
-    x1 = x0 + r0
+    r0 = finite(target - inventory_mass(hf_row) - x0)
+    x1 = step(x0, r0)
     r1 = residual(x1)
     history = [r1 / target]
-    while not abs(r1) <= rtol * target:
-        if not np.isfinite(r1):
-            raise RuntimeError('Dummy structure: the volatile inventory is not finite.')
+    while abs(r1) > rtol * target:
         if len(history) >= max_solves:
             raise RuntimeError(
                 f'Dummy structure: interior mass did not converge in {len(history)} solves '
                 f'(residual {r1 / target:.3e} of the planet mass).'
             )
         secant = x1 != x0 and r1 != r0
-        x0, r0, x1 = x1, r1, (x1 - r1 * (x1 - x0) / (r1 - r0) if secant else x1 + r1)
+        x_next = x1 - r1 * (x1 - x0) / (r1 - r0) if secant else 0.0
+        x0, r0, x1 = x1, r1, (x_next if x_next > 0.0 else step(x1, r1))
         r1 = residual(x1)
         history.append(r1 / target)
     m_ratio = x1 / M_EARTH_KG
@@ -582,6 +591,9 @@ def check_planet_mass(config: Config, hf_row: dict, rtol: float = 1e-9) -> None:
 
 def refuse_whole_mass_interior(config: Config, hf_row: dict) -> None:
     """Refuse to resume a dummy run whose interior holds the whole of ``planet.mass_tot``.
+
+    ``hf_row`` is the last init-stage row of the run, where one structure solve set the core
+    and the inventory, and ``planet.mass_tot`` is its value before any impact.
 
     In such a run the volatile inventory is added on top of ``planet.mass_tot``. The
     core marks which interior a run holds: the dummy core of an interior at

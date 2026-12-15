@@ -1313,11 +1313,12 @@ class Proteus:
         # Rebuild the mass and orbit that impacts before a resume point already
         # applied. Runs after the timeline is resolved, so a re-run dynamical
         # model still selects its body against the configured planet.
-        restore_accretion_state(self)
         if resume and self.config.interior_struct.module == 'dummy':
             from proteus.interior_struct.dummy import refuse_whole_mass_interior
 
-            refuse_whole_mass_interior(self.config, self.hf_row)
+            last_init = self.hf_all.iloc[self.loops['init_loops']].to_dict()
+            refuse_whole_mass_interior(self.config, last_init)
+        restore_accretion_state(self)
         change = volatile_mass_change(self.hf_row) if resume else 0.0
         if change != 0.0 and not tracks_volatile_mass(self.config):
             log.info(
@@ -1570,12 +1571,8 @@ class Proteus:
 
             # The dummy interior holds the planet mass less the inventory this loop sets
             dummy_init = self.init_stage and self.config.interior_struct.module == 'dummy'
-            from proteus.interior_struct.dummy import (
-                check_planet_mass,
-                equilibrate_dummy_structure,
-            )
-
             if dummy_init:
+                import proteus.interior_struct.dummy as dummy_struct
 
                 def _inventory():
                     calc_target_elemental_inventories(
@@ -1586,22 +1583,18 @@ class Proteus:
                     )
 
                 spider = self.config.interior_energetics.module == 'spider'
-                try:
-                    equilibrate_dummy_structure(
-                        self.config,
-                        self.hf_row,
-                        self.directories['output'],
-                        _inventory,
-                        num_spider_nodes=get_nlevb(self.config) if spider else 0,
-                    )
-                except OxygenTraceSpent as exc:
-                    stop_o_trace_spent(self, exc)
-                    break
+                dummy_struct.equilibrate_dummy_structure(
+                    self.config,
+                    self.hf_row,
+                    self.directories['output'],
+                    _inventory,
+                    num_spider_nodes=get_nlevb(self.config) if spider else 0,
+                )
 
             # Add mass of total tracked element mass (M_ele) to total mass of mantle+core
             update_planet_mass(self.hf_row)
             if dummy_init:
-                check_planet_mass(self.config, self.hf_row)
+                dummy_struct.check_planet_mass(self.config, self.hf_row)
 
             # Vapourisation moves non-volatile mass into M_atm that M_planet
             # does not track, so only the M_atm <= M_planet half is dropped in
