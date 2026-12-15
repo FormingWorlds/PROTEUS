@@ -300,6 +300,7 @@ def test_the_resume_check_takes_the_rock_an_impact_added_before_the_row(tmp_path
         row = {'H_kg_total': inventory, 'M_volatile_change': 0.0, 'M_accreted_rock': rock}
         solve_dummy_structure(config, row, str(tmp_path), mass=mass)
         rows.append(row)
+    assert rows[1]['M_core'] > rows[0]['M_core']
     refuse_whole_mass_interior(config, rows[0])
     with pytest.raises(RuntimeError, match='Cannot resume'):
         refuse_whole_mass_interior(config, rows[1])

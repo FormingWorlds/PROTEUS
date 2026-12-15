@@ -4511,6 +4511,7 @@
       ],
       "consumers": [
         "accretion",
+        "interior_struct",
         "main loop"
       ],
       "consumers_possible": []
