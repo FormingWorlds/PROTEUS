@@ -2450,6 +2450,9 @@ class AragogRunner:
                 solver.parameters.mesh.inner_radius = (
                     config.interior_struct.core_frac * hf_row['R_int']
                 )
+            # The dummy equilibration re-solves the core after setup; keep 4/3 pi R^3 rho on M_core
+            if config.interior_struct.module == 'dummy':
+                solver.parameters.mesh.core_density = get_core_density(config, hf_row)
         elif config.interior_struct.module == 'zalmoxis':
             # Refresh inner_radius from hf_row on every coupling
             # step so Zalmoxis re-solves that shift R_core propagate into
