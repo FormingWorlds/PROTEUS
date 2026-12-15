@@ -531,7 +531,7 @@ def equilibrate_dummy_structure(
     def finite(r):
         if not np.isfinite(r):
             raise RuntimeError(
-                'Dummy structure: the volatile inventory or M_volatile_change is not finite.'
+                'Dummy structure: the volatile inventory or M_int is not finite.'
             )
         return r
 
@@ -608,24 +608,31 @@ def refuse_whole_mass_interior(config: Config, hf_row: dict) -> None:
     Raises
     ------
     RuntimeError
-        If the row's core is nearer the core of an interior at ``planet.mass_tot M_earth``,
-        or the inventory leaves no interior.
+        If the row's core is nearer the core of an interior at ``planet.mass_tot M_earth``
+        or is not finite, or the inventory leaves no interior.
     """
     m_tot = config.planet.mass_tot * M_EARTH_KG + float(hf_row.get('M_accreted_rock') or 0.0)
     m_vol = inventory_mass(hf_row)
-    if not m_vol > 1e-6 * m_tot:
+    if m_vol <= 1e-6 * m_tot:
         return
     m_int = m_tot + volatile_mass_change(hf_row) - m_vol
+    if not m_int > 0.0:
+        raise RuntimeError(
+            f'Cannot resume: the volatile inventory of {m_vol:.6e} kg leaves no interior in '
+            f'planet.mass_tot plus the accreted rock and M_volatile_change ({m_tot:.6e} kg).'
+        )
     struct = config.interior_struct
 
     def core_of(m):
-        frac = _iron_fractions(
-            struct.core_frac, struct.core_frac_mode, mass_tot_M_earth=m / M_EARTH_KG
+        return (
+            m
+            * _iron_fractions(
+                struct.core_frac, struct.core_frac_mode, mass_tot_M_earth=m / M_EARTH_KG
+            )[0]
         )
-        return frac[0] * m
 
     core = float(hf_row.get('M_core', 0.0))
-    if not m_int > 0.0 or abs(core - core_of(m_tot)) < abs(core - core_of(m_int)):
+    if not abs(core - core_of(m_int)) <= abs(core - core_of(m_tot)):
         raise RuntimeError(
             'Cannot resume: the dummy structure of this run holds the whole of planet.mass_tot '
             f'({m_tot:.6e} kg) with the volatile inventory of {m_vol:.6e} kg on top, while the '
