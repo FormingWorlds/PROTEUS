@@ -366,6 +366,7 @@ def test_the_resume_check_refuses_an_inventory_that_leaves_no_interior(fraction,
         'M_volatile_change': 0.0,
         'M_accreted_rock': rock,
     }
+    assert hf_row['H_kg_total'] >= M_earth + rock
     with pytest.raises(RuntimeError, match='leaves no interior'):
         refuse_whole_mass_interior(config, hf_row)
 
@@ -378,6 +379,7 @@ def test_the_resume_check_refuses_a_non_finite_last_init_row(tmp_path, column):
     config, inventory = _config(1.0), 1e-3 * M_earth
     hf_row = {'H_kg_total': inventory, 'M_volatile_change': 0.0, 'M_accreted_rock': 0.0}
     solve_dummy_structure(config, hf_row, str(tmp_path), mass=M_earth - inventory)
+    assert hf_row['M_core'] > 0.0
     refuse_whole_mass_interior(config, dict(hf_row))
     hf_row[column] = float('nan')
     with pytest.raises(RuntimeError, match='Cannot resume'):
