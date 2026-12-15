@@ -1571,6 +1571,7 @@ def test_the_mass_dependent_orbit_follows_a_new_interior_mass(satellite):
     config = types.SimpleNamespace(orbit=types.SimpleNamespace(satellite=sat))
     row = {'semimajorax': AU, 'eccentricity': 0.0, 'M_star': M_sun, 'M_int': M_earth}
     row |= {'R_int': R_earth, 'R_sat': 0.273 * R_earth, 'M_sat': 0.012 * M_earth}
+    row |= dict.fromkeys(('hill_radius', 'roche_limit', 'breakup_period'), np.nan)
     refresh_mass_dependent_orbit(row, config)
     before = dict(row, roche_limit_sat=row.get('roche_limit_sat', np.nan))
     row['M_int'] = 8.0 * M_earth

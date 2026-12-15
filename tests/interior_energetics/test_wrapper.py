@@ -5542,9 +5542,16 @@ def test_solve_structure_refuses_an_explicit_mass_without_the_dummy_structure(mo
     config = MagicMock()
     config.planet.mass_tot = 1.0
     config.interior_struct.module = module
-    with pytest.raises(ValueError, match='explicit interior mass') as exc:
+    config.params.stop.solid.phi_crit = 0.1
+    w = 'proteus.interior_energetics.wrapper.'
+    with (
+        patch(w + 'determine_interior_radius') as spider,
+        patch(w + 'determine_interior_radius_with_zalmoxis') as zalmoxis,
+        pytest.raises(ValueError, match='explicit interior mass') as exc,
+    ):
         solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
     assert 'dummy' in str(exc.value)
+    assert spider.call_count + zalmoxis.call_count == 0
 
 
 @pytest.mark.unit
