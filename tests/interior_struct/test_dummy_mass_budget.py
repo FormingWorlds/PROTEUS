@@ -155,6 +155,53 @@ def test_the_secant_solve_warns_outside_the_noack_lasbleis_mass_range(tmp_path, 
     assert 'outside' not in caplog.text
 
 
+def test_the_secant_solve_refuses_a_non_finite_inventory(tmp_path):
+    """A NaN inventory on a later solve stops the secant solve with an error."""
+    from proteus.interior_struct.dummy import equilibrate_dummy_structure
+
+    config = _config(1.0)
+    hf_row = {'M_volatile_change': 0.0}
+    _solve(config, hf_row, tmp_path)
+
+    def nan_inventory():
+        hf_row['H_kg_total'] = float('nan')
+
+    with pytest.raises(RuntimeError, match='inventory is not finite'):
+        equilibrate_dummy_structure(config, hf_row, str(tmp_path), nan_inventory)
+
+
+@pytest.mark.physics_invariant
+def test_the_secant_solve_moves_off_a_zero_first_residual(tmp_path):
+    """A zero first residual with a noisy inventory still converges on the closed form."""
+    import numpy as np
+
+    from proteus.interior_struct.dummy import equilibrate_dummy_structure
+
+    config, b = _config(1.0), 0.2
+    hf_row = {'M_volatile_change': 0.0, 'H_kg_total': 3.0e23}
+    _solve(config, hf_row, tmp_path)
+    assert M_earth - hf_row['H_kg_total'] - hf_row['M_int'] == 0.0
+    rng = np.random.default_rng(7)
+
+    def noisy():
+        hf_row['H_kg_total'] = b * hf_row['M_mantle'] * (1 + 1e-12 * rng.standard_normal())
+
+    history = equilibrate_dummy_structure(config, hf_row, str(tmp_path), noisy)
+    x = hf_row['M_core'] / hf_row['M_int']
+    assert hf_row['M_int'] == pytest.approx(M_earth / (1 + b * (1 - x)), rel=1e-9)
+    assert abs(history[-1]) <= 1e-10
+
+
+def test_the_dummy_structure_names_the_cause_of_a_bad_interior_mass(tmp_path):
+    """A non-finite inventory and a non-positive trial mass get their own messages."""
+    with pytest.raises(RuntimeError, match='inventory is not finite'):
+        _solve(_config(1.0), {'H_kg_total': float('nan')}, tmp_path)
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    with pytest.raises(RuntimeError, match='trial interior mass'):
+        solve_dummy_structure(_config(1.0), {}, str(tmp_path), mass=-1.0)
+
+
 def _row_of_rule(config, tmp_path, inventory, old):
     """A row whose core comes from the dummy interior of one mass rule."""
     from proteus.interior_struct.dummy import solve_dummy_structure
@@ -184,6 +231,26 @@ def test_a_resumed_row_with_a_negligible_inventory_resumes(tmp_path):
 
     config = _config(1.0)
     refuse_old_mass_rule(config, _row_of_rule(config, tmp_path, 1.0e-7 * M_earth, old=True))
+
+
+@pytest.mark.parametrize(
+    'fraction, old, refused',
+    [(3e-6, True, True), (3e-6, False, False), (1e-3, True, True), (1e-3, False, False)]
+    + [(5e-7, True, False)],
+)
+def test_the_resume_refusal_starts_at_an_inventory_of_1e_6_of_the_planet(
+    tmp_path, fraction, old, refused
+):
+    """Rows above 1e-6 of the planet mass are refused only with the whole-mass core."""
+    from proteus.interior_struct.dummy import refuse_old_mass_rule
+
+    config = _config(1.0)
+    hf_row = _row_of_rule(config, tmp_path, fraction * M_earth, old=old)
+    if refused:
+        with pytest.raises(RuntimeError, match='Cannot resume'):
+            refuse_old_mass_rule(config, hf_row)
+    else:
+        refuse_old_mass_rule(config, hf_row)
 
 
 _SPECIAL = st.sampled_from([0.0, -0.0, float('nan'), float('inf'), float('-inf')])
