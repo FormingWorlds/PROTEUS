@@ -975,3 +975,82 @@ def test_a_resume_takes_the_rtol_of_its_config_file(tmp_path, caplog):
     assert read_config_object(
         out / 'init_coupler.toml'
     ).interior_energetics.rtol == pytest.approx(1e-9, rel=0)
+
+
+def _width_run(folder, width=None):
+    """A run directory recording mlt_switch_width, or none (a run before the field) when None."""
+    out = Path(folder) / 'run'
+    out.mkdir()
+    config, _ = _user_config(out)
+    config.write(out / 'init_coupler.toml')
+    doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    if width is None:
+        del doc['interior_energetics']['aragog']['mlt_switch_width']
+    else:
+        doc['interior_energetics']['aragog']['mlt_switch_width'] = width
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
+    return out
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('recorded', [None, 0.0], ids=['not recorded', 'recorded 0'])
+def test_a_hard_switch_run_refuses_a_resume_at_the_default_width(tmp_path, recorded):
+    """A run written at the hard switch, or before the width was recorded, refuses a resume at
+    the default width and names the setting that keeps the law."""
+    out = _width_run(tmp_path, recorded)
+    config, path = _user_config(tmp_path)
+    with pytest.raises(ResumeSeparationLawError, match='mlt_switch_width') as err:
+        check_resume_separation_laws(config, path, out)
+    assert 'written with 0.0' in str(err.value)
+    assert 'the default' in str(err.value)
+
+
+def test_a_hard_switch_run_resumes_with_the_width_set_to_0_or_the_allow_switch(
+    tmp_path, caplog
+):
+    """Setting the recorded width keeps the law quietly; the allow switch moves it and warns once."""
+    out = _width_run(tmp_path)
+    config, path = _user_config(tmp_path, mlt_switch_width=0.0)
+    with caplog.at_level(logging.INFO, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, out) == []
+    assert not any('mlt_switch_width' in r.getMessage() for r in caplog.records)
+    config, path = _user_config(tmp_path, allow_resume_law_change=True)
+    with caplog.at_level(logging.WARNING, logger=LOGGER):
+        assert check_resume_separation_laws(config, path, out) == [
+            ('mlt_switch_width', 0.0, 1.0e-8)
+        ]
+    assert sum('mlt_switch_width' in r.getMessage() for r in caplog.records) == 1
+
+
+_WIDTHS = st.one_of(st.just(0.0), st.floats(1.0e-30, 1.0e3))
+
+
+@settings(
+    max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture]
+)
+@given(
+    recorded=st.one_of(
+        _WIDTHS,
+        st.floats(),
+        st.booleans(),
+        st.integers(-3, 3),
+        st.text(max_size=8),
+    ),
+    new=_WIDTHS,
+)
+def test_any_recorded_width_other_than_the_new_one_refuses(tmp_path, recorded, new):
+    """A resume keeps the width only when the record holds the same number; NaN, inf, a TOML
+    true and a string refuse."""
+    out = tmp_path / 'run'
+    if not out.exists():
+        _width_run(tmp_path, 0.0)
+    doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
+    doc['interior_energetics']['aragog']['mlt_switch_width'] = recorded
+    (out / 'init_coupler.toml').write_text(tomlkit.dumps(doc))
+    config, path = _user_config(tmp_path, mlt_switch_width=new)
+    same = not isinstance(recorded, (bool, str)) and recorded == new
+    if same:
+        assert check_resume_separation_laws(config, path, out) == []
+    else:
+        with pytest.raises(ResumeSeparationLawError, match='mlt_switch_width is '):
+            check_resume_separation_laws(config, path, out)
