@@ -70,7 +70,9 @@ Both errors must be at most 1e-9.
 - An inventory at or above the planet mass leaves no interior and stops the run with an error.
 - A residual above 1e-10 of the planet mass after 30 solves stops the run with an error.
 - A saved run whose interior holds all of `planet.mass_tot`, with the volatiles on top, cannot resume. The check applies when the inventory is above 1e-6 of the planet mass. Start such a run again from t = 0.
-- After the init stage an impact solves the structure at `M_int_struct` plus the impactor rock. A resumed run saved without `M_int_struct` takes the solved mass of its last init row plus the rock accreted since. A row with `M_int_struct` of 0 or not finite cannot take an impact and stops the run with an error.
+- After the init stage an impact solves the structure at `M_int_struct` plus the impactor rock.
+- A resumed run saved without `M_int_struct` takes the mass rule of its last init row (`planet.mass_tot` plus `M_volatile_change` less the inventory) plus the rock accreted since. A rule that leaves no interior stops the resume.
+- A stored `M_int_struct` that is negative or infinite stays, and the next impact stops the run with an error.
 
 ## Other checks of the dummy mass rule
 
@@ -82,7 +84,10 @@ Both errors must be at most 1e-9.
 | `tests/interior_struct/test_dummy_mass_budget.py::test_a_dummy_solve_outside_the_noack_lasbleis_range_warns` | The same fit range, for every structure solve | 2.1 and 0.79 Earth masses warn; 2.0, 0.8 and 1.0 do not | 2026-12-15 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_a_run_outside_the_noack_lasbleis_range_warns_once` | A mass already outside the fit range does not warn again | 4 solves above 2 and 4 secant solves below 0.8 Earth masses: 2 warnings | 2026-12-15 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_a_fresh_run_warns_on_the_solved_mass_only` | The first solve at the whole planet mass neither warns nor records `M_int_struct` | `planet.mass_tot` 2.03 and 2.2 Earth masses: 0 and 1 warning, naming the solved mass | 2026-12-15 |
-| `tests/interior_struct/test_dummy_mass_budget.py::test_a_resumed_row_without_the_structure_mass_takes_it_from_the_last_init_row` | A resumed row without `M_int_struct` takes `M_int` of the last init row plus the later rock | 0, NaN and a missing column; a stored value is kept | 2026-12-15 |
+| `tests/interior_struct/test_dummy_mass_budget.py::test_a_resumed_run_without_the_structure_mass_takes_it_from_the_mass_rule` | A resumed run without `M_int_struct` takes the mass rule of the last init row plus the later rock, not its `M_int` | 0, NaN and a missing column, with an Aragog `M_int` on the init row; 1e-15 relative | 2026-12-15 |
+| `tests/interior_struct/test_dummy_mass_budget.py::test_a_resumed_run_keeps_a_stored_structure_mass` | Only the zero fill is restored | -1, inf and a positive stored value stay | 2026-12-15 |
+| `tests/interior_struct/test_dummy_mass_budget.py::test_a_resumed_run_whose_mass_rule_leaves_no_interior_is_refused` | A mass rule that leaves no interior refuses the resume | Inventory of 2 Earth masses on the last init row | 2026-12-15 |
+| `tests/integration/test_integration_dummy_mass_budget.py::test_a_run_saved_without_the_structure_mass_resumes_across_an_impact` | A real run saved without `M_int_struct` takes a later impact on its saved structure mass plus the rock | `input/dummy.toml` with CALLIOPE, impact at 3.5 yr after a resume at 3 yr; 1e-9 relative | 2026-12-15 |
 | `tests/accretion/test_wrapper.py::test_a_post_init_dummy_impact_without_a_structure_mass_is_refused` | A post-init dummy impact needs a finite positive `M_int_struct` | 0, -1, NaN, inf and a missing value; nothing moves before the refusal | 2026-12-15 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_dummy_core_density_closes_on_the_core_mass` | $\tfrac{4}{3}\pi R_\mathrm{core}^3 \rho_\mathrm{core} = M_\mathrm{core}$ | 0.7 and 2.4 Earth masses, core fraction by mass and by radius, 1e-12 relative | 2026-12-15 |
 | `tests/integration/test_integration_dummy_mass_budget.py::test_every_row_splits_the_solved_mantle_and_takes_the_orbit_from_it` | Melt plus solid mantle equals `M_mantle`; Hill radius, Roche limit and breakup period from `M_int` | Both runs of the first case, every row, 1e-12 relative | 2026-12-15 |

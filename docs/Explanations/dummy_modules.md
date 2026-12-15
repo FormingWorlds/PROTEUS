@@ -55,7 +55,7 @@ energetics module, the entire interior is analytically specified.
 
 How much of `planet.mass_tot` is rock, and how much is the volatile inventory?
 
-`planet.mass_tot` is the total planet mass: the interior plus the volatile inventory. The dummy interior holds this mass less the volatile inventory. A budget in ppmw (parts per million by mass) refers to the mantle of that interior, so the inventory depends on the interior mass. For this reason the init stage (the first 4 coupling iterations, which set up the planet) solves the interior mass and the inventory together.
+`planet.mass_tot` is the total planet mass: the interior plus the volatile inventory. The dummy interior holds this mass less the volatile inventory. A budget in ppmw (parts per million by mass) refers to the mantle of that interior, so the inventory depends on the interior mass. For this reason the init stage (the first 4 coupling iterations, which set up the planet; each iteration is an init loop and writes 1 init row of the helpfile) solves the interior mass and the inventory together.
 
 In symbols, the mass of the dummy structure $M_\mathrm{struct}$ (kg) solves
 
@@ -63,7 +63,7 @@ $$M_\mathrm{struct} + M_\mathrm{vol}(M_\mathrm{struct}) = M_\mathrm{tot} + \Delt
 
 so that interior and inventory make up the planet mass `M_planet`. The symbols are:
 
-- $M_\mathrm{struct}$ (kg), the interior mass of the dummy structure. The helpfile column `M_int_struct` keeps the value of the last structure solve.
+- $M_\mathrm{struct}$ (kg), the interior mass of the dummy structure. The helpfile column `M_int_struct` keeps the value of the last secant solve, grown by the rock of each impact after the init stage.
 - $M_\mathrm{vol}$ (kg), the volatile inventory: the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`). The rock vapour elements (Si, Mg, Na and others) stay part of the interior mass.
 - $M_\mathrm{tot}$ (kg), `planet.mass_tot` (set in Earth masses) times the Earth mass.
 - $\Delta M_\mathrm{vol}$ (kg), the helpfile column `M_volatile_change`: the volatile mass that impacts delivered, less the mass that stripping, escape and desiccation removed.
@@ -74,9 +74,14 @@ Example: `input/dummy.toml` (budgets of the mantle: H 10000, C 1000, N 500 and S
 
 #### What the solved mass sets
 
-Each init loop ends with the solved structure mass. The interior step of that loop split the mantle of the trial structure into melt and solid. The code scales `M_mantle_liquid` and `M_mantle_solid` to the solved mantle `M_mantle` (`rescale_mantle_split`), so the melt fraction of the split stays the same. It then recomputes `hill_radius`, `roche_limit` and `breakup_period` from the solved interior mass (`refresh_mass_dependent_orbit`), and `roche_limit_sat` too when `orbit.satellite.include_satellite` is true. The other values of the interior and orbit steps on the init rows, such as the radiogenic and tidal heat fluxes and the satellite periods, still come from the trial structure.
+Which values of an init row follow the solved structure mass, and which do not? Each init loop ends with the solved structure mass. These values follow it:
 
-The surface gravity of the dummy structure uses the interior mass and leaves out the volatile inventory, so at the same radius it is 0.9426 of the gravity of the whole planet mass for `input/dummy.toml` ([issue 1213](https://github.com/FormingWorlds/PROTEUS/issues/1213)).
+- `M_mantle_liquid` and `M_mantle_solid`, the liquid and solid parts of the mantle mass. The code scales them to the solved mantle `M_mantle` (`rescale_mantle_split`), so the melt fraction of the split stays the same.
+- `hill_radius`, `roche_limit` and `breakup_period`, and `roche_limit_sat` when `orbit.satellite.include_satellite` is true. The code computes them again from the solved interior mass (`refresh_mass_dependent_orbit`). The [Output format](../Reference/output.md) page describes each column.
+
+The interior and orbit steps of the loop ran on the trial structure, the structure in place before the secant solve. The radiogenic and tidal heat fluxes and the satellite periods on the init rows still come from that structure.
+
+**Known limit.** The surface gravity of the dummy structure uses the interior mass and leaves out the volatile inventory, so at the same radius it is 0.9426 of the gravity of the whole planet mass for `input/dummy.toml` ([issue 1213](https://github.com/FormingWorlds/PROTEUS/issues/1213)).
 
 #### When the planet mass moves after the init stage
 
