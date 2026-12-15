@@ -409,6 +409,11 @@ def _instellation_ratio(outdir: str, hf_row: dict) -> float:
     spectrum's time is `star_spec_time` [yr], or the file name, which is that time cut to
     whole years, when the row has none; its instellation is that of the last helpfile row
     at or before that time, or of the first row for the ``-1.sflux`` backup.
+
+    ``F_ins`` carries ``star.bol_scale`` and the ``.sflux`` file does not, so each row's
+    ``bol_scale`` is divided out; the eclipse depth then does not depend on whether the
+    scaling window opened before or after the last spectrum was written. When ``F_ins``
+    or ``bol_scale`` is 0 in either row the ratio is undefined: it returns 1 and warns.
     """
     if hf_row.get('star_spec_dist', 0.0) > 0:
         t_file = float(hf_row['star_spec_time'])
@@ -418,14 +423,18 @@ def _instellation_ratio(outdir: str, hf_row: dict) -> float:
 
     hf_all = read_helpfile_table(Path(outdir) / 'runtime_helpfile.csv', min_rows=1)
     earlier = hf_all[hf_all['Time'] <= t_file + 1.0e-9 * abs(t_file)]
-    f_then = float(earlier['F_ins'].iloc[-1] if len(earlier) else hf_all['F_ins'].iloc[0])
-    f_now = float(hf_row['F_ins'])
-    if not (f_then > 0 and f_now > 0):
-        raise ValueError(
-            f'Cannot rescale the stellar spectrum: F_ins is {f_then} W m-2 at its time '
-            f'{t_file:g} yr and {f_now} W m-2 now'
+    row_then = earlier.iloc[-1] if len(earlier) else hf_all.iloc[0]
+    f_then, f_now = float(row_then['F_ins']), float(hf_row['F_ins'])
+    bol_then = float(row_then['bol_scale']) if 'bol_scale' in row_then else 1.0
+    bol_now = float(hf_row.get('bol_scale', 1.0))
+    if not (f_then > 0 and f_now > 0 and bol_then > 0 and bol_now > 0):
+        log.warning(
+            'Stellar spectrum not rescaled to the current instellation: F_ins is '
+            f'{f_then} W m-2 (bol_scale {bol_then}) at its time {t_file:g} yr and '
+            f'{f_now} W m-2 (bol_scale {bol_now}) now'
         )
-    return f_now / f_then
+        return 1.0
+    return (f_now / bol_now) / (f_then / bol_then)
 
 
 def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str]):

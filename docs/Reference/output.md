@@ -199,7 +199,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `F_sct` | `W m-2` | outgoing shortwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
 | `F_ins` | `W m-2` | incoming instellation flux | `star/wrapper.py` | always | atmos_clim, escape, observe, plot, star |
 | `F_xuv` | `W m-2` | incoming XUV radiation flux | `star/wrapper.py` | always | escape, star |
-| `bol_scale` | `1` | bolometric scaling factor | `star/wrapper.py` | always | star |
+| `bol_scale` | `1` | bolometric scaling factor | `star/wrapper.py` | always | observe, star |
 | `tau_atm_TOA` | `1` | optical depth at TOA, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `tau_atm_surface` | `1` | optical depth at surface, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_Ra_max` | `1` | maximum Rayleigh number across levels | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |

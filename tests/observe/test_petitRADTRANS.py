@@ -18,6 +18,7 @@ the backend module.
 from __future__ import annotations
 
 import importlib.util
+import logging
 import sys
 import types
 from pathlib import Path
@@ -71,8 +72,11 @@ def _import_backend(monkeypatch: pytest.MonkeyPatch):
 
     fake_observe = types.ModuleType('proteus.observe')
     fake_observe.__path__ = []
-    # The backend binds the shared stellar spectrum helper at import, so it is the real one.
+    # The backend binds the shared stellar spectrum helper and the stellar distance helpers
+    # at import, so they are the real ones, loaded before `proteus` is replaced.
     real_common = importlib.import_module('proteus.observe.common')
+    real_star_wrapper = importlib.import_module('proteus.star.wrapper')
+    real_coupler = importlib.import_module('proteus.utils.coupler')  # helpfile reader
 
     monkeypatch.setitem(sys.modules, 'proteus', fake_proteus)
     monkeypatch.setitem(sys.modules, 'proteus.utils', fake_utils)
@@ -80,6 +84,9 @@ def _import_backend(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setitem(sys.modules, 'proteus.utils.helper', fake_helper)
     monkeypatch.setitem(sys.modules, 'proteus.observe', fake_observe)
     monkeypatch.setitem(sys.modules, 'proteus.observe.common', real_common)
+    monkeypatch.setitem(sys.modules, 'proteus.star', sys.modules['proteus.star'])
+    monkeypatch.setitem(sys.modules, 'proteus.star.wrapper', real_star_wrapper)
+    monkeypatch.setitem(sys.modules, 'proteus.utils.coupler', real_coupler)
 
     backend_path = Path(__file__).resolve().parents[2] / 'src/proteus/observe/petitRADTRANS.py'
     spec = importlib.util.spec_from_file_location('proteus.observe.petitRADTRANS', backend_path)
@@ -90,11 +97,13 @@ def _import_backend(monkeypatch: pytest.MonkeyPatch):
     return module
 
 
-def _write_helpfile(outdir: Path, times, f_ins) -> None:
-    """Helpfile with only the columns the stellar rescaling reads: Time [yr], F_ins [W m-2]."""
-    pd.DataFrame({'Time': times, 'F_ins': f_ins}).to_csv(
-        Path(outdir) / 'runtime_helpfile.csv', sep='\t', index=False
-    )
+def _write_helpfile(outdir: Path, times, f_ins, bol_scale=None) -> None:
+    """Helpfile with only the columns the stellar rescaling reads: Time [yr], F_ins [W m-2]
+    and, when given, bol_scale [1]."""
+    columns = {'Time': times, 'F_ins': f_ins}
+    if bol_scale is not None:
+        columns['bol_scale'] = bol_scale
+    pd.DataFrame(columns).to_csv(Path(outdir) / 'runtime_helpfile.csv', sep='\t', index=False)
 
 
 def _make_config(
@@ -1002,8 +1011,7 @@ def test_transit_depth_raises_for_unknown_source_before_parse(monkeypatch, tmp_p
 
 def test_instellation_ratio_matches_the_file_time(monkeypatch, tmp_path):
     """The ratio takes the instellation of the last helpfile row at or before the time in
-    the name of the latest .sflux file, the first row for the -1.sflux backup, and refuses
-    a zero instellation.
+    the name of the latest .sflux file, and the first row for the -1.sflux backup.
 
     The helpfile instellation falls at every row, so a row one step early or late, or the
     inverse ratio, gives a different number.
@@ -1021,8 +1029,57 @@ def test_instellation_ratio_matches_the_file_time(monkeypatch, tmp_path):
     (data_dir / '100.sflux').write_text('400 1\n500 1\n')
     assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(1.0, rel=1e-12)
 
-    with pytest.raises(ValueError, match='F_ins'):
-        mod._instellation_ratio(str(tmp_path), {'F_ins': 0.0})
+
+@pytest.mark.physics_invariant
+def test_instellation_ratio_divides_out_bol_scale(monkeypatch, tmp_path):
+    """F_ins carries bol_scale and the .sflux file does not, so the ratio is that of the
+    unscaled instellation, whether the scaling window opened before or after the file.
+
+    The unscaled instellation halves between the file (t = 50 yr) and now, so both
+    histories give 0.5. The undivided F_ins ratio gives 0.5 in one and 0.25 in the other.
+    """
+    mod = _import_backend(monkeypatch)
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data' / '50.sflux').write_text('400 1\n500 1\n')
+    now = {'F_ins': 500.0, 'bol_scale': 0.5}  # unscaled 1000 W m-2 now
+
+    # Window open since before the file: F_ins was 2000 * 0.5 at t = 50 yr.
+    _write_helpfile(tmp_path, [0.0, 50.0], [1000.0, 1000.0], bol_scale=[0.5, 0.5])
+    assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.5, rel=1e-12)
+    # Window opened after the file: F_ins was the unscaled 2000 at t = 50 yr.
+    _write_helpfile(tmp_path, [0.0, 50.0], [2000.0, 2000.0], bol_scale=[1.0, 1.0])
+    ratio = mod._instellation_ratio(str(tmp_path), now)
+    assert ratio == pytest.approx(0.5, rel=1e-12)
+    assert abs(ratio - 500.0 / 2000.0) > 0.2  # the undivided ratio
+    # A helpfile from before the bol_scale column reads it as 1.
+    _write_helpfile(tmp_path, [0.0, 50.0], [2000.0, 2000.0])
+    assert mod._instellation_ratio(str(tmp_path), {'F_ins': 1000.0}) == pytest.approx(
+        0.5, rel=1e-12
+    )
+
+
+@pytest.mark.parametrize(
+    'now, f_then, bol_then',
+    [
+        ({'F_ins': 0.0, 'bol_scale': 0.0}, 2000.0, 1.0),
+        ({'F_ins': 1000.0, 'bol_scale': 1.0}, 0.0, 0.0),
+        ({'F_ins': 0.0, 'bol_scale': 1.0}, 2000.0, 1.0),
+    ],
+    ids=['bol_scale_zero_now', 'bol_scale_zero_at_the_file', 'no_instellation_now'],
+)
+def test_instellation_ratio_skips_the_rescale_with_a_warning_when_undefined(
+    monkeypatch, tmp_path, caplog, now, f_then, bol_then
+):
+    """With bol_scale = 0 (or no instellation) in either row the ratio is undefined: the
+    observe step keeps the file's level and warns instead of ending the run."""
+    mod = _import_backend(monkeypatch)
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data' / '50.sflux').write_text('400 1\n500 1\n')
+    _write_helpfile(tmp_path, [0.0, 50.0], [2000.0, f_then], bol_scale=[1.0, bol_then])
+    with caplog.at_level(logging.WARNING, logger=mod.log.name):
+        ratio = mod._instellation_ratio(str(tmp_path), now)
+    assert ratio == pytest.approx(1.0, rel=1e-15)
+    assert 'not rescaled' in caplog.text and 'bol_scale' in caplog.text
 
 
 def test_instellation_ratio_uses_the_spectrum_time_not_the_cut_file_name(monkeypatch, tmp_path):

@@ -1808,6 +1808,7 @@
         }
       ],
       "consumers": [
+        "observe",
         "star"
       ],
       "consumers_possible": []
