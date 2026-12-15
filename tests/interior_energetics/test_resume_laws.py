@@ -236,6 +236,7 @@ def test_the_recorded_laws_of_a_record_that_names_no_module_resume_quietly(tmp_p
         separation_viscosity='mixture',
         cmb_cell_thickness=0.0,
         surface_cell_thickness=0.0,
+        mlt_switch_width=0.0,
     )
     with caplog.at_level(logging.DEBUG, logger=LOGGER):
         assert check_resume_separation_laws(config, path, out) == []
@@ -382,7 +383,8 @@ def test_an_allowed_switch_recorded_by_a_real_write_resumes_under_the_new_law(tm
 def test_a_record_that_names_no_module_but_holds_the_laws_needs_no_law_in_the_file(tmp_path):
     """A record without interior_energetics.module that holds both laws is compared like any
     record, so a config file that sets neither law resumes when its defaults match. The record
-    holds no cell fields (the uniform mesh), which the file keeps."""
+    holds no cell fields (the uniform mesh), which the file keeps, and no width (the hard
+    switch), which the file sets."""
     out = tmp_path / 'run'
     out.mkdir()
     (out / 'init_coupler.toml').write_text(
@@ -390,7 +392,9 @@ def test_a_record_that_names_no_module_but_holds_the_laws_needs_no_law_in_the_fi
         "[interior_energetics.aragog]\nseparation_viscosity = 'mixture'\n"
         "separation_buoyancy = 'mixture'\n"
     )
-    config, path = _user_config(tmp_path, cmb_cell_thickness=0.0, surface_cell_thickness=0.0)
+    config, path = _user_config(
+        tmp_path, cmb_cell_thickness=0.0, surface_cell_thickness=0.0, mlt_switch_width=0.0
+    )
     assert 'separation_' not in path.read_text()  # the file sets neither law
     assert check_resume_separation_laws(config, path, out) == []
 

@@ -211,6 +211,8 @@ A record that names the Aragog module and lacks `separation_viscosity` counts as
 
 The same check keeps the solid rheology (`interior_energetics.aragog.rheology.enabled`) and the sub-grid lid (`interior_energetics.aragog.lid_mush_base`) of the run, with the same allow switch. A record that names the Aragog module and lacks either counts as off. A missing record, or one that names no module and holds no Aragog table, leaves both unchecked, with a note in the log.
 
+The same check keeps the width of the mixing-length switch (`interior_energetics.aragog.mlt_switch_width`). A record with an Aragog table that lacks the width ran at the hard switch, 0, so a resume at the default width ($10^{-8}$) stops with status 20; set `mlt_switch_width = 0` to continue under the hard switch, or set the allow switch to change to the default width at the resume row.
+
 The same check keeps the mixing length (`interior_energetics.mixing_length`) of an Aragog run and of a SPIDER run. The default is `'constant'`, so a run that was written with `'nearest'` and is resumed with a config file that does not set the field stops with status 20:
 
 ```console

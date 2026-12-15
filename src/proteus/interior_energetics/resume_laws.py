@@ -22,7 +22,8 @@ of that version from the resume row on, with no check.
 either module or of no named module holds it, one of a module without convection does not.
 
 A record that names the Aragog module and lacks ``separation_viscosity`` counts as
-aragog's ``'melt'``, one with the rheology on and no slope as 1.0. A record of another interior module holds no Aragog law. Any law
+aragog's ``'melt'``, one with the rheology on and no slope as 1.0, one without
+``mlt_switch_width`` as 0 (the hard switch). A record of another interior module holds no Aragog law. Any law
 the record does not hold must be set in the config file of the resume; the allow switch
 does not stand in for a missing record.
 """
@@ -48,6 +49,9 @@ RA_CRIT_KEY = 'interior_energetics.aragog.core_module.ra_crit_cmb'
 UNRECORDED_RA_CRIT = 450.0
 # The slope a record without the field ran under.
 UNRECORDED_SLOPE = 1.0
+WIDTH_KEY = 'interior_energetics.aragog.mlt_switch_width'
+# The mixing-length switch width a record without the field ran under: the hard switch.
+UNRECORDED_WIDTH = 0.0
 # The permission to switch a separation law holds for one resume, so the record keeps it off.
 RECORD_OVERRIDES = {'interior_energetics.aragog.allow_resume_law_change': False}
 
@@ -247,6 +251,7 @@ def check_resume_separation_laws(
         for key, new in (
             (RHEOLOGY_KEY, aragog.rheology.enabled),
             (LID_KEY, aragog.lid_mush_base),
+            (WIDTH_KEY, aragog.mlt_switch_width),
         ):
             notes.append(
                 (logging.INFO, f'{key} is not recorded for this run; it resumes under {new!r}')
@@ -259,6 +264,11 @@ def check_resume_separation_laws(
         old = bool(stored.get('lid_mush_base', False))
         if old != aragog.lid_mush_base:
             switch('lid_mush_base', LID_KEY, old, aragog.lid_mush_base)
+        old = stored.get('mlt_switch_width', UNRECORDED_WIDTH)
+        if module in (None, 'aragog') and (
+            isinstance(old, (bool, str)) or old != aragog.mlt_switch_width
+        ):
+            switch('mlt_switch_width', WIDTH_KEY, old, aragog.mlt_switch_width)
     _check_mesh(aragog, stored, stored_path, config_path, refusals, notes)
     rheology = stored.get('rheology')
     if aragog.rheology.enabled and isinstance(rheology, dict) and rheology.get('enabled'):
