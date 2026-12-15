@@ -76,6 +76,8 @@ Both errors must be at most 1e-9.
 
 ## Other checks of the dummy mass rule
 
+These tests have no plot: each compares a returned number with a closed form or a stored run value, or checks that the code refuses an input. The table gives the reference and the scope of each.
+
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_reaches_the_closed_form_of_a_linear_inventory` | The closed form of the interior mass for an inventory linear in the mantle mass | 2 linear inventories, one above the planet mass at the first trial mass; 1e-10 relative | 2026-12-15 |
