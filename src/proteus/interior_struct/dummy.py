@@ -523,8 +523,8 @@ def equilibrate_dummy_structure(
     Raises
     ------
     RuntimeError
-        If the inventory is not finite, or the residual stays above ``rtol`` after
-        ``max_solves`` solves.
+        If the inventory is not finite or not below the planet mass, or the residual stays
+        above ``rtol`` after ``max_solves`` solves.
     """
     target = planet_mass_target(config, hf_row)
 
@@ -547,17 +547,18 @@ def equilibrate_dummy_structure(
     x1 = step(x0, r0)
     r1 = residual(x1)
     history = [r1 / target]
-    while abs(r1) > rtol * target:
-        if len(history) >= max_solves:
-            raise RuntimeError(
-                f'Dummy structure: interior mass did not converge in {len(history)} solves '
-                f'(residual {r1 / target:.3e} of the planet mass).'
-            )
+    while abs(r1) > rtol * target and len(history) < max_solves:
         secant = x1 != x0 and r1 != r0
         x_next = x1 - r1 * (x1 - x0) / (r1 - r0) if secant else 0.0
         x0, r0, x1 = x1, r1, (x_next if x_next > 0.0 else step(x1, r1))
         r1 = residual(x1)
         history.append(r1 / target)
+    _interior_mass(config, hf_row)  # an inventory at the planet mass leaves no interior
+    if abs(r1) > rtol * target:
+        raise RuntimeError(
+            f'Dummy structure: interior mass did not converge in {len(history)} solves '
+            f'(residual {r1 / target:.3e} of the planet mass).'
+        )
     m_ratio = x1 / M_EARTH_KG
     log.info(
         'Dummy structure: interior mass %.6f M_earth after %d solves', m_ratio, len(history)
