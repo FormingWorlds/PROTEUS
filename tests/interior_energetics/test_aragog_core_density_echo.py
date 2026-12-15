@@ -339,13 +339,27 @@ def test_update_structure_skips_echo_back_for_spider_module(tmp_path):
     assert hf_row['core_density'] == pytest.approx(init_rho)
 
 
+def _dummy_row(rho=12145.79, R_core=3.400e6):
+    """Helpfile row of a dummy structure whose core mass is 4/3 pi R_core^3 rho."""
+    M_core = 4.0 / 3.0 * math.pi * R_core**3 * rho
+    return {
+        'R_int': 6.182e6,
+        'R_core': R_core,
+        'gravity': 9.83,
+        'M_core': M_core,
+        'core_density': rho,
+        'Time': 1.0,
+    }
+
+
 @pytest.mark.unit
-@pytest.mark.parametrize(('setting', 'expected'), [('self', 12145.79), (11000.0, 11000.0)])
-def test_update_structure_takes_the_dummy_core_density_of_the_row(tmp_path, setting, expected):
-    """A dummy structure re-solve hands its core density to the live solver.
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('setting', ['self', 11000.0])
+def test_update_structure_takes_the_dummy_core_density_of_the_row(tmp_path, setting):
+    """A dummy structure re-solve hands its own core density to the live solver.
 
     The init-stage dummy equilibration moves R_core and core_density after the solver
-    is built, and the solver core mass 4/3 pi R_core^3 rho must stay on the row's M_core.
+    is built; the dummy derives the density from M_core and ignores a numeric setting.
     """
     from proteus.interior_energetics.aragog import AragogRunner
 
@@ -357,20 +371,37 @@ def test_update_structure_takes_the_dummy_core_density_of_the_row(tmp_path, sett
     config = MagicMock()
     config.interior_struct.module = 'dummy'
     config.interior_struct.core_density = setting
-    hf_row = {
-        'R_int': 6.182e6,
-        'R_core': 3.400e6,
-        'gravity': 9.83,
-        'M_core': 2.0e24,
-        'core_density': 12145.79,
-        'Time': 1.0,
-    }
+    hf_row = _dummy_row()
 
     AragogRunner.update_structure(config, hf_row, interior_o)
 
-    assert solver.parameters.mesh.core_density == expected
-    assert solver.parameters.mesh.inner_radius == 3.400e6
-    assert hf_row['core_density'] == 12145.79
+    mesh = solver.parameters.mesh
+    assert mesh.core_density == pytest.approx(12145.79, rel=1e-12)
+    assert mesh.inner_radius == pytest.approx(3.400e6, rel=1e-12)
+    core_mass = 4.0 / 3.0 * math.pi * mesh.inner_radius**3 * mesh.core_density
+    assert core_mass == pytest.approx(hf_row['M_core'], rel=1e-9)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('setting', ['self', 11000.0])
+def test_resolve_takes_the_dummy_core_density_of_the_row(tmp_path, setting):
+    """The solver setup of a dummy structure takes the density the structure solved.
+
+    The dummy writes a mesh file whose header the echo-back cannot parse, so without
+    the dummy rule a numeric setting would put the solver core off M_core.
+    """
+    from proteus.interior_energetics.aragog import resolve_core_density
+
+    config = _make_minimal_config('dummy')
+    config.interior_struct.core_density = setting
+    hf_row = _dummy_row()
+
+    rho = resolve_core_density(config, hf_row, str(tmp_path))
+
+    assert rho == pytest.approx(12145.79, rel=1e-12)
+    core_mass = 4.0 / 3.0 * math.pi * hf_row['R_core'] ** 3 * rho
+    assert core_mass == pytest.approx(hf_row['M_core'], rel=1e-9)
 
 
 @pytest.mark.unit
