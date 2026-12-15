@@ -405,6 +405,18 @@ def test_resolve_takes_the_dummy_core_density_of_the_row(tmp_path, setting):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('row', [{}, {'core_density': 0.0}])
+def test_resolve_keeps_the_configured_density_for_a_dummy_row_without_one(tmp_path, row):
+    """A dummy row that holds no positive core density takes the configured value, never 0."""
+    from proteus.interior_energetics.aragog import resolve_core_density
+
+    config = _make_minimal_config('dummy')
+    config.interior_struct.core_density = 11000.0
+
+    assert resolve_core_density(config, dict(row), str(tmp_path)) == pytest.approx(11000.0)
+
+
+@pytest.mark.unit
 def test_update_structure_handles_missing_eos_file(tmp_path):
     """Solver's eos_file points to a non-existent path: skip echo-back, no crash."""
     from proteus.interior_energetics.aragog import AragogRunner
