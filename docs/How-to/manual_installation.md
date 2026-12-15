@@ -242,7 +242,10 @@ bash tools/get_agni.sh 0
 
 `tools/get_agni.sh` clones AGNI into `./AGNI/` at the version that `pyproject.toml`
 pins and sets it up with the Julia that `PYTHON_JULIAPKG_EXE` names (else the one
-on `PATH`); the argument `0` skips the AGNI tests. Run it again to update AGNI
+on `PATH`); the argument `0` skips the AGNI tests. It runs the AGNI setup with
+`LD_LIBRARY_PATH` empty, because a conda `lib/` folder on that path makes Julia
+load the conda zstd in place of its own, and the Julia registry download then fails.
+Run it again to update AGNI
 and its data files. AGNI must be available at `./AGNI/` inside your PROTEUS
 folder (either a symbolic link or the true location).
 
