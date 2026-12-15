@@ -283,6 +283,13 @@ def structure_config(raw: dict, path: Path | str) -> Config:
             obj.atmos_clim.module,
             obj.escape.module,
         )
+        aragog_raw = raw.get('interior_energetics', {}).get('aragog', {})
+        if obj.interior_energetics.module == 'aragog' and 'mlt_switch_width' not in aragog_raw:
+            log.info(
+                'mlt_switch_width not set: smooth switch at w = %r (law B); set 0 for the hard '
+                'switch',
+                obj.interior_energetics.aragog.mlt_switch_width,
+            )
         return obj
 
     # Catch validation exceptions
