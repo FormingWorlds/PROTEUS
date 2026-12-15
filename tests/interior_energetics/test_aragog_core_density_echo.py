@@ -340,6 +340,40 @@ def test_update_structure_skips_echo_back_for_spider_module(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(('setting', 'expected'), [('self', 12145.79), (11000.0, 11000.0)])
+def test_update_structure_takes_the_dummy_core_density_of_the_row(tmp_path, setting, expected):
+    """A dummy structure re-solve hands its core density to the live solver.
+
+    The init-stage dummy equilibration moves R_core and core_density after the solver
+    is built, and the solver core mass 4/3 pi R_core^3 rho must stay on the row's M_core.
+    """
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    solver = _make_solver_with_mesh(
+        str(tmp_path / 'spider_mesh.dat'), init_core_density=12292.24
+    )
+    interior_o = MagicMock()
+    interior_o.aragog_solver = solver
+    config = MagicMock()
+    config.interior_struct.module = 'dummy'
+    config.interior_struct.core_density = setting
+    hf_row = {
+        'R_int': 6.182e6,
+        'R_core': 3.400e6,
+        'gravity': 9.83,
+        'M_core': 2.0e24,
+        'core_density': 12145.79,
+        'Time': 1.0,
+    }
+
+    AragogRunner.update_structure(config, hf_row, interior_o)
+
+    assert solver.parameters.mesh.core_density == expected
+    assert solver.parameters.mesh.inner_radius == 3.400e6
+    assert hf_row['core_density'] == 12145.79
+
+
+@pytest.mark.unit
 def test_update_structure_handles_missing_eos_file(tmp_path):
     """Solver's eos_file points to a non-existent path: skip echo-back, no crash."""
     from proteus.interior_energetics.aragog import AragogRunner
