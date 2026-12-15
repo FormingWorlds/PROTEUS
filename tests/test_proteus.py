@@ -6515,6 +6515,7 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     """A resume of a dummy structure checks the mass rule on its last init row, whose core and
     inventory one structure solve set, before the impacts grow mass_tot; a fresh start does not."""
     _drop_noop(monkeypatch, 'refuse_whole_mass_interior')
+    _drop_noop(monkeypatch, 'restore_structure_mass')
     order = []
     refuse = MagicMock(side_effect=lambda config, row: order.append(('refuse', row['M_core'])))
     restore = MagicMock(side_effect=lambda handler: order.append(('restore', None)))

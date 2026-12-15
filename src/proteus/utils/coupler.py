@@ -1069,8 +1069,8 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_core_solve',
         'M_core_target',
         'M_desiccated',
-        'M_int_struct',
         'M_dissolved_target',
+        'M_int_struct',
         'M_volatile_change',
         'n_impacts_applied',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning

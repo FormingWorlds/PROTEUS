@@ -370,8 +370,10 @@ class Struct:
         inputs (H, C, N, S, noble gases; O when it is an input), or without
         their atmosphere part with zalmoxis.dry_mantle = false. It is set when
         the init stage ends and then kept. With module = 'dummy' and
-        core_frac_mode = 'mass' the core mass is this fraction of the interior
-        mass (planet.mass_tot plus M_volatile_change, less the volatile inventory).
+        core_frac_mode = 'mass' the core mass is this fraction of the mass of
+        the dummy structure (M_int_struct): planet.mass_tot plus M_volatile_change,
+        less the volatile inventory, in the init stage, grown by the impactor rock
+        after it.
     module: str
         Module for solving the planet's interior structure. Choices: 'dummy', 'spider', 'zalmoxis'.
     zalmoxis: Zalmoxis

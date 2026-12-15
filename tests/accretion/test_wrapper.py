@@ -3672,7 +3672,7 @@ def test_a_dummy_structure_impact_keeps_the_planet_mass_on_mass_tot_and_the_ledg
     the ledger the planet mass after the impact is the grown mass_tot plus the ledger."""
     from proteus.accretion.wrapper import apply_impact
     from proteus.interior_energetics.wrapper import update_planet_mass
-    from proteus.interior_struct.dummy import solve_dummy_structure
+    from proteus.interior_struct.dummy import interior_mass_target, solve_dummy_structure
     from proteus.utils.constants import M_earth
 
     handler = _impact_handler(
@@ -3696,7 +3696,8 @@ def test_a_dummy_structure_impact_keeps_the_planet_mass_on_mass_tot_and_the_ledg
     monkeypatch.setattr('proteus.interior_energetics.wrapper.solve_structure', solve)
     _atm_state(handler.hf_row, H=(4.0e21, 5.0e21))
     handler.hf_row['M_volatile_change'] = -1.0e20
-    solve(None, handler.config, None, handler.hf_row, None)
+    mass = interior_mass_target(handler.config, handler.hf_row)  # the converged init stage
+    solve(None, handler.config, None, handler.hf_row, None, mass=mass)
     update_planet_mass(handler.hf_row)
     assert handler.hf_row['M_planet'] == pytest.approx(M_earth - 1.0e20, rel=1e-12)
 
@@ -3713,7 +3714,7 @@ def _post_init_dummy_impact(monkeypatch, tmp_path, m_int_factor=1.0, drift=-3.03
     handler and the row before the impact."""
     from proteus.accretion.wrapper import apply_impact
     from proteus.interior_energetics.wrapper import update_planet_mass
-    from proteus.interior_struct.dummy import solve_dummy_structure
+    from proteus.interior_struct.dummy import interior_mass_target, solve_dummy_structure
 
     handler = _impact_handler(
         accretion=_impact_accretion(atmloss_module='constant', atmloss_frac=0.5, H=1000.0),
@@ -3735,7 +3736,8 @@ def _post_init_dummy_impact(monkeypatch, tmp_path, m_int_factor=1.0, drift=-3.03
 
     monkeypatch.setattr('proteus.interior_energetics.wrapper.solve_structure', solve)
     _atm_state(handler.hf_row, H=(4.0e21, 5.0e21), O=(1.0e22, 5.0e22))
-    solve(None, handler.config, None, handler.hf_row, None)
+    mass = interior_mass_target(handler.config, handler.hf_row)  # the converged init stage
+    solve(None, handler.config, None, handler.hf_row, None, mass=mass)
     handler.hf_row['M_int'] *= m_int_factor
     handler.hf_row['O_kg_total'] += drift
     update_planet_mass(handler.hf_row)

@@ -1314,10 +1314,14 @@ class Proteus:
         # applied. Runs after the timeline is resolved, so a re-run dynamical
         # model still selects its body against the configured planet.
         if resume and self.config.interior_struct.module == 'dummy':
-            from proteus.interior_struct.dummy import refuse_whole_mass_interior
+            from proteus.interior_struct.dummy import (
+                refuse_whole_mass_interior,
+                restore_structure_mass,
+            )
 
             last_init = self.hf_all.iloc[self.loops['init_loops']].to_dict()
             refuse_whole_mass_interior(self.config, last_init)
+            restore_structure_mass(self.hf_row, last_init)
         restore_accretion_state(self)
         change = volatile_mass_change(self.hf_row) if resume else 0.0
         if change != 0.0 and not tracks_volatile_mass(self.config):

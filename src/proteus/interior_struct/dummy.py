@@ -81,19 +81,30 @@ def _interior_mass(config: Config, hf_row: dict) -> float:
 def warn_on_leaving_fit_range(m_prev: float, m_new: float) -> None:
     """Warn when the interior mass [kg] leaves the Noack & Lasbleis (2020) fit range.
 
-    A previous mass outside the range does not warn again; 0 is no previous solve.
+    A previous mass outside the range does not warn again; 0 or NaN is no previous solve.
     """
-
-    def inside(m):
-        return NL20_MASS_RANGE[0] <= m / M_EARTH_KG <= NL20_MASS_RANGE[1]
-
-    if not inside(m_new) and (m_prev == 0.0 or inside(m_prev)):
+    lo, hi = NL20_MASS_RANGE
+    r_new, r_prev = m_new / M_EARTH_KG, m_prev / M_EARTH_KG
+    if not lo <= r_new <= hi and not (r_prev > 0.0 and not lo <= r_prev <= hi):
         log.warning(
             'Dummy structure: interior mass %.3f M_earth is outside the %.1f-%.1f M_earth '
             'range that the Noack & Lasbleis (2020) laws are fitted over.',
             m_new / M_EARTH_KG,
-            *NL20_MASS_RANGE,
+            lo,
+            hi,
         )
+
+
+def restore_structure_mass(hf_row: dict, last_init: dict) -> None:
+    """Set a missing ``M_int_struct`` of a resumed row from its last init row.
+
+    A run saved without the column resumes with 0; its structure mass is ``M_int`` of the
+    last init row, which the secant solve set, plus the impactor rock accreted since.
+    """
+    if not 0.0 < float(hf_row.get('M_int_struct') or 0.0) < np.inf:
+        rock = float(hf_row.get('M_accreted_rock') or 0.0)
+        rock -= float(last_init.get('M_accreted_rock') or 0.0)
+        hf_row['M_int_struct'] = float(last_init['M_int']) + rock
 
 
 def rescale_mantle_split(hf_row: dict, m_mantle_trial: float) -> None:
@@ -129,11 +140,12 @@ def solve_dummy_structure(
     num_spider_nodes : int
         Number of SPIDER mesh nodes (0 = no SPIDER mesh file).
     mass : float or None
-        Interior mass [kg] to solve for; None takes ``interior_mass_target``: the
-        planet mass of ``planet_mass_target`` less the inventory of ``hf_row``.
+        Interior mass [kg] to solve for, recorded as ``M_int_struct``. None takes
+        ``interior_mass_target``, the planet mass less the inventory of ``hf_row``: a
+        trial of the init stage that neither records the mass nor warns.
     check_range : bool
-        Warn when the mass leaves the fit range of the scaling laws; the trial
-        masses of the secant solve do not.
+        Warn when an explicit mass leaves the fit range of the scaling laws; the
+        trial masses of the secant solve do not.
 
     Returns
     -------
@@ -156,7 +168,7 @@ def solve_dummy_structure(
                 'finite and positive.'
             )
     m_ratio = M_p / M_EARTH_KG
-    if check_range:
+    if mass is not None and check_range:
         warn_on_leaving_fit_range(float(hf_row.get('M_int_struct') or 0.0), M_p)
 
     # Iron fractions
@@ -279,7 +291,8 @@ def solve_dummy_structure(
     hf_row['R_int'] = R_p
     hf_row['R_core'] = R_c
     hf_row['M_int'] = M_p
-    hf_row['M_int_struct'] = M_p
+    if mass is not None:
+        hf_row['M_int_struct'] = M_p
     hf_row['M_core'] = M_core
     hf_row['gravity'] = g_surf
     hf_row['core_density'] = rho_c
@@ -648,11 +661,12 @@ def refuse_whole_mass_interior(config: Config, hf_row: dict) -> None:
     """
     m_tot = config.planet.mass_tot * M_EARTH_KG + float(hf_row.get('M_accreted_rock') or 0.0)
     m_vol = inventory_mass(hf_row)
+    core = float(hf_row.get('M_core', 0.0))
     for name, value in (
-        ('M_accreted_rock', m_tot),
+        ('planet.mass_tot plus M_accreted_rock', m_tot),
         ('the volatile inventory', m_vol),
         ('M_volatile_change', float(hf_row.get('M_volatile_change') or 0.0)),
-        ('M_core', float(hf_row.get('M_core', 0.0))),
+        ('M_core', core),
     ):
         if not np.isfinite(value):
             raise RuntimeError(f'Cannot resume: {name} of the last init row is not finite.')
@@ -674,7 +688,6 @@ def refuse_whole_mass_interior(config: Config, hf_row: dict) -> None:
             )[0]
         )
 
-    core = float(hf_row.get('M_core', 0.0))
     if not abs(core - core_of(m_int)) <= abs(core - core_of(m_tot)):
         raise RuntimeError(
             'Cannot resume: the dummy structure of this run holds the whole of planet.mass_tot '
