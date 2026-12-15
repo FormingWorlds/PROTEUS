@@ -44,6 +44,7 @@ def _make_config(
     config.observe.spectrum_type = spectrum_type
     config.atmos_clim.module = atmos_clim_module
     config.atmos_chem.module = atmos_chem_module
+    config.observe.stellar_spectrum = None
     return config
 
 
@@ -391,6 +392,22 @@ def test_run_observe_checks_pandexo_before_the_spectra(mock_calc):
 
 
 @patch('proteus.observe.wrapper.calc_synthetic_spectra')
+def test_run_observe_checks_the_stellar_spectrum_file_before_the_spectra(mock_calc, tmp_path):
+    """A stellar spectrum file missing on this machine fails when observe starts, before
+    the slow synthesis, and not when the config loads."""
+    config = _make_config()
+    config.observe.noise = None
+    config.observe.stellar_spectrum = str(tmp_path / 'absent.txt')
+    with pytest.raises(FileNotFoundError, match='observe.stellar_spectrum'):
+        run_observe({}, config, _make_dirs())
+    mock_calc.assert_not_called()
+    # With the file in place the synthesis runs.
+    (tmp_path / 'absent.txt').write_text('500 1\n')
+    run_observe({}, config, _make_dirs())
+    mock_calc.assert_called_once()
+
+
+@patch('proteus.observe.wrapper.calc_synthetic_spectra')
 def test_run_observe_without_noise_runs_no_pandexo(mock_calc):
     """With observe.noise unset only the spectra are made."""
     config = _make_config()
@@ -420,3 +437,4 @@ def test_calc_synthetic_spectra_returns_only_the_spectra_written(monkeypatch):
     )
     written = calc_synthetic_spectra({}, _make_config(), _make_dirs())
     assert written == {'outgas': ['transit', 'eclipse'], 'profile': ['transit']}
+    assert 'offchem' not in written  # both its spectra failed, so it gets no noise

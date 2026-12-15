@@ -13749,17 +13749,8 @@
       "accepts_none": false,
       "default": "2.22",
       "choices": null,
-      "bounds": [
-        {
-          "op": ">",
-          "value": 0.5
-        },
-        {
-          "op": "<",
-          "value": 5
-        }
-      ],
-      "description": "Wavelength of the band of `star_mag` [um]: 1.25 for J, 1.60 for H, 2.22 for K.",
+      "bounds": null,
+      "description": "Wavelength of the band of `star_mag` [um]: 1.25 for J, 1.60 for H, 2.22 for K. Must lie in the J (1.2 to 1.3), H (1.6 to 1.7) or K (2.1 to 2.3) window, the bands PandExo has zero points for.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -13774,13 +13765,8 @@
       "accepts_none": false,
       "default": "1",
       "choices": null,
-      "bounds": [
-        {
-          "op": ">=",
-          "value": 1
-        }
-      ],
-      "description": "Number of transits (or eclipses) observed and combined.",
+      "bounds": null,
+      "description": "Number of transits (or eclipses) observed and combined; a whole number >= 1.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

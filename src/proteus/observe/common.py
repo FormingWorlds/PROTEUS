@@ -14,7 +14,21 @@ OBS_SOURCES = ('outgas', 'profile', 'offchem')
 
 
 STAR_JOIN_WINDOW = 2.0  # a spectrum joined at wavelength L is scaled over [L / 2, L]
+STAR_PLANCK_JOIN_WINDOW = 1.01  # the Planck tail is scaled over the last 1 % in wavelength
+STAR_JOIN_MIN_POINTS = 5  # a join window holds at least this many points of the spectrum
 STAR_EXT_STEP = 1.0e-3  # step in ln(wavelength) of the Planck extension
+
+
+def check_stellar_spectrum(path: str | None) -> None:
+    """Require the file of `observe.stellar_spectrum`, after expanding ~ and variables.
+
+    Called when observe runs, not at config load, so a config that names a file on one
+    machine still loads on another (grids, plotting). None means no file is used.
+    """
+    if path is None:
+        return
+    if not os.path.isfile(os.path.expandvars(os.path.expanduser(path))):
+        raise FileNotFoundError(f'observe.stellar_spectrum: no file at {path!r}')
 
 
 def latest_sflux_path(outdir: str) -> Path:
@@ -57,18 +71,23 @@ def planck_lambda(wl_nm: np.ndarray, temperature: float) -> np.ndarray:
     return 2 * const.h * const.c**2 / wl**5 / np.expm1(x)
 
 
-def _join_scale(wl: np.ndarray, flux: np.ndarray, model) -> float:
-    """Median ratio of `flux` to `model(wl)` over the reddest factor STAR_JOIN_WINDOW of `wl`.
+def _join_scale(
+    wl: np.ndarray, flux: np.ndarray, model, window: float = STAR_JOIN_WINDOW
+) -> float:
+    """Median ratio of `flux` to `model(wl)` over the reddest factor `window` of `wl`.
 
-    `model` is evaluated only where it is defined (it returns NaN elsewhere).
+    `model` is evaluated only where it is defined (it returns NaN elsewhere). A window
+    that holds fewer than STAR_JOIN_MIN_POINTS points takes the last that many instead.
     """
-    sel = wl >= wl[-1] / STAR_JOIN_WINDOW
+    sel = wl >= wl[-1] / window
+    if sel.sum() < STAR_JOIN_MIN_POINTS:
+        sel = np.arange(len(wl)) >= len(wl) - STAR_JOIN_MIN_POINTS
     ratio = flux[sel] / model(wl[sel])
     ratio = ratio[np.isfinite(ratio) & (ratio > 0)]
     if len(ratio) < 2:
         raise ValueError(
             f'Cannot join a spectrum to the stellar spectrum: no overlap between '
-            f'{wl[-1] / STAR_JOIN_WINDOW:.0f} and {wl[-1]:.0f} nm'
+            f'{wl[-1] / window:.0f} and {wl[-1]:.0f} nm'
         )
     return float(np.median(ratio))
 
@@ -82,9 +101,11 @@ def stellar_spectrum(
     ``.sflux`` file. Past the end of that file the spectrum continues with
     `extension` (a spectrum file, `observe.stellar_spectrum`), then, if that
     still ends before `wl_max_nm`, with a Planck curve at `t_star` [K]. Each
-    continuation is scaled to the median ratio over the reddest factor
-    STAR_JOIN_WINDOW of what comes before it, so it sets the shape and the run's
-    own spectrum sets the level. `purpose` names the caller in the log messages.
+    continuation sets the shape and the run's own spectrum sets the level: the file is
+    scaled to the median ratio over the reddest factor STAR_JOIN_WINDOW of what comes
+    before it, which it shares the molecular bands with; the Planck curve, which has no
+    bands, over the last STAR_PLANCK_JOIN_WINDOW only, so it starts where the spectrum
+    ends. `purpose` names the caller in the log messages.
     """
     wl, flux = read_spectrum(latest_sflux_path(outdir))
     if extension is not None and wl[-1] < wl_max_nm:
@@ -108,7 +129,9 @@ def stellar_spectrum(
             'misses the molecular bands of cool stars; consider setting '
             'observe.stellar_spectrum to a stellar spectrum that covers this range.'
         )
-        scale = _join_scale(wl, flux, lambda w: planck_lambda(w, t_star))
+        scale = _join_scale(
+            wl, flux, lambda w: planck_lambda(w, t_star), STAR_PLANCK_JOIN_WINDOW
+        )
         n_ext = int(np.ceil(np.log(wl_max_nm / wl[-1]) / STAR_EXT_STEP))
         ext = wl[-1] * np.exp(STAR_EXT_STEP * np.arange(1, n_ext + 1))
         wl = np.concatenate([wl, ext])

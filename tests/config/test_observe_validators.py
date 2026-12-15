@@ -125,8 +125,8 @@ def test_observe_spectrum_type_validator():
 
 
 def test_observe_stellar_spectrum_accepts_existing_file_and_none(tmp_path, monkeypatch):
-    """Observe.stellar_spectrum takes 'none' or a file path, with ~ and environment
-    variables expanded before the check; the path is kept as written."""
+    """Observe.stellar_spectrum takes 'none' or a file path; the path is kept as written,
+    with ~ and environment variables expanded only when observe reads it."""
     from proteus.config._observe import Observe
 
     spectrum = tmp_path / 'star.txt'
@@ -141,16 +141,15 @@ def test_observe_stellar_spectrum_accepts_existing_file_and_none(tmp_path, monke
     )
 
 
-def test_observe_stellar_spectrum_rejects_missing_file(tmp_path):
-    """A stellar_spectrum path with no file fails when the config loads, before a run
-    reaches the synthetic observations, and names the key."""
+def test_observe_stellar_spectrum_loads_without_the_file(tmp_path):
+    """A config naming a stellar spectrum that exists only on another machine still loads,
+    with observe off or on; observe checks the file when it runs."""
     from proteus.config._observe import Observe
 
     missing = tmp_path / 'absent.txt'
-    with pytest.raises(FileNotFoundError, match='observe.stellar_spectrum'):
-        Observe(stellar_spectrum=str(missing))
-    with pytest.raises(FileNotFoundError, match='observe.stellar_spectrum'):
-        Observe(stellar_spectrum=str(tmp_path))  # a folder is not a spectrum file
+    assert Observe(stellar_spectrum=str(missing)).stellar_spectrum == str(missing)
+    obs = Observe(module='petitRADTRANS', stellar_spectrum=str(missing))
+    assert obs.stellar_spectrum == str(missing)
     assert not missing.exists()
 
 
@@ -206,8 +205,8 @@ def test_pandexo_instruments_rejects_bad_lists(instruments):
     [
         ('star_mag', 12.5, 30.0),
         ('star_mag', 12.5, -3.0),
-        ('ref_wave', 1.25, 0.5),
-        ('ref_wave', 1.25, 5.0),
+        ('ref_wave', 1.25, 1.45),
+        ('ref_wave', 2.22, 3.5),
         ('n_occultations', 3, 0),
         ('baseline', 0.5, 0.0),
         ('noise_floor', 25.0, -1.0),
@@ -217,8 +216,8 @@ def test_pandexo_instruments_rejects_bad_lists(instruments):
     ids=[
         'star_mag_too_faint',
         'star_mag_too_bright',
-        'ref_wave_at_blue_bound',
-        'ref_wave_at_red_bound',
+        'ref_wave_between_j_and_h',
+        'ref_wave_past_k',
         'n_occultations_zero',
         'baseline_zero',
         'noise_floor_negative',
@@ -246,3 +245,42 @@ def test_pandexo_seed_takes_an_integer_or_none():
     for bad in (1.5, True, 'seven'):
         with pytest.raises(ValueError, match='seed'):
             Pandexo(seed=bad)
+
+
+@pytest.mark.unit
+def test_pandexo_ref_wave_takes_only_the_j_h_and_k_windows():
+    """ref_wave must fall in a band PandExo has a zero point for: J 1.2 to 1.3, H 1.6 to
+    1.7, K 2.1 to 2.3 um, edges included. Values between or past the bands are refused at
+    load, not at the end of the run."""
+    from proteus.config._observe import Pandexo
+
+    for good in (1.2, 1.25, 1.3, 1.6, 1.65, 1.7, 2.1, 2.22, 2.3):
+        assert Pandexo(ref_wave=good).ref_wave == pytest.approx(good, rel=1e-12)
+    for bad in (1.19, 1.31, 1.5, 1.71, 2.09, 2.31, 0.55, 4.5):
+        with pytest.raises(ValueError, match='J .* H .* or K'):
+            Pandexo(ref_wave=bad)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'value',
+    [2.5, 2.0, float('inf'), True, 0, -1, '2'],
+    ids=['fraction', 'whole_float', 'infinite', 'bool', 'zero', 'negative', 'string'],
+)
+def test_pandexo_n_occultations_must_be_a_whole_number_from_the_toml(value):
+    """n_occultations = 2.5 in the TOML is refused, not cut to 2, as are inf, a bool and
+    values below 1; an integer passes unchanged."""
+    import copy
+    import tomllib
+    from pathlib import Path
+
+    from proteus.config import structure_config
+
+    path = Path(__file__).resolve().parents[2] / 'input' / 'all_options.toml'
+    raw = tomllib.loads(path.read_text())
+    good = copy.deepcopy(raw)
+    good['observe']['pandexo']['n_occultations'] = 3
+    assert structure_config(good, str(path)).observe.pandexo.n_occultations == 3
+    raw['observe']['pandexo']['n_occultations'] = value
+    with pytest.raises(ValueError, match='n_occultations'):
+        structure_config(raw, str(path))

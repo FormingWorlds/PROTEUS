@@ -14,6 +14,7 @@ import pytest
 import scipy.constants as const
 
 from proteus.observe.common import (
+    check_stellar_spectrum,
     latest_sflux_path,
     planck_lambda,
     read_spectrum,
@@ -125,6 +126,33 @@ def test_stellar_spectrum_planck_extension_follows_the_star(tmp_path, caplog):
 
 
 @pytest.mark.physics_invariant
+def test_stellar_spectrum_planck_tail_starts_where_the_spectrum_ends(tmp_path):
+    """An M-dwarf spectrum ending at 2.5 um, like PHOENIX, lies below Planck in its last
+    band (here 30 % over 2.3 to 2.5 um) and carries point-to-point noise like MUSCLES.
+
+    The Planck tail must start within a few percent of the file's last 1 %. A scale taken
+    over the reddest factor of 2 (1.25 to 2.5 um), where most points sit on the Planck
+    curve, starts it about 40 % too high, a step inside the NIRSpec range.
+    """
+    wl = np.linspace(300.0, 2500.0, 20000)  # 0.11 nm, like PHOENIX R = 5000 at 2.5 um
+    band = np.where(wl > 2300.0, 0.7, 1.0)
+    noise = 1.0 + 0.08 * np.random.default_rng(1).standard_normal(len(wl))
+    flux = 1.0e-10 * planck_lambda(wl, T_STAR) * band * noise
+    data = tmp_path / 'data'
+    data.mkdir()
+    np.savetxt(data / '100.sflux', np.column_stack([wl, flux]), header='WL(nm) Flux')
+
+    out_wl, out_flux = stellar_spectrum(str(tmp_path), None, T_STAR, 5.3e3, 'NIRSpec test')
+    end_level = np.mean(flux[wl >= 2500.0 / 1.01])
+    first_tail = out_flux[out_wl > 2500.0][0]
+    assert first_tail / end_level == pytest.approx(1.0, abs=0.03)
+    # The scale over the reddest factor of 2 gives the step the join must avoid.
+    wide = np.median(flux[wl >= 1250.0] / planck_lambda(wl[wl >= 1250.0], T_STAR))
+    step = wide * planck_lambda(2500.0, T_STAR) / end_level - 1
+    assert step > 0.3
+
+
+@pytest.mark.physics_invariant
 def test_stellar_spectrum_separate_file_sets_shape_and_run_sets_level(tmp_path, caplog):
     """A separate spectrum continues the run's spectrum past its end, scaled to the run.
 
@@ -180,3 +208,18 @@ def test_stellar_spectrum_planck_needs_a_temperature(tmp_path):
     with pytest.raises(ValueError, match='T_star'):
         stellar_spectrum(str(tmp_path), None, None, 1.4e4, 'Test')
     assert latest_sflux_path(str(tmp_path)).is_file()
+
+
+def test_check_stellar_spectrum_needs_a_file_after_expansion(tmp_path, monkeypatch):
+    """The observe.stellar_spectrum check passes for none and for a file, also through ~
+    and an environment variable, and refuses a missing path or a folder by key name."""
+    spectrum = tmp_path / 'star.txt'
+    spectrum.write_text('500 1\n')
+    monkeypatch.setenv('STAR_DIR', str(tmp_path))
+    monkeypatch.setenv('HOME', str(tmp_path))
+    for ok in (None, str(spectrum), '$STAR_DIR/star.txt', '~/star.txt'):
+        check_stellar_spectrum(ok)
+    for bad in (str(tmp_path / 'absent.txt'), str(tmp_path), '$STAR_DIR/absent.txt'):
+        with pytest.raises(FileNotFoundError, match='observe.stellar_spectrum'):
+            check_stellar_spectrum(bad)
+    assert not (tmp_path / 'absent.txt').exists()

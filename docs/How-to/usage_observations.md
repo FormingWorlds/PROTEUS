@@ -134,11 +134,15 @@ and does two things with it:
   at every step. PROTEUS scales the file by the ratio of the instellation
   `F_ins` now to that at the time of the file, and logs the factor. An M dwarf
   that dims by a factor of 2 over the run would otherwise halve every eclipse
-  depth.
+  depth. `star.bol_scale` is divided out of both, as the file does not carry it;
+  where `F_ins` is 0 the file is used unscaled, with a warning.
 - **It continues the spectrum past the end of the file**, with the spectrum in
   `observe.stellar_spectrum` or, without one, a Planck curve, and logs a
-  warning in that case. The evolution itself keeps using the star module's
-  spectrum.
+  warning in that case. The Planck curve is scaled to the last 1 % of the
+  spectrum, so it starts where the spectrum ends. The evolution itself keeps
+  using the star module's spectrum, and the `observe.stellar_spectrum` file is
+  checked only when the observations run, so a configuration that names it
+  still loads on a machine without it.
 
 !!! warning "Eclipse depths need a stellar spectrum that reaches the observed wavelengths"
     The star module's spectrum ends at 5.5 μm (MUSCLES) or 2.5 μm (PHOENIX). Past that, eclipse depths divide by a Planck curve, which misses the molecular bands of an M dwarf, unless you give a model spectrum such as SPHINX:

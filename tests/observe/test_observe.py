@@ -496,6 +496,7 @@ def test_run_observe_calls_synthetic_spectra():
 
     config = MagicMock()
     config.observe.module = 'petitRADTRANS'
+    config.observe.stellar_spectrum = None
     config.atmos_clim.module = 'janus'
     config.atmos_chem.module = 'vulcan'
 

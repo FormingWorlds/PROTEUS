@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
-from proteus.observe.common import OBS_SOURCES
+from proteus.observe.common import OBS_SOURCES, check_stellar_spectrum
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -109,7 +109,8 @@ def run_observe(hf_row: dict, config: Config, dirs: dict[str, str]):
 
     log.info('Observing the planet...')
 
-    # Check the noise model can run before the slow spectral synthesis.
+    # Check the stellar spectrum file and the noise model before the slow synthesis.
+    check_stellar_spectrum(config.observe.stellar_spectrum)
     if config.observe.noise == 'pandexo':
         from proteus.observe.pandexo import load_engine, observe_with_pandexo
 
