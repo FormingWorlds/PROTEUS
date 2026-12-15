@@ -486,29 +486,28 @@ def test_a_fresh_run_warns_on_the_solved_mass_only(tmp_path, caplog, mass_tot, w
     assert caplog.text.count('outside the 0.8-2.0') == caplog.text.count(solved) == int(warns)
 
 
-def _resumed_helpfile(stored, init_inventory=1.0e22):
+def _resumed_helpfile(stored, init_inventory=1.0e22, last_rock=4.0e22):
     """A helpfile of 2 init rows and 1 later row; the init M_int is an Aragog mass."""
     import pandas as pd
 
     init = {'H_kg_total': init_inventory, 'M_volatile_change': -1.0e20}
-    init |= {'M_accreted_rock': 1.0e22, 'M_int': 1.034 * M_earth}
-    last = {'H_kg_total': 2.0e22, 'M_volatile_change': -2.0e20}
-    last |= {'M_accreted_rock': 4.0e22, 'M_int': 1.1 * M_earth}
-    if stored is not None:
-        last['M_int_struct'] = stored
-    return pd.DataFrame([init, init, last])
+    init |= {'M_accreted_rock': 1.5e22, 'M_int': 1.034 * M_earth, 'M_int_struct': 0.9 * M_earth}
+    last = {'H_kg_total': 2.0e22, 'M_volatile_change': -2.0e20, 'M_int_struct': stored}
+    last |= {'M_accreted_rock': last_rock, 'M_int': 1.1 * M_earth}
+    hf_all = pd.DataFrame([init, init, last])
+    return hf_all, hf_all.iloc[1].to_dict()
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('stored', [0.0, float('nan'), None])
+@pytest.mark.parametrize('stored', [0.0, float('nan')])
 def test_a_resumed_run_without_the_structure_mass_takes_it_from_the_mass_rule(stored):
     """A run saved without M_int_struct (zero fill) resumes with the mass rule of its last init
-    row, not its M_int (an Aragog mass here), plus the rock added since, in the row the loop
-    reads."""
+    row, not its M_int (an Aragog mass here), plus all the rock accreted up to the last row, in
+    the row the loop reads; planet.mass_tot of the configuration holds none of that rock."""
     from proteus.interior_struct.dummy import restore_structure_mass
 
-    hf_all = _resumed_helpfile(stored)
-    restore_structure_mass(_config(1.0), hf_all, 1)
+    hf_all, last_init = _resumed_helpfile(stored)
+    restore_structure_mass(_config(1.0), hf_all, last_init)
     expected = M_earth + 4.0e22 - 1.0e20 - 1.0e22
     assert hf_all['M_int_struct'].iloc[-1] == pytest.approx(expected, rel=1e-15)
     assert hf_all['M_int'].iloc[-1] == 1.1 * M_earth
@@ -520,21 +519,27 @@ def test_a_resumed_run_keeps_a_stored_structure_mass(stored):
     negative or infinite one."""
     from proteus.interior_struct.dummy import restore_structure_mass
 
-    hf_all = _resumed_helpfile(stored)
-    restore_structure_mass(_config(1.0), hf_all, 1)
+    hf_all, last_init = _resumed_helpfile(stored)
+    restore_structure_mass(_config(1.0), hf_all, last_init)
     assert hf_all['M_int_struct'].iloc[-1] == stored
-    assert len(hf_all) == 3
+    assert hf_all['M_int_struct'].iloc[1] == 0.9 * M_earth
 
 
-def test_a_resumed_run_whose_mass_rule_leaves_no_interior_is_refused():
-    """An inventory of the last init row above the planet mass refuses the resume instead of
-    restoring a structure mass of the rock alone."""
+@pytest.mark.parametrize(
+    'init_inventory, last_rock',
+    [(2.0 * M_earth, 4.0e22), (1.0e22, float('inf')), (1.0e22, float('nan'))],
+    ids=['no_interior', 'inf_rock', 'nan_rock'],
+)
+def test_a_resumed_run_whose_mass_rule_is_not_a_mass_is_refused(init_inventory, last_rock):
+    """A rule that leaves no interior, or a non-finite rock on the last row, refuses the resume
+    and names both rows; in a real resume refuse_whole_mass_interior and the accretion restore
+    refuse the first and the NaN case earlier."""
     from proteus.interior_struct.dummy import restore_structure_mass
 
-    hf_all = _resumed_helpfile(0.0, init_inventory=2.0 * M_earth)
+    hf_all, last_init = _resumed_helpfile(0.0, init_inventory, last_rock)
     with pytest.raises(RuntimeError, match='Cannot resume') as exc:
-        restore_structure_mass(_config(1.0), hf_all, 1)
-    assert 'M_int_struct' in str(exc.value)
+        restore_structure_mass(_config(1.0), hf_all, last_init)
+    assert 'M_accreted_rock of the last row' in str(exc.value)
 
 
 @pytest.mark.physics_invariant

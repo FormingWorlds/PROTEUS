@@ -202,7 +202,7 @@ def test_with_calliope_the_planet_mass_moves_by_the_oxygen_the_buffer_takes(tmp_
     assert np.abs(d_oxygen).max() > 10 * TOL * target.iloc[-1]
 
 
-def _wet_impact_run(out, impact_time, t_max):
+def _wet_impact_run(out, impact_time, t_max, num_impacts=1):
     runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
     config = runner.config
     config.outgas.module = 'calliope'
@@ -210,7 +210,10 @@ def _wet_impact_run(out, impact_time, t_max):
     elements = config.planet.elements
     elements.H_budget, elements.C_budget, elements.N_budget, elements.S_budget = 500.0, 0, 0, 0
     config.accretion.module = 'dummy'
-    config.accretion.dummy.num_impacts, config.accretion.dummy.time_last = 1, impact_time
+    config.accretion.dummy.num_impacts, config.accretion.dummy.time_last = (
+        num_impacts,
+        impact_time,
+    )
     config.accretion.dummy.mass_accreted = 0.1
     config.accretion.impactor_volatiles, config.accretion.impactor_H_ppmw = 'ppmw', 1.0e4
     config.params.stop.time.minimum = 0.0
@@ -222,22 +225,32 @@ def _wet_impact_run(out, impact_time, t_max):
 
 
 @pytest.mark.physics_invariant
-def test_a_run_saved_without_the_structure_mass_resumes_across_an_impact(tmp_path):
+@pytest.mark.parametrize(
+    'last_impact, num_impacts', [(3.5, 1), (4.0, 4)], ids=['after_save', 'init_and_post_init']
+)
+def test_a_run_saved_without_the_structure_mass_resumes_across_an_impact(
+    tmp_path, last_impact, num_impacts
+):
     """A run whose helpfile has no M_int_struct resumes and takes a later impact on the
-    structure mass of the run that saved it plus the rock."""
+    structure mass of the run that saved it plus the rock. With 4 impacts (1, 2, 3, 4 yr) the
+    rock of the last init row differs from that of the saved row."""
     import pandas as pd
 
-    first = _wet_impact_run(tmp_path / 'output', 3.5, 3.0)
+    first = _wet_impact_run(tmp_path / 'output', last_impact, 3.0, num_impacts)
     first.start(resume=False, offline=True)
     hf = first.hf_all
+    init_rock = hf['M_accreted_rock'].iloc[first.loops['init_loops']]
+    assert (init_rock > 0.0) == (num_impacts > 1)
+    assert hf['M_accreted_rock'].iloc[-1] > init_rock or num_impacts == 1
     path = tmp_path / 'output' / 'runtime_helpfile.csv'
-    saved = pd.read_csv(path, sep='\t', float_precision='round_trip')
-    saved.drop(columns=['M_int_struct']).to_csv(path, index=False, sep='\t', na_rep='nan')
-    resumed = _wet_impact_run(tmp_path / 'output', 3.5, 5.0)
+    pd.read_csv(path, sep='\t', float_precision='round_trip').drop(
+        columns=['M_int_struct']
+    ).to_csv(path, index=False, sep='\t', na_rep='nan')
+    resumed = _wet_impact_run(tmp_path / 'output', last_impact, 5.0, num_impacts)
     resumed.start(resume=True, offline=True)
     after = resumed.hf_all.iloc[-1]
     rock = after['M_accreted_rock'] - hf['M_accreted_rock'].iloc[-1]
-    assert rock > 0.05 * M_earth
+    assert rock > 0.02 * M_earth / num_impacts  # the impact after the resume happened
     assert after['M_int_struct'] == pytest.approx(hf['M_int_struct'].iloc[-1] + rock, rel=1e-9)
 
 

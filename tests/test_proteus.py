@@ -6519,9 +6519,12 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     order = []
     refuse = MagicMock(side_effect=lambda config, row: order.append(('refuse', row['M_core'])))
     restore = MagicMock(side_effect=lambda handler: order.append(('restore', None)))
-    struct_mass = MagicMock(
-        side_effect=lambda config, hf, n: order.append(('struct', hf['M_core'].iloc[n]))
-    )
+
+    def _restore(config, hf, last):
+        order.append(('struct', last['M_core']))
+        hf.loc[hf.index[-1], 'M_int_struct'] = 7.0  # reaches the row the loop reads
+
+    struct_mass = MagicMock(side_effect=_restore)
     with (
         patch('proteus.interior_struct.dummy.restore_structure_mass', struct_mass),
         patch('proteus.interior_struct.dummy.refuse_whole_mass_interior', refuse),
@@ -6542,5 +6545,6 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     if resume and struct == 'dummy':
         last = float(p.loops['init_loops'])
         expected[:0] = [('refuse', last), ('struct', last)]
+        assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == 7.0
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
