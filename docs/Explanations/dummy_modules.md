@@ -167,7 +167,7 @@ abundance (unfractionated). No dependence on XUV flux, planet mass, or
 atmospheric structure.
 
 Useful for testing that the element-tracking machinery (per-element
-escape rates, cumulative escaped mass, desiccation gate) works correctly
+escape rates, cumulative escaped mass, stop at desiccation) works correctly
 with a known, constant input rate.
 
 ### Outgassing: dummy (`outgas.module = 'dummy'`)
