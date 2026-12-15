@@ -91,7 +91,7 @@ series. Key columns:
 
 | Column | Units | What to expect |
 |--------|-------|----------------|
-| `Time` | yr | 0 on the first 3 rows and 1 on the 4th (the init stage, the 4 coupling iterations that set up the planet), then advances to ~22,000 yr |
+| `Time` | yr | The first 4 rows are the init stage, the coupling iterations that set up the planet: 0 on the first 3 and 1 on the 4th. Then it advances to ~22,000 yr |
 | `T_magma` | K | Decreases monotonically from 4000 to ~1700 |
 | `Phi_global` | 1 | Drops from 1.0 to ~0.01, triggering the solidification stop |
 | `P_surf` | bar | Increases from ~7,000 to ~70,000 as volatiles outgas |
@@ -118,7 +118,7 @@ series. Key columns:
    with time. The absorbed stellar flux (blue dashed) is
    constant because the star is fixed.
 
-4. **Mass conservation**: `M_planet` equals `planet.mass_tot` on every row.
+4. **Mass conservation**: `M_planet` equals `planet.mass_tot` on every row. This holds for the all-dummy modules; other energetics or outgassing modules can move it ([limits](../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)).
    No atmospheric escape occurs in this configuration. The volatiles are
    part of the planet mass, so the interior holds the rest
    ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)).
@@ -149,8 +149,8 @@ series. Key columns:
   (~11,000 bar at the end of the run, against ~70,000 bar here). The run
   solidifies earlier with more H: after 20,030 yr at 50,000 ppmw and
   22,594 yr at 1,000 ppmw. A larger inventory leaves a lighter interior,
-  with less heat capacity in its mantle and core (see the
-  [parameter grid tutorial](parameter_grid.md))
+  whose mantle and core lose more heat capacity than its surface loses area
+  (see the [parameter grid tutorial](parameter_grid.md))
 - **Move to production modules**: the [Earth analogue tutorial](earth_analogue.md)
   uses Aragog, Zalmoxis, CALLIOPE, and AGNI for a quantitatively meaningful
   simulation

@@ -57,22 +57,29 @@ How much of `planet.mass_tot` is rock, and how much is the volatile inventory?
 
 `planet.mass_tot` is the total planet mass: the interior plus the volatile elements. The dummy interior holds this mass less the volatile inventory. A budget in ppmw (parts per million by mass) refers to the mantle of that interior, so the init stage (the first 4 coupling iterations, which set up the planet) solves the interior mass and the inventory together.
 
-The interior mass $M_\mathrm{int}$ [kg] solves
+The interior mass is the planet mass less the volatile inventory. In symbols, $M_\mathrm{int}$ (kg) solves
 
 $$M_\mathrm{int} + M_\mathrm{vol}(M_\mathrm{int}) = M_\mathrm{tot} + \Delta M_\mathrm{vol},$$
 
-so that interior and inventory make up the planet mass `M_planet`. Here $M_\mathrm{vol}$ [kg] is the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`), and $M_\mathrm{tot}$ is `planet.mass_tot` in kg. $\Delta M_\mathrm{vol}$ [kg] is `M_volatile_change`, the volatile mass that impacts delivered less the mass that stripping, escape and desiccation removed. The secant method finds $M_\mathrm{int}$; each step solves the structure, the budgets and the outgassing.
+so that interior and inventory make up the planet mass `M_planet`. Here $M_\mathrm{vol}$ (kg) is the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`), and $M_\mathrm{tot}$ is `planet.mass_tot` in kg. $\Delta M_\mathrm{vol}$ (kg) is `M_volatile_change`, the volatile mass that impacts delivered less the mass that stripping, escape and desiccation removed. The secant method finds $M_\mathrm{int}$; each step solves the structure, the budgets and the outgassing.
 
 Example: `input/dummy.toml` (H 10000 ppmw of the mantle) gives $M_\mathrm{int}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves.
 
 Limits:
 
 - An interior mass outside 0.8 to 2 Earth masses, the fit range of the scaling laws, gives a warning.
-- A non-finite inventory, an inventory at or above the planet mass, or a solve that misses 1e-10 of the planet mass after 30 solves stops the run.
+- A non-finite inventory (NaN or infinite) stops the run with an error.
+- An inventory at or above the planet mass leaves no interior and stops the run with an error.
+- A solve that is not within 1e-10 of the planet mass after 30 solves stops the run with an error.
 - Rock vapour elements (Si, Mg, Na and others) stay part of the interior mass.
-- After the init stage, Aragog or SPIDER energetics set their own mantle mass: with Aragog, `M_planet` is 1.034 times `planet.mass_tot` for `input/dummy.toml`.
-- CALLIOPE and atmodeller under `planet.fO2_source = "user_constant"` or `"from_mantle_redox"` set the O total from the oxygen fugacity on each step, while the interior mass stays fixed. `M_planet` then follows `O_kg_total`: with CALLIOPE it ends 0.508 % below `planet.mass_tot` for `input/dummy.toml`.
-- A dummy run whose interior holds all of `planet.mass_tot` cannot resume; start it again.
+- A stored run whose interior holds all of `planet.mass_tot` (the volatiles then add to the planet mass) is refused on resume; start the run again.
+
+#### When the planet mass moves after the init stage
+
+Does `M_planet` stay at `planet.mass_tot` after the init stage? With the dummy energetics and outgassing it does. 2 module choices move it:
+
+- Aragog or SPIDER energetics set their own mantle mass: with Aragog, `M_planet` is 1.034 times `planet.mass_tot` for `input/dummy.toml`.
+- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The interior mass stays fixed, so `M_planet` follows `O_kg_total`. With CALLIOPE it ends 0.508 % below `planet.mass_tot` for `input/dummy.toml`.
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
 
@@ -82,6 +89,8 @@ A parameterised cooling model with prescribed solidus and liquidus
 temperatures. The mantle is treated as a single thermal reservoir whose
 temperature evolves by integrating a heat-capacity ODE:
 $dT/dt = -(F_\mathrm{int} - F_\mathrm{tidal} - F_\mathrm{radio}) \cdot A / C_p$.
+Here $A$ is the surface area of the interior and $C_p$ (J K$^{-1}$) is the heat
+capacity of the mantle plus the core, so a heavier mantle or core slows the cooling.
 The interior heat flux is set equal to the atmospheric heat flux from the
 previous iteration, so the cooling rate is driven by whatever the
 atmosphere module computes. The melt fraction is a linear interpolation
