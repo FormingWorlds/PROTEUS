@@ -380,6 +380,18 @@ def test_an_allowed_switch_recorded_by_a_real_write_resumes_under_the_new_law(tm
         check_resume_separation_laws(config, path, out)
 
 
+def test_a_record_that_names_no_module_counts_its_missing_width_as_the_hard_switch(tmp_path):
+    """A record with an Aragog table but no module and no width ran the hard switch, so a
+    resume at the default width is refused with the width named."""
+    out = _record_without_module(tmp_path)
+    config, path = _user_config(
+        tmp_path, separation_buoyancy='solid', separation_viscosity='mixture'
+    )
+    with pytest.raises(ResumeSeparationLawError, match='mlt_switch_width is 1e-08') as err:
+        check_resume_separation_laws(config, path, out)
+    assert 'not recorded in' in str(err.value)
+
+
 def test_a_record_that_names_no_module_but_holds_the_laws_needs_no_law_in_the_file(tmp_path):
     """A record without interior_energetics.module that holds both laws is compared like any
     record, so a config file that sets neither law resumes when its defaults match. The record
