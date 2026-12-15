@@ -55,30 +55,32 @@ energetics module, the entire interior is analytically specified.
 
 How much of `planet.mass_tot` is rock, and how much is the volatile inventory?
 
-`planet.mass_tot` is the total planet mass: the interior plus the volatile elements. The dummy interior holds this mass less the volatile inventory. A budget in ppmw (parts per million by mass) refers to the mantle of that interior, so the init stage (the first 4 coupling iterations, which set up the planet) solves the interior mass and the inventory together.
+`planet.mass_tot` is the total planet mass: the interior plus the volatile inventory. The dummy interior holds this mass less the volatile inventory. A budget in ppmw (parts per million by mass) refers to the mantle of that interior, so the inventory depends on the interior mass. For this reason the init stage (the first 4 coupling iterations, which set up the planet) solves the interior mass and the inventory together.
 
 In symbols, the interior mass $M_\mathrm{int}$ (kg) solves
 
 $$M_\mathrm{int} + M_\mathrm{vol}(M_\mathrm{int}) = M_\mathrm{tot} + \Delta M_\mathrm{vol},$$
 
-so that interior and inventory make up the planet mass `M_planet`. Here $M_\mathrm{vol}$ (kg) is the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`); the rock vapour elements (Si, Mg, Na and others) stay part of the interior mass. $M_\mathrm{tot}$ is `planet.mass_tot` in kg. $\Delta M_\mathrm{vol}$ (kg) is `M_volatile_change`, the volatile mass that impacts delivered less the mass that stripping, escape and desiccation removed. The secant method finds $M_\mathrm{int}$; each step solves the structure, the budgets and the outgassing.
+so that interior and inventory make up the planet mass `M_planet`. The symbols are:
 
-Example: `input/dummy.toml` (H 10000 ppmw of the mantle) gives $M_\mathrm{int}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves.
+- $M_\mathrm{vol}$ (kg), the volatile inventory: the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`). The rock vapour elements (Si, Mg, Na and others) stay part of the interior mass.
+- $M_\mathrm{tot}$ (kg), `planet.mass_tot` (set in Earth masses) times the Earth mass.
+- $\Delta M_\mathrm{vol}$ (kg), the helpfile column `M_volatile_change`: the volatile mass that impacts delivered, less the mass that stripping, escape and desiccation removed.
 
-Limits:
+The secant method, a root finder that draws a straight line through the last 2 trial masses, finds $M_\mathrm{int}$. Each trial solves the structure, the budgets and the outgassing again. The helpfile column `M_int_struct` keeps the interior mass of the last structure solve.
 
-- An interior mass outside 0.8 to 2 Earth masses, the fit range of the scaling laws, gives a warning.
-- A non-finite inventory (NaN or infinite) stops the run with an error.
-- An inventory at or above the planet mass leaves no interior and stops the run with an error.
-- A solve that is not within 1e-10 of the planet mass after 30 solves stops the run with an error.
-- A saved run whose interior holds all of `planet.mass_tot`, so that the volatiles add to the planet mass on top, is refused on resume if its inventory is above 1e-6 of the planet mass; start the run again.
+Example: `input/dummy.toml` (budgets of the mantle: H 10000, C 1000, N 500 and S 500 ppmw) gives $M_\mathrm{int}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves. The limits of the solve are on the [Validation page](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve).
 
 #### When the planet mass moves after the init stage
 
-Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? With the dummy energetics and outgassing it does. A giant impact moves both terms: it adds the rock of the impactor to `planet.mass_tot`, and after the init stage its volatiles to `M_volatile_change`. 2 module choices move `M_planet` off its target:
+Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? With the dummy energetics and outgassing it does. A giant impact moves the target: it adds the rock of the impactor to `planet.mass_tot`, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`. The interior grows by the rock alone: the structure is solved again at `M_int_struct` plus the rock.
 
-- Aragog or SPIDER energetics set their own mantle mass, and the interior mass becomes that mantle plus the core: with Aragog, `M_planet` is 1.034 times `planet.mass_tot` for `input/dummy.toml`.
-- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The interior mass stays fixed, so `M_planet` follows `O_kg_total`. With CALLIOPE it ends 0.508 % below `planet.mass_tot` for `input/dummy.toml`.
+2 module choices move `M_planet` off its target:
+
+- Aragog or SPIDER energetics set their own mantle mass, and the interior mass `M_int` becomes that mantle plus the core. For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER. `M_int_struct` stays the mass of the dummy structure.
+- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The interior mass stays fixed, also across an impact, so `M_planet` changes with `O_kg_total`. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
+
+The surface gravity of the dummy structure uses the interior mass and leaves out the volatile inventory, so at the same radius it is 0.9426 of the gravity of the whole planet mass for `input/dummy.toml`.
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
 
@@ -88,10 +90,10 @@ A parameterised cooling model with prescribed solidus and liquidus
 temperatures. The mantle is treated as a single thermal reservoir whose
 temperature evolves by integrating a heat-capacity ODE:
 $dT/dt = -(F_\mathrm{int} - F_\mathrm{tidal} - F_\mathrm{radio}) \cdot A / C_p$.
-Here $A$ is the surface area of the interior, $C_p$ (J K$^{-1}$) is the heat
-capacity of the mantle plus the core, and $F_\mathrm{tidal}$ and $F_\mathrm{radio}$
-are the tidal and radiogenic heat fluxes. A larger $C_p$ slows the cooling and a
-larger $A$ speeds it.
+Here $A$ (m$^2$) is the surface area of the interior, $C_p$ (J K$^{-1}$) is the heat
+capacity of the mantle plus the core, and $F_\mathrm{int}$, $F_\mathrm{tidal}$ and
+$F_\mathrm{radio}$ (W m$^{-2}$) are the interior, tidal and radiogenic heat fluxes.
+A larger $C_p$ slows the cooling and a larger $A$ speeds it.
 The interior heat flux is set equal to the atmospheric heat flux from the
 previous iteration, so the cooling rate is driven by whatever the
 atmosphere module computes. The melt fraction is a linear interpolation
@@ -188,5 +190,6 @@ running the full LovePy or Obliqua viscoelastic solvers.
 
 **See also:** [Model description](model.md) | [Quick start tutorial](../Tutorials/quick_start_dummy.md) | [Configuration reference](../Reference/config/params.md)
 
- [^cite-noack2020]: Noack, L. & Lasbleis, M., *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+
 [^cite-demircan1991]: O. Demircan, G. Kahraman, *[Stellar mass-luminosity and mass-radius relations](https://doi.org/10.1007/BF00639097)*, Astrophysics and Space Science, 181, 313-322, 1991. [SciX](https://scixplorer.org/abs/1991Ap%26SS.181..313D/abstract).

@@ -1,6 +1,7 @@
 # Quick start: all-dummy run
 
-This tutorial runs PROTEUS with all modules set to "dummy" backends. No
+This tutorial runs PROTEUS with every module set to its dummy version, a simple
+parameterised stand-in for the full module. No
 external solvers (AGNI, SPIDER, SOCRATES) are needed; the run completes
 in under a minute and exercises the full coupling architecture. Use this
 to verify your installation and understand the code flow before moving
@@ -98,7 +99,7 @@ series. Key columns:
 | `F_atm` | W m$^{-2}$ | Net flux at the top of the atmosphere; decreases as the surface cools |
 | `F_int` | W m$^{-2}$ | Interior heat flux; the dummy interior takes the `F_atm` of the step before, so it is a few percent above `F_atm` while the flux falls |
 | `M_planet` | kg | Equal to `planet.mass_tot` (1 Earth mass) on every row |
-| `M_int`, `M_ele` | kg | Interior mass (0.943 Earth masses) and volatile mass (0.057 Earth masses); they add up to `M_planet` |
+| `M_int`, `M_ele` | kg | Interior mass (0.943 Earth masses) and volatile inventory (0.057 Earth masses); they add up to `M_planet` |
 
 ## What to look for
 
@@ -118,11 +119,12 @@ series. Key columns:
    with time. The absorbed stellar flux (blue dashed) is
    constant because the star is fixed.
 
-4. **Mass conservation**: `M_planet` equals `planet.mass_tot` on every row. This holds for the all-dummy modules; other energetics or outgassing modules can move it ([limits](../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)).
-   No atmospheric escape occurs in this configuration. The volatiles are
-   part of the planet mass, so the interior holds the rest
-   ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)).
-   Check it with:
+4. **Mass conservation**: `M_planet` equals `planet.mass_tot` on every row.
+    The volatiles are part of the planet mass, and the interior holds the rest
+    ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)).
+    `M_planet` stays at `planet.mass_tot` here because no atmospheric escape occurs in this configuration.
+    Other energetics or outgassing modules can move it ([limits](../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)).
+    Check it with:
 
     ```python
     import pandas as pd
@@ -131,11 +133,12 @@ series. Key columns:
     df = pd.read_csv('output/<run folder>/runtime_helpfile.csv', sep=r'\s+')
     print((df['M_planet'] / M_earth).agg(['min', 'max']))
     print(((df['M_int'] + df['M_ele']) / df['M_planet']).agg(['min', 'max']))
+    # Row 2 is an init row; the ppmw budget holds on the init rows
     print(df['H_kg_total'].iloc[2] / df['M_mantle'].iloc[2] * 1e6)  # H, ppmw of the mantle
     ```
 
-   The first and second prints show 1.0 as minimum and maximum; the third
-   prints 10000 up to rounding, the H budget of `input/dummy.toml`.
+    The first and second prints show 1.0 as minimum and maximum; the third
+    prints 10000 up to rounding, the H budget of `input/dummy.toml`.
 
 ## Next steps
 
@@ -149,7 +152,9 @@ series. Key columns:
   (~11,000 bar at the end of the run, against ~70,000 bar here). The run
   solidifies earlier with more H: after 20,030 yr at 50,000 ppmw and
   22,594 yr at 1,000 ppmw. A larger inventory leaves a lighter interior,
-  whose heat capacity falls by a larger fraction than its surface area (see the [parameter grid tutorial](parameter_grid.md))
+  whose heat capacity falls by a larger fraction than its surface area (see the [parameter grid tutorial](parameter_grid.md)).
+  At 50,000 ppmw the interior is 0.774 Earth masses, below the 0.8 to 2 Earth-mass
+  fit range of the dummy structure, and the run logs a warning
 - **Move to production modules**: the [Earth analogue tutorial](earth_analogue.md)
   uses Aragog, Zalmoxis, CALLIOPE, and AGNI for a quantitatively meaningful
   simulation

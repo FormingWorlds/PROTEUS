@@ -154,9 +154,9 @@ In words, for this dummy setup:
   thicker atmosphere (a factor of 6 in surface pressure from 1000 to 9000 ppmw).
   In this dummy setup it changes the cooling only through the interior mass.
   A larger inventory leaves a lighter interior. Its heat capacity falls by a
-  larger fraction than its surface area, so it cools faster: the planet
-  solidifies at 22,594 yr at 1,000 ppmw and at 21,768 yr at 10,000 ppmw for
-  `input/dummy.toml`.
+  larger fraction than its surface area, so it cools faster. In 2 single runs
+  of `input/dummy.toml` (1 M_earth, 0.5 AU), outside this grid, the planet
+  solidifies at 22,594 yr with 1,000 ppmw H and at 21,768 yr with 10,000 ppmw H.
 
 ## Monitoring progress
 
