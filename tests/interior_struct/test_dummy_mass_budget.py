@@ -134,6 +134,23 @@ def test_the_dummy_structure_refuses_an_inventory_at_or_above_the_planet_mass(
     assert 'M_int' not in hf_row
 
 
+@pytest.mark.parametrize('fraction', [1.0, 1.0 + 1e-12])
+def test_the_secant_solve_refuses_an_inventory_at_the_planet_mass(tmp_path, fraction):
+    """An inventory at the planet mass leaves no interior: the solve raises, not converges."""
+    from proteus.interior_struct.dummy import equilibrate_dummy_structure
+
+    config = _config(1.0)
+    hf_row = _solve(config, {'M_volatile_change': 0.0}, tmp_path)
+
+    def inventory():
+        hf_row['H_kg_total'] = fraction * M_earth
+
+    inventory()
+    with pytest.raises(RuntimeError, match='must stay below planet.mass_tot'):
+        equilibrate_dummy_structure(config, hf_row, str(tmp_path), inventory)
+    assert hf_row['H_kg_total'] == fraction * M_earth
+
+
 def test_the_planet_mass_check_raises_off_the_target():
     """check_planet_mass passes on the target and raises 2e-9 off it."""
     from proteus.interior_struct.dummy import check_planet_mass
