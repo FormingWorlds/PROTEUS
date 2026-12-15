@@ -6520,9 +6520,11 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     refuse = MagicMock(side_effect=lambda config, row: order.append(('refuse', row['M_core'])))
     restore = MagicMock(side_effect=lambda handler: order.append(('restore', None)))
 
+    MARK = 7.0
+
     def _restore(config, hf, last):
         order.append(('struct', last['M_core']))
-        hf.loc[hf.index[-1], 'M_int_struct'] = 7.0  # reaches the row the loop reads
+        hf.loc[hf.index[-1], 'M_int_struct'] = MARK  # reaches the row the loop reads
 
     struct_mass = MagicMock(side_effect=_restore)
     with (
@@ -6545,6 +6547,6 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     if resume and struct == 'dummy':
         last = float(p.loops['init_loops'])
         expected[:0] = [('refuse', last), ('struct', last)]
-        assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == 7.0
+        assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)

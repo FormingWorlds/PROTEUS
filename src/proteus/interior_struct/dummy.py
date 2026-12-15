@@ -84,12 +84,9 @@ def warn_on_leaving_fit_range(m_prev: float, m_new: float) -> None:
     A previous mass outside the range does not warn again; 0 or NaN is no previous solve.
     """
     lo, hi = NL20_MASS_RANGE
-
-    def inside(m):
-        return lo <= m / M_EARTH_KG <= hi
-
-    left_range = m_prev > 0.0 and not inside(m_prev)  # NaN or 0: no previous solve
-    if not inside(m_new) and not left_range:
+    new_outside = not lo <= m_new / M_EARTH_KG <= hi
+    prev_outside = m_prev > 0.0 and not lo <= m_prev / M_EARTH_KG <= hi  # NaN, 0: no solve
+    if new_outside and not prev_outside:
         log.warning(
             'Dummy structure: interior mass %.3f M_earth is outside the %.1f-%.1f M_earth '
             'range that the Noack & Lasbleis (2020) laws are fitted over.',
@@ -99,12 +96,13 @@ def warn_on_leaving_fit_range(m_prev: float, m_new: float) -> None:
         )
 
 
-def restore_structure_mass(config: Config, hf_all, init_loops: int) -> None:
+def restore_structure_mass(config: Config, hf_all, last_init: dict) -> None:
     """Set a missing ``M_int_struct`` in the last row of a resumed helpfile ``hf_all``.
 
-    A run saved without the column resumes with 0 (or NaN). The structure mass is then the
-    mass rule of the last init row, ``planet.mass_tot`` plus ``M_volatile_change`` less the
-    inventory, plus all the impactor rock accreted. ``M_int`` is not used: an energetics
+    A run saved without the column resumes with 0 (or NaN). The structure mass is then
+    ``interior_mass_target`` of the last init row ``last_init`` plus all the impactor rock
+    accreted up to the last row: ``planet.mass_tot`` of the configuration holds none of it, so
+    call this before ``restore_accretion_state``. ``M_int`` is not used, since an energetics
     module can set it. The main loop reads its first row from ``hf_all``.
 
     Raises
@@ -113,15 +111,15 @@ def restore_structure_mass(config: Config, hf_all, init_loops: int) -> None:
         If that mass is not finite and positive.
     """
     last = hf_all.index[-1]
-    stored = float(hf_all.at[last, 'M_int_struct']) if 'M_int_struct' in hf_all else 0.0
+    stored = float(hf_all.at[last, 'M_int_struct'])
     if stored == 0.0 or np.isnan(stored):
-        init = hf_all.iloc[init_loops].to_dict()
-        mass = config.planet.mass_tot * M_EARTH_KG + float(hf_all.at[last, 'M_accreted_rock'])
-        mass += volatile_mass_change(init) - inventory_mass(init)
+        rock = float(hf_all.at[last, 'M_accreted_rock'])
+        mass = interior_mass_target(config, last_init) + rock
         if not 0.0 < mass < np.inf:
             raise RuntimeError(
-                f'Cannot resume: the last init row gives M_int_struct = {mass!r} kg, which '
-                'is not finite and positive.'
+                f'Cannot resume: the mass rule of the last init row plus M_accreted_rock of the '
+                f'last row ({rock!r} kg) gives M_int_struct = {mass!r} kg, which is not finite '
+                'and positive.'
             )
         hf_all.loc[last, 'M_int_struct'] = mass
 
