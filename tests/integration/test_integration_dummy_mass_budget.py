@@ -198,7 +198,9 @@ def _wet_impact_run(out, impact_time, t_max):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('impact_time', [1.0, 2.0])
+@pytest.mark.parametrize(
+    'impact_time', [1.0, 2.0], ids=['init_stage_impact', 'post_init_impact']
+)
 def test_a_dummy_run_resumes_after_a_wet_impact(tmp_path, impact_time):
     """A wet impact with CALLIOPE in the init stage (1 yr) grows mass_tot before the last init
     row; one after it (2 yr) grows the inventory past twice that of the init stage. Both runs
@@ -214,5 +216,9 @@ def test_a_dummy_run_resumes_after_a_wet_impact(tmp_path, impact_time):
         assert hf['M_ele'].iloc[-1] > 2 * hf['M_ele'].iloc[last_init]
     resumed = _wet_impact_run(tmp_path / 'output', impact_time, 4.0)
     resumed.start(resume=True, offline=True)
-    assert resumed.hf_all['Time'].iloc[-1] > hf['Time'].iloc[-1]
-    assert len(resumed.hf_all) > len(hf)
+    after = resumed.hf_all.iloc[-1]
+    assert after['Time'] > hf['Time'].iloc[-1]
+    assert after['M_core'] == pytest.approx(hf['M_core'].iloc[-1], rel=1e-12)
+    d_planet = after['M_planet'] - hf['M_planet'].iloc[-1]
+    d_oxygen = after['O_kg_total'] - hf['O_kg_total'].iloc[-1]
+    assert abs(d_planet - d_oxygen) <= TOL * after['M_planet']

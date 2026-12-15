@@ -194,9 +194,7 @@ def test_the_secant_solve_refuses_a_non_finite_inventory(tmp_path):
 
     config = _config(1.0)
     hf_row = _solve(config, {'M_volatile_change': 0.0}, tmp_path)
-    with pytest.raises(
-        RuntimeError, match='volatile inventory or M_volatile_change is not finite'
-    ):
+    with pytest.raises(RuntimeError, match='volatile inventory or M_int is not finite'):
         equilibrate_dummy_structure(
             config, hf_row, str(tmp_path), lambda: hf_row.update(H_kg_total=float('nan'))
         )
@@ -211,9 +209,7 @@ def test_the_secant_solve_refuses_a_non_finite_inventory_at_entry(tmp_path):
     hf_row = _solve(config, {'M_volatile_change': 0.0}, tmp_path)
     m_int = hf_row['M_int']
     hf_row['H_kg_total'] = float('nan')
-    with pytest.raises(
-        RuntimeError, match='volatile inventory or M_volatile_change is not finite'
-    ):
+    with pytest.raises(RuntimeError, match='volatile inventory or M_int is not finite'):
         equilibrate_dummy_structure(config, hf_row, str(tmp_path), lambda: None)
     assert hf_row['M_int'] == m_int
 
@@ -289,6 +285,7 @@ def test_a_resumed_row_with_a_negligible_inventory_resumes(tmp_path):
         refuse_whole_mass_interior(config, _row_of_rule(config, tmp_path, 1e-5 * M_earth, True))
 
 
+@pytest.mark.physics_invariant
 def test_the_resume_check_takes_the_rock_an_impact_added_before_the_row(tmp_path):
     """A row solved at mass_tot plus accreted rock less the inventory resumes; a row of an
     interior at mass_tot plus that rock is refused."""
@@ -350,4 +347,36 @@ def test_a_resumed_run_row_is_refused_only_under_the_whole_mass_interior(
         with pytest.raises(RuntimeError, match='Cannot resume'):
             refuse_whole_mass_interior(config, hf_row)
     else:
+        refuse_whole_mass_interior(config, hf_row)
+
+
+@pytest.mark.parametrize('fraction', [1.0, 1.2])
+def test_the_resume_check_refuses_an_inventory_that_leaves_no_interior(fraction):
+    """An inventory at or above mass_tot plus the accreted rock leaves no interior to resume."""
+    from proteus.interior_struct.dummy import refuse_whole_mass_interior
+
+    config = _config(1.0)
+    config.interior_struct.core_frac, config.interior_struct.core_frac_mode = 0.55, 'radius'
+    rock = 0.1 * M_earth
+    hf_row = {
+        'M_core': 1e24,
+        'H_kg_total': fraction * (M_earth + rock),
+        'M_volatile_change': 0.0,
+        'M_accreted_rock': rock,
+    }
+    with pytest.raises(RuntimeError, match='leaves no interior'):
+        refuse_whole_mass_interior(config, hf_row)
+
+
+@pytest.mark.parametrize('column', ['M_accreted_rock', 'H_kg_total', 'M_core'])
+def test_the_resume_check_refuses_a_non_finite_last_init_row(tmp_path, column):
+    """A NaN in the rock, the inventory or the core of the last init row is refused."""
+    from proteus.interior_struct.dummy import refuse_whole_mass_interior, solve_dummy_structure
+
+    config, inventory = _config(1.0), 1e-3 * M_earth
+    hf_row = {'H_kg_total': inventory, 'M_volatile_change': 0.0, 'M_accreted_rock': 0.0}
+    solve_dummy_structure(config, hf_row, str(tmp_path), mass=M_earth - inventory)
+    refuse_whole_mass_interior(config, dict(hf_row))
+    hf_row[column] = float('nan')
+    with pytest.raises(RuntimeError, match='Cannot resume'):
         refuse_whole_mass_interior(config, hf_row)
