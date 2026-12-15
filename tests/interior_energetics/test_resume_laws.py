@@ -1068,13 +1068,18 @@ def test_a_hard_switch_run_resumes_with_the_width_set_to_0_or_the_allow_switch(
     config, path = _user_config(tmp_path, mlt_switch_width=0.0)
     with caplog.at_level(logging.INFO, logger=LOGGER):
         assert check_resume_separation_laws(config, path, out) == []
-    assert not any('mlt_switch_width' in r.getMessage() for r in caplog.records)
+    assert not any(
+        'mlt_switch_width' in r.getMessage() for r in caplog.records if r.name == LOGGER
+    )
     config, path = _user_config(tmp_path, allow_resume_law_change=True)
     with caplog.at_level(logging.WARNING, logger=LOGGER):
         assert check_resume_separation_laws(config, path, out) == [
             ('mlt_switch_width', 0.0, 1.0e-8)
         ]
-    assert sum('mlt_switch_width' in r.getMessage() for r in caplog.records) == 1
+    assert (
+        sum('mlt_switch_width' in r.getMessage() for r in caplog.records if r.name == LOGGER)
+        == 1
+    )
 
 
 _WIDTHS = st.one_of(st.just(0.0), st.floats(1.0e-30, 1.0e3))

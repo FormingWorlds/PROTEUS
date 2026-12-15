@@ -54,6 +54,7 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     aragog.allow_resume_law_change = False
     aragog.rheology.enabled = False  # a record without the rheology table ran with it off
     aragog.lid_mush_base = False  # and without the lid
+    aragog.mlt_switch_width = 0.0  # and at the hard switch, as a record without the width
     aragog.cmb_cell_thickness = 0.0  # and on the uniform mesh
     aragog.surface_cell_thickness = 'uniform'
     config.interior_energetics.mixing_length = 'constant'  # the record holds it too
