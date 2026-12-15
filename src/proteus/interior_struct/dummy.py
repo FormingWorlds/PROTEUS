@@ -530,7 +530,9 @@ def equilibrate_dummy_structure(
 
     def finite(r):
         if not np.isfinite(r):
-            raise RuntimeError('Dummy structure: the volatile inventory is not finite.')
+            raise RuntimeError(
+                'Dummy structure: the volatile inventory or M_volatile_change is not finite.'
+            )
         return r
 
     def residual(x):
@@ -548,8 +550,7 @@ def equilibrate_dummy_structure(
     r1 = residual(x1)
     history = [r1 / target]
     while abs(r1) > rtol * target and len(history) < max_solves:
-        secant = x1 != x0 and r1 != r0
-        x_next = x1 - r1 * (x1 - x0) / (r1 - r0) if secant else 0.0
+        x_next = x1 - r1 * (x1 - x0) / (r1 - r0) if x1 != x0 and r1 != r0 else 0.0
         x0, r0, x1 = x1, r1, (x_next if x_next > 0.0 else step(x1, r1))
         r1 = residual(x1)
         history.append(r1 / target)
@@ -594,7 +595,8 @@ def refuse_whole_mass_interior(config: Config, hf_row: dict) -> None:
     """Refuse to resume a dummy run whose interior holds the whole of ``planet.mass_tot``.
 
     ``hf_row`` is the last init-stage row of the run, where one structure solve set the core
-    and the inventory, and ``planet.mass_tot`` is its value before any impact.
+    and the inventory, and ``planet.mass_tot`` is its configured value; the rock that impacts
+    added by that row (``M_accreted_rock``) is added to it.
 
     In such a run the volatile inventory is added on top of ``planet.mass_tot``. The
     core marks which interior a run holds: the dummy core of an interior at
@@ -606,22 +608,24 @@ def refuse_whole_mass_interior(config: Config, hf_row: dict) -> None:
     Raises
     ------
     RuntimeError
-        If the row's core is nearer the core of an interior at ``planet.mass_tot M_earth``.
+        If the row's core is nearer the core of an interior at ``planet.mass_tot M_earth``,
+        or the inventory leaves no interior.
     """
-    m_tot = config.planet.mass_tot * M_EARTH_KG
+    m_tot = config.planet.mass_tot * M_EARTH_KG + float(hf_row.get('M_accreted_rock') or 0.0)
     m_vol = inventory_mass(hf_row)
     if not m_vol > 1e-6 * m_tot:
         return
+    m_int = m_tot + volatile_mass_change(hf_row) - m_vol
     struct = config.interior_struct
-    cores = [
-        _iron_fractions(
+
+    def core_of(m):
+        frac = _iron_fractions(
             struct.core_frac, struct.core_frac_mode, mass_tot_M_earth=m / M_EARTH_KG
-        )[0]
-        * m
-        for m in (m_tot, _interior_mass(config, hf_row))
-    ]
+        )
+        return frac[0] * m
+
     core = float(hf_row.get('M_core', 0.0))
-    if abs(core - cores[0]) < abs(core - cores[1]):
+    if not m_int > 0.0 or abs(core - core_of(m_tot)) < abs(core - core_of(m_int)):
         raise RuntimeError(
             'Cannot resume: the dummy structure of this run holds the whole of planet.mass_tot '
             f'({m_tot:.6e} kg) with the volatile inventory of {m_vol:.6e} kg on top, while the '

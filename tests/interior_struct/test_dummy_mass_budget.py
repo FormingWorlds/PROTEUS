@@ -194,7 +194,9 @@ def test_the_secant_solve_refuses_a_non_finite_inventory(tmp_path):
 
     config = _config(1.0)
     hf_row = _solve(config, {'M_volatile_change': 0.0}, tmp_path)
-    with pytest.raises(RuntimeError, match='inventory is not finite'):
+    with pytest.raises(
+        RuntimeError, match='volatile inventory or M_volatile_change is not finite'
+    ):
         equilibrate_dummy_structure(
             config, hf_row, str(tmp_path), lambda: hf_row.update(H_kg_total=float('nan'))
         )
@@ -209,7 +211,9 @@ def test_the_secant_solve_refuses_a_non_finite_inventory_at_entry(tmp_path):
     hf_row = _solve(config, {'M_volatile_change': 0.0}, tmp_path)
     m_int = hf_row['M_int']
     hf_row['H_kg_total'] = float('nan')
-    with pytest.raises(RuntimeError, match='inventory is not finite'):
+    with pytest.raises(
+        RuntimeError, match='volatile inventory or M_volatile_change is not finite'
+    ):
         equilibrate_dummy_structure(config, hf_row, str(tmp_path), lambda: None)
     assert hf_row['M_int'] == m_int
 
