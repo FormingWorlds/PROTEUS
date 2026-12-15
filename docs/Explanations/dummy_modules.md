@@ -77,10 +77,10 @@ Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, 
 
 2 module choices move `M_planet` off its target:
 
-- Aragog or SPIDER energetics set their own mantle mass, and the interior mass `M_int` becomes that mantle plus the core. For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER. `M_int_struct` stays the mass of the dummy structure.
+- Aragog or SPIDER energetics set their own mantle mass, and the interior mass `M_int` becomes that mantle plus the core. For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER. `M_int_struct` stays the mass of the dummy structure ([issue 1212](https://github.com/FormingWorlds/PROTEUS/issues/1212)).
 - With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The interior mass stays fixed, also across an impact, so `M_planet` changes with `O_kg_total`. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
 
-The surface gravity of the dummy structure uses the interior mass and leaves out the volatile inventory, so at the same radius it is 0.9426 of the gravity of the whole planet mass for `input/dummy.toml`.
+The surface gravity of the dummy structure uses the interior mass and leaves out the volatile inventory, so at the same radius it is 0.9426 of the gravity of the whole planet mass for `input/dummy.toml` ([issue 1213](https://github.com/FormingWorlds/PROTEUS/issues/1213)).
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
 
