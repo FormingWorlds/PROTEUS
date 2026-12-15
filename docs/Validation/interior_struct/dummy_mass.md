@@ -2,19 +2,19 @@
 
 ## What this page checks
 
-This page checks how the dummy structure divides `planet.mass_tot` into the interior and the volatile elements. `planet.mass_tot` is the total planet mass, so the interior holds that mass less the volatile inventory. A ppmw budget is a fraction of the mantle of that interior. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. Here the right answer follows from the definitions of `planet.mass_tot` and of a ppmw budget, with no other source.
+This page checks how the dummy structure divides `planet.mass_tot`, the total planet mass, into the interior and the volatile elements. The interior holds that mass less the volatile inventory. A budget in ppmw (parts per million by mass) is a fraction of the mantle of that interior. Each test runs the code on a case whose right answer follows from these 2 definitions, and checks the result within a stated tolerance.
 
-If this part were wrong, the planet mass `M_planet`, the radius, the gravity and every volatile budget of a dummy-structure run would be wrong. The page has 2 cases, a measured comparison with the Zalmoxis structure, and a table of the other tests. Each case says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
+If this part were wrong, the planet mass `M_planet`, the radius, the gravity and every volatile budget of a dummy-structure run would be wrong. The page has 2 cases and a table of the other tests. A box "Test details" ends each case.
 
 ## Source under test
 
-`src/proteus/interior_struct/dummy.py` (`solve_dummy_structure`, `equilibrate_dummy_structure`, `check_planet_mass`, `refuse_old_mass_rule`) and its calls in the init loop of `src/proteus/proteus.py`. The rule is explained in [How the dummy structure holds the planet mass](../../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass).
+`src/proteus/interior_struct/dummy.py` (`solve_dummy_structure`, `equilibrate_dummy_structure`, `check_planet_mass`, `refuse_whole_mass_interior`) and its calls in the init loop of `src/proteus/proteus.py`. The rule is explained in [How the dummy structure holds the planet mass](../../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass).
 
 ## The planet mass and the ppmw budget close on every row
 
 **Why this check exists.** The interior mass and the volatile inventory depend on each other: the inventory is a fraction of the mantle, and the mantle is the interior less the core. A fault in this loop gives a planet that is heavier or lighter than `planet.mass_tot`, or a hydrogen budget that is not the ppmw value of the configuration. The run still goes on without an error message.
 
-**What it tests.** The test runs `input/dummy.toml` to 3 yr with the dummy interior, outgassing and atmosphere, once as it is (H 1e4 ppmw of the mantle) and once with H 5e4 ppmw. With 5e4 ppmw, the interior mass is below 0.85 Earth masses, which the test also asserts. For each row of the helpfile it computes 2 relative errors:
+**What it tests.** The test runs `input/dummy.toml` to 3 yr with the dummy interior, outgassing and atmosphere, once as it is (H 1e4 ppmw of the mantle) and once with H 5e4 ppmw. With 5e4 ppmw, the interior mass is below 0.85 Earth masses, which the test also asserts. For each row of the helpfile (`runtime_helpfile.csv`, 1 row per coupling iteration) it computes 2 relative errors:
 
 1. the planet mass error, $M_\mathrm{planet} / (M_\mathrm{tot} + \Delta M_\mathrm{vol}) - 1$, on every row, with $M_\mathrm{tot}$ the value of `planet.mass_tot` in kg and $\Delta M_\mathrm{vol}$ the column `M_volatile_change`;
 2. the budget error, $(10^6\, M_\mathrm{H} / M_\mathrm{mantle}) / B_\mathrm{H} - 1$, on every row of the init stage, with $M_\mathrm{H}$ the column `H_kg_total`, $M_\mathrm{mantle}$ the column `M_mantle` and $B_\mathrm{H}$ the H budget in ppmw.
@@ -29,6 +29,11 @@ Both errors must be at most 1e-9.
 ![Relative errors of the planet mass on every row and of the H budget on every init row, for H at 1e4 and 5e4 ppmw](../../assets/validation/interior_struct_dummy_mass_closure_dark.svg#only-dark){ width="90%" }
 
 **How to read the plot.** The left panel shows the planet mass error on each helpfile row, and the right panel the H budget error on each row of the init stage. The y-axis is the relative error on a log axis. The dashed line is the pass mark, 1e-9. An error below 1e-12 is drawn at 1e-12, so a point there is round-off. A pass means that every point lies below the dashed line.
+
+**Known limit.** Both cases hold on the init rows of every run. After the init stage they hold only with the dummy energetics and an outgassing module that does not set the O total itself:
+
+- With Aragog or SPIDER energetics, the energetics module returns the mantle mass of its own mesh, and the interior mass becomes that mantle plus the core. For `input/dummy.toml` with Aragog and the Monteux-600 melting curves, the Aragog mantle is 5.5 % heavier than the dummy mantle, and `M_planet` is 1.034 times `planet.mass_tot`. With SPIDER, `M_planet` is 1 - 4e-8 times `planet.mass_tot`.
+- With CALLIOPE, the oxygen fugacity (fO2) buffer sets the O total on each step while the interior mass stays fixed, so `M_planet` changes by the change of `O_kg_total`. For `input/dummy.toml` with CALLIOPE, `M_planet` ends 0.508 % below `planet.mass_tot` after 21,768 yr, a loss of 3.03e22 kg of O.
 
 ??? info "Test details"
     - Reference: the definitions of `planet.mass_tot` (total planet mass) and of a ppmw budget (fraction of the mantle mass).
@@ -57,30 +62,21 @@ Both errors must be at most 1e-9.
     - Test id: `tests/integration/test_integration_dummy_mass_budget.py::test_the_secant_solve_of_the_first_init_loop_converges`
     - Command: `pytest tests/integration/test_integration_dummy_mass_budget.py`
 
-**Known limit.** With Aragog or SPIDER interior energetics, the energetics module returns the mantle mass of its own mesh after the init stage, and the interior mass becomes that mantle plus the core. The 2 cases above apply to the init stage of every run, and to all rows with the dummy energetics. For `input/dummy.toml` with Aragog and the Monteux-600 melting curves, the Aragog mantle is 5.5 % heavier than the dummy mantle, and `M_planet` is 1.034 times `planet.mass_tot` after the init stage. With SPIDER, `M_planet` is 1 - 4e-8 times `planet.mass_tot`.
-
-## Measured comparison with the Zalmoxis structure
-
-Zalmoxis also takes the volatile inventory out of `planet.mass_tot`. One measurement compares the 2 structures on `input/dummy.toml` to 3 yr. The Zalmoxis run sets `core_frac = 0.325` by mass in place of the radius fraction 0.55 of the dummy run, so the 2 interiors differ.
-
-| Structure | $M_\mathrm{planet}$ / `planet.mass_tot` | Interior mass [Earth masses] | Volatile mass `M_ele` [Earth masses] |
-|---|---|---|---|
-| dummy | 1.0000000 | 0.94256 | 0.05744 |
-| Zalmoxis | 0.9999747 | 0.94000 | 0.05997 |
-
-Both structures hold $M_\mathrm{planet}$ within 3e-5 of `planet.mass_tot`. The measurement has no test and no committed script.
-
 ## Other checks of the dummy mass rule
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_reaches_the_closed_form_of_a_linear_inventory` | The closed form of the interior mass for an inventory linear in the mantle mass | 1 linear inventory, 1e-10 relative | 2026-12-14 |
-| `tests/interior_struct/test_dummy_mass_budget.py::test_the_interior_mass_is_the_planet_mass_less_the_inventory_or_the_solve_stops` | The interior mass is `planet.mass_tot` plus the ledger less the inventory, or the solve stops with an error | Hypothesis, 200 cases, including NaN, inf, 0 and an inventory at or above the planet mass | 2026-12-14 |
+| `tests/interior_struct/test_dummy_mass_property.py::test_the_interior_mass_is_the_planet_mass_less_the_inventory_or_the_solve_stops` | The interior mass is `planet.mass_tot` plus the ledger less the inventory, or the solve stops with an error | Hypothesis, 200 cases, including NaN, inf, 0 and an inventory at or above the planet mass | 2026-12-14 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_warns_outside_the_noack_lasbleis_mass_range` | The fit range 0.8 to 2 Earth masses of Noack & Lasbleis (2020)[^cite-noack2020] | An interior mass below 0.8 Earth masses warns; one inside the range does not | 2026-12-14 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_a_resumed_run_row_is_refused_only_under_the_whole_mass_interior` | A row whose interior holds all of `planet.mass_tot` cannot resume | 6 stored rows of real runs, with the dummy, Aragog and SPIDER energetics | 2026-12-14 |
+| `tests/integration/test_integration_dummy_mass_budget.py::test_with_calliope_the_planet_mass_moves_by_the_oxygen_the_buffer_takes` | With CALLIOPE, `M_planet` closes on the init rows and then moves by the change of `O_kg_total` | `input/dummy.toml` to 3 yr, 1e-9 relative | 2026-12-15 |
+| `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_moves_off_a_zero_first_residual` | The closed form of a linear inventory, from a zero first residual | Inventory with 1e-12 relative noise, 1e-9 relative | 2026-12-15 |
+| `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_refuses_a_non_finite_inventory` | A NaN inventory stops the solve with an error | 1 NaN inventory on the second solve | 2026-12-15 |
+| `tests/interior_struct/test_dummy_mass_budget.py::test_the_resume_refusal_starts_at_an_inventory_of_1e_6_of_the_planet` | Rows above an inventory of 1e-6 of the planet mass are refused only with the whole-mass core | Inventories of 5e-7, 3e-6 and 1e-3 of the planet mass | 2026-12-15 |
 | `tests/accretion/test_wrapper.py::test_a_dummy_structure_impact_keeps_the_planet_mass_on_mass_tot_and_the_ledger` | `M_planet` is `planet.mass_tot` plus the ledger after a giant impact | 1 impact with the real dummy solve, 1e-12 relative | 2026-12-14 |
 
 ## Last verified
-2026-12-14
+2026-12-15
 
 [^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).

@@ -55,13 +55,13 @@ energetics module, the entire interior is analytically specified.
 
 How much of `planet.mass_tot` is rock, and how much is the volatile inventory?
 
-`planet.mass_tot` is the total planet mass: the interior plus the volatile elements. The dummy interior holds this mass less the volatile inventory, so the planet mass `M_planet` equals `planet.mass_tot`. A ppmw budget refers to the mantle of that interior, so the init stage solves the interior mass and the inventory together.
+`planet.mass_tot` is the total planet mass: the interior plus the volatile elements. The dummy interior holds this mass less the volatile inventory, so the planet mass `M_planet` equals `planet.mass_tot` at the end of the init stage, the first 4 coupling iterations that set up the planet. A budget in ppmw (parts per million by mass) refers to the mantle of that interior, so the init stage solves the interior mass and the inventory together.
 
 The interior mass $M_\mathrm{int}$ [kg] solves
 
 $$M_\mathrm{int} + M_\mathrm{vol}(M_\mathrm{int}) = M_\mathrm{tot} + \Delta M_\mathrm{vol},$$
 
-where $M_\mathrm{vol}$ [kg] is the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`), $M_\mathrm{tot}$ is `planet.mass_tot` in kg, and $\Delta M_\mathrm{vol}$ [kg] is `M_volatile_change`: the volatile mass that impacts delivered and that stripping, escape and desiccation removed. In each init loop, PROTEUS finds $M_\mathrm{int}$ by the secant method: each step solves the structure, the budgets and the outgassing again.
+where $M_\mathrm{vol}$ [kg] is the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`), $M_\mathrm{tot}$ is `planet.mass_tot` in kg, and $\Delta M_\mathrm{vol}$ [kg] is `M_volatile_change`: the volatile mass that impacts delivered and that stripping, escape and desiccation removed. Each init iteration finds $M_\mathrm{int}$ by the secant method, which solves the structure, the budgets and the outgassing at each step.
 
 Example: `input/dummy.toml` (H 10000 ppmw of the mantle) gives $M_\mathrm{int}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves.
 
@@ -71,7 +71,8 @@ Limits:
 - An inventory at or above the planet mass stops the run with an error.
 - A secant solve that does not converge to 1e-10 of the planet mass in 30 solves stops the run.
 - Rock vapour elements (Si, Mg, Na and others) stay part of the interior mass.
-- With Aragog or SPIDER energetics, the mantle mass of the energetics module replaces the dummy mantle mass after the init stage. For `input/dummy.toml` with Aragog, `M_planet` is then 1.034 times `planet.mass_tot`.
+- After the init stage, Aragog or SPIDER energetics replace the dummy mantle mass with their own: with Aragog, `M_planet` is 1.034 times `planet.mass_tot` for `input/dummy.toml`.
+- With CALLIOPE, the oxygen fugacity buffer sets the O total on each step while the interior mass stays fixed, so `M_planet` follows `O_kg_total`: 0.508 % below `planet.mass_tot` at the end of `input/dummy.toml`.
 - A dummy run whose interior holds all of `planet.mass_tot` cannot resume; start it again.
 
 **Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
