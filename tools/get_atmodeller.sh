@@ -19,8 +19,8 @@ workpath="$root/Atmodeller/"
 resolve_module_pin atmodeller
 
 # atmodeller shares the environment with PROTEUS: every `pip install` of this script, the one in
-# install_existing_clone included, gets the PROTEUS dependencies (extras removed, which pip refuses in a
-# constraint) as a -c constraint, on top of those of pip.conf and PIP_CONSTRAINT. Read before any change.
+# install_existing_clone included, gets the PROTEUS dependencies (extras removed, which pip refuses in a constraint)
+# as a -c constraint, on top of PIP_CONSTRAINT, or of the pip.conf constraint when it is unset. Read before any change.
 proteus_deps=$(python -c 'import re, sys, tomllib
 for dep in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]:
     print(re.sub(r"^(\s*[A-Za-z0-9][A-Za-z0-9._-]*)\s*\[[^]]*\]", r"\1", dep))' "$root/pyproject.toml") ||
