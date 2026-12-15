@@ -3706,6 +3706,97 @@ def test_a_dummy_structure_impact_keeps_the_planet_mass_on_mass_tot_and_the_ledg
     assert handler.hf_row['M_planet'] == pytest.approx(target, rel=1e-12)
 
 
+def _post_init_dummy_impact(monkeypatch, tmp_path, m_int_factor=1.0, drift=-3.03e22):
+    """Solve a dummy structure, move O by ``drift`` as the fO2 buffer does, scale ``M_int`` by
+    ``m_int_factor`` as the Aragog energetics does, then apply one post-init impact; return the
+    handler and the row before the impact."""
+    from proteus.accretion.wrapper import apply_impact
+    from proteus.interior_energetics.wrapper import update_planet_mass
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    handler = _impact_handler(
+        accretion=_impact_accretion(atmloss_module='constant', atmloss_frac=0.5, H=1000.0),
+        structure='dummy',
+    )
+    planet = handler.config.planet
+    planet.temperature_mode, planet.tcenter_init = 'adiabatic', 6000.0
+    planet.f_accretion, planet.f_differentiation = 0.04, 0.5
+    struct = handler.config.interior_struct
+    struct.core_frac_mode, struct.core_heatcap, struct.eos_dir = (
+        'radius',
+        'self',
+        'PALEOS_MgSiO3',
+    )
+    handler.config.interior_energetics.num_levels = 50
+
+    def solve(dirs, config, hf_all, hf_row, outdir, thermal_solve=True, mass=None):
+        solve_dummy_structure(config, hf_row, str(tmp_path), mass=mass)
+
+    monkeypatch.setattr('proteus.interior_energetics.wrapper.solve_structure', solve)
+    _atm_state(handler.hf_row, H=(4.0e21, 5.0e21), O=(1.0e22, 5.0e22))
+    solve(None, handler.config, None, handler.hf_row, None)
+    handler.hf_row['M_int'] *= m_int_factor
+    handler.hf_row['O_kg_total'] += drift
+    update_planet_mass(handler.hf_row)
+    before = dict(handler.hf_row, miss=_planet_mass_miss(handler.config, handler.hf_row))
+    apply_impact(handler, _impact_event())
+    update_planet_mass(handler.hf_row)
+    return handler, before
+
+
+def _planet_mass_miss(config, row):
+    """M_planet less mass_tot M_earth plus the ledger [kg]."""
+    from proteus.utils.constants import M_earth
+
+    return row['M_planet'] - (
+        config.planet.mass_tot * M_earth + row.get('M_volatile_change', 0.0)
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('m_int_factor', [1.0, 1.034], ids=['dummy_energetics', 'aragog_M_int'])
+def test_a_post_init_dummy_impact_grows_the_structure_mass_by_the_rock(
+    monkeypatch, tmp_path, m_int_factor
+):
+    """After the init stage the dummy structure grows by the impactor rock alone: neither the
+    oxygen the fO2 buffer moved since the last solve nor an M_int the Aragog energetics wrote
+    (1.034 of the structure mass) enters it."""
+    handler, before = _post_init_dummy_impact(monkeypatch, tmp_path, m_int_factor)
+    row = handler.hf_row
+    d_struct = row.get('M_int_struct', 0.0) - before.get('M_int_struct', 0.0)
+    d_rock = row['M_accreted_rock'] - before.get('M_accreted_rock', 0.0)
+    assert d_struct == pytest.approx(d_rock, rel=1e-12)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_post_init_dummy_impact_keeps_the_oxygen_drift_in_the_planet_mass(
+    monkeypatch, tmp_path
+):
+    """The planet mass keeps the 3.03e22 kg oxygen drift of the fO2 buffer across a post-init
+    impact; turning it into rock would close M_planet on the target."""
+    handler, before = _post_init_dummy_impact(monkeypatch, tmp_path)
+    miss = _planet_mass_miss(handler.config, handler.hf_row)
+    assert before['miss'] == pytest.approx(-3.03e22, abs=1e12)  # the drift is in the setup
+    assert miss == pytest.approx(before['miss'], abs=1e12)
+
+
+@pytest.mark.unit
+def test_a_post_init_dummy_impact_without_a_structure_mass_is_refused(monkeypatch, tmp_path):
+    """A row with no M_int_struct (0, the zero fill of a run without the column) refuses a
+    post-init dummy impact instead of building the interior from the rock alone."""
+    from proteus.accretion.wrapper import apply_impact
+
+    monkeypatch.setattr(
+        'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
+    )
+    handler = _impact_handler(structure='dummy')
+    handler.hf_row['M_int_struct'] = 0.0
+    with pytest.raises(RuntimeError, match='M_int_struct'):
+        apply_impact(handler, _impact_event())
+
+
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_an_init_stage_impact_keeps_the_dry_target_at_the_rock(monkeypatch):

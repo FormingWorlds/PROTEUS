@@ -151,6 +151,29 @@ def test_the_secant_solve_of_the_first_init_loop_converges(runs, validation_plot
 
 
 @pytest.mark.physics_invariant
+def test_every_row_splits_the_solved_mantle_and_takes_the_orbit_from_it(runs):
+    """Row 0 is written after the secant solve: its melt and solid mantle sum to the solved
+    M_mantle and its Hill radius, Roche limit and breakup period use the solved M_int, as
+    on every later row (a first interior step on the whole planet mass is 6 % heavier)."""
+    from proteus.utils.constants import const_G
+
+    for hf, _, _, _ in runs.values():
+        split = (hf['M_mantle_liquid'] + hf['M_mantle_solid']) / hf['M_mantle'] - 1.0
+        m, r = hf['M_int'], hf['R_int']
+        hill = (
+            hf['semimajorax'] * (1 - hf['eccentricity']) * (m / (3 * hf['M_star'])) ** (1 / 3)
+        )
+        orbit = np.concatenate(
+            [
+                hf['hill_radius'] / hill - 1.0,
+                hf['roche_limit'] / (r * (2 * hf['M_star'] / m) ** (1 / 3)) - 1.0,
+                hf['breakup_period'] / (2 * np.pi / np.sqrt(const_G * m / r**3)) - 1.0,
+            ]
+        )
+        assert np.abs(np.concatenate([split, orbit])).max() < 1e-12
+
+
+@pytest.mark.physics_invariant
 def test_with_calliope_the_planet_mass_moves_by_the_oxygen_the_buffer_takes(tmp_path):
     """With CALLIOPE, M_planet closes on the target on the init rows; after them it moves
     by the change of O_kg_total, the O that the fO2 buffer takes, within 1e-9."""

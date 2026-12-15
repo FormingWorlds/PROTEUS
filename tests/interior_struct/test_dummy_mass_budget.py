@@ -402,3 +402,105 @@ def test_the_resume_check_takes_the_ledger_of_the_row(tmp_path):
     refuse_whole_mass_interior(config, rows[0])
     with pytest.raises(RuntimeError, match='Cannot resume'):
         refuse_whole_mass_interior(config, rows[1])
+
+
+@pytest.mark.parametrize('m', [2.1, 0.79])
+def test_a_dummy_solve_outside_the_noack_lasbleis_range_warns(tmp_path, caplog, m):
+    """A structure solve outside the 0.8-2.0 Earth-mass fit range warns, also after the init stage."""
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
+        solve_dummy_structure(_config(m), {}, str(tmp_path), mass=m * M_earth)
+    assert 'outside the 0.8-2.0 M_earth range' in caplog.text
+
+
+@pytest.mark.parametrize('m', [2.0, 0.8 * (1 + 1e-12), 1.0])
+def test_a_dummy_solve_inside_the_noack_lasbleis_range_does_not_warn(tmp_path, caplog, m):
+    """The range ends belong to the fit range."""
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
+        solve_dummy_structure(_config(m), {}, str(tmp_path), mass=m * M_earth)
+    assert 'outside' not in caplog.text
+
+
+def test_a_run_outside_the_noack_lasbleis_range_warns_once(tmp_path, caplog):
+    """A row already outside the fit range does not warn again: 4 solves above 2 Earth masses
+    and one secant solve below 0.8 give one warning each time the mass leaves the range."""
+    from proteus.interior_struct.dummy import equilibrate_dummy_structure, solve_dummy_structure
+
+    config, hf_row = _config(2.1), {'M_volatile_change': 0.0}
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
+        for m in (2.1, 2.2, 2.3, 2.4):
+            solve_dummy_structure(config, hf_row, str(tmp_path), mass=m * M_earth)
+        config, hf_row = _config(1.0), {'M_volatile_change': 0.0}
+        _solve(config, hf_row, tmp_path)
+        for _ in range(4):
+            equilibrate_dummy_structure(
+                config, hf_row, str(tmp_path), _linear_inventory(hf_row, 0.0, 0.7)
+            )
+    assert caplog.text.count('outside the 0.8-2.0 M_earth range') == 2
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('mode', ['mass', 'radius'])
+@pytest.mark.parametrize('m', [0.7, 2.4])
+def test_the_dummy_core_density_closes_on_the_core_mass(tmp_path, mode, m):
+    """4/3 pi R_core^3 core_density equals M_core, also outside the fit range."""
+    import numpy as np
+
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    config = _config(m)
+    config.interior_struct.core_frac_mode = mode
+    config.interior_struct.core_frac = 0.325 if mode == 'mass' else 0.55
+    hf_row = {}
+    solve_dummy_structure(config, hf_row, str(tmp_path), mass=m * M_earth)
+    core = 4.0 / 3.0 * np.pi * hf_row['R_core'] ** 3 * hf_row['core_density']
+    assert core == pytest.approx(hf_row['M_core'], rel=1e-12)
+
+
+@pytest.mark.physics_invariant
+def test_the_dummy_structure_records_the_mass_it_solved_for(tmp_path):
+    """M_int_struct is the interior mass of the solve, which the Aragog energetics does not overwrite."""
+    from proteus.interior_struct.dummy import solve_dummy_structure
+
+    hf_row = {}
+    solve_dummy_structure(_config(1.0), hf_row, str(tmp_path), mass=0.9 * M_earth)
+    assert hf_row.get('M_int_struct') == pytest.approx(0.9 * M_earth, rel=1e-15)
+
+
+def test_another_structure_module_leaves_the_structure_mass_at_zero():
+    """M_int_struct is a helpfile column, zero in a new row and zero-filled on resume, so a
+    structure module other than the dummy leaves it at 0."""
+    from proteus.utils.coupler import (
+        RESUMABLE_ZERO_FILL_KEYS,
+        GetHelpfileKeys,
+        ZeroHelpfileRow,
+    )
+
+    assert 'M_int_struct' in GetHelpfileKeys()
+    assert 'M_int_struct' in RESUMABLE_ZERO_FILL_KEYS
+    assert ZeroHelpfileRow()['M_int_struct'] == 0.0
+
+
+@pytest.mark.parametrize(
+    'column, name',
+    [
+        ('M_accreted_rock', 'M_accreted_rock'),
+        ('H_kg_total', 'volatile inventory'),
+        ('M_core', 'M_core'),
+        ('M_volatile_change', 'M_volatile_change'),
+    ],
+)
+def test_the_resume_check_names_a_non_finite_input(tmp_path, column, name):
+    """A NaN in the last init row is named in the refusal, not read as an inventory that
+    leaves no interior."""
+    from proteus.interior_struct.dummy import refuse_whole_mass_interior, solve_dummy_structure
+
+    config, inventory = _config(1.0), 1e-3 * M_earth
+    hf_row = {'H_kg_total': inventory, 'M_volatile_change': 0.0, 'M_accreted_rock': 0.0}
+    solve_dummy_structure(config, hf_row, str(tmp_path), mass=M_earth - inventory)
+    hf_row[column] = float('nan')
+    with pytest.raises(RuntimeError, match=f'{name} of the last init row is not finite'):
+        refuse_whole_mass_interior(config, hf_row)
