@@ -40,7 +40,7 @@ from aragog.solver.entropy_solver import EntropySolver
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from proteus.config._interior import Spider
+from proteus.config._interior import Aragog, Spider
 from proteus.interior_energetics.aragog import InteriorStalledError, RetryLadderExhaustedError
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -769,6 +769,7 @@ def test_the_step_bound_reaches_the_aragog_solver_parameters(tmp_path):
     config.interior_energetics.aragog.max_steps_per_call = 123457
     kw, _ = _numpy_and_jax_params(tmp_path, config)
     assert kw['solver'].max_steps_per_call == 123457
+    assert Aragog().max_steps_per_call != 123457  # so the default cannot pass the test
 
 
 @pytest.mark.unit
@@ -3736,8 +3737,8 @@ def test_helpfile_output_copies_the_stable_mixing_and_downward_cmb_fields():
         res = AragogRunner._build_helpfile_output(out, {'F_atm': 1e5})
 
     assert res['stable_mixing_faces'] == 4
-    assert res['stable_mixing_flux_max'] == 123.5
-    assert res['step_dE_F_cmb_down_J'] == -7.25e25
+    assert res['stable_mixing_flux_max'] == pytest.approx(123.5, rel=0)
+    assert res['step_dE_F_cmb_down_J'] == pytest.approx(-7.25e25, rel=0)
 
 
 @pytest.mark.unit
@@ -6458,6 +6459,7 @@ def test_an_attempt_that_leaves_the_tables_counts_its_steps():
     runner, interior_o, hf_row = _retry_runner(solver, None)
     runner._solve_with_retry(hf_row, interior_o)
     assert bounds == [500000, 499000]
+    assert runner._ladder_steps == 1005  # the stopped attempt and the one that returned
 
 
 @pytest.mark.unit
@@ -6510,7 +6512,9 @@ def test_a_runner_starts_with_no_ladder_steps():
     """Before its first ladder a runner holds 0 steps of the call."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    assert AragogRunner.__new__(AragogRunner)._ladder_steps == 0
+    runner = AragogRunner.__new__(AragogRunner)
+    assert runner._ladder_steps == 0
+    assert '_ladder_steps' not in vars(runner)  # the class default, not set per instance
 
 
 @pytest.mark.unit

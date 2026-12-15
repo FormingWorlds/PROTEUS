@@ -617,6 +617,7 @@ def test_the_resolve_gets_the_steps_the_first_solve_left():
     out = runner._solve_with_retry({}, io, 'S0')
     AragogRunner._correct_lid_cap(runner, {'F_atm': 15000.0}, io, 'S0', out, snap)
     assert runner.steps_seen == [0, 1000]
+    assert len(seen) == 2  # the first solve and the re-solve
 
 
 def test_a_resolve_past_the_step_bound_skips_the_step():

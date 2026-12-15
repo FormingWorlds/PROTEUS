@@ -3888,10 +3888,11 @@ TUTORIAL_PATHS = sorted(  # run configs only: a grid spec names its ref_config
 @pytest.mark.parametrize('path', TUTORIAL_PATHS, ids=lambda p: p.stem)
 def test_aragog_tutorials_take_rtol_1e_9(path):
     """Every Aragog tutorial config, the CHILI grid configs included, runs at the interior rtol
-    1e-9, the tolerance of the default rate phase-boundary cap."""
+    1e-9, the tolerance of the default rate phase-boundary cap, and at the smooth switch."""
     config = read_config_object(path)
     if config.interior_energetics.module == 'aragog':
         assert config.interior_energetics.rtol == pytest.approx(1e-9, rel=0)
+        assert config.interior_energetics.aragog.mlt_switch_width > 0
 
 
 RTOL_1E9_RUNS = [

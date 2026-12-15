@@ -26,7 +26,7 @@ def test_defaults_equal_those_of_aragog():
     from aragog.parser import _SolverParameters
 
     a = Aragog()
-    assert a.mlt_switch_width == 1.0e-8
+    assert a.mlt_switch_width == pytest.approx(1.0e-8, rel=0)
     assert a.mlt_switch_width == MLT_SWITCH_WIDTH_DEFAULT
     assert a.max_steps_per_call == _SolverParameters.max_steps_per_call == 500000
 

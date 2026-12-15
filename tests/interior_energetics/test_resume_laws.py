@@ -1023,8 +1023,9 @@ def test_a_recorded_width_that_only_looks_equal_refuses(tmp_path, recorded, new)
     """A TOML true, a string, or a number a relative 1e-9 away is not the new width."""
     out = _width_run(tmp_path, recorded)
     config, path = _user_config(tmp_path, mlt_switch_width=new)
-    with pytest.raises(ResumeSeparationLawError, match='mlt_switch_width is '):
+    with pytest.raises(ResumeSeparationLawError, match='mlt_switch_width is ') as err:
         check_resume_separation_laws(config, path, out)
+    assert f'written with {recorded!r}' in str(err.value)
 
 
 def test_a_record_without_an_aragog_table_notes_the_unchecked_width(tmp_path, caplog):
@@ -1076,7 +1077,7 @@ _WIDTHS = st.one_of(st.just(0.0), st.floats(1.0e-30, 1.0e3))
         st.floats(),
         st.booleans(),
         st.integers(-3, 3),
-        st.text(max_size=8),
+        st.text(st.characters(blacklist_categories=('Cc', 'Cs')), max_size=8),
     ),
     new=_WIDTHS,
 )
