@@ -2304,7 +2304,7 @@
     {
       "name": "M_int_struct",
       "unit": "kg",
-      "description": "interior mass of the last dummy structure solve, which a post-init impact grows by its rock; 0 with another structure module",
+      "description": "interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module",
       "group": "Planet interior properties",
       "origin": "literal",
       "producers": [

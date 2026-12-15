@@ -4284,13 +4284,12 @@ def test_determine_interior_radius_with_dummy_passes_the_interior_mass_on(tmp_pa
         _patch(
             'proteus.interior_struct.dummy.solve_dummy_structure', return_value=None
         ) as solve,
-        _patch('proteus.interior_energetics.wrapper.Interior_t'),
-        _patch('proteus.interior_energetics.wrapper.run_interior'),
         _patch('proteus.interior_energetics.wrapper.update_gravity'),
-        _patch('proteus.interior_energetics.wrapper.calc_target_elemental_inventories'),
         _patch('proteus.interior_energetics.wrapper.update_planet_mass'),
     ):
-        determine_interior_radius_with_dummy({}, config, None, hf_row, str(tmp_path), mass=mass)
+        determine_interior_radius_with_dummy(
+            {}, config, None, hf_row, str(tmp_path), thermal_solve=False, mass=mass
+        )
     assert solve.call_count == 1
     assert solve.call_args.kwargs['mass'] is mass
 
