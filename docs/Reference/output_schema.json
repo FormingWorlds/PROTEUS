@@ -4558,7 +4558,7 @@
     {
       "name": "M_volatile_change",
       "unit": "kg",
-      "description": "cumulative element mass added to the Zalmoxis or dummy target : delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation",
+      "description": "cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation",
       "group": "Giant-impact accretion ledger",
       "origin": "literal",
       "producers": [

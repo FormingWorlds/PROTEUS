@@ -4,7 +4,7 @@
 
 This page checks how the dummy structure divides `planet.mass_tot`, the total planet mass, into the interior and the volatile elements. The interior holds that mass less the volatile inventory. A budget in ppmw (parts per million by mass) is a fraction of the mantle of that interior. Each test runs the code on a case whose right answer follows from these 2 definitions, and checks the result within a stated tolerance.
 
-If this part were wrong, the planet mass `M_planet`, the radius, the gravity and every volatile budget of a dummy-structure run would be wrong. The page has 2 cases and a table of the other tests. A box "Test details" ends each case.
+If this part were wrong, the planet mass `M_planet`, the radius, the gravity and every volatile budget of a dummy-structure run would be wrong. Each case says why the check exists, what it tests, how we know the right answer and why it matters, and a box "Test details" ends it; a table lists the other tests.
 
 ## Source under test
 
@@ -28,12 +28,12 @@ Both errors must be at most 1e-9.
 ![Relative errors of the planet mass on every row and of the H budget on every init row, for H at 1e4 and 5e4 ppmw](../../assets/validation/interior_struct_dummy_mass_closure.svg#only-light){ width="90%" }
 ![Relative errors of the planet mass on every row and of the H budget on every init row, for H at 1e4 and 5e4 ppmw](../../assets/validation/interior_struct_dummy_mass_closure_dark.svg#only-dark){ width="90%" }
 
-**How to read the plot.** The left panel shows the planet mass error on each helpfile row, and the right panel the H budget error on each row of the init stage. The y-axis is the relative error on a log axis. The dashed line is the pass mark, 1e-9. An error below 1e-12 is drawn at 1e-12, so a point there is round-off. A pass means that every point lies below the dashed line.
+**How to read the plot.** The left panel shows the planet mass error against the helpfile row, and the right panel the H budget error against the row of the init stage. Circles are H 1e4 ppmw and squares H 5e4 ppmw. The y-axis is the relative error on a log axis. The dashed line is the pass mark, 1e-9. An error below 1e-12 is drawn at 1e-12, so a point there is round-off. A pass means that every point lies below the dashed line.
 
-**Known limit.** Both cases hold on the init rows of every run. After the init stage they hold only with the dummy energetics and an outgassing module that does not set the O total itself:
+**Known limit.** The planet mass error is at most 1e-9 on the init rows of every run, since the run checks it there. After the init stage it holds only with the dummy energetics and an outgassing module that does not set the O total itself:
 
 - With Aragog or SPIDER energetics, the energetics module returns the mantle mass of its own mesh, and the interior mass becomes that mantle plus the core. For `input/dummy.toml` with Aragog and the Monteux-600 melting curves, the Aragog mantle is 5.5 % heavier than the dummy mantle, and `M_planet` is 1.034 times `planet.mass_tot`. With SPIDER, `M_planet` is 1 - 4e-8 times `planet.mass_tot`.
-- With CALLIOPE, the oxygen fugacity (fO2) buffer sets the O total on each step while the interior mass stays fixed, so `M_planet` changes by the change of `O_kg_total`. For `input/dummy.toml` with CALLIOPE, `M_planet` ends 0.508 % below `planet.mass_tot` after 21,768 yr, a loss of 3.03e22 kg of O.
+- CALLIOPE and atmodeller under `planet.fO2_source = "user_constant"` or `"from_mantle_redox"` set the O total from the oxygen fugacity (fO2) on each step, while the interior mass stays fixed, so `M_planet` changes by the change of `O_kg_total`. For `input/dummy.toml` with CALLIOPE, `M_planet` ends 0.508 % below `planet.mass_tot` after 21,768 yr, a loss of 3.03e22 kg of O.
 
 ??? info "Test details"
     - Reference: the definitions of `planet.mass_tot` (total planet mass) and of a ppmw budget (fraction of the mantle mass).
@@ -54,7 +54,7 @@ Both errors must be at most 1e-9.
 ![Relative residual against the structure solve of the first init loop, for H at 1e4 and 5e4 ppmw](../../assets/validation/interior_struct_dummy_mass_secant.svg#only-light){ width="70%" }
 ![Relative residual against the structure solve of the first init loop, for H at 1e4 and 5e4 ppmw](../../assets/validation/interior_struct_dummy_mass_secant_dark.svg#only-dark){ width="70%" }
 
-**How to read the plot.** The x-axis counts the structure solves of the first init loop. The y-axis is the absolute relative residual on a log axis. A residual below 1e-12 is drawn at 1e-12. The dashed line is the tolerance of the solve, 1e-10. A pass means that the last point of each line lies below the dashed line.
+**How to read the plot.** The x-axis counts the structure solves of the first init loop. Circles are H 1e4 ppmw and squares H 5e4 ppmw. The y-axis is the absolute relative residual on a log axis. A residual below 1e-12 is drawn at 1e-12. The dashed line is the tolerance of the solve, 1e-10. A pass means that the last point of each line lies below the dashed line.
 
 ??? info "Test details"
     - Reference: the residual is 0 by the definition of `planet.mass_tot`.
@@ -66,13 +66,16 @@ Both errors must be at most 1e-9.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
-| `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_reaches_the_closed_form_of_a_linear_inventory` | The closed form of the interior mass for an inventory linear in the mantle mass | 1 linear inventory, 1e-10 relative | 2026-12-14 |
+| `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_reaches_the_closed_form_of_a_linear_inventory` | The closed form of the interior mass for an inventory linear in the mantle mass | 2 linear inventories, one above the planet mass at the first trial mass; 1e-10 relative | 2026-12-15 |
 | `tests/interior_struct/test_dummy_mass_property.py::test_the_interior_mass_is_the_planet_mass_less_the_inventory_or_the_solve_stops` | The interior mass is `planet.mass_tot` plus the ledger less the inventory, or the solve stops with an error | Hypothesis, 200 cases, including NaN, inf, 0 and an inventory at or above the planet mass | 2026-12-14 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_warns_outside_the_noack_lasbleis_mass_range` | The fit range 0.8 to 2 Earth masses of Noack & Lasbleis (2020)[^cite-noack2020] | An interior mass below 0.8 Earth masses warns; one inside the range does not | 2026-12-14 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_a_resumed_run_row_is_refused_only_under_the_whole_mass_interior` | A row whose interior holds all of `planet.mass_tot` cannot resume | 6 stored rows of real runs, with the dummy, Aragog and SPIDER energetics | 2026-12-14 |
 | `tests/integration/test_integration_dummy_mass_budget.py::test_with_calliope_the_planet_mass_moves_by_the_oxygen_the_buffer_takes` | With CALLIOPE, `M_planet` closes on the init rows and then moves by the change of `O_kg_total` | `input/dummy.toml` to 3 yr, 1e-9 relative | 2026-12-15 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_moves_off_a_zero_first_residual` | The closed form of a linear inventory, from a zero first residual | Inventory with 1e-12 relative noise, 1e-9 relative | 2026-12-15 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_refuses_a_non_finite_inventory` | A NaN inventory stops the solve with an error | 1 NaN inventory on the second solve | 2026-12-15 |
+| `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_refuses_a_non_finite_inventory_at_entry` | A NaN inventory stops the solve before any structure solve | 1 NaN inventory in the first row | 2026-12-15 |
+| `tests/interior_struct/test_dummy_mass_budget.py::test_the_secant_solve_refuses_an_inventory_at_the_planet_mass` | An inventory at the planet mass leaves no interior and stops the solve | Inventory of 1 and 1 + 1e-12 planet masses | 2026-12-15 |
+| `tests/integration/test_integration_dummy_mass_budget.py::test_a_dummy_run_resumes_after_its_inventory_grows` | A run of the dummy structure resumes when its inventory grows after the init stage | `input/dummy.toml` with CALLIOPE and 1 wet impact, 3 yr then resumed to 4 yr | 2026-12-15 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_resume_refusal_starts_at_an_inventory_of_1e_6_of_the_planet` | Rows above an inventory of 1e-6 of the planet mass are refused only with the whole-mass core | Inventories of 5e-7, 3e-6 and 1e-3 of the planet mass | 2026-12-15 |
 | `tests/accretion/test_wrapper.py::test_a_dummy_structure_impact_keeps_the_planet_mass_on_mass_tot_and_the_ledger` | `M_planet` is `planet.mass_tot` plus the ledger after a giant impact | 1 impact with the real dummy solve, 1e-12 relative | 2026-12-14 |
 

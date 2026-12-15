@@ -20,7 +20,7 @@ PROTEUS ships with an all-dummy config at `input/dummy.toml`. The key
 settings are:
 
 - **Planet**: 1 M$_\oplus$, starting fully molten (T$_\mathrm{magma}$ = 4000 K,
-  $\Phi$ = 1). Volatile budget of 10,000 ppmw (parts per million by mass of
+  melt fraction $\Phi$ = 1). Volatile budget of 10,000 ppmw (parts per million by mass of
   the mantle) H, 1000 ppmw C, 500 ppmw N, 500 ppmw S.
 - **Star**: fixed solar luminosity (no evolution)
 - **Orbit**: 0.5 AU, no tidal heating
@@ -91,7 +91,7 @@ series. Key columns:
 
 | Column | Units | What to expect |
 |--------|-------|----------------|
-| `Time` | yr | 0 on the first 3 rows and 1 on the 4th (the init stage), then advances to ~22,000 yr |
+| `Time` | yr | 0 on the first 3 rows and 1 on the 4th (the init stage, the 4 coupling iterations that set up the planet), then advances to ~22,000 yr |
 | `T_magma` | K | Decreases monotonically from 4000 to ~1700 |
 | `Phi_global` | 1 | Drops from 1.0 to ~0.01, triggering the solidification stop |
 | `P_surf` | bar | Increases from ~7,000 to ~70,000 as volatiles outgas |
@@ -144,12 +144,12 @@ series. Key columns:
   it toward 0 for faster cooling (more transparent)
 - **Enable escape**: set `escape.dummy.rate = 1e4` and
   `params.stop.escape.enabled = true` to see atmospheric mass loss
-- **Change volatile inventory**: increase `H_budget` to 50,000 ppmw for a
+- **Change volatile inventory**: increase `planet.elements.H_budget` to 50,000 ppmw for a
   thicker steam atmosphere, or decrease it to 1,000 ppmw for a thinner one
   (~11,000 bar at the end of the run, against ~70,000 bar here). The run
   solidifies earlier with more H: after 20,030 yr at 50,000 ppmw and
-  22,594 yr at 1,000 ppmw. A larger inventory leaves a lighter mantle, and the
-  heat capacity of the dummy interior is that of its mantle (see the
+  22,594 yr at 1,000 ppmw. A larger inventory leaves a lighter interior,
+  with less heat capacity in its mantle and core (see the
   [parameter grid tutorial](parameter_grid.md))
 - **Move to production modules**: the [Earth analogue tutorial](earth_analogue.md)
   uses Aragog, Zalmoxis, CALLIOPE, and AGNI for a quantitatively meaningful

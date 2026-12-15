@@ -152,10 +152,10 @@ In words, for this dummy setup:
   and 2.0 M_earth).
 - **Hydrogen budget raises the surface pressure.** More hydrogen outgasses a
   thicker atmosphere (a factor of 6 in surface pressure from 1000 to 9000 ppmw).
-  In this dummy setup it changes the cooling only through the mantle mass: a
-  larger inventory leaves a lighter mantle, which solidifies a few percent
-  earlier (22,594 yr at 1000 ppmw and 21,768 yr at 10,000 ppmw for
-  `input/dummy.toml`).
+  In this dummy setup it changes the cooling only through the interior mass.
+  A larger inventory leaves a lighter interior, with less heat capacity in its
+  mantle and core and a smaller surface. It solidifies a few percent earlier:
+  22,594 yr at 1,000 ppmw and 21,768 yr at 10,000 ppmw for `input/dummy.toml`.
 
 ## Monitoring progress
 
@@ -242,7 +242,7 @@ Setting `jax_cache = true` makes the dispatch script export `JAX_COMPILATION_CAC
 
 The all-dummy base makes the grid fast but parameterises the physics. In
 particular: the grey atmosphere uses a fixed greenhouse factor, so the hydrogen
-budget changes the cooling rate only through the mantle mass; the surface temperature is set
+budget changes the cooling rate only through the interior mass; the surface temperature is set
 equal to the mantle temperature; and the solidified surface temperature is
 pinned to the mantle solidus by construction. The 0.03 AU axis endpoint is an
 extreme close-in orbit, chosen so the grid brackets the molten-to-solidified
