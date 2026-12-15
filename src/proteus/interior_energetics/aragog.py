@@ -484,7 +484,8 @@ def resolve_core_density(
     the corrected value back to ``hf_row['core_density']`` so downstream
     modules see the actually-used density. Falls back to
     :func:`get_core_density` (config or stale ``hf_row['core_density']``)
-    otherwise.
+    otherwise. A dummy structure returns ``hf_row['core_density']``, which it
+    derives from ``M_core`` and ``R_core`` whatever the configured value.
 
     This mirrors the SPIDER wrapper's ``-rho_core`` re-derivation in
     ``proteus/interior_energetics/spider.py``: it survives mesh-blending
@@ -512,6 +513,9 @@ def resolve_core_density(
     float
         Resolved core density [kg m^-3].
     """
+    rho_row = float(hf_row.get('core_density', 0.0))
+    if config.interior_struct.module == 'dummy' and rho_row > 0.0:
+        return rho_row  # derived from M_core; a numeric setting is not applied
     rho_core = get_core_density(config, hf_row)
 
     M_core = float(hf_row.get('M_core', 0.0))
@@ -2452,7 +2456,7 @@ class AragogRunner:
                 )
             # The dummy equilibration re-solves the core after setup; keep 4/3 pi R^3 rho on M_core
             if config.interior_struct.module == 'dummy':
-                solver.parameters.mesh.core_density = get_core_density(config, hf_row)
+                solver.parameters.mesh.core_density = float(hf_row['core_density'])
         elif config.interior_struct.module == 'zalmoxis':
             # Refresh inner_radius from hf_row on every coupling
             # step so Zalmoxis re-solves that shift R_core propagate into
