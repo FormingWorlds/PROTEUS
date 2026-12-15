@@ -165,13 +165,49 @@ def test_with_calliope_the_planet_mass_moves_by_the_oxygen_the_buffer_takes(tmp_
     runner.start(resume=False, offline=True)
     hf = runner.hf_all
     target = runner.config.planet.mass_tot * M_earth + hf['M_volatile_change']
-    last_t0 = int(np.flatnonzero(hf['Time'] == 0.0)[-1])
-    assert len(hf) >= last_t0 + 3, 'the run must leave the init stage'
-    init_err = ((hf['M_planet'] - target) / target).iloc[: last_t0 + 1]
+    last_init = runner.loops['init_loops']
+    assert hf['Time'].iloc[last_init] == 1.0 and hf['Time'].iloc[last_init - 1] == 0.0
+    assert len(hf) >= last_init + 3, 'the run must leave the init stage'
+    init_err = ((hf['M_planet'] - target) / target).iloc[: last_init + 1]
     assert np.all(np.abs(init_err) <= TOL)
-    after = slice(last_t0, None)
-    d_planet = (hf['M_planet'] - hf['M_planet'].iloc[last_t0]).iloc[after]
-    d_oxygen = (hf['O_kg_total'] - hf['O_kg_total'].iloc[last_t0]).iloc[after]
+    after = slice(last_init, None)
+    d_planet = (hf['M_planet'] - hf['M_planet'].iloc[last_init]).iloc[after]
+    d_oxygen = (hf['O_kg_total'] - hf['O_kg_total'].iloc[last_init]).iloc[after]
     assert np.all(np.abs(d_planet - d_oxygen) <= TOL * target.iloc[after])
     # The buffer moves O by more than the tolerance, so the case can tell the 2 apart.
     assert np.abs(d_oxygen).max() > 10 * TOL * target.iloc[-1]
+
+
+def _wet_impact_run(out):
+    runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
+    config = runner.config
+    config.outgas.module = 'calliope'
+    config.params.out.path = str(out)
+    elements = config.planet.elements
+    elements.H_budget, elements.C_budget, elements.N_budget, elements.S_budget = 500.0, 0, 0, 0
+    config.accretion.module = 'dummy'
+    config.accretion.dummy.num_impacts, config.accretion.dummy.time_last = 1, 2.0
+    config.accretion.dummy.mass_accreted = 0.1
+    config.accretion.impactor_volatiles, config.accretion.impactor_H_ppmw = 'ppmw', 1.0e4
+    config.params.stop.time.minimum = 0.0
+    config.params.out.plot_mod = 0
+    config.params.out.archive_mod = 'none'
+    runner.init_directories()
+    return runner
+
+
+@pytest.mark.physics_invariant
+def test_a_dummy_run_resumes_after_its_inventory_grows(tmp_path):
+    """A wet impact with CALLIOPE grows the inventory past twice that of the init stage;
+    the run still resumes, since its core is that of the interior less the init inventory."""
+    first = _wet_impact_run(tmp_path / 'output')
+    first.config.params.stop.time.maximum = 3.0
+    first.start(resume=False, offline=True)
+    hf = first.hf_all
+    last_init = first.loops['init_loops']
+    assert hf['M_ele'].iloc[-1] > 2 * hf['M_ele'].iloc[last_init]
+    resumed = _wet_impact_run(tmp_path / 'output')
+    resumed.config.params.stop.time.maximum = 4.0
+    resumed.start(resume=True, offline=True)
+    assert resumed.hf_all['Time'].iloc[-1] > hf['Time'].iloc[-1]
+    assert len(resumed.hf_all) > len(hf)

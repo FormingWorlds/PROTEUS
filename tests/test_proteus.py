@@ -6452,29 +6452,39 @@ def _drop_noop(monkeypatch, name):
     monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize('energetics, nodes', [('dummy', 0), ('spider', 50)])
+@pytest.mark.parametrize(
+    'struct, energetics, nodes',
+    [('dummy', 'dummy', 0), ('dummy', 'spider', 50), ('spider', 'dummy', 0)],
+)
 def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
-    tmp_path, monkeypatch, energetics, nodes
+    tmp_path, struct, energetics, nodes
 ):
-    """Each init row of a dummy structure runs the secant solve, with the SPIDER mesh nodes."""
-    _drop_noop(monkeypatch, 'equilibrate_dummy_structure')
+    """Each init row of a dummy structure runs the secant solve, with the SPIDER mesh nodes,
+    an init-stage inventory callback and the planet mass check; other structures run neither."""
     p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
     p.config.interior_energetics.module = energetics
+    p.config.interior_struct.module = struct
+    outgas, target, check = MagicMock(), MagicMock(), MagicMock()
     stages = []
 
     def _record(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
-        stages.append((p.init_stage, num_spider_nodes))
+        solve_inventory()
+        stages.append((p.init_stage, num_spider_nodes, outgas.call_args.args[3]))
         return [0.0]
 
     _run_main_loop_capturing_plots(
         p,
         patch('proteus.interior_struct.dummy.equilibrate_dummy_structure', side_effect=_record),
         patch('proteus.interior_energetics.wrapper.get_nlevb', return_value=50),
+        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', outgas),
+        patch('proteus.outgas.wrapper.calc_target_elemental_inventories', target),
+        patch('proteus.interior_struct.dummy.check_planet_mass', check),
         stop_at_loop=6,
     )
-    assert stages == [(True, nodes)] * len(stages)
-    assert len(stages) == p.loops['init_loops'] + 1
+    rows = p.loops['init_loops'] + 1 if struct == 'dummy' else 0
+    assert stages == [(True, nodes, True)] * rows
+    assert check.call_count == rows
+    assert target.call_count >= 2 * rows
 
 
 @pytest.mark.unit
@@ -6506,24 +6516,33 @@ def test_an_oxygen_trace_stop_in_the_secant_solve_ends_the_run_cleanly(tmp_path,
     assert isinstance(stop.call_args.args[1], OxygenTraceSpent)
 
 
-@pytest.mark.unit
-@pytest.mark.parametrize('resume', [True, False])
-def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_row(
-    tmp_path, monkeypatch, resume
+@pytest.mark.parametrize(
+    'resume, struct', [(True, 'dummy'), (True, 'spider'), (False, 'dummy')]
+)
+def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
+    tmp_path, monkeypatch, resume, struct
 ):
-    """A resume of a dummy structure checks the mass rule of the row; a fresh start does not."""
+    """A resume of a dummy structure checks the mass rule on its last init row, whose core and
+    inventory one structure solve set, before the impacts grow mass_tot; a fresh start does not."""
     _drop_noop(monkeypatch, 'refuse_whole_mass_interior')
-    with patch('proteus.interior_struct.dummy.refuse_whole_mass_interior') as refuse:
+    order = []
+    refuse = MagicMock(side_effect=lambda config, row: order.append(('refuse', row['M_core'])))
+    restore = MagicMock(side_effect=lambda handler: order.append(('restore', None)))
+    with (
+        patch('proteus.interior_struct.dummy.refuse_whole_mass_interior', refuse),
+        patch('proteus.accretion.wrapper.restore_accretion_state', restore),
+    ):
         if resume:
             p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
-
-            def _stop(*args, **kwargs):
-                raise _StopAfterAtmosphereCall
-
-            _run_resumed_loop_until_stop(p, _make_resume_checkpoint_df(), None, _stop)
+            p.config.interior_struct.module = struct
+            hf = _make_resume_checkpoint_df()
+            hf['M_core'] = [float(i) for i in range(len(hf))]
+            _run_resumed_loop_until_stop(p, hf, None, _StopAfterAtmosphereCall)
         else:
             p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
             _run_main_loop_capturing_plots(p, stop_at_loop=6)
-    assert refuse.call_count == (1 if resume else 0)
-    if resume:
-        assert refuse.call_args.args[0] is p.config
+    expected = [('restore', None)]
+    if resume and struct == 'dummy':
+        expected.insert(0, ('refuse', float(p.loops['init_loops'])))
+    assert order[: len(expected)] == expected
+    assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)

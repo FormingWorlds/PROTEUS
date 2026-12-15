@@ -91,11 +91,13 @@ def _linear_inventory(hf_row, a, b):
 
 
 @pytest.mark.physics_invariant
-def test_the_secant_solve_reaches_the_closed_form_of_a_linear_inventory(tmp_path):
-    """An inventory linear in the mantle mass gives the closed-form M_int in at most 6 solves."""
+@pytest.mark.parametrize('b', [0.2, 3.0])
+def test_the_secant_solve_reaches_the_closed_form_of_a_linear_inventory(tmp_path, b):
+    """An inventory linear in the mantle mass gives the closed-form M_int in at most 6 solves,
+    also when the inventory of the first trial mass is above the planet mass (b = 3)."""
     from proteus.interior_struct.dummy import equilibrate_dummy_structure
 
-    config, a, b = _config(1.0), 2.0e21, 0.2
+    config, a = _config(1.0), 2.0e21
     hf_row = {'M_volatile_change': 0.0}
     _solve(config, hf_row, tmp_path)
     history = equilibrate_dummy_structure(
@@ -183,6 +185,19 @@ def test_the_secant_solve_refuses_a_non_finite_inventory(tmp_path):
     with pytest.raises(RuntimeError, match='inventory is not finite'):
         equilibrate_dummy_structure(config, hf_row, str(tmp_path), nan_inventory)
     assert hf_row['H_kg_total'] != hf_row['H_kg_total']
+
+
+def test_the_secant_solve_refuses_a_non_finite_inventory_at_entry(tmp_path):
+    """A NaN inventory in the row the solve starts from stops it before any structure solve."""
+    from proteus.interior_struct.dummy import equilibrate_dummy_structure
+
+    config = _config(1.0)
+    hf_row = _solve(config, {'M_volatile_change': 0.0}, tmp_path)
+    m_int = hf_row['M_int']
+    hf_row['H_kg_total'] = float('nan')
+    with pytest.raises(RuntimeError, match='inventory is not finite'):
+        equilibrate_dummy_structure(config, hf_row, str(tmp_path), lambda: None)
+    assert hf_row['M_int'] == m_int
 
 
 @pytest.mark.physics_invariant
