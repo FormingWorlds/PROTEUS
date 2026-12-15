@@ -99,3 +99,34 @@ def test_values_inside_the_domains_are_kept(width, bound):
     a = Aragog(mlt_switch_width=width, max_steps_per_call=bound)
     assert (a.mlt_switch_width, a.max_steps_per_call) == (width, bound)
     assert type(a.max_steps_per_call) is int
+
+
+@pytest.mark.parametrize(
+    'extra, logged',
+    [
+        ('', 1),
+        ('\n[interior_energetics.aragog]\n    mlt_switch_width = 1e-8\n', 0),
+        ('\n[interior_energetics.aragog]\n    mlt_switch_width = 0\n', 0),
+        ("\n[interior_energetics]\n    module = 'dummy'\n", 0),
+    ],
+    ids=['unset', 'set to the default', 'set to 0', 'another module'],
+)
+def test_an_unset_width_is_noted_once_at_load(tmp_path, caplog, extra, logged):
+    """An Aragog config that leaves the width unset logs one INFO line naming the smooth
+    switch and how to keep the hard one; a set width or another module logs none."""
+    import logging
+    from pathlib import Path
+
+    from proteus.config import read_config_object
+
+    minimal = Path(__file__).resolve().parents[2] / 'input' / 'minimal.toml'
+    path = tmp_path / 'c.toml'
+    path.write_text(minimal.read_text() + extra)
+    with caplog.at_level(logging.DEBUG, logger='fwl.proteus.config'):
+        config = read_config_object(path)
+    lines = [r for r in caplog.records if 'mlt_switch_width not set' in r.getMessage()]
+    assert len(lines) == logged
+    assert all(r.levelno == logging.INFO for r in lines)
+    if logged:
+        assert 'w = 1e-08' in lines[0].getMessage() and 'set 0' in lines[0].getMessage()
+        assert config.interior_energetics.aragog.mlt_switch_width == pytest.approx(1e-8, rel=0)
