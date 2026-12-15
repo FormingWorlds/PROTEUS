@@ -222,6 +222,26 @@ def _wet_impact_run(out, impact_time, t_max):
 
 
 @pytest.mark.physics_invariant
+def test_a_run_saved_without_the_structure_mass_resumes_across_an_impact(tmp_path):
+    """A run whose helpfile has no M_int_struct resumes and takes a later impact on the
+    structure mass of the run that saved it plus the rock."""
+    import pandas as pd
+
+    first = _wet_impact_run(tmp_path / 'output', 3.5, 3.0)
+    first.start(resume=False, offline=True)
+    hf = first.hf_all
+    path = tmp_path / 'output' / 'runtime_helpfile.csv'
+    saved = pd.read_csv(path, sep='\t', float_precision='round_trip')
+    saved.drop(columns=['M_int_struct']).to_csv(path, index=False, sep='\t', na_rep='nan')
+    resumed = _wet_impact_run(tmp_path / 'output', 3.5, 5.0)
+    resumed.start(resume=True, offline=True)
+    after = resumed.hf_all.iloc[-1]
+    rock = after['M_accreted_rock'] - hf['M_accreted_rock'].iloc[-1]
+    assert rock > 0.05 * M_earth
+    assert after['M_int_struct'] == pytest.approx(hf['M_int_struct'].iloc[-1] + rock, rel=1e-9)
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize(
     'impact_time', [1.0, 2.0], ids=['init_stage_impact', 'post_init_impact']
 )

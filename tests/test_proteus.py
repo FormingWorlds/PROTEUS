@@ -6520,7 +6520,7 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     refuse = MagicMock(side_effect=lambda config, row: order.append(('refuse', row['M_core'])))
     restore = MagicMock(side_effect=lambda handler: order.append(('restore', None)))
     struct_mass = MagicMock(
-        side_effect=lambda row, last: order.append(('struct', last['M_core']))
+        side_effect=lambda config, hf, n: order.append(('struct', hf['M_core'].iloc[n]))
     )
     with (
         patch('proteus.interior_struct.dummy.restore_structure_mass', struct_mass),

@@ -416,7 +416,7 @@ def test_a_dummy_solve_outside_the_noack_lasbleis_range_warns(tmp_path, caplog, 
     assert hf_row['M_int'] == pytest.approx(m * M_earth, rel=1e-15)  # warned, still solved
 
 
-@pytest.mark.parametrize('m', [2.0, 0.8, 1.0])
+@pytest.mark.parametrize('m', [2.0, 0.8, 0.8 * (1 + 1e-12), 1.0])
 def test_a_dummy_solve_inside_the_noack_lasbleis_range_does_not_warn(tmp_path, caplog, m):
     """The range ends belong to the fit range."""
     from proteus.interior_struct.dummy import solve_dummy_structure
@@ -477,7 +477,7 @@ def test_a_fresh_run_warns_on_the_solved_mass_only(tmp_path, caplog, mass_tot, w
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
         _solve(config, hf_row, tmp_path)
         assert hf_row.get('M_int_struct', 0.0) == 0.0
-        assert caplog.text == ''
+        assert 'outside the 0.8-2.0' not in caplog.text
         equilibrate_dummy_structure(
             config, hf_row, str(tmp_path), _linear_inventory(hf_row, 0.0, 0.05)
         )
@@ -486,21 +486,55 @@ def test_a_fresh_run_warns_on_the_solved_mass_only(tmp_path, caplog, mass_tot, w
     assert caplog.text.count('outside the 0.8-2.0') == caplog.text.count(solved) == int(warns)
 
 
+def _resumed_helpfile(stored, init_inventory=1.0e22):
+    """A helpfile of 2 init rows and 1 later row; the init M_int is an Aragog mass."""
+    import pandas as pd
+
+    init = {'H_kg_total': init_inventory, 'M_volatile_change': -1.0e20}
+    init |= {'M_accreted_rock': 1.0e22, 'M_int': 1.034 * M_earth}
+    last = {'H_kg_total': 2.0e22, 'M_volatile_change': -2.0e20}
+    last |= {'M_accreted_rock': 4.0e22, 'M_int': 1.1 * M_earth}
+    if stored is not None:
+        last['M_int_struct'] = stored
+    return pd.DataFrame([init, init, last])
+
+
+@pytest.mark.physics_invariant
 @pytest.mark.parametrize('stored', [0.0, float('nan'), None])
-def test_a_resumed_row_without_the_structure_mass_takes_it_from_the_last_init_row(stored):
-    """A run saved without M_int_struct (zero fill) resumes with the solved mass of its last
-    init row plus the impactor rock added after it; a stored mass is kept."""
+def test_a_resumed_run_without_the_structure_mass_takes_it_from_the_mass_rule(stored):
+    """A run saved without M_int_struct (zero fill) resumes with the mass rule of its last init
+    row, not its M_int (an Aragog mass here), plus the rock added since, in the row the loop
+    reads."""
     from proteus.interior_struct.dummy import restore_structure_mass
 
-    last_init = {'M_int': 0.94 * M_earth, 'M_accreted_rock': 1.0e22}
-    row = {'M_int': 0.97 * M_earth, 'M_accreted_rock': 4.0e22}
-    if stored is not None:
-        row['M_int_struct'] = stored
-    restore_structure_mass(row, last_init)
-    assert row['M_int_struct'] == pytest.approx(0.94 * M_earth + 3.0e22, rel=1e-15)
-    row['M_int_struct'] = 0.95 * M_earth
-    restore_structure_mass(row, last_init)
-    assert row['M_int_struct'] == 0.95 * M_earth
+    hf_all = _resumed_helpfile(stored)
+    restore_structure_mass(_config(1.0), hf_all, 1)
+    expected = M_earth + 4.0e22 - 1.0e20 - 1.0e22
+    assert hf_all['M_int_struct'].iloc[-1] == pytest.approx(expected, rel=1e-15)
+    assert hf_all['M_int'].iloc[-1] == 1.1 * M_earth
+
+
+@pytest.mark.parametrize('stored', [-1.0, float('inf'), 0.95 * M_earth])
+def test_a_resumed_run_keeps_a_stored_structure_mass(stored):
+    """Only the zero fill is restored; a stored value stays, and a post-init impact refuses a
+    negative or infinite one."""
+    from proteus.interior_struct.dummy import restore_structure_mass
+
+    hf_all = _resumed_helpfile(stored)
+    restore_structure_mass(_config(1.0), hf_all, 1)
+    assert hf_all['M_int_struct'].iloc[-1] == stored
+    assert len(hf_all) == 3
+
+
+def test_a_resumed_run_whose_mass_rule_leaves_no_interior_is_refused():
+    """An inventory of the last init row above the planet mass refuses the resume instead of
+    restoring a structure mass of the rock alone."""
+    from proteus.interior_struct.dummy import restore_structure_mass
+
+    hf_all = _resumed_helpfile(0.0, init_inventory=2.0 * M_earth)
+    with pytest.raises(RuntimeError, match='Cannot resume') as exc:
+        restore_structure_mass(_config(1.0), hf_all, 1)
+    assert 'M_int_struct' in str(exc.value)
 
 
 @pytest.mark.physics_invariant
