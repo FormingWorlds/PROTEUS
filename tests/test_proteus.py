@@ -6443,3 +6443,87 @@ def test_trace_oxygen_on_a_step_without_a_solve_does_not_stop_the_run(tmp_path, 
     assert ReadStatus(tmp_path) != 19
     assert len(steps) == 3
     assert solves == []
+
+
+def _drop_noop(monkeypatch, name):
+    """Remove the no-op patch of ``proteus.interior_struct.dummy.<name>`` for one test."""
+    noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith('dummy.' + name)]
+    assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 1
+    monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('energetics, nodes', [('dummy', 0), ('spider', 50)])
+def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
+    tmp_path, monkeypatch, energetics, nodes
+):
+    """Each init row of a dummy structure runs the secant solve, with the SPIDER mesh nodes."""
+    _drop_noop(monkeypatch, 'equilibrate_dummy_structure')
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+    p.config.interior_energetics.module = energetics
+    stages = []
+
+    def _record(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
+        stages.append((p.init_stage, num_spider_nodes))
+        return [0.0]
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.interior_struct.dummy.equilibrate_dummy_structure', side_effect=_record),
+        patch('proteus.interior_energetics.wrapper.get_nlevb', return_value=50),
+        stop_at_loop=6,
+    )
+    assert stages == [(True, nodes)] * len(stages)
+    assert len(stages) == p.loops['init_loops'] + 1
+
+
+@pytest.mark.unit
+def test_an_oxygen_trace_stop_in_the_secant_solve_ends_the_run_cleanly(tmp_path, monkeypatch):
+    """OxygenTraceSpent from the secant solve goes to the same stop as the outgassing step."""
+    from proteus.outgas.common import O_TRACE_MIN_KG, OxygenTraceSpent
+
+    _drop_noop(monkeypatch, 'equilibrate_dummy_structure')
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+    calls = []
+
+    def _second_call_spends(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            raise OxygenTraceSpent(0.5 * O_TRACE_MIN_KG, O_TRACE_MIN_KG)
+        return [0.0]
+
+    with patch('proteus.utils.terminate.stop_o_trace_spent') as stop:
+        _run_main_loop_capturing_plots(
+            p,
+            patch(
+                'proteus.interior_struct.dummy.equilibrate_dummy_structure',
+                side_effect=_second_call_spends,
+            ),
+            stop_at_loop=6,
+        )
+    assert len(calls) == 2
+    assert stop.call_count == 1
+    assert isinstance(stop.call_args.args[1], OxygenTraceSpent)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('resume', [True, False])
+def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_row(
+    tmp_path, monkeypatch, resume
+):
+    """A resume of a dummy structure checks the mass rule of the row; a fresh start does not."""
+    _drop_noop(monkeypatch, 'refuse_old_mass_rule')
+    with patch('proteus.interior_struct.dummy.refuse_old_mass_rule') as refuse:
+        if resume:
+            p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+
+            def _stop(*args, **kwargs):
+                raise _StopAfterAtmosphereCall
+
+            _run_resumed_loop_until_stop(p, _make_resume_checkpoint_df(), None, _stop)
+        else:
+            p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+            _run_main_loop_capturing_plots(p, stop_at_loop=6)
+    assert refuse.call_count == (1 if resume else 0)
+    if resume:
+        assert refuse.call_args.args[0] is p.config
