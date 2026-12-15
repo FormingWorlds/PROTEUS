@@ -6513,6 +6513,8 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
             _run_resumed_loop_until_stop(p, hf, None, _StopAfterAtmosphereCall)
         else:
             p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+            p.config.interior_struct.module = struct
+            p.hf_all = _make_resume_checkpoint_df()
             _run_main_loop_capturing_plots(p, stop_at_loop=6)
     expected = [('restore', None)]
     if resume and struct == 'dummy':

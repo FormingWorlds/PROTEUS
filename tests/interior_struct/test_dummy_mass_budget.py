@@ -384,3 +384,21 @@ def test_the_resume_check_refuses_a_non_finite_last_init_row(tmp_path, column):
     hf_row[column] = float('nan')
     with pytest.raises(RuntimeError, match='Cannot resume'):
         refuse_whole_mass_interior(config, hf_row)
+
+
+@pytest.mark.physics_invariant
+def test_the_resume_check_takes_the_ledger_of_the_row(tmp_path):
+    """With 0.2 Earth masses removed from the ledger, a row solved at mass_tot plus the ledger
+    less the inventory resumes, and a row solved without the ledger is refused."""
+    from proteus.interior_struct.dummy import refuse_whole_mass_interior, solve_dummy_structure
+
+    config, change, inventory = _config(1.0), -0.2 * M_earth, 1e-3 * M_earth
+    rows = []
+    for mass in (M_earth + change - inventory, M_earth - inventory):
+        row = {'H_kg_total': inventory, 'M_volatile_change': change, 'M_accreted_rock': 0.0}
+        solve_dummy_structure(config, row, str(tmp_path), mass=mass)
+        rows.append(row)
+    assert rows[1]['M_core'] > rows[0]['M_core']
+    refuse_whole_mass_interior(config, rows[0])
+    with pytest.raises(RuntimeError, match='Cannot resume'):
+        refuse_whole_mass_interior(config, rows[1])
