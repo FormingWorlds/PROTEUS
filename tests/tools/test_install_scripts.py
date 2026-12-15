@@ -73,6 +73,7 @@ See also:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -5241,7 +5242,7 @@ def _constraint_site(tmp_path: Path, deps: list[str]) -> dict:
     """An atmodeller site whose PROTEUS pyproject.toml lists ``deps``, with the constraint pip stub."""
     site = _atmodeller_site(tmp_path)
     pyproject = site['root'] / 'pyproject.toml'
-    listed = '[' + ', '.join(f'"{d}"' for d in deps) + ']'
+    listed = '[' + ', '.join(json.dumps(d) for d in deps) + ']'
     pyproject.write_text(
         pyproject.read_text().replace('dependencies = []', f'dependencies = {listed}')
     )
@@ -5269,7 +5270,13 @@ def test_atmodeller_install_keeps_the_proteus_dependency_ranges(tmp_path, existi
     constraint, keeps a PIP_CONSTRAINT of the caller, and leaves no file in TMPDIR."""
     from packaging.requirements import Requirement
 
-    deps = ['jax[cpu]>=0.10.2,<0.11', 'equinox==0.13.8', 'numpy>=2.0.0']
+    deps = [
+        'jax[cpu]>=0.10.2,<0.11',
+        'equinox==0.13.8',
+        'numpy>=2.0.0',
+        'a.b[x,y]>=1; python_version>="3.11"',
+        'jax [cpu]>=1',
+    ]
     site = _constraint_site(tmp_path, deps)
     if existing:
         assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
@@ -5289,8 +5296,8 @@ def test_atmodeller_install_keeps_the_proteus_dependency_ranges(tmp_path, existi
     assert call[1] == (f'env {tmp_path}/{caller}' if caller else 'env unset'), call
     got = [Requirement(ln.strip()) for ln in call[3:]]
     want = [Requirement(d) for d in deps]
-    assert [(r.name, r.extras, r.specifier) for r in got] == [
-        (r.name, set(), r.specifier) for r in want
+    assert [(r.name, r.extras, r.specifier, str(r.marker)) for r in got] == [
+        (r.name, set(), r.specifier, str(r.marker)) for r in want
     ]
     assert list(tmp.iterdir()) == []
     others = [
