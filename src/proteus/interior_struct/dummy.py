@@ -78,12 +78,43 @@ def _interior_mass(config: Config, hf_row: dict) -> float:
     return M_p
 
 
+def warn_on_leaving_fit_range(m_prev: float, m_new: float) -> None:
+    """Warn when the interior mass [kg] leaves the Noack & Lasbleis (2020) fit range.
+
+    A previous mass outside the range does not warn again; 0 is no previous solve.
+    """
+
+    def inside(m):
+        return NL20_MASS_RANGE[0] <= m / M_EARTH_KG <= NL20_MASS_RANGE[1]
+
+    if not inside(m_new) and (m_prev == 0.0 or inside(m_prev)):
+        log.warning(
+            'Dummy structure: interior mass %.3f M_earth is outside the %.1f-%.1f M_earth '
+            'range that the Noack & Lasbleis (2020) laws are fitted over.',
+            m_new / M_EARTH_KG,
+            *NL20_MASS_RANGE,
+        )
+
+
+def rescale_mantle_split(hf_row: dict, m_mantle_trial: float) -> None:
+    """Scale ``M_mantle_liquid`` and ``M_mantle_solid`` from ``m_mantle_trial`` to ``M_mantle``.
+
+    The interior step of an init loop splits the mantle of the structure it was given; the
+    melt fraction of that split holds for the mantle the secant solve then finds.
+    """
+    if m_mantle_trial > 0.0:
+        scale = hf_row['M_mantle'] / m_mantle_trial
+        hf_row['M_mantle_liquid'] *= scale
+        hf_row['M_mantle_solid'] *= scale
+
+
 def solve_dummy_structure(
     config: Config,
     hf_row: dict,
     outdir: str,
     num_spider_nodes: int = 0,
     mass: float | None = None,
+    check_range: bool = True,
 ):
     """Solve interior structure using Noack & Lasbleis (2020) scaling laws.
 
@@ -100,6 +131,9 @@ def solve_dummy_structure(
     mass : float or None
         Interior mass [kg] to solve for; None takes ``interior_mass_target``: the
         planet mass of ``planet_mass_target`` less the inventory of ``hf_row``.
+    check_range : bool
+        Warn when the mass leaves the fit range of the scaling laws; the trial
+        masses of the secant solve do not.
 
     Returns
     -------
@@ -122,6 +156,8 @@ def solve_dummy_structure(
                 'finite and positive.'
             )
     m_ratio = M_p / M_EARTH_KG
+    if check_range:
+        warn_on_leaving_fit_range(float(hf_row.get('M_int_struct') or 0.0), M_p)
 
     # Iron fractions
     x_cmf, x_fe, x_fem = _iron_fractions(
@@ -243,6 +279,7 @@ def solve_dummy_structure(
     hf_row['R_int'] = R_p
     hf_row['R_core'] = R_c
     hf_row['M_int'] = M_p
+    hf_row['M_int_struct'] = M_p
     hf_row['M_core'] = M_core
     hf_row['gravity'] = g_surf
     hf_row['core_density'] = rho_c
@@ -536,7 +573,9 @@ def equilibrate_dummy_structure(
         return r
 
     def residual(x):
-        solve_dummy_structure(config, hf_row, outdir, num_spider_nodes, mass=x)
+        solve_dummy_structure(
+            config, hf_row, outdir, num_spider_nodes, mass=x, check_range=False
+        )
         hf_row['M_mantle'] = hf_row['M_int'] - hf_row['M_core']
         solve_inventory()
         return finite(target - inventory_mass(hf_row) - x)
@@ -544,6 +583,7 @@ def equilibrate_dummy_structure(
     def step(x, r):
         return x + r if x + r > 0.0 else x * target / (target - r)
 
+    m_prev = float(hf_row.get('M_int_struct') or 0.0)
     x0 = float(hf_row['M_int'])
     r0 = finite(target - inventory_mass(hf_row) - x0)
     x1 = step(x0, r0)
@@ -560,17 +600,12 @@ def equilibrate_dummy_structure(
             f'Dummy structure: interior mass did not converge in {len(history)} solves '
             f'(residual {r1 / target:.3e} of the planet mass).'
         )
-    m_ratio = x1 / M_EARTH_KG
     log.info(
-        'Dummy structure: interior mass %.6f M_earth after %d solves', m_ratio, len(history)
+        'Dummy structure: interior mass %.6f M_earth after %d solves',
+        x1 / M_EARTH_KG,
+        len(history),
     )
-    if not NL20_MASS_RANGE[0] <= m_ratio <= NL20_MASS_RANGE[1]:
-        log.warning(
-            'Dummy structure: interior mass %.3f M_earth is outside the %.1f-%.1f M_earth '
-            'range that the Noack & Lasbleis (2020) laws are fitted over.',
-            m_ratio,
-            *NL20_MASS_RANGE,
-        )
+    warn_on_leaving_fit_range(m_prev, x1)
     return history
 
 
@@ -613,6 +648,14 @@ def refuse_whole_mass_interior(config: Config, hf_row: dict) -> None:
     """
     m_tot = config.planet.mass_tot * M_EARTH_KG + float(hf_row.get('M_accreted_rock') or 0.0)
     m_vol = inventory_mass(hf_row)
+    for name, value in (
+        ('M_accreted_rock', m_tot),
+        ('the volatile inventory', m_vol),
+        ('M_volatile_change', float(hf_row.get('M_volatile_change') or 0.0)),
+        ('M_core', float(hf_row.get('M_core', 0.0))),
+    ):
+        if not np.isfinite(value):
+            raise RuntimeError(f'Cannot resume: {name} of the last init row is not finite.')
     if m_vol <= 1e-6 * m_tot:
         return
     m_int = m_tot + volatile_mass_change(hf_row) - m_vol

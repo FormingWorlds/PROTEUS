@@ -1557,3 +1557,25 @@ def test_sma_for_instellation_rejects_an_unphysical_eccentricity(ecc):
     with pytest.raises(ValueError, match='Eccentricity') as excinfo:
         sma_for_instellation(config, ecc)
     assert str(ecc) in str(excinfo.value)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('satellite', [False, True])
+def test_the_mass_dependent_orbit_follows_a_new_interior_mass(satellite):
+    """After M_int changes, the Hill radius scales as M_int^(1/3), the Roche limit as
+    M_int^(-1/3) and the breakup period as M_int^(-1/2); a satellite's Roche limit as M_int^(1/3)."""
+    from proteus.orbit.wrapper import refresh_mass_dependent_orbit
+
+    sat = _make_satellite_config_stub()
+    sat.include_satellite = satellite
+    config = types.SimpleNamespace(orbit=types.SimpleNamespace(satellite=sat))
+    row = {'semimajorax': AU, 'eccentricity': 0.0, 'M_star': M_sun, 'M_int': M_earth}
+    row |= {'R_int': R_earth, 'R_sat': 0.273 * R_earth, 'M_sat': 0.012 * M_earth}
+    refresh_mass_dependent_orbit(row, config)
+    before = dict(row, roche_limit_sat=row.get('roche_limit_sat', np.nan))
+    row['M_int'] = 8.0 * M_earth
+    refresh_mass_dependent_orbit(row, config)
+    ratios = [row[k] / before[k] for k in ('hill_radius', 'roche_limit', 'breakup_period')]
+    ratios.append(row.get('roche_limit_sat', np.nan) / before['roche_limit_sat'])
+    expected = [2.0, 0.5, 8.0**-0.5, 2.0 if satellite else np.nan]
+    np.testing.assert_allclose(ratios, expected, rtol=1e-12)

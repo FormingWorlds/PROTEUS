@@ -364,7 +364,8 @@ def _impact_handler(
             'M_core': 0.3 * mass_tot * 5.9736e24,
             'R_int': 6.4e6,
             'R_core': 3.5e6,
-        },
+        }
+        | ({'M_int_struct': mass_tot * 5.9736e24} if structure == 'dummy' else {}),
         hf_all=None,
         interior_o=SimpleNamespace(impact_reset=False),
         crystallized=crystallized,
@@ -3689,8 +3690,8 @@ def test_a_dummy_structure_impact_keeps_the_planet_mass_on_mass_tot_and_the_ledg
     )
     handler.config.interior_energetics.num_levels = 50
 
-    def solve(dirs, config, hf_all, hf_row, outdir, thermal_solve=True):
-        solve_dummy_structure(config, hf_row, str(tmp_path))
+    def solve(dirs, config, hf_all, hf_row, outdir, thermal_solve=True, mass=None):
+        solve_dummy_structure(config, hf_row, str(tmp_path), mass=mass)
 
     monkeypatch.setattr('proteus.interior_energetics.wrapper.solve_structure', solve)
     _atm_state(handler.hf_row, H=(4.0e21, 5.0e21))
@@ -4978,6 +4979,7 @@ def test_dummy_structure_in_apply_impact_preserves_rock_elements_and_user_ic(tmp
         'T_magma': 2000.0,
         'Phi_global': 1.0,
         'M_int': 5.972e24,
+        'M_int_struct': 5.972e24,
         'M_core': 0.3 * 5.972e24,
         'M_mantle': 0.7 * 5.972e24,
         'R_int': 6.4e6,
@@ -5060,6 +5062,7 @@ def test_apply_impact_rock_remainder_value_error_and_tolerance_clamp(tmp_path):
         'T_magma': 2000.0,
         'Phi_global': 1.0,
         'M_int': 5.972e24,
+        'M_int_struct': 5.972e24,
         'M_core': 0.3 * 5.972e24,
         'M_mantle': 0.7 * 5.972e24,
         'R_int': 6.4e6,
@@ -5157,6 +5160,7 @@ def test_multiple_impacts_in_one_step_applied_in_time_order(tmp_path):
         'T_magma': 2000.0,
         'Phi_global': 1.0,
         'M_int': 5.972e24,
+        'M_int_struct': 5.972e24,
         'M_core': 0.3 * 5.972e24,
         'M_mantle': 0.7 * 5.972e24,
         'R_int': 6.4e6,
@@ -5366,6 +5370,7 @@ def test_resume_then_impact_records_k_plus_one_in_hf_all(tmp_path):
                 'T_magma': 2000.0,
                 'Phi_global': 1.0,
                 'M_int': 5.972e24,
+                'M_int_struct': 5.972e24,
                 'M_core': 0.3 * 5.972e24,
                 'M_mantle': 0.7 * 5.972e24,
                 'R_int': 6.4e6,

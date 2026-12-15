@@ -668,6 +668,17 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         )
     impactor_rock = max(impactor_rock, 0.0)
     _check_impact_split(content, o_rock, delivered, impactor_lost)
+    # After the init stage the dummy structure grows by the rock alone, so the inventory
+    # the fO2 buffer moved since its last solve stays out of the interior.
+    struct_mass = None
+    if config.interior_struct.module == 'dummy' and not getattr(handler, 'init_stage', False):
+        struct_mass = _as_float(hf_row.get('M_int_struct'))
+        if not 0.0 < struct_mass < math.inf:
+            raise RuntimeError(
+                f'impact on a dummy structure with M_int_struct = {struct_mass!r} kg; a row '
+                'without the structure mass cannot take the impactor rock'
+            )
+        struct_mass += impactor_rock
     config.planet.mass_tot += impactor_rock / M_earth
 
     # Record accreted rock and impact counts in the helpfile so resumed runs
@@ -684,6 +695,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         hf_row,
         handler.directories['output'],
         thermal_solve=False,
+        mass=struct_mass,
     )
 
     # Restore the conserved volatile budgets over the mass-scaled values the

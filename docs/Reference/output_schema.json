@@ -2257,6 +2257,7 @@
       "consumers": [
         "interior_energetics",
         "interior_struct",
+        "main loop",
         "outgas"
       ],
       "consumers_possible": []
@@ -2297,6 +2298,24 @@
       ],
       "consumers": [
         "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "M_int_struct",
+      "unit": "kg",
+      "description": "interior mass of the last dummy structure solve, which a post-init impact grows by its rock; 0 with another structure module",
+      "group": "Planet interior properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
+        }
+      ],
+      "consumers": [
+        "accretion",
+        "interior_struct"
       ],
       "consumers_possible": []
     },
@@ -2352,6 +2371,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
         }
       ],
       "consumers": [
@@ -2394,6 +2417,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
         }
       ],
       "consumers": [

@@ -504,3 +504,17 @@ def test_the_resume_check_names_a_non_finite_input(tmp_path, column, name):
     hf_row[column] = float('nan')
     with pytest.raises(RuntimeError, match=f'{name} of the last init row is not finite'):
         refuse_whole_mass_interior(config, hf_row)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('trial, scale', [(2.0e24, 1.5), (0.0, 1.0)])
+def test_the_mantle_split_takes_the_solved_mantle(trial, scale):
+    """Melt and solid scale by the solved over the trial mantle, which keeps the melt
+    fraction; a zero trial mantle leaves the split alone."""
+    from proteus.interior_struct.dummy import rescale_mantle_split
+
+    row = {'M_mantle': 3.0e24, 'M_mantle_liquid': 1.5e24, 'M_mantle_solid': 0.5e24}
+    rescale_mantle_split(row, trial)
+    assert [row['M_mantle_liquid'], row['M_mantle_solid']] == pytest.approx(
+        [1.5e24 * scale, 0.5e24 * scale], rel=1e-15
+    )

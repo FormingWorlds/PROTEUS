@@ -369,7 +369,9 @@ class Struct:
         mass without the volatile inventories that the outgassing takes as
         inputs (H, C, N, S, noble gases; O when it is an input), or without
         their atmosphere part with zalmoxis.dry_mantle = false. It is set when
-        the init stage ends and then kept.
+        the init stage ends and then kept. With module = 'dummy' and
+        core_frac_mode = 'mass' the core mass is this fraction of the interior
+        mass (planet.mass_tot plus M_volatile_change, less the volatile inventory).
     module: str
         Module for solving the planet's interior structure. Choices: 'dummy', 'spider', 'zalmoxis'.
     zalmoxis: Zalmoxis
@@ -383,8 +385,10 @@ class Struct:
         core_frac as a mass fraction and ignores this flag (a warning is
         emitted at runtime if 'radius' is set with module = 'zalmoxis').
     core_density: float or str
-        Density of the planet's core [kg m-3]. Set to 'self' for
-        self-consistent calculation by Zalmoxis (requires module = 'zalmoxis').
+        Density of the planet's core [kg m-3]. Set to 'self' for a value derived
+        by the structure module (not available with module = 'spider'). With
+        module = 'dummy' the core density follows from M_core and R_core, a
+        numeric value is not applied, and the Aragog solver takes the same value.
     core_heatcap: float or str
         Specific heat capacity of the planet's core [J kg-1 K-1]. Set to 'self'
         for self-consistent calculation by Zalmoxis (requires module = 'zalmoxis').

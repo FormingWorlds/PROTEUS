@@ -227,7 +227,8 @@ def _wet_impact_run(out, impact_time, t_max):
 def test_a_dummy_run_resumes_after_a_wet_impact(tmp_path, impact_time):
     """A wet impact with CALLIOPE in the init stage (1 yr) grows mass_tot before the last init
     row; one after it (2 yr) grows the inventory past twice that of the init stage. Both runs
-    resume, since the core is that of mass_tot less the inventory of the last init row."""
+    resume, since the core is that of mass_tot less the inventory of the last init row. After
+    the init stage M_int_struct grows by the rock alone, and the resume keeps it."""
     first = _wet_impact_run(tmp_path / 'output', impact_time, 3.0)
     first.start(resume=False, offline=True)
     hf = first.hf_all
@@ -242,6 +243,10 @@ def test_a_dummy_run_resumes_after_a_wet_impact(tmp_path, impact_time):
     after = resumed.hf_all.iloc[-1]
     assert after['Time'] > hf['Time'].iloc[-1]
     assert after['M_core'] == pytest.approx(hf['M_core'].iloc[-1], rel=1e-12)
+    assert after['M_int_struct'] == pytest.approx(hf['M_int_struct'].iloc[-1], rel=1e-12)
+    d_struct = hf['M_int_struct'].iloc[-1] - hf['M_int_struct'].iloc[last_init]
+    d_rock = hf['M_accreted_rock'].iloc[-1] - hf['M_accreted_rock'].iloc[last_init]
+    assert d_struct == pytest.approx(d_rock, rel=1e-12, abs=1e-12 * hf['M_planet'].iloc[-1])
     d_planet = after['M_planet'] - hf['M_planet'].iloc[-1]
     d_oxygen = after['O_kg_total'] - hf['O_kg_total'].iloc[-1]
     assert abs(d_planet - d_oxygen) <= TOL * after['M_planet']

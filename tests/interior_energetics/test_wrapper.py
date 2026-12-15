@@ -5509,6 +5509,36 @@ def test_solve_structure_dummy_module_dispatch():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('module', ['spider', 'zalmoxis'])
+def test_solve_structure_refuses_an_explicit_mass_without_the_dummy_structure(module):
+    """Only the dummy structure solves at a given interior mass; another module refuses it."""
+    from proteus.interior_energetics.wrapper import solve_structure
+
+    config = MagicMock()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.module = module
+    with pytest.raises(ValueError, match='explicit interior mass'):
+        solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
+
+
+@pytest.mark.unit
+def test_solve_structure_dummy_module_passes_the_mass_on():
+    """The dummy dispatch hands an explicit interior mass to the dummy solve."""
+    from unittest.mock import patch as _patch
+
+    from proteus.interior_energetics.wrapper import solve_structure
+
+    config = MagicMock()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.module = 'dummy'
+    with _patch(
+        'proteus.interior_energetics.wrapper.determine_interior_radius_with_dummy'
+    ) as mock_dummy:
+        solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
+    assert mock_dummy.call_args.kwargs['mass'] == 5.0e24
+
+
+@pytest.mark.unit
 def test_solve_structure_spider_module_dispatch():
     """When interior_struct.module == 'spider', dispatch is to
     determine_interior_radius (the secant-based solver), not the Zalmoxis

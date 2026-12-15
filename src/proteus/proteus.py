@@ -767,7 +767,7 @@ class Proteus:
 
         #    orbit
         from proteus.orbit.common import Tides_t
-        from proteus.orbit.wrapper import init_orbit, run_orbit
+        from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
         from proteus.outgas.common import OxygenTraceSpent
@@ -1583,6 +1583,7 @@ class Proteus:
                     )
 
                 spider = self.config.interior_energetics.module == 'spider'
+                m_mantle_trial = float(self.hf_row['M_mantle'])
                 dummy_struct.equilibrate_dummy_structure(
                     self.config,
                     self.hf_row,
@@ -1590,6 +1591,9 @@ class Proteus:
                     _inventory,
                     num_spider_nodes=get_nlevb(self.config) if spider else 0,
                 )
+                # The interior and orbit steps of this loop ran on the trial structure
+                dummy_struct.rescale_mantle_split(self.hf_row, m_mantle_trial)
+                refresh_mass_dependent_orbit(self.hf_row, self.config)
 
             # Add mass of total tracked element mass (M_ele) to total mass of mantle+core
             update_planet_mass(self.hf_row)
