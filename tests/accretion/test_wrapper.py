@@ -3785,7 +3785,10 @@ def test_a_post_init_dummy_impact_keeps_the_oxygen_drift_in_the_planet_mass(
 
 
 @pytest.mark.unit
-def test_a_post_init_dummy_impact_without_a_structure_mass_is_refused(monkeypatch, tmp_path):
+@pytest.mark.parametrize('stored', [0.0, -1.0, float('nan'), float('inf'), None])
+def test_a_post_init_dummy_impact_without_a_structure_mass_is_refused(
+    monkeypatch, tmp_path, stored
+):
     """A row with no M_int_struct (0, the zero fill of a run without the column) refuses a
     post-init dummy impact instead of building the interior from the rock alone."""
     from proteus.accretion.wrapper import apply_impact
@@ -3794,7 +3797,7 @@ def test_a_post_init_dummy_impact_without_a_structure_mass_is_refused(monkeypatc
         'proteus.interior_energetics.wrapper.solve_structure', lambda *a, **k: None
     )
     handler = _impact_handler(structure='dummy')
-    handler.hf_row['M_int_struct'] = 0.0
+    handler.hf_row['M_int_struct'] = stored
     with pytest.raises(RuntimeError, match='M_int_struct'):
         apply_impact(handler, _impact_event())
     # Refused before anything moved

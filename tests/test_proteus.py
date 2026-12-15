@@ -128,6 +128,7 @@ _START_PATCHES = [
     'proteus.interior_struct.dummy.equilibrate_dummy_structure',
     'proteus.interior_struct.dummy.rescale_mantle_split',
     'proteus.interior_struct.dummy.refuse_whole_mass_interior',
+    'proteus.interior_struct.dummy.restore_structure_mass',
     'proteus.observe.wrapper.run_observe',
     'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
     'proteus.orbit.wrapper.run_orbit',
@@ -3525,6 +3526,7 @@ _MAIN_LOOP_NOOP_PATCHES = [
     'proteus.interior_struct.dummy.equilibrate_dummy_structure',
     'proteus.interior_struct.dummy.rescale_mantle_split',
     'proteus.interior_struct.dummy.refuse_whole_mass_interior',
+    'proteus.interior_struct.dummy.restore_structure_mass',
     'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
     'proteus.orbit.wrapper.run_orbit',
     'proteus.star.wrapper.scale_spectrum_to_toa',
@@ -6469,9 +6471,11 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     p.config.interior_energetics.module = energetics
     p.config.interior_struct.module = struct
     outgas, target, check = MagicMock(), MagicMock(), MagicMock()
-    stages = []
+    stages, trial, after = [], [], []
 
     def _record(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
+        trial.append(float(hf_row['M_mantle']))
+        hf_row['M_mantle'] = trial[-1] + 1.0  # the solve moves the mantle
         calls = outgas.call_count
         solve_inventory()
         assert outgas.call_count == calls + 1
@@ -6485,9 +6489,18 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
         patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', outgas),
         patch('proteus.outgas.wrapper.calc_target_elemental_inventories', target),
         patch('proteus.interior_struct.dummy.check_planet_mass', check),
+        patch(
+            'proteus.interior_struct.dummy.rescale_mantle_split',
+            side_effect=lambda row, m: after.append(('split', m, row['M_mantle'])),
+        ),
+        patch(
+            'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
+            side_effect=lambda row, config: after.append(('orbit',)),
+        ),
         stop_at_loop=6,
     )
     rows = p.loops['init_loops'] + 1 if struct == 'dummy' else 0
+    assert after == [x for m in trial for x in (('split', m, m + 1.0), ('orbit',))]
     assert stages == [(True, nodes, True)] * rows
     assert check.call_count == rows
     assert target.call_count >= 2 * rows
@@ -6505,7 +6518,11 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     order = []
     refuse = MagicMock(side_effect=lambda config, row: order.append(('refuse', row['M_core'])))
     restore = MagicMock(side_effect=lambda handler: order.append(('restore', None)))
+    struct_mass = MagicMock(
+        side_effect=lambda row, last: order.append(('struct', last['M_core']))
+    )
     with (
+        patch('proteus.interior_struct.dummy.restore_structure_mass', struct_mass),
         patch('proteus.interior_struct.dummy.refuse_whole_mass_interior', refuse),
         patch('proteus.accretion.wrapper.restore_accretion_state', restore),
     ):
@@ -6522,6 +6539,7 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
             _run_main_loop_capturing_plots(p, stop_at_loop=6)
     expected = [('restore', None)]
     if resume and struct == 'dummy':
-        expected.insert(0, ('refuse', float(p.loops['init_loops'])))
+        last = float(p.loops['init_loops'])
+        expected[:0] = [('refuse', last), ('struct', last)]
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)

@@ -416,7 +416,7 @@ def test_a_dummy_solve_outside_the_noack_lasbleis_range_warns(tmp_path, caplog, 
     assert hf_row['M_int'] == pytest.approx(m * M_earth, rel=1e-15)  # warned, still solved
 
 
-@pytest.mark.parametrize('m', [2.0, 0.8 * (1 + 1e-12), 1.0])
+@pytest.mark.parametrize('m', [2.0, 0.8, 1.0])
 def test_a_dummy_solve_inside_the_noack_lasbleis_range_does_not_warn(tmp_path, caplog, m):
     """The range ends belong to the fit range."""
     from proteus.interior_struct.dummy import solve_dummy_structure
@@ -467,6 +467,42 @@ def test_the_dummy_core_density_closes_on_the_core_mass(tmp_path, mode, m):
     assert core == pytest.approx(hf_row['M_core'], rel=1e-12)
 
 
+@pytest.mark.parametrize('mass_tot, warns', [(2.03, False), (2.2, True)])
+def test_a_fresh_run_warns_on_the_solved_mass_only(tmp_path, caplog, mass_tot, warns):
+    """The first solve of a fresh run, at the whole planet mass, neither warns nor records
+    M_int_struct; the secant solve warns only when its own mass is outside the fit range."""
+    from proteus.interior_struct.dummy import equilibrate_dummy_structure
+
+    config, hf_row = _config(mass_tot), {'M_volatile_change': 0.0}
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.dummy'):
+        _solve(config, hf_row, tmp_path)
+        assert hf_row.get('M_int_struct', 0.0) == 0.0
+        assert caplog.text == ''
+        equilibrate_dummy_structure(
+            config, hf_row, str(tmp_path), _linear_inventory(hf_row, 0.0, 0.05)
+        )
+    assert hf_row['M_int_struct'] == hf_row['M_int']
+    solved = f'interior mass {hf_row["M_int"] / M_earth:.3f} M_earth is outside'
+    assert caplog.text.count('outside the 0.8-2.0') == caplog.text.count(solved) == int(warns)
+
+
+@pytest.mark.parametrize('stored', [0.0, float('nan'), None])
+def test_a_resumed_row_without_the_structure_mass_takes_it_from_the_last_init_row(stored):
+    """A run saved without M_int_struct (zero fill) resumes with the solved mass of its last
+    init row plus the impactor rock added after it; a stored mass is kept."""
+    from proteus.interior_struct.dummy import restore_structure_mass
+
+    last_init = {'M_int': 0.94 * M_earth, 'M_accreted_rock': 1.0e22}
+    row = {'M_int': 0.97 * M_earth, 'M_accreted_rock': 4.0e22}
+    if stored is not None:
+        row['M_int_struct'] = stored
+    restore_structure_mass(row, last_init)
+    assert row['M_int_struct'] == pytest.approx(0.94 * M_earth + 3.0e22, rel=1e-15)
+    row['M_int_struct'] = 0.95 * M_earth
+    restore_structure_mass(row, last_init)
+    assert row['M_int_struct'] == 0.95 * M_earth
+
+
 @pytest.mark.physics_invariant
 def test_the_dummy_structure_records_the_mass_it_solved_for(tmp_path):
     """M_int_struct is the interior mass of the solve, which the Aragog energetics does not overwrite."""
@@ -495,7 +531,7 @@ def test_another_structure_module_leaves_the_structure_mass_at_zero():
 @pytest.mark.parametrize(
     'column, name',
     [
-        ('M_accreted_rock', 'M_accreted_rock'),
+        ('M_accreted_rock', 'planet.mass_tot plus M_accreted_rock'),
         ('H_kg_total', 'volatile inventory'),
         ('M_core', 'M_core'),
         ('M_volatile_change', 'M_volatile_change'),
