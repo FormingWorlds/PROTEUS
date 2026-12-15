@@ -47,7 +47,9 @@ echo "AGNI at $(git -C "$dest" rev-parse --short HEAD)"
 
 cd "$dest"
 if [ -f src/get_agni.sh ]; then
-    bash src/get_agni.sh ${skip_tests}
+    # The setup runs Julia, and make through it; a conda lib/ on LD_LIBRARY_PATH
+    # shadows the libraries Julia ships, so clear it as the other Julia calls do.
+    LD_LIBRARY_PATH="" bash src/get_agni.sh ${skip_tests}
 else
     echo "WARNING: AGNI/src/get_agni.sh not found; skipping Pkg.instantiate." >&2
 fi
