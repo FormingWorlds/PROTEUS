@@ -351,12 +351,14 @@ def test_a_resumed_run_row_is_refused_only_under_the_whole_mass_interior(
 
 
 @pytest.mark.parametrize('fraction', [1.0, 1.2])
-def test_the_resume_check_refuses_an_inventory_that_leaves_no_interior(fraction):
+@pytest.mark.parametrize('mode', ['mass', 'radius'])
+def test_the_resume_check_refuses_an_inventory_that_leaves_no_interior(fraction, mode):
     """An inventory at or above mass_tot plus the accreted rock leaves no interior to resume."""
     from proteus.interior_struct.dummy import refuse_whole_mass_interior
 
     config = _config(1.0)
-    config.interior_struct.core_frac, config.interior_struct.core_frac_mode = 0.55, 'radius'
+    config.interior_struct.core_frac = 0.325 if mode == 'mass' else 0.55
+    config.interior_struct.core_frac_mode = mode
     rock = 0.1 * M_earth
     hf_row = {
         'M_core': 1e24,
