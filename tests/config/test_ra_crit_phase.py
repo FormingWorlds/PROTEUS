@@ -1,15 +1,14 @@
-"""CMB boundary-layer law by phase: the 'phase' setting and its transition band."""
+"""CMB boundary-layer law by phase: the 'phase' setting and the transitions it takes."""
 
 from __future__ import annotations
 
-import pytest
+import math
 
-from proteus.config._interior import (
-    Aragog,
-    AragogCoreModule,
-    Interior,
-    _check_aragog_cmb_phase_band,
-)
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from proteus.config._interior import Aragog, AragogCoreModule, Interior
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -35,46 +34,15 @@ def test_the_default_law_is_the_law_by_phase():
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.2), (0.5, 0.1), (0.1, 0.2), (0.9, 0.2)])
-def test_a_band_inside_zero_to_one_is_accepted(loc, wid):
-    """A band inside [0, 1], its edges included, is accepted."""
+@pytest.mark.parametrize(
+    ('loc', 'wid'), [(0.4, 0.2), (0.2, 0.2), (0.05, 0.2), (0.95, 0.2), (0.15, 0.2), (0.3, 0.8)]
+)
+def test_the_law_by_phase_takes_every_transition_of_the_viscosity(loc, wid):
+    """The CMB weight is the melt weight of the viscosity blend, so 'phase' takes a transition
+    whose band rfront_loc -+ rfront_wid leaves [0, 1] as the viscosity does."""
     ie = _interior(loc=loc, wid=wid)
     assert ie.aragog.core_module.ra_crit_cmb == 'phase'
     assert (ie.rfront_loc, ie.rfront_wid) == pytest.approx((loc, wid))
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(('loc', 'wid'), [(0.05, 0.2), (0.95, 0.2), (0.3, 0.8)])
-def test_a_band_that_leaves_zero_to_one_is_refused(loc, wid):
-    """The law by phase blends across [rfront_loc - rfront_wid/2, rfront_loc + rfront_wid/2];
-    that band must lie inside [0, 1]."""
-    with pytest.raises(ValueError, match='rfront_wid') as err:
-        _interior(loc=loc, wid=wid)
-    assert f'[{loc - 0.5 * wid:g}, {loc + 0.5 * wid:g}]' in str(err.value)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    'kw',
-    [
-        dict(ra='eq16'),
-        dict(ra=450.0),
-        dict(core_bc='energy_balance'),
-        dict(module='spider'),
-    ],
-)
-def test_the_band_is_checked_only_where_the_law_by_phase_acts(kw):
-    """A band outside [0, 1] passes where the law by phase does not act."""
-    ie = _interior(loc=0.05, wid=0.2, **kw)
-    assert ie.rfront_loc - 0.5 * ie.rfront_wid < 0.0
-    # the same band is refused once the law by phase acts on this object
-    ie.module, ie.aragog.core_bc, ie.aragog.core_module.ra_crit_cmb = (
-        'aragog',
-        'core_module',
-        'phase',
-    )
-    with pytest.raises(ValueError, match='rfront_wid'):
-        _check_aragog_cmb_phase_band(ie)
 
 
 @pytest.mark.unit
@@ -100,3 +68,48 @@ def test_the_law_by_phase_reaches_aragog_as_phase():
         config, {'M_core': 1.93e24, 'P_center': 3.6e11}, SimpleNamespace(), '.'
     )
     assert eq16['ra_crit_cmb'] is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('field', 'loc', 'wid'),
+    [('rfront_wid', 0.4, w) for w in (float('nan'), float('inf'), 0.0, -0.1, 1.0)]
+    + [('rfront_loc', c, 0.2) for c in (0.0, 1.0, -0.2, float('nan'))],
+)
+def test_the_law_by_phase_refuses_a_transition_outside_the_open_unit_range(field, loc, wid):
+    """Under 'phase' a centre or width outside (0, 1), NaN and inf included, is refused."""
+    with pytest.raises(ValueError, match=field):
+        _interior(loc=loc, wid=wid)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('loc', 'wid'), [(0.4, 0.2), (0.05, 0.2)])
+def test_the_law_by_phase_builds_inside_and_across_the_band_edge(loc, wid):
+    """A transition inside the range builds, also when rfront_loc -+ rfront_wid leaves [0, 1]."""
+    ie = _interior(loc=loc, wid=wid)
+    assert (ie.rfront_loc, ie.rfront_wid) == (loc, wid)
+
+
+_VALUES = st.one_of(
+    st.floats(allow_nan=True, allow_infinity=True), st.booleans(), st.integers(-2, 2)
+)
+
+
+def _in_range(x):
+    return not isinstance(x, bool) and not math.isnan(x) and 0 < x < 1
+
+
+@pytest.mark.unit
+@settings(max_examples=300, deadline=None)
+@given(loc=_VALUES, wid=_VALUES)
+def test_the_law_by_phase_builds_exactly_inside_the_open_unit_range(loc, wid):
+    """Over NaN, inf, a TOML bool and integers, 'phase' builds when both values lie in (0, 1)
+    and otherwise refuses with a ValueError that names a field out of range."""
+    if _in_range(loc) and _in_range(wid):
+        ie = _interior(loc=loc, wid=wid)
+        assert (ie.rfront_loc, ie.rfront_wid) == (loc, wid)
+        return
+    with pytest.raises(ValueError) as err:
+        _interior(loc=loc, wid=wid)
+    bad = [n for n, x in (('rfront_loc', loc), ('rfront_wid', wid)) if not _in_range(x)]
+    assert any(n in str(err.value) for n in bad)
