@@ -151,9 +151,13 @@ In words, for this dummy setup:
   takes longer to solidify (roughly 17, 23, and 30 kyr at 0.5 AU for 0.5, 1.0,
   and 2.0 M_earth).
 - **Hydrogen budget raises the surface pressure.** More hydrogen outgasses a
-  thicker atmosphere (a factor of 6 in surface pressure from 1000 to 9000 ppmw),
-  but in this dummy setup it does not change the cooling rate or the thermal
-  endpoint.
+  thicker atmosphere (a factor of 6 in surface pressure from 1000 to 9000 ppmw).
+- **Hydrogen budget changes the cooling time only through the interior mass.**
+  A larger inventory leaves a lighter interior
+  ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)).
+  Its heat capacity falls by a larger fraction than its surface area, so it cools faster. In 2 single runs
+  of `input/dummy.toml` (1 M_earth, 0.5 AU), outside this grid, the planet
+  solidifies at 22,594 yr with 1,000 ppmw H and at 21,768 yr with 10,000 ppmw H.
 
 ## Monitoring progress
 
@@ -240,7 +244,7 @@ Setting `jax_cache = true` makes the dispatch script export `JAX_COMPILATION_CAC
 
 The all-dummy base makes the grid fast but parameterises the physics. In
 particular: the grey atmosphere uses a fixed greenhouse factor, so the hydrogen
-budget does not feed back on the cooling rate; the surface temperature is set
+budget changes the cooling rate only through the interior mass; the surface temperature is set
 equal to the mantle temperature; and the solidified surface temperature is
 pinned to the mantle solidus by construction. The 0.03 AU axis endpoint is an
 extreme close-in orbit, chosen so the grid brackets the molten-to-solidified

@@ -4270,6 +4270,31 @@ def test_determine_interior_radius_with_dummy_sets_mesh_paths_for_spider(tmp_pat
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('mass', [None, 5.5e24])
+def test_determine_interior_radius_with_dummy_passes_the_interior_mass_on(tmp_path, mass):
+    """The interior mass of an impact reaches the dummy structure solve unchanged."""
+    from unittest.mock import patch as _patch
+
+    from proteus.interior_energetics.wrapper import determine_interior_radius_with_dummy
+
+    config = MagicMock()
+    config.interior_energetics.module = 'dummy'
+    hf_row = {'M_int': 5.972e24, 'M_core': 2.0e24, 'R_int': 6.371e6, 'gravity': 9.81}
+    with (
+        _patch(
+            'proteus.interior_struct.dummy.solve_dummy_structure', return_value=None
+        ) as solve,
+        _patch('proteus.interior_energetics.wrapper.update_gravity'),
+        _patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+    ):
+        determine_interior_radius_with_dummy(
+            {}, config, None, hf_row, str(tmp_path), thermal_solve=False, mass=mass
+        )
+    assert solve.call_count == 1
+    assert solve.call_args.kwargs['mass'] is mass
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize('temperature_mode', ['liquidus_super', 'adiabatic'])
 def test_dummy_structure_provides_tables_in_every_temperature_mode(tmp_path, temperature_mode):
     """Without a PALEOS table set the dummy structure takes the FWL_DATA/SPIDER tables in
@@ -5506,6 +5531,45 @@ def test_solve_structure_dummy_module_dispatch():
     mock_dummy.assert_called_once()
     # Discrimination: the other dispatch helpers were NOT called.
     mock_radius.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('module', ['spider', 'zalmoxis'])
+def test_solve_structure_refuses_an_explicit_mass_without_the_dummy_structure(module):
+    """Only the dummy structure solves at a given interior mass; another module refuses it."""
+    from proteus.interior_energetics.wrapper import solve_structure
+
+    config = MagicMock()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.module = module
+    config.params.stop.solid.phi_crit = 0.1
+    w = 'proteus.interior_energetics.wrapper.'
+    with (
+        patch(w + 'determine_interior_radius') as spider,
+        patch(w + 'determine_interior_radius_with_zalmoxis') as zalmoxis,
+        pytest.raises(ValueError, match='explicit interior mass') as exc,
+    ):
+        solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
+    assert 'dummy' in str(exc.value)
+    assert spider.call_count + zalmoxis.call_count == 0
+
+
+@pytest.mark.unit
+def test_solve_structure_dummy_module_passes_the_mass_on():
+    """The dummy dispatch hands an explicit interior mass to the dummy solve."""
+    from unittest.mock import patch as _patch
+
+    from proteus.interior_energetics.wrapper import solve_structure
+
+    config = MagicMock()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.module = 'dummy'
+    with _patch(
+        'proteus.interior_energetics.wrapper.determine_interior_radius_with_dummy'
+    ) as mock_dummy:
+        solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
+    assert mock_dummy.call_count == 1
+    assert mock_dummy.call_args.kwargs['mass'] == pytest.approx(5.0e24, rel=0.0)
 
 
 @pytest.mark.unit

@@ -1070,6 +1070,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_core_target',
         'M_desiccated',
         'M_dissolved_target',
+        'M_int_struct',
         'M_volatile_change',
         'n_impacts_applied',
         # zero reads as no outgassing call: a row of an older run never blocks a buffer warning
@@ -1247,6 +1248,7 @@ def GetHelpfileKeys():
         'M_mantle',         # dry mass of mantle [kg]
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
         'M_core_solve',     # core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module [kg]
+        'M_int_struct',     # interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module [kg]
         'M_dissolved_target',  # dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) [kg]
         'M_mantle_solid',   # dry mass of solid-phase mantle [kg]
         'M_mantle_liquid',  # dry mass of liquid-phase mantle [kg]
@@ -1390,8 +1392,8 @@ def GetHelpfileKeys():
         'n_impacts_applied',  # count of giant impacts applied [1]
         'f_remelt',  # largest melt mass fraction a giant impact re-melted on this row, 0 without one [1]
 
-        # Element mass the Zalmoxis whole-planet target adds to mass_tot (Zalmoxis only).
-        'M_volatile_change',  # cumulative element mass added to the Zalmoxis target [kg]: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation
+        # Element mass the whole-planet target adds to mass_tot (Zalmoxis and dummy structures).
+        'M_volatile_change',  # cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation [kg]
     ]
 
     # Condensates from atmodeller; zero when a condensate was not solved for

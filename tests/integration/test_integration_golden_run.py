@@ -37,10 +37,12 @@ fixes what this file can and cannot show:
 - The tolerance is loose enough to absorb the last-bit differences between one
   platform's maths library and another's, and far tighter than any change of
   behaviour. It is not a statement about physical accuracy.
-- Nothing on this configuration's path iterates to a tolerance, which is what
-  keeps that claim true: an iterative solve would put its own convergence
-  tolerance into the trajectory, at a level the comparison resolves. The
-  configuration says where it avoids one.
+- One solve on this configuration's path iterates to a tolerance: the dummy
+  structure finds its interior mass to 1e-10 of the planet mass. A solve to
+  1e-14 moves no value by more than 4e-7 of the comparison tolerance. Any
+  other iterative solve would put its own convergence tolerance into the
+  trajectory, at a level the comparison resolves; the configuration says
+  where it avoids one.
 
 While working on a change, running this test reports which quantities moved,
 at which row, and by how much relative to the tolerance::

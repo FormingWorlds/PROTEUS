@@ -301,6 +301,23 @@ def sma_for_instellation(config: Config, ecc: float) -> float:
     return np.sqrt(Lbol / (4 * np.pi * S_0)) / (1.0 - ecc * ecc) ** 0.25
 
 
+def refresh_mass_dependent_orbit(hf_row: dict, config: Config):
+    """Recompute the Hill radius, Roche limits and breakup period from ``M_int`` and ``R_int``.
+
+    Parameters
+    ----------
+        hf_row : dict
+            Dictionary of current runtime variables
+        config : Config
+            Model configuration.
+    """
+    update_hillradius(hf_row)
+    update_rochelimit(hf_row)
+    update_breakup_period(hf_row)
+    if config.orbit.satellite.include_satellite:
+        update_rochelimit_sat(hf_row)
+
+
 def run_orbit(
     hf_row: dict, config: Config, dirs: dict, tides_o: Tides_t, interior_o: Interior_t
 ):
