@@ -176,11 +176,11 @@ def mush_viscosity(config: Config, solver_visc, n: int) -> np.ndarray:
 
     The single definition for both trapping schemes. A positive
     ``outgas.trap_mush_log10visc`` sets every node. Otherwise each node takes
-    ``solver_visc``, the solid branch of the interior solver's viscosity blend at
-    that node, so the drainage compacts the matrix that the solver deforms. When the
+    ``solver_visc``, the melt-free, unyielded solid viscosity the interior solver
+    exports at that node, so the drainage compacts the matrix that the solver deforms. When the
     solver gives no such profile, or one that is mis-sized or not positive and
     finite, every node takes ``interior_energetics.solid_log10visc``, which is that
-    branch with the Aragog rheology off. It warns when the rheology is on or when
+    viscosity with the Aragog rheology off. It warns when the rheology is on or when
     the profile is present but unusable, once per cause, as the step repeats every
     iteration.
 

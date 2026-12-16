@@ -502,10 +502,10 @@ class Outgas:
     trap_mush_log10visc: float
         Log10 viscosity of the mush matrix [log10(Pa s)], entering the
         matrix deformation time. A value above zero sets it for every node.
-        Zero or below, the default, takes the solid viscosity of the interior
-        solver at each node, the solid branch of Aragog's viscosity blend:
+        Zero or below, the default, takes the melt-free, unyielded solid
+        viscosity that Aragog exports at each node:
         `interior_energetics.solid_log10visc` with the rheology off, the
-        creep viscosity with `interior_energetics.aragog.rheology.enabled`.
+        diffusion-creep viscosity with `interior_energetics.aragog.rheology.enabled`.
         The layer scheme compacts each node with its own value; the front
         scheme takes their harmonic mean over the front, weighted by
         thickness.

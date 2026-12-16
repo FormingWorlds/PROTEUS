@@ -20,7 +20,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
 def _output(n_stag: int = 4) -> SimpleNamespace:
-    """A solver output stand-in for a mush: bulk viscosity 1e6 Pa s, solid branch 1e20-1e21 Pa s."""
+    """A solver output stand-in for a mush: bulk viscosity 1e6 Pa s, solid 1e20-1e21 Pa s."""
     r_basic = np.linspace(3.5e6, 6.3e6, n_stag + 1)
     return SimpleNamespace(
         S_final=np.linspace(2600.0, 2500.0, n_stag),
@@ -41,7 +41,7 @@ def _output(n_stag: int = 4) -> SimpleNamespace:
 
 
 def test_stored_profiles_carry_the_solid_viscosity_of_both_node_sets():
-    """The solid branch of the viscosity blend reaches the interior state at the staggered
+    """The melt-free, unyielded solid viscosity reaches the interior state at the staggered
     (``visc_solid``) and basic (``visc_solid_b``) nodes, apart from the bulk viscosity, 14 to
     15 orders lower here, which stays in ``visc``. An output from an Aragog without the
     fields leaves both unset."""

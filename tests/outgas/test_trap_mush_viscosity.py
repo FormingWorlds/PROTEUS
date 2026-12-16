@@ -2,7 +2,7 @@
 
 ``proteus.outgas.trap_bookkeeping.mush_viscosity`` resolves it for both schemes: a
 positive ``outgas.trap_mush_log10visc`` sets every node; otherwise each node takes the
-solid branch of the interior solver's viscosity blend, and without that profile the
+melt-free, unyielded solid viscosity the interior solver exports, and without that profile the
 solid phase viscosity ``interior_energetics.solid_log10visc`` stands in. These tests
 check the resolution, that the layer step drains with it node by node, and that the
 front step drains with its harmonic mean over the front. The doubles come from
@@ -92,7 +92,7 @@ def test_without_a_usable_profile_the_solid_phase_viscosity_stands_in(
     caplog, profile, rheology, warns
 ):
     """No profile, or one that is mis-sized or not positive and finite, gives 1e22 Pa s,
-    ``solid_log10visc``, at every node. That is the solver's solid branch when the
+    ``solid_log10visc``, at every node. That is the solver's solid viscosity when the
     Aragog rheology is off, so only a missing profile with the rheology on, or a
     profile that is present but unusable, warns."""
     caplog.set_level(logging.WARNING, logger=_LOGGER)

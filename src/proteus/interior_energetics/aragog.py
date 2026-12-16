@@ -1665,7 +1665,7 @@ class AragogRunner:
             Interior state receiving phi, visc, density, radius, mass, temp and
             pres, and at the basic nodes the melt fraction, mixture density,
             phase-boundary densities and gravity that the trapping step drains
-            the freezing front with. The solid branch of the viscosity blend, at
+            the freezing front with. The melt-free, unyielded solid viscosity, at
             both node sets (``visc_solid``, ``visc_solid_b``), is the viscosity
             the trapping step compacts the mush with.
         out : SolverOutput

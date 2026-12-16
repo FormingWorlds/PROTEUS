@@ -377,7 +377,7 @@ $$
 
 where $\mu_s$ is the viscosity of the crystal matrix \[Pa s\].
 
-By default $\mu_s$ comes from the interior solver. Aragog blends a solid and a melt viscosity across the rheological transition, and its solid branch is the viscosity of the matrix at each node. With the rheology off, that is `interior_energetics.solid_log10visc`, $10^{22}$ Pa s by default. With `interior_energetics.aragog.rheology.enabled = true`, it is the creep viscosity, which changes from node to node.
+By default $\mu_s$ comes from the interior solver. Aragog exports the melt-free, unyielded solid viscosity at each node, the viscosity of the matrix without melt and without the yield cap. With the rheology off, that is `interior_energetics.solid_log10visc`, $10^{22}$ Pa s by default. With `interior_energetics.aragog.rheology.enabled = true`, it is the diffusion-creep viscosity, which changes from node to node.
 
 The front scheme takes one value for the whole front, the harmonic mean of the node viscosities $\mu(r)$ weighted by thickness:
 
