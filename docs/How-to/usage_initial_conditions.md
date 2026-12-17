@@ -56,7 +56,7 @@ throughout the mantle with a controlled superheat margin (see below). The
 `adiabatic_from_cmb` mode anchors an adiabat at the base of the mantle and
 integrates it upward to the surface; the surface modes anchor at the surface
 and integrate downward; the remaining modes set the profile from accretion
-energetics following White & Li (2025)[^cite-white2025] or from the specific entropy itself.
+energetics, White & Li (2025)[^cite-white2025], or from the specific entropy itself.
 
 The default needs nothing beyond the mode name, because `delta_T_super` already
 defaults to 500 K:

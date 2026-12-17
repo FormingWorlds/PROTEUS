@@ -236,7 +236,7 @@ Zenodo records, which also list the continuum absorbers of each file.
 
 ## Surfaces
 
-Surface reflectance spectra from Hammond et al. (2024 preprint, 2025 journal article)[^cite-hammond2024]:
+Surface reflectance spectra from Hammond et al. (2024)[^cite-hammond2024]:
 [Zenodo record 15880455](https://zenodo.org/records/15880455).
 `proteus get surfaces` downloads them into the versioned dataset directory `$FWL_DATA/atmos_clim/surface_albedos/hammond_2024/r15880455`.
 
