@@ -32,15 +32,11 @@ from proteus.utils.coupler import read_helpfile_table
 
 # case: description; the run folder has the name of the case
 CASES = {
-    'u80_nearest': 'uniform mesh, 80 nodes, nearest',
     'u80_constant': 'uniform mesh, 80 nodes, constant',
-    'u160_nearest': 'uniform mesh, 160 nodes, nearest',
     'u160_constant': 'uniform mesh, 160 nodes, constant',
-    'c3000_nearest': '3000 m CMB cell, 80 nodes, nearest',
     'c3000_constant': '3000 m CMB cell, 80 nodes, constant',
     'c1500_constant': '1500 m CMB cell, 80 nodes, constant',
     'c3000_constant_roundoff': '3000 m CMB cell, 80 nodes, constant, planet mass changed by 1e-12',
-    'rheology_nearest': 'rheology on, 3000 m CMB cell, 80 nodes, nearest',
     'rheology_constant': 'rheology on, 3000 m CMB cell, 80 nodes, constant',
     'm1p5_uniform': '1.5 Earth masses, uniform mesh, default',
     'm1p5_default': '1.5 Earth masses, default mesh, default',

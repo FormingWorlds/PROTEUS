@@ -6,6 +6,7 @@ This page checks how the mixing length of the Aragog interior solver sets the he
 The mixing length is the distance a hot or cold parcel of mantle rock moves before it mixes with its surroundings; a longer length gives stronger convection.
 PROTEUS uses the `constant` length by default, and `nearest` on request; [Mixing-length theory](https://proteus-framework.org/aragog/Explanations/mixing_length.html) in the Aragog documentation explains both.
 The same setting selects the mixing length of SPIDER (`-mixing_length 1` for `nearest`, 2 for `constant`); this page checks Aragog only.
+Aragog refuses `nearest` with `interior_energetics.aragog.core_bc` `'energy_balance'` (the default) or `'gradient'`, because the mixing length is 0 at the CMB face, where it sets the CMB heat flux.
 A resume that changes the setting is refused unless `interior_energetics.aragog.allow_resume_law_change` is true; this field of the Aragog table also covers a SPIDER run.
 Validation here means that we run the code on cases where physics gives a clear requirement, and check that the runs meet it.
 The requirement is that heat leaves a hot core while the mantle above it convects, and that the result does not depend on the mesh.
@@ -19,7 +20,7 @@ The box "Test details" at the end of each case gives the reference, the toleranc
 - $T_\mathrm{cmb}$: the temperature of the bottom cell of the mantle, in K. Aragog reports it as the core temperature, as SPIDER does; it follows the core only while heat flows out of the core.
 - $F_\mathrm{cmb}$: the heat flux out of the core at the CMB, in W m$^{-2}$; positive means heat flows from the core into the mantle.
 - Row: one line of the run output `runtime_helpfile.csv`; PROTEUS writes one row per coupling step.
-- Eddy diffusivity: the diffusivity, in m$^2$ s$^{-1}$, through which convection carries heat in the mixing-length model. It is 0 at a stable node, where the entropy does not fall with height; the CMB node is the exception, because it copies the diffusivity of the node above it.
+- Eddy diffusivity: the diffusivity, in m$^2$ s$^{-1}$, through which convection carries heat in the mixing-length model. It is 0 at a stable node, where the entropy does not fall with height.
 - `constant`: the mixing length is 0.25 times the thickness of the mantle everywhere in the mantle.
 - `nearest`: the mixing length is the distance to the nearer of the 2 boundaries, so it goes to 0 at the CMB and at the surface.
 - Mesh: Aragog divides the mantle into cells, thin spherical shells. A uniform mesh has cells of equal thickness. A mesh with a CMB cell has a thin bottom cell, here 1500 m or 3000 m thick.
@@ -30,15 +31,14 @@ The box "Test details" at the end of each case gives the reference, the toleranc
 
 All runs use the lid-seal tutorial configuration (`input/tutorials/tutorial_lid_seal.toml`, 1 Earth mass) for 100 kyr, except the last case, which uses a planet of 1.5 Earth masses for 300 kyr.
 Each run sets the mesh and the mixing length in its configuration.
-The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of each run and stores $T_\mathrm{cmb}$ and $F_\mathrm{cmb}$ of every row of the 12 runs in `tests/data/mixing_length/cmb_flux.npz`, with the PROTEUS and Aragog commits of the runs.
+The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of each run and stores $T_\mathrm{cmb}$ and $F_\mathrm{cmb}$ of every row of the 8 runs in `tests/data/mixing_length/cmb_flux.npz`, with the PROTEUS and Aragog commits of the runs.
 The tests read this file; they do not run PROTEUS.
-The table lists the 4 `reference_pinned` tests of this page.
+The table lists the 3 `reference_pinned` tests of this page.
 
 | Test id | Reference | Scope | Last compared |
 |---|---|---|---|
 | `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_cmb_flux_coupled_on_every_mesh` | Heat leaves a hot core under a convecting mantle; the same result on every mesh | `constant` on 4 meshes: at most 2 dips in a row, no step of $T_\mathrm{cmb}$ below -10 K after 2 kyr, $T_\mathrm{cmb}$ at 100 kyr within 25 K. | 2026-11-14 |
-| `tests/interior_energetics/test_mixing_length_validation.py::test_the_nearest_length_decouples_on_80_nodes_and_on_the_3000_m_cell_only` | The same requirement, shown not met by `nearest` | `nearest` on 3 meshes: dips for more than 10 kyr on 2 meshes, none on the finest. | 2026-11-14 |
-| `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on` | As the first case | `constant` with the rheology on, against `nearest`. | 2026-11-14 |
+| `tests/interior_energetics/test_mixing_length_validation.py::test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on` | As the first case | `constant` with the rheology on. | 2026-11-14 |
 | `tests/interior_energetics/test_mixing_length_validation.py::test_a_15_earth_mass_planet_keeps_its_core_temperature_under_the_default` | A run of the same configuration that sets `constant` in its file | 1.5 Earth masses: $T_\mathrm{cmb}$ at 300 kyr within 1 K of 5195.6 K on the uniform mesh; on both meshes no row with $|F_\mathrm{cmb}|$ below 1 W m$^{-2}$ and at most 2 dips in a row. | 2026-12-04 |
 
 ## The constant length keeps the heat flux out of the core on every mesh
@@ -65,7 +65,6 @@ The 160-node mesh is the finest of the 4: its cells are about half as thick as o
 **Why it matters.**
 $F_\mathrm{cmb}$ sets how fast the core cools, and with it the heat that reaches the base of the mantle.
 A run that loses this flux keeps the heat in the core for tens of thousands of years, while the bottom cell of the mantle cools.
-In the `nearest` runs of the next case, that cell becomes up to 237 K (80 nodes) and 302 K (3000 m cell) colder than in the `constant` run of the same mesh.
 
 ![Absolute heat flux out of the core against time for the constant mixing length on 4 meshes](../../assets/validation/interior_energetics_aragog_constant_cmb_flux.svg#only-light){ width="80%" }
 ![Absolute heat flux out of the core against time for the constant mixing length on 4 meshes](../../assets/validation/interior_energetics_aragog_constant_cmb_flux_dark.svg#only-dark){ width="80%" }
@@ -113,51 +112,12 @@ The aragog mesh study that supports the 3000 m cell runs the core module and the
     - The measure of dips and steps is checked on a hand-made series: `tests/interior_energetics/test_mixing_length_validation.py::test_the_dip_measure_counts_consecutive_rows_after_10_kyr`; the stored file is checked for every case and its commits: `tests/interior_energetics/test_mixing_length_validation.py::test_the_stored_runs_hold_every_case_and_name_their_commits`.
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_mixing_length_validation.py --validation-plots`
 
-## The nearest-boundary length loses the heat flux on the meshes of 80 nodes
+## The constant length and published models
 
-**Why this check exists.**
-This case shows why PROTEUS does not use `nearest` by default.
-With `nearest`, the mixing length at the node above the CMB is its distance to the CMB, so it depends on the mesh.
-The test fails if the 2 meshes of 80 nodes do not lose the heat flux, or if the 160-node mesh does.
-
-**What it tests.**
-3 runs with `nearest`: uniform meshes of 80 and 160 nodes, and 80 nodes with the 3000 m CMB cell.
-On the 80-node uniform mesh and on the 3000 m cell, the dips must last more than 10 kyr.
-On the 160-node mesh, no row after 10 kyr may be a dip.
-
-**How we know the right answer.**
-The requirement is the same as in the case above, and here the 2 meshes of 80 nodes do not meet it.
-Counted from the last row above 100 W m$^{-2}$, the dips last 27.0 kyr on the 80-node mesh and 30.0 kyr on the 3000 m cell, with $F_\mathrm{cmb}$ below 1 W m$^{-2}$ in each dip row.
-In these dips the entropy gradient at the CMB, the state the solver carries, reaches -0.137 (80 nodes) and -1.33 J kg$^{-1}$ K$^{-1}$ m$^{-1}$ (3000 m cell) in the run logs, large and negative: the flux is lost through an eddy diffusivity of 0, copied from the stable node above, not through the gradient.
-On 160 nodes the flux stays above 359 W m$^{-2}$.
-So the loss depends on the mesh, not on the planet.
-The bottom cell of the 160-node mesh is about half as thick as on the 80-node mesh and thicker than the 3000 m cell, so the thickness of the bottom cell alone does not decide it; which property of the mesh does is not known.
-
-**Why it matters.**
-This case is the reason for the default: on the meshes PROTEUS uses, `nearest` makes the core lose the heat flux for about 30 kyr.
-
-![Absolute heat flux out of the core against time for the nearest-boundary mixing length on 3 meshes](../../assets/validation/interior_energetics_aragog_nearest_cmb_flux.svg#only-light){ width="80%" }
-![Absolute heat flux out of the core against time for the nearest-boundary mixing length on 3 meshes](../../assets/validation/interior_energetics_aragog_nearest_cmb_flux_dark.svg#only-dark){ width="80%" }
-
-**How to read the plot.**
-The axes are as in the plot above.
-The lines of the 80-node mesh and of the 3000 m cell fall below the dashed line, to about 1 W m$^{-2}$ and lower, for about 30 kyr.
-When the flux returns, one row reaches 2.6 times $10^5$ W m$^{-2}$ on the 3000 m cell at 48.6 kyr, and 4.5 times $10^5$ W m$^{-2}$ on the 80-node mesh at 57.5 kyr: the heat held in the core leaves it.
-The line of the 160-node mesh stays above the dashed line.
-A pass means exactly this pattern: the 2 meshes of 80 nodes lose the heat flux for more than 10 kyr and the 160-node mesh does not.
-
-**Known limit.**
 The `constant` length departs from published models, because it does not go to 0 at the boundaries.
 Abe (1997)[^cite-abe1997] and Bower et al. (2018)[^cite-bower2018] use the distance to the nearest boundary as the mixing length; Bower et al. (2018) take a constant length only in their simplified model: 1/4 of the planetary radius.
 For the Earth this is about half the thickness of the mantle, so about twice the length of `constant`.
 Tachinami et al. (2011)[^cite-tachinami2011] use 0.82 times this distance, and Wagner et al. (2019)[^cite-wagner2019] calibrate a profile that also goes to 0 at both boundaries.
-The Aragog issue [#113](https://github.com/FormingWorlds/aragog/issues/113) tracks a CMB treatment for `nearest`.
-
-??? info "Test details"
-    - Reference: the requirement of the first case, which `nearest` does not meet on the meshes of 80 nodes.
-    - Tolerance: a span of dips longer than 10 kyr on the 2 meshes of 80 nodes; 0 dips after 10 kyr on 160 nodes.
-    - Test id: `tests/interior_energetics/test_mixing_length_validation.py::test_the_nearest_length_decouples_on_80_nodes_and_on_the_3000_m_cell_only`
-    - Command: `pytest -m reference_pinned tests/interior_energetics/test_mixing_length_validation.py --validation-plots`
 
 ## The constant length keeps the heat flux with the rheology on
 
@@ -167,24 +127,21 @@ The viscous part of the eddy diffusivity then uses a length of its own, which go
 The test fails if `constant` loses the heat flux in this setup.
 
 **What it tests.**
-The 3000 m CMB cell with the rheology on (`interior_energetics.aragog.rheology.enabled = true`), once with `constant` and once with `nearest`.
+The 3000 m CMB cell with the rheology on (`interior_energetics.aragog.rheology.enabled = true`), with `constant`.
 For `constant`, no 3 consecutive rows may be dips after 10 kyr, and no step of $T_\mathrm{cmb}$ may fall by more than 10 K after 2 kyr.
-The `nearest` run is shown for comparison; the test does not bound it.
 
 **How we know the right answer.**
 The requirement is that of the first case.
-The viscous part of the diffusivity does not depend on the `mixing_length` choice, so we expect the 2 runs to differ only where the inviscid part acts, near the CMB.
 
 **Why it matters.**
 The default must keep the heat flux with the rheology on as well as off.
 
-![Absolute heat flux out of the core against time with the rheology on, for the constant and the nearest-boundary mixing length](../../assets/validation/interior_energetics_aragog_rheology_cmb_flux.svg#only-light){ width="80%" }
-![Absolute heat flux out of the core against time with the rheology on, for the constant and the nearest-boundary mixing length](../../assets/validation/interior_energetics_aragog_rheology_cmb_flux_dark.svg#only-dark){ width="80%" }
+![Absolute heat flux out of the core against time with the rheology on, for the constant mixing length](../../assets/validation/interior_energetics_aragog_rheology_cmb_flux.svg#only-light){ width="80%" }
+![Absolute heat flux out of the core against time with the rheology on, for the constant mixing length](../../assets/validation/interior_energetics_aragog_rheology_cmb_flux_dark.svg#only-dark){ width="80%" }
 
 **How to read the plot.**
 The axes are as in the plots above.
 The `constant` line stays above the dashed line, apart from 2 single rows; a triangle marks a row with $F_\mathrm{cmb} < 0$.
-The `nearest` line falls below it for 30.3 kyr, as on the 3000 m cell without the rheology.
 A pass means that the `constant` line never stays below the dashed line for 2 rows.
 
 ??? info "Test details"

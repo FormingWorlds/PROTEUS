@@ -4,9 +4,9 @@ Validation of the mixing length at the core-mantle boundary (CMB) from stored ru
 Invariant: under the default mixing length, 'constant', the heat flux out of the core stays
 coupled to the mantle: after 10 kyr no 3 consecutive helpfile rows have F_cmb below
 100 W m-2, on uniform meshes of 80 and 160 nodes, on CMB cells of 1500 and 3000 m, with the
-rheology on, and for a 1.5 Earth-mass planet. Under 'nearest' the flux decouples for tens of
-kyr on 80 nodes and on the 3000 m cell, but not on 160 nodes. The runs and the tool that
-stores them: ``tools/verification/mixing_length/cmb_flux.py``. See
+rheology on, and for a 1.5 Earth-mass planet. Aragog refuses 'nearest' with the default
+core_bc energy_balance, so no 'nearest' run is stored. The runs and the tool that stores
+them: ``tools/verification/mixing_length/cmb_flux.py``. See
 ``docs/Validation/interior_energetics/aragog.md``.
 """
 
@@ -37,7 +37,6 @@ LABELS = {
     'c3000': '3000 m CMB cell',
     'c1500': '1500 m CMB cell',
     'rheology_constant': 'constant',
-    'rheology_nearest': 'nearest',
 }
 
 
@@ -162,33 +161,14 @@ def test_known_limit_single_cmb_flux_dips_on_the_cmb_cell_meshes_aragog_issue_11
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_nearest_length_decouples_on_80_nodes_and_on_the_3000_m_cell_only(validation_plot):
-    """Under 'nearest' F_cmb stays below 100 W m-2 for more than 10 kyr on the uniform mesh
-    of 80 nodes and on the 3000 m CMB cell, and never after 10 kyr on 160 nodes."""
-    for case in ('u80_nearest', 'c3000_nearest'):
-        m = TOOL.metrics(_case(case))
-        assert m['longest_low_span'] > 1e4, (case, m['longest_low_span'])
-    assert TOOL.metrics(_case('u160_nearest'))['n_low'] == 0
-
-    validation_plot(
-        _flux_figure(
-            ('u80_nearest', 'u160_nearest', 'c3000_nearest'), "Mixing length 'nearest'"
-        ),
-        'interior_energetics_aragog_nearest_cmb_flux',
-    )
-
-
-@pytest.mark.reference_pinned
-@pytest.mark.physics_invariant
 def test_the_constant_length_keeps_the_flux_coupled_with_the_rheology_on(validation_plot):
-    """With the rheology on and the 3000 m CMB cell, 'constant' keeps F_cmb coupled as above;
-    the 'nearest' run of the same setup is shown for comparison."""
+    """With the rheology on and the 3000 m CMB cell, 'constant' keeps F_cmb coupled as above."""
     m = TOOL.metrics(_case('rheology_constant'))
     assert m['longest_low'] <= MAX_DIP_ROWS, m['dips']
     assert m['worst_drop'] >= -10.0
 
     validation_plot(
-        _flux_figure(('rheology_constant', 'rheology_nearest'), 'Rheology on'),
+        _flux_figure(('rheology_constant',), 'Rheology on'),
         'interior_energetics_aragog_rheology_cmb_flux',
     )
 
