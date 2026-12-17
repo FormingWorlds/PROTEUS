@@ -14,7 +14,7 @@ is registered in `pyproject.toml`. Last comparison: 2026-10-22.
 | `tests/interior_chem/test_redox.py::test_surface_fo2_reproduces_schaefer_fo2lowp_h22_on_their_melt` | Schaefer et al. (2024) archived code, `fO2lowP_H22.m`, `IW_H21.m`, `makefigures_Earth.m`; `output.mat` of the 1000 km model (Monte Carlo mean) | Eq 13, which is Eq 21 of Hirschmann (2022)[^cite-hirschmann2022], at 1 bar; Hirschmann (2021)[^cite-hirschmann2021] IW | Surface log10 fO2 and Delta-IW at steps 0, 50 and 90 of that run (2448, 1951, 1390 K; their melt composition and Fe3+/Fe2+) within 1e-6 of a numpy port of the archived functions. Guard: the fixed BSE composition of the tracker misses their evolving melt by more than 0.3 log units at step 90. Last compared 2026-10-26. |
 | `tests/interior_chem/test_redox.py::test_bulk_prescription_follows_the_schaefer_2024_run` | Same run | Fig. S3 (bulk D(Fe3+) per layer); Section 3.1 | With `planet.interior_chem.partition_coefficients = "bulk_BSE"` the tracker follows run 570 within 0.01 at every step (their 1000-draw mean within 0.005) and turns at 12-18 GPa as their run does. Guard: the `mgsio3` coefficients miss by more than 0.02 and turn at 22 GPa. |
 | `tests/interior_chem/test_redox.py::test_the_pressure_term_moves_metal_formation_away_from_the_coolest_cell` | Schaefer et al. (2024) | Section 3.1.1 | Metal forms at depth, not in the shallow cool melt, once the reaction volume change is included. |
-| `tests/interior_chem/test_redox.py::test_hirschmann_iw_buffer_matches_oneill_eggins_at_one_bar_and_the_solid_volume_slope` | Hirschmann (2021) against O'Neill & Eggins (2002)[^cite-oneill2002] | Table 6 (p. 163) of O'Neill & Eggins (2002) | The IW buffer at 1 bar and its pressure slope from the solid molar volumes. |
+| `tests/interior_chem/test_redox.py::test_hirschmann_iw_buffer_matches_oneill_eggins_at_one_bar_and_the_solid_volume_slope` | Hirschmann (2021) against O'Neill & Eggins (2002)[^cite-oneill2002] | Table 6 (p. 163), reaction Fe(s) + 0.5 O2 = FeO(liq), of O'Neill & Eggins (2002) | The IW buffer at 1 bar and its pressure slope from the solid molar volumes. |
 
 ## Crystallisation on the Schaefer et al. (2024) sequence
 
@@ -46,8 +46,8 @@ ratios of mass concentration, the basis of Schaefer et al. (2024).
 | Phase | D(Fe2+) | Source | D(Fe3+) | Source |
 |---|---|---|---|---|
 | Bridgmanite | 0.44 +- 0.19 | Table S1 (experimental D(FeO), n = 20) | 0.75 | Table 3, from Boujibar et al. (2016)[^cite-boujibar2016], Huang et al. (2023)[^cite-huang2023], Kuwahara & Nakada (2023)[^cite-kuwahara2023] |
-| Clinopyroxene | 0.38 +- 0.23 | Table S1 (n = 40), data of Mallmann & O'Neill (2009)[^cite-mallmann2009] | 0.45 | Table 3, Mallmann & O'Neill (2009) |
-| Orthopyroxene | 0.69 +- 0.46 | Table S1 (n = 20), data of Mallmann & O'Neill (2009) | 0.70 x D_cpx | Table 3, Eq 6 |
+| Clinopyroxene | 0.38 +- 0.23 | Table S1 (n = 40; Mallmann & O'Neill (2009)[^cite-mallmann2009]) | 0.45 | Table 3, Mallmann & O'Neill (2009) |
+| Orthopyroxene | 0.69 +- 0.46 | Table S1 (n = 20; Mallmann & O'Neill (2009)) | 0.70 x D_cpx | Table 3, Eq 6 |
 | Cpx/Opx 1:1 | 0.535 | Mean; equal Cpx and Opx fractions in their 2.5-15 GPa layer | 0.383 | Mean |
 
 The sign of D(Fe3+) - D(Fe2+) decides whether a crystallising phase lowers
@@ -138,8 +138,8 @@ step unconverged.
 
 [^cite-schaefer2024]: L. Schaefer, K. Pahlevan, L. T. Elkins-Tanton, *[Ferric Iron Evolution During Crystallization of the Earth and Mars](https://doi.org/10.1029/2023JE008262)*, Journal of Geophysical Research: Planets, 129, e2023JE008262, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908262S/abstract).
 [^cite-schaefer2025]: L. Schaefer, L. Elkins-Tanton, *[Ferric iron evolution in magma ocean models](https://doi.org/10.25740/yg376bh0915)*, Stanford Digital Repository, 2025.
-[^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
 [^cite-hirschmann2022]: M. M. Hirschmann, *[Magma oceans, iron and chromium redox, and the origin of comparatively oxidized planetary mantles](https://doi.org/10.1016/j.gca.2022.04.005)*, Geochimica et Cosmochimica Acta, 328, 221-241, 2022. [SciX](https://scixplorer.org/abs/2022GeCoA.328..221H/abstract).
+[^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
 [^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO2 and MoO3 in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).
 [^cite-boujibar2016]: A. Boujibar, N. Bolfan-Casanova, D. Andrault, M. A. Bouhifd, N. Trcera, *[Incorporation of Fe2+ and Fe3+ in bridgmanite during magma ocean crystallization](https://doi.org/10.2138/am-2016-5561)*, American Mineralogist, 101, 1560-1570, 2016. [SciX](https://scixplorer.org/abs/2016AmMin.101.1560B/abstract).
 [^cite-huang2023]: R. Huang, T. Boffa Ballaran, C. A. McCammon, D. J. Frost, *[The composition and redox state of hydrous partial melts generated at the top of the lower mantle](https://doi.org/10.1016/j.epsl.2023.118447)*, Earth and Planetary Science Letters, 624, 118447, 2023. [SciX](https://scixplorer.org/abs/2023E%26PSL.62418447H/abstract).
