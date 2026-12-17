@@ -357,6 +357,25 @@ def _check_aragog_top_cell_dt_limit_surface_bc(interior) -> None:
         )
 
 
+def _check_aragog_nearest_mixing_length_core_bc(interior) -> None:
+    """Reject mixing_length 'nearest' with Aragog core_bc 'energy_balance' or 'gradient'.
+
+    The nearest-boundary mixing length is 0 at the CMB face, and with these core modes the
+    eddy diffusivity of the CMB node sets the CMB heat flux.
+    """
+    if (
+        interior.module == 'aragog'
+        and interior.mixing_length == 'nearest'
+        and interior.aragog.core_bc in ('energy_balance', 'gradient')
+    ):
+        raise ValueError(
+            "interior_energetics.mixing_length = 'nearest' cannot be used with "
+            f'interior_energetics.aragog.core_bc = {interior.aragog.core_bc!r}: the mixing '
+            'length is 0 at the CMB face, which sets the CMB heat flux; use '
+            "mixing_length = 'constant' or another core_bc"
+        )
+
+
 def valid_aragog(instance, attribute, value):
     """Aragog requires at least one energy transport term to be enabled."""
     if instance.module != 'aragog':
@@ -1181,7 +1200,8 @@ class Interior:
     mixing_length: str
         Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at
         every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is
-        refused unless interior_energetics.aragog.allow_resume_law_change is true.
+        refused unless interior_energetics.aragog.allow_resume_law_change is true. Aragog refuses
+        'nearest' with core_bc 'energy_balance' or 'gradient'.
     kappah_floor: float
         Eddy diffusivity floor [m2 s-1]; prevents mixing-length transport
         from freezing out.
@@ -1549,6 +1569,7 @@ class Interior:
         _check_top_cell_dt_rel_dT_pair(self.aragog)
         _check_aragog_top_cell_dt_limit_surface_bc(self)
         _check_aragog_rheology_module(self)
+        _check_aragog_nearest_mixing_length_core_bc(self)
         _check_aragog_lid(self)
 
 

@@ -7144,7 +7144,7 @@
         "nearest"
       ],
       "bounds": null,
-      "description": "Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true.",
+      "description": "Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true. Aragog refuses 'nearest' with core_bc 'energy_balance' or 'gradient'.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 4,
@@ -14487,6 +14487,21 @@
         "interior_energetics.surface_bc_mode"
       ],
       "doc": "Reject the Aragog sub-grid lid where Aragog refuses it or where it cannot act."
+    },
+    {
+      "validator": "_check_aragog_nearest_mixing_length_core_bc",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.aragog.core_bc",
+        "interior_energetics.mixing_length",
+        "interior_energetics.module"
+      ],
+      "touches": [
+        "interior_energetics.aragog.core_bc",
+        "interior_energetics.mixing_length",
+        "interior_energetics.module"
+      ],
+      "doc": "Reject mixing_length 'nearest' with Aragog core_bc 'energy_balance' or 'gradient'."
     },
     {
       "validator": "_check_aragog_rheology_module",

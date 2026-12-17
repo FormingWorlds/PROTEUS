@@ -84,6 +84,14 @@ POST_INIT_CHECKS = {
             'interior_energetics.aragog.top_cell_dt_limit',
         ),
     },
+    ('_interior', '_check_aragog_nearest_mixing_length_core_bc'): {
+        'classes': ('Interior',),
+        'paths': (
+            'interior_energetics.module',
+            'interior_energetics.mixing_length',
+            'interior_energetics.aragog.core_bc',
+        ),
+    },
     ('_interior', '_check_aragog_lid'): {
         'classes': ('Interior',),
         'paths': (
