@@ -535,7 +535,7 @@ The unit tests in `tests/interior_chem/test_redox.py` check that:
 - surface $\Delta$IW uses the Hirschmann (2022) relation at 1 bar and $T_{\rm out}$ minus the Hirschmann (2021) IW buffer;
 - the real melt-fraction change determines how much iron crystallizes;
 - a step that freezes the whole melt of a cell moves all of that cell's iron into the solid for any $D$, the reservoirs stay non-negative, and the melt FeO + FeO$_{1.5}$ stays below the melt mass down to the 0.05 cutoff, below which the state is held;
-- the Hirschmann (2021) buffer agrees with an independent 1-bar IW calibration near 1500 K and has the expected pressure dependence;
+- at 1 bar and 1500 K, the Hirschmann (2021) IW buffer lies about 0.22 dex below the liquid FeO reference in Table 6 of O'Neill & Eggins (2002)[^cite-oneill2002] (tolerance 0.3 dex), and at 2000 K its pressure slope is positive and agrees with the estimate from solid molar volumes to within 25%;
 - a remelting cell returns the remelted share of its solid's iron, total iron is conserved between melt and solid, and remelting back to the initial melt fraction restores $f_0$;
 - a run resumed from a snapshot reaches the same final reservoirs as an uninterrupted run.
 
@@ -570,3 +570,5 @@ This is a check of the crystallization step on their sequence, not a coupled run
 [^cite-mallmann2009]: G. Mallmann, H. S. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).
 
 [^cite-schaefer2025]: L. Schaefer, L. Elkins-Tanton, *[Ferric iron evolution in magma ocean models](https://doi.org/10.25740/yg376bh0915)*, Stanford Digital Repository, 2025.
+
+[^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO2 and MoO3 in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).
