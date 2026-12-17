@@ -32,6 +32,8 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 from aragog.solver.entropy_solver import CMBClosureError
+from hypothesis import given
+from hypothesis import strategies as st
 
 from proteus.interior_energetics.aragog import RetryLadderExhaustedError
 from proteus.interior_energetics.common import Interior_t
@@ -2502,6 +2504,28 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
     assert stub.calls == 0
     levels = [r.levelno for r in caplog.records if 'JAX caches' in r.getMessage()]
     assert levels == [logging.DEBUG]
+
+
+@pytest.mark.unit
+@given(count=st.integers(0, 100), limit=st.one_of(st.integers(), st.binary()))
+def test_jax_clear_requires_a_valid_limit_and_a_strict_majority(count, limit):
+    """Count map lines as bytes, even when a mapped path is not valid UTF-8."""
+    from proteus.interior_energetics import wrapper
+
+    raw = str(limit).encode() if isinstance(limit, int) else limit
+    cap = int(raw) if raw.strip().isdigit() else 0
+    stub = _StubJax()
+    config = _mock_config()
+    config.interior_energetics.module = 'aragog'
+    files = {'/proc/self/maps': b'\xff\n' * count, '/proc/sys/vm/max_map_count': raw}
+    system = SimpleNamespace(platform='linux', modules={'jax': stub})
+    with (
+        patch.object(wrapper, 'sys', system),
+        patch.object(wrapper, 'open', lambda path, mode: BytesIO(files[path]), create=True),
+    ):
+        _clear_jax_caches_after_resolve(config)
+    assert stub.calls == int(0 < cap < 2 * count)
+    assert config.interior_energetics.module == 'aragog'
 
 
 @pytest.mark.unit
