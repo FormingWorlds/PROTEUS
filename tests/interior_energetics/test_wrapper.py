@@ -2475,6 +2475,36 @@ def test_an_accepted_resolve_clears_once_above_half(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'case',
+    ['darwin', 'missing maps', 'missing limit', b'', b'0', b'-1', b'1.0', b'+1', b'\xff'],
+)
+def test_unavailable_map_counts_keep_the_accepted_structure(
+    tmp_path, linux_maps, monkeypatch, caplog, case
+):
+    """An unavailable map count or invalid limit skips the clear and logs once at DEBUG."""
+    from proteus.interior_energetics import wrapper
+
+    if case == 'darwin':
+        wrapper.sys.platform = 'darwin'
+    elif case == 'missing maps':
+        del linux_maps['/proc/self/maps']
+    elif case == 'missing limit':
+        del linux_maps['/proc/sys/vm/max_map_count']
+    else:
+        linux_maps['/proc/sys/vm/max_map_count'] = case
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
+        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    assert interior_o.zalmoxis_fail_count == 0
+    assert stub.calls == 0
+    levels = [r.levelno for r in caplog.records if 'JAX caches' in r.getMessage()]
+    assert levels == [logging.DEBUG]
+
+
+@pytest.mark.unit
 def test_a_failed_cache_clear_keeps_the_accepted_structure(
     tmp_path, monkeypatch, caplog, linux_maps
 ):
