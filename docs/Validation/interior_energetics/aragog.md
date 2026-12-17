@@ -52,7 +52,7 @@ The test fails if, on any of the 4 meshes, 3 rows in a row have $F_\mathrm{cmb}$
 4 runs with `constant`: uniform meshes of 80 and 160 nodes, and meshes of 80 nodes with a CMB cell of 1500 m and of 3000 m.
 The 3000 m cell is the default of PROTEUS.
 After 10 kyr, no 3 consecutive rows may be dips; after 2 kyr, no step of $T_\mathrm{cmb}$ between 2 rows may fall by more than 10 K.
-$T_\mathrm{cmb}$ at 100 kyr of the 4 runs must lie within 25 K of each other.
+$T_\mathrm{cmb}$ at 100 kyr of the 4 runs must differ by at most 25 K.
 The test also asserts that the uniform meshes have no dip; a separate test holds the dips of the 2 meshes with a CMB cell (see the known limit).
 
 **How we know the right answer.**
