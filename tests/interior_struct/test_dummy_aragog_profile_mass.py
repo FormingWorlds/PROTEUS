@@ -94,18 +94,25 @@ def test_the_aragog_mass_of_the_dummy_profile_follows_the_trapezoid_law(
     def figure():
         import matplotlib.pyplot as plt
 
-        fig, ax = plt.subplots(figsize=(5.0, 3.6))
-        grid = np.geomspace(30, 200, 50)
+        fig, ax = plt.subplots(figsize=(6.4, 3.6))
+        grid = np.geomspace(30, 200, 12)
         b_a = laws[1] * 2.0 * (LEVELS[1] - 1) ** 2  # (b - a)^3 / (b^3 - a^3), from N = 80
         ax.plot(grid, b_a / (2.0 * (grid - 1) ** 2), '-', label='trapezoid error of $r^2$')
         ax.plot(LEVELS, errors, 'o', label='Aragog mesh mass')
         ax.plot(grid, 1.0 / (grid - 1) ** 2, '--', label='run-time bound')
         ax.set_xscale('log')
         ax.set_yscale('log')
+        ax.set_xticks(LEVELS, [str(n) for n in LEVELS])
+        ax.minorticks_off()
         ax.set_xlabel('Mantle levels $N$')
         ax.set_ylabel('Relative mass error')
         ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
         fig.tight_layout()
+        fig.canvas.draw()
+        box = ax.get_legend().get_window_extent()
+        for line in ax.get_lines():
+            x, y = ax.transData.transform(line.get_xydata()).T
+            assert not ((box.x0 <= x) & (x <= box.x1) & (box.y0 <= y) & (y <= box.y1)).any()
         return fig
 
     validation_plot(figure, 'interior_struct_dummy_aragog_mesh_mass')

@@ -163,13 +163,29 @@ def update_gravity(hf_row: dict):
     hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
 
-# Aragog's mesh mantle against the dummy structure mantle: the trapezoid error of the
-# profile integral is 3.6e-5 at the 40-level minimum, 8.8e-6 at 80 levels.
-STRUCTURE_MESH_MASS_RTOL = 1.0e-4
-
-
 class StructureMeshMassError(RuntimeError):
     """Aragog's mantle mass differs from the mantle of the dummy structure."""
+
+
+def structure_mesh_mass_rtol(num_levels: int) -> float:
+    """Return the bound on Aragog's mantle mass against the dummy structure mantle.
+
+    Aragog integrates the uniform-density profile of ``num_levels`` radii from R_c to R_p
+    with the trapezoid rule. Its relative error is
+    (1 - x)^2 / (2 (N - 1)^2 (1 + x + x^2)) with x = R_c / R_p, at most 1 / (2 (N - 1)^2)
+    (no core); the bound is twice that.
+
+    Parameters
+    ----------
+    num_levels : int
+        Number of profile levels N.
+
+    Returns
+    -------
+    float
+        Relative bound 1 / (N - 1)^2.
+    """
+    return 1.0 / (num_levels - 1) ** 2
 
 
 def apply_structure_mass(config: Config, hf_row: dict):
@@ -193,7 +209,7 @@ def apply_structure_mass(config: Config, hf_row: dict):
     ------
     StructureMeshMassError
         With Aragog energetics, when its mantle mass is not finite or differs from the
-        structure mantle by more than ``STRUCTURE_MESH_MASS_RTOL``.
+        structure mantle by more than ``structure_mesh_mass_rtol(num_levels)``.
     """
     m_struct = float(hf_row.get('M_int_struct') or 0.0)
     if config.interior_struct.module != 'dummy' or not m_struct > 0.0:
@@ -202,11 +218,12 @@ def apply_structure_mass(config: Config, hf_row: dict):
     m_mantle = m_struct - hf_row['M_core']
     m_out = float(hf_row['M_mantle'])
     if config.interior_energetics.module == 'aragog':
-        if not abs(m_out / m_mantle - 1.0) <= STRUCTURE_MESH_MASS_RTOL:
+        rtol = structure_mesh_mass_rtol(config.interior_energetics.num_levels)
+        if not abs(m_out / m_mantle - 1.0) <= rtol:
             raise StructureMeshMassError(
                 f'Aragog mantle mass {m_out!r} kg differs from the dummy structure mantle '
-                f'{m_mantle:.9e} kg by more than {STRUCTURE_MESH_MASS_RTOL:g}: the Aragog '
-                'mesh does not follow the structure profile.'
+                f'{m_mantle:.9e} kg by more than {rtol:.3e}: the Aragog mesh does not '
+                'follow the structure profile.'
             )
     liquid_share = hf_row['M_mantle_liquid'] / m_out if m_out > 0.0 else hf_row['Phi_global']
     hf_row['M_int'] = m_struct
