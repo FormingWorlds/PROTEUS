@@ -33,6 +33,7 @@ import numpy as np
 import pytest
 from aragog.solver.entropy_solver import CMBClosureError
 
+from proteus.interior_energetics import wrapper
 from proteus.interior_energetics.aragog import RetryLadderExhaustedError
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.wrapper import (
@@ -2400,18 +2401,19 @@ class _StubJax:
 @pytest.fixture
 def linux_maps(monkeypatch):
     """Supply binary proc files to the wrapper without changing the host platform."""
-    from proteus.interior_energetics import wrapper
-
     files = {'/proc/self/maps': b'a\nb\nc\n', '/proc/sys/vm/max_map_count': b'5\n'}
 
-    def proc_open(path, mode):
+    def proc_open(path, mode='r', *args, **kwargs):
         """Open a simulated proc file, including the missing-file case."""
+        if path not in ('/proc/self/maps', '/proc/sys/vm/max_map_count'):
+            return open(path, mode, *args, **kwargs)
         assert mode == 'rb'
         if path not in files:
             raise FileNotFoundError(path)
         return BytesIO(files[path])
 
-    monkeypatch.setattr(wrapper, 'sys', SimpleNamespace(platform='linux', modules=sys.modules))
+    monkeypatch.setattr(wrapper, 'sys', SimpleNamespace(**vars(sys)))
+    wrapper.sys.platform = 'linux'
     monkeypatch.setattr(wrapper, 'open', proc_open, raising=False)
     return files
 
@@ -2460,17 +2462,21 @@ def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
 
 @pytest.mark.unit
 @pytest.mark.parametrize('limit', [4, 5])
-def test_an_accepted_resolve_clears_once_above_half(
-    tmp_path, linux_maps, monkeypatch, caplog, limit
-):
-    """Three maps exceed half of either limit, including an odd limit."""
+def test_an_accepted_resolve_clears_once_above_half(tmp_path, linux_maps, caplog, limit):
+    """Three maps exceed half of either limit and clear a compiled program once."""
     linux_maps['/proc/sys/vm/max_map_count'] = f'{limit}\n'.encode()
-    stub = _StubJax()
-    monkeypatch.setitem(sys.modules, 'jax', stub)
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
+    jax = pytest.importorskip('jax')
+    program = jax.jit(lambda x: x + 1)
+    assert int(program(1)) == 2
+    assert program._cache_size() == 1
+    with (
+        patch.object(jax, 'clear_caches', wraps=jax.clear_caches) as clear,
+        caplog.at_level(logging.INFO, logger=wrapper.log.name),
+    ):
         interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
     assert interior_o.structure_stale is False
-    assert stub.calls == 1
+    clear.assert_called_once_with()
+    assert program._cache_size() == 0
     assert f'3 of {limit} maps' in caplog.text
 
 
@@ -2483,8 +2489,6 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
     tmp_path, linux_maps, monkeypatch, caplog, case
 ):
     """An unavailable map count or invalid limit skips the clear and logs once at DEBUG."""
-    from proteus.interior_energetics import wrapper
-
     if case == 'darwin':
         wrapper.sys.platform = 'darwin'
     elif case == 'missing maps':
@@ -2507,28 +2511,28 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
 @pytest.mark.unit
 def test_jax_clear_requires_a_valid_limit_and_a_strict_majority():
     """Count map lines as bytes, even when a mapped path is not valid UTF-8."""
-    from proteus.interior_energetics import wrapper
-
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
 
-    @hypothesis.given(count=st.integers(0, 100), limit=st.one_of(st.integers(), st.binary()))
+    @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.given(count=st.integers(0, 100), limit=st.integers())
     def check(count, limit):
         """Compare the clear count with the strict half-limit condition."""
-        raw = str(limit).encode() if isinstance(limit, int) else limit
-        cap = int(raw) if raw.strip().isdigit() else 0
         stub = _StubJax()
         config = _mock_config()
         config.interior_energetics.module = 'aragog'
-        files = {'/proc/self/maps': b'\xff\n' * count, '/proc/sys/vm/max_map_count': raw}
+        maps = BytesIO(b'\xff\n' * count)
+        cap = BytesIO(str(limit).encode())
+        files = {'/proc/self/maps': maps, '/proc/sys/vm/max_map_count': cap}
         system = SimpleNamespace(platform='linux', modules={'jax': stub})
         with (
             patch.object(wrapper, 'sys', system),
-            patch.object(wrapper, 'open', lambda path, mode: BytesIO(files[path]), create=True),
+            patch.object(wrapper, 'open', lambda path, mode: files[path], create=True),
         ):
             _clear_jax_caches_after_resolve(config)
-        assert stub.calls == int(0 < cap < 2 * count)
-        assert config.interior_energetics.module == 'aragog'
+        assert stub.calls == int(limit > 0 and count > limit // 2)
+        assert cap.closed
+        assert maps.closed == (limit > 0)
 
     check()
 
