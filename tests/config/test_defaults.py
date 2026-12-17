@@ -982,6 +982,66 @@ def test_aragog_top_cell_dt_limit_grey_body_checked_at_load_in_any_order(tmp_pat
 
 
 @pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['aragog', 'spider', 'dummy'])
+@pytest.mark.parametrize('mixing_length', ['nearest', 'constant'])
+@pytest.mark.parametrize(
+    'core_bc', ['energy_balance', 'gradient', 'quasi_steady', 'bower2018', 'core_module']
+)
+def test_nearest_mixing_length_refused_where_the_cmb_face_sets_f_cmb(
+    tmp_path, module, mixing_length, core_bc
+):
+    """Aragog with mixing_length 'nearest' and core_bc energy_balance or gradient is refused
+    at construction, on evolve after assignment in either order, and when the TOML is read;
+    every other combination is accepted."""
+    import attrs
+
+    from proteus.config import read_config_object
+
+    refused = (
+        module == 'aragog'
+        and mixing_length == 'nearest'
+        and core_bc in ('energy_balance', 'gradient')
+    )
+    match = "mixing_length = 'nearest' cannot be used with interior_energetics.aragog.core_bc"
+
+    def build():
+        return Interior(
+            module=module, mixing_length=mixing_length, aragog=Aragog(core_bc=core_bc)
+        )
+
+    for ml_first in (True, False):
+        ie = Interior(module=module)
+        steps = [('ml', mixing_length), ('core', core_bc)]
+        for name, value in steps if ml_first else steps[::-1]:
+            if name == 'ml':
+                ie.mixing_length = value
+            else:
+                ie.aragog.core_bc = value
+        if refused:
+            with pytest.raises(ValueError, match=match):
+                attrs.evolve(ie)
+        else:
+            assert attrs.evolve(ie).mixing_length == mixing_length
+
+    cfg = tmp_path / 'nearest.toml'
+    cfg.write_text(
+        'config_version = "3.1"\n'
+        f'[interior_energetics]\nmodule = "{module}"\nmixing_length = "{mixing_length}"\n'
+        f'[interior_energetics.aragog]\ncore_bc = "{core_bc}"\n'
+    )
+    if refused:
+        with pytest.raises(ValueError, match=match):
+            build()
+        with pytest.raises(ValueError, match=match):
+            read_config_object(cfg)
+    else:
+        assert build().aragog.core_bc == core_bc
+        loaded = read_config_object(cfg).interior_energetics
+        assert (loaded.mixing_length, loaded.aragog.core_bc) == (mixing_length, core_bc)
+
+
+@pytest.mark.unit
 def test_aragog_top_cell_dt_rel_property():
     """Property check over valid (0, 0.15] and invalid cross-field solid allowance bounds."""
     from hypothesis import given, settings
