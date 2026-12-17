@@ -445,6 +445,8 @@ from the running mesh.
 | `flux_geometry` | str | `"const_flux"` | Which printed Earth-core efficiency factor converts the superadiabatic flux into the field-strength scaling's F: 'const_flux' or 'zero_outer'. Choices: `"const_flux"`, `"zero_outer"`. |
 <!-- END GENERATED: config-table [interior_energetics.aragog.core_module] -->
 
+In Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b], Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$.
+
 When this mode is active, per-step diagnostics are written to the helpfile
 columns `core_r_icb`, `core_C_eff`, `core_dynamo_margin`, `core_B_rms`,
 `core_regime`, `core_strat_depth` and `core_T_top`, driven by the step-averaged CMB heat
@@ -640,7 +642,7 @@ Cross-field constraints enforced when the config file loads:
 [^cite-mckenzie1984]: D. McKenzie, *[The Generation and Compaction of Partially Molten Rock](https://doi.org/10.1093/petrology/25.3.713)*, Journal of Petrology, 25, 713-765, 1984. [SciX](https://scixplorer.org/abs/1984JPet...25..713M/abstract).
 
 [^cite-nur1998]: A. Nur, G. Mavko, J. Dvorkin, D. Galmudi, *[Critical porosity: A key to relating physical properties to porosity in rocks](https://doi.org/10.1190/1.1437977)*, The Leading Edge, 17, 357-362, 1998. [SciX](https://scixplorer.org/abs/1998LeaEd..17..357N/abstract).
-[^cite-miyazaki2019b]: Y. Miyazaki, J. Korenaga, *[On the Timescale of Magma Ocean Solidification and Its Chemical Consequences: 2. Compositional Differentiation Under Crystal Accumulation and Matrix Compaction](https://doi.org/10.1029/2018jb016928)*, Journal of Geophysical Research: Solid Earth, 124, 3399-3419, 2019. Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$. [SciX](https://scixplorer.org/abs/2019JGRB..124.3399M/abstract).
+[^cite-miyazaki2019b]: Y. Miyazaki, J. Korenaga, *[On the Timescale of Magma Ocean Solidification and Its Chemical Consequences: 2. Compositional Differentiation Under Crystal Accumulation and Matrix Compaction](https://doi.org/10.1029/2018jb016928)*, Journal of Geophysical Research: Solid Earth, 124, 3399-3419, 2019. [SciX](https://scixplorer.org/abs/2019JGRB..124.3399M/abstract).
 
 [^cite-nimmo2015]: F. Nimmo, *[Thermal and compositional evolution of the core](https://doi.org/10.1016/b978-0-444-53802-4.00160-3)*, in G. Schubert (ed.), Treatise on Geophysics, 2nd edition, vol. 9, Elsevier, 201-219, 2015.
 
