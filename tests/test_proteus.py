@@ -339,6 +339,33 @@ def test_resume_checks_the_volatile_change_column_before_any_structure_solve(tmp
 
 
 @pytest.mark.unit
+def test_a_refused_profile_rewrite_stops_the_resume_before_the_accretion_state(tmp_path):
+    """A dummy + Aragog resume whose profile rewrite is refused writes status 20 and raises
+    before the accretion state, which grows planet.mass_tot, is restored."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    restore = MagicMock()
+    with pytest.raises(RuntimeError, match='Resume refused: probe'):
+        _resume_with_patches(
+            p,
+            _make_hf_df(),
+            patch('proteus.star.wrapper.init_star'),
+            patch('proteus.orbit.wrapper.init_orbit'),
+            patch('proteus.accretion.wrapper.init_accretion', return_value=[]),
+            patch('proteus.accretion.wrapper.restore_accretion_state', restore),
+            patch('proteus.interior_struct.dummy.refuse_whole_mass_interior'),
+            patch('proteus.interior_struct.dummy.restore_structure_mass'),
+            patch(
+                'proteus.interior_struct.dummy.rewrite_structure_profile',
+                side_effect=RuntimeError('Resume refused: probe'),
+            ),
+            patch('proteus.proteus.setup_logger'),
+        )
+    restore.assert_not_called()
+    assert (tmp_path / 'status').read_text().split()[0] == '20'
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     'side_effect, match',
     [

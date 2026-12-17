@@ -75,19 +75,16 @@ def test_an_aragog_mesh_within_the_bound_takes_the_structure_mass(num_levels, fr
 @settings(max_examples=200, deadline=None, derandomize=True)
 @given(
     num_levels=st.sampled_from([40, 80, 160]),
-    frac=st.floats(min_value=1.0001, max_value=1e20),
-    t=st.floats(min_value=0.0, max_value=1.0),
+    factor=st.one_of(st.floats(1.0001, 1e20), st.floats(-1e3, -1.0001)),
 )
-def test_an_aragog_mesh_off_the_structure_mantle_stops_the_run(num_levels, frac, t):
+def test_an_aragog_mesh_off_the_structure_mantle_stops_the_run(num_levels, factor):
     """A positive Aragog mantle beyond 1.0001 / (N - 1)^2 on either side raises the bound
     error and leaves the row as it was."""
-    bound = 1.0 / (num_levels - 1) ** 2
-    for rel in (frac * bound, -(1.0001 * bound + t * (1.0 - 1e-6 - 1.0001 * bound))):
-        row = _row((M_STRUCT - M_CORE) * (1.0 + rel))
-        before = dict(row)
-        with pytest.raises(StructureMassError, match='differs from the dummy structure'):
-            apply_structure_mass(_config('aragog', num_levels), row)
-        assert row == before
+    row = _row((M_STRUCT - M_CORE) * (1.0 + factor / (num_levels - 1) ** 2))
+    before = dict(row)
+    with pytest.raises(StructureMassError, match='differs from the dummy structure'):
+        apply_structure_mass(_config('aragog', num_levels), row)
+    assert row == before
 
 
 @pytest.mark.physics_invariant
@@ -96,9 +93,10 @@ def test_an_aragog_mesh_off_the_structure_mantle_stops_the_run(num_levels, frac,
 def test_an_aragog_mesh_just_outside_the_bound_stops_the_run(num_levels, factor):
     """An Aragog mantle a factor 1.0001 to 1.05 of the bound off the structure mantle raises."""
     row = _row((M_STRUCT - M_CORE) * (1.0 + factor / (num_levels - 1) ** 2))
+    before = dict(row)
     with pytest.raises(StructureMassError, match=r'by more than 1 / \(N - 1\)\^2'):
         apply_structure_mass(_config('aragog', num_levels), row)
-    assert row['M_int'] == pytest.approx(6.0e24, rel=0)
+    assert row == before
 
 
 @pytest.mark.physics_invariant

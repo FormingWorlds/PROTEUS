@@ -172,6 +172,8 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
         expected = np.zeros_like(step)
         expected[-2:] = ARAGOG_CASES[name] * dt_s[-2:]  # escape acts on the last 2 steps
         np.testing.assert_allclose(step, expected, rtol=TOL, atol=0.0, err_msg=name)
+        assert np.all(np.diff(post['Time']) > 0.0), f'{name}: every step after the init stage'
+        assert np.count_nonzero(step) == (2 if ARAGOG_CASES[name] > 0.0 else 0), name
         target = mass_tot * M_earth + post['M_volatile_change']
         mass_err = post['M_planet'] / target - 1.0
         assert np.all(np.abs(mass_err) <= TOL), name

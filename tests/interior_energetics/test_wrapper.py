@@ -2683,7 +2683,7 @@ def test_run_interior_reports_the_mass_of_the_dummy_structure(m_mantle_out):
     config = _make_run_interior_config(prevent_warming=False)
     config.interior_struct.module = 'dummy'
     hf_all, hf_row = _make_run_interior_state()
-    hf_row.update(M_int=5.5e24, M_int_struct=5.5e24, R_int=6.2e6)
+    hf_row.update(M_int=6.0e24, M_int_struct=5.5e24, R_int=6.2e6)
     _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=_structure_row(m_mantle_out))
 
     assert hf_row['M_int'] == pytest.approx(5.5e24, rel=0)
