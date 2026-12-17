@@ -81,7 +81,7 @@ def _batch(s, D):
 
 
 def _iw_oneill_eggins_2002(T):
-    """log10 fO2 of IW, O'Neill & Eggins (2002) Table 6 (p. 163) [T in K]: an independent
+    """log10 fO2 of IW, O'Neill & Eggins (2002) Eq 11 [T in K]: an independent
     1 bar calibration, and the buffer the surface Delta-IW used before H21."""
     return 2 * (-244118 + 115.559 * T - 8.474 * T * np.log(T)) / (np.log(10) * 8.31441 * T)
 
