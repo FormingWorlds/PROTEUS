@@ -24,6 +24,7 @@ import os
 import re
 import sys
 from contextlib import nullcontext
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -2336,7 +2337,7 @@ def test_a_fresh_run_recovers_after_a_failed_first_resolve(tmp_path):
 
 
 # ============================================================================
-# JAX caches cleared after an accepted re-solve
+# JAX cache lifetime after an accepted re-solve
 # ============================================================================
 
 
@@ -2396,20 +2397,38 @@ class _StubJax:
             raise self.error
 
 
+@pytest.fixture
+def linux_maps(monkeypatch):
+    """Supply binary proc files to the wrapper without changing the host platform."""
+    from proteus.interior_energetics import wrapper
+
+    files = {'/proc/self/maps': b'a\nb\nc\n', '/proc/sys/vm/max_map_count': b'5\n'}
+
+    def proc_open(path, mode):
+        """Open a simulated proc file, including the missing-file case."""
+        assert mode == 'rb'
+        if path not in files:
+            raise FileNotFoundError(path)
+        return BytesIO(files[path])
+
+    monkeypatch.setattr(wrapper, 'sys', SimpleNamespace(platform='linux', modules=sys.modules))
+    monkeypatch.setattr(wrapper, 'open', proc_open, raising=False)
+    return files
+
+
 @pytest.mark.unit
-def test_an_accepted_resolve_frees_the_compiled_jax_programs(tmp_path, caplog):
-    """An accepted re-solve of an Aragog run empties the JAX compile caches, so the
-    programs built for the previous structure no longer hold memory; one INFO line."""
+@pytest.mark.parametrize('limit', [6, 7, 8])
+def test_an_accepted_resolve_keeps_warm_programs_at_or_below_half(tmp_path, linux_maps, limit):
+    """Three maps at or below half the limit leave an unrelated JIT program warm."""
+    linux_maps['/proc/sys/vm/max_map_count'] = f'{limit}\n'.encode()
     jax = pytest.importorskip('jax')
     program = jax.jit(lambda x: 2.0 * x + 1.0)
-    program(1.0)
+    assert float(program(1.0)) == pytest.approx(3.0)
     assert program._cache_size() == 1
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
-    assert interior_o.structure_stale is False  # written on the success path only
-    assert program._cache_size() == 0
-    assert sum('JAX caches cleared' in r.getMessage() for r in caplog.records) == 1
-    assert float(program(1.0)) == pytest.approx(3.0)  # it compiles again on its next call
+    interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    assert program._cache_size() == 1
+    assert float(program(2.0)) == pytest.approx(5.0)
 
 
 @pytest.mark.unit
