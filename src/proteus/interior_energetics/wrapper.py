@@ -164,37 +164,21 @@ def update_gravity(hf_row: dict):
 
 
 class StructureMeshMassError(RuntimeError):
-    """Aragog's mantle mass differs from the mantle of the dummy structure."""
-
-
-def structure_mesh_mass_rtol(num_levels: int) -> float:
-    """Return the bound on Aragog's mantle mass against the dummy structure mantle.
-
-    Aragog integrates the uniform-density profile of ``num_levels`` radii from R_c to R_p
-    with the trapezoid rule. Its relative error is
-    (1 - x)^2 / (2 (N - 1)^2 (1 + x + x^2)) with x = R_c / R_p, at most 1 / (2 (N - 1)^2)
-    (no core); the bound is twice that.
-
-    Parameters
-    ----------
-    num_levels : int
-        Number of profile levels N.
-
-    Returns
-    -------
-    float
-        Relative bound 1 / (N - 1)^2.
-    """
-    return 1.0 / (num_levels - 1) ** 2
+    """The mantle of the dummy structure or of the energetics step is not a valid mass."""
 
 
 def apply_structure_mass(config: Config, hf_row: dict):
     """Set ``M_int`` and ``M_mantle`` of the row after an energetics step.
 
-    With the dummy structure and a recorded structure mass ``M_int_struct`` > 0, the
-    interior mass is that structure mass and the mantle is it less ``M_core``; the
-    liquid and solid mantle keep the split of the energetics output. Otherwise
-    ``M_int = M_mantle + M_core`` of the energetics output.
+    With the dummy structure and a recorded structure mass ``M_int_struct`` other than 0,
+    the interior mass is that structure mass and the mantle is it less ``M_core``; the
+    liquid and solid mantle are scaled by the same factor, so the melt share of the
+    energetics output holds. Otherwise ``M_int = M_mantle + M_core`` of the energetics output.
+
+    Aragog integrates the uniform-density profile of the structure on N =
+    ``num_levels`` radii from R_c to R_p with the trapezoid rule. Its relative error is
+    (1 - x)^2 / (2 (N - 1)^2 (1 + x + x^2)) with x = R_c / R_p, at most 1 / (2 (N - 1)^2)
+    without a core; the bound on Aragog's mantle mass is twice that, 1 / (N - 1)^2.
 
     Parameters
     ----------
@@ -208,23 +192,30 @@ def apply_structure_mass(config: Config, hf_row: dict):
     Raises
     ------
     StructureMeshMassError
-        With Aragog energetics, when its mantle mass is not finite or differs from the
-        structure mantle by more than ``structure_mesh_mass_rtol(num_levels)``.
+        On a dummy structure with ``M_int_struct`` other than 0, before any write, when the
+        structure mantle or the energetics mantle is not finite and positive, or when
+        Aragog's mantle differs from the structure mantle by more than 1 / (N - 1)^2.
     """
     m_struct = float(hf_row.get('M_int_struct') or 0.0)
-    if config.interior_struct.module != 'dummy' or not m_struct > 0.0:
+    if config.interior_struct.module != 'dummy' or m_struct == 0.0:
         hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
         return
     m_mantle = m_struct - hf_row['M_core']
     m_out = float(hf_row['M_mantle'])
-    if config.interior_energetics.module == 'aragog':
-        rtol = structure_mesh_mass_rtol(config.interior_energetics.num_levels)
-        if not abs(m_out / m_mantle - 1.0) <= rtol:
-            raise StructureMeshMassError(
-                f'Aragog mantle mass {m_out!r} kg differs from the dummy structure mantle '
-                f'{m_mantle:.9e} kg by more than {rtol:.3e}: the Aragog mesh does not '
-                'follow the structure profile.'
-            )
+    module = config.interior_energetics.module
+    rtol = (
+        1.0 / (config.interior_energetics.num_levels - 1) ** 2 if module == 'aragog' else np.inf
+    )
+    if not 0.0 < m_mantle < np.inf:
+        raise StructureMeshMassError(
+            f'The dummy structure mantle M_int_struct - M_core = {m_mantle!r} kg is not '
+            'finite and positive.'
+        )
+    if not (0.0 < m_out < np.inf and abs(m_out / m_mantle - 1.0) <= rtol):
+        raise StructureMeshMassError(
+            f'The {module} mantle mass {m_out!r} kg is not finite and positive, or differs '
+            f'from the dummy structure mantle {m_mantle:.9e} kg by more than {rtol:.3e}.'
+        )
     from proteus.interior_struct.dummy import rescale_mantle_split
 
     hf_row['M_int'] = m_struct

@@ -1296,9 +1296,8 @@ class AragogRunner:
             surface_pressure=float(hf_row.get('P_surf', 0.0)) * 1e5,
         )
 
-        # Zalmoxis and the dummy structure write their mantle profile (r, P, rho, g, T) to
-        # zalmoxis_output.dat, which Aragog integrates for its mesh; the SPIDER structure
-        # keeps the Adams-Williamson profile of the same parameters (eos_method 1).
+        # Zalmoxis and the dummy structure write their mantle profile to zalmoxis_output.dat;
+        # the SPIDER structure keeps the Adams-Williamson profile (eos_method 1).
         if config.interior_struct.module in ('zalmoxis', 'dummy'):
             mesh.eos_method = 2
             # The profile file of the run, or the given copy of one.

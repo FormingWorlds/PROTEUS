@@ -1319,6 +1319,16 @@ class Proteus:
             last_init = self.hf_all.iloc[self.loops['init_loops']].to_dict()
             dummy_struct.refuse_whole_mass_interior(self.config, last_init)
             dummy_struct.restore_structure_mass(self.config, self.hf_all, last_init)
+            if self.config.interior_energetics.module == 'aragog':
+                # Aragog reads the profile file, which a later impact can have rewritten.
+                last = self.hf_all.iloc[-1].to_dict()
+                dummy_struct.solve_dummy_structure(
+                    self.config,
+                    last,
+                    self.directories['output'],
+                    mass=last.get('M_int_struct'),
+                    check_range=False,
+                )
         restore_accretion_state(self)
         change = volatile_mass_change(self.hf_row) if resume else 0.0
         if change != 0.0 and not tracks_volatile_mass(self.config):

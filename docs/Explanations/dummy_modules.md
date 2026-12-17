@@ -85,15 +85,20 @@ The interior and orbit steps of the loop ran on the trial structure, the structu
 
 #### When the planet mass moves after the init stage
 
-Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? With the dummy outgassing it does, with the dummy, Aragog or SPIDER energetics. A giant impact moves the target: it adds the rock of the impactor to `planet.mass_tot`, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`. The structure is solved again at `M_int_struct` plus the rock, so the interior grows by the rock alone. Escape takes volatiles out of `M_ele` and `M_volatile_change` alike, so `M_planet` falls by the escaped mass.
+Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? It does with the dummy outgassing and the dummy, Aragog or SPIDER energetics. 2 events move the target itself:
 
-After each energetics step `M_int` is the structure mass `M_int_struct`, and `M_mantle` is that mass less the core; the melt and solid parts keep the split that the energetics module returned. Aragog builds its mesh on the mantle profile that the dummy structure writes (`data/zalmoxis_output.dat`: radius, pressure, density, gravity and temperature on `interior_energetics.num_levels` levels $N$). Its own mantle mass, the trapezoid integral of $4 \pi r^2 \rho$ over that profile, differs from the structure mantle by $(1 - x)^2 / (2 (N - 1)^2 (1 + x + x^2))$ with $x = R_\mathrm{core} / R_\mathrm{int}$: 8.8e-6 for `input/dummy.toml` at 80 levels, and at most $1 / (2 (N - 1)^2)$ for any core. A difference above $1 / (N - 1)^2$ means that the Aragog mesh does not follow the structure, and the run stops with `StructureMeshMassError`.
+- A giant impact adds the impactor rock to `planet.mass_tot` and to the structure mass, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`.
+- Escape takes volatiles out of `M_ele` and `M_volatile_change` alike, so `M_planet` falls by the escaped mass.
 
-**Known limit.** Aragog's energy equation takes the cell masses from the PALEOS table density $\rho(P, S)$ of each cell, not from the uniform density of the dummy structure. For `input/dummy.toml` with Aragog these cells hold 0.762 of the structure mantle at the start and 0.772 after 300 yr.
+After each energetics step PROTEUS sets `M_int` to the structure mass `M_int_struct`, and `M_mantle` to that mass less the core; the melt fraction of the energetics output stays the same. A mantle mass that is not finite and positive stops the run with `StructureMeshMassError`.
+
+Aragog builds its mesh on the mantle profile that the dummy structure writes, `data/zalmoxis_output.dat`, on `interior_energetics.num_levels` levels $N$; a resumed run writes it again for its last row. Aragog's mantle mass then differs from the structure mantle only by the error of its trapezoid integral, 8.8e-6 for `input/dummy.toml` at 80 levels and at most $1 / (2 (N - 1)^2)$. Above $1 / (N - 1)^2$ the run stops with `StructureMeshMassError`.
+
+**Known limit.** Aragog's energy equation takes the mass of each cell from the PALEOS table density $\rho(P, S)$, not from the uniform density of the dummy structure. For `input/dummy.toml` with Aragog these cells hold 0.762 of the structure mantle at the start and 0.772 after 300 yr, so the stored and the radiogenic heat of the mantle follow this smaller mass.
 
 One module choice moves `M_planet` off its target. With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
 
-**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
+**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md), with the dummy and the Aragog energetics. No validation case runs the SPIDER energetics.
 
 ### Interior energetics: dummy (`interior_energetics.module = 'dummy'`)
 

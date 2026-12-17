@@ -129,6 +129,7 @@ _START_PATCHES = [
     'proteus.interior_struct.dummy.rescale_mantle_split',
     'proteus.interior_struct.dummy.refuse_whole_mass_interior',
     'proteus.interior_struct.dummy.restore_structure_mass',
+    'proteus.interior_struct.dummy.solve_dummy_structure',
     'proteus.observe.wrapper.run_observe',
     'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
     'proteus.orbit.wrapper.run_orbit',
@@ -3527,6 +3528,7 @@ _MAIN_LOOP_NOOP_PATCHES = [
     'proteus.interior_struct.dummy.rescale_mantle_split',
     'proteus.interior_struct.dummy.refuse_whole_mass_interior',
     'proteus.interior_struct.dummy.restore_structure_mass',
+    'proteus.interior_struct.dummy.solve_dummy_structure',
     'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
     'proteus.orbit.wrapper.run_orbit',
     'proteus.star.wrapper.scale_spectrum_to_toa',
@@ -6524,6 +6526,7 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     impact can have overwritten, on a copy of the last row."""
     _drop_noop(monkeypatch, 'refuse_whole_mass_interior')
     _drop_noop(monkeypatch, 'restore_structure_mass')
+    _drop_noop(monkeypatch, 'solve_dummy_structure')
     order = []
     refuse = MagicMock(side_effect=lambda config, row: order.append(('refuse', row['M_core'])))
     restore = MagicMock(side_effect=lambda handler: order.append(('restore', None)))

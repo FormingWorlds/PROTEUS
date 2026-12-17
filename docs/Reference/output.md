@@ -22,7 +22,7 @@ output/<run_name>/
     data/                   # Module-specific output files
         <iter>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
         <iter>_int.nc       # Interior profiles (NetCDF, per snapshot)
-        zalmoxis_output.dat # Zalmoxis structure profile (latest)
+        zalmoxis_output.dat # Mantle profile of the Zalmoxis or dummy structure (latest): r [m], P [Pa], rho [kg/m3], g [m/s2], T [K]; Aragog builds its mesh on it
         <iter>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
         spider_eos/         # Cached EOS lookup tables (if Aragog/SPIDER)
         ...
