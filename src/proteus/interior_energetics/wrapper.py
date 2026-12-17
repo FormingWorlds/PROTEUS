@@ -3035,16 +3035,31 @@ def run_interior(
 
 
 def _clear_jax_caches_after_resolve(config: Config) -> None:
-    """Free the compiled JAX programs after an accepted structure re-solve.
+    """Clear JAX caches above half the Linux memory map limit (PROTEUS #1192).
 
-    Aragog, updated in place on the new structure, compiles its programs again, and
-    those of the previous structure stay mapped until the caches are cleared; a run that
-    re-solves often then reaches the per-process memory-map limit of Linux. Only with the
-    Aragog interior and when JAX is imported; a failure is logged, not raised.
+    Compiled programs can exhaust the process map limit between structure updates.
+    Check after each accepted Aragog re-solve. At or below half the limit, or
+    without Linux map counts, keep the programs for Aragog and atmodeller.
     """
     jax = sys.modules.get('jax')
     if jax is None or config.interior_energetics.module != 'aragog':
         return
+    if sys.platform != 'linux':
+        log.debug('Keeping JAX caches outside Linux')
+        return
+    try:
+        with open('/proc/sys/vm/max_map_count', 'rb') as limit_file:
+            raw = limit_file.read().strip()
+        if not raw.isdigit() or (limit := int(raw)) == 0:
+            raise ValueError('invalid vm.max_map_count')
+        with open('/proc/self/maps', 'rb') as maps:
+            count = sum(1 for _ in maps)
+    except (OSError, ValueError) as exc:
+        log.debug('Keeping JAX caches: cannot read Linux map counts: %s', exc)
+        return
+    if 2 * count <= limit:
+        return
+
     t0 = time.perf_counter()
     try:
         jax.clear_caches()
@@ -3052,7 +3067,10 @@ def _clear_jax_caches_after_resolve(config: Config) -> None:
         log.warning('JAX caches not cleared after the structure re-solve: %s', e)
         return
     log.info(
-        'JAX caches cleared after the structure re-solve (%.2f s)', time.perf_counter() - t0
+        'JAX caches cleared after the structure re-solve (%d of %d maps, %.2f s)',
+        count,
+        limit,
+        time.perf_counter() - t0,
     )
 
 
