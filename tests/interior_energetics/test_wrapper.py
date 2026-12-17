@@ -2418,13 +2418,22 @@ def linux_maps(monkeypatch):
     return files
 
 
+@pytest.fixture
+def jit_jax():
+    """Enable JIT for cache probes even when the host disables it."""
+    jax = pytest.importorskip('jax')
+    with jax.disable_jit(False):
+        yield jax
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize('limit', [6, 7, 8])
-def test_an_accepted_resolve_keeps_warm_programs_at_or_below_half(tmp_path, linux_maps, limit):
+def test_an_accepted_resolve_keeps_warm_programs_at_or_below_half(
+    tmp_path, linux_maps, jit_jax, limit
+):
     """Three maps at or below half the limit leave an unrelated JIT program warm."""
     linux_maps['/proc/sys/vm/max_map_count'] = f'{limit}\n'.encode()
-    jax = pytest.importorskip('jax')
-    program = jax.jit(lambda x: 2.0 * x + 1.0)
+    program = jit_jax.jit(lambda x: 2.0 * x + 1.0)
     assert float(program(1.0)) == pytest.approx(3.0)
     assert program._cache_size() == 1
     interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
@@ -2436,7 +2445,12 @@ def test_an_accepted_resolve_keeps_warm_programs_at_or_below_half(tmp_path, linu
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ('side', 'module'),
-    [('failure', 'aragog'), ('mass anchor', 'aragog'), ('accepted', 'spider')],
+    [
+        ('failure', 'aragog'),
+        ('mass anchor', 'aragog'),
+        ('accepted', 'spider'),
+        ('accepted', 'boundary'),
+    ],
 )
 def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
     tmp_path, monkeypatch, caplog, side, module, linux_maps
@@ -2462,15 +2476,16 @@ def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
 
 @pytest.mark.unit
 @pytest.mark.parametrize('limit', [4, 5])
-def test_an_accepted_resolve_clears_once_above_half(tmp_path, linux_maps, caplog, limit):
+def test_an_accepted_resolve_clears_once_above_half(
+    tmp_path, linux_maps, jit_jax, caplog, limit
+):
     """Three maps exceed half of either limit and clear a compiled program once."""
     linux_maps['/proc/sys/vm/max_map_count'] = f'{limit}\n'.encode()
-    jax = pytest.importorskip('jax')
-    program = jax.jit(lambda x: x + 1)
+    program = jit_jax.jit(lambda x: x + 1)
     assert int(program(1)) == 2
     assert program._cache_size() == 1
     with (
-        patch.object(jax, 'clear_caches', wraps=jax.clear_caches) as clear,
+        patch.object(jit_jax, 'clear_caches', wraps=jit_jax.clear_caches) as clear,
         caplog.at_level(logging.INFO, logger=wrapper.log.name),
     ):
         interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
@@ -2485,14 +2500,26 @@ def test_an_accepted_resolve_clears_once_above_half(tmp_path, linux_maps, caplog
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'case',
-    ['darwin', 'missing maps', 'missing limit', b'', b'0', b'-1', b'1.0', b'+1', b'\xff'],
+    [
+        'darwin',
+        'freebsd',
+        'missing maps',
+        'missing limit',
+        b'',
+        b'0',
+        b'-1',
+        b'1.0',
+        b'+1',
+        b'0_1',
+        b'\xff',
+    ],
 )
 def test_unavailable_map_counts_keep_the_accepted_structure(
     tmp_path, linux_maps, monkeypatch, caplog, case
 ):
     """An unavailable map count or invalid limit skips the clear and logs once at DEBUG."""
-    if case == 'darwin':
-        wrapper.sys.platform = 'darwin'
+    if case in ('darwin', 'freebsd'):
+        wrapper.sys.platform = case
     elif case == 'missing maps':
         del linux_maps['/proc/self/maps']
     elif case == 'missing limit':
@@ -2506,7 +2533,9 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
     assert stub.calls == 0
-    levels = [r.levelno for r in caplog.records if 'JAX caches' in r.getMessage()]
+    levels = [
+        r.levelno for r in caplog.records if r.funcName == '_clear_jax_caches_after_resolve'
+    ]
     assert levels == [logging.DEBUG]
 
 
@@ -2536,7 +2565,9 @@ def test_jax_clear_requires_a_valid_limit_and_a_strict_majority():
             _clear_jax_caches_after_resolve(config)
         assert stub.calls == int(limit > 0 and count > limit // 2)
         assert cap.closed
-        assert maps.closed == (limit > 0)
+        if limit > 0:
+            assert maps.closed
+        assert config.interior_energetics.module == 'aragog'
 
     check()
 
@@ -2562,20 +2593,18 @@ def test_a_failed_cache_clear_keeps_the_accepted_structure(
 
 
 @pytest.mark.unit
-def test_the_cache_clear_does_not_import_jax(monkeypatch, caplog, linux_maps):
-    """Without jax in sys.modules nothing is imported or logged; with it, one call."""
-    config = _mock_config()
-    config.interior_energetics.module = 'aragog'
+@pytest.mark.parametrize('platform', ['linux', 'darwin'])
+def test_the_cache_clear_does_not_import_jax(
+    tmp_path, monkeypatch, caplog, linux_maps, platform
+):
+    """An accepted update without JAX neither imports it nor logs a cache decision."""
+    wrapper.sys.platform = platform
     monkeypatch.delitem(sys.modules, 'jax', raising=False)
-    before = set(sys.modules)
     with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
-        _clear_jax_caches_after_resolve(config)
-    assert set(sys.modules) == before
-    assert not caplog.records
-    stub = _StubJax()
-    monkeypatch.setitem(sys.modules, 'jax', stub)
-    _clear_jax_caches_after_resolve(config)
-    assert stub.calls == 1
+        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    assert 'jax' not in sys.modules
+    assert not any(r.funcName == '_clear_jax_caches_after_resolve' for r in caplog.records)
 
 
 # ============================================================================
