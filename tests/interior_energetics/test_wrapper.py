@@ -2565,15 +2565,19 @@ def test_an_accepted_resolve_clears_once_above_half(
 def test_unavailable_map_counts_keep_the_accepted_structure(
     tmp_path, linux_maps, monkeypatch, caplog, case
 ):
-    """An unavailable map count or invalid limit skips the clear and logs once at DEBUG."""
+    """Keep the accepted structure and report why the map count is unavailable."""
     if case in ('darwin', 'freebsd'):
         wrapper.sys.platform = case
+        reason = 'outside Linux'
     elif case == 'missing maps':
-        del linux_maps['/proc/self/maps']
+        reason = '/proc/self/maps'
+        del linux_maps[reason]
     elif case == 'missing limit':
-        del linux_maps['/proc/sys/vm/max_map_count']
+        reason = '/proc/sys/vm/max_map_count'
+        del linux_maps[reason]
     else:
         linux_maps['/proc/sys/vm/max_map_count'] = case
+        reason = 'invalid vm.max_map_count'
     stub = _StubJax()
     monkeypatch.setitem(sys.modules, 'jax', stub)
     with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
@@ -2581,7 +2585,9 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
     assert stub.calls == 0
-    assert [r.levelno for r in _cache_records(caplog)] == [logging.DEBUG]
+    records = _cache_records(caplog)
+    assert [r.levelno for r in records] == [logging.DEBUG]
+    assert reason in records[0].getMessage()
 
 
 @pytest.mark.unit
@@ -2619,14 +2625,19 @@ def test_jax_clear_requires_a_valid_limit_and_a_strict_majority():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('error_type', [RuntimeError, ValueError])
 def test_a_failed_cache_clear_keeps_the_accepted_structure(
-    tmp_path, monkeypatch, caplog, linux_maps
+    tmp_path, monkeypatch, caplog, linux_maps, error_type
 ):
-    """A clear that raises is logged as a warning; the accepted structure stays accepted."""
-    stub = _StubJax(RuntimeError('mock clear failure'))
+    """A cache error must leave the accepted structure intact and produce a warning."""
+    stub = _StubJax(error_type('mock clear failure'))
     monkeypatch.setitem(sys.modules, 'jax', stub)
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+    with caplog.at_level(logging.INFO, logger=wrapper.log.name):
+        try:
+            interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+        except error_type as exc:
+            assert exc is not stub.error, 'The cache error interrupted the structure update'
+            raise
     assert stub.calls == 1
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
