@@ -50,5 +50,7 @@ The test also asserts the order `e- < H2O < Fe < SiO2`. The 1e-12 pins imply it.
 
 ## Known limits of this page
 
-The rock-vapour composition itself has no check against published LavAtmos output. No test compares the FastChem-recombined vapour composition with the tabulated results of van Buchem et al. (2023), or the derived `fO2_vapourise_derived` with an independent buffer calculation. Whole-planet mass conservation does not hold while `outgas.vapourise` is enabled, by design, so mass-closure invariants are not available as validation checks on this path; see
+The rock-vapour composition itself has no check against published LavAtmos output. No test compares the FastChem-recombined vapour composition with the tabulated results of van Buchem et al. (2023)[^cite-vanbuchem2023], or the derived `fO2_vapourise_derived` with an independent buffer calculation. Whole-planet mass conservation does not hold while `outgas.vapourise` is enabled, by design, so mass-closure invariants are not available as validation checks on this path; see
 [Model description](../../Explanations/model.md#whole-planet-mass-is-not-conserved-when-vapourisation-is-enabled).
+
+[^cite-vanbuchem2023]: C. P. A. van Buchem, Y. Miguel, M. Zilinskas, W. van Westrenen, *[LavAtmos: An open-source chemical equilibrium vaporization code for lava worlds](https://doi.org/10.1111/maps.13994)*, Meteoritics & Planetary Science, 58, 1149-1161, 2023. [SciX](https://scixplorer.org/abs/2023M%26PS...58.1149V/abstract).

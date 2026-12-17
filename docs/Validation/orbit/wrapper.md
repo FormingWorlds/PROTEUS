@@ -6,7 +6,7 @@ This page checks the orbital period that the orbit wrapper, `proteus.orbit.wrapp
 
 | Test id | Reference | Source page | Scope |
 |---|---|---|---|
-| `tests/orbit/test_wrapper.py::test_period_matches_keplers_third_law_for_earth_around_sun` | Kepler's third law (Kepler 1619, Harmonices Mundi Book V); modern statement in any classical-mechanics textbook | Standard | Pins the orbital period of Earth around the Sun to the closed form at `rel=1e-12`, the exact check. The comparison with the observed sidereal year (365.256 days) to 0.5% is a loose unit check that catches AU-vs-m and M_sun-vs-kg slips; the test also asserts a positive period. |
+| `tests/orbit/test_wrapper.py::test_period_matches_keplers_third_law_for_earth_around_sun` | Kepler (1619)[^cite-kepler1619], Harmonices Mundi Book V, third law; modern statement in any classical-mechanics textbook | Standard | Pins the orbital period of Earth around the Sun to the closed form at `rel=1e-12`, the exact check. The comparison with the observed sidereal year (365.256 days) to 0.5% is a loose unit check that catches AU-vs-m and M_sun-vs-kg slips; the test also asserts a positive period. |
 
 ## Orbital period of the Earth
 
@@ -28,3 +28,5 @@ This page checks the orbital period that the orbit wrapper, `proteus.orbit.wrapp
     - Tolerance: relative 5e-3 against the sidereal year; relative 1e-12 against the closed form.
     - Test id: `tests/orbit/test_wrapper.py::test_period_matches_keplers_third_law_for_earth_around_sun`
     - Command: `pytest -m reference_pinned tests/orbit/test_wrapper.py --validation-plots`
+
+[^cite-kepler1619]: J. Kepler, *[Harmonices mundi libri V](https://doi.org/10.3931/e-rara-11132)*, G. Tampach, printed by Ioannes Plancus, 1619. ETH-Bibliothek Zürich (scan DOI registered in 2012).
