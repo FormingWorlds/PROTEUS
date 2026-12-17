@@ -381,7 +381,8 @@ ZEPHYRUS and MORS. It names VULCAN for the atmospheric chemistry, set to
 run only on request (`atmos_chem.when = "manually"` in that version,
 `atmos_chem.mode = "none"` now). Its energy balance
 stop criterion is switched off. See
-Lichtenberg et al. (2026) and Nicholls et al. (2026) for further details.
+Lichtenberg et al. (2026)[^cite-lichtenberg2026] and Nicholls et al.
+(2026)[^cite-nicholls2026] for further details.
 
 The configuration documented on this page uses **Aragog** for the
 interior thermal evolution and **Zalmoxis** for the interior structure,
