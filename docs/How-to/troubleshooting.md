@@ -213,14 +213,19 @@ The same check keeps the solid rheology (`interior_energetics.aragog.rheology.en
 
 The same check keeps the width of the mixing-length switch (`interior_energetics.aragog.mlt_switch_width`): a resume at a width other than the recorded one stops with status 20. A record with an Aragog table that lacks the width counts as 0, the hard switch, so a resume of such a run at the default width ($10^{-8}$) stops. Set `mlt_switch_width = 0` to continue under the hard switch, or set the allow switch to change the width at the resume row. A run written without the field by an Aragog whose default was already the smooth switch ran at that default; the `aragog version` line of its `proteus_NN.log` tells which.
 
-The same check keeps the mixing length (`interior_energetics.mixing_length`) of an Aragog run and of a SPIDER run. The default is `'constant'`, so a run that was written with `'nearest'` and is resumed with a config file that does not set the field stops with status 20:
+The same check keeps the mixing length (`interior_energetics.mixing_length`) of an Aragog run and of a SPIDER run. The default is `'constant'`, so a run that was written with `'nearest'` and is resumed with a config file that does not set the field stops with status 20. For a SPIDER run, or an Aragog run with a `core_bc` other than `'energy_balance'` and `'gradient'`, the message is:
 
 ```console
 Resume refused:
   interior_energetics.mixing_length is 'constant' (the default; run.toml does not set it), but the run was written with 'nearest' (output/run/init_coupler.toml); set it to 'nearest' to keep the law, or set interior_energetics.aragog.allow_resume_law_change = true to switch it at the resume
 ```
 
-Set `mixing_length = 'nearest'` in the `[interior_energetics]` table of the config file to continue under the law of the run, or set `interior_energetics.aragog.allow_resume_law_change = true` to switch to `'constant'` at the resume row. The switch also covers a SPIDER run.
+Set `mixing_length = 'nearest'` in the `[interior_energetics]` table of the config file to continue under the law of the run, or set `interior_energetics.aragog.allow_resume_law_change = true` to switch to `'constant'` at the resume row. The switch also covers a SPIDER run. Aragog refuses `'nearest'` with `core_bc = 'energy_balance'` or `'gradient'`, because the mixing length is 0 at the CMB face, where it sets the CMB heat flux; for such a run the refusal names only `allow_resume_law_change`:
+
+```console
+Resume refused:
+  interior_energetics.mixing_length is 'constant' (the default; run.toml does not set it), but the run was written with 'nearest' (output/run/init_coupler.toml); aragog refuses 'nearest' with interior_energetics.aragog.core_bc = 'energy_balance', so set interior_energetics.aragog.allow_resume_law_change = true to switch it at the resume
+```
 
 A resumed Aragog run must also build the mesh of the run, because the snapshot entropy is put back node by node. In its first interior step the resume compares the node radii it builds with the `radius_b` of the interior snapshot, and stops with status 20 and a message such as:
 
@@ -230,7 +235,7 @@ Resume refused: the interior snapshot output/run/data/5000p000_int.nc holds a me
 
 Set `num_levels`, `cmb_cell_thickness` and `surface_cell_thickness` to the values the run used; `allow_resume_law_change` does not cover the mesh. When the resume builds the solver on a structure that moved since the snapshot (see the structure update below), the check compares the node count and the 2 end cells: a set cell must keep its length to 1 m, and a uniform cell, scaled with the mantle thickness, must agree to 10 %. It does not compare `mass_coordinates`. An older snapshot without `radius_b` is not checked.
 
-A run on the uniform mesh whose config file sets no cell field builds the default 3000 m cell at the CMB when it is resumed with the same file, and stops with status 20 on the mesh check: the snapshot holds a bottom cell of 35561.0 m on 80 nodes for an Earth-mass planet, the resume builds 3000.0 m. Set `cmb_cell_thickness = 0` in the `[interior_energetics.aragog]` table to resume it. The default `surface_cell_thickness = 'uniform'` builds the top cell of the uniform mesh, so set `surface_cell_thickness` only when the run used another value. If the record of such a run holds `mixing_length = 'nearest'` and the config file does not set the field, the resume stops on the mixing length first, before its first interior step and so before the mesh check; set `mixing_length = 'nearest'` as well.
+A run on the uniform mesh whose config file sets no cell field builds the default 3000 m cell at the CMB when it is resumed with the same file, and stops with status 20 on the mesh check: the snapshot holds a bottom cell of 35561.0 m on 80 nodes for an Earth-mass planet, the resume builds 3000.0 m. Set `cmb_cell_thickness = 0` in the `[interior_energetics.aragog]` table to resume it. The default `surface_cell_thickness = 'uniform'` builds the top cell of the uniform mesh, so set `surface_cell_thickness` only when the run used another value. If the record of such a run holds `mixing_length = 'nearest'` and the config file does not set the field, the resume stops on the mixing length first, before its first interior step and so before the mesh check; set `mixing_length = 'nearest'` as well, or `allow_resume_law_change = true` for an Aragog run with `core_bc` `'energy_balance'` or `'gradient'`.
 
 ### A resumed run and the uninterrupted run {#a-resumed-run-and-the-uninterrupted-run}
 

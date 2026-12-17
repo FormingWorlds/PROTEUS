@@ -150,6 +150,12 @@ def _check_mesh(aragog, stored, stored_path, config_path, refusals, notes) -> No
         )
 
 
+def _refuses_nearest(config) -> bool:
+    """Whether aragog refuses mixing_length 'nearest' under the core_bc of ``config``."""
+    ie = config.interior_energetics
+    return ie.module == 'aragog' and ie.aragog.core_bc in ('energy_balance', 'gradient')
+
+
 def check_resume_separation_laws(
     config, config_path, output_dir
 ) -> list[tuple[str, object, str]]:
@@ -201,10 +207,16 @@ def check_resume_separation_laws(
             where = f'in {config_path}'
             if not _sets(config_path, key):
                 where = f'(the default; {config_path} does not set it)'
+            keep = f'set it to {old!r} to keep the law, or set'
+            if key == MIXING_KEY and old == 'nearest' and _refuses_nearest(config):
+                keep = (
+                    "aragog refuses 'nearest' with interior_energetics.aragog.core_bc = "
+                    f'{aragog.core_bc!r}, so set'
+                )
             refusals.append(
                 f'{key} is {new!r} {where}, but the run was written with {old!r}{source}; '
-                f'set it to {old!r} to keep the law, or set interior_energetics.aragog.'
-                'allow_resume_law_change = true to switch it at the resume'
+                f'{keep} interior_energetics.aragog.allow_resume_law_change = true to switch '
+                'it at the resume'
             )
 
     new = config.interior_energetics.mixing_length
