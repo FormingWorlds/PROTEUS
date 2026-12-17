@@ -2352,6 +2352,7 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
     dirs['output'] = str(tmp_path)
     (tmp_path / 'data').mkdir(exist_ok=True)
     interior_o = Interior_t(50)
+    interior_o.structure_stale = True  # Only an accepted update resets this flag.
     interior_o.radius = np.linspace(6.371e6, 3.504e6, 50)
     interior_o.temp = np.full(49, 3000.0)
     hf_row = {
@@ -2442,6 +2443,23 @@ def test_one_cache_diagnostic_per_unavailable_count(monkeypatch, caplog, linux_m
             _clear_jax_caches_after_resolve(config)
             assert [r.levelno for r in _cache_records(caplog)] == [logging.DEBUG]
     assert stub.calls == 0
+
+
+@pytest.mark.unit
+def test_skipped_structure_update_neither_counts_maps_nor_clears_jax(monkeypatch, linux_maps):
+    """Disabled updates skip both proc reads and the clear even above half the limit."""
+    config = _mock_config(update_interval=0)
+    config.interior_energetics.module = 'aragog'
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    row = {'Time': 500.0, 'T_magma': 3000.0, 'Phi_global': 0.8}
+    with patch.object(wrapper, 'open', wraps=wrapper.open) as reader:
+        refs = _update_from_refs(
+            _mock_dirs(), config, row, _mock_interior_o(), 0.0, 3000.0, 0.8
+        )
+    assert refs == (0.0, 3000.0, 0.8)
+    assert stub.calls == 0
+    reader.assert_not_called()
 
 
 @pytest.fixture
