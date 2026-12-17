@@ -8,7 +8,7 @@ If this part were wrong, the planet mass `M_planet`, the radius, the gravity and
 
 ## Source under test
 
-`src/proteus/interior_struct/dummy.py` (`solve_dummy_structure`, `equilibrate_dummy_structure`, `check_planet_mass`, `refuse_whole_mass_interior`, `restore_structure_mass`, `rescale_mantle_split`), `refresh_mass_dependent_orbit` in `src/proteus/orbit/wrapper.py`, and their calls in the init loop and the resume of `src/proteus/proteus.py`. The rule is explained in [How the dummy structure holds the planet mass](../../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass).
+`src/proteus/interior_struct/dummy.py` (`solve_dummy_structure`, `equilibrate_dummy_structure`, `check_planet_mass`, `refuse_whole_mass_interior`, `restore_structure_mass`, `rescale_mantle_split`), `refresh_mass_dependent_orbit` in `src/proteus/orbit/wrapper.py`, `apply_structure_mass` and `structure_mesh_mass_rtol` in `src/proteus/interior_energetics/wrapper.py`, the mantle profile of `AragogRunner.setup_solver` in `src/proteus/interior_energetics/aragog.py`, and their calls in the init loop and the resume of `src/proteus/proteus.py`. The rule is explained in [How the dummy structure holds the planet mass](../../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass).
 
 ## The planet mass and the ppmw budget close on every row
 
@@ -30,17 +30,61 @@ Both errors must be at most 1e-9.
 
 **How to read the plot.** The left panel shows the planet mass error against the helpfile row, and the right panel the H budget error against the row of the init stage. Circles are H 1e4 ppmw and squares H 5e4 ppmw. The y-axis is the relative error on a log axis. The dashed line is the pass mark, 1e-9. An error below 1e-12 is drawn at 1e-12, so a point there is round-off. A pass means that every point lies below the dashed line.
 
-**Known limit.** The planet mass error is at most 1e-9 on the init rows of every run, since `check_planet_mass` stops the run there when it is larger. The H budget error is checked on the init rows only. After the init stage the planet mass error holds only with the dummy energetics and an outgassing module that does not set the O total itself ([why](../../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)). The numbers for `input/dummy.toml`:
-
-- With Aragog and the Monteux-600 melting curves, the Aragog mantle is 5.5 % heavier than the dummy mantle, and `M_planet` is 1.034 times `planet.mass_tot`. With SPIDER, `M_planet` is 1 - 4e-8 times `planet.mass_tot`.
-- With CALLIOPE, the O total (`O_kg_total`, the mass of oxygen in the planet) follows the oxygen fugacity (fO2) on each step, and `M_planet` ends 0.508 % below `planet.mass_tot` after 21,768 yr, a loss of 3.03e22 kg of O.
+**Known limit.** The planet mass error is at most 1e-9 on the init rows of every run, since `check_planet_mass` stops the run there when it is larger. The H budget error is checked on the init rows only. After the init stage the planet mass error holds with an outgassing module that does not set the O total itself ([why](../../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)); the next case checks it with Aragog. With CALLIOPE, the O total (`O_kg_total`, the mass of oxygen in the planet) follows the oxygen fugacity (fO2) on each step, and for `input/dummy.toml` `M_planet` ends 0.508 % below `planet.mass_tot` after 21,768 yr, a loss of 3.03e22 kg of O.
 
 ??? info "Test details"
     - Reference: the definitions of `planet.mass_tot` (total planet mass) and of a ppmw budget (fraction of the mantle mass).
     - Tolerance: 1e-9 relative on each row; interior mass below 0.85 Earth masses for H 5e4 ppmw.
     - Test id: `tests/integration/test_integration_dummy_mass_budget.py::test_the_planet_mass_and_the_ppmw_budget_close_on_every_row`
     - Command: `pytest tests/integration/test_integration_dummy_mass_budget.py`
-    - Known-limit runs: copies of `input/dummy.toml` with `interior_energetics.module = "aragog"` and `interior_struct.melting_dir = "Monteux-600"`, or with `interior_energetics.module = "spider"`, started with `proteus start -c <copy>`; the factor is `M_planet / M_earth` of the first row after the init stage.
+
+## With Aragog the planet mass closes and falls by the escaped mass
+
+**Why this check exists.** Aragog and SPIDER compute their own mantle mass, and PROTEUS sets `M_int` from the energetics step on every row. If that mass came from a mantle other than the dummy structure, `M_planet`, the gravity and the surface pressure would drift away from `planet.mass_tot` after the init stage, without an error message. Escape must take mass out of the planet, not out of the interior.
+
+**What it tests.** The test runs `input/dummy.toml` with Aragog energetics and the Monteux-600 melting curves to 20 yr, once without escape and once with the dummy escape at 1e10 kg/s. On every row after the init stage it checks:
+
+1. the planet mass error, as in the first case;
+2. `M_int` equals `M_int_struct`, the mass of the last structure solve, exactly;
+3. the fall of `M_planet` since the first row after the init stage equals the escaped mass `esc_kg_cumulative` over the same rows, within 1e-9 of `M_planet`.
+
+Escape skips the first 2 coupling iterations after the init stage, and `params.dt.maximum` is set to 2 yr, so it acts on the last 2 rows of the escape case (14 and 20 yr); the test asserts that the escaped mass is above 100 times the tolerance.
+
+**How we know the right answer.** The planet mass is `planet.mass_tot` plus `M_volatile_change`, and escape lowers `M_volatile_change` and the volatile inventory `M_ele` by the same mass. The interior mass is the structure mass by the rule of [the dummy structure](../../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage).
+
+**Why it matters.** Aragog is the default energetics module. For `input/dummy.toml` an Aragog mantle on its own Adams-Williamson profile holds 5.5 % more mass than the dummy mantle; taken as `M_int`, it would make `M_planet` 1.034 times `planet.mass_tot`, the gravity 3.6 % higher and the surface pressure after 300 yr 3.6 % higher.
+
+![Fall of the planet mass against the escaped mass on every row after the init stage, with Aragog energetics](../../assets/validation/interior_struct_dummy_mass_aragog_escape.svg#only-light){ width="70%" }
+![Fall of the planet mass against the escaped mass on every row after the init stage, with Aragog energetics](../../assets/validation/interior_struct_dummy_mass_aragog_escape_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** The plot shows the fall of `M_planet` against the escaped mass on each row after the init stage, both in units of 1e18 kg: circles without escape, all at 0, and squares with escape. The line marks equality. A pass means that every point lies on the line; the planet mass error and `M_int` are asserted on the same rows and have no plot.
+
+??? info "Test details"
+    - Reference: the definition of `planet.mass_tot` and the `M_volatile_change` ledger; `M_int_struct` of the last structure solve.
+    - Tolerance: 1e-9 relative; `M_int` equal to `M_int_struct`.
+    - Test id: `tests/integration/test_integration_dummy_mass_budget.py::test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass`
+    - Command: `pytest tests/integration/test_integration_dummy_mass_budget.py`
+
+## Aragog integrates the dummy mantle profile to the trapezoid error
+
+**Why this check exists.** Aragog builds its mesh on the mantle profile that the dummy structure writes, and integrates $4 \pi r^2 \rho$ over the profile with the trapezoid rule. During a run PROTEUS stops when Aragog's mantle mass is further than $1 / (N - 1)^2$ from the structure mantle, with $N$ the number of profile levels (`interior_energetics.num_levels`). This bound is right only if the difference is the trapezoid error and nothing else.
+
+**What it tests.** The test solves the dummy structure for 0.95 Earth masses at $N$ = 40, 80 and 160 levels and integrates the profile it writes with Aragog's own integral (`UserDefinedEOS` of Aragog). It compares the mantle mass with the exact shell mass $\rho_\mathrm{m} \tfrac{4}{3} \pi (R_\mathrm{int}^3 - R_\mathrm{core}^3)$ of the uniform density $\rho_\mathrm{m}$. The relative error must equal the trapezoid error of $r^2$ on $N$ uniform levels within 1e-6 of that error, and lie below the run-time bound $1 / (N - 1)^2$.
+
+**How we know the right answer.** For a quadratic the trapezoid rule has the exact error $(b - a) h^2 f'' / 12$, with $h = (b - a) / (N - 1)$, $a = R_\mathrm{core}$ and $b = R_\mathrm{int}$. For $f = r^2$ the relative error is $(b - a)^3 / (2 (N - 1)^2 (b^3 - a^3))$, which is at most $1 / (2 (N - 1)^2)$, the value without a core.
+
+**Why it matters.** If Aragog integrated another profile, its mantle mass would differ from the structure by more than the trapezoid error, and the run-time check would stop the run. If the bound were too tight, a planet with a small core would stop with a false error.
+
+![Relative error of Aragog's mantle mass on the dummy profile against the number of levels, with the trapezoid law and the run-time bound](../../assets/validation/interior_struct_dummy_aragog_mesh_mass.svg#only-light){ width="70%" }
+![Relative error of Aragog's mantle mass on the dummy profile against the number of levels, with the trapezoid law and the run-time bound](../../assets/validation/interior_struct_dummy_aragog_mesh_mass_dark.svg#only-dark){ width="70%" }
+
+**How to read the plot.** The x-axis is the number of levels and the y-axis the relative mass error, both on log axes. The points are Aragog's mantle mass, the solid line the trapezoid law and the dashed line the run-time bound. A pass means that every point lies on the solid line and below the dashed line.
+
+??? info "Test details"
+    - Reference: the closed form of the trapezoid error of $r^2$.
+    - Tolerance: 1e-6 of the error; the error below $1 / (N - 1)^2$.
+    - Test id: `tests/interior_struct/test_dummy_aragog_profile_mass.py::test_the_aragog_mass_of_the_dummy_profile_follows_the_trapezoid_law`
+    - Command: `pytest tests/interior_struct/test_dummy_aragog_profile_mass.py`
 
 ## The interior mass converges in a few structure solves
 
@@ -107,10 +151,10 @@ These tests have no plot: each compares a returned number with a closed form or 
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_resume_check_names_a_non_finite_input` | The refusal names the non-finite input of the last init row | NaN in the rock, the inventory, the core and `M_volatile_change` | 2026-12-15 |
 | `tests/interior_struct/test_dummy_mass_budget.py::test_the_resume_refusal_starts_at_an_inventory_of_1e_6_of_the_planet` | Rows above an inventory of 1e-6 of the planet mass are refused only when the interior of the row holds all of `planet.mass_tot` | Inventories of 5e-7, 3e-6 and 1e-3 of the planet mass | 2026-12-15 |
 | `tests/accretion/test_wrapper.py::test_a_dummy_structure_impact_keeps_the_planet_mass_on_mass_tot_and_the_ledger` | `M_planet` is `planet.mass_tot` plus `M_volatile_change` after a giant impact | 1 impact with the real dummy solve, 1e-12 relative | 2026-12-14 |
-| `tests/accretion/test_wrapper.py::test_a_post_init_dummy_impact_grows_the_structure_mass_by_the_rock` | After the init stage `M_int_struct` grows by the impactor rock (`M_accreted_rock`) | Real dummy solve, O moved by -3.03e22 kg; `M_int` of the dummy and of the Aragog energetics (1.034); 1e-12 relative | 2026-12-15 |
+| `tests/accretion/test_wrapper.py::test_a_post_init_dummy_impact_grows_the_structure_mass_by_the_rock` | After the init stage `M_int_struct` grows by the impactor rock (`M_accreted_rock`) | Real dummy solve, O moved by -3.03e22 kg; `M_int` at the structure mass and at 1.034 times it; 1e-12 relative | 2026-12-15 |
 | `tests/accretion/test_wrapper.py::test_a_post_init_dummy_impact_keeps_the_oxygen_drift_in_the_planet_mass` | `M_planet` less its target keeps the O the fO2 buffer moved, across an impact | O moved by -3.03e22 kg before the impact, 1e12 kg | 2026-12-15 |
 
 ## Last verified
-2026-12-15
+2026-12-17
 
 [^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).

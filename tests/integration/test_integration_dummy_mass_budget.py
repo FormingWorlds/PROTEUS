@@ -150,23 +150,48 @@ def test_the_planet_mass_and_the_ppmw_budget_close_on_every_row(runs, validation
     validation_plot(figure, 'interior_struct_dummy_mass_closure')
 
 
+@pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.timeout(900)
-def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(aragog_runs):
+def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
+    aragog_runs, validation_plot
+):
     """With Aragog energetics on the dummy structure, M_planet = mass_tot M_earth +
     M_volatile_change and M_int = M_int_struct on every row after the init stage, and with
     escape M_planet falls by the escaped mass, all within 1e-9."""
+    curves = {}
     for name, (hf, mass_tot) in aragog_runs.items():
         post = hf.iloc[np.flatnonzero(hf['Time'] > 0)]
         assert len(post) >= 2, f'{name}: the run must leave the init stage'
         target = mass_tot * M_earth + post['M_volatile_change']
-        assert np.all(np.abs(post['M_planet'] / target - 1.0) <= TOL), name
+        mass_err = post['M_planet'] / target - 1.0
+        assert np.all(np.abs(mass_err) <= TOL), name
         assert np.all(post['M_int'] == post['M_int_struct']), name
         lost = post['esc_kg_cumulative'] - post['esc_kg_cumulative'].iloc[0]
         fall = post['M_planet'].iloc[0] - post['M_planet']
         assert np.all(np.abs(fall - lost) <= TOL * post['M_planet']), name
+        curves[name] = (mass_err, lost, fall)
     lost = aragog_runs['escape 1e10 kg/s'][0]['esc_kg_cumulative'].iloc[-1]
     assert lost > 1e2 * TOL * M_earth, 'the escape case must lose a mass above the tolerance'
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.0))
+        for marker, z, (name, (_, lost, fall)) in zip('os', (3, 2), curves.items()):
+            label = name.split()[0] if name.startswith('escape') else name
+            ax.plot(lost / 1e18, fall / 1e18, marker, label=label, zorder=z)
+        top = max(float(lost.max()) for _, lost, _ in curves.values()) / 1e18
+        ax.plot([0.0, top], [0.0, top], '-', alpha=0.5, label='equality')
+        ax.set_xlabel('Escaped mass [1e18 kg]')
+        ax.set_ylabel('Mass fall [1e18 kg]')
+        ax.minorticks_off()
+        ax.legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
+        fig.tight_layout()
+        _assert_no_overlap(fig)
+        return fig
+
+    validation_plot(figure, 'interior_struct_dummy_mass_aragog_escape')
 
 
 @pytest.mark.reference_pinned

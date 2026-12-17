@@ -3758,13 +3758,13 @@ def _planet_mass_miss(config, row):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('m_int_factor', [1.0, 1.034], ids=['dummy_energetics', 'aragog_M_int'])
+@pytest.mark.parametrize('m_int_factor', [1.0, 1.034], ids=['structure_M_int', 'other_M_int'])
 def test_a_post_init_dummy_impact_grows_the_structure_mass_by_the_rock(
     monkeypatch, tmp_path, m_int_factor
 ):
     """After the init stage the dummy structure grows by the impactor rock alone: neither the
-    oxygen the fO2 buffer moved since the last solve nor an M_int the Aragog energetics wrote
-    (1.034 of the structure mass) enters it."""
+    oxygen the fO2 buffer moved since the last solve nor an M_int of the row off the structure
+    mass (1.034 of it) enters it."""
     handler, before = _post_init_dummy_impact(monkeypatch, tmp_path, m_int_factor)
     row = handler.hf_row
     d_struct = row.get('M_int_struct', 0.0) - before.get('M_int_struct', 0.0)
