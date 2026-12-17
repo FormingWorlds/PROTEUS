@@ -2437,7 +2437,7 @@ def test_an_accepted_resolve_keeps_warm_programs_at_or_below_half(tmp_path, linu
     [('failure', 'aragog'), ('mass anchor', 'aragog'), ('accepted', 'spider')],
 )
 def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
-    tmp_path, monkeypatch, caplog, side, module
+    tmp_path, monkeypatch, caplog, side, module, linux_maps
 ):
     """A re-solve that fails, one whose result misses the mass anchor after the solver
     returned, and an accepted re-solve of a run without Aragog keep the JAX caches."""
@@ -2459,7 +2459,25 @@ def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
 
 
 @pytest.mark.unit
-def test_a_failed_cache_clear_keeps_the_accepted_structure(tmp_path, monkeypatch, caplog):
+@pytest.mark.parametrize('limit', [4, 5])
+def test_an_accepted_resolve_clears_once_above_half(
+    tmp_path, linux_maps, monkeypatch, caplog, limit
+):
+    """Three maps exceed half of either limit, including an odd limit."""
+    linux_maps['/proc/sys/vm/max_map_count'] = f'{limit}\n'.encode()
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
+        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert interior_o.structure_stale is False
+    assert stub.calls == 1
+    assert f'3 of {limit} maps' in caplog.text
+
+
+@pytest.mark.unit
+def test_a_failed_cache_clear_keeps_the_accepted_structure(
+    tmp_path, monkeypatch, caplog, linux_maps
+):
     """A clear that raises is logged as a warning; the accepted structure stays accepted."""
     stub = _StubJax(RuntimeError('mock clear failure'))
     monkeypatch.setitem(sys.modules, 'jax', stub)
@@ -2477,7 +2495,7 @@ def test_a_failed_cache_clear_keeps_the_accepted_structure(tmp_path, monkeypatch
 
 
 @pytest.mark.unit
-def test_the_cache_clear_does_not_import_jax(monkeypatch, caplog):
+def test_the_cache_clear_does_not_import_jax(monkeypatch, caplog, linux_maps):
     """Without jax in sys.modules nothing is imported or logged; with it, one call."""
     config = _mock_config()
     config.interior_energetics.module = 'aragog'
