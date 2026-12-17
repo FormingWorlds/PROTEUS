@@ -2418,6 +2418,32 @@ def linux_maps(monkeypatch):
     return files
 
 
+def _cache_records(caplog):
+    """Include cache diagnostics attributed to the caller by the logging stack level."""
+    return [
+        r
+        for r in caplog.records
+        if r.name == wrapper.log.name
+        and (r.funcName == '_clear_jax_caches_after_resolve' or 'JAX caches' in r.getMessage())
+    ]
+
+
+@pytest.mark.unit
+def test_one_cache_diagnostic_per_unavailable_count(monkeypatch, caplog, linux_maps):
+    """Each call logs once, even when the same configuration has no map counters."""
+    wrapper.sys.platform = 'darwin'
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    config = _mock_config()
+    config.interior_energetics.module = 'aragog'
+    with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
+        for _ in range(2):
+            caplog.clear()
+            _clear_jax_caches_after_resolve(config)
+            assert [r.levelno for r in _cache_records(caplog)] == [logging.DEBUG]
+    assert stub.calls == 0
+
+
 @pytest.fixture
 def jit_jax():
     """Enable JIT for cache probes even when the host disables it."""
@@ -2533,10 +2559,7 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
     assert stub.calls == 0
-    levels = [
-        r.levelno for r in caplog.records if r.funcName == '_clear_jax_caches_after_resolve'
-    ]
-    assert levels == [logging.DEBUG]
+    assert [r.levelno for r in _cache_records(caplog)] == [logging.DEBUG]
 
 
 @pytest.mark.unit
@@ -2604,7 +2627,7 @@ def test_the_cache_clear_does_not_import_jax(
         interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
     assert interior_o.structure_stale is False
     assert 'jax' not in sys.modules
-    assert not any(r.funcName == '_clear_jax_caches_after_resolve' for r in caplog.records)
+    assert not _cache_records(caplog)
 
 
 # ============================================================================
