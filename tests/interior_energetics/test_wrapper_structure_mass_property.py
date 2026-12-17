@@ -6,8 +6,8 @@ Source: ``proteus.interior_energetics.wrapper.apply_structure_mass``.
 Invariants checked:
   - M_int is the structure mass M_int_struct and M_mantle that mass less the core, for every
     energetics module, and the melt share of the energetics output holds
-  - an Aragog mantle mass within 1 / (N - 1)^2 of the structure mantle passes, one outside it
-    stops the run, and the row is left as it was
+  - an Aragog mantle mass within 1 / (N - 1)^2 of the structure mantle passes, a positive one
+    outside it stops the run with the bound message, and the row is left as it was
   - a structure mantle or an energetics mantle that is not finite and positive stops the run
     with every energetics module, and the row is left as it was
 """
@@ -25,7 +25,7 @@ from hypothesis import given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.interior_energetics.wrapper import (  # noqa: E402
-    StructureMeshMassError,
+    StructureMassError,
     apply_structure_mass,
 )
 
@@ -66,8 +66,8 @@ def test_an_aragog_mesh_within_the_bound_takes_the_structure_mass(num_levels, fr
     rel = frac * (1.0 - 1e-9) / (num_levels - 1) ** 2
     row = _row((M_STRUCT - M_CORE) * (1.0 + rel))
     apply_structure_mass(_config('aragog', num_levels), row)
-    assert row['M_int'] == pytest.approx(M_STRUCT, rel=1e-15)
-    assert row['M_mantle'] == pytest.approx(M_STRUCT - M_CORE, rel=1e-15)
+    assert row['M_int'] == pytest.approx(M_STRUCT, rel=0)
+    assert row['M_mantle'] == pytest.approx(M_STRUCT - M_CORE, rel=0)
     assert row['M_mantle_liquid'] / row['M_mantle'] == pytest.approx(0.3, rel=1e-13)
 
 
@@ -76,15 +76,29 @@ def test_an_aragog_mesh_within_the_bound_takes_the_structure_mass(num_levels, fr
 @given(
     num_levels=st.sampled_from([40, 80, 160]),
     frac=st.floats(min_value=1.0001, max_value=1e20),
-    sign=st.sampled_from([1.0, -1.0]),
+    t=st.floats(min_value=0.0, max_value=1.0),
 )
-def test_an_aragog_mesh_off_the_structure_mantle_stops_the_run(num_levels, frac, sign):
-    """An Aragog mantle beyond 1.0001 / (N - 1)^2 of the structure mantle raises, row unchanged."""
-    row = _row((M_STRUCT - M_CORE) * (1.0 + sign * frac / (num_levels - 1) ** 2))
-    before = dict(row)
-    with pytest.raises(StructureMeshMassError, match='mantle mass'):
+def test_an_aragog_mesh_off_the_structure_mantle_stops_the_run(num_levels, frac, t):
+    """A positive Aragog mantle beyond 1.0001 / (N - 1)^2 on either side raises the bound
+    error and leaves the row as it was."""
+    bound = 1.0 / (num_levels - 1) ** 2
+    for rel in (frac * bound, -(1.0001 * bound + t * (1.0 - 1e-6 - 1.0001 * bound))):
+        row = _row((M_STRUCT - M_CORE) * (1.0 + rel))
+        before = dict(row)
+        with pytest.raises(StructureMassError, match='differs from the dummy structure'):
+            apply_structure_mass(_config('aragog', num_levels), row)
+        assert row == before
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('num_levels', [40, 80, 160])
+@pytest.mark.parametrize('factor', [-1.05, -1.01, -1.0001, 1.0001, 1.01, 1.05])
+def test_an_aragog_mesh_just_outside_the_bound_stops_the_run(num_levels, factor):
+    """An Aragog mantle a factor 1.0001 to 1.05 of the bound off the structure mantle raises."""
+    row = _row((M_STRUCT - M_CORE) * (1.0 + factor / (num_levels - 1) ** 2))
+    with pytest.raises(StructureMassError, match=r'by more than 1 / \(N - 1\)\^2'):
         apply_structure_mass(_config('aragog', num_levels), row)
-    assert row == before
+    assert row['M_int'] == pytest.approx(6.0e24, rel=0)
 
 
 @pytest.mark.physics_invariant
@@ -100,8 +114,8 @@ def test_other_energetics_take_the_structure_mass_and_keep_the_melt_share(
     """Without Aragog any finite positive mantle passes; the melt share of the output holds."""
     row = _row((M_STRUCT - M_CORE) * ratio, phi=phi)
     apply_structure_mass(_config(energetics), row)
-    assert row['M_int'] == pytest.approx(M_STRUCT, rel=1e-15)
-    assert row['M_mantle'] == pytest.approx(M_STRUCT - M_CORE, rel=1e-15)
+    assert row['M_int'] == pytest.approx(M_STRUCT, rel=0)
+    assert row['M_mantle'] == pytest.approx(M_STRUCT - M_CORE, rel=0)
     assert row['M_mantle_liquid'] == pytest.approx(
         phi * (M_STRUCT - M_CORE), rel=1e-13, abs=1.0
     )
@@ -110,33 +124,31 @@ def test_other_energetics_take_the_structure_mass_and_keep_the_melt_share(
     )
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('energetics', MODULES)
-@pytest.mark.parametrize(
-    'm_out',
-    [0.0, -0.0, -1.0e24, np.nan, np.inf, -np.inf],
-    ids=['zero', 'minus_zero', 'negative', 'nan', 'inf', 'minus_inf'],
-)
-def test_an_energetics_mantle_that_is_not_finite_and_positive_stops_the_run(energetics, m_out):
-    """A zero, negative or non-finite energetics mantle raises with every module, row unchanged."""
-    row = _row(m_out)
-    before = {k: repr(v) for k, v in row.items()}
-    with pytest.raises(StructureMeshMassError, match='mantle mass'):
-        apply_structure_mass(_config(energetics), row)
-    assert {k: repr(v) for k, v in row.items()} == before
+_ENERGETICS_MANTLE = r'mantle mass .* kg is not finite and positive\.$'
+_STRUCTURE_MANTLE = 'M_int_struct - M_core'
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('energetics', MODULES)
 @pytest.mark.parametrize(
-    'm_struct',
-    [M_CORE, 0.9 * M_CORE, -1.0e24, np.nan, np.inf],
-    ids=['core_only', 'below_core', 'negative', 'nan', 'inf'],
+    ('m_out', 'm_struct', 'match'),
+    [(m, M_STRUCT, _ENERGETICS_MANTLE) for m in (0.0, -0.0, -1.0e24, np.nan, np.inf, -np.inf)]
+    + [
+        (M_STRUCT - M_CORE, m, _STRUCTURE_MANTLE)
+        for m in (M_CORE, 0.9 * M_CORE, -1.0e24, np.nan, np.inf)
+    ],
+    ids=[
+        f'energetics_{i}' for i in ('zero', 'minus_zero', 'negative', 'nan', 'inf', 'minus_inf')
+    ]
+    + [f'structure_{i}' for i in ('core_only', 'below_core', 'negative', 'nan', 'inf')],
 )
-def test_a_structure_mantle_that_is_not_finite_and_positive_stops_the_run(energetics, m_struct):
-    """A structure mass at or below the core, or not finite, raises with every module."""
-    row = _row(M_STRUCT - M_CORE, m_struct=m_struct)
+def test_a_mantle_that_is_not_finite_and_positive_stops_the_run(
+    energetics, m_out, m_struct, match
+):
+    """A zero, negative or non-finite energetics mantle, or a structure mass at or below the
+    core or not finite, raises its own error with every module and leaves the row as it was."""
+    row = _row(m_out, m_struct=m_struct)
     before = {k: repr(v) for k, v in row.items()}
-    with pytest.raises(StructureMeshMassError, match='structure mantle'):
+    with pytest.raises(StructureMassError, match=match):
         apply_structure_mass(_config(energetics), row)
     assert {k: repr(v) for k, v in row.items()} == before

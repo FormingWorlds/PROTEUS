@@ -167,11 +167,11 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
         assert len(post) >= 2, f'{name}: the run must leave the init stage'
         assert hf['Time'].iloc[-1] == pytest.approx(20.0, rel=1e-12), name
         assert np.ptp(post['M_int_struct']) == 0.0, f'{name}: the structure mass must not move'
-        step = np.diff(hf['esc_kg_cumulative'].to_numpy())
-        dt_s = np.diff(hf['Time'].to_numpy()) * secs_per_year
-        acted = step > 0.0
-        assert acted.sum() == (2 if ARAGOG_CASES[name] > 0.0 else 0), name
-        np.testing.assert_allclose(step[acted], ARAGOG_CASES[name] * dt_s[acted], rtol=TOL)
+        step = np.diff(hf['esc_kg_cumulative'].to_numpy(), prepend=0.0)
+        dt_s = np.diff(hf['Time'].to_numpy(), prepend=0.0) * secs_per_year
+        expected = np.zeros_like(step)
+        expected[-2:] = ARAGOG_CASES[name] * dt_s[-2:]  # escape acts on the last 2 steps
+        np.testing.assert_allclose(step, expected, rtol=TOL, atol=0.0, err_msg=name)
         target = mass_tot * M_earth + post['M_volatile_change']
         mass_err = post['M_planet'] / target - 1.0
         assert np.all(np.abs(mass_err) <= TOL), name

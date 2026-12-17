@@ -2686,8 +2686,8 @@ def test_run_interior_reports_the_mass_of_the_dummy_structure(m_mantle_out):
     hf_row.update(M_int=5.5e24, M_int_struct=5.5e24, R_int=6.2e6)
     _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=_structure_row(m_mantle_out))
 
-    assert hf_row['M_int'] == pytest.approx(5.5e24, rel=1e-15)
-    assert hf_row['M_mantle'] == pytest.approx(5.5e24 - 2.0e24, rel=1e-15)
+    assert hf_row['M_int'] == pytest.approx(5.5e24, rel=0)
+    assert hf_row['M_mantle'] == pytest.approx(5.5e24 - 2.0e24, rel=0)
     assert hf_row['M_mantle_liquid'] / hf_row['M_mantle'] == pytest.approx(0.3, rel=1e-14)
     assert hf_row['M_mantle_liquid'] + hf_row['M_mantle_solid'] == pytest.approx(
         hf_row['M_mantle'], rel=1e-15
