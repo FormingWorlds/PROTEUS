@@ -138,6 +138,19 @@ def test_cli_distribution_list_matches_the_declared_extra():
 
 
 @pytest.mark.unit
+def test_inference_extra_keeps_torch_below_2_16():
+    """torch 2.16 has no ``torch.jit.script``, which linear_operator 0.6.1
+    calls at import, so the extra must admit 2.15.0 and exclude 2.16.0.
+    """
+    cfg = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text())
+    reqs = [Requirement(r) for r in cfg['project']['optional-dependencies']['inference']]
+    (torch_req,) = [r for r in reqs if r.name == 'torch']
+
+    assert '2.15.0' in torch_req.specifier
+    assert '2.16.0' not in torch_req.specifier
+
+
+@pytest.mark.unit
 def test_linter_requires_importorskip_for_the_inference_stack():
     """``tools/check_test_quality.py`` treats all three distributions as
     optional. Without that, a new test importing them at module scope passes
