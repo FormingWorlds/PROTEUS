@@ -76,7 +76,7 @@ Example: `input/dummy.toml` (budgets of the mantle: H 10000, C 1000, N 500 and S
 
 Which values of an init row follow the solved structure mass, and which do not? Each init loop ends with the solved structure mass. These values follow it:
 
-- `M_mantle_liquid` and `M_mantle_solid`, the liquid and solid parts of the mantle mass. The code scales them to the solved mantle `M_mantle` (`rescale_mantle_split`), so the melt fraction of the split stays the same.
+- `M_mantle_liquid` and `M_mantle_solid`, the liquid and solid parts of the mantle mass. The code scales them to the solved mantle `M_mantle` (`rescale_mantle_split`), so the melt share of the split, `M_mantle_liquid / M_mantle`, stays the same.
 - `hill_radius`, `roche_limit` and `breakup_period`, and `roche_limit_sat` when `orbit.satellite.include_satellite` is true. The code computes them again from the solved interior mass (`refresh_mass_dependent_orbit`). The [Output format](../Reference/output.md) page describes each column.
 
 The interior and orbit steps of the loop ran on the trial structure, the structure in place before the secant solve. The radiogenic and tidal heat fluxes and the satellite periods on the init rows still come from that structure.
@@ -85,20 +85,21 @@ The interior and orbit steps of the loop ran on the trial structure, the structu
 
 #### When the planet mass moves after the init stage
 
-Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? It does with the dummy outgassing and the dummy, Aragog or SPIDER energetics. 2 events move the target itself:
+Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? It does with the dummy outgassing and the dummy, Aragog or SPIDER energetics. 3 events move the target itself:
 
 - A giant impact adds the impactor rock to `planet.mass_tot` and to the structure mass, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`.
 - Escape takes volatiles out of `M_ele` and `M_volatile_change` alike, so `M_planet` falls by the escaped mass.
+- Desiccation empties the atmosphere and the melt; the removed mass leaves `M_volatile_change` and goes to `M_desiccated`.
 
-After each energetics step PROTEUS sets `M_int` to the structure mass `M_int_struct`, and `M_mantle` to that mass less the core; the melt fraction of the energetics output stays the same. A mantle mass that is not finite and positive stops the run with `StructureMeshMassError`.
+After each energetics step PROTEUS sets `M_int` to `M_int_struct` and `M_mantle` to that mass less the core, and keeps the melt share of the energetics output. A structure mantle (`M_int_struct` less `M_core`) or an energetics mantle that is not finite and positive stops the run with `StructureMassError`. A row with `M_int_struct` at 0 keeps `M_mantle + M_core`.
 
-Aragog builds its mesh on the mantle profile that the dummy structure writes, `data/zalmoxis_output.dat`, on `interior_energetics.num_levels` levels $N$; a resumed run writes it again for its last row. Aragog's mantle mass then differs from the structure mantle only by the error of its trapezoid integral, 8.8e-6 for `input/dummy.toml` at 80 levels and at most $1 / (2 (N - 1)^2)$. Above $1 / (N - 1)^2$ the run stops with `StructureMeshMassError`.
+Aragog builds its mesh on the mantle profile of the dummy structure, `data/zalmoxis_output.dat`, on `interior_energetics.num_levels` levels $N$; a resumed run writes it again for its last row. Its mantle mass differs from the structure mantle by the trapezoid error only: relative 8.8e-6 for `input/dummy.toml` at the default 80 levels, at most $1 / (2 (N - 1)^2)$. Above $1 / (N - 1)^2$ the run stops.
 
-**Known limit.** Aragog's energy equation takes the mass of each cell from the PALEOS table density $\rho(P, S)$, not from the uniform density of the dummy structure. For `input/dummy.toml` with Aragog these cells hold 0.762 of the structure mantle at the start and 0.772 after 300 yr, so the stored and the radiogenic heat of the mantle follow this smaller mass.
+**Known limit.** Aragog's energy equation takes the mass of each cell from the PALEOS table density $\rho(P, S)$, not from the uniform density of the dummy structure. For `input/dummy.toml` with Aragog these cells hold 0.762 of the structure mantle at the start and 0.772 after 300 yr.
 
 One module choice moves `M_planet` off its target. With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
 
-**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md), with the dummy and the Aragog energetics. No validation case runs the SPIDER energetics.
+**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md). With SPIDER energetics only unit tests check the rule.
 
 ### Interior energetics: dummy (`interior_energetics.module = 'dummy'`)
 

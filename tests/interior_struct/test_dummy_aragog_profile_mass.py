@@ -208,5 +208,7 @@ def test_a_resume_with_another_core_is_refused(tmp_path, change):
     solve_dummy_structure(_config(80), row, str(tmp_path), mass=0.95 * M_earth)
     config = _config(80)
     setattr(config.interior_struct, *change)
+    before = dict(row)
     with pytest.raises(RuntimeError, match='core_frac or core_frac_mode differs'):
         rewrite_structure_profile(config, row, str(tmp_path))
+    assert row == before

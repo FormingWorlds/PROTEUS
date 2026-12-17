@@ -163,7 +163,7 @@ def update_gravity(hf_row: dict):
     hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
 
-class StructureMeshMassError(RuntimeError):
+class StructureMassError(RuntimeError):
     """The mantle of the dummy structure or of the energetics step is not a valid mass."""
 
 
@@ -174,11 +174,8 @@ def apply_structure_mass(config: Config, hf_row: dict):
     the interior mass is that structure mass and the mantle is it less ``M_core``; the
     liquid and solid mantle are scaled by the same factor, so the melt share of the
     energetics output holds. Otherwise ``M_int = M_mantle + M_core`` of the energetics output.
-
-    Aragog integrates the uniform-density profile of the structure on N =
-    ``num_levels`` radii from R_c to R_p with the trapezoid rule. Its relative error is
-    (1 - x)^2 / (2 (N - 1)^2 (1 + x + x^2)) with x = R_c / R_p, at most 1 / (2 (N - 1)^2)
-    without a core; the bound on Aragog's mantle mass is twice that, 1 / (N - 1)^2.
+    Aragog's trapezoid integral of the uniform-density profile on N = ``num_levels`` radii
+    has a relative error of at most 1 / (2 (N - 1)^2); its mantle may differ by twice that.
 
     Parameters
     ----------
@@ -191,7 +188,7 @@ def apply_structure_mass(config: Config, hf_row: dict):
 
     Raises
     ------
-    StructureMeshMassError
+    StructureMassError
         On a dummy structure with ``M_int_struct`` other than 0, before any write, when the
         structure mantle or the energetics mantle is not finite and positive, or when
         Aragog's mantle differs from the structure mantle by more than 1 / (N - 1)^2.
@@ -203,18 +200,20 @@ def apply_structure_mass(config: Config, hf_row: dict):
     m_mantle = m_struct - hf_row['M_core']
     m_out = float(hf_row['M_mantle'])
     module = config.interior_energetics.module
-    rtol = (
-        1.0 / (config.interior_energetics.num_levels - 1) ** 2 if module == 'aragog' else np.inf
-    )
     if not 0.0 < m_mantle < np.inf:
-        raise StructureMeshMassError(
+        raise StructureMassError(
             f'The dummy structure mantle M_int_struct - M_core = {m_mantle!r} kg is not '
             'finite and positive.'
         )
-    if not (0.0 < m_out < np.inf and abs(m_out / m_mantle - 1.0) <= rtol):
-        raise StructureMeshMassError(
-            f'The {module} mantle mass {m_out!r} kg is not finite and positive, or differs '
-            f'from the dummy structure mantle {m_mantle:.9e} kg by more than {rtol:.3e}.'
+    if not 0.0 < m_out < np.inf:
+        raise StructureMassError(
+            f'The {module} mantle mass {m_out!r} kg is not finite and positive.'
+        )
+    rtol = 1.0 / (config.interior_energetics.num_levels - 1) ** 2
+    if module == 'aragog' and abs(m_out / m_mantle - 1.0) > rtol:
+        raise StructureMassError(
+            f'The aragog mantle mass {m_out:.9e} kg differs from the dummy structure mantle '
+            f'{m_mantle:.9e} kg by more than 1 / (N - 1)^2 = {rtol:.3e}.'
         )
     from proteus.interior_struct.dummy import rescale_mantle_split
 

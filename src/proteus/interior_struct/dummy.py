@@ -124,6 +124,46 @@ def restore_structure_mass(config: Config, hf_all, last_init: dict) -> None:
         hf_all.loc[last, 'M_int_struct'] = mass
 
 
+def rewrite_structure_profile(config: Config, row: dict, outdir: str) -> None:
+    """Write the mantle profile of a resumed row again, for Aragog to read.
+
+    The profile file holds the last structure solve, which a later impact can have replaced.
+    The structure is solved at ``M_int_struct`` of the row on a copy, so ``row`` is not changed.
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS configuration of the resumed run.
+    row : dict
+        Last helpfile row of the resumed run. Read: ``M_int_struct``, ``M_core``, ``R_core``
+        and ``R_int``.
+    outdir : str
+        Output directory of the run; the profile goes to ``data/zalmoxis_output.dat``.
+
+    Raises
+    ------
+    RuntimeError
+        When ``M_int_struct`` is not finite and positive, or when the configuration gives a
+        ``M_core``, ``R_core`` or ``R_int`` more than 1e-9 off the row (a changed
+        ``interior_struct.core_frac`` or ``core_frac_mode``).
+    """
+    mass = float(row.get('M_int_struct', np.nan))
+    if not 0.0 < mass < np.inf:
+        raise RuntimeError(
+            f'Resume refused: M_int_struct = {mass!r} kg of the last row is not finite and '
+            'positive, so the mantle profile of the dummy structure cannot be written.'
+        )
+    solved = dict(row)
+    solve_dummy_structure(config, solved, outdir, mass=mass, check_range=False)
+    for key in ('M_core', 'R_core', 'R_int'):
+        if not np.isclose(solved[key], row[key], rtol=1e-9, atol=0.0):
+            raise RuntimeError(
+                f'Resume refused: the dummy structure of the configuration gives {key} = '
+                f'{solved[key]:.9e}, the last row {row[key]:.9e}; interior_struct.core_frac or '
+                'core_frac_mode differs from the run.'
+            )
+
+
 def rescale_mantle_split(hf_row: dict, m_mantle_trial: float) -> None:
     """Scale ``M_mantle_liquid`` and ``M_mantle_solid`` from ``m_mantle_trial`` to ``M_mantle``.
 
