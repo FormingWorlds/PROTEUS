@@ -78,6 +78,9 @@ def aragog_runs(tmp_path_factory):
             'aragog'
         )  # dummy.toml resolved it for 'dummy'
         cfg.interior_struct.melting_dir = 'Monteux-600'
+        # A coarse entropy table, as in the slow accretion tests: each run builds its own.
+        cfg.interior_struct.zalmoxis.lookup_nP = 150
+        cfg.interior_struct.zalmoxis.lookup_nS = 60
         cfg.escape.dummy.rate = rate
         cfg.params.out.path = str(tmp_path_factory.mktemp('dummy_aragog') / 'output')
         runner.init_directories()

@@ -14,7 +14,9 @@ Contract clauses checked:
   - the melt fills from the largest staggered radius down: the outermost cell
     takes the initial condition, the base keeps its end-of-step entropy
   - the melted mass closes against f times the structural mass of the pre-impact
-    mesh (M_mantle), and not against the volume or the EOS mass rho(P, S_end) V
+    mesh, and not against the EOS mass rho(P, S_end) V; the volume closes only on the
+    uniform dummy mantle (energy_balance), to the trapezoid error of its cells
+  - the mesh mass is M_mantle, on the dummy structure within the run-time bound 1/(N-1)^2
   - no cell cools
   - a core_module core keeps its temperature when the base is not re-melted
 """
@@ -187,17 +189,28 @@ def test_the_melt_fills_from_the_largest_radius_down(partial_remelt):
 @pytest.mark.physics_invariant
 def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, validation_plot):
     """sum(w m) = f sum(m) for the structural cell mass m of the pre-impact mesh, the mass
-    M_mantle reports; the cell volumes and the EOS masses rho(P, S_end) V do not close."""
+    M_mantle reports (on the dummy structure within 1/(N-1)^2). The EOS masses
+    rho(P, S_end) V do not close. The cell volumes close only on the uniform dummy mantle of
+    the energy_balance case, to the trapezoid error h^2 / (6 R_c^2) of r^2 over a cell; on
+    the Zalmoxis mantle of the core_module case they do not."""
     d = partial_remelt
     w = (d['S_new'] - d['S_end']) / (d['S_molten'] - d['S_end'])
     m, V = d['mass'], d['V']
     m_eos = d['mass_eos']
     shares = [float(np.sum(w * x)) / float(np.sum(x)) for x in (m, V, m_eos)]
     assert shares[0] == pytest.approx(F_MELT, rel=1e-9)
-    # A volume basis puts the melt in other cells: the density rises with depth.
-    assert abs(shares[1] - F_MELT) > 1e-3
+    if d['core_bc'] == 'energy_balance':
+        # The dummy structure: one mantle density, cell masses rho_m V (1 + trapezoid error).
+        r = np.sort(d['r'])
+        h = float(np.max(np.diff(r)))
+        assert abs(shares[1] - shares[0]) <= h**2 / (6.0 * (r[0] - h / 2.0) ** 2)
+    else:
+        # A volume basis puts the melt in other cells: the density rises with depth.
+        assert abs(shares[1] - F_MELT) > 1e-3
     assert abs(shares[2] - F_MELT) > 1e-3
-    assert float(np.sum(m)) == pytest.approx(float(d['hf_row']['M_mantle']), rel=1e-9)
+    # M_mantle is the dummy structure mantle; Aragog's mesh holds it to the run-time bound.
+    rel = 1.0 / m.size**2 if d['core_bc'] == 'energy_balance' else 1e-9
+    assert float(np.sum(m)) == pytest.approx(float(d['hf_row']['M_mantle']), rel=rel)
     assert 0.0 < float(d['hf_row']['f_remelt']) == F_MELT
 
     def figure():

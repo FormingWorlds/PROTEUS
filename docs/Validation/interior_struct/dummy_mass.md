@@ -42,7 +42,7 @@ Both errors must be at most 1e-9.
 
 **Why this check exists.** Aragog and SPIDER return their own mantle mass after each energetics step. If PROTEUS took `M_int` from that mass, and that mass came from a mantle other than the dummy structure, `M_planet`, the gravity and the surface pressure would drift away from `planet.mass_tot` after the init stage, without an error message. Escape must take mass out of the planet, not out of the interior.
 
-**What it tests.** The test runs `input/dummy.toml` with Aragog energetics and the Monteux-600 melting curves to 20 yr, once without escape and once with the dummy escape at 1e10 kg/s. On every row after the init stage (model time above 0) it checks:
+**What it tests.** The test runs `input/dummy.toml` with Aragog energetics and the Monteux-600 melting curves to 20 yr, on an entropy table of 150 pressure and 60 entropy points (`interior_struct.zalmoxis.lookup_nP`, `lookup_nS`) that keeps the run short, once without escape and once with the dummy escape at 1e10 kg/s. On every row after the init stage (model time above 0) it checks:
 
 1. the planet mass error, as in the first case;
 2. `M_int` equals `M_int_struct`, the mass of the last structure solve, exactly, and `M_int_struct` does not move;
