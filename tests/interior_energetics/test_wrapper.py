@@ -2477,7 +2477,9 @@ def test_an_accepted_resolve_clears_once_above_half(tmp_path, linux_maps, caplog
     assert interior_o.structure_stale is False
     clear.assert_called_once_with()
     assert program._cache_size() == 0
-    assert f'3 of {limit} maps' in caplog.text
+    records = [r for r in caplog.records if 'JAX caches cleared' in r.getMessage()]
+    assert [r.levelno for r in records] == [logging.INFO]
+    assert f'3 of {limit} maps' in records[0].getMessage()
 
 
 @pytest.mark.unit
@@ -2515,6 +2517,8 @@ def test_jax_clear_requires_a_valid_limit_and_a_strict_majority():
     st = pytest.importorskip('hypothesis.strategies')
 
     @hypothesis.settings(derandomize=True, deadline=None)
+    @hypothesis.example(count=32765, limit=65530)
+    @hypothesis.example(count=32765, limit=65529)
     @hypothesis.given(count=st.integers(0, 100), limit=st.integers())
     def check(count, limit):
         """Compare the clear count with the strict half-limit condition."""
@@ -2564,7 +2568,7 @@ def test_the_cache_clear_does_not_import_jax(monkeypatch, caplog, linux_maps):
     config.interior_energetics.module = 'aragog'
     monkeypatch.delitem(sys.modules, 'jax', raising=False)
     before = set(sys.modules)
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
+    with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
         _clear_jax_caches_after_resolve(config)
     assert set(sys.modules) == before
     assert not caplog.records
@@ -6238,7 +6242,7 @@ def _solver_patches(side_effect):
 
 
 @pytest.mark.unit
-def test_a_rejected_up_step_keeps_the_jax_caches(monkeypatch):
+def test_a_rejected_up_step_keeps_the_jax_caches(monkeypatch, linux_maps):
     """An up-step the monotonic-radius guard rejects keeps the previous structure, so an
     Aragog run keeps its compiled JAX programs."""
     config, hf_row, lt, lT, lP = _dtmagma_scenario()
