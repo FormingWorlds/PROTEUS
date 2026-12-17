@@ -728,7 +728,9 @@ def test_the_slope_is_not_compared_with_the_rheology_off(tmp_path):
     assert check_resume_separation_laws(config, path, out) == []
 
 
-def _mixing_case(folder, module, stored, new, allow=False, record_module=None, laws=False):
+def _mixing_case(
+    folder, module, stored, new, allow=False, record_module=None, laws=False, core_bc=None
+):
     """A ``module`` run recording mixing length ``stored`` (None: no field) and its resume
     config file, which sets ``new`` (None: the field is not set)."""
     out = Path(folder) / 'run'
@@ -737,6 +739,10 @@ def _mixing_case(folder, module, stored, new, allow=False, record_module=None, l
     config.write(out / 'init_coupler.toml')
     doc = tomlkit.parse((out / 'init_coupler.toml').read_text())
     doc['interior_energetics']['module'] = record_module or module
+    if core_bc is None and module == 'aragog' and 'nearest' in (stored, new):
+        core_bc = 'quasi_steady'
+    if core_bc:  # aragog refuses 'nearest' with core_bc energy_balance or gradient
+        doc['interior_energetics']['aragog']['core_bc'] = core_bc
     if stored is None:
         del doc['interior_energetics']['mixing_length']
     else:
@@ -748,6 +754,8 @@ def _mixing_case(folder, module, stored, new, allow=False, record_module=None, l
     text += (
         f'[interior_energetics.aragog]\n    allow_resume_law_change = {str(allow).lower()}\n'
     )
+    if core_bc:
+        text += f"    core_bc = '{core_bc}'\n"
     if laws:  # a record of a module without convection holds no separation law either
         text += "    separation_viscosity = 'mixture'\n    separation_buoyancy = 'mixture'\n"
     path = Path(folder) / 'user.toml'
@@ -775,6 +783,23 @@ def test_a_changed_mixing_length_refuses_the_resume(tmp_path, module, stored, ne
     assert f'mixing_length is {config.interior_energetics.mixing_length!r} {where}' in str(
         err.value
     )
+
+
+@pytest.mark.parametrize('core_bc', ['energy_balance', 'gradient', 'quasi_steady'])
+def test_the_refusal_names_the_switch_where_aragog_refuses_nearest(tmp_path, core_bc):
+    """An Aragog run written with 'nearest' and resumed under the default 'constant' is refused;
+    where aragog refuses 'nearest' with the core_bc of the resume (energy_balance, gradient) the
+    refusal names only allow_resume_law_change, otherwise it also offers to keep 'nearest'."""
+    config, path, out = _mixing_case(tmp_path, 'aragog', 'nearest', None, core_bc=core_bc)
+    with pytest.raises(ResumeSeparationLawError, match='mixing_length') as err:
+        check_resume_separation_laws(config, path, out)
+    refused = core_bc in ('energy_balance', 'gradient')
+    assert ("set it to 'nearest' to keep the law" in str(err.value)) is not refused
+    assert (
+        f"aragog refuses 'nearest' with interior_energetics.aragog.core_bc = {core_bc!r}"
+        in str(err.value)
+    ) is refused
+    assert 'allow_resume_law_change = true' in str(err.value)
 
 
 @pytest.mark.parametrize('module', ['aragog', 'spider'])
