@@ -30,6 +30,7 @@ from pathlib import Path
 
 import pytest
 from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from proteus import cli
 
@@ -60,7 +61,7 @@ def _read_inference_extra() -> set[str]:
     cfg = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text())
     extras = cfg['project']['optional-dependencies']
     requirements = extras['inference']
-    return {Requirement(req).name for req in requirements}
+    return {canonicalize_name(Requirement(req).name) for req in requirements}
 
 
 @pytest.mark.unit
@@ -130,10 +131,7 @@ def test_cli_distribution_list_matches_the_declared_extra():
     assert declared == {'torch', 'botorch', 'gpytorch'}
     # The extra must not leak into the core dependency list.
     cfg = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text())
-    core = {
-        req.split('>')[0].split('=')[0].split('[')[0].split(';')[0].strip()
-        for req in cfg['project']['dependencies']
-    }
+    core = {canonicalize_name(Requirement(req).name) for req in cfg['project']['dependencies']}
     assert core & declared == set()
 
 
