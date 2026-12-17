@@ -2430,9 +2430,11 @@ def _cache_records(caplog):
 
 
 @pytest.mark.unit
-def test_one_cache_diagnostic_per_unavailable_count(monkeypatch, caplog, linux_maps):
+@pytest.mark.parametrize('platform', ['darwin', 'linux'])
+def test_one_cache_diagnostic_per_unavailable_count(monkeypatch, caplog, linux_maps, platform):
     """Each call logs once, even when the same configuration has no map counters."""
-    wrapper.sys.platform = 'darwin'
+    wrapper.sys.platform = platform
+    del linux_maps['/proc/self/maps']
     stub = _StubJax()
     monkeypatch.setitem(sys.modules, 'jax', stub)
     config = _mock_config()
@@ -2441,7 +2443,9 @@ def test_one_cache_diagnostic_per_unavailable_count(monkeypatch, caplog, linux_m
         for _ in range(2):
             caplog.clear()
             _clear_jax_caches_after_resolve(config)
-            assert [r.levelno for r in _cache_records(caplog)] == [logging.DEBUG]
+            assert [r.levelno for r in caplog.records if r.name == wrapper.log.name] == [
+                logging.DEBUG
+            ]
     assert stub.calls == 0
 
 
@@ -2582,7 +2586,7 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
 
 @pytest.mark.unit
 def test_jax_clear_requires_a_valid_limit_and_a_strict_majority():
-    """Count map lines as bytes, even when a mapped path is not valid UTF-8."""
+    """Only a positive limit and a map count above half that limit permit a clear."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
 
@@ -2595,7 +2599,8 @@ def test_jax_clear_requires_a_valid_limit_and_a_strict_majority():
         stub = _StubJax()
         config = _mock_config()
         config.interior_energetics.module = 'aragog'
-        maps = BytesIO(b'\xff\n' * count)
+        # A map can contain several fields and a non-UTF-8 path. Count the last line too.
+        maps = BytesIO((b'1000-2000 r--p /tmp/\xff\n' * count).rstrip(b'\n'))
         cap = BytesIO(str(limit).encode())
         files = {'/proc/self/maps': maps, '/proc/sys/vm/max_map_count': cap}
         system = SimpleNamespace(platform='linux', modules={'jax': stub})
@@ -2631,6 +2636,7 @@ def test_a_failed_cache_clear_keeps_the_accepted_structure(
         'JAX caches not cleared after the structure re-solve: mock clear failure',
     ) in messages
     assert not any('Falling back' in m for _, m in messages)
+    assert [r.levelno for r in _cache_records(caplog)] == [logging.WARNING]
 
 
 @pytest.mark.unit
@@ -2638,13 +2644,17 @@ def test_a_failed_cache_clear_keeps_the_accepted_structure(
 def test_the_cache_clear_does_not_import_jax(
     tmp_path, monkeypatch, caplog, linux_maps, platform
 ):
-    """An accepted update without JAX neither imports it nor logs a cache decision."""
+    """Without JAX, an accepted update skips imports, map reads and cache diagnostics."""
     wrapper.sys.platform = platform
     monkeypatch.delitem(sys.modules, 'jax', raising=False)
-    with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
+    with (
+        caplog.at_level(logging.DEBUG, logger=wrapper.log.name),
+        patch.object(wrapper, 'open', wraps=wrapper.open) as reader,
+    ):
         interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
     assert interior_o.structure_stale is False
     assert 'jax' not in sys.modules
+    reader.assert_not_called()
     assert not _cache_records(caplog)
 
 
