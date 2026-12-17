@@ -202,8 +202,8 @@ def apply_structure_mass(config: Config, hf_row: dict):
         PROTEUS configuration.
     hf_row : dict
         Helpfile row after the energetics step. Read: ``M_int_struct``, ``M_mantle``,
-        ``M_mantle_liquid``, ``Phi_global``, ``M_core`` [kg]. Written: ``M_int``,
-        ``M_mantle``, ``M_mantle_liquid``, ``M_mantle_solid`` [kg].
+        ``M_core`` [kg]. Written: ``M_int``, ``M_mantle``, and ``M_mantle_liquid`` and
+        ``M_mantle_solid`` scaled to the new mantle [kg].
 
     Raises
     ------
@@ -225,11 +225,11 @@ def apply_structure_mass(config: Config, hf_row: dict):
                 f'{m_mantle:.9e} kg by more than {rtol:.3e}: the Aragog mesh does not '
                 'follow the structure profile.'
             )
-    liquid_share = hf_row['M_mantle_liquid'] / m_out if m_out > 0.0 else hf_row['Phi_global']
+    from proteus.interior_struct.dummy import rescale_mantle_split
+
     hf_row['M_int'] = m_struct
     hf_row['M_mantle'] = m_mantle
-    hf_row['M_mantle_liquid'] = liquid_share * m_mantle
-    hf_row['M_mantle_solid'] = m_mantle - hf_row['M_mantle_liquid']
+    rescale_mantle_split(hf_row, m_out)
 
 
 def _prevent_warming_clamp_active(config: Config) -> bool:
