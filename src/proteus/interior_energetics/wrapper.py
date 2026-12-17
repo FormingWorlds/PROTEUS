@@ -163,6 +163,58 @@ def update_gravity(hf_row: dict):
     hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
 
+# Aragog's mesh mantle against the dummy structure mantle: the trapezoid error of the
+# profile integral is 3.6e-5 at the 40-level minimum, 8.8e-6 at 80 levels.
+STRUCTURE_MESH_MASS_RTOL = 1.0e-4
+
+
+class StructureMeshMassError(RuntimeError):
+    """Aragog's mantle mass differs from the mantle of the dummy structure."""
+
+
+def apply_structure_mass(config: Config, hf_row: dict):
+    """Set ``M_int`` and ``M_mantle`` of the row after an energetics step.
+
+    With the dummy structure and a recorded structure mass ``M_int_struct`` > 0, the
+    interior mass is that structure mass and the mantle is it less ``M_core``; the
+    liquid and solid mantle keep the split of the energetics output. Otherwise
+    ``M_int = M_mantle + M_core`` of the energetics output.
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS configuration.
+    hf_row : dict
+        Helpfile row after the energetics step. Read: ``M_int_struct``, ``M_mantle``,
+        ``M_mantle_liquid``, ``Phi_global``, ``M_core`` [kg]. Written: ``M_int``,
+        ``M_mantle``, ``M_mantle_liquid``, ``M_mantle_solid`` [kg].
+
+    Raises
+    ------
+    StructureMeshMassError
+        With Aragog energetics, when its mantle mass is not finite or differs from the
+        structure mantle by more than ``STRUCTURE_MESH_MASS_RTOL``.
+    """
+    m_struct = float(hf_row.get('M_int_struct') or 0.0)
+    if config.interior_struct.module != 'dummy' or not m_struct > 0.0:
+        hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
+        return
+    m_mantle = m_struct - hf_row['M_core']
+    m_out = float(hf_row['M_mantle'])
+    if config.interior_energetics.module == 'aragog':
+        if not abs(m_out / m_mantle - 1.0) <= STRUCTURE_MESH_MASS_RTOL:
+            raise StructureMeshMassError(
+                f'Aragog mantle mass {m_out!r} kg differs from the dummy structure mantle '
+                f'{m_mantle:.9e} kg by more than {STRUCTURE_MESH_MASS_RTOL:g}: the Aragog '
+                'mesh does not follow the structure profile.'
+            )
+    liquid_share = hf_row['M_mantle_liquid'] / m_out if m_out > 0.0 else hf_row['Phi_global']
+    hf_row['M_int'] = m_struct
+    hf_row['M_mantle'] = m_mantle
+    hf_row['M_mantle_liquid'] = liquid_share * m_mantle
+    hf_row['M_mantle_solid'] = m_mantle - hf_row['M_mantle_liquid']
+
+
 def _prevent_warming_clamp_active(config: Config) -> bool:
     """Return True iff the early T_magma = min(new, prev) ratchet should fire.
 
@@ -2889,7 +2941,7 @@ def run_interior(
         raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
 
     # Update dry interior mass and the surface gravity that the other modules read
-    hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
+    apply_structure_mass(config, hf_row)
     update_gravity(hf_row)
 
     # Update planet mass
