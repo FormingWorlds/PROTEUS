@@ -20,7 +20,7 @@ import pytest
 from helpers import PROTEUS_ROOT
 
 from proteus import Proteus
-from proteus.utils.constants import M_earth
+from proteus.utils.constants import M_earth, secs_per_year
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
@@ -64,7 +64,8 @@ ARAGOG_CASES = {'no escape': 0.0, 'escape 1e10 kg/s': 1.0e10}
 def aragog_runs(tmp_path_factory):
     """Run ``input/dummy.toml`` to 20 yr with Aragog energetics, without and with escape.
 
-    Escape starts 2 loops after the init stage; with dt.maximum = 2 yr it acts on 2 rows.
+    Escape starts 2 loops after the init stage. The step cap is dt.maximum + dt.maximum_rel
+    times the model time (2 yr + Time here), so escape acts on the last 2 rows.
     """
     from proteus.config._interior import default_rtol
 
@@ -157,12 +158,20 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
     aragog_runs, validation_plot
 ):
     """With Aragog energetics on the dummy structure, M_planet = mass_tot M_earth +
-    M_volatile_change and M_int = M_int_struct on every row after the init stage, and with
-    escape M_planet falls by the escaped mass, all within 1e-9."""
+    M_volatile_change and M_int = M_int_struct on every row with Time > 0, and with escape
+    M_planet falls by the escaped mass, all within 1e-9; each escape step removes the
+    prescribed rate times the step, and the control removes nothing."""
     curves = {}
     for name, (hf, mass_tot) in aragog_runs.items():
         post = hf.iloc[np.flatnonzero(hf['Time'] > 0)]
         assert len(post) >= 2, f'{name}: the run must leave the init stage'
+        assert hf['Time'].iloc[-1] == pytest.approx(20.0, rel=1e-12), name
+        assert np.ptp(post['M_int_struct']) == 0.0, f'{name}: the structure mass must not move'
+        step = np.diff(hf['esc_kg_cumulative'].to_numpy())
+        dt_s = np.diff(hf['Time'].to_numpy()) * secs_per_year
+        acted = step > 0.0
+        assert acted.sum() == (2 if ARAGOG_CASES[name] > 0.0 else 0), name
+        np.testing.assert_allclose(step[acted], ARAGOG_CASES[name] * dt_s[acted], rtol=TOL)
         target = mass_tot * M_earth + post['M_volatile_change']
         mass_err = post['M_planet'] / target - 1.0
         assert np.all(np.abs(mass_err) <= TOL), name

@@ -191,15 +191,16 @@ def test_setup_solver_zalmoxis_inner_radius(tmp_path):
     [
         ('dummy', ('zalmoxis_output.dat',), 2),
         ('dummy', ('zalmoxis_output.dat', 'spider_mesh.dat'), 2),
+        ('zalmoxis', ('zalmoxis_output.dat',), 2),
         ('spider', ('spider_mesh.dat',), 1),
     ],
-    ids=['dummy', 'dummy-with-spider-mesh', 'spider'],
+    ids=['dummy', 'dummy-with-spider-mesh', 'zalmoxis', 'spider'],
 )
 def test_setup_solver_takes_the_mantle_profile_of_the_structure(
     tmp_path, struct_module, files, eos_method
 ):
-    """A dummy structure gives Aragog its own mantle profile; a SPIDER structure keeps the
-    Adams-Williamson profile of the same parameters, with or without a SPIDER mesh file."""
+    """A dummy or Zalmoxis structure gives Aragog its own mantle profile; a SPIDER structure
+    keeps the Adams-Williamson profile of the same parameters."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     outdir = tmp_path / 'out'

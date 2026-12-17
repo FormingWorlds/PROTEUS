@@ -6,10 +6,13 @@ integrates ``4 pi r^2 rho`` over it with the trapezoid rule, which is the mantle
 Aragog run on the dummy structure.
 
 Contract clauses checked:
-  - the relative error of that mass against rho_m 4/3 pi (R_p^3 - R_c^3) is the trapezoid
-    error of r^2 on a uniform grid, eps(N) = (b - a) h^2 / (2 (b^3 - a^3)), h = (b - a)/(N - 1),
-    for N = 40, 80, 160 levels
-  - the error lies below the run-time bound 1 / (N - 1)^2
+  - the profile density times the shell volume 4/3 pi (R_p^3 - R_c^3) is the structure mantle
+    M_int_struct - M_core
+  - the relative error of the Aragog mass against that mantle is the trapezoid error of r^2
+    on a uniform grid, eps(N) = (b - a) h^2 / (2 (b^3 - a^3)), h = (b - a)/(N - 1), for
+    N = 40, 80, 160 levels, with a core of 32.5 % and of 1 % of the mass
+  - the error lies below the run-time bound 1 / (N - 1)^2, and with the 1 % core above a
+    quarter of it
 """
 
 from __future__ import annotations
@@ -19,7 +22,6 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from proteus.interior_energetics.wrapper import structure_mesh_mass_rtol
 from proteus.utils.constants import M_earth
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -27,7 +29,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 LEVELS = (40, 80, 160)
 
 
-def _config(num_levels):
+def _config(num_levels, core_frac=0.325):
     return SimpleNamespace(
         planet=SimpleNamespace(
             mass_tot=1.0,
@@ -39,7 +41,7 @@ def _config(num_levels):
         ),
         interior_struct=SimpleNamespace(
             module='dummy',
-            core_frac=0.325,
+            core_frac=core_frac,
             core_frac_mode='mass',
             core_heatcap='self',
             eos_dir='PALEOS_MgSiO3',
@@ -48,16 +50,23 @@ def _config(num_levels):
     )
 
 
-def _mesh_mass_error(tmp_path, num_levels):
-    """Return (Aragog mesh mass / exact shell mass - 1, eps(N)) on a solved dummy structure."""
+def _bound(num_levels):
+    """The run-time bound of ``apply_structure_mass``."""
+    return 1.0 / (num_levels - 1) ** 2
+
+
+def _mesh_mass_error(tmp_path, num_levels, core_frac=0.325):
+    """Return (Aragog mesh mass / structure mantle - 1, eps(N)) on a solved dummy structure."""
     from aragog.mesh.pressure_eos import UserDefinedEOS
 
     from proteus.interior_energetics.aragog import _MeshParameters
     from proteus.interior_struct.dummy import solve_dummy_structure
 
-    outdir = tmp_path / f'n{num_levels}'
+    outdir = tmp_path / f'n{num_levels}_c{core_frac}'
     hf_row = {}
-    solve_dummy_structure(_config(num_levels), hf_row, str(outdir), mass=0.95 * M_earth)
+    solve_dummy_structure(
+        _config(num_levels, core_frac), hf_row, str(outdir), mass=0.95 * M_earth
+    )
     r, P, rho, g, _ = np.loadtxt(outdir / 'data' / 'zalmoxis_output.dat', unpack=True)
     assert len(r) == num_levels
     assert np.ptp(rho) == 0.0, 'the dummy mantle has one density'
@@ -75,9 +84,10 @@ def _mesh_mass_error(tmp_path, num_levels):
     eos = UserDefinedEOS(settings, np.linspace(a, b, num_levels).reshape(-1, 1))
     mesh_mass = float(np.diff(eos.get_mass_within_radii(np.array([a, b])), axis=0)[0])
 
-    exact = rho[0] * 4.0 / 3.0 * np.pi * (b**3 - a**3)
+    mantle = hf_row['M_int_struct'] - hf_row['M_core']
+    assert rho[0] * 4.0 / 3.0 * np.pi * (b**3 - a**3) == pytest.approx(mantle, rel=1e-12)
     h = (b - a) / (num_levels - 1)
-    return mesh_mass / exact - 1.0, (b - a) * h**2 / (2.0 * (b**3 - a**3))
+    return mesh_mass / mantle - 1.0, (b - a) * h**2 / (2.0 * (b**3 - a**3))
 
 
 @pytest.mark.reference_pinned
@@ -89,7 +99,7 @@ def test_the_aragog_mass_of_the_dummy_profile_follows_the_trapezoid_law(
     errors, laws = zip(*(_mesh_mass_error(tmp_path, n) for n in LEVELS))
     for n, err, law in zip(LEVELS, errors, laws):
         assert err == pytest.approx(law, rel=1e-6), n
-    assert all(0.0 < e < structure_mesh_mass_rtol(n) for n, e in zip(LEVELS, errors))
+    assert all(0.0 < e < _bound(n) for n, e in zip(LEVELS, errors))
 
     def figure():
         import matplotlib.pyplot as plt
@@ -116,3 +126,16 @@ def test_the_aragog_mass_of_the_dummy_profile_follows_the_trapezoid_law(
         return fig
 
     validation_plot(figure, 'interior_struct_dummy_aragog_mesh_mass')
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('num_levels', [40, 160])
+def test_a_small_core_brings_the_mesh_mass_error_above_a_quarter_of_the_bound(
+    tmp_path, num_levels
+):
+    """With a core of 1 % of the mass (R_c / R_p = 0.156) the error is eps(N), 0.30 of the bound."""
+    err, law = _mesh_mass_error(tmp_path, num_levels, core_frac=0.01)
+    assert err == pytest.approx(law, rel=1e-6)
+    # A bound 4 times tighter would stop this planet with a false error.
+    assert 0.25 < err / _bound(num_levels) < 0.5

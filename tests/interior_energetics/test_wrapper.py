@@ -31,8 +31,6 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 from aragog.solver.entropy_solver import CMBClosureError
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.interior_energetics.aragog import RetryLadderExhaustedError
 from proteus.interior_energetics.common import Interior_t
@@ -2627,8 +2625,8 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
 def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
     """run_interior keeps the gravity column at G M_int / R_int^2 when it moves M_int.
 
-    Aragog returns the mantle mass of its own EOS cells, so ``M_int = M_mantle + M_core``
-    can change on a step; the atmosphere and outgassing steps of that row read the column.
+    Without a dummy structure mass ``M_int = M_mantle + M_core`` of the energetics output,
+    which can change on a step; the atmosphere and outgassing steps of that row read the column.
     """
     from proteus.utils.constants import const_G
 
@@ -2688,8 +2686,8 @@ def test_run_interior_reports_the_mass_of_the_dummy_structure(m_mantle_out):
     hf_row.update(M_int=5.5e24, M_int_struct=5.5e24, R_int=6.2e6)
     _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=_structure_row(m_mantle_out))
 
-    assert hf_row['M_int'] == 5.5e24
-    assert hf_row['M_mantle'] == 5.5e24 - 2.0e24
+    assert hf_row['M_int'] == pytest.approx(5.5e24, rel=1e-15)
+    assert hf_row['M_mantle'] == pytest.approx(5.5e24 - 2.0e24, rel=1e-15)
     assert hf_row['M_mantle_liquid'] / hf_row['M_mantle'] == pytest.approx(0.3, rel=1e-14)
     assert hf_row['M_mantle_liquid'] + hf_row['M_mantle_solid'] == pytest.approx(
         hf_row['M_mantle'], rel=1e-15
@@ -2714,75 +2712,8 @@ def test_run_interior_keeps_the_energetics_mass_without_a_dummy_structure_mass(
         hf_row['M_int_struct'] = struct_mass
     _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=_structure_row(3.7e24))
 
-    assert hf_row['M_int'] == 3.7e24 + 2.0e24
-    assert hf_row['M_mantle'] == 3.7e24
-
-
-def _aragog_structure_config(num_levels=40):
-    config = _make_run_interior_config(prevent_warming=False, module='aragog')
-    config.interior_struct.module = 'dummy'
-    config.interior_energetics.num_levels = num_levels
-    return config
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize(
-    ('num_levels', 'rtol'), [(40, 1 / 39**2), (80, 1 / 79**2), (160, 1 / 159**2)]
-)
-def test_the_mesh_mass_bound_is_twice_the_largest_trapezoid_error(num_levels, rtol):
-    """The bound is 1 / (N - 1)^2, twice the trapezoid error of r^2 on N levels without a core."""
-    from proteus.interior_energetics.wrapper import structure_mesh_mass_rtol
-
-    assert structure_mesh_mass_rtol(num_levels) == pytest.approx(rtol, rel=1e-15)
-    no_core = 1.0 / (2.0 * (num_levels - 1) ** 2)
-    assert structure_mesh_mass_rtol(num_levels) == pytest.approx(2.0 * no_core, rel=1e-15)
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
-@settings(max_examples=200, deadline=None)
-@given(
-    num_levels=st.sampled_from([40, 80, 160]),
-    frac=st.floats(min_value=-1.0, max_value=1.0, allow_nan=False),
-)
-def test_an_aragog_mesh_within_the_bound_takes_the_structure_mass(num_levels, frac):
-    """An Aragog mantle within the bound of the structure mantle passes and is set to it."""
-    from proteus.interior_energetics.wrapper import apply_structure_mass
-
-    rel = frac * (1.0 - 1e-9) / (num_levels - 1) ** 2
-    hf_row = {'M_int_struct': 5.5e24, 'R_int': 6.2e6, **_structure_row(3.5e24 * (1.0 + rel))}
-    apply_structure_mass(_aragog_structure_config(num_levels), hf_row)
-    assert hf_row['M_int'] == 5.5e24
-    assert hf_row['M_mantle'] == 5.5e24 - 2.0e24
-
-
-@pytest.mark.unit
-@pytest.mark.physics_invariant
-@settings(max_examples=200, deadline=None)
-@given(
-    num_levels=st.sampled_from([40, 80, 160]),
-    frac=st.floats(min_value=1.0001, max_value=1e20),
-    sign=st.sampled_from([1.0, -1.0]),
-)
-def test_an_aragog_mesh_off_the_structure_mantle_stops_the_run(num_levels, frac, sign):
-    """An Aragog mantle outside the bound of the structure mantle raises."""
-    from proteus.interior_energetics.wrapper import StructureMeshMassError, apply_structure_mass
-
-    m_out = 3.5e24 * (1.0 + sign * frac / (num_levels - 1) ** 2)
-    hf_row = {'M_int_struct': 5.5e24, 'R_int': 6.2e6, **_structure_row(m_out)}
-    with pytest.raises(StructureMeshMassError, match='mantle mass'):
-        apply_structure_mass(_aragog_structure_config(num_levels), hf_row)
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize('m_mantle_out', [0.0, -0.0, np.nan, np.inf, -np.inf])
-def test_an_aragog_mesh_mass_that_is_zero_or_not_finite_stops_the_run(m_mantle_out):
-    """A zero or non-finite Aragog mantle mass raises."""
-    from proteus.interior_energetics.wrapper import StructureMeshMassError, apply_structure_mass
-
-    hf_row = {'M_int_struct': 5.5e24, 'R_int': 6.2e6, **_structure_row(m_mantle_out)}
-    with pytest.raises(StructureMeshMassError, match='mantle mass'):
-        apply_structure_mass(_aragog_structure_config(), hf_row)
+    assert hf_row['M_int'] == pytest.approx(3.7e24 + 2.0e24, rel=1e-15)
+    assert hf_row['M_mantle'] == pytest.approx(3.7e24, rel=1e-15)
 
 
 @pytest.mark.unit

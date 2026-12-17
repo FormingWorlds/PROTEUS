@@ -6507,13 +6507,21 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
 
 
 @pytest.mark.parametrize(
-    'resume, struct', [(True, 'dummy'), (True, 'spider'), (False, 'dummy')]
+    'resume, struct, energetics',
+    [
+        (True, 'dummy', 'aragog'),
+        (True, 'dummy', 'dummy'),
+        (True, 'spider', 'aragog'),
+        (False, 'dummy', 'aragog'),
+    ],
 )
 def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
-    tmp_path, monkeypatch, resume, struct
+    tmp_path, monkeypatch, resume, struct, energetics
 ):
     """A resume of a dummy structure checks the mass rule on its last init row, whose core and
-    inventory one structure solve set, before the impacts grow mass_tot; a fresh start does not."""
+    inventory one structure solve set, before the impacts grow mass_tot; a fresh start does not.
+    With Aragog it then writes the mantle profile of the restored structure mass, which a later
+    impact can have overwritten, on a copy of the last row."""
     _drop_noop(monkeypatch, 'refuse_whole_mass_interior')
     _drop_noop(monkeypatch, 'restore_structure_mass')
     order = []
@@ -6526,8 +6534,13 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         order.append(('struct', last['M_core']))
         hf.loc[hf.index[-1], 'M_int_struct'] = MARK  # reaches the row the loop reads
 
+    def _profile(config, row, outdir, mass=None, check_range=True):
+        order.append(('profile', mass, check_range))
+        row['M_int_struct'] = -1.0  # the copy, never the row of hf_all
+
     struct_mass = MagicMock(side_effect=_restore)
     with (
+        patch('proteus.interior_struct.dummy.solve_dummy_structure', side_effect=_profile),
         patch('proteus.interior_struct.dummy.restore_structure_mass', struct_mass),
         patch('proteus.interior_struct.dummy.refuse_whole_mass_interior', refuse),
         patch('proteus.accretion.wrapper.restore_accretion_state', restore),
@@ -6535,6 +6548,7 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         if resume:
             p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
             p.config.interior_struct.module = struct
+            p.config.interior_energetics.module = energetics
             hf = _make_resume_checkpoint_df()
             hf['M_core'] = [float(i) for i in range(len(hf))]
             _run_resumed_loop_until_stop(p, hf, None, _StopAfterAtmosphereCall)
@@ -6547,6 +6561,8 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     if resume and struct == 'dummy':
         last = float(p.loops['init_loops'])
         expected[:0] = [('refuse', last), ('struct', last)]
+        if energetics == 'aragog':
+            expected[2:2] = [('profile', MARK, False)]
         assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
