@@ -123,7 +123,7 @@ series. Key columns:
     The volatiles are part of the planet mass, and the interior holds the rest
     ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)).
     `M_planet` stays at `planet.mass_tot` here because no atmospheric escape occurs in this configuration.
-    Escape, desiccation, a giant impact, or CALLIOPE and atmodeller with an fO2-buffered oxygen total can move it ([limits](../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)).
+    Escape, desiccation, a giant impact, or CALLIOPE and atmodeller with an oxygen total set by the oxygen fugacity (fO2) can move it ([limits](../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)).
     Check it with:
 
     ```python

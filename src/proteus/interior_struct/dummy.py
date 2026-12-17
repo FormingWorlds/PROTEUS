@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import tempfile
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -128,40 +129,52 @@ def rewrite_structure_profile(config: Config, row: dict, outdir: str) -> None:
     """Write the mantle profile of a resumed row again, for Aragog to read.
 
     The profile file holds the last structure solve, which a later impact can have replaced.
-    The structure is solved at ``M_int_struct`` of the row on a copy, so ``row`` is not changed.
+    The structure is solved at ``M_int_struct`` of the row in a scratch directory, and its
+    files replace those of the run only when the solved core matches the row, so a refused
+    resume changes no file. ``row`` is not changed.
 
     Parameters
     ----------
     config : Config
         PROTEUS configuration of the resumed run.
     row : dict
-        Last helpfile row of the resumed run. Read: ``M_int_struct``, ``M_core``, ``R_core``
-        and ``R_int``.
+        Last helpfile row of the resumed run. Read: ``M_int_struct``, ``M_core`` [kg],
+        ``R_core``, ``R_int`` [m] and ``core_density`` [kg m-3].
     outdir : str
         Output directory of the run; the profile goes to ``data/zalmoxis_output.dat``.
 
     Raises
     ------
     RuntimeError
-        When ``M_int_struct`` is not finite and positive, or when the configuration gives a
-        ``M_core``, ``R_core`` or ``R_int`` more than 1e-9 off the row (a changed
-        ``interior_struct.core_frac`` or ``core_frac_mode``).
+        When one of these values of the row is not finite and positive, or when the solved
+        ``M_core``, ``R_core``, ``R_int`` or ``core_density`` is more than 1e-9 off the row:
+        the configuration gives another core (``interior_struct.core_frac`` or
+        ``core_frac_mode`` changed), or ``M_int_struct`` is not the mass of the solve that
+        set the row (a value restored for a run saved without it).
     """
-    mass = float(row.get('M_int_struct', np.nan))
-    if not 0.0 < mass < np.inf:
-        raise RuntimeError(
-            f'Resume refused: M_int_struct = {mass!r} kg of the last row is not finite and '
-            'positive, so the mantle profile of the dummy structure cannot be written.'
-        )
-    solved = dict(row)
-    solve_dummy_structure(config, solved, outdir, mass=mass, check_range=False)
-    for key in ('M_core', 'R_core', 'R_int'):
-        if not np.isclose(solved[key], row[key], rtol=1e-9, atol=0.0):
+    units = {'M_int_struct': 'kg', 'M_core': 'kg', 'R_core': 'm', 'R_int': 'm'}
+    for key in (*units, 'core_density'):
+        value = float(row.get(key, np.nan))
+        if not 0.0 < value < np.inf:
             raise RuntimeError(
-                f'Resume refused: the dummy structure of the configuration gives {key} = '
-                f'{solved[key]:.9e}, the last row {row[key]:.9e}; interior_struct.core_frac or '
-                'core_frac_mode differs from the run.'
+                f'Resume refused: {key} = {value!r} {units.get(key, "kg m-3")} of the last row '
+                'is not finite and positive, so the dummy structure profile cannot be written.'
             )
+    mass = float(row['M_int_struct'])
+    with tempfile.TemporaryDirectory(dir=outdir) as scratch:
+        solved = dict(row)
+        solve_dummy_structure(config, solved, scratch, mass=mass, check_range=False)
+        for key in ('M_core', 'R_core', 'R_int', 'core_density'):
+            if not np.isclose(solved[key], row[key], rtol=1e-9, atol=0.0):
+                raise RuntimeError(
+                    f'Resume refused: the dummy structure at M_int_struct = {mass:.9e} kg gives '
+                    f'{key} = {solved[key]:.9e}, the last row {row[key]:.9e}. Either '
+                    'interior_struct.core_frac or core_frac_mode differs from the run, or '
+                    'M_int_struct is not the mass of the structure solve that set the row.'
+                )
+        os.makedirs(os.path.join(outdir, 'data'), exist_ok=True)
+        for name in os.listdir(os.path.join(scratch, 'data')):
+            os.replace(os.path.join(scratch, 'data', name), os.path.join(outdir, 'data', name))
 
 
 def rescale_mantle_split(hf_row: dict, m_mantle_trial: float) -> None:

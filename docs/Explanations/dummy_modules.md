@@ -89,11 +89,11 @@ Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, 
 
 - A giant impact adds the impactor rock to `planet.mass_tot` and to the structure mass, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`.
 - Escape takes volatiles out of `M_ele` and `M_volatile_change` alike, so `M_planet` falls by the escaped mass.
-- Desiccation empties the atmosphere and the melt; the removed mass leaves `M_volatile_change` and goes to `M_desiccated`.
+- Desiccation empties the atmosphere, and the melt unless solid-phase trapping (`outgas.trap_mode`) is on; the removed mass leaves `M_volatile_change` and goes to `M_desiccated`.
 
-After each energetics step PROTEUS sets `M_int` to `M_int_struct` and `M_mantle` to that mass less the core, and keeps the melt share of the energetics output. A structure mantle (`M_int_struct` less `M_core`) or an energetics mantle that is not finite and positive stops the run with `StructureMassError`. A row with `M_int_struct` at 0 keeps `M_mantle + M_core`.
+After each energetics step PROTEUS sets `M_int` to `M_int_struct` and `M_mantle` to that mass less the core, and keeps the melt share of the energetics output. A structure mantle (`M_int_struct` less `M_core`) or an energetics mantle that is not finite and positive stops the run with `StructureMassError`. When `M_int_struct` is 0, `M_int` is the energetics mantle plus `M_core`.
 
-Aragog builds its mesh on the mantle profile of the dummy structure, `data/zalmoxis_output.dat`, on `interior_energetics.num_levels` levels $N$; a resumed run writes it again for its last row. Its mantle mass differs from the structure mantle by the trapezoid error only: relative 8.8e-6 for `input/dummy.toml` at the default 80 levels, at most $1 / (2 (N - 1)^2)$. Above $1 / (N - 1)^2$ the run stops.
+Aragog builds its mesh on the mantle profile of the dummy structure, `data/zalmoxis_output.dat`, on `interior_energetics.num_levels` levels $N$; a resume writes it again. Its mantle mass differs from the structure mantle by the trapezoid error only: relative 8.8e-6 for `input/dummy.toml` at the default 80 levels, at most $1 / (2 (N - 1)^2)$. Above $1 / (N - 1)^2$ the run stops with `StructureMassError`.
 
 **Known limit.** Aragog's energy equation takes the mass of each cell from the PALEOS table density $\rho(P, S)$, not from the uniform density of the dummy structure. For `input/dummy.toml` with Aragog these cells hold 0.762 of the structure mantle at the start and 0.772 after 300 yr.
 
