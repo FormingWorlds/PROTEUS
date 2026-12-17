@@ -121,7 +121,7 @@ The Nur profile is not available yet: it needs the PALEOS tables with elastic mo
 
 The solid and melt end members of the Nur profile are taken at the layer's (P, T) from the PALEOS MgSiO3 solid and liquid tables, including the unrelaxed melt shear modulus; their validation is on the [rheology_paleos.py page](rheology_paleos.md).
 
-The Kervazo fits treat the mush as one phase and give no drained or melt bulk modulus; the profile leaves those at zero. Their bulk viscosity is `eta / phi`, Kervazo et al. (2021) eq. 4. With Obliqua, both profiles take `(4/3) eta / 1e-15` below `orbit.obliqua.solid.porosity_thresh`, where the melt is isolated and cannot compact.
+The Kervazo fits treat the mush as one phase and give no drained or melt bulk modulus; the profile leaves those at zero. Kervazo et al. (2021) eq. 4 gives their bulk viscosity as `eta / phi`. With Obliqua, both profiles take `(4/3) eta / 1e-15` below `orbit.obliqua.solid.porosity_thresh`, where the melt is isolated and cannot compact.
 
 The Kervazo fits take the Table 3 critical fraction of each channel. The log-midpoint of the transition, in melt fraction, lies at 0.336 for the viscosity, 0.356 for the shear modulus and 0.468 for the bulk modulus. The solid values at phi = 0 are 1.0e19 Pa s, 59.7 GPa and 200 GPa.
 

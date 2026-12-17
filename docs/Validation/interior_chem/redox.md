@@ -2,7 +2,7 @@
 
 This page tracks the `@pytest.mark.reference_pinned` tests that anchor the
 melt Fe3+/Fe2+ tracker against Schaefer et al. (2024)[^cite-schaefer2024],
-their archived code and output in Schaefer & Elkins-Tanton
+the code and output archived in Schaefer & Elkins-Tanton
 (2025)[^cite-schaefer2025], and independent calibrations. The marker
 is registered in `pyproject.toml`. Last comparison: 2026-10-22.
 
@@ -53,7 +53,7 @@ ratios of mass concentration, the basis of Schaefer et al. (2024).
 The sign of D(Fe3+) - D(Fe2+) decides whether a crystallising phase lowers
 or raises the melt Fe3+/FeT. It is positive for bridgmanite (0.31) and
 negative for the pyroxene mix (-0.15), which gives the fall in the lower
-mantle and the rise above it in Schaefer et al. (2024) Section 3.1.
+mantle and the rise above it, as in Schaefer et al. (2024) Section 3.1.
 
 Schaefer et al. (2024) use Table S1 only to derive the exchange
 coefficients Kd(Fe/Mg) = D(FeO)/D(MgO) of their Table S2; their model
