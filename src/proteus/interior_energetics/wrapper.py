@@ -1067,6 +1067,7 @@ def determine_interior_radius_with_dummy(
     hf_row: dict,
     outdir: str,
     thermal_solve: bool = True,
+    mass: float | None = None,
 ):
     """Determine interior structure using Noack & Lasbleis (2020) scaling laws.
 
@@ -1088,6 +1089,8 @@ def determine_interior_radius_with_dummy(
     thermal_solve : bool, optional
         Whether to run an interior thermal solve or update mechanical mass and
         structure only (default is True).
+    mass : float or None, optional
+        Interior mass [kg] to solve for; None takes the planet mass less the inventory.
     """
     from proteus.interior_struct.dummy import solve_dummy_structure
 
@@ -1099,6 +1102,7 @@ def determine_interior_radius_with_dummy(
         hf_row,
         outdir,
         num_spider_nodes=num_spider_nodes,
+        mass=mass,
     )
 
     if spider_mesh_file:
@@ -2547,6 +2551,7 @@ def solve_structure(
     hf_row: dict,
     outdir: str,
     thermal_solve: bool = True,
+    mass: float | None = None,
 ):
     """Solve for the planet structure based on the method set in the configuration file.
 
@@ -2569,14 +2574,18 @@ def solve_structure(
     thermal_solve : bool, optional
         Whether to run an interior thermal solve or update mechanical mass and
         structure only (default is True).
+    mass : float or None, optional
+        Interior mass [kg] of a dummy structure; another structure module refuses it.
     """
+    if mass is not None and config.interior_struct.module != 'dummy':
+        raise ValueError('an explicit interior mass needs interior_struct.module = "dummy"')
     # Set by total mass (mantle + core + volatiles)
     if config.planet.mass_tot is not None:
         # Choose the method to determine the interior radius
         match config.interior_struct.module:
             case 'dummy':
                 return determine_interior_radius_with_dummy(
-                    dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve
+                    dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve, mass=mass
                 )
             case 'spider':
                 if not thermal_solve:

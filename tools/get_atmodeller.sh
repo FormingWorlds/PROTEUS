@@ -18,6 +18,24 @@ workpath="$root/Atmodeller/"
 
 resolve_module_pin atmodeller
 
+# atmodeller shares the environment with PROTEUS: every `pip install` of this script, the one in
+# install_existing_clone included, gets the PROTEUS dependencies (extras removed, which pip refuses in a constraint)
+# as a -c constraint, on top of PIP_CONSTRAINT, or of the pip.conf constraint when it is unset. Read before any change.
+proteus_deps=$(python -c 'import re, sys, tomllib
+for dep in tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]:
+    print(re.sub(r"^(\s*[A-Za-z0-9][A-Za-z0-9._-]*)\s*\[[^]]*\]", r"\1", dep))' "$root/pyproject.toml") ||
+    { echo "ERROR: cannot read the PROTEUS dependencies from $root/pyproject.toml" >&2; exit 1; }
+pip() {
+    if [ "${1:-}" = install ]; then
+        command pip "$@" -c <(printf '%s\n' "$proteus_deps") || {
+            echo "NOTE: pip ran with the PROTEUS dependency ranges of pyproject.toml as constraints; a conflict that pip reports above can come from them" >&2
+            return 1
+        }
+    else
+        command pip "$@"
+    fi
+}
+
 # The upstream distribution atmodeller provides the same import package; it goes once the fork is in.
 remove_upstream() {
     if pip show -q atmodeller >/dev/null 2>&1; then

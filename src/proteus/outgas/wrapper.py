@@ -771,7 +771,8 @@ def run_desiccated(dirs: dict, config: Config, hf_row: dict, first_iter: bool):
     species and element total. With solid-phase trapping on, the melt is kept as
     well: a remelt returns buried mass to it, and emptying it every step would make
     what the planet keeps depend on how many steps the remelt takes. The mass
-    removed is booked in ``M_desiccated`` and the Zalmoxis target.
+    removed is booked in ``M_desiccated`` and in the target of the Zalmoxis and dummy
+    structures.
 
     The kept share is the sum of the kept columns limited to [0, total before the
     call], each column scaled alike; a non-finite column keeps nothing and is

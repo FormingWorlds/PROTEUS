@@ -59,12 +59,12 @@ def solvus_radius(
 
 
 def tracks_volatile_mass(config: Config) -> bool:
-    """Whether ``M_volatile_change`` is recorded: only Zalmoxis solves a whole-planet target."""
-    return config.interior_struct.module == 'zalmoxis'
+    """Whether ``M_volatile_change`` is recorded: the Zalmoxis and dummy structures solve a whole-planet target."""
+    return config.interior_struct.module in ('zalmoxis', 'dummy')
 
 
 def volatile_mass_change(hf_row: dict) -> float:
-    """Return ``M_volatile_change`` [kg]; zero when absent (dummy structure, older helpfile).
+    """Return ``M_volatile_change`` [kg]; zero when absent (older helpfile, structures without the ledger).
 
     Raises
     ------
@@ -113,10 +113,10 @@ def stored_dissolved_target(hf_row: dict) -> float:
 
 
 def record_volatile_change(config: Config, hf_row: dict, delta: float) -> None:
-    """Add ``delta`` [kg] to ``M_volatile_change`` when the Zalmoxis structure is in use.
+    """Add ``delta`` [kg] to ``M_volatile_change`` when the structure records it.
 
-    The Zalmoxis whole-planet target is ``mass_tot`` plus ``M_volatile_change``
-    less the volatiles its mantle EOS does not hold, so a volatile change left
+    The whole-planet target of the Zalmoxis and dummy structures is ``mass_tot`` plus ``M_volatile_change``
+    less the volatiles the structure does not hold, so a volatile change left
     out of the column would come back as rock at the next structure solve.
     The column and ``delta`` are checked with every structure: a non-finite
     value in the helpfile is corruption whether or not the column is read.
@@ -136,7 +136,7 @@ def record_volatile_change(config: Config, hf_row: dict, delta: float) -> None:
 def debit_escaped_mass(config: Config, hf_row: dict, escaped: float) -> None:
     """Record the mass an escape step removed from the element budgets.
 
-    Applied with the Zalmoxis structure, with or without accretion. The debit
+    Applied with the Zalmoxis and dummy structures, with or without accretion. The debit
     includes any element the step set to zero below the outgassing threshold,
     which ``esc_kg_cumulative`` does not count: that mass leaves the budgets, so
     the target drops with it, and oxygen the chemistry recomputes from the melt

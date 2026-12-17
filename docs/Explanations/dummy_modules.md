@@ -31,8 +31,8 @@ feedbacks, or calibrated parameterisations of the production modules.
 
 ### Structure: dummy (`interior_struct.module = 'dummy'`)
 
-Uses the Noack & Lasbleis (2020) [^cite-noack2020] analytical scaling laws
-for rocky planet interior structure. Given a total planet mass and iron
+Uses the Noack & Lasbleis (2020)[^cite-noack2020] analytical scaling laws
+for rocky planet interior structure. Given the interior mass and the iron
 mass fraction, the scaling laws return the core radius, mantle thickness,
 CMB pressure, surface gravity, and radial profiles of density, pressure,
 and temperature. The parameterisation is calibrated against full interior
@@ -51,12 +51,59 @@ tables (or `interior_struct.eos_dir`) and requires them to exist, but the
 solve uses the PALEOS P-S set and its curves. When paired with the dummy
 energetics module, the entire interior is analytically specified.
 
+#### How the dummy structure holds the planet mass
+
+How much of `planet.mass_tot` is rock, and how much is the volatile inventory?
+
+`planet.mass_tot` is the total planet mass: the interior plus the volatile inventory. The dummy interior holds this mass less the volatile inventory. A budget in ppmw (parts per million by mass) refers to the mantle of that interior, so the inventory depends on the interior mass. For this reason the init stage (the first 4 coupling iterations, which set up the planet; each iteration is an init loop and writes 1 init row of the helpfile) solves the interior mass and the inventory together.
+
+In symbols, the mass of the dummy structure $M_\mathrm{struct}$ (kg) solves
+
+$$M_\mathrm{struct} + M_\mathrm{vol}(M_\mathrm{struct}) = M_\mathrm{tot} + \Delta M_\mathrm{vol},$$
+
+so that interior and inventory make up the planet mass `M_planet`. The symbols are:
+
+- $M_\mathrm{struct}$ (kg), the interior mass of the dummy structure. The helpfile column `M_int_struct` keeps the value of the last secant solve, grown by the rock of each impact after the init stage.
+- $M_\mathrm{vol}$ (kg), the volatile inventory: the sum of the element totals of H, O, C, N, S and the noble gases (the helpfile column `M_ele`). The rock vapour elements (Si, Mg, Na and others) stay part of the interior mass.
+- $M_\mathrm{tot}$ (kg), `planet.mass_tot` (set in Earth masses) times the Earth mass.
+- $\Delta M_\mathrm{vol}$ (kg), the helpfile column `M_volatile_change`: the volatile mass that impacts delivered, less the mass that stripping, escape and desiccation removed.
+
+The secant method, a root finder that draws a straight line through the last 2 trial masses, finds $M_\mathrm{struct}$. Each trial solves the structure, the budgets and the outgassing again.
+
+Example: `input/dummy.toml` (budgets of the mantle: H 10000, C 1000, N 500 and S 500 ppmw) gives $M_\mathrm{struct}$ = 0.9426 Earth masses and `M_ele` = 0.0574 Earth masses after 3 solves. With the dummy energetics the helpfile column `M_int` holds the same value. The limits of the solve are on the [Validation page](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve).
+
+#### What the solved mass sets
+
+Which values of an init row follow the solved structure mass, and which do not? Each init loop ends with the solved structure mass. These values follow it:
+
+- `M_mantle_liquid` and `M_mantle_solid`, the liquid and solid parts of the mantle mass. The code scales them to the solved mantle `M_mantle` (`rescale_mantle_split`), so the melt fraction of the split stays the same.
+- `hill_radius`, `roche_limit` and `breakup_period`, and `roche_limit_sat` when `orbit.satellite.include_satellite` is true. The code computes them again from the solved interior mass (`refresh_mass_dependent_orbit`). The [Output format](../Reference/output.md) page describes each column.
+
+The interior and orbit steps of the loop ran on the trial structure, the structure in place before the secant solve. The radiogenic and tidal heat fluxes and the satellite periods on the init rows still come from that structure.
+
+**Known limit.** The surface gravity of the dummy structure uses the interior mass and leaves out the volatile inventory, so at the same radius it is 0.9426 of the gravity of the whole planet mass for `input/dummy.toml` ([issue 1213](https://github.com/FormingWorlds/PROTEUS/issues/1213)).
+
+#### When the planet mass moves after the init stage
+
+Does `M_planet` stay at its target, `planet.mass_tot` plus `M_volatile_change`, after the init stage? With the dummy energetics and outgassing it does. A giant impact moves the target: it adds the rock of the impactor to `planet.mass_tot`, and the delivered volatiles, less the stripped atmosphere, to `M_volatile_change`. The structure is solved again at `M_int_struct` plus the rock, so the interior grows by the rock alone.
+
+2 module choices move `M_planet` off its target:
+
+- Aragog or SPIDER energetics set their own mantle mass, and `M_int` becomes that mantle plus the core. For this reason `M_int` no longer equals the mass of the dummy structure, and `M_int_struct` keeps that mass ([issue 1212](https://github.com/FormingWorlds/PROTEUS/issues/1212)). For `input/dummy.toml`, `M_planet` is 1.034 times `planet.mass_tot` with Aragog and the Monteux-600 melting curves, and 1 - 4e-8 times `planet.mass_tot` with SPIDER.
+- With CALLIOPE or atmodeller and `planet.fO2_source = "user_constant"` or `"from_mantle_redox"`, the O total follows the oxygen fugacity (fO2) on each step. The oxygen that this adds or removes is not interior rock: it changes `M_planet` and not the interior mass, also across an impact. For `input/dummy.toml` with CALLIOPE it ends 0.508 % below `planet.mass_tot`.
+
+**Where this is checked.** [Validation: the planet mass of the dummy structure](../Validation/interior_struct/dummy_mass.md).
+
 ### Interior energetics: dummy (`interior_energetics.module = 'dummy'`)
 
 A parameterised cooling model with prescribed solidus and liquidus
 temperatures. The mantle is treated as a single thermal reservoir whose
 temperature evolves by integrating a heat-capacity ODE:
 $dT/dt = -(F_\mathrm{int} - F_\mathrm{tidal} - F_\mathrm{radio}) \cdot A / C_p$.
+Here $A$ (m$^2$) is the surface area of the interior, $C_p$ (J K$^{-1}$) is the heat
+capacity of the mantle plus the core, and $F_\mathrm{int}$, $F_\mathrm{tidal}$ and
+$F_\mathrm{radio}$ (W m$^{-2}$) are the interior, tidal and radiogenic heat fluxes.
+A larger $C_p$ slows the cooling and a larger $A$ speeds it.
 The interior heat flux is set equal to the atmospheric heat flux from the
 previous iteration, so the cooling rate is driven by whatever the
 atmosphere module computes. The melt fraction is a linear interpolation
@@ -106,7 +153,7 @@ A fixed star with no time evolution. The effective temperature
 function at that temperature, scaled to the flux-weighted planet-star distance
 `a (1 - e^2)^(1/4)`.
 The stellar radius is either set explicitly or derived from an
-empirical mass-radius relation (Demircan & Kahraman 1991).
+empirical mass-radius relation of Demircan & Kahraman (1991)[^cite-demircan1991].
 
 Useful for isolating the planetary evolution from stellar evolution
 effects: the instellation stays constant, so all atmospheric and
@@ -120,7 +167,7 @@ abundance (unfractionated). No dependence on XUV flux, planet mass, or
 atmospheric structure.
 
 Useful for testing that the element-tracking machinery (per-element
-escape rates, cumulative escaped mass, desiccation gate) works correctly
+escape rates, cumulative escaped mass, stop at desiccation) works correctly
 with a known, constant input rate.
 
 ### Outgassing: dummy (`outgas.module = 'dummy'`)
@@ -153,4 +200,6 @@ running the full LovePy or Obliqua viscoelastic solvers.
 
 **See also:** [Model description](model.md) | [Quick start tutorial](../Tutorials/quick_start_dummy.md) | [Configuration reference](../Reference/config/params.md)
 
- [^cite-noack2020]: Noack, L. & Lasbleis, M., *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+
+[^cite-demircan1991]: O. Demircan, G. Kahraman, *[Stellar mass-luminosity and mass-radius relations](https://doi.org/10.1007/BF00639097)*, Astrophysics and Space Science, 181, 313-322, 1991. [SciX](https://scixplorer.org/abs/1991Ap%26SS.181..313D/abstract).

@@ -100,7 +100,7 @@ FUNCTION_CONDITIONS = {
     (
         'interior_struct/common.py',
         'record_volatile_change',
-    ): 'interior_struct.module = "zalmoxis"',
+    ): 'interior_struct.module = "zalmoxis" or "dummy"',
     **{
         ('interior_energetics/aragog_core.py', writer): (
             'interior_energetics.module = "aragog", '

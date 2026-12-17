@@ -57,7 +57,8 @@ def test_smoke_accretion_impact_lands_inside_the_coupled_loop():
     rather than in a helper called directly.
 
     Validates:
-    - the dry mass anchor of the dummy structure grows by the delivered rock, once
+    - planet.mass_tot grows by the delivered rock, once
+    - M_volatile_change records the strip, and M_planet closes on the dummy target
     - the impact time falls inside the simulated interval, so the schedule and
       the timestep clamp actually met
     - M_accreted_rock is written, non-decreasing, and ends at the delivered mass
@@ -128,11 +129,10 @@ def test_smoke_accretion_impact_lands_inside_the_coupled_loop():
             f'nearest was {times[np.argmin(np.abs(times - impact_time))]:.6e} yr'
         )
 
-        # The dummy structure's mass_tot is the dry mass: a dry impactor grows
-        # it by exactly the delivered rock; the strip moves only the budgets.
+        # A dry impactor grows mass_tot by exactly the delivered rock; the strip
+        # goes into M_volatile_change, which the dummy target adds to mass_tot.
         assert runner.config.planet.mass_tot == pytest.approx(mass_before + delivered, rel=1e-9)
-        # The dummy structure keeps a dry anchor, so no volatile change is recorded.
-        assert np.all(hf['M_volatile_change'].to_numpy() == 0.0)
+        _assert_the_dummy_target_closes(hf, mass_before)
 
         # The ledger a resumed run reads back was written, never decreases, and
         # ends at the delivered rock. A handler that applied the impact twice
@@ -407,6 +407,24 @@ def test_impact_during_init_stage_applied_exactly_once(tmp_path):
     assert rock_resumed == pytest.approx(delivered * M_earth, rel=1e-6)
 
 
+def _assert_the_dummy_target_closes(hf, mass_before):
+    """Assert the dummy ledger books the lost volatiles and M_planet closes on its target.
+
+    ``M_volatile_change`` ends at minus the escaped and stripped mass; it also
+    debits elements set to zero below the outgassing threshold, so it is never
+    smaller. ``M_planet`` equals ``mass_tot M_earth`` at the start plus the
+    accreted rock plus ``M_volatile_change`` on every row.
+    """
+    change = hf['M_volatile_change'].to_numpy()
+    lost = float(hf['esc_kg_cumulative'].iloc[-1])
+    assert lost > 0.0
+    assert -change[-1] >= lost
+    assert -change[-1] == pytest.approx(lost, rel=1e-6)
+    rock = hf['M_accreted_rock'].fillna(0.0).to_numpy()
+    target = mass_before * M_earth + rock + change
+    np.testing.assert_allclose(hf['M_planet'].to_numpy(), target, rtol=1e-9)
+
+
 def _escape_runner(output_dir, *, accretion):
     """All-dummy runner with a bulk escape rate, with or without one impact."""
     runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
@@ -435,25 +453,25 @@ def _escape_runner(output_dir, *, accretion):
 def test_escape_without_accretion_leaves_the_mass_anchor(tmp_path):
     """Without an accretion module escape does not move mass_tot.
 
-    The new ledger column stays zero on every row, so a run without
-    accretion writes the same shared columns as before plus one zero column.
+    The escaped mass goes into M_volatile_change, so M_planet falls by it and
+    closes on the dummy target on every row.
     """
     runner = _escape_runner(tmp_path / 'esc_noacc', accretion=False)
     mass_before = runner.config.planet.mass_tot
     runner.start(resume=False, offline=True)
     hf = runner.hf_all
     assert float(hf['esc_kg_cumulative'].iloc[-1]) > 0.0, 'escape removed nothing'
-    assert np.all(hf['M_volatile_change'].to_numpy() == 0.0)
+    _assert_the_dummy_target_closes(hf, mass_before)
     assert runner.config.planet.mass_tot == mass_before
 
 
 @pytest.mark.physics_invariant
-def test_escape_with_accretion_leaves_the_dummy_dry_anchor_to_the_rock(tmp_path):
-    """With the dummy structure, mass_tot is the dry mass: escape leaves it and
-    the interior grows by the rock alone, so the planet mass closes.
+def test_escape_with_accretion_grows_the_interior_by_the_rock_alone(tmp_path):
+    """With the dummy structure, escape goes into M_volatile_change and not into
+    mass_tot, and the interior grows by the rock alone, so the planet mass closes.
 
-    Escaped volatiles leave only the budgets; taking them from mass_tot too
-    would remove them twice once the next impact re-solves the structure.
+    Taking the escaped volatiles from mass_tot too would remove them twice,
+    once there and once in M_volatile_change.
     """
     runner = _escape_runner(tmp_path / 'esc_acc', accretion=True)
     mass_before = runner.config.planet.mass_tot
@@ -463,7 +481,7 @@ def test_escape_with_accretion_leaves_the_dummy_dry_anchor_to_the_rock(tmp_path)
     rock = float(hf['M_accreted_rock'].iloc[-1])
     assert escaped > 0.0
     assert rock > 0.0
-    assert np.all(hf['M_volatile_change'].to_numpy() == 0.0)
+    _assert_the_dummy_target_closes(hf, mass_before)
     assert runner.config.planet.mass_tot == pytest.approx(
         mass_before + rock / M_earth, rel=1e-12
     )

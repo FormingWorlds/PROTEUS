@@ -656,6 +656,7 @@
         "atmos_clim",
         "escape",
         "interior_energetics",
+        "interior_struct",
         "orbit",
         "plot",
         "utils"
@@ -2251,11 +2252,16 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "always"
+        },
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
         }
       ],
       "consumers": [
         "interior_energetics",
         "interior_struct",
+        "main loop",
         "outgas"
       ],
       "consumers_possible": []
@@ -2296,6 +2302,24 @@
       ],
       "consumers": [
         "interior_energetics"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "M_int_struct",
+      "unit": "kg",
+      "description": "interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module",
+      "group": "Planet interior properties",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
+        }
+      ],
+      "consumers": [
+        "accretion",
+        "interior_struct"
       ],
       "consumers_possible": []
     },
@@ -2351,6 +2375,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
         }
       ],
       "consumers": [
@@ -2393,6 +2421,10 @@
         {
           "file": "src/proteus/interior_energetics/wrapper.py",
           "condition": "giant impact, interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_struct/dummy.py",
+          "condition": "interior_struct.module = \"dummy\""
         }
       ],
       "consumers": [
@@ -4513,6 +4545,7 @@
       ],
       "consumers": [
         "accretion",
+        "interior_struct",
         "main loop"
       ],
       "consumers_possible": []
@@ -4560,13 +4593,13 @@
     {
       "name": "M_volatile_change",
       "unit": "kg",
-      "description": "cumulative element mass added to the Zalmoxis target : delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation",
+      "description": "cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation",
       "group": "Giant-impact accretion ledger",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_struct/common.py",
-          "condition": "interior_struct.module = \"zalmoxis\""
+          "condition": "interior_struct.module = \"zalmoxis\" or \"dummy\""
         }
       ],
       "consumers": [
