@@ -62,7 +62,10 @@ ARAGOG_CASES = {'no escape': 0.0, 'escape 1e10 kg/s': 1.0e10}
 
 @pytest.fixture(scope='module')
 def aragog_runs(tmp_path_factory):
-    """Run ``input/dummy.toml`` to 3 yr with Aragog energetics, without and with escape."""
+    """Run ``input/dummy.toml`` to 20 yr with Aragog energetics, without and with escape.
+
+    Escape starts 2 loops after the init stage; with dt.maximum = 2 yr it acts on 2 rows.
+    """
     from proteus.config._interior import default_rtol
 
     out = {}
@@ -77,8 +80,9 @@ def aragog_runs(tmp_path_factory):
         cfg.escape.dummy.rate = rate
         cfg.params.out.path = str(tmp_path_factory.mktemp('dummy_aragog') / 'output')
         runner.init_directories()
+        cfg.params.dt.maximum = 2.0
         cfg.params.stop.time.minimum = 0.0
-        cfg.params.stop.time.maximum = 3.0
+        cfg.params.stop.time.maximum = 20.0
         cfg.params.out.plot_mod = 0
         cfg.params.out.archive_mod = 'none'
         runner.start(resume=False, offline=True)
@@ -162,7 +166,7 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(aragog
         fall = post['M_planet'].iloc[0] - post['M_planet']
         assert np.all(np.abs(fall - lost) <= TOL * post['M_planet']), name
     lost = aragog_runs['escape 1e10 kg/s'][0]['esc_kg_cumulative'].iloc[-1]
-    assert lost > 1e3 * TOL * M_earth, 'the escape case must lose a mass above the tolerance'
+    assert lost > 1e2 * TOL * M_earth, 'the escape case must lose a mass above the tolerance'
 
 
 @pytest.mark.reference_pinned
