@@ -57,6 +57,35 @@ def runs(tmp_path_factory):
     return out
 
 
+ARAGOG_CASES = {'no escape': 0.0, 'escape 1e10 kg/s': 1.0e10}
+
+
+@pytest.fixture(scope='module')
+def aragog_runs(tmp_path_factory):
+    """Run ``input/dummy.toml`` to 3 yr with Aragog energetics, without and with escape."""
+    from proteus.config._interior import default_rtol
+
+    out = {}
+    for name, rate in ARAGOG_CASES.items():
+        runner = Proteus(config_path=PROTEUS_ROOT / 'input' / 'dummy.toml')
+        cfg = runner.config
+        cfg.interior_energetics.module = 'aragog'
+        cfg.interior_energetics.rtol = default_rtol(
+            'aragog'
+        )  # dummy.toml resolved it for 'dummy'
+        cfg.interior_struct.melting_dir = 'Monteux-600'
+        cfg.escape.dummy.rate = rate
+        cfg.params.out.path = str(tmp_path_factory.mktemp('dummy_aragog') / 'output')
+        runner.init_directories()
+        cfg.params.stop.time.minimum = 0.0
+        cfg.params.stop.time.maximum = 3.0
+        cfg.params.out.plot_mod = 0
+        cfg.params.out.archive_mod = 'none'
+        runner.start(resume=False, offline=True)
+        out[name] = (runner.hf_all, cfg.planet.mass_tot)
+    return out
+
+
 def _floored(values):
     return np.maximum(np.abs(np.asarray(values, dtype=float)), FLOOR)
 
@@ -115,6 +144,25 @@ def test_the_planet_mass_and_the_ppmw_budget_close_on_every_row(runs, validation
         return fig
 
     validation_plot(figure, 'interior_struct_dummy_mass_closure')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(900)
+def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(aragog_runs):
+    """With Aragog energetics on the dummy structure, M_planet = mass_tot M_earth +
+    M_volatile_change and M_int = M_int_struct on every row after the init stage, and with
+    escape M_planet falls by the escaped mass, all within 1e-9."""
+    for name, (hf, mass_tot) in aragog_runs.items():
+        post = hf.iloc[np.flatnonzero(hf['Time'] > 0)]
+        assert len(post) >= 2, f'{name}: the run must leave the init stage'
+        target = mass_tot * M_earth + post['M_volatile_change']
+        assert np.all(np.abs(post['M_planet'] / target - 1.0) <= TOL), name
+        assert np.all(post['M_int'] == post['M_int_struct']), name
+        lost = post['esc_kg_cumulative'] - post['esc_kg_cumulative'].iloc[0]
+        fall = post['M_planet'].iloc[0] - post['M_planet']
+        assert np.all(np.abs(fall - lost) <= TOL * post['M_planet']), name
+    lost = aragog_runs['escape 1e10 kg/s'][0]['esc_kg_cumulative'].iloc[-1]
+    assert lost > 1e3 * TOL * M_earth, 'the escape case must lose a mass above the tolerance'
 
 
 @pytest.mark.reference_pinned

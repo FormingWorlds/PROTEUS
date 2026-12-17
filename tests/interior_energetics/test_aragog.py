@@ -187,6 +187,49 @@ def test_setup_solver_zalmoxis_inner_radius(tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
+    ('struct_module', 'files', 'eos_method'),
+    [
+        ('dummy', ('zalmoxis_output.dat',), 2),
+        ('dummy', ('zalmoxis_output.dat', 'spider_mesh.dat'), 2),
+        ('spider', ('spider_mesh.dat',), 1),
+    ],
+    ids=['dummy', 'dummy-with-spider-mesh', 'spider'],
+)
+def test_setup_solver_takes_the_mantle_profile_of_the_structure(
+    tmp_path, struct_module, files, eos_method
+):
+    """A dummy structure gives Aragog its own mantle profile; a SPIDER structure keeps the
+    Adams-Williamson profile of the same parameters, with or without a SPIDER mesh file."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    outdir = tmp_path / 'out'
+    (outdir / 'data').mkdir(parents=True)
+    for name in files:
+        (outdir / 'data' / name).write_text('# r P rho g T\n')
+    config = _make_aragog_config(struct_module=struct_module)
+    _seed_lookup_tables(tmp_path)
+    interior_o = MagicMock()
+    interior_o.tides = np.zeros(20)
+    interior_o._spider_eos_dir = str(tmp_path)
+    hf_row = {'R_int': 6.2e6, 'R_core': 3.4e6, 'gravity': 9.8, 'T_magma': 3000.0}
+    hf_row.update(T_eqm=255.0, F_atm=100.0, M_core=1.9e24, core_density=11000.0)
+
+    with (
+        patch('proteus.interior_energetics.aragog.FWL_DATA_DIR', tmp_path),
+        patch('proteus.interior_energetics.aragog.Parameters') as mock_params,
+        patch('proteus.interior_energetics.aragog.EntropySolver'),
+        patch('proteus.interior_energetics.aragog._cached_entropy_eos', return_value=_EOS),
+    ):
+        AragogRunner.setup_solver(config, hf_row, interior_o, str(outdir))
+
+    mesh = mock_params.call_args.kwargs['mesh']
+    assert mesh.eos_method == eos_method
+    if eos_method == 2:
+        assert mesh.eos_file == str(outdir / 'data' / 'zalmoxis_output.dat')
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
     'mantle_eos', ['WolfBower2018:MgSiO3', 'PALEOS:H2O:0.1+WolfBower2018:MgSiO3:0.9']
 )
 def test_setup_solver_zalmoxis_wolfbower_temp(tmp_path, mantle_eos):
