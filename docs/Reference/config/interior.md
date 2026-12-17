@@ -363,6 +363,8 @@ controlled parity tests.
 
 The viscosity blend that `rfront_loc` and `rfront_wid` set, and its slope against creep experiments, are explained in [The rheological transition](../../Explanations/model.md#the-rheological-transition).
 
+In the melt drainage model of [Miyazaki & Korenaga (2019b)](#fn:cite-miyazaki2019b), Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$.
+
 ### Aragog `[interior_energetics.aragog]`
 
 Aragog is the default interior thermal evolution module. It solves the
@@ -444,8 +446,6 @@ from the running mesh.
 | `ra_crit_cmb` | float or str | `"phase"` | Critical Rayleigh number of the mantle-side boundary layer at the core-mantle boundary (CMB). It sets the thickness of this layer: the layer is as thick as a layer whose Rayleigh number equals this value, so the CMB heat flux at a given core-mantle temperature contrast scales as Ra_crit^(-1/3). 'phase' (the default) takes 450 while the bottom cell is liquid and eq. 16 while it is solid, blended in the logarithm with the melt weight of the Aragog viscosity blend of the bottom cell. This weight is a tanh centred on rfront_loc (default 0.4, the melt fraction of the rheological transition of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b]) with the scale rfront_wid: it is 0.12 at rfront_loc - rfront_wid and 0.88 at rfront_loc + rfront_wid when these melt fractions lie between the solidus and the liquidus. It goes to 0 below the solidus and to 1 above the liquidus over the smoothing width ``interior_energetics.spider.matprop_smooth_width``. The law takes every rfront_loc and rfront_wid that the viscosity takes. A run resumed with fwl-aragog 26.12.14 or later takes this weight from the resume row on. 'eq16' takes the lower-layer law of Thiriet et al. (2019)[^cite-thiriet2019], eq. 16, from the internal Rayleigh number of the mantle; a positive, finite number fixes it, for example 450, their Table 2 value for the upper boundary layer. |
 | `flux_geometry` | str | `"const_flux"` | Which printed Earth-core efficiency factor converts the superadiabatic flux into the field-strength scaling's F: 'const_flux' or 'zero_outer'. Choices: `"const_flux"`, `"zero_outer"`. |
 <!-- END GENERATED: config-table [interior_energetics.aragog.core_module] -->
-
-In Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b], Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$.
 
 When this mode is active, per-step diagnostics are written to the helpfile
 columns `core_r_icb`, `core_C_eff`, `core_dynamo_margin`, `core_B_rms`,

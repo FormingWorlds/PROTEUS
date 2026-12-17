@@ -32,7 +32,9 @@ The fluxes are integrated with Heun's second-order Runge-Kutta scheme. The first
 
 ## Sealed layers and dense melt
 
-Melt that leaves the top of a mush layer rejoins the magma ocean, or leaves through the surface when the layer reaches the top of the mesh. A mush layer with a solid node above it is sealed and keeps its melt. A node whose tables put the melt at or above the solid density cannot drive its melt upward, since the solver's separation velocity sinks it. It takes the front scheme's no-drainage bound and keeps its pore melt, and so do the mush nodes below it in the same mush layer (`split_at_dense`). In Miyazaki & Korenaga (2019)[^cite-miyazaki2019b] such melt sinks instead; the layer scheme does not move melt downward. Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$. The time a node spends held, `t_held`, counts towards the no-drainage branch of its exit.
+Melt that leaves the top of a mush layer rejoins the magma ocean, or leaves through the surface when the layer reaches the top of the mesh. A mush layer with a solid node above it is sealed and keeps its melt. A node whose tables put the melt at or above the solid density cannot drive its melt upward, since the solver's separation velocity sinks it. It takes the front scheme's no-drainage bound and keeps its pore melt, and so do the mush nodes below it in the same mush layer (`split_at_dense`). The time a node spends held, `t_held`, counts towards the no-drainage branch of its exit.
+
+In the notation of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b], Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$. In that model, melt denser than the solid sinks. The layer scheme does not move melt downward.
 
 ## Node masses
 

@@ -180,4 +180,4 @@ Cross-field constraints enforced when the config file loads:
 
 [^cite-biersteker2021]: J. B. Biersteker, H. E. Schlichting, *[Losing oceans: The effects of composition on the thermal component of impact-driven atmospheric loss](https://doi.org/10.1093/mnras/staa3614)*, Monthly Notices of the Royal Astronomical Society, 501, 587-595, 2021. [SciX](https://scixplorer.org/abs/2021MNRAS.501..587B/abstract).
 
-[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets. An investigation of planets with Earth-like compositions but variable iron content](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy and Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets. An investigation of planets with Earth-like compositions but variable iron content](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).

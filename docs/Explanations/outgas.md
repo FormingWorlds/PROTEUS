@@ -437,7 +437,7 @@ The code does not use the values 4 and 5.
 
 **Question.** Can the pore melt drain through the whole mush, instead of across one front in one step?
 
-**Short answer.** Yes, with `outgas.trap_mode = "layers"`. Every node of the Aragog mesh that is in the mush keeps its own pore melt from step to step. The melt drains up into the node above, and a node keeps what it still holds when it freezes. This is the per-node drainage of Miyazaki and Korenaga (2019)[^cite-miyazaki2019b] on the interior mesh. Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$. It needs no front, front speed or residence time. The integration, the bookkeeping, the resume, the output columns and the limits are on [Layer trapping details](../Reference/layer_trapping.md).
+**Short answer.** Yes, with `outgas.trap_mode = "layers"`. Every node of the Aragog mesh that is in the mush keeps its own pore melt from step to step. The melt drains up into the node above, and a node keeps what it still holds when it freezes. The layer scheme needs no front, front speed or residence time. The integration, the bookkeeping, the resume, the output columns and the limits are on [Layer trapping details](../Reference/layer_trapping.md).
 
 ### Phase states
 
@@ -450,6 +450,8 @@ Each node is classified at every step from its melt fraction $x$ and the melt vo
 A contiguous set of nodes in one phase state is a liquid, mush or solid layer. A node that enters the mush from above starts with the pore melt of the transition, whose mass fraction is exactly $\Phi_c$, and drains from the time it crosses the transition, interpolated within the coupling step.
 
 ### Drainage
+
+The layer scheme applies the upward part of the per-node drainage model on the interior mesh. In the notation of Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b], Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$.
 
 The pore melt $\psi$ of a node changes by drainage, and by crystallisation where the solver's porosity falls below it. Take the nodes of a mush layer, counted from its base. The melt volume flux \[m$^3$ s$^{-1}$\] out of the top of node $k$ is
 
