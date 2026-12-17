@@ -49,4 +49,4 @@ The trapping tests in `tests/outgas/test_trapping.py` also assert, without a pub
 - the drained fraction depends on the speed of the front, not on the length of the step;
 - desiccation and escape keep each element mass closed while volatiles are trapped.
 
-[^cite-sim2024]: S. J. Sim, M. M. Hirschmann, S. Hier-Majumder, *[Volatile and Trace Element Storage in a Crystallizing Martian Magma Ocean](https://doi.org/10.1029/2024je008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908346S/abstract).
+[^cite-sim2024]: S. J. Sim, M. M. Hirschmann, S. Hier-Majumder, *[Volatile and Trace Element Storage in a Crystallizing Martian Magma Ocean](https://doi.org/10.1029/2024je008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. Eq. 6. [SciX](https://scixplorer.org/abs/2024JGRE..12908346S/abstract).

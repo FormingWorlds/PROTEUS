@@ -563,8 +563,8 @@ This is a check of the crystallization step on their sequence, not a coupled run
 
 [^cite-dragulet2024]: F. Dragulet, L. Stixrude, *[Partitioning of Iron Between (Mg,Fe)SiO3 Liquid and Bridgmanite](https://doi.org/10.1029/2023GL107979)*, Geophysical Research Letters, 51, e2023GL107979, 2024. [SciX](https://scixplorer.org/abs/2024GeoRL..5107979D/abstract).
 
-[^cite-dragulet2026]: F. Dragulet, L. Stixrude, *[Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths](https://arxiv.org/abs/2609.13527)*, arXiv:2609.13527 (preprint), 2026. [SciX](https://scixplorer.org/abs/2026arXiv260913527D/abstract).
+[^cite-dragulet2026]: F. Dragulet, L. Stixrude, *[Incompatibility of iron in post-perovskite and the stability of basal magma oceans in super-Earths](https://doi.org/10.48550/arXiv.2609.13527)*, arXiv:2609.13527 (preprint), 2026. [SciX](https://scixplorer.org/abs/2026arXiv260913527D/abstract).
 
 [^cite-deng2023]: J. Deng, H. Niu, J. Hu, M. Chen, L. Stixrude, *[Melting of MgSiO$_3$ determined by machine learning potentials](https://doi.org/10.1103/PhysRevB.107.064103)*, Physical Review B, 107, 064103, 2023. [SciX](https://scixplorer.org/abs/2023PhRvB.107f4103D/abstract).
 
-[^cite-mallmann2009]: G. Mallmann, H. S. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).
+[^cite-mallmann2009]: G. Mallmann, H. St. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).
