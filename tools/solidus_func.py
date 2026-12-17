@@ -299,7 +299,13 @@ def monteux_2016(kind: str = 'solidus', Pmin: float = 0.0, Pmax: float = 1000.0,
 
 def hirschmann_2000(kind: str = 'solidus', Pmin: float = 0.0, Pmax: float = 10.0, n: int = 500):
     r"""
-    Melting curve from Hirschmann (2000).
+    Return pressure (GPa) and temperature (K) for the curves of Katz et al. (2003).
+
+    The curves use the quadratic form of Hirschmann (2000). Katz et al. (2003),
+    Table 2, give coefficients A1 to A3 for the dry solidus (Eq. 4) and B1 to B3
+    for the lherzolite liquidus (Eq. 5). The ``liquidus`` option returns Eq. 5,
+    the temperature at which melting would finish if clinopyroxene remained
+    in the residue. Equation 10 describes the full liquidus.
     """
     P = make_pressure_grid(Pmin, Pmax, n)
 

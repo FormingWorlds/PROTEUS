@@ -349,9 +349,9 @@ $X_{\rm SiO_2}$, $X_{\rm TiO_2}$, $X_{\rm MgO}$, $X_{\rm CaO}$, $X_{\rm NaO_{0.5
 
 PROTEUS inverts this equation to obtain $\log_{10}f_{\rm O_2}$.
 
-The coefficients are the unrounded values from Schaefer et al. (2024) Table 4:
+PROTEUS uses the coefficients in `fO2lowP_H22.m` from the archive of Schaefer & Elkins-Tanton (2025)[^cite-schaefer2025].
 
-- $a=0.19317$,
+- $a=0.19317$ (Table 4 of Schaefer et al. (2024) gives $0.1917$),
 - $b=-4.51412/2.303$,
 - $c=9574.293/2.303$ K,
 - $\Delta C_p=33.25$ J K$^{-1}$ mol$^{-1}$,
@@ -568,3 +568,5 @@ This is a check of the crystallization step on their sequence, not a coupled run
 [^cite-deng2023]: J. Deng, H. Niu, J. Hu, M. Chen, L. Stixrude, *[Melting of MgSiO$_3$ determined by machine learning potentials](https://doi.org/10.1103/PhysRevB.107.064103)*, Physical Review B, 107, 064103, 2023. [SciX](https://scixplorer.org/abs/2023PhRvB.107f4103D/abstract).
 
 [^cite-mallmann2009]: G. Mallmann, H. S. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).
+
+[^cite-schaefer2025]: L. Schaefer, L. Elkins-Tanton, *[Ferric iron evolution in magma ocean models](https://doi.org/10.25740/yg376bh0915)*, Stanford Digital Repository, 2025.
