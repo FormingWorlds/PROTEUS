@@ -29,6 +29,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 
 from proteus import cli
 
@@ -59,10 +60,7 @@ def _read_inference_extra() -> set[str]:
     cfg = tomllib.loads((REPO_ROOT / 'pyproject.toml').read_text())
     extras = cfg['project']['optional-dependencies']
     requirements = extras['inference']
-    return {
-        req.split('>')[0].split('=')[0].split('[')[0].split(';')[0].strip()
-        for req in requirements
-    }
+    return {Requirement(req).name for req in requirements}
 
 
 @pytest.mark.unit
