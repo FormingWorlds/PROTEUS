@@ -198,7 +198,9 @@ def test_a_resumed_row_without_a_structure_mass_is_refused(tmp_path, mass):
 
 
 @pytest.mark.parametrize(
-    'change', [('core_frac', 0.3), ('core_frac_mode', 'radius')], ids=['core_frac', 'mode']
+    'change',
+    [('core_frac', 0.3), ('core_frac', 0.325 * (1.0 + 1e-6)), ('core_frac_mode', 'radius')],
+    ids=['core_frac', 'core_frac_1e-6', 'mode'],
 )
 def test_a_resume_with_another_core_is_refused(tmp_path, change):
     """A configuration whose core differs from the run gives another structure: refused."""
