@@ -775,7 +775,8 @@ def test_get_petsc_tries_zenodo_then_the_mirror_from_its_pins(tmp_path):
     )
     work = tmp_path / 'work'
     snippet = (
-        f'set -e\nsource "{fake_tools}/_get_common.sh"\nworkpath="{work}"\n{block}\necho DONE\n'
+        f'set -e\nsource "{fake_tools}/_get_common.sh"\nworkpath="{work}"\npetsc_dest="{work}"\n'
+        f'{block}\necho DONE\n'
     )
     env = {**os.environ, 'PATH': f'{stubs}:{os.environ["PATH"]}', 'PIN_MIRROR': ''}
 

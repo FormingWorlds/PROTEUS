@@ -13,11 +13,16 @@ echo "Installing petitRADTRANS into Python environment..."
 source "$(dirname "${BASH_SOURCE[0]}")/_get_common.sh" || exit 1
 get_parse_args "$@"
 
-# Make room; the two files this script patches below are not local work
+# Make room; a patched file that holds only the patch below is not local work
 workpath="prt/"
 uri="https://github.com/FormingWorlds/petitRADTRANS.git"
-remove_own_install "$workpath" get_prt.sh "$uri" -- \
-    ':(exclude)petitRADTRANS/__file_conversion.py' ':(exclude)petitRADTRANS/opacities/opacities.py'
+patch_only=()
+for f in petitRADTRANS/__file_conversion.py petitRADTRANS/opacities/opacities.py; do
+    [ "$(git -C "$workpath" diff -U0 --no-color --no-ext-diff --no-textconv HEAD -- "$f" 2>/dev/null |
+        sed '1,/^@@/d')" = "$(printf '%s\n' '-    except ImportError:' '+    except Exception:')" ] &&
+        patch_only+=(":(exclude)$f")
+done
+remove_own_install "$workpath" get_prt.sh "$uri" -- ${patch_only[@]+"${patch_only[@]}"}
 
 # Installing meson first
 python -m pip install numpy meson meson-python ninja

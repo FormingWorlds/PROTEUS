@@ -25,8 +25,10 @@ if [ "$_get_common_dir" = "${BASH_SOURCE[0]}" ]; then
 fi
 proteus_tools_dir=$(portable_realpath "$_get_common_dir")
 proteus_root=$(portable_realpath "$proteus_tools_dir/..")
-# Each git call must answer for the folder its -C names, not for a repository these variables name.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE
+# Each git call must answer for the folder its -C names, with the pathspecs read as written, and
+# each cd must go to the folder it names.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE CDPATH \
+    GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
 
 # Put <PROTEUS root>/.proteus-julia, whose one entry is a link julia to PYTHON_JULIAPKG_EXE, first
 # on PATH, so that a bare julia is the Julia PROTEUS uses; unset or empty changes nothing, and a
@@ -106,14 +108,14 @@ guard_dirty_checkout() {
     fi
 }
 
-# Usage: _repo_key <url>. Prints a GitHub url in one form (https, no .git or trailing /, lower case);
-# any other url is printed as it is.
+# Usage: _repo_key <url>. Prints a GitHub url in one form (https, no .git or trailing /, lower case)
+# and any other url as it is; fails when it cannot convert the url.
 _repo_key() {
     local url="${1%/}" low
-    url="${url%.git}"
-    low=$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]')
+    low=$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]') && [ -n "$low" ] || return 1
     case "$low" in
         https://github.com/* | git@github.com:* | ssh://git@github.com/*)
+            low="${low%.git}"
             low="${low/#git@github.com:/https://github.com/}"
             printf '%s\n' "${low/#ssh:\/\/git@github.com\//https://github.com/}"
             ;;
@@ -121,27 +123,34 @@ _repo_key() {
     esac
 }
 
-# Usage: _own_install_problem <dir> <script-label> <url>. Prints why the existing <dir> is not an
-# installation of the script (see remove_own_install), or nothing when it is one.
+# Usage: _own_install_problem <dir> <script-label> <url>. Returns 0 when the existing folder <dir> is
+# an installation of the script (see remove_own_install); otherwise prints why not and returns 1.
 _own_install_problem() {
-    local dir="$1" label="$2" url="$3" marker="$1/.proteus-installed-by" origin
-    if [ ! -d "$dir" ]; then
-        echo "not a folder"
-    elif [ -z "$url" ]; then
-        { [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(head -n 1 "$marker")" = "${label%% *}" ]; } ||
-            echo "a folder that this script did not make"
-    elif [ ! -d "$dir/.git" ] || [ -L "$dir/.git" ] || ! is_own_clone "$dir"; then
-        echo "not a git clone that this script made"
-    elif [ -n "$(ls -A "$dir/.git/worktrees" 2>/dev/null)" ] ||
-        [ -n "$(git -C "$dir" stash list 2>/dev/null)" ]; then
-        echo "a clone with linked worktrees or stashed changes"
-    else
-        origin=$(git -C "$dir" config --local --get-all remote.origin.url 2>/dev/null) || origin=""
-        if [ "$(_repo_key "$origin")" != "$(_repo_key "$url")" ]; then
-            # Credentials in a url (https://user:token@host/...) stay out of the message.
-            echo "a clone of ${origin:-a repository with no origin}, not of $url" | sed 's#//[^/]*@#//#g'
-        fi
+    local dir="$1" label="$2" url="$3" marker="$1/.proteus-installed-by" n origin key
+    if [ -z "$url" ]; then
+        [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(cat "$marker")" = "${label%% *}" ] && return 0
+        echo "a folder that this script did not make"
+        return 1
     fi
+    if [ ! -d "$dir/.git" ] || [ -L "$dir/.git" ] || ! is_own_clone "$dir"; then
+        echo "not a git clone that this script made"
+        return 1
+    fi
+    if [ -n "$(ls -A "$dir/.git/worktrees" 2>/dev/null)" ] ||
+        git -C "$dir" rev-parse --verify --quiet refs/stash >/dev/null 2>&1; then
+        echo "a clone with linked worktrees or stashed changes"
+        return 1
+    fi
+    n=$(git -C "$dir" config -z --get-all remote.origin.url 2>/dev/null | tr -cd '\0' | wc -c)
+    if [ "${n// /}" != 1 ]; then
+        echo "a clone with ${n// /} origin urls, not 1"
+        return 1
+    fi
+    origin=$(git -C "$dir" config --get remote.origin.url 2>/dev/null) &&
+        key=$(_repo_key "$origin") && [ "$key" = "$(_repo_key "$url")" ] && return 0
+    # Credentials in a url (https://user:token@host/...) stay out of the message.
+    echo "a clone of ${origin:-a repository with no origin}, not of $url" | sed 's#//[^/]*@#//#g'
+    return 1
 }
 
 # Usage: remove_own_install <path> <script-label> <url> [git pathspec...]. Removes <path> when it is an
@@ -149,21 +158,26 @@ _own_install_problem() {
 # a folder whose .proteus-installed-by names the script. Anything else, a symbolic link included, stops
 # the script (exit 1, even with --force) with <path> unchanged and the commands to type.
 remove_own_install() {
-    local dir="$1" label="$2" url="$3" why="" old
+    local dir="$1" label="$2" url="$3" why="" base old n=0
     shift 3
     while [ "${dir%/}" != "$dir" ] && [ -n "${dir%/}" ]; do dir="${dir%/}"; done
+    case "$dir" in -*) dir="./$dir" ;; esac
     if [ -L "$dir" ]; then
         why="a symbolic link"
     elif [ ! -e "$dir" ]; then
         return 0
+    elif [ ! -d "$dir" ]; then
+        why="not a folder"
     elif is_empty_dir "$dir"; then
         rmdir -- "$dir" && return 0
         why="an empty folder that cannot be removed"
     else
-        why=$(_own_install_problem "$dir" "$label" "$url")
+        why=$(_own_install_problem "$dir" "$label" "$url") ||
+            why="${why:-a folder that the script cannot check}"
     fi
     if [ -n "$why" ]; then
-        old="$dir.old-$(date +%Y%m%d-%H%M%S)"
+        base="$dir.old-$(date +%Y%m%d-%H%M%S)" && old="$base"
+        while [ -e "$old" ] || [ -L "$old" ]; do n=$((n + 1)) && old="$base-$n"; done
         echo "ERROR: $dir is $why; the script does not delete it, and it is unchanged." >&2
         echo "       Move it away (or delete it yourself), then run the script again:" >&2
         echo "           mv -- $(printf '%q %q' "$dir" "$old")" >&2
@@ -171,7 +185,10 @@ remove_own_install() {
         exit 1
     fi
     [ -z "$url" ] || guard_dirty_checkout "$dir" "$label" "$@"
-    rm -rf -- "$dir"
+    if ! rm -rf -- "$dir"; then
+        echo "ERROR: could not delete all of $dir; delete the rest, then run the script again." >&2
+        exit 1
+    fi
 }
 
 # Report whether GitHub accepts an SSH key, as "true" or "false" on stdout.
