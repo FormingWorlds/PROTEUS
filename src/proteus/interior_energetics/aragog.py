@@ -1471,7 +1471,7 @@ class AragogRunner:
             # the 2-phase registry key that matches the requested EOS family
             # so PALEOS-API runs consume API-generated tables (not the
             # shipped-Zenodo ones that live under the PALEOS-2phase key).
-            # The -highres variant (Zenodo 19680050, 600 pts/decade) is
+            # The -highres variant (Zenodo 25242964, 600 pts/decade) is
             # opt-in; default is the 150-pts/decade tables.
             from proteus.interior_struct.zalmoxis import twophase_registry_key
 

@@ -10,19 +10,23 @@ The interpolation, the handling of missing nodes, the bridging of empty pressure
 
 **Why this check exists.** The reader picks the columns of the PALEOS export by position and interpolates on its grid. A shifted column, swapped phases or a wrong axis gives end members of the right order of magnitude, so nothing reports it.
 
-**What it tests.** At 50 GPa and 2000 K, the interpolated density, adiabatic bulk modulus and shear modulus of bridgmanite and of the melt must reproduce the PALEOS Python API to 2e-3, and the solid must be more than 3 times stiffer in shear than the melt.
+**What it tests.** At 50 GPa and 3000 K, inside both tables (the liquid table starts at 2321 K at that pressure), the interpolated density, adiabatic bulk modulus and shear modulus of bridgmanite and of the melt must reproduce the PALEOS Python API to 2e-3, and the solid must be more than 3 times stiffer in shear than the melt.
 
 **How we know the right answer.** The PALEOS Python API (`paleos.mgsio3_eos`, Wolf15 bridgmanite and Wolf18 melt; Attia et al. (2026)[^cite-attia2026], A&A 713, A225) computes the same quantities directly. The tolerance covers the bilinear interpolation on the 150 points-per-decade grid.
 
 **Why it matters.** The Nur profile takes all six end members from these tables in every layer.
 
-The plot is not available yet: the PALEOS tables with elastic moduli are not released.
+![Relative difference of the six end members between the tables and the PALEOS API](../../assets/validation/rheology_paleos_api_crosscheck.svg#only-light)
+![Relative difference of the six end members between the tables and the PALEOS API](../../assets/validation/rheology_paleos_api_crosscheck_dark.svg#only-dark)
+
+*Relative difference between the end members read from the PALEOS v2.0.0 solid and liquid tables and the PALEOS API at 50 GPa and 3000 K, with the tolerance band of 2e-3.*
 
 ??? info "Test details"
     - Reference: PALEOS Python API, `paleos.mgsio3_eos` (cross-implementation check).
     - Tolerance: relative 2e-3; the solid shear modulus must exceed 3 times the melt value.
     - Test id: `tests/interior_energetics/test_rheology_paleos_tables.py::test_tables_match_paleos_api_for_bridgmanite_and_melt`
     - Command: `pytest -m reference_pinned tests/interior_energetics/test_rheology_paleos_tables.py --validation-plots`
+    - Last compared: 2026-12-18.
 
 ## Notes
 

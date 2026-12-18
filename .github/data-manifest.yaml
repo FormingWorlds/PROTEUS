@@ -52,3 +52,6 @@ datasets:
   # eos_dir is configured (the standard fallback path).
   eos_dynamic:
     version: WolfBower2018_MgSiO3
+  # PALEOS EoS tables, fetched through fwl-io (record pins in its shared manifest).
+  paleos_eos:
+    version: 2.0.0

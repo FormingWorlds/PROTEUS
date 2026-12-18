@@ -49,24 +49,25 @@ _INSTALLED = _tables_with_moduli()
     reason='installed PALEOS MgSiO3 tables have no elastic moduli columns',
 )
 def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path, validation_plot):
-    """Cross-check with the PALEOS Python API at 50 GPa and 2000 K.
+    """Cross-check with the PALEOS Python API at 50 GPa and 3000 K.
 
+    The point lies inside both table extents: the liquid table starts at 2321 K at 50 GPa.
     Reference values from ``paleos.mgsio3_eos`` (Wolf15 bridgmanite, Wolf18 melt):
-    brg rho 4608.59 kg/m3, K_S 417.58 GPa, mu 217.37 GPa; melt rho 4374.14 kg/m3,
-    K_S 271.81 GPa, mu 65.48 GPa. Tolerance 2e-3: bilinear interpolation on the
+    brg rho 4510.50 kg/m3, K_S 397.53 GPa, mu 198.50 GPa; melt rho 4184.86 kg/m3,
+    K_S 256.13 GPa, mu 60.19 GPa. Tolerance 2e-3: bilinear interpolation on the
     150 points-per-decade grid.
     """
     rpal.clear_mush_cache()
     em = rpal.load_mush(_INSTALLED['solid'], _INSTALLED['liquid'], tmp_path).endmembers(
-        50e9, 2000.0
+        50e9, 3000.0
     )
     ref = {
-        'rho_sol': 4608.59,
-        'kappa_sol': 417.58e9,
-        'mu_sol': 217.37e9,
-        'rho_liq': 4374.14,
-        'kappa_liq': 271.81e9,
-        'mu_liq': 65.48e9,
+        'rho_sol': 4510.50,
+        'kappa_sol': 397.53e9,
+        'mu_sol': 198.50e9,
+        'rho_liq': 4184.86,
+        'kappa_liq': 256.13e9,
+        'mu_liq': 60.19e9,
     }
     for key, val in ref.items():
         assert float(em[key]) == pytest.approx(val, rel=2e-3), key
@@ -85,7 +86,7 @@ def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path, validation_p
         ax.axhline(0.0, ls='--')
         ax.set_xticks(range(len(keys)), keys)
         ax.set_ylabel('Relative difference [1e-3]')
-        ax.set_xlabel('End member at 50 GPa, 2000 K')
+        ax.set_xlabel('End member at 50 GPa, 3000 K')
         ax.legend(fontsize=8)
         fig.tight_layout()
         return fig
