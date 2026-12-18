@@ -113,7 +113,9 @@ def _make_own(env, tmp_path, dest, url, origin=None):
         upstream.mkdir()
         _git(env, upstream, 'init', '-q', '-b', 'main')
         (upstream / 'setup.py').write_text('# tracked\n')
-        _git(env, upstream, 'add', 'setup.py')
+        (upstream / 'make').mkdir()
+        (upstream / 'make' / 'Mk_cmd').write_text('# build config\n')
+        _git(env, upstream, 'add', 'setup.py', 'make/Mk_cmd')
         _git(env, upstream, 'commit', '-q', '-m', 'c1')
     _git(env, tmp_path, 'clone', '-q', str(upstream), str(dest))
     _git(env, dest, 'remote', 'set-url', 'origin', origin or url)
@@ -141,21 +143,26 @@ def _make_case(env, tmp_path, case, dest, url):
     if case == 'other repository':
         _make_own(env, tmp_path, dest, url or OTHER_URL, origin=OTHER_URL)
         return dest
+    if case == 'build config change':
+        _make_own(env, tmp_path, dest, url)
+        (dest / 'make' / 'Mk_cmd').write_text('# written by configure\n')
+        return dest
     _make_own(env, tmp_path, dest, url)
     (dest / 'setup.py').write_text('# my change\n')
     return dest
 
 
-def _write_stubs(stubs, failing_move=False):
+def _write_stubs(stubs, failing_move=False, failing_clone=False):
     """Stub every tool that fetches, builds or installs; log clones, downloads and pip installs.
-    With ``failing_move`` a move to a ``.kept-`` name fails."""
+    With ``failing_move`` a move to a ``.kept-`` name fails, with ``failing_clone`` a clone fails."""
     stubs.mkdir()
     real_git = shutil.which('git')
+    clone = 'exit 1' if failing_clone else f'exec "{real_git}" init -q "${{@: -1}}"'
     _write_stub(
         stubs,
         'git',
         '#!/bin/bash\nif [ "$1" = clone ]; then { printf %s git; printf " %q" "$@"; echo; } >> "$STUB_LOG"; '
-        f'exec "{real_git}" init -q "${{@: -1}}"; fi\nexec "{real_git}" "$@"\n',
+        f'{clone}; fi\nexec "{real_git}" "$@"\n',
     )
     _write_stub(
         stubs,
@@ -184,7 +191,7 @@ def _write_stubs(stubs, failing_move=False):
             _write_stub(stubs, command, '#!/bin/bash\nexit 0\n')
 
 
-def _run(tmp_path, case, script, dest_tpl, argv, pin, failing_move=False):
+def _run(tmp_path, case, script, dest_tpl, argv, pin, failing_move=False, failing_clone=False):
     """Run ``script`` whole against the destination of ``case`` with stubbed tools."""
     env = _env(tmp_path)
     base = tmp_path / ('with space' if case == 'path with a space' else 'plain')
@@ -196,7 +203,7 @@ def _run(tmp_path, case, script, dest_tpl, argv, pin, failing_move=False):
     dest = Path(dest_tpl.format(root=root, cwd=cwd))
     kept = _make_case(env, tmp_path, case, dest, url)
     before = tree_snapshot(kept) if kept is not None else None
-    _write_stubs(tmp_path / 'stubs', failing_move)
+    _write_stubs(tmp_path / 'stubs', failing_move, failing_clone)
     log = tmp_path / 'calls.log'
     log.write_text('')
     env.update(
@@ -252,6 +259,7 @@ def _assert_moved(res, dest, before, calls):
     assert _siblings_kept(dest) == [Path(_norm(kept[0]))]
     assert tree_snapshot(kept[0]) == before
     assert _fetch_target(calls, dest.parent) == _norm(dest), calls
+    assert dest.is_dir() and not dest.is_symlink()  # the new install stays in place
 
 
 @pytest.mark.parametrize('case', MOVE_CASES)
@@ -271,7 +279,7 @@ def test_a_symbolic_link_stops_the_script(tmp_path, script, dest, argv, pin):
     the link and the folder it points to stay as they were."""
     res, path, before, calls = _run(tmp_path, 'symlink', script, dest, argv, pin)
     assert res.returncode == 1, res.stdout + res.stderr
-    assert 'is a symbolic link' in res.stderr, res.stderr
+    assert f'{path.name} is a symbolic link' in res.stderr, res.stderr
     assert os.readlink(path) == str(tmp_path / 'elsewhere')
     assert tree_snapshot(tmp_path / 'elsewhere') == before
     assert calls == [], calls
@@ -331,7 +339,7 @@ def test_an_earlier_petsc_tree_is_moved_aside(tmp_path):
     _assert_moved(res, path, before, calls)
 
 
-@pytest.mark.parametrize('case', ('dirty clone', 'user folder'))
+@pytest.mark.parametrize('case', ('dirty clone', 'user folder', 'other repository'))
 @pytest.mark.parametrize(
     ('script', 'dest', 'argv', 'pin'),
     [s for s in GIT_SCRIPTS if s[0] != 'get_prt.sh'],
@@ -341,7 +349,7 @@ def test_force_discards_local_work_but_never_a_users_folder(
     tmp_path, script, dest, argv, pin, case
 ):
     """--force deletes a clone of the pinned url with local changes, as before; a folder that is
-    no such clone is still moved aside."""
+    no such clone, a clone of another repository included, is still moved aside."""
     res, path, before, calls = _run(tmp_path, case, script, dest, (*argv, '--force'), pin)
     if case == 'dirty clone':
         assert _fetch_target(calls, path.parent) == _norm(path), res.stdout + res.stderr
@@ -351,17 +359,124 @@ def test_force_discards_local_work_but_never_a_users_folder(
         _assert_moved(res, path, before, calls)
 
 
+@pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS[:2], ids=SCRIPT_IDS[:2])
+def test_socrates_counts_its_regenerated_build_config_as_no_local_work(
+    tmp_path, script, dest, argv, pin
+):
+    """A SOCRATES clone whose only change is make/Mk_cmd, which configure writes on every build,
+    is replaced like a clean clone; nothing is moved aside."""
+    res, path, _, calls = _run(tmp_path, 'build config change', script, dest, argv, pin)
+    assert _fetch_target(calls, path.parent) == _norm(path), res.stdout + res.stderr
+    assert not (path / 'make' / 'Mk_cmd').exists()
+    assert _siblings_kept(path) == []
+
+
+def test_prt_stops_after_a_failed_clone(tmp_path):
+    """A failed petitRADTRANS clone stops the script before it enters a folder or installs."""
+    script, dest, argv, pin = SCRIPTS[5]
+    res, path, _, calls = _run(
+        tmp_path, 'empty folder', script, dest, argv, pin, failing_clone=True
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert 'git clone failed' in res.stderr
+    assert not any('-e' in shlex.split(c) for c in calls), calls
+
+
+def test_prt_keeps_a_folder_at_the_path_of_its_config_file(tmp_path):
+    """A folder where petitRADTRANS keeps its config file is not deleted with its content."""
+    script, dest, argv, pin = SCRIPTS[5]
+    folder = tmp_path / 'home' / '.petitradtrans' / 'petitradtrans_config_file.ini'
+    folder.mkdir(parents=True)
+    (folder / 'mine.txt').write_text('my own work\n')
+    _run(tmp_path, 'empty folder', script, dest, argv, pin)
+    assert (folder / 'mine.txt').read_text() == 'my own work\n'
+
+
+def _helper(tmp_path, body, extra_env=None):
+    """Run ``body`` in bash in ``tmp_path`` with the shipped helper library sourced."""
+    script = f'source {shlex.quote(str(COMMON_LIB))} || exit 1\n{body}\n'
+    env = {**_env(tmp_path), **(extra_env or {})}
+    return subprocess.run(
+        ['bash', '-c', script], cwd=tmp_path, capture_output=True, text=True, env=env
+    )
+
+
 def test_the_helper_strips_one_trailing_slash_and_keeps_a_relative_name(tmp_path):
     """``make_room prt/`` moves the folder ``prt`` to a sibling, not into itself, and prints the
-    name relative to the working folder."""
+    new name relative to the working folder, as it was given."""
     (tmp_path / 'prt').mkdir()
     (tmp_path / 'prt' / 'notes.txt').write_text('mine\n')
-    body = f'source {shlex.quote(str(COMMON_LIB))} || exit 1\nmake_room prt/ get_prt.sh "{PRT_URL}"\n'
-    res = subprocess.run(
-        ['bash', '-c', body], cwd=tmp_path, capture_output=True, text=True, env=_env(tmp_path)
-    )
+    res = _helper(tmp_path, f'make_room prt/ get_prt.sh "{PRT_URL}"')
     assert res.returncode == 0, res.stderr
+    assert re.fullmatch(r'prt\.kept-\d{8}-\d{6}-\d+', KEPT.search(res.stdout).group(1))
     kept = _kept_paths(res, tmp_path / 'prt')
     assert len(kept) == 1 and kept[0].parent == Path(_norm(tmp_path))
     assert (kept[0] / 'notes.txt').read_text() == 'mine\n'
     assert not (tmp_path / 'prt').exists()
+
+
+def test_a_symbolic_link_behind_several_trailing_slashes_stops(tmp_path):
+    """``sym//`` is still the link ``sym``: neither the link nor the clean clone it points to,
+    with a file git does not track, is removed."""
+    target = tmp_path / 'target'
+    _make_own(_env(tmp_path), tmp_path, target, PRT_URL)
+    (target / 'notes.txt').write_text('mine\n')
+    (tmp_path / 'sym').symlink_to(target)
+    res = _helper(tmp_path, f'make_room sym// get_prt.sh "{PRT_URL}"')
+    assert res.returncode == 1, res.stdout
+    assert 'sym is a symbolic link' in res.stderr
+    assert (tmp_path / 'sym').is_symlink()
+    assert (target / 'notes.txt').read_text() == 'mine\n'
+
+
+def test_a_folder_with_an_empty_git_folder_inside_a_clean_clone_is_moved(tmp_path):
+    """An empty ``.git`` makes git answer for the clone around the folder; the folder is not that
+    clone, so it is moved aside, not deleted."""
+    outer = tmp_path / 'outer'
+    _make_own(_env(tmp_path), tmp_path, outer, PRT_URL)
+    (outer / 'child' / '.git').mkdir(parents=True)
+    (outer / 'child' / 'mine.txt').write_text('mine\n')
+    child = shlex.quote(str(outer / 'child'))
+    res = _helper(tmp_path, f'make_room {child} get_prt.sh "{PRT_URL}"')
+    assert res.returncode == 0, res.stderr
+    kept = _kept_paths(res, outer / 'child')
+    assert len(kept) == 1, res.stdout
+    assert (kept[0] / 'mine.txt').read_text() == 'mine\n'
+
+
+def test_a_failed_delete_stops_the_script(tmp_path):
+    """When the clean clone cannot be deleted in full, the script stops instead of installing
+    into what is left."""
+    _make_own(_env(tmp_path), tmp_path, tmp_path / 'prt', PRT_URL)
+    body = f'rm() {{ return 1; }}\nmake_room prt get_prt.sh "{PRT_URL}"\necho GOES_ON'
+    res = _helper(tmp_path, body)
+    assert res.returncode == 1, res.stdout
+    assert 'could not delete all of prt' in res.stderr
+    assert 'GOES_ON' not in res.stdout
+    assert (tmp_path / 'prt' / 'setup.py').exists()
+
+
+def test_an_occupied_kept_name_stops_the_script(tmp_path):
+    """A folder that already has the kept name is never moved into or over: the script stops and
+    both folders stay as they were."""
+    (tmp_path / 'user').mkdir()
+    (tmp_path / 'user' / 'mine.txt').write_text('mine\n')
+    body = (
+        'date() { echo 20260101-000000; }\nmkdir "user.kept-20260101-000000-$$"\n'
+        f'make_room user get_prt.sh "{PRT_URL}"\necho GOES_ON'
+    )
+    res = _helper(tmp_path, body)
+    assert res.returncode == 1, res.stdout
+    assert 'cannot move user aside' in res.stderr
+    assert 'GOES_ON' not in res.stdout
+    assert (tmp_path / 'user' / 'mine.txt').read_text() == 'mine\n'
+    (occupied,) = tmp_path.glob('user.kept-*')
+    assert list(occupied.iterdir()) == []
+
+
+def test_sourcing_the_helpers_unsets_the_git_variables(tmp_path):
+    """GIT_CONFIG, GIT_DIR and GIT_WORK_TREE from the caller's shell do not reach the git calls."""
+    names = ('GIT_CONFIG', 'GIT_DIR', 'GIT_WORK_TREE')
+    body = 'for v in GIT_CONFIG GIT_DIR GIT_WORK_TREE; do echo "$v=${!v-unset}"; done'
+    res = _helper(tmp_path, body, {n: str(tmp_path / 'elsewhere') for n in names})
+    assert res.stdout.split() == [f'{n}=unset' for n in names], res.stdout + res.stderr

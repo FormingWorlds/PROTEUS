@@ -775,13 +775,18 @@ def test_get_petsc_tries_zenodo_then_the_mirror_from_its_pins(tmp_path):
     )
     work = tmp_path / 'work'
     snippet = (
-        f'set -e\nsource "{fake_tools}/_get_common.sh"\nworkpath="{work}"\n{block}\necho DONE\n'
+        f'set -e\nsource "{fake_tools}/_get_common.sh"\nworkpath="{work}"\npetsc_dest="{work}"\n'
+        f'{block}\necho DONE\n'
     )
     env = {**os.environ, 'PATH': f'{stubs}:{os.environ["PATH"]}', 'PIN_MIRROR': ''}
 
     def run(**extra):
         return subprocess.run(
-            ['bash', '-c', snippet], capture_output=True, text=True, env={**env, **extra}
+            ['bash', '-c', snippet],
+            capture_output=True,
+            text=True,
+            env={**env, **extra},
+            cwd=tmp_path,
         )
 
     # Both pinned sources serve a wrong file: the install stops.
@@ -1635,7 +1640,7 @@ def test_every_refreshing_installer_guards_before_it_deletes():
     not its callers.
     """
     # A module script deletes only its temporary clone, which holds no work of the user.
-    deletes = re.compile(r'^\s*rm -rf "\$(?!tmp_clone")[a-z_]+"')
+    deletes = re.compile(r'^\s*rm -rf "?\$(?!tmp_clone\b)[a-z_]+')
     sources = {p.name: p.read_text().splitlines() for p in _get_scripts()}
     refreshing = {
         name: lines
@@ -2222,7 +2227,7 @@ def _run_install_path_block(root, argv, stub_resolver: str = '') -> subprocess.C
     unusable host.
     """
     block = _extract_script_block(
-        'get_socrates.sh', '# Separate the --force flag', '# make/Mk_cmd is excluded'
+        'get_socrates.sh', '# Separate the --force flag', '# Resolve the pinned URL + ref'
     )
     body = f'set -u\nroot="{root}"\n' + stub_resolver + block + '\necho "SOCPATH=$socpath"\n'
     return _run_bash(_with_common(body), *argv)
