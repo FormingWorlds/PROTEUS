@@ -425,7 +425,7 @@ def _resume_to_main_loop(p, *extra, restore=None):
     )
 
 
-def _resume_through_first_interior_step(p, interior, restore=None, *, hf_df=None):
+def _resume_through_first_interior_step(p, interior, *extra, restore=None):
     """Resume ``p`` into the main loop; ``interior`` stands in for run_interior, and the run
     stops at the step after it; ``restore`` stands in for restore_accretion_state. Return
     what start() raised, None at that stop."""
@@ -440,7 +440,7 @@ def _resume_through_first_interior_step(p, interior, restore=None, *, hf_df=None
         patch('proteus.proteus.is_write_snapshot', return_value=False),
         patch('proteus.interior_energetics.wrapper.run_interior', side_effect=interior),
         stop,
-        hf_df=hf_df,
+        *extra,
     )
 
 
@@ -453,14 +453,22 @@ def _resume_through_first_interior_step(p, interior, restore=None, *, hf_df=None
         (0, 3, 'grow', 0),
         (0, 0, 'grow', 0),
         (2, 0, 'grow', 0),
+        (5, 2, 'grow', 4),
+        (None, 3, 'grow', 0),
+        (None, 3, 'slow', 3),
         (1, 3, 'hold', 1),
         (0, 3, 'slow', 3),
     ],
 )
-def test_resume_hysteresis_step(tmp_path, remaining, window, decision, expected):
-    """The first step from disk and the counter for the next row match a continuous run."""
+def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, expected):
+    """Restart at the last complete snapshot and check the first step and its new count."""
     from proteus.interior_energetics.timestep import next_step
-    from proteus.utils.coupler import ReadHelpfileFromCSV, WriteHelpfileToCSV, ZeroHelpfileRow
+    from proteus.utils.coupler import (
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+        ZeroHelpfileRow,
+        select_resumable_snapshot,
+    )
     from tests.interior_energetics.test_timestep import (
         _make_config,
         _make_hf_all,
@@ -471,30 +479,48 @@ def test_resume_hysteresis_step(tmp_path, remaining, window, decision, expected)
     config = _make_config(hysteresis_iters=window)
     p = _make_proteus_instance(tmp_path)
     p.config.params.dt = config.params.dt
+    p.config.atmos_clim.module = 'dummy'
     frame = pd.DataFrame(
         [{**ZeroHelpfileRow(), **row} for row in _make_hf_all().to_dict('records')]
     )
-    frame[key] = 0.0
-    frame.loc[frame.index[-1], key] = remaining
+    frame.loc[frame.index[-1], key] = remaining or 0
     if decision == 'slow':
         frame.loc[frame.index[-1], 'F_atm'] = 1.0e6
     if decision == 'hold':
         frame.loc[frame.index[-1], 'atm_fluxes_carried'] = 1
     continuous = _make_interior_o()
-    continuous.dt_hysteresis_remaining = remaining if window else 0
+    if remaining and window:
+        continuous.dt_hysteresis_remaining = remaining
     dt = next_step(config, {}, frame.iloc[-1].to_dict(), frame, 1.0, interior_o=continuous)
     assert continuous.dt_hysteresis_remaining == expected
-    WriteHelpfileToCSV(str(tmp_path), frame)
-    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    # The final helpfile row has no snapshot and a different counter.
+    time = frame.iloc[-1]['Time']
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    (tmp_path / 'data' / f'{time:.0f}.json').write_text(f'{{"time_years":{time}}}')
+    frame.loc[len(frame)] = {**frame.iloc[-1], 'Time': time + dt, key: 97}
+    if remaining is None:
+        frame.drop(columns=key).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    else:
+        WriteHelpfileToCSV(str(tmp_path), frame)
     steps = []
 
     def advance(dirs, cfg, history, row, interior, **kwargs):
         """Use the restored state in the adaptive controller."""
         steps.append(next_step(config, dirs, row, history, 1.0, interior_o=interior))
 
-    error = _resume_through_first_interior_step(p, advance, hf_df=loaded)
+    error = _resume_through_first_interior_step(
+        p,
+        advance,
+        patch('proteus.utils.coupler.ReadHelpfileFromCSV', ReadHelpfileFromCSV),
+        patch('proteus.utils.coupler.select_resumable_snapshot', select_resumable_snapshot),
+    )
     if error is not None:
         raise error
+    assert p.hf_row['Time'] == time
+    warnings = [
+        r for r in caplog.records if r.levelno == logging.WARNING and key in r.getMessage()
+    ]
+    assert len(warnings) == int(remaining is None)
     assert steps == [dt]
     assert p.interior_o.dt_hysteresis_remaining == expected
     assert p.hf_row[key] == expected
