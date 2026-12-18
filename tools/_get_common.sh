@@ -106,28 +106,25 @@ guard_dirty_checkout() {
     fi
 }
 
-# Usage: make_room <path> <script-label> <url> [git pathspec...]. Deletes <path> only when it is a clone of
-# <url> (https or SSH form) that guard_dirty_checkout lets go; moves anything else aside to
+# Usage: make_room <path> <script-label> <url> [git pathspec...]. Deletes <path> only when it is its own clone
+# of <url> (https or SSH form) that guard_dirty_checkout lets go; moves anything else aside to
 # <path>.kept-<date>-<pid>. A symbolic link, or a move that fails, stops the script with <path> unchanged.
 make_room() {
-    local dir="${1%/}" label="$2" url="$3" origin kept
+    local dir="$1" label="$2" url="$3" origin kept
     shift 3
-    if [ -L "$dir" ]; then
-        echo "ERROR: $dir is a symbolic link; the script does not follow or remove it" >&2
-        exit 1
-    fi
-    if [ ! -e "$dir" ] || { is_empty_dir "$dir" && rmdir "$dir"; }; then
-        return 0
-    fi
+    while [ "${dir%/}" != "$dir" ] && [ -n "${dir%/}" ]; do dir="${dir%/}"; done
+    [ ! -L "$dir" ] || { echo "ERROR: $dir is a symbolic link; it is not followed or removed" >&2; exit 1; }
+    { [ ! -e "$dir" ] || { is_empty_dir "$dir" && rmdir "$dir"; }; } && return 0
     origin=$(git -C "$dir" remote get-url origin 2>/dev/null) || origin=""
-    if [ -n "$url" ] && [ -d "$dir/.git" ] &&
+    if [ -n "$url" ] && is_own_clone "$dir" &&
         { [ "$origin" = "$url" ] || [ "$origin" = "$(github_ssh_url "$url")" ]; } &&
         (guard_dirty_checkout "$dir" "$label" "$@") 2>/dev/null; then
-        rm -rf "$dir"
+        rm -rf "$dir" || { echo "ERROR: could not delete all of $dir" >&2; exit 1; }
         return 0
     fi
     kept="$dir.kept-$(date +%Y%m%d-%H%M%S)-$$"
-    mv -- "$dir" "$kept" || { echo "ERROR: cannot move $dir aside; it is unchanged" >&2; exit 1; }
+    { [ ! -e "$kept" ] && [ ! -L "$kept" ] && mv -- "$dir" "$kept"; } ||
+        { echo "ERROR: cannot move $dir aside to $kept; it is unchanged" >&2; exit 1; }
     echo "$dir is not a clean clone of the pinned repository; moved it to $kept"
 }
 

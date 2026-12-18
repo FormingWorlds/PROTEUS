@@ -286,24 +286,26 @@ python -m pip install -U -e .
 
 The install scripts of SOCRATES, SPIDER, LavAtmos, ThermoEngineLite, petitRADTRANS and
 PETSc delete an existing folder only when it is a clone of the pinned repository with no
-uncommitted changes and no commits that are not on a remote. Any other folder, your own
-files, a clone with local changes or a clone of another repository, is moved aside, and the
-module is installed into the original path. One line names the new place:
+changes to tracked files and no commits that are not on a remote. Files that git does not
+track in such a clone are deleted with it, and so is a changed `make/Mk_cmd` in SOCRATES,
+which its build writes again. Any other folder, your own files, a clone with local changes
+or a clone of another repository, is moved aside, and the module is installed into the
+original path. One line names the new place:
 
 ```console
 /path/to/socrates is not a clean clone of the pinned repository; moved it to /path/to/socrates.kept-20261218-230500-4242
 ```
 
 Your files are in the `.kept-` folder; delete it when you no longer need it. PETSc is
-unpacked from an archive, so its script moves every earlier tree aside in this way. A
-symbolic link at the install path stops these scripts, which neither follow nor remove it;
-so does a folder that cannot be moved. `--force` makes them delete a clone of the pinned
-repository with local changes; it does not change what happens to any other folder.
+unpacked from an archive, and petitRADTRANS changes its own source when it installs, so
+their scripts move every earlier install aside in this way. A symbolic link at the install
+path stops these scripts, which neither follow nor remove it; so does a folder that cannot
+be moved. For SOCRATES, SPIDER, LavAtmos and ThermoEngineLite, `--force` deletes a clone of
+the pinned repository with local changes; it does not change what happens to any other folder.
 
-The BOREAS install script (`get_boreas.sh`) also replaces its checkout on every run, but
-stops rather than delete one that holds work you would not get back (under `install.sh`
-the message is in the last lines of the failed step and in the log file
-`install_<date>_<time>.log`):
+The BOREAS install script (`get_boreas.sh`, which `install.sh` does not run) deletes its
+checkout on every run. It stops when the checkout has changes to tracked files or commits
+that are not on a remote:
 
 ```console
 ERROR: /path/to/BOREAS has uncommitted changes or commits not on a remote.
@@ -311,11 +313,9 @@ ERROR: /path/to/BOREAS has uncommitted changes or commits not on a remote.
        bash tools/get_boreas.sh --force  to discard the checkout.
 ```
 
-Commit and push the work, and the next run replaces the checkout normally.
-
-`install.sh` and `proteus install-all` never pass `--force`, so they cannot
-step over this for you. To discard the checkout deliberately, run the script
-the message names by hand, from the PROTEUS folder:
+Commit and push the work, and the next run replaces the checkout normally. A folder that is
+not a git clone, and files that git does not track, are deleted without this message. To
+discard the checkout deliberately, run from the PROTEUS folder:
 
 ```console
 bash tools/get_boreas.sh --force

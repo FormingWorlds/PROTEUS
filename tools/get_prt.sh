@@ -23,11 +23,11 @@ python -m pip install numpy meson meson-python ninja
 # Download
 echo "Cloning from GitHub"
 echo "    $uri -> $workpath"
-git clone "$uri" "$workpath"
+git clone "$uri" "$workpath" || { echo "ERROR: git clone failed" >&2; exit 1; }
 
 # Change dir and install
 olddir=$(pwd)
-cd $workpath
+cd "$workpath" || exit 1
 python -m pip install -U -e . --no-build-isolation
 
 python - <<'PY'
@@ -60,7 +60,6 @@ config_file="$HOME/.petitradtrans/petitradtrans_config_file.ini"
 if [ -f "$config_file" ]; then
     mv "$config_file" "${config_file}.bak"
 fi
-rm -rf ~/.petitradtrans/petitradtrans_config_file.ini
 
 python - <<'PY'
 from petitRADTRANS.radtrans import Radtrans

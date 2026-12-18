@@ -106,13 +106,8 @@ current_step="Setting up working directory"
 
 # Default: ./petsc/ relative to current directory; override via first argument.
 # When called from data.py:get_petsc(), the full path is passed as $1.
-if [[ -n "$1" ]]; then
-    mkdir -p "$1"
-    workpath=$(portable_realpath "$1")
-else
-    mkdir -p petsc
-    workpath=$(portable_realpath petsc)
-fi
+petsc_dest="${1:-petsc}"
+workpath=$(portable_realpath "$petsc_dest")
 
 export PETSC_DIR="$workpath"
 echo "PETSC_DIR  = $PETSC_DIR"
@@ -130,8 +125,8 @@ if [[ -z "$petsc_sha256" || -z "$petsc_url" || -z "$petsc_mirror" ]]; then
 fi
 
 # Make room: a symbolic link stops the script, any earlier tree is moved aside
-make_room "${1:-petsc}" get_petsc.sh ""
-mkdir "$workpath"
+make_room "$petsc_dest" get_petsc.sh ""
+mkdir -p "$workpath"
 
 # -----------------------------------------------------------------------------
 # 3. Download the PETSc 3.19.0 archive: Zenodo first, then the DataverseNL mirror
