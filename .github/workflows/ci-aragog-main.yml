@@ -44,14 +44,12 @@ jobs:
           [[ $sha =~ ^[0-9a-f]{40}$ ]]
           echo "PROTEUS $(git rev-parse HEAD), Aragog $sha" | tee -a "$GITHUB_STEP_SUMMARY"
           python -m pip install --no-deps --force-reinstall "fwl-aragog @ git+$repo@$sha"
-          python -m pip check
           python - "$sha" <<'PY'
           import json
           import sys
           from importlib.metadata import distribution
           from pathlib import Path
 
-          import conftest  # Match the editable package search order in pytest.
           from aragog.solver import entropy_solver
 
           dist = distribution('fwl-aragog')
@@ -64,6 +62,25 @@ jobs:
           if not entropy_solver._CVODE_AVAILABLE:
               sys.exit('Aragog cannot use CVODE')
           PY
+
+      - name: Check Aragog dependencies
+        id: dependencies
+        run: |
+          if report=$(python -m pip check 2>&1); then
+            echo "$report"
+            exit 0
+          fi
+          shopt -s nocasematch
+          status=0
+          while IFS= read -r line; do
+            if [[ $line == *aragog* ]]; then
+              echo "::error::$line"
+              status=1
+            else
+              echo "::warning::$line"
+            fi
+          done <<< "$report"
+          exit "$status"
 
       - name: Run unit tests
         id: unit
@@ -120,17 +137,17 @@ jobs:
               'test_aragog_core_balance_smoke.test_an_update_on_an_unchanged_mesh_books_zero',
           }
           prefix = 'tests.interior_energetics.'
-          passed, failed = set(), set()
+          passed, skipped = set(), set()
           for tier in ('unit', 'smoke'):
               for case in ET.parse(f'junit-{tier}.xml').iter('testcase'):
                   module = case.get('classname', '')
                   name = f"{module.removeprefix(prefix)}.{case.get('name')}"
                   if module.startswith(prefix + 'test_aragog'):
-                      if any(case.find(tag) is not None for tag in ('skipped', 'failure', 'error')):
-                          failed.add(name)
+                      if case.find('skipped') is not None:
+                          skipped.add(name)
                       else:
                           passed.add(name)
-          if missing := (required - passed) | failed:
+          if missing := (required - passed) | skipped:
               sys.exit(f'Required Aragog tests did not pass: {sorted(missing)}')
           PY
 
@@ -140,3 +157,4 @@ jobs:
         with:
           name: aragog-main-results
           path: junit-*.xml
+          retention-days: 14

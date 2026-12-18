@@ -66,10 +66,9 @@ def test_aragog_main_replaces_the_release_before_both_tiers():
     (setup,) = [s for s in steps if s.get('uses') == './.github/actions/setup-proteus']
     assert setup['with']['full-data'] == 'false'
     runs = {s['id']: s for s in steps if 'id' in s}
-    install, unit, tables, smoke, check = (
-        runs[k] for k in ('aragog', 'unit', 'tables', 'smoke', 'check')
-    )
-    order = [steps.index(s) for s in (setup, install, unit, tables, smoke, check)]
+    install, unit, tables, smoke = (runs[k] for k in ('aragog', 'unit', 'tables', 'smoke'))
+    sequence = (setup, install, runs['dependencies'], unit, tables, smoke, runs['check'])
+    order = [steps.index(s) for s in sequence]
     assert order == sorted(order)
     assert 'https://github.com/FormingWorlds/aragog.git' in install['run']
     assert install['run'].startswith('set -euo pipefail')
@@ -134,11 +133,12 @@ def test_aragog_main_checks_the_imported_solver(monkeypatch, capsys, commit, cvo
     monkeypatch.setitem(sys.modules, 'aragog.solver', SimpleNamespace(entropy_solver=solver))
     monkeypatch.setattr(importlib.metadata, 'distribution', {'fwl-aragog': dist}.__getitem__)
     monkeypatch.setattr(sys, 'argv', ['-', 'main'])
-    if error:
-        with pytest.raises(SystemExit, match=error):
-            exec(code, {})
-    else:
+    try:
         exec(code, {})
+    except SystemExit as exc:
+        assert error and error in str(exc)
+    else:
+        assert error is None
     output = capsys.readouterr().out
     assert f'Aragog {commit}' in output
     assert solver.__file__ in output
