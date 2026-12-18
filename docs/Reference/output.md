@@ -22,6 +22,7 @@ output/<run_name>/
     data/                   # Module-specific output files
         <iter>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
         <iter>_int.nc       # Interior profiles (NetCDF, per snapshot)
+        <time>_orbit.nc     # Tidal spectra of both bodies, tidal heating, melt fraction and orbit controller state (ps1d and ps1d_evec)
         zalmoxis_output.dat # Zalmoxis structure profile (latest)
         <iter>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
         spider_eos/         # Cached EOS lookup tables (if Aragog/SPIDER)

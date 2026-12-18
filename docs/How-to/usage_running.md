@@ -38,6 +38,17 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
 
     On a remote machine, `tmux` is usually more convenient (see below).
 
+### Resuming a run with a satellite
+
+For `ps1d` and `ps1d_evec`, keep the [orbit snapshot](../Reference/output.md#directory-structure) (`data/<time>_orbit.nc`) with the interior and atmosphere snapshots.
+The first orbit step uses the saved tidal responses of the planet and satellite.
+If the file is missing, damaged or inconsistent with the selected row, `ps1d_evec` first checks the [relative distance from resonance](../Explanations/orbit.md#evection-resonance-ps1d_evec).
+The limit is 1.5 times the larger of `orbit.solver.resonance_margin_enter` and `orbit.solver.resonance_margin_exit`.
+If the distance is finite and its magnitude is at or below this limit, the run stops because the resonance history is unknown.
+Resume from a snapshot outside this range or start again.
+Whenever either model resumes without a usable orbit file, PROTEUS warns you and resets the orbit substep, resonance history and cooldown.
+The first step is approximate because both tidal responses use an interior one step ahead of that in an uninterrupted run.
+
 ### Resuming a run that stopped with status 19
 
 A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The run ends on the last helpfile row before the step that would solve with too little oxygen. The stop gives the interior snapshots, stellar spectra (`.sflux`) and tides files (`<year>_obliqua.nc`) of the dropped step an `.incomplete` name.
