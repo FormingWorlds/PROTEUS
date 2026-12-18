@@ -233,11 +233,12 @@ def _conserved(**extra):
 
 @pytest.mark.parametrize('frac', [1.0, 0.01, 1e-4], ids=['seed', 'after-escape', 'small'])
 def test_closure_warning_fires_above_ten_times_the_solver_bound(caplog, frac):
-    """|O_res| above 10 rtol O_kg_total of the call warns, just below is silent; no atol term."""
+    """|O_res| above 10 rtol O_kg_total of the call warns, at or below is silent; no atol term."""
     O_kg = frac * O_SEED
     bound = 10.0 * 1e-4 * O_kg  # [kg]
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
         _check(_conserved(O_kg_total=O_kg, O_res=0.99 * bound))
+        _check(_conserved(O_kg_total=O_kg, O_res=fo2_start.closure_bound(_config(), O_kg)))
         assert 'O closure' not in caplog.text
         _check(_conserved(O_kg_total=O_kg, O_res=-1.01 * bound))
     assert 'O closure' in caplog.text
@@ -346,6 +347,7 @@ def test_start_offset_is_not_checked_after_the_init_stage(caplog):
         (0.05, float('inf'), 'rises above'),
         (float('inf'), 0.05, 'falls below'),
         (float('inf'), float('inf'), None),
+        (0.05, 0.1, None),
     ],
     ids=[
         'up',
@@ -357,6 +359,7 @@ def test_start_offset_is_not_checked_after_the_init_stage(caplog):
         'up-to-unbounded',
         'down-from-unbounded',
         'stays-unbounded',
+        'up-to-the-limit',
     ],
 )
 def test_uncertainty_warning_only_on_crossing_a_tenth_dex(caplog, prev, u, text):
@@ -368,6 +371,27 @@ def test_uncertainty_warning_only_on_crossing_a_tenth_dex(caplog, prev, u, text)
         assert 'uncertainty' not in caplog.text
     else:
         assert text in caplog.text and '2.00e+04 yr' in caplog.text
+
+
+def test_conserving_call_accepts_an_o_total_of_zero(caplog):
+    """A planet that lost all its O is a valid state: no error and no closure warning."""
+    row = _conserved(O_kg_total=0.0)
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
+        try:
+            _check(row, initial=False)
+        except RuntimeError as err:
+            pytest.fail(f'zero O refused: {err}')
+    assert row['O_kg_total'] == 0.0 and row['O_kg_seed'] == O_SEED
+    assert 'O closure' not in caplog.text
+
+
+def test_speciation_names_each_ratio_the_right_way_up():
+    """The state text gives H2/H2O, CO/CO2 and the O2 share of the O, not their inverses."""
+    row = {'P_surf': 12.5, 'O_kg_total': 4.0e20, 'O2_kg_atm': 1.0e20}
+    row.update(H2_bar=3.0, H2O_bar=4.0, CO_bar=2.0, CO2_bar=8.0)
+    text = fo2_start.speciation(row)
+    assert 'H2/H2O 0.75,' in text and text.endswith('CO/CO2 0.25')
+    assert 'P_surf 12.5 bar' in text and 'O2 0.25 of the O' in text
 
 
 @pytest.mark.parametrize('bad', [-1.0, float('nan'), float('inf')])
@@ -528,13 +552,14 @@ class _RefChemistry:
 
     def __init__(self, *, fail=(), check_shift=0.0, u=0.02, res=1e-9, exc=RuntimeError):
         self.fail, self.calls, self.exc = set(fail), [], exc
-        self.check_shift, self.u, self.res, self.O = check_shift, u, res, []
+        self.check_shift, self.u, self.res, self.O, self.initial = check_shift, u, res, [], []
 
     def __call__(self, dirs, config, hf_row, *, initial):
         source = fo2_start.call_fO2_source(config, hf_row)
         cond = config.outgas.atmodeller.include_condensates
         self.calls.append((source, hf_row['T_magma'], hf_row['Phi_global'], cond))
         self.O.append(hf_row['O_kg_total'])
+        self.initial.append(initial)
         if len(self.calls) in self.fail:
             hf_row['O_res'] = hf_row['fO2_shift_IW_derived'] = 1e30
             hf_row['solve_marker'] = 1.0  # a key the start row does not hold
@@ -565,6 +590,7 @@ def test_reference_seed_solves_a_molten_copy_at_t_ref_without_condensates(module
         ('from_O_budget', T_REF, 1.0, off),
         ('from_O_budget', T0, 0.6, True),
     ]
+    assert chem.initial == [True] * 3  # every solve knows it is in the init stage
     assert row['O_kg_seed'] == pytest.approx(_o_at(T_REF), rel=1e-15)
     assert row['O_kg_total'] == row['O_kg_seed']
     assert chem.O == [0.0, row['O_kg_seed'], row['O_kg_seed']]  # solve 1 is buffered
@@ -617,6 +643,8 @@ def test_failed_reference_seed_falls_back_to_the_start_state(caplog, fail, shift
     [
         (0.02, 0.19, True),
         (0.02, 0.21, False),
+        (0.02, -0.19, True),
+        (0.02, -0.21, False),
         (float('nan'), 9e-4, True),
         (float('nan'), 1.1e-3, False),
     ],
