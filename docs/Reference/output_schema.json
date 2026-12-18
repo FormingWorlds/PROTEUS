@@ -3812,6 +3812,10 @@
           "condition": "outgas.module = \"calliope\""
         },
         {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
