@@ -1019,7 +1019,7 @@ def test_petsc_workpath_uses_first_argument(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == str(custom)
-    assert custom.is_dir()
+    assert not custom.exists()  # the folder is made only after make_room
 
 
 @pytest.mark.unit
@@ -1035,7 +1035,7 @@ def test_petsc_workpath_defaults_to_petsc(tmp_path):
     resolved = result.stdout.strip()
     assert resolved.endswith('/petsc')
     assert resolved == os.path.join(os.path.realpath(tmp_path), 'petsc')
-    assert (tmp_path / 'petsc').is_dir()
+    assert not (tmp_path / 'petsc').exists()  # the folder is made only after make_room
 
 
 # ---------------------------------------------------------------------------

@@ -157,7 +157,9 @@ def _write_stubs(stubs, failing_move=False, failing_clone=False):
     With ``failing_move`` a move to a ``.kept-`` name fails, with ``failing_clone`` a clone fails."""
     stubs.mkdir()
     real_git = shutil.which('git')
-    clone = 'exit 1' if failing_clone else f'exec "{real_git}" init -q "${{@: -1}}"'
+    clone = {False: f'exec "{real_git}" init -q "${{@: -1}}"', 'empty': 'exit 0'}.get(
+        failing_clone, 'exit 1'
+    )
     _write_stub(
         stubs,
         'git',
@@ -282,7 +284,8 @@ def test_a_symbolic_link_stops_the_script(tmp_path, script, dest, argv, pin):
     the link and the folder it points to stay as they were."""
     res, path, before, calls = _run(tmp_path, 'symlink', script, dest, argv, pin)
     assert res.returncode == 1, res.stdout + res.stderr
-    assert f'{path.name} is a symbolic link' in res.stderr, res.stderr
+    shown = re.search(r'ERROR: (.+) is a symbolic link', res.stderr).group(1)
+    assert _norm(os.path.join(path.parent, shown)) == _norm(path), res.stderr
     assert os.readlink(path) == str(tmp_path / 'elsewhere')
     assert tree_snapshot(tmp_path / 'elsewhere') == before
     assert calls == [], calls
@@ -376,14 +379,16 @@ def test_socrates_counts_its_regenerated_build_config_as_no_local_work(
     assert _siblings_kept(path) == []
 
 
-def test_prt_stops_after_a_failed_clone(tmp_path):
-    """A failed petitRADTRANS clone stops the script before it enters a folder or installs."""
+@pytest.mark.parametrize('mode', (True, 'empty'), ids=('clone fails', 'clone makes no folder'))
+def test_prt_stops_after_a_failed_clone(tmp_path, mode):
+    """A failed petitRADTRANS clone, or one that leaves no folder to enter, stops the script
+    before it installs anything from the working folder."""
     script, dest, argv, pin = SCRIPTS[5]
     res, path, _, calls = _run(
-        tmp_path, 'empty folder', script, dest, argv, pin, failing_clone=True
+        tmp_path, 'empty folder', script, dest, argv, pin, failing_clone=mode
     )
     assert res.returncode == 1, res.stdout + res.stderr
-    assert 'git clone failed' in res.stderr
+    assert ('git clone failed' in res.stderr) == (mode is True), res.stderr
     assert not any('-e' in shlex.split(c) for c in calls), calls
 
 
@@ -462,13 +467,16 @@ def test_a_failed_delete_stops_the_script(tmp_path):
     assert (tmp_path / 'prt' / 'setup.py').exists()
 
 
-def test_an_occupied_kept_name_stops_the_script(tmp_path):
+@pytest.mark.parametrize('kind', ('folder', 'dangling link'))
+def test_an_occupied_kept_name_stops_the_script(tmp_path, kind):
     """A folder that already has the kept name is never moved into or over: the script stops and
     both folders stay as they were."""
     (tmp_path / 'user').mkdir()
     (tmp_path / 'user' / 'mine.txt').write_text('mine\n')
     body = (
-        'date() { echo 20260101-000000; }\nmkdir "user.kept-20260101-000000-$$"\n'
+        'date() { echo 20260101-000000; }\n'
+        + ('mkdir' if kind == 'folder' else 'ln -s nowhere')
+        + ' "user.kept-20260101-000000-$$"\n'
         f'make_room user get_prt.sh "{PRT_URL}"\necho GOES_ON'
     )
     res = _helper(tmp_path, body)
@@ -476,8 +484,9 @@ def test_an_occupied_kept_name_stops_the_script(tmp_path):
     assert 'cannot move user aside' in res.stderr
     assert 'GOES_ON' not in res.stdout
     assert (tmp_path / 'user' / 'mine.txt').read_text() == 'mine\n'
-    (occupied,) = tmp_path.glob('user.kept-*')
-    assert list(occupied.iterdir()) == []
+    (name,) = [n for n in os.listdir(tmp_path) if n.startswith('user.kept-')]
+    occupied = tmp_path / name
+    assert occupied.is_symlink() if kind != 'folder' else list(occupied.iterdir()) == []
 
 
 def test_sourcing_the_helpers_unsets_the_git_variables(tmp_path):
@@ -487,3 +496,42 @@ def test_sourcing_the_helpers_unsets_the_git_variables(tmp_path):
     res = _helper(tmp_path, body, {n: str(tmp_path / 'elsewhere') for n in names})
     assert res.returncode == 0, res.stderr
     assert res.stdout.split() == [f'{n}=unset' for n in names], res.stdout + res.stderr
+
+
+@pytest.mark.parametrize('kind', ('linked worktree', 'separate git folder'))
+def test_a_dirty_clone_whose_git_entry_is_a_file_is_moved(tmp_path, kind):
+    """A checkout of the pinned url whose ``.git`` is a file, with a changed tracked file, holds
+    local work: it is moved aside, not deleted."""
+    env = _env(tmp_path)
+    main = tmp_path / 'main'
+    _make_own(env, tmp_path, main, PRT_URL)
+    dest = tmp_path / 'prt'
+    if kind == 'linked worktree':
+        _git(env, main, 'worktree', 'add', '-q', '--detach', str(dest))
+    else:
+        gitdir = str(tmp_path / 'gitdir')
+        _git(env, tmp_path, 'clone', '-q', '--separate-git-dir', gitdir, str(main), 'prt')
+        _git(env, dest, 'remote', 'set-url', 'origin', PRT_URL)
+    assert (dest / '.git').is_file()
+    (dest / 'setup.py').write_text('# my change\n')
+    res = _helper(tmp_path, f'make_room prt get_prt.sh "{PRT_URL}"')
+    assert res.returncode == 0, res.stderr
+    kept = _kept_paths(res, dest)
+    assert len(kept) == 1, res.stdout
+    assert (kept[0] / 'setup.py').read_text() == '# my change\n'
+
+
+@pytest.mark.parametrize('case', ('user folder', 'symlink'))
+def test_petsc_checks_the_folder_a_path_through_a_missing_folder_names(tmp_path, case):
+    """``absent/../petsc`` names the existing ``petsc``: the folder there is moved aside, and a
+    symbolic link there stops the script, as for the plain path."""
+    script, dest, _, pin = SCRIPTS[-1]
+    argv = ('{root}/custom/absent/../petsc',)
+    res, path, before, calls = _run(tmp_path, case, script, dest, argv, pin)
+    if case == 'symlink':
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert calls == [], calls
+        assert tree_snapshot(tmp_path / 'elsewhere') == before
+    else:
+        kept = _assert_moved(res, path, before, calls)
+        assert (kept / 'notes.txt').read_text() == 'my own work\n'
