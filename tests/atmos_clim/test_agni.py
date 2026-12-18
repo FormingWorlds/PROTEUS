@@ -660,6 +660,7 @@ def _build_greygas_config():
             aerosols_enabled=False,
             cloud_enabled=False,
             rayleigh=False,
+            continua=True,
             surf_greyalbedo=0.3,
             surface_d=0.0,
             surface_k=0.0,
@@ -806,6 +807,7 @@ def test_init_agni_atmos_forwards_load_all_opacities(
     config = _build_greygas_config()
     config.atmos_clim.agni.chemistry = chemistry
     config.atmos_clim.agni.load_all_opacities = requested
+    config.atmos_clim.continua = not requested
     hf_row = {
         'boundary_layer_thickness': 0.01,  # m, written by the skin step
         'boundary_layer_conductivity': 2.0,  # W m-1 K-1
@@ -831,6 +833,7 @@ def test_init_agni_atmos_forwards_load_all_opacities(
     # A Python bool converts to a Julia Bool; a string 'false' would be refused by setup!.
     assert type(kwargs['load_all_opacities']) is bool
     assert kwargs['load_all_opacities'] is requested
+    assert kwargs['flag_gcontinuum'] is (not requested)
     assert kwargs['use_all_gases'] is (chemistry == 'eq')
 
 

@@ -795,6 +795,7 @@ def init_agni_atmos(
         IO_DIR=io_dir,
         # radtrans
         flag_rayleigh=config.atmos_clim.rayleigh,
+        flag_gcontinuum=config.atmos_clim.continua,
         flag_cloud=config.atmos_clim.cloud_enabled,
         flag_aerosol=config.atmos_clim.aerosols_enabled,
         overlap_method=config.atmos_clim.overlap_method,
