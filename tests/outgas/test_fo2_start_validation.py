@@ -105,7 +105,7 @@ def _sweep(state, tmp_path):
         try:
             run_outgassing(dirs, config, row, initial=True)
         except RuntimeError as err:
-            if 'Could not find solution' not in str(err):
+            if 'authoritative-O mode' not in str(err):
                 raise
             rows[float(T)] = err
             continue
@@ -156,6 +156,8 @@ def _check(state, config, seed, rows):
     T0, start = seed['T_magma'], config.outgas.fO2_shift_IW
     failed = {(name, T) for T, r in rows.items() if isinstance(r, Exception)}
     assert failed == {k for k in KNOWN_FAILURES if k[0] == name}, failed
+    for _, T in failed:  # the seed holds more O than the planet at IW+12
+        assert math.log10(seed['O2_bar']) - iw(T) > 12.0, (name, T)
     ok = {T: r for T, r in rows.items() if not isinstance(r, Exception)}
     T = np.array(sorted(ok))
     shift = np.array([ok[t]['fO2_shift_IW_derived'] for t in T])

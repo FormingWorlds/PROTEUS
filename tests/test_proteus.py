@@ -6472,17 +6472,24 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     p.config.interior_struct.module = struct
     outgas, target, check = MagicMock(), MagicMock(), MagicMock()
     stages, trial, after, seeds = [], [], [], []
-    # the trials of the first row seed O anew; the seed of that row then stays
-    outgas.side_effect = lambda dirs, config, row, initial: seeds.append(row['O_kg_seed'])
+
+    def _solve(dirs, config, row, initial):  # makes a new seed when the row holds none
+        row['O_kg_seed'] = row.get('O_kg_seed', 0.0) or 1.0e21 * outgas.call_count
+        seeds.append(row['O_kg_seed'])
+
+    outgas.side_effect = _solve
 
     def _record(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
         trial.append(float(hf_row['M_mantle']))
         hf_row['M_mantle'] = trial[-1] + 1.0  # the solve moves the mantle
         calls = outgas.call_count
-        hf_row['O_kg_seed'] = 2.0e21
         solve_inventory()
-        assert seeds[-1] == (2.0e21 if stages else 0.0)
-        assert outgas.call_count == calls + 1
+        solve_inventory()
+        # the trials of the first row seed O anew; the last seed of that row then stays
+        assert len(set(seeds)) == 3
+        assert stages or len(seeds) == 3
+        assert hf_row['O_kg_seed'] == seeds[-1] == seeds[2]
+        assert outgas.call_count == calls + 2
         stages.append((p.init_stage, num_spider_nodes, outgas.call_args.args[3]))
         return [0.0]
 

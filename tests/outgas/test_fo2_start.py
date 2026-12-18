@@ -468,12 +468,12 @@ def test_only_a_call_that_takes_the_o_as_input_refuses_a_negative_o(
 ):
     """The buffered seed call reads no O total, so a negative one does not stop it."""
     chem, row = _Chemistry(), _row(T_magma=3000.0, O_kg_seed=seed, O_kg_total=-1.0)
-    with patch('proteus.outgas.wrapper._solve_chemistry', chem):
-        if raises:
-            with pytest.raises(ValueError, match='O_kg_total is negative'):
-                run_outgassing({}, _config(source, O_mode), row, initial=True)
-        else:
-            run_outgassing({}, _config(source, O_mode), row, initial=True)
+    error = pytest.raises(ValueError, match='O_kg_total is negative')
+    with (
+        patch('proteus.outgas.wrapper._solve_chemistry', chem),
+        error if raises else contextlib.nullcontext(),
+    ):
+        run_outgassing({}, _config(source, O_mode), row, initial=True)
     assert chem.sources == ([] if raises else ['user_constant'])
     assert row['O_kg_total'] == (-1.0 if raises else O_SEED)
 
@@ -493,7 +493,9 @@ def test_a_skipped_solve_runs_no_start_mode_checks(caplog):
     assert (row['outgas_called'], row['fO2_shift_uncertainty']) == (0.0, 0.0)
 
 
-@pytest.mark.parametrize(('thresh', 'warns'), [(1.01 * O_SEED, True), (0.99 * O_SEED, False)])
+@pytest.mark.parametrize(
+    ('thresh', 'warns'), [(1.01 * O_SEED, True), (O_SEED, True), (0.99 * O_SEED, False)]
+)
 def test_a_seed_at_or_below_the_mass_threshold_warns_at_the_seed_call(caplog, thresh, warns):
     """A seed that the mass threshold treats as no O gives one WARNING, at the seed call."""
     config, row = _config(), _row(T_magma=3000.0)
@@ -544,7 +546,8 @@ class _RefChemistry:
         if source == 'user_constant':
             hf_row['O_kg_total'] = _o_at(max(hf_row['T_magma'], config.outgas.T_floor))
             return
-        move = self.check_shift if hf_row['T_magma'] == T_REF else ROW0_MOVE
+        at_ref = hf_row['T_magma'] == config.planet.elements.O_seed_T
+        move = self.check_shift if at_ref else ROW0_MOVE
         hf_row['fO2_shift_IW_derived'] = config.outgas.fO2_shift_IW + move
         hf_row['O_res'] = self.res * hf_row['O_kg_total']
         hf_row['fO2_shift_uncertainty'] = self.u
@@ -606,7 +609,7 @@ def test_failed_reference_seed_falls_back_to_the_start_state(caplog, fail, shift
     assert row['T_O_seed'] == T0 and 'solve_marker' not in row
     assert (row['fO2_shift_IW_derived'], row['O_res']) == (-4.0, 0.0)
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 1
+    assert len(warnings) == 2 and 'extrapolated IW buffer' in warnings[1]
     assert f'solve {solve}' in warnings[0] and '2173' in warnings[0] and '4227' in warnings[0]
     assert config.outgas.atmodeller.include_condensates is True
 
@@ -655,12 +658,35 @@ def test_start_mode_seeds_once_at_the_start_state(T, expected):
     assert row['O_kg_seed'] == pytest.approx(_o_at(expected), rel=1e-15)
 
 
+@pytest.mark.parametrize(
+    ('module', 'T', 'named'),
+    [
+        ('calliope', 3000.01, '3000.01 K, outside 1000-3000 K'),
+        ('calliope', 3000.0, None),
+        ('calliope', 900.0, '900.00 K, outside 1000-3000 K'),
+        ('atmodeller', 900.0, None),
+        ('atmodeller', 800.0, '800.00 K, outside 833-3000 K'),
+    ],
+)
+def test_a_start_state_seed_outside_the_buffer_data_warns_once(caplog, module, T, named):
+    """The seed call names a seed on an extrapolated IW buffer; below 1000 K atmodeller seeds
+    at its own buffer, with data from 833 K."""
+    config, row = _config(module=module), _start_row(T_magma=T)
+    with caplog.at_level(logging.WARNING, logger=LOG):
+        _outgas(config, row, _RefChemistry())
+        row['T_magma'] = 2000.0
+        _outgas(config, row, _RefChemistry())
+    text = [m for m in caplog.messages if 'extrapolated IW buffer' in m]
+    assert len(text) == (named is not None)
+    assert named is None or named in text[0]
+
+
 @pytest.mark.parametrize('T_seed', [1800.0, 2600.0])
 def test_the_reference_seed_takes_the_configured_temperature(T_seed):
     """O_seed_T sets the temperature of the seed solves, its mass and T_O_seed."""
     config = _config(seed_at='reference')
     config.planet.elements.O_seed_T = T_seed
-    chem, row = _RefChemistry(check_shift=0.0, u=1.0), _start_row()
+    chem, row = _RefChemistry(), _start_row()
     _outgas(config, row, chem)
     assert [c[1] for c in chem.calls] == [T_seed, T_seed, T0]
     assert row['T_O_seed'] == T_seed
@@ -675,10 +701,11 @@ def test_a_seed_due_after_the_start_of_a_run_raises_before_any_solve(resume, ini
     put back O that escaped; with a seed it conserves as usual."""
     config = _config(seed_at='reference')
     config.params.resume = resume
-    chem = _RefChemistry()
+    chem, row = _RefChemistry(), _start_row(O_kg_seed=seed, O_kg_total=1.0e18, O_res=3.0)
+    before = repr(row)
     with pytest.raises(RuntimeError, match='O_kg_seed'):
-        _outgas(config, _start_row(O_kg_seed=seed, O_kg_total=1.0e18), chem, initial=initial)
-    assert chem.calls == []
+        _outgas(config, row, chem, initial=initial)
+    assert chem.calls == [] and repr(row) == before
     row = _start_row(O_kg_seed=O_SEED, O_kg_total=O_SEED)
     _outgas(config, row, chem, initial=False)
     assert [c[0] for c in chem.calls] == ['from_O_budget']
