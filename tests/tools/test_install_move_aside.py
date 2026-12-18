@@ -34,7 +34,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 PRT_URL = 'https://github.com/FormingWorlds/petitRADTRANS.git'
 OTHER_URL = 'https://github.com/example/other.git'
-KEPT = re.compile(r'moved it to (\S+)$')
+KEPT = re.compile(r'moved it to (.+)$')
 
 # (script, destination, arguments, pin name or literal url; None for the archive installer)
 SCRIPTS = (
@@ -154,7 +154,7 @@ def _write_stubs(stubs, failing_move=False):
     _write_stub(
         stubs,
         'git',
-        '#!/bin/bash\nif [ "$1" = clone ]; then echo "git $*" >> "$STUB_LOG"; '
+        '#!/bin/bash\nif [ "$1" = clone ]; then { printf %s git; printf " %q" "$@"; echo; } >> "$STUB_LOG"; '
         f'exec "{real_git}" init -q "${{@: -1}}"; fi\nexec "{real_git}" "$@"\n',
     )
     _write_stub(
@@ -165,7 +165,11 @@ def _write_stubs(stubs, failing_move=False):
         f'exec "{sys.executable}" "$@"\n',
     )
     for name in ('curl', 'pip'):
-        _write_stub(stubs, name, f'#!/bin/bash\necho "{name} $*" >> "$STUB_LOG"\nexit 1\n')
+        _write_stub(
+            stubs,
+            name,
+            f'#!/bin/bash\n{{ printf %s {name}; printf " %q" "$@"; echo; }} >> "$STUB_LOG"\nexit 1\n',
+        )
     _write_stub(stubs, 'ssh', '#!/bin/bash\nexit 255\n')
     if failing_move:
         real_mv = shutil.which('mv')
