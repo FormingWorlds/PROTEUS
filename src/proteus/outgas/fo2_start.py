@@ -39,8 +39,8 @@ def seeds_o_budget(config: Config) -> bool:
 
 
 def seed_due(config: Config, hf_row: dict) -> bool:
-    """Whether this outgassing call is the seed call: start mode, no positive ``O_kg_seed``."""
-    return seeds_o_budget(config) and not float(hf_row.get('O_kg_seed', 0.0)) > 0.0
+    """Whether this call must make the seed: start mode, no finite positive ``O_kg_seed``."""
+    return seeds_o_budget(config) and not 0.0 < float(hf_row.get('O_kg_seed', 0.0)) < np.inf
 
 
 def call_fO2_source(config: Config, hf_row: dict) -> str:
@@ -111,8 +111,10 @@ def _seed_at_start(hf_row: dict, solve: Callable[[dict], None], T0: float) -> No
     hf_row['T_O_seed'] = T0
 
 
-def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> float | None:
-    """Seed O using solve(row) in place. A resume without a seed raises RuntimeError.
+def seed_call(
+    config: Config, hf_row: dict, solve: Callable[[dict], None], *, initial: bool
+) -> float | None:
+    """Seed O using solve(row) in place; RuntimeError on a resume or after the init stage.
 
     For a reference seed, solve a molten copy at O_seed_T [K] without condensates,
     check that its O budget recovers the offset within start_shift_limit, then solve
@@ -123,11 +125,11 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
     record T_O_seed as T_magma clipped to T_floor [K] and return None. If both
     attempts fail, raise RuntimeError with both errors.
     """
-    if config.params.resume:
+    if config.params.resume or not initial:
         raise RuntimeError(
-            'The fO2 start mode finds no O seed (O_kg_seed) in the helpfile of this resume; '
-            'a seed made now would hold the O of a later state. Start the run again, or set '
-            'planet.elements.O_mode = "kg" with the O budget.'
+            'The fO2 start mode finds no finite positive O seed (O_kg_seed) after the start of '
+            'the run; a seed made now would hold the O of a later state. Start the run again, '
+            'or set planet.elements.O_mode = "kg" with the O budget.'
         )
     offset = float(config.outgas.fO2_shift_IW)
     T0 = max(float(hf_row['T_magma']), float(config.outgas.T_floor))

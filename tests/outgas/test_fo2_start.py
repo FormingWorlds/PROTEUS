@@ -446,7 +446,7 @@ def test_a_call_that_computes_no_uncertainty_writes_zero(source, seed):
         'check_conserving_call',
         lambda c, r, **k: seen.append(r['fO2_shift_uncertainty']),
     ):
-        _outgas(config, row, _Chemistry(write_uncertainty=False), initial=False)
+        _outgas(config, row, _Chemistry(write_uncertainty=False), initial=not seed)
     assert row['fO2_shift_uncertainty'] == 0.0
     assert all(np.isnan(u) for u in seen) and len(seen) == (
         source == 'from_O_budget' and seed > 0

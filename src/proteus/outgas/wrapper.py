@@ -536,8 +536,9 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             'planet.fO2_source = "from_O_budget" requires chemistry to '
             'invert against; outgas.module = "dummy" has none.'
         )
+    source = fo2_start.call_fO2_source(config, hf_row)
     o_total = float(hf_row.get('O_kg_total', 0.0))
-    if fO2_source == 'from_O_budget' and o_total < 0.0:
+    if source == 'from_O_budget' and o_total < 0.0:
         raise ValueError(
             f'O_kg_total is negative ({o_total:.3e} kg) before the outgassing solve'
         )
@@ -545,7 +546,6 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     diw_before = float(hf_row.get('fO2_shift_IW_derived', np.nan))
     # Pre-seed the derived offset with the constraint, so the dummy backend and skipped
     # solves do not report 0 (exactly IW); from_O_budget keeps the last one as its warm start.
-    source = fo2_start.call_fO2_source(config, hf_row)
     if source == 'from_mantle_redox':
         hf_row['fO2_shift_IW_derived'] = float(hf_row['fO2_shift_IW_mantle'])
     elif source == 'from_O_budget':
@@ -572,13 +572,24 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         if fo2_start.seed_due(config, hf_row):  # None: the row is the buffered seed
             status = ReadStatus(dirs['output']) if dirs else STATUS_MISSING
             o_kg = fo2_start.seed_call(
-                config, hf_row, lambda row: _solve_chemistry(dirs, config, row, initial=initial)
+                config,
+                hf_row,
+                lambda row: _solve_chemistry(dirs, config, row, initial=initial),
+                initial=initial,
             )
+            if hf_row['O_kg_seed'] <= config.outgas.mass_thresh:
+                log.warning(
+                    'The O seed, %.3e kg, is at or below outgas.mass_thresh, %.1e kg: lower the '
+                    'threshold, or the code can treat the O as absent and the run can stop.',
+                    hf_row['O_kg_seed'],
+                    config.outgas.mass_thresh,
+                )
             if status != STATUS_MISSING and ReadStatus(dirs['output']) != status:
                 UpdateStatusfile(dirs, status)  # a failed solve the fallback recovered
         else:
             _solve_chemistry(dirs, config, hf_row, initial=initial)
-    if o_kg is not None and fo2_start.seeds_o_budget(config):
+    solved = hf_row['outgas_called'] == 1.0
+    if solved and o_kg is not None and fo2_start.seeds_o_budget(config):
         # A reference seed moves the offset off the start offset by design; a fallback does not.
         els = config.planet.elements
         fo2_start.check_conserving_call(
@@ -592,7 +603,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
     if np.isnan(hf_row['fO2_shift_uncertainty']):  # not computed: the schema's 0 dex
         hf_row['fO2_shift_uncertainty'] = 0.0
 
-    trace = o_is_trace_constraint(config) and hf_row['outgas_called'] == 1.0
+    trace = o_is_trace_constraint(config) and solved
     if not initial and trace and o_kg is not None and o_kg <= config.outgas.mass_thresh:
         diw = float(hf_row.get('fO2_shift_IW_derived', np.nan))
         change = diw - diw_before

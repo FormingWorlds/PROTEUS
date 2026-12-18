@@ -1576,7 +1576,8 @@ class Proteus:
                 import proteus.interior_struct.dummy as dummy_struct
 
                 def _inventory():
-                    self.hf_row['O_kg_seed'] = 0.0  # seed O with the H, C, N, S of this trial
+                    if self.loops['total'] == 0:  # seed O anew with each trial of row 0 only
+                        self.hf_row['O_kg_seed'] = 0.0
                     calc_target_elemental_inventories(
                         self.directories, self.config, self.hf_row
                     )

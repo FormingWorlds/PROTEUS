@@ -127,6 +127,9 @@ def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     source = config.planet.fO2_source
     own_below = module == 'atmodeller' and source == 'user_constant'
     derived = 'the reported fO2_shift_IW_derived is relative to an extrapolated buffer'
+    T_seed = _column(hf_all.get('T_O_seed'), len(hf_all))[-1]  # 0 or NaN without a seed
+    if T_seed > 0.0 and not lo <= T_seed <= hi:
+        derived += f'; the O seed, made at {T_seed:.1f} K, also rests on it'
     for outside, cold in ((T < lo, True), (T > hi, False)):
         if outside[-1] and not outside[:-1].any():
             subject, effect = f'IW buffer of {module}', 'its fO2 there is an extrapolation'
