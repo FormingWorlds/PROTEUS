@@ -111,10 +111,10 @@ On Aragog, `planet.temperature_mode = "isothermal"` with `tsurf_init = 4000` set
 With one entropy, the temperature rises with depth by compression.
 Each run writes its state at every time step as one row of the output table `runtime_helpfile.csv`.
 Its first row in our run has `T_magma`, the temperature at the top of the mantle, at 4000 K, and `T_cmb`, the temperature at the core-mantle boundary, at 6161 K.
-That row still holds the structure of the whole planet mass; from the second row on, the interior holds the planet mass less the volatiles ([why](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)), and `T_cmb` starts at 6083 K.
+The temperatures of that row come from a trial structure with the whole planet mass; from the second row on, they belong to an interior that holds the planet mass less the volatiles ([why](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)), and `T_cmb` is 6083 K.
 Its column `Phi_global`, the liquid fraction of the mantle (Step 4), is 1: the mantle starts fully molten.
 The run stops at 1500 yr, 500 yr after the impact.
-The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` and `params.dt.maximum` (10 and 100 yr here) bound the time step.
+The stop at solidification is off, so each run ends at 1500 yr; `params.dt.minimum` (10 yr here) and `params.dt.maximum` (100 yr here, plus the model time, since `params.dt.maximum_rel` is 1 by default) bound the time step after the start-up steps.
 The structure module stays `dummy` (`interior_struct.module`, set in `input/dummy.toml`); it gives the planet radius and the core size from scaling laws.
 PALEOS is the set of equation-of-state (EOS) tables of the mantle material.
 The dummy structure still reads the table `interior_struct.zalmoxis`: it names the mantle EOS, and its `lookup_nP` and `lookup_nS` set the pressure and entropy points of the PALEOS EOS table that Aragog reads (150 by 60, to keep the runs short).
@@ -193,7 +193,7 @@ Only `planet.temperature_mode = "liquidus_super"` starts above the liquidus, the
 Here the mantle starts fully molten (liquid fraction `Phi_global` 1, defined in Step 4) and crystallises a little before the impact (0.980 at 925 yr).
 On our run all 4 ended with the status `Completed (target time)`, as the last command shows.
 
-**Known limit.** After the re-melt the Aragog solves of this case are stiff: on the uniform mesh the slowest solve takes 33,810 steps of CVODE, the time integrator inside Aragog, in the run with $f = 0.3$, and 85,540 steps in the run with $f = 0$.
+**Known limit.** After the impact the Aragog solves of this case are stiff: on the uniform mesh the slowest solve takes 33,810 steps of CVODE, the time integrator inside Aragog, in the run with $f = 0.3$, and 85,540 steps in the run with $f = 0$.
 On the default mesh, with its 3000 m cell at the core-mantle boundary, the run with $f = 0.3$ also reaches 1500 yr, but its slowest solve takes many more steps: 186,145 with `mixing_length = "constant"`, the default, and 324,213 with `mixing_length = "nearest"`.
 So this page runs Aragog on the uniform mesh.
 
@@ -255,24 +255,24 @@ On our run this printed:
 25    1500         0     0.94772  3311.11  5904.4                 0
 ```
 
-The full re-melt raises the whole mantle: `Phi_global` is 1, `T_cmb` goes back to its starting value of 6083 K, and the re-melt adds the most heat ($1.1 \times 10^{31}$ J).
+The full re-melt raises the whole mantle: `Phi_global` is 1, `T_cmb` goes back to 6083 K, its value at the start on this structure, and the re-melt adds the most heat ($1.1 \times 10^{31}$ J).
 The partial re-melt with $f = 0.3$ raises `T_magma` to 4000 K and adds $2.5 \times 10^{30}$ J; the run with $f = 0$ adds none.
 `T_cmb` is the same in the $f = 0.3$ and $f = 0$ runs (5814.62 K), because the deeper mantle keeps its entropy.
 
 On the row after the impact, `T_cmb` rises in all 3 runs, also without a re-melt: from 5815 to 5942 K at $f = 0$.
-The cause is compression.
+Most of this rise is compression.
 The impact row still holds the temperatures on the mesh from before the impact; on the next row the mesh has grown with the planet, and the pressure of the deepest cell goes from 130 to 142 GPa.
-At the same entropy the PALEOS table gives 5815 K at the lower and 5951 K at the higher pressure.
+At the same entropy the PALEOS table gives 5815 K at the lower and 5951 K at the higher pressure; the mantle also cools during the step, so the row shows less.
 
 The partial re-melt adds 0.24 of the heat of the full re-melt, not 0.30.
 The melt fraction $f$ counts the mass of the dummy structure, which has a uniform density.
 The heat counts the mass of each cell from the PALEOS density, which is lower at the top ([known limit](../Explanations/dummy_modules.md#which-mantle-aragog-uses-on-the-dummy-structure)).
-The outer 30 % of the structure mass holds 24 % of that cell mass, and the cell-by-cell check below gives the rest.
+Before the re-melt, the outer 30 % of the structure mass holds 24 % of that cell mass, and the cell-by-cell check below gives the rest.
 
 ??? info "Cell-by-cell check of the heat (outside this tutorial)"
     A separate check of this case recomputed the heat of each cell at the re-melt from the entropy before and after it; its script is not part of PROTEUS.
     The 16 fully re-melted cells take the same heat as in the full re-melt, and the partly re-melted cell at the melt front takes 6 % of the heat it takes in the full re-melt.
-    In the full re-melt the 16 top cells hold 24.2 % of the cell mass and take 23.8 % of the heat: per kilogram they take 3.66 MJ against 3.75 MJ for the deeper mantle, because their entropy rises more (929 against 755 J/kg/K) but at a lower temperature (about 3940 K against 4960 K along the path).
+    In the full re-melt the 16 top cells hold 24.2 % of the cell mass (with the density before the re-melt) and take 23.8 % of the heat: per kilogram they take 3.66 MJ against 3.75 MJ for the deeper mantle, because their entropy rises more (929 against 755 J/kg/K) but at a lower temperature (about 3940 K against 4960 K along the path).
 
 ```python
 import matplotlib

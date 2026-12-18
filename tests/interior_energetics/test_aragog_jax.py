@@ -248,9 +248,8 @@ def test_extract_output_mass_closure(tmp_path):
     """``_extract_output`` builds a helpfile dict that satisfies the
     mass-closure invariant ``M_mantle_liquid + M_mantle_solid == M_mantle``.
 
-    M_mantle is the structural mass of the solver mesh between its first and last basic
-    radius, as in Aragog's own solver, and not the sum of the EOS cell masses rho * vol;
-    Phi_global, the mean of phi over those cell masses, splits it into liquid and solid.
+    M_mantle is the structural mass of the solver mesh, not the sum of the EOS cell masses
+    rho * vol. Phi_global, the mean of phi over the cell masses, splits it.
 
     The two reservoirs partition the mantle by construction. This test
     pins that partition with a non-trivial phi profile so a regression

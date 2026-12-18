@@ -174,17 +174,6 @@ def _solved_row(out, config=None):
     return row
 
 
-def _write_snapshot(out, num_levels):
-    """Write the basic radii of an interior snapshot at 1500 yr with ``num_levels`` nodes."""
-    import netCDF4
-
-    with netCDF4.Dataset(out / 'data' / '1500_int.nc', 'w') as ds:
-        ds.createDimension('basic', num_levels)
-        ds.createVariable('radius_b', 'f8', ('basic',))[:] = np.linspace(
-            3.4e3, 6.2e3, num_levels
-        )
-
-
 @pytest.mark.parametrize(
     'change',
     [('core_frac', 0.3), ('core_frac', 0.325 * (1.0 + 1e-6)), ('core_frac_mode', 'radius')],
@@ -276,10 +265,17 @@ def test_a_run_on_another_mantle_profile_is_refused(tmp_path, factor, refused):
 def test_a_resume_with_another_level_count_is_refused(tmp_path, stored, num_levels):
     """A num_levels that is not the level count of the stored profile, or of the interior
     snapshot of the row, is refused with the file named and every file left as it was."""
+    import netCDF4
+
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path, _config(80 if stored == 'profile' else num_levels))
-    _write_snapshot(tmp_path, num_levels if stored == 'profile' else 80)
+    n_snapshot = num_levels if stored == 'profile' else 80
+    with netCDF4.Dataset(tmp_path / 'data' / '1500_int.nc', 'w') as ds:
+        ds.createDimension('basic', n_snapshot)
+        ds.createVariable('radius_b', 'f8', ('basic',))[:] = np.linspace(
+            3.4e3, 6.2e3, n_snapshot
+        )
     files = _files(tmp_path)
     name = 'zalmoxis_output.dat' if stored == 'profile' else '1500_int.nc'
     with pytest.raises(RuntimeError, match=f'num_levels = {num_levels}, but .*{name} holds 80'):

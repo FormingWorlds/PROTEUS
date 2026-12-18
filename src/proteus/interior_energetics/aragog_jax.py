@@ -249,8 +249,7 @@ class AragogJAXRunner:
             np.asarray(eos.temperature(mesh.P_basic[:1], jnp.asarray(S_basic[:1])))[0]
         )
         mass = rho * vol
-        # Structural mass of the solver mesh, as in EntropySolver.get_state(); the EOS cell
-        # masses above only weight the averages.
+        # Structural mass of the solver mesh, as in EntropySolver.get_state()
         radii = np.asarray(mesh.radii_basic)[[0, -1]]
         mesh_eos = self.aragog_solver.evaluator.mesh.eos
         M_mantle = float(np.diff(mesh_eos.get_mass_within_radii(radii))[0])

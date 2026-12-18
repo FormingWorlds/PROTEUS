@@ -114,12 +114,11 @@ def read_snapshot_radii(output_dir: str, time: float) -> tuple[str, np.ndarray |
     """Path of the interior snapshot at ``time`` [yr] and its basic radii [m], None where the
     snapshot is absent or holds no ``radius_b``."""
     snapshot = snapshot_path_for_time(os.path.join(output_dir, 'data'), time, '_int.nc')
-    if not os.path.isfile(snapshot):
-        return snapshot, None
-    with nc.Dataset(snapshot) as ds:
-        if 'radius_b' not in ds.variables:
-            return snapshot, None
-        return snapshot, np.asarray(ds['radius_b'][:], dtype=float).ravel() * 1.0e3  # km -> m
+    if os.path.isfile(snapshot):
+        with nc.Dataset(snapshot) as ds:
+            if 'radius_b' in ds.variables:  # stored in km
+                return snapshot, np.asarray(ds['radius_b'][:], dtype=float).ravel() * 1.0e3
+    return snapshot, None
 
 
 def refuse_another_mesh(
