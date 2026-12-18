@@ -4,7 +4,7 @@
 
 This page checks the dummy structure, the analytical interior model of `interior_struct.module = 'dummy'` ([Dummy modules](../../Explanations/dummy_modules.md)). It checks how that model divides `planet.mass_tot`, the total planet mass, into the interior and the volatile inventory. The interior holds that mass less the volatile inventory, and a budget in ppmw (parts per million by mass) is a fraction of the mantle of that interior. Each test runs the code on a case whose right answer follows from these 2 definitions, and checks the result within a stated tolerance. PROTEUS sets up the planet in the init stage, its first 4 coupling iterations; each iteration is an init loop and writes 1 init row of the helpfile (`runtime_helpfile.csv`).
 
-If this part were wrong, the planet mass `M_planet`, the radius, the gravity and every volatile budget of a dummy-structure run would be wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, and ends with a box "Test details"; a table at the end lists the other tests.
+If this part were wrong, the planet mass `M_planet`, the radius, the gravity and every volatile budget of a dummy-structure run would be wrong. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, and ends with a box "Test details"; a table at the end lists the other tests. The [mantle mass comparison](#mantle-mass-with-aragog) illustrates a known limit of the model.
 
 ## Source under test
 
@@ -32,7 +32,7 @@ Both errors must be at most 1e-9.
 
 **Known limit.** The planet mass error is at most 1e-9 on the init rows of every run, since `check_planet_mass` stops the run there when it is larger. The H budget error is checked on the init rows only. After the init stage the planet mass error holds only with the dummy energetics and an outgassing module that does not set the O total itself ([why](../../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)). The numbers for `input/dummy.toml`:
 
-- With Aragog and the Monteux-600 melting curves, the [mesh mass](#mantle-mass-with-aragog) exceeds the dummy mantle mass by 5.5 %. At 2 yr, `M_planet` is 1.034 times `planet.mass_tot`. With SPIDER, `M_planet` is 1 - 4e-8 times `planet.mass_tot`.
+- With Aragog and the default PALEOS mantle equation of state, the [mesh mass](#mantle-mass-with-aragog) exceeds the dummy mantle mass by 5.5 %. At 2 yr, `M_planet` is 1.034 times `planet.mass_tot`. With SPIDER, `M_planet` is 1 - 4e-8 times `planet.mass_tot`.
 - With CALLIOPE, the O total (`O_kg_total`, the mass of oxygen in the planet) follows the oxygen fugacity (fO2) on each step, and `M_planet` ends 0.508 % below `planet.mass_tot` after 21,768 yr, a loss of 3.03e22 kg of O.
 
 ??? info "Test details"
@@ -76,13 +76,13 @@ Both errors must be at most 1e-9.
 
 ## Mantle mass with Aragog
 
-**Known limit.** With the dummy structure and Aragog, the initial cell masses sum to about three quarters of the dummy mantle mass. The radiogenic power and the volatile budgets therefore refer to different masses ([issue 1217](https://github.com/FormingWorlds/PROTEUS/issues/1217)).
+**Known limit.** In this copy of `input/dummy.toml`, Aragog uses the default PALEOS equation of state for MgSiO3. The initial cell masses sum to about three quarters of the dummy mantle mass. The structure, mesh and cells use different densities for the same mantle volume ([issue 1217](https://github.com/FormingWorlds/PROTEUS/issues/1217)).
 
 - **Structure.** The dummy mantle has uniform density. The initial ppmw budgets use its mass, `M_int_struct - M_core` in the helpfile.
-- **Mesh.** Aragog integrates the Adams-Williamson density profile over the mantle. This profile accounts for compression with depth. The reported radiogenic flux `F_radio` (W/m²) uses this mass.
+- **Mesh.** Aragog integrates the Adams-Williamson density profile over the mantle. This profile accounts for compression with depth. The reported radiogenic flux `F_radio` (W/m²) uses the resulting mesh mass.
 - **Cells.** Aragog reads the density of each cell from the PALEOS tables at its pressure and specific entropy. The saved cell mass (`mass_s`) is this density times the cell volume. Aragog uses the cell masses for the radiogenic power `Q_radio_W` (W). Near a phase boundary, the entropy equation uses a smooth blend of the single-phase and mixed-phase densities.
 
-All three masses cover the same volume but use different densities. The masses are in units of $10^{24}$ kg. The last column gives the cell sum divided by the dummy mantle mass. The helpfile column `M_mantle` gives the dummy mantle mass through 1 yr and the mesh mass from 2 yr onwards.
+The masses are in units of $10^{24}$ kg. The last column gives the cell sum divided by the dummy mantle mass. The mesh mass stays constant. The helpfile reports the dummy mantle mass in `M_mantle` through 1 yr and the mesh mass from 2 yr onwards.
 
 | Time (yr) | Structure | Mesh | Cell sum | Cell sum / structure |
 |---:|---:|---:|---:|---:|
@@ -90,16 +90,26 @@ All three masses cover the same volume but use different densities. The masses a
 | 2 | 3.629030 | 3.829392 | 2.723102 | 0.750366 |
 | 300 | 3.629030 | 3.829392 | 2.778697 | 0.765686 |
 
-Multiplying `F_radio` by the surface area therefore gives a larger power than `Q_radio_W` in this run.
+The mesh mass exceeds the cell sum. In this example, `F_radio` times the area at the top of the mantle gives more power than `Q_radio_W`.
 
-The energy residual tests a different relation. At 300 yr, `E_residual_cons_frac` is $-5.15 \times 10^{-6}$. This residual compares the cumulative change in mantle heat with the net heat from internal sources and boundary fluxes. It divides the difference by the absolute value of the heat change. Both the heat change and the radiogenic power use local densities. Neither requires the cell masses to sum to the dummy mantle mass.
+At 300 yr, `E_residual_cons_frac` is $-5.15 \times 10^{-6}$. The check compares two cumulative quantities in joules.
 
-With the default Zalmoxis core mass fraction of 0.325, the cell sum divided by the Zalmoxis mantle mass is 1.0006 at 0 yr and 1.0184 at 300 yr. With the dummy core settings, Zalmoxis treats 0.55 as a mass fraction even in radius mode. The initial ratio is then 1.0018.
+- `E_state_heat_cons_J` integrates the heat from changes in specific entropy, $\rho T\,\mathrm{d}S$ per unit volume, over the mantle. Here $\rho$ is density, $T$ is temperature and $S$ is specific entropy.
+- `dE_predicted_cons_J` integrates the internal heat sources and the fluxes through the mantle boundaries over time.
 
-Both Zalmoxis runs reach 300 yr but fail the cross-check of the initial Aragog temperature profile against an independent PALEOS adiabat. These mass ratios describe the saved states. They do not validate the initial temperatures or the cooling rate.
+PROTEUS subtracts the second quantity from the first and divides by the larger of the absolute value of the first and 1 J. Both the heat integral and the radiogenic power use local densities. A small residual does not show that the cell masses sum to the dummy mantle mass.
+
+The cell sum is closer to the mantle mass of the structure in both Zalmoxis runs. These runs differ from the dummy run in their core mass fractions. In the dummy run, 0.55 is the fraction of the radius occupied by the core. Zalmoxis reads `core_frac` as a mass fraction even with `core_frac_mode = "radius"`.
+
+| Zalmoxis core mass fraction | Cell sum / Zalmoxis mantle mass at 0 yr | At 300 yr |
+|---|---:|---:|
+| 0.325 (default) | 1.0006 | 1.0184 |
+| 0.55 (copied value) | 1.0018 | 1.0254 |
+
+Both Zalmoxis runs reach 300 yr. In each log, the last `Entropy IC cross-check` compares the initial Aragog temperature profile with an independent PALEOS adiabat. The maximum relative difference exceeds 5 %, so the check reports `FAIL`. It does not stop the run. All the mass ratios describe the saved states. They do not validate the initial temperatures or the cooling rate.
 
 ??? info "Reproduce the comparison"
-    Copy `input/dummy.toml` to `dummy-aragog.toml`. Leave the core settings in `[interior_struct]` unchanged (`core_frac = 0.55` and `core_frac_mode = "radius"`). Add or change the values below in the existing sections. The default minimum time of 1000 yr exceeds the 300 yr stop time.
+    Copy `input/dummy.toml` to `dummy-aragog.toml`. Leave the core settings in `[interior_struct]` unchanged (`core_frac = 0.55` and `core_frac_mode = "radius"`). Add or change the values below in the existing sections. Set both time limits because the default minimum of 1000 yr exceeds the requested maximum.
 
     | Section | Settings |
     |---|---|
@@ -108,16 +118,18 @@ Both Zalmoxis runs reach 300 yr but fail the cross-check of the initial Aragog t
     | `[params.stop.time]` | `minimum = 0.0` and `maximum = 300.0` (yr) |
     | `[params.out]` | `plot_mod = "none"` and `archive_mod = "none"` |
 
-    Run `proteus start --offline -c dummy-aragog.toml` with the reference data installed. The log warns that the initial adiabat uses a fallback pressure of 137.8 GPa at the core boundary.
+    The dummy structure requires `melting_dir` for Aragog. With this mantle equation of state, Aragog uses the melting curves from PALEOS even when this setting names Monteux-600.
+
+    Run `proteus start --offline -c dummy-aragog.toml` with the reference data installed. The log warns that the initial adiabat uses a fallback pressure of 137.8 GPa at the core boundary. This estimate uses the total planet mass before subtraction of the volatile inventory.
 
     In the run directory, sum `mass_s` in each `data/*_int.nc` file. Read `M_int_struct` and `M_core` from the helpfile at the snapshot time. At 0 yr use the last of the rows at that time. Use `M_mantle` at 2 yr for all three mesh entries. The mantle radii and the mesh density profile stay constant here.
 
 ??? info "Compare with the Zalmoxis structure"
-    Change `interior_struct.module` to `"zalmoxis"` and omit `melting_dir`, `core_frac` and `core_frac_mode`. Run the model again. For the second comparison, restore the two core settings and repeat the run.
+    In a copy of `dummy-aragog.toml`, change `interior_struct.module` to `"zalmoxis"` and omit `melting_dir`, `core_frac` and `core_frac_mode`. Run the model again. For the second comparison, restore the two core settings and repeat the run.
 
-    For each snapshot, convert the first and last values of `radius_b` from km to m. Choose the `data/*_zalmoxis.dat` file whose first column starts and ends at these radii. Its time can differ from the snapshot time.
+    In each `data/*_int.nc` snapshot, convert the first and last values of `radius_b` from km to m. Choose the `data/*_zalmoxis.dat` file whose first column starts and ends at these radii. Its time can differ from the snapshot time.
 
-    At radius $r$ (m), the enclosed mass is $g r^2/G$ (kg). Use the local gravity $g$ from column 4 (m/s²) and the Zalmoxis value $G = 6.67428 \times 10^{-11}$ m³/(kg s²). Divide the cell sum by the difference in enclosed mass between the surface and the core boundary.
+    At radius $r$ (m), the enclosed mass is $g r^2/G$ (kg). Use the local gravity $g$ from the fourth column (m/s²) and the Zalmoxis value $G = 6.67428 \times 10^{-11}$ m³/(kg s²). Divide the cell sum by the difference in enclosed mass between the surface and the core boundary.
 
 ## Other checks of the dummy mass rule
 
