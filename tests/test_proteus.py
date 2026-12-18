@@ -3893,6 +3893,23 @@ def test_the_main_loop_runs_the_escape_step_every_iteration(tmp_path):
     escape.assert_called_with()
 
 
+def test_the_dry_gravity_warning_is_checked_until_it_is_logged_once(tmp_path):
+    """The main loop checks every iteration with the row of the run until the first warning,
+    and not again after it."""
+    rows = []
+
+    def _warn(config, row):
+        assert config is p.config and row is p.hf_row
+        rows.append(row)
+        return len(rows) == 3
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+    with patch('proteus.proteus.warn_dry_gravity', side_effect=_warn):
+        _run_main_loop_capturing_plots(p, stop_at_loop=6)
+    assert p.loops['total'] >= 5  # the loop went on after the warning
+    assert len(rows) == 3
+
+
 def test_the_main_loop_tells_the_atmosphere_when_the_stellar_spectrum_changed(tmp_path):
     """Each atmosphere call gets the result of the stellar step of its iteration, so
     AGNI builds a new spectral file exactly when the spectrum changed."""

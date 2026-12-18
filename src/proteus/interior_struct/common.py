@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TYPE_CHECKING
 
+from proteus.utils.constants import noble_gases, vol_element_list
+
 if TYPE_CHECKING:
     from proteus.config import Config
+
+log = logging.getLogger('fwl.' + __name__)
+
+# Dissolved share of M_int above which a dry structure warns: P_surf is then about 1 % off.
+DRY_GRAVITY_WARN_SHARE = 4e-3
 
 
 def solvus_radius(
@@ -110,6 +118,48 @@ def stored_dissolved_target(hf_row: dict) -> float:
             'The helpfile row is corrupt.'
         )
     return stored
+
+
+def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
+    """Warn when the melt holds enough volatiles to change the surface gravity.
+
+    ``gravity`` is G ``M_int`` / ``R_int``^2. With a dry structure neither value holds the
+    dissolved volatiles, which add mass and expand the mantle. For dissolved water the
+    expansion is the larger effect, so ``gravity`` and ``P_surf`` are too high. The row is
+    not changed.
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS configuration; read for the structure module and ``zalmoxis.dry_mantle``.
+    hf_row : dict
+        Current helpfile row. Read: ``M_int`` and the ``<e>_kg_liquid`` of the volatile
+        elements and noble gases [kg].
+
+    Returns
+    -------
+    bool
+        True when the dissolved share of ``M_int`` is above ``DRY_GRAVITY_WARN_SHARE`` and the
+        warning was logged.
+    """
+    struct = config.interior_struct
+    zalmoxis = struct.module == 'zalmoxis'
+    if zalmoxis and not struct.zalmoxis.dry_mantle:
+        return False
+    dissolved = sum(
+        float(hf_row.get(f'{e}_kg_liquid', 0.0)) for e in (*vol_element_list, *noble_gases)
+    )
+    if not dissolved > DRY_GRAVITY_WARN_SHARE * float(hf_row['M_int']):
+        return False
+    log.warning(
+        'The melt holds %.3e kg of dissolved volatiles, %.2f %% of M_int. The surface gravity '
+        'and radius leave them out; for dissolved water the gravity is too high by about 0.7 '
+        'to 1.1 times this share and P_surf by about 2 to 3 times.%s',
+        dissolved,
+        100.0 * dissolved / float(hf_row['M_int']),
+        ' Set interior_struct.zalmoxis.dry_mantle = false to include them.' if zalmoxis else '',
+    )
+    return True
 
 
 def record_volatile_change(config: Config, hf_row: dict, delta: float) -> None:

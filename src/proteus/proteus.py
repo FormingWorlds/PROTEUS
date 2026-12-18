@@ -29,7 +29,7 @@ from proteus.config import (
     read_config_object,
     structure_config,
 )
-from proteus.interior_struct.common import solvus_radius
+from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
     CleanDir,
@@ -283,6 +283,7 @@ class Proteus:
         self.finished_prev = False  # Satisfied termination in prev iteration
         self.finished_both = False  # Satisfied termination in current and previous
         self.desiccated = False  # Entire volatile inventory has been lost
+        self.dry_gravity_warned = False  # warn_dry_gravity has logged its warning
         self.crystallized = (
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
@@ -1622,6 +1623,9 @@ class Proteus:
             # a code path updating P_surf without keeping the partial
             # pressures in sync.
             assert_surface_pressure_consistency(self.config, self.hf_row)
+
+            if not self.dry_gravity_warned:
+                self.dry_gravity_warned = warn_dry_gravity(self.config, self.hf_row)
 
             # Conductive skin for the atmosphere step, from the condensates just solved for
             update_surface_skin(self.config, self.hf_row)

@@ -19,6 +19,7 @@ from proteus.interior_struct.common import (
     solvus_radius,
     stored_core_target,
     stored_dissolved_target,
+    warn_dry_gravity,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -140,3 +141,48 @@ def test_stored_dissolved_target_returns_a_mass_or_zero_and_refuses_the_rest():
         ) as err:
             stored_dissolved_target({'M_dissolved_target': bad})
         assert repr(bad) in str(err.value)
+
+
+def _structure(module, dry_mantle=True):
+    """Stub config exposing the structure module and the mantle of the Zalmoxis solve."""
+    config = MagicMock()
+    config.interior_struct.module = module
+    config.interior_struct.zalmoxis.dry_mantle = dry_mantle
+    return config
+
+
+def _melt_row(share):
+    """Row of a 1 Earth mass interior whose melt holds ``share`` of ``M_int``: 60 % O, 30 % H
+    and 10 % He, and 1 Earth mass of Si that is rock vapour and not a volatile."""
+    m = 5.972e24
+    parts = {'O': 0.6, 'H': 0.3, 'He': 0.1}
+    row = {f'{e}_kg_liquid': x * share * m for e, x in parts.items()}
+    return {'M_int': m, 'Si_kg_liquid': m, **row}
+
+
+@pytest.mark.parametrize('module', ['dummy', 'zalmoxis', 'spider'])
+@pytest.mark.parametrize(('share', 'warns'), [(0.0039, False), (0.0041, True), (0.0, False)])
+def test_a_dry_structure_warns_above_0_4_percent_of_dissolved_volatiles(
+    module, share, warns, caplog
+):
+    """With a dry structure the warning starts at 0.4 % of M_int, counts the volatile elements
+    and noble gases in the melt, names the share, and leaves the row as it was."""
+    row = _melt_row(share)
+    before = dict(row)
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
+        assert warn_dry_gravity(_structure(module), row) is warns
+    assert row == before
+    assert ('0.41 % of M_int' in caplog.text) is warns
+    # Only the Zalmoxis structure has a wet option to name.
+    assert ('dry_mantle = false' in caplog.text) is (warns and module == 'zalmoxis')
+
+
+def test_a_wet_zalmoxis_mantle_does_not_warn(caplog):
+    """A wet Zalmoxis solve holds the dissolved mass and its volume; the dry_mantle value has
+    no meaning for the dummy structure, which warns."""
+    row = _melt_row(0.05)
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
+        assert warn_dry_gravity(_structure('zalmoxis', dry_mantle=False), row) is False
+        assert caplog.text == ''
+        assert warn_dry_gravity(_structure('dummy', dry_mantle=False), row) is True
+    assert caplog.text.count('5.00 % of M_int') == 1
