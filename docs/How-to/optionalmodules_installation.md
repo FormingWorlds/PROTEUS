@@ -193,7 +193,7 @@ The scheme runs on CPU, so install PyTorch from its CPU index first if you do
 not want them:
 
 ```console
-pip install torch --index-url https://download.pytorch.org/whl/cpu
+pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
 pip install "fwl-proteus[inference]"
 ```
 

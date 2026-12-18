@@ -241,6 +241,8 @@ _WT_OXIDES = {
 
 # Hirschmann (2022) Eq 21 fixed coefficients
 _R = 8.31447
+# The Stanford archive (https://doi.org/10.25740/yg376bh0915) uses 0.19317
+# in fO2lowP_H22.m. Schaefer et al. (2024), Table 4, give 0.1917.
 _A = 0.19317
 _B = -4.51412 / 2.303
 _C_PARAM = 9574.293 / 2.303
