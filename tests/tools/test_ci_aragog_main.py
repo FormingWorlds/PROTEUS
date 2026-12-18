@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pytest
 import yaml
+
+from tests.tools.test_ci_tier_coverage import _tiers_per_test
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -26,7 +29,6 @@ SMOKE = (
 
 def _job():
     """Read the single job without converting the YAML key on to a boolean."""
-    assert WORKFLOW.is_file()
     workflow = yaml.load(WORKFLOW.read_text(), Loader=yaml.BaseLoader)
     (job,) = workflow['jobs'].values()
     return workflow, job
@@ -56,36 +58,67 @@ def test_aragog_main_replaces_the_release_before_both_tiers():
     )
     order = [steps.index(s) for s in (setup, install, unit, tables, smoke, check)]
     assert order == sorted(order)
-    assert 'FormingWorlds/aragog.git' in install['run']
+    assert 'https://github.com/FormingWorlds/aragog.git' in install['run']
+    assert 'fwl-aragog @ git+$repo@$sha' in install['run']
+    assert 'python -m pip check' in install['run']
+    assert (
+        'persist-credentials' in steps[0]['with']
+        and steps[0]['with']['persist-credentials'] == 'false'
+    )
     assert 'refs/heads/main' in install['run']
     assert 'commit_id' in install['run'] and '_CVODE_AVAILABLE' in install['run']
     nightly = yaml.safe_load((WORKFLOWS / 'ci-nightly.yml').read_text())['jobs']['unit-tier']
     assert job['env']['EOS_SHA256'] == nightly['env']['EOS_SHA256']
-    for step, name in [(unit, 'Run unit tests'), (smoke, 'Run smoke tests')]:
-        (reference,) = [s for s in nightly['steps'] if s.get('name') == name]
-        assert reference['run'].splitlines()[0] in step['run']
+    reference = {s['name']: s for s in nightly['steps'] if 'name' in s}
+    for step in (unit, smoke):
+        assert reference[step['name']]['run'].splitlines()[0] in step['run']
+        assert '--cov' not in step['run'] and '-n' not in step['run'].split()
+        assert f'--junitxml=junit-{step["id"]}.xml' in step['run']
+    (upload,) = [s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@')]
+    assert upload['if'] == 'always()' and upload['with']['path'] == 'junit-*.xml'
+    required = reference['Check required smoke tests']['run']
+    assert set(re.findall(r'test_aragog_core_balance_smoke\.(test_\w+)', required)) == set(
+        SMOKE
+    )
     assert '--ignore=tests/examples' in unit['run']
     assert 'shasum -a 256 -c -' in tables['run']
-    assert smoke['env']['ARAGOG_TEST_EOS_DIR'] == reference['env']['ARAGOG_TEST_EOS_DIR']
+    assert (
+        smoke['env']['ARAGOG_TEST_EOS_DIR']
+        == reference['Run smoke tests']['env']['ARAGOG_TEST_EOS_DIR']
+    )
 
 
-@pytest.mark.parametrize('bad', [None, 'skipped', 'failure', 'error', 'missing'])
-def test_aragog_main_requires_the_wrapper_and_core_tests(tmp_path, bad):
-    """A missing or unsuccessful case must fail the job even if pytest exits zero."""
+@pytest.mark.parametrize(
+    'bad, target',
+    [
+        (None, None),
+        *(('missing', name) for name in UNIT + SMOKE),
+        ('skipped', 'test_optional_interface'),
+        ('skipped', SMOKE[1]),
+        ('failure', UNIT[0]),
+        ('error', SMOKE[2]),
+    ],
+)
+def test_aragog_main_requires_the_wrapper_and_core_tests(tmp_path, bad, target):
+    """Reject missing cases and skips that could hide a change to the Aragog interface."""
     _, job = _job()
     (check,) = [s['run'] for s in job['steps'] if s.get('id') == 'check']
     for tier, module, names in [
         ('unit', 'test_aragog', UNIT),
         ('smoke', 'test_aragog_core_balance_smoke', SMOKE),
     ]:
+        tiers = _tiers_per_test(
+            WORKFLOWS.parents[1] / 'tests/interior_energetics' / f'{module}.py'
+        )
+        assert all(tiers[name] == {tier} for name in names)
         suite = ET.Element('testsuite')
-        for name in names:
-            if name == names[-1] and bad == 'missing':
+        for name in (*names, 'test_optional_interface') if tier == 'unit' else names:
+            if name == target and bad == 'missing':
                 continue
             case = ET.SubElement(
                 suite, 'testcase', classname=f'tests.interior_energetics.{module}', name=name
             )
-            if name == names[-1] and bad:
+            if name == target:
                 ET.SubElement(case, bad)
         ET.ElementTree(suite).write(tmp_path / f'junit-{tier}.xml')
     result = subprocess.run(
@@ -93,4 +126,4 @@ def test_aragog_main_requires_the_wrapper_and_core_tests(tmp_path, bad):
     )
     assert result.returncode == int(bad is not None), result.stderr
     if bad:
-        assert UNIT[-1] in result.stderr and SMOKE[-1] in result.stderr
+        assert target in result.stderr
