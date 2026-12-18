@@ -242,9 +242,35 @@ def test_pandexo_seed_takes_an_integer_or_none():
     assert Pandexo().seed == 0
     assert Pandexo(seed='none').seed is None
     assert Pandexo(seed=42).seed == 42
-    for bad in (1.5, True, 'seven'):
+    for bad in (1.5, True, 'seven', -1):
         with pytest.raises(ValueError, match='seed'):
             Pandexo(seed=bad)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'value, expected',
+    [('none', None), (0, 0), (42, 42)],
+    ids=['new_draw_each_run', 'zero', 'positive'],
+)
+def test_pandexo_seed_loads_from_the_toml(value, expected):
+    """seed = 'none' and an integer >= 0 load through the TOML structuring, which once
+    cast 'none' with int() and cut 1.5 and true to 1."""
+    import copy
+    import tomllib
+    from pathlib import Path
+
+    from proteus.config import structure_config
+
+    path = Path(__file__).resolve().parents[2] / 'input' / 'all_options.toml'
+    raw = tomllib.loads(path.read_text())
+    good = copy.deepcopy(raw)
+    good['observe']['pandexo']['seed'] = value
+    assert structure_config(good, str(path)).observe.pandexo.seed == expected
+    for bad in (1.5, True, -1):
+        raw['observe']['pandexo']['seed'] = bad
+        with pytest.raises(ValueError):
+            structure_config(raw, str(path))
 
 
 @pytest.mark.unit

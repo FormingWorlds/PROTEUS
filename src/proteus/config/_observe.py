@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal, Union
+
 from attrs import define, field
 from attrs.validators import ge, gt, in_, le, lt
 
@@ -117,7 +119,7 @@ class Pandexo:
     sat_level: float
         Highest fill of a detector pixel before PandExo shortens the integration [% full well].
     seed: int | None
-        Seed of the noisy draw of each spectrum; 'none' draws a new realisation each run.
+        Seed of the noisy draw of each spectrum, >= 0; 'none' draws a new realisation each run.
 
     Note
     ----
@@ -135,13 +137,16 @@ class Pandexo:
     baseline: float = field(default=1.0, validator=gt(0))
     noise_floor: float = field(default=0.0, validator=ge(0))
     sat_level: float = field(default=80.0, validator=(gt(0), le(100)))
-    seed: int | None = field(default=0, converter=none_if_none)
+    # The union type routes the TOML value through structure_k_val, which keeps 'none'.
+    seed: Union[int, Literal['none']] = field(default=0, converter=none_if_none)
 
     @seed.validator
     def _seed_is_int(self, attribute, value):
-        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+        if value is not None and (
+            isinstance(value, bool) or not isinstance(value, int) or value < 0
+        ):
             raise ValueError(
-                f"observe.pandexo.seed must be an integer or 'none', got {value!r}"
+                f"observe.pandexo.seed must be an integer >= 0 or 'none', got {value!r}"
             )
 
 

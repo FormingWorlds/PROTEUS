@@ -141,7 +141,7 @@ gives the setup and the output files.
 | `baseline` | float | `1.0` | Time observed out of transit or eclipse, as a fraction of its duration. Must be > 0. |
 | `noise_floor` | float | `0.0` | Lowest error per spectral point \[ppm\]; 0 means no floor. Must be >= 0. |
 | `sat_level` | float | `80.0` | Highest fill of a detector pixel before PandExo shortens the integration \[% full well\]. Must be > 0 and <= 100. |
-| `seed` | int or none | `0` | Seed of the noisy draw of each spectrum; 'none' draws a new realisation each run. |
+| `seed` | int or Literal or none | `0` | Seed of the noisy draw of each spectrum, >= 0; 'none' draws a new realisation each run. |
 <!-- END GENERATED: config-table [observe.pandexo] -->
 
 ## Constraints
