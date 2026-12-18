@@ -26,7 +26,7 @@ fi
 proteus_tools_dir=$(portable_realpath "$_get_common_dir")
 proteus_root=$(portable_realpath "$proteus_tools_dir/..")
 # Each git call must answer for the folder its -C names, not for a repository these variables name.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE
+unset GIT_CONFIG GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE
 
 # Put <PROTEUS root>/.proteus-julia, whose one entry is a link julia to PYTHON_JULIAPKG_EXE, first
 # on PATH, so that a bare julia is the Julia PROTEUS uses; unset or empty changes nothing, and a
@@ -104,6 +104,31 @@ guard_dirty_checkout() {
         echo "       bash tools/$script --force  to discard the checkout." >&2
         exit 1
     fi
+}
+
+# Usage: make_room <path> <script-label> <url> [git pathspec...]. Deletes <path> only when it is a clone of
+# <url> (https or SSH form) that guard_dirty_checkout lets go; moves anything else aside to
+# <path>.kept-<date>-<pid>. A symbolic link, or a move that fails, stops the script with <path> unchanged.
+make_room() {
+    local dir="${1%/}" label="$2" url="$3" origin kept
+    shift 3
+    if [ -L "$dir" ]; then
+        echo "ERROR: $dir is a symbolic link; the script does not follow or remove it" >&2
+        exit 1
+    fi
+    if [ ! -e "$dir" ] || { is_empty_dir "$dir" && rmdir "$dir"; }; then
+        return 0
+    fi
+    origin=$(git -C "$dir" remote get-url origin 2>/dev/null) || origin=""
+    if [ -n "$url" ] && [ -d "$dir/.git" ] &&
+        { [ "$origin" = "$url" ] || [ "$origin" = "$(github_ssh_url "$url")" ]; } &&
+        (guard_dirty_checkout "$dir" "$label" "$@") 2>/dev/null; then
+        rm -rf "$dir"
+        return 0
+    fi
+    kept="$dir.kept-$(date +%Y%m%d-%H%M%S)-$$"
+    mv -- "$dir" "$kept" || { echo "ERROR: cannot move $dir aside; it is unchanged" >&2; exit 1; }
+    echo "$dir is not a clean clone of the pinned repository; moved it to $kept"
 }
 
 # Report whether GitHub accepts an SSH key, as "true" or "false" on stdout.

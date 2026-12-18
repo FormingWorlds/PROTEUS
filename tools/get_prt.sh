@@ -9,16 +9,19 @@ fi
 
 echo "Installing petitRADTRANS into Python environment..."
 
+# Shared helpers: see tools/_get_common.sh.
+source "$(dirname "${BASH_SOURCE[0]}")/_get_common.sh" || exit 1
+
+# Make room; a tree with the patch below counts as changed, so it is moved aside
+workpath="prt/"
+uri="https://github.com/FormingWorlds/petitRADTRANS.git"
+make_room "$workpath" get_prt.sh "$uri"
+
 # Installing meson first
 python -m pip install numpy meson meson-python ninja
 
-# Make room
-workpath="prt/"
-rm -rf $workpath
-
 # Download
 echo "Cloning from GitHub"
-uri="https://github.com/FormingWorlds/petitRADTRANS.git"
 echo "    $uri -> $workpath"
 git clone "$uri" "$workpath"
 

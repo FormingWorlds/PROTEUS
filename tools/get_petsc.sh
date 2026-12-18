@@ -129,8 +129,8 @@ if [[ -z "$petsc_sha256" || -z "$petsc_url" || -z "$petsc_mirror" ]]; then
     exit 1
 fi
 
-# Clean previous installation
-rm -rf "$workpath"
+# Make room: a symbolic link stops the script, any earlier tree is moved aside
+make_room "${1:-petsc}" get_petsc.sh ""
 mkdir "$workpath"
 
 # -----------------------------------------------------------------------------
