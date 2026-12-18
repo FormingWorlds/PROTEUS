@@ -57,9 +57,7 @@ def _assert_legend_clear(fig):
         for line in ax.get_lines():
             xy = ax.transData.transform(np.column_stack(line.get_data()))
             for b in boxes:
-                inside = (b.x0 <= xy[:, 0]) & (xy[:, 0] <= b.x1)
-                inside &= (b.y0 <= xy[:, 1]) & (xy[:, 1] <= b.y1)
-                assert not inside.any(), line.get_label()
+                assert not any(b.contains(x, y) for x, y in xy), line.get_label()
 
 
 @pytest.mark.reference_pinned

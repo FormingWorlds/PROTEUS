@@ -396,11 +396,6 @@ def test_mantle_redox_path_buffers_calliope_to_the_tracked_offset():
     assert hf_row['O_res'] == pytest.approx(0.0)
 
 
-# ---------------------------------------------------------------------------
-# Start mode: from_O_budget with O_mode = 'ic_chemistry' (proteus.outgas.fo2_start)
-# ---------------------------------------------------------------------------
-
-
 def _start_mode_config():
     config = _make_from_o_budget_config(fO2_shift_IW=-4.0)
     config.planet.elements.O_mode = 'ic_chemistry'

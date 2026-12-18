@@ -44,10 +44,7 @@ def seed_due(config: Config, hf_row: dict) -> bool:
 
 
 def call_fO2_source(config: Config, hf_row: dict) -> str:
-    """fO2 source of this outgassing call.
-
-    ``'user_constant'`` at the seed call, else ``config.planet.fO2_source``.
-    """
+    """Use user_constant for the seed call and the configured source otherwise."""
     return 'user_constant' if seed_due(config, hf_row) else config.planet.fO2_source
 
 
@@ -62,12 +59,9 @@ def _seed_mass(hf_row: dict) -> float:
 
 
 def store_seed(hf_row: dict) -> None:
-    """Keep the O mass [kg] of the seed call as ``O_kg_seed``.
+    """Store the solved O mass [kg] as O_kg_seed.
 
-    Raises
-    ------
-    RuntimeError
-        If ``O_kg_total`` is not finite and positive; nothing is stored.
+    Raise RuntimeError before storing a non-finite or non-positive mass.
     """
     O_kg = _seed_mass(hf_row)
     hf_row['O_kg_seed'] = O_kg
@@ -118,28 +112,16 @@ def _seed_at_start(hf_row: dict, solve: Callable[[dict], None], T0: float) -> No
 
 
 def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> float | None:
-    """Make the O seed of the start mode and fill the row; ``solve(row)`` runs the chemistry
-    on ``row`` in place.
+    """Seed O using solve(row) in place. A resume without a seed raises RuntimeError.
 
-    With ``planet.elements.O_seed_at = 'start'`` the row solved at ``outgas.fO2_shift_IW``
-    gives the seed. With ``'reference'`` that solve runs on a copy of the row at ``O_seed_T``,
-    fully molten and without condensates (solve 1); the copy solved from that O must give
-    the start offset back within ``start_shift_limit`` (solve 2); row 0 is the O-budget
-    solve of the seed at the start state (solve 3). A solve that raises, or solve 2 off the
-    start offset, seeds at the start row instead and logs a WARNING. ``T_O_seed`` [K] is
-    the temperature of the seed made: ``O_seed_T``, or ``T_magma`` clipped to
-    ``outgas.T_floor``.
+    For a reference seed, solve a molten copy at O_seed_T [K] without condensates,
+    check that its O budget recovers the offset within start_shift_limit, then solve
+    the start row with that budget. Return the budget [kg] and record T_O_seed [K].
 
-    Returns
-    -------
-    float or None
-        O budget [kg] of the row's O-budget solve, or None when the row is the buffered seed.
-
-    Raises
-    ------
-    RuntimeError
-        On a resume, as a seed made now would hold the O of a later state, and when the
-        seed at the start row fails.
+    On RuntimeError, ValueError or a missed offset, warn and restore the start row.
+    This fallback and the explicit start option seed there at the buffered offset,
+    record T_O_seed as T_magma clipped to T_floor [K] and return None. If both
+    attempts fail, raise RuntimeError with both errors.
     """
     if config.params.resume:
         raise RuntimeError(
@@ -203,21 +185,11 @@ def closure_bound(config: Config, O_budget: float) -> float:
 def check_conserving_call(
     config: Config, hf_row: dict, *, initial: bool, prev_uncertainty: float, O_budget: float
 ) -> None:
-    """Check a conserving call of the start mode and warn; only a broken O total raises.
+    """Raise RuntimeError for negative or non-finite total O [kg].
 
-    The O closure ``|O_res|`` [kg] warns above ``closure_bound`` of ``O_budget`` [kg], the
-    O passed to the solve (``O_kg_total`` less trapped and held O). In the init stage the
-    derived offset warns when it differs from ``outgas.fO2_shift_IW`` by more than
-    ``START_SHIFT_FLOOR_DEX`` or ``CLOSURE_WARN_FACTOR`` times ``fO2_shift_uncertainty``
-    [dex], whichever is larger; a NaN uncertainty (atmodeller) leaves the floor, an infinite
-    one (O fixes no offset) no limit.
-    ``fO2_shift_uncertainty`` warns when it crosses ``FO2_UNCERTAINTY_WARN_DEX`` up or down
-    from ``prev_uncertainty``, the value of the previous call.
-
-    Raises
-    ------
-    RuntimeError
-        If ``O_kg_total`` is not finite and non-negative.
+    Warn if the residual exceeds closure_bound for the available O_budget [kg],
+    if the initial offset misses start_shift_limit [dex], or if uncertainty crosses
+    FO2_UNCERTAINTY_WARN_DEX since prev_uncertainty [dex].
     """
     O_kg = float(hf_row['O_kg_total'])
     if not (np.isfinite(O_kg) and O_kg >= 0.0):
@@ -229,15 +201,13 @@ def check_conserving_call(
     u = float(hf_row['fO2_shift_uncertainty'])
     if initial:
         shift = abs(float(hf_row['fO2_shift_IW_derived']) - config.outgas.fO2_shift_IW)
-        limit = start_shift_limit(u)
-        level = logging.INFO if shift <= limit else logging.WARNING
+        level = logging.INFO if shift <= start_shift_limit(u) else logging.WARNING
         log.log(level, 'Derived offset differs from the start offset by %.3e dex', shift)
-    if not np.isnan(u) and (u > FO2_UNCERTAINTY_WARN_DEX) != (
-        prev_uncertainty > FO2_UNCERTAINTY_WARN_DEX
-    ):
+    above = u > FO2_UNCERTAINTY_WARN_DEX
+    if not np.isnan(u) and above != (prev_uncertainty > FO2_UNCERTAINTY_WARN_DEX):
         log.warning(
             'fO2_shift_uncertainty %s %.1f dex: %.3f dex at %.2e yr',
-            'rises above' if u > FO2_UNCERTAINTY_WARN_DEX else 'falls below',
+            'rises above' if above else 'falls below',
             FO2_UNCERTAINTY_WARN_DEX,
             u,
             float(hf_row['Time']),

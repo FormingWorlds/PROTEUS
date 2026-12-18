@@ -45,19 +45,14 @@ def _case(state, tmp_path):
     """Config and row of a stored state; the seed is made at the start state."""
     from proteus.config import read_config_object
     from proteus.utils.coupler import ZeroHelpfileRow
+    from proteus.utils.helper import recursive_setattr
 
     config = read_config_object(ROOT / state['base'])
     for key, value in state['overrides'].items():
-        *path, leaf = key.split('.')
-        obj = config
-        for name in path:
-            obj = getattr(obj, name)
-        setattr(obj, leaf, value)
+        recursive_setattr(config, key, value)
     config.planet.fO2_source = 'from_O_budget'  # the stored runs held the offset fixed
     config.planet.elements.O_seed_at = 'start'
-    row = dict(ZeroHelpfileRow())
-    row.update(state['row'])
-    return {'output': str(tmp_path)}, config, row
+    return {'output': str(tmp_path)}, config, ZeroHelpfileRow() | state['row']
 
 
 def _iw():
@@ -98,16 +93,15 @@ def _sweep(state, tmp_path):
     dirs, config, row0 = _case(state, tmp_path)
     if config.outgas.module == 'calliope':
         config.outgas.solver_atol = config.outgas.solver_rtol = SWEEP_XTOL
-    seed = copy.deepcopy(row0)
+    seed = row0.copy()
     calc_target_elemental_inventories(dirs, config, seed)
     run_outgassing(dirs, config, seed, initial=True)
     budget = copy.deepcopy(config)
-    budget.planet.fO2_source = 'from_O_budget'
     budget.planet.elements.O_mode = 'kg'
     budget.planet.elements.O_budget = seed['O_kg_seed']
     rows, guess = {}, config.outgas.fO2_shift_IW
     for T in T_SWEEP:
-        row = copy.deepcopy(row0) | {'T_magma': float(T), 'fO2_shift_IW_derived': guess}
+        row = row0 | {'T_magma': float(T), 'fO2_shift_IW_derived': guess}
         calc_target_elemental_inventories(dirs, budget, row)
         try:
             run_outgassing(dirs, budget, row, initial=True)
@@ -166,10 +160,8 @@ def _check(state, config, seed, rows):
     shift = np.array([ok[t]['fO2_shift_IW_derived'] for t in T])
     lf = shift + np.array([iw(t) for t in T])
     for t in T:  # every solve holds the seed O mass
-        assert abs(ok[t]['O_res']) <= 10.0 * config.outgas.solver_rtol * seed['O_kg_seed'], (
-            name,
-            t,
-        )
+        limit = 10.0 * config.outgas.solver_rtol * seed['O_kg_seed']
+        assert abs(ok[t]['O_res']) <= limit, (name, t)
     # neighbours: d log10 fO2 / d(1/T) between 2 d log10 K / d(1/T) of the steeper couple and 0
     x = 1.0 / T
     steep = np.array(
@@ -215,13 +207,8 @@ def test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed(
     curves = []
     for state in (s for s in STATES if s['name'].startswith(f'V_m{mass}_')):
         config, seed, rows = _sweep(state, tmp_path / state['name'])
-        curves.append(
-            (
-                config.outgas.module,
-                config.outgas.fO2_shift_IW,
-                *_check(state, config, seed, rows),
-            )
-        )
+        outgas = config.outgas
+        curves.append((outgas.module, outgas.fO2_shift_IW, *_check(state, config, seed, rows)))
     assert len(curves) == 6
     iw = _iw()
     colour = {s: f'C{i}' for i, s in enumerate((-4.0, 0.0, 2.0))}
@@ -280,7 +267,7 @@ def _solve(dirs, config, row, source, O_kg=0.0, guess=None):
     """Solve a copy of ``row``: buffered at the config offset, or from ``O_kg`` of O."""
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
-    c, r = copy.deepcopy(config), copy.deepcopy(row)
+    c, r = copy.deepcopy(config), row.copy()
     c.planet.fO2_source = source
     if source == 'from_O_budget':
         c.planet.elements.O_mode, c.planet.elements.O_budget = 'kg', O_kg
@@ -301,15 +288,12 @@ def test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref(state, t
     part-frozen state the seed at the row's own melt fraction differs."""
     dirs, config, row0 = _case(state, tmp_path)
     config.planet.elements.O_seed_at = 'reference'
-    module, start, T_ref = (
-        config.outgas.module,
-        config.outgas.fO2_shift_IW,
-        config.planet.elements.O_seed_T,
-    )
+    module, start = config.outgas.module, config.outgas.fO2_shift_IW
+    T_ref = config.planet.elements.O_seed_T
     assert T_ref == 2173.0
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
-    row = copy.deepcopy(row0)
+    row = row0.copy()
     calc_target_elemental_inventories(dirs, config, row)
     run_outgassing(dirs, config, row, initial=True)  # the start mode, seeded at T_ref
     assert row['T_O_seed'] == T_ref  # no fallback to the start state

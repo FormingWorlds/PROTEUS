@@ -663,12 +663,7 @@ def test_fO2_source_from_O_budget_accepts_ic_chemistry_as_the_start_mode():
     import warnings
 
     instance = _make_config_instance(
-        **{
-            'planet.fO2_source': 'from_O_budget',
-            'planet.elements': SimpleNamespace(O_mode='ic_chemistry'),
-            'outgas.module': 'calliope',
-            'outgas.fO2_shift_IW': -4.0,
-        }
+        **{'planet.fO2_source': 'from_O_budget', 'outgas.fO2_shift_IW': -4.0}
     )
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
@@ -691,7 +686,6 @@ def test_fO2_source_start_mode_still_rejects_gas_prs_and_dummy(override, match):
         **{
             'planet.fO2_source': 'from_O_budget',
             'planet.elements': SimpleNamespace(O_mode='ic_chemistry'),
-            'outgas.module': 'calliope',
             **override,
         }
     )
@@ -705,13 +699,7 @@ def test_fO2_source_start_mode_still_rejects_gas_prs_and_dummy(override, match):
 def test_fO2_source_accepts_every_O_mode_with_elements_and_calliope(source, O_mode):
     """With element budgets, CALLIOPE and Aragog every pair of fO2_source and O_mode loads."""
     instance = _make_config_instance(
-        **{
-            'planet.fO2_source': source,
-            'planet.elements': SimpleNamespace(O_mode=O_mode),
-            'outgas.module': 'calliope',
-            'outgas.fO2_shift_IW': 0.0,
-            'interior_energetics.module': 'aragog',
-        }
+        **{'planet.fO2_source': source, 'planet.elements': SimpleNamespace(O_mode=O_mode)}
     )
     assert planet_fO2_source_compat(instance, None, None) is None
     assert instance.planet.fO2_source == source  # the validator changes nothing
