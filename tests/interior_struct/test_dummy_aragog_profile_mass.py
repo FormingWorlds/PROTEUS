@@ -260,11 +260,11 @@ def test_a_run_on_another_mantle_profile_is_refused(tmp_path, factor, refused):
     assert _files(tmp_path) == files
 
 
-def _write_snapshot(out, num_levels):
-    """Write the basic radii of an interior snapshot at 1500 yr with ``num_levels`` nodes."""
+def _write_snapshot(out, num_levels, name='1500_int.nc'):
+    """Write the basic radii of an interior snapshot ``name`` with ``num_levels`` nodes."""
     import netCDF4
 
-    with netCDF4.Dataset(out / 'data' / '1500_int.nc', 'w') as ds:
+    with netCDF4.Dataset(out / 'data' / name, 'w') as ds:
         ds.createDimension('basic', num_levels)
         ds.createVariable('radius_b', 'f8', ('basic',))[:] = np.linspace(
             3.4e3, 6.2e3, num_levels
@@ -279,10 +279,11 @@ def test_a_resume_with_another_level_count_is_refused(tmp_path, stored, num_leve
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path, _config(80 if stored == 'profile' else num_levels))
+    name = 'zalmoxis_output.dat'
     if stored == 'snapshot':
-        _write_snapshot(tmp_path, 80)
+        row['Time'], name = 1500.25, '1500p250_int.nc'  # a time between whole years
+        _write_snapshot(tmp_path, 80, name)
     files = _files(tmp_path)
-    name = 'zalmoxis_output.dat' if stored == 'profile' else '1500_int.nc'
     with pytest.raises(RuntimeError, match=f'num_levels = {num_levels}, but .*{name} holds 80'):
         rewrite_structure_profile(_config(num_levels), row, str(tmp_path))
     assert _files(tmp_path) == files

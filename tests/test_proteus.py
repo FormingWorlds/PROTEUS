@@ -6540,6 +6540,7 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     [
         (True, 'dummy', 'aragog'),
         (True, 'dummy', 'dummy'),
+        (True, 'dummy', 'spider'),
         (True, 'spider', 'aragog'),
         (False, 'dummy', 'aragog'),
     ],
