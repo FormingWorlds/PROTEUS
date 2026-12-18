@@ -23,8 +23,8 @@ parameter selects the surface energy balance scheme (`mixed_layer`,
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `module` | str | `"agni"` | Which atmosphere module to use. Choices: `"dummy"`, `"agni"`, `"janus"`. |
-| `spectral_group` | str | `"Honeyside"` | Spectral file group defining gas opacities. See https://proteus-framework.org/SOCRATES/Reference/proteus_spectral_file_reference.html. |
-| `spectral_bands` | str | `"48"` | Number of wavenumber bands in k-table. |
+| `spectral_group` | str | `"Proudspire"` | Spectral file group defining gas opacities. See https://proteus-framework.org/SOCRATES/Reference/proteus_spectral_file_reference.html. |
+| `spectral_bands` | str | `"64"` | Number of wavenumber bands in k-table; a band count that `spectral_group` has (see Reference data: Spectral files), or one with a file placed at the path that the error names. |
 | `spectral_cache` | str or none | `none` | Folder in which to reuse prepared spectral files across runs that share a stellar spectrum. None disables the cache and every run builds its own. |
 | `num_levels` | int | `50` | Number of vertical atmosphere levels. Must be >= 15. |
 | `p_top` | float | `1e-10` | Top-of-atmosphere pressure \[bar\]. The default, 1e-10 bar, keeps the XUV wind base of the ZEPHYRUS dispatcher, near a nanobar for hydrogen, inside the column. Must be > 0. |
@@ -88,7 +88,7 @@ interior heat flux. The `fastchem_*` parameters apply when
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `surf_material` | str | `"greybody"` | Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum, e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo. |
+| `surf_material` | str | `"greybody"` | Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum (Zenodo record 15880455), e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo. |
 | `surf_roughness` | float | `0.001` | Characteristic surface roughness scale \[metres\]. Must be > 0. |
 | `surf_windspeed` | float | `2.0` | Characteristic surface wind speed \[m/s\]. Must be > 0. |
 

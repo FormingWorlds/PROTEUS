@@ -106,6 +106,25 @@ def test_download_spectral_files_dispatch(mock_single):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'group, counts',
+    [
+        ('Honeyside', ('16', '48', '256', '4096')),
+        ('Proudspire', ('32', '64', '128', '256', '2048')),
+        ('Oak', ('318',)),
+        ('NoSuchGroup', ()),
+        ('Honey', ()),
+    ],
+)
+def test_spectral_band_counts_follow_the_manifest_order(group, counts):
+    """The band counts of a group come in the order of the manifest; an unknown group, also
+    the start of a known name, has none."""
+    from proteus.utils.data import spectral_band_counts
+
+    assert spectral_band_counts(group) == counts
+
+
+@pytest.mark.unit
 def test_spectral_folder_registry_matches_manifest():
     """Every spectral folder is a distinct manifest dataset.
 
@@ -918,7 +937,7 @@ def test_required_dataset_failure_does_not_stop_later_fetches(monkeypatch, tmp_p
     data_mod.download_sufficient_data(cfg)
 
     assert attempted[:3] == ['star.spectra.named', 'star.spectra.solar', 'star.spectra.muscles']
-    assert 'atmos_clim.spectral_files.honeyside.48' in attempted
+    assert 'atmos_clim.spectral_files.proudspire.64' in attempted
     assert 'interior.melting_curves.wolf_bower_2018' in attempted
     # A failed file inside the EOS step does not stop the next one.
     assert {
@@ -2346,7 +2365,7 @@ def test_get_sufficient_agni_skips_group_band_lookup_when_spectral_file_set(monk
     """When AGNI receives a user-supplied spectral_file (either a custom
     path or 'greygas'), _get_sufficient must NOT call
     get_spfile_name_and_bands or queue a second download_spectral_file
-    call. The Honeyside post-processing file is always downloaded.
+    call. The Proudspire 2048 post-processing file is always downloaded.
     """
     from types import SimpleNamespace
 
@@ -2390,8 +2409,8 @@ def test_get_sufficient_agni_skips_group_band_lookup_when_spectral_file_set(monk
 
     data_mod._get_sufficient(config)
 
-    # Only the Honeyside high-res post-processing file gets downloaded.
-    assert spectral_calls == [('Honeyside', '4096')]
+    # Only the Proudspire 2048 high-res post-processing file gets downloaded.
+    assert spectral_calls == [('Proudspire', '2048')]
     # The group/bands lookup was bypassed.
     assert lookup_calls == []
 
@@ -2442,12 +2461,10 @@ def test_get_sufficient_agni_downloads_group_and_bands_when_no_spectral_file(mon
 
     data_mod._get_sufficient(config)
 
-    # Honeyside post-processing file + the resolved group/bands file.
-    assert spectral_calls == [('Honeyside', '4096'), ('Frostflow', '256')]
-    # Discrimination: confirm the resolved group/bands entry came second
-    # (the Honeyside post-processing download always runs first); a
-    # regression that swapped the call order or replayed Honeyside twice
-    # would still produce a 2-element list but break this pin.
+    # Proudspire 2048 post-processing file + the resolved group/bands file.
+    assert spectral_calls == [('Proudspire', '2048'), ('Frostflow', '256')]
+    # The resolved entry comes second, after the Proudspire 2048 download; a swapped
+    # order or a repeated Proudspire 2048 call keeps 2 entries but fails this pin.
     assert spectral_calls[-1] == ('Frostflow', '256')
 
 
@@ -2504,7 +2521,7 @@ def test_get_sufficient_janus_always_downloads_group_and_bands(monkeypatch):
     monkeypatch.setattr(atmos_common, 'get_spfile_name_and_bands', lambda *_: ('MyGroup', '48'))
     spectral_calls.clear()
     data_mod._get_sufficient(config)
-    assert spectral_calls == [('Honeyside', '4096')]
+    assert spectral_calls == [('Proudspire', '2048')]
 
 
 # ============================================================================
@@ -3415,3 +3432,59 @@ def test_download_zalmoxis_eos_for_config_fetches_the_paleos_mantle_of_a_dummy_s
     mock_fetch.assert_not_called()
     fetched = {name for _, name in _fetched_files(mock_file)}
     assert fetched == (set() if files is None else files | set(_PALEOS_2PHASE_FILES))
+
+
+@pytest.mark.unit
+def test_postprocess_script_defaults_to_the_high_res_file_that_the_download_fetches():
+    """tools/postprocess.jl reads Proudspire 2048 by default, the high-resolution
+    spectral file that download_sufficient_data fetches for every AGNI or JANUS run."""
+    import re
+
+    src = (Path(__file__).parents[2] / 'tools' / 'postprocess.jl').read_text()
+    paths = re.findall(
+        r'glob\("r\*/(\w+)\.sf",\s*joinpath\([^)]*"spectral_files", "(\w+)", "(\d+)"\)', src
+    )
+    assert paths == [('Proudspire', 'proudspire', '2048')]
+
+
+@pytest.mark.unit
+def test_get_sufficient_names_the_band_counts_of_a_known_group(monkeypatch, caplog):
+    """A known group at a band count it lacks downloads nothing for that pair and logs the
+    band counts of the group, not that the group is in no manifest."""
+    from types import SimpleNamespace
+
+    import proteus.atmos_clim.common as atmos_common
+    import proteus.utils.data as data_mod
+
+    spectral_calls = []
+    monkeypatch.setattr(
+        data_mod,
+        'download_spectral_file',
+        lambda group, bands: spectral_calls.append((group, bands)),
+    )
+    for name in (
+        'download_stellar_spectra',
+        'download_stellar_tracks',
+        'download_interior_lookuptables',
+        'download_melting_curves',
+    ):
+        monkeypatch.setattr(data_mod, name, lambda *args, **kwargs: None)
+    for name in ('download_scattering', 'download_exoplanet_data', 'download_massradius_data'):
+        monkeypatch.setattr(data_mod, name, lambda: None)
+    monkeypatch.setattr(
+        atmos_common, 'get_spfile_name_and_bands', lambda *_a: ('Honeyside', '64')
+    )
+    config = SimpleNamespace(
+        star=SimpleNamespace(module='dummy'),
+        atmos_clim=SimpleNamespace(module='janus', aerosols_enabled=False),
+        interior_energetics=SimpleNamespace(module='dummy'),
+        interior_struct=SimpleNamespace(module='dummy'),
+    )
+    with caplog.at_level('INFO', logger='fwl.proteus.utils.data'):
+        data_mod._get_sufficient(config)
+    assert spectral_calls == [('Proudspire', '2048')]
+    assert (
+        'Honeyside has no 64-band file in the manifest (it has 16, 48, 256, 4096 bands)'
+        in caplog.text
+    )
+    assert 'is in no manifest' not in caplog.text

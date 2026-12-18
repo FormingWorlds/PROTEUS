@@ -345,7 +345,7 @@ tutorial k-tables, stellar spectra, the PHOENIX grid of the default star,
 and the interior tables, including the structure-solver EOS):
 
 ```console
-proteus get spectral -n Honeyside -b 48
+proteus get spectral -n Proudspire -b 64
 proteus get spectral -n Dayspring -b 48
 proteus get stellar
 proteus get phoenix --feh 0.0 --alpha 0.0
@@ -354,6 +354,12 @@ proteus get interiordata
 
 The PHOENIX grid is in the essential set because the default star, which a
 config without a `[star]` section uses, takes its spectrum from it.
+
+The post-processing of a run computes its emission spectra with Proudspire 2048. A run with AGNI or JANUS and with network downloads this file when it starts; on a machine without network, download it now:
+
+```console
+proteus get spectral -n Proudspire -b 2048
+```
 
 Running `proteus get spectral` without arguments downloads every
 spectral file group (~7.5 GB).

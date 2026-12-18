@@ -78,6 +78,7 @@ nav:
       - Atmosphere climate:
           - Transparent black-body limit (agni.py): Validation/atmos_clim/agni.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
+          - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:
           - Coupling to the ZEPHYRUS dispatcher (dispatcher.py): Validation/escape/dispatcher.md

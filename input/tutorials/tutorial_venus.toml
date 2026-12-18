@@ -118,8 +118,8 @@ config_version = "3.1"
     surface_k      = 2.0
     rayleigh       = false
     albedo_pl      = 0.1
-    spectral_group = "Dayspring"
-    spectral_bands = "48"
+    spectral_group = "Proudspire"
+    spectral_bands = "64"
     num_levels     = 50
     p_top          = 1e-10
     [atmos_clim.agni]
@@ -129,6 +129,7 @@ config_version = "3.1"
         dx_max       = 15.0
         max_steps    = 70
         perturb_all  = true
+        solution_rtol = 0.03
 
 [escape]
     module = "zephyrus"

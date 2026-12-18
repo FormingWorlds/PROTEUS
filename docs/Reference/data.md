@@ -66,7 +66,7 @@ A `$FWL_DATA` folder written by an older PROTEUS keeps its files at paths that a
 2. Run `proteus start --config <config.toml>` once without `--offline`, which downloads the data that configuration needs, or `proteus get interiordata --config-path <config.toml>` for the interior tables alone. This downloads what the first step left: incomplete and mismatched datasets, and those it cannot move (the Chabrier archive, the surface albedos, the Seager tables, the Spada tracks and the scattering tables).
 3. Delete `$FWL_DATA/scattering`, which PROTEUS does not read; `proteus get scattering` fetches the tables into their version directory. The `zenodo_download.log` and `zenodo_validate.log` files in `$FWL_DATA` and the `*.zenodo` files beside downloaded files are no longer written or read and can be deleted too.
 
-A run with `--offline` stops when an interior EOS table, a melting curve, a P-S lookup table, a spectral file, a stellar spectrum or a surface albedo file is missing. The error names its download command and ends with: "Data kept in the older FWL_DATA layout can be moved into place with `fwl-io relocate`." Two stops have no download command. A spectral file of a group and band count that no manifest declares is not downloaded, so its error says to place the file at the path it names. PALEOS-API tables are built at start from the `paleos` package, so their error names that package.
+A run with `--offline` stops when an interior EOS table, a melting curve, a P-S lookup table, a spectral file, a stellar spectrum or a surface albedo file is missing. The error names its download command and ends with: "Data kept in the older FWL_DATA layout can be moved into place with `fwl-io relocate`." Two stops have no download command. A spectral file of a group and band count that no manifest declares is not downloaded, so its error says to place the file at the path it names; for a group that the manifest declares, the error also lists the band counts of that group. PALEOS-API tables are built at start from the `paleos` package, so their error names that package.
 
 The stop writes a [status code](output.md) as follows:
 
@@ -214,7 +214,7 @@ record id is the `r<record-id>` folder name.
 
 | Group | Available band counts | Notes |
 |---|---|---|
-| `Honeyside` | 16, 48, 256, 4096 | Default; broad gas coverage |
+| `Honeyside` | 16, 48, 256, 4096 | Broad gas coverage |
 | `Dayspring` | 16, 48, 256, 4096 | |
 | `Frostflow` | 16, 48, 256, 4096 | |
 | `Oak` | 318 | |
@@ -224,11 +224,12 @@ record id is the `r<record-id>` folder name.
 | `Volenfell` | 32, 64, 128, 256, 2048 | Lines: CO, O2, SiO, TiO, MgO, Na, K, Fe |
 | `Skyborn` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, SiO, TiO, VO, MgO, Na, K, Fe |
 | `Atmora` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, O2, CH4, SO2, S2, H2S, NH3, SiO, TiO, Na, K |
-| `Proudspire` | 32, 64, 128, 256, 2048 | Lines: H2O, H2, CO2, CO, O2, O3, CH4, SO2, OCS, S2, H2S, N2, NH3, HCN |
+| `Proudspire` | 32, 64, 128, 256, 2048 | Default (64). Lines: H2O, H2, CO2, CO, O2, O3, CH4, SO2, OCS, S2, H2S, N2, NH3, HCN |
 | `Sovngarde` | 32, 64, 128, 256, 2048 | Lines: the Proudspire set plus SiO, TiO, MgO, Na, K, Fe |
 
-The default configuration uses `Honeyside` / `48`. Higher band counts
-increase spectral resolution and runtime cost. The line absorbers listed
+The default configuration uses `Proudspire` / `64`, and every AGNI or JANUS run also
+downloads `Proudspire` / `2048` for post-processing. Higher band counts
+increase spectral resolution and runtime cost; [The spectral file](../Explanations/model.md#the-spectral-file) explains how to choose a group and a band count. The line absorbers listed
 for the groups from `Snowline` on come from the descriptions of their
 Zenodo records, which also list the continuum absorbers of each file.
 

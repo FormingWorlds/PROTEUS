@@ -7,12 +7,12 @@ The tutorial configs are the base of the CHILI cases:
 of the protocol, except the redox state, which they set to IW+2, and the
 stop rule. This script derives every case config from them by applying
 only the deltas listed in ``CASE_DELTAS`` below, the protocol's redox
-state and stop rule, and ``RUN_SETTINGS``, the settings of the submitted
-runs that differ from the PROTEUS defaults, so the generated cases and
-the tutorials cannot drift apart in any other field; the grid specs
-sweep the ``GRID_AXES``. The standalone grid configs under
-``input/tutorials/chili_grid/`` are not generated and hold the protocol
-values and ``RUN_SETTINGS`` by hand. The unit tests in
+state and stop rule, and ``RUN_SETTINGS``, the settings of the runs on
+the CHILI docs page (PROTEUS d0c7f080) that differ from the tutorial
+configs, so the generated cases and the tutorials cannot drift apart in
+any other field; the grid specs sweep the ``GRID_AXES``. The standalone
+grid configs under ``input/tutorials/chili_grid/`` are not generated and
+hold the protocol values and ``RUN_SETTINGS`` by hand. The unit tests in
 ``tests/tools/test_chili_generate.py`` enforce that contract: each
 generated config must equal its tutorial base on every field outside its
 delta list, the grid axes must match the standalone grid configs, every
@@ -56,8 +56,8 @@ TUTORIALS = os.path.join(ROOT, 'input', 'tutorials')
 OUTDIR = os.path.join(ROOT, 'input', 'chili', 'intercomp')
 
 # Per-case deltas applied on top of the tutorial base config. Keys are dotted config
-# paths; every path listed here, and the redox state and stop rule that ``case_deltas``
-# adds for all cases, is exempt from the equality contract with the tutorial base.
+# paths; every path listed here, and the redox state, stop rule and ``RUN_SETTINGS`` that
+# ``case_deltas`` adds for all cases, is exempt from the equality contract with the tutorial base.
 CASE_DELTAS: dict[str, dict] = {
     # Nominal cases: the tutorials at the protocol's redox state, written
     # to the intercomparison output folders.
@@ -141,9 +141,14 @@ PROTOCOL_STOP = {
     'params.stop.clock.enabled': False,
 }
 
-# Settings of the submitted runs that neither the tutorial configs nor the PROTEUS defaults
-# hold: the separation buoyancy against the solid.
-RUN_SETTINGS = {'interior_energetics.aragog.separation_buoyancy': 'solid'}
+# Settings of the runs on the CHILI docs page (PROTEUS d0c7f080, AGNI conduction then off by
+# default) that differ from the tutorial configs.
+RUN_SETTINGS = {
+    'atmos_clim.agni.solution_rtol': 0.15,
+    'atmos_clim.spectral_bands': '48',
+    'atmos_clim.spectral_group': 'Dayspring',
+    'interior_energetics.aragog.separation_buoyancy': 'solid',
+}
 
 # The atmosphere of the submitted runs: their grid, since the tutorials now reach 1e-10 bar,
 # and no conduction, which AGNI now has on by default.
@@ -259,7 +264,7 @@ def case_deltas(name: str) -> dict:
     Raises
     ------
     ValueError
-        If the case lists a redox state, a stop key or a buoyancy of its own.
+        If the case lists a redox state, a stop key or a ``RUN_SETTINGS`` key of its own.
     """
     deltas = CASE_DELTAS[name]['set']
     protocol = {

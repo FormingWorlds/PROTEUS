@@ -107,6 +107,21 @@ Instead, setting both to `'saturation'` derives the skin from the condensates fo
 
 With `surf_state = 'skin'`, every level of the AGNI column carries the skin flux in equilibrium. AGNI stops before exact equilibrium: it accepts a profile when the 4-norm (the 4th root of the sum of the 4th powers) of its flux residuals (the flux change across each layer, and the gap between the bottom flux and the skin flux) is below `agni.solution_atol` plus `agni.solution_rtol` times $c_\mathrm{max}$, the largest absolute net flux of the 4 deepest levels. At the defaults (0.5 W m$^{-2}$ and 3e-3) and 50 layers, so 51 residuals, a level flux can then differ from the skin flux by up to $51^{3/4}$ times this threshold, $0.057\,c_\mathrm{max}$ plus 9.5 W m$^{-2}$. Below $c_\mathrm{max}$ of about 167 W m$^{-2}$ (atol/rtol), as in late columns near equilibrium with the interior, the atol term is the larger one, so there `solution_rtol` changes little. `F_atm`, the flux of the top level, is the heat loss that the interior module takes for the next step, so this balance sets the cooling of the interior. [Energy balance of a hot, thick column](../Validation/atmos_clim/agni.md#energy-balance-of-a-hot-thick-column) derives this bound and checks it on 1 column.
 
+### The spectral file
+
+Which spectral file should a run use? The default, Proudspire with 64 bands, gives the net upward flux within 10 % of Proudspire with 2048 bands at 8 of 9 tested atmosphere states. A run that is mostly steam, or that needs the flux to a few percent, can set 128 or 256 bands.
+
+AGNI and JANUS compute the radiation in the bands of a SOCRATES spectral file, chosen by `atmos_clim.spectral_group` and `atmos_clim.spectral_bands`. For each band the file holds the absorption of each gas as k-terms, the weighted absorption coefficients of the correlated-k method, on a grid of pressure and temperature. Proudspire holds line data for 14 gases ([SOCRATES spectral file reference](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#proudspire)).
+
+A band merges absorption features of different strength, so fewer bands are faster and less exact: in 270 bar of 90 % steam 64 bands give 14.1 % less flux than 2048 bands, while 128 and 256 bands differ by at most 5.3 % and 2.6 % at all 9 states. These errors come from solves at `solution_rtol` = 1e-3; at the default tolerance a hot early state can end further from flux balance than these errors. Choose a group that holds the main gases of the planet; Sovngarde adds rock vapours to the Proudspire gases. Set the group and the band count together: a config that sets only the group gets 64 bands, which not every group has ([available band counts](../Reference/data.md#spectral-files)).
+
+**Where this is checked.** [Spectral resolution of the default spectral file](../Validation/atmos_clim/spectral_file.md).
+
+#### Limits of the k-tables
+
+- The grid of Proudspire 64 spans 1 Pa (10$^{-5}$ bar) to 10$^4$ bar and 25 K to 5000 K. Outside it, SOCRATES uses the absorption at the nearest edge (`inter_pt_lookup.F90`). With the default `p_top` of 10$^{-6}$ bar (0.1 Pa), the layers above the 1 Pa level therefore get the absorption at 1 Pa.
+- The CH$_4$ and NH$_3$ data, from the DACE opacity database, stop at 10$^3$ bar and at 2500 K (CH$_4$) or 1900 K (NH$_3$); beyond, these gases use the nearest point ([Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)).
+
 Config section: `[atmos_clim]`. Reference: [Atmosphere configuration](../Reference/config/atmosphere.md).
 
 ## Atmospheric chemistry: VULCAN

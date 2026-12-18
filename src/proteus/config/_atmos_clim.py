@@ -179,7 +179,7 @@ class Agni:
     verbosity: int
         Logging and output verbosity for agni (0:none, 1:info, 2:debug).
     surf_material: str
-        Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum, e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.
+        Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum (Zenodo record 15880455), e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.
     chemistry: str | None
         Atmospheric chemistry treatment. Choices: 'none', 'eq' (FastChem).
     solve_energy: bool
@@ -448,7 +448,7 @@ class AtmosClim:
     spectral_group: str
         Spectral file group defining gas opacities. See https://proteus-framework.org/SOCRATES/Reference/proteus_spectral_file_reference.html
     spectral_bands: str
-        Number of wavenumber bands in k-table.
+        Number of wavenumber bands in k-table; a band count that `spectral_group` has (see Reference data: Spectral files), or one with a file placed at the path that the error names.
     spectral_cache: str | None
         Folder in which to reuse prepared spectral files across runs that share
         a stellar spectrum. None disables the cache and every run builds its own.
@@ -505,8 +505,8 @@ class AtmosClim:
     dummy: Dummy = field(factory=Dummy)
 
     # Grid and spectral setup (shared by agni + janus)
-    spectral_group: str = field(default='Honeyside')
-    spectral_bands: str = field(default='48')
+    spectral_group: str = field(default='Proudspire')
+    spectral_bands: str = field(default='64')
     spectral_cache: str | None = field(default=None, converter=none_if_none)
     num_levels: int = field(default=50, validator=ge(15))
     p_top: float = field(default=1e-10, validator=gt(0))

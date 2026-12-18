@@ -188,8 +188,11 @@ def _read_nc(path, *names):
 
 
 @pytest.mark.physics_invariant
-# The number of climate updates varies from run to run (2 or 3 seen on CI), so the limit
-# covers a third update (a 3-update run took 433 s on CI)
+# Coverage tracing slows the Python integration loop of VULCAN 23 to 37 times; other tests
+# cover every proteus line and branch that this call runs
+@pytest.mark.no_cover
+# The step count and the number of climate updates depend on the CPU (2 to 4 updates seen
+# on CI); the longest CI run without coverage took 258 s
 @pytest.mark.timeout(1200)
 @pytest.mark.skipif(
     not RUN_NIGHTLY_SMOKE,
@@ -244,12 +247,15 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
     # The chemistry changed the composition, and AGNI solved the climate with it: CO, absent
     # from the snapshot, is a few per cent in both VULCAN and the coupled climate
     species = [str(sp) for sp in chem['species']]
+    on_agni = [species.index(gas) for gas in snap['gases'] if gas in species]
     co_vulcan = chem['x_gas'][:, species.index('CO')]
-    co_on_agni = interp_logp(chem['p'] / 10.0, co_vulcan, coupled['p'])  # Pa on both
+    # AGNI holds only its own gases, so VULCAN's CO is renormalised over them
+    co_norm = co_vulcan / chem['x_gas'][:, on_agni].sum(axis=1)
+    co_on_agni = interp_logp(chem['p'] / 10.0, co_norm, coupled['p'])  # Pa on both
     assert snap['x'][:, snap['gases'].index('CO')].max() == 0.0
     assert co_vulcan.max() > 1e-2
-    # renormalised over AGNI's gases, which leaves out VULCAN's radicals (below 1e-4 here)
-    np.testing.assert_allclose(coupled['co'], co_on_agni, rtol=1e-3)
+    # measured up to 2.6e-6 (interpolation order); the radicals left out are 4.7e-5 or more
+    np.testing.assert_allclose(coupled['co'], co_on_agni, rtol=1e-5)
 
     # VULCAN saved the temperature it is steady for, from before the last update; the
     # coupled climate (floored, on VULCAN's layers) differs from it by that update's change

@@ -382,7 +382,9 @@ def get_spfile_path(fwl_dir: str, config: Config):
         version_dir = dataset_dir(spectral_file_key(group, bands), data_root=fwl_dir)
     except KeyError:
         path = os.path.join(fwl_dir, 'spectral_files', group, str(bands), group) + '.sf'
-        log.info('Spectral file %s/%s is in no manifest; using %s', group, bands, path)
+        from proteus.utils.data import spectral_pair_note
+
+        log.info('%s; using %s', spectral_pair_note(group, bands), path)
         return path
     return os.path.join(version_dir, group) + '.sf'
 
@@ -395,17 +397,26 @@ def require_spfile_path(dirs: dict, config: Config) -> str:
     FileNotFoundError
         After writing the error status, naming the download command.
     """
-    from proteus.utils.data import RELOCATE_HINT, SPECTRAL_FILE_FOLDERS
+    from proteus.utils.data import (
+        RELOCATE_HINT,
+        SPECTRAL_FILE_FOLDERS,
+        spectral_band_counts,
+        spectral_pair_note,
+    )
 
     path = get_spfile_path(dirs['fwl'], config)
     if not os.path.isfile(path):
         UpdateStatusfile(dirs, 20)
         group, bands = get_spfile_name_and_bands(config)
-        fix = (
-            f'Fetch it with `proteus get spectral`. {RELOCATE_HINT}'
-            if f'{group}/{bands}' in SPECTRAL_FILE_FOLDERS
-            else 'No manifest declares this group and band count, so place the file there.'
-        )
+        if f'{group}/{bands}' in SPECTRAL_FILE_FOLDERS:
+            fix = f'Fetch it with `proteus get spectral`. {RELOCATE_HINT}'
+        elif spectral_band_counts(group):
+            fix = (
+                f'{spectral_pair_note(group, bands)}; set atmos_clim.spectral_bands to one '
+                'of them, or place the file there.'
+            )
+        else:
+            fix = 'No manifest declares this group and band count, so place the file there.'
         raise FileNotFoundError(f"Spectral file does not exist at '{path}'. {fix}")
     return path
 
