@@ -15,7 +15,7 @@ import pytest
 
 pytest.importorskip('hypothesis')
 
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from proteus.outgas import fo2_start
@@ -94,11 +94,20 @@ def _outgas(config, row, chem, *, initial=True):
         ('from_O_budget', 'ic_chemistry', 0.0, True),
         ('from_O_budget', 'ic_chemistry', O_SEED, False),
         ('from_O_budget', 'ic_chemistry', float('nan'), True),
+        ('from_O_budget', 'ic_chemistry', float('inf'), True),
         ('from_O_budget', 'kg', 0.0, False),
         ('user_constant', 'ic_chemistry', 0.0, False),
         ('from_mantle_redox', 'ic_chemistry', 0.0, False),
     ],
-    ids=['start-unseeded', 'start-seeded', 'start-nan-seed', 'kg-budget', 'buffered', 'redox'],
+    ids=[
+        'start-unseeded',
+        'start-seeded',
+        'start-nan-seed',
+        'start-inf-seed',
+        'kg-budget',
+        'buffered',
+        'redox',
+    ],
 )
 def test_seed_is_due_only_in_the_start_mode_before_a_seed(source, O_mode, seed, due):
     """Only from_O_budget with ic_chemistry and no positive seed solves at the fixed offset."""
@@ -109,10 +118,11 @@ def test_seed_is_due_only_in_the_start_mode_before_a_seed(source, O_mode, seed, 
 
 @settings(max_examples=60, deadline=None)
 @given(seed=st.floats(allow_nan=True, allow_infinity=True))
-def test_seed_is_due_for_every_seed_that_is_not_positive(seed):
-    """Any seed that is not a positive number (0, negative, NaN) leaves the seed due."""
+@example(seed=float('inf'))
+def test_seed_is_due_for_every_seed_that_is_not_finite_and_positive(seed):
+    """Any seed that is not a finite positive mass (0, negative, NaN, infinite) is no seed."""
     due = fo2_start.seed_due(_config(), {'O_kg_seed': seed})
-    assert due is (not seed > 0.0)
+    assert due is not bool(np.isfinite(seed) and seed > 0.0)
     assert fo2_start.call_fO2_source(_config(), {'O_kg_seed': seed}) == (
         'user_constant' if due else 'from_O_budget'
     )
@@ -443,6 +453,58 @@ def test_a_call_that_computes_no_uncertainty_writes_zero(source, seed):
     )
 
 
+@pytest.mark.parametrize(
+    ('source', 'O_mode', 'seed', 'raises'),
+    [
+        ('from_O_budget', 'ic_chemistry', 0.0, False),
+        ('from_O_budget', 'ic_chemistry', O_SEED, True),
+        ('from_O_budget', 'kg', 0.0, True),
+        ('user_constant', 'ic_chemistry', 0.0, False),
+    ],
+    ids=['unseeded', 'seeded', 'kg-budget', 'buffered'],
+)
+def test_only_a_call_that_takes_the_o_as_input_refuses_a_negative_o(
+    source, O_mode, seed, raises
+):
+    """The buffered seed call reads no O total, so a negative one does not stop it."""
+    chem, row = _Chemistry(), _row(T_magma=3000.0, O_kg_seed=seed, O_kg_total=-1.0)
+    with patch('proteus.outgas.wrapper._solve_chemistry', chem):
+        if raises:
+            with pytest.raises(ValueError, match='O_kg_total is negative'):
+                run_outgassing({}, _config(source, O_mode), row, initial=True)
+        else:
+            run_outgassing({}, _config(source, O_mode), row, initial=True)
+    assert chem.sources == ([] if raises else ['user_constant'])
+    assert row['O_kg_total'] == (-1.0 if raises else O_SEED)
+
+
+def test_a_skipped_solve_runs_no_start_mode_checks(caplog):
+    """atmodeller solves nothing when no element is above mass_thresh and leaves O_res and the
+    offset undefined: there is no closure or offset to warn about."""
+
+    def skip(dirs, config, hf_row, *, initial):
+        hf_row['outgas_called'] = 0.0
+        hf_row['O_res'] = hf_row['fO2_shift_IW_derived'] = float('nan')
+
+    row = _row(T_magma=2000.0, O_kg_seed=1.0e8, O_kg_total=1.0e8)
+    with caplog.at_level(logging.INFO, logger=LOG):
+        _outgas(_config(module='atmodeller'), row, skip)
+    assert caplog.text == ''
+    assert (row['outgas_called'], row['fO2_shift_uncertainty']) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize(('thresh', 'warns'), [(1.01 * O_SEED, True), (0.99 * O_SEED, False)])
+def test_a_seed_at_or_below_the_mass_threshold_warns_at_the_seed_call(caplog, thresh, warns):
+    """A seed that the mass threshold treats as no O gives one WARNING, at the seed call."""
+    config, row = _config(), _row(T_magma=3000.0)
+    config.outgas.mass_thresh = thresh
+    with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.wrapper'):
+        _outgas(config, row, _Chemistry())
+        _outgas(config, row, _Chemistry())
+    assert caplog.text.count('outgas.mass_thresh') == int(warns)
+    assert row['O_kg_seed'] == O_SEED
+
+
 ROW0_MOVE = -0.5  # stand-in move of the row-0 offset from the start offset [dex]
 T0 = 4227.0  # start temperature of the stand-in run [K]
 LOG = 'fwl.proteus.outgas.fo2_start'
@@ -480,7 +542,7 @@ class _RefChemistry:
                 UpdateStatusfile(dirs, 27)
             raise self.exc('no solution')
         if source == 'user_constant':
-            hf_row['O_kg_total'] = _o_at(hf_row['T_magma'])
+            hf_row['O_kg_total'] = _o_at(max(hf_row['T_magma'], config.outgas.T_floor))
             return
         move = self.check_shift if hf_row['T_magma'] == T_REF else ROW0_MOVE
         hf_row['fO2_shift_IW_derived'] = config.outgas.fO2_shift_IW + move
@@ -590,16 +652,32 @@ def test_start_mode_seeds_once_at_the_start_state(T, expected):
     _outgas(config, row, chem)
     assert chem.calls == [('user_constant', T, 0.6, True)]
     assert row['T_O_seed'] == expected
-    assert row['O_kg_seed'] == pytest.approx(_o_at(T), rel=1e-15)
+    assert row['O_kg_seed'] == pytest.approx(_o_at(expected), rel=1e-15)
 
 
-def test_a_seed_due_on_resume_raises_before_any_solve():
-    """A resume without a seed in the helpfile raises; with a seed it conserves as usual."""
+@pytest.mark.parametrize('T_seed', [1800.0, 2600.0])
+def test_the_reference_seed_takes_the_configured_temperature(T_seed):
+    """O_seed_T sets the temperature of the seed solves, its mass and T_O_seed."""
     config = _config(seed_at='reference')
-    config.params.resume = True
+    config.planet.elements.O_seed_T = T_seed
+    chem, row = _RefChemistry(check_shift=0.0, u=1.0), _start_row()
+    _outgas(config, row, chem)
+    assert [c[1] for c in chem.calls] == [T_seed, T_seed, T0]
+    assert row['T_O_seed'] == T_seed
+    assert row['O_kg_seed'] == pytest.approx(_o_at(T_seed), rel=1e-15)
+    assert abs(_o_at(T_seed) / _o_at(T_REF) - 1.0) > 1e-2
+
+
+@pytest.mark.parametrize('seed', [0.0, float('nan'), float('inf'), -1.0])
+@pytest.mark.parametrize(('resume', 'initial'), [(True, True), (True, False), (False, False)])
+def test_a_seed_due_after_the_start_of_a_run_raises_before_any_solve(resume, initial, seed):
+    """A resume or an evolution step without a finite positive seed raises, as a new seed would
+    put back O that escaped; with a seed it conserves as usual."""
+    config = _config(seed_at='reference')
+    config.params.resume = resume
     chem = _RefChemistry()
     with pytest.raises(RuntimeError, match='O_kg_seed'):
-        _outgas(config, _start_row(), chem)
+        _outgas(config, _start_row(O_kg_seed=seed, O_kg_total=1.0e18), chem, initial=initial)
     assert chem.calls == []
     row = _start_row(O_kg_seed=O_SEED, O_kg_total=O_SEED)
     _outgas(config, row, chem, initial=False)
@@ -614,10 +692,11 @@ def test_reference_mode_checks_row_zero_closure_not_the_start_offset(caplog, res
     chem, row = _RefChemistry(res=res), _start_row()
     with caplog.at_level(logging.INFO, logger=LOG):
         _outgas(config, row, chem)
+        row0 = caplog.text
         _outgas(config, row, chem)
     assert 'start offset by' not in caplog.text
-    assert ('O closure' in caplog.text) is warns
-    assert f'{ROW0_MOVE:+.3f} dex' in caplog.text
+    assert ('O closure' in row0) is warns
+    assert f'{ROW0_MOVE:+.3f} dex' in row0
 
 
 @pytest.mark.parametrize(

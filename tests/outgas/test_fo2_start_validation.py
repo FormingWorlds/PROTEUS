@@ -31,7 +31,8 @@ O2_DEMAND = {'H2': 0.5, 'CO': 0.5, 'CH4': 2.0, 'S2': 2.0, 'H2S': 1.5, 'NH3': 0.7
 H2O_MADE = {'H2': 1.0, 'CH4': 2.0, 'H2S': 1.0, 'NH3': 1.5}
 LIGHT = ('H2O', 'N2', 'He', 'Ne')  # gases lighter than O2
 REGIME_B = {'V_m1_call_A_IWp0', 'V_m1_call_A_IWp2', 'V_m1_atmo_A_IWp2'}
-KNOWN_FAILURES = {('V_m1_call_A_IWp2', 1500.0)}  # CALLIOPE finds no root in 1000 attempts
+# the O needs IW+13.55, outside the offsets of -12 to 12 that CALLIOPE searches
+KNOWN_FAILURES = {('V_m1_call_A_IWp2', 1500.0)}
 REGIME_A_SLACK = 1e-3  # [dex]
 SLOPE_MARGIN = 0.1
 # two solves of one O mass agree to 10 times the root x tolerance (solver_atol 1e-6) in CALLIOPE
@@ -96,16 +97,16 @@ def _sweep(state, tmp_path):
     seed = row0.copy()
     calc_target_elemental_inventories(dirs, config, seed)
     run_outgassing(dirs, config, seed, initial=True)
-    budget = copy.deepcopy(config)
-    budget.planet.elements.O_mode = 'kg'
-    budget.planet.elements.O_budget = seed['O_kg_seed']
     rows, guess = {}, config.outgas.fO2_shift_IW
     for T in T_SWEEP:
         row = row0 | {'T_magma': float(T), 'fO2_shift_IW_derived': guess}
-        calc_target_elemental_inventories(dirs, budget, row)
+        row['O_kg_seed'] = seed['O_kg_seed']  # the seed stays, the solve conserves it
+        calc_target_elemental_inventories(dirs, config, row)
         try:
-            run_outgassing(dirs, budget, row, initial=True)
+            run_outgassing(dirs, config, row, initial=True)
         except RuntimeError as err:
+            if 'Could not find solution' not in str(err):
+                raise
             rows[float(T)] = err
             continue
         rows[float(T)] = row
@@ -162,6 +163,9 @@ def _check(state, config, seed, rows):
     for t in T:  # every solve holds the seed O mass
         limit = 10.0 * config.outgas.solver_rtol * seed['O_kg_seed']
         assert abs(ok[t]['O_res']) <= limit, (name, t)
+        assert ok[t]['O_kg_total'] == ok[t]['O_kg_seed'] == seed['O_kg_seed'], (name, t)
+        held = sum(ok[t][f'O_kg_{r}'] for r in ('atm', 'liquid', 'condensed'))
+        assert held == pytest.approx(seed['O_kg_seed'], rel=1e-5), (name, t)
     # neighbours: d log10 fO2 / d(1/T) between 2 d log10 K / d(1/T) of the steeper couple and 0
     x = 1.0 / T
     steep = np.array(

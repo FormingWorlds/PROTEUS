@@ -417,6 +417,18 @@ def test_buffer_warning_names_what_the_extrapolation_affects(caplog, module, sou
     assert (_OFFSET if effect == _FIXED else _FIXED) not in caplog.text
 
 
+@pytest.mark.parametrize(
+    ('T_seed', 'named'), [(3500.0, True), (900.0, True), (2173.0, False), (0.0, False)]
+)
+def test_buffer_warning_names_a_seed_made_outside_the_range(caplog, T_seed, named):
+    """The O budget of a start-mode run whose seed lies outside the buffer range rests on the
+    extrapolated buffer; a seed inside the range, or none (0 K), is not named."""
+    hf = _rows([0.0, 0.0], T=[2000.0, 3500.0]).assign(T_O_seed=T_seed)
+    assert _run(_config(source='from_O_budget'), hf, caplog)[1] == 1
+    assert (f'the O seed, made at {T_seed:.1f} K, also rests on it' in caplog.text) is named
+    assert _OFFSET in caplog.text
+
+
 @pytest.mark.physics_invariant
 def test_calliope_without_a_named_default_buffer_skips_the_check_with_one_line(
     caplog, monkeypatch

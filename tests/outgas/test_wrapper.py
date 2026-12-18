@@ -458,6 +458,19 @@ def test_run_desiccated_skips_vapourisation_for_a_crystallised_mantle():
 
 
 @pytest.mark.unit
+def test_run_desiccated_clears_the_fo2_uncertainty_and_keeps_the_o_seed():
+    """The uncertainty belongs to the solve of an atmosphere that is gone; the seed and its
+    temperature describe the start of the run."""
+    config = MagicMock()
+    config.outgas.vapourise = False
+    row = {'atm_kg_per_mol': 0.029, 'Phi_global': 0.5, 'fO2_shift_uncertainty': 2e-3}
+    row |= {'O_kg_seed': 1.2e21, 'T_O_seed': 2173.0, 'P_surf': 5.0}
+    run_desiccated({}, config, row, False)
+    assert (row['fO2_shift_uncertainty'], row['P_surf']) == (0.0, 0.0)
+    assert (row['O_kg_seed'], row['T_O_seed']) == (1.2e21, 2173.0)
+
+
+@pytest.mark.unit
 def test_run_outgassing_calliope_calculation():
     """
     Test run_outgassing calls CALLIOPE and aggregates atmosphere mass.

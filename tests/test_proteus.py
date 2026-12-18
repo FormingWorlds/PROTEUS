@@ -6472,7 +6472,7 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
     p.config.interior_struct.module = struct
     outgas, target, check = MagicMock(), MagicMock(), MagicMock()
     stages, trial, after, seeds = [], [], [], []
-    # each inventory solve starts without the O seed of the trial structure before it
+    # the trials of the first row seed O anew; the seed of that row then stays
     outgas.side_effect = lambda dirs, config, row, initial: seeds.append(row['O_kg_seed'])
 
     def _record(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
@@ -6481,7 +6481,7 @@ def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
         calls = outgas.call_count
         hf_row['O_kg_seed'] = 2.0e21
         solve_inventory()
-        assert seeds[-1] == 0.0
+        assert seeds[-1] == (2.0e21 if stages else 0.0)
         assert outgas.call_count == calls + 1
         stages.append((p.init_stage, num_spider_nodes, outgas.call_args.args[3]))
         return [0.0]

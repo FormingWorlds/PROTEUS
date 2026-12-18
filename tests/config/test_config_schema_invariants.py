@@ -2619,7 +2619,8 @@ def test_the_config_reader_checks_the_reference_seed_against_t_floor(tmp_path, T
     path = tmp_path / 'seed.toml'
     path.write_text(tomlkit.dumps(doc))
     if ok:
-        assert read_config_object(path).planet.elements.O_seed_T == 1000.0
+        els = read_config_object(path).planet.elements
+        assert (els.O_seed_at, els.O_seed_T) == ('reference', pytest.approx(1000.0, rel=0))
         return
     with pytest.raises(ValueError, match='lies below outgas.T_floor'):
         read_config_object(path)
