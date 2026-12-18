@@ -2855,6 +2855,7 @@ def select_resumable_snapshot(
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
+        safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
     if not dropped:
         return hf_all, []
     return hf_all.iloc[: keep_idx + 1].reset_index(drop=True), sorted(dropped)

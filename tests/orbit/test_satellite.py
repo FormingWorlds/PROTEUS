@@ -990,13 +990,16 @@ def test_evolve_orbit_satellite_c_planet_rescale_holds_with_real_ps0d_dynamics()
 
 
 @pytest.mark.parametrize('model', ['ps0d', 'ps1d', 'ps1d_evec'])
-def test_evolve_orbit_satellite_populates_c_planet_for_every_model(model, _fast_hansen_table):
+def test_evolve_orbit_satellite_populates_c_planet_for_every_model(
+    model, _fast_hansen_table, tmp_path
+):
     """All three dispatchable models need ``hf_row['C_int']``
     populated on entry (ps0d for its own AM bootstrap; ps1d/ps1d_evec
     for their spin-coupling ODEs) -- confirms the refresh gate covers
     all of them, not just the two it originally covered.
     """
     hf_row = _make_evolve_hf_row()
+    hf_row.update(M_star=1.989e30, semimajorax=1.5e11)
     hf_row['axial_period_sat'] = 2.36e6
     hf_row['evection_angle'] = 0.0
     hf_row['C_sat'] = _PS1D_CSA
@@ -1006,7 +1009,13 @@ def test_evolve_orbit_satellite_populates_c_planet_for_every_model(model, _fast_
     interior_o.dt = 1.0
     tides_o = _make_ps1d_tides(-0.01 - 0.02j) if model != 'ps0d' else Tides_t()
 
-    evolve_orbit_satellite(hf_row, config, dirs={}, tides_o=tides_o, interior_o=interior_o)
+    evolve_orbit_satellite(
+        hf_row,
+        config,
+        dirs={'output/data': str(tmp_path)},
+        tides_o=tides_o,
+        interior_o=interior_o,
+    )
 
     assert 'C_int' in hf_row
     assert hf_row['C_int'] > 0.0
@@ -1761,7 +1770,9 @@ def test_ps1d_evec_finite_output_for_high_eccentricity_in_band(_fast_hansen_tabl
 
 
 @pytest.mark.physics_invariant
-def test_first_orbit_after_resume_without_spectra(monkeypatch, _fast_hansen_table, caplog):
+def test_first_orbit_after_resume_without_spectra(
+    monkeypatch, _fast_hansen_table, caplog, tmp_path
+):
     """The first resumed year must advance both spins and the satellite orbit."""
     import logging
     import sys
@@ -1795,8 +1806,13 @@ def test_first_orbit_after_resume_without_spectra(monkeypatch, _fast_hansen_tabl
     reference = _make_ps1d_tides(-0.01 - 0.02j)
     expected = row.copy()
     evolve_orbit_satellite(expected, config, {}, reference, interior)
-    tides = Tides_t()
-    tides.needs_response = True
+    from proteus.orbit.resume import restore_orbit
+
+    tides = restore_orbit(config.orbit, tmp_path, row, interior)
+    assert tides.needs_response
+    grids = []
+    monkeypatch.setattr(hansen_mod, 'init_k_range_table', lambda: None)
+    monkeypatch.setattr(hansen_mod, 'init_hansen_table', grids.append)
     calls = []
 
     def planet(*args):
@@ -1826,3 +1842,50 @@ def test_first_orbit_after_resume_without_spectra(monkeypatch, _fast_hansen_tabl
     assert 't_elapsed=1.000000e+00/1.000000e+00 yr' in caplog.text
     assert calls == ['planet', 'satellite'] * 2
     assert not tides.needs_response
+    assert grids[0][1] == pytest.approx(0.002)
+
+
+@pytest.mark.physics_invariant
+def test_saved_orbit_repeats_the_continuous_substeps(_fast_hansen_table, tmp_path, caplog):
+    """Both spins, the orbit and the accepted substep count match after a disk round trip."""
+    import logging
+
+    from proteus.orbit.resume import restore_orbit, save_orbit
+
+    config = _make_satellite_config('ps1d')
+    config.orbit.module = 'obliqua'
+    config.orbit.satellite = SimpleNamespace(include_satellite=True)
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    interior.nlev_s = len(interior.density)
+    interior.phi = np.ones(interior.nlev_s)
+    interior.tides = np.zeros(interior.nlev_s)
+    row = dict(_make_evolve_hf_row(), evection_angle=0.0, C_sat=_PS1D_CSA, R_sat=_PS1D_RSA)
+    live = _make_ps1d_tides(-0.01 - 0.02j)
+    for response in live.interactions:
+        response.sigma = np.zeros(len(response.nmk))
+    evolve_orbit_satellite(row, config, {}, live, interior)
+    assert live.dt_yr != config.orbit.solver.dt0_yr
+    save_orbit(config.orbit, tmp_path, row, live, interior)
+    restored = restore_orbit(config.orbit, tmp_path, row, interior)
+    assert restored.dt_yr == live.dt_yr
+    outputs = []
+    with caplog.at_level(logging.DEBUG, logger='fwl.proteus.orbit.common'):
+        for tides in (live, restored):
+            trial = dict(row, Time=row['Time'] + 1.0)
+            evolve_orbit_satellite(trial, config, {}, tides, interior)
+            outputs.append(
+                [
+                    trial[k] - row[k]
+                    for k in (
+                        'semimajorax_sat',
+                        'eccentricity_sat',
+                        'axial_period',
+                        'axial_period_sat',
+                    )
+                ]
+            )
+    exits = [r.message for r in caplog.records if 'EXIT model=ps1d ' in r.message]
+    assert len(exits) == 2 and 'complete=True' in exits[0] and exits[0] == exits[1]
+    assert all(outputs[0])
+    np.testing.assert_allclose(outputs[1], outputs[0], rtol=1e-12, atol=0.0)

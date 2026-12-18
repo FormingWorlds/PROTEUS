@@ -342,6 +342,18 @@ def run_orbit(
     # Time step
     current_time = float(hf_row['Time'])
 
+    if config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
+        from proteus.orbit.hansen import init_hansen_table, init_k_range_table
+
+        # The first call can be a resume. Use the same grid at every start.
+        init_k_range_table()
+        init_hansen_table(
+            np.concatenate([np.arange(0.0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003)])
+        )
+        if tides_o.needs_response and current_time > 1:
+            _update_tides(hf_row, config, dirs, tides_o, interior_o)
+        tides_o.needs_response = False
+
     # Use config parameters as initial guess
     if current_time <= 1:
         # Set independent orbital parameters from config.
@@ -394,20 +406,6 @@ def run_orbit(
                 hf_row['axial_period_sat'] = (
                     float(config.orbit.satellite.axial_period_sat) * secs_per_hour
                 )
-
-        # initialize the Hansen coefficient table
-        if config.orbit.planet_satellite_model in ['ps1d', 'ps1d_evec']:
-            from proteus.orbit.hansen import init_hansen_table, init_k_range_table
-
-            init_k_range_table()
-
-            e_grid_wide = np.concatenate(
-                [
-                    np.arange(0.0, 0.1, 0.002),
-                    np.arange(0.1, 0.9, 0.003),
-                ]
-            )
-            init_hansen_table(e_grid_wide)
 
     else:
         # Set independent orbital parameters, through the desired method... (Star-Planet)
@@ -518,7 +516,11 @@ def run_orbit(
         if hf_row['semimajorax_sat'] > hf_row['hill_radius']:
             log.warning('Satellite orbit extends beyond the Hill radius of its planet')
 
-    # Call tidal heating module, if enabled
+    _update_tides(hf_row, config, dirs, tides_o, interior_o)
+
+
+def _update_tides(hf_row, config, dirs, tides_o, interior_o):
+    """Compute the tidal heating profile [W/kg] and both satellite responses when active."""
     # Initialise, set tidal heating to zero
     interior_o.tides = np.zeros(len(interior_o.phi))
 
