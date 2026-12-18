@@ -28,6 +28,8 @@ log = logging.getLogger('fwl.' + __name__)
 CLOSURE_WARN_FACTOR = 10.0
 START_SHIFT_FLOOR_DEX = 1.0e-3
 FO2_UNCERTAINTY_WARN_DEX = 0.1
+# Data range [K] of the IW buffer of a seed; below 1000 K atmodeller seeds at its own buffer.
+SEED_BUFFER_T_K = {'calliope': (1000.0, 3000.0), 'atmodeller': (833.0, 3000.0)}
 
 
 def seeds_o_budget(config: Config) -> bool:
@@ -46,6 +48,16 @@ def seed_due(config: Config, hf_row: dict) -> bool:
 def call_fO2_source(config: Config, hf_row: dict) -> str:
     """Use user_constant for the seed call and the configured source otherwise."""
     return 'user_constant' if seed_due(config, hf_row) else config.planet.fO2_source
+
+
+def refuse_late_seed(config: Config, hf_row: dict, *, initial: bool) -> None:
+    """Raise RuntimeError when the seed is due on a resume or after the init stage."""
+    if seed_due(config, hf_row) and (config.params.resume or not initial):
+        raise RuntimeError(
+            'The fO2 start mode finds no finite positive O seed (O_kg_seed) after the start of '
+            'the run; a seed made now would hold the O of a later state. Start the run again, '
+            'or set planet.elements.O_mode = "kg" with the O budget.'
+        )
 
 
 def _seed_mass(hf_row: dict) -> float:
@@ -104,17 +116,21 @@ def _condensates_off(config: Config):
         atm.include_condensates = was
 
 
-def _seed_at_start(hf_row: dict, solve: Callable[[dict], None], T0: float) -> None:
+def _seed_at_start(config: Config, hf_row: dict, solve: Callable, T0: float) -> None:
     """Buffered solve of the row as it is; its O is the seed, made at ``T0`` [K]."""
     solve(hf_row)
     store_seed(hf_row)
     hf_row['T_O_seed'] = T0
+    lo, hi = SEED_BUFFER_T_K[config.outgas.module]
+    if not lo <= T0 <= hi:
+        log.warning(
+            'The O seed is made at %.2f K, outside %.0f-%.0f K: the O budget of the run rests on '
+            'an extrapolated IW buffer.', T0, lo, hi,
+        )  # fmt: skip
 
 
-def seed_call(
-    config: Config, hf_row: dict, solve: Callable[[dict], None], *, initial: bool
-) -> float | None:
-    """Seed O using solve(row) in place; RuntimeError on a resume or after the init stage.
+def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> float | None:
+    """Seed O using solve(row) in place.
 
     For a reference seed, solve a molten copy at O_seed_T [K] without condensates,
     check that its O budget recovers the offset within start_shift_limit, then solve
@@ -125,16 +141,10 @@ def seed_call(
     record T_O_seed as T_magma clipped to T_floor [K] and return None. If both
     attempts fail, raise RuntimeError with both errors.
     """
-    if config.params.resume or not initial:
-        raise RuntimeError(
-            'The fO2 start mode finds no finite positive O seed (O_kg_seed) after the start of '
-            'the run; a seed made now would hold the O of a later state. Start the run again, '
-            'or set planet.elements.O_mode = "kg" with the O budget.'
-        )
     offset = float(config.outgas.fO2_shift_IW)
     T0 = max(float(hf_row['T_magma']), float(config.outgas.T_floor))
     if config.planet.elements.O_seed_at == 'start':
-        _seed_at_start(hf_row, solve, T0)
+        _seed_at_start(config, hf_row, solve, T0)
         return None
     T_ref = float(config.planet.elements.O_seed_T)
     start, step, spec = dict(hf_row), 1, 'no seed state'
@@ -161,7 +171,7 @@ def seed_call(
             T_ref, step, err, spec, T0, offset,
         )  # fmt: skip
         try:
-            _seed_at_start(hf_row, solve, T0)
+            _seed_at_start(config, hf_row, solve, T0)
         except (RuntimeError, ValueError) as err_start:
             raise RuntimeError(
                 f'The O seed failed at T_ref = {T_ref} K (solve {step}: {err}) and at the '

@@ -536,6 +536,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             'planet.fO2_source = "from_O_budget" requires chemistry to '
             'invert against; outgas.module = "dummy" has none.'
         )
+    fo2_start.refuse_late_seed(config, hf_row, initial=initial)
     source = fo2_start.call_fO2_source(config, hf_row)
     o_total = float(hf_row.get('O_kg_total', 0.0))
     if source == 'from_O_budget' and o_total < 0.0:
@@ -572,10 +573,7 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         if fo2_start.seed_due(config, hf_row):  # None: the row is the buffered seed
             status = ReadStatus(dirs['output']) if dirs else STATUS_MISSING
             o_kg = fo2_start.seed_call(
-                config,
-                hf_row,
-                lambda row: _solve_chemistry(dirs, config, row, initial=initial),
-                initial=initial,
+                config, hf_row, lambda row: _solve_chemistry(dirs, config, row, initial=initial)
             )
             if hf_row['O_kg_seed'] <= config.outgas.mass_thresh:
                 log.warning(
