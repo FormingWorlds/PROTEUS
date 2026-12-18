@@ -6550,3 +6550,84 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
+
+
+def test_first_pass_stop_without_satellite_response_writes_helpfile(tmp_path):
+    """A stop before the first tidal response must leave a readable row."""
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+    )
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+
+    def stop(*args):
+        """End the run with the first orbit still unevaluated."""
+        p.finished_both = True
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.orbit.wrapper.run_orbit', side_effect=stop),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
+        stop_at_loop=4,
+    )
+    rows = ReadHelpfileFromCSV(str(tmp_path))
+    assert len(rows) == p.loops['total'] == 1
+    assert not p.tides_o.interactions
+    assert not list((tmp_path / 'data').glob('*_orbit.nc'))
+
+
+def test_chemistry_target_without_response_writes_helpfile(tmp_path):
+    """The chemistry target still records its row without an orbit to save."""
+    from proteus.orbit.common import Tides_t
+
+    p = _chemistry_target_proteus(tmp_path, [15.0])
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+    p.tides_o = Tides_t()
+    with (
+        patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot'),
+        patch('proteus.utils.coupler.WriteHelpfileToCSV') as write,
+    ):
+        assert p._write_chemistry_target_snapshot()
+    write.assert_called_once_with(p.directories['output'], p.hf_all)
+    assert not list((tmp_path / 'data').glob('*_orbit.nc'))
+
+
+def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path):
+    """The discarded orbit must never replace the orbit of the kept row."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+    )
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+
+    def exhaust_oxygen(*args):
+        """Mark the second trial with an incomplete response and discard it."""
+        if p.loops['total']:
+            p.tides_o.add('planet', 'satellite')
+            raise OxygenTraceSpent(0.0, 1.0)
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch(
+            'proteus.outgas.wrapper.run_outgassing_and_vapourisation',
+            side_effect=exhaust_oxygen,
+        ),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
+        stop_at_loop=4,
+    )
+    rows = ReadHelpfileFromCSV(str(tmp_path))
+    assert p.o_trace_stop and len(rows) == 1
+    assert rows.Time.iloc[-1] == p.hf_row['Time']
+    assert not list((tmp_path / 'data').glob('*_orbit.nc'))

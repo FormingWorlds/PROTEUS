@@ -508,3 +508,53 @@ def test_substep_retries_a_numerical_failure(error):
     )
     assert attempts == [1.0, 0.5, 0.5]
     assert row['x'] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize('method', ['Radau', 'BDF'])
+def test_nonfinite_trial_rate_retries_the_orbit_step(method):
+    """The implicit solver samples an invalid rate on the long trial only."""
+    from proteus.orbit.satellite import solve_ivp
+
+    attempts = []
+    accepted = []
+
+    def step(row, dt, elapsed):
+        """Integrate a unit rate with an invalid trial outside the short step."""
+        attempts.append(dt)
+
+        def rate(t, y):
+            """Reject a perturbed state during the long step."""
+            return np.array([np.nan if dt > 0.5 and y[0] != 1 else 1.0])
+
+        result = solve_ivp(rate, (0, dt), [row['x']], method=method)
+        assert result.success
+        row['x'] = result.y[0, -1]
+        accepted.append(dt)
+
+    row = {'Time': 10.0, 'x': 1.0}
+    run_adaptive_orbit_substeps(
+        row,
+        _make_solver_config(dt0_yr=1.0, shrink=0.5),
+        {},
+        Tides_t(),
+        _make_interior_o(1.0),
+        'ps1d',
+        step,
+        lambda row: True,
+        lambda *args: {},
+        {},
+        needs_c_planet=False,
+    )
+    assert attempts == [1.0, 0.5, 0.5]
+    assert accepted == [0.5, 0.5]
+    assert row['x'] == pytest.approx(2.0)
+
+
+def test_orbit_solver_distinguishes_nonfinite_input_from_bad_method():
+    """Only a numerical failure can trigger a shorter orbit step."""
+    from proteus.orbit.orbit import solve_ivp
+
+    with pytest.raises(FloatingPointError, match='finite'):
+        solve_ivp(lambda t, y: y, (0, 1), [np.nan])
+    with pytest.raises(ValueError, match='method'):
+        solve_ivp(lambda t, y: y, (0, 1), [1.0], method='unknown')

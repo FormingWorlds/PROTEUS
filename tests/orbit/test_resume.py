@@ -175,3 +175,56 @@ def test_invalid_orbit_clock_uses_initial_substep(tmp_path, monkeypatch):
         assert not result.interactions
 
     check()
+
+
+@pytest.mark.parametrize('angle', [np.nextafter(1.0, 2.0), np.nan])
+def test_orbit_matches_the_helpfile_on_disk(tmp_path, angle):
+    """The selected row must retain each orbit value to the last bit."""
+    from proteus.orbit.resume import _ROW
+    from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, WriteHelpfileToCSV
+
+    orbit, row, tides, interior = _case('ps1d')
+    row = {key: np.nextafter(row[key], np.inf) for key in _ROW}
+    row['evection_angle'] = angle
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    WriteHelpfileToCSV(
+        str(tmp_path), pd.DataFrame([dict.fromkeys(GetHelpfileKeys(), 0.0) | row])
+    )
+    disk = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
+    np.testing.assert_array_equal([disk[k] for k in _ROW], [row[k] for k in _ROW])
+    result = restore_orbit(orbit, tmp_path, disk, interior)
+    assert not result.needs_response
+    assert result.dt_yr == pytest.approx(tides.dt_yr)
+    disk['evection_angle'] = 1.0
+    assert restore_orbit(orbit, tmp_path, disk, interior).needs_response
+
+
+def test_in_band_snapshot_preserves_unscheduled_csv_target(tmp_path):
+    """An in-band first sample precedes the first out-of-band storage target."""
+    from proteus.orbit.satellite import _flush_fine_evection_csv
+
+    orbit, row, tides, interior = _case()
+    tides.fine_csv_next_target_yr = None
+    sample = dict.fromkeys(
+        (
+            'omega_p',
+            'omega_s',
+            'sma',
+            'ecc',
+            'phi',
+            'da_planet_tide_cum',
+            'da_sat_tide_cum',
+            'de_planet_tide_cum',
+            'de_sat_tide_cum',
+            'filter',
+        ),
+        np.ones(1),
+    )
+    sample['t_abs_yr'] = np.array([row['Time']])
+    _flush_fine_evection_csv(tides, tmp_path, sample, True, 1.0)
+    assert tides.fine_csv_next_target_yr == -np.inf
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert result.fine_csv_next_target_yr == -np.inf
+    assert result.resonance_state == tides.resonance_state
+    assert not result.needs_response

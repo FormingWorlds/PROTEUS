@@ -877,7 +877,10 @@ def _make_init_branch_hf_row():
     }
 
 
-def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d():
+@pytest.mark.parametrize(('time_yr', 'needs_response'), [(0.0, False), (1.0, True)])
+def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d(
+    time_yr, needs_response
+):
     """Time<=1 init branch, with a satellite configured and
     ``planet_satellite_model='ps1d'``: run_orbit must (a) set every
     independent satellite orbital parameter from config in SI units,
@@ -903,6 +906,8 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d():
     )
     config = _make_init_branch_config(planet_satellite_model='ps1d', satellite=satellite)
     hf_row = _make_init_branch_hf_row()
+    hf_row['Time'] = time_yr
+    tides = MagicMock(needs_response=needs_response)
     interior_o = MagicMock()
     interior_o.dt = 1.0
     interior_o.phi = np.zeros(3)
@@ -912,8 +917,9 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d():
         patch('proteus.orbit.hansen.init_k_range_table') as mock_init_krange,
         patch('proteus.orbit.obliqua.LN_from_lookup') as mock_ln_lookup,
     ):
-        run_orbit(hf_row, config, dirs={}, tides_o=MagicMock(), interior_o=interior_o)
+        run_orbit(hf_row, config, dirs={}, tides_o=tides, interior_o=interior_o)
 
+    assert not tides.needs_response
     assert mock_init_krange.call_count == 1
     assert mock_init_hansen.call_count == 1
     assert mock_ln_lookup.call_count == 1
