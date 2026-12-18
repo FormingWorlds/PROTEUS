@@ -112,20 +112,33 @@ def solved(eos):
 
 @pytest.mark.physics_invariant
 def test_heat_content_over_capacity_is_the_basic_node_temperature(solved):
-    """The core heat content over ``c_core tfac M_core`` is Aragog's ``T_basic[0]``, and
-    not the temperature of the bottom cell entropy."""
+    """Core heat content divided by capacity gives the CMB node temperature.
+
+    A basal layer constructed outside the run tests whether the calculation
+    reads the node entropy or the bottom cell entropy.
+    """
     solver, out = solved
     y = np.asarray(solver._solution.y)
     c = acb.core_capacity(solver)
     t_node = acb.core_heat_content(solver, y[:, -1]) / c
     assert t_node == pytest.approx(float(np.ravel(out.T_basic)[0]), rel=1e-12)
     assert 3000.0 < t_node < 6000.0
-    cell = y[:, -1].copy()
-    cell[solver._n_stag] = 0.0  # no extrapolation: the bottom cell entropy
-    assert abs(acb.core_heat_content(solver, cell) / c - t_node) > 1.0
     m_core = 10500.0 * 4.0 / 3.0 * np.pi * 3.480e6**3
     assert c / (880.0 * m_core) == pytest.approx(float(solver._core_tfac), rel=1e-6)
     assert float(solver._core_tfac) > 1.05  # the capacity carries tfac_core_avg
+
+    # The entropy drops from 3100 to 3000 J/kg/K across the basal half cell.
+    layer = y[:, 0].copy()
+    n = solver._n_stag
+    layer[:n] = 3000.0
+    layer[n] = (3000.0 - 3100.0) / solver._cmb_dr_half
+    solver.state.update(layer[:n], 0.0, dSdr_cmb=layer[n])
+    t_boundary = float(np.ravel(solver.state.T_basic_diag)[0])
+    t_layer = acb.core_heat_content(solver, layer) / c
+    layer[n] = 0.0
+    t_cell = acb.core_heat_content(solver, layer) / c
+    assert t_boundary - t_cell > 1.0
+    assert t_layer == pytest.approx(t_boundary, rel=1e-12)
 
 
 @pytest.mark.physics_invariant
