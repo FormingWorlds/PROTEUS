@@ -1009,6 +1009,7 @@ def test_transit_depth_raises_for_unknown_source_before_parse(monkeypatch, tmp_p
     assert sys.modules['petitRADTRANS.radtrans'].Radtrans.call_count == 0
 
 
+@pytest.mark.physics_invariant
 def test_instellation_ratio_matches_the_file_time(monkeypatch, tmp_path):
     """The ratio takes the instellation of the last helpfile row at or before the time in
     the name of the latest .sflux file, and the first row for the -1.sflux backup.
@@ -1087,6 +1088,7 @@ def test_instellation_ratio_skips_the_rescale_with_a_warning_when_undefined(
     assert 'not rescaled' in caplog.text and 'bol_scale' in caplog.text
 
 
+@pytest.mark.physics_invariant
 def test_instellation_ratio_uses_the_spectrum_time_not_the_cut_file_name(monkeypatch, tmp_path):
     """A spectrum written at t = 10.6 yr is stored as 10.sflux; the ratio takes the row of
     10.6 yr from `star_spec_time`, not the row of 0 yr before the cut file time.
@@ -1108,6 +1110,7 @@ def test_instellation_ratio_uses_the_spectrum_time_not_the_cut_file_name(monkeyp
     )
 
 
+@pytest.mark.physics_invariant
 def test_eclipse_depth_rescales_an_old_stellar_spectrum_to_the_current_star(
     monkeypatch, tmp_path
 ):

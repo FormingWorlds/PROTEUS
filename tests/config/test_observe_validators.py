@@ -203,8 +203,8 @@ def test_pandexo_instruments_rejects_bad_lists(instruments):
 @pytest.mark.parametrize(
     'field, good, bad',
     [
-        ('star_mag', 12.5, 30.0),
-        ('star_mag', 12.5, -3.0),
+        ('star_mag', 24.99, 25.0),
+        ('star_mag', -1.99, -2.0),
         ('ref_wave', 1.25, 1.45),
         ('ref_wave', 2.22, 3.5),
         ('n_occultations', 3, 0),
@@ -214,8 +214,8 @@ def test_pandexo_instruments_rejects_bad_lists(instruments):
         ('sat_level', 100.0, 0.0),
     ],
     ids=[
-        'star_mag_too_faint',
-        'star_mag_too_bright',
+        'star_mag_at_the_faint_bound',
+        'star_mag_at_the_bright_bound',
         'ref_wave_between_j_and_h',
         'ref_wave_past_k',
         'n_occultations_zero',
