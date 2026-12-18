@@ -30,7 +30,7 @@ Its fO$_2$ settings are:
     fO2_source    = "from_O_budget"  # with O_mode = "ic_chemistry": the fO2 start mode
     [planet.elements]
         O_mode    = "ic_chemistry"
-        O_seed_at = "start"          # the seed at the start state; the default "reference" seeds at 2173 K
+        O_seed_at = "reference"      # the default: the seed is made at O_seed_T, fully molten
 
 [outgas]
     module       = "calliope"
@@ -39,7 +39,7 @@ Its fO$_2$ settings are:
 
 The H budget is 1 Earth ocean and the C budget $2.73 \times 10^{18}$ kg; the run has no N or S.
 
-The seed is made at the start state here. With the default `"reference"`, it is made at 2173 K, and row 0 can differ from the start offset ([Where the start offset holds](../Explanations/fo2_start.md#where-the-start-offset-holds)).
+The seed is made at `O_seed_T` = 2173 K, so the start offset holds at that temperature. The planet starts hotter, and row 0 can differ from the start offset ([Where the start offset holds](../Explanations/fo2_start.md#where-the-start-offset-holds)). With `O_seed_at = "start"` the seed is made at the start state instead.
 
 ## Step 2: run the planet in the start mode
 
@@ -86,12 +86,12 @@ print(f"uncertainty of the derived offset: {s0['fO2_shift_uncertainty']:.1e} dex
 The run printed:
 
 ```text
-seed: 1.1358e+21 kg O, 1.3% of it in the atmosphere
-first row: IW-2.000 (start mode), IW-2.000 (fixed offset)
+seed: 1.1315e+21 kg O, 1.3% of it in the atmosphere
+first row: IW-2.027 (start mode), IW-2.000 (fixed offset)
 uncertainty of the derived offset: 1.4e-03 dex
 ```
 
-At the start both runs sit at IW$-$2, as they must: the seed is the O of a solve at the start offset.
+The fixed-offset run starts at IW$-$2. The start mode starts 0.027 dex below it: its seed is the O of a solve at IW$-$2 and 2173 K, and the first row holds this O at 4227 K.
 Almost all of this O is dissolved in the melt, mostly as water.
 `fO2_shift_uncertainty` says how far the derived offset can move while the budgets stay inside the solver tolerance; here it is small, so the O budget fixes the offset well.
 
@@ -112,11 +112,11 @@ The run printed:
 
 ```text
  melt fraction   time [yr]   start mode   fixed offset   P_surf start / fixed [bar]
-          0.90       13071        -1.90          -2.00          4.0 / 4.3
-          0.50       54250        -1.07          -2.00          6.2 / 9.8
-          0.20       94445        +0.24          -2.00         15.5 / 19.4
-          0.05      343100        +2.24          -2.00         63.4 / 22.6
-end: t = 592458 yr, melt fraction 0.010; IW+3.07 against IW-2.00
+          0.90       13077        -1.93          -2.00          4.0 / 4.3
+          0.50       54984        -1.10          -2.00          6.3 / 9.8
+          0.20       95704        +0.20          -2.00         15.7 / 19.4
+          0.05      344136        +2.20          -2.00         63.2 / 22.6
+end: t = 593412 yr, melt fraction 0.010; IW+3.03 against IW-2.00
 ```
 
 Each line is the first output row whose melt fraction is at or below the value in the first column. The time column is the time of the start-mode run.
@@ -136,9 +136,9 @@ print(f"fixed offset: O_kg_total from {fixed['O_kg_total'].iloc[0]:.4e} kg to {f
 The run printed:
 
 ```text
-start mode: O budget / seed from 1.000000 to 0.999017
-start mode: largest |O_res| / O_kg_seed = 9.4e-08
-fixed offset: O_kg_total from 1.1357e+21 kg to 5.1876e+19 kg
+start mode: O budget / seed from 1.000000 to 0.999013
+start mode: largest |O_res| / O_kg_seed = 9.7e-08
+fixed offset: O_kg_total from 1.1357e+21 kg to 5.1840e+19 kg
 ```
 
 In the start mode the O budget falls by 0.1 %, the O that escapes.
@@ -164,22 +164,20 @@ fig.tight_layout()
 fig.savefig('output/tutorial_fo2_start/offset.png', dpi=150)
 ```
 
-The offset curve of the start mode has a few small steps, of 0.01 to 0.02 dex. Each one comes with a drop of `T_magma` of 50 to 70 K within one row, while the surface pressure and the dissolved water stay the same. The IW buffer moves with temperature. The offset from it moves too.
-
 ## Step 7: other start offsets and modules
 
 The same pair of runs at other start offsets, with both outgassing modules, gave these results after $10^4$ yr, at a melt fraction of 0.939. Each pair used the configuration of Step 1 with `params.stop.time.maximum = 1e4`, `params.stop.solid.phi_crit = 0.5`, `params.stop.clock.maximum = 1e6`, and `outgas.module` and `outgas.fO2_shift_IW` as listed; the fixed-offset run of each pair also set `fO2_source = "user_constant"`, as in Step 3.
 
-| Module | Start offset | O total change, fixed offset | Offset change, start mode [dex] |
-|---|---|---|---|
-| CALLIOPE | IW$-$4 | $-$1.91 % | +0.05 |
-| CALLIOPE | IW+0 | $-$0.84 % | +2.24 |
-| CALLIOPE | IW+2 | $-$36.3 % | +2.38 |
-| atmodeller | IW$-$4 | +0.81 % | $-$0.02 |
-| atmodeller | IW+0 | $-$0.37 % | +0.05 |
-| atmodeller | IW+2 | $-$37.2 % | +2.35 |
+| Module | Start offset | Offset in row 0 | Offset after $10^4$ yr | O total change, fixed offset |
+|---|---|---|---|---|
+| CALLIOPE | IW$-$4 | IW$-$4.02 | IW$-$3.97 | $-$1.90 % |
+| CALLIOPE | IW+0 | IW$-$0.57 | IW+0.06 | $-$0.84 % |
+| CALLIOPE | IW+2 | IW$-$0.30 | IW+1.46 | $-$36.3 % |
+| atmodeller | IW$-$4 | IW$-$4.01 | IW$-$4.03 | +0.82 % |
+| atmodeller | IW+0 | IW$-$0.09 | IW$-$0.06 | $-$0.37 % |
+| atmodeller | IW+2 | IW+0.86 | IW+1.88 | $-$37.2 % |
 
-The third column is the change of `O_kg_total` over the fixed-offset run, the O that the solver removes or adds to hold the buffer. The start-mode run keeps that O, less the escaped O (at most 0.003 % here), so its offset moves instead. A small O change can move the offset by more than 2 dex, as for CALLIOPE at IW+0, where the O budget fixes the fO$_2$ only loosely: there `fO2_shift_uncertainty` was 0.012 dex at the start, for an O tolerance of $10^{-4}$ of the budget. The 2 modules differ at IW+0 by more than 2 dex. At IW+0 with atmodeller, the H of part of the H$_2$ dissolved in the melt ends in dissolved H$_2$O, which holds the kept O, and the gas changes little ([Why the 2 modules move differently on cooling](../Explanations/fo2_start.md#why-the-2-modules-move-differently-on-cooling)).
+The third and fourth columns are from the start-mode run. Row 0 differs from the start offset because the seed is made at 2173 K and row 0 holds the same O at 4227 K. The last column is the change of `O_kg_total` over the fixed-offset run, the O that the solver removes or adds to hold the buffer. The start-mode run keeps that O, less the escaped O (at most 0.003 % here), so its offset moves instead. A small O change can move the offset by more than 0.5 dex, as for CALLIOPE at IW+0, where the O budget fixes the fO$_2$ only loosely: there `fO2_shift_uncertainty` was 0.013 dex at the start, for an O tolerance of $10^{-4}$ of the budget. With atmodeller the same planet moves by 0.03 dex, because its melt also dissolves H$_2$ ([Why the 2 modules move differently on cooling](../Explanations/fo2_start.md#why-the-2-modules-move-differently-on-cooling)).
 
 ## Step 8: try it yourself
 

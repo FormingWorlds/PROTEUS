@@ -28,7 +28,7 @@ config_version = "3.1"
     fO2_source    = "from_O_budget"  # with O_mode = "ic_chemistry": the fO2 start mode
     [planet.elements]
         O_mode    = "ic_chemistry"
-        O_seed_at = "start"          # the seed at the start state; the default "reference" seeds at 2173 K
+        O_seed_at = "reference"      # the default: the seed is made at O_seed_T, fully molten
         O_budget = 0.0
         H_mode   = "oceans"
         H_budget = 1.0               # [Earth oceans]
