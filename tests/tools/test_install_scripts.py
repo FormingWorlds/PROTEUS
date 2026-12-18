@@ -1625,7 +1625,8 @@ def test_guard_keeps_unpushed_work_on_a_branch_that_is_not_checked_out(tmp_path,
 
 @pytest.mark.unit
 def test_every_refreshing_installer_guards_before_it_deletes():
-    """An installer that deletes and re-clones a checkout guards it first.
+    """An installer that deletes and re-clones a checkout guards it first, or leaves the
+    delete to make_room.
 
     What protects a developer's unpushed work is not that the helper exists
     but that every installer wiping a checkout calls it, and calls it before
@@ -1645,14 +1646,20 @@ def test_every_refreshing_installer_guards_before_it_deletes():
     # Guard the guard: discovery has to find the installers that replace a
     # sibling checkout, and leave out the one that unpacks an archive and so
     # has no git history to lose.
-    assert set(refreshing) == {
-        'get_boreas.sh',
+    assert set(refreshing) == {'get_boreas.sh'}, sorted(refreshing)
+    # The other installers that replace their folder make room through make_room only.
+    making_room = {
+        n for n, lines in sources.items() if any(ln.startswith('make_room ') for ln in lines)
+    }
+    assert making_room == {
         'get_lavatmos.sh',
+        'get_petsc.sh',
+        'get_prt.sh',
         'get_socrates.sh',
         'get_spider.sh',
         'get_thermoenginelite.sh',
-    }, sorted(refreshing)
-    assert 'get_petsc.sh' not in refreshing, 'the archive installer holds no git history'
+    }, sorted(making_room)
+    assert not any(deletes.search(ln) for n in making_room for ln in sources[n])
     for name in (
         'get_python_module.sh',
         'get_aragog.sh',
