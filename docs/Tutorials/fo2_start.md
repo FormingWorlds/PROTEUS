@@ -7,12 +7,13 @@ Then you read the seed, follow the offset as the magma ocean freezes, and check 
 In the start mode, the first chemistry solve holds the oxygen fugacity (fO$_2$) at `outgas.fO2_shift_IW`.
 The free O of that solve becomes the O budget `O_kg_seed`.
 Every later solve keeps this budget, less the O that escapes, and finds the fO$_2$ that matches it.
+The first output row can differ from the set offset, because the default seed is made at 2173 K and the planet starts hotter.
 [Start at a buffer offset and keep the oxygen](../Explanations/fo2_start.md) explains the rule.
 
 ## Prerequisites
 
 - PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior, and its environment active (`conda activate proteus`).
-- `FWL_DATA` set; the first run downloads the interior data.
+- `FWL_DATA` set, with the interior data in it. The commands below use `--offline`, which skips the check for missing data. If the data is not there yet, leave out `--offline` in Step 2, and PROTEUS downloads it.
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
@@ -177,7 +178,7 @@ The same pair of runs at other start offsets, with both outgassing modules, gave
 | atmodeller | IW+0 | IW$-$0.09 | IW$-$0.06 | $-$0.37 % |
 | atmodeller | IW+2 | IW+0.86 | IW+1.88 | $-$37.2 % |
 
-The third and fourth columns are from the start-mode run. Row 0 differs from the start offset because the seed is made at 2173 K and row 0 holds the same O at 4227 K. The last column is the change of `O_kg_total` over the fixed-offset run, the O that the solver removes or adds to hold the buffer. The start-mode run keeps that O, less the escaped O (at most 0.003 % here), so its offset moves instead. A small O change can move the offset by more than 0.5 dex, as for CALLIOPE at IW+0, where the O budget fixes the fO$_2$ only loosely: there `fO2_shift_uncertainty` was 0.013 dex at the start, for an O tolerance of $10^{-4}$ of the budget. With atmodeller the same planet moves by 0.03 dex, because its melt also dissolves H$_2$ ([Why the 2 modules move differently on cooling](../Explanations/fo2_start.md#why-the-2-modules-move-differently-on-cooling)).
+The third and fourth columns are from the start-mode run. Row 0 differs from the start offset because the seed is made at 2173 K and row 0 holds the same O at 4227 K. The last column is the change of `O_kg_total` over the fixed-offset run, the O that the solver removes or adds to hold the buffer. The start-mode run keeps that O, less the escaped O (at most 0.003 % here), so its offset moves instead. A small O change can move the offset by more than 0.5 dex, as for CALLIOPE at IW+0, where the O budget fixes the fO$_2$ only loosely: there `fO2_shift_uncertainty` was 0.013 dex at the start, for an O tolerance of $10^{-4}$ of the budget. With atmodeller the same planet moves by 0.03 dex, because its melt also dissolves H$_2$. [Why the 2 modules move differently on cooling](../Explanations/fo2_start.md#why-the-2-modules-move-differently-on-cooling) explains this for the same planets with `O_seed_at = "start"`, so its offsets differ from this table.
 
 ## Step 8: try it yourself
 
