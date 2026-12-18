@@ -26,11 +26,11 @@ If the table or its use were wrong, the core radius, the central pressure and th
 3. without the table, with the core temperature given by radius and iterated 4 times on the core node pressures (a fixed point);
 4. without the table, with the whole core at the temperature of the deepest mantle node.
 
-Solves 2 and 3 must give the core radius $R_\mathrm{core}$, the planet radius $R_\mathrm{int}$, the central pressure $P_\mathrm{center}$ and the CMB pressure $P_\mathrm{cmb}$ of solve 1 within a relative 1e-5. The largest of the 4 differences of solve 4 must be more than 1e-2 (here $P_\mathrm{center}$, 4.6e-2), so the test can see a table that has no effect.
+Solves 2 and 3 must give the core radius $R_\mathrm{core}$, the planet radius $R_\mathrm{int}$, the central pressure $P_\mathrm{center}$ and the CMB pressure $P_\mathrm{cmb}$ of solve 1 within a relative 1e-5. The largest of the 4 differences of solve 4 must be more than 1e-2 (here $P_\mathrm{center}$, 4.8e-2), so the test can see a table that has no effect.
 
 **How we know the right answer.** Solves 2 and 3 reach the same structure in 2 different ways. A fault in the JAX code of the table, or in the table read, moves solve 1 away from both.
 
-**Why it matters.** With the table, the core radius is 0.74 % larger and the central pressure 4.4 % lower than with the core at the deepest mantle temperature (measured on this state). PROTEUS gives the table to every Zalmoxis solve that has a mantle temperature profile, which includes every structure update of a run.
+**Why it matters.** With the table, the core radius is 0.80 % larger and the central pressure 4.6 % lower than with the core at the deepest mantle temperature (measured on this state). PROTEUS gives the table to every Zalmoxis solve that has a mantle temperature profile, which includes every structure update of a run.
 
 ![Temperature against radius in the core and the lower mantle for the 4 solves](../../assets/validation/structure_core_table_temperature.svg#only-light){ width="80%" }
 ![Temperature against radius in the core and the lower mantle for the 4 solves](../../assets/validation/structure_core_table_temperature_dark.svg#only-dark){ width="80%" }
@@ -46,12 +46,12 @@ The measured differences of solves 2 and 3 come from 2 different numerical metho
 
 | Value | Solve 2, numpy path | Solve 3, fixed point | Solve 4, deepest mantle temperature |
 |---|---|---|---|
-| $R_\mathrm{core}$ | 2.0e-8 | 3.0e-8 | 7.3e-3 |
-| $R_\mathrm{int}$ | 6.8e-9 | 1.6e-7 | 2.2e-3 |
-| $P_\mathrm{center}$ | 3.3e-8 | 5.5e-7 | 4.6e-2 |
-| $P_\mathrm{cmb}$ | 4.8e-7 | 4.5e-8 | 1.8e-2 |
+| $R_\mathrm{core}$ | 1.0e-7 | 1.7e-8 | 7.9e-3 |
+| $R_\mathrm{int}$ | 2.9e-8 | 3.6e-8 | 2.8e-3 |
+| $P_\mathrm{center}$ | 1.5e-7 | 4.9e-7 | 4.8e-2 |
+| $P_\mathrm{cmb}$ | 7.1e-8 | 1.1e-7 | 2.0e-2 |
 
-The values are the relative differences to solve 1, measured on macOS arm64. The percentages under **Why it matters** (0.74 % and 4.4 %) are relative to solve 4, so they differ a little from the solve 4 column, which is relative to solve 1. With `--junitxml=<file>`, as in the nightly run, the test also writes the 12 values to the JUnit XML report.
+The values are the relative differences to solve 1, measured with PALEOS v2 on macOS arm64. The percentages under **Why it matters** (0.80 % and 4.6 %) are relative to solve 4, so they differ a little from the solve 4 column, which is relative to solve 1. With `--junitxml=<file>`, as in the nightly run, the test also writes the 12 values to the JUnit XML report.
 
 **Known limit.** The fixed point uses the same table values at the core node pressures, so a wrong table (a wrong adiabat or anchor) moves all 3 solves the same way. This test does not check the table values themselves. The checks in the next section do: one compares the Gaussian table with a separate integration of the adiabat, and the others check which core and which temperature each solve takes.
 

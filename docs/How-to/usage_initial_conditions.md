@@ -195,13 +195,11 @@ liquidus at the binding depth.
     a warning names the superheat the anchor reached. The generated P-S tables
     fill cells where PALEOS has no valid state, so on their own they can
     report a superheat that PALEOS does not support. For 10 Earth masses
-    (core-mantle boundary at 1474 GPa), `delta_T_super = 5000` K and
-    `ini_dsdr = 0`, the capped initial adiabat matches the anchor within
-    0.1 K at the surface and at the core-mantle boundary, and is up to 38 K
-    colder near 1.25 GPa: at these entropies the first P-S table row above
-    1 bar (1.26 GPa) holds cells filled with the 1 bar values. With
-    `ini_dsdr < 0` the deepest node sits at the cap and the rest of the
-    profile is colder.
+    (core-mantle boundary at 1474 GPa), a request of `delta_T_super = 5000` K
+    reaches a maximum superheat of 2958 K on PALEOS v2. The anchor adiabat
+    has a surface temperature of 5248 K and a core-mantle boundary
+    temperature of 20033 K. With `ini_dsdr < 0` the deepest node sits at
+    the cap and the rest of the profile is colder.
 
     The capped initial entropy is the anchor entropy less the `ini_dsdr`
     allowance, and the molten check uses that uniform value. If the P-S
@@ -212,22 +210,10 @@ liquidus at the binding depth.
     is not, the message gives its P-S superheat and the anchor superheat
     against the P-T liquidus.
 
-    This cap has two known limits:
-
-    - The cap applies only when the anchor clamps. The anchor measures the
-      superheat against the P-T liquidus and the initial entropy against the
-      P-S table liquidus, and the two curves differ. For 10 Earth masses the
-      anchor reaches a requested `delta_T_super` of up to about 1181 K, but
-      at the anchor edge entropy the P-S tables give only about 1135 K of
-      superheat (measured with `ini_dsdr = 0`). A request in between puts
-      the initial entropy up to about 53 J/kg/K above the anchor edge (at
-      1180 K the surface is 35 K and the core-mantle boundary 113 K hotter
-      than the anchor at its edge).
-    - For 10 Earth masses the anchor edge comes from a narrow band near 1 GPa
-      (0.99 to 1.08 GPa) where the PALEOS liquid table has no valid state at
-      these temperatures. Whether an adiabat is marked valid depends on
-      which pressures the adiabat samples in that band, so the edge, and the
-      cap with it, can shift with the core-mantle boundary pressure.
+    The cap applies only when the anchor clamps. The anchor measures the
+    superheat against the P-T liquidus, but the initial entropy calculation
+    uses the P-S table liquidus. The curves differ, so the two calculations
+    can give different superheats at the same entropy.
 
     The superheat is checked exactly at every pressure where the margin can
     change slope: the table pressure nodes, the liquidus-file nodes, and the

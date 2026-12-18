@@ -68,10 +68,9 @@ class TestSolveSuperliquidusReal:
     def test_m1_solved_adiabat_pinned(self):
         """Pin the 1 M_Earth PALEOS solve (delta_T_super = 500 K).
 
-        The surface temperature, the uniform initial entropy and the achieved
-        superheat are pinned; the discrimination guards distinguish the solve
-        from the removed CMB-liquidus anchor, which gave S ~ 10400 J/kg/K and a
-        cold ~2922 K surface at high mass.
+        With PALEOS v2 the adiabat comes closest to the liquidus inside
+        the mantle. The surface must be hotter than the zero-superheat
+        solution at 3429 K.
         """
         from proteus.interior_struct.zalmoxis import solve_superliquidus_adiabat
 
@@ -79,16 +78,14 @@ class TestSolveSuperliquidusReal:
         # Pinned values (PALEOS MgSiO3 unified, delta_T_super = 500 K). The
         # tolerances absorb the surface-T bisection resolution.
         assert r['achieved_superheat'] == pytest.approx(500.0, abs=20.0)
-        assert r['surface_T'] == pytest.approx(4241.0, abs=40.0)
-        assert r['S_target'] == pytest.approx(10588.0, rel=3e-3)
+        assert r['surface_T'] == pytest.approx(3718.5, abs=40.0)
+        assert r['S_target'] == pytest.approx(4951.7, rel=3e-3)
         # Physics invariants: positive temperatures, fully molten (the adiabat
         # is hotter at depth), and the binding depth is below the Fei+2021
         # liquidus calibration (~500 GPa), so the superheat is not set against
         # an extrapolated liquidus.
         assert r['cmb_T'] > r['surface_T'] > 0.0
         assert r['binding_P'] < 500e9
-        # Discrimination: a wrong (cold-surface CMB) anchor would put the
-        # surface near ~2922 K; the solved surface must be far warmer.
         assert r['surface_T'] > 3500.0
 
     @pytest.mark.physics_invariant
@@ -109,27 +106,20 @@ class TestSolveSuperliquidusReal:
             ('S1_m10_dyn_IW4.toml', 1.474e12),
         ):
             _clear_superliquidus_cache()
-            entropies.append(
-                solve_superliquidus_adiabat(_cfg(name), {'P_cmb': p_cmb})['S_target']
-            )
+            result = solve_superliquidus_adiabat(_cfg(name), {'P_cmb': p_cmb})
+            assert 0.0 < result['binding_P'] < p_cmb
+            entropies.append(result['S_target'])
         spread = max(entropies) - min(entropies)
         assert spread < 0.01 * min(entropies), (
             f'solved entropy not mass-independent: {entropies}'
         )
-        # Discrimination: the removed CMB anchor gave S falling with mass
-        # (~10400, ~9650, ~7766), a ~25 % spread; mass-independence must hold to
-        # well within that.
-        assert spread < 0.05 * min(entropies)
 
     @pytest.mark.reference_pinned
     def test_m1_zero_superheat_pinned(self):
         """Pin the 1 M_Earth PALEOS solve at delta_T_super = 0.
 
-        The coarse scan here starts in a ~100 K band just above the surface
-        liquidus where the adiabat is not monotonic (a near-liquidus kink of
-        a few K), so the first scan point is invalid; the solve tolerates that
-        one leading band and lands on the coolest fully molten adiabat,
-        surface T = 3860.57 K.
+        At 3428.77 K on the surface, the PALEOS v2 adiabat reaches
+        the liquidus at the core-mantle boundary.
         """
         from proteus.interior_struct.zalmoxis import solve_superliquidus_adiabat
 
@@ -137,19 +127,15 @@ class TestSolveSuperliquidusReal:
         object.__setattr__(cfg.planet, 'delta_T_super', 0.0)
         r = solve_superliquidus_adiabat(cfg, {'P_cmb': 1.42e11})
         # The tolerance absorbs the surface-T bisection resolution (~0.1 K).
-        assert r['surface_T'] == pytest.approx(3860.57, abs=1.0)
+        assert r['surface_T'] == pytest.approx(3428.77, abs=1.0)
         assert 0.0 <= r['achieved_superheat'] < 1.0
         assert r['clamped'] is False
 
     def test_unreachable_superheat_raises_real(self, monkeypatch):
         """A liquidus the EOS table cannot clear raises instead of returning a
-        partially molten initial condition. The real PALEOS adiabat clears the
-        PALEOS liquidus by at most ~1180 K, so the liquidus is raised by 1500 K;
-        the hottest valid adiabat is then the table-ceiling one (surface T
-        ~4775 K, as in the clamp test below), still below the liquidus.
+        partially molten initial condition. Raise the liquidus by 3000 K
+        so even the hottest PALEOS v2 adiabat falls short at depth.
         """
-        import re
-
         import numpy as np
 
         from proteus.interior_struct.zalmoxis import (
@@ -161,7 +147,7 @@ class TestSolveSuperliquidusReal:
 
         def _hot_liquidus(mantle_eos, config):
             sol, liq = real(mantle_eos, config)
-            return sol, (lambda P: np.asarray(liq(P), dtype=float) + 1500.0)
+            return sol, (lambda P: np.asarray(liq(P), dtype=float) + 3000.0)
 
         monkeypatch.setattr(
             'proteus.interior_struct.zalmoxis.load_zalmoxis_solidus_liquidus_functions',
@@ -175,13 +161,12 @@ class TestSolveSuperliquidusReal:
             solve_superliquidus_adiabat(cfg, {'P_cmb': 1.42e11})
         msg = str(exc.value)
         assert 'below the liquidus' in msg
-        assert re.search(r'surface T=47[67]\d K', msg), msg
+        assert 'surface T=5248 K' in msg, msg
 
     def test_unreachable_superheat_clamps_real(self, caplog):
-        """A superheat larger than the EOS table supports, on a molten
-        adiabat, clamps to the largest achievable value (~1180 K, set by the
-        table ceiling at the 1 bar surface), flags the result and warns that
-        the table, not the search window, is the limit.
+        """For 10 Earth masses the PALEOS v2 table limits the superheat
+        to about 2958 K. A request above this limit must give the hottest
+        available adiabat and a warning.
         """
         import logging
 
@@ -192,8 +177,8 @@ class TestSolveSuperliquidusReal:
         with caplog.at_level(logging.WARNING, logger='fwl.proteus.interior_struct.zalmoxis'):
             res = solve_superliquidus_adiabat(cfg, {'P_cmb': 1.474e12})
         assert res['clamped'] is True
-        assert res['achieved_superheat'] == pytest.approx(1181.0, abs=20.0)
-        assert res['surface_T'] == pytest.approx(4777.0, abs=20.0)
+        assert res['achieved_superheat'] == pytest.approx(2958.1, abs=20.0)
+        assert res['surface_T'] == pytest.approx(5248.1, abs=20.0)
         msgs = [r.getMessage() for r in caplog.records]
         assert any('not reachable' in m and 'within the EOS table' in m for m in msgs), msgs
 

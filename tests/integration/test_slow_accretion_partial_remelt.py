@@ -187,7 +187,9 @@ def test_the_melt_fills_from_the_largest_radius_down(partial_remelt):
 @pytest.mark.physics_invariant
 def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, validation_plot):
     """sum(w m) = f sum(m) for the structural cell mass m of the pre-impact mesh, the mass
-    M_mantle reports; the cell volumes and the EOS masses rho(P, S_end) V do not close."""
+    M_mantle reports. With PALEOS v2 the EOS masses rho(P, S_end) V miss the target
+    by 3.04e-4 for core_module and 3.94e-2 for energy_balance. A bound of 1e-4
+    distinguishes both from the structural share, which closes to a relative 1e-9."""
     d = partial_remelt
     w = (d['S_new'] - d['S_end']) / (d['S_molten'] - d['S_end'])
     m, V = d['mass'], d['V']
@@ -196,7 +198,8 @@ def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, va
     assert shares[0] == pytest.approx(F_MELT, rel=1e-9)
     # A volume basis puts the melt in other cells: the density rises with depth.
     assert abs(shares[1] - F_MELT) > 1e-3
-    assert abs(shares[2] - F_MELT) > 1e-3
+    # Both EOS shares miss by more than 1e-4, well above the structural tolerance.
+    assert abs(shares[2] - F_MELT) > 1e-4
     assert float(np.sum(m)) == pytest.approx(float(d['hf_row']['M_mantle']), rel=1e-9)
     assert 0.0 < float(d['hf_row']['f_remelt']) == F_MELT
 
