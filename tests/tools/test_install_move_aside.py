@@ -1,0 +1,363 @@
+"""The install scripts never delete a folder they cannot vouch for: they move it aside.
+
+Source under test: ``make_room`` in ``tools/_get_common.sh`` and its callers
+``get_socrates.sh``, ``get_lavatmos.sh``, ``get_thermoenginelite.sh``, ``get_spider.sh``,
+``get_prt.sh`` and ``get_petsc.sh``. Each script runs whole in a throwaway PROTEUS root.
+A clean clone of the pinned url is replaced as before; any other folder (the user's files,
+a clone with local changes, a clone of another repository, an earlier PETSc tree) is moved to
+``<path>.kept-<date>-<pid>``, named in one printed line, and the install goes on into the
+original path. A symbolic link, or a move that fails, stops the script with the path unchanged.
+Git runs with no global or system configuration and cannot look above ``tmp_path``.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from helpers import tree_snapshot
+
+from .test_install_scripts import (
+    _INSTALL_STUB_COMMANDS,
+    COMMON_LIB,
+    _fake_checkout,
+    _write_stub,
+)
+
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+PRT_URL = 'https://github.com/FormingWorlds/petitRADTRANS.git'
+OTHER_URL = 'https://github.com/example/other.git'
+KEPT = re.compile(r'moved it to (\S+)$')
+
+# (script, destination, arguments, pin name or literal url; None for the archive installer)
+SCRIPTS = (
+    ('get_socrates.sh', '{root}/socrates', (), 'socrates'),
+    ('get_socrates.sh', '{root}/custom/socrates', ('{root}/custom/socrates',), 'socrates'),
+    ('get_lavatmos.sh', '{root}/LavAtmos', (), 'lavatmos'),
+    ('get_thermoenginelite.sh', '{root}/ThermoEngineLite', (), 'thermoenginelite'),
+    ('get_spider.sh', '{root}/custom/SPIDER', ('{root}/custom/SPIDER',), 'spider'),
+    ('get_prt.sh', '{cwd}/prt', (), PRT_URL),
+    ('get_petsc.sh', '{root}/custom/petsc', ('{root}/custom/petsc',), None),
+)
+SCRIPT_IDS = ('socrates', 'socrates custom path', 'lavatmos', 'thermoenginelite', 'spider')
+SCRIPT_IDS += ('prt', 'petsc')
+GIT_SCRIPTS = [s for s in SCRIPTS if s[3] is not None]
+MOVE_CASES = ('user folder', 'path with a space', 'dirty clone', 'other repository')
+
+
+def _env(tmp_path):
+    """Environment with no inherited git state, a scratch HOME and no git look-up above tmp_path."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    for name in ('BASH_ENV', 'ENV', 'CPATH', 'PYTHON_JULIAPKG_EXE', 'SPIDER_GIT_URL'):
+        env.pop(name, None)
+    env.pop('SPIDER_GIT_REF', None)
+    home = tmp_path / 'home'
+    home.mkdir(exist_ok=True)
+    (home / '.gitconfig').write_text('')
+    env.update(
+        HOME=str(home),
+        GIT_CONFIG_GLOBAL=str(home / '.gitconfig'),
+        GIT_CONFIG_NOSYSTEM='1',
+        GIT_CEILING_DIRECTORIES=str(tmp_path),
+        GIT_ALLOW_PROTOCOL='file',
+    )
+    return env
+
+
+def _git(env, cwd, *args):
+    """Run the real git for a fixture, in the isolated environment."""
+    subprocess.run(
+        ['git', '-c', 'user.email=t@e.st', '-c', 'user.name=t', *args],
+        cwd=cwd,
+        env=env,
+        check=True,
+        capture_output=True,
+    )
+
+
+def _norm(path):
+    """``path`` with its parent folder resolved and the last component kept as it is."""
+    path = os.path.normpath(path)
+    return os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+
+
+def _pin_url(root, pin):
+    """Return the url the script clones: the pyproject pin, or a literal url."""
+    if pin is None or pin.startswith('https://'):
+        return pin
+    return subprocess.run(
+        [sys.executable, str(root / 'tools' / '_module_pins.py'), pin, 'url'],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+
+def _make_own(env, tmp_path, dest, url, origin=None):
+    """Make ``dest`` a clean clone whose origin is ``origin`` or ``url``; an earlier PETSc tree
+    when ``url`` is None."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if url is None:
+        dest.mkdir()
+        (dest / 'setup.py').write_text('# an earlier build\n')
+        return
+    upstream = tmp_path / 'upstream'
+    if not upstream.exists():
+        upstream.mkdir()
+        _git(env, upstream, 'init', '-q', '-b', 'main')
+        (upstream / 'setup.py').write_text('# tracked\n')
+        _git(env, upstream, 'add', 'setup.py')
+        _git(env, upstream, 'commit', '-q', '-m', 'c1')
+    _git(env, tmp_path, 'clone', '-q', str(upstream), str(dest))
+    _git(env, dest, 'remote', 'set-url', 'origin', origin or url)
+
+
+def _make_case(env, tmp_path, case, dest, url):
+    """Build the destination of ``case``; return the folder whose content must survive."""
+    if case in ('user folder', 'path with a space'):
+        dest.mkdir(parents=True)
+        (dest / 'notes.txt').write_text('my own work\n')
+        return dest
+    if case == 'symlink':
+        target = tmp_path / 'elsewhere'
+        _make_own(env, tmp_path, target, url)
+        (target / 'notes.txt').write_text('my own work\n')
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.symlink_to(target)
+        return target
+    if case == 'empty folder':
+        dest.mkdir(parents=True)
+        return None
+    if case.startswith('own clone'):
+        _make_own(env, tmp_path, dest, url, origin=case.partition(' at ')[2] or None)
+        return dest
+    if case == 'other repository':
+        _make_own(env, tmp_path, dest, url or OTHER_URL, origin=OTHER_URL)
+        return dest
+    _make_own(env, tmp_path, dest, url)
+    (dest / 'setup.py').write_text('# my change\n')
+    return dest
+
+
+def _write_stubs(stubs, failing_move=False):
+    """Stub every tool that fetches, builds or installs; log clones, downloads and pip installs.
+    With ``failing_move`` a move to a ``.kept-`` name fails."""
+    stubs.mkdir()
+    real_git = shutil.which('git')
+    _write_stub(
+        stubs,
+        'git',
+        '#!/bin/bash\nif [ "$1" = clone ]; then echo "git $*" >> "$STUB_LOG"; '
+        f'exec "{real_git}" init -q "${{@: -1}}"; fi\nexec "{real_git}" "$@"\n',
+    )
+    _write_stub(
+        stubs,
+        'python',
+        '#!/bin/bash\nif [ "$1" = -m ] && [ "$2" = pip ]; then echo "pip $*" >> "$STUB_LOG"; '
+        'exit 0; fi\nif [ "$1" = - ]; then cat >/dev/null; exit 1; fi\n'
+        f'exec "{sys.executable}" "$@"\n',
+    )
+    for name in ('curl', 'pip'):
+        _write_stub(stubs, name, f'#!/bin/bash\necho "{name} $*" >> "$STUB_LOG"\nexit 1\n')
+    _write_stub(stubs, 'ssh', '#!/bin/bash\nexit 255\n')
+    if failing_move:
+        real_mv = shutil.which('mv')
+        _write_stub(
+            stubs,
+            'mv',
+            f'#!/bin/bash\ncase "$*" in *.kept-*) echo "mv: denied" >&2; exit 1;; esac\n'
+            f'exec "{real_mv}" "$@"\n',
+        )
+    for command in _INSTALL_STUB_COMMANDS:
+        if command != 'pip':
+            _write_stub(stubs, command, '#!/bin/bash\nexit 0\n')
+
+
+def _run(tmp_path, case, script, dest_tpl, argv, pin, failing_move=False):
+    """Run ``script`` whole against the destination of ``case`` with stubbed tools."""
+    env = _env(tmp_path)
+    base = tmp_path / ('with space' if case == 'path with a space' else 'plain')
+    base.mkdir()
+    root = _fake_checkout(base)
+    cwd = base / 'cwd'
+    cwd.mkdir()
+    url = _pin_url(root, pin)
+    dest = Path(dest_tpl.format(root=root, cwd=cwd))
+    kept = _make_case(env, tmp_path, case, dest, url)
+    before = tree_snapshot(kept) if kept is not None else None
+    _write_stubs(tmp_path / 'stubs', failing_move)
+    log = tmp_path / 'calls.log'
+    log.write_text('')
+    env.update(
+        PATH=f'{tmp_path / "stubs"}:{os.environ["PATH"]}',
+        STUB_LOG=str(log),
+        FWL_DATA=str(tmp_path / 'fwl_data'),
+        CONDA_PREFIX=str(root / 'conda'),
+        GSL_SYS_INCLUDE=str(tmp_path / 'no_usr_include'),
+        GSL_LOCAL_INCLUDE=str(tmp_path / 'no_usr_local_include'),
+        RAD_DIR='',
+        LAVA_DIR='',
+    )
+    res = subprocess.run(
+        ['bash', str(root / 'tools' / script), *(a.format(root=root) for a in argv)],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=25,
+    )
+    return res, dest, before, log.read_text().splitlines()
+
+
+def _fetch_target(calls, cwd):
+    """Return the destination of the first clone or download in ``calls``, normalised; a relative
+    destination is taken from the working folder ``cwd`` of the script."""
+    for line in calls:
+        words = shlex.split(line)
+        if words[:2] == ['git', 'clone']:
+            return _norm(os.path.join(cwd, words[-1]))
+        if words[0] == 'curl':
+            return _norm(os.path.join(cwd, os.path.dirname(words[words.index('-o') + 1])))
+    return None
+
+
+def _kept_paths(res, dest):
+    """The folders that the printed lines name as moved, resolved against the parent of ``dest``."""
+    names = [m.group(1) for ln in res.stdout.splitlines() if (m := KEPT.search(ln))]
+    return [Path(_norm(n if os.path.isabs(n) else dest.parent / n)) for n in names]
+
+
+def _siblings_kept(dest):
+    """Every ``<dest>.kept-*`` folder beside ``dest``."""
+    return sorted(dest.parent.glob(f'{dest.name}.kept-*'))
+
+
+def _assert_moved(res, dest, before, calls):
+    """The content is at the one printed place, named <dest>.kept-<date>-<pid>, and the install
+    fetched the module into ``dest`` itself."""
+    kept = _kept_paths(res, dest)
+    assert len(kept) == 1, res.stdout + res.stderr
+    assert re.fullmatch(re.escape(dest.name) + r'\.kept-\d{8}-\d{6}-\d+', kept[0].name)
+    assert _siblings_kept(dest) == [Path(_norm(kept[0]))]
+    assert tree_snapshot(kept[0]) == before
+    assert _fetch_target(calls, dest.parent) == _norm(dest), calls
+
+
+@pytest.mark.parametrize('case', MOVE_CASES)
+@pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS, ids=SCRIPT_IDS)
+def test_a_folder_the_script_cannot_vouch_for_is_moved_aside(
+    tmp_path, script, dest, argv, pin, case
+):
+    """The user's files, local changes or a clone of another repository survive byte for byte at
+    the printed place, and the install goes on into the original path."""
+    res, path, before, calls = _run(tmp_path, case, script, dest, argv, pin)
+    _assert_moved(res, path, before, calls)
+
+
+@pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS, ids=SCRIPT_IDS)
+def test_a_symbolic_link_stops_the_script(tmp_path, script, dest, argv, pin):
+    """A symbolic link is neither followed nor removed: the script stops before any fetch, and
+    the link and the folder it points to stay as they were."""
+    res, path, before, calls = _run(tmp_path, 'symlink', script, dest, argv, pin)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert 'is a symbolic link' in res.stderr, res.stderr
+    assert os.readlink(path) == str(tmp_path / 'elsewhere')
+    assert tree_snapshot(tmp_path / 'elsewhere') == before
+    assert calls == [], calls
+    assert _siblings_kept(path) == []
+
+
+@pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS, ids=SCRIPT_IDS)
+def test_a_failed_move_stops_the_script_with_the_folder_in_place(
+    tmp_path, script, dest, argv, pin
+):
+    """When the folder cannot be moved aside, the script stops before any fetch and the user's
+    files stay where they were."""
+    res, path, before, calls = _run(
+        tmp_path, 'user folder', script, dest, argv, pin, failing_move=True
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert f'cannot move {path.name}' in res.stderr or f'cannot move {path}' in res.stderr, (
+        res.stderr
+    )
+    assert tree_snapshot(path) == before
+    assert calls == [], calls
+
+
+@pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS, ids=SCRIPT_IDS)
+def test_an_empty_folder_is_used_as_it_is(tmp_path, script, dest, argv, pin):
+    """An empty destination holds nothing to keep: the module is fetched into that path and no
+    folder is moved aside."""
+    res, path, _, calls = _run(tmp_path, 'empty folder', script, dest, argv, pin)
+    assert _fetch_target(calls, path.parent) == _norm(path), res.stdout + res.stderr
+    assert _kept_paths(res, path) == []
+    assert _siblings_kept(path) == []
+
+
+@pytest.mark.parametrize(
+    'origin',
+    ('own clone', 'own clone at git@github.com:FormingWorlds/{repo}'),
+    ids=('https origin', 'SSH origin'),
+)
+@pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), GIT_SCRIPTS, ids=SCRIPT_IDS[:-1])
+def test_a_clean_clone_of_the_pinned_url_is_replaced(tmp_path, script, dest, argv, pin, origin):
+    """A clean clone of the pinned url, in its https or SSH form, is the script's own
+    installation: it is deleted and fetched again into the same path, with nothing kept."""
+    root = _fake_checkout(tmp_path / 'probe')
+    repo = _pin_url(root, pin).removeprefix('https://github.com/FormingWorlds/')
+    res, path, _, calls = _run(tmp_path, origin.format(repo=repo), script, dest, argv, pin)
+    assert _fetch_target(calls, path.parent) == _norm(path), res.stdout + res.stderr
+    assert not (path / 'setup.py').exists()
+    assert _kept_paths(res, path) == []
+    assert _siblings_kept(path) == []
+
+
+def test_an_earlier_petsc_tree_is_moved_aside(tmp_path):
+    """The PETSc script has no clone to compare with, so an earlier tree is moved aside, not
+    deleted, and the archive is fetched into the original path."""
+    script, dest, argv, pin = SCRIPTS[-1]
+    res, path, before, calls = _run(tmp_path, 'own clone', script, dest, argv, pin)
+    _assert_moved(res, path, before, calls)
+
+
+@pytest.mark.parametrize('case', ('dirty clone', 'user folder'))
+@pytest.mark.parametrize(
+    ('script', 'dest', 'argv', 'pin'),
+    [s for s in GIT_SCRIPTS if s[0] != 'get_prt.sh'],
+    ids=SCRIPT_IDS[:5],
+)
+def test_force_discards_local_work_but_never_a_users_folder(
+    tmp_path, script, dest, argv, pin, case
+):
+    """--force deletes a clone of the pinned url with local changes, as before; a folder that is
+    no such clone is still moved aside."""
+    res, path, before, calls = _run(tmp_path, case, script, dest, (*argv, '--force'), pin)
+    if case == 'dirty clone':
+        assert _fetch_target(calls, path.parent) == _norm(path), res.stdout + res.stderr
+        assert not (path / 'setup.py').exists()
+        assert _siblings_kept(path) == []
+    else:
+        _assert_moved(res, path, before, calls)
+
+
+def test_the_helper_strips_one_trailing_slash_and_keeps_a_relative_name(tmp_path):
+    """``make_room prt/`` moves the folder ``prt`` to a sibling, not into itself, and prints the
+    name relative to the working folder."""
+    (tmp_path / 'prt').mkdir()
+    (tmp_path / 'prt' / 'notes.txt').write_text('mine\n')
+    body = f'source {shlex.quote(str(COMMON_LIB))} || exit 1\nmake_room prt/ get_prt.sh "{PRT_URL}"\n'
+    res = subprocess.run(
+        ['bash', '-c', body], cwd=tmp_path, capture_output=True, text=True, env=_env(tmp_path)
+    )
+    assert res.returncode == 0, res.stderr
+    kept = _kept_paths(res, tmp_path / 'prt')
+    assert len(kept) == 1 and kept[0].parent == Path(_norm(tmp_path))
+    assert (kept[0] / 'notes.txt').read_text() == 'mine\n'
+    assert not (tmp_path / 'prt').exists()
