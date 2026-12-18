@@ -5,11 +5,15 @@ import os
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.integrate import solve_ivp
 from scipy.optimize import brentq
 
 from proteus.interior_energetics.common import Interior_t
-from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror, run_adaptive_orbit_substeps
+from proteus.orbit.common import (
+    Tides_t,
+    kmin_kmax_for_m0_mirror,
+    run_adaptive_orbit_substeps,
+    solve_ivp,
+)
 from proteus.orbit.hansen import get_all_m_hansen
 from proteus.orbit.timestep import _estimate_evection_dt_cap_yr
 from proteus.utils.constants import R_earth, const_G, secs_per_year

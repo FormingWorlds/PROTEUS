@@ -44,7 +44,7 @@ def save_orbit(orbit, folder, row, tides, interior):
     The two bodies share the mode indices. Frequencies are in rad/s, clocks
     in years, and the tidal heat source in W/kg.
     """
-    if not _active(orbit):
+    if not _active(orbit) or not tides.interactions:
         return
     planet = tides.get('planet', 'satellite')
     band = tides.resonance_state
@@ -100,13 +100,18 @@ def _read(ds, orbit, row, cells):
     if (
         ds.model != orbit.planet_satellite_model
         or ds.module != orbit.module
-        or any(ds.getncattr(key) != row[key] for key in _ROW)
+        or not np.array_equal(
+            [ds.getncattr(k) for k in _ROW], [row[k] for k in _ROW], equal_nan=True
+        )
     ):
         raise ValueError('orbit snapshot does not match the model, time or orbit')
     tides = Tides_t()
     for key in _CLOCKS:
         value = ds.getncattr(key)
-        if value != -1:
+        # Before the first out-of-band sample the storage target is unbounded.
+        if key == 'fine_csv_next_target_yr' and value == -np.inf:
+            tides.fine_csv_next_target_yr = -np.inf
+        elif value != -1:
             if not np.isfinite(value) or value < 0 or (key == 'dt_yr' and value == 0):
                 raise ValueError(f'invalid {key}')
             setattr(tides, key, float(value))

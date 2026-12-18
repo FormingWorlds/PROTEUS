@@ -9,6 +9,7 @@ from typing import Any, List, Optional
 import netCDF4 as nc
 import numpy as np
 from numpy.typing import NDArray
+from scipy import integrate
 
 from proteus.config import Config
 from proteus.interior_energetics.common import Interior_t, get_C_planet
@@ -101,6 +102,19 @@ def kmin_kmax_for_m0_mirror(nmk: NDArray[np.int_]) -> tuple[int, int]:
     if len(m0_k) > 0:
         kmin = min(kmin, -int(np.max(m0_k)))
     return kmin, kmax
+
+
+def solve_ivp(*args, **kwargs):
+    """Treat non-finite states and Jacobians as numerical failures of an orbit trial."""
+    try:
+        return integrate.solve_ivp(*args, **kwargs)
+    except ValueError as exc:
+        if str(exc) not in (
+            'All components of the initial state `y0` must be finite.',
+            'array must not contain infs or NaNs',
+        ):
+            raise
+        raise FloatingPointError(str(exc)) from exc
 
 
 def run_adaptive_orbit_substeps(
