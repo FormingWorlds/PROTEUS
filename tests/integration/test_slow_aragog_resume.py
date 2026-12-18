@@ -184,13 +184,14 @@ def _resume(run_dir, iters_max):
 
 
 @pytest.fixture(scope='module')
-def resume_runs(tmp_path_factory):
+def resume_runs(tmp_path_factory, aragog_sources):
     """Control run plus the restored and the finite-difference resumes."""
     base = tmp_path_factory.mktemp('aragog_resume')
     control = _make_runner(base / 'control', N_ITERS)
     _ensure_aragog_data(control)
     control.start(resume=False, offline=True)
     ctrl = control.hf_all.reset_index(drop=True)
+    sources = {'ctrl': aragog_sources(ctrl)}
     # The end-of-run write replaces the last in-loop snapshot of the control.
     last_snap = max((base / 'control' / 'data').glob('*_int.nc'), key=_snapshot_time)
     with nc.Dataset(last_snap) as ds:
@@ -208,10 +209,12 @@ def resume_runs(tmp_path_factory):
     _drop_gradient(seam_fd)
 
     restored, start_restored = _resume(base / 'restored', N_ITERS)
+    sources['restored'] = aragog_sources(restored, sources['ctrl'])
     fd, start_fd = _resume(base / 'fd_restart', SEAM_ITERS + 2)
+    sources['fd'] = aragog_sources(fd, sources['ctrl'])
     return {
         'ctrl': ctrl,
-        'snapshots': base / 'control' / 'data',
+        'sources': sources,
         'restored': restored,
         'fd': fd,
         't_seam': t_seam,
@@ -229,30 +232,21 @@ def resume_runs(tmp_path_factory):
 def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
     """Bower et al. (2018), Eq. 1, integrates the specific heat source over cell mass.
 
-    With no tides or surface lid, the saved total source is entirely radiogenic.
-    This run has a fixed radius and a mesh mass distinct from the heated mass.
+    With no tides or surface lid, the total source is entirely radiogenic.
+    The initial structure solve can change the radius after the interior step.
     """
     for name in ('ctrl', 'restored', 'fd'):
         rows = resume_runs[name]
         power = rows['Q_radio_W'].to_numpy()
         assert np.all(np.isfinite(power) & (power > 0))
-        area = 4 * np.pi * rows['R_int'].to_numpy() ** 2
-        np.testing.assert_allclose(rows['F_radio'] * area, power, rtol=1e-9, atol=0)
+        radius, cell, _ = resume_runs['sources'][name].T
+        np.testing.assert_allclose(
+            rows['F_radio'] * (4 * np.pi * radius**2), power, rtol=1e-9, atol=0
+        )
+        np.testing.assert_allclose(power, cell, rtol=1e-9, atol=0)
 
-    rows = resume_runs['ctrl'].drop_duplicates('Time', keep='last').set_index('Time')
-    times, cell, mesh = [], [], []
-    for path in sorted(resume_runs['snapshots'].glob('*_int.nc'), key=_snapshot_time):
-        t = _snapshot_time(path)
-        row = rows.iloc[np.argmin(abs(rows.index - t))]
-        assert row.name == pytest.approx(t, abs=1e-9)
-        with nc.Dataset(path) as ds:
-            rate = np.asarray(ds['Htotal_s'][:]).ravel()
-            mass = np.asarray(ds['mass_s'][:]).ravel()
-        times.append(t)
-        cell.append(float(rate @ mass))
-        mesh.append(float(rate[0] * row.M_mantle))
-        assert row.Q_radio_W == pytest.approx(cell[-1], rel=1e-9)
-    assert len(times) == len(rows)
+    times = resume_runs['ctrl']['Time']
+    _, cell, mesh = resume_runs['sources']['ctrl'].T
     assert not np.allclose(mesh, cell, rtol=1e-3)
 
     def figure():
@@ -260,8 +254,8 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4))
-        ax.plot(times, np.array(cell) / 1e12, 'o-', label='Cell integral')
-        ax.plot(times, np.array(mesh) / 1e12, 's--', label='Mesh estimate')
+        ax.plot(times, cell / 1e12, 'o-', label='Cell integral')
+        ax.plot(times, mesh / 1e12, 's--', label='Mesh estimate')
         ax.set(xlabel='Time (yr)', ylabel='Radiogenic power (TW)')
         legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1), ncol=2)
         fig.tight_layout()

@@ -79,20 +79,26 @@ def _drop_references(outdir):
 
 
 @pytest.fixture(scope='module')
-def runs(tmp_path_factory):
+def runs(tmp_path_factory, aragog_sources):
     base = tmp_path_factory.mktemp('structure_resume')
     whole = _runner(base / 'whole', T_END_YR)
     whole.start(resume=False, offline=True)
 
-    _runner(base / 'resumed', T_STOP_YR).start(resume=False, offline=True)
+    radii = {'whole': aragog_sources(whole.hf_all)[:, 0]}
+    stopped = _runner(base / 'resumed', T_STOP_YR)
+    stopped.start(resume=False, offline=True)
+    prefix = aragog_sources(stopped.hf_all)
     shutil.copytree(base / 'resumed', base / 'no_refs')
     _drop_references(base / 'no_refs')
 
     resumed = _runner(base / 'resumed', T_END_YR)
     resumed.start(resume=True, offline=True)
+    radii['resumed'] = aragog_sources(resumed.hf_all, prefix)[:, 0]
     no_refs = _runner(base / 'no_refs', T_END_YR)
     no_refs.start(resume=True, offline=True)
+    radii['no_refs'] = aragog_sources(no_refs.hf_all, prefix)[:, 0]
     return {
+        'radii': radii,
         'whole': whole.hf_all.reset_index(drop=True),
         'resumed': resumed.hf_all.reset_index(drop=True),
         'no_refs': no_refs.hf_all.reset_index(drop=True),
@@ -102,13 +108,12 @@ def runs(tmp_path_factory):
 @pytest.mark.physics_invariant
 def test_radiogenic_flux_uses_the_radius_of_the_step(runs, record_property):
     """Zalmoxis updates the radius after Aragog returns the power of the completed step."""
-    for name, rows in runs.items():
+    for name in ('whole', 'resumed', 'no_refs'):
+        rows = runs[name]
         updates = _resolve_times(rows)
         record_property(f'{name}_structure_updates_yr', updates.tolist())
         assert updates.size > 0
-        radius = rows['R_int'].to_numpy()
-        # A step starts on the preceding structure. The first row uses the initial mesh.
-        used = np.r_[radius[0], radius[:-1]]
+        used = runs['radii'][name]
         power = rows['Q_radio_W'].to_numpy()
         assert np.all(np.isfinite(power) & (power > 0))
         np.testing.assert_allclose(

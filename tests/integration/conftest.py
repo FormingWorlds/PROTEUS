@@ -45,6 +45,50 @@ if TYPE_CHECKING:
     from pandas import DataFrame
 
 
+@pytest.fixture(scope='module')
+def aragog_sources():
+    """Record the producing mesh, including init calls that share a snapshot time."""
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.utils import coupler
+
+    build = AragogRunner._build_helpfile_output
+    pending = []
+    calls = []
+
+    def observe(out, *args, **kwargs):
+        """Read the real output before the structure solve can replace the radius."""
+        row = build(out, *args, **kwargs)
+        rate = np.ravel(out.heating)
+        pending.append((out.r_basic[-1], rate @ out.mass_stag, rate[0] * out.M_mantle))
+        return row
+
+    def record(write):
+        """Associate each row with the last solve before the coupler accepts it."""
+
+        def append(*args):
+            """Keep the accepted state and discard trial solves."""
+            result = write(*args)
+            calls.append(pending[-1])
+            pending.clear()
+            return result
+
+        return append
+
+    def collect(rows, prefix=()):
+        """Join a resumed history to the calls that produced its saved rows."""
+        n_saved = len(rows) - len(calls)
+        assert calls and 0 <= n_saved <= len(prefix)
+        data = np.asarray([*prefix[:n_saved], *calls])
+        calls.clear()
+        return data
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(AragogRunner, '_build_helpfile_output', staticmethod(observe))
+        mp.setattr(coupler, 'CreateHelpfileFromDict', record(coupler.CreateHelpfileFromDict))
+        mp.setattr(coupler, 'ExtendHelpfile', record(coupler.ExtendHelpfile))
+        yield collect
+
+
 @pytest.fixture
 def proteus_multi_timestep_run():
     """
