@@ -69,6 +69,7 @@ def test_an_aragog_mesh_within_the_bound_takes_the_structure_mass(num_levels, fr
     assert row['M_int'] == pytest.approx(M_STRUCT, rel=0)
     assert row['M_mantle'] == pytest.approx(M_STRUCT - M_CORE, rel=0)
     assert row['M_mantle_liquid'] / row['M_mantle'] == pytest.approx(0.3, rel=1e-13)
+    assert row['M_mantle_solid'] / row['M_mantle'] == pytest.approx(0.7, rel=1e-13)
 
 
 @pytest.mark.physics_invariant

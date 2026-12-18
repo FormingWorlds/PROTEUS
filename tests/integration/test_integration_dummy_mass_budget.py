@@ -90,7 +90,7 @@ def aragog_runs(tmp_path_factory):
         cfg.params.out.plot_mod = 0
         cfg.params.out.archive_mod = 'none'
         runner.start(resume=False, offline=True)
-        out[name] = (runner.hf_all, cfg.planet.mass_tot)
+        out[name] = (runner.hf_all, runner.loops['init_loops'], cfg.planet.mass_tot)
     return out
 
 
@@ -161,13 +161,15 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
     aragog_runs, validation_plot
 ):
     """With Aragog energetics on the dummy structure, M_planet = mass_tot M_earth +
-    M_volatile_change and M_int = M_int_struct on every row with Time > 0, and with escape
-    M_planet falls by the escaped mass, all within 1e-9; each escape step removes the
-    prescribed rate times the step, and the control removes nothing."""
+    M_volatile_change, M_int = M_int_struct and M_mantle = M_int - M_core on every row after
+    the init stage, and with escape M_planet falls by the escaped mass, all within 1e-9; each
+    escape step removes the prescribed rate times the step, and the control removes nothing."""
     curves = {}
-    for name, (hf, mass_tot) in aragog_runs.items():
-        post = hf.iloc[np.flatnonzero(hf['Time'] > 0)]
-        assert len(post) >= 2, f'{name}: the run must leave the init stage'
+    for name, (hf, last_init, mass_tot) in aragog_runs.items():
+        # The row at index init_loops (1 yr) still runs the init solve of the structure.
+        assert hf['Time'].iloc[last_init] == pytest.approx(1.0, rel=1e-12), name
+        post = hf.iloc[last_init + 1 :]
+        assert len(post) >= 3, f'{name}: the run must leave the init stage'
         assert hf['Time'].iloc[-1] == pytest.approx(20.0, rel=1e-12), name
         assert np.ptp(post['M_int_struct']) == 0.0, f'{name}: the structure mass must not move'
         step = np.diff(hf['esc_kg_cumulative'].to_numpy(), prepend=0.0)
@@ -181,6 +183,9 @@ def test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass(
         mass_err = post['M_planet'] / target - 1.0
         assert np.all(np.abs(mass_err) <= TOL), name
         assert np.all(post['M_int'] == post['M_int_struct']), name
+        assert np.all(post['M_mantle'] == post['M_int'] - post['M_core']), name
+        split = post['M_mantle_liquid'] + post['M_mantle_solid']
+        np.testing.assert_allclose(split, post['M_mantle'], rtol=1e-12, err_msg=name)
         lost = post['esc_kg_cumulative'] - post['esc_kg_cumulative'].iloc[0]
         fall = post['M_planet'].iloc[0] - post['M_planet']
         assert np.all(np.abs(fall - lost) <= TOL * post['M_planet']), name

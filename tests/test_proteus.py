@@ -6550,7 +6550,7 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     """A resume of a dummy structure checks the mass rule on its last init row, whose core and
     inventory one structure solve set, before the impacts grow mass_tot; a fresh start does not.
     With Aragog it then writes the mantle profile of the restored structure mass, which a later
-    impact can have overwritten, on a copy of the last row."""
+    impact can have overwritten, into the run directory on a copy of the last row."""
     _drop_noop(monkeypatch, 'refuse_whole_mass_interior')
     _drop_noop(monkeypatch, 'restore_structure_mass')
     _drop_noop(monkeypatch, 'rewrite_structure_profile')
@@ -6565,6 +6565,8 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         hf.loc[hf.index[-1], 'M_int_struct'] = MARK  # reaches the row the loop reads
 
     def _profile(config, row, outdir):
+        assert config is p.config
+        assert outdir == p.directories['output']
         order.append(('profile', row['M_int_struct']))
         row['M_int_struct'] = -1.0  # the copy, never the row of hf_all
 
