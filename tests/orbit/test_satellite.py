@@ -1758,3 +1758,71 @@ def test_ps1d_evec_finite_output_for_high_eccentricity_in_band(_fast_hansen_tabl
     assert np.isfinite(hf_row['semimajorax_sat'])
     assert np.isfinite(hf_row['evection_angle'])
     assert hf_row['eccentricity_sat'] >= 0.0
+
+
+@pytest.mark.physics_invariant
+def test_first_orbit_after_resume_without_spectra(monkeypatch, _fast_hansen_table, caplog):
+    """The first resumed year must advance both spins and the satellite orbit."""
+    import logging
+    import sys
+
+    from proteus.orbit.wrapper import run_orbit
+
+    config = _make_satellite_config('ps1d')
+    config.orbit.star_planet_model = None
+    config.orbit.instellation_method = 'sma'
+    config.orbit.module = 'obliqua'
+    config.orbit.obliqua = SimpleNamespace(n=[2])
+    config.orbit.satellite = SimpleNamespace(include_satellite=True)
+    offsets = SimpleNamespace(offset_spin=0.0, offset_roche=0.0)
+    config.params.stop = SimpleNamespace(disint=offsets, disint_sat=offsets)
+    config.params.resume = True
+    interior = _make_interior_for_c_planet(5500.0)
+    interior.dt = 1.0
+    interior.phi = np.ones(19)
+    row = dict(
+        _make_evolve_hf_row(),
+        evection_angle=0.0,
+        C_sat=_PS1D_CSA,
+        R_sat=_PS1D_RSA,
+        M_star=2e30,
+        M_planet=M_earth,
+        semimajorax=1.5e11,
+        eccentricity=0.01,
+        R_obs=R_earth,
+        R_xuv=R_earth,
+    )
+    reference = _make_ps1d_tides(-0.01 - 0.02j)
+    expected = row.copy()
+    evolve_orbit_satellite(expected, config, {}, reference, interior)
+    tides = Tides_t()
+    tides.needs_response = True
+    calls = []
+
+    def planet(*args):
+        """Supply the response of the planet at the start of the step."""
+        calls.append('planet')
+        tides.interactions.append(reference.interactions[0])
+        return 0.02
+
+    def satellite(*args):
+        """Supply the response of the satellite on the same modes."""
+        calls.append('satellite')
+        tides.interactions.append(reference.interactions[1])
+
+    monkeypatch.setitem(
+        sys.modules,
+        'proteus.orbit.obliqua',
+        SimpleNamespace(run_obliqua=planet, LN_from_lookup=satellite),
+    )
+    before = row.copy()
+    with caplog.at_level(logging.DEBUG, logger='fwl.proteus.orbit.common'):
+        run_orbit(row, config, {}, tides, interior)
+    for name in ('semimajorax_sat', 'axial_period', 'axial_period_sat', 'eccentricity_sat'):
+        assert expected[name] != before[name]
+        assert row[name] - before[name] == pytest.approx(
+            expected[name] - before[name], rel=1e-12, abs=0
+        )
+    assert 't_elapsed=1.000000e+00/1.000000e+00 yr' in caplog.text
+    assert calls == ['planet', 'satellite'] * 2
+    assert not tides.needs_response

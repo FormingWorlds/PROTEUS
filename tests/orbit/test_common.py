@@ -441,3 +441,70 @@ def test_run_adaptive_orbit_substeps_cumulative_cap_gated_to_ps0d():
     # accumulated) rel_change_fn.
     for other_model in ('sp1d', 'ps1d', 'ps1d_evec'):
         assert run(other_model) == pytest.approx(20.0, rel=1e-9)
+
+
+@pytest.mark.parametrize(
+    'error', [KeyError('planet <- satellite'), ValueError('bad mode'), TypeError('bad type')]
+)
+def test_substep_stops_on_invalid_input(error, caplog):
+    """Smaller steps cannot supply a missing interaction or repair an invalid input."""
+    attempts = []
+
+    def step(row, dt, elapsed):
+        """Fail after a tentative change."""
+        attempts.append(dt)
+        row['x'] = 2.0
+        raise error
+
+    row = {'Time': 10.0, 'x': 1.0}
+    with pytest.raises(type(error), match=error.args[0]):
+        run_adaptive_orbit_substeps(
+            row,
+            _make_solver_config(dt0_yr=1.0),
+            {},
+            Tides_t(),
+            _make_interior_o(1.0),
+            'ps1d',
+            step,
+            lambda row: True,
+            lambda *args: {},
+            {},
+            needs_c_planet=False,
+        )
+    assert attempts == [1.0]
+    assert row['x'] == 1
+    assert any(
+        r.levelno == logging.ERROR and error.args[0] in r.message for r in caplog.records
+    )
+
+
+@pytest.mark.parametrize(
+    'error', [FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError]
+)
+def test_substep_retries_a_numerical_failure(error):
+    """Reject the failed trial and cover the full interval with smaller steps."""
+    attempts = []
+
+    def step(row, dt, elapsed):
+        """Simulate a numerical failure at the largest step."""
+        attempts.append(dt)
+        row['x'] += dt
+        if dt > 0.5:
+            raise error()
+
+    row = {'Time': 10.0, 'x': 0.0}
+    run_adaptive_orbit_substeps(
+        row,
+        _make_solver_config(dt0_yr=1.0, shrink=0.5),
+        {},
+        Tides_t(),
+        _make_interior_o(1.0),
+        'ps1d',
+        step,
+        lambda row: True,
+        lambda *args: {},
+        {},
+        needs_c_planet=False,
+    )
+    assert attempts == [1.0, 0.5, 0.5]
+    assert row['x'] == pytest.approx(1.0)
