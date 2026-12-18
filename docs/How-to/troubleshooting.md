@@ -285,10 +285,11 @@ python -m pip install -U -e .
 ### An install refuses to replace a module checkout {#an-install-refuses-to-replace-a-module-checkout}
 
 The install scripts of SOCRATES, SPIDER, LavAtmos, ThermoEngineLite, petitRADTRANS and
-PETSc delete an existing folder only when it is a clone of the pinned repository with no
-changes to tracked files and no commits that are not on a remote. Files that git does not
-track in such a clone are deleted with it, and so is a changed `make/Mk_cmd` in SOCRATES,
-which its build writes again. Any other folder, your own files, a clone with local changes
+PETSc delete an existing folder only when it is a clone of the pinned repository, with its
+own `.git` folder, no changes to tracked files and no commits on a branch that are not on a
+remote. Files that git does not track, stashed changes and commits that only a tag holds are
+deleted with such a clone, and so is a changed `make/Mk_cmd` in SOCRATES, which its build
+writes again. Any other folder, your own files, a clone with local changes
 or a clone of another repository, is moved aside, and the module is installed into the
 original path. One line names the new place:
 
@@ -297,8 +298,8 @@ original path. One line names the new place:
 ```
 
 Your files are in the `.kept-` folder; delete it when you no longer need it. PETSc is
-unpacked from an archive, and petitRADTRANS changes its own source when it installs, so
-their scripts move every earlier install aside in this way. A symbolic link at the install
+unpacked from an archive, so its script moves every earlier install aside in this way; so
+does the petitRADTRANS script with an earlier install whose source it patched. A symbolic link at the install
 path stops these scripts, which neither follow nor remove it; so does a folder that cannot
 be moved. For SOCRATES, SPIDER, LavAtmos and ThermoEngineLite, `--force` deletes a clone of
 the pinned repository with local changes; it does not change what happens to any other folder.
@@ -314,7 +315,8 @@ ERROR: /path/to/BOREAS has uncommitted changes or commits not on a remote.
 ```
 
 Commit and push the work, and the next run replaces the checkout normally. A folder that is
-not a git clone, and files that git does not track, are deleted without this message. To
+not a git clone, a linked worktree, and files that git does not track are deleted without
+this message. To
 discard the checkout deliberately, run from the PROTEUS folder:
 
 ```console
@@ -332,8 +334,7 @@ ERROR: git could not report the state of /path/to/BOREAS, so whether
 ```
 
 The same `--force` discards it. A clone killed before it committed anything
-is not affected: there is nothing to lose, so the next install refreshes it
-without asking.
+does not get either message: the next install deletes it and clones it again.
 
 The setup scripts of the Python modules (MORS, JANUS, CALLIOPE, ZEPHYRUS,
 Aragog, Zalmoxis, VULCAN, Morrigan and atmodeller) never give these two messages: without

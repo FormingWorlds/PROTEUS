@@ -116,7 +116,7 @@ make_room() {
     [ ! -L "$dir" ] || { echo "ERROR: $dir is a symbolic link; it is not followed or removed" >&2; exit 1; }
     { [ ! -e "$dir" ] || { is_empty_dir "$dir" && rmdir "$dir"; }; } && return 0
     origin=$(git -C "$dir" remote get-url origin 2>/dev/null) || origin=""
-    if [ -n "$url" ] && is_own_clone "$dir" &&
+    if [ -n "$url" ] && [ -d "$dir/.git" ] && is_own_clone "$dir" &&
         { [ "$origin" = "$url" ] || [ "$origin" = "$(github_ssh_url "$url")" ]; } &&
         (guard_dirty_checkout "$dir" "$label" "$@") 2>/dev/null; then
         rm -rf "$dir" || { echo "ERROR: could not delete all of $dir" >&2; exit 1; }
