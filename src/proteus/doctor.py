@@ -784,7 +784,7 @@ def check_socrates_wrapper(dirs: dict) -> CheckResult | None:
     lib = os.path.join(rad, 'julia', 'lib', 'libSOCRATES_C.so')
     if os.path.isfile(lib):
         return CheckResult('SOCRATES wrapper', 'environment', PASS, lib)
-    fix = 'RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0'
+    fix = f'RAD_DIR={shlex.quote(os.path.realpath(rad))} bash tools/get_agni.sh 0'
     return CheckResult('SOCRATES wrapper', 'environment', FAIL, f'{lib} is missing', fix)
 
 

@@ -1291,8 +1291,9 @@ for soc in "${RAD_DIR:-}" "$SCRIPT_DIR/socrates"; do
 done
 
 if [ "$socrates_compiled" = "true" ]; then
+    soc=$(CDPATH='' cd -P -- "$soc" && pwd -P)
     info "SOCRATES already installed at $soc"
-    set_install_var RAD_DIR "$(cd "$soc" && pwd)"
+    set_install_var RAD_DIR "$soc"
 else
     # On HPC clusters conda's netcdf can shadow the system one, so the Fortran linker
     # does not see the conda lib/ during the build; Python keeps the conda env.
