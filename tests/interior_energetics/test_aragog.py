@@ -5629,6 +5629,57 @@ def test_without_the_replay_a_new_solver_books_no_compression_work():
     assert solver._solution is None
 
 
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('fails', [False, True], ids=['update', 'failed_reset'])
+def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(fails):
+    """A giant-impact re-melt leaves its state in ``_S0`` and no solution; the structure
+    update of the next step books the compression work of the grown planet at the
+    re-melted entropy, ``sum(mass * (h(P_new, S_remelt) - h(P_old, S_remelt)))``, and
+    leaves the solver without a solution. A failed reset also ends without one and keeps
+    the re-melt pending for the next update."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    P_new = [135.0e9, 66.0e9, 10.5e9]
+    S_remelt = np.array([7650.0, 7600.0, 7550.0])  # hotter than the solved 7400..7200
+    solver = _carrier_on_the_earlier_mesh(P_new)
+    solver._S0 = np.array([*S_remelt, -6.2e-9])
+    interior_o = SimpleNamespace(
+        aragog_solver=solver, ic=2, _last_entropy=S_remelt.copy(), remelt_pending_reset=True
+    )
+    config = MagicMock()
+    config.interior_energetics.aragog.core_bc = 'energy_balance'
+    with (
+        patch.object(AragogRunner, 'update_structure'),
+        patch.object(AragogRunner, 'update_solver'),
+        patch.object(AragogRunner, '_refresh_entropy_eos'),
+    ):
+        if fails:
+            with (
+                patch.object(
+                    _MeshCarrier, '_initialize_internals', side_effect=OSError('mesh')
+                ),
+                pytest.raises(OSError, match='mesh'),
+            ):
+                AragogRunner._apply_structure_update(config, {'Time': 322.0}, interior_o, 1.0)
+            assert solver._solution is None
+            assert interior_o.remelt_pending_reset is True
+            return
+        AragogRunner._apply_structure_update(config, {'Time': 322.0}, interior_o, 1.0)
+
+    dP = np.array(P_new) - np.array(_P_OLD)
+    mass = np.array(_MASS_OLD)
+    expected = float(np.sum(mass * dP * (1.0 / 4500.0 + 2.0e-8 * S_remelt)))
+    assert solver._last_compression_J == pytest.approx(expected, rel=1e-12)
+    assert solver._last_compression_J > 1.0e30  # a contraction does work on the mantle
+    # Discrimination: at the entropy of the solve before the impact the work is 0.6 % lower.
+    at_solved = float(np.sum(mass * dP * (1.0 / 4500.0 + 2.0e-8 * np.array(_S_SNAP))))
+    assert abs(solver._last_compression_J - at_solved) > 1.0e-3 * at_solved
+    assert solver.seen_solution.y[:3, 0] == pytest.approx(S_remelt)
+    assert solver._solution is None
+    assert interior_o.remelt_pending_reset is False
+
+
 def _k40(t0_years=0.0):
     """The K-40 source of a mantle with 310 ppmw K, from the PROTEUS isotope table."""
     from aragog.parser import _Radionuclide
