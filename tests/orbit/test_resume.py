@@ -9,9 +9,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from proteus.config._orbit import OrbitSolver
 from proteus.orbit.common import Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.utils import archive
+from proteus.utils.constants import M_earth, R_earth
 from proteus.utils.coupler import select_resumable_snapshot
 from proteus.utils.helper import format_subyear_time
 
@@ -23,10 +25,13 @@ def _case(model='ps1d_evec'):
     orbit = SimpleNamespace(
         planet_satellite_model=model,
         module='lovepy',
+        solver=OrbitSolver(),
         satellite=SimpleNamespace(include_satellite=True),
     )
     row = dict(
         Time=12.25,
+        M_int=M_earth,
+        R_int=R_earth,
         semimajorax_sat=3.8e8,
         eccentricity_sat=0.02,
         axial_period=45000.0,
@@ -228,3 +233,36 @@ def test_in_band_snapshot_preserves_unscheduled_csv_target(tmp_path):
     assert result.fine_csv_next_target_yr == -np.inf
     assert result.resonance_state == tides.resonance_state
     assert not result.needs_response
+
+
+@pytest.mark.parametrize('sign', [-1, 1])
+@pytest.mark.parametrize('distance', [0.071, 0.319])
+def test_legacy_evection_requires_a_known_band_state(tmp_path, sign, distance):
+    """A rounded sample can coincide with the resume time and omit the last substep."""
+    from proteus.orbit.satellite import compute_a_res_prime
+
+    orbit, row, tides, interior = _case()
+    orbit.solver = OrbitSolver(resonance_margin_enter=0.07, resonance_margin_exit=0.32)
+    row['semimajorax_sat'] = R_earth * compute_a_res_prime(row) * (1 + sign * distance)
+    (tmp_path / 'fine_evection_data.csv').write_text(
+        't_abs_yr,filter\n1.22500000e+01,1.00000000e+00\n'
+    )
+    with pytest.raises(ValueError, match=r'\|d\|=.*0.07.*0.32') as exc:
+        restore_orbit(orbit, tmp_path, row, interior)
+    assert 'snapshot outside' in str(exc.value) and 'start again' in str(exc.value)
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert (
+        restore_orbit(orbit, tmp_path, row, interior).resonance_state == tides.resonance_state
+    )
+
+
+@pytest.mark.parametrize('distance', [-0.8, 0.8, np.inf, np.nan])
+def test_legacy_evection_outside_the_band_starts_with_filter_off(tmp_path, caplog, distance):
+    """A distant or undefined resonance requires no filter history."""
+    from proteus.orbit.satellite import compute_a_res_prime
+
+    orbit, row, _, interior = _case()
+    row['semimajorax_sat'] = R_earth * compute_a_res_prime(row) * (1 + distance)
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert result.needs_response and not result.resonance_state
+    assert len(caplog.records) == 1 and 'approximate' in caplog.text
