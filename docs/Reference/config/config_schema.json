@@ -8285,6 +8285,22 @@
       "group_qualifier": null
     },
     {
+      "path": "outgas.trap_mixing",
+      "toml_section": "outgas",
+      "class": "Outgas",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Mix the volatiles buried in the mush of the layer scheme with each other and with the magma ocean, with the eddy diffusivity of the interior solver, after the drainage of each step. Off leaves the drainage alone to move them. Used with `trap_mode = 'layers'` only.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "outgas.trap_n_front_min",
       "toml_section": "outgas",
       "class": "Outgas",

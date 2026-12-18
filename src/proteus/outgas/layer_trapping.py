@@ -54,6 +54,7 @@ from proteus.outgas.trap_bookkeeping import (
     critical_melt_fraction,
     front_speed,
     melt_concentration,
+    mixing_diffusivity,
     mush_viscosity,
     partition_coefficients,
     record_step,
@@ -369,7 +370,7 @@ def _log(step: TrappingStep, layers) -> None:
     """Report one layer step, and every node it could not drain."""
     log.info(
         '    layers     = %d mush nodes, %d entered, %d at the floor, %d remelted, '
-        '%d sub-steps; buried %.3e kg, returned %.3e kg, net %.3e kg',
+        '%d sub-steps; buried %.3e kg, returned %.3e kg, mixed in %.3e kg, net %.3e kg',
         layers.n_mush,
         layers.n_entered,
         step.n_exited,
@@ -377,6 +378,7 @@ def _log(step: TrappingStep, layers) -> None:
         step.n_substeps,
         sum(layers.buried_kg.values()),
         sum(layers.released_kg.values()),
+        sum(layers.mixed_kg.values()),
         step.total_trapped,
     )
     if layers.n_dense:
@@ -595,6 +597,10 @@ def run_layer_trapping(
         liquid=liquid,
         # Mush found by a new record on a run that has trapped mass holds that mass.
         bury_found_mush=not any(kg > 0.0 for kg in trapped.values()),
+        eddy_diff=mixing_diffusivity(
+            config, getattr(interior_o, 'eddy_diff_b', None), profiles['n'] + 1
+        ),
+        melt_mass=melt_mass,
     )
     step = TrappingStep(mode='layers', dm_rm=dm_rm, f_tl=0.0, melt_mass=melt_mass)
     _describe(step, layers, hf_row, prev, profiles['mass'])

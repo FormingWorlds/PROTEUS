@@ -54,6 +54,14 @@ The new burials of a step, crystals included, are capped together at what the
 melt reservoir holds after this step's returns, so the net mass a step moves
 into the solid reservoir can be negative, when returns exceed new burials.
 
+Mixing
+------
+With an eddy diffusivity from the interior solver, the mush also mixes after the
+step's burials (:mod:`proteus.outgas.layer_mixing`, Miyazaki 2026 Eq. 8): the
+total mass of a species at each mush node, as a fraction of the node mass, mixes
+with its mush neighbours and with the liquid nodes next to the layer. What the
+mush takes up from the ocean counts as buried, what it gives off as released.
+
 Remelting
 ---------
 Remelting is followed node by node. A node that becomes liquid again, from the
@@ -110,8 +118,9 @@ from proteus.outgas.layer_drainage import (
     node_geometry,
     thickest_mush_layer,
 )
+from proteus.outgas.layer_mixing import face_conductance, mix_layer_totals, ocean_factor
 from proteus.outgas.node_entry import EntryDrainage, drain_record, entry_fractions
-from proteus.utils.constants import noble_gases, vol_list
+from proteus.utils.constants import noble_gases, secs_per_year, vol_list
 
 log = logging.getLogger('fwl.' + __name__)
 
@@ -257,6 +266,7 @@ class LayerStep:
     buried_kg: dict[str, float] = field(default_factory=dict)  # newly buried [kg]
     released_kg: dict[str, float] = field(default_factory=dict)  # returned to melt [kg]
     remelt_kg: dict[str, float] = field(default_factory=dict)  # of it, by remelting [kg]
+    mixed_kg: dict[str, float] = field(default_factory=dict)  # net mixed in from the ocean [kg]
     capped: list[str] = field(default_factory=list)  # species limited by the melt
 
 
@@ -568,6 +578,52 @@ def _settle(new, mesh, moves, step, species, conc, part, liquid) -> None:
         step.moved_kg[sp] = scale * wanted - release - scale * (left + back)
 
 
+def _mix(new, mesh, step, species, conc, part, liquid, eddy_diff, dt_s, melt_mass) -> None:
+    """Mix the volatiles of the mush with each other and the ocean over ``dt_s`` [s].
+
+    The split step of :mod:`proteus.outgas.layer_mixing`, after the step's burials.
+    The ocean starts at the melt concentration of what the melt reservoir still
+    holds after this step's moves, in ``melt_mass`` [kg] of melt (``None`` holds it
+    fixed), so the mush takes up at most what remains. The change at a node is
+    shared between its pore and crystal stores as they hold its mass, all to the
+    pore melt at a node that holds none, so the drainage is not re-equilibrated.
+    ``psi_carried`` follows the drainage alone.
+    """
+    if not species:
+        return
+    totals = np.stack([new.species_profile(sp) for sp in species], axis=1)
+    held = {sp: float(liquid.get(sp, 0.0)) for sp in species}
+    available = {sp: max(held[sp] - step.moved_kg.get(sp, 0.0), 0.0) for sp in species}
+    start = [
+        conc.get(sp, 0.0) * available[sp] / held[sp] if held[sp] > 0.0 else 0.0
+        for sp in species
+    ]
+    factor = ocean_factor(mesh.x, [part.get(sp, 0.0) for sp in species])
+    g = face_conductance(mesh.r_basic, mesh.centre, mesh.mass, mesh.volume, eddy_diff)
+    ocean = np.inf if melt_mass is None else max(float(melt_mass), 0.0)
+    mixed, _ = mix_layer_totals(totals, new.phase, mesh.mass, g, factor, start, ocean, dt_s)
+    change = mixed - totals
+    for j, sp in enumerate(species):
+        net = float(np.sum(change[:, j]))
+        if net > available[sp]:
+            # Reached only with a fixed ocean, or by round-off.
+            change[:, j] *= available[sp] / net
+            net = available[sp]
+            if sp not in step.capped:
+                step.capped.append(sp)
+        pore = new.pore.setdefault(sp, np.zeros(mesh.n))
+        crystal = new.crystal.setdefault(sp, np.zeros(mesh.n))
+        share = np.divide(pore, totals[:, j], out=np.ones(mesh.n), where=totals[:, j] > 0.0)
+        new.pore[sp] = np.maximum(pore + share * change[:, j], 0.0)
+        new.crystal[sp] = np.maximum(crystal + (1.0 - share) * change[:, j], 0.0)
+        step.mixed_kg[sp] = net
+        step.moved_kg[sp] = step.moved_kg.get(sp, 0.0) + net
+        if net > 0.0:
+            step.buried_kg[sp] = step.buried_kg.get(sp, 0.0) + net
+        else:
+            step.released_kg[sp] = step.released_kg.get(sp, 0.0) - net
+
+
 def _first_sight(mesh: _Mesh, time_now: float, bury: bool) -> tuple:
     """A new record on the current profiles, and transitions that bury its mush if ``bury``."""
     n = mesh.n
@@ -616,6 +672,8 @@ def advance_record(
     substep_fraction: float = SUBSTEP_FRACTION,
     max_substeps: int = MAX_SUBSTEPS,
     bury_found_mush: bool = True,
+    eddy_diff: np.ndarray | None = None,
+    melt_mass: float | None = None,
 ) -> tuple[NodeRecord, LayerStep]:
     """Advance the per-node record and its volatiles over one coupling step.
 
@@ -659,6 +717,14 @@ def advance_record(
         Crystal/melt partition coefficient of each species [1].
     liquid : dict
         Mass of each species in the melt reservoir [kg], the cap on new burials.
+    eddy_diff : ndarray or None
+        Eddy diffusivity at every node boundary [m2 s-1]. When given, the mush
+        then mixes with itself and the ocean over the step
+        (:mod:`proteus.outgas.layer_mixing`); ``None`` leaves mixing out.
+    melt_mass : float or None
+        Melt mass of the ocean that ``concentration`` refers to [kg]. Mixing takes
+        what the mush gains from it and returns what the mush loses to it within
+        the step; ``None`` holds the ocean concentration fixed.
 
     Notes
     -----
@@ -698,6 +764,9 @@ def advance_record(
         )
 
     _settle(new, mesh, moves, step, species, conc, part, liquid or {})
+    if eddy_diff is not None and record is not None and record.size == mesh.n:
+        dt_s = max(float(time_now) - float(time_prev), 0.0) * secs_per_year
+        _mix(new, mesh, step, species, conc, part, liquid or {}, eddy_diff, dt_s, melt_mass)
     mush = new.phase == PHASE_MUSH
     step.n_dense = int(np.sum(mush & (mesh.rho_s - mesh.rho_l <= 0.0)))
     _describe(step, new, mesh, params)
