@@ -143,7 +143,7 @@ def test_the_core_table_gives_the_structure_of_two_independent_paths(
             assert np.isfinite(value), (path, key)
             assert path == 'deepest_T' or value < LIMIT, (path, key, value)
     assert max(rel['deepest_T']) > 1e-2
-    # 2 digits: each shift lies >= 2e-3 from a rounding step, far above platform differences
+    # Show each shift to 2 significant figures in the comparison plot.
     shown = [float(f'{v:.2g}') for v in rel['deepest_T']]
 
     def temperature_figure():

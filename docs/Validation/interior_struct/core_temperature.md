@@ -56,6 +56,7 @@ The values are the relative differences to solve 1, measured with PALEOS v2 on m
 **Known limit.** The fixed point uses the same table values at the core node pressures, so a wrong table (a wrong adiabat or anchor) moves all 3 solves the same way. This test does not check the table values themselves. The checks in the next section do: one compares the Gaussian table with a separate integration of the adiabat, and the others check which core and which temperature each solve takes.
 
 ??? info "Test details"
+    - Last compared with PALEOS v2: 2026-12-18.
     - Reference: cross-check against the numpy path and a fixed point without the table, on the stored state `tests/interior_struct/fixtures/structure_core_table/state_eb_102yr.npz`.
     - Tolerance: relative 1e-5 on each of $R_\mathrm{core}$, $R_\mathrm{int}$, $P_\mathrm{center}$ and $P_\mathrm{cmb}$ for solves 2 and 3; more than 1e-2 for the largest of the 4 differences of solve 4.
     - Test id: `tests/interior_struct/test_slow_structure_core_table.py::test_the_core_table_gives_the_structure_of_two_independent_paths`
@@ -97,7 +98,7 @@ The same run with the core table and a relative change of 1e-12 in the super-liq
 
 A second measurement gives the size of a limit after a giant impact: the structure solve after an impact takes the core temperature from before the impact. It uses the same configuration at 1 Earth mass, once with `core_bc = "core_module"` and once with `"energy_balance"`, with 1 dry impact of 0.05 Earth masses at 150 yr. A full re-melt of the mantle raises the core temperature of the energy budget by 58 K with `"core_module"` and by 153 K with `"energy_balance"`. A structure solve at the raised temperature gives a core radius 0.04 % and 0.10 % larger. With a re-melt fraction of 0.3, the core temperature did not rise with either `core_bc`.
 
-These measurements have no test and no committed script. The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
+These separate measurements have no test or committed script. The PALEOS v2 comparison above covers only the 4 solves on the stored state. The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
 
 ## Other checks of the core table
 

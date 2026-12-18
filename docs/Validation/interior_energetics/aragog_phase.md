@@ -54,7 +54,7 @@ The pinned slopes, rounded to 0.1:
 
 ??? info "Test details"
     - Reference: the blend formula of the code ([rheological transition](../../Explanations/model.md#the-rheological-transition)), computed again in the test. Comparison only, not asserted: Scott & Kohlstedt (2006), $\alpha = 21 \pm 1$ (diffusion creep) and $32 \pm 1$ (grain-boundary sliding) for melt volume fractions of 0 to 0.25.
-    - Last compared: 2026-12-11.
+    - Last compared: 2026-12-18.
     - Tolerance: $\alpha$ pinned to a relative $10^{-6}$; the blend formula and JAX against numpy to $10^{-12}$ in $\log_{10}\eta$; the contrast and pressure checks to a relative $10^{-9}$; the PALEOS $r$ to a relative $10^{-3}$, because it follows the table build.
     - Test ids: `tests/interior_energetics/test_rheological_transition_sk06.py::test_blend_slope_against_density_ratio` (the plot), `::test_blend_slope_scales_with_contrast_and_holds_at_every_pressure`, `::test_paleos_density_ratio_and_volume_fraction_from_aragog_densities`
     - Command: `pytest tests/interior_energetics/test_rheological_transition_sk06.py --validation-plots` (slow tier; runs the 3 tests above and writes the plot)

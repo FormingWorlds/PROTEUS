@@ -553,7 +553,7 @@ The solves at the start of the run and after a giant impact have a mantle temper
 
 Zalmoxis reads the table at the pressure of each core node. Past the ends of the table it extrapolates linearly from the end interval.
 
-For example, at the first structure update (102 yr) of a 1 Earth-mass planet with `core_bc = "energy_balance"`, the table makes the core radius 0.74 % larger and the central pressure 4.4 % lower than with the whole core at the temperature of the deepest mantle node.
+The [structure comparison with PALEOS v2](../Validation/interior_struct/core_temperature.md#the-core-table-gives-the-structure-of-2-independent-paths) shows how the core table changes the core radius and central pressure at the first structure update.
 
 ### When the core table stops a solve or a run, and when it is ignored
 

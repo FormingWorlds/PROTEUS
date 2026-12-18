@@ -111,8 +111,9 @@ and hence the uniform initial entropy, that satisfies this at the
 most-constraining depth, checking the superheat against the liquidus actually in
 use. Where the tables reach it, this gives a fully molten initial state with a
 known margin, without you choosing a surface temperature or entropy by hand.
-Because the binding depth is shallow, the solved entropy is essentially
-independent of planet mass, so a mass grid starts on a common adiabat.
+On PALEOS v2, at 500 K of superheat, the minimum lies between 93 and
+100 GPa for planets of 1, 5 and 10 Earth masses. All 3 mantles include
+this pressure range, and their initial entropies agree to within 1 %.
 
 Whether the default `delta_T_super = 500` K is reachable depends on the P-S
 tables, the core-mantle boundary pressure and `planet.ini_dsdr`. On
@@ -198,8 +199,7 @@ liquidus at the binding depth.
     (core-mantle boundary at 1474 GPa), a request of `delta_T_super = 5000` K
     reaches a maximum superheat of 2958 K on PALEOS v2. The anchor adiabat
     has a surface temperature of 5248 K and a core-mantle boundary
-    temperature of 20033 K. With `ini_dsdr < 0` the deepest node sits at
-    the cap and the rest of the profile is colder.
+    temperature of 20033 K.
 
     The capped initial entropy is the anchor entropy less the `ini_dsdr`
     allowance, and the molten check uses that uniform value. If the P-S

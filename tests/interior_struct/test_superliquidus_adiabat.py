@@ -80,19 +80,14 @@ class TestSolveSuperliquidusReal:
         assert r['achieved_superheat'] == pytest.approx(500.0, abs=20.0)
         assert r['surface_T'] == pytest.approx(3718.5, abs=40.0)
         assert r['S_target'] == pytest.approx(4951.7, rel=3e-3)
-        # Physics invariants: positive temperatures, fully molten (the adiabat
-        # is hotter at depth), and the binding depth is below the Fei+2021
-        # liquidus calibration (~500 GPa), so the superheat is not set against
-        # an extrapolated liquidus.
         assert r['cmb_T'] > r['surface_T'] > 0.0
-        assert r['binding_P'] < 500e9
-        assert r['surface_T'] > 3500.0
+        assert 0.0 < r['binding_P'] < r['P_cmb']
 
     @pytest.mark.physics_invariant
     def test_solved_entropy_is_mass_independent(self):
-        """The shallow PALEOS binding depth makes the solved entropy
-        essentially mass-independent, keeping the mass grid on a common initial
-        adiabat. Pin that 1, 5 and 10 M_Earth agree to better than 1 %.
+        """At 500 K of superheat, the minimum lies in the pressure range
+        common to all 3 mantles. The initial entropies of the 1, 5 and
+        10 Earth-mass planets must agree to within 1 %.
         """
         from proteus.interior_struct.zalmoxis import (
             _clear_superliquidus_cache,
@@ -107,7 +102,7 @@ class TestSolveSuperliquidusReal:
         ):
             _clear_superliquidus_cache()
             result = solve_superliquidus_adiabat(_cfg(name), {'P_cmb': p_cmb})
-            assert 0.0 < result['binding_P'] < p_cmb
+            assert 0.0 < result['binding_P'] < 1.42e11
             entropies.append(result['S_target'])
         spread = max(entropies) - min(entropies)
         assert spread < 0.01 * min(entropies), (
@@ -129,6 +124,7 @@ class TestSolveSuperliquidusReal:
         # The tolerance absorbs the surface-T bisection resolution (~0.1 K).
         assert r['surface_T'] == pytest.approx(3428.77, abs=1.0)
         assert 0.0 <= r['achieved_superheat'] < 1.0
+        assert r['binding_P'] == pytest.approx(1.42e11)
         assert r['clamped'] is False
 
     def test_unreachable_superheat_raises_real(self, monkeypatch):
@@ -179,6 +175,7 @@ class TestSolveSuperliquidusReal:
         assert res['clamped'] is True
         assert res['achieved_superheat'] == pytest.approx(2958.1, abs=20.0)
         assert res['surface_T'] == pytest.approx(5248.1, abs=20.0)
+        assert res['cmb_T'] == pytest.approx(20033.0, abs=20.0)
         msgs = [r.getMessage() for r in caplog.records]
         assert any('not reachable' in m and 'within the EOS table' in m for m in msgs), msgs
 
