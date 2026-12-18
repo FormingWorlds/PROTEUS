@@ -88,7 +88,8 @@ def _log10_k(module):
 
 
 def _sweep(state, tmp_path):
-    """The seed row and the solved rows of the sweep; a failed solve gives its exception."""
+    """The seed row and the solved rows of the sweep; a failed solve gives the O mass [kg] of
+    the planet at IW+12, the highest offset that CALLIOPE searches."""
     from proteus.outgas.wrapper import calc_target_elemental_inventories, run_outgassing
 
     dirs, config, row0 = _case(state, tmp_path)
@@ -107,7 +108,12 @@ def _sweep(state, tmp_path):
         except RuntimeError as err:
             if 'authoritative-O mode' not in str(err):
                 raise
-            rows[float(T)] = err
+            start, config.outgas.fO2_shift_IW = config.outgas.fO2_shift_IW, 12.0
+            top = row0 | {'T_magma': float(T)}
+            calc_target_elemental_inventories(dirs, config, top)
+            run_outgassing(dirs, config, top, initial=True)
+            config.outgas.fO2_shift_IW = start
+            rows[float(T)] = top['O_kg_seed']
             continue
         rows[float(T)] = row
         guess = row['fO2_shift_IW_derived']
@@ -154,11 +160,11 @@ def _check(state, config, seed, rows):
     module, name = config.outgas.module, state['name']
     iw, log10_k = _iw(), _log10_k(module)
     T0, start = seed['T_magma'], config.outgas.fO2_shift_IW
-    failed = {(name, T) for T, r in rows.items() if isinstance(r, Exception)}
-    assert failed == {k for k in KNOWN_FAILURES if k[0] == name}, failed
-    for _, T in failed:  # the seed holds more O than the planet at IW+12
-        assert math.log10(seed['O2_bar']) - iw(T) > 12.0, (name, T)
-    ok = {T: r for T, r in rows.items() if not isinstance(r, Exception)}
+    failed = {(name, T): r for T, r in rows.items() if isinstance(r, float)}
+    assert set(failed) == {k for k in KNOWN_FAILURES if k[0] == name}, failed
+    for k, O_max in failed.items():  # the planet at IW+12 cannot hold the seed
+        assert 0.0 < O_max < 0.9 * seed['O_kg_seed'], k
+    ok = {T: r for T, r in rows.items() if not isinstance(r, float)}
     T = np.array(sorted(ok))
     shift = np.array([ok[t]['fO2_shift_IW_derived'] for t in T])
     lf = shift + np.array([iw(t) for t in T])

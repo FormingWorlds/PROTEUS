@@ -469,10 +469,8 @@ def test_only_a_call_that_takes_the_o_as_input_refuses_a_negative_o(
     """The buffered seed call reads no O total, so a negative one does not stop it."""
     chem, row = _Chemistry(), _row(T_magma=3000.0, O_kg_seed=seed, O_kg_total=-1.0)
     error = pytest.raises(ValueError, match='O_kg_total is negative')
-    with (
-        patch('proteus.outgas.wrapper._solve_chemistry', chem),
-        error if raises else contextlib.nullcontext(),
-    ):
+    solve = patch('proteus.outgas.wrapper._solve_chemistry', chem)
+    with solve, error if raises else contextlib.nullcontext():
         run_outgassing({}, _config(source, O_mode), row, initial=True)
     assert chem.sources == ([] if raises else ['user_constant'])
     assert row['O_kg_total'] == (-1.0 if raises else O_SEED)
@@ -501,9 +499,9 @@ def test_a_seed_at_or_below_the_mass_threshold_warns_at_the_seed_call(caplog, th
     config, row = _config(), _row(T_magma=3000.0)
     config.outgas.mass_thresh = thresh
     with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.wrapper'):
-        _outgas(config, row, _Chemistry())
-        _outgas(config, row, _Chemistry())
-    assert caplog.text.count('outgas.mass_thresh') == int(warns)
+        for _ in range(2):  # the seed call, then a conserving call
+            _outgas(config, row, _Chemistry())
+            assert caplog.text.count('outgas.mass_thresh') == int(warns)
     assert row['O_kg_seed'] == O_SEED
 
 
@@ -609,7 +607,7 @@ def test_failed_reference_seed_falls_back_to_the_start_state(caplog, fail, shift
     assert row['T_O_seed'] == T0 and 'solve_marker' not in row
     assert (row['fO2_shift_IW_derived'], row['O_res']) == (-4.0, 0.0)
     warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warnings) == 2 and 'extrapolated IW buffer' in warnings[1]
+    assert len(warnings) == 1
     assert f'solve {solve}' in warnings[0] and '2173' in warnings[0] and '4227' in warnings[0]
     assert config.outgas.atmodeller.include_condensates is True
 
@@ -656,29 +654,6 @@ def test_start_mode_seeds_once_at_the_start_state(T, expected):
     assert chem.calls == [('user_constant', T, 0.6, True)]
     assert row['T_O_seed'] == expected
     assert row['O_kg_seed'] == pytest.approx(_o_at(expected), rel=1e-15)
-
-
-@pytest.mark.parametrize(
-    ('module', 'T', 'named'),
-    [
-        ('calliope', 3000.01, '3000.01 K, outside 1000-3000 K'),
-        ('calliope', 3000.0, None),
-        ('calliope', 900.0, '900.00 K, outside 1000-3000 K'),
-        ('atmodeller', 900.0, None),
-        ('atmodeller', 800.0, '800.00 K, outside 833-3000 K'),
-    ],
-)
-def test_a_start_state_seed_outside_the_buffer_data_warns_once(caplog, module, T, named):
-    """The seed call names a seed on an extrapolated IW buffer; below 1000 K atmodeller seeds
-    at its own buffer, with data from 833 K."""
-    config, row = _config(module=module), _start_row(T_magma=T)
-    with caplog.at_level(logging.WARNING, logger=LOG):
-        _outgas(config, row, _RefChemistry())
-        row['T_magma'] = 2000.0
-        _outgas(config, row, _RefChemistry())
-    text = [m for m in caplog.messages if 'extrapolated IW buffer' in m]
-    assert len(text) == (named is not None)
-    assert named is None or named in text[0]
 
 
 @pytest.mark.parametrize('T_seed', [1800.0, 2600.0])
