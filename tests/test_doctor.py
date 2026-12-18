@@ -4477,8 +4477,21 @@ def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
     assert result.name == 'SOCRATES wrapper'
     assert 'libSOCRATES_C.so' in result.message
     assert result.fix_cmd == (
-        None if wrapper else 'RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0'
+        None if wrapper else f'RAD_DIR={tmp_path}/socrates bash tools/get_agni.sh 0'
     )
+
+
+def test_socrates_wrapper_fix_names_rad_dir_as_an_absolute_path(tmp_path, monkeypatch):
+    """With a RAD_DIR relative to the working folder, the fix command names it as an absolute
+    path, since tools/get_agni.sh builds from inside the AGNI folder; a space is quoted."""
+    from proteus.doctor import FAIL, check_socrates_wrapper
+
+    dirs = _socrates_and_agni(tmp_path / 'my root', wrapper=False)
+    monkeypatch.chdir(tmp_path / 'my root')
+    monkeypatch.setenv('RAD_DIR', 'socrates')
+    result = check_socrates_wrapper(dirs)
+    assert result.status == FAIL
+    assert result.fix_cmd == f"RAD_DIR='{tmp_path}/my root/socrates' bash tools/get_agni.sh 0"
 
 
 @pytest.mark.parametrize(
