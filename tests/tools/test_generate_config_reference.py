@@ -84,7 +84,7 @@ def test_unannotated_fields_survive_with_declared_types(schema):
     assert by_path['planet.R_int_override']['bounds'] == [{'op': '>', 'value': 0}]
     assert by_path['outgas.lid_seal.delta_close']['type'] == 'float'
     # The override list must not rot: every entry still lacks an annotation.
-    assert len(_cs.ANNOTATION_OVERRIDES) == 19
+    assert len(_cs.ANNOTATION_OVERRIDES) == 20
 
 
 def test_enum_and_bound_extraction_pins_real_validator_sets(schema):
