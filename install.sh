@@ -1280,16 +1280,19 @@ info "Environment variables configured"
 CURRENT_PHASE=4
 phase 4 "SOCRATES"
 
+# A build named by RAD_DIR, else the one in the socrates folder that an earlier run made
 socrates_compiled=false
-if [ -n "${RAD_DIR:-}" ] && [ -d "${RAD_DIR}" ]; then
-    if [ -f "${RAD_DIR}/bin/radlib.a" ]; then
+socrates_rebuilt=false
+for soc in "${RAD_DIR:-}" "$SCRIPT_DIR/socrates"; do
+    if [ -n "$soc" ] && [ -f "$soc/bin/radlib.a" ]; then
         socrates_compiled=true
+        break
     fi
-fi
+done
 
 if [ "$socrates_compiled" = "true" ]; then
-    info "SOCRATES already installed at $RAD_DIR"
-    set_install_var RAD_DIR "$RAD_DIR"
+    info "SOCRATES already installed at $soc"
+    set_install_var RAD_DIR "$soc"
 else
     # On HPC clusters conda's netcdf can shadow the system one, so the Fortran linker
     # does not see the conda lib/ during the build; Python keeps the conda env.
@@ -1311,6 +1314,7 @@ else
     # Verify compilation succeeded (radlib.a is the primary build artifact)
     if [ -d "$SCRIPT_DIR/socrates" ] && [ -f "$SCRIPT_DIR/socrates/bin/radlib.a" ]; then
         set_install_var RAD_DIR "$SCRIPT_DIR/socrates"
+        socrates_rebuilt=true
         info "SOCRATES installed, RAD_DIR=$RAD_DIR"
     else
         die "SOCRATES compilation failed: socrates/bin/radlib.a was not built."
@@ -1327,6 +1331,13 @@ if [ -d "$SCRIPT_DIR/AGNI" ] && julia_manifest_of "$SCRIPT_DIR/AGNI" >/dev/null;
     info "AGNI already installed at $SCRIPT_DIR/AGNI"
     note_agni_julia_version "$SCRIPT_DIR/AGNI"
     instantiate_julia_project "$SCRIPT_DIR/AGNI"
+    # A new SOCRATES build has none of the wrappers that AGNI builds into it
+    if [ "$socrates_rebuilt" = true ]; then
+        run_logged --takes "a few minutes" "Building AGNI on the new SOCRATES" \
+            env LD_LIBRARY_PATH="" "$PYTHON_JULIAPKG_EXE" --startup-file=no \
+            --project="$SCRIPT_DIR/AGNI" -e 'using Pkg; Pkg.build()' \
+            || die "Could not build AGNI on the new SOCRATES (Pkg.build in $SCRIPT_DIR/AGNI); see the error above"
+    fi
 else
     run_logged --takes "several minutes" "Installing AGNI and its Julia packages" \
         bash tools/get_agni.sh 0 \

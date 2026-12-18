@@ -770,6 +770,24 @@ def check_env_var(
     )
 
 
+def check_socrates_wrapper(dirs: dict) -> CheckResult | None:
+    """Check the SOCRATES wrapper library that AGNI builds into ``$RAD_DIR/julia/lib``.
+
+    Returns None when RAD_DIR holds no SOCRATES build or AGNI is not installed; a FAIL when the
+    library is missing, as after a new SOCRATES build, since AGNI then cannot load.
+    """
+    rad, agni = os.environ.get('RAD_DIR', ''), dirs.get('agni', '')
+    if not (rad and os.path.isfile(os.path.join(rad, 'bin', 'radlib.a'))) or not (
+        agni and os.path.isfile(os.path.join(agni, 'Project.toml'))
+    ):
+        return None
+    lib = os.path.join(rad, 'julia', 'lib', 'libSOCRATES_C.so')
+    if os.path.isfile(lib):
+        return CheckResult('SOCRATES wrapper', 'environment', PASS, lib)
+    fix = 'RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0'
+    return CheckResult('SOCRATES wrapper', 'environment', FAIL, f'{lib} is missing', fix)
+
+
 def check_fwl_data() -> list[CheckResult]:
     """Check FWL_DATA contents for required data sets.
 
@@ -1492,6 +1510,8 @@ def run_all_checks() -> list[CheckResult]:
             results.append(
                 check_env_var(var, validate_path=validate_path, required_file=req_file)
             )
+            if var == 'RAD_DIR' and (wrapper := check_socrates_wrapper(dirs)):
+                results.append(wrapper)
         except Exception as exc:
             results.append(
                 CheckResult(

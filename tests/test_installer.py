@@ -4656,11 +4656,11 @@ class TestFailedStepsEndInDie:
     def test_every_logged_step_ends_in_die_warn_or_true(self):
         """Each run_logged statement is in an `if !`, or ends in `|| die`, `|| warn` or `|| true`.
 
-        Under set -e a bare failing step ends the run with no failure block. The 11
+        Under set -e a bare failing step ends the run with no failure block. The 12
         statements are counted, so a scan that finds none fails.
         """
         statements = _run_logged_statements()
-        assert len(statements) == 11
+        assert len(statements) == 12
         bare = [
             s
             for s in statements
