@@ -34,6 +34,15 @@ def valid_rayleigh(instance, attribute, value):
         raise ValueError('AGNI grey gas is incompatible with Rayleigh scattering')
 
 
+def valid_continua(instance, attribute, value):
+    """Refuse `continua = false` with JANUS, which always includes the continuum."""
+    if not value and instance.module == 'janus':
+        raise ValueError(
+            'JANUS always includes the gas continuum. Remove `continua = false`, or use '
+            "module = 'agni' for a comparison without it."
+        )
+
+
 def valid_aerosols_enabled(instance, attribute, value):
     """Aerosol scattering needs band-resolved RT.
 
@@ -527,7 +536,7 @@ class AtmosClim:
     surf_greyalbedo: float = field(default=0.1, validator=(ge(0), le(1)))
     albedo_pl: float = field(default=0.0, validator=(ge(0), le(1)))
     rayleigh: bool = field(default=True, validator=valid_rayleigh)
-    continua: bool = field(default=True)
+    continua: bool = field(default=True, validator=valid_continua)
     tmp_minimum: float = field(default=0.5, validator=gt(0))
 
     @property

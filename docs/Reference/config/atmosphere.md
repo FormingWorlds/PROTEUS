@@ -268,6 +268,7 @@ Cross-field constraints enforced when the config file loads:
 - A skin from saturation stays fixed unless atmodeller forms condensates.
 - Aerosol scattering needs band-resolved RT.
 - Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file.
+- Refuse `continua = false` with JANUS, which always includes the continuum.
 - Refuse `escape_bc = true` unless the surface mixing ratios are fixed.
 - Refuse `ini_mix = 'previous'` unless the surface mixing ratios are fixed.
 - Validate JANUS settings: spectral file selection and temperature-bound ordering.

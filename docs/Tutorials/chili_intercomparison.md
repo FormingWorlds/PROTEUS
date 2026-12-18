@@ -129,9 +129,8 @@ Monitor progress with `tail -f output/chili_earth/proteus_00.log`
     specs). A nominal case equals its tutorial config in every field
     except the output path, the redox state, which the generator sets to
     the protocol value IW+4, the stop rule above, which the generator
-    sets for every case, the separation buoyancy described below, the
-    spectral file (Dayspring 48) and the AGNI solution tolerance
-    (`solution_rtol = 0.15`); unit tests keep the two in lockstep.
+    sets for every case, the separation buoyancy described below, and the
+    spectral file (Dayspring 48); unit tests keep the two in lockstep.
     TRAPPIST-1 &alpha; is the extreme case of the protocol, a fictitious
     lava world at 6.75 $\times$ 10$^{-4}$ AU, inside the Roche limit of
     the star [^cite-lichtenberg2026]. PROTEUS runs this case and warns

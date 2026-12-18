@@ -81,15 +81,29 @@ and the fix is to remove the extra brackets.
 
 ## Format versions
 
-Every configuration file states its format in `config_version`, and a file of another version is refused when it is read. The current version is `"3.1"`. A file without the key is read as 3.0, the version that allowed leaving it out, and is refused with the same message.
+Every configuration file states its format in `config_version`, and a file of another version is refused when it is read. The current version is `"3.2"`. A file without the key is read as 3.0, the version that allowed leaving it out, and is refused with the same message.
 
-Version 3.1 changed two defaults that a 3.0 file relies on without stating them. Escape uses the ZEPHYRUS regime dispatcher (`escape.zephyrus.scheme = "dispatcher"`) where 3.0 used energy-limited escape. Under it an unset `escape.reservoir` means `pxuv` (3.0: `outgas`), an unset `escape.hill_clamp` means off (3.0: on), and an unset `escape.zephyrus.tidal` means on (3.0: off). The top of the atmosphere, `atmos_clim.p_top`, moved from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher, near a nanobar for hydrogen, lies inside the column. Since a 3.0 file would load and run differently without saying so, it is refused with the command that translates it:
+Why refuse a file that would still load? Each version changed defaults that an older file can rely on without stating them, so the file would run differently and not say so. The table lists these settings.
+
+| Version | Setting | Value before | Default now |
+|---|---|---|---|
+| 3.1 | `escape.zephyrus.scheme` | energy-limited escape (`"el"`) | `"dispatcher"`, the ZEPHYRUS regime dispatcher |
+| 3.1 | `atmos_clim.p_top` | 1e-6 bar | 1e-10 bar |
+| 3.2 | `atmos_clim.spectral_group`, `atmos_clim.spectral_bands` | `"Honeyside"`, `"48"` | `"Proudspire"`, `"64"` |
+| 3.2 | `atmos_clim.continua` | no gas continuum in AGNI | `true`, with the gas continuum |
+
+Under the dispatcher an unset `escape.reservoir` means `pxuv` (3.0: `outgas`), an unset `escape.hill_clamp` means off (3.0: on), and an unset `escape.zephyrus.tidal` means on (3.0: off). The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column. One command translates a 3.0 or a 3.1 file:
 
 ```console
-python tools/migrate_config_v3_0_to_v3_1.py old.toml -o new.toml
+python tools/migrate_config_v3.py old.toml -o new.toml
 ```
 
-The tool sets `escape.zephyrus.scheme = "el"` and `atmos_clim.p_top = 1e-6` wherever the file leaves them unset, keeps every value the file states, comments included, and writes `config_version = "3.1"`. The translated file keeps the 3.0 escape scheme and top pressure. To move it to the new behaviour, delete the lines the tool added. A grid file only has its `config_version` updated, since the settings belong in its reference configuration. A run started under 3.0 is resumed with its translated configuration. Since 3.1 a float setting given as a string, such as `planet.mass_tot = "1.0"`, is refused. Write it as a number. A 2.0 file is translated to 3.1 in one step by `tools/migrate_config_v2_to_v3.py`.
+The tool writes the old value of each setting in the table wherever the file leaves it unset, with one exception, the gas continuum. It keeps every value the file states, comments included, and writes the current `config_version`. To move the file to a new default, delete the line that the tool added.
+
+!!! warning "Results of AGNI runs change with version 3.2"
+    The tool writes nothing for the gas continuum, so a translated file runs with it. The continuum is real absorption: without it a thick steam atmosphere loses too much heat. At a surface temperature of 600 K, below 270 bar of steam, AGNI gives 268 W m$^{-2}$ with the Honeyside file and the continuum, and 450 W m$^{-2}$ without it. Compare a run from before version 3.2 with a new run only with this in mind.
+
+A grid file only has its `config_version` updated, since the settings belong in its reference configuration. A run started under an older version is resumed with its translated configuration. Since 3.1 a float setting given as a string, such as `planet.mass_tot = "1.0"`, is refused. Write it as a number. A 2.0 file is translated to the current version in one step by `tools/migrate_config_v2_to_v3.py`.
 
 See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/all_options.toml) for a comprehensive example. Have a look at the other [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input) for ideas of how to set up your config in practice.
 

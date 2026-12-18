@@ -206,18 +206,24 @@ def test_every_chili_config_writes_each_run_setting(dotted):
 
 def test_tutorials_and_chili_runs_keep_their_settings():
     """Both tutorials write Proudspire 64 and solution_rtol 0.03, the settings of their reference
-    runs; RUN_SETTINGS holds the values of the runs on the CHILI docs page (PROTEUS d0c7f080)."""
+    runs; RUN_SETTINGS holds the values that the CHILI cases keep from the runs on the docs page
+    (PROTEUS d0c7f080). The AGNI tolerance is not one of them: no case writes the loose 0.15."""
     for name in ('tutorial_earth', 'tutorial_venus'):
         path = REPO / 'input' / 'tutorials' / f'{name}.toml'
         a = tomllib.loads(path.read_text())['atmos_clim']
         got = (a['spectral_group'], a['spectral_bands'], a['agni'].get('solution_rtol'))
         assert got == ('Proudspire', '64', 0.03), name
-    assert _load_generator().RUN_SETTINGS == {
-        'atmos_clim.agni.solution_rtol': 0.15,
+    gen = _load_generator()
+    assert gen.RUN_SETTINGS == {
         'atmos_clim.spectral_bands': '48',
         'atmos_clim.spectral_group': 'Dayspring',
         'interior_energetics.aragog.separation_buoyancy': 'solid',
     }
+    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    assert len(files) == 14
+    for path in files:
+        assert _read_config(str(path)).atmos_clim.agni.solution_rtol <= 0.03, path.name
 
 
 @pytest.mark.parametrize(

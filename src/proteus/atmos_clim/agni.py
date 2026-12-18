@@ -885,7 +885,13 @@ def init_agni_atmos(
     # Check allocate! success
     if not bool(succ):
         UpdateStatusfile(dirs, 22)
-        raise RuntimeError('Could not allocate atmosphere object')
+        hint = (
+            ' With atmos_clim.continua = true the spectral file must hold continuum data '
+            '(block 19); the AGNI log names the cause.'
+            if config.atmos_clim.continua
+            else ''
+        )
+        raise RuntimeError('Could not allocate atmosphere object.' + hint)
 
     # Confirm the live Atmos_t contains every field that PROTEUS expects
     _check_agni_schema(atmos, dirs)

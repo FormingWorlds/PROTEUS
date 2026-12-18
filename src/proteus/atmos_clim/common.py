@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
+# Fewest spectral bands at which JANUS runs without a warning
+JANUS_MIN_BANDS = 256
+
 
 class LevelsSource(Enum):
     """Origin of the fallback level properties held on `Atmos_t`.
@@ -362,6 +365,40 @@ def get_spfile_name_and_bands(config: Config):
     bands = config.atmos_clim.spectral_bands
 
     return group, bands
+
+
+def warn_continuum_off(config: Config) -> str | None:
+    """Warn that AGNI runs without the gas continuum, and return the warning.
+
+    Silent for JANUS, which always includes it, and for a grey gas, which has none.
+    """
+    atm = config.atmos_clim
+    if atm.module != 'agni' or atm.continua or str(atm.agni.spectral_file).lower() == 'greygas':
+        return None
+    message = (
+        'atmos_clim.continua = false: AGNI runs without collision-induced absorption and the '
+        'H2O continuum, so thick atmospheres lose too much heat. This setting is for tests '
+        'and comparisons, not for science runs.'
+    )
+    log.warning(message)
+    return message
+
+
+def warn_janus_bands(config: Config) -> str | None:
+    """Warn that JANUS runs with too few spectral bands, and return the warning.
+
+    The JANUS flux depends strongly on the band count in hot atmospheres rich in O2.
+    """
+    atm = config.atmos_clim
+    if atm.module != 'janus' or int(atm.spectral_bands) >= JANUS_MIN_BANDS:
+        return None
+    message = (
+        f'JANUS runs with {atm.spectral_bands} spectral bands. Its flux can be far too low in '
+        f'hot atmospheres rich in O2 with fewer than {JANUS_MIN_BANDS} bands: set '
+        f'atmos_clim.spectral_bands = "{JANUS_MIN_BANDS}".'
+    )
+    log.warning(message)
+    return message
 
 
 def get_spfile_path(fwl_dir: str, config: Config):

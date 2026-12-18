@@ -836,6 +836,12 @@ def test_init_agni_atmos_forwards_load_all_opacities(
     assert kwargs['flag_gcontinuum'] is (not requested)
     assert kwargs['use_all_gases'] is (chemistry == 'eq')
 
+    # A refused allocation points to the continuum data only when the switch is on.
+    monkeypatch.setattr(fake_agni.atmosphere, 'allocate_b', lambda *_a, **_k: False)
+    with pytest.raises(RuntimeError, match='Could not allocate') as excinfo:
+        init_agni_atmos(dirs, config, hf_row, _NO_STAR)
+    assert ('block 19' in str(excinfo.value)) is (not requested)
+
 
 @pytest.mark.unit
 @pytest.mark.parametrize('aerosols', [True, False])

@@ -42,6 +42,8 @@ from proteus.atmos_clim.common import (  # noqa: E402
     ncdf_flag_to_bool,
     read_atmosphere_data,
     read_ncdf_profile,
+    warn_continuum_off,
+    warn_janus_bands,
 )
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -1277,3 +1279,50 @@ def test_the_weighted_parts_sum_to_f_atm(validation_plot):
         return fig
 
     validation_plot(figure, 'atmos_clim_lid_open_part_sum')
+
+
+def _atmos_cfg(**kwargs):
+    """Config whose real `AtmosClim` section takes `kwargs`."""
+    from proteus.config._atmos_clim import AtmosClim
+
+    return MagicMock(atmos_clim=AtmosClim(**kwargs))
+
+
+def test_a_run_without_the_continuum_warns_for_agni_only(caplog):
+    """AGNI with `continua = false` warns; with the default, a grey gas or the dummy it is silent."""
+    from proteus.config._atmos_clim import Agni
+
+    with caplog.at_level('WARNING', logger='fwl'):
+        assert warn_continuum_off(_atmos_cfg()) is None
+        grey = _atmos_cfg(continua=False, rayleigh=False, agni=Agni(spectral_file='greygas'))
+        assert warn_continuum_off(grey) is None
+        assert (
+            warn_continuum_off(_atmos_cfg(module='dummy', continua=False, rayleigh=False))
+            is None
+        )
+    assert not [rec for rec in caplog.records if 'continua' in rec.message]
+    with caplog.at_level('WARNING', logger='fwl'):
+        message = warn_continuum_off(_atmos_cfg(continua=False))
+    assert 'not for science runs' in message
+    assert [rec.message for rec in caplog.records if 'continua' in rec.message] == [message]
+
+
+@pytest.mark.parametrize(
+    'module, bands, warned',
+    [
+        ('janus', '64', True),
+        ('janus', '128', True),
+        ('janus', '256', False),
+        ('agni', '64', False),
+    ],
+)
+def test_janus_warns_below_256_bands(caplog, module, bands, warned):
+    """JANUS names its band count and the recommended one below 256 bands; AGNI never warns."""
+    with caplog.at_level('WARNING', logger='fwl'):
+        message = warn_janus_bands(_atmos_cfg(module=module, spectral_bands=bands))
+    assert (message is not None) is warned
+    assert len([rec for rec in caplog.records if 'spectral bands' in rec.message]) == int(
+        warned
+    )
+    if warned:
+        assert f'with {bands} spectral bands' in message and '"256"' in message

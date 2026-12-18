@@ -141,10 +141,9 @@ PROTOCOL_STOP = {
     'params.stop.clock.enabled': False,
 }
 
-# Settings of the runs on the CHILI docs page (PROTEUS d0c7f080, AGNI conduction then off by
-# default) that differ from the tutorial configs.
+# Settings that every case keeps from the runs on the CHILI docs page (PROTEUS d0c7f080,
+# AGNI conduction then off by default) where the tutorial configs differ.
 RUN_SETTINGS = {
-    'atmos_clim.agni.solution_rtol': 0.15,
     'atmos_clim.spectral_bands': '48',
     'atmos_clim.spectral_group': 'Dayspring',
     'interior_energetics.aragog.separation_buoyancy': 'solid',

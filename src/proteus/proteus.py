@@ -747,7 +747,7 @@ class Proteus:
 
         #    atmosphere solver
         from proteus.atmos_clim import run_atmosphere
-        from proteus.atmos_clim.common import Atmos_t
+        from proteus.atmos_clim.common import Atmos_t, warn_continuum_off, warn_janus_bands
         from proteus.atmos_clim.surface_skin import update_surface_skin
         from proteus.atmos_clim.wrapper import restore_atmos_counts, write_atmosphere_snapshot
 
@@ -868,8 +868,10 @@ class Proteus:
         # Print termination criteria
         print_termination_criteria(self.config)
 
-        # Warn about the elastic moduli the tides will take
+        # Warn about the tidal moduli and the opacity settings of the atmosphere
         warn_tidal_rheology(self.config)
+        warn_continuum_off(self.config)
+        warn_janus_bands(self.config)
         PrintHalfSeparator()
 
         # Count iterations
@@ -1810,6 +1812,7 @@ class Proteus:
         from proteus.outgas.fo2_warnings import summarise_trace_oxygen
 
         summarise_trace_oxygen(self.config, self.hf_all)
+        warn_continuum_off(self.config)
 
         # Ensure the final interior state is on disk so resume can find it.
         # A giant-impact re-melt on the last iteration clears the solver's

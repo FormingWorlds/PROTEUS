@@ -13696,7 +13696,7 @@
       "class": "Config",
       "type": "str",
       "accepts_none": false,
-      "default": "\"3.1\"",
+      "default": "\"3.2\"",
       "choices": null,
       "bounds": null,
       "description": "Version of the configuration file format.",
@@ -13843,6 +13843,17 @@
         "surf_state"
       ],
       "doc": "Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file."
+    },
+    {
+      "validator": "valid_continua",
+      "module": "_atmos_clim.py",
+      "attached_to": [
+        "atmos_clim.continua"
+      ],
+      "touches": [
+        "module"
+      ],
+      "doc": "Refuse `continua = false` with JANUS, which always includes the continuum."
     },
     {
       "validator": "valid_janus",

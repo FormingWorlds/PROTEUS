@@ -698,3 +698,13 @@ def test_a_config_file_that_names_its_spectral_file_keeps_it_and_its_path(tmp_pa
         assert (cfg.atmos_clim.spectral_group, cfg.atmos_clim.spectral_bands) == (group, bands)
         path = Path(get_spfile_path(str(tmp_path), cfg))
         assert path.parts[-4:] == (group.lower(), bands, record, f'{group}.sf')
+
+
+def test_janus_refuses_continua_false():
+    """JANUS always includes the gas continuum, so switching it off is refused, not ignored."""
+    from proteus.config._atmos_clim import AtmosClim
+
+    assert AtmosClim(module='janus').continua is True
+    assert AtmosClim(module='agni', continua=False).continua is False
+    with pytest.raises(ValueError, match='JANUS always includes the gas continuum'):
+        AtmosClim(module='janus', continua=False)
