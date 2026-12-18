@@ -254,9 +254,24 @@ def test_build_input_sets_units_and_observation(kind, unit):
     assert exo['star']['ref_wave'] == pytest.approx(2.22, rel=1e-12)
     obs = exo['observation']
     assert obs['noccultations'] == 2 and obs['baseline_unit'] == 'frac'
+    assert obs['baseline'] == pytest.approx(1.0, rel=1e-12)
     # PandExo ignores a floor that is not a Python float or int, such as a numpy float.
     assert type(obs['noise_floor']) is float
     assert obs['noise_floor'] == pytest.approx(20.0, rel=1e-12)
+
+
+@pytest.mark.parametrize('baseline', [0.5, 2.0, 3.0], ids=['half', 'double', 'triple'])
+def test_build_input_passes_pandexo_the_inverse_baseline(baseline):
+    """observe.pandexo.baseline is out-of-occultation time over the occultation, while
+    the 'frac' baseline of PandExo is in over out (jwst.py sets nint_out = nint_in / frac),
+    so 2 hours out of a 1-hour transit goes to PandExo as 0.5, not as 2."""
+    jdi = _FakeJdi()
+    star, planet = {'w': [1.0], 'f': [1.0]}, {'w': [1.0], 'f': [1e-4]}
+    exo = px.build_input(jdi, _config(baseline=baseline), star, planet, 'transit', 3600.0)
+    obs = exo['observation']
+    assert obs['baseline_unit'] == 'frac'
+    assert obs['baseline'] == pytest.approx(1.0 / baseline, rel=1e-12)
+    assert abs(obs['baseline'] - baseline) > 0.4  # the uninverted value
 
 
 def test_simulate_logs_each_warning_that_is_not_all_good(caplog):

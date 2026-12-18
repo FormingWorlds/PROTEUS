@@ -136,13 +136,14 @@ def build_input(jdi, config: Config, star: dict, planet: dict, kind: str, t_dur:
         transit_duration=float(t_dur),
         td_unit='s',
     )
-    # PandExo applies a floor only when it is a Python float or int.
+    # PandExo's 'frac' baseline is in-occultation over out-of-occultation time, the
+    # inverse of observe.pandexo.baseline; it applies a floor only as a float or int.
     exo['observation'].update(
         sat_level=float(p.sat_level),
         sat_unit='%',
         noccultations=int(p.n_occultations),
         R=None,
-        baseline=float(p.baseline),
+        baseline=1.0 / float(p.baseline),
         baseline_unit='frac',
         noise_floor=float(p.noise_floor),
     )
