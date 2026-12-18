@@ -219,6 +219,17 @@ def _draw_and_save(
         )
 
 
+def _legend_title(tables, n_occultations) -> str | None:
+    """Name the observed occultations, only of the kinds that have a spectrum to draw."""
+    if n_occultations is None:
+        return None
+    kinds = [
+        k for k in ('transit', 'eclipse') if any(v is not None for v in tables[k].values())
+    ]
+    parts = [f'{n_occultations} {k}{"" if n_occultations == 1 else "s"}' for k in kinds]
+    return ' and '.join(parts) or None
+
+
 def _draw_panels(
     tables, instruments, res_map, output_dir, source, plot_format, n_occultations
 ) -> str:
@@ -244,11 +255,7 @@ def _draw_panels(
     axb.xaxis.set_major_formatter(FormatStrFormatter('%g'))
     axb.xaxis.set_minor_formatter(NullFormatter())
     axb.set_xlabel(r'Wavelength [$\mu$m]')
-    title = (
-        None
-        if n_occultations is None
-        else f'{n_occultations} transits and {n_occultations} eclipses'
-    )
+    title = _legend_title(tables, n_occultations)
     handles = {}
     for ax in axs:
         for h, lab in zip(*ax.get_legend_handles_labels()):

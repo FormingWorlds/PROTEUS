@@ -175,6 +175,30 @@ def test_plot_observed_notes_a_missing_geometry(monkeypatch, tmp_path):
     assert [t.get_text() for t in bottom.texts] == ['No simulated eclipse spectrum']
 
 
+@pytest.mark.parametrize(
+    'kinds, n, expected',
+    [
+        (('transit',), 1, '1 transit'),
+        (('eclipse',), 3, '3 eclipses'),
+        (('transit', 'eclipse'), 1, '1 transit and 1 eclipse'),
+    ],
+    ids=['one_transit_only', 'eclipses_only', 'one_of_each'],
+)
+def test_plot_observed_legend_names_only_the_simulated_kinds(
+    monkeypatch, tmp_path, kinds, n, expected
+):
+    """With spectrum_type = 'transit' or 'eclipse' the legend title names only that kind,
+    in the singular for one occultation."""
+    tables = {(k, 'miri_lrs'): _pandexo_table(5.0, 12.0, 200, 2000.0, 80.0) for k in kinds}
+    _readers(monkeypatch, tables)
+    _, fig = _draw(monkeypatch, tmp_path, ['MIRI LRS'], n_occultations=n)
+
+    title = fig.axes[0].get_legend().get_title().get_text()
+    assert title == expected
+    assert ('eclipse' in title) == ('eclipse' in kinds)
+    assert ('transit' in title) == ('transit' in kinds)
+
+
 def test_plot_observed_entry_draws_one_figure_per_source(monkeypatch):
     """The entry passes the configured modes and occultations, once per composition source."""
     calls = []
