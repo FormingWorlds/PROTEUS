@@ -129,4 +129,5 @@ def test_an_unset_width_is_noted_once_at_load(tmp_path, caplog, extra, logged):
     assert all(r.levelno == logging.INFO for r in lines)
     if logged:
         assert 'w = 1e-08' in lines[0].getMessage() and 'set 0' in lines[0].getMessage()
+        assert 'onset law' in lines[0].getMessage() and 'law B' not in lines[0].getMessage()
         assert config.interior_energetics.aragog.mlt_switch_width == pytest.approx(1e-8, rel=0)
