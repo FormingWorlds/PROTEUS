@@ -1,56 +1,54 @@
-name: CI - Cache warmup
-
-# Weekly cron on main that runs the setup-proteus composite action and
-# nothing else. The purpose is to keep the actions/cache entries warm
-# under GitHub's 7-day inactivity eviction policy, so new branches keep
-# inheriting from a fresh main-branch cache (via restore-keys for most
-# entries; the SOCRATES cache matches on exact key only, one portable
-# build per OS/arch).
-#
-# Cost: one ~5 min run per week per platform (~10 min total compute).
-# Public repo billing: free.
+name: Check the Linux data cache
 
 on:
-  schedule:
-    - cron: '0 4 * * 1'   # Mondays 04:00 UTC (one hour after typical nightly)
   workflow_dispatch:
 
 permissions:
-  contents: read    # checkout main; no commits, no comments, no artifacts
-
-defaults:
-  run:
-    shell: bash -el {0}
+  contents: read
 
 jobs:
   warmup:
-    name: Warm cache (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    timeout-minutes: 60
-
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          ref: main
+          ref: 0bec3101a64578d3a7c1f4aa176092ee14807bba
 
-      - name: Set up PROTEUS environment
-        uses: ./.github/actions/setup-proteus
-        timeout-minutes: 50
+      - name: Prepare the setup and a failed download
+        run: |
+          test "$(git rev-parse HEAD)" = 0bec3101a64578d3a7c1f4aa176092ee14807bba
+          python3 - <<'PY'
+          from pathlib import Path
+          actions = Path('.github/actions')
+          text = (actions / 'setup-proteus/action.yml').read_text()
+          setup = text[:text.index('    # BOREAS is an optional dependency:')] + text[text.index('    # After the last pip install'):]
+          assert 'boreas' not in setup.lower()
+          fault = text[:text.index('outputs:')] + 'runs:\n  using: composite\n  steps:\n'
+          fault += text[text.index('    - name: Read the shared data pins'):text.index('    # 10. Final env')]
+          call = "download_eos_dynamic('WolfBower2018_MgSiO3')"
+          assert fault.count(call) == fault.count('key: fwl-data-') == 1
+          fault = fault.replace(call, 'raise OSError("test interruption")').replace('key: fwl-data-', 'key: interrupted-fwl-data-')
+          for name, body in [('cache-check', setup), ('cache-failure', fault)]:
+              path = actions / name
+              path.mkdir()
+              (path / 'action.yml').write_text(body)
+          PY
+
+      - name: Restore and check the full dataset
+        uses: ./.github/actions/cache-check
         with:
           full-data: 'true'
 
-      - name: Cache state sanity check
+      - name: Test the installer warnings
+        shell: bash -el {0}
+        run: python -m pytest -q tests/tools/test_ci_setup_proteus.py
+
+      - name: Interrupt the EOS download
+        uses: ./.github/actions/cache-failure
+        with:
+          full-data: 'true'
+
+      - name: Check the interruption
         run: |
-          set -euo pipefail
-          echo "RAD_DIR     = ${RAD_DIR:-unset}"
-          echo "FWL_DATA    = ${FWL_DATA:-unset}"
-          echo "AGNI_DIR    = ${AGNI_DIR:-unset}"
-          ls socrates/bin/radlib.a 2>/dev/null && echo "OK: SOCRATES build is present" || (echo "FAIL: SOCRATES missing"; exit 1)
-          ls AGNI/Project.toml >/dev/null && echo "OK: AGNI is checked out"          || (echo "FAIL: AGNI missing"; exit 1)
-          ls "${FWL_DATA:-$HOME/fwl_data}" >/dev/null && echo "OK: FWL_DATA exists"  || (echo "FAIL: FWL_DATA missing"; exit 1)
-          python -c "import proteus; print('OK: proteus from', proteus.__file__)"
+          grep -F 'warning: download_eos_dynamic -> test interruption' "$RUNNER_TEMP/fwl-download.log"
