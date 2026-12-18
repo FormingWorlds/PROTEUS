@@ -641,6 +641,11 @@ def _handle_atmos_hoist(eff_v2, explicit, v3, active, report):
         src = f'atmos_clim.{mod}.{field}'
         if src in eff_v2:
             v3[f'atmos_clim.{field}'] = eff_v2[src]
+    # 2.0 left these unset by default; unset means the file that 3.0 and 3.1 took
+    for field, old in (('spectral_group', 'Honeyside'), ('spectral_bands', '48')):
+        path = f'atmos_clim.{field}'
+        if _normalise(v3.get(path)) is None:
+            v3[path] = old
 
 
 def _handle_temperature_mode(eff_v2, explicit, v3, active, report):

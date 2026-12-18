@@ -121,17 +121,17 @@ A band merges absorption features of different strength, so fewer bands are fast
 
 Between its spectral lines a gas still absorbs. Part of this continuum comes from H$_2$O, and part from collision-induced absorption: 2 molecules that collide form a short-lived pair, and the pair absorbs where each molecule alone does not. The absorption grows with the product of the 2 partial pressures, so it matters most in thick atmospheres.
 
-Why does a small absorption between the lines matter? In a steam atmosphere the water bands are already opaque, so heat from the hot deep layers escapes only through the gaps between them. The continuum closes these gaps. At a surface temperature of 600 K, an atmosphere with 270 bar of steam emits 293 W m$^{-2}$ with the continuum and 483 W m$^{-2}$ without it.
+Why does a small absorption between the lines matter? In a steam atmosphere the water bands are already opaque, so heat from the hot deep layers escapes only through the gaps between them. The continuum closes these gaps. At a surface temperature of 600 K, a planet with a water inventory of 270 bar emits 293 W m$^{-2}$ with the continuum and 483 W m$^{-2}$ without it.
 
-PROTEUS always includes the continuum that the spectral file holds. JANUS has no option to leave it out. For AGNI, `atmos_clim.continua = false` leaves it out for a test or a comparison; a run with this setting warns at its start and at its end, and its results are not for science.
+PROTEUS includes the continuum that the spectral file holds by default, and JANUS has no option to leave it out. For AGNI, `atmos_clim.continua = false` leaves it out for a test or a comparison; a run with this setting warns at its start and at its end, and its results are not for science.
 
-All continuum data except those of H$_2$-H$_2$ stop at 800 K or below, and those of the pairs with O$_2$ at 363 K or below. In a hotter gas the file uses the value at the highest data temperature, so the continuum of a hot, O$_2$-rich early atmosphere is uncertain.
+All continuum data except those of H$_2$-H$_2$ stop at 800 K or below, and those of the pairs with O$_2$ at 363 K or below. In a hotter gas the file uses the cross-section at the highest data temperature, so the continuum of a hot, O$_2$-rich early atmosphere is uncertain.
 
-**Where this is checked.** [Gas continuum in AGNI](../Validation/atmos_clim/continuum.md) compares the steam case with 3 published models and lists the data range of each pair.
+**Where this is checked.** [Gas continuum in AGNI](../Validation/atmos_clim/continuum.md) compares the steam case with 3 published models and gives the change in a coupled run. [Continuum data](../Reference/data.md#continuum-data-of-the-default-file) lists the data range of each pair.
 
 #### Limits of the k-tables
 
-- The grid of Proudspire 64 spans 1 Pa (10$^{-5}$ bar) to 10$^4$ bar and 25 K to 5000 K. Outside it, SOCRATES uses the absorption at the nearest edge (`inter_pt_lookup.F90`). With the default `p_top` of 10$^{-6}$ bar (0.1 Pa), the layers above the 1 Pa level therefore get the absorption at 1 Pa.
+- The grid of Proudspire 64 spans 1 Pa (10$^{-5}$ bar) to 10$^4$ bar and 25 K to 5000 K. Outside it, SOCRATES uses the absorption at the nearest edge (`inter_pt_lookup.F90`). The default top of the column, `p_top` = 10$^{-10}$ bar (10$^{-5}$ Pa), lies far above this grid, so all layers above the 1 Pa level get the absorption at 1 Pa.
 - The CH$_4$ and NH$_3$ data, from the DACE opacity database, stop at 10$^3$ bar and at 2500 K (CH$_4$) or 1900 K (NH$_3$); beyond, these gases use the nearest point ([Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)).
 
 Config section: `[atmos_clim]`. Reference: [Atmosphere configuration](../Reference/config/atmosphere.md).

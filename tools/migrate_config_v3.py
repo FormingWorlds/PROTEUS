@@ -29,8 +29,6 @@ from pathlib import Path
 
 import tomlkit
 
-OLDEST_VERSION = '3.0'
-
 # One entry per step: from version, to version, dotted path -> default before the step.
 STEPS = (
     ('3.0', '3.1', {'escape.zephyrus.scheme': 'el', 'atmos_clim.p_top': 1.0e-6}),
@@ -40,17 +38,11 @@ STEPS = (
         {'atmos_clim.spectral_group': 'Honeyside', 'atmos_clim.spectral_bands': '48'},
     ),
 )
-NEW_VERSION = STEPS[-1][1]
+OLDEST_VERSION, NEW_VERSION = STEPS[0][0], STEPS[-1][1]
 
 
 def pins_from(version: str) -> dict:
-    """Defaults that changed between ``version`` and the current version, at their old value.
-
-    Raises
-    ------
-    ValueError
-        If ``version`` is not a 3.x version this tool knows.
-    """
+    """Return old defaults to pin, raising ValueError for an unknown version."""
     known = [old for old, _, _ in STEPS] + [NEW_VERSION]
     if version not in known:
         raise ValueError(f'expected config_version {", ".join(known)}, found "{version}"')
@@ -142,7 +134,9 @@ def check(before: str, after: str) -> list[str]:
         old, new = _flat(tomllib.loads(before)), _flat(tomllib.loads(after))
     except tomllib.TOMLDecodeError as exc:
         return [f'the output is not valid TOML ({exc})']
-    pins = {} if 'ref_config' in old else pins_from(old.get('config_version', OLDEST_VERSION))
+    pins = (
+        {} if 'ref_config' in old else pins_from(str(old.get('config_version', OLDEST_VERSION)))
+    )
     want = {k: v for k, v in old.items() if k not in RETIRED}
     want['config_version'] = NEW_VERSION
     want.update({k: v for k, v in pins.items() if k not in old})

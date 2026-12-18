@@ -59,8 +59,11 @@ def _band(agni_dir):
     return lo - (hi - lo) / 2, hi + (hi - lo) / 2, (0.95 * means.min(), 1.05 * means.max())
 
 
-def _sweep(dirs, spectral_file, continua=True):
+def _sweep(tmp_path, continua=True):
     """OLR [W m-2] of the pure-steam column on T_GRID, with or without the gas continuum."""
+    dirs = {'agni': str(PROTEUS_ROOT / 'AGNI'), 'output': str(tmp_path)}
+    spectral_file = _default_spectral_file()
+    agni_mod.activate_julia(dirs, 0)
     jl = agni_mod.jl
     agni = jl.AGNI
     # A short temporary folder: the SOCRATES tools read file names of at most 132 bytes.
@@ -136,21 +139,18 @@ def test_default_spectral_file_reproduces_the_runaway_radiation_limit(
 ):
     """At 425-1500 K the OLR of a pure-steam column with the default spectral file lies within
     the band of the published curves present, widened by half their spread; the mean over
-    400-1500 K lies within the window of the curve means; 400 K equals its stored value. The
-    band and the 400 K pin imply the mean check; it stays as part of the rule fixed before the
+    400-1500 K lies within the window of the curve means. Every temperature also equals its
+    stored value, because the band is wide enough to hide a change of 5 %. The band and the
+    value at 400 K imply the mean check; it stays as part of the rule fixed before the
     result."""
-    dirs = {'agni': str(PROTEUS_ROOT / 'AGNI'), 'output': str(tmp_path)}
-    spfile = _default_spectral_file()
-    agni_mod.activate_julia(dirs, 0)
-
-    olr = _sweep(dirs, spfile)
-    lo, hi, (mean_lo, mean_hi) = _band(dirs['agni'])
+    olr = _sweep(tmp_path)
+    lo, hi, (mean_lo, mean_hi) = _band(PROTEUS_ROOT / 'AGNI')
     miss = T_GRID == KNOWN_MISS_K
     inside = (olr >= lo) & (olr <= hi)
     assert np.all(inside[~miss]), T_GRID[~inside & ~miss]
     assert mean_lo <= olr.mean() <= mean_hi, (olr.mean(), mean_lo, mean_hi)
-    stored = np.interp(KNOWN_MISS_K, STORED['T_surf_K'], STORED['olr_proudspire64'])
-    assert olr[miss][0] == pytest.approx(stored, rel=1e-4)
+    stored = np.interp(T_GRID, STORED['T_surf_K'], STORED['olr_proudspire64'])
+    np.testing.assert_allclose(olr, stored, rtol=1e-4)
 
     assert_legend_clear(_figure())
     validation_plot(_figure, 'atmos_clim_agni_runaway_limit')
@@ -168,12 +168,8 @@ def test_steam_without_the_continuum_radiates_above_every_published_curve(
     curves at every temperature, by more than the width of the band, and equals its stored
     values. All 3 published models include an H2O continuum, so the case shows that the band
     tells the 2 settings apart."""
-    dirs = {'agni': str(PROTEUS_ROOT / 'AGNI'), 'output': str(tmp_path)}
-    spfile = _default_spectral_file()
-    agni_mod.activate_julia(dirs, 0)
-
-    olr = _sweep(dirs, spfile, continua=False)
-    lo, hi, _ = _band(dirs['agni'])
+    olr = _sweep(tmp_path, continua=False)
+    lo, hi, _ = _band(PROTEUS_ROOT / 'AGNI')
     assert np.all(olr - hi > hi - lo), (olr - hi).min()
     stored = np.interp(T_GRID, STORED['T_surf_K'], STORED['olr_proudspire64_no_continuum'])
     np.testing.assert_allclose(olr, stored, rtol=1e-4)
@@ -182,53 +178,34 @@ def test_steam_without_the_continuum_radiates_above_every_published_curve(
     validation_plot(_figure_continuum, 'atmos_clim_agni_continuum_steam')
 
 
-def _published(ax, agni_dir, t):
-    """Draw the published curves on the grid `t` [K]."""
-    for name in CURVES:
-        ax.plot(t, _curve(agni_dir, name, t), ls='--', lw=1, label=f'{name[:-2]} 20{name[-2:]}')
-
-
 def _figure_continuum():
-    """Stored OLR of Proudspire 64 with and without the gas continuum against surface
-    temperature, with the published curves and the band of the test (shaded)."""
-    agni_dir = PROTEUS_ROOT / 'AGNI'
-    lo, hi, _ = _band(agni_dir)
-    t = np.asarray(STORED['T_surf_K'])
-    keep = (t >= 250) & (t <= 1550)
-    fig, ax = plt.subplots(figsize=(8, 4.2))
-    ax.fill_between(T_GRID, lo, hi, alpha=0.12)
-    _published(ax, agni_dir, t[keep])
-    for key, ls, label in (
-        ('olr_proudspire64', '-', 'with continuum'),
-        ('olr_proudspire64_no_continuum', '-.', 'without'),
-    ):
-        ax.plot(t[keep], np.asarray(STORED[key])[keep], ls=ls, lw=1.8, label=label)
-    ax.set(xlim=(250, 1550), ylim=(150, 550), xticks=[500, 1000, 1500])
-    ax.set_yticks([200, 300, 400, 500])
-    size = ax.get_xticklabels()[0].get_fontsize()
-    ax.set_xlabel('Surface temperature [K]', fontsize=size)
-    ax.set_ylabel('OLR [W/m2]', fontsize=size)
-    ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), fontsize=size)
-    fig.tight_layout()
-    return fig
+    return _figure(compare=True)
 
 
-def _figure():
-    """Stored OLR of Proudspire 64 against surface temperature on the tested plateau, with the
-    published curves, the band of the test (shaded) and the known miss at 400 K (circle)."""
+def _figure(compare=False):
+    """Plot stored steam OLR [W m-2] against temperature [K] and the published band."""
     agni_dir = PROTEUS_ROOT / 'AGNI'
     lo, hi, _ = _band(agni_dir)
+    start = 250 if compare else 350
     t = np.asarray(STORED['T_surf_K'])
-    keep = (t >= 350) & (t <= 1550)
+    keep = (t >= start) & (t <= 1550)
     t = t[keep]
     fig, ax = plt.subplots(figsize=(8, 4.2))
     ax.fill_between(T_GRID, lo, hi, alpha=0.12)
-    _published(ax, agni_dir, t)
+    for name in CURVES:
+        ax.plot(t, _curve(agni_dir, name, t), ls='--', lw=1, label=f'{name[:-2]} 20{name[-2:]}')
     p64 = np.asarray(STORED['olr_proudspire64'])[keep]
-    ax.plot(t, p64, lw=1.8, label='64 bands')
-    k = list(t).index(KNOWN_MISS_K)
-    ax.plot(t[k], p64[k], 'o', mfc='none', ms=9)
-    ax.set(xlim=(350, 1550), ylim=(230, 330), xticks=[500, 1000, 1500], yticks=[250, 300])
+    if compare:
+        ax.plot(t, p64, ls='-', lw=1.8, label='with continuum')
+        off = np.asarray(STORED['olr_proudspire64_no_continuum'])[keep]
+        ax.plot(t, off, ls='-.', lw=1.8, label='without')
+        ax.set(ylim=(150, 550), yticks=[200, 300, 400, 500])
+    else:
+        ax.plot(t, p64, lw=1.8, label='64 bands')
+        k = list(t).index(KNOWN_MISS_K)
+        ax.plot(t[k], p64[k], 'o', mfc='none', ms=9)
+        ax.set(ylim=(230, 330), yticks=[250, 300])
+    ax.set(xlim=(start, 1550), xticks=[500, 1000, 1500])
     size = ax.get_xticklabels()[0].get_fontsize()
     ax.set_xlabel('Surface temperature [K]', fontsize=size)
     ax.set_ylabel('OLR [W/m2]', fontsize=size)

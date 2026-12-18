@@ -105,7 +105,6 @@ def test_download_spectral_files_dispatch(mock_single):
         download_spectral_files('NoSuchGroup', '48')
 
 
-@pytest.mark.unit
 @pytest.mark.parametrize(
     'group, counts',
     [
@@ -121,7 +120,9 @@ def test_spectral_band_counts_follow_the_manifest_order(group, counts):
     the start of a known name, has none."""
     from proteus.utils.data import spectral_band_counts
 
-    assert spectral_band_counts(group) == counts
+    found = spectral_band_counts(group)
+    assert found == counts
+    assert list(found) == sorted(found, key=int)
 
 
 @pytest.mark.unit
@@ -2461,10 +2462,7 @@ def test_get_sufficient_agni_downloads_group_and_bands_when_no_spectral_file(mon
 
     data_mod._get_sufficient(config)
 
-    # Proudspire 2048 post-processing file + the resolved group/bands file.
     assert spectral_calls == [('Proudspire', '2048'), ('Frostflow', '256')]
-    # The resolved entry comes second, after the Proudspire 2048 download; a swapped
-    # order or a repeated Proudspire 2048 call keeps 2 entries but fails this pin.
     assert spectral_calls[-1] == ('Frostflow', '256')
 
 
@@ -3434,7 +3432,6 @@ def test_download_zalmoxis_eos_for_config_fetches_the_paleos_mantle_of_a_dummy_s
     assert fetched == (set() if files is None else files | set(_PALEOS_2PHASE_FILES))
 
 
-@pytest.mark.unit
 def test_postprocess_script_defaults_to_the_high_res_file_that_the_download_fetches():
     """tools/postprocess.jl reads Proudspire 2048 by default, the high-resolution
     spectral file that download_sufficient_data fetches for every AGNI or JANUS run."""
@@ -3445,44 +3442,31 @@ def test_postprocess_script_defaults_to_the_high_res_file_that_the_download_fetc
         r'glob\("r\*/(\w+)\.sf",\s*joinpath\([^)]*"spectral_files", "(\w+)", "(\d+)"\)', src
     )
     assert paths == [('Proudspire', 'proudspire', '2048')]
+    from proteus.utils.data import spectral_band_counts
+
+    assert paths[0][2] in spectral_band_counts(paths[0][0])
 
 
-@pytest.mark.unit
 def test_get_sufficient_names_the_band_counts_of_a_known_group(monkeypatch, caplog):
     """A known group at a band count it lacks downloads nothing for that pair and logs the
     band counts of the group, not that the group is in no manifest."""
-    from types import SimpleNamespace
-
-    import proteus.atmos_clim.common as atmos_common
     import proteus.utils.data as data_mod
 
-    spectral_calls = []
-    monkeypatch.setattr(
-        data_mod,
-        'download_spectral_file',
-        lambda group, bands: spectral_calls.append((group, bands)),
-    )
-    for name in (
-        'download_stellar_spectra',
-        'download_stellar_tracks',
-        'download_interior_lookuptables',
-        'download_melting_curves',
-    ):
-        monkeypatch.setattr(data_mod, name, lambda *args, **kwargs: None)
-    for name in ('download_scattering', 'download_exoplanet_data', 'download_massradius_data'):
+    download = MagicMock(return_value=None)
+    monkeypatch.setattr(data_mod, 'download_spectral_file', download)
+    for name in ('download_exoplanet_data', 'download_massradius_data'):
         monkeypatch.setattr(data_mod, name, lambda: None)
-    monkeypatch.setattr(
-        atmos_common, 'get_spfile_name_and_bands', lambda *_a: ('Honeyside', '64')
-    )
     config = SimpleNamespace(
         star=SimpleNamespace(module='dummy'),
-        atmos_clim=SimpleNamespace(module='janus', aerosols_enabled=False),
+        atmos_clim=SimpleNamespace(
+            module='janus', spectral_group='Honeyside', spectral_bands='64'
+        ),
         interior_energetics=SimpleNamespace(module='dummy'),
         interior_struct=SimpleNamespace(module='dummy'),
     )
     with caplog.at_level('INFO', logger='fwl.proteus.utils.data'):
         data_mod._get_sufficient(config)
-    assert spectral_calls == [('Proudspire', '2048')]
+    download.assert_called_once_with('Proudspire', '2048')
     assert (
         'Honeyside has no 64-band file in the manifest (it has 16, 48, 256, 4096 bands)'
         in caplog.text

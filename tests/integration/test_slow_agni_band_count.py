@@ -45,17 +45,9 @@ THRESHOLD = 0.10  # [1] band-count error accepted for the default file (plotted,
 
 
 def _resolve(rec):
-    """Re-solve one stored state with the default spectral file from its stored solution.
+    """Re-solve a states.json entry with the default file from its stored profile.
 
-    Parameters
-    ----------
-        rec : dict
-            One entry of `states` in states.json.
-
-    Returns
-    ----------
-        out : dict
-            `converged`, `F_atm` and the skin flux `F_skin` [W m-2] of the solve.
+    Return convergence and the atmospheric and skin fluxes [W m-2].
     """
     meta = STORE['meta']
     # A short temporary folder: the SOCRATES tools read file names of at most 132 bytes.
@@ -138,14 +130,10 @@ def _figure():
         capsize=3,
         label='64 bands',
     )
-    for f, m in (('Proudspire128', 's'), ('Proudspire256', '^')):
-        ax.plot(
-            x,
-            [100 * s['dev_context'][f] for s in states],
-            m,
-            mfc='none',
-            label=f'{f[10:]} bands',
-        )
+    for bands, marker in ((128, 's'), (256, '^')):
+        key = f'Proudspire{bands}'
+        dev = [100 * s['dev_context'][key] for s in states]
+        ax.plot(x, dev, marker, mfc='none', label=f'{bands} bands')
     ax.set_xticks(x)
     ax.grid(axis='x', visible=False)
     ax.set(xlim=(0.4, len(states) + 0.6), ylim=(-17, 13))

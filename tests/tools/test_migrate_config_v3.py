@@ -157,6 +157,20 @@ def test_a_3_1_file_keeps_its_spectral_file_and_takes_the_continuum(
     assert atm.continua is True
 
 
+@pytest.mark.parametrize('version', ['3.0', '3.1'])
+def test_a_version_written_as_a_number_is_translated(tmp_path, version):
+    """The loader sends a file with `config_version = 3.1` (no quotes) to the tool, which reads
+    it as the same version in quotes and writes the same file."""
+    outs = []
+    for text in (version, f'"{version}"'):
+        src = _write(tmp_path, f'config_version = {text}\n[atmos_clim]\nmodule = "agni"\n')
+        out = tmp_path / f'out{len(outs)}.toml'
+        assert mig.main([str(src), '-o', str(out)]) == 0
+        outs.append(out.read_text())
+    assert outs[0] == outs[1]
+    assert 'spectral_group = "Honeyside"' in outs[0]
+
+
 def test_the_steps_of_the_tool_match_the_loader():
     """The loader refuses exactly the versions the tool translates, names every setting the
     tool pins from that version on, and the tool writes the version the loader accepts."""

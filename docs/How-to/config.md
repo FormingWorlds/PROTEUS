@@ -98,10 +98,10 @@ Under the dispatcher an unset `escape.reservoir` means `pxuv` (3.0: `outgas`), a
 python tools/migrate_config_v3.py old.toml -o new.toml
 ```
 
-The tool writes the old value of each setting in the table wherever the file leaves it unset, with one exception, the gas continuum. It keeps every value the file states, comments included, and writes the current `config_version`. To move the file to a new default, delete the line that the tool added.
+The tool writes the old value of each setting that changed after the version of the file, wherever the file leaves it unset, with one exception, the gas continuum. A 3.1 file therefore only gets the 2 spectral settings. The tool keeps the comments and every value that PROTEUS still reads, removes the retired keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power`, and writes the current `config_version`. To move the file to a new default, delete the line that the tool added.
 
 !!! warning "Results of AGNI runs change with version 3.2"
-    The tool writes nothing for the gas continuum, so a translated file runs with it. The continuum is real absorption: without it a thick steam atmosphere loses too much heat. At a surface temperature of 600 K, below 270 bar of steam, AGNI gives 268 W m$^{-2}$ with the Honeyside file and the continuum, and 450 W m$^{-2}$ without it. Compare a run from before version 3.2 with a new run only with this in mind.
+    The tool writes nothing for the gas continuum, so a translated file runs with it. The continuum is real absorption: without it a thick steam atmosphere loses too much heat. At a surface temperature of 600 K and a water inventory of 270 bar, AGNI gives 268 W m$^{-2}$ with the Honeyside file and the continuum, and 450 W m$^{-2}$ without it. In a coupled run of `input/minimal.toml` with that file, the mantle takes 3.6 % longer to reach 5 % melt ([all changes](../Validation/atmos_clim/continuum.md#change-in-a-coupled-run)). Compare a run from before version 3.2 with a new run only with this in mind.
 
 A grid file only has its `config_version` updated, since the settings belong in its reference configuration. A run started under an older version is resumed with its translated configuration. Since 3.1 a float setting given as a string, such as `planet.mass_tot = "1.0"`, is refused. Write it as a number. A 2.0 file is translated to the current version in one step by `tools/migrate_config_v2_to_v3.py`.
 

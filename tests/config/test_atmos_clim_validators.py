@@ -8,8 +8,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from hypothesis import example, given, settings
-from hypothesis import strategies as st
 
 from proteus.config._atmos_clim import (
     surf_state_to_int,
@@ -607,13 +605,11 @@ def test_toml_agni_tolerance_keeps_a_number_as_a_float(tmp_path, key, value, exp
     assert loaded == expected != getattr(Agni(), key)
 
 
-@pytest.mark.unit
 def test_the_default_spectral_file_is_proudspire_64_and_is_served():
     """The default spectral file is Proudspire 64, a Generation III k-table set that
     `proteus get spectral` serves; `input/all_options.toml` states the default."""
     from proteus.config import read_config_object
     from proteus.config._atmos_clim import AtmosClim
-    from proteus.utils.data import SPECTRAL_FILE_FOLDERS
 
     cfg = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
     for clim in (AtmosClim(), cfg.atmos_clim):
@@ -621,12 +617,13 @@ def test_the_default_spectral_file_is_proudspire_64_and_is_served():
     assert 'Proudspire/64' in SPECTRAL_FILE_FOLDERS
 
 
+hypothesis = pytest.importorskip('hypothesis')
+st = hypothesis.strategies
 _SERVED = [f.split('/') for f in SPECTRAL_FILE_FOLDERS]
 
 
-@pytest.mark.unit
-@settings(derandomize=True, max_examples=40, deadline=None)
-@given(
+@hypothesis.settings(derandomize=True, max_examples=40, deadline=None)
+@hypothesis.given(
     group=st.sampled_from(sorted({g for g, _ in _SERVED}) + ['MyGroup']),
     bands=st.one_of(
         st.sampled_from(sorted({b for _, b in _SERVED})),
@@ -636,10 +633,10 @@ _SERVED = [f.split('/') for f in SPECTRAL_FILE_FOLDERS]
         st.floats(allow_nan=True, allow_infinity=True),
     ),
 )
-@example(group='Proudspire', bands='64')
-@example(group='Proudspire', bands='')
-@example(group='Proudspire', bands=True)
-@example(group='Honeyside', bands=float('nan'))
+@hypothesis.example(group='Proudspire', bands='64')
+@hypothesis.example(group='Proudspire', bands='')
+@hypothesis.example(group='Proudspire', bands=True)
+@hypothesis.example(group='Honeyside', bands=float('nan'))
 def test_any_spectral_file_setting_is_kept_or_stops_with_its_fix(group, bands):
     """Over any TOML value of spectral_bands, an empty string fails at read, and any other
     value reads as its string and, with no file present, stops with the fix of its case."""
@@ -653,20 +650,16 @@ def test_any_spectral_file_setting_is_kept_or_stops_with_its_fix(group, bands):
     root = Path(__file__).parents[2]
     with tempfile.TemporaryDirectory() as tmp:
         cfg_path = Path(tmp) / 'cfg.toml'
-        table = tomlkit.table()
-        table['spectral_group'], table['spectral_bands'] = group, bands
         doc = tomlkit.parse((root / 'input' / 'minimal.toml').read_text())
-        doc['atmos_clim'] = table
+        doc['atmos_clim'] = {'spectral_group': group, 'spectral_bands': bands}
         cfg_path.write_text(tomlkit.dumps(doc))
         if bands == '':
             with pytest.raises(ValueError, match='Invalid configuration'):
                 read_config_object(cfg_path)
             return
         cfg = read_config_object(cfg_path)
-        assert (cfg.atmos_clim.spectral_group, cfg.atmos_clim.spectral_bands) == (
-            group,
-            str(bands),
-        )
+        atm = cfg.atmos_clim
+        assert (atm.spectral_group, atm.spectral_bands) == (group, str(bands))
         dirs = {'fwl': tmp, 'output': str(Path(tmp) / 'out')}
         with pytest.raises(FileNotFoundError) as exc:
             require_spfile_path(dirs, cfg)
@@ -679,7 +672,6 @@ def test_any_spectral_file_setting_is_kept_or_stops_with_its_fix(group, bands):
         assert 'No manifest declares this group and band count' in msg
 
 
-@pytest.mark.unit
 def test_a_config_file_that_names_its_spectral_file_keeps_it_and_its_path(tmp_path):
     """A config file that sets Honeyside 48 reads Honeyside 48 and the Honeyside 48
     k-table; a config file that sets no spectral file reads Proudspire 64."""

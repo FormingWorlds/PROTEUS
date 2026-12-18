@@ -888,7 +888,7 @@ def init_agni_atmos(
         hint = (
             ' With atmos_clim.continua = true the spectral file must hold continuum data '
             '(block 19); the AGNI log names the cause.'
-            if config.atmos_clim.continua
+            if config.atmos_clim.continua and input_sf != 'greygas'
             else ''
         )
         raise RuntimeError('Could not allocate atmosphere object.' + hint)

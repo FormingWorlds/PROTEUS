@@ -392,7 +392,10 @@ def warn_janus_bands(config: Config) -> str | None:
     64 %, 33 % and 18 % below the 2048-band flux with 64, 128 and 256 bands.
     """
     atm = config.atmos_clim
-    if atm.module != 'janus' or int(atm.spectral_bands) >= JANUS_MIN_BANDS:
+    # A local spectral file can have a name in place of a band count
+    if atm.module != 'janus' or not str(atm.spectral_bands).isdigit():
+        return None
+    if int(atm.spectral_bands) >= JANUS_MIN_BANDS:
         return None
     message = (
         f'JANUS runs with {atm.spectral_bands} spectral bands. In a tested '

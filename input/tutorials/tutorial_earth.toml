@@ -145,7 +145,6 @@ config_version = "3.2"
         dx_max       = 15.0
         max_steps    = 70
         perturb_all  = true
-        solution_rtol = 0.03
 
 [escape]
     module = "zephyrus"

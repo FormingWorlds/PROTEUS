@@ -855,6 +855,27 @@ def test_spider_interior_split_and_renames():
     assert flat['interior_energetics.flux_guess'] == pytest.approx(1000.0)
 
 
+@pytest.mark.parametrize('module', ['agni', 'janus'])
+@pytest.mark.parametrize(
+    'stated',
+    [
+        {},
+        {'spectral_group': 'Dayspring'},
+        {'spectral_bands': '16'},
+        {'spectral_group': 'Dayspring', 'spectral_bands': '16'},
+    ],
+)
+def test_an_unset_spectral_key_of_a_2_0_file_takes_the_old_file(module, stated):
+    """Each spectral key that a 2.0 file leaves unset becomes Honeyside or 48, the pins of a 3.1
+    file, and a stated one is kept. Nothing is written for the continuum, which is then on."""
+    v2 = _minimal_spider_v2()
+    v2['atmos_clim'] = {'module': module, 'surf_state': 'skin', module: dict(stated)}
+    clim = mig.translate(v2)[0]['atmos_clim']
+    want = {'spectral_group': 'Honeyside', 'spectral_bands': '48', **stated}
+    assert {k: clim[k] for k in want} == want
+    assert 'continua' not in clim
+
+
 def test_dummy_mantle_rho_is_dropped():
     """A 2.0 dummy interior's mantle_rho is dropped, because 3.0 derives the density.
 

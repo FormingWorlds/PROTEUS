@@ -103,9 +103,7 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
   between atmosphere and melt at the fO$_2$ = IW+2 buffer.
 - **Atmosphere**: AGNI solves the radiative-convective equilibrium with
   Proudspire 64-band correlated-k opacities, a conductive skin layer at the
-  surface, and real-gas corrections. The config sets the AGNI solution
-  tolerance `solution_rtol = 0.03`, the relative tolerance of the atmosphere
-  solution (see the [atmosphere reference](../Reference/config/atmosphere.md)).
+  surface, and real-gas corrections.
 - **Escape**: the ZEPHYRUS dispatcher selects the escape regime at each step
   from the atmosphere column and returns a mass loss rate for each element,
   at 30% heating efficiency where the rate is energy-limited.

@@ -774,12 +774,12 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    ('chemistry', 'requested'),
+    ('chemistry', 'requested', 'continua'),
     [
-        (None, True),
-        (None, False),
-        ('eq', False),
-        ('eq', True),
+        (None, True, False),
+        (None, False, False),
+        ('eq', False, True),
+        ('eq', True, True),
     ],
     ids=[
         'all_gases_by_default',
@@ -789,9 +789,9 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path):
     ],
 )
 def test_init_agni_atmos_forwards_load_all_opacities(
-    monkeypatch, tmp_path, chemistry, requested
+    monkeypatch, tmp_path, chemistry, requested, continua
 ):
-    """`agni.load_all_opacities` reaches AGNI's setup! unchanged, as a bool.
+    """`agni.load_all_opacities` and `continua` reach AGNI's setup! unchanged, as bools.
 
     With `chemistry = "eq"` AGNI loads every opacity itself, because
     `use_all_gases` is true, so the configured value is passed as it is. The
@@ -807,7 +807,7 @@ def test_init_agni_atmos_forwards_load_all_opacities(
     config = _build_greygas_config()
     config.atmos_clim.agni.chemistry = chemistry
     config.atmos_clim.agni.load_all_opacities = requested
-    config.atmos_clim.continua = not requested
+    config.atmos_clim.continua = continua
     hf_row = {
         'boundary_layer_thickness': 0.01,  # m, written by the skin step
         'boundary_layer_conductivity': 2.0,  # W m-1 K-1
@@ -833,14 +833,19 @@ def test_init_agni_atmos_forwards_load_all_opacities(
     # A Python bool converts to a Julia Bool; a string 'false' would be refused by setup!.
     assert type(kwargs['load_all_opacities']) is bool
     assert kwargs['load_all_opacities'] is requested
-    assert kwargs['flag_gcontinuum'] is (not requested)
+    assert kwargs['flag_gcontinuum'] is continua
     assert kwargs['use_all_gases'] is (chemistry == 'eq')
 
-    # A refused allocation points to the continuum data only when the switch is on.
+    # A refused allocation points to the continuum data only with the switch on and a spectral
+    # file; a grey gas has no spectral file
     monkeypatch.setattr(fake_agni.atmosphere, 'allocate_b', lambda *_a, **_k: False)
-    with pytest.raises(RuntimeError, match='Could not allocate') as excinfo:
-        init_agni_atmos(dirs, config, hf_row, _NO_STAR)
-    assert ('block 19' in str(excinfo.value)) is (not requested)
+    spfile = tmp_path / 'own.sf'
+    spfile.write_text('')
+    for source, hinted in (('greygas', False), (str(spfile), continua)):
+        config.atmos_clim.agni.spectral_file = source
+        with pytest.raises(RuntimeError, match='Could not allocate') as excinfo:
+            init_agni_atmos(dirs, config, hf_row, _NO_STAR)
+        assert ('block 19' in str(excinfo.value)) is hinted, source
 
 
 @pytest.mark.unit
