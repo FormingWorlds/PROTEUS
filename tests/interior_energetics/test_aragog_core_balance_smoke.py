@@ -114,8 +114,8 @@ def solved(eos):
 def test_heat_content_over_capacity_is_the_basic_node_temperature(solved):
     """Core heat content divided by capacity gives the CMB node temperature.
 
-    A basal layer constructed outside the run tests whether the calculation
-    reads the node entropy or the bottom cell entropy.
+    Basal layers constructed outside the run test whether the calculation
+    uses the node entropy for both signs of the entropy gradient.
     """
     solver, out = solved
     y = np.asarray(solver._solution.y)
@@ -127,18 +127,19 @@ def test_heat_content_over_capacity_is_the_basic_node_temperature(solved):
     assert c / (880.0 * m_core) == pytest.approx(float(solver._core_tfac), rel=1e-6)
     assert float(solver._core_tfac) > 1.05  # the capacity carries tfac_core_avg
 
-    # The entropy drops from 3100 to 3000 J/kg/K across the basal half cell.
     layer = y[:, 0].copy()
     n = solver._n_stag
     layer[:n] = 3000.0
-    layer[n] = (3000.0 - 3100.0) / solver._cmb_dr_half
-    solver.state.update(layer[:n], 0.0, dSdr_cmb=layer[n])
-    t_boundary = float(np.ravel(solver.state.T_basic_diag)[0])
-    t_layer = acb.core_heat_content(solver, layer) / c
     layer[n] = 0.0
-    t_cell = acb.core_heat_content(solver, layer) / c
-    assert t_boundary - t_cell > 1.0
-    assert t_layer == pytest.approx(t_boundary, rel=1e-12)
+    t_at_cell_entropy = acb.core_heat_content(solver, layer) / c
+    # Node entropy minus cell entropy in J/kg/K at the base of the mantle.
+    for delta_s in (100.0, -100.0):
+        layer[n] = -delta_s / solver._cmb_dr_half
+        solver.state.update(layer[:n], 0.0, dSdr_cmb=layer[n])
+        t_boundary = float(np.ravel(solver.state.T_basic_diag)[0])
+        t_layer = acb.core_heat_content(solver, layer) / c
+        assert t_layer == pytest.approx(t_boundary, rel=1e-12)
+        assert np.sign(delta_s) * (t_layer - t_at_cell_entropy) > 1.0
 
 
 @pytest.mark.physics_invariant
