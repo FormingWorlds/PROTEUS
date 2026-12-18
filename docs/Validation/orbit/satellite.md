@@ -6,17 +6,17 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 
 | Test id | Reference | Scope |
 |---|---|---|
-| `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass` | Korenaga (2023) Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma and Wisdom 1994) | Pins the spin-plus-orbital decomposition on the present-day Earth-Moon configuration. Asserts sign and the 1e34-1e35 kg m^2 / s order of magnitude expected from Korenaga's Eq. 60. |
-| `tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window` | Rufu and Canup (2020) Figure 3 evection-resonance capture case (capture at t~2.4e4 yr) | Drives the real `evolve_orbit_satellite(model='ps1d_evec')` under a Mignard constant-time-lag tidal spectrum from the paper's Figure-3-calibrated initial conditions; asserts eccentricity crosses 0.1 within t between `2e4` and `4e4` yr. Compared against a real run reaching t=2.58e4 yr, e=0.111. |
+| `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass` | Korenaga (2023)[^cite-korenaga2023] Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma & Wisdom (1994)[^cite-touma1994]) | Pins the spin-plus-orbital decomposition on the present-day Earth-Moon configuration. Asserts sign and the 1e34-1e35 kg m^2 / s order of magnitude expected from Korenaga's Eq. 60. |
+| `tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window` | Rufu & Canup (2020)[^cite-rufu2020] Figure 3 evection-resonance capture case (capture at t~2.4e4 yr) | Drives the real `evolve_orbit_satellite(model='ps1d_evec')` under a Mignard constant-time-lag tidal spectrum from the paper's Figure-3-calibrated initial conditions; asserts eccentricity crosses 0.1 within t between `2e4` and `4e4` yr. Compared against a real run reaching t=2.58e4 yr, e=0.111. |
 | `tests/integration/test_slow_orbit_evection_ctl.py::test_peak_eccentricity_matches_reference_location` | Same source as above (peak e~0.72-0.724 at a'~11.89 R_earth, t~5.2e4 yr) | Same driver; asserts the eccentricity peak reaches >= 0.6 at a' between `10` and `13` R_earth. Compared against the run recorded in the test file, with its peak at e=0.744, a'=12.33 R_earth, t=5.18e4 yr; the peak a' is about 4% above the reference. The post-peak contraction phase (a' declining to ~10.2 R_earth by t=1e5 yr in the reference) was not reached in that run and is not asserted here. |
 
 ## Angular momentum of the Earth-Moon system
 
 **Why this check exists.** The total angular momentum is the spin of the planet plus the orbit of the satellite, and the orbital term must use the satellite mass. The planet mass in its place makes the orbital term about 81 times, and the total about 66 times, too large for the Earth-Moon system, without an error message.
 
-**What it tests.** `ps0d` is the satellite model that evolves the orbit of the satellite and the spin of the planet from angular-momentum conservation (Korenaga 2023). On its first step, `ps0d` computes the total angular momentum `plan_sat_am` with Eq. 60 of Korenaga (2023): $L = I \Omega + M_\mathrm{sat} \sqrt{G (M_p + M_\mathrm{sat})\, a}$, with $I$ the moment of inertia and $\Omega$ the spin rate of the planet, $M_p$ and $M_\mathrm{sat}$ the masses and $a$ the semi-major axis of the satellite. The test uses the present Earth-Moon system and compares the result with Eq. 60 evaluated in the test, without a call into the source. It also checks that the planet-mass version differs by more than 50 times, and that $L$ lies between 1e34 and 1e35 kg m$^2$/s.
+**What it tests.** `ps0d` is the satellite model that evolves the orbit of the satellite and the spin of the planet from angular-momentum conservation, Korenaga (2023). On its first step, `ps0d` computes the total angular momentum `plan_sat_am` with Eq. 60 of Korenaga (2023): $L = I \Omega + M_\mathrm{sat} \sqrt{G (M_p + M_\mathrm{sat})\, a}$, with $I$ the moment of inertia and $\Omega$ the spin rate of the planet, $M_p$ and $M_\mathrm{sat}$ the masses and $a$ the semi-major axis of the satellite. The test uses the present Earth-Moon system and compares the result with Eq. 60 evaluated in the test, without a call into the source. It also checks that the planet-mass version differs by more than 50 times, and that $L$ lies between 1e34 and 1e35 kg m$^2$/s.
 
-**How we know the right answer.** Eq. 60 of Korenaga (2023); its orbital term agrees with the present Earth-Moon value of Touma and Wisdom (1994), about 2.85e34 kg m$^2$/s (see the derivation below).
+**How we know the right answer.** Eq. 60 of Korenaga (2023); its orbital term agrees with the present Earth-Moon value of Touma & Wisdom (1994), about 2.85e34 kg m$^2$/s (see the derivation below).
 
 **Why it matters.** `plan_sat_am` is the total angular momentum from which the satellite model starts.
 
@@ -26,7 +26,7 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 **How to read the plot.** The y-axis is the total angular momentum of the present Earth-Moon system, on a log scale. The filled circle is the asserted `ps0d` bootstrap value, and the hollow square Eq. 60 of Korenaga (2023), with the satellite mass in the orbital term. The cross is the same sum with the planet mass in the orbital term, which the test rejects. The dashed line is the spin term $I\Omega$ alone (context). The grey band is the asserted range $10^{34}$ to $10^{35}$ kg m$^2$/s. A pass means that the circle sits in the square inside the band, and the cross far above it.
 
 ??? info "Test details"
-    - Reference: Korenaga (2023) Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma and Wisdom 1994).
+    - Reference: Korenaga (2023) Icarus 400, 115564, Eq. 60 (orbital component cross-checked against Touma & Wisdom (1994)).
     - Tolerance: relative 1e-6 against Eq. 60; more than 50 times from the planet-mass version; range 1e34 to 1e35 kg m^2/s.
     - Test id: `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass`
     - Command: `pytest -m reference_pinned tests/orbit/test_satellite.py --validation-plots`
@@ -35,9 +35,9 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 
 **Why this check exists.** In the evection resonance the precession of the lunar orbit matches the orbital period of the Earth around the Sun, and the eccentricity of the satellite orbit grows. A wrong tidal rate or a wrong resonance term changes when the capture happens, or stops it, without an error message.
 
-**What it tests.** The test runs `evolve_orbit_satellite` with `model='ps1d_evec'`, the model of Correia and Valente (2022) with the evection terms of Rufu and Canup (2020), and a constant-time-lag tidal response, from the initial conditions of the Figure 3 case of Rufu and Canup (2020). The eccentricity must cross 0.1 between 2e4 and 4e4 yr.
+**What it tests.** The test runs `evolve_orbit_satellite` with `model='ps1d_evec'`, the model of Correia & Valente (2022)[^cite-correia2022] with the evection terms of Rufu & Canup (2020), and a constant-time-lag tidal response, from the initial conditions of the Figure 3 case of Rufu & Canup (2020). The eccentricity must cross 0.1 between 2e4 and 4e4 yr.
 
-**How we know the right answer.** Rufu and Canup (2020), Figure 3, captures at about 2.4e4 yr. The run recorded in the test file crossed 0.1 at 2.58e4 yr. The window from 2e4 to 4e4 yr is a regression envelope around that run, not a tolerance from the paper.
+**How we know the right answer.** Rufu & Canup (2020), Figure 3, captures at about 2.4e4 yr. The run recorded in the test file crossed 0.1 at 2.58e4 yr. The window from 2e4 to 4e4 yr is a regression envelope around that run, not a tolerance from the paper.
 
 **Why it matters.** The capture time sets when the eccentricity of the satellite orbit starts to grow in a run with `ps1d_evec`.
 
@@ -49,7 +49,7 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 **How to read the plot.** The x-axis is the time and the y-axis the eccentricity $e$. The circle is the first step of the run with $e > 0.1$, the asserted capture into the resonance. The dashed line is $e$ = 0.1, and the grey band the asserted window from 2e4 to 4e4 yr. The plot shows only this step, because the trajectory of the Radau solver (an implicit Runge-Kutta method of `scipy.integrate.solve_ivp`) changes between machines. A pass means that the circle lies in the band.
 
 ??? info "Test details"
-    - Reference: Rufu and Canup (2020), Figure 3 evection-resonance capture case.
+    - Reference: Rufu & Canup (2020), Figure 3 evection-resonance capture case.
     - Tolerance: the crossing of e = 0.1 between 2e4 and 4e4 yr.
     - Test id: `tests/integration/test_slow_orbit_evection_ctl.py::test_resonance_capture_occurs_within_expected_time_window`
     - Command: `pytest -m reference_pinned tests/integration/test_slow_orbit_evection_ctl.py --validation-plots` (slow tier)
@@ -60,7 +60,7 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 
 **What it tests.** With the same run as above, which stops at 5.2e4 yr, the highest eccentricity up to that time must reach at least 0.6, at a satellite distance $a'$ between 10 and 13 Earth radii.
 
-**How we know the right answer.** The test file gives the values of Rufu and Canup (2020), Figure 3: a peak at e of about 0.72 to 0.724 at $a'$ of about 11.89 Earth radii, at about 5.2e4 yr. The run recorded in the test file peaked at e = 0.744 at $a'$ = 12.33 Earth radii and 5.18e4 yr, about 4 % above the reference in $a'$. The bounds $e \ge 0.6$ and $a'$ from 10 to 13 Earth radii are a regression envelope around that run, wide enough for the run-to-run changes of the Radau solver, not a tolerance from the paper.
+**How we know the right answer.** The test file gives the values of Rufu & Canup (2020), Figure 3: a peak at e of about 0.72 to 0.724 at $a'$ of about 11.89 Earth radii, at about 5.2e4 yr. The run recorded in the test file peaked at e = 0.744 at $a'$ = 12.33 Earth radii and 5.18e4 yr, about 4 % above the reference in $a'$. The bounds $e \ge 0.6$ and $a'$ from 10 to 13 Earth radii are a regression envelope around that run, wide enough for the run-to-run changes of the Radau solver, not a tolerance from the paper.
 
 **Why it matters.** The peak eccentricity and its distance set how far the resonance moves the satellite orbit in a run with `ps1d_evec`.
 
@@ -69,10 +69,10 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
 ![Peak eccentricity and its satellite distance against the asserted region](../../assets/validation/orbit_evection_peak_eccentricity.svg#only-light){ width="80%" }
 ![Peak eccentricity and its satellite distance against the asserted region](../../assets/validation/orbit_evection_peak_eccentricity_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the satellite distance $a'$ in Earth radii $R_\oplus$, and the y-axis the eccentricity $e$. The circle is the asserted peak of the run, shown to 3 significant digits in $a'$ and 2 in $e$ against round-off between platforms. The grey region is the asserted condition: $e \ge 0.6$ at $a'$ between 10 and 13 $R_\oplus$. The hollow square is the peak of Rufu and Canup (2020), Figure 3, as the test file gives it: $e \approx 0.72$ at $a' \approx 11.89\,R_\oplus$ (context). As in the case above, only the asserted peak is drawn. A pass means that the circle lies in the grey region.
+**How to read the plot.** The x-axis is the satellite distance $a'$ in Earth radii $R_\oplus$, and the y-axis the eccentricity $e$. The circle is the asserted peak of the run, shown to 3 significant digits in $a'$ and 2 in $e$ against round-off between platforms. The grey region is the asserted condition: $e \ge 0.6$ at $a'$ between 10 and 13 $R_\oplus$. The hollow square is the peak of Rufu & Canup (2020), Figure 3, as the test file gives it: $e \approx 0.72$ at $a' \approx 11.89\,R_\oplus$ (context). As in the case above, only the asserted peak is drawn. A pass means that the circle lies in the grey region.
 
 ??? info "Test details"
-    - Reference: Rufu and Canup (2020), Figure 3 (peak e about 0.72 to 0.724 at a' about 11.89 R_earth, t about 5.2e4 yr).
+    - Reference: Rufu & Canup (2020), Figure 3 (peak e about 0.72 to 0.724 at a' about 11.89 R_earth, t about 5.2e4 yr).
     - Tolerance: peak e of at least 0.6 at a' between 10 and 13 R_earth.
     - Test id: `tests/integration/test_slow_orbit_evection_ctl.py::test_peak_eccentricity_matches_reference_location`
     - Command: `pytest -m reference_pinned tests/integration/test_slow_orbit_evection_ctl.py --validation-plots` (slow tier)
@@ -99,7 +99,7 @@ For Earth parameters, the two components evaluate to
 | Orbital term `M_sat * sqrt(G (M_pl + M_sat) a)` (Earth-Moon distance, lunar mass) | ~2.89e34 |
 | **Total `L_planet+sat`** | **~3.60e34** |
 
-The orbital component agrees with Touma and Wisdom (1994), who report the
+The orbital component agrees with Touma & Wisdom (1994), who report the
 present-day Earth-Moon orbital angular momentum as ~2.85e34 kg m^2 / s.
 The total system angular momentum (spin + orbital) is ~3.6e34 kg m^2 / s,
 which is what `plan_sat_am` starts from; `ps1d` and `ps1d_evec` update it during the run. The
@@ -131,3 +131,11 @@ follows directly from differentiating the Eq. 60 closure at constant `L`
 and solving for `da/dt`: whenever the planet's spin slows, the orbit
 expands, provided `L > I*Omega` (the prograde-satellite regime PROTEUS
 targets).
+
+[^cite-korenaga2023]: J. Korenaga, *[Rapid solidification of Earth’s magma ocean limits early lunar recession](https://doi.org/10.1016/j.icarus.2023.115564)*, Icarus, 400, 115564, 2023. [SciX](https://scixplorer.org/abs/2023Icar..40015564K/abstract).
+
+[^cite-touma1994]: J. Touma, J. Wisdom, *[Evolution of the Earth-Moon system](https://doi.org/10.1086/117209)*, The Astronomical Journal, 108, 1943-1961, 1994. [SciX](https://scixplorer.org/abs/1994AJ....108.1943T/abstract).
+
+[^cite-rufu2020]: R. Rufu, R. M. Canup, *[Tidal Evolution of the Evection Resonance/Quasi-Resonance and the Angular Momentum of the Earth-Moon System](https://doi.org/10.1029/2019je006312)*, Journal of Geophysical Research: Planets, 125, e2019JE006312, 2020. [SciX](https://scixplorer.org/abs/2020JGRE..12506312R/abstract).
+
+[^cite-correia2022]: A. C. M. Correia, E. F. S. Valente, *[Tidal evolution for any rheological model using a vectorial approach expressed in Hansen coefficients](https://doi.org/10.1007/s10569-022-10079-3)*, Celestial Mechanics and Dynamical Astronomy, 134, 24, 2022. [SciX](https://scixplorer.org/abs/2022CeMDA.134...24C/abstract).
