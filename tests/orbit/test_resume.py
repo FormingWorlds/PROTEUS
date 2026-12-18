@@ -266,3 +266,52 @@ def test_legacy_evection_outside_the_band_starts_with_filter_off(tmp_path, caplo
     result = restore_orbit(orbit, tmp_path, row, interior)
     assert result.needs_response and not result.resonance_state
     assert len(caplog.records) == 1 and 'approximate' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'distance, previous, active', [(0.0, 0.16, False), (0.7495, 0.2495, True)]
+)
+def test_missing_evection_history_changes_the_filter(tmp_path, distance, previous, active):
+    """The last distance can change the decision on either side of the margins."""
+    from proteus.orbit.satellite import _in_evection_band, compute_a_res_prime
+
+    orbit, row, _, interior = _case()
+    row['eccentricity_sat'] = 0.995
+    row['semimajorax_sat'] = R_earth * compute_a_res_prime(row) * (1 + distance)
+    margins = orbit.solver.resonance_margin_enter, orbit.solver.resonance_margin_exit
+    history = dict(active=active, hist_d_a_rel=[previous])
+    assert _in_evection_band(row, history, *margins) is active
+    assert _in_evection_band(row, {}, *margins) is not active
+    with pytest.raises(ValueError, match=r'\|d\|=.*limit=0\.75'):
+        restore_orbit(orbit, tmp_path, row, interior)
+    orbit.planet_satellite_model = 'ps1d'
+    assert restore_orbit(orbit, tmp_path, row, interior).needs_response
+
+
+def test_evection_neighbourhood_includes_its_boundary(tmp_path, monkeypatch):
+    """The larger margin sets the limit, even if it is the entry margin."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    orbit, row, _, interior = _case()
+    monkeypatch.setattr('proteus.orbit.satellite.compute_a_res_prime', lambda row: 1.0)
+
+    @settings(max_examples=30, deadline=None)
+    @given(st.integers(1, 32), st.booleans(), st.sampled_from([-1, 1]))
+    def check(n, swap, sign):
+        """Use binary fractions so that the distance at the limit is exact."""
+        larger = n / 64
+        smaller = larger / 2
+        orbit.solver = OrbitSolver(
+            resonance_margin_enter=larger if swap else smaller,
+            resonance_margin_exit=smaller if swap else larger,
+        )
+        limit = 1.5 * larger
+        row['semimajorax_sat'] = R_earth * (1 + sign * limit)
+        with pytest.raises(ValueError, match='snapshot outside'):
+            restore_orbit(orbit, tmp_path, row, interior)
+        row['semimajorax_sat'] += sign
+        assert restore_orbit(orbit, tmp_path, row, interior).needs_response
+
+    check()
