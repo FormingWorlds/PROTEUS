@@ -3047,6 +3047,7 @@ def _clear_jax_caches_after_resolve(config: Config) -> None:
     if sys.platform != 'linux':
         log.debug('Keeping JAX caches outside Linux')
         return
+    t0 = None
     try:
         with open('/proc/sys/vm/max_map_count', 'rb') as limit_file:
             raw = limit_file.read().strip()
@@ -3054,17 +3055,17 @@ def _clear_jax_caches_after_resolve(config: Config) -> None:
             raise ValueError('invalid vm.max_map_count')
         with open('/proc/self/maps', 'rb') as maps:
             count = sum(1 for _ in maps)
-    except (OSError, ValueError) as exc:
-        log.debug('Keeping JAX caches: cannot read Linux map counts: %s', exc)
-        return
-    if 2 * count <= limit:
-        return
-
-    t0 = time.perf_counter()
-    try:
+        if count == 0:
+            raise ValueError('empty /proc/self/maps')
+        if 2 * count <= limit:
+            return
+        t0 = time.perf_counter()
         jax.clear_caches()
-    except Exception as e:
-        log.warning('JAX caches not cleared after the structure re-solve: %s', e)
+    except Exception as exc:
+        if t0 is None:
+            log.debug('Keeping JAX caches: cannot read Linux map counts: %s', exc)
+        else:
+            log.warning('JAX caches not cleared after the structure re-solve: %s', exc)
         return
     log.info(
         'JAX caches cleared after the structure re-solve (%d of %d maps, %.2f s)',
