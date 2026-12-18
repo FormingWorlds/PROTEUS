@@ -2342,6 +2342,9 @@ def test_a_fresh_run_recovers_after_a_failed_first_resolve(tmp_path):
 # ============================================================================
 
 
+_ACCEPTED_RADIUS_M = 6.36e6
+
+
 def _resolve_call(tmp_path, solver_side_effect, module='aragog', updates=1):
     """Run successive structure updates and return the interior and its final row."""
     config = _mock_config(update_interval=1e3, update_min_interval=0.0)
@@ -2382,7 +2385,7 @@ def _success_side(tmp_path, mass_factor=1.0):
     def side(config, outdir, hf_row, **kwargs):
         hf_row['M_int'] = mass_factor * 5.972e24
         hf_row['M_int_target'] = 5.972e24
-        hf_row['R_int'] = 6.36e6
+        hf_row['R_int'] = _ACCEPTED_RADIUS_M
         return (3.504e6, str(tmp_path / 'mesh.dat'))
 
     return side
@@ -2613,7 +2616,7 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
     monkeypatch.setitem(sys.modules, 'jax', stub)
     with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
         interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
-    assert row['R_int'] == 6.36e6 and row['struct_ref_time'] == row['Time']
+    assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
     assert stub.calls == 0
@@ -2649,7 +2652,7 @@ def test_map_read_errors_keep_the_accepted_structure(
             assert exc is not error, 'The map scan interrupted the structure update'
             raise
     maps.__exit__.assert_called_once()
-    assert row['R_int'] == 6.36e6 and row['struct_ref_time'] == row['Time']
+    assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
     assert not interior_o.structure_stale and interior_o.zalmoxis_fail_count == 0
     assert stub.calls == 0
     records = _cache_records(caplog)
@@ -2706,7 +2709,7 @@ def test_a_failed_cache_clear_keeps_the_accepted_structure(
             assert exc is not stub.error, 'The cache error interrupted the structure update'
             raise
     assert stub.calls == 1
-    assert row['R_int'] == 6.36e6 and row['struct_ref_time'] == row['Time']
+    assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
     messages = [(r.levelno, r.getMessage()) for r in caplog.records]
