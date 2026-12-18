@@ -6,7 +6,7 @@ This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tide
 
 | Test id | Reference | Scope |
 |---|---|---|
-| `tests/orbit/test_orbit.py::test_sp0d_de_dt_matches_driscoll_barnes_2015_eq16` | Driscoll and Barnes (2015), Astrobiology 15, 739 (DOI 10.1089/ast.2015.1325; arXiv:1509.07452), Eq. 16 | Pins the prefactor `21/2`, the `a^-6.5` exponent, and the linear-in-`e` dependence of `sp0d`'s tidal eccentricity rate at unit-scale parameters. Also asserts sign and order-of-magnitude, with discrimination guards against `a^5` and `a^7` neighbouring exponents. |
+| `tests/orbit/test_orbit.py::test_sp0d_de_dt_matches_driscoll_barnes_2015_eq16` | Driscoll & Barnes (2015)[^cite-driscoll2015], Astrobiology 15, 739, Eq. 16 | Pins the prefactor `21/2`, the `a^-6.5` exponent, and the linear-in-`e` dependence of `sp0d`'s tidal eccentricity rate at unit-scale parameters. Also asserts sign and order-of-magnitude, with discrimination guards against `a^5` and `a^7` neighbouring exponents. |
 | `tests/orbit/test_orbit.py::test_sp1d_conserves_total_angular_momentum` | Angular-momentum conservation for an isolated two-body system with only internal tidal torques (analytical limit, not paper-specific) | For `sp1d` (which, unlike `sp0d`, tracks the planet's spin), pins that planet-spin + orbital angular momentum is conserved to `rel=1e-6` across a real, non-trivial step (`e`: 0.3 to below 0.2). |
 | `tests/orbit/test_orbit.py::test_sp1d_spin_am_gain_matches_orbital_am_loss` | Same conservation law as above, more targeted | The planet's spin AM is ~1e-6 of the system total, so the raw-sum check above is nearly blind to a bug confined to `domega_dt`. This test instead pins `Delta(spin AM) == -Delta(orbital AM)` directly, at a tolerance where the two comparable-magnitude quantities discriminate a coefficient bug the raw-sum check misses. |
 
@@ -17,7 +17,7 @@ This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tide
 
 **Why this check exists.** The eccentricity rate has a steep power of the semi-major axis. A wrong exponent of $a$ or a wrong prefactor changes the rate by large factors without an error message.
 
-**What it tests.** Driscoll and Barnes (2015), Eq. 16, give $de/dt = (21/2)\, \mathrm{Im}(k_2)\, M_\star^{3/2} G^{1/2} R_p^5 / (M_p\, a^{13/2})\; e$, with $k_2$ the Love number, $M_\star$ and $M_p$ the masses of the star and the planet, $R_p$ the planet radius and $a$ the semi-major axis. The test works in SI units and sets $\mathrm{Im}(k_2) = 1$, $M_\star = M_p = 1$ kg, $R_p = 1$ m, $a = 2$ m and $e = 0.5$, with the real gravitational constant $G$, and compares the rate with the closed form. With $a^5$ in place of $a^{6.5}$ the rate would be more than 100 % off, and with $a^7$ more than 10 %; the test checks both, and that the rate is positive.
+**What it tests.** Driscoll & Barnes (2015), Eq. 16, give $de/dt = (21/2)\, \mathrm{Im}(k_2)\, M_\star^{3/2} G^{1/2} R_p^5 / (M_p\, a^{13/2})\; e$, with $k_2$ the Love number, $M_\star$ and $M_p$ the masses of the star and the planet, $R_p$ the planet radius and $a$ the semi-major axis. The test works in SI units and sets $\mathrm{Im}(k_2) = 1$, $M_\star = M_p = 1$ kg, $R_p = 1$ m, $a = 2$ m and $e = 0.5$, with the real gravitational constant $G$, and compares the rate with the closed form. With $a^5$ in place of $a^{6.5}$ the rate would be more than 100 % off, and with $a^7$ more than 10 %; the test checks both, and that the rate is positive.
 
 **How we know the right answer.** The closed form of Eq. 16 at these inputs.
 
@@ -31,7 +31,7 @@ This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tide
 **How to read the plot.** The x-axis is the semi-major axis $a$ in m and the y-axis the eccentricity rate $de/dt$ in s$^{-1}$, both on log scales. The inputs are those above: $e$ = 0.5, and the masses, the planet radius and $\mathrm{Im}(k_2)$ are 1 in SI units. The line is the finite-difference rate of `sp0d`, and the squares are Eq. 16 with $a^{-13/2}$ (context). The dashed and dotted lines are the $a^{-5}$ and $a^{-7}$ forms that the test rejects. The filled circle is the asserted value at $a$ = 2, to relative 1e-3. A pass means that the circle and the squares lie on the line, between the 2 rejected forms for $a > 1$.
 
 ??? info "Test details"
-    - Reference: Driscoll and Barnes (2015), Astrobiology 15, 739, Eq. 16 (closed form).
+    - Reference: Driscoll & Barnes (2015), Astrobiology 15, 739, Eq. 16 (closed form).
     - Tolerance: relative 1e-3; the $a^{-5}$ form must miss by more than 100 % and the $a^{-7}$ form by more than 10 %.
     - Test id: `tests/orbit/test_orbit.py::test_sp0d_de_dt_matches_driscoll_barnes_2015_eq16`
     - Command: `pytest -m reference_pinned tests/orbit/test_orbit.py --validation-plots`
@@ -83,3 +83,5 @@ This page checks the tidal evolution of the orbit in `proteus.orbit.orbit`. Tide
 ## Sign convention note
 
 The paper uses `Im(k2) < 0` for tidal dissipation (Eq. 4 expresses `-Im(k2)` as the positive dissipation efficiency). The PROTEUS source takes positive `Imk2` from callers (`run_dummy_tides`, `run_lovepy`), so the formula returns a positive $de/dt$: it raises the eccentricity instead of damping it. The docstring of `de_dt` in `src/proteus/orbit/orbit.py` states this convention. The test asserts the positive rate and the algebra under the source convention; it does not show that the convention matches the paper. A sign correction must change every `Imk2` producer in the ecosystem together.
+
+[^cite-driscoll2015]: P. E. Driscoll, R. Barnes, *[Tidal Heating of Earth-like Exoplanets around M Stars: Thermal, Magnetic, and Orbital Evolutions](https://doi.org/10.1089/ast.2015.1325)*, Astrobiology, 15, 739-760, 2015. Preprint [arXiv:1509.07452](https://arxiv.org/abs/1509.07452). [SciX](https://scixplorer.org/abs/2015AsBio..15..739D/abstract).
