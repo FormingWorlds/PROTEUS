@@ -34,6 +34,7 @@ jobs:
               path.mkdir()
               (path / 'action.yml').write_text(body)
           PY
+          cp .github/actions/{setup-proteus,cache-check}/retry-with-timeout.sh
 
       - name: Restore and check the full dataset
         uses: ./.github/actions/cache-check
