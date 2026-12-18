@@ -2342,9 +2342,8 @@ def test_a_fresh_run_recovers_after_a_failed_first_resolve(tmp_path):
 # ============================================================================
 
 
-def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
-    """Run one ceiling-triggered re-solve with a mocked Zalmoxis solver; return the
-    Interior_t it updated."""
+def _resolve_call(tmp_path, solver_side_effect, module='aragog', updates=1):
+    """Run successive structure updates and return the interior and its final row."""
     config = _mock_config(update_interval=1e3, update_min_interval=0.0)
     config.interior_struct.zalmoxis.update_stale_ceiling = 0.0
     config.interior_energetics.module = module
@@ -2356,7 +2355,6 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
     interior_o.radius = np.linspace(6.371e6, 3.504e6, 50)
     interior_o.temp = np.full(49, 3000.0)
     hf_row = {
-        'Time': 7e4,
         'T_magma': 3000.0,
         'Phi_global': 0.8,
         'R_int': 6.371e6,
@@ -2371,8 +2369,11 @@ def _resolve_call(tmp_path, solver_side_effect, module='aragog'):
         patch('proteus.interior_energetics.wrapper.shutil.copy2'),
         patch('proteus.interior_energetics.spider.blend_mesh_files', return_value=0.0),
     ):
-        _update_from_refs(dirs, config, hf_row, interior_o, 0.0, 3000.0, 0.8)
-    return interior_o
+        refs = (0.0, 3000.0, 0.8)
+        for step in range(updates):
+            hf_row['Time'] = 7e4 + step * 2e3
+            refs = _update_from_refs(dirs, config, hf_row, interior_o, *refs)
+    return interior_o, hf_row
 
 
 def _success_side(tmp_path, mass_factor=1.0):
@@ -2381,7 +2382,7 @@ def _success_side(tmp_path, mass_factor=1.0):
     def side(config, outdir, hf_row, **kwargs):
         hf_row['M_int'] = mass_factor * 5.972e24
         hf_row['M_int_target'] = 5.972e24
-        hf_row['R_int'] = 6.371e6
+        hf_row['R_int'] = 6.36e6
         return (3.504e6, str(tmp_path / 'mesh.dat'))
 
     return side
@@ -2484,7 +2485,7 @@ def test_an_accepted_resolve_keeps_warm_programs_at_or_below_half(
     program = jit_jax.jit(lambda x: 2.0 * x + 1.0)
     assert float(program(1.0)) == pytest.approx(3.0)
     assert program._cache_size() == 1
-    interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+    interior_o, _ = _resolve_call(tmp_path, _success_side(tmp_path))
     assert interior_o.structure_stale is False
     assert program._cache_size() == 1
     assert float(program(2.0)) == pytest.approx(5.0)
@@ -2512,14 +2513,38 @@ def test_the_jax_caches_stay_without_an_accepted_aragog_resolve(
         'mass anchor': _success_side(tmp_path, 1.01),
         'accepted': _success_side(tmp_path),
     }[side]
-    with caplog.at_level(logging.INFO, logger='fwl.proteus.interior_energetics.wrapper'):
-        interior_o = _resolve_call(tmp_path, effect, module=module)
+    with (
+        caplog.at_level(logging.INFO, logger=wrapper.log.name),
+        patch.object(wrapper, 'open', wraps=wrapper.open) as reader,
+    ):
+        interior_o, _ = _resolve_call(tmp_path, effect, module=module)
+    reader.assert_not_called()
     fell_back = any(
         'Falling back to previous structure' in r.getMessage() for r in caplog.records
     )
     assert fell_back is (side != 'accepted')
     assert interior_o.structure_stale is (side != 'accepted')
     assert stub.calls == 0
+
+
+@pytest.mark.unit
+def test_each_accepted_update_checks_the_current_map_count(tmp_path, monkeypatch, linux_maps):
+    """Cross half the limit in both directions on the same interior."""
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    counts = iter((2, 3, 2, 4))
+    calls = []
+
+    def solve(*args, **kwargs):
+        """Set the number of maps for this update and record the preceding clears."""
+        calls.append(stub.calls)
+        linux_maps['/proc/self/maps'] = b'x\n' * next(counts)
+        return _success_side(tmp_path)(*args, **kwargs)
+
+    interior_o, row = _resolve_call(tmp_path, solve, updates=4)
+    assert calls == [0, 0, 1, 1] and stub.calls == 2
+    assert not interior_o.structure_stale
+    assert row['struct_ref_time'] == row['Time']
 
 
 @pytest.mark.unit
@@ -2536,10 +2561,12 @@ def test_an_accepted_resolve_clears_once_above_half(
         patch.object(jit_jax, 'clear_caches', wraps=jit_jax.clear_caches) as clear,
         caplog.at_level(logging.INFO, logger=wrapper.log.name),
     ):
-        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+        interior_o, _ = _resolve_call(tmp_path, _success_side(tmp_path))
     assert interior_o.structure_stale is False
     clear.assert_called_once_with()
     assert program._cache_size() == 0
+    assert int(program(1)) == 2
+    assert program._cache_size() == 1
     records = [r for r in caplog.records if 'JAX caches cleared' in r.getMessage()]
     assert [r.levelno for r in records] == [logging.INFO]
     assert f'3 of {limit} maps' in records[0].getMessage()
@@ -2552,6 +2579,7 @@ def test_an_accepted_resolve_clears_once_above_half(
         'darwin',
         'freebsd',
         'missing maps',
+        'empty maps',
         'missing limit',
         b'',
         b'0',
@@ -2569,6 +2597,9 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
     if case in ('darwin', 'freebsd'):
         wrapper.sys.platform = case
         reason = 'outside Linux'
+    elif case == 'empty maps':
+        linux_maps['/proc/self/maps'] = b''
+        reason = '/proc/self/maps'
     elif case == 'missing maps':
         reason = '/proc/self/maps'
         del linux_maps[reason]
@@ -2581,13 +2612,49 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
     stub = _StubJax()
     monkeypatch.setitem(sys.modules, 'jax', stub)
     with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
-        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+        interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
+    assert row['R_int'] == 6.36e6 and row['struct_ref_time'] == row['Time']
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
     assert stub.calls == 0
     records = _cache_records(caplog)
     assert [r.levelno for r in records] == [logging.DEBUG]
     assert reason in records[0].getMessage()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('error_type', [RuntimeError, PermissionError, LookupError])
+def test_map_read_errors_keep_the_accepted_structure(
+    tmp_path, monkeypatch, caplog, linux_maps, error_type
+):
+    """An error in a partial map scan cannot undo a successful structure update."""
+    stub = _StubJax()
+    monkeypatch.setitem(sys.modules, 'jax', stub)
+    error = error_type('incomplete map scan')
+
+    def interrupted_scan():
+        """Fail after enough maps to trigger a clear if the partial count were used."""
+        yield from [b'x\n'] * 3
+        raise error
+
+    maps = MagicMock()
+    maps.__enter__.return_value = interrupted_scan()
+    with (
+        patch.object(wrapper, 'open', side_effect=[BytesIO(b'5'), maps]),
+        caplog.at_level(logging.DEBUG, logger=wrapper.log.name),
+    ):
+        try:
+            interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
+        except error_type as exc:
+            assert exc is not error, 'The map scan interrupted the structure update'
+            raise
+    maps.__exit__.assert_called_once()
+    assert row['R_int'] == 6.36e6 and row['struct_ref_time'] == row['Time']
+    assert not interior_o.structure_stale and interior_o.zalmoxis_fail_count == 0
+    assert stub.calls == 0
+    records = _cache_records(caplog)
+    assert [r.levelno for r in records] == [logging.DEBUG]
+    assert str(error) in records[0].getMessage()
 
 
 @pytest.mark.unit
@@ -2634,11 +2701,12 @@ def test_a_failed_cache_clear_keeps_the_accepted_structure(
     monkeypatch.setitem(sys.modules, 'jax', stub)
     with caplog.at_level(logging.INFO, logger=wrapper.log.name):
         try:
-            interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+            interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
         except error_type as exc:
             assert exc is not stub.error, 'The cache error interrupted the structure update'
             raise
     assert stub.calls == 1
+    assert row['R_int'] == 6.36e6 and row['struct_ref_time'] == row['Time']
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
     messages = [(r.levelno, r.getMessage()) for r in caplog.records]
@@ -2662,7 +2730,7 @@ def test_the_cache_clear_does_not_import_jax(
         caplog.at_level(logging.DEBUG, logger=wrapper.log.name),
         patch.object(wrapper, 'open', wraps=wrapper.open) as reader,
     ):
-        interior_o = _resolve_call(tmp_path, _success_side(tmp_path))
+        interior_o, _ = _resolve_call(tmp_path, _success_side(tmp_path))
     assert interior_o.structure_stale is False
     assert 'jax' not in sys.modules
     reader.assert_not_called()
