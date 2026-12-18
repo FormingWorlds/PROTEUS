@@ -134,8 +134,10 @@ and does two things with it:
   at every step. PROTEUS scales the file by the ratio of the instellation
   `F_ins` now to that at the time of the file, and logs the factor. An M dwarf
   that dims by a factor of 2 over the run would otherwise halve every eclipse
-  depth. `star.bol_scale` is divided out of both, as the file does not carry it;
-  where `F_ins` or `bol_scale` is 0 the file is used unscaled, with a warning.
+  depth. The file does not carry `star.bol_scale`, so the `bol_scale` at its
+  time is divided out of the `F_ins` of then; the star then has the brightness
+  that heats the planet now, as in the `eclipse_depth` column. Where `F_ins` or
+  `bol_scale` is 0 the file is used unscaled, with a warning.
 - **It continues the spectrum past the end of the file**, with the spectrum in
   `observe.stellar_spectrum` or, without one, a Planck curve, and logs a
   warning in that case. The Planck curve is scaled to the last 1 % of the

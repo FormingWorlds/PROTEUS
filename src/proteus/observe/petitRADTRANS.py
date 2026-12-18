@@ -410,10 +410,12 @@ def _instellation_ratio(outdir: str, hf_row: dict) -> float:
     whole years, when the row has none; its instellation is that of the last helpfile row
     at or before that time, or of the first row for the ``-1.sflux`` backup.
 
-    ``F_ins`` carries ``star.bol_scale`` and the ``.sflux`` file does not, so each row's
-    ``bol_scale`` is divided out; the eclipse depth then does not depend on whether the
-    scaling window opened before or after the last spectrum was written. When ``F_ins``
-    or ``bol_scale`` is 0 in either row the ratio is undefined: it returns 1 and warns.
+    ``F_ins`` carries ``star.bol_scale`` and the ``.sflux`` file does not, so only the
+    ``bol_scale`` of the file's row is divided out: the ratio is
+    ``F_ins(now) / (F_ins(then) / bol_scale(then))``. The star then has the brightness that
+    heats the planet now, as in the bolometric ``eclipse_depth``, whenever the file was
+    written. When ``F_ins`` or ``bol_scale`` is 0 in either row the ratio is undefined: it
+    returns 1 and warns.
     """
     if hf_row.get('star_spec_dist', 0.0) > 0:
         t_file = float(hf_row['star_spec_time'])
@@ -434,7 +436,7 @@ def _instellation_ratio(outdir: str, hf_row: dict) -> float:
             f'{f_now} W m-2 (bol_scale {bol_now}) now'
         )
         return 1.0
-    return (f_now / bol_now) / (f_then / bol_then)
+    return f_now / (f_then / bol_then)
 
 
 def transit_depth(hf_row: dict, config: Config, source: str, dirs: dict[str, str]):

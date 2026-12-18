@@ -1032,25 +1032,30 @@ def test_instellation_ratio_matches_the_file_time(monkeypatch, tmp_path):
 
 @pytest.mark.physics_invariant
 def test_instellation_ratio_divides_out_bol_scale(monkeypatch, tmp_path):
-    """F_ins carries bol_scale and the .sflux file does not, so the ratio is that of the
-    unscaled instellation, whether the scaling window opened before or after the file.
+    """F_ins carries bol_scale and the .sflux file does not, so the ratio is
+    F_ins(now) / (F_ins(then) / bol_scale(then)): the star has the brightness that heats
+    the planet now, whether the scaling window opened before or after the file.
 
-    The unscaled instellation halves between the file (t = 50 yr) and now, so both
-    histories give 0.5. The undivided F_ins ratio gives 0.5 in one and 0.25 in the other.
+    The unscaled instellation stays 2000 W m-2 and bol_scale is 0.5 now, so both
+    histories give 0.5. Dividing bol_scale out of both rows gives 1 in both, and the
+    undivided F_ins ratio gives 1 when the window opened before the file.
     """
     mod = _import_backend(monkeypatch)
     (tmp_path / 'data').mkdir()
     (tmp_path / 'data' / '50.sflux').write_text('400 1\n500 1\n')
-    now = {'F_ins': 500.0, 'bol_scale': 0.5}  # unscaled 1000 W m-2 now
+    now = {'F_ins': 1000.0, 'bol_scale': 0.5}
 
     # Window open since before the file: F_ins was 2000 * 0.5 at t = 50 yr.
     _write_helpfile(tmp_path, [0.0, 50.0], [1000.0, 1000.0], bol_scale=[0.5, 0.5])
-    assert mod._instellation_ratio(str(tmp_path), now) == pytest.approx(0.5, rel=1e-12)
+    ratio = mod._instellation_ratio(str(tmp_path), now)
+    assert ratio == pytest.approx(0.5, rel=1e-12)
+    assert abs(ratio - 1000.0 / 1000.0) > 0.4  # the undivided ratio
+    assert abs(ratio - (1000.0 / 0.5) / (1000.0 / 0.5)) > 0.4  # both rows divided
     # Window opened after the file: F_ins was the unscaled 2000 at t = 50 yr.
     _write_helpfile(tmp_path, [0.0, 50.0], [2000.0, 2000.0], bol_scale=[1.0, 1.0])
     ratio = mod._instellation_ratio(str(tmp_path), now)
     assert ratio == pytest.approx(0.5, rel=1e-12)
-    assert abs(ratio - 500.0 / 2000.0) > 0.2  # the undivided ratio
+    assert abs(ratio - (1000.0 / 0.5) / 2000.0) > 0.4  # both rows divided
     # A helpfile from before the bol_scale column reads it as 1.
     _write_helpfile(tmp_path, [0.0, 50.0], [2000.0, 2000.0])
     assert mod._instellation_ratio(str(tmp_path), {'F_ins': 1000.0}) == pytest.approx(
