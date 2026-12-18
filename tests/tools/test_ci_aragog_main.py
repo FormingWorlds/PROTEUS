@@ -1,4 +1,5 @@
 """Check the weekly Linux test of PROTEUS with Aragog main."""
+
 from __future__ import annotations
 
 import subprocess
@@ -37,6 +38,7 @@ def test_aragog_main_runs_once_a_week_on_one_linux_runner():
     assert workflow['on'] == {'schedule': [{'cron': '37 15 * * 0'}], 'workflow_dispatch': ''}
     assert job['runs-on'] == 'ubuntu-24.04'
     assert job['timeout-minutes'] == '45'
+    assert job['env']['PROTEUS_CI_NIGHTLY'] == '1'
     assert 'strategy' not in job
     assert 'continue-on-error' not in job
     assert all('continue-on-error' not in step for step in job['steps'])
