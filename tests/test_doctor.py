@@ -4452,6 +4452,18 @@ def _socrates_and_agni(tmp_path, wrapper: bool, agni: bool = True) -> dict:
     return {'proteus': str(tmp_path), 'agni': str(tmp_path / 'AGNI')}
 
 
+def _all_checks(dirs: dict) -> list:
+    """run_all_checks on the PROTEUS directories ``dirs``, without the package and pin checks."""
+    from proteus.doctor import run_all_checks
+
+    with (
+        patch('proteus.doctor._dependency_specs', return_value={}),
+        patch('proteus.doctor._module_pins', return_value={}),
+        patch('proteus.doctor.get_proteus_directories', return_value=dirs),
+    ):
+        return run_all_checks()
+
+
 @pytest.mark.parametrize('wrapper', [False, True], ids=['wrapper missing', 'wrapper built'])
 def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
     """A SOCRATES build without the wrapper library of AGNI fails the doctor with the command that
@@ -4469,41 +4481,43 @@ def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
     )
 
 
-@pytest.mark.parametrize('case', ['no AGNI', 'RAD_DIR unset', 'no SOCRATES build'])
-def test_socrates_wrapper_is_not_checked_without_agni_or_socrates(tmp_path, monkeypatch, case):
+@pytest.mark.parametrize(
+    ('case', 'rad_status'),
+    [
+        ('no AGNI', 'PASS'),
+        ('AGNI folder without Project.toml', 'PASS'),
+        ('RAD_DIR unset', 'FAIL'),
+        ('no SOCRATES build', 'WARN'),
+    ],
+)
+def test_socrates_wrapper_is_not_checked_without_agni_or_socrates(
+    tmp_path, monkeypatch, case, rad_status
+):
     """Without an installed AGNI, or without a SOCRATES build in RAD_DIR, there is no wrapper to
     expect: the check gives no result, and the RAD_DIR check reports the missing build."""
-    from proteus.doctor import check_socrates_wrapper, run_all_checks
+    from proteus import doctor
 
     dirs = _socrates_and_agni(tmp_path, wrapper=False, agni=case != 'no AGNI')
+    if case == 'AGNI folder without Project.toml':
+        (tmp_path / 'AGNI' / 'Project.toml').unlink()
     if case == 'no SOCRATES build':
         (tmp_path / 'socrates' / 'bin' / 'radlib.a').unlink()
     if case == 'RAD_DIR unset':
         monkeypatch.delenv('RAD_DIR', raising=False)
     else:
         monkeypatch.setenv('RAD_DIR', str(tmp_path / 'socrates'))
-    assert check_socrates_wrapper(dirs) is None
-    with (
-        patch('proteus.doctor._dependency_specs', return_value={}),
-        patch('proteus.doctor._module_pins', return_value={}),
-        patch('proteus.doctor.get_proteus_directories', return_value=dirs),
-    ):
-        names = [r.name for r in run_all_checks()]
-    assert 'SOCRATES wrapper' not in names
-    assert 'RAD_DIR' in names
+    assert doctor.check_socrates_wrapper(dirs) is None
+    results = _all_checks(dirs)
+    assert 'SOCRATES wrapper' not in [r.name for r in results]
+    assert [r.status for r in results if r.name == 'RAD_DIR'] == [getattr(doctor, rad_status)]
 
 
 def test_doctor_runs_the_socrates_wrapper_check(tmp_path, monkeypatch):
     """run_all_checks reports the missing wrapper library as a failure."""
-    from proteus.doctor import FAIL, run_all_checks
+    from proteus.doctor import FAIL
 
     dirs = _socrates_and_agni(tmp_path, wrapper=False)
     monkeypatch.setenv('RAD_DIR', str(tmp_path / 'socrates'))
-    with (
-        patch('proteus.doctor._dependency_specs', return_value={}),
-        patch('proteus.doctor._module_pins', return_value={}),
-        patch('proteus.doctor.get_proteus_directories', return_value=dirs),
-    ):
-        results = [r for r in run_all_checks() if r.name == 'SOCRATES wrapper']
+    results = [r for r in _all_checks(dirs) if r.name == 'SOCRATES wrapper']
     assert len(results) == 1
     assert results[0].status == FAIL

@@ -3146,12 +3146,20 @@ class TestAgniJuliaVersion:
         assert log.read_text().splitlines() == [_JULIAUP_READ]
 
     def test_phase_5_checks_an_existing_agni_and_does_not_rebuild_it(self):
-        """The check runs in the branch for an existing AGNI, which runs no build step."""
+        """The check runs in the branch for an existing AGNI, whose one build step runs only
+        after a new SOCRATES build or without the SOCRATES wrapper library."""
         lines = INSTALL_SH.read_text().splitlines()
         start = lines.index('    info "AGNI already installed at $SCRIPT_DIR/AGNI"')
+        end = lines.index('else', start)
         assert lines[start + 1] == '    note_agni_julia_version "$SCRIPT_DIR/AGNI"'
         assert lines[start + 2] == '    instantiate_julia_project "$SCRIPT_DIR/AGNI"'
-        assert lines[start + 3] == 'else'
+        steps = [ln for ln in lines[start:end] if 'run_logged' in ln]
+        assert steps == [
+            '        run_logged --takes "a few minutes" "Building AGNI on SOCRATES" \\'
+        ]
+        guard = next(ln for ln in lines[start:end] if ln.startswith('    if '))
+        assert '$socrates_rebuilt' in guard
+        assert 'julia/lib/libSOCRATES_C.so' in guard
 
 
 class TestNoJuliaInstall:
@@ -4727,16 +4735,24 @@ def _socrates_and_agni_phases() -> str:
     return '\n'.join(lines[start + 1 : end]) + '\n'
 
 
-def _run_socrates_and_agni(tmp_path, rad_dir, built_here, build_fails=False):
+def _socrates_build(path, wrapper=True):
+    """A SOCRATES build at ``path``, with the wrapper library of AGNI when ``wrapper``."""
+    _stub(path / 'bin' / 'radlib.a', '')
+    if wrapper:
+        _stub(path / 'julia' / 'lib' / 'libSOCRATES_C.so', '')
+
+
+def _run_socrates_and_agni(tmp_path, rad_dir, built_here, build_fails=False, wrapper=True):
     """Run the SOCRATES and AGNI phases with an installed AGNI and stubbed build scripts.
 
     ``rad_dir`` is the RAD_DIR of the shell (None for unset); ``built_here`` puts a built SOCRATES
-    in the socrates folder of PROTEUS. The SOCRATES script builds one there and logs its call; the
-    Julia stub logs its arguments with the RAD_DIR it sees, and fails when ``build_fails``.
+    in the socrates folder of PROTEUS, with the wrapper library of AGNI when ``wrapper``. The
+    SOCRATES script builds one there without the library and logs its call; the Julia stub logs its
+    arguments with the RAD_DIR it sees, and fails when ``build_fails``.
     """
     root = tmp_path / 'PROTEUS'
     if built_here:
-        _stub(root / 'socrates' / 'bin' / 'radlib.a', '')
+        _socrates_build(root / 'socrates', wrapper)
     (root / 'AGNI').mkdir(parents=True)
     log = tmp_path / 'calls.log'
     log.write_text('')
@@ -4751,7 +4767,7 @@ def _run_socrates_and_agni(tmp_path, rad_dir, built_here, build_fails=False):
         + ('exit 3\n' if build_fails else ''),
     )
     defs = (
-        'set -euo pipefail\nCURRENT_PHASE=5\nINSTALL_VAR_NAMES=""\n'
+        'set -euo pipefail\nCURRENT_PHASE=5\n'
         + f'SCRIPT_DIR={shlex.quote(str(root))}\nPYTHON_JULIAPKG_EXE={shlex.quote(str(julia))}\n'
         + _install_sh_blocks("RED='", 'info()')
         + _install_sh_function('die')
@@ -4791,34 +4807,53 @@ class TestSocratesAndAgniPhases:
         assert f'SET RAD_DIR={root}/socrates' in result.stdout.splitlines()
 
     def test_a_new_socrates_build_rebuilds_agni_on_it(self, tmp_path):
-        """With no SOCRATES build anywhere, the script builds one, and the installed AGNI runs
-        Pkg.build with RAD_DIR on the new build, which writes its SOCRATES wrapper again."""
+        """With no SOCRATES build anywhere, the script builds one, and the installed AGNI runs its
+        build script with RAD_DIR on the new build and without the data download, which writes
+        its SOCRATES wrapper again."""
         result, root, calls = _run_socrates_and_agni(tmp_path, None, built_here=False)
         assert result.returncode == 0, result.stdout + result.stderr
-        assert calls[0] == 'get_socrates'
-        assert len(calls) == 2, calls
-        assert calls[1].startswith(f'julia RAD_DIR={root}/socrates ')
-        assert f'--project={root}/AGNI' in calls[1].split()
-        assert calls[1].endswith('using Pkg; Pkg.build()')
+        assert calls == [
+            'get_socrates',
+            f'julia RAD_DIR={root}/socrates --startup-file=no {root}/AGNI/deps/build.jl nodata',
+        ]
+
+    def test_a_reused_socrates_without_the_agni_wrapper_rebuilds_agni(self, tmp_path):
+        """A second run after a failed AGNI build finds the SOCRATES build without the wrapper
+        library: it builds no SOCRATES, and builds AGNI on the one it reuses."""
+        result, root, calls = _run_socrates_and_agni(
+            tmp_path, None, built_here=True, wrapper=False
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == [
+            f'julia RAD_DIR={root}/socrates --startup-file=no {root}/AGNI/deps/build.jl nodata'
+        ]
+
+    def test_a_relative_rad_dir_is_made_absolute(self, tmp_path):
+        """A RAD_DIR relative to the PROTEUS folder is exported as an absolute path, since the
+        AGNI build reads it from inside the AGNI folder."""
+        result, root, calls = _run_socrates_and_agni(tmp_path, 'socrates', built_here=True)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert calls == []
+        assert f'SET RAD_DIR={root}/socrates' in result.stdout.splitlines()
 
     def test_a_socrates_build_named_by_rad_dir_needs_no_agni_build(self, tmp_path):
         """A RAD_DIR with bin/radlib.a is used as it is: no SOCRATES build, no AGNI build."""
         rad = tmp_path / 'mine'
-        _stub(rad / 'bin' / 'radlib.a', '')
+        _socrates_build(rad)
         result, _, calls = _run_socrates_and_agni(tmp_path, rad, built_here=True)
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == []
         assert f'SET RAD_DIR={rad}' in result.stdout.splitlines()
 
     def test_a_failed_agni_build_stops_the_installer(self, tmp_path):
-        """When Pkg.build of AGNI fails after a new SOCRATES build, the installer stops with the
+        """When the AGNI build fails after a new SOCRATES build, the installer stops with the
         step named, instead of ending with an AGNI that cannot load."""
         result, _, calls = _run_socrates_and_agni(
             tmp_path, None, built_here=False, build_fails=True
         )
         assert result.returncode == 1, result.stdout
         assert 'AFTER' not in result.stdout
-        assert 'Could not build AGNI on the new SOCRATES' in result.stderr
+        assert 'Could not build AGNI on SOCRATES' in result.stderr
         assert len(calls) == 2, calls
 
 
