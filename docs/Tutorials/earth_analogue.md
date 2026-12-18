@@ -116,6 +116,13 @@ After the run completes, generate plots:
 proteus plot -c input/tutorials/tutorial_earth.toml all
 ```
 
+!!! note "Settings of the reference run"
+    The figure and the numbers below come from a run without the
+    [gas continuum](../Explanations/model.md#the-gas-continuum)
+    (`atmos_clim.continua = false`) and with `solution_rtol = 0.03`. The config
+    keeps the defaults of both, with the continuum and a tighter tolerance, so a
+    run of it gives numbers and figures that differ from those below.
+
 <figure markdown="span">
   ![Earth tutorial output](../assets/tutorials/earth_global_log.avif#only-light){ width="100%" }
   ![Earth tutorial output](../assets/tutorials/earth_global_log_dark.avif#only-dark){ width="100%" }
