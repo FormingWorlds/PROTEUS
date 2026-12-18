@@ -52,13 +52,14 @@ The table lists the `@pytest.mark.reference_pinned` test and the slow-tier test 
 **Why this check exists.** The Aragog solver that PROTEUS builds has a staggered mesh and its own structural density. The melted mass must close on the cell masses of that mesh, not on the cell volumes or on densities from the equation of state (EOS).
 
 **What it tests.** A short cooled run of the Aragog solver that PROTEUS builds (fwl-aragog 26.12.14), for the `energy_balance` and the `core_module` core. At $f = 0.3$, the test recovers the weights from the re-melted entropy. They must close against $f$ times the structural mantle mass of the mesh before the impact.
-Both cases run on the Zalmoxis structure, whose density rises with depth; only then does a weight by cell volume give a melted mass that differs by more than the 1e-3 that the test asks for.
-The case runs on the uniform mesh (`cmb_cell_thickness = 0`, `surface_cell_thickness = 0`), not on the default mesh with its thin cell at the core-mantle boundary (CMB).
+Both cores run on the Zalmoxis structure, whose density rises with depth; only then does a weight by cell volume give a melted mass that differs by more than the 1e-3 that the test asks for.
+A third case runs the `energy_balance` core on the uniform dummy structure, where the volume share must equal $f$ as well, to the trapezoid error $h^2 / (6 R_\mathrm{core}^2)$ of a cell of height $h$, with $R_\mathrm{core}$ the core radius.
+All cases run on the uniform mesh (`cmb_cell_thickness = 0`, `surface_cell_thickness = 0`), not on the default mesh with its thin cell at the core-mantle boundary (CMB).
 The reason is the stored plot: its data must be the same on the Linux and the macOS test machines within the plot tolerance.
 On the default mesh, the `core_module` volume share differs between the two machines by 2.0e-7, and the plot tolerance is about 5.8e-8.
 The mass closure itself holds on both meshes: the structural share equals $f$ to round-off.
 
-**How we know the right answer.** Mass balance gives it. The melted mass is $f$ times the mantle mass before the impact. The reference uses the same mesh and density as the weights, so the case checks the wiring and the mass closure, not the density itself. Against the cell volumes and against the EOS masses $\rho(P, S_\mathrm{end}) V$, the weights miss by more than 1e-3, so the test tells the right masses from the wrong ones.
+**How we know the right answer.** Mass balance gives it. The melted mass is $f$ times the mantle mass before the impact. The reference uses the same mesh and density as the weights, so the case checks the wiring and the mass closure, not the density itself. Against the cell volumes and against the EOS masses $\rho(P, S_\mathrm{end}) V$, the weights miss by more than 1e-3 on the Zalmoxis structure, so the test tells the right masses from the wrong ones.
 
 **Why it matters.** The melted mass sets the heat that the impact puts into the mantle of a coupled run, `step_dE_impact_J`.
 
@@ -66,8 +67,10 @@ The mass closure itself holds on both meshes: the structural share equals $f$ to
 ![Melted share of the mantle by structural mass, cell volume and EOS mass, energy_balance core](../../assets/validation/interior_energetics_remelt_melted_mass_energy_balance_dark.svg#only-dark){ width="80%" }
 ![Melted share of the mantle by structural mass, cell volume and EOS mass, core_module core](../../assets/validation/interior_energetics_remelt_melted_mass_core_module.svg#only-light){ width="80%" }
 ![Melted share of the mantle by structural mass, cell volume and EOS mass, core_module core](../../assets/validation/interior_energetics_remelt_melted_mass_core_module_dark.svg#only-dark){ width="80%" }
+![Melted share of the mantle by structural mass, cell volume and EOS mass, energy_balance core on the dummy structure](../../assets/validation/interior_energetics_remelt_melted_mass_energy_balance_dummy.svg#only-light){ width="80%" }
+![Melted share of the mantle by structural mass, cell volume and EOS mass, energy_balance core on the dummy structure](../../assets/validation/interior_energetics_remelt_melted_mass_energy_balance_dummy_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** There is 1 plot per core boundary condition of the interior solver: `energy_balance` (first) and `core_module` (second). Each bar is the melted share of the mantle at the melted fraction $f$ = 0.3 (dashed line). The 3 bars weight the melt of each cell in 3 ways. The first uses the cell mass of the pre-impact mesh, the second the cell volume. The third uses the equation-of-state (EOS) mass $\rho(P, S_\mathrm{end})V$, with $S_\mathrm{end}$ the cell entropy before the re-melt. A pass means that the first bar ends on the line (relative 1e-9) and the other 2 miss it by more than 1e-3.
+**How to read the plot.** The first 2 plots show the Zalmoxis structure with the `energy_balance` and the `core_module` core; the third shows the `energy_balance` core on the dummy structure (`energy_balance_dummy`). Each bar is the melted share of the mantle at the melted fraction $f$ = 0.3 (dashed line). The 3 bars weight the melt of each cell in 3 ways. The first uses the cell mass of the pre-impact mesh, the second the cell volume. The third uses the equation-of-state (EOS) mass $\rho(P, S_\mathrm{end})V$, with $S_\mathrm{end}$ the cell entropy before the re-melt. A pass means that the first bar ends on the line (relative 1e-9) and the other 2 miss it by more than 1e-3; on the dummy structure the second bar ends on the line too.
 
 ??? info "Test details"
     - Reference: wiring check against the interior solver: the staggered mesh and its structural density in the Aragog solver PROTEUS builds (fwl-aragog 26.12.14), after a short cooled run.

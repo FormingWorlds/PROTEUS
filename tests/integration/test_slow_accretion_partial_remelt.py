@@ -3,7 +3,8 @@
 Source: ``proteus.interior_energetics.wrapper._remelt_aragog`` at f < 1, with
 the rule in ``proteus.interior_energetics.remelt``. A short run cools the
 mantle from its initial condition; the test then re-melts f = 0.3 of it on the
-live solver, for the energy_balance core and for the core_module core. The unit
+live solver: with the energy_balance and the core_module core on the Zalmoxis structure,
+and with the energy_balance core on the uniform dummy structure. The unit
 tests use a fake solver; only a real one has the staggered mesh, the EOS
 density and the restart path these clauses depend on.
 
@@ -14,7 +15,8 @@ Contract clauses checked:
   - the melt fills from the largest staggered radius down: the outermost cell
     takes the initial condition, the base keeps its end-of-step entropy
   - the melted mass closes against f times the structural mass of the pre-impact
-    mesh (M_mantle), and not against the volume or the EOS mass rho(P, S_end) V
+    mesh (M_mantle), and not against the EOS mass rho(P, S_end) V; on the Zalmoxis
+    structure, whose density rises with depth, also not against the volume
   - no cell cools
   - a core_module core keeps its temperature when the base is not re-melted
 """
@@ -49,7 +51,7 @@ LOOKUP_NP = 150
 LOOKUP_NS = 60
 
 
-def _cooled_runner(output_dir, core_bc):
+def _cooled_runner(output_dir, core_bc, structure):
     """Run a short cooled leg with no accretion and return the runner with its live solver."""
     text = CONFIG.read_text()
     patched = text.replace('path = "auto"', f'path = "{output_dir}"', 1)
@@ -71,11 +73,11 @@ def _cooled_runner(output_dir, core_bc):
     cfg.interior_struct.melting_dir = MELTING_DIR
     cfg.interior_struct.zalmoxis.lookup_nP = LOOKUP_NP
     cfg.interior_struct.zalmoxis.lookup_nS = LOOKUP_NS
-    # The Zalmoxis structure, solved once: the core_module profile needs it, and its density
-    # rises with depth, which tells a mass weight from a volume weight.
-    cfg.interior_struct.module = 'zalmoxis'
-    cfg.interior_struct.zalmoxis.equilibrate_init = False
-    cfg.interior_struct.zalmoxis.update_interval = 0
+    cfg.interior_struct.module = structure
+    if structure == 'zalmoxis':
+        # Solved once; the core_module profile needs this structure.
+        cfg.interior_struct.zalmoxis.equilibrate_init = False
+        cfg.interior_struct.zalmoxis.update_interval = 0
     cfg.params.stop.solid.enabled = False
     cfg.params.stop.time.minimum = 0.0
     cfg.params.stop.time.maximum = STOP_TIME
@@ -96,11 +98,20 @@ def _cooled_runner(output_dir, core_bc):
     return runner
 
 
-@pytest.fixture(scope='module', params=['energy_balance', 'core_module'])
+@pytest.fixture(
+    scope='module',
+    params=[
+        ('energy_balance', 'zalmoxis'),
+        ('core_module', 'zalmoxis'),
+        ('energy_balance', 'dummy'),
+    ],
+    ids='-'.join,
+)
 def partial_remelt(request, tmp_path_factory):
     """Re-melt F_MELT of a cooled real Aragog mantle; return the states the clauses compare."""
-    core_bc = request.param
-    runner = _cooled_runner(tmp_path_factory.mktemp(f'remelt_{core_bc}') / 'run', core_bc)
+    core_bc, structure = request.param
+    out = tmp_path_factory.mktemp(f'remelt_{core_bc}_{structure}') / 'run'
+    runner = _cooled_runner(out, core_bc, structure)
     solver = runner.interior_o.aragog_solver
     S_end = np.asarray(solver.entropy_staggered[:, -1], dtype=float).copy()
     T_core_pre = solver.get_current_core_temperature() if core_bc == 'core_module' else None
@@ -126,6 +137,7 @@ def partial_remelt(request, tmp_path_factory):
     eos = solver.entropy_eos
     return {
         'core_bc': core_bc,
+        'structure': structure,
         'solver': solver,
         'interior_o': runner.interior_o,
         'hf_row': hf_row,
@@ -194,11 +206,20 @@ def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, va
     m_eos = d['mass_eos']
     shares = [float(np.sum(w * x)) / float(np.sum(x)) for x in (m, V, m_eos)]
     assert shares[0] == pytest.approx(F_MELT, rel=1e-9)
-    # A volume basis puts the melt in other cells: the density rises with depth.
-    assert abs(shares[1] - F_MELT) > 1e-3
     assert abs(shares[2] - F_MELT) > 1e-3
-    assert float(np.sum(m)) == pytest.approx(float(d['hf_row']['M_mantle']), rel=1e-9)
+    # On the dummy structure M_mantle is the structure mass, one trapezoid error off the mesh.
+    tol = 1.0 / d['r'].size ** 2 if d['structure'] == 'dummy' else 1e-9
+    assert float(np.sum(m)) == pytest.approx(float(d['hf_row']['M_mantle']), rel=tol)
     assert 0.0 < float(d['hf_row']['f_remelt']) == F_MELT
+    if d['structure'] == 'dummy':
+        # One density: the volume share misses by the trapezoid error of r^2 over a cell.
+        r = np.sort(d['r'])
+        h = float(np.max(np.diff(r)))
+        assert abs(shares[1] - F_MELT) <= h**2 / (6.0 * (r[0] - h / 2.0) ** 2)
+    else:
+        # A volume basis puts the melt in other cells: the density rises with depth.
+        assert abs(shares[1] - F_MELT) > 1e-3
+    case = d['core_bc'] + ('_dummy' if d['structure'] == 'dummy' else '')
 
     def figure():
         import matplotlib.pyplot as plt
@@ -212,12 +233,12 @@ def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, va
         ax.axhline(F_MELT, ls='--', label=f'$f$ = {F_MELT}')
         ax.set_ylim(0.0, 0.45)
         ax.set_ylabel('Melted share of the mantle')
-        ax.set_title(f'Core boundary: {d["core_bc"]}', loc='left', fontsize=9)
+        ax.set_title(f'Core boundary: {case}', loc='left', fontsize=9)
         ax.legend()
         fig.tight_layout()
         return fig
 
-    validation_plot(figure, f'interior_energetics_remelt_melted_mass_{d["core_bc"]}')
+    validation_plot(figure, f'interior_energetics_remelt_melted_mass_{case}')
 
 
 @pytest.mark.slow

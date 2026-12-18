@@ -126,21 +126,25 @@ def restore_structure_mass(config: Config, hf_all, last_init: dict) -> None:
 
 
 def _refuse_another_level_count(config: Config, time: float, outdir: str) -> None:
-    """Raise if the stored profile or the interior snapshot at ``time`` [yr] holds another
-    number of levels than ``interior_energetics.num_levels``; an absent file is not checked."""
+    """Raise if the interior snapshot at ``time`` [yr] holds another number of levels than
+    ``interior_energetics.num_levels``. The stored profile counts only without stored radii:
+    an interrupted write can cut it, and the rewrite repairs it."""
     from proteus.interior_energetics.aragog_resume import read_snapshot_radii
 
     num_levels = int(config.interior_energetics.num_levels)
     profile = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
-    n_profile = np.loadtxt(profile, ndmin=2).shape[0] if os.path.isfile(profile) else None
-    snapshot, radii = read_snapshot_radii(outdir, time)
-    n_snapshot = None if radii is None else radii.size
-    for path, levels in ((profile, n_profile), (snapshot, n_snapshot)):
-        if levels is not None and levels != num_levels:
-            raise RuntimeError(
-                f'Resume refused: interior_energetics.num_levels = {num_levels}, but {path} '
-                f'holds {levels} levels. Set num_levels to the value of the run.'
-            )
+    path, radii = read_snapshot_radii(outdir, time)
+    if radii is not None:
+        levels = radii.size
+    elif os.path.isfile(profile):
+        path, levels = profile, np.loadtxt(profile, ndmin=2).shape[0]
+    else:
+        return
+    if levels != num_levels:
+        raise RuntimeError(
+            f'Resume refused: interior_energetics.num_levels = {num_levels}, but {path} '
+            f'holds {levels} levels. Set num_levels to the value of the run.'
+        )
 
 
 def rewrite_structure_profile(config: Config, row: dict, outdir: str) -> None:
