@@ -780,8 +780,8 @@ runs:
 
     # The key combines the OS, smoke or full data, both PROTEUS manifests and
     # the installed fwl-io release, dataset paths, extraction rules and checksums.
-    - name: Cache FWL_DATA
-      uses: actions/cache@v5
+    - id: data-cache
+      uses: actions/cache/restore@v5
       with:
         path: ~/fwl_data
         key: fwl-data-${{ runner.os }}-${{ inputs.full-data }}-${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}-${{ steps.data-key.outputs.key }}
@@ -811,7 +811,7 @@ runs:
         download_stellar_spectra(folders=('solar',))
         download_exoplanet_data()
         download_massradius_data()
-        "
+        " 2>&1 | tee "$RUNNER_TEMP/fwl-download.log"
 
     - name: Download full integration data
       if: inputs.full-data == 'true'
@@ -820,7 +820,7 @@ runs:
         FWL_DATA: ${{ env.FWL_DATA }}
       run: |
         set -euo pipefail
-        python - <<'PY'
+        python - <<'PY' 2>&1 | tee -a "$RUNNER_TEMP/fwl-download.log"
         from proteus.config import read_config_object
         from proteus.utils.data import download_sufficient_data, download_eos_dynamic
 
@@ -842,6 +842,22 @@ runs:
         PY
         # The std-config nightly test reads a PHOENIX spectrum offline; keep its window (Linux only).
         if [ "$RUNNER_OS" = Linux ]; then python tools/ci_phoenix_window.py; fi
+
+    - name: Check downloads before saving FWL_DATA
+      id: data-ready
+      if: steps.data-cache.outputs.cache-hit != 'true'
+      shell: bash -el {0}
+      run: |
+        if grep -Eq 'warning: download_|Problem when downloading/checking|Failed to download|Could not fetch|Lookup tables at .* are missing' "$RUNNER_TEMP/fwl-download.log"; then
+          echo "::warning::A download failed. Skipping the data cache save."
+        elif [ "$?" -eq 1 ]; then
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+        fi
+    - uses: actions/cache/save@v5
+      if: steps.data-ready.outputs.complete == 'true'
+      with:
+        path: ~/fwl_data
+        key: ${{ steps.data-cache.outputs.cache-primary-key }}
 
     # ------------------------------------------------------------------
     # 10. Final env export so calling jobs see RAD_DIR / FWL_DATA / AGNI_DIR

@@ -77,7 +77,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/fwl-data-cache"
           ln -sfn "$GITHUB_WORKSPACE/fwl-data-cache" "$HOME/FWL_DATA"
-          echo "Machine preparation outside the page: ~/FWL_DATA is a link to a folder that is restored from a cache (restored key: $RESTORED_KEY) and saved after a complete run." >> "$GITHUB_STEP_SUMMARY"
+          echo "Machine preparation outside the page: ~/FWL_DATA is a link to a folder that is restored from a cache (restored key: $RESTORED_KEY)." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Print the plan
         shell: bash
@@ -114,18 +114,28 @@ jobs:
 
       - name: Read the data cache key from the installed fwl-io
         id: data-key
+        continue-on-error: true
         if: steps.data-cache.outputs.cache-primary-key != ''
         shell: bash
         env:
+          INSTALL_LOG: install-artifacts/install_full.log
           CACHE_PREFIX: ${{ steps.data-cache.outputs.cache-primary-key }}
         run: |
+          if grep -Fq 'download had issues' "$INSTALL_LOG"; then
+            echo "::warning::The installer reported a failed download. Skipping the data cache save."
+            exit 0
+          else
+            test "$?" -eq 1
+          fi
           source "$HOME/miniforge3/etc/profile.d/conda.sh"
           conda activate proteus
           fwl-io cache key --provider fwl-io-shared --prefix "$CACHE_PREFIX"
           grep -q "^key=${CACHE_PREFIX}." "$GITHUB_OUTPUT"
 
       - name: Save the data folder of the installer
-        if: success() && steps.data-key.outputs.key != '' && steps.data-cache.outputs.cache-matched-key != steps.data-key.outputs.key
+        if: >-
+          success() && steps.data-key.outcome == 'success' && steps.data-key.outputs.key != '' &&
+          steps.data-cache.outputs.cache-matched-key != steps.data-key.outputs.key
         continue-on-error: true
         uses: actions/cache/save@v5
         with:
