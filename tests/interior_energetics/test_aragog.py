@@ -5631,12 +5631,17 @@ def test_without_the_replay_a_new_solver_books_no_compression_work():
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('fails', [False, True], ids=['update', 'failed_reset'])
-def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(fails):
+@pytest.mark.parametrize(
+    'core_bc, fails',
+    [('energy_balance', False), ('energy_balance', True), ('core_module', False)],
+    ids=['update', 'failed_reset', 'core_module_refit'],
+)
+def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(core_bc, fails):
     """A giant-impact re-melt leaves its state in ``_S0`` and no solution; the structure
     update of the next step books the compression work of the grown planet at the
     re-melted entropy, ``sum(mass * (h(P_new, S_remelt) - h(P_old, S_remelt)))``, and
-    leaves the solver without a solution. A failed reset also ends without one and keeps
+    leaves the solver without a solution. On ``core_module`` the pending impact refit of
+    the core runs after that reset. A failed reset also ends without a solution and keeps
     the re-melt pending for the next update."""
     from proteus.interior_energetics.aragog import AragogRunner
 
@@ -5647,12 +5652,21 @@ def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(fail
     interior_o = SimpleNamespace(
         aragog_solver=solver, ic=2, _last_entropy=S_remelt.copy(), remelt_pending_reset=True
     )
+    interior_o._core_refit_pending = {'t_pre': 5000.0}
+    refits = []
     config = MagicMock()
-    config.interior_energetics.aragog.core_bc = 'energy_balance'
+    config.interior_energetics.aragog.core_bc = core_bc
     with (
         patch.object(AragogRunner, 'update_structure'),
         patch.object(AragogRunner, 'update_solver'),
         patch.object(AragogRunner, '_refresh_entropy_eos'),
+        patch(f'{_CORE}.core_state', return_value='before'),
+        patch(
+            'proteus.interior_energetics.aragog.refit_core_at_reset',
+            side_effect=lambda hf, io, sv: refits.append(
+                (sv._last_compression_J, sv._solution)
+            ),
+        ),
     ):
         if fails:
             with (
@@ -5672,12 +5686,19 @@ def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(fail
     expected = float(np.sum(mass * dP * (1.0 / 4500.0 + 2.0e-8 * S_remelt)))
     assert solver._last_compression_J == pytest.approx(expected, rel=1e-12)
     assert solver._last_compression_J > 1.0e30  # a contraction does work on the mantle
-    # Discrimination: at the entropy of the solve before the impact the work is 0.6 % lower.
+    # Discrimination: at the entropy of the solve before the impact the work is 1.4 % lower.
     at_solved = float(np.sum(mass * dP * (1.0 / 4500.0 + 2.0e-8 * np.array(_S_SNAP))))
-    assert abs(solver._last_compression_J - at_solved) > 1.0e-3 * at_solved
+    assert abs(solver._last_compression_J - at_solved) > 1.0e-2 * at_solved
     assert solver.seen_solution.y[:3, 0] == pytest.approx(S_remelt)
     assert solver._solution is None
     assert interior_o.remelt_pending_reset is False
+    # The refit sees the booked work and the solver without the stand-in solution.
+    if core_bc == 'core_module':
+        assert len(refits) == 1
+        assert refits[0][0] == pytest.approx(expected, rel=1e-12)
+        assert refits[0][1] is None
+    else:
+        assert refits == []
 
 
 @pytest.mark.unit
