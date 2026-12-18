@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/integration/test_integration_dummy_mass_budget.py::test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass; command: pytest tests/integration/test_integration_dummy_mass_budget.py::test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [5, 0.0, 4.4180639999813875, 1.388534399992555, 1.1360735999944163, 0.0, 4.418063999682216, 1.3885343998387685, 1.1360735998876057], [2, 0.0, 4.4180639999813875, 2.2090319999906938, 2.2090319999906938, 0.0, 4.4180639999813875, 2.2090319999906938, 2.2090319999906938]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/integration/test_integration_dummy_mass_budget.py::test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass; command: pytest tests/integration/test_integration_dummy_mass_budget.py::test_with_aragog_the_planet_mass_closes_and_falls_by_the_escaped_mass --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [null, null], "lines": [[4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [4, 0.0, 4.4180639999813875, 1.7356679999906939, 1.314899999993796, 0.0, 4.418063999682216, 1.7356679997984605, 1.3148999998798563], [2, 0.0, 4.4180639999813875, 2.2090319999906938, 2.2090319999906938, 0.0, 4.4180639999813875, 2.2090319999906938, 2.2090319999906938]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -855,7 +855,6 @@ z
     <g clip-path="url(#p8c73aa5451)">
      <use xlink:href="#mf7014047b5" x="56.944125" y="211.722645" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
      <use xlink:href="#mf7014047b5" x="56.944125" y="211.722645" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
-     <use xlink:href="#mf7014047b5" x="56.944125" y="211.722645" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
      <use xlink:href="#mf7014047b5" x="190.864484" y="100.417804" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
      <use xlink:href="#mf7014047b5" x="291.304753" y="16.939174" style="fill: #e23d28; stroke: #e23d28; stroke-linejoin: miter"/>
     </g>
@@ -890,7 +889,6 @@ z
 " style="stroke: #f2f5f7"/>
     </defs>
     <g clip-path="url(#p8c73aa5451)">
-     <use xlink:href="#m25a5a5b916" x="56.944125" y="211.722645" style="fill: #f2f5f7; stroke: #f2f5f7"/>
      <use xlink:href="#m25a5a5b916" x="56.944125" y="211.722645" style="fill: #f2f5f7; stroke: #f2f5f7"/>
      <use xlink:href="#m25a5a5b916" x="56.944125" y="211.722645" style="fill: #f2f5f7; stroke: #f2f5f7"/>
      <use xlink:href="#m25a5a5b916" x="56.944125" y="211.722645" style="fill: #f2f5f7; stroke: #f2f5f7"/>
