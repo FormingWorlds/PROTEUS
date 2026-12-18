@@ -1631,9 +1631,18 @@ def test_every_refreshing_installer_guards_before_it_deletes():
     wiping a destination calls one, and calls it before the delete and the fetch. The
     per-script cases cannot see an installer that forgets: they exercise the helpers.
     """
-    # Any rm -r of a variable, quoted or not, except the temporary clone of a module script.
-    deletes = re.compile(r'^\s*rm -[a-z]*r[a-z]* "?\$\{?(?!tmp_clone\b)[a-z_]+')
-    fetches = re.compile(r'^\s*(git clone |fetch_verified )')
+    # Any recursive rm of a variable (flags in any order, --, braces, quotes), except the
+    # temporary clone of a module script; echo lines and comments only print a command.
+    rm_var = re.compile(r'\brm\s+((?:-[A-Za-z]+\s+)+)(?:--\s+)?"?\$\{?(\w+)')
+    fetch = re.compile(r'\bgit(?:\s+-c\s+\S+)*\s+clone\b|^\s*(fetch_verified|clone_at_ref)\b')
+
+    def deletes(line: str) -> bool:
+        if line.lstrip().startswith(('#', 'echo ')):
+            return False
+        return any(
+            'r' in flags.lower() and var != 'tmp_clone' for flags, var in rm_var.findall(line)
+        )
+
     sources = {p.name: p.read_text().splitlines() for p in _get_scripts()}
     owners = {
         'get_lavatmos.sh',
@@ -1644,13 +1653,11 @@ def test_every_refreshing_installer_guards_before_it_deletes():
         'get_thermoenginelite.sh',
     }
     # get_boreas.sh is the one installer outside this rule; it keeps its own guard.
-    direct = {
-        name for name, lines in sources.items() if any(deletes.search(ln) for ln in lines)
-    }
+    direct = {name for name, lines in sources.items() if any(deletes(ln) for ln in lines)}
     assert direct == {'get_boreas.sh'}, sorted(direct)
     boreas = sources['get_boreas.sh']
     guard = next(i for i, ln in enumerate(boreas) if ln.startswith('guard_dirty_checkout'))
-    assert guard < next(i for i, ln in enumerate(boreas) if deletes.search(ln))
+    assert guard < next(i for i, ln in enumerate(boreas) if deletes(ln))
 
     callers = {
         name
@@ -1662,7 +1669,11 @@ def test_every_refreshing_installer_guards_before_it_deletes():
     for name in sorted(owners):
         lines = sources[name]
         remove = next(i for i, ln in enumerate(lines) if ln.startswith('remove_own_install '))
-        if remove > next(i for i, ln in enumerate(lines) if fetches.search(ln)):
+        if remove > next(
+            i
+            for i, ln in enumerate(lines)
+            if fetch.search(ln) and not ln.lstrip().startswith('#')
+        ):
             late.append(name)
     assert late == [], f'installers fetch before they guard: {late}'
     for name in (
