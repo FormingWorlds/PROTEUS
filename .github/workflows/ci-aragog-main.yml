@@ -44,6 +44,7 @@ jobs:
           [[ $sha =~ ^[0-9a-f]{40}$ ]]
           echo "PROTEUS $(git rev-parse HEAD), Aragog $sha" | tee -a "$GITHUB_STEP_SUMMARY"
           python -m pip install --no-deps --force-reinstall "fwl-aragog @ git+$repo@$sha"
+          python -m pip check
           python - "$sha" <<'PY'
           import json
           import sys
@@ -54,7 +55,8 @@ jobs:
           from aragog.solver import entropy_solver
 
           dist = distribution('fwl-aragog')
-          actual = json.loads(dist.read_text('direct_url.json'))['vcs_info']['commit_id']
+          source = json.loads(dist.read_text('direct_url.json') or '{}')
+          actual = source.get('vcs_info', {}).get('commit_id')
           path = Path(entropy_solver.__file__).resolve()
           print('Aragog', actual, path)
           if actual != sys.argv[1] or path != dist.locate_file('aragog/solver/entropy_solver.py').resolve():
@@ -117,15 +119,19 @@ jobs:
               'test_aragog_core_balance_smoke.test_heat_change_plus_cmb_heat_is_the_aragog_closure_term',
               'test_aragog_core_balance_smoke.test_an_update_on_an_unchanged_mesh_books_zero',
           }
-          passed = {
-              f"{case.get('classname')}.{case.get('name')}"
-              for tier in ('unit', 'smoke')
-              for case in ET.parse(f'junit-{tier}.xml').iter('testcase')
-              if not any(case.find(tag) is not None for tag in ('skipped', 'failure', 'error'))
-          }
-          missing = [name for name in sorted(required) if f'tests.interior_energetics.{name}' not in passed]
-          if missing:
-              sys.exit(f'Required Aragog tests did not pass: {missing}')
+          prefix = 'tests.interior_energetics.'
+          passed, failed = set(), set()
+          for tier in ('unit', 'smoke'):
+              for case in ET.parse(f'junit-{tier}.xml').iter('testcase'):
+                  module = case.get('classname', '')
+                  name = f"{module.removeprefix(prefix)}.{case.get('name')}"
+                  if module.startswith(prefix + 'test_aragog'):
+                      if any(case.find(tag) is not None for tag in ('skipped', 'failure', 'error')):
+                          failed.add(name)
+                      else:
+                          passed.add(name)
+          if missing := (required - passed) | failed:
+              sys.exit(f'Required Aragog tests did not pass: {sorted(missing)}')
           PY
 
       - name: Save test reports
