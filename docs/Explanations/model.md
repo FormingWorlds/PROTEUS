@@ -363,20 +363,20 @@ With `outgas.vapourise = true` the following steps run sequentially, at each PRO
                    rock-forming elements accumulate into M_vaps
      fO2_vapourise_derived          = log10( vmr_O2 * (P_vol + P_vap) )
                                       absolute, log10 bar
-     fO2_vapourise_shift_IW_derived = fO2_vapourise_derived - IW(T_magma)
-                                      relative to the buffer, dex
+     fO2_vapourise_shift_IW_derived = fO2_vapourise_derived - reference(T_magma)
+                                      relative to the selected reference, dex
 ```
 
 Some notable consequences of step 3:
 
 - **Pressures add, compositions do not.** `P_surf = P_vol + P_vap`, with `P_vap` defined as the excess of the combined FastChem total. The per-gas and per-element amounts are taken from the combined equilibrium, not summed across the two steps since adding them would count the volatile inventory twice.
 
-- **The vapourisation step reports its redox state twice**, absolute and buffer-relative. The two must not be used interchangeably:
+- **The vapourisation step reports its redox state twice**, as an absolute value and as an offset. The two must not be used interchangeably:
 
     | Column | Meaning | Units |
     |---|---|---|
     | `fO2_vapourise_derived` | **Absolute** fO2 of the combined atmosphere: the FastChem O$_2$ mixing ratio times the total pressure `P_vol + P_vap`. Zero means 1 bar of O$_2$. | log$_{10}$ bar |
-    | `fO2_vapourise_shift_IW_derived` | **Relative** to the IW buffer of `outgas.lavatmos.fO2_buffer_model` at `T_magma`, by default that of O'Neill & Eggins (2002)[^cite-oneill2002]: `fO2_vapourise_derived - IW(T_magma)`. Zero means "exactly on the buffer", so it moves as `T_magma` evolves, even at fixed absolute fO2. | dex |
+    | `fO2_vapourise_shift_IW_derived` | **Offset** given by `fO2_vapourise_derived - reference(T_magma)`. The setting `outgas.lavatmos.fO2_buffer_model` selects the reference. The default, `"oneill"`, uses the liquid FeO reference in Table 6 of O'Neill & Eggins (2002)[^cite-oneill2002]. Zero means that the oxygen fugacity equals the reference value. The offset can change with temperature even at fixed absolute fO2. | dex |
 
     The absolute value is fed back to LavAtmos as the fO2 initial guess for the next iteration's LavAtmos call.
 

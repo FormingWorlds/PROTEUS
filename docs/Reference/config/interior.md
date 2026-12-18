@@ -363,7 +363,7 @@ controlled parity tests.
 
 The viscosity blend that `rfront_loc` and `rfront_wid` set, and its slope against creep experiments, are explained in [The rheological transition](../../Explanations/model.md#the-rheological-transition).
 
-In the melt drainage model of [Miyazaki & Korenaga (2019b)](#fn:cite-miyazaki2019b), Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$.
+With `outgas.trap_mode = "layers"`, `rfront_loc` sets the melt fraction at which a cooling node enters the mush. See [Percolation and compaction](../layer_trapping.md#percolation-and-compaction) for how melt moves between nodes.
 
 ### Aragog `[interior_energetics.aragog]`
 
