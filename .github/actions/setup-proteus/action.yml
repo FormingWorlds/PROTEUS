@@ -771,14 +771,20 @@ runs:
     # 9. FWL_DATA cache + smoke / full data download
     # ------------------------------------------------------------------
 
-    # The key hashes the two PROTEUS-side descriptors (not the fwl-io shared-manifest pins), so a
-    # re-pin in either refreshes the cache (an exact hit never re-saves), and carries the full-data
-    # flavour, so a smoke-only tree never satisfies a full-data restore or the reverse.
+    - name: Read the shared data pins from the installed fwl-io
+      id: data-key
+      shell: bash -el {0}
+      run: |
+        fwl-io cache key --provider fwl-io-shared --prefix pins-
+        grep -q '^key=pins-.' "$GITHUB_OUTPUT"
+
+    # The key combines the OS, smoke or full data, both PROTEUS manifests and
+    # the installed fwl-io release, dataset paths, extraction rules and checksums.
     - name: Cache FWL_DATA
       uses: actions/cache@v5
       with:
         path: ~/fwl_data
-        key: fwl-data-${{ runner.os }}-${{ inputs.full-data }}-${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}
+        key: fwl-data-${{ runner.os }}-${{ inputs.full-data }}-${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}-${{ steps.data-key.outputs.key }}
         restore-keys: |
           fwl-data-${{ runner.os }}-${{ inputs.full-data }}-
 

@@ -60,15 +60,14 @@ jobs:
           fetch-depth: 0
 
       - name: Restore the data folder of the installer
-        # Not part of the page: the data folder is a cache inside the workspace, so both machines
-        # unpack it at the same place; a run downloads only what the cache lacks. Raise v1 in the
-        # key to replace a cache that lacks files.
+        # The installer fetches data in the same command that installs fwl-io.
+        # Restore by manifest prefix and append the installed data pins on save.
         id: data-cache
         continue-on-error: true
         uses: actions/cache/restore@v5
         with:
           path: fwl-data-cache
-          key: docs-install-data-v1-${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}
+          key: docs-install-data-v1-${{ hashFiles('.github/data-manifest.yaml', 'src/proteus/data/proteus_manifest.toml') }}-
           restore-keys: |
             docs-install-data-v1-
 
@@ -113,14 +112,25 @@ jobs:
           cd "$HOME"
           bash -e "$RUNNER_TEMP/install_steps.sh" 2>&1 | tee "$GITHUB_WORKSPACE/install-artifacts/install_full.log"
 
+      - name: Read the data cache key from the installed fwl-io
+        id: data-key
+        if: steps.data-cache.outputs.cache-primary-key != ''
+        shell: bash
+        env:
+          CACHE_PREFIX: ${{ steps.data-cache.outputs.cache-primary-key }}
+        run: |
+          source "$HOME/miniforge3/etc/profile.d/conda.sh"
+          conda activate proteus
+          fwl-io cache key --provider fwl-io-shared --prefix "$CACHE_PREFIX"
+          grep -q "^key=${CACHE_PREFIX}." "$GITHUB_OUTPUT"
+
       - name: Save the data folder of the installer
-        # Only after a complete run and without an exact key hit: a partial folder is never saved.
-        if: success() && steps.data-cache.outputs.cache-hit != 'true'
+        if: success() && steps.data-key.outputs.key != '' && steps.data-cache.outputs.cache-matched-key != steps.data-key.outputs.key
         continue-on-error: true
         uses: actions/cache/save@v5
         with:
           path: fwl-data-cache
-          key: ${{ steps.data-cache.outputs.cache-primary-key }}
+          key: ${{ steps.data-key.outputs.key }}
 
       - name: Check that the four further modules are usable
         # Not part of the page: the installer goes on when the setup of a further module fails.
