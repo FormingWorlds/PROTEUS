@@ -1,6 +1,8 @@
-# Validation: the mixing length at the core-mantle boundary
+# Aragog heat fluxes
 
 ## What this page checks
+
+The [radiogenic power check](#radiogenic-power-and-surface-flux) compares the heat released in the mantle with the flux that enters the radiative equilibrium test.
 
 This page checks how the mixing length of the Aragog interior solver sets the heat flux out of the core (`interior_energetics.mixing_length`, read in `src/proteus/interior_energetics/aragog.py`).
 The mixing length is the distance a hot or cold parcel of mantle rock moves before it mixes with its surroundings; a longer length gives stronger convection.
@@ -12,6 +14,35 @@ The requirement is that heat leaves a hot core while the mantle above it convect
 If this part of the model is wrong, the core stops cooling for tens of thousands of years, while the mantle above it cools too fast.
 Each case below says why the check exists, what it tests, how we know the right answer and why it matters.
 The box "Test details" at the end of each case gives the reference, the tolerance, the test id and the command.
+
+## Radiogenic power and surface flux
+
+**Why this check exists.** The structural model and the interior solver can assign different masses to the same shell.
+This matters when the heat source is given per kilogram.
+
+**What it tests.** A coupled run uses Aragog with the dummy structure and no tides.
+At every row, including initialisation and resume, the radiogenic flux times the surface area must give the reported power.
+The test records the radius when Aragog returns its solution because the structure can change before PROTEUS writes the row.
+
+**How we know the right answer.** Equation 1 of Bower et al. (2018)[^cite-bower2018] gives the source as the volume integral of density times heat production per kilogram.
+For each step, multiply the heat production in each cell by its mass and sum over the mantle.
+The result in watts must agree with `Q_radio_W`.
+
+**Why it matters.** The [coupling loop](../../Explanations/coupling_loop.md#energy-conservation-diagnostics) compares atmospheric heat loss with interior heat production.
+An error in the radiogenic flux can change the step size or the time at which the run stops.
+
+![Radiogenic power from the cell masses and from the structural mesh](../../assets/validation/interior_energetics_radiogenic_power.svg#only-light)
+![Radiogenic power from the cell masses and from the structural mesh](../../assets/validation/interior_energetics_radiogenic_power_dark.svg#only-dark)
+
+**How to read the plot.** The circles show the power from the cell sum.
+The squares use the same uniform rate with the mantle mass from the solver mesh.
+The separation shows how the choice of mass affects the inferred power.
+
+??? info "Test details"
+    - The reference is $Q = \sum_i H_i m_i$ and $F = Q/(4\pi R^2)$, with $R$ in metres at the surface of the interior solver.
+    - The relative tolerance is $10^{-9}$ for the power and flux comparisons. The mesh estimate must differ by more than 0.1% for at least one sample.
+    - The test is `test_radiogenic_flux_recovers_cell_power`.
+    - Run `pytest tests/integration/test_slow_aragog_resume.py::test_radiogenic_flux_recovers_cell_power --validation-plots`.
 
 ## Terms of this page
 

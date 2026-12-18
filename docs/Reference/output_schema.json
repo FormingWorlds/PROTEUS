@@ -1942,7 +1942,7 @@
     {
       "name": "F_tidal",
       "unit": "W m-2",
-      "description": "tidal heat flux arising at surface",
+      "description": "tidal power per unit area at the top of the mantle",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -1978,7 +1978,7 @@
     {
       "name": "F_radio",
       "unit": "W m-2",
-      "description": "radiogenic heat flux arising at surface",
+      "description": "radiogenic power per unit area at the top of the mantle",
       "group": "Planet energy fluxes",
       "origin": "literal",
       "producers": [
@@ -2685,13 +2685,17 @@
     {
       "name": "Q_radio_W",
       "unit": "W",
-      "description": "instantaneous mantle-integrated radiogenic power",
+      "description": "instantaneous radiogenic power summed over heated cells",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/spider.py",
+          "condition": "interior_energetics.module = \"spider\""
         }
       ],
       "consumers": [],
@@ -2700,13 +2704,17 @@
     {
       "name": "Q_tidal_W",
       "unit": "W",
-      "description": "instantaneous mantle-integrated tidal power",
+      "description": "instantaneous tidal power summed over heated cells",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog.py",
           "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/spider.py",
+          "condition": "interior_energetics.module = \"spider\""
         }
       ],
       "consumers": [],

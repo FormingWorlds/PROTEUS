@@ -478,14 +478,21 @@ Under the ZEPHYRUS dispatcher the clip is off unless set: the dispatcher tests t
 
 ## Energy conservation diagnostics
 
-When using the Aragog interior module, PROTEUS tracks cumulative energy
-conservation using a frozen-mass framing: the total thermal energy change
-of the mantle is compared against the sum of all flux integrals (interior
-heat flux, core-mantle boundary flux, radiogenic heating, tidal heating)
-accumulated over each solver call.
+How much heat must the atmosphere lose for the planet to reach radiative equilibrium?
+The test compares `F_atm` with the sum of `F_radio` and `F_tidal`, all in W/m².
+The adaptive time step also uses the last two values of this difference to estimate the time to equilibrium.
 
-The diagnostic columns `E_residual_cons_J` and `E_residual_cons_frac` in
-the helpfile quantify the residual. Typical values are below 5% of the
-total cooling over multi-Myr runs. These columns are written on every run.
+Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` in watts.
+Each shell contributes its rate in W/kg times the mass that receives the heat.
+Aragog includes the lid and the fluid part of the top cell when the lid is active.
+SPIDER uses the density times the volume of each shell for both radiogenic and tidal power.
+The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) is the radiogenic power divided by the area at the top of the solver mesh.
+It expresses the heat source per unit area, even when the mantle stores some of the heat.
+
+For Aragog, PROTEUS compares the heat from changes in specific entropy with the accumulated boundary and source energies.
+The latter include the integral of radiogenic power over each step, `step_dE_Q_radio_J`.
+Multiplication of the final power by the duration of a step misses any change in power within the step.
+The helpfile gives the difference in joules (`E_residual_cons_J`) and as a fraction of the accumulated heat (`E_residual_cons_frac`).
+
 For a finer per-component flux decomposition in the Aragog NetCDF output,
 set `write_flux_diagnostics = true` (disabled by default).

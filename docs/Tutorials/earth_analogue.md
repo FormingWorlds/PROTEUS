@@ -110,6 +110,28 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
 
 ## Results
 
+### Check the radiogenic power
+
+This example keeps the interior radius fixed after initialisation.
+Use the rows after time zero because the radius can change during initialisation.
+Multiply the radiogenic flux in W/m² by the area at the top of the mantle.
+The result must equal the power in watts from [the heated cells](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux).
+Run this check from the PROTEUS directory.
+
+```python
+import numpy as np
+import pandas as pd
+
+rows = pd.read_csv("output/tutorial_earth/runtime_helpfile.csv", sep="\t")
+rows = rows.loc[rows["Time"] > 0]
+assert not rows.empty
+area = 4 * np.pi * rows["R_int"] ** 2
+assert (rows["Q_radio_W"] > 0).all()
+np.testing.assert_allclose(rows["F_radio"] * area, rows["Q_radio_W"], rtol=1e-9, atol=0)
+```
+
+### Heat fluxes and temperatures
+
 After the run completes, generate plots:
 
 ```bash

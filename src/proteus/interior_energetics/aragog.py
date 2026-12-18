@@ -3248,9 +3248,7 @@ class AragogRunner:
         hf_row : dict
             Current helpfile row.
         interior_o : Interior_t, optional
-            Interior object. When provided, tidal heating flux is
-            computed from the tidal array (matching SPIDER's
-            Htidal_s * mass_s / area convention).
+            Interior object with the specific tidal heating rate [W/kg] in each cell.
         surface_d : float, optional
             Surface depth offset passed through to the output dict.
         surface_bc_mode : str, optional
@@ -3260,9 +3258,8 @@ class AragogRunner:
             surface flux, so ``F_int`` is taken from the surface heat-flux
             node instead.
         t_end : float, optional
-            End of the step [yr], at which the radiogenic heat ``F_radio`` is
-            sampled. The time of ``hf_row`` when not given, for a state with
-            no step.
+            End of the step [yr] for the mean surface flux through a lid.
+            Omit for a state without a step.
         """
         log.info(
             'Aragog entropy: T_surf=%.0f K, T_cmb=%.0f K, Phi=%.3f, status=%d',
@@ -3272,31 +3269,13 @@ class AragogRunner:
             out.status,
         )
 
-        # Split total heating into radiogenic and tidal components.
-        # SPIDER reports radio and tidal separately (Hradio_s, Htidal_s
-        # integrated over cell masses). Aragog's ``out.F_heat_total`` is
-        # the combined flux summed over the source terms (radio + tidal).
-        # Compute F_radio analytically from the radionuclides at the
-        # current sim time so the helpfile column for each source is
-        # physically correct rather than recovered by subtraction.
         area_surf = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
+        F_radio = out.Q_radio_total / area_surf
         F_tidal = 0.0
         if interior_o is not None and hasattr(interior_o, 'tides'):
             tides = np.asarray(interior_o.tides)
             if tides.size > 0 and np.any(tides > 0):
                 F_tidal = float(np.dot(tides[: len(out.mass_stag)], out.mass_stag)) / area_surf
-        F_radio = 0.0
-        solver_obj = (
-            getattr(interior_o, 'aragog_solver', None) if interior_o is not None else None
-        )
-        if solver_obj is not None:
-            radionuclides = getattr(solver_obj.parameters, 'radionuclides', [])
-            if radionuclides:
-                # The radiogenic heat is sampled at the time of the row this output goes
-                # to: the end of the step, or the time of ``hf_row`` for a state with no step.
-                t_end_yr = float(hf_row.get('Time', 0.0)) if t_end is None else float(t_end)
-                H_radio_per_kg = sum(float(r.get_heating(t_end_yr)) for r in radionuclides)
-                F_radio = H_radio_per_kg * float(out.M_mantle) / area_surf
         F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end)
 
         return {

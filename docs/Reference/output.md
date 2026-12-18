@@ -208,8 +208,8 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `atm_levels_stale` | `1` | consecutive iterations without a converged solve of this run | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_nonphysical_iters` | `1` | columns that could not set the energy balance since the last converged solve | `atmos_clim/wrapper.py` | always | atmos_clim |
 | `atm_fluxes_carried` | `1` | 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve | `atmos_clim/wrapper.py` | always | interior_energetics, utils |
-| `F_tidal` | `W m-2` | tidal heat flux arising at surface | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
-| `F_radio` | `W m-2` | radiogenic heat flux arising at surface | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
+| `F_tidal` | `W m-2` | tidal power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, orbit, plot, utils |
+| `F_radio` | `W m-2` | radiogenic power per unit area at the top of the mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, plot, utils |
 | `F_cmb` | `W m-2` | heat flux at the CMB (signed, +out-of-core) | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 
 ### Planet interior properties
@@ -246,8 +246,8 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `E_th_mantle` | `J` | thermal-energy proxy (do not use for conservation) | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 | `E_state_J` | `J` | state-mass integrated mantle enthalpy (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
 | `E_state_cons_J` | `J` | frozen-mass integrated mantle enthalpy (diagnostic only) | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" | utils |
-| `Q_radio_W` | `W` | instantaneous mantle-integrated radiogenic power | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
-| `Q_tidal_W` | `W` | instantaneous mantle-integrated tidal power | `interior_energetics/aragog.py` | interior_energetics.module = "aragog" |   |
+| `Q_radio_W` | `W` | instantaneous radiogenic power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
+| `Q_tidal_W` | `W` | instantaneous tidal power summed over heated cells | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "spider" |   |
 | `step_dE_F_int_J` | `J` | per-call ∫ -F_int*A_int dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_F_cmb_J` | `J` | per-call ∫ +F_cmb*A_cmb dt | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
 | `step_dE_Q_radio_J` | `J` | per-call ∫ +Q_radio dt (live-density, predicted side) | `interior_energetics/aragog.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog" | utils |
@@ -1320,17 +1320,29 @@ included:
 | `T_surf_accr` | K | Surface temperature from accretion energy balance |
 | `DeltaT_accretion` | K | Accretion-energy temperature contribution |
 
+### Heat sources in Aragog and SPIDER
+
+| Column | Units | Description |
+|--------|-------|-------------|
+| `Q_radio_W` | W | Instantaneous radiogenic power |
+| `Q_tidal_W` | W | Instantaneous tidal power |
+
+Both modules divide `Q_radio_W` by the area at the top of the solver mesh to obtain `F_radio`.
+Use the radius of that mesh. The `R_int` column can include a structure update after the step, even during initialisation.
+SPIDER uses the same conversion from `Q_tidal_W` to `F_tidal`.
+With a live lid, Aragog includes the lid mass in `Q_tidal_W`, while `F_tidal` uses the full mantle cells.
+The [energy balance](../Explanations/coupling_loop.md#energy-conservation-diagnostics) uses the fluxes.
+
 ### Energy conservation diagnostics (Aragog only)
 
 | Column | Units | Description |
 |--------|-------|-------------|
-| `E_state_J` | J | Total thermal energy of mantle |
-| `E_state_cons_J` | J | Conservative thermal energy (frozen-mass frame) |
+| `E_state_J` | J | Mantle enthalpy at the current cell densities |
+| `E_state_cons_J` | J | Mantle enthalpy at the structural densities |
+| `E_state_heat_cons_J` | J | Cumulative heat from entropy changes and impacts |
 | `dE_predicted_cons_J` | J | Cumulative predicted energy change from flux integrals |
 | `E_residual_cons_J` | J | Cumulative energy residual |
 | `E_residual_cons_frac` | 1 | Fractional energy residual |
-| `Q_radio_W` | W | Instantaneous radiogenic power |
-| `Q_tidal_W` | W | Instantaneous tidal power |
 | `solver_residual_J` | J | Entropy-equation flux-divergence self-consistency check (machine-zero by construction; non-zero flags an assembly bug, not integrator quality) |
 
 ## Synthetic observation output files

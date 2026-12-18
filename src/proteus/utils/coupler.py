@@ -1235,8 +1235,8 @@ def GetHelpfileKeys():
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
         'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
         'atm_fluxes_carried',  # 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve [1]
-        'F_tidal',          # tidal heat flux arising at surface [W m-2]
-        'F_radio',          # radiogenic heat flux arising at surface [W m-2]
+        'F_tidal',          # tidal power per unit area at the top of the mantle [W m-2]
+        'F_radio',          # radiogenic power per unit area at the top of the mantle [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]
 
         # Planet interior properties
@@ -1271,8 +1271,8 @@ def GetHelpfileKeys():
         'E_th_mantle',      # thermal-energy proxy [J] (do not use for conservation)
         'E_state_J',         # state-mass integrated mantle enthalpy [J] (diagnostic only)
         'E_state_cons_J',    # frozen-mass integrated mantle enthalpy [J] (diagnostic only)
-        'Q_radio_W',         # instantaneous mantle-integrated radiogenic power [W]
-        'Q_tidal_W',         # instantaneous mantle-integrated tidal power [W]
+        'Q_radio_W',         # instantaneous radiogenic power summed over heated cells [W]
+        'Q_tidal_W',         # instantaneous tidal power summed over heated cells [W]
         'step_dE_F_int_J',   # per-call ∫ -F_int*A_int dt [J]
         'step_dE_F_cmb_J',   # per-call ∫ +F_cmb*A_cmb dt [J]
         'step_dE_Q_radio_J', # per-call ∫ +Q_radio dt [J] (live-density, predicted side)
