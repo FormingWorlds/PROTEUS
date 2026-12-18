@@ -91,6 +91,7 @@ jobs:
           # The core balance smoke tests use the Aragog release tables below.
           full-data: 'false'
       - name: Run unit tests
+        id: unit
         run: |
           pytest -m "unit and not skip and not slow and not integration" \
             --ignore=tests/examples \
@@ -115,7 +116,6 @@ jobs:
             curl -fsSL --retry 3 -o spider_eos.tar.gz \
               https://github.com/FormingWorlds/aragog/releases/download/test-data-v1/spider_eos_test_data.tar.gz
           fi
-          test "$(wc -c < spider_eos.tar.gz)" -eq 18366618
           echo "$EOS_SHA256  spider_eos.tar.gz" | shasum -a 256 -c -
           python - <<'PY'
           import re, tarfile
@@ -127,9 +127,11 @@ jobs:
           EntropyEOS('spider_eos')
           PY
           for table in spider_eos/*.dat; do test -s "$table.cache.npz"; done
+          mv spider_eos core-balance-eos
       - name: Run smoke tests
+        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         env:
-          ARAGOG_TEST_EOS_DIR: ${{ runner.temp }}/spider_eos
+          ARAGOG_TEST_EOS_DIR: ${{ runner.temp }}/core-balance-eos
         run: |
           pytest -m "smoke and not skip and not slow and not integration" \
             -p no:faulthandler \
@@ -140,6 +142,7 @@ jobs:
             --cov-fail-under=0 \
             -v --tb=short
       - name: Check required smoke tests
+        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         run: |
           python - junit-smoke-${{ matrix.os }}.xml <<'PY'
           import sys
