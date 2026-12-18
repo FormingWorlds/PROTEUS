@@ -237,7 +237,7 @@ Zenodo records, which also list the continuum absorbers of each file.
 
 Proudspire holds [continuum absorption](../Explanations/model.md#the-gas-continuum) for 15 pairs of gases. The H$_2$O-H$_2$O continuum follows MT_CKD (Mlawer et al. 2012[^cite-mlawer2012]), and the other pairs come from the HITRAN collection of data on collision-induced absorption (Terragni et al. 2025[^cite-terragni2025]). For these HITRAN pairs the file uses, beyond the temperatures in the table, the absorption cross-section of the nearest one. MT_CKD instead gives the self-continuum at 296 K and scales it with a temperature exponent, which the file also applies far above 296 K. The values of the file, which are means over a band, can still change there, because the weighting of the wavenumbers in a band depends on the temperature. At wavenumbers with no data there is no continuum.
 
-| Pair | Data temperatures [K] | Data wavenumbers [cm$^{-1}$] |
+| Pair | Data temperatures (K) | Data wavenumbers (cm$^{-1}$) |
 |---|---|---|
 | H$_2$O-H$_2$O | 296, with a temperature exponent | MT_CKD |
 | H$_2$-H$_2$ | 200 to 3000 | 20 to 10,000 |

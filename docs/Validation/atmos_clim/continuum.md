@@ -51,7 +51,7 @@ One test reads the setting inside the live AGNI atmosphere. Two tests compare th
 
 The table gives the net upward flux `F_atm` at the 9 atmosphere states of the [band-count test](spectral_file.md#net-upward-flux-with-64-bands-against-2048-bands), each solved twice with the default spectral file, once with the continuum and once without. The last column gives the change with 2048 bands, which shows how much of the change depends on the band count.
 
-| State | Main gases and surface pressure | Magma [K] | `F_atm` without [W m$^{-2}$] | `F_atm` with [W m$^{-2}$] | Change, 64 bands [%] | Change, 2048 bands [%] |
+| State | Main gases and surface pressure | Magma (K) | `F_atm` without (W m$^{-2}$) | `F_atm` with (W m$^{-2}$) | Change, 64 bands (%) | Change, 2048 bands (%) |
 |---|---|---|---|---|---|---|
 | 1 | 46 % O$_2$, with CO$_2$ and CO, 154 bar | 4168 | 185,191 | 158,335 | -14.5 | -9.0 |
 | 2 | CO$_2$ and CO, 91 bar | 3148 | 98,691 | 98,491 | -0.2 | -0.2 |
@@ -76,12 +76,12 @@ The states are stored solutions; the [band-count test](spectral_file.md#net-upwa
 
 How much does the continuum change the cooling of a whole planet? The table compares runs of `input/minimal.toml`, an Earth-mass planet with the hydrogen of half an Earth ocean, with and without the continuum. Every entry is the mean of 5 runs whose start values differ by about 1 part in 10$^{10}$, or of 4 runs for Proudspire without the continuum (see the limit below). The last column sets the old defaults (Honeyside with 48 bands, no continuum) against the new ones (Proudspire with 64 bands, with continuum).
 
-| Quantity | Proudspire 64, without | Proudspire 64, with | Change [%] | Honeyside 48, without | Honeyside 48, with | Change [%] | Old to new defaults [%] |
+| Quantity | Proudspire 64, without | Proudspire 64, with | Change (%) | Honeyside 48, without | Honeyside 48, with | Change (%) | Old to new defaults (%) |
 |---|---|---|---|---|---|---|---|
-| Time to 50 % melt [yr] | 129,100 | 129,800 | +0.5 | 186,100 | 186,500 | +0.2 | -30 |
-| Time to 5 % melt [yr] | 658,800 | 689,900 | +4.7 | 840,300 | 870,600 | +3.6 | -18 |
-| Surface temperature at 10$^4$ yr [K] | 2686 | 2709 | +0.9 | 2867 | 2867 | 0.0 | -5.5 |
-| Surface temperature at 4 x 10$^5$ yr [K] | 1707.6 | 1736.5 | +1.7 | 1816.9 | 1817.5 | 0.0 | -4.4 |
+| Time to 50 % melt (yr) | 129,100 | 129,800 | +0.5 | 186,100 | 186,500 | +0.2 | -30 |
+| Time to 5 % melt (yr) | 658,800 | 689,900 | +4.7 | 840,300 | 870,600 | +3.6 | -18 |
+| Surface temperature at 10$^4$ yr (K) | 2686 | 2709 | +0.9 | 2867 | 2867 | 0.0 | -5.5 |
+| Surface temperature at 4 x 10$^5$ yr (K) | 1707.6 | 1736.5 | +1.7 | 1816.9 | 1817.5 | 0.0 | -4.4 |
 
 The continuum slows the cooling late, when the last melt releases its water: the atmosphere holds 3.5 bar of H$_2$O at 4 x 10$^5$ yr and 30 bar at the end. Before that it is mostly CO$_2$ and CO, where the continuum changes little. The choice of the spectral file changes the cooling time more than the continuum does.
 

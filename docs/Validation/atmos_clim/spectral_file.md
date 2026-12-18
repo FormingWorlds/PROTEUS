@@ -22,7 +22,7 @@ The default of `atmos_clim.spectral_group` and `atmos_clim.spectral_bands` in `s
 
 **What it tests.** The test solves the atmosphere at 9 states. States 1 to 6 are rows of a `minimal.toml` run of an Earth-mass planet, from 462 years to 8.0e5 years. States 7 and 8 change the surface pressure and the composition of state 4. State 9 is a dense atmosphere from a row of another run. $T_m$ is the magma temperature.
 
-| State | Source | $T_m$ [K] | Surface pressure [bar] | Gases above 10 % | $F_\mathrm{atm}$ with 2048 bands [W m$^{-2}$] | $\delta$ with 64 bands [%] |
+| State | Source | $T_m$ (K) | Surface pressure (bar) | Gases above 10 % | $F_\mathrm{atm}$ with 2048 bands (W m$^{-2}$) | $\delta$ with 64 bands (%) |
 |---|---|---|---|---|---|---|
 | 1 | `minimal.toml` row | 4168 | 154 | O$_2$, CO$_2$, CO | 181,717 | -12.9 |
 | 2 | `minimal.toml` row | 3148 | 91 | CO$_2$, CO | 97,091 | +1.4 |
@@ -94,7 +94,7 @@ The surface temperature runs from 400 K to 1500 K in steps of 25 K (45 values). 
 
 ??? info "Test details"
     - Reference: Goldblatt et al. (2013), Kopparapu et al. (2013) and Hamano et al. (2015), digitised from Hamano et al. (2015) Fig. 12a; data in `res/literature_data/runaway` of AGNI. Stored OLR of the default file in `tests/data/agni_runaway/olr.json`.
-    - Tolerance: at 425 to 1500 K, inside [lowest curve $- s/2$, highest curve $+ s/2$] of the curves present; mean over 400 to 1500 K in [264.7, 308.3] W m$^{-2}$; every temperature equal to its stored value within relative 1e-4. The band alone would pass a change of 5 %.
+    - Tolerance: at 425 to 1500 K, inside \[lowest curve $- s/2$, highest curve $+ s/2$\] of the curves present; mean over 400 to 1500 K in \[264.7, 308.3\] W m$^{-2}$; every temperature equal to its stored value within relative 1e-4. The band alone would pass a change of 5 %.
     - Needs: the Julia AGNI installation; the test skips unless `PROTEUS_CI_NIGHTLY=1` is set, as in the nightly workflow.
     - Test id: `tests/integration/test_integration_agni_runaway_limit.py::test_default_spectral_file_reproduces_the_runaway_radiation_limit`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_runaway_limit.py --validation-plots`
