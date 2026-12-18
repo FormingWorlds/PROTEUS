@@ -1,0 +1,819 @@
+"""Submit isolated PROTEUS regime runs and compare their physical landmarks."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import time
+import tomllib
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import toml
+
+INPUT = Path(__file__).resolve().parents[1] / 'input' / 'regimes'
+END = {
+    1: 10,
+    2: 10,
+    3: 13,
+    4: 13,
+    7: 14,
+    8: 14,
+    9: 15,
+    12: 13,
+    13: 14,
+    14: 14,
+    17: 13,
+    19: 10,
+    26: 15,
+}
+EVENTS = {10, 11, 15, 18, 20, 21}
+FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
+MELT = (0.95, 0.4, 0.05, 0.01)
+STEP = ('F_int', 'F_cmb', 'Q_radio', 'Q_tidal', 'impact')
+CPU_INFO = Path('/proc/cpuinfo')
+LIMIT = 86400
+THREADS = (
+    'OPENBLAS_NUM_THREADS',
+    'OMP_NUM_THREADS',
+    'MKL_NUM_THREADS',
+    'NUMEXPR_NUM_THREADS',
+    'JULIA_NUM_THREADS',
+    'BLIS_NUM_THREADS',
+)
+
+
+def digest(path, algorithm='sha256'):
+    """Return a file digest without buffering the whole file."""
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, algorithm).hexdigest()
+
+
+def write(path, data):
+    """Publish a complete JSON record in one rename."""
+    tmp = path.with_suffix('.tmp')
+    tmp.write_text(json.dumps(data, allow_nan=False, separators=(',', ':')) + '\n')
+    tmp.replace(path)
+
+
+def run(*args, **kwargs):
+    """Return command output only on success."""
+    return subprocess.check_output(args, text=True, **kwargs).strip()
+
+
+def advances(frame):
+    """Keep the last initial state and each subsequent accepted advance."""
+    times = frame.Time.to_numpy()
+    if not len(times) or times[0] != 0 or not np.isfinite(times).all():
+        raise ValueError('missing or non-finite initial clock')
+    dt = np.diff(times)
+    if (dt < 0).any() or ((dt == 0) & (times[1:] > 0)).any() or not (dt > 0).any():
+        raise ValueError('stalled or reversed clock')
+    return frame.iloc[np.flatnonzero(dt > 0)[0] :].reset_index(drop=True)
+
+
+def check_end(frame, case, code, stop):
+    """Require the physical predicate and its matching termination code."""
+    if code == 11:
+        raise TimeoutError('clock limit')
+    if code != END.get(case, 12):
+        raise ValueError(f'unexpected status {code} for case {case}')
+    row = frame.iloc[-1]
+    if code == 10:
+        ok = row.Phi_global <= stop.solid.phi_crit
+    elif code == 13:
+        ok = row.Time >= stop.time.maximum
+    elif code == 14:
+        residual = row.F_atm - row.F_tidal - row.F_radio
+        ok = (
+            row.atm_fluxes_carried == 0
+            and row.atm_converged == 1
+            and abs(residual) <= stop.radeqm.atol + stop.radeqm.rtol * abs(row.F_atm)
+        )
+    elif code == 15:
+        ok = frame.P_surf.max() > stop.escape.p_stop >= row.P_surf and row.esc_kg_cumulative > 0
+    else:
+        ok = len(frame) == 13
+    if not ok:
+        raise ValueError(f'stop predicate failed for status {code}')
+
+
+def closure(frame, cfg):
+    """Check reservoir masses in kg and reconstruct cumulative heat in J."""
+    if not np.isfinite(frame.to_numpy()).all():
+        raise ValueError('non-finite helpfile')
+    out = {}
+    for element in 'HCNSO':
+        prefix = element + '_kg_'
+        total = frame[prefix + 'total']
+        parts = sum(
+            frame[prefix + k] for k in ('atm', 'liquid', 'solid', 'condensed', 'sealed')
+        )
+        err = abs(parts - total)
+        out[prefix + 'error'] = err.max()
+        if element == 'O' and cfg.planet.fO2_source != 'from_O_budget':
+            out['O_change_kg'] = total.iloc[-1] - total.iloc[0]
+            continue
+        if (total < 0).any() or (
+            err > np.maximum(1.0, total * max(1e-6, cfg.outgas.solver_rtol))
+        ).any():
+            raise ValueError(f'{element} reservoir imbalance')
+    if (frame.E_state_cons_J.iloc[1:] == 0).any():
+        raise ValueError('missing Aragog heat ledger')
+    heat = frame.step_dE_state_heat_J + frame.step_dE_impact_J
+    flux = sum(frame[f'step_dE_{k}_J'] for k in STEP)
+    for name, increment in (
+        ('E_state_heat_cons_J', heat),
+        ('dE_predicted_cons_J', flux),
+        ('solver_residual_J', frame.step_solver_residual_J),
+    ):
+        actual = frame[name].to_numpy()
+        expected = np.cumsum(np.r_[actual[0], increment.iloc[1:]])
+        # Round-off in sequential additions scales with the sum of absolute terms.
+        scale = np.cumsum(np.r_[abs(actual[0]), abs(increment.iloc[1:])])
+        if (abs(expected - actual) > 16 * np.finfo(float).eps * np.maximum(scale, 1)).any():
+            raise ValueError(f'inconsistent {name}')
+    if not np.allclose(
+        frame.E_state_heat_cons_J - frame.dE_predicted_cons_J,
+        frame.E_residual_cons_J,
+        atol=1.0,
+        rtol=1e-12,
+    ):
+        raise ValueError('inconsistent energy residual')
+    for key in ('E_residual_cons_frac', 'solver_residual_J', 'E_core_residual_frac'):
+        out[key] = abs(frame[key]).max()
+    return out
+
+
+def landmarks(frame, ages):
+    """Interpolate at common ages and at downward crossings, without extrapolation.
+
+    Parameters
+    ----------
+    frame : pandas.DataFrame
+        Accepted rows, including the start of the comparison window.
+    ages : sequence of float
+        Model times in yr from the reference.
+
+    Returns
+    -------
+    dict
+        Endpoints, extrema, samples in the helpfile units and crossing times in yr.
+    """
+    t = frame.Time.to_numpy()
+    phi = frame.Phi_global.to_numpy()
+    jumps = np.diff(frame.n_impacts_applied) != 0
+    out = {
+        'end_yr': t[-1],
+        'M_planet': frame.M_planet.iloc[0],
+        'steps': len(t) - 1,
+        'remelts': int(((phi[:-1] <= 0.4) & (phi[1:] > 0.4)).sum()),
+    }
+    for key in FIELDS:
+        y = frame[key].to_numpy()
+        out.update({key: y[-1], key + '_min': min(y), key + '_max': max(y)})
+        for age in ages:
+            i = np.searchsorted(t, age)
+            if i == len(t) or age < t[0] or (age != t[i] and jumps[i - 1]):
+                raise ValueError(f'no continuous bracket for {age} yr')
+            out[f'{key}@{age}'] = np.interp(age, t, y)
+    for f in MELT:
+        indices = np.flatnonzero((phi[:-1] > f) & (phi[1:] <= f) & ~jumps)
+        out[f'count_{f}'] = len(indices)
+        if len(indices):
+            for label, i in [('first', indices[0]), ('last', indices[-1])]:
+                out[f'{label}_{f}_yr'] = t[i] + (t[i + 1] - t[i]) * (phi[i] - f) / (
+                    phi[i] - phi[i + 1]
+                )
+    return out
+
+
+def compare(values, reference, spread):
+    """Return all shifts outside scatter and cost increases above a factor of 1.5."""
+    if not values or values.keys() != reference.keys() or reference.keys() != spread.keys():
+        raise ValueError('missing metric or changed crossings')
+    changes = {}
+    for key, base in reference.items():
+        value, tolerance = values[key], spread[key]
+        if not np.isfinite([value, base, tolerance]).all() or tolerance < 0:
+            raise ValueError(f'invalid metric {key}')
+        delta = value - base
+        cost = key in ('steps', 'wall_s')
+        if value > 1.5 * base if cost else abs(delta) > tolerance:
+            percent = 100 * delta / abs(base) if base else None
+            primary = key.startswith(('T_magma', 'Phi_global', 'R_int', 'first_', 'last_'))
+            changes[key] = {
+                'delta': delta,
+                'percent': percent,
+                'review': 'owner'
+                if primary and percent is not None and abs(percent) > 1
+                else 'review',
+            }
+    return changes
+
+
+def event_index(case, frame):
+    """Locate a physical event on a continuous trajectory, in accepted steps."""
+    if case in (10, 11):
+        mask = frame.age_star >= (1e10 if case == 10 else 1e9)
+    elif case == 15:
+        mask = frame.H2O_bar > frame.N2_bar
+        mask &= ~mask.shift(fill_value=True)
+    elif case == 18:
+        dr = frame.R_int.diff()
+        mask = (dr <= 0) & (dr.shift(-1) > 0)
+    elif case == 20:
+        mask = frame.evection_dt_cap_yr > 0
+    else:
+        mask = frame.Phi_global < 0.4
+    indices = np.flatnonzero(mask)
+    if case == 18:
+        indices = indices[-1:]
+    if not len(indices) or indices[0] <= 4:
+        raise ValueError(f'no usable event for case {case}')
+    return int(indices[0])
+
+
+def kick(seed):
+    """Perturb the first nonzero CVODE state once and record the actual input."""
+    from aragog.solver.entropy_solver import EntropySolver
+
+    solve = EntropySolver._solve_cvode
+
+    def first(self, start_time, end_time, y0, *args, **kwargs):
+        """Pass the perturbed initial state to the original CVODE routine."""
+        EntropySolver._solve_cvode = solve
+        state = y0 * (1 + 1e-14 * np.random.default_rng(seed).standard_normal(y0.shape))
+        if not np.isfinite(state).all() or np.array_equal(state, y0):
+            raise ValueError('ineffective perturbation')
+        np.savez_compressed('start.npz', plain=y0, perturbed=state)
+        return solve(self, start_time, end_time, state, *args, **kwargs)
+
+    EntropySolver._solve_cvode = first
+
+
+def provenance(job, cfg):
+    """Check the target checkout and record the software and input data actually used."""
+    from importlib.metadata import distributions
+
+    import proteus
+    from proteus.data import (
+        EOS_PALEOS_IRON,
+        EOS_PALEOS_MGSIO3,
+        EOS_PALEOS_MGSIO3_UNIFIED,
+        dataset_dir,
+        missing_files,
+        spectral_file_key,
+    )
+
+    root = Path(os.environ['PROTEUS_DIR']).resolve()
+    if not Path(proteus.__file__).resolve().is_relative_to(root / 'src'):
+        raise ValueError(f'wrong PROTEUS import: {proteus.__file__}')
+    if run('git', '-C', root, 'rev-parse', 'HEAD') != job['sha'] or run(
+        'git', '-C', root, 'status', '--porcelain', '--untracked-files=no', '--', 'src'
+    ):
+        raise ValueError('install differs from requested commit')
+    modules = {}
+    for folder in (root, *root.iterdir(), *root.parent.glob('modules/*')):
+        if (folder / '.git').exists():
+            modules[folder.name] = run('git', '-C', folder, 'rev-parse', 'HEAD')
+    tables = {}
+    atm = cfg.atmos_clim
+    for key in (
+        EOS_PALEOS_IRON,
+        EOS_PALEOS_MGSIO3,
+        EOS_PALEOS_MGSIO3_UNIFIED,
+        spectral_file_key(atm.spectral_group, atm.spectral_bands),
+    ):
+        folder = dataset_dir(key)
+        if missing_files(key) or not folder.is_dir():
+            raise FileNotFoundError(folder)
+        files = {
+            str(f.relative_to(folder.parent)): digest(f, 'md5')
+            for f in folder.rglob('*')
+            if f.is_file()
+        }
+        if not files:
+            raise ValueError(f'empty dataset {key}')
+        tables[key] = files
+    cpu = next(
+        s.split(':', 1)[1].strip()
+        for s in CPU_INFO.read_text().splitlines()
+        if s.startswith('model name')
+    )
+    host = platform.node().split('.')[0]
+    if job['host'] != 'habrok' and job['host'] != host:
+        raise ValueError(f'unexpected host {host}')
+    machine = [
+        'habrok' if job['host'] == 'habrok' else 'norma',
+        cpu,
+        len(os.sched_getaffinity(0)),
+    ]
+    write(
+        Path('manifest.json'),
+        dict(
+            job=job,
+            host=host,
+            machine=machine,
+            modules=modules,
+            tables=tables,
+            python=sys.version,
+            command=sys.argv,
+            threads={k: os.environ[k] for k in THREADS},
+            packages={p.name: p.version for p in distributions()},
+        ),
+    )
+    return machine
+
+
+def leg(config, name, limit=None, resume=False):
+    """Run one offline leg and require a status file and finite diagnostic columns."""
+    from proteus import Proteus
+    from proteus.utils.coupler import read_helpfile_table
+
+    target = Path.cwd() / name
+    if target.exists() != resume:
+        raise ValueError(f'unexpected output directory state: {target}')
+    config['params']['out'].update(
+        path=str(target), plot_mod='none', write_mod=1, archive_mod='none'
+    )
+    if limit is not None:
+        stop = config['params']['stop']
+        stop.update(strict=False)
+        stop['time']['minimum'] = 0.0
+        # The first 3 rows have zero age. PROTEUS stops when total > maximum.
+        stop['iters'].update(enabled=True, minimum=0, maximum=limit + 2)
+    path = Path(name + ('-resume' if resume else '') + '.toml')
+    path.write_text(toml.dumps(config))
+    model = Proteus(config_path=str(path))
+    model.init_directories()
+    if Path(model.directories['output']).resolve() != target:
+        raise ValueError('unexpected output path')
+    model.start(offline=True, resume=resume)
+    code = int((target / 'status').read_text().splitlines()[0])
+    if code == 11:
+        raise TimeoutError('clock limit')
+    raw = read_helpfile_table(target / 'runtime_helpfile.csv')
+    frame = advances(raw)
+    if limit is not None and (code != 12 or len(frame) != limit + 1):
+        raise ValueError(f'expected {limit} steps, got {len(frame) - 1} and status {code}')
+    return frame, code
+
+
+def prepare(config, case):
+    """Locate a late event with a continuous control before preparing a restart."""
+    import copy
+
+    control = copy.deepcopy(config)
+    stop = control['params']['stop']
+    stop['iters']['enabled'] = False
+    if case in (10, 11):
+        stop['time']['maximum'] = 1.1e10 if case == 10 else 1.2e9
+        config['params']['stop']['time']['maximum'] = stop['time']['maximum']
+    if case == 21:
+        control['accretion']['module'] = 'none'
+        stop['solid'].update(enabled=True, phi_crit=0.4)
+    track, code = leg(control, 'control')
+    if code not in (10, 13, 15):
+        raise ValueError(f'control failed: {code}')
+    index = event_index(case, track)
+    if case == 21:
+        timeline = pd.read_csv('impact.csv', dtype={'time': float})
+        timeline.loc[0, 'time'] = float(track.Time[index])
+        timeline.to_csv('scheduled.csv', index=False)
+        config['accretion']['timeline']['timeline_path'] = str(Path('scheduled.csv').resolve())
+    return index - 4
+
+
+def execute():
+    """Run on a compute node in a fresh directory, without modifying its installation."""
+    for key in THREADS:
+        os.environ[key] = '1'
+    os.sched_setaffinity(0, {min(os.sched_getaffinity(0))})
+    job = json.loads(Path('job.json').read_text())
+    if job['data']:
+        os.environ['FWL_DATA'] = job['data']
+    for key in ('RAD_DIR', 'FWL_DATA'):
+        if not any(Path(os.environ[key]).iterdir()):
+            raise ValueError(f'empty {key}')
+    from proteus.config import read_config_object
+
+    case, seed = job['case'], job['seed']
+    path = Path('case.toml')
+    if digest(path) != job['config']:
+        raise ValueError('case file changed')
+    cfg = read_config_object(path)
+    machine = provenance(job, cfg)
+    config = tomllib.loads(path.read_text())
+    if case == 0:
+        config = tomllib.loads(
+            (Path(os.environ['PROTEUS_DIR']) / 'input/all_options.toml').read_text()
+        )
+        config['atmos_clim'].update(spectral_group='Proudspire', spectral_bands='64')
+        config['params']['stop'] = tomllib.loads(path.read_text())['params']['stop']
+    if job['method']:
+        config['params']['dt'].update(method=job['method'], hysteresis_iters=job['hysteresis'])
+    start = time.monotonic()
+    offset = job['restart']
+    if case == 6:
+        if seed:
+            kick(seed)
+        control, _ = leg(config, 'control', offset + 12)
+    if case in EVENTS:
+        offset = prepare(config, case)
+    if seed:
+        kick(seed)
+    if offset:
+        prefix, _ = leg(config, 'planet', offset)
+        prefix.to_csv('prefix.csv.gz', index=False)
+    prepared = time.monotonic()
+    limit = None if case in END else offset + 12
+    frame, code = leg(config, 'planet', limit, resume=bool(offset))
+    if offset:
+        pd.testing.assert_frame_equal(prefix, frame.iloc[: offset + 1], check_exact=True)
+    if seed and not Path('start.npz').exists():
+        raise ValueError('solver did not receive kick')
+    window = frame.iloc[offset:].reset_index(drop=True)
+    if case == 21:
+        impacts = np.flatnonzero(window.f_remelt > 0)
+        if len(impacts) != 1 or not impacts[0] or window.Phi_global[impacts[0] - 1] >= 0.4:
+            raise ValueError('impact did not follow partial solidification')
+    elif case in EVENTS and not offset < event_index(case, frame) <= offset + 12:
+        raise ValueError('event outside restart window')
+    check_end(window, case, code, cfg.params.stop)
+    diagnostics = closure(frame, cfg)
+    cols = ['Time', 'M_planet', 'n_impacts_applied', *FIELDS]
+    if case == 6:
+        # Compare the first resumed step too. A change of step size is visible in Time.
+        control[cols].to_csv('control.csv.gz', index=False)
+        for field in cols:
+            delta = abs(frame[field] - control[field])
+            diagnostics['restart_' + field] = delta.iloc[offset + 1 :].max()
+        if (frame.Time.iloc[: offset + 1] != control.Time.iloc[: offset + 1]).any():
+            raise ValueError('control and restart have different initial times')
+    window[cols].to_csv('rows.csv.gz', index=False)
+    write(
+        Path('result.json'),
+        dict(
+            machine=machine,
+            code=code,
+            offset=offset,
+            prepare_s=prepared - start,
+            wall_s=time.monotonic() - prepared,
+            diagnostics={key: float(value) for key, value in diagnostics.items()},
+            rows=digest(Path('rows.csv.gz')),
+            manifest=digest(Path('manifest.json')),
+        ),
+    )
+
+
+def submit(args):
+    """Reserve each job on disk before asking Norma or Slurm for one CPU."""
+    sha = run('git', 'rev-parse', '--verify', '--end-of-options', args.ref + '^{commit}')
+    if args.host != 'habrok' and not args.install:
+        raise ValueError('Norma requires --install')
+    if args.data and not Path(args.data).is_absolute():
+        raise ValueError('--data must be an absolute path')
+    for case in args.case:
+        (path,) = INPUT.glob(f'{case:02}_*.toml')
+        if (case in EVENTS) != args.prepare:
+            raise ValueError('submit late cases separately with --prepare')
+        if args.restart and (case not in (1, 4, 9, 17) or args.restart < 1):
+            raise ValueError('restart variants require a positive step in 1, 4, 9 or 17')
+        key = case_key(args, case)
+        name = f'{args.ledger.name}-{key}-s{args.seed}'
+        if not re.fullmatch('[a-zA-Z0-9][a-zA-Z0-9_-]*', name):
+            raise ValueError('choose a simple ledger name')
+        folder = args.ledger / f'{key}-s{args.seed}'
+        folder.mkdir(parents=True)
+        config = tomllib.loads(path.read_text())
+        if args.positive:
+            config['outgas']['fO2_shift_IW'] = 6.0
+        (folder / 'case.toml').write_text(toml.dumps(config))
+        for src in (Path(__file__), INPUT / 'impact.csv'):
+            shutil.copyfile(src, folder / src.name)
+        job = dict(
+            case=case,
+            key=key,
+            sha=sha,
+            host=args.host,
+            install=args.install,
+            seed=args.seed,
+            restart=8 if case == 6 else args.restart,
+            data=args.data,
+            method=args.method,
+            hysteresis=args.hysteresis,
+            name=name,
+            config=digest(folder / 'case.toml'),
+            tool=digest(Path(__file__)),
+        )
+        write(folder / 'job.json', job)
+        command = [
+            'timeout',
+            '--kill-after=60',
+            str(LIMIT),
+            'python',
+            '-u',
+            'regime_set.py',
+            'execute',
+        ]
+        if args.host == 'habrok':
+            cmd = [
+                'sbatch',
+                '--parsable',
+                '--job-name',
+                name,
+                '--time=24:05:00',
+                '--cpus-per-task=1',
+                '--wrap',
+                ' '.join(command) + '; rc=$?; echo "$rc" > exit_code; exit "$rc"',
+            ]
+            pattern = r'^(\d+)'
+        else:
+            cmd = [
+                'norma',
+                'submit',
+                '--install',
+                args.install,
+                '--name',
+                name,
+                '--host',
+                args.host,
+                '--cpus',
+                '1',
+                '--mem',
+                '12',
+            ]
+            for file in sorted(folder.iterdir()):
+                cmd.extend(['--input', file.name])
+            cmd.extend(['--', *command])
+            pattern = r'cluster (\d+)'
+        output = run(*cmd, cwd=folder)
+        (folder / 'submission.txt').write_text(output + '\n')
+        match = re.search(pattern, output)
+        if not match:
+            raise ValueError(f'job id missing in {output}')
+        write(folder / 'scheduler.json', dict(id=match[1], command=cmd))
+        print(name, match[1], flush=True)
+
+
+def collect_run(folder, fetch):
+    """Read an identified scheduler result and reject incomplete or stale output."""
+    job = json.loads((folder / 'job.json').read_text())
+    scheduler = json.loads((folder / 'scheduler.json').read_text())
+    if not scheduler['id']:
+        raise ValueError('no scheduler id')
+    if fetch and job['host'] != 'habrok':
+        cmd = ['norma', 'fetch', job['name'], '--dest', folder]
+        for file in (
+            'result.json',
+            'rows.csv.gz',
+            'exit_code',
+            'manifest.json',
+            'status.txt',
+            'start.npz',
+            'control.csv.gz',
+        ):
+            cmd.extend(['--include', '/' + file])
+        run(*cmd)
+    rc = int((folder / 'exit_code').read_text())
+    if rc == 124:
+        raise TimeoutError('24 h limit')
+    if rc:
+        raise ValueError(f'job exited with {rc}')
+    result = json.loads((folder / 'result.json').read_text())
+    manifest = json.loads((folder / 'manifest.json').read_text())
+    if (
+        job != manifest['job']
+        or result['machine'] != manifest['machine']
+        or digest(folder / 'rows.csv.gz') != result['rows']
+        or digest(folder / 'manifest.json') != result['manifest']
+    ):
+        raise ValueError('run identity or checksum mismatch')
+    if result['code'] != END.get(job['case'], 12):
+        raise ValueError('wrong termination code')
+    frame = pd.read_csv(folder / 'rows.csv.gz', dtype=str).astype(float)
+    if (
+        len(frame) < 2
+        or not (np.diff(frame.Time) > 0).all()
+        or not np.isfinite(frame.to_numpy()).all()
+    ):
+        raise ValueError('invalid rows')
+    return job, result, frame
+
+
+def metrics(record, ages):
+    """Combine physical landmarks, residuals and cost."""
+    _, result, frame = record
+    values = landmarks(frame, ages) | result['diagnostics'] | {'wall_s': result['wall_s']}
+    if not np.isfinite(list(values.values())).all() or result['wall_s'] <= 0:
+        raise ValueError('invalid measurement')
+    return values
+
+
+def snapshot(records, ages, scatter):
+    """Measure worst absolute deviations from the unperturbed result."""
+    job, result, _ = records[0]
+    values = metrics(records[0], ages)
+    spread = dict.fromkeys(values, 0.0)
+    for seed in range(1, 4) if scatter else ():
+        other, meta, _ = records[seed]
+        if result['machine'] != meta['machine'] or any(
+            job[k] != other[k] for k in ('sha', 'key', 'config', 'tool', 'install', 'data')
+        ):
+            raise ValueError('mixed scatter runs')
+        trial = metrics(records[seed], ages)
+        if trial.keys() != values.keys():
+            raise ValueError('crossing changed across starts')
+        for k in spread:
+            spread[k] = max(spread[k], abs(trial[k] - values[k]))
+    return dict(
+        sha=job['sha'],
+        starts=4 if scatter else 1,
+        machine=result['machine'],
+        ages=ages,
+        code=result['code'],
+        config=job['config'],
+        values=values,
+        spread=spread,
+    )
+
+
+def save_csv(path, snap):
+    """Write compact landmarks without changing a previous measurement."""
+    with path.open('x', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(
+            [
+                'meta',
+                json.dumps({k: v for k, v in snap.items() if k not in ('values', 'spread')}),
+            ]
+        )
+        for k, v in snap['values'].items():
+            writer.writerow([k, v, snap['spread'][k]])
+
+
+def load_csv(path):
+    """Read a reference and reject truncated or duplicate metric records."""
+    with path.open(newline='') as stream:
+        reader = csv.reader(stream)
+        label, meta = next(reader)
+        if label != 'meta':
+            raise ValueError('missing metadata')
+        values, spread = {}, {}
+        for key, v, s in reader:
+            if key in values:
+                raise ValueError(f'duplicate metric {key}')
+            values[key], spread[key] = float(v), float(s)
+    return json.loads(meta) | dict(values=values, spread=spread)
+
+
+def evaluate(records, baseline, previous):
+    """Compare with both dates at the fixed reference ages and scatter."""
+    if baseline['starts'] != 4:
+        raise ValueError('reference lacks the three perturbed starts')
+    current = snapshot(records, baseline['ages'], False)
+    changes = {}
+    for label, other in (('reference', baseline), ('previous', previous)):
+        if any(other[k] != current[k] for k in ('machine', 'ages', 'code', 'config')):
+            raise ValueError(f'incompatible {label} machine, samples, stop or inputs')
+        changes[label] = compare(current['values'], other['values'], baseline['spread'])
+    return current, changes
+
+
+def collect(args):
+    """Report each requested case, including absent jobs, without submitting work."""
+    failures = 0
+    report = {}
+    for case in args.case:
+        key = case_key(args, case)
+        try:
+            records = {
+                s: collect_run(args.ledger / f'{key}-s{s}', not args.local)
+                for s in range(4 if args.scatter else 1)
+            }
+            job, result, frame = records[0]
+            if any(
+                j['key'] != key or j['case'] != case or j['seed'] != s
+                for s, (j, _, _) in records.items()
+            ):
+                raise ValueError('case identity mismatch')
+            changes = {}
+            if args.reference:
+                snap, changes = evaluate(
+                    records,
+                    load_csv(args.reference / f'{key}.csv'),
+                    load_csv(args.previous / f'{key}.csv'),
+                )
+            else:
+                ages = frame.Time.iloc[[len(frame) * i // 4 for i in (1, 2, 3)]].tolist()
+                snap = snapshot(records, ages, args.scatter)
+            state = 'REVIEW' if any(changes.values()) else 'PASS' if changes else 'MEASURED'
+            dest = args.ledger / (
+                f'{key}-plain.csv' if args.measure and not args.scatter else f'{key}.csv'
+            )
+            if not dest.exists():
+                save_csv(dest, snap)
+            elif load_csv(dest) != snap:
+                raise ValueError('ledger already holds different measurements')
+            report[key] = dict(
+                state=state,
+                changes=changes,
+                sha=job['sha'],
+                code=result['code'],
+                wall_s=result['wall_s'],
+                prepare_s=result['prepare_s'],
+                steps=len(frame) - 1,
+            )
+        except TimeoutError as exc:
+            report[key] = dict(state='TIMEOUT', reason=str(exc))
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            StopIteration,
+            subprocess.CalledProcessError,
+        ) as exc:
+            report[key] = dict(state='FAIL', reason=str(exc))
+        print(key, json.dumps(report[key]))
+        failures += report[key]['state'] not in ('PASS', 'MEASURED')
+    path = args.ledger / 'report.json'
+    if path.exists():
+        report = json.loads(path.read_text()) | report
+    write(path, report)
+    return bool(failures)
+
+
+def case_key(args, case):
+    """Keep control and restart variants in separate job and reference files."""
+    variant = f'-{args.method}{args.hysteresis}' if args.method else ''
+    if args.restart:
+        variant += f'-r{args.restart}'
+    if args.positive:
+        if case != 22:
+            raise ValueError('--positive requires case 22')
+        variant += '-plus'
+    return f'{case:02}{variant}'
+
+
+def main(argv=None):
+    """Parse a single submission, calculation or collection request."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='action', required=True)
+    commands.add_parser('execute', help='compute node only')
+    send = commands.add_parser('submit')
+    get = commands.add_parser('collect')
+    for cmd in (send, get):
+        cmd.add_argument('--ledger', type=Path, required=True)
+        cmd.add_argument('--case', nargs='+', type=int, choices=range(27), required=True)
+        cmd.add_argument('--restart', type=int, default=0)
+        cmd.add_argument('--method', choices=('adaptive', 'maximum'))
+        cmd.add_argument('--hysteresis', choices=(0, 3), type=int, default=0)
+        cmd.add_argument('--positive', action='store_true', help='use IW+6 for 22')
+    send.add_argument('--ref', required=True)
+    send.add_argument('--install')
+    send.add_argument(
+        '--host', choices=('norma1', 'norma2', 'norma3', 'norma4', 'habrok'), required=True
+    )
+    send.add_argument('--data', help='absolute path to the data on the compute node')
+    send.add_argument('--prepare', action='store_true')
+    send.add_argument('--seed', type=int, choices=range(4), default=0)
+    get.add_argument('--local', action='store_true', help='read already fetched outputs')
+    get.add_argument('--scatter', action='store_true')
+    get.add_argument('--reference', type=Path)
+    get.add_argument('--previous', type=Path)
+    get.add_argument(
+        '--measure', action='store_true', help='measure only, without a pass verdict'
+    )
+    args = parser.parse_args(argv)
+    if args.action == 'execute':
+        return execute()
+    if args.hysteresis and not args.method:
+        parser.error('specify --method for hysteresis')
+    if args.action == 'submit':
+        return submit(args)
+    if not args.ledger.is_dir():
+        parser.error('missing ledger')
+    if args.measure:
+        if args.reference or args.previous:
+            parser.error('use either measurement or comparison')
+    elif args.scatter or not (args.reference and args.previous):
+        parser.error(
+            'comparison requires --reference and --previous, scatter requires --measure'
+        )
+    return collect(args)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

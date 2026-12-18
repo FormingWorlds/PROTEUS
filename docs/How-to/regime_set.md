@@ -1,0 +1,115 @@
+# Compare planetary regimes
+
+Use the cases in `input/regimes/` to check how a code change affects planetary
+evolution. The cases sample a range of initial conditions. Agreement with a
+reference run measures reproducibility. It cannot establish physical accuracy.
+
+## Select a case
+
+| Cases | What to check | Required end |
+|---|---|---|
+| 0 | Earth with the target checkout's `input/all_options.toml` | 12 steps |
+| 1, 2 | CHILI Earth and Venus | 5% melt |
+| 3, 4 | Half an Earth mass and a 3 Earth mass planet with a live core | 5 Gyr |
+| 5, 6 | Deep mantle and a small core | 12 steps, with a restart after 8 steps in 6 |
+| 7, 8 | TRAPPIST-1 b and a planet without escape | Radiative balance |
+| 9 | Energy-limited escape at 0.1 au | Pressure at or below 0.001 bar |
+| 10, 11 | TOI-561 b and a long-lived magma ocean | 12 steps around stellar ages of 10 and 1 Gyr |
+| 12 | Low stellar flux | 5 Gyr |
+| 13, 14 | Reducing and oxidising atmospheres | Radiative balance |
+| 15, 16 | Steam overtakes nitrogen, or a wet mantle | 12 steps |
+| 17 | GJ 9827 d | 5 Gyr |
+| 18 | TOI-500 b | 12 steps around a radius minimum |
+| 19 | Tidal heat on an eccentric orbit | 1% melt |
+| 20, 21 | A satellite near evection and an impact after partial solidification | 12 steps around the event |
+| 22, 23 | Extreme oxygen fugacity and a nitrogen-rich mantle | 12 steps |
+| 24, 25 | Inner orbits around stars of 0.2 and 1.2 solar masses | 12 steps |
+| 26 | A thin atmosphere with the ZEPHYRUS dispatcher | Pressure at or below 0.001 bar |
+
+The CHILI cases use static structures and 48 Dayspring bands. The other
+cases use 64 Proudspire bands. Case 0 reads the target options at run time
+with the prescribed spectrum and short stop rules. Cases 5 and 22 use
+atmodeller. The other cases use CALLIOPE. Add `--positive` to both commands
+for the IW+6 variant of case 22. Its usual value is IW-6.
+
+For 24 and 25, take the larger of the fluid Roche limit for an Earth analogue
+and twice the largest stellar radius on the Spada track from 10 Myr to 5 Gyr.
+The radius sets the distance in both cases.
+
+## Submit a run
+
+Use an installation at the exact commit to test. Populate its data directory
+first. Each job runs offline on one CPU. Choose a new ledger directory for
+each batch. Keep the same host class and CPU model for each case.
+
+```bash
+python tools/regime_set.py submit --ref origin/main --install main \
+    --host norma2 --ledger output_files/week01 --case 1 3 6
+```
+
+The Norma command needs the site's `norma` client. On Habrok, run the command
+in the activated installation on a shared filesystem. Use `--host habrok`
+and omit `--install`. Slurm must have access to the ledger. Set `PROTEUS_DIR`,
+`RAD_DIR` and `FWL_DATA` in the job environment. To select a separate data
+directory, pass its absolute path on the compute node with `--data`.
+
+The ledger holds each input, job ID and command. A second submission to the
+same case directory fails. Inspect the scheduler before retrying a submission
+that lost its connection. Use a new directory for the retry.
+
+## Recreate a late state
+
+Submit 10, 11, 15, 18, 20 and 21 separately from the other cases. Add
+`--prepare` to the submission. A control run locates the event. The tool
+replays the input to 4 advances before the event, then resumes from the
+saved files. For 21 it schedules the impact from `impact.csv` at the first
+control row below 40% melt. An absent event fails the check. Regenerate
+these states on the target installation whenever the model or tables change.
+
+For step size tests on 1, 4, 9 and 17, use `--method adaptive` or
+`--method maximum` and `--hysteresis 0` or `--hysteresis 3`. Run each control
+without a restart. Repeat with `--restart N` at 8 advances, at the first
+subsequent decrease in the adaptive step and before a late transition.
+Choose the steps at matching ages for the maximum step control. Use the same
+options when you collect the results.
+
+## Collect and compare
+
+After the jobs exit, fetch the results and compare them with both dates.
+The comparison command requires a published set of reference CSV files and
+a previous batch. For a first batch, use the measurement command below.
+
+```bash
+python tools/regime_set.py collect --ledger output_files/week01 --case 1 3 6 \
+    --reference tests/data/regimes --previous output_files/week00
+```
+
+Use `--local` to read results already on disk. For an initial measurement
+without a pass verdict, use a separate ledger.
+
+```bash
+python tools/regime_set.py collect --ledger output_files/week01 --case 1 3 6 --measure
+```
+
+To measure scatter, repeat the submission with `--seed 1`, `--seed 2`
+and `--seed 3` in the same ledger. Collect with `--measure --scatter`.
+Each seed perturbs the initial CVODE state by Gaussian relative noise of
+standard deviation 10⁻¹⁴. Each metric uses its largest absolute departure
+from the plain run. The weekly check needs only the plain run.
+
+Read `report.json` and the case CSV files. Times use years, elapsed time
+uses seconds, temperature uses K, radius uses m, pressure uses bar and
+flux uses W m⁻². The tool interpolates at common ages and at downward
+crossings of melt fractions 0.95, 0.40, 0.05 and 0.01. It excludes jumps
+from impacts. It checks the mass reservoirs and reconstructs the heat
+ledger. With fixed oxygen fugacity the oxygen inventory can change.
+For case 6, the fields with the prefix `restart_` give the maximum
+absolute differences from an uninterrupted 20-step run over the 12
+resumed advances.
+
+A missing result, a non-finite value or the wrong end state fails the
+check. The 24 h limit gives a timeout. Review shifts outside the scatter
+and costs above 1.5 times either comparison. Record the commit range,
+cause and size of each accepted shift separately. Keep the original
+reference so a series of small changes remains visible. Replace it only
+in a dedicated pull request. Keep the compact CSV files below 1 MB in total.

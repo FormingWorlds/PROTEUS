@@ -1,0 +1,168 @@
+config_version = "3.1"
+
+[star]
+module = "mors"
+mass = 0.606
+age_ini = 0.01
+
+[orbit]
+module = "none"
+instellation_method = "distance"
+semimajoraxis = 0.0563
+eccentricity = 0.0
+zenith_angle = 48.19
+s0_factor = 0.375
+
+[planet]
+mass_tot = 3.02
+prevent_warming = false
+temperature_mode = "liquidus_super"
+delta_T_super = 500.0
+volatile_mode = "elements"
+volatile_reservoir = "mantle"
+fO2_source = "user_constant"
+
+[interior_struct]
+module = "zalmoxis"
+core_frac = 0.215
+core_frac_mode = "mass"
+
+[interior_energetics]
+module = "aragog"
+num_levels = 80
+rtol = 1e-8
+flux_guess = 1000.0
+trans_conduction = true
+trans_convection = true
+trans_grav_sep = true
+trans_mixing = true
+heat_radiogenic = true
+radio_tref = 4.55
+radio_K = 310.0
+radio_U = 0.031
+radio_Th = 0.124
+grain_size = 0.001
+mixing_length = "constant"
+
+[outgas]
+module = "calliope"
+fO2_shift_IW = 0.0
+
+[atmos_clim]
+module = "agni"
+surf_state = "skin"
+surface_d = 0.01
+surface_k = 2.0
+rayleigh = false
+albedo_pl = 0.1
+spectral_group = "Proudspire"
+spectral_bands = "64"
+num_levels = 50
+p_top = 1e-10
+
+[escape]
+module = "zephyrus"
+
+[params.out]
+path = "regimes/gj9827d"
+logging = "INFO"
+
+[params.dt]
+method = "adaptive"
+initial = 10.0
+minimum = 100.0
+maximum = 10000000.0
+starspec = 1000000000.0
+atol = 0.04
+rtol = 0.11
+mushy_maximum = 4000.0
+mushy_upper = 0.99
+
+[star.mors]
+tracks = "spada"
+rot_pcntle = 50.0
+spectrum_source = "phoenix"
+
+[planet.elements]
+H_mode = "ppmw"
+H_budget = 6325.0
+C_mode = "C/H"
+C_budget = 0.1
+N_mode = "N/H"
+N_budget = 0.01
+S_mode = "S/H"
+S_budget = 0.01
+O_mode = "ic_chemistry"
+He_mode = "solar"
+He_budget = 1.0
+Ne_mode = "solar"
+Ne_budget = 1.0
+Ar_mode = "solar"
+Ar_budget = 1.0
+Kr_mode = "solar"
+Kr_budget = 1.0
+Xe_mode = "solar"
+Xe_budget = 1.0
+
+[interior_struct.zalmoxis]
+core_eos = "PALEOS:iron"
+mantle_eos = "PALEOS-2phase:MgSiO3"
+mushy_zone_factor = 0.8
+num_levels = 150
+dry_mantle = false
+use_jax = true
+
+[interior_energetics.aragog]
+mass_coordinates = true
+core_bc = "energy_balance"
+phase_smoothing = "tanh"
+solver_method = "cvode"
+backend = "jax"
+
+[outgas.calliope]
+include_H2O = true
+include_CO2 = true
+include_N2 = true
+include_S2 = true
+include_H2 = true
+include_CH4 = true
+include_CO = true
+include_He = true
+include_Ne = true
+include_Ar = true
+include_Kr = true
+include_Xe = true
+solubility = true
+
+[atmos_clim.agni]
+chemistry = "none"
+solve_energy = true
+real_gas = true
+dx_max = 15.0
+max_steps = 70
+perturb_all = true
+
+[escape.zephyrus]
+scheme = "dispatcher"
+fractionate = true
+efficiency_mode = "fixed"
+efficiency = 0.1
+T_exo_mode = "prescribed"
+T_exo = 1000.0
+
+[params.stop.time]
+maximum = 5000000000.0
+
+[params.stop.solid]
+enabled = false
+phi_crit = 0.01
+
+[params.stop.radeqm]
+enabled = false
+
+[params.stop.escape]
+enabled = false
+p_stop = 0.001
+
+[params.stop.iters]
+enabled = false

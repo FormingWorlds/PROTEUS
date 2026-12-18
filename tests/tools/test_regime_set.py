@@ -1,0 +1,548 @@
+"""Check the weekly inputs against the coupled model."""
+
+from __future__ import annotations
+
+import json
+import tomllib
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from tools import regime_set as suite
+
+from proteus.config import read_config_object
+
+pytestmark = pytest.mark.unit
+INPUT = Path(__file__).resolve().parents[2] / 'input'
+CASES = sorted((INPUT / 'regimes').glob('*.toml'))
+
+
+def test_case_numbers():
+    """Keep 26 numbered cases and one control with distinct output paths."""
+    assert [int(p.name[:2]) for p in CASES] == list(range(27))
+    assert len({tomllib.loads(p.read_text())['params']['out']['path'] for p in CASES}) == 27
+
+
+@pytest.mark.parametrize('path', CASES, ids=lambda p: p.stem)
+def test_regime_input(path):
+    """Exercise the config reader and check exceptions to the common settings."""
+    case = int(path.name[:2])
+    cfg = read_config_object(path)
+    chili = case in (1, 2, 7)
+    assert cfg.interior_struct.module == 'zalmoxis'
+    assert cfg.interior_energetics.module == 'aragog'
+    assert cfg.outgas.module == ('atmodeller' if case in (5, 22) else 'calliope')
+    assert cfg.planet.fO2_source == 'user_constant'
+    atm = cfg.atmos_clim
+    assert atm.module == 'agni'
+    assert (atm.spectral_group, atm.spectral_bands) == (
+        ('Dayspring', '48') if chili else ('Proudspire', '64')
+    )
+    stop = cfg.params.stop
+    assert stop.radeqm.enabled == (case in (7, 8, 13, 14))
+    if case in (3, 4, 12, 17):
+        assert stop.time.maximum == pytest.approx(5e9)
+        assert stop.time.enabled and not stop.solid.enabled and not stop.escape.enabled
+    if case and not chili:
+        assert cfg.star.age_ini == pytest.approx(0.01)
+        assert not cfg.interior_struct.zalmoxis.dry_mantle
+        assert stop.escape.p_stop == pytest.approx(1e-3)
+        assert cfg.planet.elements.Xe_mode == 'solar'
+    if case in (9, 10, 18):
+        assert cfg.escape.zephyrus.scheme == 'el'
+        assert cfg.escape.zephyrus.efficiency == pytest.approx({9: 1, 10: 1e-3, 18: 1e-4}[case])
+    if case == 26:
+        assert cfg.escape.zephyrus.scheme == 'dispatcher'
+        assert stop.escape.enabled
+
+
+def track():
+    """Return a cooling trajectory with irregular steps and a nonzero mass."""
+    return pd.DataFrame(
+        dict(
+            Time=[0.0, 1.0, 3.0, 5.0, 8.0],
+            Phi_global=[1.0, 0.8, 0.2, 0.1, 0.0],
+            T_magma=[3500.0, 3100.0, 2600.0, 2200.0, 1800.0],
+            R_int=6.4e6,
+            P_surf=[3.0, 5.0, 2.0, 0.1, 0.0005],
+            F_atm=[400.0, 150.0, 50.0, 20.0, 0.0],
+            M_planet=6.0e24,
+            n_impacts_applied=0,
+        )
+    )
+
+
+def test_crossings_and_impact():
+    """Interpolate on model time but never across an impact."""
+    rows = track()
+    result = suite.landmarks(rows, [2.0])
+    assert result['T_magma@2.0'] == pytest.approx(2850)
+    assert result['first_0.4_yr'] == pytest.approx(7 / 3)
+    assert result['last_0.01_yr'] == pytest.approx(7.7)
+    rows.loc[2:, 'n_impacts_applied'] = 1
+    assert suite.landmarks(rows, [3.0])['count_0.4'] == 0
+    with pytest.raises(ValueError, match='bracket'):
+        suite.landmarks(rows, [2.0])
+    with pytest.raises(ValueError, match='bracket'):
+        suite.landmarks(rows, [9.0])
+
+
+def test_resume_count_and_bad_clock():
+    """Count the first resumed step once and reject stalled clocks."""
+    frame = suite.advances(pd.DataFrame({'Time': [0, 0, 0, *range(1, 21)]}))
+    suffix = frame.iloc[8:]
+    stop = read_config_object(CASES[6]).params.stop
+    suite.check_end(suffix, 6, 12, stop)
+    assert suffix.Time.iloc[0] == 8
+    assert len(suffix) == 13
+    with pytest.raises(ValueError, match='predicate'):
+        suite.check_end(suffix.iloc[1:], 6, 12, stop)
+    for t in ([], [0, 0], [0, 1, 1], [0, 1, 0], [0, np.nan], [0, np.inf], [2, 3]):
+        with pytest.raises(ValueError, match='clock'):
+            suite.advances(pd.DataFrame({'Time': t}))
+
+
+def test_pressure_and_radiative_stops():
+    """An empty start and carried fluxes cannot establish the expected endpoints."""
+    stop = read_config_object(CASES[26]).params.stop
+    rows = track().assign(
+        esc_kg_cumulative=1.0, atm_fluxes_carried=0, atm_converged=1, F_tidal=0.0, F_radio=0.0
+    )
+    suite.check_end(rows, 26, 15, stop)
+    suite.check_end(rows, 13, 14, stop)
+    with pytest.raises(ValueError, match='predicate'):
+        suite.check_end(rows.assign(P_surf=0), 26, 15, stop)
+    with pytest.raises(ValueError, match='predicate'):
+        suite.check_end(rows.assign(atm_fluxes_carried=1), 13, 14, stop)
+    with pytest.raises(TimeoutError):
+        suite.check_end(rows, 13, 11, stop)
+    with pytest.raises(ValueError, match='unexpected'):
+        suite.check_end(rows, 3, 12, stop)
+    with pytest.raises(ValueError, match='predicate'):
+        suite.check_end(rows, 3, 13, stop)
+    suite.check_end(rows, 1, 10, stop)
+    assert rows.Phi_global.iloc[-1] == 0
+    assert stop.escape.p_stop == pytest.approx(0.001)
+
+
+def test_inventory_and_energy():
+    """Break each side of the mass and energy checks independently."""
+    cfg = read_config_object(CASES[3])
+    frame = track()
+    for e in 'HCNSO':
+        for name, value in dict(
+            total=10, atm=3, liquid=4, solid=1, condensed=1, sealed=1
+        ).items():
+            frame[f'{e}_kg_{name}'] = value
+    for term in suite.STEP:
+        frame[f'step_dE_{term}_J'] = 1.0
+    frame = frame.assign(
+        E_state_cons_J=10.0,
+        step_dE_state_heat_J=4.0,
+        step_solver_residual_J=0.0,
+        E_state_heat_cons_J=np.arange(5) * 5,
+        dE_predicted_cons_J=np.arange(5) * 5,
+        E_residual_cons_J=0.0,
+        solver_residual_J=0.0,
+        E_residual_cons_frac=0.0,
+        E_core_residual_frac=0.0,
+    )
+    assert suite.closure(frame, cfg)['H_kg_error'] == 0
+    assert suite.closure(frame, cfg)['solver_residual_J'] == 0
+    with pytest.raises(ValueError, match='reservoir'):
+        suite.closure(frame.assign(N_kg_atm=9.0), cfg)
+    with pytest.raises(ValueError, match='dE_predicted'):
+        suite.closure(frame.assign(step_dE_F_int_J=-1), cfg)
+    with pytest.raises(ValueError, match='heat ledger'):
+        suite.closure(frame.assign(E_state_cons_J=0), cfg)
+    with pytest.raises(KeyError):
+        suite.closure(frame.drop(columns='O_kg_liquid'), cfg)
+    with pytest.raises(ValueError, match='non-finite'):
+        suite.closure(frame.assign(C_kg_total=np.nan), cfg)
+
+
+def test_event_windows():
+    """Require the physical trigger and 4 earlier advances."""
+    i = np.arange(15)
+    frame = pd.DataFrame(
+        dict(
+            age_star=i * 1e9,
+            H2O_bar=i,
+            N2_bar=5.0,
+            R_int=(i - 9) ** 2,
+            evection_dt_cap_yr=i > 6,
+            Phi_global=(14 - i) / 14,
+        )
+    )
+    assert suite.event_index(10, frame) == 10
+    assert suite.event_index(15, frame) == 6
+    assert suite.event_index(18, frame) == 9
+    assert suite.event_index(20, frame) == 7
+    assert suite.event_index(21, frame) == 9
+    with pytest.raises(ValueError, match='usable event'):
+        suite.event_index(11, frame)
+    with pytest.raises(ValueError, match='usable event'):
+        suite.event_index(15, frame.assign(N2_bar=30.0))
+
+
+def test_submission_variants(tmp_path, monkeypatch):
+    """Select the specified step policy, restart position and redox variant."""
+    ledger = tmp_path / 'batch'
+    base = ['submit', '--ledger', str(ledger), '--ref', 'HEAD', '--host', 'habrok', '--case']
+    calls = []
+
+    def command(*cmd, **kwargs):
+        """Record Slurm arguments without a live submission."""
+        calls.append(cmd)
+        return '456;cluster' if cmd[0] == 'sbatch' else 'b' * 40
+
+    monkeypatch.setattr(suite, 'run', command)
+    suite.main([*base, '1', '--method', 'maximum', '--hysteresis', '3', '--restart', '8'])
+    job = json.loads((ledger / '01-maximum3-r8-s0/job.json').read_text())
+    assert job['restart'] == 8
+    assert job['hysteresis'] == 3
+    assert '--cpus-per-task=1' in calls[-1]
+    suite.main([*base, '22', '--positive'])
+    assert read_config_object(
+        ledger / '22-plus-s0/case.toml'
+    ).outgas.fO2_shift_IW == pytest.approx(6)
+    with pytest.raises(ValueError, match='prepare'):
+        suite.main([*base, '10'])
+    with pytest.raises(ValueError, match='positive'):
+        suite.main([*base, '2', '--positive'])
+    with pytest.raises(SystemExit):
+        suite.main(['collect', '--ledger', str(ledger), '--case', '3'])
+
+
+def test_shifts_and_cost():
+    """A two percent change exceeds scatter, half the scatter does not."""
+    base = {'T_magma': 3000.0, 'steps': 10, 'wall_s': 100.0, 'F_atm': 0.0}
+    spread = dict.fromkeys(base, 0.0) | {'T_magma': 4.0}
+    assert not suite.compare(base, base, spread)
+    assert not suite.compare(base | dict(T_magma=3002.0, steps=15), base, spread)
+    report = suite.compare(
+        base | dict(T_magma=3060.0, steps=16, wall_s=151.0, F_atm=-1.0), base, spread
+    )
+    assert report['T_magma']['percent'] == pytest.approx(2)
+    assert report['T_magma']['review'] == 'owner'
+    assert report.keys() == base.keys()
+    assert report['F_atm']['percent'] is None
+    with pytest.raises(ValueError, match='invalid'):
+        suite.compare(base | dict(steps=np.nan), base, spread)
+    with pytest.raises(ValueError, match='missing'):
+        suite.compare({}, base, spread)
+
+
+def test_earth_mass_canary(monkeypatch):
+    """Trace a change in the Earth mass through the CHILI structure target."""
+    from proteus.interior_struct import zalmoxis
+    from proteus.utils.constants import M_earth
+
+    cfg = read_config_object(CASES[1])
+    start = track()
+    target = zalmoxis._structure_target_masses
+    start['M_planet'] = target(cfg, {})[0]
+    reference = suite.landmarks(start, [1.0])
+    assert reference['M_planet'] == pytest.approx(M_earth)
+    monkeypatch.setattr(zalmoxis, 'M_earth', 1.02 * M_earth)
+    start['M_planet'] = target(cfg, {})[0]
+    changed = suite.landmarks(start, [1.0])
+    delta = suite.compare(changed, reference, dict.fromkeys(reference, 0.0))
+    assert set(delta) == {'M_planet'}
+    assert delta['M_planet']['percent'] == pytest.approx(2)
+
+
+def test_two_comparators_and_scatter(tmp_path):
+    """Retain the worst seed, both comparisons and the reference across reads."""
+    records = {}
+    for seed, delta in enumerate([0, 2, -7, 4]):
+        job = dict(key='03', seed=seed, sha='abc', config='c', tool='t', install='i', data='d')
+        result = dict(code=13, machine=['norma', 'cpu', 1], wall_s=10.0, diagnostics={})
+        rows = track()
+        rows.T_magma += delta
+        records[seed] = (job, result, rows)
+    snap = suite.snapshot(records, [1.0, 2.0], True)
+    path = tmp_path / '03.csv'
+    suite.save_csv(path, snap)
+    assert suite.load_csv(path) == snap
+    assert snap['spread']['T_magma'] == pytest.approx(7.0)
+    with pytest.raises(FileExistsError):
+        suite.save_csv(path, snap)
+    old = snap | {'values': snap['values'] | {'T_magma': 1700.0}}
+    _, changes = suite.evaluate(records, snap, old)
+    assert not changes['reference']
+    assert set(changes['previous']) == {'T_magma'}
+    with pytest.raises(ValueError, match='incompatible'):
+        suite.evaluate(records, snap, old | dict(machine=['habrok', 'cpu', 1]))
+    records[2][1]['machine'] = ['norma', 'other', 1]
+    with pytest.raises(ValueError, match='mixed'):
+        suite.snapshot(records, [1.0, 2.0], True)
+
+
+def test_submit_collect(tmp_path, monkeypatch):
+    """Simulate only the scheduler and verify failures before and after a complete fetch."""
+    ledger = tmp_path / 'trial'
+    args = ['--case', '3', '--ledger', str(ledger)]
+    send = ['submit', *args, '--ref', 'main', '--host', 'norma2', '--install', 'test']
+    get = ['collect', *args, '--measure', '--local']
+
+    def command(*cmd, **kwargs):
+        """Stand in for git and the external Norma client."""
+        if cmd[0] == 'git':
+            return 'a' * 40
+        assert cmd[:2] == ('norma', 'submit')
+        assert (kwargs['cwd'] / 'case.toml').exists()
+        return 'run trial: cluster 123, folder remote'
+
+    monkeypatch.setattr(suite, 'run', command)
+    suite.main(send)
+    folder = ledger / '03-s0'
+    assert json.loads((folder / 'scheduler.json').read_text())['id'] == '123'
+    with pytest.raises(FileExistsError):
+        suite.main(send)
+    assert suite.main(get)
+    (folder / 'exit_code').write_text('124')
+    assert suite.main(get)
+    assert json.loads((ledger / 'report.json').read_text())['03']['state'] == 'TIMEOUT'
+    (folder / 'exit_code').write_text('0')
+    job = json.loads((folder / 'job.json').read_text())
+    suite.write(folder / 'manifest.json', dict(job=job, machine=['norma', 'cpu', 1]))
+    track().to_csv(folder / 'rows.csv.gz', index=False)
+    suite.write(
+        folder / 'result.json',
+        dict(
+            machine=['norma', 'cpu', 1],
+            code=13,
+            wall_s=12.0,
+            prepare_s=0.0,
+            diagnostics={},
+            rows=suite.digest(folder / 'rows.csv.gz'),
+            manifest=suite.digest(folder / 'manifest.json'),
+        ),
+    )
+    assert not suite.main(get)
+    assert not suite.main(get)
+    assert json.loads((ledger / 'report.json').read_text())['03']['state'] == 'MEASURED'
+    base = suite.load_csv(ledger / '03-plain.csv')
+    refs = tmp_path / 'reference'
+    refs.mkdir()
+    with pytest.raises(ValueError, match='three perturbed'):
+        suite.evaluate({0: suite.collect_run(folder, False)}, base, base)
+    suite.save_csv(refs / '03.csv', base | {'starts': 4})
+
+    def fetch(*cmd):
+        """Check the fetch request against files already on disk."""
+        assert cmd[:3] == ('norma', 'fetch', job['name'])
+        assert '/exit_code' in cmd
+
+    monkeypatch.setattr(suite, 'run', fetch)
+    compare = ['collect', *args, '--reference', str(refs), '--previous', str(refs)]
+    assert not suite.main(compare)
+    assert json.loads((ledger / 'report.json').read_text())['03']['state'] == 'PASS'
+    (folder / 'exit_code').write_text('2')
+    assert suite.main(get)
+    (folder / 'exit_code').write_text('0')
+    result = json.loads((folder / 'result.json').read_text())
+    suite.write(folder / 'result.json', result | {'code': 10})
+    assert suite.main(get)
+    track().assign(F_atm=np.inf).to_csv(folder / 'rows.csv.gz', index=False)
+    suite.write(folder / 'result.json', result | {'rows': suite.digest(folder / 'rows.csv.gz')})
+    assert suite.main(get)
+    (folder / 'rows.csv.gz').write_bytes(b'changed')
+    assert suite.main(get)
+    suite.write(folder / 'scheduler.json', {'id': ''})
+    assert suite.main(get)
+
+
+def test_restart_worker(tmp_path, monkeypatch):
+    """Run the worker with a synthetic model output and the real helpfile reader."""
+    from proteus import Proteus
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(suite.os, 'sched_getaffinity', lambda _: {3}, raising=False)
+    monkeypatch.setattr(suite.os, 'sched_setaffinity', lambda *_: None, raising=False)
+    for key in ('FWL_DATA', 'RAD_DIR'):
+        monkeypatch.setenv(key, str(tmp_path))
+    monkeypatch.setattr(suite, 'provenance', lambda *_: ['norma', 'cpu', 1])
+    path = tmp_path / 'case.toml'
+    path.write_text(CASES[6].read_text())
+    job = dict(case=6, seed=0, config=suite.digest(path), method=None, data=None, restart=8)
+    suite.write(tmp_path / 'job.json', job)
+    (tmp_path / 'manifest.json').write_text('{}')
+    calls = []
+
+    def start(model, *, offline, resume):
+        """Supply 3 initial rows and the model's strict upper iteration limit."""
+        assert offline
+        out = Path(model.directories['output'])
+        assert out.exists() == resume
+        out.mkdir(exist_ok=resume)
+        count = model.config.params.stop.iters.maximum + 1
+        calls.append((out.name, count, resume))
+        frame = pd.DataFrame({'Time': [0, 0, 0, *range(1, count - 2)]})
+        for field in suite.FIELDS:
+            frame[field] = 1.0
+        for e in 'HCNSO':
+            for reservoir in ('total', 'atm', 'liquid', 'solid', 'condensed', 'sealed'):
+                frame[f'{e}_kg_{reservoir}'] = 0.0
+        for term in (*suite.STEP, 'state_heat'):
+            frame[f'step_dE_{term}_J'] = 0.0
+        frame = frame.assign(
+            E_state_cons_J=10.0,
+            step_solver_residual_J=0.0,
+            M_planet=1.0e24,
+            n_impacts_applied=0.0,
+            E_state_heat_cons_J=0.0,
+            dE_predicted_cons_J=0.0,
+            E_residual_cons_J=0.0,
+            solver_residual_J=0.0,
+            E_residual_cons_frac=0.0,
+            E_core_residual_frac=0.0,
+        )
+        if resume:
+            frame.loc[11, 'T_magma'] += 10
+        frame.to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
+        (out / 'status').write_text('12\n')
+
+    monkeypatch.setattr(Proteus, 'start', start)
+    suite.main(['execute'])
+    result = json.loads((tmp_path / 'result.json').read_text())
+    assert calls == [('control', 23, False), ('planet', 11, False), ('planet', 23, True)]
+    assert result['diagnostics']['restart_T_magma'] == pytest.approx(10)
+    assert result['diagnostics']['restart_R_int'] == 0
+    assert pd.read_csv(tmp_path / 'rows.csv.gz').Time.tolist() == list(range(8, 21))
+
+
+def test_control_event_time(tmp_path, monkeypatch):
+    """Preserve fractional years in an impact taken from a continuous trajectory."""
+    from proteus.accretion.common import read_timeline
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / 'impact.csv').write_bytes((INPUT / 'regimes/impact.csv').read_bytes())
+
+    def control(config, name):
+        """Locate an event during the ninth advance of an uninterrupted run."""
+        assert name == 'control'
+        assert not config['params']['stop']['iters']['enabled']
+        if 'accretion' in config:
+            assert config['accretion']['module'] == 'none'
+        t = np.arange(15)
+        return pd.DataFrame(dict(Time=t + 0.25, Phi_global=(14 - t) / 14, age_star=t * 1e9)), 10
+
+    monkeypatch.setattr(suite, 'leg', control)
+    config = tomllib.loads(CASES[21].read_text())
+    assert suite.prepare(config, 21) == 5
+    (event,) = read_timeline(config['accretion']['timeline']['timeline_path'])
+    assert event.time == pytest.approx(9.25)
+    assert event.f_melt == pytest.approx(0.3)
+    assert suite.prepare(tomllib.loads(CASES[10].read_text()), 10) == 6
+
+
+def test_compute_manifest(tmp_path, monkeypatch):
+    """Check checkout identity, host class and table digests with local files."""
+    import proteus
+    import proteus.data as data
+
+    monkeypatch.chdir(tmp_path)
+    root = tmp_path / 'PROTEUS'
+    (root / '.git').mkdir(parents=True)
+    (root / 'aragog/.git').mkdir(parents=True)
+    monkeypatch.setenv('PROTEUS_DIR', str(root))
+    monkeypatch.setattr(proteus, '__file__', str(root / 'src/proteus/__init__.py'))
+    for key in suite.THREADS:
+        monkeypatch.setenv(key, '1')
+    monkeypatch.setattr(suite.os, 'sched_getaffinity', lambda _: {3}, raising=False)
+    monkeypatch.setattr(suite.platform, 'node', lambda: 'norma2.test')
+    cpu = tmp_path / 'cpuinfo'
+    cpu.write_text('model name : test cpu\n')
+    monkeypatch.setattr(suite, 'CPU_INFO', cpu)
+    monkeypatch.setattr(suite, 'run', lambda *args: 'abc' if 'rev-parse' in args else '')
+    folder = tmp_path / 'r12'
+    folder.mkdir()
+    monkeypatch.setattr(data, 'missing_files', lambda _: [])
+    monkeypatch.setattr(data, 'dataset_dir', lambda _: folder)
+    cfg = read_config_object(CASES[3])
+    job = dict(host='norma2', sha='abc')
+    with pytest.raises(ValueError, match='requested commit'):
+        suite.provenance(job | dict(sha='def'), cfg)
+    with pytest.raises(ValueError, match='empty dataset'):
+        suite.provenance(job, cfg)
+    (folder / 'solid').write_bytes(b'abc')
+    with pytest.raises(ValueError, match='unexpected host'):
+        suite.provenance(job | dict(host='norma1'), cfg)
+    assert suite.provenance(job, cfg) == ['norma', 'test cpu', 1]
+    result = json.loads((tmp_path / 'manifest.json').read_text())
+    assert result['modules'] == dict(PROTEUS='abc', aragog='abc')
+    assert len(result['tables']) == 4
+    for files in result['tables'].values():
+        assert files == {'r12/solid': '900150983cd24fb0d6963f7d28e17f72'}
+
+
+def test_solver_start(tmp_path, monkeypatch):
+    """Perturb the state at the solver call once, leaving zeros and the caller intact."""
+    solver = pytest.importorskip('aragog.solver.entropy_solver').EntropySolver
+    monkeypatch.chdir(tmp_path)
+
+    def receive(self, start_time, end_time, y0, *args, **kwargs):
+        """Return the input that reaches the solver."""
+        return y0
+
+    monkeypatch.setattr(solver, '_solve_cvode', receive)
+    state = np.array([1.0, 0.0, -2.0])
+    suite.kick(3)
+    actual = solver._solve_cvode(None, 0.0, 1.0, state)
+    assert not np.array_equal(actual, state)
+    assert actual[1] == 0
+    np.testing.assert_array_equal(np.load('start.npz')['perturbed'], actual)
+    np.testing.assert_array_equal(solver._solve_cvode(None, 0.0, 1.0, state), [1.0, 0.0, -2.0])
+    suite.kick(1)
+    with pytest.raises(ValueError, match='ineffective'):
+        solver._solve_cvode(None, 0.0, 1.0, np.zeros(2))
+
+
+def test_reject_incomplete_jobs(tmp_path):
+    """Reject ambiguous requests and malformed CSV metadata before a comparison."""
+    sha = suite.run(suite.sys.executable, '-c', 'print(1234)')
+    assert sha == '1234'
+    for text in ('broken,{}\n', 'meta,{}\nx,1,1\nx,1,1\n'):
+        file = tmp_path / 'invalid.csv'
+        file.write_text(text)
+        with pytest.raises(ValueError):
+            suite.load_csv(file)
+    args = ['--case', '3', '--ledger', str(tmp_path)]
+    with pytest.raises(SystemExit):
+        suite.main(['collect', *args, '--measure', '--previous', str(tmp_path)])
+    with pytest.raises(SystemExit):
+        suite.main(['collect', *args, '--hysteresis', '3'])
+    with pytest.raises(SystemExit):
+        suite.main(
+            ['collect', '--case', '3', '--ledger', str(tmp_path / 'missing'), '--measure']
+        )
+
+
+def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
+    """A missing installation or an unknown job ID cannot count as a submission."""
+    monkeypatch.setattr(suite, 'run', lambda *cmd, **kwargs: 'unknown')
+    args = [
+        'submit',
+        '--host',
+        'norma2',
+        '--ref',
+        'HEAD',
+        '--ledger',
+        str(tmp_path / 'batch'),
+        '--case',
+        '3',
+    ]
+    with pytest.raises(ValueError, match='install'):
+        suite.main(args)
+    args.extend(['--install', 'setup'])
+    with pytest.raises(ValueError, match='absolute'):
+        suite.main([*args, '--data', 'relative'])
+    with pytest.raises(ValueError, match='restart'):
+        suite.main([*args, '--restart', '3'])
+    with pytest.raises(ValueError, match='job id'):
+        suite.main(args)
+    assert (tmp_path / 'batch/03-s0/submission.txt').read_text() == 'unknown\n'
+    assert not (tmp_path / 'batch/03-s0/scheduler.json').exists()

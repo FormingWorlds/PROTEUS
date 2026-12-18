@@ -1,0 +1,2 @@
+time,M_target_before,M_impactor,M_merged_after,v_impact,v_esc,impact_parameter,R_target_before,R_impactor,rho_target,rho_impactor,a_before,a_after,e_before,e_after,id_target,id_impactor,f_melt
+300,5.972e+24,5.9720000000000005e+23,6.569200000000001e+24,9722.806474320414,9722.806474320414,0,6335439.0,2940650.291843491,5606.61905340136,5606.61905340136,149597870700.0,149597870700.0,0,0,0,1,0.3
