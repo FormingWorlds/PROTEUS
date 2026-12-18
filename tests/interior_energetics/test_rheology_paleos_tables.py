@@ -3,12 +3,12 @@
 Source under test: the end members read from the installed PALEOS MgSiO3 solid and liquid
 tables with elastic moduli (``K_T K_S mu`` after ``phase``) in the FWL data directory.
 
-Invariant checked: at 50 GPa and 2000 K, the interpolated rho, K_S and mu of bridgmanite
-and of the melt reproduce the PALEOS Python API (cross-implementation check), and the
-solid is stiffer in shear than the melt.
+Invariant checked: at 50 GPa and 3000 K, inside both table extents, the interpolated rho,
+K_S and mu of bridgmanite and of the melt reproduce the PALEOS Python API
+(cross-implementation check), and the solid is stiffer in shear than the melt.
 
-The test parses the full tables, so it runs in the slow nightly tier, and it is skipped
-while the installed tables lack the moduli columns. The synthetic-table tests of the same
+The test parses the full tables, so it runs in the slow nightly tier. It fails when a pinned
+table is missing or lacks the moduli columns, and is skipped without the dataset or FWL_DATA. The synthetic-table tests of the same
 module are in ``test_rheology_paleos.py``.
 
 See ``docs/How-to/testing.md`` and ``docs/Validation/interior_energetics/rheology_paleos.md``.
@@ -23,30 +23,22 @@ from proteus.interior_energetics import rheology_paleos as rpal
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
 
-def _tables_with_moduli():
-    """Installed PALEOS tables if they carry the moduli columns, else None."""
+def _installed_tables():
+    """Paths of the installed PALEOS MgSiO3 tables, or None without the dataset or FWL_DATA."""
     try:
-        paths = rpal.table_paths()
+        return rpal.table_paths()
     except (KeyError, OSError):  # dataset not declared in this fwl-io, or no FWL_DATA
         return None
-    for path in paths.values():
-        if not path.is_file():
-            return None
-        with open(path) as fh:
-            row = next((ln for ln in fh if ln.strip() and not ln.startswith('#')), '')
-        if len(row.split()) != len(rpal.COLUMNS):
-            return None
-    return paths
 
 
-_INSTALLED = _tables_with_moduli()
+_INSTALLED = _installed_tables()
 
 
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
 @pytest.mark.skipif(
     _INSTALLED is None,
-    reason='installed PALEOS MgSiO3 tables have no elastic moduli columns',
+    reason='no PALEOS MgSiO3 dataset in this fwl-io, or no FWL_DATA',
 )
 def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path, validation_plot):
     """Cross-check with the PALEOS Python API at 50 GPa and 3000 K.
@@ -57,6 +49,11 @@ def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path, validation_p
     K_S 256.13 GPa, mu 60.19 GPa. Tolerance 2e-3: bilinear interpolation on the
     150 points-per-decade grid.
     """
+    for path in _INSTALLED.values():
+        assert path.is_file(), f'{path} is missing: fetch the pinned PALEOS tables'
+        with open(path) as fh:
+            row = next((ln for ln in fh if ln.strip() and not ln.startswith('#')), '')
+        assert len(row.split()) == len(rpal.COLUMNS), f'{path} lacks the moduli columns'
     rpal.clear_mush_cache()
     em = rpal.load_mush(_INSTALLED['solid'], _INSTALLED['liquid'], tmp_path).endmembers(
         50e9, 3000.0
