@@ -46,10 +46,11 @@ The drainage takes its inputs once per front: the front-mean density
 contrast, the front-mean gravity where the interior gives it (else the surface
 gravity) and the lever-rule porosity of the front top. The matrix
 time keeps the full contrast, ``tau_s = mu_s / (|drho| g L)``, under either
-buoyancy. Its viscosity ``mu_s`` is the solid viscosity the interior solver
-gives at the nodes, averaged harmonically over the front by thickness
-(:func:`front_viscosity`): where the matrix limits the drainage, that mean
-drains a parcel crossing a varying matrix exactly as the matrix itself does.
+buoyancy. Its viscosity ``mu_s`` is the blended viscosity the interior solver
+gives on its cells, averaged harmonically over the front by thickness
+(:func:`cell_profile`, :func:`front_viscosity`): where the matrix limits the
+drainage, that mean drains a parcel crossing a varying matrix exactly as the
+matrix itself does.
 
 The drag viscosity is always the melt viscosity. The solver's
 ``separation_viscosity`` defaults to ``'mixture'``, the
@@ -262,6 +263,40 @@ def harmonic_mean_viscosity(viscosity: np.ndarray, weights: np.ndarray) -> float
     if np.all(mu == mu[0]):
         return float(mu[0])
     return float(np.sum(w) / np.sum(w / mu))
+
+
+def cell_profile(r_basic: np.ndarray, cell_values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Node profile for :func:`front_viscosity` from values on the cells between basic nodes.
+
+    The interior solver gives its viscosity on the cells (staggered nodes), while the
+    front is located on the basic nodes. Each cell value is placed at the cell's mid
+    radius, as the layer scheme does, and the two half cells next to the core-mantle
+    boundary and the surface keep the value of their cell, so the profile spans the
+    whole mantle.
+
+    Parameters
+    ----------
+    r_basic : ndarray
+        Radius of each basic node, increasing [m], one more than there are cells.
+    cell_values : ndarray
+        One value per cell.
+
+    Returns
+    -------
+    tuple of ndarray
+        The radii [m] and the values, each two longer than ``cell_values``.
+
+    Raises
+    ------
+    ValueError
+        If there is not one cell value fewer than there are basic nodes.
+    """
+    r = np.asarray(r_basic, dtype=float).ravel()
+    v = np.asarray(cell_values, dtype=float).ravel()
+    if v.size != r.size - 1 or v.size < 1:
+        raise ValueError(f'{v.size} cell values for {r.size} basic nodes')
+    radius = np.concatenate(([r[0]], 0.5 * (r[:-1] + r[1:]), [r[-1]]))
+    return radius, np.concatenate(([v[0]], v, [v[-1]]))
 
 
 def front_viscosity(

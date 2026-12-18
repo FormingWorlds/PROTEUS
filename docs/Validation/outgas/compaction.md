@@ -107,7 +107,7 @@ Terms used below:
 
 ## Matrix viscosity of a front
 
-**Why this check exists.** The interior solver gives a solid viscosity at each node, and across a freezing front it can change by orders of magnitude. The drainage integral takes one matrix time for the whole front, so it needs one viscosity for it. A wrong mean, or wrong weights at the ends of the front, changes the trapped melt without an error message.
+**Why this check exists.** The interior solver gives a viscosity at each node, and across a freezing front it can change by orders of magnitude. The drainage integral takes one matrix time for the whole front, so it needs one viscosity for it. A wrong mean, or wrong weights at the ends of the front, changes the trapped melt without an error message.
 
 **What it tests.** A parcel enters a 236 km front at a porosity of 0.3 and crosses it at a constant speed. The matrix viscosity falls from $2\times10^{22}$ Pa s at the base of the front to $6\times10^{19}$ Pa s at its top, and both ends of the front lie between nodes. A 1 cm grain in a 0.1 Pa s melt makes the percolation at least 9 times faster than the matrix along the whole path, so the matrix limits the drainage. The drainage integral, run with the one viscosity that `front_viscosity` returns, must keep the same porosity as the parcel's own path.
 

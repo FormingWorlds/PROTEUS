@@ -2,10 +2,10 @@
 
 ``proteus.outgas.trap_bookkeeping.mush_viscosity`` resolves it for both schemes: a
 positive ``outgas.trap_mush_log10visc`` sets every node; otherwise each node takes the
-melt-free, unyielded solid viscosity the interior solver exports, and without that profile the
-solid phase viscosity ``interior_energetics.solid_log10visc`` stands in. These tests
-check the resolution, that the layer step drains with it node by node, and that the
-front step drains with its harmonic mean over the front. The doubles come from
+blended viscosity the interior solver gives on its cells (``interior_o.visc``), and without
+that profile the solid phase viscosity ``interior_energetics.solid_log10visc`` stands in.
+These tests check the resolution, that the layer step drains with it node by node, and that
+the front step drains with its harmonic mean over the front. The doubles come from
 ``test_layer_trapping.py`` and ``test_trapping.py``. See ``docs/How-to/testing.md`` and
 ``docs/Explanations/test_framework.md`` for the test framework.
 """
@@ -132,13 +132,13 @@ def test_the_layer_step_compacts_the_mush_with_the_solver_viscosity():
     down, 1e22 Pa s in both nodes, 500 times longer."""
     profile = np.full(_N, 1.0e22)
     profile[6:] = [1.0e19, 1.0e21]
-    row = _layer_step(visc_solid=profile)
+    row = _layer_step(visc=profile)
     g = np.linspace(10.5, 9.8, 2 * _N + 1)[1::2]
     load = 400.0 * float(np.mean(g[6:])) * 2.0 * 3.5e5
     expected = 2.0 / (1.0e-19 + 1.0e-21) / load / secs_per_year
     assert row['trap_tau_s'] == pytest.approx(expected, rel=1e-6)
     assert _layer_step()['trap_tau_s'] > 4.0 * expected
-    assert _layer_step(visc_solid=profile[::-1].copy())['trap_tau_s'] > 400.0 * expected
+    assert _layer_step(visc=profile[::-1].copy())['trap_tau_s'] > 400.0 * expected
 
 
 def _two_layer_steps(**interior_fields) -> dict:
@@ -159,20 +159,19 @@ def _two_layer_steps(**interior_fields) -> dict:
 
 @pytest.mark.physics_invariant
 def test_a_uniform_solver_profile_steps_as_the_solid_phase_viscosity():
-    """A solver profile of 1e20 Pa s at every node, which Aragog gives with its rheology
-    off and ``solid_log10visc = 20``, drains the mush bit for bit as the double without
-    one, which falls back to that value. The solver's matrix sets the drainage: at
+    """A solver profile of 1e20 Pa s at every node drains the mush bit for bit as the
+    double without one, which falls back to ``solid_log10visc = 20``. The solver's matrix sets the drainage: at
     1e18 Pa s the solid keeps under half the water it keeps at 1e20 Pa s, and at
     1e22 Pa s over 5 times as much."""
     fallback = _two_layer_steps()
-    uniform = _two_layer_steps(visc_solid=np.full(_N, 1.0e20))
+    uniform = _two_layer_steps(visc=np.full(_N, 1.0e20))
     keys = sorted(k for k in fallback if k.startswith(('trap_', 'H2O_', 'H_', 'O_')))
     assert 'trap_kg_step' in keys and 'H2O_kg_solid' in keys
     np.testing.assert_equal({k: uniform[k] for k in keys}, {k: fallback[k] for k in keys})
 
     kept = fallback['H2O_kg_solid']
-    assert 0.0 < _two_layer_steps(visc_solid=np.full(_N, 1.0e18))['H2O_kg_solid'] < 0.5 * kept
-    assert _two_layer_steps(visc_solid=np.full(_N, 1.0e22))['H2O_kg_solid'] > 5.0 * kept
+    assert 0.0 < _two_layer_steps(visc=np.full(_N, 1.0e18))['H2O_kg_solid'] < 0.5 * kept
+    assert _two_layer_steps(visc=np.full(_N, 1.0e22))['H2O_kg_solid'] > 5.0 * kept
 
 
 def _front_step(config=None, **interior_fields):
@@ -190,40 +189,42 @@ def _front_step(config=None, **interior_fields):
 
 @pytest.mark.physics_invariant
 def test_the_front_compacts_with_the_harmonic_mean_of_the_solver_viscosity():
-    """The front rests on the core-mantle boundary and tops 11.43 node spacings up. With
-    the solver at 1e21 Pa s on nodes 0 to 5 and 1e19 Pa s above, its inverse viscosity
-    integrates to 5 spacings at 1e-21, one over which it rises linearly to 1e-19 and
-    5.43 at 1e-19, so ``tau_s`` takes 11.43 spacings over that integral, 1.91e19 Pa s,
-    over |drho| g L. Discrimination: the solid phase value of the double, 1e20 Pa s,
-    gives a time 5 times longer, and the profile taken upside down, 1e19 Pa s over the
-    whole front, one 1.9 times shorter. A set viscosity overrides the profile."""
-    profile = np.full(_N_BASIC, 1.0e19)
+    """The front rests on the core-mantle boundary and tops 11.43 node spacings up. The
+    solver gives its viscosity on the 40 cells, at their centres: 1e21 Pa s in cells 0 to
+    5 and 1e19 Pa s above, with cell 0's value held down to the boundary. The inverse
+    viscosity integrates to 5.5 spacings at 1e-21, one over which it rises linearly to
+    1e-19 between the centres of cells 5 and 6, and 4.93 at 1e-19, so ``tau_s`` takes
+    11.43 spacings over that integral, 2.082e19 Pa s, over |drho| g L. Discrimination:
+    the solid phase value of the double, 1e20 Pa s, gives a time 4.8 times longer, the
+    profile on the basic nodes would give 1.91e19 Pa s, and the profile taken upside
+    down, 1e19 Pa s over the whole front, a time 2.1 times shorter. A set viscosity
+    overrides the profile."""
+    profile = np.full(_N_BASIC - 1, 1.0e19)
     profile[:6] = 1.0e21
     top = 0.2 * 40.0 / 0.7
-    mu = top / (5.0e-21 + 0.5 * (1.0e-21 + 1.0e-19) + (top - 6.0) * 1.0e-19)
-    assert mu == pytest.approx(1.91e19, rel=1e-3)
+    mu = top / (5.5e-21 + 0.5 * (1.0e-21 + 1.0e-19) + (top - 6.5) * 1.0e-19)
+    assert mu == pytest.approx(2.082e19, rel=1e-3)
     load = 400.0 * 9.8 * 8.0e5 * secs_per_year
-    step = _front_step(visc_solid_b=profile)
+    step = _front_step(visc=profile)
     assert step.guard_reason == ''
     assert step.tau_s == pytest.approx(mu / load, rel=1e-9)
+    assert step.tau_s != pytest.approx(1.91e19 / load, rel=1e-2)
     assert _front_step().tau_s == pytest.approx(1.0e20 / load, rel=1e-9)
     assert _front_step().tau_s > 4.0 * step.tau_s
-    flipped = _front_step(visc_solid_b=profile[::-1].copy())
+    flipped = _front_step(visc=profile[::-1].copy())
     assert flipped.tau_s == pytest.approx(1.0e19 / load, rel=1e-9)
 
     config = _drainage_config()
     config.outgas.trap_mush_log10visc = 21.0
-    assert _front_step(config, visc_solid_b=profile).tau_s == pytest.approx(
-        1.0e21 / load, rel=1e-9
-    )
+    assert _front_step(config, visc=profile).tau_s == pytest.approx(1.0e21 / load, rel=1e-9)
 
 
-def test_a_front_profile_off_the_basic_nodes_falls_back_with_a_warning(caplog):
-    """The front is located on the 41 basic nodes, so a profile on the 40 staggered
-    nodes is refused: the solid phase value of the double, 1e20 Pa s, stands in, with a
-    warning."""
+def test_a_front_profile_off_the_cells_falls_back_with_a_warning(caplog):
+    """The solver gives its viscosity on the 40 cells between the 41 basic nodes, so a
+    profile on the basic nodes is refused: the solid phase value of the double,
+    1e20 Pa s, stands in, with a warning."""
     caplog.set_level(logging.WARNING, logger=_LOGGER)
-    step = _front_step(visc_solid_b=np.full(_N_BASIC - 1, 1.0e19))
+    step = _front_step(visc=np.full(_N_BASIC, 1.0e19))
     load = 400.0 * 9.8 * 8.0e5 * secs_per_year
     assert step.tau_s == pytest.approx(1.0e20 / load, rel=1e-9)
-    assert any('40 values for 41 nodes' in r.getMessage() for r in caplog.records)
+    assert any('41 values for 40 nodes' in r.getMessage() for r in caplog.records)

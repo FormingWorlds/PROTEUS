@@ -115,6 +115,7 @@ from proteus.outgas.compaction import (
     BRANCH_MATRIX,
     BRANCH_NONE,
     BRANCH_REMELT,
+    cell_profile,
     drainage_integral,
     front_viscosity,
     locate_front,
@@ -585,8 +586,8 @@ def _drainage_fraction(
         return step
 
     t_res = geom.thickness / v_f
-    solid_visc = mush_viscosity(config, getattr(interior_o, 'visc_solid_b', None), radius.size)
-    mush_visc = front_viscosity(radius, solid_visc, geom.r_base, geom.r_top)
+    cell_visc = mush_viscosity(config, getattr(interior_o, 'visc', None), radius.size - 1)
+    mush_visc = front_viscosity(*cell_profile(radius, cell_visc), geom.r_base, geom.r_top)
     f_vol, tau_d, tau_s = drainage_integral(
         geom.porosity_top,
         t_res,

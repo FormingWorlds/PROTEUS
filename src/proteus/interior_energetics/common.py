@@ -1332,10 +1332,6 @@ class Interior_t:
         self.rho_melt_b = None  # Melt density at the phase boundary [kg m-3]
         self.g_b = None  # Gravitational acceleration [m s-2]
         self.eddy_diff_b = None  # Mixing-length eddy diffusivity [m2 s-1]
-        # Melt-free, unyielded solid viscosity [Pa s] at the staggered and basic
-        # nodes, written by the aragog interior only; trapping compacts the mush with it.
-        self.visc_solid = None
-        self.visc_solid_b = None
 
     def _load_ps_table(self, spider_dir: str, eos_dir: str, filename: str) -> np.ndarray | None:
         """Load a SPIDER-format P-S lookup table.

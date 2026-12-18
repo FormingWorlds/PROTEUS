@@ -1665,8 +1665,7 @@ class AragogRunner:
             Interior state receiving phi, visc, density, radius, mass, temp and
             pres, and at the basic nodes the melt fraction, mixture density,
             phase-boundary densities and gravity that the trapping step drains
-            the freezing front with. The melt-free, unyielded solid viscosity, at
-            both node sets (``visc_solid``, ``visc_solid_b``), is the viscosity
+            the freezing front with. The blended viscosity ``visc`` is the one
             the trapping step compacts the mush with.
         out : SolverOutput
             Solver state; ``r_basic`` stays in metres, as the structure update
@@ -1675,9 +1674,8 @@ class AragogRunner:
         # Only the trapping step reads these, and it falls back when one is absent.
         interior_o.phi_b = getattr(out, 'phi_basic', None)
         interior_o.rho_b = getattr(out, 'rho_basic', None)
-        for name in ('rho_solid_b', 'rho_melt_b', 'g_b', 'visc_solid_b'):
+        for name in ('rho_solid_b', 'rho_melt_b', 'g_b'):
             setattr(interior_o, name, getattr(out, name, None))
-        interior_o.visc_solid = getattr(out, 'visc_solid_stag', None)
         # The metal-saturation relaxation reads it (interior_chem/metal_relaxation.py).
         interior_o.eddy_diff_b = getattr(out, 'eddy_diff', None)
         interior_o.phi = out.phi_stag

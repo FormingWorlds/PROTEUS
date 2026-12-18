@@ -2,7 +2,8 @@
 
 ``harmonic_mean_viscosity`` averages a viscosity over the parts of a matrix by thickness,
 the mean a parcel crossing it at constant speed drains with, and ``front_viscosity`` takes
-that mean over a freezing front from a viscosity at the nodes. See
+that mean over a freezing front from a viscosity at the nodes, which ``cell_profile`` builds
+from the solver's values on its cells. See
 ``docs/How-to/testing.md`` and ``docs/Explanations/test_framework.md`` for the test
 framework.
 """
@@ -13,6 +14,7 @@ import numpy as np
 import pytest
 
 from proteus.outgas.compaction import (
+    cell_profile,
     darcy_velocity,
     drainage_integral,
     front_viscosity,
@@ -233,3 +235,35 @@ def test_front_viscosity_refuses_a_front_it_cannot_average(
         front_viscosity(r, mu, r_base, r_top)
     np.testing.assert_array_equal(r, kept[0])
     np.testing.assert_array_equal(mu, kept[1])
+
+
+@pytest.mark.physics_invariant
+def test_cell_profile_puts_each_cell_value_at_its_centre_and_holds_the_ends():
+    """On basic nodes at 0, 10, 30 and 60 km, three cell values sit at 5, 20 and 45 km, and
+    the boundaries at 0 and 60 km keep the values of the end cells. A front inside the
+    bottom half cell then averages to that cell's value exactly, and a front from the
+    boundary to the second centre gives the harmonic mean over its two parts: 5 km at
+    1e21 Pa s and 15 km over which 1/mu rises linearly from 1e-21 to 1e-19."""
+    r_basic = np.array([0.0, 10.0, 30.0, 60.0]) * 1e3
+    cells = np.array([1.0e21, 1.0e19, 1.0e18])
+    radius, values = cell_profile(r_basic, cells)
+    np.testing.assert_array_equal(radius, np.array([0.0, 5.0, 20.0, 45.0, 60.0]) * 1e3)
+    np.testing.assert_array_equal(values, [1.0e21, 1.0e21, 1.0e19, 1.0e18, 1.0e18])
+
+    assert front_viscosity(radius, values, 1.0e3, 4.0e3) == pytest.approx(1.0e21, rel=1e-14)
+    inverse = 5.0e3 * 1.0e-21 + 15.0e3 * 0.5 * (1.0e-21 + 1.0e-19)
+    assert front_viscosity(radius, values, 0.0, 20.0e3) == pytest.approx(
+        20.0e3 / inverse, rel=1e-12
+    )
+    assert 20.0e3 / inverse == pytest.approx(2.623e19, rel=1e-3)
+
+
+@pytest.mark.parametrize('n_cells', [4, 2, 0], ids=['basic-size', 'one-short', 'empty'])
+def test_cell_profile_needs_one_value_per_cell(n_cells):
+    """Four basic nodes bound three cells: three values give a profile of five points,
+    and any other number of values is refused."""
+    r_basic = np.array([0.0, 1.0, 2.0, 3.0])
+    radius, values = cell_profile(r_basic, np.ones(3))
+    assert radius.size == values.size == 5
+    with pytest.raises(ValueError, match=f'{n_cells} cell values for 4 basic nodes'):
+        cell_profile(r_basic, np.ones(n_cells))

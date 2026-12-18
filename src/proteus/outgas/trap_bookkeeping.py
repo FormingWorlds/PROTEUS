@@ -176,11 +176,12 @@ def mush_viscosity(config: Config, solver_visc, n: int) -> np.ndarray:
 
     The single definition for both trapping schemes. A positive
     ``outgas.trap_mush_log10visc`` sets every node. Otherwise each node takes
-    ``solver_visc``, the melt-free, unyielded solid viscosity the interior solver
-    exports at that node, so the drainage compacts the matrix that the solver deforms. When the
-    solver gives no such profile, or one that is mis-sized or not positive and
-    finite, every node takes ``interior_energetics.solid_log10visc``, which is that
-    viscosity with the Aragog rheology off. It warns when the rheology is on or when
+    ``solver_visc``, the viscosity the interior solver gives the node: the log-linear
+    blend of the solid and melt viscosities over the rheological transition, so the
+    matrix weakens with melt as the solver's own does and no separate melt weakening
+    is applied. When the solver gives no such profile, or one that is mis-sized or
+    not positive and finite, every node takes the solid viscosity
+    ``interior_energetics.solid_log10visc``. It warns when the rheology is on or when
     the profile is present but unusable, once per cause, as the step repeats every
     iteration.
 
@@ -189,7 +190,7 @@ def mush_viscosity(config: Config, solver_visc, n: int) -> np.ndarray:
     config : Config
         Model configuration.
     solver_visc : array_like or None
-        Solid viscosity of the interior solver at each node [Pa s].
+        Blended viscosity of the interior solver at each node [Pa s].
     n : int
         Number of nodes.
     """
@@ -205,7 +206,7 @@ def mush_viscosity(config: Config, solver_visc, n: int) -> np.ndarray:
     if warns and cause not in _FALLBACK_LOGGED:
         _FALLBACK_LOGGED.add(cause)
         log.warning(
-            'Trapping: no usable solid viscosity from the interior solver (%s for %d '
+            'Trapping: no usable viscosity from the interior solver (%s for %d '
             'nodes); the mush compacts at interior_energetics.solid_log10visc, %.3g Pa s. '
             'Later steps that fall back for this reason are not logged.',
             'none' if mu is None else f'{mu.size} values',

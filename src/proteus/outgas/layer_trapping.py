@@ -6,7 +6,7 @@ interior. The scheme runs on the staggered nodes of the Aragog mesh, the cells
 between its basic nodes: the melt fraction and the node masses are the
 solver's own staggered fields, and the phase-boundary densities and the
 gravity, which the solver writes at the basic nodes, are taken as the mean of
-each node's two boundaries. Each node's matrix compacts with the solid
+each node's two boundaries. Each node's matrix compacts with the blended
 viscosity the solver writes at the staggered nodes, unless the configuration
 sets one (:func:`~proteus.outgas.trap_bookkeeping.mush_viscosity`).
 
@@ -520,9 +520,7 @@ def run_layer_trapping(
         phi_min=float(tr.trap_phi_min),
         grain_size=float(config.interior_energetics.grain_size),
         melt_visc=10.0 ** float(config.interior_energetics.melt_log10visc),
-        mush_visc=mush_viscosity(
-            config, getattr(interior_o, 'visc_solid', None), profiles['n']
-        ),
+        mush_visc=mush_viscosity(config, getattr(interior_o, 'visc', None), profiles['n']),
         buoyancy=config.interior_energetics.aragog.separation_buoyancy,
         concentration=concentration,
         partition=partition_coefficients(config),

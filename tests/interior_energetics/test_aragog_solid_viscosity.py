@@ -1,8 +1,8 @@
-"""The solid viscosity of the Aragog interior: stored for the trapping step and written to the snapshot.
+"""The viscosities of the Aragog interior: the blended one stored for trapping, the solid one written to the snapshot.
 
-Aragog blends a solid and a melt viscosity into the bulk viscosity of each node. The solid
-branch of that blend, at the staggered and basic nodes, is the viscosity of the crystal
-framework that the trapping schemes compact a mush with. See ``docs/How-to/testing.md`` and
+Aragog blends a solid and a melt viscosity into the bulk viscosity of each node, the
+viscosity the trapping schemes compact a mush with. The melt-free solid viscosity, the
+solid end of that blend, is written beside it in the interior snapshot. See ``docs/How-to/testing.md`` and
 ``docs/Explanations/test_framework.md`` for the test framework.
 """
 
@@ -40,25 +40,18 @@ def _output(n_stag: int = 4) -> SimpleNamespace:
     )
 
 
-def test_stored_profiles_carry_the_solid_viscosity_of_both_node_sets():
-    """The melt-free, unyielded solid viscosity reaches the interior state at the staggered
-    (``visc_solid``) and basic (``visc_solid_b``) nodes, apart from the bulk viscosity, 14 to
-    15 orders lower here, which stays in ``visc``. An output from an Aragog without the
-    fields leaves both unset."""
+def test_stored_profiles_give_trapping_the_blended_viscosity():
+    """The interior state carries the solver's blended viscosity in ``visc``, 1e6 Pa s in
+    this mush, the profile the trapping step compacts with. The melt-free solid viscosity,
+    14 to 15 orders higher here, is not put on the interior state: it goes only to the
+    snapshot."""
     out = _output()
     interior = SimpleNamespace()
     AragogRunner._store_profiles(interior, out)
 
-    np.testing.assert_array_equal(interior.visc_solid, out.visc_solid_stag)
-    np.testing.assert_array_equal(interior.visc_solid_b, out.visc_solid_b)
     np.testing.assert_array_equal(interior.visc, out.visc_stag)
-    assert interior.visc_solid_b.size == interior.visc_solid.size + 1
-
-    del out.visc_solid_stag, out.visc_solid_b
-    bare = SimpleNamespace()
-    AragogRunner._store_profiles(bare, out)
-    assert bare.visc_solid is None and bare.visc_solid_b is None
-    np.testing.assert_array_equal(bare.visc, out.visc_stag)
+    assert not hasattr(interior, 'visc_solid') and not hasattr(interior, 'visc_solid_b')
+    assert np.all(interior.visc < 1.0e-13 * out.visc_solid_stag)
 
 
 @pytest.mark.parametrize('present', [True, False], ids=['solid-viscosity', 'older-aragog'])
