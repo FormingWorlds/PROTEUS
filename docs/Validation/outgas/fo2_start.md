@@ -85,7 +85,7 @@ The first 2 cases run CALLIOPE only, on one state, so they check the seed solve 
 
 **What it tests.** The test takes 12 stored start states: the first output row of 12 runs at a fixed offset, for 1 and 5 Earth masses (M$_\oplus$), IW$-$4, IW+0 and IW+2, with CALLIOPE and with atmodeller. For each state, the start mode with `O_seed_at = "start"` makes the seed at the start temperature $T_0$ (4227 K for 1 M$_\oplus$, 3936 K for 5 M$_\oplus$). Then the same O budget is solved from 1500 to 4500 K in steps of 250 K, with all else fixed. Two regimes give bounds ([Where the start offset holds](../../Explanations/fo2_start.md#where-the-start-offset-holds)): in regime A, O$_2$ is a negligible part of the O; in regime B, O$_2$ gas holds O that the reduced gases cannot take up. The test asserts 4 things:
 
-1. Each solve holds the seed: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$.
+1. Each solve holds the seed: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$, the O budget stays equal to the seed, and the O of the gas, the melt and the condensates adds up to the seed within $10^{-5}$.
 2. Between neighbouring temperatures, the slope $\mathrm{d}\log_{10} f\mathrm{O_2} / \mathrm{d}(1/T)$ lies between 0 and the steep limit $2\,\mathrm{d}\log_{10} K / \mathrm{d}(1/T)$, a negative number, with a margin of 10 %. The steep limit comes from the steeper of the 2 gas equilibria H$_2$O = H$_2$ + ½ O$_2$ and CO$_2$ = CO + ½ O$_2$, in which the oxidised gas splits. Here $K$ is the equilibrium constant of the module.
 3. In regime B, $\log_{10} f\mathrm{O_2}$ below $T_0$ drops by at most a bound that comes from the seed state alone.
 4. In regime A, at IW$-$4 and from 2500 K, the offset lies within one gap of the H$_2$O line, plus $10^{-3}$ dex. The gap is the distance between the H$_2$O line and the CO$_2$ line (below).
@@ -94,7 +94,7 @@ The first 2 cases run CALLIOPE only, on one state, so they check the seed solve 
 
 - **Slope range.** A gas pair at a fixed mole ratio gives $\log_{10} f\mathrm{O_2} = 2 \log_{10} K(T)$ + a constant, the steep end of the slope range. A fixed amount of O$_2$ gas gives a fixed fO$_2$, slope 0. Every state lies between these 2 limits.
 - **Regime A band.** The O sits in CO and H$_2$O. Where the C stays as CO and the H$_2$/H$_2$O ratio stays fixed, the offset follows the H$_2$O line, $2[\log_{10} K(T) - \log_{10} K(T_0)] - [\mathrm{IW}(T) - \mathrm{IW}(T_0)]$ with the $K$ of H$_2$O = H$_2$ + ½ O$_2$. The CO$_2$ line is the same expression for CO$_2$ = CO + ½ O$_2$, and the gap is the distance between the 2 lines at one temperature. O that shifts between these species moves the offset off the H$_2$O line. The offset need not lie between the 2 lines: the 5 M$_\oplus$ CALLIOPE state lies 0.028 dex outside them at 2500 K, on the side away from the CO$_2$ line. So the band is centred on the H$_2$O line.
-- **Regime B drop.** The O$_2$ that the reduced gases (H$_2$, CO, CH$_4$, S$_2$, H$_2$S, NH$_3$) and graphite can take up at most sets the largest drop, together with the change of the mean molar mass of the gas and, with atmodeller, of the gravity.
+- **Regime B drop.** The O$_2$ that the reduced gases (H$_2$, CO, CH$_4$, S$_2$, H$_2$S, NH$_3$) and graphite can take up at most sets the largest drop, together with the change of the mean molar mass of the gas and, with atmodeller, of the gravity. The H$_2$O solubility laws of both modules have no temperature term, so water that is already in the melt does not leave it while more H$_2$O forms.
 
 **Why it matters.** Every solve after the seed is a solve of this kind. These bounds tie the fO$_2$ path of a run to the chemistry of its seed.
 
@@ -141,14 +141,14 @@ Over all 12 sweeps the slope lies between -2.7e-05 and 0.998 times the steep lim
 
 **Known limit.**
 
-- CALLIOPE finds no solution for the 1 M$_\oplus$ IW+2 state at 1500 K. The test asserts this failure, so a change of CALLIOPE shows.
+- CALLIOPE finds no solution for the 1 M$_\oplus$ IW+2 state at 1500 K. Its 85 bar of O$_2$ are IW+13.55 at 1500 K, and CALLIOPE searches offsets up to IW+12, where the planet holds 35 % less O than the seed. The test asserts this failure, so a change of CALLIOPE shows.
 - The 5 M$_\oplus$ IW+0 and IW+2 states and the 1 M$_\oplus$ IW+0 state with atmodeller are in neither regime at some temperatures; there the test asserts only the O residual and the slope range.
 - Below 2500 K the test does not assert the regime A band. The 1 M$_\oplus$ IW$-$4 states stay within 0.0022 dex of the H$_2$O line down to 1500 K.
 - The 5 M$_\oplus$ IW$-$4 states leave the band below 2500 K. They lie above the H$_2$O line by 0.076 dex (CALLIOPE) and 0.229 dex (atmodeller) at 2250 K, by 0.105 and 0.337 dex at 2173 K (one solve outside the test) and by 1.13 and 1.09 dex at 1500 K. On cooling, the C leaves CO: CALLIOPE forms CH$_4$ (4.4 bar at 2250 K, 43 bar at 1500 K) and atmodeller forms graphite ($2.9 \times 10^{20}$ kg at 2250 K). Both take up H$_2$, so H$_2$/H$_2$O falls and fO$_2$ rises. Twice the change of $\log_{10}$(H$_2$/H$_2$O) from the seed gives the distance from the line to $10^{-4}$ dex.
 
 ??? info "Test details"
     - Reference: slope limits of a fixed gas ratio and a fixed O$_2$ amount; regime A from the equilibrium constants of the module (CALLIOPE: JANAF fits; atmodeller: its Gibbs energies) and the IW buffer; regime B from the O$_2$ that the reduced species of the seed can take up.
-    - Tolerance: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$; slope between $1.1$ and $-0.1$ times $2\,\Delta\log_{10} K / \Delta(1/T)$ of the steeper pair; regime B drop at most the bound; regime A distance from the H$_2$O line at most the H$_2$O to CO$_2$ gap plus $10^{-3}$ dex.
+    - Tolerance: $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$; O of gas, melt and condensates equal to the seed within $10^{-5}$; slope between $1.1$ and $-0.1$ times $2\,\Delta\log_{10} K / \Delta(1/T)$ of the steeper pair; regime B drop at most the bound; regime A distance from the H$_2$O line at most the H$_2$O to CO$_2$ gap plus $10^{-3}$ dex.
     - Test id: `tests/outgas/test_fo2_start_validation.py::test_one_o_budget_across_temperature_keeps_the_bounds_of_its_seed`
     - Command: `pytest tests/outgas/test_fo2_start_validation.py -m reference_pinned`
 

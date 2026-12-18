@@ -53,8 +53,8 @@ The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing m
         3. The row-0 solve takes the seed as the O budget at the start state. It fills row 0 and writes `fO2_shift_IW_derived`.
     - If one of the 3 solves fails, or the check solve misses the start offset, the code makes the seed at the start state instead and logs a WARNING.
     - The output column `T_O_seed` \[K\] gives the temperature of the seed: $T_\mathrm{ref}$, or after this fallback $T_0$, not below `outgas.T_floor`.
-2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. It puts `O_kg_seed` back into `O_kg_total`, so the seed is not made again.
-3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. It starts from the offset of the solve before.
+2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. It puts `O_kg_seed` back into `O_kg_total`, so the seed is not made again. With the dummy structure, the first row makes the seed again for each trial of the planet structure; the seed of the last trial then stays.
+3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. From $t$ = 1 yr, in a run without noble gases, CALLIOPE starts its search at the offset of the solve before; in all other cases it starts at `outgas.fO2_shift_IW`.
 
 A resumed run reads `O_kg_seed` from the last row of the output file, so it continues with the same budget.
 
@@ -132,7 +132,9 @@ The code checks each solve after the seed. A warning does not stop the run.
 - **Reference seed.** The code warns when the seed at $T_\mathrm{ref}$ fails and the seed is made at the start state (first call, above).
 - **Start offset.** With `O_seed_at = "start"`, or after a reference seed falls back (`T_O_seed` differs from `O_seed_T`; a fallback at a start temperature equal to `O_seed_T` shows only its own WARNING): in the initialisation stage the state hardly changes, so the derived offset must stay at the start offset. The code warns when they differ by more than $10^{-3}$ dex or $10\,u$, whichever is larger. Here $u$ is `fO2_shift_uncertainty` (section above). With atmodeller, a seed below 1000 K is made at atmodeller's own IW buffer, which lies 0.18, 0.10 and 0.019 dex below the CALLIOPE buffer at 700, 800 and 999 K and equals it from 1000 K (`_o2_log10_fugacity` in `src/proteus/outgas/atmodeller.py`); the derived offset is taken from the CALLIOPE buffer, so this warning can fire on a correct start.
 - **Weak O constraint.** The code warns when $u$ goes above 0.1 dex, and again when it falls below 0.1 dex. Each warning gives the value and the time.
-- **Errors.** The run stops when the seed is not a finite mass above 0, or when a later `O_kg_total` is not finite or is below 0. It also stops when a resumed run has no `O_kg_seed` in its output file, as a seed made then would hold the O of a later state; start the run again, or set `O_mode = "kg"` with the O budget.
+- **Small seed.** The code warns when the seed is at or below `outgas.mass_thresh` \[kg\]. Below this mass the code can treat an element as absent. With CALLIOPE, escape then sets the O budget to 0; atmodeller stops in the initialisation stage when other elements are present. Lower the threshold for such a planet.
+- **Extrapolated seed.** The warning for an IW buffer outside 1000 to 3000 K also names the seed when `T_O_seed` lies outside this range.
+- **Errors.** The run stops when the seed is not a finite mass above 0, or when a later `O_kg_total` is not finite or is below 0. It also stops when a resumed run, or a step after the initialisation stage, has no finite `O_kg_seed` above 0, as a seed made then would hold the O of a later state; start the run again, or set `O_mode = "kg"` with the O budget.
 
 ## Limits
 
@@ -141,6 +143,7 @@ The code checks each solve after the seed. A warning does not stop the run.
 - The IW buffer of both modules is a fit over 1000 to 3000 K.
 - The CALLIOPE fits of the H$_2$O and CO$_2$ equilibrium constants cover 1500 to 3000 K (`janaf_H2`, `janaf_CO`). Every CALLIOPE solve outside this range, the seed included, uses extrapolated constants.
 - A start-state seed above 3000 K is made at an extrapolated buffer, and the O budget of the whole run depends on that extrapolation. Row 0 and the offsets of a hot run are read against the extrapolated buffer.
+- CALLIOPE searches the derived offset between IW$-$12 and IW+12. O$_2$-rich gas that cools can need more: the 1 M$_\oplus$ planet seeded at IW+2 at 4227 K holds 85 bar of O$_2$, which is IW+13.55 at 1500 K, and CALLIOPE stops there.
 - CALLIOPE has no condensed phase. When water condenses, its O stays in the atmosphere in CALLIOPE, and goes to the condensate in atmodeller.
 
 ### Limits of the module comparison
