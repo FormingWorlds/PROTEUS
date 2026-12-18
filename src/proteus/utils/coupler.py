@@ -1028,6 +1028,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         # zero is no column since the last converged solve that could not set the energy balance
         'atm_nonphysical_iters',
         'boundary_layer_conductivity',
+        'dt_hysteresis_remaining',
         # the escape dispatcher: zero is a row it did not set
         'esc_base_clamp_dex',
         'esc_efficiency',
@@ -1130,6 +1131,7 @@ def GetHelpfileKeys():
     keys = [
         # Model tracking
         'Time',  # [yr]
+        'dt_hysteresis_remaining',  # number of adaptive speed-ups with reduced growth left after this step [1]
 
         # Orbital and spin parameters of planet
         'semimajorax',      # semi-major axis [m]

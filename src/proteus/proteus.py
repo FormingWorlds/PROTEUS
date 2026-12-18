@@ -1217,6 +1217,19 @@ class Proteus:
 
             # Interior initial condition
             self.interior_o.ic = 2
+            remaining = self.hf_row.get('dt_hysteresis_remaining', 0)
+            if (
+                isinstance(remaining, bool)
+                or not isinstance(remaining, (int, float))
+                or remaining < 0
+                or not float(remaining).is_integer()
+            ):
+                raise ValueError(
+                    f'Invalid dt_hysteresis_remaining in resume row: {remaining!r}'
+                )
+            self.interior_o.dt_hysteresis_remaining = (
+                int(remaining) if self.config.params.dt.hysteresis_iters else 0
+            )
 
             # Melt-redox tracker state stored with the resume row's snapshot
             from proteus.interior_chem.redox import restore_tracker_state
@@ -1420,6 +1433,7 @@ class Proteus:
                 atmos_o=self.atmos_o,
                 write_data=is_snapshot,
             )
+            self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
             if pending_record is not None:
                 pending_record()
                 pending_record = None

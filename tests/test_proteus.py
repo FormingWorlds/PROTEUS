@@ -3674,7 +3674,9 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         mock_interior_t = stack.enter_context(
             patch('proteus.interior_energetics.common.Interior_t')
         )
-        mock_interior_t.return_value = SimpleNamespace(dt=100.0, ic=1, aragog_solver=None)
+        mock_interior_t.return_value = SimpleNamespace(
+            dt=100.0, ic=1, aragog_solver=None, dt_hysteresis_remaining=0
+        )
 
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
         mock_atmos_t.return_value = SimpleNamespace(converged=True)
@@ -4333,7 +4335,9 @@ def _run_main_loop_recording_mass(
         mock_interior_t = stack.enter_context(
             patch('proteus.interior_energetics.common.Interior_t')
         )
-        mock_interior_t.return_value = SimpleNamespace(dt=100.0, ic=1, aragog_solver=None)
+        mock_interior_t.return_value = SimpleNamespace(
+            dt=100.0, ic=1, aragog_solver=None, dt_hysteresis_remaining=0
+        )
 
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
         mock_atmos_t.return_value = SimpleNamespace(converged=True)

@@ -38,6 +38,12 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
 
     On a remote machine, `tmux` is usually more convenient (see below).
 
+With `params.dt.hysteresis_iters` above zero, the adaptive controller limits timestep growth after a slowdown.
+The [helpfile](../Reference/output.md#model-tracking) column `dt_hysteresis_remaining` counts how many more speed-ups use this limit.
+A restart uses the count from the last complete snapshot.
+If the column is absent, PROTEUS warns once and starts the count at zero.
+The default setting, `params.dt.hysteresis_iters = 0`, disables the limit even if the snapshot has a positive count.
+
 ### Resuming a run that stopped with status 19
 
 A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The run ends on the last helpfile row before the step that would solve with too little oxygen. The stop gives the interior snapshots, stellar spectra (`.sflux`) and tides files (`<year>_obliqua.nc`) of the dropped step an `.incomplete` name.

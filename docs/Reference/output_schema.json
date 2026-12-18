@@ -30,6 +30,23 @@
       "consumers_possible": []
     },
     {
+      "name": "dt_hysteresis_remaining",
+      "unit": "1",
+      "description": "number of adaptive speed-ups with reduced growth left after this step",
+      "group": "Model tracking",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "semimajorax",
       "unit": "m",
       "description": "semi-major axis",
