@@ -81,7 +81,7 @@ Which values of an init row follow the solved structure mass, and which do not? 
 
 The interior and orbit steps of the loop ran on the trial structure, the structure in place before the secant solve. The radiogenic and tidal heat fluxes and the satellite periods on the init rows still come from that structure.
 
-**Known limit.** The radius and the surface gravity of the dummy structure leave out the volatiles that the melt dissolves. They add mass but also expand the mantle, and for water the expansion is the larger effect, so the gravity is too high. With the water density of Karki et al. (2021)[^cite-karki2021], `input/dummy.toml` starts with a gravity about 5 % too high and a surface pressure about 17 % too high, for a dissolved mass of 5.5 % of `M_int`. A run logs a warning once when the dissolved mass is more than 0.4 % of `M_int`. [The gravity with dissolved volatiles](model.md#the-gravity-with-dissolved-volatiles) explains the size and the sign.
+**Known limit.** The radius and the surface gravity of the dummy structure leave out the volatiles that the melt dissolves. They add mass but also expand the mantle, and for water the expansion is the larger effect, so the gravity is too high. `input/dummy.toml` starts with a dissolved mass of 5.5 % of `M_int`. If all of it has the density of dissolved water, 1816 kg m$^{-3}$ from Karki et al. (2021)[^cite-karki2021], and the atmosphere mass stays the same, the gravity is about 5 % too high and the surface pressure about 17 %. A run logs a warning once when the dissolved mass is more than 0.4 % of `M_int`. [The gravity with dissolved volatiles](model.md#the-gravity-with-dissolved-volatiles) explains the size and the sign.
 
 #### When the planet mass moves after the init stage
 

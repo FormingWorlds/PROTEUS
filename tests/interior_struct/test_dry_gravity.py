@@ -74,9 +74,12 @@ def test_dissolved_water_lowers_the_gravity_by_the_first_order_law(validation_pl
             rest = np.abs(exact - 1.0 - slope * x)[small]
             order = np.polyfit(np.log(x[small]), np.log(rest), 1)[0]
             assert order == pytest.approx(2.0, abs=0.1), name
-        # The factors that the warning quotes, and about 1 % in pressure at its threshold.
-        assert 0.65 <= -slope_g <= 1.15 and 2.0 <= -slope_p <= 3.3, name
-        assert 0.008 <= -slope_p * DRY_GRAVITY_WARN_SHARE <= 0.013, name
+        # The factors that the warning quotes. Atmodeller adds the dissolved mass at the dry
+        # radius, so its pressure error is larger by 1 share.
+        assert 0.65 <= -slope_g <= 1.15, name
+        assert 2.0 <= -slope_p and 1 - slope_p <= 4.2, name
+        at_warning = np.array([-slope_p, 1 - slope_p]) * DRY_GRAVITY_WARN_SHARE
+        assert np.all((0.009 <= at_warning) & (at_warning <= 0.017)), name
         curves[name] = (1 / g - 1, 1 / p - 1, slope_g, slope_p)
     # The thresholds: a solute at 2/3 or 4/3 of the mean density leaves g or P as it is.
     assert _wet_over_dry(1e-6, 3000.0, 2000.0)[0] == pytest.approx(1.0, abs=1e-11)
@@ -97,7 +100,7 @@ def test_dissolved_water_lowers_the_gravity_by_the_first_order_law(validation_pl
             ax.set_yticks([1e-3, 1e-1, 1e1])
             ax.minorticks_off()
             ax.set_xlabel('Dissolved share [%]')
-        axes[0].set_ylabel('Dry over wet [%]')
+        axes[0].set_ylabel('Dry excess over wet [%]')
         axes[1].legend(loc='upper left', bbox_to_anchor=(1.02, 1.0))
         fig.tight_layout()
         return fig
@@ -108,7 +111,7 @@ def test_dissolved_water_lowers_the_gravity_by_the_first_order_law(validation_pl
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_two_sources_agree_on_the_density_of_dissolved_water(validation_plot):
-    """Karki et al. (2021) and Solomatova & Caracas (2021) agree within 12 % from 10 to 120 GPa,
+    """Karki et al. (2021) and Solomatova & Caracas (2021) agree within 12 % of the latter from 10 to 120 GPa,
     and both put dissolved water below 2/3 of the mean density of the dummy planet."""
     density = {
         key: MOLAR_MASS[key[0]] / np.array(volume) * 1e3 for key, volume in VOLUMES.items()

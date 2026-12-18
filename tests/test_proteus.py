@@ -3893,21 +3893,33 @@ def test_the_main_loop_runs_the_escape_step_every_iteration(tmp_path):
     escape.assert_called_with()
 
 
-def test_the_dry_gravity_warning_is_checked_until_it_is_logged_once(tmp_path):
-    """The main loop checks every iteration with the row of the run until the first warning,
-    and not again after it."""
-    rows = []
+def test_the_dry_gravity_warning_is_checked_until_it_is_logged_once(tmp_path, monkeypatch):
+    """The main loop checks the inventory of each outgassing call until the first warning, on
+    the iteration that crosses the threshold, and not again after it."""
+    from proteus.interior_struct.common import warn_dry_gravity
+
+    _drop_noop(monkeypatch, 'run_outgassing_and_vapourisation')
+    warned = []
+    outgas = MagicMock()
+
+    def _outgas(dirs, config, row, first_iter):
+        row['M_int'] = 6e24
+        row['H_kg_liquid'] = 3e23 if outgas.call_count == 3 else 0.0
 
     def _warn(config, row):
         assert config is p.config and row is p.hf_row
-        rows.append(row)
-        return len(rows) == 3
+        warned.append(warn_dry_gravity(config, row))
+        return warned[-1]
 
+    outgas.side_effect = _outgas
     p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
-    with patch('proteus.proteus.warn_dry_gravity', side_effect=_warn):
+    with (
+        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', outgas),
+        patch('proteus.proteus.warn_dry_gravity', side_effect=_warn),
+    ):
         _run_main_loop_capturing_plots(p, stop_at_loop=6)
-    assert p.loops['total'] >= 5  # the loop went on after the warning
-    assert len(rows) == 3
+    assert outgas.call_count > 3  # the loop went on after the warning
+    assert warned == [False, False, True]
 
 
 def test_the_main_loop_tells_the_atmosphere_when_the_stellar_spectrum_changed(tmp_path):
@@ -6469,8 +6481,8 @@ def test_trace_oxygen_on_a_step_without_a_solve_does_not_stop_the_run(tmp_path, 
 
 
 def _drop_noop(monkeypatch, name):
-    """Remove the no-op patch of ``proteus.interior_struct.dummy.<name>`` for one test."""
-    noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith('dummy.' + name)]
+    """Remove the no-op patch of the one function ``name`` for one test."""
+    noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith('.' + name)]
     assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 1
     monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
 

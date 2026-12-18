@@ -16,11 +16,13 @@ import numpy as np
 import pytest
 
 from proteus.interior_struct.common import (
+    DRY_GRAVITY_WARN_SHARE,
     solvus_radius,
     stored_core_target,
     stored_dissolved_target,
     warn_dry_gravity,
 )
+from proteus.outgas.lid_seal import close_seal
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -173,8 +175,23 @@ def test_a_dry_structure_warns_above_0_4_percent_of_dissolved_volatiles(
         assert warn_dry_gravity(_structure(module), row) is warns
     assert row == before
     assert ('0.41 % of M_int' in caplog.text) is warns
+    assert ('too high by about 0.7 to 1.1 times' in caplog.text) is warns
+    assert ('P_surf by about 2 to 4 times' in caplog.text) is warns
     # Only the Zalmoxis structure has a wet option to name.
     assert ('dry_mantle = false' in caplog.text) is (warns and module == 'zalmoxis')
+
+
+def test_the_dry_gravity_warning_starts_above_its_threshold_and_counts_the_sealed_melt():
+    """A share equal to the threshold does not warn, the next larger number does, and the
+    warning stays when a lid closes over the same melt."""
+    m = 5.972e24
+    at = DRY_GRAVITY_WARN_SHARE * m
+    assert warn_dry_gravity(_structure('dummy'), {'M_int': m, 'H_kg_liquid': at}) is False
+    row = {'M_int': m, 'H_kg_liquid': float(np.nextafter(at, np.inf))}
+    assert warn_dry_gravity(_structure('dummy'), row) is True
+    close_seal(row)
+    assert row['H_kg_liquid'] == pytest.approx(0.0, abs=0.0)
+    assert warn_dry_gravity(_structure('dummy'), row) is True
 
 
 def test_a_wet_zalmoxis_mantle_does_not_warn(caplog):

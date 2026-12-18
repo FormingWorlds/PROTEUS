@@ -217,7 +217,7 @@ At the surface the gravity is $G$ times all the mass below $R_\mathrm{int}$, div
 
 $$\frac{\delta g}{g} = \frac{\delta M}{M}\left(1 - \frac{2\rho_m}{3\rho_d}\right), \qquad \frac{\delta P}{P} = \frac{\delta M}{M}\left(1 - \frac{4\rho_m}{3\rho_d}\right).$$
 
-The 1 is the added mass and the other term the larger radius. The pressure $P = m_\mathrm{atm}\,g/(4\pi R_\mathrm{int}^2)$ holds the radius twice, in the gravity and in the area, so its error is larger. Dissolved water has a density of about 1600 to 1800 kg m$^{-3}$ over the mantle, against a mean density of 4000 to 5700 kg m$^{-3}$ for the interior. Both brackets are then negative: the dry gravity is too high, by about 0.7 to 1.1 times the dissolved share $\delta M/M$, and the dry surface pressure by about 2 to 3 times. To add the dissolved mass at the dry radius, as atmodeller does with a dry structure, makes the gravity error larger.
+The 1 is the added mass and the other term the larger radius. The pressure $P = m_\mathrm{atm}\,g/(4\pi R_\mathrm{int}^2)$ holds the radius twice, in the gravity and in the area, so its error is larger. Dissolved water has a density of about 1600 to 1800 kg m$^{-3}$ over the mantle, against a mean density of 4000 to 5700 kg m$^{-3}$ for the interior. Both brackets are then negative: the dry gravity is too high. For the 2 planets of the [validation page](../Validation/interior_struct/dissolved_volatiles.md), the gravity is too high by 0.7 and 1.1 times the dissolved share $\delta M/M$, and the surface pressure by 2.4 and 3.2 times. To add the dissolved mass at the dry radius, as atmodeller does with a dry structure, makes both errors larger by 1 share: 3.4 and 4.2 times for its surface pressure.
 
 #### How large the error is
 
@@ -229,12 +229,12 @@ The table compares the wet and the dry structure for an H budget alone (`input/a
 | $10^{22}$ | 1.3 % | 1.1 % | 0.92 % | 2.2 % |
 | $5\times10^{22}$ | 4.9 % | 4.0 % | 3.1 % | 7.6 % |
 
-For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below apply. With a dry structure, a run logs a warning once when the dissolved volatiles are more than 0.4 % of `M_int`, where the surface pressure is about 1 % too high.
+For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below apply. With a dry structure, a run logs a warning once when the dissolved volatiles are more than 0.4 % of `M_int`; a resumed run can log it again. The volatiles under a sealed lid count as well. At this share the surface pressure of the 2 planets is 1.0 and 1.3 % too high, or 1.4 and 1.7 % with atmodeller.
 
 **Known limits.**
 
 - The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
-- The dummy and SPIDER structures have no wet option, so the warning is all that a run with them gives.
+- The dummy and SPIDER structures have no wet option.
 - With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 

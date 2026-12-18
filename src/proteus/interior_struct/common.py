@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
-# Dissolved share of M_int above which a dry structure warns: P_surf is then about 1 % off.
+# Dissolved share of M_int above which a dry structure warns: P_surf is then 1 to 1.7 % off.
 DRY_GRAVITY_WARN_SHARE = 4e-3
 
 
@@ -125,16 +125,16 @@ def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
 
     ``gravity`` is G ``M_int`` / ``R_int``^2. With a dry structure neither value holds the
     dissolved volatiles, which add mass and expand the mantle. For dissolved water the
-    expansion is the larger effect, so ``gravity`` and ``P_surf`` are too high. The row is
-    not changed.
+    expansion is the larger effect, so ``gravity`` and ``P_surf`` are too high. The melt
+    under a sealed lid counts as well. The row is not changed.
 
     Parameters
     ----------
     config : Config
         PROTEUS configuration; read for the structure module and ``zalmoxis.dry_mantle``.
     hf_row : dict
-        Current helpfile row. Read: ``M_int`` and the ``<e>_kg_liquid`` of the volatile
-        elements and noble gases [kg].
+        Current helpfile row. Read: ``M_int``, and ``<e>_kg_liquid`` and ``<e>_kg_sealed``
+        of the volatile elements and noble gases [kg].
 
     Returns
     -------
@@ -147,17 +147,22 @@ def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
     if zalmoxis and not struct.zalmoxis.dry_mantle:
         return False
     dissolved = sum(
-        float(hf_row.get(f'{e}_kg_liquid', 0.0)) for e in (*vol_element_list, *noble_gases)
+        float(hf_row.get(f'{e}_kg_{r}', 0.0))
+        for e in (*vol_element_list, *noble_gases)
+        for r in ('liquid', 'sealed')
     )
     if not dissolved > DRY_GRAVITY_WARN_SHARE * float(hf_row['M_int']):
         return False
     log.warning(
         'The melt holds %.3e kg of dissolved volatiles, %.2f %% of M_int. The surface gravity '
         'and radius leave them out; for dissolved water the gravity is too high by about 0.7 '
-        'to 1.1 times this share and P_surf by about 2 to 3 times.%s',
+        'to 1.1 times this share and P_surf by about 2 to 4 times.%s',
         dissolved,
         100.0 * dissolved / float(hf_row['M_int']),
-        ' Set interior_struct.zalmoxis.dry_mantle = false to include them.' if zalmoxis else '',
+        ' interior_struct.zalmoxis.dry_mantle = false puts dissolved water into the mantle '
+        'density; it cannot be combined with outgas.lid_seal.enabled.'
+        if zalmoxis
+        else '',
     )
     return True
 

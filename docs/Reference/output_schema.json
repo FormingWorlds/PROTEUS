@@ -31365,6 +31365,12 @@
       "function": "reservoir_mass"
     },
     {
+      "file": "src/proteus/interior_struct/common.py",
+      "kind": "read",
+      "reason": "dynamic key f'{e}_kg_{r}'",
+      "function": "warn_dry_gravity"
+    },
+    {
       "file": "src/proteus/observe/petitRADTRANS.py",
       "kind": "read",
       "reason": "dynamic key key",
