@@ -36,7 +36,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import traceback
 import types
 from datetime import datetime
@@ -7007,25 +7006,35 @@ def test_a_rollback_does_not_overwrite_a_file_that_took_the_original_name(
     assert (data / '35_atm.nc').read_bytes() == b'not a valid netcdf file'
 
 
-def test_a_rewritten_snapshot_is_checked_again(tmp_path):
-    """The check result is cached per file version. A file rewritten in place with garbage of the
-    same size and its old modification time is checked again and reads as unreadable."""
+def test_a_rewritten_snapshot_is_checked_again(
+    tmp_path, monkeypatch, _snapshot_check_in_process
+):
+    """The check result is cached per file version. A second check of the same version takes the
+    cached answer; a file rewritten in place with garbage of the same size, inode and
+    modification time, whose status-change time differs by 1 ns, is checked again."""
     path = _write_valid_nc(str(tmp_path / '30_atm.nc'))
-    st = os.stat(path)
+    real_stat = os.stat
+    first = real_stat(path)
     assert _netcdf_readable(path) is True
-
+    probe = _snapshot_check_in_process.last
+    assert _netcdf_readable(path) is True
+    assert _snapshot_check_in_process.last is probe
     with open(path, 'wb') as fh:
-        fh.write(b'x' * st.st_size)
-    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
-    for _ in range(1000):  # a coarse file-system clock can stamp the rewrite with the old ctime
-        if os.stat(path).st_ctime_ns != st.st_ctime_ns:
-            break
-        time.sleep(0.005)
-        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
-    new = os.stat(path)
-    assert (new.st_size, new.st_mtime_ns, new.st_ino) == (st.st_size, st.st_mtime_ns, st.st_ino)
-    assert new.st_ctime_ns != st.st_ctime_ns
+        fh.write(b'x' * first.st_size)
 
+    def stat(p, *args, **kwargs):
+        st = real_stat(p, *args, **kwargs)
+        if str(p) != path:
+            return st
+        return types.SimpleNamespace(
+            st_mode=st.st_mode,
+            st_size=first.st_size,
+            st_mtime_ns=first.st_mtime_ns,
+            st_ctime_ns=first.st_ctime_ns + 1,
+            st_ino=first.st_ino,
+        )
+
+    monkeypatch.setattr(coupler_mod.os, 'stat', stat)
     assert _netcdf_readable(path) is False
 
 
