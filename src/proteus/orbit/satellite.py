@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
+EVECTION_NEIGHBOURHOOD_FACTOR = 1.5
+
 
 def _state_is_valid(hf_row):
     """Reject a substep whose resulting state is unphysical or non-finite.
@@ -95,8 +97,8 @@ def _in_evection_band(hf_row, resonance_state, margin_enter=0.10, margin_exit=0.
 
     # If we have two history points...
     if len(hist) == 2:
-        # ...check if both history points are within 1.5 times the margin
-        both_in_neighbourhood = all(abs(v) <= margin * 1.5 for v in hist)
+        limit = margin * EVECTION_NEIGHBOURHOOD_FACTOR
+        both_in_neighbourhood = all(abs(v) <= limit for v in hist)
     else:
         # ...if we have only one history point, just check that point
         both_in_neighbourhood = smoothed_inside
