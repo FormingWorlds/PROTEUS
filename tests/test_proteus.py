@@ -202,6 +202,8 @@ def _resume_with_patches(p, hf_df, *extra):
         )
         mock_int = MagicMock()
         mock_int.ic = 1
+        mock_int.dt_hysteresis_remaining = 0
+        mock_int.escape_dt_limit = np.inf
         mock_interior_t.return_value = mock_int
 
         # Stop execution at init_star (runs after mesh restoration)
@@ -390,11 +392,12 @@ def _resumable_run_with_buoyancy(tmp_path, stored):
     return p, stored_text
 
 
-def _resume_to_init_star(p, *extra):
+def _resume_to_init_star(p, *extra, hf_df=None):
     """Resume ``p`` until start() reaches init_star, or until an ``extra`` patch stops it;
     return what start() raised, or None."""
     try:
-        _resume_with_patches(p, _make_hf_df(), patch('proteus.proteus.setup_logger'), *extra)
+        frame = _make_hf_df() if hf_df is None else hf_df
+        _resume_with_patches(p, frame, patch('proteus.proteus.setup_logger'), *extra)
     except Exception as exc:
         return exc
     return None
@@ -422,7 +425,7 @@ def _resume_to_main_loop(p, *extra, restore=None):
     )
 
 
-def _resume_through_first_interior_step(p, interior, restore=None):
+def _resume_through_first_interior_step(p, interior, restore=None, *, hf_df=None):
     """Resume ``p`` into the main loop; ``interior`` stands in for run_interior, and the run
     stops at the step after it; ``restore`` stands in for restore_accretion_state. Return
     what start() raised, None at that stop."""
@@ -437,7 +440,90 @@ def _resume_through_first_interior_step(p, interior, restore=None):
         patch('proteus.proteus.is_write_snapshot', return_value=False),
         patch('proteus.interior_energetics.wrapper.run_interior', side_effect=interior),
         stop,
+        hf_df=hf_df,
     )
+
+
+@pytest.mark.parametrize(
+    'remaining,window,decision,expected',
+    [
+        (3, 3, 'grow', 2),
+        (2, 3, 'grow', 1),
+        (1, 3, 'grow', 0),
+        (0, 3, 'grow', 0),
+        (0, 0, 'grow', 0),
+        (2, 0, 'grow', 0),
+        (1, 3, 'hold', 1),
+        (0, 3, 'slow', 3),
+    ],
+)
+def test_resume_hysteresis_step(tmp_path, remaining, window, decision, expected):
+    """The first step from disk and the counter for the next row match a continuous run."""
+    from proteus.interior_energetics.timestep import next_step
+    from proteus.utils.coupler import ReadHelpfileFromCSV, WriteHelpfileToCSV, ZeroHelpfileRow
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    key = 'dt_hysteresis_remaining'
+    config = _make_config(hysteresis_iters=window)
+    p = _make_proteus_instance(tmp_path)
+    p.config.params.dt = config.params.dt
+    frame = pd.DataFrame(
+        [{**ZeroHelpfileRow(), **row} for row in _make_hf_all().to_dict('records')]
+    )
+    frame[key] = 0.0
+    frame.loc[frame.index[-1], key] = remaining
+    if decision == 'slow':
+        frame.loc[frame.index[-1], 'F_atm'] = 1.0e6
+    if decision == 'hold':
+        frame.loc[frame.index[-1], 'atm_fluxes_carried'] = 1
+    continuous = _make_interior_o()
+    continuous.dt_hysteresis_remaining = remaining if window else 0
+    dt = next_step(config, {}, frame.iloc[-1].to_dict(), frame, 1.0, interior_o=continuous)
+    assert continuous.dt_hysteresis_remaining == expected
+    WriteHelpfileToCSV(str(tmp_path), frame)
+    loaded = ReadHelpfileFromCSV(str(tmp_path))
+    steps = []
+
+    def advance(dirs, cfg, history, row, interior, **kwargs):
+        """Use the restored state in the adaptive controller."""
+        steps.append(next_step(config, dirs, row, history, 1.0, interior_o=interior))
+
+    error = _resume_through_first_interior_step(p, advance, hf_df=loaded)
+    if error is not None:
+        raise error
+    assert steps == [dt]
+    assert p.interior_o.dt_hysteresis_remaining == expected
+    assert p.hf_row[key] == expected
+
+
+def test_resume_rejects_invalid_hysteresis_counts(tmp_path):
+    """A count must be a finite nonnegative integer on the selected row."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=15, deadline=None)
+    @given(
+        st.one_of(
+            st.sampled_from([True, '3', None, np.nan, np.inf, -np.inf, -1, 0.5]),
+            st.floats().filter(lambda x: x < 0 or not x.is_integer()),
+        )
+    )
+    def check(value):
+        """Refuse invalid values before the first interior step."""
+        p = _make_proteus_instance(tmp_path)
+        p.config.params.dt.hysteresis_iters = 3
+        frame = _make_hf_df()
+        frame['dt_hysteresis_remaining'] = value
+        error = _resume_to_init_star(p, hf_df=frame)
+        assert isinstance(error, ValueError)
+        assert 'dt_hysteresis_remaining' in str(error)
+
+    check()
 
 
 @pytest.mark.unit
