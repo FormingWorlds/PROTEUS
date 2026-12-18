@@ -300,7 +300,7 @@ The other trapping inputs, such as `outgas.D_const_<species>` and `outgas.trap_p
 
 In one step, the mantle mass $\Delta M$ \[kg\] freezes. The code gets it from the drop of the melt fraction: $\Delta M = M_\mathrm{mantle}\,(\Phi_{n-1} - \Phi_n)$, where $M_\mathrm{mantle}$ is the mantle mass \[kg\] and the index $n$ counts the steps.
 
-Each volatile species $Z$ then locks the mass $\Delta m_Z$ \[kg\] in that frozen mantle, as in Sim et al. (2024)[^cite-sim2024]:
+Each volatile species $Z$ then locks the mass $\Delta m_Z$ \[kg\] in that frozen mantle, as in Eq. 6 of Sim et al. (2024)[^cite-sim2024]:
 
 $$
 \Delta m_Z = \left[(1 - F_\mathrm{tl})\, D_Z + F_\mathrm{tl}\right] C_Z\, \Delta M.
@@ -437,7 +437,7 @@ The code does not use the values 4 and 5.
 
 **Question.** Can the pore melt drain through the whole mush, instead of across one front in one step?
 
-**Short answer.** Yes, with `outgas.trap_mode = "layers"`. Every node of the Aragog mesh that is in the mush keeps its own pore melt from step to step. The melt drains up into the node above, and a node keeps what it still holds when it freezes. This is the per-node drainage of Miyazaki and Korenaga (2019, section 2.4)[^cite-miyazaki2019] on the interior mesh. It needs no front, front speed or residence time. The integration, the bookkeeping, the resume, the output columns and the limits are on [Layer trapping details](../Reference/layer_trapping.md).
+**Short answer.** Yes, with `outgas.trap_mode = "layers"`. Every node of the Aragog mesh that is in the mush keeps its own pore melt from step to step. The melt drains up into the node above, and a node keeps what it still holds when it freezes. The layer scheme needs no front, front speed or residence time. The integration, the bookkeeping, the resume, the output columns and the limits are on [Layer trapping details](../Reference/layer_trapping.md).
 
 ### Phase states
 
@@ -451,13 +451,15 @@ A contiguous set of nodes in one phase state is a liquid, mush or solid layer. A
 
 ### Drainage
 
+PROTEUS calculates the upward melt flux through open mush only. Permeability limits how much melt can pass through each node, while compaction and inflow from below limit the supply. The [matrix time](../Reference/layer_trapping.md#percolation-and-compaction) depends on the depth of each node centre below the top of its mush layer.
+
 The pore melt $\psi$ of a node changes by drainage, and by crystallisation where the solver's porosity falls below it. Take the nodes of a mush layer, counted from its base. The melt volume flux \[m$^3$ s$^{-1}$\] out of the top of node $k$ is
 
 $$
 q_k = \min\left(A_k\,\psi_k\,w_D(\psi_k),\; q_{k-1} + \frac{\psi_k V_k}{\tau_{s,k}}\right), \qquad q_\mathrm{base} = 0 .
 $$
 
-$A_k$ \[m$^2$\] is the area of the node's upper face and $V_k$ \[m$^3$\] its volume. $w_D$ is the percolation speed of the front scheme at the node's own density contrast and gravity. $\tau_{s,k} = \mu_s / (|\Delta\rho|\,g\,d_k)$ is the matrix time at the depth $d_k$ \[m\] of the node's centre below the top of its mush layer. The first term is the most the permeability passes. The second is the melt that compaction of the node and of the nodes below it supplies.
+$A_k$ \[m$^2$\] is the area of the node's upper face and $V_k$ \[m$^3$\] its volume. $w_D$ is the percolation speed of the front scheme at the node's own density contrast and gravity. $\tau_{s,k} = \mu_s / (|\Delta\rho|\,g\,d_k)$ is the matrix time at depth $d_k$ \[m\]. The first term is the most the permeability passes. The second is the melt that compaction of the node and of the nodes below it supplies.
 
 A single node with $L = V/A$ follows the front scheme's drainage equation exactly on the percolation branch. On the matrix branch it does not: its matrix time uses the depth of its centre, $L/2$, so it is twice the front's $\mu_s / (|\Delta\rho|\,g\,L)$.
 
@@ -526,9 +528,8 @@ During a run, an $F_\mathrm{tl}$ outside 0 to 1 stops the run with an error. A f
 
 [^cite-dasgupta2022]: R. Dasgupta, E. Falksen, A. Pal, C. Sun, *[The fate of nitrogen during parent body partial melting and accretion of the inner solar system bodies at reducing conditions](https://doi.org/10.1016/j.gca.2022.09.012)*, Geochimica et Cosmochimica Acta, 336, 291-307, 2022. [SciX](https://scixplorer.org/abs/2022GeCoA.336..291D/abstract).
 [^cite-boulliung2023]: J. Boulliung, B. J. Wood, *[Sulfur oxidation state and solubility in silicate melts](https://doi.org/10.1007/s00410-023-02033-9)*, Contributions to Mineralogy and Petrology, 178, 56, 2023. [SciX](https://scixplorer.org/abs/2023CoMP..178...56B/abstract).
-[^cite-rogers2025]: Rogers, J.G., Young, E.D. and Schlichting, H.E., *[Redefining interiors and envelopes: hydrogen-silicate miscibility and its consequences for the structure and evolution of sub-Neptunes](https://doi.org/10.1093/mnras/staf1940)*, Monthly Notices of the Royal Astronomical Society, 544, 3496, 2025.
-[^cite-sim2024]: Sim, S.J., Hirschmann, M.M. and Hier-Majumder, S., *[Volatile and trace element storage in a crystallizing martian magma ocean](https://doi.org/10.1029/2024JE008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. Eq. 6.
-[^cite-bower2018]: Bower, D.J., Sanan, P. and Wolf, A.S., *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
-[^cite-miyazaki2019]: Miyazaki, Y. and Korenaga, J., *[On the timescale of magma ocean solidification and its chemical consequences: 2. Compositional differentiation under crystal accumulation and matrix compaction](https://doi.org/10.1029/2018JB016928)*, Journal of Geophysical Research: Solid Earth, 124, 3399-3419, 2019. Section 2.4 moves $\phi v_\mathrm{perc} \Delta t$ of melt at each of 200 grid cells per step, in the direction of the density contrast, with a compaction time $\eta_s / ((\rho_s - \rho_l) g L)$.
-[^cite-vanbuchem2023]: van Buchem, C.P.A., Miguel, Y., Zilinskas, M. and van Westrenen, W., *[LavAtmos: An open-source chemical equilibrium vaporization code for lava worlds](https://doi.org/10.1111/maps.13994)*, Meteoritics & Planetary Science, 58, 1149-1161, 2023.
+[^cite-rogers2025]: J. G. Rogers, E. D. Young, H. E. Schlichting, *[Redefining interiors and envelopes: hydrogen-silicate miscibility and its consequences for the structure and evolution of sub-Neptunes](https://doi.org/10.1093/mnras/staf1940)*, Monthly Notices of the Royal Astronomical Society, 544, 3496-3511, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.544.3496R/abstract).
+[^cite-sim2024]: S. J. Sim, M. M. Hirschmann, S. Hier-Majumder, *[Volatile and Trace Element Storage in a Crystallizing Martian Magma Ocean](https://doi.org/10.1029/2024je008346)*, Journal of Geophysical Research: Planets, 129, e2024JE008346, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908346S/abstract).
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
+[^cite-vanbuchem2023]: C. P. A. van Buchem, Y. Miguel, M. Zilinskas, W. van Westrenen, *[LavAtmos: An open-source chemical equilibrium vaporization code for lava worlds](https://doi.org/10.1111/maps.13994)*, Meteoritics & Planetary Science, 58, 1149-1161, 2023. [SciX](https://scixplorer.org/abs/2023M%26PS...58.1149V/abstract).
 [^cite-deng2020]: J. Deng, Z. Du, B. B. Karki, D. B. Ghosh, K. K. M. Lee, *[A magma ocean origin to divergent redox evolutions of rocky planetary bodies and early atmospheres](https://doi.org/10.1038/s41467-020-15757-0)*, Nature Communications, 11, 2007, 2020. [SciX](https://scixplorer.org/abs/2020NatCo..11.2007D/abstract).
