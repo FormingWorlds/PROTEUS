@@ -28,6 +28,7 @@ import pandas as pd
 from proteus.utils import julia_env
 from proteus.utils.constants import (
     condensate_density,
+    const_G,
     element_list,
     gas_list,
     noble_gases,
@@ -937,6 +938,47 @@ def assert_surface_pressure_consistency(
         )
 
 
+def assert_gravity_follows_mass(hf_row: dict, rtol: float = 1e-9) -> None:
+    """Runtime invariant: the surface gravity column is G M_int / R_int^2.
+
+    The atmosphere and outgassing modules read ``gravity`` [m s-2], so it must follow
+    every change of ``M_int`` [kg] and ``R_int`` [m]. The check compares
+    ``gravity * R_int^2`` with ``G * M_int`` and does not divide, so:
+
+    - a row with ``M_int = R_int = 0`` passes for any finite gravity (the all-zero row
+      before the initial condition);
+    - a zero ``R_int`` with a non-zero ``M_int``, a NaN or infinite value in any of the
+      three columns, a flipped sign of gravity or mass, and a zero gravity with a
+      non-zero mass raise RuntimeError;
+    - a negative ``R_int`` passes when ``gravity`` follows ``M_int / R_int^2``;
+    - a missing column raises KeyError, and a value that ``float()`` rejects (None)
+      raises TypeError or ValueError.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Helpfile row with the columns ``gravity``, ``M_int`` and ``R_int``.
+    rtol : float
+        Largest accepted difference of the two sides, relative to the larger one.
+
+    Raises
+    ------
+    RuntimeError
+        If the two sides differ by more than ``rtol`` of the larger one, or a side is
+        not finite.
+    KeyError, TypeError, ValueError
+        If a column is missing or does not convert to float.
+    """
+    lhs = float(hf_row['gravity']) * float(hf_row['R_int']) ** 2
+    rhs = const_G * float(hf_row['M_int'])
+    if not (math.isfinite(lhs) and math.isclose(lhs, rhs, rel_tol=rtol)):
+        raise RuntimeError(
+            f'gravity={hf_row["gravity"]!r} m s-2 is not G M_int / R_int^2 for '
+            f'M_int={hf_row["M_int"]!r} kg, R_int={hf_row["R_int"]!r} m: a code path '
+            'changed the interior mass or radius without update_gravity.'
+        )
+
+
 def PrintCurrentState(hf_row: dict):
     """
     Print the current state of the model to the logger
@@ -1005,6 +1047,13 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'f_remelt',
         # fO2 start mode: zero is no uncertainty computed
         'fO2_shift_uncertainty',
+        # the escape-floor ledger: zero is no mass the floor removed
+        'H_kg_floor_deleted',
+        'O_kg_floor_deleted',
+        'C_kg_floor_deleted',
+        'N_kg_floor_deleted',
+        'S_kg_floor_deleted',
+        'esc_kg_floor_deleted',
         # the Aragog lid: zero is no lid, and the interior writes them at every step
         'lid_conductance',
         'lid_delta',
@@ -1023,6 +1072,7 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'M_core_target',
         'M_desiccated',
         'M_dissolved_target',
+        'M_int_struct',
         'M_volatile_change',
         'n_impacts_applied',
         # fO2 start mode: zero is no seed yet
@@ -1203,6 +1253,7 @@ def GetHelpfileKeys():
         'M_mantle',         # dry mass of mantle [kg]
         'M_core_target',    # core mass target of the Zalmoxis structure; 0 with another structure module [kg]
         'M_core_solve',     # core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module [kg]
+        'M_int_struct',     # interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module [kg]
         'M_dissolved_target',  # dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) [kg]
         'M_mantle_solid',   # dry mass of solid-phase mantle [kg]
         'M_mantle_liquid',  # dry mass of liquid-phase mantle [kg]
@@ -1306,15 +1357,21 @@ def GetHelpfileKeys():
         # Desiccation escape-balance baseline (M_vol_initial) and cumulative
         # loss ledger (esc_kg_cumulative) across escape and impact stripping.
         'M_vol_initial',    # bulk volatile inventory baseline [kg]
-        'esc_kg_cumulative', # cumulative mass lost to space [kg] (escape + impact stripping)
+        'esc_kg_cumulative', # cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded [kg]
         'M_desiccated',     # element mass removed at desiccation without escape [kg]
+        'H_kg_floor_deleted',  # cumulative H the escape floor removed beyond escape [kg]
+        'O_kg_floor_deleted',  # cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees [kg]
+        'C_kg_floor_deleted',  # cumulative C the escape floor removed beyond escape [kg]
+        'N_kg_floor_deleted',  # cumulative N the escape floor removed beyond escape [kg]
+        'S_kg_floor_deleted',  # cumulative S the escape floor removed beyond escape [kg]
+        'esc_kg_floor_deleted',  # cumulative mass the escape floor removed beyond escape, every element; O counts except where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox') [kg]
 
         # Loss the bulk rate asked for on this step, as a fraction of the
         # reservoir escape draws from. Values above the per-step cap mark a
         # step whose loss was limited, so a limited trajectory stays
         # distinguishable from one that ran down on its own.
         'esc_clamp_frac',   # requested per-step loss / escapable reservoir [1]
-        'esc_step_kg',      # loss applied on this step, after the cap [kg]
+        'esc_step_kg',      # mass escape took on this step, after the cap, floor-deleted mass excluded [kg]
 
         # Solid-phase volatile trapping
         'trap_dM_RM',       # mantle mass crystallised this step, negative when it remelted [kg]
@@ -1343,8 +1400,8 @@ def GetHelpfileKeys():
         'n_impacts_applied',  # count of giant impacts applied [1]
         'f_remelt',  # largest melt mass fraction a giant impact re-melted on this row, 0 without one [1]
 
-        # Element mass the Zalmoxis whole-planet target adds to mass_tot (Zalmoxis only).
-        'M_volatile_change',  # cumulative element mass added to the Zalmoxis target [kg]: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation
+        # Element mass the whole-planet target adds to mass_tot (Zalmoxis and dummy structures).
+        'M_volatile_change',  # cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation [kg]
     ]
 
     # Condensates from atmodeller; zero when a condensate was not solved for
@@ -2555,6 +2612,53 @@ def _unreadable_orphans(
             if (time > kept_time or name in kept_names) and not _snapshot_readable(path):
                 orphans.append((path, name in kept_names))
     return orphans
+
+
+def set_aside_after(data_dir: str, kept_time: float, suffix: str, kept_names=()) -> None:
+    """Move the files ``<time><suffix>`` recorded after the kept helpfile row aside.
+
+    A run that ends on an earlier row than its last step (status 19) keeps no such file
+    that no row backs. Each moves to the first free ``.incomplete`` name; a name in
+    ``kept_names``, a name without a finite time and a move that fails (logged) stay.
+    A whole-year name (SPIDER ``'%.0f.json'``, ``'%d.sflux'``) that a later step writes
+    again is the kept row's file overwritten, so that step's state stays under it.
+
+    Parameters
+    ----------
+    data_dir : str
+        Run ``data/`` directory.
+    kept_time : float
+        Simulation time of the kept helpfile row [yr].
+    suffix : str
+        File suffix, such as ``'_int.nc'`` or ``'.sflux'``.
+    kept_names : iterable of str, optional
+        Names of the kept row, which stay whatever time they parse to.
+    """
+    kept_names = set(kept_names)
+    for path in sorted(glob.glob(os.path.join(glob.escape(data_dir), '*' + suffix))):
+        name = os.path.basename(path)
+        try:
+            time = parse_subyear_time(name[: -len(suffix)])
+        except ValueError:
+            continue
+        if not (np.isfinite(time) and time > kept_time) or name in kept_names:
+            continue
+        target = _incomplete_name(path)
+        try:
+            os.rename(path, target)
+        except OSError as exc:
+            log.warning('Could not move %s, after the last row, aside: %s', name, exc)
+            continue
+        log.info('%s is after the last row; moved to %s', name, target)
+
+
+def set_aside_interior_after(data_dir: str, kept_time: float, interior_module: str) -> None:
+    """Move the interior snapshots recorded after the kept helpfile row aside
+    (`set_aside_after`); the kept row's own names (`_interior_snapshot_names`) stay."""
+    suffix = _interior_snapshot_suffix(interior_module)
+    if suffix is not None:
+        names = _interior_snapshot_names(kept_time, interior_module)
+        set_aside_after(data_dir, kept_time, suffix, names)
 
 
 def _incomplete_name(path: str) -> str:

@@ -453,11 +453,11 @@ class Outgas:
         offset that sets the O budget.
     mass_thresh: float
         Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
-        as absent; escape empties a non-noble element whose reachable mass (its total
-        less the mass trapped in the solid) is below it, down to the trapped mass,
-        except on a mantle frozen with params.stop.solid.freeze_volatiles. Noble gases
-        are exempt. CALLIOPE also uses it as the absolute mass tolerance [kg] of its
-        equilibrium solve.
+        as absent. Escape sets a non-noble element whose reachable mass is below it to its
+        unreachable mass; noble gases are exempt. The steps on which this escape floor is
+        off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in
+        [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes).
+        CALLIOPE also uses it as the absolute mass tolerance [kg] of its equilibrium solve.
     h2_binodal: bool
         Enable binodal-controlled H2 partitioning between atmosphere and
         magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model.

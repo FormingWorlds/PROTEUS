@@ -26,6 +26,7 @@ Mocking strategy:
 
 from __future__ import annotations
 
+import copy
 import math
 from unittest.mock import MagicMock, patch
 
@@ -927,13 +928,13 @@ def test_a_non_finite_ledger_on_entry_stays_desiccated():
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('module', ['zalmoxis', 'dummy'])
+@pytest.mark.parametrize('module', ['zalmoxis', 'dummy', 'spider'])
 def test_a_desiccated_row_gives_the_same_verdict_again(module):
     """check_desiccation gives the same verdict before and after run_desiccated, as in
     the loop and on resume; a second run_desiccated books nothing.
 
     Physical scenario: desiccation with one element total left unreadable by an
-    upstream failure. Edge case: without the Zalmoxis structure the ledger stays.
+    upstream failure. Edge case: with a structure that does not record it, the ledger stays.
     """
     config = MagicMock()
     config.outgas.vapourise = False
@@ -957,7 +958,7 @@ def test_a_desiccated_row_gives_the_same_verdict_again(module):
     booked = (hf_row['M_desiccated'], hf_row['M_volatile_change'])
     run_desiccated({}, config, hf_row, False)
     assert (hf_row['M_desiccated'], hf_row['M_volatile_change']) == booked
-    assert booked[1] == (-1.05e17 if module == 'zalmoxis' else -1.0e17)
+    assert booked[1] == (-1.0e17 if module == 'spider' else -1.05e17)
 
 
 @pytest.mark.physics_invariant
@@ -1672,6 +1673,7 @@ def test_run_outgassing_from_O_budget_dispatches_to_atmodeller():
     config.planet.fO2_source = 'from_O_budget'
     config.interior_struct.zalmoxis.global_miscibility = False
     config.outgas.h2_binodal = False
+    config.outgas.mass_thresh = 1e16
     hf_row = {}
     for s in gas_list:
         hf_row[s + '_kg_atm'] = 0.0
@@ -1687,7 +1689,7 @@ def test_run_outgassing_from_O_budget_dispatches_to_atmodeller():
         # would silently double-solve, with the second result winning.
         with patch('proteus.outgas.calliope.calc_surface_pressures') as mock_calliope:
             run_outgassing(dirs, config, hf_row, initial=False)
-        mock_calc.assert_called_once_with(dirs, config, hf_row)
+        mock_calc.assert_called_once_with(dirs, config, hf_row, initial=False)
         mock_calliope.assert_not_called()
 
 
@@ -3246,3 +3248,22 @@ def test_run_outgassing_preseeds_the_derived_offset_from_the_melt_redox_tracker(
 
     assert hf_row['fO2_shift_IW_derived'] == pytest.approx(1.3)
     assert hf_row['O_res'] == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize('branch', ['crystallized', 'desiccated'])
+def test_a_step_without_a_solve_does_not_reach_the_trace_stop(tmp_path, branch):
+    """The real crystallized and desiccated steps run no atmodeller solve, so a spent O
+    budget there raises nothing."""
+    from proteus.outgas.wrapper import run_crystallized, run_desiccated
+    from tests.helpers._o_trace_cases import CASE32_DT_YR, o_trace_case
+
+    config, row = o_trace_case()
+    hf = copy.deepcopy(row)
+    hf['O_kg_total'] = 5.0e5
+    with patch('proteus.outgas.atmodeller.calc_surface_pressures_atmodeller') as solve:
+        if branch == 'crystallized':
+            run_crystallized(config, hf, CASE32_DT_YR)
+        else:
+            run_desiccated({'output': str(tmp_path)}, config, hf, False)
+    assert not solve.called
+    assert hf['O_kg_total'] <= 5.0e5

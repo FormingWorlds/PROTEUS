@@ -2590,6 +2590,8 @@ def _make_run_interior_state(prev_f_int: float = 0.1):
         'M_mantle_liquid': 1.0e24,
         'M_mantle_solid': 3.0e24,
         'M_core': 2.0e24,
+        'M_int': 6.0e24,
+        'R_int': 6.371e6,
     }
     return hf_all, hf_row
 
@@ -2611,6 +2613,78 @@ def _run_interior_with_dummy(config, hf_all, hf_row, *, ic: int, output: dict):
     ):
         run_interior({}, config, hf_all, hf_row, interior_o, atmos_o, verbose=False)
     return hf_row
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'm_mantle',
+    [4.004e24, 3.996e24, 4.0e24],
+    ids=['mantle_mass_rises', 'mantle_mass_falls', 'mantle_mass_unchanged'],
+)
+def test_gravity_follows_the_interior_mass_that_run_interior_writes(m_mantle):
+    """run_interior keeps the gravity column at G M_int / R_int^2 when it moves M_int.
+
+    Aragog returns the mantle mass of its own EOS cells, so ``M_int = M_mantle + M_core``
+    can change on a step; the atmosphere and outgassing steps of that row read the column.
+    """
+    from proteus.utils.constants import const_G
+
+    config = _make_run_interior_config(prevent_warming=False)
+    hf_all, hf_row = _make_run_interior_state()
+    R_int = 6.371e6
+    stale = const_G * 6.0e24 / R_int**2
+    hf_row.update(M_int=6.0e24, R_int=R_int, gravity=stale)
+    out = {
+        'T_magma': 2990.0,
+        'T_surf': 2790.0,
+        'Phi_global': 0.3,
+        'F_int': 0.1,
+        'M_mantle': m_mantle,
+        'M_mantle_liquid': 1.2e24,
+        'M_mantle_solid': m_mantle - 1.2e24,
+        'M_core': 2.0e24,
+    }
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+    assert hf_row['M_int'] == pytest.approx(m_mantle + 2.0e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * hf_row['M_int'] / R_int**2, rel=1e-12)
+    # A column left at the old mass is off by |dM| / M = 6.7e-4 on the moving rows.
+    moved = abs(hf_row['M_int'] / 6.0e24 - 1.0) > 1e-6
+    assert (abs(hf_row['gravity'] / stale - 1.0) > 6e-4) is moved
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+def test_a_resumed_row_with_a_lagging_gravity_passes_the_loop_check_after_run_interior():
+    """A resumed helpfile row whose gravity lags its M_int by 1e-4 passes the loop check.
+
+    A helpfile written before the interior step updated the column can hold such a row; the
+    first iteration after the resume runs run_interior before the check reads the column.
+    """
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    config = _make_run_interior_config(prevent_warming=False)
+    hf_all, hf_row = _make_run_interior_state()
+    hf_row['gravity'] = const_G * hf_row['M_int'] / hf_row['R_int'] ** 2 * (1.0 - 1e-4)
+    with pytest.raises(RuntimeError, match='without update_gravity'):
+        assert_gravity_follows_mass(hf_row)
+    out = {
+        'T_magma': 2990.0,
+        'T_surf': 2790.0,
+        'Phi_global': 0.3,
+        'F_int': 0.1,
+        'M_mantle': 4.0e24,
+        'M_mantle_liquid': 1.0e24,
+        'M_mantle_solid': 3.0e24,
+        'M_core': 2.0e24,
+    }
+    _run_interior_with_dummy(config, hf_all, hf_row, ic=2, output=out)
+    assert hf_row['M_int'] == pytest.approx(6.0e24, rel=1e-12)
+    assert hf_row['gravity'] == pytest.approx(
+        const_G * 6.0e24 / hf_row['R_int'] ** 2, rel=1e-12
+    )
+    assert_gravity_follows_mass(hf_row)
 
 
 @pytest.mark.unit
@@ -4196,6 +4270,31 @@ def test_determine_interior_radius_with_dummy_sets_mesh_paths_for_spider(tmp_pat
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('mass', [None, 5.5e24])
+def test_determine_interior_radius_with_dummy_passes_the_interior_mass_on(tmp_path, mass):
+    """The interior mass of an impact reaches the dummy structure solve unchanged."""
+    from unittest.mock import patch as _patch
+
+    from proteus.interior_energetics.wrapper import determine_interior_radius_with_dummy
+
+    config = MagicMock()
+    config.interior_energetics.module = 'dummy'
+    hf_row = {'M_int': 5.972e24, 'M_core': 2.0e24, 'R_int': 6.371e6, 'gravity': 9.81}
+    with (
+        _patch(
+            'proteus.interior_struct.dummy.solve_dummy_structure', return_value=None
+        ) as solve,
+        _patch('proteus.interior_energetics.wrapper.update_gravity'),
+        _patch('proteus.interior_energetics.wrapper.update_planet_mass'),
+    ):
+        determine_interior_radius_with_dummy(
+            {}, config, None, hf_row, str(tmp_path), thermal_solve=False, mass=mass
+        )
+    assert solve.call_count == 1
+    assert solve.call_args.kwargs['mass'] is mass
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize('temperature_mode', ['liquidus_super', 'adiabatic'])
 def test_dummy_structure_provides_tables_in_every_temperature_mode(tmp_path, temperature_mode):
     """Without a PALEOS table set the dummy structure takes the FWL_DATA/SPIDER tables in
@@ -4609,11 +4708,14 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     from unittest.mock import patch as _patch
 
     from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.constants import const_G
 
     config = _make_run_interior_config(prevent_warming=False, module='spider')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     saved_T_magma = hf_row['T_magma']
     saved_Phi = hf_row['Phi_global']
+    # A row from a helpfile whose gravity column lags its interior mass
+    hf_row.update(M_int=6.01e24, gravity=const_G * 6.01e24 / 6.371e6**2 * (1 + 6.7e-4))
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -4640,6 +4742,9 @@ def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     # hf_row left at prior values (stale interior).
     assert hf_row['T_magma'] == pytest.approx(saved_T_magma, rel=1e-12)
     assert hf_row['Phi_global'] == pytest.approx(saved_Phi, rel=1e-12)
+    # The kept row still has a gravity column that follows its interior mass.
+    assert hf_row['M_int'] == pytest.approx(6.01e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # interior_o cumulative time advanced by dtswitch.
     assert interior_o._spider_cumulative_time == pytest.approx(150.0, rel=1e-12)
     assert interior_o.dt == pytest.approx(50.0, rel=1e-12)
@@ -4861,10 +4966,13 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     from unittest.mock import patch as _patch
 
     from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils.constants import const_G
 
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     hf_all, hf_row = _make_run_interior_state(prev_f_int=0.1)
     saved_T_magma = hf_row['T_magma']
+    # A row from a helpfile whose gravity column lags its interior mass
+    hf_row.update(M_int=6.01e24, gravity=const_G * 6.01e24 / 6.371e6**2 * (1 - 6.7e-4))
 
     interior_o = MagicMock(spec=Interior_t)
     interior_o.ic = 2
@@ -4890,6 +4998,9 @@ def test_run_interior_aragog_fallback_keeps_hf_row_on_failure():
     assert interior_o.aragog_fail_count == 1
     # hf_row preserved (stale).
     assert hf_row['T_magma'] == pytest.approx(saved_T_magma, rel=1e-12)
+    # The kept row still has a gravity column that follows its interior mass.
+    assert hf_row['M_int'] == pytest.approx(6.01e24, rel=1e-15)
+    assert hf_row['gravity'] == pytest.approx(const_G * 6.01e24 / 6.371e6**2, rel=1e-12)
     # dt advanced to next_step's return.
     assert interior_o.dt == pytest.approx(42.0, rel=1e-12)
     mock_next_step.assert_called_once()
@@ -5420,6 +5531,45 @@ def test_solve_structure_dummy_module_dispatch():
     mock_dummy.assert_called_once()
     # Discrimination: the other dispatch helpers were NOT called.
     mock_radius.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('module', ['spider', 'zalmoxis'])
+def test_solve_structure_refuses_an_explicit_mass_without_the_dummy_structure(module):
+    """Only the dummy structure solves at a given interior mass; another module refuses it."""
+    from proteus.interior_energetics.wrapper import solve_structure
+
+    config = MagicMock()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.module = module
+    config.params.stop.solid.phi_crit = 0.1
+    w = 'proteus.interior_energetics.wrapper.'
+    with (
+        patch(w + 'determine_interior_radius') as spider,
+        patch(w + 'determine_interior_radius_with_zalmoxis') as zalmoxis,
+        pytest.raises(ValueError, match='explicit interior mass') as exc,
+    ):
+        solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
+    assert 'dummy' in str(exc.value)
+    assert spider.call_count + zalmoxis.call_count == 0
+
+
+@pytest.mark.unit
+def test_solve_structure_dummy_module_passes_the_mass_on():
+    """The dummy dispatch hands an explicit interior mass to the dummy solve."""
+    from unittest.mock import patch as _patch
+
+    from proteus.interior_energetics.wrapper import solve_structure
+
+    config = MagicMock()
+    config.planet.mass_tot = 1.0
+    config.interior_struct.module = 'dummy'
+    with _patch(
+        'proteus.interior_energetics.wrapper.determine_interior_radius_with_dummy'
+    ) as mock_dummy:
+        solve_structure({}, config, None, {}, '/tmp', mass=5.0e24)
+    assert mock_dummy.call_count == 1
+    assert mock_dummy.call_args.kwargs['mass'] == pytest.approx(5.0e24, rel=0.0)
 
 
 @pytest.mark.unit

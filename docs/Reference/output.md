@@ -53,6 +53,7 @@ description. The codes are:
 | 16 | Completed: planet disintegrated |
 | 17 | Completed: satellite escaped |
 | 18 | Completed: satellite disintegrated |
+| 19 | Completed: volatile O spent (with atmodeller under `planet.fO2_source = "from_O_budget"`, the O that the solve sees is at or below the lower of `outgas.mass_thresh` and 10$^6$ kg while H, C, N or S is above `outgas.mass_thresh`) |
 | 20 | Error: configuration |
 | 21 | Error: interior module |
 | 22 | Error: atmosphere module |
@@ -133,9 +134,9 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `R_int` | `m` | interior radius | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot |
-| `M_int` | `kg` | interior mass | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | atmos_clim, interior_energetics, interior_struct, orbit, outgas |
-| `M_planet` | `kg` | total planet wet+dry mass | `interior_energetics/wrapper.py` | always | accretion, atmos_clim, escape, interior_energetics, orbit, plot, utils |
+| `R_int` | `m` | interior radius | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py`<br>`proteus.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, escape, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, utils |
+| `M_int` | `kg` | interior mass | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | atmos_clim, interior_energetics, interior_struct, orbit, outgas, utils |
+| `M_planet` | `kg` | total planet wet+dry mass | `interior_energetics/wrapper.py` | always | accretion, atmos_clim, escape, interior_energetics, interior_struct, orbit, plot, utils |
 | `M_vaps` | `kg` | vapourised rock mass, including the vapourised oxygen | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/lavatmos.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
 | `R_core` | `m` | core radius | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | interior_energetics, interior_struct, main loop |
 | `C_int` | `kg m2` | principal moment of inertia of planet | `interior_energetics/common.py`<br>`orbit/common.py` | always | orbit |
@@ -215,17 +216,18 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `gravity` | `m s-2` | surface gravity | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, interior_energetics, interior_struct, outgas |
+| `gravity` | `m s-2` | surface gravity | `interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | atmos_chem, atmos_clim, interior_energetics, interior_struct, outgas, utils |
 | `Phi_global` | `1` | mantle melt mass-fraction | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`outgas/layer_trapping.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | accretion, interior_energetics, interior_struct, main loop, outgas, plot, utils |
 | `Phi_global_vol` | `1` | mantle melt volume-fraction | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
 | `RF_depth` | `1` | depth of rheological front | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | interior_energetics, plot |
 | `M_core` | `kg` | dry mass of core; with Zalmoxis the core mass of the solve, the mass inside R_core | `interior_energetics/aragog.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py`<br>`interior_struct/zalmoxis.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "spider"; interior_struct.module = "dummy"; interior_struct.module = "zalmoxis" | interior_energetics, interior_struct, outgas |
-| `M_mantle` | `kg` | dry mass of mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider" | interior_energetics, interior_struct, outgas |
+| `M_mantle` | `kg` | dry mass of mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; interior_struct.module = "dummy" | interior_energetics, interior_struct, main loop, outgas |
 | `M_core_target` | `kg` | core mass target of the Zalmoxis structure; 0 with another structure module | `accretion/wrapper.py`<br>`interior_struct/zalmoxis.py` | always; interior_struct.module = "zalmoxis" | accretion, interior_struct |
 | `M_core_solve` | `kg` | core mass of the last accepted Zalmoxis solve, equal to M_core; 0 with another structure module | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics |
+| `M_int_struct` | `kg` | interior mass of the last secant or post-init impact solve of the dummy structure; 0 with another structure module | `interior_struct/dummy.py` | interior_struct.module = "dummy" | accretion, interior_struct |
 | `M_dissolved_target` | `kg` | dissolved volatile and noble-gas element mass inside the target of the last accepted Zalmoxis solve (0 with zalmoxis.dry_mantle = true or another structure module) | `interior_struct/zalmoxis.py` | interior_struct.module = "zalmoxis" | interior_energetics, interior_struct |
-| `M_mantle_solid` | `kg` | dry mass of solid-phase mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | interior_energetics, interior_struct |
-| `M_mantle_liquid` | `kg` | dry mass of liquid-phase mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" | interior_energetics, interior_struct |
+| `M_mantle_solid` | `kg` | dry mass of solid-phase mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog"; interior_struct.module = "dummy" | interior_energetics, interior_struct |
+| `M_mantle_liquid` | `kg` | dry mass of liquid-phase mantle | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py`<br>`interior_struct/dummy.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog"; interior_struct.module = "dummy" | interior_energetics, interior_struct |
 | `T_pot` | `K` | characteristic mantle potential temperature | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/dummy.py`<br>`interior_energetics/spider.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "dummy"; interior_energetics.module = "spider"; giant impact, interior_energetics.module = "aragog" |   |
 | `boundary_layer_thickness` | `m` | conductive skin thickness given to the atmosphere, written by the skin step over any interior value; 0 for a fixed surface under 'saturation' | `atmos_clim/surface_skin.py`<br>`interior_energetics/aragog.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/spider.py` | always; interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "spider" | atmos_clim, interior_energetics |
 | `boundary_layer_conductivity` | `W m-1 K-1` | conductive skin conductivity given to the atmosphere, 0 for a fixed surface under 'saturation' | `atmos_clim/surface_skin.py` | always | atmos_clim, plot |
@@ -278,7 +280,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `age_star` | `yr` | age relative to deuterium fusion 'stellar birthline' | `proteus.py` | always | escape, main loop, star |
 | `T_star` | `K` | photospheric temperature | `star/wrapper.py` | always | observe, star |
 | `star_inst_time` | `yr` | time of the last update of the stellar radius, temperature and fluxes | `proteus.py` | always | main loop |
-| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop |
+| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, utils |
 | `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop |
 | `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | main loop |
 
@@ -311,7 +313,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `fO2_shift_uncertainty` | `dex` | derived IW offset change inside the solver tolerance, 0 if not computed | `outgas/calliope.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope" | outgas |
 | `fO2_vapourise_derived` | `log10 bar` | rock-vapour fO2 | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
 | `fO2_vapourise_shift_IW_derived` | `log10 bar` | rock-vapour IW offset | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
-| `O_kg_seed` | `kg` | O budget seeded at the start offset, fO2 start mode | `outgas/fo2_start.py` | always | outgas |
+| `O_kg_seed` | `kg` | O budget seeded at the start offset, fO2 start mode | `outgas/fo2_start.py`<br>`proteus.py` | always | outgas |
 | `O_res` | `kg` | O mass-balance residual | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
 | `T_O_seed` | `K` | temperature of the O seed, fO2 start mode; 0 before it | `outgas/fo2_start.py` | always | outgas |
@@ -324,10 +326,16 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `n_fe_metal_step_mantle` | `mol` | Fe metal formed on this step | `interior_chem/redox.py` | always |   |
 | `tau_metal_mantle` | `yr` | convective delivery time to the metal cell (-1: not evaluated) | `interior_chem/redox.py` | always |   |
 | `M_vol_initial` | `kg` | bulk volatile inventory baseline | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
-| `esc_kg_cumulative` | `kg` | cumulative mass lost to space (escape + impact stripping) | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
+| `esc_kg_cumulative` | `kg` | cumulative mass lost to space by escape and impact stripping, floor-deleted mass excluded | `accretion/wrapper.py`<br>`escape/wrapper.py` | always | accretion, escape, outgas |
 | `M_desiccated` | `kg` | element mass removed at desiccation without escape | `escape/wrapper.py`<br>`outgas/wrapper.py` | always | outgas |
+| `H_kg_floor_deleted` | `kg` | cumulative H the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
+| `O_kg_floor_deleted` | `kg` | cumulative O the escape floor removed beyond escape; 0 where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox'), with the dummy outgassing, and with atmodeller under 'from_O_budget' while H, C, N or S is above outgas.mass_thresh in the mass the next solve sees | `escape/wrapper.py` | always | escape |
+| `C_kg_floor_deleted` | `kg` | cumulative C the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
+| `N_kg_floor_deleted` | `kg` | cumulative N the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
+| `S_kg_floor_deleted` | `kg` | cumulative S the escape floor removed beyond escape | `escape/wrapper.py` | always | escape |
+| `esc_kg_floor_deleted` | `kg` | cumulative mass the escape floor removed beyond escape, every element; O counts except where CALLIOPE or atmodeller derive the O total from the fO2 (fO2_source 'user_constant' or 'from_mantle_redox') | `escape/wrapper.py` | always | escape, outgas |
 | `esc_clamp_frac` | `1` | requested per-step loss / escapable reservoir | `escape/wrapper.py`<br>`proteus.py` | always | escape |
-| `esc_step_kg` | `kg` | loss applied on this step, after the cap | `escape/wrapper.py`<br>`proteus.py` | always | outgas |
+| `esc_step_kg` | `kg` | mass escape took on this step, after the cap, floor-deleted mass excluded | `escape/wrapper.py`<br>`proteus.py` | always | outgas |
 
 ### Solid-phase volatile trapping
 
@@ -357,10 +365,10 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `M_accreted_rock` | `kg` | cumulative rock mass added by giant impacts | `accretion/wrapper.py` | always | accretion, main loop |
+| `M_accreted_rock` | `kg` | cumulative rock mass added by giant impacts | `accretion/wrapper.py` | always | accretion, interior_struct, main loop |
 | `n_impacts_applied` | `1` | count of giant impacts applied | `accretion/wrapper.py` | always | accretion, interior_energetics |
 | `f_remelt` | `1` | largest melt mass fraction a giant impact re-melted on this row, 0 without one | `interior_energetics/wrapper.py`<br>`proteus.py` | always | interior_energetics, main loop |
-| `M_volatile_change` | `kg` | cumulative element mass added to the Zalmoxis target : delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation | `interior_struct/common.py` | interior_struct.module = "zalmoxis" | interior_struct |
+| `M_volatile_change` | `kg` | cumulative element mass added to the Zalmoxis or dummy target: delivered (rock O and init-stage impacts excluded) minus stripped minus escaped (rock vapour and sub-threshold zeroing included) minus removed at desiccation | `interior_struct/common.py` | interior_struct.module = "zalmoxis" or "dummy" | interior_struct |
 | `C_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, outgas, plot |
 | `C_cd_kg` | `kg` | condensed mass | `outgas/atmodeller.py`<br>`outgas/fractionated_debit.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller" | atmos_clim, outgas, plot |
 | `S_cd_activity` | `1` | activity of the condensate in the solved inventory; 1 = saturated, and below 1 beside a layer held by prevent_desaturation | `outgas/atmodeller.py` | outgas.module = "atmodeller" | atmos_clim, outgas, plot |

@@ -390,6 +390,8 @@ def test_accretion_resume_matches_uninterrupted_run(tmp_path):
     planet mass, magma temperature, and delivered impact count.
 
     Verifies:
+    - The dummy structure mass M_int_struct grows by the impactor rock and
+      matches across the resume.
     - M_int in the resumed run matches the uninterrupted run.
     - M_planet in the resumed run matches the uninterrupted run.
     - T_magma in the resumed run matches the uninterrupted run within 2 K.
@@ -437,6 +439,15 @@ def test_accretion_resume_matches_uninterrupted_run(tmp_path):
     impacts_b = int((runner_b2.hf_all['M_accreted_rock'].diff() > 0.0).sum())
     assert impacts_a == 1
     assert impacts_b == 1
+
+    # The dummy structure grows by the rock alone, though Aragog sets M_int; the resume keeps it
+    hf_a, init = runner_a.hf_all, runner_a.loops['init_loops']
+    d_struct = hf_a['M_int_struct'].iloc[-1] - hf_a['M_int_struct'].iloc[init]
+    d_rock = hf_a['M_accreted_rock'].iloc[-1] - hf_a['M_accreted_rock'].iloc[init]
+    assert d_struct == pytest.approx(d_rock, rel=1e-12)
+    assert float(row_b['M_int_struct']) == pytest.approx(
+        float(row_a['M_int_struct']), rel=1e-12
+    )
 
 
 @pytest.mark.slow

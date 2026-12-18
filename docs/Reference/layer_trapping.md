@@ -32,7 +32,13 @@ The fluxes are integrated with Heun's second-order Runge-Kutta scheme. The first
 
 ## Sealed layers and dense melt
 
-Melt that leaves the top of a mush layer rejoins the magma ocean, or leaves through the surface when the layer reaches the top of the mesh. A mush layer with a solid node above it is sealed and keeps its melt. A node whose tables put the melt at or above the solid density cannot drive its melt upward, since the solver's separation velocity sinks it. It takes the front scheme's no-drainage bound and keeps its pore melt, and so do the mush nodes below it in the same mush layer (`split_at_dense`). In Miyazaki and Korenaga (2019) such melt sinks instead; the layer scheme does not move melt downward. The time a node spends held, `t_held`, counts towards the no-drainage branch of its exit.
+Melt that leaves the top of a mush layer rejoins the magma ocean, or leaves through the surface when the layer reaches the top of the mesh. A mush layer with a solid node above it is sealed and keeps its melt. At equal melt and solid densities there is no buoyant separation. Denser melt would sink. In both cases the scheme holds the pore melt in that node and in the mush nodes below it in the same layer (`split_at_dense`). These nodes follow the no-drainage bound of the front scheme. The time a node spends held, `t_held`, counts towards the no-drainage branch of its exit.
+
+## Percolation and compaction
+
+Miyazaki & Korenaga (2019b)[^cite-miyazaki2019b] divide the mantle into 200 grid cells. In Section 2.4 they move melt from cell to cell at the percolation velocity $v_\mathrm{perc}$ (Eq. 7). The product $\phi v_\mathrm{perc} \Delta t$ is the equivalent thickness of melt transported in one step, in metres. Its sign gives the direction of transport. Buoyant melt rises and dense melt sinks.
+
+For a rigid layer of thickness $L$, they estimate the compaction time as $\eta_s / ((\rho_s - \rho_l) g L)$, where $\eta_s$ is the solid matrix viscosity. This estimate is separate from the transport step. PROTEUS uses the [depth of each node centre below the top of its mush layer](../Explanations/outgas.md#drainage) to calculate the matrix time.
 
 ## Node masses
 
@@ -77,3 +83,5 @@ The trapping columns have one meaning in both modes. For `"layers"` they read as
 - The crystals of a mush node exchange volatiles with its pore melt at $D_Z$ times the pore melt's concentration, as fractional crystallisation run forwards or backwards; they are not re-equilibrated with the pore melt as a whole.
 - With `params.dt.mushy_maximum` set, the interior time step is capped while `params.stop.solid.phi_crit` < `Phi_global` < `params.dt.mushy_upper`, and not below that band. Many nodes can then cross the floor in one step, which the record follows only at that step's resolution.
 - Before the record starts, the code knows no earlier melt fraction per node. The crystals grown in the step before it are not counted.
+
+[^cite-miyazaki2019b]: Y. Miyazaki, J. Korenaga, *[On the Timescale of Magma Ocean Solidification and Its Chemical Consequences: 2. Compositional Differentiation Under Crystal Accumulation and Matrix Compaction](https://doi.org/10.1029/2018jb016928)*, Journal of Geophysical Research: Solid Earth, 124, 3399-3419, 2019. [SciX](https://scixplorer.org/abs/2019JGRB..124.3399M/abstract).

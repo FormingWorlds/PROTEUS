@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -627,3 +628,143 @@ class TestPrintTerminationCriteria:
         assert 'Active termination criteria' in text
         # Discrimination: the advisory is gated on the flag, not always emitted.
         assert 'prevent_warming = true' not in text
+
+
+@pytest.fixture
+def real_statusfile(patch_statusfile, monkeypatch):
+    """Write the real status file; the stop tests read it back."""
+    from proteus.utils.helper import UpdateStatusfile
+
+    monkeypatch.setattr(terminate, 'UpdateStatusfile', UpdateStatusfile)
+
+
+def _stop_case(tmp_path, hf_all, hf_row, module='dummy'):
+    """A handler whose helpfile ends on hf_all and holds hf_row, and its data folder."""
+    import pandas as pd
+
+    data = tmp_path / 'data'
+    data.mkdir()
+    handler = SimpleNamespace(
+        config=SimpleNamespace(interior_energetics=SimpleNamespace(module=module)),
+        hf_all=pd.DataFrame(hf_all),
+        hf_row=hf_row,
+        directories={'output': str(tmp_path), 'output/data': str(data)},
+        finished_prev=False,
+        finished_both=False,
+    )
+    return handler, data
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_the_stop_returns_to_the_last_row_and_names_its_cause(tmp_path, caplog):
+    """The stop writes status 19, puts the last helpfile row back as hf_row, marks the run
+    so its interior state is not written, moves aside the interior snapshot the dropped
+    step wrote, and logs the O the solve sees and its threshold."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.helper import ReadStatus, format_subyear_time
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    handler, data = _stop_case(
+        tmp_path,
+        dict(Time=[1.0, 2.0], O_kg_total=[5e7, 2e6]),
+        dict(Time=3.0, O_kg_total=9.99e5),
+        'aragog',
+    )
+    kept, ahead = (data / (format_subyear_time(t) + '_int.nc') for t in (2.0, 3.0))
+    kept.write_bytes(b'kept')
+    ahead.write_bytes(b'ahead')
+    for t in (-1, 2, 3):
+        (data / f'{t}.sflux').write_text(str(t))
+    with caplog.at_level('WARNING'):
+        stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert ReadStatus(tmp_path) == 19
+    assert handler.finished_both and handler.finished_prev and handler.o_trace_stop
+    assert handler.hf_row == dict(Time=2.0, O_kg_total=2e6)
+    assert kept.read_bytes() == b'kept' and not ahead.exists()
+    assert (data / (ahead.name + '.incomplete')).read_bytes() == b'ahead'
+    assert sorted(f.name for f in data.glob('*sflux*')) == [
+        '-1.sflux',
+        '2.sflux',
+        '3.sflux.incomplete',
+    ]
+    text = caplog.text
+    assert 'the solve sees' in text and 'from_O_budget' in text and '9.990e+05' in text
+    assert 'prevent_desaturation' in text
+    assert '1.0e+06' in text
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_a_failed_move_does_not_hide_the_stop(tmp_path, caplog):
+    """A snapshot that cannot be moved aside is logged; status 19 and the finished flags
+    are still written."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.helper import ReadStatus, format_subyear_time
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    handler, data = _stop_case(
+        tmp_path, dict(Time=[2.0], O_kg_total=[2e6]), dict(Time=3.0), 'aragog'
+    )
+    (data / (format_subyear_time(3.0) + '_int.nc')).write_bytes(b'ahead')
+    with patch('os.rename', side_effect=OSError('read-only')), caplog.at_level('WARNING'):
+        stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert ReadStatus(tmp_path) == 19
+    assert handler.finished_both and handler.o_trace_stop
+    assert 'read-only' in caplog.text
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_the_stop_moves_aside_a_spectrum_newer_than_the_kept_one(tmp_path):
+    """The kept row reads the spectrum of its star_spec_time (400 yr); a spectrum the
+    dropped step wrote in the kept row's whole year (500.9 yr, 500.sflux) moves aside."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    handler, data = _stop_case(
+        tmp_path,
+        dict(Time=[500.6], star_spec_time=[400.0]),
+        dict(Time=500.9, star_spec_time=500.9),
+    )
+    for t in (-1, 400, 500):
+        (data / f'{t}.sflux').write_text(str(t))
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert sorted(f.name for f in data.iterdir()) == [
+        '-1.sflux',
+        '400.sflux',
+        '500.sflux.incomplete',
+    ]
+    assert handler.hf_row['star_spec_time'] == pytest.approx(400.0)
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_the_stop_moves_aside_a_tides_file_of_the_dropped_step(tmp_path):
+    """Obliqua names its file by the whole year of the step (%.0f): the kept row at 500.6
+    yr owns 501_obliqua.nc, and the dropped step at 501.6 yr wrote 502_obliqua.nc, which
+    moves aside; older files stay."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    handler, data = _stop_case(tmp_path, dict(Time=[500.6]), dict(Time=501.6))
+    for t in (499, 501, 502):
+        (data / f'{t}_obliqua.nc').write_text(str(t))
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert sorted(f.name for f in data.iterdir()) == [
+        '499_obliqua.nc',
+        '501_obliqua.nc',
+        '502_obliqua.nc.incomplete',
+    ]
+    assert (data / '502_obliqua.nc.incomplete').read_text() == '502'
+
+
+@pytest.mark.usefixtures('real_statusfile')
+def test_a_tides_file_of_the_same_whole_year_as_the_kept_row_stays(tmp_path):
+    """A dropped step at 500.9 yr after the kept row at 500.6 yr writes 501_obliqua.nc, the
+    name of the kept row, over it: the stop leaves the file, which holds the dropped state."""
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.terminate import stop_o_trace_spent
+
+    handler, data = _stop_case(tmp_path, dict(Time=[500.6]), dict(Time=500.9))
+    (data / '499_obliqua.nc').write_text('499')
+    (data / '501_obliqua.nc').write_text('dropped')
+    stop_o_trace_spent(handler, OxygenTraceSpent(9.99e5, 1e6))
+    assert sorted(f.name for f in data.iterdir()) == ['499_obliqua.nc', '501_obliqua.nc']
+    assert (data / '501_obliqua.nc').read_text() == 'dropped'

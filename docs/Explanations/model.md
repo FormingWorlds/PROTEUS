@@ -2,7 +2,7 @@
 
 ## Overview
 
-PROTEUS is a modular framework for simulating the time evolution of small (exo)planets. It is designed to be flexible, reflecting the broad diversity of planetary conditions already discovered, with the view of being updated to incorporate additional physics as the need arises. This approach stands in contrast to common monolithic models in the literature. PROTEUS is free and open-source, which permits external scrutiny of its workings. It is directly based upon the model of Lichtenberg et al. (2021) [^cite-lichtenberg2021] although the code has evolved substantially from that state.
+PROTEUS is a modular framework for simulating the time evolution of small (exo)planets. It is designed to be flexible, reflecting the broad diversity of planetary conditions already discovered, with the view of being updated to incorporate additional physics as the need arises. This approach stands in contrast to common monolithic models in the literature. PROTEUS is free and open-source, which permits external scrutiny of its workings. It is directly based upon the model of Lichtenberg et al. (2021)[^cite-lichtenberg2021] although the code has evolved substantially from that state.
 
 ## Design philosophy
 
@@ -59,7 +59,7 @@ Each module is maintained in its own repository and can be used as a standalone 
 
 [Zalmoxis](https://proteus-framework.org/Zalmoxis/) computes the hydrostatic equilibrium structure of a differentiated planet (metallic core + silicate mantle + volatile envelope). Given a total planet mass, bulk composition, and surface temperature, Zalmoxis integrates the equations of hydrostatic equilibrium inward from the surface using a tabulated equation of state (EOS), returning radial profiles of pressure, density, temperature, and gravitational acceleration. It also computes the core radius, mantle mass, and surface gravity.
 
-Zalmoxis supports several EOS backends, including the PALEOS MgSiO$_3$ tables and the Wolf & Bower (2018) [^cite-wolf2018] parameterisation. The PALEOS mantle EOS comes in two forms: `PALEOS:MgSiO3` solves the structure on the unified table and derives the solidus from the liquidus with a fixed mushy-zone factor (by default the solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014], applied to the PALEOS liquidus), while `PALEOS-2phase:MgSiO3` uses separate solid and liquid tables for the latent-heat entropy gap across the melting curve and derives the solidus from the liquidus with the same mushy-zone factor. Both are detailed in the [interior configuration reference](../Reference/config/interior.md). The structure solution is used by PROTEUS to initialise the planet's radius and to dynamically update the structure during the simulation when the interior thermal state changes (see [Structure-interior coupling](#structure-interior-coupling) below).
+Zalmoxis supports several EOS backends, including the PALEOS MgSiO$_3$ tables and the Wolf & Bower (2018)[^cite-wolf2018] parameterisation. The PALEOS mantle EOS comes in two forms: `PALEOS:MgSiO3` solves the structure on the unified table and derives the solidus from the liquidus with a fixed mushy-zone factor (by default the solidus-to-liquidus ratio of Stixrude (2014)[^cite-stixrude2014], applied to the PALEOS liquidus), while `PALEOS-2phase:MgSiO3` uses separate solid and liquid tables for the latent-heat entropy gap across the melting curve and derives the solidus from the liquidus with the same mushy-zone factor. Both are detailed in the [interior configuration reference](../Reference/config/interior.md). The structure solution is used by PROTEUS to initialise the planet's radius and to dynamically update the structure during the simulation when the interior thermal state changes (see [Structure-interior coupling](#structure-interior-coupling) below).
 
 Config section: `[interior_struct]`. Reference: [Interior configuration](../Reference/config/interior.md).
 
@@ -71,11 +71,27 @@ The interior energetics module evolves the mantle temperature and melt fraction 
 
 By default the core below the Aragog mantle is a heat reservoir of fixed heat capacity. With `interior_energetics.aragog.core_bc = "core_module"` the core has its own energy budget instead: secular cooling along the core adiabat, the latent heat of a growing inner core, the gravitational energy of the light elements it rejects, and radiogenic heat. The core temperature is then a state of the solver, and the heat flux through the core-mantle boundary follows from the temperature contrast between the core and the base of the mantle across a boundary layer. See [Core evolution](../How-to/usage_core_evolution.md).
 
-**[SPIDER](https://proteus-framework.org/SPIDER/)** (C) uses the temperature-entropy (T-S) formulation [^cite-bower2018]. It discretises the mantle on a staggered radial grid and solves the entropy equation using PETSc's implicit time integrator. SPIDER provides an independent cross-check on Aragog for the same physical problem formulated in a different thermodynamic variable. It requires PETSc and is an optional installation component.
+**[SPIDER](https://proteus-framework.org/SPIDER/)** (C) uses the temperature-entropy (T-S) formulation of Bower et al. (2018)[^cite-bower2018]. It discretises the mantle on a staggered radial grid and solves the entropy equation using PETSc's implicit time integrator. SPIDER provides an independent cross-check on Aragog for the same physical problem formulated in a different thermodynamic variable. It requires PETSc and is an optional installation component.
 
 **Boundary** solves a simplified single-node energy balance ODE for the mantle surface temperature, treating the mantle as a single thermal reservoir with Arrhenius or aggregate viscosity. It is useful for rapid exploration of parameter space and for configurations where the full radial resolution of Aragog or SPIDER is not needed.
 
 Config section: `[interior_energetics]`. Reference: [Interior configuration](../Reference/config/interior.md).
+
+### The rheological transition
+
+How does the viscosity change between solid and molten mantle? The viscosity falls by many orders of magnitude through the partly molten zone. Aragog and SPIDER blend the logarithms of the solid viscosity $\eta_s$ (`interior_energetics.solid_log10visc`) and the melt viscosity $\eta_l$ (`interior_energetics.melt_log10visc`):
+
+$$\log_{10}\eta = (1 - w)\log_{10}\eta_s + w\log_{10}\eta_l, \qquad w = \tfrac{1}{2}\left(1 + \tanh\frac{\phi - \phi_c}{\Delta\phi}\right),$$
+
+with $\phi$ the melt mass fraction, $\phi_c$ the centre `interior_energetics.rfront_loc` (default 0.4) and $\Delta\phi$ the width `interior_energetics.rfront_wid` (default 0.2). The melt weight $w$ is 0.12 at $\phi_c - \Delta\phi$ and 0.88 at $\phi_c + \Delta\phi$. Next to the solidus and the liquidus, a second tanh step of scale `interior_energetics.spider.matprop_smooth_width` (default 0.01) mixes this blend with the pure solid or pure melt viscosity. With `interior_energetics.aragog.rheology.enabled = true`, $\eta_s$ is a solid viscosity that depends on temperature and pressure.
+
+This section writes the melt mass fraction as $\phi$ and the melt volume fraction as $\phi_v$. [Outgassing, rock vapour and volatile trapping](outgas.md) writes the same centre `rfront_loc` as $\Phi_c$ and uses $\phi$ for the porosity, which is a melt volume fraction.
+
+Creep experiments give $\eta \propto \exp(-\alpha\phi_v)$, with $\alpha$ a constant. Scott & Kohlstedt (2006)[^cite-scott2006] find $\alpha = 21 \pm 1$ for diffusion creep and $32 \pm 1$ for grain-boundary sliding, for $\phi_v$ from 0 to 0.25. The mass fraction is $\phi = \phi_v/[\phi_v + r(1 - \phi_v)]$, with $r$ the ratio of solid to melt density, so the slope of the blend in $\phi_v$ depends on $r$. The blend is not an exponential in $\phi_v$, so its $\alpha$ is the negative slope of a straight line fitted to $\ln\eta$ against $\phi_v$ from 0.02 to 0.25. This $\alpha$ is proportional to $\log_{10}(\eta_s/\eta_l)$. With the default viscosities and the solid rheology off, $\alpha$ falls from 30.9 at $r$ = 1.0 to 19.8 at $r$ = 1.3 at the default width; a width of 0.15 gives 20.6 to 11.5.
+
+The critical Rayleigh number $\mathrm{Ra}_\mathrm{crit}$ of the boundary layer above the core-mantle boundary sets its thickness: the layer is as thick as a layer whose Rayleigh number equals $\mathrm{Ra}_\mathrm{crit}$. So the core heat flux at a given temperature contrast scales as $\mathrm{Ra}_\mathrm{crit}^{-1/3}$. With `interior_energetics.aragog.core_bc = "core_module"` and `ra_crit_cmb = "phase"` (the default), Aragog blends a liquid and a solid $\mathrm{Ra}_\mathrm{crit}$ with the melt weight $w$ of the bottom cell.
+
+**Where this is checked.** [Critical Rayleigh number by phase](https://proteus-framework.org/aragog/Validation/core.html#15-critical-rayleigh-number-by-phase) on the core Validation page of Aragog.
 
 ## Atmosphere climate: AGNI, JANUS
 
@@ -101,7 +117,7 @@ Config section: `[atmos_chem]`. Reference: [Atmosphere configuration](../Referen
 
 ## Stellar evolution: MORS
 
-**[MORS](https://proteus-framework.org/MORS/)** (Python) provides stellar evolutionary tracks and spectral energy distributions. It supports two track families: **Spada** [^cite-spada2013] (rotation-dependent tracks with activity-calibrated XUV luminosities, suitable for solar-type stars) and **Baraffe** [^cite-baraffe2015] (mass-luminosity tracks for low-mass stars). MORS interpolates the stellar mass, radius, effective temperature, bolometric luminosity, and XUV luminosity at any stellar age, and synthesises a wavelength-resolved spectrum by scaling a modern reference spectrum (observed MUSCLES data, solar NREL data, or a synthetic PHOENIX spectrum) to the historical luminosity.
+**[MORS](https://proteus-framework.org/MORS/)** (Python) provides stellar evolutionary tracks and spectral energy distributions. It supports two track families: **Spada**, from Spada et al. (2013)[^cite-spada2013] (rotation-dependent tracks with activity-calibrated XUV luminosities, suitable for solar-type stars) and **Baraffe**, from Baraffe et al. (2015)[^cite-baraffe2015] (mass-luminosity tracks for low-mass stars). MORS interpolates the stellar mass, radius, effective temperature, bolometric luminosity, and XUV luminosity at any stellar age, and synthesises a wavelength-resolved spectrum by scaling a modern reference spectrum (observed MUSCLES data, solar NREL data, or a synthetic PHOENIX spectrum) to the historical luminosity.
 
 Config section: `[star]`. Reference: [Star and orbit configuration](../Reference/config/star_orbit.md).
 
@@ -167,9 +183,13 @@ When trapping is on (`outgas.trap_mode` `'front'` or `'layers'`), the volatiles 
 
 ### The gravity that the other modules read
 
-Which gravity do the other modules use? They use the surface gravity of the structure. It does not hold the volatiles that atmodeller dissolves in its own solve, so the gravity of atmodeller is higher.
+The other modules use the surface gravity of the structure, not the atmodeller gravity.
 
-The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the radius of the interior. CALLIOPE, AGNI, VULCAN and LavAtmos, among others, read it from the column `gravity`; JANUS computes the same value from `M_int` and `R_int`. With a dry mantle `M_int` holds no dissolved volatiles, so the gravity of atmodeller is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
+The surface gravity of the structure is $g = G M_\mathrm{int}/R_\mathrm{int}^2$, with $G$ the gravitational constant, $M_\mathrm{int}$ (`M_int`) the interior mass and $R_\mathrm{int}$ (`R_int`) the interior radius. CALLIOPE, VULCAN, LavAtmos and others read the column `gravity`; AGNI and JANUS take `M_int` and `R_int` and also read the column. The escape step reads `M_planet` instead.
+
+The column `gravity` follows `M_int` and `R_int` on every step: after a structure solve, and after each interior step sets `M_int` to mantle plus core mass. The coupling loop stops a run in which the column differs by more than a relative $10^{-9}$ (see [Surface gravity follows the interior mass](coupling_loop.md#surface-gravity-follows-the-interior-mass)). The configuration rejects `interior_struct.zalmoxis.global_miscibility = true`.
+
+With a dry mantle `M_int` holds no dissolved volatiles, so the atmodeller gravity is higher by the dissolved mass divided by `M_int`. With a wet mantle the difference is the change of the dissolved mass since the last structure solve.
 
 The table is for an H budget alone over a molten mantle, with:
 
@@ -177,15 +197,39 @@ The table is for an H budget alone over a molten mantle, with:
 - a core mass fraction of 0.325 and a melt fraction of 1;
 - 2500 K and IW+2, with the default solubility laws.
 
-| H budget (kg) | Dissolved mass (kg) | Gravity of atmodeller above `gravity` |
+| H budget (kg) | Dissolved mass (kg) | Atmodeller gravity above `gravity` |
 |---|---|---|
-| $1.6\times10^{20}$ | $1.4\times10^{21}$ | $2.3\times10^{-4}$ |
+| $1.6\times10^{20}$ | $1.4\times10^{21}$ | 0.023 % |
 | $10^{22}$ | $8.0\times10^{22}$ | 1.3 % |
 | $5\times10^{22}$ | $3.4\times10^{23}$ | 5.8 % |
 
-A climate module that takes `P_surf` from atmodeller and `gravity` from the helpfile row therefore puts up to this fraction more gas in its column than the solve put in the atmosphere.
+A climate module that takes `P_surf` from atmodeller and `gravity` from the helpfile row thus puts up to this fraction more gas in its column than atmodeller put in the atmosphere.
 
-**Where this is checked.** No test holds the table. Its 3 states are the dry states with a melt fraction of 1 in the case [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere).
+**Where this is checked.** No test holds the table. Its 3 states are the dry states with a melt fraction of 1 in the case [Surface pressure is the weight of the atmosphere](../Validation/outgas/atmodeller.md#surface-pressure-is-the-weight-of-the-atmosphere). `tests/interior_energetics/test_wrapper.py::test_gravity_follows_the_interior_mass_that_run_interior_writes` holds `gravity` equal to $G M_\mathrm{int}/R_\mathrm{int}^2$ after the interior step changes `M_int`, and `tests/interior_struct/test_zalmoxis.py::test_zalmoxis_solver_writes_the_gravity_of_its_mass_and_radius` after a structure solve.
+
+### The gravity with dissolved volatiles
+
+Which gravity is consistent when the mantle holds dissolved volatiles? That of the wet structure (`interior_struct.zalmoxis.dry_mantle = false`), which solves the mass and the radius together with the dissolved mass inside `M_int`. Its `gravity` is the wet gravity; that of the default dry structure is the dry gravity. The atmodeller gravity is the dry gravity raised by the dissolved mass over `M_int`.
+
+At the surface the gravity is $G$ times all the mass below $R_\mathrm{int}$, divided by $R_\mathrm{int}^2$ (the shell theorem). The dissolved volatiles are part of that mass, but they also make the mantle larger. With a dry structure atmodeller adds the dissolved mass at the dry radius, so its gravity is too high.
+
+The table compares the wet and the dry structure for an H budget alone (`input/all_options.toml` with `H_mode = "kg"` and no C, N or S), at the initial state of the run: a melt fraction of 1, a magma temperature of 3921 K, IW+2 and CALLIOPE. The previous table uses other states (2500 K, a dry interior of $5.97\times10^{24}$ kg).
+
+| H budget (kg) | Dissolved mass over the dry `M_int` | Wet radius above the dry radius | Wet gravity below the dry gravity | Wet gravity below the atmodeller gravity |
+|---|---|---|---|---|
+| $1.6\times10^{20}$ | 0.024 % | 0.021 % | 0.017 % | 0.041 % |
+| $10^{22}$ | 1.3 % | 1.1 % | 0.92 % | 2.2 % |
+| $5\times10^{22}$ | 4.9 % | 4.0 % | 3.1 % | 7.6 % |
+
+For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below apply.
+
+**Known limits.**
+
+- The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
+- With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
+- `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
+
+**Where this is checked.** No test holds the table.
 
 ### Noble gases with very small amounts
 
@@ -221,13 +265,17 @@ In state 1 the O$_2$ mixing ratio is 0.991 against an O$_2$ mole fraction of 0.9
 
 ### When only oxygen is left
 
-When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas is above 1000 mol, atmodeller solves for a pure O$_2$ atmosphere. Its fO$_2$ depends on `planet.fO2_source`:
+When no H, C, N or S inventory is above `outgas.mass_thresh` and no noble gas is above 1000 mol, only oxygen is left. What atmodeller does then depends on `planet.fO2_source`:
 
-- `"user_constant"`: the IW buffer plus the configured offset;
-- `"from_mantle_redox"`: the IW buffer plus the offset of the melt redox state;
-- `"from_O_budget"`: the O budget constrains the solve ([Start at a buffer offset and keep the oxygen](fo2_start.md)).
+- `"user_constant"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the configured offset;
+- `"from_mantle_redox"`: it solves for a pure O$_2$ atmosphere at the IW buffer plus the offset of the melt redox state;
+- `"from_O_budget"`: the result depends on the oxygen in the [mass that the solve sees](outgas.md#what-escape-does-to-the-element-totals):
+    - above `outgas.mass_thresh`: the O budget constrains a pure O$_2$ solve ([Start at a buffer offset and keep the oxygen](fo2_start.md));
+    - at or below `outgas.mass_thresh`: atmodeller treats oxygen like H, C, N and S and leaves it out. It skips the solve and writes an empty atmosphere that keeps the last mixing ratios, as after desiccation. This holds in every stage of the run.
 
-Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K ([The iron-wüstite buffer of both modules](#the-iron-wustite-buffer-of-both-modules)). Under `"from_O_budget"` with the O budget also at or below the threshold, atmodeller skips the solve. It then writes an empty atmosphere that keeps the last mixing ratios, as after desiccation.
+Under `"user_constant"` and `"from_mantle_redox"` CALLIOPE also keeps a pure O$_2$ atmosphere in this case. It has the same fO$_2$ as atmodeller, except under `"user_constant"` below 1000 K ([The iron-wüstite buffer of both modules](#the-iron-wustite-buffer-of-both-modules)).
+
+The [status 19](../Reference/output.md#status-codes) stop does not apply in this case: it applies only while H, C, N or S is above `outgas.mass_thresh` ([When escape drains the oxygen budget](outgas.md#when-escape-drains-the-oxygen-budget)).
 
 ### The iron-wüstite buffer of both modules
 
@@ -315,20 +363,20 @@ With `outgas.vapourise = true` the following steps run sequentially, at each PRO
                    rock-forming elements accumulate into M_vaps
      fO2_vapourise_derived          = log10( vmr_O2 * (P_vol + P_vap) )
                                       absolute, log10 bar
-     fO2_vapourise_shift_IW_derived = fO2_vapourise_derived - IW(T_magma)
-                                      relative to the buffer, dex
+     fO2_vapourise_shift_IW_derived = fO2_vapourise_derived - reference(T_magma)
+                                      relative to the selected reference, dex
 ```
 
 Some notable consequences of step 3:
 
 - **Pressures add, compositions do not.** `P_surf = P_vol + P_vap`, with `P_vap` defined as the excess of the combined FastChem total. The per-gas and per-element amounts are taken from the combined equilibrium, not summed across the two steps since adding them would count the volatile inventory twice.
 
-- **The vapourisation step reports its redox state twice**, absolute and buffer-relative. The two must not be used interchangeably:
+- **The vapourisation step reports its redox state twice**, as an absolute value and as an offset. The two must not be used interchangeably:
 
     | Column | Meaning | Units |
     |---|---|---|
     | `fO2_vapourise_derived` | **Absolute** fO2 of the combined atmosphere: the FastChem O$_2$ mixing ratio times the total pressure `P_vol + P_vap`. Zero means 1 bar of O$_2$. | log$_{10}$ bar |
-    | `fO2_vapourise_shift_IW_derived` | **Relative** to the IW buffer of `outgas.lavatmos.fO2_buffer_model` at `T_magma`, by default that of O'Neill & Eggins (2002)[^cite-oneill2002]: `fO2_vapourise_derived - IW(T_magma)`. Zero means "exactly on the buffer", so it moves as `T_magma` evolves, even at fixed absolute fO2. | dex |
+    | `fO2_vapourise_shift_IW_derived` | **Offset** given by `fO2_vapourise_derived - reference(T_magma)`. The setting `outgas.lavatmos.fO2_buffer_model` selects the reference. The default, `"oneill"`, uses the liquid FeO reference in Table 6 of O'Neill & Eggins (2002)[^cite-oneill2002]. Zero means that the oxygen fugacity equals the reference value. The offset can change with temperature even at fixed absolute fO2. | dex |
 
     The absolute value is fed back to LavAtmos as the fO2 initial guess for the next iteration's LavAtmos call.
 
@@ -358,7 +406,7 @@ Config section: `[orbit]`. Reference: [Star and orbit configuration](../Referenc
 
 The accretion module supplies the giant impacts a planet experiences after the disk disperses, and PROTEUS applies each one to the planet it is evolving.
 
-**[Morrigan](https://proteus-framework.org/Morrigan/)** (Python) follows a system of planetary embryos through the secular eccentricity oscillations, orbit crossings, scatterings, ejections and giant impacts by which they accrete, until the system settles into a Hill-stable configuration. It implements the semi-analytical Monte Carlo model of Kimura et al. (2025) [^cite-kimura2025], which predicts when a system goes unstable and resolves each instability with prescriptions calibrated against N-body simulations, rather than integrating the orbits. That makes one system cheap enough to run inside a coupled framework, at the cost of any single history being a statistical realisation rather than a trajectory: ensemble statistics are the meaningful comparison. PROTEUS follows one survivor of that system, chosen by the configured selector, and takes its impact history.
+**[Morrigan](https://proteus-framework.org/Morrigan/)** (Python) follows a system of planetary embryos through the secular eccentricity oscillations, orbit crossings, scatterings, ejections and giant impacts by which they accrete, until the system settles into a Hill-stable configuration. It implements the semi-analytical Monte Carlo model of Kimura et al. (2025)[^cite-kimura2025], which predicts when a system goes unstable and resolves each instability with prescriptions calibrated against N-body simulations, rather than integrating the orbits. That makes one system cheap enough to run inside a coupled framework, at the cost of any single history being a statistical realisation rather than a trajectory: ensemble statistics are the meaningful comparison. PROTEUS follows one survivor of that system, chosen by the configured selector, and takes its impact history.
 
 Each impact is applied at the timestep it falls in. The impactor's rock grows the planet and the interior structure is re-solved at the new mass, so radius, gravity and the core-mantle split follow the growth. The impactor's volatiles are delivered while the same collision fraction strips the target's atmosphere and the impactor's own, so a small impactor striking a heavily-clothed planet can leave it lighter than before. The impact also re-melts part of the mantle, set by `accretion.remelt` (see [how much of the mantle an impact melts](#how-much-of-the-mantle-an-impact-melts)). The orbit takes the collision's change in semi-major axis and eccentricity, clamped to a bound orbit.
 
@@ -449,7 +497,7 @@ architecture and for quick parameter exploration.
 
 | Module | Dummy behaviour |
 |--------|----------------|
-| Structure | Noack & Lasbleis (2020) [^cite-noack2020] analytical scaling laws for interior radius, density, and gravity as a function of planet mass and iron content |
+| Structure | Noack & Lasbleis (2020)[^cite-noack2020] analytical scaling laws for interior radius, density, and gravity as a function of planet mass and iron content |
 | Interior energetics | Heat-capacity integrator with prescribed solidus/liquidus; cooling driven by atmospheric flux |
 | Atmosphere climate | Grey-body model: $F_\mathrm{OLR} = \sigma [T_\mathrm{surf}(1-\gamma)]^4$. Optionally a fixed-flux mode |
 | Atmosphere chemistry | Parameterised vertical profiles with cold trap and approximate photolysis products |
@@ -457,7 +505,7 @@ architecture and for quick parameter exploration.
 | Escape | Constant bulk mass loss rate (user-specified kg/s), distributed proportionally across elements |
 | Outgassing | Melt-fraction-dependent volatile partitioning with fixed stoichiometry, no equilibrium chemistry |
 | Orbit & Tides | Fixed semi-major axis and eccentricity; configurable parameterised tidal heating |
-| Accretion | Exponential approach to an asymptotic mass, delivered as evenly spaced impacts; Noack & Lasbleis (2020) [^cite-noack2020] radii and momentum-conserving mergers |
+| Accretion | Exponential approach to an asymptotic mass, delivered as evenly spaced impacts; Noack & Lasbleis (2020)[^cite-noack2020] radii and momentum-conserving mergers |
 
 
 The [Quick start tutorial](../Tutorials/quick_start_dummy.md) runs PROTEUS with
@@ -539,33 +587,34 @@ Only the interior and star modules have an explicit notion of time-evolution. Al
 - [Tutorials](../Tutorials/quick_start_dummy.md): worked examples from dummy to production
 - [Bibliography](../Reference/bibliography.md): published references for PROTEUS and its modules
 
- [^cite-lichtenberg2021]: Lichtenberg, T., Bower, D.J., Hammond, M., et al., *[Vertically resolved magma ocean-protoatmosphere evolution: H2, H2O, CO2, CH4, CO, O2, and N2 as primary absorbers](https://doi.org/10.1029/2020JE006711)*, Journal of Geophysical Research: Planets, 126, e2020JE006711, 2021. [SciX](https://scixplorer.org/abs/2021JGRE..12606711L/abstract).
+[^cite-lichtenberg2021]: T. Lichtenberg, D. J. Bower, M. Hammond, R. Boukrouche, P. Sanan, S.-M. Tsai, R. T. Pierrehumbert, *[Vertically Resolved Magma Ocean-Protoatmosphere Evolution: H<sub>2</sub>, H<sub>2</sub>O, CO<sub>2</sub>, CH<sub>4</sub>, CO, O<sub>2</sub>, and N<sub>2</sub> as Primary Absorbers](https://doi.org/10.1029/2020je006711)*, Journal of Geophysical Research: Planets, 126, e2020JE006711, 2021. [SciX](https://scixplorer.org/abs/2021JGRE..12606711L/abstract).
 
 [^cite-hirschmann2021]: M. M. Hirschmann, *[Iron-wüstite revisited: A revised calibration accounting for variable stoichiometry and the effects of pressure](https://doi.org/10.1016/j.gca.2021.08.039)*, Geochimica et Cosmochimica Acta, 313, 74-84, 2021. [SciX](https://scixplorer.org/abs/2021GeCoA.313...74H/abstract).
 [^cite-oneillpownceby1993]: H. St. C. O'Neill, M. I. Pownceby, *[Thermodynamic data from redox reactions at high temperatures. I. An experimental and theoretical assessment of the electrochemical method using stabilized zirconia electrolytes, with revised values for the Fe-"FeO", Co-CoO, Ni-NiO and Cu-Cu$_2$O oxygen buffers, and new data for the W-WO$_2$ buffer](https://doi.org/10.1007/BF01046533)*, Contributions to Mineralogy and Petrology, 114, 296-314, 1993. [SciX](https://scixplorer.org/abs/1993CoMP..114..296O/abstract).
 [^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO$_2$ and MoO$_3$ in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).
-[^cite-stixrude2014]: L. Stixrude, *[Melting in super-earths](https://doi.org/10.1098/rsta.2013.0076)*, Philosophical Transactions of the Royal Society A, 372, 20130076, 2014. [SciX](https://scixplorer.org/abs/2014RSPTA.37230076S/abstract).
-[^cite-wolf2018]: Wolf, A.S. & Bower, D.J., *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO3 melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
+[^cite-stixrude2014]: L. Stixrude, *[Melting in super-earths](https://doi.org/10.1098/rsta.2013.0076)*, Philosophical Transactions of the Royal Society A: Mathematical, Physical and Engineering Sciences, 372, 20130076, 2014. [SciX](https://scixplorer.org/abs/2014RSPTA.37230076S/abstract).
+[^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
 [^cite-zhangduan2009]: C. Zhang, Z. Duan, *[A model for C-O-H fluid in the Earth's mantle](https://doi.org/10.1016/j.gca.2009.01.021)*, Geochimica et Cosmochimica Acta, 73, 2089-2102, 2009. [SciX](https://scixplorer.org/abs/2009GeCoA..73.2089Z/abstract).
 
- [^cite-bower2018]: Bower, D.J., Sanan, P. & Wolf, A.S., *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
+[^cite-bower2018]: D. J. Bower, P. Sanan, A. S. Wolf, *[Numerical solution of a non-linear conservation law applicable to the interior dynamics of partially molten planets](https://doi.org/10.1016/j.pepi.2017.11.004)*, Physics of the Earth and Planetary Interiors, 274, 49-62, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..274...49B/abstract).
 
- [^cite-bower2019]: Bower, D.J., Kitzmann, D., Wolf, A.S., et al., *[Linking the evolution of terrestrial interiors and an early outgassed atmosphere to astrophysical observations](https://doi.org/10.1051/0004-6361/201935710)*, Astronomy & Astrophysics, 631, A103, 2019. [SciX](https://scixplorer.org/abs/2019A%26A...631A.103B/abstract).
+[^cite-bower2019]: D. J. Bower, D. Kitzmann, A. S. Wolf, P. Sanan, C. Dorn, A. V. Oza, *[Linking the evolution of terrestrial interiors and an early outgassed atmosphere to astrophysical observations](https://doi.org/10.1051/0004-6361/201935710)*, Astronomy & Astrophysics, 631, A103, 2019. [SciX](https://scixplorer.org/abs/2019A%26A...631A.103B/abstract).
 
- [^cite-bower2025]: Bower, D.J., Thompson, M.A., Hakim, K., et al., *[Diversity of low-mass planet atmospheres in the C-H-O-N-S-Cl system](https://doi.org/10.3847/1538-4357/ae1479)*, The Astrophysical Journal, 995, 59, 2025. [SciX](https://scixplorer.org/abs/2025ApJ...995...59B/abstract).
+[^cite-bower2025]: D. J. Bower, M. A. Thompson, K. Hakim, M. Tian, P. A. Sossi, *[Diversity of low-mass planet atmospheres in the C-H-O-N-S-Cl system with interior dissolution, nonideality, and condensation: application to TRAPPIST-1e and sub-Neptunes](https://doi.org/10.3847/1538-4357/ae1479)*, The Astrophysical Journal, 995, 59, 2025. [SciX](https://scixplorer.org/abs/2025ApJ...995...59B/abstract).
 
- [^cite-nicholls2024]: Nicholls, H., Lichtenberg, T., Bower, D.J. & Pierrehumbert, R., *[Magma ocean evolution at arbitrary redox state](https://doi.org/10.1029/2024JE008576)*, Journal of Geophysical Research: Planets, 129, e2024JE008576, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908576N/abstract).
+[^cite-nicholls2024]: H. Nicholls, T. Lichtenberg, D. J. Bower, R. Pierrehumbert, *[Magma Ocean Evolution at Arbitrary Redox State](https://doi.org/10.1029/2024je008576)*, Journal of Geophysical Research: Planets, 129, e2024JE008576, 2024. [SciX](https://scixplorer.org/abs/2024JGRE..12908576N/abstract).
 
- [^cite-vanbuchem2023]: van Buchem, C.P.A., Miguel, Y., Zilinskas, M. & van Westrenen, W., *[LavAtmos: An open-source chemical equilibrium vaporization code for lava worlds](https://doi.org/10.1111/maps.13994)*, Meteoritics & Planetary Science, 58, 1149-1161, 2023.
+[^cite-vanbuchem2023]: C. P. A. van Buchem, Y. Miguel, M. Zilinskas, W. van Westrenen, *[LavAtmos: An open-source chemical equilibrium vaporization code for lava worlds](https://doi.org/10.1111/maps.13994)*, Meteoritics & Planetary Science, 58, 1149-1161, 2023. [SciX](https://scixplorer.org/abs/2023M%26PS...58.1149V/abstract).
 
- [^cite-vanbuchem2025]: van Buchem, C.P.A., Zilinskas, M., Miguel, Y. & van Westrenen, W., *[LavAtmos 2.0: Incorporating volatile species in vaporisation models](https://doi.org/10.1051/0004-6361/202450992)*, Astronomy & Astrophysics, 695, A154, 2025. 
+[^cite-vanbuchem2025]: C. P. A. van Buchem, M. Zilinskas, Y. Miguel, W. van Westrenen, *[LavAtmos 2.0: Incorporating volatile species in vaporisation models](https://doi.org/10.1051/0004-6361/202450992)*, Astronomy & Astrophysics, 695, A154, 2025. [SciX](https://scixplorer.org/abs/2025A%26A...695A.154V/abstract).
 
- [^cite-spada2013]: Spada, F., Demarque, P., Kim, Y.C. & Sills, A., *[The radius discrepancy in low-mass stars: single versus binaries](https://doi.org/10.1088/0004-637X/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
+[^cite-spada2013]: F. Spada, P. Demarque, Y.-C. Kim, A. Sills, *[The radius discrepancy in low-mass stars: Single versus binaries](https://doi.org/10.1088/0004-637x/776/2/87)*, The Astrophysical Journal, 776, 87, 2013. [SciX](https://scixplorer.org/abs/2013ApJ...776...87S/abstract).
 
- [^cite-baraffe2015]: Baraffe, I., Homeier, D., Allard, F. & Chabrier, G., *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015. [SciX](https://scixplorer.org/abs/2015A%26A...577A..42B/abstract).
+[^cite-baraffe2015]: I. Baraffe, D. Homeier, F. Allard, G. Chabrier, *[New evolutionary models for pre-main sequence and main sequence low-mass stars down to the hydrogen-burning limit](https://doi.org/10.1051/0004-6361/201425481)*, Astronomy & Astrophysics, 577, A42, 2015. [SciX](https://scixplorer.org/abs/2015A%26A...577A..42B/abstract).
 
- [^cite-noack2020]: Noack, L. & Lasbleis, M., *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets. An investigation of planets with Earth-like compositions but variable iron content](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
 
- [^cite-kimura2025]: Kimura, T., Hoshino, H., Kokubo, E., Matsumoto, Y. & Ikoma, M., *[Semi-analytical model for the dynamical evolution of planetary systems via giant impacts](https://doi.org/10.3847/1538-4357/ade992)*, The Astrophysical Journal, 989, 109, 2025.
+[^cite-kimura2025]: T. Kimura, H. Hoshino, E. Kokubo, Y. Matsumoto, M. Ikoma, *[Semi-analytical Model for the Dynamical Evolution of Planetary Systems via Giant Impacts](https://doi.org/10.3847/1538-4357/ade992)*, The Astrophysical Journal, 989, 109, 2025. [SciX](https://scixplorer.org/abs/2025ApJ...989..109K/abstract).
 
-[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026.
+[^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
+[^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).

@@ -3846,6 +3846,26 @@ def test_zalmoxis_solver_guard_preserves_anderson_and_excludes_jax_without_temp_
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
+def test_zalmoxis_solver_writes_the_gravity_of_its_mass_and_radius(tmp_path, monkeypatch):
+    """The surface gravity column is G M_int / R_int^2 of the solve, not the last node of the
+    integrated gravity profile, so the coupling-loop check holds after every structure solve.
+    The stand-in solve has a surface node gravity 2 % off G M / R^2."""
+    from proteus.utils.constants import const_G
+    from proteus.utils.coupler import assert_gravity_follows_mass
+
+    results = _plausible_model_results()
+    results['gravity'] = results['gravity'] * 1.02
+    _, _, _, hf_row, _, _, _ = _run_gate_solver(
+        tmp_path, monkeypatch, 'Seager2007:silicate', None, None, main_results=results
+    )
+    g = const_G * float(results['mass_enclosed'][-1]) / float(results['radii'][-1]) ** 2
+    assert hf_row['gravity'] == pytest.approx(g, rel=1e-12)
+    assert abs(float(results['gravity'][-1]) / g - 1.0) > 5e-3
+    assert assert_gravity_follows_mass(hf_row) is None
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
 def test_zalmoxis_solver_retry_replaces_density_and_gravity(tmp_path, monkeypatch):
     """A retry-converged solve propagates the retry's density and gravity.
 
@@ -3860,10 +3880,13 @@ def test_zalmoxis_solver_retry_replaces_density_and_gravity(tmp_path, monkeypatc
     The mantle layout is not JAX-viable, so the callable is honored on
     both the primary and the retry (the gate applies to each unchanged).
     """
+    from proteus.utils.constants import const_G
+
     retry_results = _plausible_model_results()
     primary_results = _plausible_model_results()
     primary_results['density'] = primary_results['density'] - 500.0
     primary_results['gravity'] = primary_results['gravity'] * 0.8
+    primary_results['mass_enclosed'] = primary_results['mass_enclosed'] * 0.9
     primary_results['converged'] = False
     primary_results['converged_mass'] = False
     primary_results['best_mass_error'] = 0.049  # just below the 0.05 skip gate
@@ -3894,13 +3917,13 @@ def test_zalmoxis_solver_retry_replaces_density_and_gravity(tmp_path, monkeypatc
     assert retry_params['wall_timeout'] == pytest.approx(600.0)
     assert main_mock.call_args_list[1].kwargs['temperature_function'] is tf
 
-    # Surface gravity comes from the retry solution.
-    g_retry = float(retry_results['gravity'][-1])
-    g_primary = float(primary_results['gravity'][-1])
+    # Surface gravity comes from the mass and radius of the retry solution.
+    r_surf = float(retry_results['radii'][-1])
+    g_retry = const_G * float(retry_results['mass_enclosed'][-1]) / r_surf**2
+    g_primary = const_G * float(primary_results['mass_enclosed'][-1]) / r_surf**2
     assert hf_row['gravity'] == pytest.approx(g_retry, rel=1e-12)
-    # Discrimination guard: the stale primary value sits ~2 m/s^2 away,
-    # far outside the comparison tolerance.
-    assert abs(g_retry - g_primary) > 1.0
+    # Discrimination guard: the primary mass is 10 % lower, far outside the tolerance.
+    assert abs(g_retry - g_primary) > 0.5
 
     # The written hand-off columns carry the retry's density and gravity
     # over the mantle nodes (columns: r, P, rho, g, T).

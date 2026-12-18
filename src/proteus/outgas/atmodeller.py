@@ -21,7 +21,13 @@ from calliope.oxygen_fugacity import OxygenFugacity
 
 from proteus.config._outgas import _ATMODELLER_NAME
 from proteus.interior_chem.redox import IW_BUFFER
-from proteus.outgas.common import VOLATILE_ELEMENT_STOICH
+from proteus.outgas.common import (
+    O_TRACE_MIN_KG,
+    VOLATILE_ELEMENT_STOICH,
+    OxygenTraceSpent,
+    o_is_trace_constraint,
+    o_trace_others,
+)
 from proteus.outgas.fo2_start import call_fO2_source
 from proteus.utils.helper import eval_gas_mmw
 
@@ -129,7 +135,23 @@ def _leaf(table: dict, key: str) -> float:
     return float(np.ravel(table[key])[0])
 
 
-def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
+def element_mass_threshold(
+    config: Config, element: str, *, initial: bool, others: bool
+) -> float:
+    """Mass above which an element total enters the solve as a mass constraint [kg].
+
+    ``outgas.mass_thresh``, except for O after the init stage under
+    :func:`proteus.outgas.common.o_is_trace_constraint` while ``others`` (H, C, N or S
+    above ``outgas.mass_thresh``), where it is at most ``O_TRACE_MIN_KG``.
+    """
+    if element == 'O' and not initial and others and o_is_trace_constraint(config):
+        return min(config.outgas.mass_thresh, O_TRACE_MIN_KG)
+    return config.outgas.mass_thresh
+
+
+def calc_surface_pressures_atmodeller(
+    dirs: dict, config: Config, hf_row: dict, *, initial: bool = False
+):
     """Compute volatile partitioning using atmodeller.
 
     Solves for chemical equilibrium between the magma ocean and
@@ -145,6 +167,11 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         PROTEUS configuration object.
     hf_row : dict
         Current helpfile row (modified in place).
+    initial : bool
+        Whether this is an init-stage call. After the init stage, under
+        :func:`proteus.outgas.common.o_is_trace_constraint`, O stays a mass
+        constraint above ``O_TRACE_MIN_KG`` instead of ``outgas.mass_thresh``:
+        escape can take the O budget that sets fO2 below the threshold.
 
     Raises
     ------
@@ -154,9 +181,14 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
         If a solve runs and ``M_core`` is not in [0, ``M_int - M_dissolved_target``) or
         ``R_int`` is not positive and finite, if the kg total of a constrained element or a
         noble gas, or the temperature or IW offset of a buffered fO2 source, is not finite, or if
-        ``planet.fO2_source = "from_O_budget"``, the O budget is at or below
-        ``outgas.mass_thresh``, and another element has a mass constraint (H, C,
+        ``planet.fO2_source = "from_O_budget"`` in the init stage, the O budget is at or
+        below ``outgas.mass_thresh``, and another element has a mass constraint (H, C,
         N or S above the threshold, or a noble gas above ``NOBLE_MOL_FLOOR``).
+    OxygenTraceSpent
+        Under ``planet.fO2_source = "from_O_budget"`` after the init stage, if the O the
+        solve sees (the total less trapped and held condensate) is at or below
+        ``min(outgas.mass_thresh, O_TRACE_MIN_KG)`` while H, C, N or S is above
+        ``outgas.mass_thresh``; the run then stops with status 19.
     RuntimeError
         If the solve does not converge, or if its output breaks a check: every
         written value finite and >= 0, the solved gas pressure equal to the sum of the
@@ -168,7 +200,9 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     Notes
     -----
     The network holds a gas for every species whose elements have budgets (H, C, N, S
-    above ``outgas.mass_thresh``, O under ``from_O_budget``, a noble gas above
+    above ``outgas.mass_thresh``, O under ``from_O_budget`` above
+    :func:`element_mass_threshold` (``outgas.mass_thresh`` when no H, C, N or S is
+    above it), a noble gas above
     ``NOBLE_MOL_FLOOR`` moles), a dissolved species for each gas with a solubility law
     when ``Phi_global > 0``, and the condensates of the active elements. A noble gas
     below the floor keeps its kg total and is booked in the atmosphere: its partial pressure
@@ -176,8 +210,9 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     mole share. ``atm_kg_per_mol``, total mass over total moles, holds its mass and moles, so
     the mean of the molar masses weighted by the vmrs differs from it. Under ``user_constant``
     with no budget above the threshold, the O2-only network is solved against the buffer.
-    Under ``from_O_budget`` with no budget above the threshold, no solve runs: ``P_surf`` is
-    0, every species column but the vmr is 0 except the kg and mole columns of a noble gas
+    Under ``from_O_budget`` with no budget above the threshold in the init stage, or after it
+    with no H, C, N or S above the threshold and no noble gas above its mole floor, no solve
+    runs (with such a noble gas, the solve raises ``ValueError``): ``P_surf`` is 0, every species column but the vmr is 0 except the kg and mole columns of a noble gas
     booked in the atmosphere (at 0 bar), the vmrs and ``atm_kg_per_mol`` keep their values as in
     ``run_desiccated``, ``fO2_shift_IW_derived`` and ``O_res`` are NaN, and
     ``outgas_called`` is 0.
@@ -228,13 +263,21 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
             raise ValueError(
                 f'{element}_kg_total is not finite ({total}) at the atmodeller call'
             )
+    # Trace O sets the fO2 through H, C, N or S; without them it is left out, as below.
+    others = o_trace_others(config, totals)
     mass_constraints = {
-        e: totals[e] for e in constrained_elements if totals[e] > config.outgas.mass_thresh
+        e: totals[e]
+        for e in constrained_elements
+        if totals[e] > element_mass_threshold(config, e, initial=initial, others=others)
     }
     mass_constraints |= {
         g: totals[g] for g in noble_gases if totals[g] / eval_gas_mmw(g) > NOBLE_MOL_FLOOR
     }
     active = [sp for sp, els in species_elements.items() if els <= set(mass_constraints)]
+    o_min = element_mass_threshold(config, 'O', initial=False, others=True)
+    if fO2_source == 'from_O_budget' and not initial and others and totals['O'] <= o_min:
+        # also an O that the withheld masses take a round-off below 0
+        raise OxygenTraceSpent(totals['O'], o_min)
 
     T_magma = float(hf_row.get('T_magma', 3000.0))
     Phi_global = float(hf_row.get('Phi_global', 1.0))
@@ -245,9 +288,9 @@ def calc_surface_pressures_atmodeller(dirs: dict, config: Config, hf_row: dict):
     if solve:  # each check of the inputs of the solve raises before the reset
         if fO2_source == 'from_O_budget' and 'O' not in mass_constraints:
             raise ValueError(
-                'planet.fO2_source = "from_O_budget" requires '
-                'hf_row["O_kg_total"] > outgas.mass_thresh, but the O '
-                'budget is below threshold. Increase planet.elements.O_budget '
+                'planet.fO2_source = "from_O_budget" requires hf_row["O_kg_total"] above '
+                f'outgas.mass_thresh = {config.outgas.mass_thresh:.1e} kg, but it is '
+                f'{totals["O"]:.3e} kg. Increase planet.elements.O_budget '
                 '(in the fO2 start mode, outgas.fO2_shift_IW) or switch to '
                 'fO2_source = "user_constant".'
             )

@@ -48,7 +48,7 @@ dependencies = [
     "fwl-mors>=26.10.6",
     "fwl-calliope>=26.12.12",
     "fwl-zephyrus>=26.11.14",
-    "fwl-aragog>=26.11.24",
+    "fwl-aragog>=26.12.14",
 
     # 26.12.10: the SPIDER phase tables hold PALEOS states at the written liquidus and solidus (#143);
     # 26.11.22: the structure solve takes core_temperature_arrays (#135); 26.11.14 adds adiabat_seed,
@@ -117,7 +117,9 @@ morrigan = ["fwl-morrigan>=26.10.23"]
 # in the package imports, so a forward model or a grid does not pull them
 # in. Install on demand, e.g. `pip install "fwl-proteus[inference]"`.
 inference = [
-    "torch",
+    # torch 2.16 has no torch.jit.script, which linear_operator 0.6.1 (under gpytorch and botorch) calls at import.
+    # Lift the bound when a linear_operator release no longer calls torch.jit.script at import.
+    "torch<2.16",
     "botorch",
     "gpytorch",
 ]

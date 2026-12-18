@@ -48,6 +48,8 @@ of any kind, which, with pip and make stubbed, stays byte-equal and is
 installed as it is, while an empty folder counts as absent; that the printed
 hand commands work; and that the last two pair a branch only for a new clone
 or ``--force``.
+``get_agni.sh`` runs against a local bare remote, to pin that the julia of
+the AGNI setup sees ``LD_LIBRARY_PATH`` empty.
 
 Also pins invariants that live in checked-in configuration and documentation
 rather than in shell, each of which fails silently when its counterpart moves:
@@ -71,6 +73,7 @@ See also:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
@@ -4902,6 +4905,7 @@ def _julia_site(tmp_path: Path, bound: bool) -> dict:
         stubs,
         'julia',
         '#!/bin/sh\necho "path-julia $*" >> "$STUB_LOG"\n'
+        '[ -z "$STUB_LD_LOG" ] || echo "[${LD_LIBRARY_PATH-unset}]" >> "$STUB_LD_LOG"\n'
         ': > "$STUB_MARKER"\nexit "$PATH_JULIA_RC"\n',
     )
     env = {k: v for k, v in os.environ.items() if k != 'PYTHON_JULIAPKG_EXE'}
@@ -4943,10 +4947,12 @@ _JULIA_CALLS = {
 }
 
 
-def _run_julia_script(site: dict, script: str) -> subprocess.CompletedProcess:
-    """Run ``tools/<script> 0`` of the site copy, from outside the copy."""
+def _run_julia_script(
+    site: dict, script: str, args: tuple = ('0',)
+) -> subprocess.CompletedProcess:
+    """Run ``tools/<script> <args>`` of the site copy, from outside the copy."""
     return subprocess.run(
-        ['bash', str(site['root'] / 'tools' / script), '0'],
+        ['bash', str(site['root'] / 'tools' / script), *args],
         cwd=site['root'].parent,
         env=site['env'],
         capture_output=True,
@@ -5124,8 +5130,17 @@ def _pinned_module_site(
     }
 
 
+# Logs the pip arguments without a trailing "-c <file>": the constraint tests use _CONSTRAINT_STUB.
+_PIP_STUB_WITHOUT_CONSTRAINT = (
+    '#!/bin/sh\nn=$#\nif [ $n -ge 2 ] && eval "[ \\"\\${$((n - 1))}\\" = -c ]"; then\n'
+    '  out=$(i=0; for a in "$@"; do i=$((i + 1)); [ $i -lt $((n - 1)) ] && printf "%s " "$a"; done)\n'
+    '  echo "${out% }" >> "$STUB_PIP_LOG"\nelse echo "$@" >> "$STUB_PIP_LOG"; fi\n'
+)
+
+
 def _atmodeller_site(tmp_path: Path) -> dict:
-    """A pinned-commit site for atmodeller, with the pip stub of ``_floor_tag_site``."""
+    """A pinned-commit site for atmodeller, with a pip stub that logs as the one of
+    ``_floor_tag_site`` but leaves out the constraint file that the script adds."""
     pyproject = (
         '[project]\nname = "fixture"\ndependencies = []\n'
         '[project.optional-dependencies]\natmodeller = ["fwl-atmodeller>=1.0.2"]\n'
@@ -5134,7 +5149,9 @@ def _atmodeller_site(tmp_path: Path) -> dict:
         'ref = "@REF@"\n'
     )
     files = {'pyproject.toml': '[project]\nname = "fwl-atmodeller"\nversion = "1.0.2"\n'}
-    return _pinned_module_site(tmp_path, 'atmodeller', files, pyproject)
+    site = _pinned_module_site(tmp_path, 'atmodeller', files, pyproject)
+    _write_stub(site['stubs'], 'pip', _PIP_STUB_WITHOUT_CONSTRAINT)
+    return site
 
 
 def _obliqua_site(tmp_path: Path) -> dict:
@@ -5211,6 +5228,145 @@ def test_atmodeller_new_clone_and_editable_install(tmp_path):
     assert git(clone, 'rev-parse', 'HEAD') == site['target_sha']
     pip_log = site['log'].read_text()
     assert f'install -U -e {clone}' in pip_log
+
+
+_CONSTRAINT_STUB = (
+    '#!/bin/sh\necho "$@" >> "$STUB_PIP_LOG"\n'
+    'if [ "$1" = install ]; then echo "env ${PIP_CONSTRAINT-unset}" >> "$STUB_PIP_LOG"; prev=\n'
+    '  for a in "$@"; do if [ "$prev" = -c ]; then echo "file $a" >> "$STUB_PIP_LOG"\n'
+    '    sed "s/^/  /" "$a" >> "$STUB_PIP_LOG"; fi; prev=$a; done; fi\n'
+)
+
+
+def _constraint_site(tmp_path: Path, deps: list[str]) -> dict:
+    """An atmodeller site whose PROTEUS pyproject.toml lists ``deps``, with the constraint pip stub."""
+    site = _atmodeller_site(tmp_path)
+    pyproject = site['root'] / 'pyproject.toml'
+    listed = '[' + ', '.join(json.dumps(d) for d in deps) + ']'
+    pyproject.write_text(
+        pyproject.read_text().replace('dependencies = []', f'dependencies = {listed}')
+    )
+    return site
+
+
+def _installs(site: dict) -> list[list[str]]:
+    """The logged pip install calls, each with the lines the stub logged after it."""
+    calls = []
+    for ln in site['log'].read_text().splitlines():
+        if ln.startswith('install '):
+            calls.append([ln])
+        elif calls and (ln.startswith(('env ', 'file ', '  '))):
+            calls[-1].append(ln)
+    return calls
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'caller', [None, 'site.txt'], ids=['no_caller_constraint', 'caller_constraint']
+)
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+def test_atmodeller_install_keeps_the_proteus_dependency_ranges(tmp_path, existing, caller):
+    """Verify each pip install of atmodeller gets the PROTEUS dependencies, extras removed, as a -c
+    constraint, keeps a PIP_CONSTRAINT of the caller, and leaves no file in TMPDIR."""
+    from packaging.requirements import Requirement
+
+    deps = [
+        'jax[cpu]>=0.10.2,<0.11',
+        'equinox==0.13.8',
+        'numpy>=2.0.0',
+        'a.b[x,y]>=1; python_version>="3.11"',
+        'jax [cpu]>=1',
+    ]
+    site = _constraint_site(tmp_path, deps)
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
+    tmp = tmp_path / 'tmpdir'
+    tmp.mkdir()
+    site['env']['TMPDIR'] = str(tmp)
+    if caller:
+        site['env']['PIP_CONSTRAINT'] = f'{tmp_path}/{caller}'
+    _write_stub(site['stubs'], 'pip', _CONSTRAINT_STUB)
+    site['log'].write_text('')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    (call,) = _installs(site)
+    assert call[0].startswith('install -U -e '), call
+    path = call[2].removeprefix('file ')
+    assert call[0].endswith(f' -c {path}'), call
+    assert call[1] == (f'env {tmp_path}/{caller}' if caller else 'env unset'), call
+    got = [Requirement(ln.strip()) for ln in call[3:]]
+    want = [Requirement(d) for d in deps]
+    assert [(r.name, r.extras, r.specifier, str(r.marker)) for r in got] == [
+        (r.name, set(), r.specifier, str(r.marker)) for r in want
+    ]
+    assert list(tmp.iterdir()) == []
+    others = [
+        ln
+        for ln in site['log'].read_text().splitlines()
+        if not ln.startswith(('install', 'env', 'file', '  '))
+    ]
+    assert others and not any(' -c ' in ln for ln in others), others
+
+
+@pytest.mark.unit
+def test_atmodeller_reads_the_proteus_dependencies_with_the_standard_library(tmp_path):
+    """Verify the script needs no installed package to read the dependencies: python runs without
+    site-packages, as in an environment that holds no PROTEUS yet."""
+    site = _constraint_site(tmp_path, ['jax[cpu]>=0.10.2,<0.11'])
+    _write_stub(site['stubs'], 'python', f'#!/bin/sh\nexec {sys.executable} -S "$@"\n')
+    _write_stub(site['stubs'], 'pip', _CONSTRAINT_STUB)
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    (call,) = _installs(site)
+    assert [ln.strip() for ln in call[3:]] == ['jax>=0.10.2,<0.11'], call
+
+
+@pytest.mark.unit
+def test_atmodeller_installs_without_a_writable_tmpdir(tmp_path):
+    """Verify the constraint needs no temporary file: with a TMPDIR that does not exist, pip still
+    reads the PROTEUS dependency ranges."""
+    site = _constraint_site(tmp_path, ['jax>=0.10.2,<0.11'])
+    site['env']['TMPDIR'] = str(tmp_path / 'missing')
+    _write_stub(site['stubs'], 'pip', _CONSTRAINT_STUB)
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 0, res.stdout + res.stderr
+    (call,) = _installs(site)
+    assert call[0].startswith('install -U -e '), call
+    assert [ln.strip() for ln in call[3:]] == ['jax>=0.10.2,<0.11'], call
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('folder', ['none', 'other_package'])
+def test_atmodeller_stops_before_any_change_without_the_proteus_dependencies(tmp_path, folder):
+    """Verify a pyproject.toml without [project] dependencies stops the script before it touches
+    Atmodeller/ or runs pip, also when the folder holds another package that a clone would replace."""
+    site = _atmodeller_site(tmp_path)
+    pyproject = site['root'] / 'pyproject.toml'
+    pyproject.write_text(pyproject.read_text().replace('dependencies = []\n', ''))
+    work = site['root'] / 'Atmodeller'
+    if folder == 'other_package':
+        work.mkdir()
+        (work / 'pyproject.toml').write_text('[project]\nname = "atmodeller"\n')
+        (work / 'MARK').write_text('old')
+    res = _run_tool(site, 'get_atmodeller.sh')
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert 'cannot read the PROTEUS dependencies' in res.stderr
+    assert 'install' not in site['log'].read_text()
+    assert sorted(p.name for p in site['root'].glob('Atmodeller*')) == (
+        ['Atmodeller'] if folder == 'other_package' else []
+    )
+    assert folder == 'none' or (work / 'MARK').read_text() == 'old'
+
+
+@pytest.mark.unit
+def test_proteus_dependencies_are_valid_pip_constraints():
+    """Verify the [project] dependencies of pyproject.toml name a package and a version range only:
+    pip refuses a constraint with extras, and a direct URL in a constraint sets where pip takes that
+    package from."""
+    data = tomllib.loads((Path(__file__).resolve().parents[2] / 'pyproject.toml').read_text())
+    reqs = [Requirement(d) for d in data['project']['dependencies']]
+    assert reqs
+    assert [str(r) for r in reqs if r.extras or r.url] == []
 
 
 @pytest.mark.unit
@@ -5792,13 +5948,19 @@ def test_module_failed_checkout_leaves_existing_folder_unchanged(
 
 
 @pytest.mark.unit
-def test_atmodeller_failed_pip_exits_1(tmp_path):
-    """Verify failing pip exits 1 and reports error."""
+@pytest.mark.parametrize('existing', [False, True], ids=['new_clone', 'existing_folder'])
+def test_atmodeller_failed_pip_exits_1(tmp_path, existing):
+    """Verify failing pip exits 1, reports the error and names the PROTEUS constraints, for a new
+    clone and for an existing folder."""
     site = _atmodeller_site(tmp_path)
+    if existing:
+        assert _run_tool(site, 'get_atmodeller.sh').returncode == 0
     _write_stub(site['stubs'], 'pip', '#!/bin/sh\nexit 1\n')
     res = _run_tool(site, 'get_atmodeller.sh')
     assert res.returncode == 1
-    assert 'ERROR: editable install failed' in res.stderr
+    error = 'pip could not install' if existing else 'editable install failed'
+    assert f'ERROR: {error}' in res.stderr
+    assert 'pip ran with the PROTEUS dependency ranges of pyproject.toml' in res.stderr
 
 
 @pytest.mark.unit
@@ -7929,3 +8091,24 @@ def test_thermoenginelite_import_check_rejects_regular_package_in_clone(tmp_path
     clone = site['root'] / 'ThermoEngineLite'
     assert (clone / 'thermoengine' / '__init__.py').is_file()
     assert not (site['site_packages'] / 'thermoengine').exists()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('args', [('0',), ()], ids=['tests skipped', 'default suite'])
+def test_get_agni_runs_julia_with_the_library_path_empty(tmp_path, args):
+    """The julia of AGNI's setup sees ``LD_LIBRARY_PATH`` empty, whatever the caller set.
+
+    With a conda ``lib/`` on the variable, Julia's zstd loads the conda libzstd and the
+    registry download fails.
+    """
+    site = _julia_site(tmp_path, bound=False)
+    ld_log = tmp_path / 'ld.log'
+    site['env'].update(
+        LD_LIBRARY_PATH=f'{tmp_path}/conda/lib:/opt/module/lib', STUB_LD_LOG=str(ld_log)
+    )
+
+    res = _run_julia_script(site, 'get_agni.sh', args)
+
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert len(_julia_calls(site, 'path-julia')) == 1
+    assert ld_log.read_text().splitlines() == ['[]']

@@ -287,6 +287,7 @@ class Proteus:
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
         self.lid_sealed = False  # A crust holds the melt inventory (outgas.lid_seal)
+        self.o_trace_stop = False  # The solve found the trace O budget spent (status 19)
         self.lockfile = '/tmp/none'  # Path to keepalive file
 
         # Default values for mors.spada cases
@@ -589,7 +590,7 @@ class Proteus:
         return wl, scale_spectrum_to_toa(fl, self.hf_row['star_spec_dist'])
 
     def _run_escape_step(self) -> bool:
-        """Run escape and record the element mass it removed for the Zalmoxis target.
+        """Run escape and record the element mass it removed for the whole-planet structure target.
 
         Escape draws on the atmosphere alone from the iteration the mantle
         freezes, read here because the check that records it runs later in the
@@ -766,9 +767,10 @@ class Proteus:
 
         #    orbit
         from proteus.orbit.common import Tides_t
-        from proteus.orbit.wrapper import init_orbit, run_orbit
+        from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
+        from proteus.outgas.common import OxygenTraceSpent
         from proteus.outgas.lid_seal import restore_seal_state, run_lid_seal_step, seal_enabled
         from proteus.outgas.trapping import run_trapping
 
@@ -800,6 +802,7 @@ class Proteus:
             UpdatePlots,
             WriteHelpfileToCSV,
             ZeroHelpfileRow,
+            assert_gravity_follows_mass,
             assert_mass_conservation,
             assert_surface_pressure_consistency,
             print_citation,
@@ -816,7 +819,11 @@ class Proteus:
         from proteus.utils.data import download_sufficient_data
 
         # termination criteria
-        from proteus.utils.terminate import check_termination, print_termination_criteria
+        from proteus.utils.terminate import (
+            check_termination,
+            print_termination_criteria,
+            stop_o_trace_spent,
+        )
 
         # Stop before any output is touched when Aragog needs CVODE and it is missing
         if self.config.interior_energetics.module == 'aragog':
@@ -1306,12 +1313,18 @@ class Proteus:
         # Rebuild the mass and orbit that impacts before a resume point already
         # applied. Runs after the timeline is resolved, so a re-run dynamical
         # model still selects its body against the configured planet.
+        if resume and self.config.interior_struct.module == 'dummy':
+            import proteus.interior_struct.dummy as dummy_struct
+
+            last_init = self.hf_all.iloc[self.loops['init_loops']].to_dict()
+            dummy_struct.refuse_whole_mass_interior(self.config, last_init)
+            dummy_struct.restore_structure_mass(self.config, self.hf_all, last_init)
         restore_accretion_state(self)
         change = volatile_mass_change(self.hf_row) if resume else 0.0
         if change != 0.0 and not tracks_volatile_mass(self.config):
             log.info(
-                'M_volatile_change = %.3e kg is carried over but only the Zalmoxis '
-                'structure reads or updates it; it stays stale under %s',
+                'M_volatile_change = %.3e kg is carried over but only the Zalmoxis and '
+                'dummy structures read or update it; it stays stale under %s',
                 change,
                 self.config.interior_struct.module,
             )
@@ -1446,6 +1459,8 @@ class Proteus:
                 # gc.collect() already called inside update_structure_from_interior()
 
             ############### / INTERIOR AND STRUCTURE
+            # Trapping, outgassing and the atmosphere read the gravity column below.
+            assert_gravity_follows_mass(self.hf_row)
 
             ############### VOLATILE TRAPPING
             # The front has moved and any structure re-solve is done, and escape and
@@ -1517,42 +1532,75 @@ class Proteus:
             log.info('Solving for atmosphere composition...')
             first_iter = self.init_stage
             self.hf_row['outgas_called'] = 0.0  # 1 once run_outgassing runs a solve
-            if self.desiccated:
-                # no volatiles
-                run_desiccated(self.directories, self.config, self.hf_row, first_iter)
-                self.lid_sealed = False
+            try:
+                if self.desiccated:
+                    # no volatiles
+                    run_desiccated(self.directories, self.config, self.hf_row, first_iter)
+                    self.lid_sealed = False
 
-            elif self.crystallized:
-                # post solidification
-                run_crystallized(self.config, self.hf_row, self.interior_o.dt)
+                elif self.crystallized:
+                    # post solidification
+                    run_crystallized(self.config, self.hf_row, self.interior_o.dt)
 
-            elif seal_enabled(self.config):
-                self.lid_sealed = run_lid_seal_step(
-                    self.directories,
+                elif seal_enabled(self.config):
+                    self.lid_sealed = run_lid_seal_step(
+                        self.directories,
+                        self.config,
+                        self.hf_row,
+                        self.interior_o,
+                        self.lid_sealed,
+                        hf_all=self.hf_all,
+                        first_iter=first_iter,
+                        init_stage=self.init_stage,
+                        dt=self.interior_o.dt,
+                    )
+
+                else:
+                    run_outgassing_and_vapourisation(
+                        self.directories, self.config, self.hf_row, first_iter
+                    )
+
+                    # Issue #677: once, at the first outgas call, compare the user O budget with the
+                    # derived O_kg_total and stop above 50 % divergence (not with ic_chemistry or
+                    # from_O_budget, where the user budget is the input).
+                    from proteus.outgas.wrapper import check_ic_oxygen_budget
+
+                    check_ic_oxygen_budget(self.config, self.hf_row)
+            except OxygenTraceSpent as exc:
+                stop_o_trace_spent(self, exc)
+                break
+
+            # The dummy interior holds the planet mass less the inventory this loop sets
+            dummy_init = self.init_stage and self.config.interior_struct.module == 'dummy'
+            if dummy_init:
+                import proteus.interior_struct.dummy as dummy_struct
+
+                def _inventory():
+                    self.hf_row['O_kg_seed'] = 0.0  # seed O with the H, C, N, S of this trial
+                    calc_target_elemental_inventories(
+                        self.directories, self.config, self.hf_row
+                    )
+                    run_outgassing_and_vapourisation(
+                        self.directories, self.config, self.hf_row, True
+                    )
+
+                spider = self.config.interior_energetics.module == 'spider'
+                m_mantle_trial = float(self.hf_row['M_mantle'])
+                dummy_struct.equilibrate_dummy_structure(
                     self.config,
                     self.hf_row,
-                    self.interior_o,
-                    self.lid_sealed,
-                    hf_all=self.hf_all,
-                    first_iter=first_iter,
-                    init_stage=self.init_stage,
-                    dt=self.interior_o.dt,
+                    self.directories['output'],
+                    _inventory,
+                    num_spider_nodes=get_nlevb(self.config) if spider else 0,
                 )
-
-            else:
-                run_outgassing_and_vapourisation(
-                    self.directories, self.config, self.hf_row, first_iter
-                )
-
-                # Issue #677: once, at the first outgas call, compare the user O budget with the
-                # derived O_kg_total and stop above 50 % divergence (not with ic_chemistry or
-                # from_O_budget, where the user budget is the input).
-                from proteus.outgas.wrapper import check_ic_oxygen_budget
-
-                check_ic_oxygen_budget(self.config, self.hf_row)
+                # The interior and orbit steps of this loop ran on the trial structure
+                dummy_struct.rescale_mantle_split(self.hf_row, m_mantle_trial)
+                refresh_mass_dependent_orbit(self.hf_row, self.config)
 
             # Add mass of total tracked element mass (M_ele) to total mass of mantle+core
             update_planet_mass(self.hf_row)
+            if dummy_init:
+                dummy_struct.check_planet_mass(self.config, self.hf_row)
 
             # Vapourisation moves non-volatile mass into M_atm that M_planet
             # does not track, so only the M_atm <= M_planet half is dropped in
@@ -1681,6 +1729,9 @@ class Proteus:
             else:
                 self.interior_o.ic = 2
 
+            # The solvus R_int of the atmosphere step is restored; the row must follow M_int.
+            assert_gravity_follows_mass(self.hf_row)
+
             # Update full helpfile
             if self.loops['total'] > 1:
                 # append row
@@ -1757,12 +1808,16 @@ class Proteus:
         # Write conditions at the end of simulation
         log.info('Writing data')
         WriteHelpfileToCSV(self.directories['output'], self.hf_all)
+        from proteus.outgas.fo2_warnings import summarise_trace_oxygen
+
+        summarise_trace_oxygen(self.config, self.hf_all)
 
         # Ensure the final interior state is on disk so resume can find it.
         # A giant-impact re-melt on the last iteration clears the solver's
         # solution object, so guard on it: get_state() dereferences it.
         if (
             self.config.interior_energetics.module == 'aragog'
+            and not self.o_trace_stop
             and self.interior_o.aragog_solver is not None
             and self.interior_o.aragog_solver.solution is not None
         ):

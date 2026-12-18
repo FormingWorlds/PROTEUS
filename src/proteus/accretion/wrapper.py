@@ -563,9 +563,9 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
 
     The impactor's rock is added to the planet's total mass and the interior
     structure is re-solved, so the radius, gravity and the core/mantle split
-    follow the new mass at the configured core fraction. With the Zalmoxis
-    structure the delivered volatiles minus the stripped atmosphere are added
-    to ``M_volatile_change``, which the Zalmoxis target adds to ``mass_tot``.
+    follow the new mass at the configured core fraction. With the Zalmoxis or
+    the dummy structure the delivered volatiles minus the stripped atmosphere
+    are added to ``M_volatile_change``, which their target adds to ``mass_tot``.
     The orbit change updates the running row base (which tides evolve) and the
     configuration reflects the current post-impact orbit.
 
@@ -668,6 +668,17 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         )
     impactor_rock = max(impactor_rock, 0.0)
     _check_impact_split(content, o_rock, delivered, impactor_lost)
+    # After the init stage the dummy structure grows by the rock alone, so the inventory
+    # the fO2 buffer moved since its last solve stays out of the interior.
+    struct_mass = None
+    if config.interior_struct.module == 'dummy' and not getattr(handler, 'init_stage', False):
+        struct_mass = _as_float(hf_row.get('M_int_struct'))
+        if not 0.0 < struct_mass < math.inf:
+            raise RuntimeError(
+                f'impact on a dummy structure with M_int_struct = {struct_mass!r} kg; a row '
+                'without the structure mass cannot take the impactor rock'
+            )
+        struct_mass += impactor_rock
     config.planet.mass_tot += impactor_rock / M_earth
 
     # Record accreted rock and impact counts in the helpfile so resumed runs
@@ -684,6 +695,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
         hf_row,
         handler.directories['output'],
         thermal_solve=False,
+        mass=struct_mass,
     )
 
     # Restore the conserved volatile budgets over the mass-scaled values the
@@ -694,7 +706,7 @@ def apply_impact(handler: Proteus, event: ImpactEvent) -> None:
     # the tracked-element total the budgets aggregate into.
     _apply_volatile_consequences(hf_row, strip, delivered, impactor_lost, f_loss)
 
-    # The Zalmoxis target follows the volatile change; not in the init stage,
+    # The Zalmoxis and dummy targets follow the volatile change; not in the init stage,
     # which rebuilds the budgets from config this iteration.
     if not getattr(handler, 'init_stage', False):
         record_volatile_change(config, hf_row, net_volatiles)

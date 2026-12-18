@@ -1,6 +1,7 @@
 # Quick start: all-dummy run
 
-This tutorial runs PROTEUS with all modules set to "dummy" backends. No
+This tutorial runs PROTEUS with every module set to its dummy version, a simple
+parameterised stand-in for the full module. No
 external solvers (AGNI, SPIDER, SOCRATES) are needed; the run completes
 in under a minute and exercises the full coupling architecture. Use this
 to verify your installation and understand the code flow before moving
@@ -20,11 +21,11 @@ PROTEUS ships with an all-dummy config at `input/dummy.toml`. The key
 settings are:
 
 - **Planet**: 1 M$_\oplus$, starting fully molten (T$_\mathrm{magma}$ = 4000 K,
-  $\Phi$ = 1). Volatile budget of 10,000 ppmw H, 1000 ppmw C, 500 ppmw N,
-  500 ppmw S.
+  melt fraction $\Phi$ = 1). Volatile budget of 10,000 ppmw (parts per million by mass of
+  the mantle) H, 1000 ppmw C, 500 ppmw N, 500 ppmw S.
 - **Star**: fixed solar luminosity (no evolution)
 - **Orbit**: 0.5 AU, no tidal heating
-- **Interior structure**: Noack & Lasbleis (2020) [^cite-noack2020] analytical
+- **Interior structure**: Noack & Lasbleis (2020)[^cite-noack2020] analytical
   scaling laws
 - **Interior energetics**: heat-capacity integrator with prescribed solidus
   (1700 K) and liquidus (2700 K)
@@ -68,7 +69,7 @@ PROTEUS visual language, in a light and a dark variant.
   (c) Surface temperature: monotonic cooling to ~1700 K (solidus).
   (d) Atmospheric mole fractions: H<sub>2</sub>O at ~95%, stable throughout.
   (e) Mantle evolution: melt fraction drops from 1 (fully molten) to ~0
-  (solidified) over ~23,000 yr; the rheological front (orange) moves toward
+  (solidified) over ~22,000 yr; the rheological front (orange) moves toward
   the surface as the melt fraction drops. (f) Volatile partitioning: dissolved fraction decreases from
   ~90% to ~0% as the melt fraction drops, transferring volatiles from the
   interior to the atmosphere.</figcaption>
@@ -91,13 +92,14 @@ series. Key columns:
 
 | Column | Units | What to expect |
 |--------|-------|----------------|
-| `Time` | yr | Stays at 0 for the first 3 iterations (init stage), then advances to ~23,000 yr |
+| `Time` | yr | 0 on the first 3 rows and 1 on the 4th. These 4 rows are the init stage, the coupling iterations that set up the planet. After them `Time` advances to ~22,000 yr |
 | `T_magma` | K | Decreases monotonically from 4000 to ~1700 |
-| `Phi_global` | 1 | Drops from 1.0 to ~0.003, triggering the solidification stop |
+| `Phi_global` | 1 | Drops from 1.0 to ~0.01, triggering the solidification stop |
 | `P_surf` | bar | Increases from ~7,000 to ~70,000 as volatiles outgas |
 | `F_atm` | W m$^{-2}$ | Net flux at the top of the atmosphere; decreases as the surface cools |
 | `F_int` | W m$^{-2}$ | Interior heat flux; the dummy interior takes the `F_atm` of the step before, so it is a few percent above `F_atm` while the flux falls |
-| `M_planet` | kg | Constant throughout (mass conservation) |
+| `M_planet` | kg | Equal to `planet.mass_tot` (1 Earth mass) on every row |
+| `M_int`, `M_ele` | kg | Interior mass (0.943 Earth masses) and volatile inventory (0.057 Earth masses); they add up to `M_planet` |
 
 ## What to look for
 
@@ -117,8 +119,26 @@ series. Key columns:
    with time. The absorbed stellar flux (blue dashed) is
    constant because the star is fixed.
 
-4. **Mass conservation**: `M_planet` should remain constant within rounding.
-   No atmospheric escape occurs in this configuration.
+4. **Mass conservation**: `M_planet` equals `planet.mass_tot` on every row.
+    The volatiles are part of the planet mass, and the interior holds the rest
+    ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)).
+    `M_planet` stays at `planet.mass_tot` here because no atmospheric escape occurs in this configuration.
+    Other energetics or outgassing modules can move it ([limits](../Explanations/dummy_modules.md#when-the-planet-mass-moves-after-the-init-stage)).
+    Check it with:
+
+    ```python
+    import pandas as pd
+    from proteus.utils.constants import M_earth
+
+    df = pd.read_csv('output/<run folder>/runtime_helpfile.csv', sep=r'\s+')
+    print((df['M_planet'] / M_earth).agg(['min', 'max']))
+    print(((df['M_int'] + df['M_ele']) / df['M_planet']).agg(['min', 'max']))
+    # Row 2 is an init row; the ppmw budget holds on the init rows
+    print(df['H_kg_total'].iloc[2] / df['M_mantle'].iloc[2] * 1e6)  # H, ppmw of the mantle
+    ```
+
+    The first and second prints show 1.0 as minimum and maximum; the third
+    prints 10000 up to rounding, the H budget of `input/dummy.toml`.
 
 ## Next steps
 
@@ -127,12 +147,11 @@ series. Key columns:
   it toward 0 for faster cooling (more transparent)
 - **Enable escape**: set `escape.dummy.rate = 1e4` and
   `params.stop.escape.enabled = true` to see atmospheric mass loss
-- **Change volatile inventory**: increase `H_budget` to 50,000 ppmw for a
-  thicker steam atmosphere, or decrease it to 1,000 ppmw for a thinner one
-  (~11,000 bar at the end of the run, against ~74,000 bar here). The
-  solidification time stays the same, because the grey atmosphere uses a
-  fixed greenhouse factor (see the
-  [parameter grid tutorial](parameter_grid.md))
+- **Change the volatile inventory**: set `planet.elements.H_budget` to 50,000 ppmw for a thicker steam atmosphere, or to 1,000 ppmw for a thinner one. Compare with the default run:
+    - Surface pressure at the end of the run: ~11,000 bar at 1,000 ppmw, against ~70,000 bar here.
+    - Solidification time: 22,594 yr at 1,000 ppmw and 20,030 yr at 50,000 ppmw.
+    - Reason: a larger inventory leaves a lighter interior ([how the dummy structure holds the planet mass](../Explanations/dummy_modules.md#how-the-dummy-structure-holds-the-planet-mass)). Its heat capacity falls by a larger fraction than its surface area, so it cools faster (see the [parameter grid tutorial](parameter_grid.md)).
+    - At 50,000 ppmw the interior is 0.774 Earth masses, below the 0.8 to 2 Earth-mass fit range of the dummy structure, and the run logs a warning ([limits](../Validation/interior_struct/dummy_mass.md#limits-of-the-solve)).
 - **Move to production modules**: the [Earth analogue tutorial](earth_analogue.md)
   uses Aragog, Zalmoxis, CALLIOPE, and AGNI for a quantitatively meaningful
   simulation
@@ -141,4 +160,4 @@ series. Key columns:
 
 **See also:** [Model description](../Explanations/model.md) | [Dummy modules](../Explanations/dummy_modules.md) | [Coupling loop](../Explanations/coupling_loop.md) | [Configuration reference](../Reference/config/params.md) | [Output format](../Reference/output.md)
 
- [^cite-noack2020]: Noack, L. & Lasbleis, M., *[Parameterisations of interior properties of rocky planets](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets. An investigation of planets with Earth-like compositions but variable iron content](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).

@@ -124,7 +124,13 @@ _START_PATCHES = [
     'proteus.interior_energetics.wrapper.run_interior',
     'proteus.interior_energetics.wrapper.solve_structure',
     'proteus.interior_energetics.wrapper.update_planet_mass',
+    'proteus.interior_struct.dummy.check_planet_mass',
+    'proteus.interior_struct.dummy.equilibrate_dummy_structure',
+    'proteus.interior_struct.dummy.rescale_mantle_split',
+    'proteus.interior_struct.dummy.refuse_whole_mass_interior',
+    'proteus.interior_struct.dummy.restore_structure_mass',
     'proteus.observe.wrapper.run_observe',
+    'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
     'proteus.orbit.wrapper.run_orbit',
     'proteus.outgas.wrapper.calc_target_elemental_inventories',
     'proteus.outgas.wrapper.run_desiccated',
@@ -562,7 +568,9 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('struct, expected', [('zalmoxis', -3.0e21), ('dummy', 0.0)])
+@pytest.mark.parametrize(
+    'struct, expected', [('zalmoxis', -3.0e21), ('dummy', -3.0e21), ('spider', 0.0)]
+)
 @pytest.mark.parametrize(
     'crystallized, freeze, phi, sealed, frozen',
     [
@@ -573,12 +581,12 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
         (False, False, 0.5, True, True),  # a closed lid seal draws on the atmosphere alone
     ],
 )
-def test_the_escape_step_records_the_removed_mass_for_the_zalmoxis_target(
+def test_the_escape_step_records_the_removed_mass_for_the_whole_planet_target(
     tmp_path, struct, expected, crystallized, freeze, phi, sealed, frozen
 ):
     """The main-loop escape step books the element mass escape removed into
-    M_volatile_change with the Zalmoxis structure, and nothing with the dummy
-    structure, whose mass_tot is the dry anchor."""
+    M_volatile_change with the Zalmoxis and dummy structures, which solve a
+    whole-planet target, and nothing with the SPIDER structure."""
     from types import SimpleNamespace
 
     p = _make_proteus_instance(tmp_path, struct_module=struct)
@@ -635,13 +643,18 @@ def test_a_loop_without_escape_clears_the_per_step_escape_records(tmp_path, tota
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'struct, change, logged',
-    [('dummy', -2.0e21, True), ('dummy', 0.0, False), ('zalmoxis', -2.0e21, False)],
+    [
+        ('spider', -2.0e21, True),
+        ('spider', 0.0, False),
+        ('zalmoxis', -2.0e21, False),
+        ('dummy', -2.0e21, False),
+    ],
 )
 def test_resume_notes_a_volatile_change_the_structure_does_not_read(
     tmp_path, caplog, struct, change, logged
 ):
     """A non-zero M_volatile_change resumed under a structure that does not read
-    it is noted; a zero column, or one Zalmoxis reads, is not."""
+    it is noted; a zero column, or one the Zalmoxis or dummy structure reads, is not."""
     p = _make_proteus_instance(tmp_path, struct_module=struct, interior_module='aragog')
     (tmp_path / 'data').mkdir(exist_ok=True)
     hf = _make_hf_df()
@@ -3509,6 +3522,12 @@ _MAIN_LOOP_NOOP_PATCHES = [
     'proteus.utils.terminate.print_termination_criteria',
     'proteus.interior_energetics.wrapper.run_interior',
     'proteus.interior_energetics.wrapper.update_planet_mass',
+    'proteus.interior_struct.dummy.check_planet_mass',
+    'proteus.interior_struct.dummy.equilibrate_dummy_structure',
+    'proteus.interior_struct.dummy.rescale_mantle_split',
+    'proteus.interior_struct.dummy.refuse_whole_mass_interior',
+    'proteus.interior_struct.dummy.restore_structure_mass',
+    'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
     'proteus.orbit.wrapper.run_orbit',
     'proteus.star.wrapper.scale_spectrum_to_toa',
     'proteus.star.wrapper.update_stellar_mass',
@@ -3522,6 +3541,7 @@ _MAIN_LOOP_NOOP_PATCHES = [
     'proteus.outgas.wrapper.check_desiccation',
     'proteus.escape.wrapper.run_escape',
     'proteus.utils.coupler.assert_surface_pressure_consistency',
+    'proteus.utils.coupler.assert_gravity_follows_mass',
     'proteus.atmos_clim.run_atmosphere',
     'proteus.utils.coupler.PrintCurrentState',
     'proteus.utils.coupler.WriteHelpfileToCSV',
@@ -4264,6 +4284,94 @@ def _run_main_loop_recording_mass(
         )
 
         p.start(resume=False, offline=True)
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('lag', [0.0, 6.7e-4], ids=['column_follows_mass', 'column_lags_mass'])
+def test_main_loop_stops_on_a_gravity_column_that_lags_the_interior_mass(
+    tmp_path, monkeypatch, lag
+):
+    """The loop checks the gravity column against G M_int / R_int^2 before it writes the row.
+
+    A column that a later step leaves 6.7e-4 off G M_int / R_int^2 (the size of the mass
+    step in the run_interior gravity test) stops the run before the row reaches the
+    helpfile; a column that follows the mass lets the loop reach its second step.
+    """
+    from proteus.utils.constants import const_G
+
+    noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith('assert_gravity_follows_mass')]
+    assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 1
+    monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
+    rows, appended = [], []
+
+    def _writer(hf_row, step):
+        row = _write_post_outgas_row(hf_row, step, vapour=False)
+        row.update(M_int=5.9e24, R_int=6.371e6)
+        row['gravity'] = const_G * 5.9e24 / 6.371e6**2 * (1.0 + lag)
+        return row
+
+    p = _make_main_loop_proteus(
+        tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
+    )
+    run = dict(stop_at_loop=2, rows=rows, row_writer=_writer, appended=appended)
+    if lag:
+        with pytest.raises(RuntimeError, match='without update_gravity'):
+            _run_main_loop_recording_mass(p, **run)
+        assert (len(rows), appended) == (1, [])
+    else:
+        _run_main_loop_recording_mass(p, **run)
+        assert len(rows) >= 2 and len(appended) >= 2
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('source', ['interior', 'structure'])
+@pytest.mark.parametrize('lag', [0.0, 6.7e-4], ids=['column_follows_mass', 'column_lags_mass'])
+def test_main_loop_checks_the_gravity_column_before_trapping_reads_it(
+    tmp_path, monkeypatch, lag, source
+):
+    """An interior or structure step that leaves the gravity column off G M_int / R_int^2
+    stops the loop before trapping and outgassing read the column; a column that follows
+    the mass reaches trapping and the outgas step."""
+    from proteus.outgas import trapping
+    from proteus.utils.constants import const_G
+
+    drop = ('assert_gravity_follows_mass', 'wrapper.run_interior')
+    noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith(drop)]
+    assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 2
+    monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
+    rows = []
+
+    def _set(hf_row, off):
+        hf_row.update(M_int=5.9e24, R_int=6.371e6)
+        hf_row['gravity'] = const_G * 5.9e24 / 6.371e6**2 * (1.0 + off)
+
+    def _interior(dirs, config, hf_all, hf_row, *args, **kwargs):
+        _set(hf_row, lag if source == 'interior' else 0.0)
+
+    p = _make_main_loop_proteus(
+        tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0, vapourise=False
+    )
+    if source == 'structure':
+        monkeypatch.setattr(
+            type(p), '_solve_structure_baseline_if_needed', lambda self: _set(self.hf_row, lag)
+        )
+    trapped = MagicMock(wraps=trapping.run_trapping)
+    monkeypatch.setattr('proteus.interior_energetics.wrapper.run_interior', _interior)
+    monkeypatch.setattr('proteus.outgas.trapping.run_trapping', trapped)
+    run = dict(
+        stop_at_loop=2,
+        rows=rows,
+        row_writer=lambda hf_row, step: _write_post_outgas_row(hf_row, step, vapour=False),
+    )
+    if lag:
+        with pytest.raises(RuntimeError, match='without update_gravity'):
+            _run_main_loop_recording_mass(p, **run)
+        assert (trapped.call_count, rows) == (0, [])
+    else:
+        _run_main_loop_recording_mass(p, **run)
+        assert trapped.call_count >= 1 and len(rows) >= 2
 
 
 def _escalation_records(caplog):
@@ -6212,3 +6320,237 @@ def test_a_stop_dropped_in_a_finalizer_ends_the_run_at_the_next_check(
     assert stop.value.code == 128 + signum
     assert seen[:-1] == [1] * (n - 1) and seen[-1] == (True, signum, 25)
     assert ReadStatus(tmp_path) == 25
+
+
+def _trace_oxygen_loop(tmp_path, interior_module='spider', spend=True):
+    """Resumed main loop with atmodeller under from_O_budget, mass_thresh 1e16 kg and an
+    escape step that takes O from 1e15 kg to 0.9 O_TRACE_MIN_KG on its 2nd call (with
+    ``spend``). Its outgassing fake raises OxygenTraceSpent at or below O_TRACE_MIN_KG, as
+    the solve does. Its interior fake writes a snapshot at the end of each step."""
+    from proteus.outgas.common import O_TRACE_MIN_KG, OxygenTraceSpent
+    from proteus.utils.coupler import _interior_snapshot_names
+
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module=interior_module)
+    p.config.outgas.module = 'atmodeller'
+    p.config.planet.fO2_source = 'from_O_budget'
+    p.config.outgas.mass_thresh = 1e16
+    p.config.outgas.T_floor = 0.0
+    p.config.params.out.plot_mod = None
+    p.config.params.out.archive_mod = None
+    hf_df = _make_resume_checkpoint_df()
+    hf_df['O_kg_total'] = 1e15
+    solves, steps = [], []
+
+    def _escape():
+        steps.append(1)
+        p.hf_row['O_kg_total'] = 0.9 * O_TRACE_MIN_KG if spend and len(steps) > 1 else 1e15
+        return True
+
+    def _outgas(*args, **kwargs):
+        o_kg = p.hf_row['O_kg_total']
+        if o_kg <= O_TRACE_MIN_KG:
+            raise OxygenTraceSpent(o_kg, O_TRACE_MIN_KG)
+        solves.append(o_kg)
+
+    def _interior(*args, **kwargs):
+        data = Path(p.directories['output/data'])
+        data.mkdir(exist_ok=True)
+        name = _interior_snapshot_names(p.hf_row['Time'] + p.interior_o.dt, interior_module)[0]
+        (data / name).write_text('step')
+
+    def run(terminate_after=10):
+        from proteus.outgas.common import OxygenTraceSpent
+
+        with patch.object(p, '_run_escape_step', side_effect=_escape):
+            try:
+                _run_resumed_loop_until_stop(
+                    p,
+                    hf_df,
+                    _interior,
+                    lambda *a, **k: None,
+                    terminate_after=terminate_after,
+                    fake_outgas=_outgas,
+                )
+            except OxygenTraceSpent:
+                pytest.fail('the main loop let the trace stop through')
+
+    return p, run, solves, steps
+
+
+@pytest.mark.unit
+def test_trace_oxygen_at_its_lower_end_stops_before_the_solve(tmp_path):
+    """A solve that finds O at or below O_TRACE_MIN_KG ends the run with status 19. The
+    run ends on the last solved row: the end-of-run snapshots carry its time and its O,
+    and the interior snapshot, a step ahead of it, is not written."""
+    from proteus.utils.helper import ReadStatus
+
+    p, run, solves, steps = _trace_oxygen_loop(tmp_path)
+    final = patch('proteus.interior_energetics.aragog.write_final_snapshot')
+    atmos = patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot')
+    with final as interior_written, atmos as atmos_written:
+        run()
+
+    assert ReadStatus(tmp_path) == 19
+    assert p.finished_both
+    assert len(steps) == 2
+    assert solves == pytest.approx([1e15], rel=1e-12)
+    # 5 checkpoint rows to 400 yr, then the one solved step of 100 yr
+    assert len(p.hf_all) == 6
+    assert (p.hf_all['Time'].iloc[-1], p.hf_row['Time']) == pytest.approx((500.0, 500.0))
+    assert p.hf_row['O_kg_total'] == pytest.approx(1e15, rel=1e-12)
+    assert not interior_written.called
+    assert atmos_written.call_args.args[3]['Time'] == pytest.approx(500.0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('spend', [True, False])
+@pytest.mark.parametrize('interior_module', ['aragog', 'spider'])
+def test_the_stop_writes_no_interior_state_after_the_last_row(tmp_path, interior_module, spend):
+    """On the stop, the interior snapshot of the dropped step goes to an .incomplete name,
+    and with Aragog the end-of-run interior snapshot is not written; a run that ends
+    normally writes it."""
+    from proteus.utils.coupler import _interior_snapshot_names
+    from proteus.utils.helper import ReadStatus
+
+    p, run, solves, steps = _trace_oxygen_loop(tmp_path, interior_module, spend=spend)
+    final = patch('proteus.interior_energetics.aragog.write_final_snapshot')
+    with final as interior_written, patch.object(p, '_save_zalmoxis_output'):
+        run(terminate_after=2)
+    data = p.directories['output/data']
+    last = p.hf_all.iloc[-1]['Time']
+    names = sorted(os.listdir(data))
+    assert (ReadStatus(tmp_path) == 19) == spend
+    assert _interior_snapshot_names(last, interior_module)[0] in names
+    dropped = _interior_snapshot_names(last + p.interior_o.dt, interior_module)[0]
+    assert (dropped + '.incomplete' in names) == spend
+    assert dropped not in names
+    assert interior_written.call_count == int(interior_module == 'aragog' and not spend)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('state', ['crystallized', 'desiccated', 'lid_sealed'])
+def test_trace_oxygen_on_a_step_without_a_solve_does_not_stop_the_run(tmp_path, state):
+    """On a crystallized or desiccated mantle, or under a closed lid seal, no solve runs,
+    so O at or below O_TRACE_MIN_KG does not stop the run."""
+    from proteus.utils.helper import ReadStatus
+
+    p, run, solves, steps = _trace_oxygen_loop(tmp_path)
+
+    seal = state == 'lid_sealed'
+    with (
+        patch.object(p, '_check_crystallization', side_effect=lambda: setattr(p, state, True)),
+        patch('proteus.outgas.lid_seal.seal_enabled', return_value=seal),
+        patch('proteus.outgas.lid_seal.run_lid_seal_step', return_value=True) as sealed_step,
+    ):
+        run(terminate_after=3)
+
+    assert sealed_step.call_count == (3 if seal else 0)
+
+    assert ReadStatus(tmp_path) != 19
+    assert len(steps) == 3
+    assert solves == []
+
+
+def _drop_noop(monkeypatch, name):
+    """Remove the no-op patch of ``proteus.interior_struct.dummy.<name>`` for one test."""
+    noop = [t for t in _MAIN_LOOP_NOOP_PATCHES if not t.endswith('dummy.' + name)]
+    assert len(noop) == len(_MAIN_LOOP_NOOP_PATCHES) - 1
+    monkeypatch.setitem(globals(), '_MAIN_LOOP_NOOP_PATCHES', noop)
+
+
+@pytest.mark.parametrize(
+    'struct, energetics, nodes',
+    [('dummy', 'dummy', 0), ('dummy', 'spider', 50), ('spider', 'dummy', 0)],
+)
+def test_the_dummy_init_loop_solves_the_mass_on_every_init_row_only(
+    tmp_path, struct, energetics, nodes
+):
+    """Each init row of a dummy structure runs the secant solve, with the SPIDER mesh nodes,
+    an init-stage inventory callback and the planet mass check; other structures run neither."""
+    p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+    p.config.interior_energetics.module = energetics
+    p.config.interior_struct.module = struct
+    outgas, target, check = MagicMock(), MagicMock(), MagicMock()
+    stages, trial, after, seeds = [], [], [], []
+    # each inventory solve starts without the O seed of the trial structure before it
+    outgas.side_effect = lambda dirs, config, row, initial: seeds.append(row['O_kg_seed'])
+
+    def _record(config, hf_row, outdir, solve_inventory, num_spider_nodes=0):
+        trial.append(float(hf_row['M_mantle']))
+        hf_row['M_mantle'] = trial[-1] + 1.0  # the solve moves the mantle
+        calls = outgas.call_count
+        hf_row['O_kg_seed'] = 2.0e21
+        solve_inventory()
+        assert seeds[-1] == 0.0
+        assert outgas.call_count == calls + 1
+        stages.append((p.init_stage, num_spider_nodes, outgas.call_args.args[3]))
+        return [0.0]
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.interior_struct.dummy.equilibrate_dummy_structure', side_effect=_record),
+        patch('proteus.interior_energetics.wrapper.get_nlevb', return_value=50),
+        patch('proteus.outgas.wrapper.run_outgassing_and_vapourisation', outgas),
+        patch('proteus.outgas.wrapper.calc_target_elemental_inventories', target),
+        patch('proteus.interior_struct.dummy.check_planet_mass', check),
+        patch(
+            'proteus.interior_struct.dummy.rescale_mantle_split',
+            side_effect=lambda row, m: after.append(('split', m, row['M_mantle'])),
+        ),
+        patch(
+            'proteus.orbit.wrapper.refresh_mass_dependent_orbit',
+            side_effect=lambda row, config: after.append(('orbit',)),
+        ),
+        stop_at_loop=6,
+    )
+    rows = p.loops['init_loops'] + 1 if struct == 'dummy' else 0
+    assert after == [x for m in trial for x in (('split', m, m + 1.0), ('orbit',))]
+    assert stages == [(True, nodes, True)] * rows
+    assert check.call_count == rows
+    assert target.call_count >= 2 * rows
+
+
+@pytest.mark.parametrize(
+    'resume, struct', [(True, 'dummy'), (True, 'spider'), (False, 'dummy')]
+)
+def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
+    tmp_path, monkeypatch, resume, struct
+):
+    """A resume of a dummy structure checks the mass rule on its last init row, whose core and
+    inventory one structure solve set, before the impacts grow mass_tot; a fresh start does not."""
+    _drop_noop(monkeypatch, 'refuse_whole_mass_interior')
+    _drop_noop(monkeypatch, 'restore_structure_mass')
+    order = []
+    refuse = MagicMock(side_effect=lambda config, row: order.append(('refuse', row['M_core'])))
+    restore = MagicMock(side_effect=lambda handler: order.append(('restore', None)))
+
+    MARK = 7.0
+
+    def _restore(config, hf, last):
+        order.append(('struct', last['M_core']))
+        hf.loc[hf.index[-1], 'M_int_struct'] = MARK  # reaches the row the loop reads
+
+    struct_mass = MagicMock(side_effect=_restore)
+    with (
+        patch('proteus.interior_struct.dummy.restore_structure_mass', struct_mass),
+        patch('proteus.interior_struct.dummy.refuse_whole_mass_interior', refuse),
+        patch('proteus.accretion.wrapper.restore_accretion_state', restore),
+    ):
+        if resume:
+            p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+            p.config.interior_struct.module = struct
+            hf = _make_resume_checkpoint_df()
+            hf['M_core'] = [float(i) for i in range(len(hf))]
+            _run_resumed_loop_until_stop(p, hf, None, _StopAfterAtmosphereCall)
+        else:
+            p = _make_main_loop_proteus(tmp_path, plot_mod=100, write_mod=100, dt_write_rel=0.0)
+            p.config.interior_struct.module = struct
+            p.hf_all = _make_resume_checkpoint_df()
+            _run_main_loop_capturing_plots(p, stop_at_loop=6)
+    expected = [('restore', None)]
+    if resume and struct == 'dummy':
+        last = float(p.loops['init_loops'])
+        expected[:0] = [('refuse', last), ('struct', last)]
+        assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
+    assert order[: len(expected)] == expected
+    assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)

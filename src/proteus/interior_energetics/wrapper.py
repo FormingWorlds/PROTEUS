@@ -29,12 +29,12 @@ from proteus.utils.constants import (
     TDEP_EOS_PREFIXES,
     M_earth,
     R_earth,
-    const_G,
     noble_gases,
     vol_element_list,
 )
 from proteus.utils.helper import MissingDataError, UpdateStatusfile, energetics_eos_key
 from proteus.utils.julia_env import exit_if_stopped
+from proteus.utils.phys import surface_gravity
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -151,10 +151,16 @@ def get_core_heatcap(config: Config, hf_row: dict) -> float:
 
 
 def update_gravity(hf_row: dict):
+    """Set the column ``gravity`` [m s-2] to G ``M_int`` / ``R_int``^2.
+
+    Parameters
+    ----------
+    hf_row : dict
+        Helpfile row with ``M_int`` [kg] and ``R_int`` [m]; ``R_int`` must be greater
+        than zero. A missing column raises KeyError, and a zero Python float ``R_int``
+        raises ZeroDivisionError (see ``utils.phys.surface_gravity``).
     """
-    Update surface gravity.
-    """
-    hf_row['gravity'] = const_G * hf_row['M_int'] / (hf_row['R_int'] * hf_row['R_int'])
+    hf_row['gravity'] = surface_gravity(hf_row['M_int'], hf_row['R_int'])
 
 
 def _prevent_warming_clamp_active(config: Config) -> bool:
@@ -1061,6 +1067,7 @@ def determine_interior_radius_with_dummy(
     hf_row: dict,
     outdir: str,
     thermal_solve: bool = True,
+    mass: float | None = None,
 ):
     """Determine interior structure using Noack & Lasbleis (2020) scaling laws.
 
@@ -1082,6 +1089,8 @@ def determine_interior_radius_with_dummy(
     thermal_solve : bool, optional
         Whether to run an interior thermal solve or update mechanical mass and
         structure only (default is True).
+    mass : float or None, optional
+        Interior mass [kg] to solve for; None takes the planet mass less the inventory.
     """
     from proteus.interior_struct.dummy import solve_dummy_structure
 
@@ -1093,6 +1102,7 @@ def determine_interior_radius_with_dummy(
         hf_row,
         outdir,
         num_spider_nodes=num_spider_nodes,
+        mass=mass,
     )
 
     if spider_mesh_file:
@@ -2541,6 +2551,7 @@ def solve_structure(
     hf_row: dict,
     outdir: str,
     thermal_solve: bool = True,
+    mass: float | None = None,
 ):
     """Solve for the planet structure based on the method set in the configuration file.
 
@@ -2563,14 +2574,18 @@ def solve_structure(
     thermal_solve : bool, optional
         Whether to run an interior thermal solve or update mechanical mass and
         structure only (default is True).
+    mass : float or None, optional
+        Interior mass [kg] of a dummy structure; another structure module refuses it.
     """
+    if mass is not None and config.interior_struct.module != 'dummy':
+        raise ValueError('an explicit interior mass needs interior_struct.module = "dummy"')
     # Set by total mass (mantle + core + volatiles)
     if config.planet.mass_tot is not None:
         # Choose the method to determine the interior radius
         match config.interior_struct.module:
             case 'dummy':
                 return determine_interior_radius_with_dummy(
-                    dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve
+                    dirs, config, hf_all, hf_row, outdir, thermal_solve=thermal_solve, mass=mass
                 )
             case 'spider':
                 if not thermal_solve:
@@ -2751,6 +2766,7 @@ def run_interior(
             )
             interior_o._spider_cumulative_time += dtswitch
             interior_o.dt = dtswitch
+            update_gravity(hf_row)  # the kept row can come from an older helpfile
             return
         sim_time, output = ReadSPIDER(
             dirs,
@@ -2814,6 +2830,7 @@ def run_interior(
                 interior_o=interior_o,
             )
             interior_o.dt = dtswitch
+            update_gravity(hf_row)  # the kept row can come from an older helpfile
             return
 
     elif config.interior_energetics.module == 'boundary':
@@ -2871,8 +2888,9 @@ def run_interior(
         UpdateStatusfile(dirs, 21)
         raise ValueError('T_magma is out of range: %g K' % float(hf_row['T_magma']))
 
-    # Update dry interior mass
+    # Update dry interior mass and the surface gravity that the other modules read
     hf_row['M_int'] = hf_row['M_mantle'] + hf_row['M_core']
+    update_gravity(hf_row)
 
     # Update planet mass
     update_planet_mass(hf_row)
