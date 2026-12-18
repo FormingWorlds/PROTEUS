@@ -5680,6 +5680,48 @@ def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(fail
     assert interior_o.remelt_pending_reset is False
 
 
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'pending, solved, booked',
+    [(False, False, False), (True, True, True), (False, True, True)],
+    ids=['fresh_interior', 'remelt_with_a_solution', 'solved_step'],
+)
+def test_only_a_remelt_without_a_solution_hands_reset_its_state(pending, solved, booked):
+    """A fresh ``Interior_t`` has no pending re-melt, so a solver without a solution books
+    0 J; a solver with a solution measures from that solution, whether a re-melt is pending
+    or not, and keeps it. Every update clears the pending re-melt."""
+    from proteus.interior_energetics.aragog import AragogRunner, state_solution
+    from proteus.interior_energetics.common import Interior_t
+
+    P_new = [135.0e9, 66.0e9, 10.5e9]
+    solver = _carrier_on_the_earlier_mesh(P_new)
+    own = state_solution(np.array([*_S_SNAP, -6.2e-9]), 300.0) if solved else None
+    solver._solution = own
+    solver._S0 = np.array([7650.0, 7600.0, 7550.0, -6.2e-9])  # a state no solve reached
+    interior_o = Interior_t(3)
+    interior_o.aragog_solver, interior_o.ic = solver, 2
+    interior_o._last_entropy = solver._S0[:3].copy()
+    interior_o.remelt_pending_reset = pending
+    config = MagicMock()
+    config.interior_energetics.aragog.core_bc = 'energy_balance'
+    with (
+        patch.object(AragogRunner, 'update_structure'),
+        patch.object(AragogRunner, 'update_solver'),
+        patch.object(AragogRunner, '_refresh_entropy_eos'),
+    ):
+        AragogRunner._apply_structure_update(config, {'Time': 322.0}, interior_o, 1.0)
+
+    dP = np.array(P_new) - np.array(_P_OLD)
+    at_solved = float(
+        np.sum(np.array(_MASS_OLD) * dP * (1.0 / 4500.0 + 2.0e-8 * np.array(_S_SNAP)))
+    )
+    assert solver.seen_solution is own
+    assert solver._solution is own
+    assert solver._last_compression_J == pytest.approx(at_solved if booked else 0.0, rel=1e-12)
+    assert interior_o.remelt_pending_reset is False
+
+
 def _k40(t0_years=0.0):
     """The K-40 source of a mantle with 310 ppmw K, from the PROTEUS isotope table."""
     from aragog.parser import _Radionuclide
