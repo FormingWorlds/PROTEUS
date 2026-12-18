@@ -137,7 +137,7 @@ gives the setup and the output files.
 | `instruments` | list | `['MIRI LRS']` | JWST modes to simulate, by their PandExo names, e.g. 'MIRI LRS', 'NIRSpec Prism'. |
 | `star_mag` | float or none | `none` | Apparent magnitude of the star in the band of `ref_wave`, which sets the photon count; > -2 and < 25. Required with observe.noise = 'pandexo'. |
 | `ref_wave` | float | `2.22` | Wavelength of the band of `star_mag` \[um\]: 1.25 for J, 1.60 for H, 2.22 for K. Must lie in the J (1.2 to 1.3), H (1.6 to 1.7) or K (2.1 to 2.3) window, the bands PandExo has zero points for. |
-| `n_occultations` | int | `1` | Number of transits (or eclipses) observed and combined; a whole number >= 1. |
+| `n_occultations` | int | `1` | Number of transits (or eclipses) observed and combined; a whole number >= 1 (3.0 is read as 3). |
 | `baseline` | float | `1.0` | Time observed out of transit or eclipse, as a fraction of its duration. Must be > 0. |
 | `noise_floor` | float | `0.0` | Lowest error per spectral point \[ppm\]; 0 means no floor. Must be >= 0. |
 | `sat_level` | float | `80.0` | Highest fill of a detector pixel before PandExo shortens the integration \[% full well\]. Must be > 0 and <= 100. |

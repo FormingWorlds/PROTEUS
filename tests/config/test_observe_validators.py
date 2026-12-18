@@ -264,12 +264,12 @@ def test_pandexo_ref_wave_takes_only_the_j_h_and_k_windows():
 @pytest.mark.unit
 @pytest.mark.parametrize(
     'value',
-    [2.5, 2.0, float('inf'), True, 0, -1, '2'],
-    ids=['fraction', 'whole_float', 'infinite', 'bool', 'zero', 'negative', 'string'],
+    [2.5, float('inf'), float('nan'), True, 0, 0.0, -1, '2'],
+    ids=['fraction', 'infinite', 'nan', 'bool', 'zero', 'zero_float', 'negative', 'string'],
 )
 def test_pandexo_n_occultations_must_be_a_whole_number_from_the_toml(value):
-    """n_occultations = 2.5 in the TOML is refused, not cut to 2, as are inf, a bool and
-    values below 1; an integer passes unchanged."""
+    """n_occultations = 2.5 in the TOML is refused, not cut to 2, as are inf, nan, a bool
+    and values below 1; an integer passes unchanged."""
     import copy
     import tomllib
     from pathlib import Path
@@ -284,3 +284,22 @@ def test_pandexo_n_occultations_must_be_a_whole_number_from_the_toml(value):
     raw['observe']['pandexo']['n_occultations'] = value
     with pytest.raises(ValueError, match='n_occultations'):
         structure_config(raw, str(path))
+
+
+@pytest.mark.unit
+def test_pandexo_n_occultations_takes_a_whole_float_from_a_grid_axis():
+    """arange and linspace grid axes pass floats: 3.0 is stored as the int 3, also when set
+    on an existing config as the grid does, while 2.5 set that way is still refused."""
+    import numpy as np
+
+    from proteus.config._observe import Pandexo
+
+    for value, expected in ((3.0, 3), (1.0, 1), (np.float64(4.0), 4)):
+        stored = Pandexo(n_occultations=value).n_occultations
+        assert stored == expected and type(stored) is int
+    pdx = Pandexo()
+    pdx.n_occultations = 2.0
+    assert pdx.n_occultations == 2 and type(pdx.n_occultations) is int
+    with pytest.raises(ValueError, match='n_occultations'):
+        pdx.n_occultations = 2.5
+    assert pdx.n_occultations == 2  # the refused value is not stored

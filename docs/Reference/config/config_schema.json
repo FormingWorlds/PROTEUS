@@ -13766,7 +13766,7 @@
       "default": "1",
       "choices": null,
       "bounds": null,
-      "description": "Number of transits (or eclipses) observed and combined; a whole number >= 1.",
+      "description": "Number of transits (or eclipses) observed and combined; a whole number >= 1 (3.0 is read as 3).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

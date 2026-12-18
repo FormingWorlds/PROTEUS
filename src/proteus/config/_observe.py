@@ -3,7 +3,7 @@ from __future__ import annotations
 from attrs import define, field
 from attrs.validators import ge, gt, in_, le, lt
 
-from ._converters import none_if_none
+from ._converters import int_if_whole, none_if_none
 
 
 @define
@@ -58,7 +58,7 @@ def valid_ref_wave(instance, attribute, value):
 
 
 def valid_n_occultations(instance, attribute, value):
-    """Require a whole number of occultations of at least 1 (not a float, a bool or inf)."""
+    """Require a whole number of occultations of at least 1 (not 2.5, inf, nan or a bool)."""
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         raise ValueError(
             f'observe.pandexo.n_occultations must be a whole number >= 1, got {value!r}'
@@ -109,7 +109,7 @@ class Pandexo:
     ref_wave: float
         Wavelength of the band of `star_mag` [um]: 1.25 for J, 1.60 for H, 2.22 for K. Must lie in the J (1.2 to 1.3), H (1.6 to 1.7) or K (2.1 to 2.3) window, the bands PandExo has zero points for.
     n_occultations: int
-        Number of transits (or eclipses) observed and combined; a whole number >= 1.
+        Number of transits (or eclipses) observed and combined; a whole number >= 1 (3.0 is read as 3).
     baseline: float
         Time observed out of transit or eclipse, as a fraction of its duration.
     noise_floor: float
@@ -131,7 +131,7 @@ class Pandexo:
     )
     ref_wave: float = field(default=2.22, validator=valid_ref_wave)
     # Unannotated, so the loader hands 2.5 to the validator instead of cutting it to 2.
-    n_occultations = field(default=1, validator=valid_n_occultations)
+    n_occultations = field(default=1, converter=int_if_whole, validator=valid_n_occultations)
     baseline: float = field(default=1.0, validator=gt(0))
     noise_floor: float = field(default=0.0, validator=ge(0))
     sat_level: float = field(default=80.0, validator=(gt(0), le(100)))
