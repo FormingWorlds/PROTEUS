@@ -697,8 +697,7 @@ def test_the_reference_seed_takes_the_configured_temperature(T_seed):
 @pytest.mark.parametrize('seed', [0.0, float('nan'), float('inf'), -1.0])
 @pytest.mark.parametrize(('resume', 'initial'), [(True, True), (True, False), (False, False)])
 def test_a_seed_due_after_the_start_of_a_run_raises_before_any_solve(resume, initial, seed):
-    """A resume or an evolution step without a finite positive seed raises, as a new seed would
-    put back O that escaped; with a seed it conserves as usual."""
+    """Resume and evolution need a valid seed: a new one would restore escaped O."""
     config = _config(seed_at='reference')
     config.params.resume = resume
     chem, row = _RefChemistry(), _start_row(O_kg_seed=seed, O_kg_total=1.0e18, O_res=3.0)
