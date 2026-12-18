@@ -38,10 +38,10 @@ For a layer hotter than the liquidus, PROTEUS evaluates the crystals at the Zalm
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 
-[^cite-stixrude2005]: L. Stixrude, C. Lithgow-Bertelloni, *[Thermodynamics of mantle minerals - I. Physical properties](https://doi.org/10.1111/j.1365-246x.2005.02642.x)*, Geophysical Journal International, 162, 610-632, 2005. [SciX](https://scixplorer.org/abs/2005GeoJI.162..610S/abstract).
+[^cite-stixrude2005]: L. Stixrude, C. Lithgow-Bertelloni, *[Thermodynamics of mantle minerals - I. Physical properties](https://doi.org/10.1111/j.1365-246X.2005.02642.x)*, Geophysical Journal International, 162, 610-632, 2005. [SciX](https://scixplorer.org/abs/2005GeoJI.162..610S/abstract).
 
 [^cite-stixrude2024]: L. Stixrude, C. Lithgow-Bertelloni, *[Thermodynamics of mantle minerals - III: the role of iron](https://doi.org/10.1093/gji/ggae126)*, Geophysical Journal International, 237, 1699-1733, 2024. [SciX](https://scixplorer.org/abs/2024GeoJI.237.1699S/abstract).
 
 [^cite-ghosh2014]: D. B. Ghosh, B. B. Karki, L. Stixrude, *[First-principles molecular dynamics simulations of MgSiO3 glass: Structure, density, and elasticity at high pressure](https://doi.org/10.2138/am.2014.4631)*, American Mineralogist, 99, 1304-1314, 2014. [SciX](https://scixplorer.org/abs/2014AmMin..99.1304G/abstract).
 
-[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets: An investigation of planets with Earth-like compositions but variable iron content](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
+[^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets. An investigation of planets with Earth-like compositions but variable iron content](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
