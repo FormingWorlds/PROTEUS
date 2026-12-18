@@ -387,14 +387,17 @@ def warn_continuum_off(config: Config) -> str | None:
 def warn_janus_bands(config: Config) -> str | None:
     """Warn that JANUS runs with too few spectral bands, and return the warning.
 
-    The JANUS flux depends strongly on the band count in hot atmospheres rich in O2.
+    The JANUS flux depends strongly on the band count in hot atmospheres rich in O2. At the
+    hottest state of ``tests/data/agni_band_count`` (3242 K, 46 % O2) the net upward flux is
+    64 %, 33 % and 18 % below the 2048-band flux with 64, 128 and 256 bands.
     """
     atm = config.atmos_clim
     if atm.module != 'janus' or int(atm.spectral_bands) >= JANUS_MIN_BANDS:
         return None
     message = (
-        f'JANUS runs with {atm.spectral_bands} spectral bands. Its flux can be far too low in '
-        f'hot atmospheres rich in O2 with fewer than {JANUS_MIN_BANDS} bands: set '
+        f'JANUS runs with {atm.spectral_bands} spectral bands. In a tested '
+        'atmosphere at 3242 K with 46 % O2, 64 bands give 64 % and 256 bands 18 % less flux '
+        'than 2048 bands: set '
         f'atmos_clim.spectral_bands = "{JANUS_MIN_BANDS}".'
     )
     log.warning(message)
