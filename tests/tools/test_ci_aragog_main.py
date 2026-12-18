@@ -38,6 +38,8 @@ def test_aragog_main_runs_once_a_week_on_one_linux_runner():
     """Limit the scheduled check to one runner and keep it separate from pull requests."""
     workflow, job = _job()
     assert workflow['on'] == {'schedule': [{'cron': '37 15 * * 0'}], 'workflow_dispatch': ''}
+    assert workflow['permissions'] == {'contents': 'read'}
+    assert workflow['concurrency']['cancel-in-progress'] == 'false'
     assert job['runs-on'] == 'ubuntu-24.04'
     assert job['timeout-minutes'] == '45'
     assert job['env']['PROTEUS_CI_NIGHTLY'] == '1'
@@ -61,11 +63,9 @@ def test_aragog_main_replaces_the_release_before_both_tiers():
     assert 'https://github.com/FormingWorlds/aragog.git' in install['run']
     assert 'fwl-aragog @ git+$repo@$sha' in install['run']
     assert 'python -m pip check' in install['run']
-    assert (
-        'persist-credentials' in steps[0]['with']
-        and steps[0]['with']['persist-credentials'] == 'false'
-    )
+    assert steps[0]['with'] == {'fetch-depth': '0', 'persist-credentials': 'false'}
     assert 'refs/heads/main' in install['run']
+    assert '^[0-9a-f]{40}$' in install['run']
     assert 'commit_id' in install['run'] and '_CVODE_AVAILABLE' in install['run']
     nightly = yaml.safe_load((WORKFLOWS / 'ci-nightly.yml').read_text())['jobs']['unit-tier']
     assert job['env']['EOS_SHA256'] == nightly['env']['EOS_SHA256']
@@ -75,13 +75,14 @@ def test_aragog_main_replaces_the_release_before_both_tiers():
         assert '--cov' not in step['run'] and '-n' not in step['run'].split()
         assert f'--junitxml=junit-{step["id"]}.xml' in step['run']
     (upload,) = [s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@')]
-    assert upload['if'] == 'always()' and upload['with']['path'] == 'junit-*.xml'
+    assert upload.get('if') == 'always()' and upload['with']['path'] == 'junit-*.xml'
     required = reference['Check required smoke tests']['run']
     assert set(re.findall(r'test_aragog_core_balance_smoke\.(test_\w+)', required)) == set(
         SMOKE
     )
     assert '--ignore=tests/examples' in unit['run']
     assert 'shasum -a 256 -c -' in tables['run']
+    assert 'test -s "$table.cache.npz"' in tables['run']
     assert (
         smoke['env']['ARAGOG_TEST_EOS_DIR']
         == reference['Run smoke tests']['env']['ARAGOG_TEST_EOS_DIR']
