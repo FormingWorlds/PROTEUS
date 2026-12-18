@@ -13,7 +13,7 @@ The default of `atmos_clim.spectral_group` and `atmos_clim.spectral_bands` in `s
 
 | Test | Reference | What it checks |
 |---|---|---|
-| `test_slow_agni_band_count::test_proudspire_64_keeps_its_stored_band_count_error_at_9_states` | Stored Proudspire 2048 solves of the same 9 states at the same tolerance | `F_atm` with the default file differs from the 2048-band value by its stored amount within 1 percentage point, on converged solves; largest stored difference 14.1 % (270 bar of steam) |
+| `test_slow_agni_band_count::test_proudspire_64_keeps_its_stored_band_count_error_at_9_states` | Stored Proudspire 2048 solves of the same 9 states at the same tolerance | `F_atm` with the default file differs from the 2048-band value by its stored amount within 1 percentage point, on converged solves; largest stored difference 13.2 % (8,663 bar) |
 | `test_integration_agni_runaway_limit::test_default_spectral_file_reproduces_the_runaway_radiation_limit` | Goldblatt et al. (2013)[^cite-goldblatt2013], Kopparapu et al. (2013)[^cite-kopparapu2013] and Hamano et al. (2015)[^cite-hamano2015], digitised from Hamano et al. (2015) Fig. 12a | OLR of a pure-steam atmosphere with the default file lies in the band of the published curves present at 425 to 1500 K, and its mean over 400 to 1500 K in the window of their means |
 
 ## Net upward flux with 64 bands against 2048 bands
@@ -24,17 +24,17 @@ The default of `atmos_clim.spectral_group` and `atmos_clim.spectral_bands` in `s
 
 | State | Source | $T_m$ [K] | Surface pressure [bar] | Gases above 10 % | $F_\mathrm{atm}$ with 2048 bands [W m$^{-2}$] | $\delta$ with 64 bands [%] |
 |---|---|---|---|---|---|---|
-| 1 | `minimal.toml` row | 4168 | 154 | O$_2$, CO$_2$, CO | 199,676 | -7.3 |
-| 2 | `minimal.toml` row | 3148 | 91 | CO$_2$, CO | 97,259 | +1.5 |
-| 3 | `minimal.toml` row | 2549 | 93 | CO$_2$, CO | 39,326 | +1.9 |
-| 4 | `minimal.toml` row | 2112 | 97 | CO$_2$, CO | 13,995 | +1.6 |
-| 5 | `minimal.toml` row | 1838 | 104 | CO$_2$, CO | 4,930 | +0.7 |
-| 6 | `minimal.toml` row | 1568 | 123 | CO$_2$, H$_2$O, CO | 971 | +3.6 |
-| 7 | state 4, at 1 bar | 2112 | 1 | CO$_2$, CO | 79,386 | -1.3 |
-| 8 | state 4, 270 bar of 90 % steam | 2112 | 270 | H$_2$O | 860 | -14.1 |
-| 9 | row of another run | 2162 | 8,663 | CO, H$_2$, H$_2$O, N$_2$ | 85 | -6.8 |
+| 1 | `minimal.toml` row | 4168 | 154 | O$_2$, CO$_2$, CO | 181,717 | -12.9 |
+| 2 | `minimal.toml` row | 3148 | 91 | CO$_2$, CO | 97,091 | +1.4 |
+| 3 | `minimal.toml` row | 2549 | 93 | CO$_2$, CO | 39,270 | +1.9 |
+| 4 | `minimal.toml` row | 2112 | 97 | CO$_2$, CO | 13,849 | +1.6 |
+| 5 | `minimal.toml` row | 1838 | 104 | CO$_2$, CO | 4,849 | +0.7 |
+| 6 | `minimal.toml` row | 1568 | 123 | CO$_2$, H$_2$O, CO | 795 | +4.1 |
+| 7 | state 4, at 1 bar | 2112 | 1 | CO$_2$, CO | 79,361 | -1.3 |
+| 8 | state 4, 270 bar of 90 % steam | 2112 | 270 | H$_2$O | 314 | -3.6 |
+| 9 | row of another run | 2162 | 8,663 | CO, H$_2$, H$_2$O, N$_2$ | 78 | -13.2 |
 
-At each state AGNI solves with the default file at `solution_rtol` = 1e-3, much tighter than the PROTEUS default, starting from the stored solution of that state. The test compares the result with the stored Proudspire 2048 value through $\delta = F_\mathrm{atm}(64) / F_\mathrm{atm}(2048) - 1$, the band-count error. It asserts 3 things per state:
+At each state AGNI solves with the default file at `solution_rtol` = 1e-3, much tighter than the PROTEUS default, starting from the stored solution of that state, with the [gas continuum](continuum.md) included. The test compares the result with the stored Proudspire 2048 value through $\delta = F_\mathrm{atm}(64) / F_\mathrm{atm}(2048) - 1$, the band-count error. It asserts 3 things per state:
 
 1. The solve converges.
 2. `F_atm` equals the flux through the skin, $k (T_m - T_s)/d$, within 0.5 %, with $k$ the skin conductivity, $d$ its thickness and $T_s$ the surface temperature.
@@ -51,7 +51,8 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, much 
 
 **Known limit.**
 
-- In state 8, 270 bar of 90 % steam, 64 bands give 14.1 % less flux than 2048 bands, outside the 10 % threshold. 128 bands are within 5.3 % and 256 bands within 2.6 % at all 9 states.
+- At 2 states 64 bands give a flux outside the 10 % threshold: 12.9 % too low in state 1, with 46 % O$_2$ above a magma ocean at 4168 K, and 13.2 % too low in state 9, at 8,663 bar. 128 bands are within 9.4 % and 256 bands within 4.8 % at all 9 states.
+- In state 8, 270 bar of 90 % steam, the error of 64 bands (3.6 %) is smaller than that of 128 bands (9.4 %). The errors of single bands partly cancel there, so a smaller value at 1 state does not show that fewer bands are more exact.
 - The case checks convergence in the band count, not the line data: both files use the same opacities, so an error in those is not seen.
 - The CH$_4$ and NH$_3$ opacities come from DACE, whose data stop at 10$^3$ bar, at 2500 K for CH$_4$ and at 1900 K for NH$_3$. Beyond these limits the files use the nearest point for these 2 gases ([SOCRATES spectral file reference, Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)). State 9, at 8,663 bar, is beyond the pressure limit in both files, so the case does not see the error of that limit.
 - The stored solutions start each solve near its end. A solve from a guess, as at the start of a run, is not tested here.
@@ -97,7 +98,7 @@ The surface temperature runs from 400 K to 1500 K in steps of 25 K (45 values). 
     - Test id: `tests/integration/test_integration_agni_runaway_limit.py::test_default_spectral_file_reproduces_the_runaway_radiation_limit`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_runaway_limit.py --validation-plots`
 
-Last verified: 2026-12-01
+Last verified: 2026-12-18
 
 [^cite-goldblatt2013]: C. Goldblatt, T. D. Robinson, K. J. Zahnle, D. Crisp, *[Low simulated radiation limit for runaway greenhouse climates](https://doi.org/10.1038/ngeo1892)*, Nature Geoscience, 6, 661-667, 2013.
 

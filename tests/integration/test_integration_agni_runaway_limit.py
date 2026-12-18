@@ -59,8 +59,8 @@ def _band(agni_dir):
     return lo - (hi - lo) / 2, hi + (hi - lo) / 2, (0.95 * means.min(), 1.05 * means.max())
 
 
-def _sweep(dirs, spectral_file):
-    """OLR [W m-2] of the pure-steam column on T_GRID with one spectral file."""
+def _sweep(dirs, spectral_file, continua=True):
+    """OLR [W m-2] of the pure-steam column on T_GRID, with or without the gas continuum."""
     jl = agni_mod.jl
     agni = jl.AGNI
     # A short temporary folder: the SOCRATES tools read file names of at most 132 bytes.
@@ -86,7 +86,7 @@ def _sweep(dirs, spectral_file):
             1e-5,
             gases,
             '',
-            flag_gcontinuum=True,
+            flag_gcontinuum=continua,
             thermo_functions=False,
             real_gas=False,
             condensates=agni_mod.convert(jl.Array[jl.String, 1], ['H2O']),
@@ -112,6 +112,20 @@ def _sweep(dirs, spectral_file):
     return np.array(olr)
 
 
+def _default_spectral_file():
+    """Path of the default spectral file, downloaded if absent. minimal.toml names no file."""
+    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
+    clim, default = cfg.atmos_clim, AtmosClim()
+    assert (clim.spectral_group, clim.spectral_bands) == (
+        default.spectral_group,
+        default.spectral_bands,
+    )
+    spfile = get_spfile_path(os.environ['FWL_DATA'], cfg)
+    if not os.path.isfile(spfile):
+        download_spectral_file(clim.spectral_group, clim.spectral_bands)
+    return spfile
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.skipif(
@@ -126,16 +140,7 @@ def test_default_spectral_file_reproduces_the_runaway_radiation_limit(
     band and the 400 K pin imply the mean check; it stays as part of the rule fixed before the
     result."""
     dirs = {'agni': str(PROTEUS_ROOT / 'AGNI'), 'output': str(tmp_path)}
-    # minimal.toml sets no spectral file, so it reads the default
-    cfg = read_config_object(PROTEUS_ROOT / 'input' / 'minimal.toml')
-    clim, default = cfg.atmos_clim, AtmosClim()
-    assert (clim.spectral_group, clim.spectral_bands) == (
-        default.spectral_group,
-        default.spectral_bands,
-    )
-    spfile = get_spfile_path(os.environ['FWL_DATA'], cfg)
-    if not os.path.isfile(spfile):
-        download_spectral_file(clim.spectral_group, clim.spectral_bands)
+    spfile = _default_spectral_file()
     agni_mod.activate_julia(dirs, 0)
 
     olr = _sweep(dirs, spfile)
@@ -151,6 +156,63 @@ def test_default_spectral_file_reproduces_the_runaway_radiation_limit(
     validation_plot(_figure, 'atmos_clim_agni_runaway_limit')
 
 
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+@pytest.mark.skipif(
+    not RUN_NIGHTLY_SMOKE, reason='needs the Julia AGNI install (PROTEUS_CI_NIGHTLY=1)'
+)
+def test_steam_without_the_continuum_radiates_above_every_published_curve(
+    tmp_path, validation_plot
+):
+    """Without the gas continuum the OLR of the same column lies above the band of the published
+    curves at every temperature, by more than the width of the band, and equals its stored
+    values. All 3 published models include an H2O continuum, so the case shows that the band
+    tells the 2 settings apart."""
+    dirs = {'agni': str(PROTEUS_ROOT / 'AGNI'), 'output': str(tmp_path)}
+    spfile = _default_spectral_file()
+    agni_mod.activate_julia(dirs, 0)
+
+    olr = _sweep(dirs, spfile, continua=False)
+    lo, hi, _ = _band(dirs['agni'])
+    assert np.all(olr - hi > hi - lo), (olr - hi).min()
+    stored = np.interp(T_GRID, STORED['T_surf_K'], STORED['olr_proudspire64_no_continuum'])
+    np.testing.assert_allclose(olr, stored, rtol=1e-4)
+
+    assert_legend_clear(_figure_continuum())
+    validation_plot(_figure_continuum, 'atmos_clim_agni_continuum_steam')
+
+
+def _published(ax, agni_dir, t):
+    """Draw the published curves on the grid `t` [K]."""
+    for name in CURVES:
+        ax.plot(t, _curve(agni_dir, name, t), ls='--', lw=1, label=f'{name[:-2]} 20{name[-2:]}')
+
+
+def _figure_continuum():
+    """Stored OLR of Proudspire 64 with and without the gas continuum against surface
+    temperature, with the published curves and the band of the test (shaded)."""
+    agni_dir = PROTEUS_ROOT / 'AGNI'
+    lo, hi, _ = _band(agni_dir)
+    t = np.asarray(STORED['T_surf_K'])
+    keep = (t >= 250) & (t <= 1550)
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    ax.fill_between(T_GRID, lo, hi, alpha=0.12)
+    _published(ax, agni_dir, t[keep])
+    for key, ls, label in (
+        ('olr_proudspire64', '-', 'with continuum'),
+        ('olr_proudspire64_no_continuum', '-.', 'without'),
+    ):
+        ax.plot(t[keep], np.asarray(STORED[key])[keep], ls=ls, lw=1.8, label=label)
+    ax.set(xlim=(250, 1550), ylim=(150, 550), xticks=[500, 1000, 1500])
+    ax.set_yticks([200, 300, 400, 500])
+    size = ax.get_xticklabels()[0].get_fontsize()
+    ax.set_xlabel('Surface temperature [K]', fontsize=size)
+    ax.set_ylabel('OLR [W/m2]', fontsize=size)
+    ax.legend(loc='center left', bbox_to_anchor=(1.02, 0.5), fontsize=size)
+    fig.tight_layout()
+    return fig
+
+
 def _figure():
     """Stored OLR of Proudspire 64 against surface temperature on the tested plateau, with the
     published curves, the band of the test (shaded) and the known miss at 400 K (circle)."""
@@ -161,8 +223,7 @@ def _figure():
     t = t[keep]
     fig, ax = plt.subplots(figsize=(8, 4.2))
     ax.fill_between(T_GRID, lo, hi, alpha=0.12)
-    for name in CURVES:  # drawn on the 25 K grid of the stored sweep
-        ax.plot(t, _curve(agni_dir, name, t), ls='--', lw=1, label=f'{name[:-2]} 20{name[-2:]}')
+    _published(ax, agni_dir, t)
     p64 = np.asarray(STORED['olr_proudspire64'])[keep]
     ax.plot(t, p64, lw=1.8, label='64 bands')
     k = list(t).index(KNOWN_MISS_K)

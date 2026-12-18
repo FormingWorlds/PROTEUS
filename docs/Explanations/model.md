@@ -109,13 +109,25 @@ With `surf_state = 'skin'`, every level of the AGNI column carries the skin flux
 
 ### The spectral file
 
-Which spectral file should a run use? The default, Proudspire with 64 bands, gives the net upward flux within 10 % of Proudspire with 2048 bands at 8 of 9 tested atmosphere states. A run that is mostly steam, or that needs the flux to a few percent, can set 128 or 256 bands.
+Which spectral file should a run use? The default, Proudspire with 64 bands, gives the net upward flux within 10 % of Proudspire with 2048 bands at 7 of 9 tested atmosphere states. A run that needs the flux to a few percent, or that starts from a hot, O$_2$-rich atmosphere, can set 256 bands. With JANUS, 256 bands are the recommended minimum: for an atmosphere with 46 % O$_2$ and a surface at 3242 K the JANUS flux is 64 % too low with 64 bands and 18 % too low with 256 bands.
 
 AGNI and JANUS compute the radiation in the bands of a SOCRATES spectral file, chosen by `atmos_clim.spectral_group` and `atmos_clim.spectral_bands`. For each band the file holds the absorption of each gas as k-terms, the weighted absorption coefficients of the correlated-k method, on a grid of pressure and temperature. Proudspire holds line data for 14 gases ([SOCRATES spectral file reference](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#proudspire)).
 
-A band merges absorption features of different strength, so fewer bands are faster and less exact: in 270 bar of 90 % steam 64 bands give 14.1 % less flux than 2048 bands, while 128 and 256 bands differ by at most 5.3 % and 2.6 % at all 9 states. These errors come from solves at `solution_rtol` = 1e-3; at the default tolerance a hot early state can end further from flux balance than these errors. Choose a group that holds the main gases of the planet; Sovngarde adds rock vapours to the Proudspire gases. Set the group and the band count together: a config that sets only the group gets 64 bands, which not every group has ([available band counts](../Reference/data.md#spectral-files)).
+A band merges absorption features of different strength, so fewer bands are faster and less exact: for an atmosphere with 46 % O$_2$ above a magma ocean at 4168 K, 64 bands give 12.9 % less flux than 2048 bands, while 128 and 256 bands differ by at most 9.4 % and 4.8 % at all 9 states. These errors come from solves at `solution_rtol` = 1e-3; at the default tolerance a hot early state can end further from flux balance than these errors. Choose a group that holds the main gases of the planet; Sovngarde adds rock vapours to the Proudspire gases. Set the group and the band count together: a config that sets only the group gets 64 bands, which not every group has ([available band counts](../Reference/data.md#spectral-files)).
 
 **Where this is checked.** [Spectral resolution of the default spectral file](../Validation/atmos_clim/spectral_file.md).
+
+#### The gas continuum
+
+Between its spectral lines a gas still absorbs. Part of this continuum comes from H$_2$O, and part from collision-induced absorption: 2 molecules that collide form a short-lived pair, and the pair absorbs where each molecule alone does not. The absorption grows with the product of the 2 partial pressures, so it matters most in thick atmospheres.
+
+Why does a small absorption between the lines matter? In a steam atmosphere the water bands are already opaque, so heat from the hot deep layers escapes only through the gaps between them. The continuum closes these gaps. At a surface temperature of 600 K, an atmosphere with 270 bar of steam emits 293 W m$^{-2}$ with the continuum and 483 W m$^{-2}$ without it.
+
+PROTEUS always includes the continuum that the spectral file holds. JANUS has no option to leave it out. For AGNI, `atmos_clim.continua = false` leaves it out for a test or a comparison; a run with this setting warns at its start and at its end, and its results are not for science.
+
+All continuum data except those of H$_2$-H$_2$ stop at 800 K or below, and those of the pairs with O$_2$ at 363 K or below. In a hotter gas the file uses the value at the highest data temperature, so the continuum of a hot, O$_2$-rich early atmosphere is uncertain.
+
+**Where this is checked.** [Gas continuum in AGNI](../Validation/atmos_clim/continuum.md) compares the steam case with 3 published models and lists the data range of each pair.
 
 #### Limits of the k-tables
 
