@@ -5702,7 +5702,8 @@ def test_only_a_remelt_without_a_solution_hands_reset_its_state(pending, solved,
     interior_o = Interior_t(3)
     interior_o.aragog_solver, interior_o.ic = solver, 2
     interior_o._last_entropy = solver._S0[:3].copy()
-    interior_o.remelt_pending_reset = pending
+    if pending:
+        interior_o.remelt_pending_reset = True
     config = MagicMock()
     config.interior_energetics.aragog.core_bc = 'energy_balance'
     with (
