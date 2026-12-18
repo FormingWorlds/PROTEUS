@@ -488,6 +488,8 @@ class AtmosClim:
         Condensate retention fraction (0 = full rainout, 1 = fully retained).
     rayleigh: bool
         Include Rayleigh scattering (AGNI, JANUS only).
+    continua: bool
+        Include the continuum absorption of the spectral file in AGNI: collision-induced absorption and the H2O continuum. Leave it on for science runs; off is for tests and comparisons. JANUS always includes it.
     tmp_minimum: float
         Minimum temperature throughout the atmosphere [K] (AGNI, JANUS only).
     agni: Agni
@@ -525,6 +527,7 @@ class AtmosClim:
     surf_greyalbedo: float = field(default=0.1, validator=(ge(0), le(1)))
     albedo_pl: float = field(default=0.0, validator=(ge(0), le(1)))
     rayleigh: bool = field(default=True, validator=valid_rayleigh)
+    continua: bool = field(default=True)
     tmp_minimum: float = field(default=0.5, validator=gt(0))
 
     @property
@@ -563,6 +566,7 @@ DOC_GROUPS = {
             None,
             (
                 'rayleigh',
+                'continua',
                 'cloud_enabled',
                 'cloud_alpha',
                 'aerosols_enabled',

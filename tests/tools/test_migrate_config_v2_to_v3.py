@@ -168,6 +168,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_clim.agni.hydrograv_steps',
         # The default loads every gas of the spectral file, as 2.0 did.
         'atmos_clim.agni.load_all_opacities',
+        # Not neutral for the fluxes: a migrated config runs with the gas continuum on.
+        'atmos_clim.continua',
         'atmos_clim.agni.spectral_file',
         'atmos_clim.agni.tau_obs',
         'atmos_clim.agni.wl_obs',
