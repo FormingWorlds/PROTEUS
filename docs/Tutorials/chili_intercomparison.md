@@ -133,7 +133,7 @@ Monitor progress with `tail -f output/chili_earth/proteus_00.log`
     the protocol value IW+4, the stop rule above, which the generator
     sets for every case, the separation buoyancy described below, the
     spectral file (Dayspring 48), the atmosphere grid (45 levels up to
-    10$^{-4}$ bar, without conduction) and the energy-limited escape
+    10$^{-4}$ bar, without atmospheric conduction) and the energy-limited escape
     scheme; unit tests keep the two in lockstep.
     TRAPPIST-1 &alpha; is the extreme case of the protocol, a fictitious
     lava world at 6.75 $\times$ 10$^{-4}$ AU, inside the Roche limit of

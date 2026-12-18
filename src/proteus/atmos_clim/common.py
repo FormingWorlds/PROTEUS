@@ -393,12 +393,13 @@ def warn_janus_bands(config: Config) -> str | None:
     """
     atm = config.atmos_clim
     # A local spectral file can have a name in place of a band count
-    if atm.module != 'janus' or not str(atm.spectral_bands).isdigit():
+    bands = str(atm.spectral_bands)
+    if atm.module != 'janus' or not (bands.isascii() and bands.isdigit()):
         return None
-    if int(atm.spectral_bands) >= JANUS_MIN_BANDS:
+    if int(bands) >= JANUS_MIN_BANDS:
         return None
     message = (
-        f'JANUS runs with {atm.spectral_bands} spectral bands. In a tested '
+        f'JANUS runs with {bands} spectral bands. In a tested '
         'atmosphere at 3242 K with 46 % O2, 64 bands give 64 % and 256 bands 18 % less flux '
         'than 2048 bands: set '
         f'atmos_clim.spectral_bands = "{JANUS_MIN_BANDS}".'

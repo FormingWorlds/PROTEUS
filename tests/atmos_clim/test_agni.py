@@ -777,9 +777,9 @@ def test_init_agni_atmos_greygas_bypasses_spectral_copy(monkeypatch, tmp_path):
     ('chemistry', 'requested', 'continua'),
     [
         (None, True, False),
-        (None, False, False),
+        (None, False, True),
         ('eq', False, True),
-        ('eq', True, True),
+        ('eq', True, False),
     ],
     ids=[
         'all_gases_by_default',

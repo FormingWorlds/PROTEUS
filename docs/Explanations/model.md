@@ -123,9 +123,9 @@ Between its spectral lines a gas still absorbs. Part of this continuum comes fro
 
 Why does a small absorption between the lines matter? In a steam atmosphere the water bands are already opaque, so heat from the hot deep layers escapes only through the gaps between them. The continuum closes these gaps. At a surface temperature of 600 K, a planet with a water inventory of 270 bar emits 293 W m$^{-2}$ with the continuum and 483 W m$^{-2}$ without it.
 
-PROTEUS includes the continuum that the spectral file holds by default, and JANUS has no option to leave it out. For AGNI, `atmos_clim.continua = false` leaves it out for a test or a comparison; a run with this setting warns at its start and at its end, and its results are not for science.
+Unless a config sets `atmos_clim.continua = false`, AGNI includes the continuum that the spectral file holds. JANUS always includes it, and a grey gas has none. The setting `false` is for a test or a comparison: an AGNI run with a spectral file then warns at its start and at its end, and its results are not for science.
 
-All continuum data except those of H$_2$-H$_2$ stop at 800 K or below, and those of the pairs with O$_2$ at 363 K or below. In a hotter gas the file uses the cross-section at the highest data temperature, so the continuum of a hot, O$_2$-rich early atmosphere is uncertain.
+The data on collision-induced absorption stop at 800 K or below, except those of H$_2$-H$_2$, and those of the pairs with O$_2$ stop at 363 K or below. In a hotter gas the file uses the cross-section at the highest data temperature. The H$_2$O self-continuum is known at 296 K and scaled to other temperatures. So the continuum of a hot, O$_2$-rich early atmosphere is uncertain.
 
 **Where this is checked.** [Gas continuum in AGNI](../Validation/atmos_clim/continuum.md) compares the steam case with 3 published models and gives the change in a coupled run. [Continuum data](../Reference/data.md#continuum-data-of-the-default-file) lists the data range of each pair.
 

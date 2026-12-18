@@ -5,7 +5,7 @@ tutorial configs: `earth.toml` and `venus.toml` equal
 `input/tutorials/tutorial_earth.toml` and `tutorial_venus.toml` apart
 from the output path, the oxygen fugacity, the stop rule, the separation
 buoyancy, the spectral file (Dayspring 48), the atmosphere grid (45
-levels up to 1e-4 bar, without conduction) and the energy-limited escape
+levels up to 1e-4 bar, without atmospheric conduction) and the energy-limited escape
 scheme. Every case here sets the oxygen fugacity to the protocol value
 IW+4; the tutorials set IW+2. Every case stops at 5% melt by mass or
 after 1 Gyr of model time: the energy-balance, escape and wall-clock

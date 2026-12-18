@@ -40,7 +40,7 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, tight
 2. `F_atm` equals the flux through the skin, $k (T_m - T_s)/d$, within 0.5 %, with $k$ the skin conductivity, $d$ its thickness and $T_s$ the surface temperature.
 3. $\delta$ is within 1 percentage point of its stored value.
 
-**How we know the right answer.** The reference is Proudspire 2048, the finest of the 5 Proudspire files (32, 64, 128, 256 and 2048 bands). Its solves of the 9 states converged at the same tolerance, with `F_atm` within 0.004 % of the flux through the skin. They are stored with the test, together with the band-count error $\delta$ of 64 bands from the same solves. The test asks whether $\delta$ of the default file stays at its stored value. The 10 % threshold, which [The spectral file](../../Explanations/model.md#the-spectral-file) uses to choose 64 bands, is drawn on the plot and is not asserted.
+**How we know the right answer.** The reference is Proudspire 2048, the finest of the 5 Proudspire files (32, 64, 128, 256 and 2048 bands). Its solves of the 9 states converged at the same tolerance. Their values of `F_atm` are stored with the test, together with the band-count error $\delta$ of 64 bands from the same solves. The test asks whether $\delta$ of the default file stays at its stored value. The 10 % threshold, which [The spectral file](../../Explanations/model.md#the-spectral-file) uses to choose 64 bands, is drawn on the plot and is not asserted.
 
 **Why it matters.** `F_atm` sets the cooling rate of the magma ocean in every PROTEUS run that uses AGNI and does not set its own spectral file.
 
@@ -67,7 +67,7 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, tight
 
 ## Radiation limit of a steam atmosphere
 
-**Why this check exists.** The outgoing longwave radiation (OLR) of a steam atmosphere depends on the water line data of the spectral file and on the band integration. The test fails when the default file gives an OLR outside the band of the published models at any surface temperature from 425 to 1500 K, or when any of its 45 values changes. The test tells spectral files apart: Honeyside with 48 bands gives 266 to 269 W m$^{-2}$, below the band at all 45 temperatures.
+**Why this check exists.** The outgoing longwave radiation (OLR) of a steam atmosphere depends on the water line data of the spectral file and on the band integration. The test fails when the default file gives an OLR outside the band of the published models at any surface temperature from 425 to 1500 K, or when any of its 45 values changes by more than 1 part in 10$^4$. The test tells spectral files apart: Honeyside with 48 bands gives 266 to 269 W m$^{-2}$, below the band at all 45 temperatures.
 
 **What it tests.** The column is pure water vapour with an inventory of 270 bar, as in the canonical runaway notebook of AGNI:
 

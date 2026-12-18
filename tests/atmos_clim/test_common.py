@@ -1305,6 +1305,7 @@ def test_a_run_without_the_continuum_warns_for_agni_only(caplog):
         ('janus', '128', True),
         ('janus', '256', False),
         ('janus', 'local', False),
+        ('janus', '\u00b2', False),
         ('agni', '64', False),
     ],
 )

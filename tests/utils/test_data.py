@@ -115,14 +115,16 @@ def test_download_spectral_files_dispatch(mock_single):
         ('Honey', ()),
     ],
 )
-def test_spectral_band_counts_follow_the_manifest_order(group, counts):
+def test_spectral_band_counts_follow_the_manifest_order(monkeypatch, group, counts):
     """The band counts of a group come in the order of the manifest; an unknown group, also
     the start of a known name, has none."""
     from proteus.utils.data import spectral_band_counts
 
-    found = spectral_band_counts(group)
-    assert found == counts
-    assert list(found) == sorted(found, key=int)
+    assert spectral_band_counts(group) == counts
+    monkeypatch.setattr(
+        'proteus.utils.data.SPECTRAL_FILE_FOLDERS', ('Oak/64', 'Honeyside/48', 'Oak/16')
+    )
+    assert spectral_band_counts('Oak') == ('64', '16')
 
 
 @pytest.mark.unit

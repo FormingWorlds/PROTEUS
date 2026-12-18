@@ -67,21 +67,21 @@ The continuum lowers the flux at every state, and by very different amounts:
 
 - **Steam (states 6 and 8).** The H$_2$O continuum closes the windows between the water bands, at 3.6 to 3.9 µm and 7.5 to 12 µm. With 270 bar of 90 % steam the planet loses less than half the heat.
 - **CO$_2$ and CO (states 2 to 5 and 7).** The change stays below 2 %.
-- **Hot and rich in O$_2$ (state 1).** The surface at 3400 K emits most of its heat near 1 µm. Almost the whole change lies between 0.5 and 1.2 µm, in the bands where pairs of O$_2$ absorb. Their data stop at 353 K, so this change is uncertain ([data behind the continuum](#data-behind-the-continuum)).
+- **Hot and rich in O$_2$ (state 1).** The surface at 3400 K emits most of its heat near 1 µm. Almost the whole change lies between 0.5 and 1.2 µm, in the bands where pairs of O$_2$ absorb. Their data stop at 363 K or below, so this change is uncertain ([data behind the continuum](#data-behind-the-continuum)).
 - **Very dense (state 9).** The continuum raises the flux in some bands and lowers it in others, and no single pair explains the change. The pressure is far above that of the data.
 
 The states are stored solutions; the [band-count test](spectral_file.md#net-upward-flux-with-64-bands-against-2048-bands) solves them again with the continuum. The values without it come from the same solves with the switch off and are not part of a test.
 
 ## Change in a coupled run
 
-How much does the continuum change the cooling of a whole planet? The table compares runs of `input/minimal.toml`, an Earth-mass planet with the hydrogen of half an Earth ocean, with and without the continuum. Every entry is the mean of 5 runs whose start values differ by about 1 part in 10$^{10}$. The last column sets the old defaults (Honeyside with 48 bands, no continuum) against the new ones (Proudspire with 64 bands, with continuum).
+How much does the continuum change the cooling of a whole planet? The table compares runs of `input/minimal.toml`, an Earth-mass planet with the hydrogen of half an Earth ocean, with and without the continuum. Every entry is the mean of 5 runs whose start values differ by about 1 part in 10$^{10}$, or of 4 runs for Proudspire without the continuum (see the limit below). The last column sets the old defaults (Honeyside with 48 bands, no continuum) against the new ones (Proudspire with 64 bands, with continuum).
 
 | Quantity | Proudspire 64, without | Proudspire 64, with | Change [%] | Honeyside 48, without | Honeyside 48, with | Change [%] | Old to new defaults [%] |
 |---|---|---|---|---|---|---|---|
 | Time to 50 % melt [yr] | 129,100 | 129,800 | +0.5 | 186,100 | 186,500 | +0.2 | -30 |
 | Time to 5 % melt [yr] | 658,800 | 689,900 | +4.7 | 840,300 | 870,600 | +3.6 | -18 |
 | Surface temperature at 10$^4$ yr [K] | 2686 | 2709 | +0.9 | 2867 | 2867 | 0.0 | -5.5 |
-| Surface temperature at 4 x 10$^5$ yr [K] | 1708 | 1737 | +1.7 | 1817 | 1818 | 0.0 | -4.4 |
+| Surface temperature at 4 x 10$^5$ yr [K] | 1707.6 | 1736.5 | +1.7 | 1816.9 | 1817.5 | 0.0 | -4.4 |
 
 The continuum slows the cooling late, when the last melt releases its water: the atmosphere holds 3.5 bar of H$_2$O at 4 x 10$^5$ yr and 30 bar at the end. Before that it is mostly CO$_2$ and CO, where the continuum changes little. The choice of the spectral file changes the cooling time more than the continuum does.
 
@@ -89,7 +89,7 @@ The continuum slows the cooling late, when the last melt releases its water: the
 
 ## Data behind the continuum
 
-**Known limit.** The absorption data of each pair of gases cover only the temperatures at which the pair was measured or computed ([ranges for each pair](../../Reference/data.md#continuum-data-of-the-default-file)). Only H$_2$-H$_2$ has data above 800 K, so a magma-ocean atmosphere is hotter than most of them. Beyond its range a pair keeps the absorption cross-section of the nearest data temperature. In a hot atmosphere rich in O$_2$, as in the first few hundred years of an oxidised magma ocean, the change by the continuum comes from the O$_2$ pairs, used at about 10 times their highest data temperature. No measurement checks the continuum there.
+**Known limit.** The absorption data of each pair of gases cover only the temperatures at which the pair was measured or computed ([ranges for each pair](../../Reference/data.md#continuum-data-of-the-default-file)). Only H$_2$-H$_2$ has data above 800 K, so a magma-ocean atmosphere is hotter than most of them. Beyond its range a pair keeps the absorption cross-section of the nearest data temperature; only the H$_2$O self-continuum follows a temperature exponent instead. In a hot atmosphere rich in O$_2$, as in the first few hundred years of an oxidised magma ocean, the change by the continuum comes from the O$_2$ pairs, used at about 10 times their highest data temperature. No measurement checks the continuum there.
 
 Last verified: 2026-12-18
 

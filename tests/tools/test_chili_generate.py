@@ -205,8 +205,7 @@ def test_every_chili_config_writes_each_run_setting(dotted):
 
 
 def test_tutorials_and_chili_runs_keep_their_settings():
-    """Both tutorials write Proudspire 64 and solution_rtol 0.03, the settings of their reference
-    runs; RUN_SETTINGS holds the values that the CHILI cases keep from the runs on the docs page
+    """Both tutorials write Proudspire 64 and no solution_rtol; RUN_SETTINGS holds the values that the CHILI cases keep from the runs on the docs page
     (PROTEUS d0c7f080). The AGNI tolerance is not one of them: every case takes the PROTEUS default."""
     for name in ('tutorial_earth', 'tutorial_venus'):
         path = REPO / 'input' / 'tutorials' / f'{name}.toml'
@@ -223,6 +222,8 @@ def test_tutorials_and_chili_runs_keep_their_settings():
     files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
     assert len(files) == 14
     for path in files:
+        written = tomllib.loads(path.read_text())['atmos_clim'].get('agni', {})
+        assert 'solution_rtol' not in written, path.name
         assert _read_config(str(path)).atmos_clim.agni.solution_rtol == pytest.approx(3e-3), (
             path.name
         )
