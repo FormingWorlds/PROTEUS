@@ -24,7 +24,12 @@ from pathlib import Path
 import pytest
 from helpers import tree_snapshot
 
-from .test_install_scripts import _INSTALL_STUB_COMMANDS, _fake_checkout, _write_stub
+from .test_install_scripts import (
+    _INSTALL_STUB_COMMANDS,
+    COMMON_LIB,
+    _fake_checkout,
+    _write_stub,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -299,7 +304,7 @@ def test_force_discards_local_work_but_never_a_users_folder(
 ):
     """--force discards changes in the script's own clone, as before, but a folder that is not
     such a clone, or a symlink to one, stays unchanged even then."""
-    res, path, kept, before, _, calls = _run(
+    res, path, kept, before, link, calls = _run(
         tmp_path, case, script, dest, (*argv, '--force'), pin
     )
     if case == 'dirty clone':
@@ -311,3 +316,304 @@ def test_force_discards_local_work_but_never_a_users_folder(
         assert tree_snapshot(kept) == before
         assert calls == [], calls
         assert _reason(case, pin) in res.stderr, res.stderr
+        if link is not None:
+            assert os.readlink(path) == link
+
+
+# ---------------------------------------------------------------------------
+# remove_own_install on its own: each safeguard against the input that defeats it
+# ---------------------------------------------------------------------------
+PIN = 'https://github.com/FormingWorlds/Mod.git'
+PATCH_FILES = ('petitRADTRANS/__file_conversion.py', 'petitRADTRANS/opacities/opacities.py')
+
+
+def _helper(tmp_path, dest, url, *pathspec, extra_env=None, stubs=None):
+    """Run remove_own_install from the shipped library; return the result and whether it removed."""
+    env = _env(tmp_path)
+    if stubs is not None:
+        env['PATH'] = f'{stubs}:{env["PATH"]}'
+    env.update(extra_env or {})
+    args = ' '.join(shlex.quote(a) for a in pathspec)
+    snippet = (
+        f'source {shlex.quote(str(COMMON_LIB))}\nget_force=false\n'
+        f'remove_own_install {shlex.quote(str(dest))} get_x.sh {shlex.quote(url)} {args}\n'
+        'echo REMOVED\n'
+    )
+    res = subprocess.run(
+        ['bash', '-c', snippet],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=25,
+    )
+    return res, 'REMOVED' in res.stdout
+
+
+def _own_clone(tmp_path, name='own', files=None, origin=PIN):
+    """A clean clone at ``tmp_path/name`` whose origin reads ``origin``."""
+    env = _env(tmp_path)
+    upstream = tmp_path / f'{name}-upstream'
+    upstream.mkdir()
+    _git(env, upstream, 'init', '-q', '-b', 'main')
+    for rel, text in (files or {'setup.py': '# tracked\n'}).items():
+        (upstream / rel).parent.mkdir(parents=True, exist_ok=True)
+        (upstream / rel).write_text(text)
+    _git(env, upstream, 'add', '-A')
+    _git(env, upstream, 'commit', '-q', '-m', 'c1')
+    dest = tmp_path / name
+    _git(env, tmp_path, 'clone', '-q', str(upstream), str(dest))
+    _git(env, dest, 'remote', 'set-url', 'origin', origin)
+    return dest, env
+
+
+def _second_origin(tmp_path, dest, env):
+    _git(env, dest, 'config', '--add', 'remote.origin.url', OTHER_URL)
+
+
+def _included_origin(tmp_path, dest, env):
+    extra = tmp_path / 'extra.cfg'
+    extra.write_text(f'[remote "origin"]\n\turl = {OTHER_URL}\n')
+    _git(env, dest, 'config', 'include.path', str(extra))
+
+
+def _empty_second_origin(tmp_path, dest, env):
+    _git(env, dest, 'config', '--add', 'remote.origin.url', '')
+
+
+def _stash(tmp_path, dest, env):
+    (dest / 'setup.py').write_text('# stashed work\n')
+    _git(env, dest, 'stash', 'push', '-q')
+
+
+def _stash_without_reflog(tmp_path, dest, env):
+    _stash(tmp_path, dest, env)
+    _git(env, dest, 'reflog', 'expire', '--expire=all', 'refs/stash')
+
+
+def _linked_worktree(tmp_path, dest, env):
+    _git(env, dest, 'worktree', 'add', '-q', '--detach', str(tmp_path / 'linked'))
+
+
+KEEP_CLONES = {
+    'second origin url': _second_origin,
+    'origin in an included file': _included_origin,
+    'empty second origin url': _empty_second_origin,
+    'stash': _stash,
+    'stash with an expired reflog': _stash_without_reflog,
+    'linked worktree': _linked_worktree,
+}
+
+
+@pytest.mark.parametrize('case', KEEP_CLONES)
+def test_a_clone_with_more_than_the_pinned_origin_or_with_saved_work_stays(tmp_path, case):
+    """A clone of the pinned url with a second origin, an origin from an included file, a stash
+    (also one whose reflog has expired) or a linked worktree is not the script's own clone."""
+    dest, env = _own_clone(tmp_path)
+    KEEP_CLONES[case](tmp_path, dest, env)
+    before = tree_snapshot(dest)
+    res, removed = _helper(tmp_path, dest, PIN)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert not removed
+    assert tree_snapshot(dest) == before
+
+
+@pytest.mark.parametrize(
+    'origin',
+    (PIN, 'git@github.com:FormingWorlds/Mod.git', 'ssh://git@github.com/formingworlds/mod/'),
+    ids=('https', 'scp form', 'ssh url'),
+)
+def test_a_clean_clone_of_the_pinned_repository_in_any_github_form_is_removed(tmp_path, origin):
+    """The https, git@ and ssh:// forms of the pinned GitHub url, in any case, name one repository."""
+    dest, _ = _own_clone(tmp_path, origin=origin)
+    res, removed = _helper(tmp_path, dest, PIN)
+    assert removed, res.stdout + res.stderr
+    assert not dest.exists()
+
+
+def test_a_non_github_url_must_match_exactly(tmp_path):
+    """Outside GitHub, a url with .git and one without can be different repositories."""
+    dest, _ = _own_clone(tmp_path, origin='https://example.test/Repo')
+    res, removed = _helper(tmp_path, dest, 'https://example.test/Repo.git')
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert not removed
+    assert (dest / 'setup.py').exists()
+
+
+def test_a_leading_dash_path_with_a_linked_worktree_stays(tmp_path):
+    """A destination named like an option is still read as a path by every check."""
+    dest, env = _own_clone(tmp_path, name='-dir')
+    _linked_worktree(tmp_path, dest, env)
+    before = tree_snapshot(dest)
+    res, removed = _helper(tmp_path, '-dir', PIN)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert not removed
+    assert tree_snapshot(dest) == before
+
+
+def test_literal_pathspecs_do_not_hide_a_dirty_file(tmp_path):
+    """GIT_LITERAL_PATHSPECS in the caller's environment must not turn the exclusions into
+    literal paths, which would hide every change from the dirty check."""
+    dest, _ = _own_clone(tmp_path)
+    (dest / 'setup.py').write_text('# my change\n')
+    res, removed = _helper(
+        tmp_path,
+        dest,
+        PIN,
+        '--',
+        ':(exclude)other.py',
+        extra_env={'GIT_LITERAL_PATHSPECS': '1'},
+    )
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert not removed
+    assert (dest / 'setup.py').read_text() == '# my change\n'
+
+
+@pytest.mark.parametrize('tool', ('tr', 'sed'))
+def test_a_check_that_cannot_run_keeps_the_folder(tmp_path, tool):
+    """When a tool of the comparison fails, the folder counts as not the script's own."""
+    dest, _ = _own_clone(tmp_path, origin=OTHER_URL)
+    stubs = tmp_path / 'broken'
+    stubs.mkdir()
+    _write_stub(stubs, tool, '#!/bin/bash\nexit 1\n')
+    res, removed = _helper(tmp_path, dest, PIN, stubs=stubs)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert not removed
+    assert (dest / 'setup.py').exists()
+
+
+@pytest.mark.parametrize(
+    'marker',
+    ('get_x.sh\nget_y.sh\n', 'symlink'),
+    ids=('two script names', 'marker is a symlink'),
+)
+def test_only_a_marker_file_naming_the_script_alone_counts(tmp_path, marker):
+    """The marker of an archive install is a regular file that holds the script name and nothing else."""
+    dest = tmp_path / 'tree'
+    dest.mkdir()
+    (dest / 'notes.txt').write_text('mine\n')
+    if marker == 'symlink':
+        real = tmp_path / 'real-marker'
+        real.write_text('get_x.sh\n')
+        (dest / MARKER).symlink_to(real)
+    else:
+        (dest / MARKER).write_text(marker)
+    before = tree_snapshot(dest)
+    res, removed = _helper(tmp_path, dest, '')
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert not removed
+    assert tree_snapshot(dest) == before
+
+
+def test_a_symlink_with_several_trailing_slashes_stays(tmp_path):
+    """A trailing slash makes the shell follow a link; every one of them is stripped first."""
+    dest, _ = _own_clone(tmp_path)
+    link = tmp_path / 'link'
+    link.symlink_to(dest)
+    res, removed = _helper(tmp_path, f'{link}//', PIN)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert not removed
+    assert link.is_symlink() and (dest / 'setup.py').exists()
+
+
+def test_the_advice_never_names_a_path_that_exists(tmp_path):
+    """The printed mv target is a new path, also when the first choice exists already."""
+    dest = tmp_path / 'mine'
+    dest.mkdir()
+    (dest / 'notes.txt').write_text('mine\n')
+    stubs = tmp_path / 'clock'
+    stubs.mkdir()
+    _write_stub(stubs, 'date', '#!/bin/bash\necho 20261218-203000\n')
+    (tmp_path / 'mine.old-20261218-203000').mkdir()
+    res, removed = _helper(tmp_path, dest, PIN, stubs=stubs)
+    moves = [
+        shlex.split(ln) for ln in res.stderr.splitlines() if ln.strip().startswith('mv -- ')
+    ]
+    assert not removed
+    assert len(moves) == 1, res.stderr
+    assert not os.path.lexists(moves[0][3])
+
+
+def _prt_site(tmp_path, patched, edited):
+    """A petitRADTRANS clone in ``tmp_path/cwd/prt`` with the two files get_prt.sh patches."""
+    src = '    try:\n        import x\n    except ImportError:\n        pass\n'
+    cwd = tmp_path / 'cwd'
+    cwd.mkdir()
+    dest, env = _own_clone(
+        cwd, name='prt', files=dict.fromkeys(PATCH_FILES, src), origin=PRT_URL
+    )
+    for rel in PATCH_FILES:
+        text = src.replace('except ImportError', 'except Exception') if patched else src
+        (dest / rel).write_text(text + ('# my edit\n' if edited else ''))
+    return cwd, dest
+
+
+@pytest.mark.parametrize(
+    ('patched', 'edited', 'kept'),
+    ((True, False, False), (True, True, True), (False, True, True)),
+    ids=('only the patch', 'patch and a user edit', 'only a user edit'),
+)
+def test_prt_counts_only_its_own_patch_as_no_local_work(tmp_path, patched, edited, kept):
+    """get_prt.sh patches two tracked files; that exact change is not local work, any other
+    change to the same files is."""
+    cwd, dest = _prt_site(tmp_path, patched, edited)
+    root = _fake_checkout(tmp_path / 'root')
+    env = _env(tmp_path)
+    _write_stubs(tmp_path / 'stubs')
+    log = tmp_path / 'calls.log'
+    log.write_text('')
+    env.update(PATH=f'{tmp_path / "stubs"}:{env["PATH"]}', STUB_LOG=str(log), FWL_DATA='x')
+    res = subprocess.run(
+        ['bash', str(root / 'tools' / 'get_prt.sh')],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=25,
+    )
+    calls = log.read_text().splitlines()
+    assert (res.returncode == 1) is kept, res.stdout + res.stderr
+    assert (dest / PATCH_FILES[0]).exists() is kept
+    assert any(ln.startswith('git clone ') for ln in calls) is not kept, calls
+
+
+@pytest.mark.parametrize('cdpath', (False, True), ids=('plain', 'CDPATH with a prt folder'))
+def test_prt_stops_after_a_failed_clone_and_enters_only_its_own_folder(tmp_path, cdpath):
+    """A failed clone stops get_prt.sh before any install in its folder, and CDPATH cannot send
+    the script into another prt folder."""
+    cwd = tmp_path / 'cwd'
+    cwd.mkdir()
+    root = _fake_checkout(tmp_path / 'root')
+    env = _env(tmp_path)
+    _write_stubs(tmp_path / 'stubs')
+    if not cdpath:
+        _write_stub(
+            tmp_path / 'stubs', 'git', '#!/bin/bash\necho "git $*" >> "$STUB_LOG"\nexit 1\n'
+        )
+    else:
+        (tmp_path / 'other' / 'prt').mkdir(parents=True)
+        env['CDPATH'] = str(tmp_path / 'other')
+    _write_stub(
+        tmp_path / 'stubs',
+        'python',
+        '#!/bin/bash\nif [ "$1" = -m ]; then echo "pip $PWD $*" >> "$STUB_LOG"; exit 0; fi\n'
+        f'if [ "$1" = - ]; then cat >/dev/null; exit 1; fi\nexec "{sys.executable}" "$@"\n',
+    )
+    log = tmp_path / 'calls.log'
+    log.write_text('')
+    env.update(PATH=f'{tmp_path / "stubs"}:{env["PATH"]}', STUB_LOG=str(log), FWL_DATA='x')
+    res = subprocess.run(
+        ['bash', str(root / 'tools' / 'get_prt.sh')],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=25,
+    )
+    editable = [ln for ln in log.read_text().splitlines() if ' -e ' in ln]
+    if not cdpath:
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert editable == []
+    else:
+        assert len(editable) == 1, log.read_text()
+        assert editable[0].split()[1] == os.path.realpath(cwd / 'prt')
