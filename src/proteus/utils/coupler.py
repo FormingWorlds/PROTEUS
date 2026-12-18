@@ -1131,7 +1131,7 @@ def GetHelpfileKeys():
     keys = [
         # Model tracking
         'Time',  # [yr]
-        'dt_hysteresis_remaining',  # number of adaptive speed-ups with reduced growth left after this step [1]
+        'dt_hysteresis_remaining',  # adaptive speed-up decisions still subject to the growth limit after this step [1]
 
         # Orbital and spin parameters of planet
         'semimajorax',      # semi-major axis [m]

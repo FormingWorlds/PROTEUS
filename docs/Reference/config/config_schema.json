@@ -629,7 +629,7 @@
           "value": 0
         }
       ],
-      "description": "Number of PROTEUS iterations after an adaptive \"slow down\" decision during which the speed-up factor is suppressed. Prevents the controller from ramping dt straight back into the same stiffness cliff it just escaped from. Default 3; set to 0 to disable.",
+      "description": "Number of speed-up decisions subject to the growth limit after an adaptive slowdown. A hold leaves the count unchanged. Another slowdown resets it to this value. Zero disables the limit.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -650,7 +650,7 @@
           "value": 1.0
         }
       ],
-      "description": "Replacement speed-up factor applied while the hysteresis counter is active. Must be ``>= 1.0`` and ``<= SFINC`` (1.6). Default 1.1 (gentle ramp-up).",
+      "description": "Upper bound on the adaptive growth factor while the counter is positive. The controller uses the smaller of this value and ``scale_incr``.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

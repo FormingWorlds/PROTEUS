@@ -1228,16 +1228,8 @@ class Interior_t:
         # during retries.
         self._spider_cumulative_time = 0.0
 
-        # Stiffness-aware adaptive time-step state.
-        #
-        # When the interior solver reports a "slow down" decision
-        # (or a solver retry), ``dt_hysteresis_remaining`` is set to
-        # ``config.params.dt.hysteresis_iters`` and counts down by
-        # one at every call to ``next_step``. While > 0, the
-        # speed-up scale factor is replaced with the milder
-        # ``config.params.dt.hysteresis_sfinc`` so the controller
-        # cannot ramp dt straight back into the stiff cliff it just
-        # escaped from.
+        # A slowdown sets the count to hysteresis_iters. Each adaptive
+        # speed-up decision uses one count, even if a later cap shortens the step.
         self.dt_hysteresis_remaining = 0
 
         # Landing time [yr] of the next giant impact, the last time of its chain
