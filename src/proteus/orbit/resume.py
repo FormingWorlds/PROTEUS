@@ -144,10 +144,16 @@ def _read(ds, orbit, row, cells):
 
 def restore_orbit(orbit, folder, row, interior):
     """Restore the selected orbit or request a fresh response before its first advance."""
+    from proteus.utils.coupler import _netcdf_readable
+
     if not _active(orbit):
         return Tides_t()
     path = _path(folder, row)
     try:
+        if not os.path.isfile(path):
+            raise FileNotFoundError('missing orbit snapshot')
+        if not _netcdf_readable(path):
+            raise ValueError('unreadable orbit snapshot')
         with nc.Dataset(path) as ds:
             tides, phi, heat = _read(ds, orbit, row, interior.nlev_s)
     except (
