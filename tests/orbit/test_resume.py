@@ -8,8 +8,6 @@ import netCDF4 as nc
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
 from proteus.orbit.common import Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
@@ -107,7 +105,7 @@ def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
         assert 'does not match' in caplog.text
 
 
-@given(st.one_of(st.none(), st.sampled_from(['ps0d', 'ps1d', 'ps1d_evec'])))
+@pytest.mark.parametrize('model', [None, 'ps0d', 'ps1d', 'ps1d_evec'])
 def test_no_checkpoint_without_satellite(model):
     """A disabled satellite must never open the data directory."""
     orbit, row, tides, interior = _case(model)
@@ -137,3 +135,43 @@ def test_drop_later_orbit_with_incomplete_snapshot(tmp_path):
     assert restore_orbit(
         orbit, data, row | table.iloc[-1].to_dict(), interior
     ).dt_yr == pytest.approx(0.3)
+
+
+def test_unreadable_orbit_uses_fresh_tides(tmp_path, monkeypatch, caplog):
+    """A failed file probe must keep a damaged HDF5 file out of the solver process."""
+    orbit, row, tides, interior = _case()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: False)
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert result.needs_response
+    assert 'unreadable' in caplog.text
+
+
+def test_invalid_orbit_clock_uses_initial_substep(tmp_path, monkeypatch):
+    """Invalid substeps must never enter the adaptive loop."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    orbit, row, tides, interior = _case()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    path = next(tmp_path.glob('*_orbit.nc'))
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: True)
+
+    @settings(max_examples=20, deadline=None)
+    @given(
+        st.one_of(
+            st.floats(max_value=0.0).filter(lambda x: x != -1),
+            st.sampled_from([np.nan, np.inf, -np.inf]),
+        )
+    )
+    def check(value):
+        """Write an invalid substep and check the whole response is rejected."""
+        with nc.Dataset(path, 'a') as ds:
+            ds.dt_yr = value
+        result = restore_orbit(orbit, tmp_path, row, interior)
+        assert result.needs_response
+        assert result.dt_yr is None
+        assert not result.interactions
+
+    check()
