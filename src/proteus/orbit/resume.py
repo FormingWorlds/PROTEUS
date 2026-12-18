@@ -171,6 +171,21 @@ def restore_orbit(orbit, folder, row, interior):
         IndexError,
         OverflowError,
     ) as exc:
+        if orbit.planet_satellite_model == 'ps1d_evec':
+            from proteus.orbit.satellite import _in_evection_band
+
+            enter = orbit.solver.resonance_margin_enter
+            leave = orbit.solver.resonance_margin_exit
+            probe = {}
+            _in_evection_band(row, probe, enter, leave)
+            distance = abs(probe['d_a_rel_now'])
+            # The fine CSV rounds times and can omit the last out-of-band substep.
+            if np.isfinite(distance) and enter < distance <= leave:
+                raise ValueError(
+                    f'Cannot restore {path} ({exc}). Unknown evection state at |d|={distance:g} '
+                    f'(resonance_margin_enter={enter:g}, resonance_margin_exit={leave:g}). '
+                    'Resume from a snapshot outside this interval or start again.'
+                ) from exc
         log.warning(
             'Cannot restore %s (%s). The first satellite step is approximate. '
             'Both tidal responses will use the updated interior instead of the previous one, '
