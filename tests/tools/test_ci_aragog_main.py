@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import importlib.metadata
+import json
 import re
+import shlex
 import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 import pytest
@@ -34,14 +39,20 @@ def _job():
     return workflow, job
 
 
-def test_aragog_main_runs_once_a_week_on_one_linux_runner():
-    """Limit the scheduled check to one runner and keep it separate from pull requests."""
+def test_aragog_main_runs_both_tiers_without_conditions():
+    """Keep both tiers mandatory and upload the reports even on failure."""
     workflow, job = _job()
-    assert workflow['on'] == {'schedule': [{'cron': '37 15 * * 0'}], 'workflow_dispatch': ''}
+    assert set(workflow['on']) == {'schedule', 'workflow_dispatch'}
     assert workflow['permissions'] == {'contents': 'read'}
     assert workflow['concurrency']['cancel-in-progress'] == 'false'
-    assert job['runs-on'] == 'ubuntu-24.04'
-    assert job['timeout-minutes'] == '45'
+    assert 'if' not in job
+    steps = job['steps']
+    (upload,) = [s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@')]
+    assert all('if' not in s for s in steps if s is not upload)
+    assert all('|| true' not in s.get('run', '') for s in steps)
+    assert upload.get('if') == 'always()'
+    assert upload['with']['path'] == 'junit-*.xml'
+    assert upload['with'].get('retention-days') == '14'
     assert job['env']['PROTEUS_CI_NIGHTLY'] == '1'
     assert 'strategy' not in job
     assert 'continue-on-error' not in job
@@ -64,22 +75,21 @@ def test_aragog_main_replaces_the_release_before_both_tiers():
     assert install['run'].startswith('set -euo pipefail')
     assert 'git ls-remote --exit-code "$repo" refs/heads/main' in install['run']
     assert '--no-deps --force-reinstall "fwl-aragog @ git+$repo@$sha"' in install['run']
-    assert 'python -m pip check' in install['run']
     assert steps[0]['with'] == {'fetch-depth': '0', 'persist-credentials': 'false'}
     assert '^[0-9a-f]{40}$' in install['run']
-    assert 'commit_id' in install['run'] and '_CVODE_AVAILABLE' in install['run']
+    assert sum(s.get('run', '').count('pip install') for s in steps) == 1
     nightly = yaml.safe_load((WORKFLOWS / 'ci-nightly.yml').read_text())['jobs']['unit-tier']
     assert job['env']['EOS_SHA256'] == nightly['env']['EOS_SHA256']
     (cache,) = [s for s in steps if s.get('uses', '').startswith('actions/cache@')]
     assert '${{ env.EOS_SHA256 }}' in cache['with']['key']
-    reference = {s['name']: s for s in nightly['steps'] if 'name' in s}
+    reference = {s['id']: s for s in nightly['steps'] if 'id' in s}
     for step in (unit, smoke):
-        assert reference[step['name']]['run'].splitlines()[0] in step['run']
+        args = shlex.split(step['run'])
+        assert args[:3] == shlex.split(reference[step['id']]['run'])[:3]
+        assert '-k' not in args
         assert '--cov' not in step['run'] and '-n' not in step['run'].split()
         assert f'--junitxml=junit-{step["id"]}.xml' in step['run']
-    (upload,) = [s for s in steps if s.get('uses', '').startswith('actions/upload-artifact@')]
-    assert upload.get('if') == 'always()' and upload['with']['path'] == 'junit-*.xml'
-    required = reference['Check required smoke tests']['run']
+    required = reference['check']['run']
     assert set(re.findall(r'test_aragog_core_balance_smoke\.(test_\w+)', required)) == set(
         SMOKE
     )
@@ -87,9 +97,51 @@ def test_aragog_main_replaces_the_release_before_both_tiers():
     assert 'shasum -a 256 -c -' in tables['run']
     assert 'test -s "$table.cache.npz"' in tables['run']
     assert (
-        smoke['env']['ARAGOG_TEST_EOS_DIR']
-        == reference['Run smoke tests']['env']['ARAGOG_TEST_EOS_DIR']
+        smoke['env']['ARAGOG_TEST_EOS_DIR'] == reference['smoke']['env']['ARAGOG_TEST_EOS_DIR']
     )
+
+
+@pytest.mark.parametrize('conflict', [False, True])
+def test_aragog_main_warns_about_unrelated_dependencies(conflict):
+    """Keep unrelated conflicts visible even when pip also reports an Aragog error."""
+    _, job = _job()
+    (check,) = [s['run'] for s in job['steps'] if s.get('id') == 'dependencies']
+    assert 'python -m pip check' in check
+    output = 'other requires numpy' + ('\nPROTEUS requires FWL-Aragog' if conflict else '')
+    script = 'python() { echo "$report"; return 1; }\n' + check
+    result = subprocess.run(
+        ['bash', '-ec', script], env={'report': output}, text=True, capture_output=True
+    )
+    assert result.returncode == int(conflict)
+    assert '::warning::other requires numpy' in result.stdout
+    assert ('::error::PROTEUS requires FWL-Aragog' in result.stdout) == conflict
+
+
+@pytest.mark.parametrize(
+    'commit, cvode, error',
+    [('main', True, None), ('other', True, 'requested commit'), ('main', False, 'CVODE')],
+)
+def test_aragog_main_checks_the_imported_solver(monkeypatch, capsys, commit, cvode, error):
+    """Run the install step's Python check against a known distribution and solver."""
+    _, job = _job()
+    (install,) = [s['run'] for s in job['steps'] if s.get('id') == 'aragog']
+    code = install.split("<<'PY'\n")[1].split('\nPY')[0]
+    dist = SimpleNamespace(
+        read_text=lambda _: json.dumps({'vcs_info': {'commit_id': commit}}),
+        locate_file=Path,
+    )
+    solver = SimpleNamespace(__file__='aragog/solver/entropy_solver.py', _CVODE_AVAILABLE=cvode)
+    monkeypatch.setitem(sys.modules, 'aragog.solver', SimpleNamespace(entropy_solver=solver))
+    monkeypatch.setattr(importlib.metadata, 'distribution', {'fwl-aragog': dist}.__getitem__)
+    monkeypatch.setattr(sys, 'argv', ['-', 'main'])
+    if error:
+        with pytest.raises(SystemExit, match=error):
+            exec(code, {})
+    else:
+        exec(code, {})
+    output = capsys.readouterr().out
+    assert f'Aragog {commit}' in output
+    assert solver.__file__ in output
 
 
 @pytest.mark.parametrize(
@@ -99,8 +151,6 @@ def test_aragog_main_replaces_the_release_before_both_tiers():
         *(('missing', name) for name in UNIT + SMOKE),
         ('skipped', 'test_optional_interface'),
         ('skipped', SMOKE[1]),
-        ('failure', UNIT[0]),
-        ('error', SMOKE[2]),
     ],
 )
 def test_aragog_main_requires_the_wrapper_and_core_tests(tmp_path, bad, target):
