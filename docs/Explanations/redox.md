@@ -349,9 +349,9 @@ $X_{\rm SiO_2}$, $X_{\rm TiO_2}$, $X_{\rm MgO}$, $X_{\rm CaO}$, $X_{\rm NaO_{0.5
 
 PROTEUS inverts this equation to obtain $\log_{10}f_{\rm O_2}$.
 
-The coefficients are the unrounded values from Schaefer et al. (2024) Table 4:
+PROTEUS uses the coefficients in `fO2lowP_H22.m` from the archive of Schaefer & Elkins-Tanton (2025)[^cite-schaefer2025].
 
-- $a=0.19317$,
+- $a=0.19317$ (Table 4 of Schaefer et al. (2024) gives $0.1917$),
 - $b=-4.51412/2.303$,
 - $c=9574.293/2.303$ K,
 - $\Delta C_p=33.25$ J K$^{-1}$ mol$^{-1}$,
@@ -535,7 +535,7 @@ The unit tests in `tests/interior_chem/test_redox.py` check that:
 - surface $\Delta$IW uses the Hirschmann (2022) relation at 1 bar and $T_{\rm out}$ minus the Hirschmann (2021) IW buffer;
 - the real melt-fraction change determines how much iron crystallizes;
 - a step that freezes the whole melt of a cell moves all of that cell's iron into the solid for any $D$, the reservoirs stay non-negative, and the melt FeO + FeO$_{1.5}$ stays below the melt mass down to the 0.05 cutoff, below which the state is held;
-- the Hirschmann (2021) buffer agrees with an independent 1-bar IW calibration near 1500 K and has the expected pressure dependence;
+- at 1 bar and 1500 K, the Hirschmann (2021) IW buffer lies about 0.22 dex below the liquid FeO reference in Table 6 of O'Neill & Eggins (2002)[^cite-oneill2002] (tolerance 0.3 dex), and at 2000 K its pressure slope is positive and agrees with the estimate from solid molar volumes to within 25%;
 - a remelting cell returns the remelted share of its solid's iron, total iron is conserved between melt and solid, and remelting back to the initial melt fraction restores $f_0$;
 - a run resumed from a snapshot reaches the same final reservoirs as an uninterrupted run.
 
@@ -568,3 +568,7 @@ This is a check of the crystallization step on their sequence, not a coupled run
 [^cite-deng2023]: J. Deng, H. Niu, J. Hu, M. Chen, L. Stixrude, *[Melting of MgSiO$_3$ determined by machine learning potentials](https://doi.org/10.1103/PhysRevB.107.064103)*, Physical Review B, 107, 064103, 2023. [SciX](https://scixplorer.org/abs/2023PhRvB.107f4103D/abstract).
 
 [^cite-mallmann2009]: G. Mallmann, H. St. C. O'Neill, *[The Crystal/Melt Partitioning of V during Mantle Melting as a Function of Oxygen Fugacity Compared with some other Elements (Al, P, Ca, Sc, Ti, Cr, Fe, Ga, Y, Zr and Nb)](https://doi.org/10.1093/petrology/egp053)*, Journal of Petrology, 50, 1765-1794, 2009. [SciX](https://scixplorer.org/abs/2009JPet...50.1765M/abstract).
+
+[^cite-schaefer2025]: L. Schaefer, L. Elkins-Tanton, *[Ferric iron evolution in magma ocean models](https://doi.org/10.25740/yg376bh0915)*, Stanford Digital Repository, 2025.
+
+[^cite-oneill2002]: H. St. C. O'Neill, S. M. Eggins, *[The effect of melt composition on trace element partitioning: an experimental investigation of the activity coefficients of FeO, NiO, CoO, MoO$_2$ and MoO$_3$ in silicate melts](https://doi.org/10.1016/S0009-2541(01)00414-4)*, Chemical Geology, 186, 151-181, 2002. [SciX](https://scixplorer.org/abs/2002ChGeo.186..151O/abstract).

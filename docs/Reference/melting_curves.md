@@ -31,7 +31,7 @@ The following directory names are supported and should be used exactly as writte
 | `fei_2021` | Fei et al. (2021)[^cite-fei2021] |
 | `belonoshko_2005` | Belonoshko et al. (2005)[^cite-belonoshko2005] |
 | `fiquet_2010` | Fiquet et al. (2010)[^cite-fiquet2010] |
-| `hirschmann_2000` | Hirschmann (2000)[^cite-hirschmann2000] |
+| `hirschmann_2000` | The dry solidus (Eq. 4) and lherzolite liquidus (Eq. 5) use the coefficients in Table 2 of Katz et al. (2003)[^cite-katz2003] and the quadratic form of Hirschmann (2000)[^cite-hirschmann2000]. |
 | `stixrude_2014` | Stixrude (2014)[^cite-stixrude2014] |
 | `lin_2024` | Lin et al. (2024)[^cite-lin2024] |
 
