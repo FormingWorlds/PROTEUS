@@ -89,6 +89,10 @@ def _make_interior_o(*, spider_eos_dir: str | None, prepopulate_jax: bool = Fals
     interior_o.aragog_solver.parameters.solver.start_time = 0.0
     interior_o.aragog_solver.parameters.solver.end_time = 1.0
     interior_o.aragog_solver._S0 = np.linspace(2000.0, 3000.0, 5)
+    # A mantle of one structural density, other than the EOS density of the cells.
+    interior_o.aragog_solver.evaluator.mesh.eos.get_mass_within_radii = lambda r: (
+        4.0 / 3.0 * np.pi * 5500.0 * np.asarray(r) ** 3
+    )
     if prepopulate_jax:
         interior_o._jax_eos = MagicMock()
         interior_o._jax_params = MagicMock()
@@ -244,16 +248,14 @@ def test_extract_output_mass_closure(tmp_path):
     """``_extract_output`` builds a helpfile dict that satisfies the
     mass-closure invariant ``M_mantle_liquid + M_mantle_solid == M_mantle``.
 
-    Contract from ``aragog_jax.py:262, 337-338``:
-        M_mantle = sum(rho * vol)
-        M_mantle_liquid = sum(phi * mass)
-        M_mantle_solid = M_mantle - sum(phi * mass)
+    M_mantle is the structural mass of the solver mesh between its first and last basic
+    radius, as in Aragog's own solver, and not the sum of the EOS cell masses rho * vol;
+    Phi_global, the mean of phi over those cell masses, splits it into liquid and solid.
 
     The two reservoirs partition the mantle by construction. This test
     pins that partition with a non-trivial phi profile so a regression
-    that swapped the sign of ``M_mantle_solid`` (computing
-    ``sum(phi * mass)`` for solid instead of liquid) or that lost
-    precision in the subtraction would fail mass closure.
+    in ``M_mantle_solid`` (computing
+    the liquid share for the solid one) would fail mass closure.
 
     Discriminating values: the phi profile is asymmetric ``[0.1, 0.3,
     0.5, 0.7, 0.9]`` so the wrong-formula result (swapping liquid /
@@ -312,6 +314,13 @@ def test_extract_output_mass_closure(tmp_path):
 
     with patch('aragog.jax.phase.evaluate_phase', return_value=fake_props):
         out = runner._extract_output(result, {'F_atm': 1e5}, interior_o)
+
+    r_i, r_o = mesh.radii_basic[[0, -1]]
+    structure = 4.0 / 3.0 * np.pi * 5500.0 * (r_o**3 - r_i**3)
+    assert out['M_mantle'] == pytest.approx(structure, rel=1e-12)
+    assert abs(structure / np.sum(rho_profile * mesh.volume) - 1.0) > 0.1  # the EOS sum
+    # The mean heat capacity of cells that all hold 1200 J/kg/K.
+    assert out['Cp_eff'] == pytest.approx(1200.0, rel=1e-12)
 
     # Mass closure: the conservation invariant.
     M_mantle = out['M_mantle']
