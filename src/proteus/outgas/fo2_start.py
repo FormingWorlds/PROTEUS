@@ -28,8 +28,6 @@ log = logging.getLogger('fwl.' + __name__)
 CLOSURE_WARN_FACTOR = 10.0
 START_SHIFT_FLOOR_DEX = 1.0e-3
 FO2_UNCERTAINTY_WARN_DEX = 0.1
-# Data range [K] of the IW buffer of a seed; below 1000 K atmodeller seeds at its own buffer.
-SEED_BUFFER_T_K = {'calliope': (1000.0, 3000.0), 'atmodeller': (833.0, 3000.0)}
 
 
 def seeds_o_budget(config: Config) -> bool:
@@ -116,17 +114,11 @@ def _condensates_off(config: Config):
         atm.include_condensates = was
 
 
-def _seed_at_start(config: Config, hf_row: dict, solve: Callable, T0: float) -> None:
+def _seed_at_start(hf_row: dict, solve: Callable[[dict], None], T0: float) -> None:
     """Buffered solve of the row as it is; its O is the seed, made at ``T0`` [K]."""
     solve(hf_row)
     store_seed(hf_row)
     hf_row['T_O_seed'] = T0
-    lo, hi = SEED_BUFFER_T_K[config.outgas.module]
-    if not lo <= T0 <= hi:
-        log.warning(
-            'The O seed is made at %.2f K, outside %.0f-%.0f K: the O budget of the run rests on '
-            'an extrapolated IW buffer.', T0, lo, hi,
-        )  # fmt: skip
 
 
 def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> float | None:
@@ -144,7 +136,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
     offset = float(config.outgas.fO2_shift_IW)
     T0 = max(float(hf_row['T_magma']), float(config.outgas.T_floor))
     if config.planet.elements.O_seed_at == 'start':
-        _seed_at_start(config, hf_row, solve, T0)
+        _seed_at_start(hf_row, solve, T0)
         return None
     T_ref = float(config.planet.elements.O_seed_T)
     start, step, spec = dict(hf_row), 1, 'no seed state'
@@ -171,7 +163,7 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
             T_ref, step, err, spec, T0, offset,
         )  # fmt: skip
         try:
-            _seed_at_start(config, hf_row, solve, T0)
+            _seed_at_start(hf_row, solve, T0)
         except (RuntimeError, ValueError) as err_start:
             raise RuntimeError(
                 f'The O seed failed at T_ref = {T_ref} K (solve {step}: {err}) and at the '
