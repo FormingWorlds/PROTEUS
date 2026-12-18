@@ -15,9 +15,10 @@ Contract clauses checked:
     quarter of it; ``apply_structure_mass`` takes the measured Aragog mass and sets the
     structure mass
   - ``rewrite_structure_profile`` refuses a row without a finite positive ``M_int_struct``,
-    ``M_core``, ``R_core``, ``R_int`` or ``core_density`` before any write, and a row whose
-    saved core differs by 1e-6 from the structure at ``M_int_struct`` (another core in the
-    configuration) with every profile file left as it was; the bitwise rewrite is in
+    ``M_int``, ``M_core``, ``R_core``, ``R_int`` or ``core_density``, a row whose ``M_int`` is
+    not ``M_int_struct`` (a mantle on another profile), another ``num_levels`` than the stored
+    profile or snapshot, and a saved core 2e-9 off the structure at ``M_int_struct``, each
+    with every file left as it was; the bitwise rewrite is in
     ``test_dummy_resume_profile_property.py``
 """
 
@@ -165,37 +166,23 @@ def _files(out):
 
 
 def _solved_row(out, config=None):
-    """A row solved at 0.95 Earth masses whose M_int differs from M_int_struct, as after
-    an Aragog step of a checkpoint made before the structure mass rule."""
+    """The row at 1500 yr of a structure solved at 0.95 Earth masses."""
     from proteus.interior_struct.dummy import solve_dummy_structure
 
-    row = {}
+    row = {'Time': 1500.0}
     solve_dummy_structure(config or _config(80), row, str(out), mass=0.95 * M_earth)
-    row['M_int'] = 1.034 * row['M_int_struct']
     return row
 
 
-@pytest.mark.parametrize(
-    'mass',
-    [0.0, -1.0, np.nan, np.inf, 'missing'],
-    ids=['zero', 'negative', 'nan', 'inf', 'missing'],
-)
-def test_a_resumed_row_without_a_structure_mass_is_refused(tmp_path, mass):
-    """A last row whose M_int_struct is not finite and positive writes no profile."""
-    from proteus.interior_struct.dummy import rewrite_structure_profile
+def _write_snapshot(out, num_levels):
+    """Write the basic radii of an interior snapshot at 1500 yr with ``num_levels`` nodes."""
+    import netCDF4
 
-    row = {
-        'M_int': 6.0e24,
-        'M_core': 1.0e24,
-        'R_core': 3.0e6,
-        'R_int': 6.0e6,
-        'core_density': 1e4,
-    }
-    if mass != 'missing':
-        row['M_int_struct'] = mass
-    with pytest.raises(RuntimeError, match='M_int_struct = .* kg of the last row'):
-        rewrite_structure_profile(_config(80), row, str(tmp_path))
-    assert not _profile(tmp_path).exists()
+    with netCDF4.Dataset(out / 'data' / '1500_int.nc', 'w') as ds:
+        ds.createDimension('basic', num_levels)
+        ds.createVariable('radius_b', 'f8', ('basic',))[:] = np.linspace(
+            3.4e3, 6.2e3, num_levels
+        )
 
 
 @pytest.mark.parametrize(
@@ -220,12 +207,15 @@ def test_a_resume_with_another_core_is_refused(tmp_path, change):
 
 
 @pytest.mark.parametrize('key', ['M_core', 'R_core', 'R_int', 'core_density'])
-@pytest.mark.parametrize(('factor', 'refused'), [(1.0 + 1e-6, True), (1.0 + 1e-12, False)])
+@pytest.mark.parametrize(
+    ('factor', 'refused'),
+    [(1.0 + 2e-9, True), (1.0 - 2e-9, True), (1.0 + 5e-10, False), (1.0 - 5e-10, False)],
+)
 def test_each_saved_core_value_must_match_the_structure_of_the_row(
     tmp_path, key, factor, refused
 ):
-    """A saved M_core, R_core, R_int or core_density 1e-6 off the structure solved at
-    M_int_struct refuses the resume and names the value; 1e-12 off passes."""
+    """A saved M_core, R_core, R_int or core_density 2e-9 off the structure solved at
+    M_int_struct refuses the resume and names the value; 5e-10 off passes."""
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path)
@@ -239,11 +229,13 @@ def test_each_saved_core_value_must_match_the_structure_of_the_row(
     assert _files(tmp_path) == files
 
 
-@pytest.mark.parametrize('key', ['M_core', 'R_core', 'R_int', 'core_density'])
-@pytest.mark.parametrize('value', [np.nan, 0.0, -1.0, np.inf, 'missing'])
-def test_a_saved_core_value_that_is_not_finite_and_positive_is_refused(tmp_path, key, value):
-    """A last row whose M_core, R_core, R_int or core_density is not finite and positive
-    refuses the resume, names the value and writes no profile."""
+@pytest.mark.parametrize(
+    'key', ['M_int_struct', 'M_int', 'M_core', 'R_core', 'R_int', 'core_density']
+)
+@pytest.mark.parametrize('value', [np.nan, 0.0, -1.0, np.inf, -np.inf, None, 'missing'])
+def test_a_saved_value_that_is_not_finite_and_positive_is_refused(tmp_path, key, value):
+    """A last row whose M_int_struct, M_int, M_core, R_core, R_int or core_density is not
+    finite and positive refuses the resume, names the value and writes no profile."""
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path / 'run')
@@ -254,3 +246,55 @@ def test_a_saved_core_value_that_is_not_finite_and_positive_is_refused(tmp_path,
     with pytest.raises(RuntimeError, match=f'{key} = .* of the last row is not finite'):
         rewrite_structure_profile(_config(80), row, str(tmp_path))
     assert not _profile(tmp_path).exists()
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    ('factor', 'refused'),
+    [(1.034, True), (1.0 + 2e-9, True), (1.0 - 2e-9, True), (1.0 + 5e-10, False)],
+    ids=['adams_williamson', 'above', 'below', 'within'],
+)
+def test_a_run_on_another_mantle_profile_is_refused(tmp_path, factor, refused):
+    """A last row whose M_int is not M_int_struct holds the state of a mantle on another
+    profile, as of a run in which Aragog made its own Adams-Williamson mantle (3.4 % heavier
+    interior here): the resume is refused, says to start again and changes no file."""
+    from proteus.interior_struct.dummy import rewrite_structure_profile
+
+    row = _solved_row(tmp_path)
+    files = _files(tmp_path)
+    row['M_int'] *= factor
+    if refused:
+        with pytest.raises(RuntimeError, match='M_int = .* Start the run again from t = 0'):
+            rewrite_structure_profile(_config(80), row, str(tmp_path))
+    else:
+        rewrite_structure_profile(_config(80), row, str(tmp_path))
+    assert _files(tmp_path) == files
+
+
+@pytest.mark.parametrize('stored', ['profile', 'snapshot'])
+@pytest.mark.parametrize('num_levels', [79, 81])
+def test_a_resume_with_another_level_count_is_refused(tmp_path, stored, num_levels):
+    """A num_levels that is not the level count of the stored profile, or of the interior
+    snapshot of the row, is refused with the file named and every file left as it was."""
+    from proteus.interior_struct.dummy import rewrite_structure_profile
+
+    row = _solved_row(tmp_path, _config(80 if stored == 'profile' else num_levels))
+    _write_snapshot(tmp_path, num_levels if stored == 'profile' else 80)
+    files = _files(tmp_path)
+    name = 'zalmoxis_output.dat' if stored == 'profile' else '1500_int.nc'
+    with pytest.raises(RuntimeError, match=f'num_levels = {num_levels}, but .*{name} holds 80'):
+        rewrite_structure_profile(_config(num_levels), row, str(tmp_path))
+    assert _files(tmp_path) == files
+
+
+def test_a_resume_without_a_profile_folder_writes_the_profile_of_the_row(tmp_path):
+    """Without data/ and without a snapshot there is no level count to compare, and the
+    profile files of the row are written with the bytes of its structure solve."""
+    from proteus.interior_struct.dummy import rewrite_structure_profile
+
+    row = _solved_row(tmp_path / 'run')
+    (tmp_path / 'fresh').mkdir()
+    rewrite_structure_profile(_config(80), row, str(tmp_path / 'fresh'))
+    written = _files(tmp_path / 'fresh')
+    assert written == _files(tmp_path / 'run')
+    assert 'zalmoxis_output.dat' in written

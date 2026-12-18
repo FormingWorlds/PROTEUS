@@ -125,42 +125,76 @@ def restore_structure_mass(config: Config, hf_all, last_init: dict) -> None:
         hf_all.loc[last, 'M_int_struct'] = mass
 
 
+def _refuse_another_level_count(config: Config, time: float, outdir: str) -> None:
+    """Raise if the stored profile or the interior snapshot at ``time`` [yr] holds another
+    number of levels than ``interior_energetics.num_levels``; an absent file is not checked."""
+    from proteus.interior_energetics.aragog_resume import read_snapshot_radii
+
+    num_levels = int(config.interior_energetics.num_levels)
+    profile = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
+    stored = {}
+    if os.path.isfile(profile):
+        stored[profile] = np.loadtxt(profile, ndmin=2).shape[0]
+    snapshot, radii = read_snapshot_radii(outdir, time)
+    if radii is not None:
+        stored[snapshot] = radii.size
+    for path, levels in stored.items():
+        if levels != num_levels:
+            raise RuntimeError(
+                f'Resume refused: interior_energetics.num_levels = {num_levels}, but {path} '
+                f'holds {levels} levels. Set num_levels to the value of the run.'
+            )
+
+
 def rewrite_structure_profile(config: Config, row: dict, outdir: str) -> None:
     """Write the mantle profile of a resumed row again, for Aragog to read.
 
     The profile file holds the last structure solve, which a later impact can have replaced.
     The structure is solved at ``M_int_struct`` of the row in a scratch directory, and its
-    files replace those of the run only when the solved core matches the row, so a refused
-    resume changes no file. ``row`` is not changed.
+    files replace those of the run only after every check here has passed, so a resume that
+    this function refuses changes no file. ``row`` is not changed.
 
     Parameters
     ----------
     config : Config
         PROTEUS configuration of the resumed run.
     row : dict
-        Last helpfile row of the resumed run. Read: ``M_int_struct``, ``M_core`` [kg],
-        ``R_core``, ``R_int`` [m] and ``core_density`` [kg m-3].
+        Last helpfile row of the resumed run. Read: ``Time`` [yr], ``M_int_struct``,
+        ``M_int``, ``M_core`` [kg], ``R_core``, ``R_int`` [m] and ``core_density`` [kg m-3].
     outdir : str
         Output directory of the run; the profile goes to ``data/zalmoxis_output.dat``.
 
     Raises
     ------
     RuntimeError
-        When one of these values of the row is not finite and positive, or when the solved
-        ``M_core``, ``R_core``, ``R_int`` or ``core_density`` is more than 1e-9 off the row:
-        the configuration gives another core (``interior_struct.core_frac`` or
-        ``core_frac_mode`` changed), or ``M_int_struct`` is not the mass of the solve that
-        set the row (a value restored for a run saved without it).
+        When one of these masses, radii or the core density is not finite and positive. When
+        ``M_int`` is more than 1e-9 off ``M_int_struct``, which ``apply_structure_mass`` sets
+        it to: the run integrated another mantle profile. When the stored profile or the
+        interior snapshot of the row holds another number of levels than
+        ``interior_energetics.num_levels``. When the solved ``M_core``, ``R_core``, ``R_int``
+        or ``core_density`` is more than 1e-9 off the row: the configuration gives another
+        core (``interior_struct.core_frac`` or ``core_frac_mode`` changed), or
+        ``M_int_struct`` is not the mass of the solve that set the row.
     """
-    units = {'M_int_struct': 'kg', 'M_core': 'kg', 'R_core': 'm', 'R_int': 'm'}
+    units = {'M_int_struct': 'kg', 'M_int': 'kg', 'M_core': 'kg', 'R_core': 'm', 'R_int': 'm'}
     for key in (*units, 'core_density'):
-        value = float(row.get(key, np.nan))
+        raw = row.get(key)
+        value = np.nan if raw is None else float(raw)
         if not 0.0 < value < np.inf:
             raise RuntimeError(
                 f'Resume refused: {key} = {value!r} {units.get(key, "kg m-3")} of the last row '
                 'is not finite and positive, so the dummy structure profile cannot be written.'
             )
     mass = float(row['M_int_struct'])
+    if not np.isclose(row['M_int'], mass, rtol=1e-9, atol=0.0):
+        raise RuntimeError(
+            f'Resume refused: M_int = {row["M_int"]:.9e} kg of the last row is not the mass of '
+            f'the dummy structure, M_int_struct = {mass:.9e} kg. The run integrated Aragog on '
+            'another mantle profile, such as the Adams-Williamson profile that some PROTEUS '
+            'versions use with the dummy structure. Start the run again from t = 0, or resume '
+            'it with the PROTEUS version that wrote it.'
+        )
+    _refuse_another_level_count(config, float(row['Time']), outdir)
     with tempfile.TemporaryDirectory(dir=outdir) as scratch:
         solved = dict(row)
         solve_dummy_structure(config, solved, scratch, mass=mass, check_range=False)
