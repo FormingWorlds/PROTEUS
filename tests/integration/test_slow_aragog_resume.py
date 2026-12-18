@@ -211,6 +211,7 @@ def resume_runs(tmp_path_factory):
     fd, start_fd = _resume(base / 'fd_restart', SEAM_ITERS + 2)
     return {
         'ctrl': ctrl,
+        'snapshots': base / 'control' / 'data',
         'restored': restored,
         'fd': fd,
         't_seam': t_seam,
@@ -220,6 +221,55 @@ def resume_runs(tmp_path_factory):
         'final': final,
         'mesh_P': mesh_P,
     }
+
+
+@pytest.mark.slow
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
+    """Bower et al. (2018), Eq. 1, integrates the specific heat source over cell mass.
+
+    With no tides or surface lid, the saved total source is entirely radiogenic.
+    This run has a fixed radius and a mesh mass distinct from the heated mass.
+    """
+    for name in ('ctrl', 'restored', 'fd'):
+        rows = resume_runs[name]
+        power = rows['Q_radio_W'].to_numpy()
+        assert np.all(np.isfinite(power) & (power > 0))
+        area = 4 * np.pi * rows['R_int'].to_numpy() ** 2
+        np.testing.assert_allclose(rows['F_radio'] * area, power, rtol=1e-9, atol=0)
+
+    rows = resume_runs['ctrl'].drop_duplicates('Time', keep='last').set_index('Time')
+    times, cell, mesh = [], [], []
+    for path in sorted(resume_runs['snapshots'].glob('*_int.nc'), key=_snapshot_time):
+        t = _snapshot_time(path)
+        row = rows.iloc[np.argmin(abs(rows.index - t))]
+        assert row.name == pytest.approx(t, abs=1e-9)
+        with nc.Dataset(path) as ds:
+            rate = np.asarray(ds['Htotal_s'][:]).ravel()
+            mass = np.asarray(ds['mass_s'][:]).ravel()
+        times.append(t)
+        cell.append(float(rate @ mass))
+        mesh.append(float(rate[0] * row.M_mantle))
+        assert row.Q_radio_W == pytest.approx(cell[-1], rel=1e-9)
+    assert len(times) == len(rows)
+    assert not np.allclose(mesh, cell, rtol=1e-3)
+
+    def figure():
+        """Show the two power estimates for the uninterrupted run."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4))
+        ax.plot(times, np.array(cell) / 1e12, 'o-', label='Cell integral')
+        ax.plot(times, np.array(mesh) / 1e12, 's--', label='Mesh estimate')
+        ax.set(xlabel='Time (yr)', ylabel='Radiogenic power (TW)')
+        legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1), ncol=2)
+        fig.tight_layout()
+        fig.canvas.draw()
+        assert legend.get_window_extent().y0 > ax.get_window_extent().y1
+        return fig
+
+    validation_plot(figure, 'interior_energetics_radiogenic_power')
 
 
 @pytest.mark.slow

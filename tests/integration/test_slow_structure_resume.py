@@ -100,6 +100,23 @@ def runs(tmp_path_factory):
 
 
 @pytest.mark.physics_invariant
+def test_radiogenic_flux_uses_the_radius_of_the_step(runs, record_property):
+    """Zalmoxis updates the radius after Aragog returns the power of the completed step."""
+    for name, rows in runs.items():
+        updates = _resolve_times(rows)
+        record_property(f'{name}_structure_updates_yr', updates.tolist())
+        assert updates.size > 0
+        radius = rows['R_int'].to_numpy()
+        # A step starts on the preceding structure. The first row uses the initial mesh.
+        used = np.r_[radius[0], radius[:-1]]
+        power = rows['Q_radio_W'].to_numpy()
+        assert np.all(np.isfinite(power) & (power > 0))
+        np.testing.assert_allclose(
+            rows['F_radio'] * (4 * np.pi * used**2), power, rtol=1e-9, atol=0
+        )
+
+
+@pytest.mark.physics_invariant
 def test_resumed_run_resolves_the_structure_at_the_rows_of_the_run_in_one_go(runs):
     """Zalmoxis and Aragog with CALLIOPE outgassing: the run stopped at 152 yr and resumed
     re-solves at the rows of the run in one go; the resume without references does not."""

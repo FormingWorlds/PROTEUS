@@ -5660,10 +5660,7 @@ def _solver_output(dt_actual):
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
-    """A step of 500 yr from 1000 yr, after a step of 20 yr, reports the K-40
-    heat at 1500 yr, the time of the row it writes: ``F_radio`` is the decay law
-    at 1500 yr times the mantle mass over the surface area, and it differs from
-    the value at 1020 yr (the time plus the previous step) by the decay over 480 yr."""
+    """The row at 1500 yr carries the final K-40 power over the solver surface."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     source = _k40()
@@ -5673,7 +5670,10 @@ def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
     runner = AragogRunner.__new__(AragogRunner)
     runner._config, runner._use_jax = MagicMock(), False
     runner._config.interior_energetics.aragog.core_bc = 'energy_balance'
-    runner._solve_with_retry = lambda hf_row, interior_o, S0: _solver_output(500.0)
+    out = _solver_output(500.0)
+    out.mass_stag = np.array([1.0, 1.5, 0.5]) * 1.0e24
+    out.Q_radio_total = source.get_heating(1500.0) * out.mass_stag.sum()
+    runner._solve_with_retry = lambda hf_row, interior_o, S0: out
     runner._store_profiles = lambda interior_o, out: None
     interior_o = SimpleNamespace(aragog_solver=solver, dt=20.0, tides=np.zeros(3))
     hf_row = {
@@ -5690,9 +5690,11 @@ def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
 
     area = 4.0 * np.pi * 6.4e6**2
     assert sim_time == pytest.approx(1500.0)
-    assert output['F_radio'] == pytest.approx(source.get_heating(1500.0) * 4.0e24 / area)
+    assert output['Q_radio_W'] == pytest.approx(out.Q_radio_total)
+    assert output['F_radio'] * area == pytest.approx(out.Q_radio_total, rel=1e-12)
+    assert out.mass_stag.sum() != out.M_mantle
     # Decay law: K-40 loses 2**(-480 / half-life) between 1020 yr and 1500 yr, 2.7e-7.
-    at_1020 = source.get_heating(1020.0) * 4.0e24 / area
+    at_1020 = source.get_heating(1020.0) * 3.0e24 / area
     decay = 2.0 ** (-480.0 / source.half_life_years)
     assert output['F_radio'] / at_1020 == pytest.approx(decay, rel=1e-13)
     assert 1.0e-7 < 1.0 - output['F_radio'] / at_1020 < 1.0e-6
@@ -5701,32 +5703,20 @@ def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_a_state_with_no_step_reports_the_radiogenic_heat_at_the_time_of_its_row():
-    """Without an end time the output builder samples at the time of the row, as
-    for the re-melted state of an impact row, whatever the stored step length is;
-    without radionuclides the heat is zero."""
+@pytest.mark.parametrize('power', [0.0, 7.5e13])
+def test_state_power_without_a_solver_handle(power):
+    """The instantaneous power is available even when no step or solver handle exists."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    source = _k40()
-    area = 4.0 * np.pi * 6.4e6**2
-    heat = {}
-    for label, sources, t_end in (
-        ('row', [source], None),
-        ('end', [source], 1500.0),
-        ('off', [], None),
-    ):
-        solver = SimpleNamespace(parameters=SimpleNamespace(radionuclides=sources))
-        interior_o = SimpleNamespace(aragog_solver=solver, dt=20.0, tides=np.zeros(3))
-        with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
-            res = AragogRunner._build_helpfile_output(
-                _solver_output(0.0), {'Time': 1000.0, 'F_atm': 1.0e5}, interior_o, t_end=t_end
-            )
-        heat[label] = res['F_radio']
-
-    assert heat['row'] == pytest.approx(source.get_heating(1000.0) * 4.0e24 / area, rel=1e-13)
-    assert heat['end'] == pytest.approx(source.get_heating(1500.0) * 4.0e24 / area, rel=1e-13)
-    assert heat['row'] > heat['end'] > 0.0  # the source decays
-    assert heat['off'] == pytest.approx(0.0, abs=1e-30)
+    out = _solver_output(0.0)
+    out.Q_radio_total = power
+    out.jconv_b = out.jcond_b = np.zeros(4)
+    out.T_stag = np.full(3, out.T_magma)
+    res = AragogRunner._build_helpfile_output(out, {'Time': 1000.0, 'F_atm': 1.0e5})
+    assert res['Q_radio_W'] == power
+    assert res['F_radio'] * 4 * np.pi * out.r_basic[-1] ** 2 == pytest.approx(
+        power, rel=1e-12, abs=0
+    )
 
 
 def _two_column_solution(last_column):
