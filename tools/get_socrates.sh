@@ -67,8 +67,8 @@ fi
 resolve_module_pin socrates
 soc_url="$module_url"
 soc_ref="$module_ref"
-remove_own_install "$socpath" "get_socrates.sh${get_install_path:+ $(printf '%q' "$get_install_path")}" \
-    "$soc_url" -- ':(exclude)make/Mk_cmd'
+remove_own_install "${get_install_path:-$socpath}" \
+    "get_socrates.sh${get_install_path:+ $(printf '%q' "$get_install_path")}" "$soc_url" -- ':(exclude)make/Mk_cmd'
 
 set -euo pipefail
 

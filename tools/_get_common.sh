@@ -106,49 +106,72 @@ guard_dirty_checkout() {
     fi
 }
 
-# Usage: _repo_key <url>. Prints a GitHub url in one form (https, no .git or trailing /, lower case).
+# Usage: _repo_key <url>. Prints a GitHub url in one form (https, no .git or trailing /, lower case);
+# any other url is printed as it is.
 _repo_key() {
-    local url="${1%/}"
+    local url="${1%/}" low
     url="${url%.git}"
-    printf '%s\n' "${url/#git@github.com:/https://github.com/}" | tr '[:upper:]' '[:lower:]'
+    low=$(printf '%s' "$url" | tr '[:upper:]' '[:lower:]')
+    case "$low" in
+        https://github.com/* | git@github.com:* | ssh://git@github.com/*)
+            low="${low/#git@github.com:/https://github.com/}"
+            printf '%s\n' "${low/#ssh:\/\/git@github.com\//https://github.com/}"
+            ;;
+        *) printf '%s\n' "$url" ;;
+    esac
+}
+
+# Usage: _own_install_problem <dir> <script-label> <url>. Prints why the existing <dir> is not an
+# installation of the script (see remove_own_install), or nothing when it is one.
+_own_install_problem() {
+    local dir="$1" label="$2" url="$3" marker="$1/.proteus-installed-by" origin
+    if [ ! -d "$dir" ]; then
+        echo "not a folder"
+    elif [ -z "$url" ]; then
+        { [ -f "$marker" ] && [ ! -L "$marker" ] && [ "$(head -n 1 "$marker")" = "${label%% *}" ]; } ||
+            echo "a folder that this script did not make"
+    elif [ ! -d "$dir/.git" ] || [ -L "$dir/.git" ] || ! is_own_clone "$dir"; then
+        echo "not a git clone that this script made"
+    elif [ -n "$(ls -A "$dir/.git/worktrees" 2>/dev/null)" ] ||
+        [ -n "$(git -C "$dir" stash list 2>/dev/null)" ]; then
+        echo "a clone with linked worktrees or stashed changes"
+    else
+        origin=$(git -C "$dir" config --local --get-all remote.origin.url 2>/dev/null) || origin=""
+        if [ "$(_repo_key "$origin")" != "$(_repo_key "$url")" ]; then
+            # Credentials in a url (https://user:token@host/...) stay out of the message.
+            echo "a clone of ${origin:-a repository with no origin}, not of $url" | sed 's#//[^/]*@#//#g'
+        fi
+    fi
 }
 
 # Usage: remove_own_install <path> <script-label> <url> [git pathspec...]. Removes <path> when it is an
-# empty folder, a clone of <url> that guard_dirty_checkout lets go, or (empty <url>) a folder whose
-# .proteus-installed-by names the script; else exits 1, even with --force, and leaves it unchanged.
+# empty folder, a clone whose only origin is <url> that guard_dirty_checkout lets go, or (empty <url>)
+# a folder whose .proteus-installed-by names the script. Anything else, a symbolic link included, stops
+# the script (exit 1, even with --force) with <path> unchanged and the commands to type.
 remove_own_install() {
-    local dir="${1%/}" label="$2" url="$3" why="" origin qdir
+    local dir="$1" label="$2" url="$3" why="" old
     shift 3
+    while [ "${dir%/}" != "$dir" ] && [ -n "${dir%/}" ]; do dir="${dir%/}"; done
     if [ -L "$dir" ]; then
         why="a symbolic link"
     elif [ ! -e "$dir" ]; then
         return 0
     elif is_empty_dir "$dir"; then
-        rmdir "$dir" && return 0
+        rmdir -- "$dir" && return 0
         why="an empty folder that cannot be removed"
-    elif [ ! -d "$dir" ]; then
-        why="not a folder"
-    elif [ -z "$url" ]; then
-        [ "$(head -n 1 "$dir/.proteus-installed-by" 2>/dev/null)" = "${label%% *}" ] ||
-            why="a folder that this script did not make"
-    elif [ ! -d "$dir/.git" ] || [ -L "$dir/.git" ] || ! is_own_clone "$dir"; then
-        why="not a git clone that this script made"
     else
-        origin=$(git -C "$dir" config --get remote.origin.url 2>/dev/null) || origin=""
-        if [ "$(_repo_key "$origin")" != "$(_repo_key "$url")" ]; then
-            why="a clone of ${origin:-a repository with no origin}, not of $url"
-        fi
+        why=$(_own_install_problem "$dir" "$label" "$url")
     fi
     if [ -n "$why" ]; then
-        qdir=$(printf '%q' "$dir")
+        old="$dir.old-$(date +%Y%m%d-%H%M%S)"
         echo "ERROR: $dir is $why; the script does not delete it, and it is unchanged." >&2
         echo "       Move it away (or delete it yourself), then run the script again:" >&2
-        echo "           mv $qdir $qdir.old" >&2
+        echo "           mv -- $(printf '%q %q' "$dir" "$old")" >&2
         echo "           bash tools/$label" >&2
         exit 1
     fi
     [ -z "$url" ] || guard_dirty_checkout "$dir" "$label" "$@"
-    rm -rf "$dir"
+    rm -rf -- "$dir"
 }
 
 # Report whether GitHub accepts an SSH key, as "true" or "false" on stdout.

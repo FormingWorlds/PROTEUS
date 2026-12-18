@@ -11,23 +11,25 @@ echo "Installing petitRADTRANS into Python environment..."
 
 # Shared helpers: see tools/_get_common.sh.
 source "$(dirname "${BASH_SOURCE[0]}")/_get_common.sh" || exit 1
+get_parse_args "$@"
+
+# Make room; the two files this script patches below are not local work
+workpath="prt/"
+uri="https://github.com/FormingWorlds/petitRADTRANS.git"
+remove_own_install "$workpath" get_prt.sh "$uri" -- \
+    ':(exclude)petitRADTRANS/__file_conversion.py' ':(exclude)petitRADTRANS/opacities/opacities.py'
 
 # Installing meson first
 python -m pip install numpy meson meson-python ninja
 
-# Make room
-workpath="prt/"
-uri="https://github.com/FormingWorlds/petitRADTRANS.git"
-remove_own_install "$workpath" get_prt.sh "$uri"
-
 # Download
 echo "Cloning from GitHub"
 echo "    $uri -> $workpath"
-git clone "$uri" "$workpath"
+git clone "$uri" "$workpath" || { echo "ERROR: git clone failed" >&2; exit 1; }
 
 # Change dir and install
 olddir=$(pwd)
-cd "$workpath"
+cd "$workpath" || exit 1
 python -m pip install -U -e . --no-build-isolation
 
 python - <<'PY'

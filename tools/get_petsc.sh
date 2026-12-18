@@ -106,6 +106,8 @@ current_step="Setting up working directory"
 
 # Default: ./petsc/ relative to current directory; override via first argument.
 # When called from data.py:get_petsc(), the full path is passed as $1.
+# petsc_dest keeps the path as given, so that a symbolic link there is seen as one.
+petsc_dest="${1:-petsc}"
 if [[ -n "$1" ]]; then
     mkdir -p "$1"
     workpath=$(portable_realpath "$1")
@@ -130,7 +132,7 @@ if [[ -z "$petsc_sha256" || -z "$petsc_url" || -z "$petsc_mirror" ]]; then
 fi
 
 # Only an empty folder or a tree this script made goes
-remove_own_install "$workpath" "get_petsc.sh${1:+ $(printf '%q' "$1")}" ""
+remove_own_install "${petsc_dest:-$workpath}" "get_petsc.sh${1:+ $(printf '%q' "$1")}" ""
 mkdir "$workpath"
 echo get_petsc.sh >"$workpath/.proteus-installed-by"
 

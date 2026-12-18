@@ -319,24 +319,27 @@ The same `--force` discards it. A clone killed before it committed anything
 is not affected: there is nothing to lose, so the next install refreshes it
 without asking.
 
-A third message reports a folder that the script did not make: a folder that is
-not a git clone, a clone of another repository, or a symbolic link. The PETSc
-script (`get_petsc.sh`) has no git clone, so it gives this message for every
-folder with files that does not hold the file `.proteus-installed-by` it writes.
-All these scripts except the BOREAS one give it:
+A third message reports a folder that the script did not make. For the scripts
+that clone a repository, the script's own folder is a git clone whose only origin
+is the pinned repository, with no linked worktrees and no stashed changes; files
+that git does not track in such a clone are not kept. For the PETSc script
+(`get_petsc.sh`), it is a folder that holds the file `.proteus-installed-by`,
+which the script writes; a PETSc folder from an older install does not have it.
+Any other folder, a clone of another repository and a symbolic link get this
+message. All these scripts except the BOREAS one give it:
 
 ```console
 ERROR: /path/to/socrates is not a git clone that this script made; the script does not delete it, and it is unchanged.
        Move it away (or delete it yourself), then run the script again:
-           mv /path/to/socrates /path/to/socrates.old
+           mv -- /path/to/socrates /path/to/socrates.old-20261218-203000
            bash tools/get_socrates.sh
 ```
 
-`--force` does not change this: an install script deletes only a folder that it
-made. An empty folder is not affected, as it holds nothing to lose.
+`--force` does not change this message, in the scripts that accept it. An empty
+folder does not stop a script: the install continues and fetches the module into it.
 
 The setup scripts of the Python modules (MORS, JANUS, CALLIOPE, ZEPHYRUS,
-Aragog, Zalmoxis, VULCAN, Morrigan and atmodeller) never give these two messages: without
+Aragog, Zalmoxis, VULCAN, Morrigan and atmodeller) never give these messages: without
 `--force` they install a module folder that is already there as it is
 (`get_vulcan.sh` first runs `make` in its `fastchem_vulcan` folder) and print
 the commands that move it to its release tag (for atmodeller, its pinned commit) or replace it; an empty folder
