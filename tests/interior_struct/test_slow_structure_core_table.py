@@ -161,7 +161,9 @@ def test_the_core_table_gives_the_structure_of_two_independent_paths(
             top = int(np.count_nonzero(np.asarray(res['mass_enclosed']) < res['cmb_mass']))
             # 20 nodes and the 2 at the CMB step keep the SVG small
             keep = np.union1d(np.linspace(0, n - 1, 20).astype(int), [top - 1, top])
-            ax.plot(r[keep], np.asarray(res['temperature'], float)[keep], style, label=label)
+            # Show temperatures to 0.1 K. The solves differ by a few mK between platforms.
+            temperature = np.asarray(res['temperature'], float)[keep]
+            ax.plot(r[keep], temperature.round(1), style, label=label)
         ax.set_xticks([0, 2000, 4000])
         ax.set_xlabel('radius [km]')
         ax.set_ylabel('temperature [K]')
