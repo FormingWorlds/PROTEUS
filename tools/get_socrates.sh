@@ -62,17 +62,15 @@ fi
 # every build (compiler detection, host paths, and optimisation flags), so
 # it is regenerable build config rather than user work and would otherwise
 # block every refresh.
-guard_dirty_checkout "$socpath" get_socrates.sh -- ':(exclude)make/Mk_cmd'
-rm -rf "$socpath"
-
-set -euo pipefail
-
-
 # Resolve the pinned URL + ref from pyproject.toml. The HTTPS URL is the
 # default; SSH is used only when ssh -T against github succeeded above.
 resolve_module_pin socrates
 soc_url="$module_url"
 soc_ref="$module_ref"
+remove_own_install "$socpath" "get_socrates.sh${get_install_path:+ $(printf '%q' "$get_install_path")}" \
+    "$soc_url" -- ':(exclude)make/Mk_cmd'
+
+set -euo pipefail
 
 if [ "$use_ssh" = true ]; then
     git clone "$(github_ssh_url "$soc_url")" "$socpath"

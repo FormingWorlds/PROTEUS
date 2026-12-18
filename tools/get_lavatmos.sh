@@ -22,18 +22,14 @@ if [ -n "$LAVA_DIR" ]; then
     sleep 5
 fi
 
-guard_dirty_checkout "$workpath" get_lavatmos.sh
-
-# Make room
-rm -rf "$workpath"
-
-# Detect SSH access to GitHub.
-use_ssh=$(github_use_ssh)
-
 # Resolve the pinned URL + ref from pyproject.toml.
 resolve_module_pin lavatmos
 l_url="$module_url"
 l_ref="$module_ref"
+remove_own_install "$workpath" get_lavatmos.sh "$l_url"
+
+# Detect SSH access to GitHub.
+use_ssh=$(github_use_ssh)
 
 echo "Cloning from GitHub"
 if [ "$use_ssh" = true ]; then

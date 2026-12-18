@@ -72,18 +72,14 @@ if [ -n "${gsl_lib:-}" ]; then
     export LIBRARY_PATH="$gsl_lib${LIBRARY_PATH:+:$LIBRARY_PATH}"
 fi
 
-guard_dirty_checkout "$workpath" get_thermoenginelite.sh
-
-# Make room
-rm -rf "$workpath"
-
-# Detect SSH access to GitHub.
-use_ssh=$(github_use_ssh)
-
 # Resolve the pinned URL + ref from pyproject.toml.
 resolve_module_pin thermoenginelite
 l_url="$module_url"
 l_ref="$module_ref"
+remove_own_install "$workpath" get_thermoenginelite.sh "$l_url"
+
+# Detect SSH access to GitHub.
+use_ssh=$(github_use_ssh)
 
 echo "Cloning from GitHub"
 if [ "$use_ssh" = true ]; then

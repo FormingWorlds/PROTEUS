@@ -9,22 +9,25 @@ fi
 
 echo "Installing petitRADTRANS into Python environment..."
 
+# Shared helpers: see tools/_get_common.sh.
+source "$(dirname "${BASH_SOURCE[0]}")/_get_common.sh" || exit 1
+
 # Installing meson first
 python -m pip install numpy meson meson-python ninja
 
 # Make room
 workpath="prt/"
-rm -rf $workpath
+uri="https://github.com/FormingWorlds/petitRADTRANS.git"
+remove_own_install "$workpath" get_prt.sh "$uri"
 
 # Download
 echo "Cloning from GitHub"
-uri="https://github.com/FormingWorlds/petitRADTRANS.git"
 echo "    $uri -> $workpath"
 git clone "$uri" "$workpath"
 
 # Change dir and install
 olddir=$(pwd)
-cd $workpath
+cd "$workpath"
 python -m pip install -U -e . --no-build-isolation
 
 python - <<'PY'
@@ -57,7 +60,6 @@ config_file="$HOME/.petitradtrans/petitradtrans_config_file.ini"
 if [ -f "$config_file" ]; then
     mv "$config_file" "${config_file}.bak"
 fi
-rm -rf ~/.petitradtrans/petitradtrans_config_file.ini
 
 python - <<'PY'
 from petitRADTRANS.radtrans import Radtrans

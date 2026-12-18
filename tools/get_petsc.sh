@@ -129,9 +129,10 @@ if [[ -z "$petsc_sha256" || -z "$petsc_url" || -z "$petsc_mirror" ]]; then
     exit 1
 fi
 
-# Clean previous installation
-rm -rf "$workpath"
+# Only an empty folder or a tree this script made goes
+remove_own_install "$workpath" "get_petsc.sh${1:+ $(printf '%q' "$1")}" ""
 mkdir "$workpath"
+echo get_petsc.sh >"$workpath/.proteus-installed-by"
 
 # -----------------------------------------------------------------------------
 # 3. Download the PETSc 3.19.0 archive: Zenodo first, then the DataverseNL mirror

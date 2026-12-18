@@ -198,21 +198,14 @@ if [[ -n "$get_install_path" ]]; then
     workpath="$get_install_path"
 fi
 
-guard_dirty_checkout "$workpath" get_spider.sh
-
-# Remove any previous installation
-if [[ -d "$workpath" ]]; then
-    echo "Removing previous SPIDER installation at $workpath..."
-    rm -rf "$workpath"
-fi
-
-echo ""
-echo "Cloning SPIDER from GitHub..."
-
 # Resolve the pinned URL + ref from pyproject.toml. Allow override via
 # the SPIDER_GIT_URL / SPIDER_GIT_REF env vars for local dev.
 sp_url="${SPIDER_GIT_URL:-$(python "$proteus_tools_dir/_module_pins.py" spider url)}"
 sp_ref="${SPIDER_GIT_REF:-$(python "$proteus_tools_dir/_module_pins.py" spider ref)}"
+remove_own_install "$workpath" "get_spider.sh${get_install_path:+ $(printf '%q' "$get_install_path")}" "$sp_url"
+
+echo ""
+echo "Cloning SPIDER from GitHub..."
 
 git clone "$sp_url" "$workpath"
 git -C "$workpath" checkout --quiet "$sp_ref"

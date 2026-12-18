@@ -79,6 +79,11 @@ def _make_case(tmp_path, case, dest, url):
     if case == 'empty folder':
         dest.mkdir(parents=True)
         return None
+    if case == 'own clone' and url is None:
+        dest.mkdir(parents=True)
+        (dest / '.proteus-installed-by').write_text('get_petsc.sh\n')
+        (dest / 'setup.py').write_text('# an earlier build\n')
+        return dest
     _clone_with_origin(tmp_path, dest, url or 'https://github.com/FormingWorlds/petsc.git')
     if case == 'dirty clone':
         (dest / 'setup.py').write_text('# my change\n')
@@ -166,7 +171,7 @@ def test_a_folder_the_script_did_not_make_stays_unchanged(
     if link is not None:
         assert os.readlink(path) == link
     assert 'git clone' not in calls and 'curl' not in calls, calls
-    assert 'unchanged' in res.stderr, res.stderr
+    assert path.name in res.stderr and 'delete' in res.stderr, res.stderr
 
 
 @pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS, ids=SCRIPT_IDS)
@@ -179,12 +184,33 @@ def test_an_empty_folder_is_replaced(tmp_path, script, dest, argv, pin):
     assert path.name in fetches[0], fetches
 
 
-@pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS[:5], ids=SCRIPT_IDS[:5])
-def test_a_clean_clone_of_the_pinned_repository_is_refreshed(tmp_path, script, dest, argv, pin):
-    """A clean clone of the pinned url is the script's own installation: it is cloned again."""
+@pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS, ids=SCRIPT_IDS)
+def test_the_scripts_own_installation_is_refreshed(tmp_path, script, dest, argv, pin):
+    """A clean clone of the pinned url, or a PETSc tree that holds the marker of get_petsc.sh, is
+    the script's own installation: it is removed and fetched again."""
     res, path, _, _, _, calls = _run(tmp_path, 'own clone', script, dest, argv, pin)
-    clones = [ln for ln in calls.splitlines() if ln.startswith('git clone ')]
+    fetches = [ln for ln in calls.splitlines() if ln.startswith(('git clone ', 'curl '))]
     assert 'unchanged' not in res.stderr, res.stderr
-    assert len(clones) == 1, calls
-    assert clones[0].split()[-1].rstrip('/').endswith(path.name)
+    assert len(fetches) in (1, 2), calls  # PETSc tries the mirror after Zenodo
+    assert path.name in fetches[0], fetches
     assert not (path / 'setup.py').exists()
+
+
+@pytest.mark.parametrize('case', ('user folder', 'dirty clone'))
+@pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS[:4], ids=SCRIPT_IDS[:4])
+def test_force_discards_local_work_but_never_a_users_folder(
+    tmp_path, script, dest, argv, pin, case
+):
+    """--force discards changes in the script's own clone, as before, but a folder that is not
+    such a clone stays unchanged even then."""
+    res, path, kept, before, _, calls = _run(
+        tmp_path, case, script, dest, (*argv, '--force'), pin
+    )
+    if case == 'user folder':
+        assert res.returncode == 1, res.stdout + res.stderr
+        assert tree_snapshot(kept) == before
+        assert 'git clone' not in calls
+    else:
+        assert 'unchanged' not in res.stderr, res.stderr
+        assert [ln for ln in calls.splitlines() if ln.startswith('git clone ')], calls
+        assert not (path / 'setup.py').exists()

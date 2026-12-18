@@ -285,7 +285,7 @@ python -m pip install -U -e .
 ### An install refuses to replace a module checkout {#an-install-refuses-to-replace-a-module-checkout}
 
 An install script that replaces its checkout on every run (SOCRATES, SPIDER,
-BOREAS, LavAtmos, ThermoEngineLite) stops rather than delete one that holds
+BOREAS, LavAtmos, ThermoEngineLite, petitRADTRANS) stops rather than delete one that holds
 work you would not get back (under `install.sh` the message is in the last lines of
 the failed step and in the log file `install_<date>_<time>.log`):
 
@@ -318,6 +318,22 @@ ERROR: git could not report the state of /path/to/socrates, so whether
 The same `--force` discards it. A clone killed before it committed anything
 is not affected: there is nothing to lose, so the next install refreshes it
 without asking.
+
+A third message reports a folder that the script did not make: a folder that is
+not a git clone, a clone of another repository, or a symbolic link. The PETSc
+script (`get_petsc.sh`) has no git clone, so it gives this message for every
+folder with files that does not hold the file `.proteus-installed-by` it writes.
+All these scripts except the BOREAS one give it:
+
+```console
+ERROR: /path/to/socrates is not a git clone that this script made; the script does not delete it, and it is unchanged.
+       Move it away (or delete it yourself), then run the script again:
+           mv /path/to/socrates /path/to/socrates.old
+           bash tools/get_socrates.sh
+```
+
+`--force` does not change this: an install script deletes only a folder that it
+made. An empty folder is not affected, as it holds nothing to lose.
 
 The setup scripts of the Python modules (MORS, JANUS, CALLIOPE, ZEPHYRUS,
 Aragog, Zalmoxis, VULCAN, Morrigan and atmodeller) never give these two messages: without

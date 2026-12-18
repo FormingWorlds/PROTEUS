@@ -1625,34 +1625,46 @@ def test_guard_keeps_unpushed_work_on_a_branch_that_is_not_checked_out(tmp_path,
 
 @pytest.mark.unit
 def test_every_refreshing_installer_guards_before_it_deletes():
-    """An installer that deletes and re-clones a checkout guards it first.
+    """An installer that deletes and re-fetches its destination goes through a guard first.
 
-    What protects a developer's unpushed work is not that the helper exists
-    but that every installer wiping a checkout calls it, and calls it before
-    the delete. An installer that forgets is how the protection goes missing,
-    and the per-script cases above cannot see it: they exercise the helper,
-    not its callers.
+    What protects a user's folder is not that the helpers exist but that every installer
+    wiping a destination calls one, and calls it before the delete and the fetch. The
+    per-script cases cannot see an installer that forgets: they exercise the helpers.
     """
-    # A module script deletes only its temporary clone, which holds no work of the user.
-    deletes = re.compile(r'^\s*rm -rf "\$(?!tmp_clone")[a-z_]+"')
+    # Any rm -r of a variable, quoted or not, except the temporary clone of a module script.
+    deletes = re.compile(r'^\s*rm -[a-z]*r[a-z]* "?\$\{?(?!tmp_clone\b)[a-z_]+')
+    fetches = re.compile(r'^\s*(git clone |fetch_verified )')
     sources = {p.name: p.read_text().splitlines() for p in _get_scripts()}
-    refreshing = {
-        name: lines
-        for name, lines in sources.items()
-        if any(deletes.search(ln) for ln in lines) and any('git clone' in ln for ln in lines)
-    }
-
-    # Guard the guard: discovery has to find the installers that replace a
-    # sibling checkout, and leave out the one that unpacks an archive and so
-    # has no git history to lose.
-    assert set(refreshing) == {
-        'get_boreas.sh',
+    owners = {
         'get_lavatmos.sh',
+        'get_petsc.sh',
+        'get_prt.sh',
         'get_socrates.sh',
         'get_spider.sh',
         'get_thermoenginelite.sh',
-    }, sorted(refreshing)
-    assert 'get_petsc.sh' not in refreshing, 'the archive installer holds no git history'
+    }
+    # get_boreas.sh is the one installer outside this rule; it keeps its own guard.
+    direct = {
+        name for name, lines in sources.items() if any(deletes.search(ln) for ln in lines)
+    }
+    assert direct == {'get_boreas.sh'}, sorted(direct)
+    boreas = sources['get_boreas.sh']
+    guard = next(i for i, ln in enumerate(boreas) if ln.startswith('guard_dirty_checkout'))
+    assert guard < next(i for i, ln in enumerate(boreas) if deletes.search(ln))
+
+    callers = {
+        name
+        for name, lines in sources.items()
+        if any(ln.startswith('remove_own_install ') for ln in lines)
+    }
+    assert callers == owners, sorted(callers)
+    late = []
+    for name in sorted(owners):
+        lines = sources[name]
+        remove = next(i for i, ln in enumerate(lines) if ln.startswith('remove_own_install '))
+        if remove > next(i for i, ln in enumerate(lines) if fetches.search(ln)):
+            late.append(name)
+    assert late == [], f'installers fetch before they guard: {late}'
     for name in (
         'get_python_module.sh',
         'get_aragog.sh',
@@ -1663,20 +1675,6 @@ def test_every_refreshing_installer_guards_before_it_deletes():
         lines = sources[name]
         assert any(ln.startswith('install_existing_clone ') for ln in lines), name
         assert not any(ln.startswith('guard_dirty_checkout') for ln in lines), name
-
-    unguarded, late = [], []
-    for name, lines in refreshing.items():
-        guard = next(
-            (i for i, ln in enumerate(lines) if ln.startswith('guard_dirty_checkout')), None
-        )
-        first_delete = next(i for i, ln in enumerate(lines) if deletes.search(ln))
-        if guard is None:
-            unguarded.append(name)
-        elif guard > first_delete:
-            late.append(name)
-
-    assert unguarded == [], f'installers replace a checkout with no guard: {unguarded}'
-    assert late == [], f'installers delete before they guard: {late}'
 
 
 @pytest.mark.parametrize('strict', [False, True], ids=['plain shell', 'errexit shell'])
