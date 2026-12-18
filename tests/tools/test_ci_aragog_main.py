@@ -61,14 +61,17 @@ def test_aragog_main_replaces_the_release_before_both_tiers():
     order = [steps.index(s) for s in (setup, install, unit, tables, smoke, check)]
     assert order == sorted(order)
     assert 'https://github.com/FormingWorlds/aragog.git' in install['run']
-    assert 'fwl-aragog @ git+$repo@$sha' in install['run']
+    assert install['run'].startswith('set -euo pipefail')
+    assert 'git ls-remote --exit-code "$repo" refs/heads/main' in install['run']
+    assert '--no-deps --force-reinstall "fwl-aragog @ git+$repo@$sha"' in install['run']
     assert 'python -m pip check' in install['run']
     assert steps[0]['with'] == {'fetch-depth': '0', 'persist-credentials': 'false'}
-    assert 'refs/heads/main' in install['run']
     assert '^[0-9a-f]{40}$' in install['run']
     assert 'commit_id' in install['run'] and '_CVODE_AVAILABLE' in install['run']
     nightly = yaml.safe_load((WORKFLOWS / 'ci-nightly.yml').read_text())['jobs']['unit-tier']
     assert job['env']['EOS_SHA256'] == nightly['env']['EOS_SHA256']
+    (cache,) = [s for s in steps if s.get('uses', '').startswith('actions/cache@')]
+    assert '${{ env.EOS_SHA256 }}' in cache['with']['key']
     reference = {s['name']: s for s in nightly['steps'] if 'name' in s}
     for step in (unit, smoke):
         assert reference[step['name']]['run'].splitlines()[0] in step['run']
