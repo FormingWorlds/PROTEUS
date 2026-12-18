@@ -260,6 +260,7 @@ def _assert_moved(res, dest, before, calls):
     assert tree_snapshot(kept[0]) == before
     assert _fetch_target(calls, dest.parent) == _norm(dest), calls
     assert dest.is_dir() and not dest.is_symlink()  # the new install stays in place
+    return kept[0]
 
 
 @pytest.mark.parametrize('case', MOVE_CASES)
@@ -270,7 +271,9 @@ def test_a_folder_the_script_cannot_vouch_for_is_moved_aside(
     """The user's files, local changes or a clone of another repository survive byte for byte at
     the printed place, and the install goes on into the original path."""
     res, path, before, calls = _run(tmp_path, case, script, dest, argv, pin)
-    _assert_moved(res, path, before, calls)
+    kept = _assert_moved(res, path, before, calls)
+    assert kept.parent == Path(_norm(path)).parent
+    assert not (path / 'notes.txt').exists()  # the user's files left the install path
 
 
 @pytest.mark.parametrize(('script', 'dest', 'argv', 'pin'), SCRIPTS, ids=SCRIPT_IDS)
@@ -336,7 +339,9 @@ def test_an_earlier_petsc_tree_is_moved_aside(tmp_path):
     deleted, and the archive is fetched into the original path."""
     script, dest, argv, pin = SCRIPTS[-1]
     res, path, before, calls = _run(tmp_path, 'own clone', script, dest, argv, pin)
-    _assert_moved(res, path, before, calls)
+    kept = _assert_moved(res, path, before, calls)
+    assert (kept / 'setup.py').read_text() == '# an earlier build\n'
+    assert not (path / 'setup.py').exists()
 
 
 @pytest.mark.parametrize('case', ('dirty clone', 'user folder', 'other repository'))
@@ -388,7 +393,8 @@ def test_prt_keeps_a_folder_at_the_path_of_its_config_file(tmp_path):
     folder = tmp_path / 'home' / '.petitradtrans' / 'petitradtrans_config_file.ini'
     folder.mkdir(parents=True)
     (folder / 'mine.txt').write_text('my own work\n')
-    _run(tmp_path, 'empty folder', script, dest, argv, pin)
+    _, path, _, calls = _run(tmp_path, 'empty folder', script, dest, argv, pin)
+    assert _fetch_target(calls, path.parent) == _norm(path), calls  # the script got that far
     assert (folder / 'mine.txt').read_text() == 'my own work\n'
 
 
@@ -479,4 +485,5 @@ def test_sourcing_the_helpers_unsets_the_git_variables(tmp_path):
     names = ('GIT_CONFIG', 'GIT_DIR', 'GIT_WORK_TREE')
     body = 'for v in GIT_CONFIG GIT_DIR GIT_WORK_TREE; do echo "$v=${!v-unset}"; done'
     res = _helper(tmp_path, body, {n: str(tmp_path / 'elsewhere') for n in names})
+    assert res.returncode == 0, res.stderr
     assert res.stdout.split() == [f'{n}=unset' for n in names], res.stdout + res.stderr
