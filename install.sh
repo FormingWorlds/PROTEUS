@@ -1292,7 +1292,7 @@ done
 
 if [ "$socrates_compiled" = "true" ]; then
     info "SOCRATES already installed at $soc"
-    set_install_var RAD_DIR "$soc"
+    set_install_var RAD_DIR "$(cd "$soc" && pwd)"
 else
     # On HPC clusters conda's netcdf can shadow the system one, so the Fortran linker
     # does not see the conda lib/ during the build; Python keeps the conda env.
@@ -1331,12 +1331,12 @@ if [ -d "$SCRIPT_DIR/AGNI" ] && julia_manifest_of "$SCRIPT_DIR/AGNI" >/dev/null;
     info "AGNI already installed at $SCRIPT_DIR/AGNI"
     note_agni_julia_version "$SCRIPT_DIR/AGNI"
     instantiate_julia_project "$SCRIPT_DIR/AGNI"
-    # A new SOCRATES build has none of the wrappers that AGNI builds into it
-    if [ "$socrates_rebuilt" = true ]; then
-        run_logged --takes "a few minutes" "Building AGNI on the new SOCRATES" \
+    # AGNI builds its wrappers into SOCRATES; a new build, or a failed AGNI build, leaves none
+    if [ "$socrates_rebuilt" = true ] || [ ! -f "$RAD_DIR/julia/lib/libSOCRATES_C.so" ]; then
+        run_logged --takes "a few minutes" "Building AGNI on SOCRATES" \
             env LD_LIBRARY_PATH="" "$PYTHON_JULIAPKG_EXE" --startup-file=no \
-            --project="$SCRIPT_DIR/AGNI" -e 'using Pkg; Pkg.build()' \
-            || die "Could not build AGNI on the new SOCRATES (Pkg.build in $SCRIPT_DIR/AGNI); see the error above"
+            "$SCRIPT_DIR/AGNI/deps/build.jl" nodata \
+            || die "Could not build AGNI on SOCRATES (deps/build.jl in $SCRIPT_DIR/AGNI); see the error above"
     fi
 else
     run_logged --takes "several minutes" "Installing AGNI and its Julia packages" \
