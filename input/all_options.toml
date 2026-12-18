@@ -755,6 +755,7 @@ config_version = "3.1"
 
     # Radiative properties (agni, janus only)
     rayleigh                  = true         # Rayleigh scattering
+    continua                  = true         # collision-induced and H2O continuum absorption (agni; keep true for science runs)
     cloud_enabled             = false        # water cloud radiative effects
     cloud_alpha               = 0.0          # condensate retention fraction (0 to 1)
     aerosols_enabled          = false        # enable aerosol radiative effects (agni only)

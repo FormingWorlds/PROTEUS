@@ -36,6 +36,7 @@ parameter selects the surface energy balance scheme (`mixed_layer`,
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `rayleigh` | bool | `true` | Include Rayleigh scattering (AGNI, JANUS only). |
+| `continua` | bool | `true` | Include the continuum absorption of the spectral file in AGNI: collision-induced absorption and the H2O continuum. Leave it on for science runs; off is for tests and comparisons. JANUS always includes it. |
 | `cloud_enabled` | bool | `false` | Enable water cloud radiative effects (AGNI, JANUS only). |
 | `cloud_alpha` | float | `0.0` | Condensate retention fraction (0 = full rainout, 1 = fully retained). Must be >= 0 and <= 1. |
 | `aerosols_enabled` | bool | `false` | Enable aerosol radiative effects. |
