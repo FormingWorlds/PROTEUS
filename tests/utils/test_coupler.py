@@ -36,6 +36,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import traceback
 import types
 from datetime import datetime
@@ -7016,7 +7017,14 @@ def test_a_rewritten_snapshot_is_checked_again(tmp_path):
     with open(path, 'wb') as fh:
         fh.write(b'x' * st.st_size)
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
-    assert (os.stat(path).st_size, os.stat(path).st_mtime_ns) == (st.st_size, st.st_mtime_ns)
+    for _ in range(1000):  # a coarse file-system clock can stamp the rewrite with the old ctime
+        if os.stat(path).st_ctime_ns != st.st_ctime_ns:
+            break
+        time.sleep(0.005)
+        os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+    new = os.stat(path)
+    assert (new.st_size, new.st_mtime_ns, new.st_ino) == (st.st_size, st.st_mtime_ns, st.st_ino)
+    assert new.st_ctime_ns != st.st_ctime_ns
 
     assert _netcdf_readable(path) is False
 
