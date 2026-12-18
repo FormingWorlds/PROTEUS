@@ -97,8 +97,6 @@ def migrate(doc) -> list[str]:
     :func:`drop_retired`. An unknown version raises the ``ValueError`` of :func:`pins_from`.
     """
     pins = pins_from(str(doc.get('config_version', OLDEST_VERSION)))
-    if not pins:
-        return []
     doc['config_version'] = NEW_VERSION
     if 'ref_config' in doc:
         return []

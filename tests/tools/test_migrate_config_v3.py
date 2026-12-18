@@ -157,7 +157,7 @@ def test_a_3_1_file_keeps_its_spectral_file_and_takes_the_continuum(
     assert atm.continua is True
 
 
-@pytest.mark.parametrize('version', ['3.0', '3.1'])
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
 def test_a_version_written_as_a_number_is_translated(tmp_path, version):
     """The loader sends a file with `config_version = 3.1` (no quotes) to the tool, which reads
     it as the same version in quotes and writes the same file."""
@@ -167,8 +167,8 @@ def test_a_version_written_as_a_number_is_translated(tmp_path, version):
         out = tmp_path / f'out{len(outs)}.toml'
         assert mig.main([str(src), '-o', str(out)]) == 0
         outs.append(out.read_text())
-    assert outs[0] == outs[1]
-    assert 'spectral_group = "Honeyside"' in outs[0]
+    assert outs[0] == outs[1] and 'config_version = "3.2"' in outs[0]
+    assert ('spectral_group = "Honeyside"' in outs[0]) is (version != '3.2')
 
 
 def test_the_steps_of_the_tool_match_the_loader():
@@ -204,12 +204,14 @@ def test_stated_values_are_never_replaced():
     assert doc['config_version'] == '3.2'
 
 
-def test_a_grid_file_only_changes_its_version():
-    """A grid file takes no pins: they belong in its reference config."""
-    doc = tomlkit.parse('config_version = "3.0"\nref_config = "base.toml"\n')
-    assert mig.migrate(doc) == []
-    assert doc['config_version'] == '3.2'
-    assert 'escape' not in doc and 'atmos_clim' not in doc
+def test_a_grid_file_only_changes_its_version(tmp_path):
+    """A grid file takes no pins: they belong in its reference config. Without `-o` the output
+    is next to the input, with the new version in its name."""
+    src = _write(tmp_path, 'config_version = "3.0"\nref_config = "base.toml"\n')
+    assert mig.main([str(src)]) == 0
+    out = src.with_suffix('.v3_2.toml')
+    assert out.exists()
+    assert out.read_text() == 'config_version = "3.2"\nref_config = "base.toml"\n'
 
 
 def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):

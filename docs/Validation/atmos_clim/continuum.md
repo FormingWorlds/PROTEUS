@@ -85,7 +85,7 @@ How much does the continuum change the cooling of a whole planet? The table comp
 
 The continuum slows the cooling late, when the last melt releases its water: the atmosphere holds 3.5 bar of H$_2$O at 4 x 10$^5$ yr and 30 bar at the end. Before that it is mostly CO$_2$ and CO, where the continuum changes little. The choice of the spectral file changes the cooling time more than the continuum does.
 
-**Known limit.** The runs are stored results, not part of a test. The 5 runs of a column agree within 0.2 % in every row, with 1 exception: with Proudspire and without the continuum, 1 run took other time steps after 3 x 10$^5$ yr and reached 20 % melt 1.6 % later than the other 4. It is not in the means.
+**Known limit.** The runs are stored results, not part of a test. The 5 runs of a column agree within 0.2 % in every row, with 1 exception: with Proudspire and without the continuum, 1 run took other time steps after 3 x 10$^5$ yr and reached 20 % melt 1.6 % and 5 % melt 0.4 % later than the other 4. It is not in the means.
 
 ## Data behind the continuum
 
