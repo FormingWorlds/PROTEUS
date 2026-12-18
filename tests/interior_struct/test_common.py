@@ -23,6 +23,7 @@ from proteus.interior_struct.common import (
     warn_dry_gravity,
 )
 from proteus.outgas.lid_seal import close_seal
+from proteus.utils.constants import noble_gases, vol_element_list
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -192,6 +193,19 @@ def test_the_dry_gravity_warning_starts_above_its_threshold_and_counts_the_seale
     close_seal(row)
     assert row['H_kg_liquid'] == pytest.approx(0.0, abs=0.0)
     assert warn_dry_gravity(_structure('dummy'), row) is True
+
+
+@pytest.mark.parametrize('element', [*vol_element_list, *noble_gases])
+def test_each_volatile_element_counts_in_the_dry_gravity_warning(element, caplog):
+    """One element above the threshold warns and the log gives its mass; a column that the row
+    lacks counts as 0, and a NaN mass gives no warning."""
+    key = f'{element}_kg_liquid'
+    with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
+        for mass in (4000.0, float('nan')):
+            assert warn_dry_gravity(_structure('dummy'), {'M_int': 1e6, key: mass}) is False
+        assert caplog.text == ''
+        assert warn_dry_gravity(_structure('dummy'), {'M_int': 1e6, key: 4100.0}) is True
+    assert 'The melt holds 4.100e+03 kg' in caplog.text
 
 
 def test_a_wet_zalmoxis_mantle_does_not_warn(caplog):

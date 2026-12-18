@@ -3922,6 +3922,17 @@ def test_the_dry_gravity_warning_is_checked_until_it_is_logged_once(tmp_path, mo
     assert warned == [False, False, True]
 
 
+def test_a_resumed_run_checks_the_dry_gravity_warning(tmp_path):
+    """A resume starts without a logged warning, so its first step checks the row again."""
+    p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    with patch('proteus.proteus.warn_dry_gravity', return_value=True) as warn:
+        _run_resumed_loop_until_stop(
+            p, _make_resume_checkpoint_df(), None, _StopAfterAtmosphereCall
+        )
+    warn.assert_called_once_with(p.config, p.hf_row)
+    assert p.dry_gravity_warned is True
+
+
 def test_the_main_loop_tells_the_atmosphere_when_the_stellar_spectrum_changed(tmp_path):
     """Each atmosphere call gets the result of the stellar step of its iteration, so
     AGNI builds a new spectral file exactly when the spectrum changed."""
