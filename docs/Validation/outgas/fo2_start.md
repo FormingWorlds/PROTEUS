@@ -187,12 +187,14 @@ Over all 12 sweeps the slope lies between -2.7e-05 and 0.998 times the steep lim
 At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 8.7 bar of CH$_4$ at $T_\mathrm{ref}$. Its H returns as H$_2$ at $T_0$, and row 0 lies 0.13 dex below the H$_2$O line of the case above, taken from $T_\mathrm{ref}$ to $T_0$ (atmodeller: 0.001 dex). With condensates, atmodeller would form graphite at 2173 K on this planet and seed 17 % less O. The test does not assert these values.
 
 <figure markdown>
-![Change in IW offset at the start temperature and error relative to the tolerance at 2173 K](../../assets/validation/outgas_fo2_start_reference.svg#only-light)
-![Change in IW offset at the start temperature and error relative to the tolerance at 2173 K](../../assets/validation/outgas_fo2_start_reference_dark.svg#only-dark)
+![Change in IW offset at the start temperature and absolute error in dex at 2173 K](../../assets/validation/outgas_fo2_start_reference.svg#only-light)
+![Change in IW offset at the start temperature and absolute error in dex at 2173 K](../../assets/validation/outgas_fo2_start_reference_dark.svg#only-dark)
 <figcaption>IW offsets for the 13 states in the table. Colour gives the start offset. Circles show CALLIOPE and crosses show atmodeller. All 13 marks in (b) are upper bounds.</figcaption>
 </figure>
 
-**How to read the plot.** Panel (a) shows the row-0 offset minus the start offset, rounded to 0.001 dex, against the start temperature in K. The inverse hyperbolic sine scale expands the vertical axis near zero to separate small changes. The vertical dashed line marks 2173 K, where the fully molten state without condensates should recover the start offset. Panel (b) shows the absolute offset error at 2173 K in dex, in table order. Each point must lie on or below the dashed line for its module's tolerance. The logarithmic axis shows errors below 1% of that tolerance at 1%, but the test checks the full values.
+**How to read the plot.** Panel (a) shows the row-0 offset minus the start offset, rounded to 0.001 dex, against the start temperature in K. The inverse hyperbolic sine scale expands the vertical axis near zero to separate small changes. The vertical dashed line marks 2173 K, where the fully molten state without condensates should recover the start offset. None of the 13 states starts at 2173 K, so panel (a) has no point on this line.
+
+Panel (b) shows the absolute offset error at 2173 K in dex, in table order. Each point must lie on or below the dashed line for its module's tolerance. The logarithmic axis shows errors below 1% of that tolerance at 1%, but the test checks the full values. In one run of all 13 states, the largest absolute errors at 2173 K were $4.93 \times 10^{-8}$ dex for CALLIOPE and $9.50 \times 10^{-14}$ dex for atmodeller.
 
 **Known limit.** The 2 sides of each comparison use the same chemistry solver, so an error in the chemistry itself shows in neither. This case checks how the seed is set up and used. A fresh run holds back no condensed, trapped or layered mass at the seed call, so no state with held-back mass can be tested.
 
@@ -201,4 +203,4 @@ At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 8.7 bar of CH$_4$ at $T_\mathrm{ref}$
     - Tolerance: seed equal to the independent solve to a relative $10^{-12}$; offset at $T_\mathrm{ref}$ to $10^{-5}$ (CALLIOPE) or $10^{-9}$ (atmodeller) dex; row-0 offset and $P_\mathrm{surf}$ to the same number as a relative or absolute tolerance, whichever is larger; $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$; seed at the own melt fraction more than 0.1 % away.
     - Test id: `tests/outgas/test_fo2_start_validation.py::test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref`
     - Command: `pytest tests/outgas/test_fo2_start_validation.py -m reference_pinned`
-    - To regenerate this figure, run all 13 states in one process with `pytest tests/outgas/test_fo2_start_validation.py -k test_the_reference_seed --validation-plots`.
+    - To regenerate this figure, run all 13 states in one process with `pytest tests/outgas/test_fo2_start_validation.py -k test_the_reference_seed --validation-plots`. A run with fewer than 13 states neither draws nor checks this figure.
