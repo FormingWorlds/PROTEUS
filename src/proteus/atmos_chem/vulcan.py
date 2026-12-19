@@ -684,8 +684,8 @@ def run_vulcan(
     vcfg.dt_min = config.atmos_chem.vulcan.dt_min  # (s)
     vcfg.dt_max = vcfg.runtime * 1e-4
     if coupled:
-        # Molecular diffusion in VULCAN loses atoms at 3e-17 of the column per second, and
-        # each climate update adds at least count_min steps, so long steps empty the column
+        # VULCAN 26.12.02 with moldiff_on loses H at 3e-17 of the column per second, and each
+        # climate update adds at least count_min steps, so long steps empty the column
         vcfg.dt_max = min(vcfg.dt_max, 1e11)
     vcfg.dt_var_max = 2.0
     vcfg.dt_var_min = 0.5
