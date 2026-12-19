@@ -216,3 +216,14 @@ def test_core_pressure_shift_round_trip(tmp_path, mode, setting, shift):
     assert core.adiabat_pressure_shift == shift
     config.write(str(path))
     assert read_config_object(path).interior_energetics.aragog.core_module == core
+
+
+@pytest.mark.parametrize('mode, expected', [('exact', None), ('power_law', 21e9)])
+def test_resetting_the_pressure_shift_uses_the_mode_default(mode, expected):
+    """Grid assignments and TOML input use the same missing-value convention."""
+    core = AragogCoreModule(adiabat_mode=mode)
+    if mode == 'power_law':
+        core.adiabat_pressure_shift = 0
+    core.adiabat_pressure_shift = 'none'
+    assert core.adiabat_pressure_shift == expected
+    assert config_core_params(core).get('adiabat_pressure_shift') == expected
