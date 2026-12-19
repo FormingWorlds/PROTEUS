@@ -33,8 +33,7 @@ SOCRATES_PORTABLE_FLAGS=1 bash tools/get_socrates.sh
 RAD_DIR="$PWD/socrates" bash tools/get_agni.sh 0
 ```
 
-`get_socrates.sh` deletes and re-clones the SOCRATES tree, which removes the
-wrappers AGNI builds into `socrates/julia`; the second line rebuilds them;
-run it after every direct call of the script. `OMPARG` in
+`get_socrates.sh` builds SOCRATES in a new clone. Run the second line after
+each build to recreate the AGNI wrappers in `socrates/julia`. `OMPARG` in
 `Mk_cmd` does not matter here: SOCRATES uses it only for the `corr_k` tool, and
 `libSOCRATES_C.so`, which AGNI calls, and `radlib.a` are built without OpenMP.

@@ -151,8 +151,8 @@ class Zalmoxis:
         WolfBower2018 and RTPress100TPa (which use explicit melting curve
         files) and for Seager2007/Analytic (no derived solidus).
     lowt_extension: bool
-        Extend the solid P-S entropy tables below the 300 K edge of the PALEOS
-        solid table, with the PALEOS phase potentials evaluated down to about
+        Extend the solid P-S entropy tables below 300 K, where the Zalmoxis
+        generator starts them, with the PALEOS phase potentials evaluated down to about
         50 K on the rows below 12 GPa (file
         ``paleos_mgsio3_tables_pt_proteus_solid_lowT.dat`` next to the solid
         table). PALEOS values are used wherever the solid table has them.
