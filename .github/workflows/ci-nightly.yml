@@ -129,6 +129,7 @@ jobs:
           for table in spider_eos/*.dat; do test -s "$table.cache.npz"; done
           mv spider_eos core-balance-eos
       - name: Run smoke tests
+        id: smoke
         if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         env:
           ARAGOG_TEST_EOS_DIR: ${{ runner.temp }}/core-balance-eos
@@ -142,6 +143,7 @@ jobs:
             --cov-fail-under=0 \
             -v --tb=short
       - name: Check required smoke tests
+        id: check
         if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
         run: |
           python - junit-smoke-${{ matrix.os }}.xml <<'PY'
