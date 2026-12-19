@@ -192,15 +192,13 @@ class TimeStepParams:
         before exit. Must be > 0 when set. Default ``'none'`` (no cooldown
         tail; growth limiting turns off the instant the zone is left).
     hysteresis_iters: int
-        Number of PROTEUS iterations after an adaptive "slow down"
-        decision during which the speed-up factor is suppressed.
-        Prevents the controller from ramping dt straight back into
-        the same stiffness cliff it just escaped from. Default 3;
-        set to 0 to disable.
+        Number of speed-up decisions subject to the growth limit after
+        an adaptive slowdown. A hold leaves the count unchanged. Another
+        slowdown resets it to this value. Zero disables the limit.
     hysteresis_sfinc: float
-        Replacement speed-up factor applied while the hysteresis
-        counter is active. Must be ``>= 1.0`` and ``<= SFINC``
-        (1.6). Default 1.1 (gentle ramp-up).
+        Upper bound on the adaptive growth factor while the counter
+        is positive. The controller uses the smaller of this value
+        and ``scale_incr``.
     impact_maximum: float
         Ceiling [yr] for the step that reaches a scheduled giant
         impact. Such a step is otherwise clamped only to the time left

@@ -1788,7 +1788,7 @@ def load_zalmoxis_material_dictionaries():
         'adiabat_grad_file': str(rt_dir / 'adiabat_temp_grad_melt.dat'),
     }
 
-    # PALEOS 2-phase MgSiO3 (separate solid/liquid, Zenodo 19680050): the
+    # PALEOS 2-phase MgSiO3 (separate solid/liquid, Zenodo 25242964): the
     # 150 pts/decade (default) and 600 pts/decade (highres) pairs share one dataset.
     paleos2ph_dir = dataset_dir(EOS_PALEOS_MGSIO3, data_root=root)
     paleos2ph_hr_dir = paleos2ph_dir
@@ -1898,7 +1898,7 @@ def load_zalmoxis_material_dictionaries():
             'melted_mantle': _rt_melted,
             'solid_mantle': _wb_solid,
         },
-        # PALEOS 2-phase MgSiO3 (Zenodo 19680050; 150 pts/decade default,
+        # PALEOS 2-phase MgSiO3 (Zenodo 25242964; 150 pts/decade default,
         # 600 pts/decade as -highres variant for sensitivity tests).
         'PALEOS-2phase:MgSiO3': {
             'core': _seager_iron,
