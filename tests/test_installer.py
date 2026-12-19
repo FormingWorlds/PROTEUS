@@ -4743,7 +4743,8 @@ def _run_socrates_and_agni(
 
     ``rad_dir`` is the RAD_DIR of the shell (None for unset); ``built_here`` puts a built SOCRATES
     in the socrates folder of PROTEUS, with the wrapper library of AGNI when ``wrapper``. The
-    SOCRATES script builds one there and logs its call; the Julia stub logs its arguments with the RAD_DIR it sees, and fails when
+    SOCRATES script builds one there and logs its call. The Julia stub logs its arguments,
+    RAD_DIR and LD_LIBRARY_PATH. It fails when
     ``build_fails``. ``env_add`` adds variables to the environment of the shell.
     """
     root = tmp_path / 'PROTEUS'
@@ -4759,8 +4760,8 @@ def _run_socrates_and_agni(
     )
     julia = _stub(
         tmp_path / 'julia',
-        f'#!/bin/sh\necho "julia RAD_DIR=$RAD_DIR $*" >> {shlex.quote(str(log))}\n'
-        + ('exit 3\n' if build_fails else ''),
+        '#!/bin/sh\necho "julia LD=[${LD_LIBRARY_PATH-unset}] RAD_DIR=$RAD_DIR $*"'
+        f' >> {shlex.quote(str(log))}\n' + ('exit 3\n' if build_fails else ''),
     )
     defs = (
         'set -euo pipefail\nCURRENT_PHASE=5\n'
@@ -4774,11 +4775,16 @@ def _run_socrates_and_agni(
     )
     env = _env_without_log_state()
     env.pop('RAD_DIR', None)
+    env['LD_LIBRARY_PATH'] = '/conda/lib'
     if rad_dir is not None:
         env['RAD_DIR'] = str(rad_dir)
     env.update(env_add or {})
     result = subprocess.run(
-        ['bash', '-c', defs + _socrates_and_agni_phases() + 'echo AFTER\n'],
+        [
+            'bash',
+            '-c',
+            defs + _socrates_and_agni_phases() + 'echo "AFTER ${FAILED_MODULES:-}"\n',
+        ],
         capture_output=True,
         text=True,
         cwd=root,
@@ -4802,6 +4808,11 @@ class TestSocratesAndAgniPhases:
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == []
         assert f'SET RAD_DIR={root}/socrates' in result.stdout.splitlines()
+        if rad is None:
+            assert '[WARN]' not in result.stderr
+        else:
+            assert '[WARN]' in result.stderr
+            assert f'RAD_DIR={rad}' in result.stderr
 
     @pytest.mark.parametrize(
         'new_lib', [False, True], ids=['new build without the library', 'old library left']
@@ -4816,7 +4827,7 @@ class TestSocratesAndAgniPhases:
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == [
             'get_socrates',
-            f'julia RAD_DIR={root}/socrates --startup-file=no {root}/AGNI/deps/build.jl nodata',
+            f'julia LD=[] RAD_DIR={root}/socrates --startup-file=no {root}/AGNI/deps/build.jl nodata',
         ]
 
     def test_a_reused_socrates_without_the_agni_wrapper_rebuilds_agni(self, tmp_path):
@@ -4827,7 +4838,7 @@ class TestSocratesAndAgniPhases:
         )
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == [
-            f'julia RAD_DIR={root}/socrates --startup-file=no {root}/AGNI/deps/build.jl nodata'
+            f'julia LD=[] RAD_DIR={root}/socrates --startup-file=no {root}/AGNI/deps/build.jl nodata'
         ]
 
     @pytest.mark.parametrize(
@@ -4869,6 +4880,7 @@ class TestSocratesAndAgniPhases:
         assert calls == []
         sets = [ln for ln in result.stdout.splitlines() if ln.startswith('SET RAD_DIR=')]
         assert sets == [f'SET RAD_DIR={exported}']
+        assert '[WARN]' not in result.stderr
 
     def test_a_socrates_build_named_by_rad_dir_needs_no_agni_build(self, tmp_path):
         """A RAD_DIR with bin/radlib.a is used as it is: no SOCRATES build, no AGNI build."""
@@ -4878,6 +4890,23 @@ class TestSocratesAndAgniPhases:
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == []
         assert f'SET RAD_DIR={rad}' in result.stdout.splitlines()
+
+    @pytest.mark.parametrize('prior', ['', 'FastChem'])
+    def test_a_failed_wrapper_build_on_reused_socrates_warns_and_continues(
+        self, tmp_path, prior
+    ):
+        """Report a failed wrapper build with the other failed steps and continue."""
+        rad = tmp_path / 'shared build'
+        _socrates_build(rad, wrapper=False)
+        result, _, calls = _run_socrates_and_agni(
+            tmp_path, rad, False, build_fails=True, env_add={'FAILED_MODULES': prior}
+        )
+        assert result.returncode == 0, result.stderr
+        assert len(calls) == 1 and f'RAD_DIR={rad} ' in calls[0]
+        assert '[WARN]' in result.stderr and str(rad) in result.stderr
+        prefix = f'{prior}; ' if prior else ''
+        assert f'AFTER {prefix}AGNI' in result.stdout
+        assert 'deps/build.jl' in result.stdout and 'nodata' in result.stdout
 
     def test_a_failed_agni_build_stops_the_installer(self, tmp_path):
         """When the AGNI build fails after a new SOCRATES build, the installer stops with the

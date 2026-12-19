@@ -4468,13 +4468,14 @@ def _all_checks(dirs: dict) -> list:
 def test_socrates_wrapper_of_agni_is_checked(tmp_path, monkeypatch, wrapper):
     """A SOCRATES build without the wrapper library of AGNI fails the doctor with the command that
     builds it; with the library the check passes."""
-    from proteus.doctor import FAIL, PASS, check_socrates_wrapper
+    from proteus.doctor import FAIL, PASS
 
     dirs = _socrates_and_agni(tmp_path, wrapper)
     monkeypatch.setenv('RAD_DIR', str(tmp_path / 'socrates'))
-    result = check_socrates_wrapper(dirs)
+    (result,) = [r for r in _all_checks(dirs) if r.name == 'SOCRATES wrapper']
     assert result.status == (PASS if wrapper else FAIL)
-    assert result.name == 'SOCRATES wrapper'
+    if not wrapper:
+        assert result.auto_fixable
     assert 'libSOCRATES_C.so' in result.message
     fix = (
         None if wrapper else [f'RAD_DIR={tmp_path}/socrates', 'bash', 'tools/get_agni.sh', '0']
@@ -4534,14 +4535,3 @@ def test_socrates_wrapper_is_not_checked_without_agni_or_socrates(
     results = _all_checks(dirs)
     assert 'SOCRATES wrapper' not in [r.name for r in results]
     assert [r.status for r in results if r.name == 'RAD_DIR'] == [getattr(doctor, rad_status)]
-
-
-def test_doctor_runs_the_socrates_wrapper_check(tmp_path, monkeypatch):
-    """run_all_checks reports the missing wrapper library as a failure."""
-    from proteus.doctor import FAIL
-
-    dirs = _socrates_and_agni(tmp_path, wrapper=False)
-    monkeypatch.setenv('RAD_DIR', str(tmp_path / 'socrates'))
-    results = [r for r in _all_checks(dirs) if r.name == 'SOCRATES wrapper']
-    assert len(results) == 1
-    assert results[0].status == FAIL

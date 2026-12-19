@@ -2531,17 +2531,12 @@ def test_install_vars_record_fc_dir_only_for_a_built_fastchem(
 
 @pytest.mark.unit
 @pytest.mark.parametrize('command', ['install-all', 'update-all'])
-def test_export_env_records_the_rad_dir_set_when_the_root_folder_has_no_build(
-    monkeypatch, tmp_path, command
-):
-    """A socrates folder of the root without bin/radlib.a gives way to a RAD_DIR set to a build.
-
-    That folder is what a failed build or a clone without a build leaves. Recording it
-    would override the valid RAD_DIR at each activation of the env; the RAD_DIR of the
-    process stays as it was.
-    """
+@pytest.mark.parametrize('built_here', [False, True], ids=['no local build', 'both built'])
+def test_export_env_prefers_a_built_rad_dir(monkeypatch, tmp_path, command, built_here):
+    """Keep the user's SOCRATES build even when the PROTEUS folder also holds one."""
     _, calls = _export_env_site(monkeypatch, tmp_path, '/opt/conda/envs/proteus')
-    shutil.rmtree(tmp_path / 'socrates' / 'bin')
+    if not built_here:
+        shutil.rmtree(tmp_path / 'socrates' / 'bin')
     own = _built_socrates(tmp_path / 'elsewhere' / 'socrates')
     monkeypatch.setenv('RAD_DIR', str(own))
     res = runner.invoke(cli.cli, [command, '--export-env'])
