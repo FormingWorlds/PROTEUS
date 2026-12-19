@@ -25,10 +25,11 @@ Symbols used here:
 
 The fluxes are integrated with Heun's second-order Runge-Kutta scheme. The first stage takes the fluxes of the pore melt against the bound at the start of the sub-step, the second those of the trial state, held to the bound at its end, against that bound.
 
-- Each sub-step spans at most a tenth (`SUBSTEP_FRACTION = 0.1`) of the shortest time any node takes to pass on what it holds, $\psi V / q$. This keeps the pore melt and the volatiles of every node positive.
+- Each sub-step spans at most a tenth (`SUBSTEP_FRACTION = 0.1`) of the shortest time any node takes to pass on what it holds, $\psi V / q$, with the fluxes of the first stage. This keeps the first stage positive.
+- Melt that the first stage moves into a nearly empty node raises its permeability, and the percolation speed grows as the square of the pore melt. The second stage can then ask more of that node than its trial state holds, most of all in a thin node at the top of a layer. A sub-step whose second stage passes on more than the trial stock of a node, $q\,\Delta t > \psi V$ (`STAGE_SHARE_MAX = 1`), is repeated, shorter by that excess times `SUBSTEP_FRACTION`. With neither stage taking more than the stock of a node, the pore melt and the volatiles of every node stay positive, and what leaves the nodes is what the layer tops pass on. `Drainage.repeated` counts the repeats; a negative stock beyond rounding stops the run with an error.
 - While the porosity of a draining node changes within the step, a sub-step also spans at most a tenth of the step, so the bound is followed in ten pieces or more.
 - What a node receives is capped in each stage at what it passes on plus its free pore space, taken from the top of the layer down (`_limit_inflow`). The cap needs no sub-step limit of its own, so a nearly closed node holds the melt below it without shortening the sub-steps.
-- After `MAX_SUBSTEPS = 20000` sub-steps the rest of the step is left undrained, with a warning: an upper bound on what the mush keeps. A draining column slows as it drains, so this is a safety net.
+- After `MAX_SUBSTEPS = 20000` sub-steps, repeats included, the rest of the step is left undrained, with a warning: an upper bound on what the mush keeps. A draining column slows as it drains, so this is a safety net.
 
 ## Sealed layers and dense melt
 

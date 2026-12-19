@@ -4,7 +4,7 @@
 
 This page checks how the layer trapping scheme (`outgas.trap_mode = "layers"`) drains the melt held between the crystals of the mush, node by node (`proteus.outgas.layer_drainage`). A node is one cell of the radial mesh of the Aragog interior solver. The melt between the crystals of a node is its pore melt. It rises into the node above when the melt is lighter than the crystals, and the scheme keeps what is left when the node freezes.
 
-Validation here means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The answers come from the drainage integral of the front scheme, a second code, and from 2 analytical solutions. If this part of the code were wrong, a run would trap too much or too little water and CO$_2$ in its mantle, and the atmosphere would get the rest. Every case runs at the sub-step the scheme uses in a real run, `SUBSTEP_FRACTION = 0.1`.
+Validation here means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The answers come from the drainage integral of the front scheme, a second code, from 2 analytical solutions, and for a thin cell from the same case run with sub-steps 100 times shorter. If this part of the code were wrong, a run would trap too much or too little water and CO$_2$ in its mantle, and the atmosphere would get the rest. Every case runs at the sub-step the scheme uses in a real run, `SUBSTEP_FRACTION = 0.1`.
 
 Each case below has the same layout: why the check exists, what it tests, how we know the right answer, why it matters, a plot, and a box "Test details". Symbols used on this page:
 
@@ -19,6 +19,7 @@ Each case below has the same layout: why the check exists, what it tests, how we
 | `tests/outgas/test_layer_drainage.py::test_single_node_reproduces_the_front_drainage_integral` | Second code: the drainage integral of the front scheme | One node drains as one parcel of the front scheme, under both buoyancy settings. | 2026-11-24 |
 | `tests/outgas/test_layer_drainage.py::test_compaction_limited_node_decays_exponentially` | Analytical solution $\psi_0 e^{-t/\tau_s}$ | One node whose crystal framework alone sets the rate. | 2026-11-24 |
 | `tests/outgas/test_layer_drainage.py::test_uniform_column_follows_the_kinematic_wave_rarefaction` | Analytical solution of a kinematic wave | A column of 50 and 100 nodes drains on an impermeable base. | 2026-11-24 |
+| `tests/outgas/test_layer_drainage_overdraw.py::test_the_thin_cell_case_converges_with_the_sub_step` | Self-convergence: the same case at a sub-step 100 times shorter | A 100 m surface cell that a deeper cell refills within one sub-step. | 2026-12-19 |
 
 ## One node drains as the front scheme's parcel
 
@@ -85,6 +86,29 @@ Each case below has the same layout: why the check exists, what it tests, how we
     - Test id: `tests/outgas/test_layer_drainage.py::test_uniform_column_follows_the_kinematic_wave_rarefaction`
     - Command: `pytest -m reference_pinned tests/outgas/test_layer_drainage.py --validation-plots`
 
+## A thin surface cell converges with the sub-step
+
+**Why this check exists.** The sub-step is set by the fluxes of the first Runge-Kutta stage. Melt that the first stage moves into a nearly empty node raises its permeability, so the second stage can ask that node for more melt than it holds. A thin node at the top of a layer is the case where this happens. If the scheme let the node pass on more than it holds, the clip of its negative stock would create volatiles in the record of the buried mass that the helpfile counts as drained, and the test fails.
+
+**What it tests.** A mantle of 79 cells with a 119 m and a 100 m cell at the top, both in the mush at a melt mass fraction of 0.395, 1 cm grains and a matrix viscosity of 1e12 Pa s. The first step drains the surface cell to a pore melt of 0.01. In the second step the cell below it turns from dense to buoyant melt and refills it. The water trapped after 2 steps of 4000 yr is computed at sub-steps of 0.1, 0.03, 0.01 and 0.003 of the shortest turnover time, and compared with the result at 0.001.
+
+**How we know the right answer.** The case has no closed-form solution, so the reference is the scheme itself at a sub-step 100 times shorter. The error of a second-order scheme falls as the square of the sub-step, so the result at 0.001 is close to the exact solution of the equation above, and a scheme that is right converges to it. Independently, the per-node record and the helpfile count the same trapped mass by two routes, the node stores and the fluxes out of the layer tops, and they must agree at every sub-step.
+
+**Why it matters.** The record sets what a node returns to the melt when it remelts or drains, and the helpfile sets the reservoirs the chemistry sees. If the two differ, the volatile budget of the run no longer closes. The overdraw grows fast as the cell thins: in this case, without the bound, the second stage asks a 1000 m cell for 0.10 of its stock, a 200 m cell for 0.43, and a 100 m cell for 3.8.
+
+![Water trapped in a thin surface cell against a 100 times shorter sub-step, and the record against the helpfile](../../assets/validation/layer_drainage_thin_cell_convergence.svg#only-light){ width="95%" }
+![Water trapped in a thin surface cell against a 100 times shorter sub-step, and the record against the helpfile](../../assets/validation/layer_drainage_thin_cell_convergence_dark.svg#only-dark){ width="95%" }
+
+**How to read the plot.** The left panel shows the relative error of the water trapped against the sub-step on log axes. Circles are the layer scheme, the dashed line falls as the square of the sub-step, and the horizontal line is the tolerance. The right panel shows the largest relative difference between the record and the helpfile over all trapped species, with the 1e-12 tolerance as a line. A pass means that the circle at 0.1 lies below the tolerance on the left and every circle on the right lies below its line. At the production sub-step the error is 1.3e-4, and it falls by more than 100 from 0.1 to 0.01.
+
+**Known limit.** The reference comes from the same scheme, so the case checks convergence and the agreement of record and helpfile, not the drainage law; the cases above check the law. The density profile is prescribed near a density inversion of the melt; no coupled run has shown it.
+
+??? info "Test details"
+    - Reference: the same case at a sub-step fraction of 0.001.
+    - Tolerance: relative 1e-3 at the production sub-step; record against helpfile relative 1e-12 at every sub-step; the error ratio from 0.1 to 0.01 between 30 and 1000.
+    - Test id: `tests/outgas/test_layer_drainage_overdraw.py::test_the_thin_cell_case_converges_with_the_sub_step`
+    - Command: `pytest -m reference_pinned tests/outgas/test_layer_drainage_overdraw.py --validation-plots`
+
 ## Rules checked alongside
 
 The drainage tests also check these rules, which have no published reference:
@@ -96,7 +120,9 @@ The drainage tests also check these rules, which have no published reference:
 - melt that crystallised stays crystalline, so a node drained over one step or over two halves ends with the same pore melt and volatiles;
 - a node receives from below no more than it passes on plus its free pore space, the solver's melt fraction less its pore melt, so no node fills beyond it;
 - a nearly closed node holds the melt below it without shortening the sub-steps: a column of 10 nodes under a top node of porosity 5e-4 drains a step of 1e11 s in fewer than 1000 sub-steps;
-- a node whose density tables put the melt at or above the solid density holds itself and the mush below it.
+- a node whose density tables put the melt at or above the solid density holds itself and the mush below it;
+- no node passes on more melt in the second stage of a sub-step than its trial state holds: such a sub-step is repeated shorter, so a thin two-node layer and a range of pore melts, contrasts, thicknesses and steps conserve their melt and volatiles to 1e-10 or better;
+- where no second stage reaches that bound, the result is the same bit for bit as without the bound.
 
 ## The drainage equation
 

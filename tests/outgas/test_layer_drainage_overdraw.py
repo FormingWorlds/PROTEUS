@@ -285,7 +285,7 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
     Self-convergence: the water trapped after the second step at
     ``SUBSTEP_FRACTION`` 0.1, 0.03, 0.01 and 0.003 against 0.001, with the
     record equal to the helpfile within 1e-12 at each. The production sub-step
-    lies 1.3e-4 from the reference; the error falls by about 100 from 0.1 to
+    lies 1.3e-4 from the reference; the error falls by about 200 from 0.1 to
     0.01, as for a second-order scheme. Without the bound the helpfile ends
     21.8 % below the reference.
     """
