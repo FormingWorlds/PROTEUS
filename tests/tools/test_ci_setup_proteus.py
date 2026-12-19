@@ -140,3 +140,37 @@ def test_installer_download_warnings_prevent_cache_save(tmp_path, workflow, job)
     assert key['continue-on-error'] is True
     assert "steps.data-key.outcome == 'success'" in save['if']
     assert "steps.data-key.outputs.key != ''" in save['if']
+
+
+def test_data_cache_save_requires_complete_downloads(tmp_path):
+    """Only a clean download log permits the setup action to save FWL_DATA."""
+    steps = yaml.safe_load(ACTION.read_text())['runs']['steps']
+    (ready,) = (s for s in steps if s.get('id') == 'data-ready')
+    (save,) = (s for s in steps if s.get('uses') == 'actions/cache/save@v5')
+    assert save['with']['path'] == '~/fwl_data'
+    assert save['if'] == "steps.data-ready.outputs.complete == 'true'"
+
+    source = (ROOT / 'src/proteus/utils/data.py').read_text()
+    failures = re.findall(
+        r"log\.(?:warning|error)\(\s*'((?:Problem|Failed|Could|Lookup)[^']*)'",
+        source,
+    )
+    warnings = re.findall(r"print\(f'(warning: [^']+)'\)", ACTION.read_text())
+    assert len(failures) == 6
+    assert len(warnings) == 2
+
+    log = tmp_path / 'fwl-download.log'
+    output = tmp_path / 'output'
+    for message in ['', *failures, *warnings]:
+        message = re.sub(r'%[sd]|\{\w+\}', '1', message)
+        log.write_text(f'Download started\n{message}\n')
+        output.write_text('')
+        result = subprocess.run(
+            ['bash', '-e', '-c', ready['run']],
+            env=dict(os.environ, RUNNER_TEMP=str(tmp_path), GITHUB_OUTPUT=str(output)),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert output.read_text() == ('' if message else 'complete=true\n'), message
+        assert ('::warning::' in result.stdout) == bool(message)
