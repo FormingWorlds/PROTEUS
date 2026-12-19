@@ -129,7 +129,7 @@ class TestSolveSuperliquidusReal:
 
     def test_unreachable_superheat_raises_real(self, monkeypatch):
         """A liquidus the EOS table cannot clear raises instead of returning a
-        partially molten initial condition. Raise the liquidus by 3500 K
+        partially molten initial condition. Raise the liquidus by 3200 K
         so even the hottest PALEOS v2 adiabat falls short at depth.
         """
         import numpy as np
@@ -143,7 +143,7 @@ class TestSolveSuperliquidusReal:
 
         def _hot_liquidus(mantle_eos, config):
             sol, liq = real(mantle_eos, config)
-            return sol, (lambda P: np.asarray(liq(P), dtype=float) + 3500.0)
+            return sol, (lambda P: np.asarray(liq(P), dtype=float) + 3200.0)
 
         monkeypatch.setattr(
             'proteus.interior_struct.zalmoxis.load_zalmoxis_solidus_liquidus_functions',
