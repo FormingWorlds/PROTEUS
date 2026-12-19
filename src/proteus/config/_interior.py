@@ -4,7 +4,7 @@ import math
 import numbers
 import warnings
 
-from attrs import define, field
+from attrs import Converter, define, field
 from attrs.validators import ge, gt, in_, le, lt, optional
 
 from ._converters import none_if_none
@@ -342,6 +342,13 @@ def valid_aragog(instance, attribute, value):
         raise ValueError('Must enable at least one energy transport term in Aragog')
 
 
+def _pressure_shift(value, core):
+    """Use the mode default in Pa for an omitted shift or a TOML reset."""
+    if value == 'none':
+        return 21e9 if core.adiabat_mode == 'power_law' else None
+    return value
+
+
 @define
 class AragogCoreModule:
     """Parameters of the core evolution module (core_bc = 'core_module').
@@ -449,13 +456,13 @@ class AragogCoreModule:
     c_p: float = field(default=840.0, validator=gt(0))
     adiabat_mode: str = field(default='exact', validator=in_(('exact', 'power_law')))
     adiabat_exponent: float = field(default=0.37, validator=(_finite_number, gt(0)))
-    adiabat_pressure_shift: float | str = field(default='none')
+    adiabat_pressure_shift: float | str = field(
+        default='none', converter=Converter(_pressure_shift, takes_self=True)
+    )
 
     @adiabat_pressure_shift.validator
     def _check_pressure_shift(self, attribute, value):
         """Accept a finite nonnegative pressure [Pa] only for the power law."""
-        if value == 'none':
-            return
         if self.adiabat_mode == 'power_law':
             _finite_number(self, attribute, value)
             ge(0)(self, attribute, value)
@@ -486,8 +493,6 @@ class AragogCoreModule:
     )
 
     def __attrs_post_init__(self):
-        if self.adiabat_pressure_shift == 'none':
-            self.adiabat_pressure_shift = 21e9 if self.adiabat_mode == 'power_law' else None
         # The iron melting curve scales with 1 - depression * light_element_fraction.
         product = self.depression * self.light_element_fraction
         if self.melting_curve == 'iron' and not product < 1:
