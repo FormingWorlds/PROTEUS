@@ -1294,7 +1294,7 @@ def GetHelpfileKeys():
         'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
         'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
         'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module or energy_balance, 0 otherwise [1]
-        'Cp_eff',           # mean specific heat (in Aragog, Cp_eff times M_mantle need not equal total heat capacity) [J kg-1 K-1]
+        'Cp_eff',           # mean specific heat (the Aragog entropy solver in 26.12.14 and 26.12.18 divides the sum of cell heat capacities by the structural mantle mass) [J kg-1 K-1]
 
         # Host star properties
         'M_star',           # mass of star [kg]

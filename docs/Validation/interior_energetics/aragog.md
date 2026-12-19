@@ -275,6 +275,7 @@ For 3 Earth masses their ratio was 0.999 when molten, 1.18 at 50% melt and 1.30 
 
 The molten state used PALEOS v1.3.0 with separate MgSiO$_3$ phases from v1.1.0.
 The other 2 states are replays from a separate run on older two-phase tables of unknown version.
+The 3 Earth mass rows use the [isotope fractions in PROTEUS](https://github.com/FormingWorlds/PROTEUS/blob/e43592b8253b88c4ed39e3c8af04453f80f4407f/src/proteus/utils/constants.py#L315-L335) for that run.
 The entropy equation blends the densities near the phase boundaries, while the power column uses the table density.
 The table gives the absolute difference as a percentage of the power from the table density.
 The melt fraction refers to the whole mantle.

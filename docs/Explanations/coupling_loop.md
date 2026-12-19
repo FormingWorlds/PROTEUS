@@ -479,12 +479,16 @@ Under the ZEPHYRUS dispatcher the clip is off unless set: the dispatcher tests t
 ## Energy conservation diagnostics
 
 Which heat sources enter the energy balance, and how does PROTEUS check it?
-The radiative equilibrium test compares the atmospheric loss `F_atm` with the sum of `F_radio` and `F_tidal`, all in W m$^{-2}$.
-The adaptive time step uses the last 2 values of this difference to estimate the time to equilibrium.
+The net heat loss is `F_atm - F_radio - F_tidal` in W m$^{-2}$.
+With `params.stop.radeqm.enabled = true`, the planet meets the equilibrium criterion when the magnitude of this loss is at most `atol + rtol * abs(F_atm)`.
+If `planet.prevent_warming = true`, a negative net loss also meets the stop criterion because the planet would gain heat.
+The test skips rows that reuse atmospheric fluxes from an earlier solve.
+With the equilibrium test enabled and `params.dt.method = "adaptive"`, the last 2 net losses give an estimate of the time to equilibrium.
+This estimate can limit the next step, so the heat sources affect both the step size and the time at which the run stops.
 
 Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` in W.
 Each shell contributes its rate in W kg$^{-1}$ times its heated mass in kg.
-With an active lid, Aragog counts the lid and the fluid part of the top cell in this mass.
+With an active lid, Aragog counts the lid and the fluid part of the top cell in this mass for both radiogenic and tidal power.
 SPIDER uses the density times the volume of each shell for both radiogenic and tidal power.
 The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) is the power divided by the area at the top of the solver mesh.
 It measures heat production per unit area even when the mantle stores some of the heat.
