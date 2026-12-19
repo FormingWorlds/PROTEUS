@@ -271,9 +271,10 @@ The installer installs every Python module (MORS, JANUS, CALLIOPE, ZEPHYRUS, Ara
     pip install -e MORS/.
     ```
 
-Each phase is idempotent: if the installer fails partway through, fix the
-reported issue and re-run `bash install.sh`. It will skip already-completed
-phases.
+If the installer stops, correct the reported problem and run `bash install.sh` again.
+The installer looks for `bin/radlib.a` first in `$RAD_DIR`, then in the `socrates` folder of PROTEUS.
+It reuses the first SOCRATES build it finds.
+AGNI rebuilds the SOCRATES wrapper if the installer compiles SOCRATES or if the reused build lacks `julia/lib/libSOCRATES_C.so`.
 
 !!! note "CVODE is required for Aragog"
     Aragog integrates with SUNDIALS CVODE by default (`solver_method = "cvode"`).
