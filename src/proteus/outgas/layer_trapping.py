@@ -305,6 +305,23 @@ def _describe(step: TrappingStep, layers, hf_row: dict, prev: dict, mass) -> Non
         step.front_courant = step.v_front * dt_s / layers.thickness
 
 
+def _check_record(record, hf_row: dict, rtol: float = 1.0e-9) -> None:
+    """Warn where the per-node record and the ``_kg_trapped`` columns disagree.
+
+    Per species, a difference beyond ``rtol`` of the larger of the two is
+    logged; both describe the same trapped mass after every step.
+    """
+    for sp in RECORD_SPECIES:
+        held, counted = record.trapped(sp), trapped_kg(hf_row, sp)
+        if abs(held - counted) > rtol * max(abs(held), abs(counted)):
+            log.warning(
+                'Trapping: the record holds %.6g kg of %s, the helpfile %.6g kg.',
+                held,
+                sp,
+                counted,
+            )
+
+
 def _log(step: TrappingStep, layers) -> None:
     """Report one layer step, and every node it could not drain."""
     log.info(
@@ -550,6 +567,7 @@ def run_layer_trapping(
         adopt_unrecorded(
             new_record, profiles['mass'], {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
         )
+    _check_record(new_record, hf_row)
     interior_o.trap_record = new_record
     record_step(hf_row, step)
     _log(step, layers)

@@ -94,7 +94,12 @@ seals the part of a mush layer at and below its uppermost dense-melt node.
 The fluxes are integrated with a second-order Runge-Kutta scheme, on sub-steps
 short enough that no node passes on more than :data:`SUBSTEP_FRACTION` of what
 it holds in one of them, and, while the solver porosity changes over the
-step, no longer than that fraction of the step.
+step, no longer than that fraction of the step. That bound holds for the first
+stage. Melt that the first stage moves into a nearly empty node raises its
+permeability, so the second stage can ask more of it: a sub-step whose second
+stage takes more from a node than its trial state holds is repeated, shorter
+by that excess times :data:`SUBSTEP_FRACTION`. With the second stage held to
+the trial stock, every node keeps a positive melt and carried mass.
 """
 
 from __future__ import annotations
@@ -120,6 +125,9 @@ SUBSTEP_FRACTION = 0.1
 # Sub-steps allowed in one coupling step before the rest of the step is left
 # undrained; fast drainage slows itself, so this is a safety net.
 MAX_SUBSTEPS = 20000
+
+# Most a node may pass on in the second stage, as a share of its trial stock.
+STAGE_SHARE_MAX = 1.0
 _UNFINISHED = (
     'Layer drainage stopped after %d sub-steps with %.3g of %.3g s integrated; the rest '
     'of the step is left undrained, an upper bound on what the mush retains.'
@@ -146,13 +154,14 @@ class Drainage:
     t_darcy: np.ndarray  # time each node spent percolation-limited [s]
     t_matrix: np.ndarray  # time each node spent compaction-limited [s]
     returned: float  # melt volume that left the layers [m3]
-    n_substeps: int
+    n_substeps: int  # sub-steps taken, those repeated shorter included
     elapsed: float  # time integrated; short of the step only if truncated [s]
     matrix_speed: float  # largest melt flux per area at the end [m s-1]
     tracer: np.ndarray | None = None  # carried quantity per node volume, afterwards
     kept: np.ndarray | None = None  # of it, net into the crystals: grown less melted
     remelt: np.ndarray | None = None  # pore melt grown from crystals as the porosity rose [1]
     left: np.ndarray | None = None  # of it, times node volume, out of the layer tops
+    repeated: int = 0  # sub-steps repeated because the second stage overdrew a node
 
 
 def melt_volume_fraction(
@@ -316,10 +325,11 @@ def _layer_fluxes(psi, layers, volume, area_top, speed_of, tau_s):
 def _step_limit(psi, layers, fluxes, volume) -> float:
     """The shortest time any node takes to pass on what it holds [s].
 
-    A node passes on ``psi V / q_out``; a tenth of that keeps every node's melt
-    and carried mass positive and the upwind transport monotone. What a node
-    receives needs no limit of its own: :func:`_limit_inflow` caps it at the
-    free pore space within each sub-step, however long.
+    A node passes on ``psi V / q_out``; a tenth of that keeps the first stage
+    positive and the upwind transport monotone. What a node receives needs no
+    limit of its own: :func:`_limit_inflow` caps it at the free pore space
+    within each sub-step, however long. :func:`drain_mush_layers` bounds the
+    second stage.
     """
     span = np.inf
     for layer, (q, _) in zip(layers, fluxes):
@@ -399,16 +409,20 @@ def _rates(psi, tracer, layers, fluxes, volume, room, dt):
     """Rates of change of the pore melt and what it carries over ``dt``.
 
     The fluxes leave each node at the concentration of the melt it holds.
-    Returns the rates, the melt volume flux out of the layer tops [m3 s-1] and
-    the carried flux out of them, per quantity [carried quantity times m3 s-1].
+    Returns the rates, the melt volume flux out of the layer tops [m3 s-1],
+    the carried flux out of them, per quantity [carried quantity times m3 s-1],
+    and the largest share of its melt any node passes on over ``dt`` [1].
     """
     rate = np.zeros_like(psi)
     t_rate = None if tracer is None else np.zeros_like(tracer)
     t_out = None if tracer is None else np.zeros(tracer.shape[0])
-    returned = 0.0
+    returned, share = 0.0, 0.0
     for layer, (q, _) in zip(layers, fluxes):
         p = psi[layer]
         q = _limit_inflow(q, p, room[layer], volume[layer], dt)
+        stock = p * volume[layer]
+        passed = np.divide(q * dt, stock, out=np.where(q > 0.0, np.inf, 0.0), where=stock > 0.0)
+        share = max(share, float(np.max(passed)))
         inflow = np.concatenate(([0.0], q[:-1]))
         rate[layer] = (inflow - q) / volume[layer]
         returned += float(q[-1])
@@ -419,7 +433,7 @@ def _rates(psi, tracer, layers, fluxes, volume, room, dt):
             into = np.concatenate((np.zeros((carried.shape[0], 1)), out[:, :-1]), axis=1)
             t_rate[:, layer] = (into - out) / volume[layer]
             t_out += out[:, -1]
-    return rate, t_rate, returned, t_out
+    return rate, t_rate, returned, t_out, share
 
 
 def drain_mush_layers(
@@ -490,7 +504,7 @@ def drain_mush_layers(
     column = (layers, volume, area_top, speed_of, tau_s)
     ramp = bool(np.any(start[members] != end[members]))
     t_darcy, t_matrix = np.zeros_like(psi), np.zeros_like(psi)
-    elapsed, returned, steps = 0.0, 0.0, 0
+    elapsed, returned, steps, repeated, retry = 0.0, 0.0, 0, 0, np.inf
     while layers and elapsed < duration:
         if steps >= max_substeps:
             log.warning(_UNFINISHED, steps, elapsed, duration)
@@ -501,14 +515,20 @@ def drain_mush_layers(
         )
         if ramp:
             dt = min(dt, substep_fraction * duration)
+        dt = min(dt, retry)
         if not dt > 0.0:
             break
         bounds = (
             _bound_at(start, end, elapsed / duration),
             _bound_at(start, end, min((elapsed + dt) / duration, 1.0)),
         )
-        before = psi
-        psi, tracer, out, t_out, limited = _substep(psi, tracer, column, fluxes, bounds, dt)
+        steps += 1
+        result = _substep(psi, tracer, column, fluxes, bounds, dt)
+        if result[-1] > STAGE_SHARE_MAX:
+            retry, repeated = substep_fraction * dt / result[-1], repeated + 1
+            continue
+        retry, before = np.inf, psi
+        psi, tracer, out, t_out, limited, _ = result
         remelt = _drain_remelt(remelt, psi, before, members)
         psi, tracer, kept, remelt = _follow(
             psi, tracer, kept, remelt, stores, followed, bounds[1], members
@@ -520,7 +540,6 @@ def drain_mush_layers(
         t_darcy[members & limited] += dt
         t_matrix[members & ~limited] += dt
         elapsed += dt
-        steps += 1
     psi, tracer, kept, remelt = _follow(psi, tracer, kept, remelt, stores, followed, end, known)
 
     matrix_speed = 0.0
@@ -538,6 +557,7 @@ def drain_mush_layers(
         kept=kept,
         left=left,
         remelt=remelt,
+        repeated=repeated,
     )
 
 
@@ -548,26 +568,43 @@ def _substep(psi, tracer, column, fluxes, bounds, dt):
     the start of the sub-step, the second those of the trial state, held to
     the bound at its end, against that bound. Returns the pore melt, the
     carried mass, the melt volume that left the layers [m3], the carried
-    quantity that left them, per quantity, and the nodes their own
-    permeability limited in the first stage.
+    quantity that left them, per quantity, the nodes their own permeability
+    limited in the first stage, and the largest share of its trial stock a
+    node passes on in the second stage [1].
+
+    Raises
+    ------
+    RuntimeError
+        If, with the second stage within :data:`STAGE_SHARE_MAX`, the step
+        still leaves a node with negative melt or carried mass beyond rounding.
     """
     layers, volume = column[0], column[1]
-    rate1, t_rate1, out1, t_out1 = _rates(psi, tracer, layers, fluxes, volume, bounds[0], dt)
+    rate1, t_rate1, out1, t_out1, _ = _rates(psi, tracer, layers, fluxes, volume, bounds[0], dt)
     limited = np.zeros(psi.size, dtype=bool)
     for layer, (_, perc) in zip(layers, fluxes):
         limited[layer] = perc
     trial = np.minimum(np.clip(psi + dt * rate1, 0.0, 1.0), bounds[1])
     t_trial = None if tracer is None else np.maximum(tracer + dt * t_rate1, 0.0)
     fluxes2 = _layer_fluxes(trial, *column)
-    rate2, t_rate2, out2, t_out2 = _rates(
+    rate2, t_rate2, out2, t_out2, share = _rates(
         trial, t_trial, layers, fluxes2, volume, bounds[1], dt
     )
-    psi = np.clip(psi + 0.5 * dt * (rate1 + rate2), 0.0, 1.0)
+    if share > STAGE_SHARE_MAX:
+        return psi, tracer, 0.0, None, limited, share
+    members = np.concatenate(layers)
+    new = psi + 0.5 * dt * (rate1 + rate2)
+    floor = [float(np.min(new[members]))]
+    psi = np.clip(new, 0.0, 1.0)
     t_out = None
     if tracer is not None:
-        tracer = np.maximum(tracer + 0.5 * dt * (t_rate1 + t_rate2), 0.0)
+        new = tracer + 0.5 * dt * (t_rate1 + t_rate2)
+        scale = np.maximum(np.max(np.abs(tracer[:, members]), axis=1), 1e-300)
+        floor.append(float(np.min(new[:, members] / scale[:, None])))
+        tracer = np.maximum(new, 0.0)
         t_out = 0.5 * dt * (t_out1 + t_out2)
-    return psi, tracer, 0.5 * dt * (out1 + out2), t_out, limited
+    if min(floor) < -1.0e-12:
+        raise RuntimeError(f'layer drainage left a node at {min(floor):.3g} of its stock')
+    return psi, tracer, 0.5 * dt * (out1 + out2), t_out, limited, share
 
 
 def node_array(values, n: int, name: str) -> np.ndarray:

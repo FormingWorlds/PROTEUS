@@ -21,14 +21,16 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from proteus.outgas import layer_drainage, node_entry
 from proteus.outgas.common import element_masses_from_species
 from proteus.outgas.compaction import darcy_velocity
 from proteus.outgas.layer_drainage import compaction_times, drain_mush_layers, node_geometry
+from proteus.outgas.layer_trapping import _check_record
 from proteus.outgas.trap_bookkeeping import TRAPPED_SPECIES
 from proteus.outgas.trapping import run_trapping
 from proteus.utils.constants import secs_per_year
 
-from .test_layer_trapping import _config, _hf_all, _hf_row, _interior
+from .test_layer_trapping import _X_FREEZE, _config, _hf_all, _hf_row, _interior
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -78,12 +80,16 @@ def test_a_nearly_empty_thin_node_passes_on_no_more_melt_than_it_holds():
     contrast of 0.01 kg/m3, so the lower node feeds the upper one slowly and the
     first stage alone sets the sub-step. The upper node fills within the
     sub-step, and its percolation speed, which grows as the square of its pore
-    melt, rises about 2000-fold. Without a bound on the second stage the node
+    melt, rises many times. Without a bound on the second stage the node
     passes on more than it holds; the clip of the negative stock then adds 8.3 %
-    of the melt and of each carried row. A 1000 m pair of nodes, which the
-    first stage keeps within its bound, conserves to rounding as the control.
+    of the melt and of each carried row. The sub-steps that would overdraw are
+    repeated shorter. A 1000 m pair of nodes, which the first stage keeps
+    within its bound, conserves to rounding with no repeat as the control.
     """
-    for top, low in ((100.0, 119.0), (1000.0, 1190.0)):
+    for (top, low), drained, repeats in (
+        ((100.0, 119.0), 0.1, True),
+        ((1000.0, 1190.0), 0.0, False),
+    ):
         out, volume, tracer = _two_nodes(top, low, 0.01, [0.37, 0.001], 4000.0)
         melt0 = float(np.dot([0.37, 0.001], volume))
         assert float(np.dot(out.psi, volume)) + out.returned == pytest.approx(melt0, rel=1e-12)
@@ -92,8 +98,10 @@ def test_a_nearly_empty_thin_node_passes_on_no_more_melt_than_it_holds():
             (tracer * volume).sum(axis=1),
             rtol=1e-12,
         )
-        # Drainage happened: a tenth or more of the melt left, not all of it.
-        assert 0.1 * melt0 < out.returned < 0.9 * melt0
+        # Drainage happened (a fifth of the melt of the thin pair, under 1 % of
+        # the thick one), and only the thin pair repeated a sub-step.
+        assert drained * melt0 < out.returned < 0.9 * melt0
+        assert (out.repeated > 0) is repeats
         assert np.all((out.psi >= 0.0) & (out.psi <= _BOUND))
 
 
@@ -125,8 +133,8 @@ def test_a_two_node_layer_conserves_melt_and_carried_mass(
     assert np.all((out.psi >= 0.0) & (out.psi <= _BOUND))
 
 
-def _thin_surface_case():
-    """A 79-cell mantle with a 119 m and a 100 m cell at the top, both in the mush.
+def _thin_surface_case(top=100.0):
+    """A 79-cell mantle with a ``1.19 top`` and a ``top`` m cell at the surface, both in the mush.
 
     The prescribed profiles of the constructed case of the layer drainage: the
     two upper cells at a melt mass fraction of 0.395, the rest liquid, 1 cm
@@ -138,7 +146,7 @@ def _thin_surface_case():
     cfg.interior_energetics.rfront_loc = 0.4
     cfg.interior_energetics.grain_size = _GRAIN
     cfg.outgas.trap_mush_log10visc = 12.0
-    r = np.r_[np.linspace(3.48e6, _R_SURF - 219.0, 78), _R_SURF - 100.0, _R_SURF]
+    r = np.r_[np.linspace(3.48e6, _R_SURF - 2.19 * top, 78), _R_SURF - top, _R_SURF]
     volume = node_geometry(r)[0]
     x = np.r_[np.full(77, 0.8), 0.395, 0.395]
     interior = _interior(
@@ -192,3 +200,149 @@ def test_the_record_equals_the_helpfile_after_every_step_of_a_thin_surface_cell(
         trapped.append(row['H2O_kg_trapped'])
     # The mush buried water, and the second step drained part of it.
     assert 0.0 < trapped[1] < trapped[0] < row['H2O_kg_total']
+
+
+def _run_thin_case(top=100.0):
+    """The start and two steps of 4000 yr of :func:`_thin_surface_case`; returns its state."""
+    cfg, interior, row, species = _thin_surface_case(top)
+    run_trapping(cfg, row, _hf_all(), interior)
+    for contrast in (4400.01, 4399.99):
+        interior.rho_melt_b[-3] = contrast
+        prev = pd.DataFrame([row])
+        row['Time'] += 4000.0
+        run_trapping(cfg, row, prev, interior)
+    return interior, row, species
+
+
+def _arrays(record):
+    """Every array of a per-node record, the per-species stores flattened by name."""
+    out = {k: v for k, v in vars(record).items() if isinstance(v, np.ndarray)}
+    for store in ('crystal', 'pore'):
+        out.update({f'{store}_{sp}': v for sp, v in getattr(record, store).items()})
+    return out
+
+
+@pytest.mark.physics_invariant
+def test_the_bound_changes_nothing_where_no_second_stage_overdraws(monkeypatch):
+    """Without the bound, steps that stay within it give the same record and row bit for bit.
+
+    The 200 m surface cell reaches a second-stage share of 0.43 and the mush of
+    the layer fixture far less, so the bound never acts: the record arrays and
+    the helpfile row equal those of a run with an infinite bound exactly. The
+    100 m cell needs the bound: without it a node ends below zero and the
+    drainage stops with an error rather than clip it.
+    """
+    for case in ('200 m', 'fixture'):
+        results = []
+        for bound in (layer_drainage.STAGE_SHARE_MAX, np.inf):
+            monkeypatch.setattr(layer_drainage, 'STAGE_SHARE_MAX', bound)
+            if case == '200 m':
+                interior, row, _ = _run_thin_case(200.0)
+            else:
+                cfg, interior = _config(), _interior(_X_FREEZE)
+                row = _hf_row(_X_FREEZE)
+                run_trapping(cfg, row, _hf_all(), interior)
+            results.append((_arrays(interior.trap_record), dict(row)))
+        (a, row_a), (b, row_b) = results
+        assert a.keys() == b.keys() and len(a) > 10
+        for name in a:
+            np.testing.assert_array_equal(a[name], b[name], err_msg=f'{case}: {name}')
+        assert row_a == row_b
+        assert row_a['H2O_kg_trapped'] > 0.0
+    with pytest.raises(RuntimeError, match='left a node at'):
+        _run_thin_case(100.0)
+
+
+@pytest.mark.physics_invariant
+def test_a_record_apart_from_the_helpfile_is_reported(caplog):
+    """A species whose record and helpfile differ beyond 1e-9 of the larger is named.
+
+    The record of the thin case matches its helpfile, so nothing is reported;
+    1e-8 of the water trapped added to one node of the record is reported with
+    both masses, and 1e-10 added is not.
+    """
+    interior, row, _ = _run_thin_case()
+    record = interior.trap_record
+    caplog.set_level('WARNING', logger='fwl.proteus.outgas.layer_trapping')
+    _check_record(record, row)
+    assert not caplog.records
+    pore = record.pore['H2O'].copy()
+    for extra, reported in ((1.0e-10, False), (1.0e-8, True)):
+        caplog.clear()
+        record.pore['H2O'] = pore.copy()
+        record.pore['H2O'][-2] += extra * row['H2O_kg_trapped']
+        _check_record(record, row)
+        named = [r.getMessage() for r in caplog.records if 'of H2O' in r.getMessage()]
+        assert bool(named) is reported
+        assert len(caplog.records) == len(named)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_plot):
+    """The 100 m case at the production sub-step is within 1e-3 of a sub-step 100 times shorter.
+
+    Self-convergence: the water trapped after the second step at
+    ``SUBSTEP_FRACTION`` 0.1, 0.03, 0.01 and 0.003 against 0.001, with the
+    record equal to the helpfile within 1e-12 at each. The production sub-step
+    lies 1.3e-4 from the reference; the error falls by about 100 from 0.1 to
+    0.01, as for a second-order scheme. Without the bound the helpfile ends
+    21.8 % below the reference.
+    """
+    raw = node_entry.drain_mush_layers
+    fractions = [0.1, 0.03, 0.01, 0.003, 0.001]
+    water, worst = [], []
+    for fraction in fractions:
+        monkeypatch.setattr(
+            node_entry,
+            'drain_mush_layers',
+            lambda *a, f=fraction, **k: raw(
+                *a, **{**k, 'substep_fraction': f, 'max_substeps': 10**6}
+            ),
+        )
+        interior, row, species = _run_thin_case()
+        water.append(row['H2O_kg_trapped'])
+        worst.append(
+            max(
+                abs(interior.trap_record.trapped(sp) / row[f'{sp}_kg_trapped'] - 1.0)
+                for sp in species
+            )
+        )
+    error = np.abs(np.array(water[:-1]) / water[-1] - 1.0)
+    assert error[0] < 1.0e-3
+    assert max(worst) < 1.0e-12
+    # Second order: a tenth of the sub-step gives about a hundredth of the error.
+    assert 30.0 < error[0] / error[2] < 1000.0
+
+    def figure():
+        import matplotlib.pyplot as plt
+
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8, 3.2))
+        ax1.loglog(fractions[:-1], error, 'o-', mfc='none', label='layer drainage')
+        ax1.loglog(
+            fractions[:-1],
+            error[0] * (np.array(fractions[:-1]) / 0.1) ** 2,
+            '--',
+            label='second order',
+        )
+        ax1.axhline(1.0e-3, color='C2', alpha=0.5, label='tolerance')
+        ax1.set_ylim(1.0e-8, 1.0e-2)
+        ax1.set_ylabel('error in water')
+        ax1.legend(fontsize=8, loc='lower right')
+        ax2.semilogx(fractions, np.maximum(worst, 1e-17), 'o-', mfc='none')
+        ax2.axhline(1.0e-12, color='C2', alpha=0.5)
+        ax2.set_yscale('log')
+        ax2.set_ylim(1.0e-16, 1.0e-11)
+        ax2.set_ylabel('record error')
+        for ax in (ax1, ax2):
+            ax.set_xlabel('sub-step fraction')
+            ax.minorticks_off()
+        fig.tight_layout()
+        fig.canvas.draw()
+        box = ax1.get_legend().get_window_extent()
+        for line in ax1.get_lines()[:2]:
+            points = line.get_transform().transform(line.get_xydata())
+            assert box.count_contains(points) == 0, line.get_label()
+        return fig
+
+    validation_plot(figure, 'layer_drainage_thin_cell_convergence')
