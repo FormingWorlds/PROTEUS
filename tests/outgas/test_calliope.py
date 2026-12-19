@@ -776,16 +776,15 @@ def test_final_error_keeps_diagnostics_and_writes_status_once(source, solver, re
     cfg = _cold_start_config()
     cfg.planet.fO2_source = source
     cfg.outgas.calliope.nguess = 13
-    errors = (
-        [_exhaustion(source, 13), _exhaustion(source, 130)]
-        if retry_fails
-        else [_exhaustion(source, 31)]
-    )
+    errors = [_exhaustion(source, 13), _exhaustion(source, 130)]
+    if not retry_fails:
+        errors = [_exhaustion(source, 31)]
     row = _surface_pressure_hf_row()
+    row.pop('P_surf', None)
     before = row.copy()
     np.random.seed(19)
     with (
-        patch(f'proteus.outgas.calliope.{solver}', side_effect=errors) as solve,
+        patch(f'proteus.outgas.calliope.{solver}', side_effect=[*errors, errors[-1]]) as solve,
         patch('proteus.outgas.calliope.UpdateStatusfile') as status,
         patch('proteus.outgas.calliope.log.warning') as warn,
         pytest.raises(RuntimeError) as error,
@@ -797,6 +796,9 @@ def test_final_error_keeps_diagnostics_and_writes_status_once(source, solver, re
     assert str(errors[-1]) in str(error.value)
     if retry_fails:
         assert '13' in str(error.value).replace('130', '')
+        assert error.value.__cause__ is errors[-1]
+        fmt, *args = warn.call_args.args
+        assert 'P_surf=unknown bar' in fmt % tuple(args)
     else:
         assert error.value is errors[0]
     assert warn.call_count == int(retry_fails)
@@ -827,3 +829,47 @@ def test_keep_first_pressure_bit_for_bit(source, solver, fallback):
     assert solve.call_args.kwargs['nguess'] == cfg.outgas.calliope.nguess
     assert row['P_surf'].hex() == first.hex()
     warn.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'message',
+    [
+        'Solver diverged',
+        'Could not find solution for volatile abundances (max attempts, 100) in a different search',
+    ],
+)
+def test_unrelated_error_stops_the_search(message):
+    """Only the exact exhaustion diagnostic permits a retry."""
+    with (
+        patch(
+            'proteus.outgas.calliope.equilibrium_atmosphere', side_effect=RuntimeError(message)
+        ) as solve,
+        patch('proteus.outgas.calliope.UpdateStatusfile'),
+        pytest.raises(RuntimeError) as error,
+    ):
+        calc_surface_pressures({}, _cold_start_config(), _surface_pressure_hf_row())
+    solve.assert_called_once()
+    assert str(error.value) == message
+
+
+def test_temperature_floor_warns_once_before_the_first_guess():
+    """A retry uses the same clipped temperature without a second clip warning."""
+    cfg = _cold_start_config()
+    row = _surface_pressure_hf_row()
+    row['T_magma'] = cfg.outgas.T_floor - 1
+    clip = f'Outgassing temperature clipped to {cfg.outgas.T_floor:.1f} K'
+
+    def solve(target, opts, **kwargs):
+        """Check the clip at both calls and exhaust the first search."""
+        assert opts['T_magma'] == cfg.outgas.T_floor
+        assert sum(c.args[0] == clip for c in warn.call_args_list) == 1
+        if kwargs['nguess'] == cfg.outgas.calliope.nguess:
+            raise _exhaustion('user_constant', kwargs['nguess'])
+        return {'P_surf': 85.25, 'O_res': 0.0}
+
+    with (
+        patch('proteus.outgas.calliope.log.warning') as warn,
+        patch('proteus.outgas.calliope.equilibrium_atmosphere', side_effect=solve),
+    ):
+        calc_surface_pressures({}, cfg, row)
+    assert row['P_surf'] == pytest.approx(85.25)
