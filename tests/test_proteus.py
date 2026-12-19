@@ -350,11 +350,16 @@ def test_a_resume_outside_the_start_mode_drops_the_seed_and_a_later_start_resume
     _start_mode(p.config, on=False)
     hf = _seeded_helpfile(tmp_path, phi_last)
 
-    _resume_with_patches(p, hf, patch('proteus.proteus.setup_logger'))
-    assert p.crystallized is (phi_last < 0.01)
-    assert (p.hf_row['O_kg_seed'], p.hf_row['T_O_seed']) == (0.0, 0.0)
+    seen = []
 
-    WriteHelpfileToCSV(str(tmp_path), ExtendHelpfile(hf, dict(p.hf_row, Time=500.0)))
+    def interior(dirs, config, hf_all, hf_row, *args, **kwargs):
+        seen.append((hf_row['O_kg_seed'], hf_row['T_O_seed']))
+
+    assert _resume_through_first_interior_step(p, interior, hf=hf) is None
+    assert p.crystallized is (phi_last < 0.01)
+    assert seen == [(0.0, 0.0)]  # the first step's row, copied from the stored last row
+
+    WriteHelpfileToCSV(str(tmp_path), ExtendHelpfile(p.hf_all, dict(p.hf_row, Time=500.0)))
     q = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     q.config.params.stop.solid.freeze_volatiles = True
     _start_mode(q.config, on=True)
@@ -460,11 +465,12 @@ def _resumable_run_with_buoyancy(tmp_path, stored):
     return p, stored_text
 
 
-def _resume_to_init_star(p, *extra):
-    """Resume ``p`` until start() reaches init_star, or until an ``extra`` patch stops it;
-    return what start() raised, or None."""
+def _resume_to_init_star(p, *extra, hf=None):
+    """Resume ``p`` from ``hf`` (default `_make_hf_df`) until start() reaches init_star, or
+    until an ``extra`` patch stops it; return what start() raised, or None."""
+    hf = _make_hf_df() if hf is None else hf
     try:
-        _resume_with_patches(p, _make_hf_df(), patch('proteus.proteus.setup_logger'), *extra)
+        _resume_with_patches(p, hf, patch('proteus.proteus.setup_logger'), *extra)
     except Exception as exc:
         return exc
     return None
@@ -492,10 +498,10 @@ def _resume_to_main_loop(p, *extra, restore=None):
     )
 
 
-def _resume_through_first_interior_step(p, interior, restore=None):
-    """Resume ``p`` into the main loop; ``interior`` stands in for run_interior, and the run
-    stops at the step after it; ``restore`` stands in for restore_accretion_state. Return
-    what start() raised, None at that stop."""
+def _resume_through_first_interior_step(p, interior, restore=None, hf=None):
+    """Resume ``p`` from ``hf`` into the main loop; ``interior`` stands in for run_interior,
+    and the run stops at the step after it; ``restore`` stands in for restore_accretion_state.
+    Return what start() raised, None at that stop."""
     stop = patch.object(type(p), '_advance_to_step_end', side_effect=_StopAfterMeshRestore)
     return _resume_to_init_star(
         p,
@@ -507,6 +513,7 @@ def _resume_through_first_interior_step(p, interior, restore=None):
         patch('proteus.proteus.is_write_snapshot', return_value=False),
         patch('proteus.interior_energetics.wrapper.run_interior', side_effect=interior),
         stop,
+        hf=hf,
     )
 
 
