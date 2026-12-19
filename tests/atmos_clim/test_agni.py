@@ -4047,7 +4047,7 @@ def test_update_agni_atmos_interpolates_a_usable_profile(monkeypatch):
         (1679.433, 3663.299, 1672.498),
         (1500.0, 3663.0, 1500.0),
         (1690.0, 1600.0, 1600.0),
-        (1200.0, 3663.0, 1324.472),
+        (1200.0, 3663.0, 1324.473),
     ],
     ids=['hot_bottom', 'cooler_surface', 'magma_cap', 'warmer_interpolant'],
 )
@@ -4077,7 +4077,7 @@ def test_pressure_drop_keeps_the_hot_bottom_cell(monkeypatch, caplog, surface, m
     with caplog.at_level('INFO', logger=agni_mod.log.name):
         agni_mod.update_agni_atmos(a, row, {}, _build_profile_config())
     interpolated = 1324.473
-    if expected > interpolated:
+    if surface > interpolated:
         assert f'from {interpolated:.3f} to {expected:.3f} K' in caplog.text
     else:
         assert 'Pressure drop raises' not in caplog.text
