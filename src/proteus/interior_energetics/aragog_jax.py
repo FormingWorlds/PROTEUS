@@ -288,8 +288,7 @@ class AragogJAXRunner:
         props = evaluate_phase(eos, self._params_jax, P, S)
         visc = np.asarray(props.viscosity)
         Cp_arr = np.asarray(props.heat_capacity)
-        # Mass-weighted mean Cp = sum(mass_i * Cp_i) / M_mantle.
-        Cp_eff = float(np.sum(mass * Cp_arr)) / max(M_mantle, 1.0)
+        Cp_eff = float(np.sum(mass * Cp_arr)) / max(float(mass.sum()), 1.0)
 
         # Thermal energy: E_th = sum(mass_i * Cp_i * T_i)
         E_th = float(np.sum(mass * Cp_arr * T))

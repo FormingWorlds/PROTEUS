@@ -5808,8 +5808,8 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
     out = _solver_output(500.0)
     out.mass_stag = np.array([1.0, 1.5, 0.5]) * 1.0e24
     out.Q_radio_total = 7.5e13
-    # The lid covers part of the top cell. Only its fluid mass dissipates the tide.
-    out.Q_tidal_total = 1.0e-11 * 0.4e24
+    # The fluid and lid together weigh 0.6e24 kg in the top cell.
+    out.Q_tidal_total = 1.0e-11 * 0.6e24
     runner._solve_with_retry = lambda hf_row, interior_o, S0: out
     runner._store_profiles = lambda interior_o, out: None
     interior_o = SimpleNamespace(

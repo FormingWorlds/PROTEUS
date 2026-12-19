@@ -3259,7 +3259,7 @@ class AragogRunner:
         hf_row : dict
             Current helpfile row.
         interior_o : Interior_t, optional
-            Interior object with the specific tidal heating rate [W/kg] in each cell.
+            Interior object with the solver settings for the lid onset thickness.
         surface_d : float, optional
             Surface depth offset passed through to the output dict.
         surface_bc_mode : str, optional
@@ -3282,11 +3282,7 @@ class AragogRunner:
 
         area_surf = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
         F_radio = out.Q_radio_total / area_surf
-        F_tidal = 0.0
-        if interior_o is not None and hasattr(interior_o, 'tides'):
-            tides = np.asarray(interior_o.tides)
-            if tides.size > 0 and np.any(tides > 0):
-                F_tidal = float(np.dot(tides[: len(out.mass_stag)], out.mass_stag)) / area_surf
+        F_tidal = out.Q_tidal_total / area_surf
         F_int = _surface_flux_of_step(out, hf_row, surface_bc_mode, t_end)
 
         return {
