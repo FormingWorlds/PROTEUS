@@ -502,3 +502,35 @@ def test_accretion_resume_with_sparse_snapshots_completes_past_impact(tmp_path, 
     assert times.max() > impact_time, (
         f'Resumed run failed to advance past impact at {impact_time:.1f} yr'
     )
+
+
+def test_aragog_refuses_archived_impact_snapshot_without_earlier_state(tmp_path):
+    """The first usable row lands an impact after the archive takes the initial state."""
+    import tarfile
+
+    output = tmp_path / 'landing'
+    output.mkdir()
+    run = _make_runner(output, LEG2_STOP_TIME)
+    run.config.params.out.write_mod = 3
+    run.config.params.out.archive_mod = 4
+    run.config.params.stop.iters.maximum = 6
+    run.config.accretion.dummy.time_last = 200.0
+    download_sufficient_data(run.config)
+    run.start(resume=False, offline=True)
+
+    assert run.hf_all.iloc[-1]['Time'] == pytest.approx(200)
+    assert run.hf_all.iloc[-1]['step_dE_impact_J'] > 0
+    with tarfile.open(output / 'data/data.tar') as archive:
+        assert {n for n in archive.getnames() if n.endswith('_int.nc')} == {
+            '0p000_int.nc',
+            '200p000_int.nc',
+        }
+
+    history = output / 'runtime_helpfile.csv'
+    before = history.read_bytes()
+    resumed = _make_runner(output, LEG2_STOP_TIME)
+    resumed.config.accretion.dummy.time_last = 200.0
+    with pytest.raises(RuntimeError, match='200.*re-melt.*earlier'):
+        resumed.start(resume=True, offline=True)
+    assert history.read_bytes() == before
+    assert (output / 'data/200p000_int.nc').is_file()

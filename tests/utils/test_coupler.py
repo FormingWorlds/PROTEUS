@@ -7656,3 +7656,75 @@ def test_a_file_at_the_kept_time_stays(tmp_path):
     set_aside_after(str(tmp_path), 2.0, '.sflux')
     assert sorted(f.name for f in tmp_path.iterdir()) == ['2.sflux', '3.sflux.incomplete']
     assert (tmp_path / '2.sflux').read_text() == '2'
+
+
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+def test_aragog_skips_impact_snapshot(tmp_path, caplog, ledger):
+    """Walk past a torn pair and two impacts to the last complete pre-impact pair."""
+    data = _snapshot_dir(tmp_path, (10, 20, '30p125', 40))
+    _write_corrupt_nc(str(data / '50_atm.nc'))
+    _write_valid_nc(str(data / '50_int.nc'))
+    history = _hf_times([10, 20, 30.125, 40, 50])
+    history[ledger] = [1, 1, 2, 4, 4]
+    history['f_remelt'] = [1, 0, 0.25, 0, 0]
+    history['step_dE_impact_J'] = 0
+
+    with caplog.at_level(logging.WARNING, logger='fwl'):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].tolist() == [10, 20]
+    assert dropped == [30, 40, 50]
+    assert (data / '20_int.nc').is_file()
+    assert not (data / '30p125_int.nc').exists()
+    assert not (data / '40_atm.nc').exists()
+    messages = [m for m in caplog.messages if 'replay' in m]
+    assert len(messages) == 1
+    assert all(t in messages[0] for t in ('20', '30.125', '40'))
+
+
+def test_aragog_refuses_lone_impact_snapshot(tmp_path):
+    """A refusal restores a torn later file and leaves the only interior intact."""
+    data = _snapshot_dir(tmp_path, (20,))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = [0, 1, 1]
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    with pytest.raises(RuntimeError) as error:
+        select_resumable_snapshot(str(tmp_path), history, require_atm=False)
+    assert '20' in str(error.value) and 're-melt' in str(error.value)
+    assert 'earlier' in str(error.value)
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+@pytest.mark.parametrize('module', ['dummy', 'boundary', 'spider'])
+def test_other_interiors_keep_impact_row(tmp_path, module):
+    """The Aragog re-melt check does not apply to scalar state or SPIDER JSON."""
+    data = _snapshot_dir(tmp_path, ())
+    if module == 'spider':
+        _write_valid_json(str(data / '20.json'))
+    history = _hf_times([10, 20])
+    history['n_impacts_applied'] = [0, 1]
+    kept, dropped = select_resumable_snapshot(
+        str(tmp_path), history, require_atm=False, interior_module=module
+    )
+    assert kept is history
+    assert dropped == []
+
+
+def test_aragog_impact_snapshot_depends_on_new_rock(tmp_path):
+    """An unchanged positive rock mass permits restart after an earlier impact."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=12, deadline=None, derandomize=True)
+    @given(mass=st.floats(1e18, 1e24), landed=st.booleans())
+    def check(mass, landed):
+        """Keep the later row exactly when its mass matches the preceding one."""
+        _snapshot_dir(tmp_path, (10, 20, 30))
+        history = _hf_times([10, 20, 30])
+        history['M_accreted_rock'] = [0, mass, 2 * mass if landed else mass]
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history, require_atm=False)
+        assert kept['Time'].tolist() == ([10] if landed else [10, 20, 30])
+        assert dropped == ([20, 30] if landed else [])
+
+    check()
