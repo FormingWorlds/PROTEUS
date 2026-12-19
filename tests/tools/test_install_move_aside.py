@@ -472,6 +472,56 @@ def test_a_folder_with_an_empty_git_folder_inside_a_clean_clone_is_moved(tmp_pat
     assert (kept[0] / 'mine.txt').read_text() == 'mine\n'
 
 
+@pytest.mark.parametrize('flag', ('', '--force'), ids=('default', 'force'))
+def test_a_clone_with_a_linked_worktree_keeps_its_detached_commit(tmp_path, flag):
+    """The linked worktree can recover its local commit from the saved clone."""
+    env = _env(tmp_path)
+    dest = tmp_path / 'module'
+    linked = tmp_path / 'linked'
+    _make_own(env, tmp_path, dest, PRT_URL)
+    _git(env, dest, 'worktree', 'add', '-q', '--detach', str(linked))
+    (linked / 'notes').write_text('local work')
+    _git(env, linked, 'add', 'notes')
+    _git(env, linked, 'commit', '-qm', 'Save notes')
+
+    res = _helper(
+        tmp_path, f'get_parse_args {flag}; make_room module get_spider.sh "{PRT_URL}"'
+    )
+    assert res.returncode == 0, res.stderr
+    kept = _kept_paths(res, dest)
+    assert len(kept) == 1 and not dest.exists(), res.stdout
+    _git(env, kept[0], 'worktree', 'repair')
+    _git(env, linked, 'cat-file', '-e', 'HEAD:notes')
+
+
+@pytest.mark.parametrize('flag', ('', '--force'), ids=('default', 'force'))
+def test_a_symbolic_link_to_another_git_directory_preserves_local_files(tmp_path, flag):
+    """A matching origin reached through a .git link cannot authorise deletion."""
+    dest = tmp_path / 'module'
+    _make_own(_env(tmp_path), tmp_path, dest, PRT_URL)
+    git_dir = (dest / '.git').rename(tmp_path / 'metadata')
+    (dest / '.git').symlink_to(git_dir)
+    (dest / 'notes').write_text('local work')
+
+    res = _helper(
+        tmp_path, f'get_parse_args {flag}; make_room module get_spider.sh "{PRT_URL}"'
+    )
+    assert res.returncode == 0, res.stderr
+    kept = _kept_paths(res, dest)
+    assert len(kept) == 1 and not dest.exists(), res.stdout
+    assert (kept[0] / '.git').readlink() == git_dir
+    assert (kept[0] / 'notes').read_text() == 'local work'
+
+
+def test_prt_ignores_exported_get_force(tmp_path, monkeypatch):
+    """An exported get_force cannot discard a local change to petitRADTRANS."""
+    monkeypatch.setenv('get_force', 'true')
+    res, path, before, calls = _run(tmp_path, 'dirty clone', *SCRIPTS[5])
+    kept = _assert_moved(res, path, before, calls)
+    assert (kept / 'setup.py').read_text() == '# my change\n'
+    assert not (path / 'setup.py').exists()
+
+
 def test_a_failed_delete_stops_the_script(tmp_path):
     """When the clean clone cannot be deleted in full, the script stops instead of installing
     into what is left."""
