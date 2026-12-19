@@ -451,6 +451,7 @@ def _resume_through_first_interior_step(p, interior, *extra, restore=None):
         (3, 3, 'retry', 2),
         (1, 3, 'retry', 0),
         (2, 3, 'grow', 1),
+        (2, 3, 'abort', 1),
         (1, 3, 'grow', 0),
         (0, 3, 'grow', 0),
         (0, 0, 'grow', 0),
@@ -519,10 +520,12 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
 
     def advance(dirs, cfg, history, row, interior, **kwargs):
         """Use the restored state in the adaptive controller."""
-        if decision == 'retry':
+        if decision in ('retry', 'hold', 'slow'):
             for scale in (1.0, 0.3, 0.09):
                 next_step(config, dirs, row, history, scale, interior_o=interior)
         steps.append(next_step(config, dirs, row, history, 1.0, interior_o=interior))
+        if decision == 'abort':
+            raise RuntimeError('interior aborted')
 
     error = _resume_through_first_interior_step(
         p,
@@ -530,6 +533,11 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         patch('proteus.utils.coupler.ReadHelpfileFromCSV', ReadHelpfileFromCSV),
         patch('proteus.utils.coupler.select_resumable_snapshot', select_resumable_snapshot),
     )
+    if decision == 'abort':
+        assert isinstance(error, RuntimeError) and str(error) == 'interior aborted'
+        assert steps == [dt]
+        assert p.interior_o.dt_hysteresis_remaining == p.hf_row[key] == remaining
+        return
     assert error is None
     assert p.hf_row['Time'] == time
     warnings = [

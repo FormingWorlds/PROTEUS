@@ -4741,6 +4741,7 @@ def test_failed_solver_preserves_last_growth_limit(module, abort):
         else:
             wrapper.run_interior({}, config, history, row, interior)
             assert interior.dt == pytest.approx(1100)
+            assert interior.dt_hysteresis_next == 0
     assert interior.dt_hysteresis_remaining == 1
     assert getattr(interior, f'{module}_fail_count') == (limit if abort else 1)
 
