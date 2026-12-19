@@ -731,7 +731,8 @@ def test_fO2_source_from_O_budget_rejects_gas_prs_volatile_mode():
 @pytest.mark.unit
 def test_the_gas_prs_refusal_names_the_seed_as_the_o_target_of_the_start_mode():
     """In the fO2 start mode the O seed is the target; the refusal gives the need for
-    element budgets as its reason, not a missing O target."""
+    element budgets as its reason, not a missing O target. Under gas_prs the budgets come
+    from the initial partial pressures (calliope.calc_target_masses), so they are not inert."""
     instance = _make_config_instance(
         **{
             'planet.fO2_source': 'from_O_budget',
@@ -743,6 +744,8 @@ def test_the_gas_prs_refusal_names_the_seed_as_the_o_target_of_the_start_mode():
         planet_fO2_source_compat(instance, None, None)
     assert 'no O target' not in str(excinfo.value)
     assert 'O seed' in str(excinfo.value)
+    assert 'initial partial pressures' in str(excinfo.value)
+    assert 'inert' not in str(excinfo.value)
 
 
 @pytest.mark.unit
