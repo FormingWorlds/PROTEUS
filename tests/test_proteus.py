@@ -240,6 +240,30 @@ def test_resume_passes_impact_snapshot_limits(tmp_path, module):
 
 
 @pytest.mark.unit
+def test_short_resume_preserves_snapshots(tmp_path):
+    """Refuse a four-row history after a torn fifth pair and keep both halves."""
+    from netCDF4 import Dataset
+
+    from proteus.utils.coupler import select_resumable_snapshot
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy')
+    p.config.atmos_clim.module = 'agni'
+    data = tmp_path / 'data'
+    data.mkdir(exist_ok=True)
+    for time in (300, 400):
+        (data / f'{time}.json').write_text('{"data": {"S": [1.0, 2.0]}}')
+    with Dataset(data / '300_atm.nc', 'w') as ds:
+        ds.createDimension('x', 1)
+    (data / '400_atm.nc').write_bytes(b'torn')
+    before = {path.name: path.read_bytes() for path in data.iterdir()}
+
+    select = patch('proteus.utils.coupler.select_resumable_snapshot', select_resumable_snapshot)
+    with pytest.raises(RuntimeError, match='too short to be resumed after dropping'):
+        _resume_with_patches(p, _make_hf_df(), select)
+    assert {path.name: path.read_bytes() for path in data.iterdir()} == before
+
+
+@pytest.mark.unit
 def test_resume_matches_the_ps_tables_after_restoring_the_accreted_mass(tmp_path):
     """start(resume=True) points the run at the P-S tables of its mass only after
     restore_accretion_state has restored that mass."""

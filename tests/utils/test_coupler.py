@@ -6640,6 +6640,67 @@ def test_aragog_skips_impact_snapshot(tmp_path, caplog, ledger):
     ]
 
 
+@pytest.mark.parametrize('bad', [math.nan, math.inf])
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+@pytest.mark.parametrize('torn', [True, False])
+def test_aragog_ignores_unvisited_ledger_cells(tmp_path, torn, ledger, bad):
+    """An older gap cannot affect the last complete pair or its predecessor."""
+    data = _snapshot_dir(tmp_path, (40, 50))
+    history = _hf_times([10, 20, 30, 40, 50])
+    history[ledger] = [0, bad, 0, 0, 0] if torn else [bad, 0, 0, 0, 0]
+    if torn:
+        _write_corrupt_nc(str(data / '50_atm.nc'))
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].iloc[-1] == (40 if torn else 50)
+    assert dropped == ([50] if torn else [])
+
+
+def test_aragog_refuses_infinite_final_count(tmp_path):
+    """An infinite count cannot identify an impact to replay."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    history = _hf_times([10, 20])
+    history['n_impacts_applied'] = [0, math.inf]
+    with pytest.raises(RuntimeError, match='impact ledger'):
+        select_resumable_snapshot(str(tmp_path), history)
+    assert (data / '20_int.nc').is_file()
+
+
+def test_aragog_replays_impact_without_rock(tmp_path):
+    """The count alone records an impact that delivers no rock."""
+    _snapshot_dir(tmp_path, (10, 20))
+    history = _hf_times([10, 20])
+    history['n_impacts_applied'] = [0, 1]
+    history['M_accreted_rock'] = 0
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].tolist() == [10]
+    assert dropped == [20]
+
+
+def test_short_complete_history_keeps_last_pair(tmp_path):
+    """The minimum for a trimmed history does not apply to an intact pair."""
+    _snapshot_dir(tmp_path, (10,))
+    history = _hf_times([10])
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
+    assert kept is history
+    assert dropped == []
+
+
+def test_aragog_skips_absent_archive_members(tmp_path):
+    """A sparse archive needs one extraction for the earlier pair."""
+    from proteus.utils import archive
+
+    data = _snapshot_dir(tmp_path, (10,))
+    archive.create(str(data))
+    history = _hf_times([10, 20, 30, 40])
+    history['n_impacts_applied'] = [0, 0, 0, 1]
+    with patch.object(archive, 'extract_names', wraps=archive.extract_names) as extract:
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].tolist() == [10]
+    assert dropped == [20, 30, 40]
+    assert extract.call_count == 1
+
+
 def test_aragog_refuses_lone_impact_snapshot(tmp_path):
     """A refusal restores a torn later file and leaves the only interior intact."""
     data = _snapshot_dir(tmp_path, (20,))
