@@ -78,3 +78,32 @@ def test_nur_profile_needs_critical_fraction_aragog_and_paleos(monkeypatch):
     )
     with pytest.raises(ValueError, match='requires interior_energetics.module'):
         attrs.evolve(cfg, interior_energetics=attrs.evolve(ie_ok, module='dummy'))
+
+
+def test_surface_bc_mode_tangent_is_an_aragog_mode():
+    """'tangent' is accepted with Aragog and refused with SPIDER, with the lid of the mush base
+    and with the top-cell step limit, each by a message that names the other setting."""
+    from proteus.config._interior import Aragog, Interior, Rheology
+
+    assert Interior(module='aragog', surface_bc_mode='tangent').surface_bc_mode == 'tangent'
+    with pytest.raises(ValueError, match="module = 'spider'"):
+        Interior(module='spider', surface_bc_mode='tangent')
+    with pytest.raises(ValueError, match='top_cell_dt_limit'):
+        Interior(
+            module='aragog', surface_bc_mode='tangent', aragog=Aragog(top_cell_dt_limit=True)
+        )
+    with pytest.raises(ValueError, match="surface_bc_mode = 'flux'"):
+        Interior(
+            module='aragog',
+            surface_bc_mode='tangent',
+            aragog=Aragog(lid_mush_base=True, rheology=Rheology(enabled=True)),
+        )
+
+
+@pytest.mark.parametrize('value', ['Tangent', 'tangent ', 'grey', '', True, 1, 1.0, None])
+def test_surface_bc_mode_rejects_other_values(value):
+    """surface_bc_mode takes the 3 mode names only, in lower case, and no other type."""
+    from proteus.config._interior import Interior
+
+    with pytest.raises((ValueError, TypeError)):
+        Interior(module='aragog', surface_bc_mode=value)
