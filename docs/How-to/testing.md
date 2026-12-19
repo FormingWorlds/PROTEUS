@@ -300,6 +300,10 @@ The nightly workflow runs all tiers:
 
 Runtime: ~2-3 hours.
 
+### Aragog compatibility
+
+Each Sunday at 15:37 UTC, `ci-aragog-main.yml` runs the Linux unit and smoke tests with Aragog `main`. The run summary lists both commits. A failure does not block pull requests.
+
 ## Pre-commit checklist
 
 Before every commit:
