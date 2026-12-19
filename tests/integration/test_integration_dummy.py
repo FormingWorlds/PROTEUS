@@ -43,14 +43,13 @@ def dummy_run():
 
 
 def _status_reference():
-    """The reference ``status`` of the IW buffer of the installed CALLIOPE; a buffer without one fails."""
-    from calliope.oxygen_fugacity import DEFAULT_FO2_MODEL
+    """Return the status for the IW buffer used in the solve at 1 bar."""
+    from proteus.interior_chem.redox import IW_BUFFER
 
-    ref = ref_dir / f'status_{DEFAULT_FO2_MODEL}'
+    model = 'hirschmann' if IW_BUFFER == 'sastre27' else IW_BUFFER
+    ref = ref_dir / f'status_{model}'
     if not ref.is_file():
-        pytest.fail(
-            f'no reference status of the all-dummy run for the IW buffer {DEFAULT_FO2_MODEL!r}'
-        )
+        pytest.fail(f'no reference status of the all-dummy run for the IW buffer {IW_BUFFER!r}')
     return ref
 
 
@@ -72,10 +71,7 @@ def test_status_reference_follows_the_iw_buffer(monkeypatch):
 # run the integration
 @pytest.mark.slow
 def test_dummy_run(dummy_run):
-    """All-dummy-backend integration produces a ``status`` file
-    bit-identical to the committed reference of the IW buffer of CALLIOPE
-    (Fischer: volatiles escaped, status 15; Hirschmann (2021): target time, 13).
-    """
+    """The dummy run ends with the status for the selected IW buffer."""
     assert filecmp.cmp(out_dir / 'status', _status_reference(), shallow=False)
     # Discrimination: the bit-comparison above would pass on two empty
     # files. Pin a non-zero size so a regression that emitted an empty

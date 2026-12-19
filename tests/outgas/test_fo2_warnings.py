@@ -31,7 +31,6 @@ pytest.importorskip('hypothesis')
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 
-from proteus.outgas import fo2_warnings
 from proteus.outgas.fo2_warnings import (
     BUFFER_T_RANGE_K,
     O_RISE_WARN_FRAC,
@@ -46,14 +45,6 @@ T_MSG = 'outside the calibrated temperature range'
 M_MANTLE = 3.46e25  # kg, mantle of an 8.6 M_E planet
 O0 = 1.6e23  # kg, derived O at the first row
 QUICK = Path(__file__).parents[2] / 'input' / 'minimal_quick.toml'
-
-
-@pytest.fixture(autouse=True)
-def _fresh_calliope_default():
-    """Each test reads the CALLIOPE default buffer again."""
-    fo2_warnings._calliope_default_buffer.cache_clear()
-    yield
-    fo2_warnings._calliope_default_buffer.cache_clear()
 
 
 def _config(

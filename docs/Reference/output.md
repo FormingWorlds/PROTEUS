@@ -309,14 +309,14 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `P_vol` | `bar` | volatiles surface pressure | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
 | `atm_kg_per_mol` | `kg mol-1` | outgassed atmosphere MMW | `outgas/atmodeller.py`<br>`outgas/binodal.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; h2 binodal enabled; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | atmos_chem, atmos_clim, outgas |
 | `M_vol_atm` | `kg` | atmospheric mass of volatiles and noble gases; rock vapour excluded | `outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/fractionated_debit.py`<br>`outgas/lavatmos.py`<br>`outgas/lid_seal.py`<br>`outgas/wrapper.py` | always; outgas.module = "calliope"; outgas.module = "dummy"; outgas.vapourise = true | outgas, utils |
-| `fO2_shift_IW_derived` | `log10 bar` | offset of the fO2 from the CALLIOPE IW buffer | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
+| `fO2_shift_IW_derived` | `dex` | offset of the fO2 from the CALLIOPE IW buffer | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" | outgas |
 | `fO2_vapourise_derived` | `log10 bar` | rock-vapour fO2 | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
-| `fO2_vapourise_shift_IW_derived` | `log10 bar` | rock-vapour IW offset | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
+| `fO2_vapourise_shift_IW_derived` | `dex` | rock-vapour IW offset | `outgas/lavatmos.py` | outgas.vapourise = true | outgas |
 | `O_res` | `kg` | O mass-balance residual | `outgas/atmodeller.py`<br>`outgas/calliope.py`<br>`outgas/dummy.py`<br>`outgas/wrapper.py` | always; outgas.module = "atmodeller"; outgas.module = "calliope"; outgas.module = "dummy" |   |
 | `O_vapourised_kg` | `kg` | oxygen released by rock vapourisation (LavAtmos) | `outgas/lavatmos.py` | outgas.vapourise = true |   |
 | `a_fe_max_mantle` | `1` | Fe-metal activity of the tested cell (base or largest) | `interior_chem/redox.py` | always | interior_energetics |
 | `a_fe_max_cell_mantle` | `1` | index of the tested cell (-1: none tested) | `interior_chem/redox.py` | always |   |
-| `fO2_shift_IW_mantle` | `log10 bar` | tracked-melt-redox surface Delta-IW | `interior_chem/redox.py` | always | interior_chem, outgas |
+| `fO2_shift_IW_mantle` | `dex` | tracked-melt-redox surface Delta-IW | `interior_chem/redox.py` | always | interior_chem, outgas |
 | `fe_metal_kg_mantle` | `kg` | cumulative Fe metal formed in the mantle | `interior_chem/redox.py` | always |   |
 | `ferric_frac_mantle` | `1` | global melt Fe3+/FeT from the tracker | `interior_chem/redox.py` | always | interior_chem |
 | `n_fe_metal_mantle` | `mol` | cumulative Fe metal formed in the mantle | `interior_chem/redox.py` | always | interior_chem |

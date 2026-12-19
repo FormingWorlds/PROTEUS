@@ -16,8 +16,7 @@ Both checks read the helpfile after a row is appended and change nothing.
   derives again, which leaves ``O_kg_total`` unchanged while ``M_volatile_change`` takes it
   from the structure.
 - The IW buffer is evaluated at ``max(T_magma, outgas.T_floor)``. Hirschmann (2021, GCA 313,
-  74, Sect. 5) fits it over 1000-3000 K. The CALLIOPE check follows CALLIOPE's default buffer
-  (``DEFAULT_FO2_MODEL``), the fit at every temperature. The outgassing solves use ``IW_BUFFER``
+  74, Sect. 5) fits it over 1000-3000 K. The outgassing solves use ``IW_BUFFER``
   (sastre27), which equals that fit at 1 bar, except the atmodeller solve under
   ``user_constant`` below 1000 K, which uses atmodeller's own buffer, built on the Fe-"FeO"
   data of O'Neill & Pownceby (1993, Contrib Mineral Petrol 114, 296) over 833-1184 K: from 833
@@ -35,7 +34,6 @@ written, or in a helpfile without ``outgas_called`` (read as no call), can repea
 from __future__ import annotations
 
 import logging
-from functools import cache
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -101,26 +99,16 @@ def _check_oxygen(config: Config, hf_all: pd.DataFrame) -> None:
     )
 
 
-@cache
-def _calliope_default_buffer() -> str | None:
-    """CALLIOPE's default IW buffer, or None (logged once) for a version that does not name it."""
-    import calliope.oxygen_fugacity as fo2
-
-    model = getattr(fo2, 'DEFAULT_FO2_MODEL', None)
-    if model is None:
-        log.warning(
-            'calliope.oxygen_fugacity names no DEFAULT_FO2_MODEL; no IW buffer range check.'
-        )
-    return model
-
-
 def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
     """Warn on the first outgassed row below and the first above the buffer's temperature range."""
     module = config.outgas.module
     if module not in BUFFER_T_RANGE_K:
         return
-    if module == 'calliope' and _calliope_default_buffer() != 'hirschmann':  # Fischer: no range
-        return
+    if module == 'calliope':
+        from proteus.interior_chem.redox import IW_BUFFER
+
+        if IW_BUFFER not in ('sastre27', 'hirschmann'):
+            return
     lo, hi = BUFFER_T_RANGE_K[module]
     T = np.maximum(_column(hf_all.get('T_magma'), len(hf_all)), config.outgas.T_floor)
     T = np.where(_column(hf_all.get('outgas_called'), len(hf_all)) > 0, T, np.nan)
