@@ -1272,6 +1272,7 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
         return _rebuild_agni_profile(atmos, hf_row, dirs, config, reason)
 
     nlev_c = len(p_old)
+    bottom_p, bottom_t = p_old[-1], t_old[-1]
 
     #    extend to lower pressures
     p_old = [p_old[0] / 1.1] + p_old
@@ -1295,6 +1296,17 @@ def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):
         atmos.tmp[i] = float(min(tmp_max, itp(np.log10(atmos.p[i]))))
         atmos.tmpl[i] = float(min(tmp_max, itp(np.log10(atmos.pl[i]))))
     atmos.tmpl[-1] = float(min(tmp_max, itp(np.log10(atmos.pl[-1]))))
+
+    # AGNI seeds the surface from the bottom centre. On resume only centres retain the old grid.
+    if atmos.p[-1] < bottom_p:
+        lower = min(bottom_t, atmos.tmp_surf, tmp_max)
+        if atmos.tmp[-1] < lower:
+            log.info(
+                'Pressure drop raises the bottom temperature guess from %.3f to %.3f K',
+                atmos.tmp[-1],
+                lower,
+            )
+            atmos.tmp[-1] = lower
 
     return atmos
 
@@ -1338,6 +1350,7 @@ def _solve_energy(
     # tracking
     agni_success = False  # success?
     attempts = 0  # number of attempts so far
+    initial_surface = float(atmos.tmp_surf)
 
     # make attempts
     while not agni_success:
@@ -1401,6 +1414,12 @@ def _solve_energy(
 
         # Try solving temperature profile.
         try:
+            if attempts > 1:
+                atmos.tmp_surf = initial_surface
+                if not jl.AGNI.setpt.isothermal_b(atmos, initial_surface):
+                    log.warning('AGNI refused the isothermal profile for attempt %d', attempts)
+                    continue
+                log.info('Isothermal AGNI retry at %.3f K', initial_surface)
             agni_success = jl.AGNI.solver.solve_energy_b(
                 atmos,
                 sol_type=int(sol_type),

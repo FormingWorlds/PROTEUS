@@ -3775,6 +3775,7 @@ class _ProfileAGNI:
         self.calls.append('isothermal')
         atmos.tmp = [float(value)] * len(atmos.p)
         atmos.tmpl = [float(value)] * len(atmos.pl)
+        return True
 
     def _stratosphere_b(self, atmos, value):
         self.calls.append('stratosphere')
