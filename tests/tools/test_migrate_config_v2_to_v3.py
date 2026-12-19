@@ -552,6 +552,18 @@ _REVIEWED_NEUTRAL = frozenset(
         'planet.tcenter_init',
         'planet.tcmb_init',
         'planet.volatile_reservoir',
+        # Telescope noise defaults to 'none', so the PandExo parameters are never read;
+        # stellar_spectrum 'none' has no setting that differs from leaving it unset.
+        'observe.noise',
+        'observe.pandexo.baseline',
+        'observe.pandexo.instruments',
+        'observe.pandexo.n_occultations',
+        'observe.pandexo.noise_floor',
+        'observe.pandexo.ref_wave',
+        'observe.pandexo.sat_level',
+        'observe.pandexo.seed',
+        'observe.pandexo.star_mag',
+        'observe.stellar_spectrum',
     }
 )
 
