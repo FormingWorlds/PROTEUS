@@ -93,6 +93,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 |---|---|---|---|---|---|
 | `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, star, utils |
 | `dt_hysteresis_remaining` | `1` | adaptive speed-up decisions still subject to the growth limit after this step | `proteus.py` | always | main loop |
+| `escape_dt_limit` | `yr` | upper limit on the next step from escape before the timestep floor, zero if inactive | `proteus.py` | always | main loop |
 
 ### Orbital and spin parameters of planet
 

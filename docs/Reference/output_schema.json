@@ -47,6 +47,23 @@
       "consumers_possible": []
     },
     {
+      "name": "escape_dt_limit",
+      "unit": "yr",
+      "description": "upper limit on the next step from escape before the timestep floor, zero if inactive",
+      "group": "Model tracking",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "semimajorax",
       "unit": "m",
       "description": "semi-major axis",

@@ -45,6 +45,12 @@ If the column is absent, PROTEUS warns once and starts the count at zero.
 Changing `params.dt.hysteresis_iters` to another positive value affects the next slowdown.
 The default value of zero disables the limit immediately.
 
+When the requested mass loss exceeds the per-step escape limit, the helpfile records the upper limit on the next timestep in `escape_dt_limit` (years).
+The controller applies the escape timestep floor to this value.
+An impact can shift the time in the row without changing the step length used by escape.
+A restart therefore uses the saved limit from the last complete snapshot.
+Zero means that no limit applies. If the column is absent, PROTEUS warns and uses zero.
+
 ### Resuming a run that stopped with status 19
 
 A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The run ends on the last helpfile row before the step that would solve with too little oxygen. The stop gives the interior snapshots, stellar spectra (`.sflux`) and tides files (`<year>_obliqua.nc`) of the dropped step an `.incomplete` name.
