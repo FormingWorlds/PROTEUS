@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -198,6 +199,11 @@ def _read_nc(path, *names):
     not RUN_NIGHTLY_SMOKE,
     reason='AGNI coupling test requires Julia/AGNI binaries (nightly only)',
 )
+def _atoms(gas, element):
+    """Atoms of an element in a molecule of a VULCAN or AGNI species name."""
+    return sum(int(k or 1) for k in re.findall(element + r'(?![a-z])(\d*)', gas.split('_')[0]))
+
+
 def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_property):
     """A coupled VULCAN run ends at a state that both the chemistry and the climate accept.
 
@@ -256,6 +262,17 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
     assert co_vulcan.max() > 1e-2
     # measured up to 2.6e-6 (interpolation order); the radicals left out are 4.7e-5 or more
     np.testing.assert_allclose(coupled['co'], co_on_agni, rtol=1e-5)
+
+    # No boundary flux: the atom ratios of the column stay those of the snapshot
+    def atom_ratio(gases, x, p, num, den):
+        count = np.array([[_atoms(gas, e) for gas in gases] for e in (num, den)])
+        atoms = (x @ count.T * np.gradient(p)[:, None]).sum(axis=0)
+        return atoms[0] / atoms[1]
+
+    for num in ('H', 'C'):
+        start = atom_ratio(snap['gases'], snap['x'], snap['p'], num, 'O')
+        end = atom_ratio(species, chem['x_gas'], chem['p'], num, 'O')
+        assert end == pytest.approx(start, rel=1e-2), num
 
     # VULCAN saved the temperature it is steady for, from before the last update; the
     # coupled climate (floored, on VULCAN's layers) differs from it by that update's change

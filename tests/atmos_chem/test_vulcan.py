@@ -50,6 +50,7 @@ from __future__ import annotations
 import ast
 import importlib
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -228,7 +229,7 @@ def _result_x_gas(nz: int) -> np.ndarray:
     return np.column_stack([1.0 - h2o - co2 - cond, h2o, co2, cond])
 
 
-def _netcdf_solver(layers=None, end_case=None):
+def _netcdf_solver(layers=None, end_case=None, atom_loss=None):
     """Stand-in for `vulcan.run_vulcan` that writes a result NetCDF where VULCAN would."""
     layers = layers or vulcan_layers(nz=6)
 
@@ -240,6 +241,7 @@ def _netcdf_solver(layers=None, end_case=None):
             _RESULT_SPECIES,
             _result_x_gas(len(layers['p'])),
             end_case=end_case,
+            atom_loss=atom_loss,
         )
 
     return _solve
@@ -1539,6 +1541,24 @@ def test_run_vulcan_hands_the_snapshot_climate_to_vulcan_when_coupled(
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    'coupled, runtime, dt_max',
+    [(True, 1e22, 1e11), (True, 1e14, 1e10), (False, 1e22, 1e18)],
+)
+def test_a_coupled_run_limits_the_step_of_the_chemistry(tmp_path, coupled, runtime, dt_max):
+    """The largest step is 1e-4 of the runtime [s], and at most 1e11 s with couple_agni."""
+    config = _make_mock_config()
+    config.atmos_chem.vulcan.make_funs = False
+    config.atmos_chem.vulcan.couple_agni = coupled
+    config.atmos_chem.vulcan.runtime = runtime
+    with patch('proteus.atmos_chem.vulcan_agni.SnapshotClimate'):
+        result, vcfg, _ = _run(tmp_path, config, _make_mock_hf_row(year=700.0))
+    assert result is True
+    assert vcfg.dt_max == pytest.approx(dt_max, rel=1e-12)
+    assert vcfg.runtime == runtime
+
+
+@pytest.mark.unit
 def test_run_vulcan_frees_the_climate_when_vulcan_fails_and_runs_uncoupled_by_default(tmp_path):
     """A VULCAN failure still frees the AGNI atmosphere and writes no coupled climate; an
     uncoupled run passes no hook and keeps VULCAN's own AGNI hook off (agni_call_frq = 0)."""
@@ -1590,3 +1610,39 @@ def test_run_vulcan_warns_when_vulcan_did_not_settle(tmp_path, caplog, end_case,
     assert ('did not reach a settled steady state' in caplog.text) is warned
     if warned:
         assert f'end_case {end_case}' in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'atom_loss, options, named',
+    [
+        ({'H': -0.5, 'O': -0.1, 'C': -0.1}, {}, ['H/O by -44.4 %']),
+        ({'H': 0.0, 'O': 0.0, 'C': 0.02}, {}, ['C/O by 2.0 %']),
+        ({'H': 0.009, 'O': 0.0, 'C': -0.009}, {}, []),
+        ({'H': -0.5, 'O': -0.5, 'C': -0.5}, {}, []),
+        ({'H': -0.5, 'O': 0.0}, {'fix_surf': True}, []),
+        ({'H': -0.5, 'O': 0.0}, {'use_condense': True}, []),
+        (None, {}, []),
+    ],
+    ids=['loss', 'gain', 'small', 'same-ratio', 'fixed-surface', 'condensing', 'not-recorded'],
+)
+def test_run_vulcan_warns_when_a_closed_column_changes_its_atom_ratios(
+    tmp_path, monkeypatch, caplog, atom_loss, options, named
+):
+    """A closed column keeps its H/O and C/O; a change of more than 1 % is a warning. A fixed
+    surface and condensation exchange atoms with the column, so they give none."""
+    config = _make_mock_config()
+    config.atmos_chem.vulcan.make_funs = False
+    _write_network(tmp_path, monkeypatch, 'CHO_photo_network.txt', _NETWORK_WITH_CONDENSATION)
+    for key, val in options.items():
+        setattr(config.atmos_chem.vulcan, key, val)
+    with caplog.at_level('WARNING'):
+        result, _, _ = _run(
+            tmp_path,
+            config,
+            _make_mock_hf_row(year=700.0),
+            solver=_netcdf_solver(atom_loss=atom_loss),
+        )
+    assert result is True
+    assert re.findall(r'[A-Z][a-z]?/O by -?[\d.]+ %', caplog.text) == named
+    assert ('VULCAN changed' in caplog.text) is bool(named)
