@@ -339,19 +339,29 @@ def test_a_cut_profile_is_written_again_when_the_snapshot_has_the_levels(
 
 def test_a_profile_cut_in_a_row_is_refused_without_a_snapshot(tmp_path):
     """Without a snapshot count, a profile that cannot be read refuses the resume, names the
-    file and the remedy, and stays as it is; with the file deleted the resume writes it."""
+    file and says to start again, and every file stays as it was."""
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path)
-    files = _files(tmp_path)
     _cut_profile(tmp_path, 39, in_row=True)
-    cut = _files(tmp_path)
-    with pytest.raises(RuntimeError, match='zalmoxis_output.dat cannot be read .*Delete it'):
+    files = _files(tmp_path)
+    with pytest.raises(RuntimeError, match='output.dat cannot be read .*again from t = 0'):
         rewrite_structure_profile(_config(80), row, str(tmp_path))
-    assert _files(tmp_path) == cut
-    _profile(tmp_path).unlink()
-    rewrite_structure_profile(_config(80), row, str(tmp_path))
     assert _files(tmp_path) == files
+
+
+def test_the_snapshot_radii_count_before_its_entropies(tmp_path):
+    """A snapshot whose radii and cell entropies disagree gives the count of the radii."""
+    import netCDF4
+
+    from proteus.interior_energetics.aragog_resume import read_snapshot_levels
+
+    (tmp_path / 'data').mkdir()
+    _write_snapshot(tmp_path, 80, variables=('radius_b',))
+    with netCDF4.Dataset(tmp_path / 'data' / '1500_int.nc', 'a') as ds:
+        ds.createDimension('cells', 60)
+        ds.createVariable('entropy_s', 'f8', ('cells',))[:] = 3000.0
+    assert read_snapshot_levels(str(tmp_path), 1500.0)[1] == 80
 
 
 def test_a_resume_without_a_profile_folder_writes_the_profile_of_the_row(tmp_path):

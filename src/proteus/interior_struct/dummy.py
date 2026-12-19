@@ -142,8 +142,9 @@ def _refuse_another_level_count(config: Config, time: float, outdir: str) -> Non
             levels = np.loadtxt(profile, ndmin=2).shape[0]
         except ValueError as err:
             raise RuntimeError(
-                f'Resume refused: {profile} cannot be read ({err}), and the interior snapshot '
-                'gives no level count. Delete it to let the resume write it again.'
+                f'Resume refused: {profile} cannot be read ({err}), and no interior snapshot '
+                f'at {time:.6e} yr holds the entropy to resume from. Start the run again '
+                'from t = 0.'
             ) from err
     if levels != num_levels:
         raise RuntimeError(
