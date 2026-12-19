@@ -350,6 +350,11 @@ def test_a_resume_outside_the_start_mode_drops_the_seed_and_a_later_start_resume
     _start_mode(p.config, on=False)
     hf = _seeded_helpfile(tmp_path, phi_last)
 
+    early = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    early.config.params.stop.solid.freeze_volatiles = True
+    _start_mode(early.config, on=False)
+    _resume_with_patches(early, hf.copy(), patch('proteus.proteus.setup_logger'))
+    assert (early.hf_row['O_kg_seed'], early.hf_row['T_O_seed']) == (0.0, 0.0)  # at load
     seen = []
 
     def interior(dirs, config, hf_all, hf_row, *args, **kwargs):
