@@ -23,12 +23,7 @@ import pytest
 from proteus.outgas import layer_drainage, node_entry
 from proteus.outgas.common import element_masses_from_species
 from proteus.outgas.compaction import darcy_velocity
-from proteus.outgas.layer_drainage import (
-    MAX_SUBSTEPS,
-    compaction_times,
-    drain_mush_layers,
-    node_geometry,
-)
+from proteus.outgas.layer_drainage import compaction_times, drain_mush_layers, node_geometry
 from proteus.outgas.layer_trapping import _check_record
 from proteus.outgas.node_record import RECORD_SPECIES
 from proteus.outgas.trap_bookkeeping import TRAPPED_SPECIES
@@ -200,7 +195,7 @@ def test_a_sub_step_after_a_repeat_grows_back():
     out = drain()
     assert out.repeated == 1
     assert out.elapsed == pytest.approx(0.4, rel=1e-12)
-    assert out.n_substeps < MAX_SUBSTEPS / 4
+    assert out.n_substeps < layer_drainage.MAX_SUBSTEPS / 4
     assert out.psi[1] > 1.0e-4
     np.testing.assert_allclose(
         out.psi, drain(substep_fraction=0.01, max_substeps=10**6).psi, rtol=1e-9
@@ -329,9 +324,8 @@ def _thin_surface_case(top=100.0):
     row = _hf_row(x, M_mantle=float(np.sum(interior.mass)))
     species = {sp: (i + 1) * 1.0e17 for i, sp in enumerate(TRAPPED_SPECIES)}
     for name, kg in {**species, **element_masses_from_species(species)}.items():
-        for where, share in (('total', 1.0), ('liquid', 1.0), ('atm', 0.0), ('solid', 0.0)):
-            row[f'{name}_kg_{where}'] = kg * share
-        row[f'{name}_kg_trapped'] = 0.0
+        for where in ('total', 'liquid', 'atm', 'solid', 'trapped'):
+            row[f'{name}_kg_{where}'] = kg if where in ('total', 'liquid') else 0.0
     row['Phi_global'] = float(np.average(x, weights=interior.mass))
     return cfg, interior, row, list(species)
 
@@ -467,11 +461,10 @@ def test_a_record_apart_from_the_helpfile_is_reported(caplog):
     _check_record(record, row)
     assert not caplog.records
     for sp in RECORD_SPECIES:
-        pore = record.pore[sp].copy()
+        initial = record.pore[sp][-2]
         for extra, reported in ((1.0e-10, False), (1.0e-8, True)):
             caplog.clear()
-            record.pore[sp] = pore.copy()
-            record.pore[sp][-2] += extra * row[f'{sp}_kg_total']
+            record.pore[sp][-2] = initial + extra * row[f'{sp}_kg_total']
             _check_record(record, row)
             held, raw = record.trapped(sp), row[f'{sp}_kg_trapped']
             expected = (
@@ -479,7 +472,7 @@ def test_a_record_apart_from_the_helpfile_is_reported(caplog):
                 f'{raw:.12g} kg, {abs(held - raw):.3g} kg apart.'
             )
             assert [r.getMessage() for r in caplog.records] == [expected] * reported
-        record.pore[sp] = pore
+        record.pore[sp][-2] = initial
 
 
 @pytest.mark.physics_invariant
@@ -561,13 +554,9 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
         import matplotlib.pyplot as plt
 
         fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(8, 3.2))
-        ax1.loglog(fractions[:-1], error, 'o-', mfc='none', label='layer drainage')
-        ax1.loglog(
-            fractions[:-1],
-            error[1] * (np.array(fractions[:-1]) / 0.03) ** 2,
-            '--',
-            label='second order',
-        )
+        x = np.array(fractions[:-1])
+        ax1.loglog(x, error, 'o-', mfc='none', label='layer drainage')
+        ax1.loglog(x, error[1] * (x / 0.03) ** 2, '--', label='second order')
         ax1.axhline(1.0e-3, color='C2', alpha=0.5, label='tolerance')
         ax1.set_ylim(1.0e-8, 1.0e-2)
         ax1.set_ylabel('error in water')

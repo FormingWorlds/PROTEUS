@@ -525,13 +525,15 @@ def drain_mush_layers(
             _bound_at(start, end, min((elapsed + dt) / duration, 1.0)),
         )
         steps += 1
-        result = _substep(psi, tracer, column, fluxes, bounds, dt)
-        if result[-1] > STAGE_SHARE_MAX:
-            retry, repeated = substep_fraction * dt / result[-1], repeated + 1
+        before = psi
+        psi, tracer, out, t_out, limited, taken = _substep(
+            psi, tracer, column, fluxes, bounds, dt
+        )
+        if taken > STAGE_SHARE_MAX:
+            retry, repeated = substep_fraction * dt / taken, repeated + 1
             continue
         # After a repeat, each sub-step may at most double the one before.
-        retry, before = (np.inf if retry == np.inf else 2.0 * dt), psi
-        psi, tracer, out, t_out, limited, _ = result
+        retry = np.inf if retry == np.inf else 2.0 * dt
         remelt = _drain_remelt(remelt, psi, before, members)
         psi, tracer, kept, remelt = _follow(
             psi, tracer, kept, remelt, stores, followed, bounds[1], members
