@@ -189,10 +189,10 @@ At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 8.7 bar of CH$_4$ at $T_\mathrm{ref}$
 <figure markdown>
 ![Change in IW offset at the start temperature and error relative to the tolerance at 2173 K](../../assets/validation/outgas_fo2_start_reference.svg#only-light)
 ![Change in IW offset at the start temperature and error relative to the tolerance at 2173 K](../../assets/validation/outgas_fo2_start_reference_dark.svg#only-dark)
-<figcaption>IW offsets for the 13 states in the table. Colour gives the start offset. Circles show CALLIOPE and crosses show atmodeller.</figcaption>
+<figcaption>IW offsets for the 13 states in the table. Colour gives the start offset. Circles show CALLIOPE and crosses show atmodeller. All 13 marks in (b) are upper bounds.</figcaption>
 </figure>
 
-**How to read the plot.** Panel (a) shows the row-0 offset minus the start offset in dex against the start temperature in K. The inverse hyperbolic sine scale expands the vertical axis near zero to separate small changes. The vertical dashed line marks 2173 K, where the fully molten state without condensates should recover the start offset. Panel (b) shows the absolute offset error at 2173 K divided by the module's tolerance, in table order. The logarithmic axis shows ratios below $10^{-4}$ at $10^{-4}$. Every point in (b) must lie on or below the dashed line at 1.
+**How to read the plot.** Panel (a) shows the row-0 offset minus the start offset, rounded to 0.001 dex, against the start temperature in K. The inverse hyperbolic sine scale expands the vertical axis near zero to separate small changes. The vertical dashed line marks 2173 K, where the fully molten state without condensates should recover the start offset. Panel (b) shows the absolute offset error at 2173 K in dex, in table order. Each point must lie on or below the dashed line for its module's tolerance. The logarithmic axis shows errors below 1% of that tolerance at 1%, but the test checks the full values.
 
 **Known limit.** The 2 sides of each comparison use the same chemistry solver, so an error in the chemistry itself shows in neither. This case checks how the seed is set up and used. A fresh run holds back no condensed, trapped or layered mass at the seed call, so no state with held-back mass can be tested.
 

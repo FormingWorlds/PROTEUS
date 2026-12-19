@@ -297,7 +297,7 @@ def seed_points():
 
 
 def _seed_figure(points):
-    """Plot the row-0 shift [dex] and the error at the reference temperature in tolerance units."""
+    """Plot the row-0 shift and the error at the reference temperature, both in dex."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
@@ -308,19 +308,22 @@ def _seed_figure(points):
     fig, (first, back) = plt.subplots(1, 2, figsize=(7.8, 5.8), layout='constrained')
     first.axvline(SOSSI_T, color=ink, ls='--', lw=1)
     first.axhline(0, color=ink, lw=0.8, alpha=0.5)
-    back.axhline(1, color=ink, ls='--', lw=1)
+    limits = []
     for i, state in enumerate(STATES, 1):
         module, start, temperature, shift, error = points[state['name']]
         style = dict(marker=markers[module], color=colours[start], fillstyle='none', ls='none')
-        first.plot(temperature, shift, markersize=3.8, **style)
-        # A log axis needs a display floor for errors near round-off.
-        back.plot(i, max(error, 1e-4), markersize=6, **style)
+        # Round only the plotted shifts and show small errors as upper bounds.
+        first.plot(temperature, round(shift, 3), markersize=3.8, **style)
+        limits.append(SOLVE_TOL[module])
+        back.plot(i, max(error, 0.01 * SOLVE_TOL[module]), markersize=6, **style)
+    back.step(range(1, len(STATES) + 1), limits, where='mid', color=ink, ls='--', lw=1)
     first.set(xlabel='Start temperature [K]', ylabel='Offset change [dex]', xmargin=0.1)
     back.set(
         xlabel='State in table order',
-        ylabel='Error / tolerance',
+        ylabel='Absolute error [dex]',
         yscale='log',
         xticks=range(1, len(STATES) + 1, 2),
+        yticks=[1e-11, 1e-9, 1e-7, 1e-5],
     )
     first.set_yscale('asinh', linear_width=0.005)
     ticks = [-2, -0.5, -0.1, -0.02, 0, 0.02, 0.1, 0.5]
@@ -396,7 +399,7 @@ def test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref(
         start,
         row0['T_magma'],
         row['fO2_shift_IW_derived'] - start,
-        abs(back['fO2_shift_IW_derived'] - start) / SOLVE_TOL[module],
+        abs(back['fO2_shift_IW_derived'] - start),
     )
     # Only the last case can supply the complete figure to the function-scoped fixture.
     if len(seed_points) == len(STATES):
