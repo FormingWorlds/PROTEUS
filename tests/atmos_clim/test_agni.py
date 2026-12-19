@@ -3289,6 +3289,49 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_a
         assert threshold(prof, 3e-3) < cost(prof) < threshold(prof, rtol)
 
 
+@pytest.mark.physics_invariant
+@settings(max_examples=16, deadline=None)
+@given(
+    surface=st.floats(100.0, 4000.0),
+    failed=st.one_of(st.floats(), st.sampled_from([np.nan, np.inf, -np.inf, 0.0])),
+    loop=st.sampled_from([0, 1, 5]),
+)
+def test_energy_retries_restore_surface_and_column(surface, failed, loop):
+    """A failed solve can corrupt both the air and the surface, even on the first step."""
+    atmos = _make_run_agni_atmos()
+    atmos.tmp_surf = surface
+    atmos.tmpl = [200.0, 500.0, surface]
+    starts = []
+
+    def solve(a, **kwargs):
+        """Return a failed column twice and record what the next solve receives."""
+        starts.append((a.tmp_surf, list(a.tmp), list(a.tmpl), kwargs['grey_start']))
+        if len(starts) == 3:
+            return True
+        a.tmp_surf = failed
+        a.tmp[:] = [failed, -1.0]
+        a.tmpl[:] = [failed] * 3
+        return False
+
+    fake = _ProfileAGNI()
+    fake.solver = SimpleNamespace(solve_energy_b=solve)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
+        mp.setattr(agni_mod, 'sync_log_files', lambda *_: [])
+        _, success = agni_mod._solve_energy(
+            atmos, loop, {'output': '/tmp'}, _make_solve_energy_config(), sol_type=2
+        )
+
+    assert starts[0][1] == [280.0, 900.0]
+    assert len(starts) == 3
+    for i, (ts, centres, edges, grey) in enumerate(starts[1:]):
+        assert ts == surface
+        assert centres == [surface] * 2
+        assert edges == [surface] * 3
+        assert grey is (loop == 0 and i == 0)
+    assert success
+
+
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):
     """A Julia-side exception on every attempt is treated as a non-converged
     attempt, not propagated, and the retry ladder gives up after its fixed
@@ -3954,6 +3997,45 @@ def test_update_agni_atmos_interpolates_a_usable_profile(monkeypatch):
     # Discrimination against a guess-profile regression: an isothermal
     # rebuild would have left a single repeated value.
     assert max(atmos.tmp) - min(atmos.tmp) > 100.0
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'surface, magma, expected',
+    [
+        (1679.433, 3663.299, 1672.498),
+        (1500.0, 3663.0, 1500.0),
+        (1690.0, 1600.0, 1600.0),
+        (1200.0, 3663.0, 1324.472),
+    ],
+)
+def test_pressure_drop_keeps_the_hot_bottom_cell(monkeypatch, surface, magma, expected):
+    """The O2 column at 122 yr loses its hot cell if interpolated in absolute pressure alone."""
+    fake = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, fake)
+    # Lowest four centres at 22 yr [Pa, K]. On resume the edges already span the new grid.
+    a = _ProfileAtmosphere(
+        [6136.776, 9482.618, 12845.564, 14005.269],
+        [1315.513, 1345.291, 1312.879, 1672.498],
+    )
+    a.pl[-1] = 11368.555
+    a.p_boa = a.pl[-1]
+    row = _saturation_update_row(0.01, 2.0) | {
+        'P_surf': 0.11368555,
+        'T_surf': surface,
+        'T_magma': magma,
+    }
+
+    def regrid(atmos):
+        """Place the last centre just inside the surface as in the 122 yr profile."""
+        atmos.p = [6100.0, 7723.655, 10431.320, 11363.248]
+        atmos.pl = [5500.0, 6800.0, 9580.295, 11357.943, atmos.p_boa]
+
+    fake.atmosphere.generate_pgrid_b = regrid
+    agni_mod.update_agni_atmos(a, row, {}, _build_profile_config())
+    assert a.tmp[-1] == pytest.approx(expected, abs=0.01)
+    assert a.tmp[-2] == pytest.approx(1337.705, abs=0.01)
+    assert a.tmpl[-1] < 1330.0
 
 
 def _write_atm_file(path, atmos):
