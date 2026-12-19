@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import attrs
@@ -10,6 +11,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from proteus.config import read_config_object
 from proteus.config._interior import AragogCoreModule
 from proteus.interior_energetics.aragog_core import (
     SOLVER_ONLY_KEYS,
@@ -54,16 +56,41 @@ def test_core_module_section_has_the_adiabat_mode_and_exponent():
 
 
 @pytest.mark.physics_invariant
-def test_structure_core_table_follows_the_power_law():
+@pytest.mark.reference_pinned
+def test_structure_core_table_follows_the_power_law(validation_plot):
     """Check the shifted power law at every Zalmoxis pressure in Pa, including the CMB."""
-    p, t = structure_core_table(_config(adiabat_mode='power_law'), dict(ROW), T_CMB)
+    config = read_config_object(
+        Path(__file__).parents[2] / 'input/tutorials/tutorial_core_table.toml'
+    )
+    _, t_exact = structure_core_table(config, dict(ROW), T_CMB)
+    config.interior_energetics.aragog.core_module = AragogCoreModule(adiabat_mode='power_law')
+    p, t = structure_core_table(config, dict(ROW), T_CMB)
     expected = T_CMB * ((p + 21e9) / (ROW['P_cmb'] + 21e9)) ** 0.37
     np.testing.assert_allclose(t, expected, rtol=1e-12, atol=0.0)
     assert abs(t[-1] / (T_CMB * (p[-1] / ROW['P_cmb']) ** 0.37) - 1) > 0.01
     assert p[0] == pytest.approx(ROW['P_cmb'], rel=1e-12)
     assert p[-1] == pytest.approx(ROW['P_center'], rel=1e-6)
-    _, t_exact = structure_core_table(_config(adiabat_mode='exact'), dict(ROW), T_CMB)
     assert t[-1] > t_exact[-1]
+
+    def figure():
+        """Compare the table and the analytic law with a common anchor in K."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.2))
+        ax.plot(p / 1e9, expected, label='Shifted pressure law')
+        ax.plot(p[::10] / 1e9, t[::10], 'o', mfc='none', label='Core table')
+        ax.plot(p / 1e9, t_exact, '--', label='Constant expansivity')
+        ax.set(xlabel='Pressure [GPa]', ylabel='Temperature [K]')
+        legend = ax.legend(
+            loc='lower center', bbox_to_anchor=(0.5, 1), ncol=2, fontsize=8, frameon=False
+        )
+        fig.tight_layout()
+        fig.canvas.draw()
+        for artist in (legend, ax.xaxis.label, ax.yaxis.label):
+            assert not artist.get_window_extent().overlaps(ax.get_window_extent())
+        return fig
+
+    validation_plot(figure, 'structure_core_shift')
 
 
 @pytest.mark.physics_invariant
@@ -167,9 +194,6 @@ def test_config_core_params_passes_the_exponent_with_the_power_law_only():
 @pytest.mark.parametrize('mode, shift', [('exact', None), ('power_law', 21e9)])
 def test_core_pressure_shift_round_trip(tmp_path, mode, shift):
     """Check the default and the TOML snapshot of each core profile."""
-    from pathlib import Path
-
-    from proteus.config import read_config_object
 
     path = tmp_path / 'core.toml'
     template = Path(__file__).parents[2] / 'input' / 'dummy.toml'
