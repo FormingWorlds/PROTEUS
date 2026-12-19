@@ -1,8 +1,10 @@
-# rheology_paleos.py Validation
+# Elastic properties of solid and liquid MgSiO3
 
 ## What this page checks
 
-This page checks `src/proteus/interior_energetics/rheology_paleos.py`, which reads the end members of a crystal-melt mush from the PALEOS MgSiO3 solid and liquid tables: the density, the adiabatic bulk modulus and the unrelaxed shear modulus of each phase at a layer's pressure and temperature. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the Nur profile mixes the wrong solid and melt, and the tidal heating of every partially molten layer is off without an error message. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
+A partially molten layer contains crystals and melt. The PALEOS tables give the density, adiabatic bulk modulus and unrelaxed shear modulus of each phase at the pressure and temperature of the layer.
+This test compares the table reader in `rheology_paleos.py` with an independent evaluation by the PALEOS Python API.
+It checks the six inputs to the [Nur mush profile](../../Reference/config/interior.md#mush-rheology-interior_energeticsrheology). The configuration rejects the Nur profile, even with these tables installed.
 
 The interpolation, the handling of missing nodes, the bridging of empty pressure rows and the clamping onto each pressure row's valid temperature range are checked against synthetic tables with an analytic bilinear answer, in `tests/interior_energetics/test_rheology_paleos.py`.
 
@@ -14,12 +16,14 @@ The interpolation, the handling of missing nodes, the bridging of empty pressure
 
 **How we know the right answer.** The PALEOS Python API (`paleos.mgsio3_eos`, Wolf15 bridgmanite and Wolf18 melt; Attia et al. (2026)[^cite-attia2026], A&A 713, A225) computes the same quantities directly. The tolerance covers the bilinear interpolation on the 150 points-per-decade grid.
 
-**Why it matters.** The Nur profile takes all six end members from these tables in every layer.
+**Why it matters.** The Nur calculation uses these six values in each layer. The shear modulus measures how strongly each phase resists distortion. Interchanging the solid and melt columns would assign the weaker response to the crystals.
 
 ![Relative difference of the six end members between the tables and the PALEOS API](../../assets/validation/rheology_paleos_api_crosscheck.svg#only-light)
 ![Relative difference of the six end members between the tables and the PALEOS API](../../assets/validation/rheology_paleos_api_crosscheck_dark.svg#only-dark)
 
-*Relative difference between the end members read from the PALEOS v2.0.0 solid and liquid tables and the PALEOS API at 50 GPa and 3000 K, with the tolerance band of 2e-3.*
+*PALEOS v2 table values against the API at 50 GPa and 3000 K.*
+
+**How to read the plot.** Each point shows the table value divided by the API value, minus one, in thousandths. Zero means agreement. The shaded band spans the allowed relative difference of ±0.002. All six points must lie inside it.
 
 ??? info "Test details"
     - Reference: PALEOS Python API, `paleos.mgsio3_eos` (cross-implementation check).
@@ -34,7 +38,7 @@ The elastic moduli are those of PALEOS (columns `K_T K_S mu` after `phase`): `K_
 
 PALEOS returns NaN for the solid shear modulus beyond the maximum of its third-order finite-strain expansion (post-perovskite above about 3.9 TPa), while rho and K_S stay finite. In each temperature column, the run of missing mu that reaches the high-pressure edge of the table is filled with `mu / K_S = (mu / K_S)_last (rho / rho_last)^(-1/3)`, anchored at the last finite node, and a warning is logged when a layer uses these values. The exponent is the limit of an ionic lattice in a degenerate electron gas (shear modulus proportional to rho^(4/3), bulk modulus to rho^(5/3)): the ratio keeps falling with compression but never reaches zero. This is a closure, not a PALEOS result. The fall of mu/K_S in PALEOS steepens toward the cutoff (d ln(mu/K_S) / d ln rho from -0.7 at 0.2-1 TPa to -2.3 at 3-3.9 TPa), the signature of the truncated expansion rather than of the material, so the expansion is uncertain well before the cutoff. A core-mantle boundary at 3.9 TPa needs roughly 36 to 50 Earth masses (core mass fraction 0.2 to 0.5) in the Noack & Lasbleis (2020)[^cite-noack2020] scaling that PROTEUS uses for its first estimate, extrapolated far beyond Earth mass, so the region is a guard against stopping a run rather than a regime the model is built for.
 
-The crystals of a layer hotter than the liquidus are evaluated at the liquidus (the Zalmoxis `PALEOS-liquidus` that the interior melts on): no crystal exists above it, and the solid table's own stability edge, where mu collapses towards zero, lies at least 390 K above that liquidus between 0.1 GPa and 1 TPa (closest at 0.1 GPa). NaN mu on the hot side of a column is not filled; any query there is clamped onto the valid temperature range. Pressure rows without a valid node are dropped before interpolation, so a query on one is bridged from its neighbours; pressures beyond the table take the edge value.
+For a layer hotter than the liquidus, PROTEUS evaluates the crystals at the Zalmoxis `PALEOS-liquidus`. The header of the [PALEOS v2 solid table](https://doi.org/10.5281/zenodo.25242964) sets the upper limit at 1.2 times the melting temperature on each isobar. This cutoff sets the extent of the table and does not mark a loss of crystal stability. Across the pressure nodes from 0.1 GPa to 1 TPa, the smallest gap between the last valid temperature and the liquidus is 336.5 K at 0.156 GPa. At 0.1 GPa the gap is 343.7 K. NaN mu on the hot side of a column is not filled; any query there is clamped onto the valid temperature range. Pressure rows without a valid node are dropped before interpolation, so a query on one is bridged from its neighbours; pressures beyond the table take the edge value.
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).
 

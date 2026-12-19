@@ -54,6 +54,7 @@ nav:
       - Orbit and tidal evolution: Tutorials/orbit_tides.md
       - Giant impacts with a partial re-melt: Tutorials/giant_impact_remelt.md
       - Volatiles held under a closed crust: Tutorials/lid_seal.md
+      - Start at a buffer offset and keep the oxygen: Tutorials/fo2_start.md
       - Volatiles trapped node by node: Tutorials/layer_trapping.md
       - The core temperature of the structure solve: Tutorials/core_table.md
 
@@ -64,6 +65,7 @@ nav:
           - Outgassing, rock vapour and volatile trapping: Explanations/outgas.md
           - Volatiles held under a closed crust: Explanations/lid_seal.md
           - Mantle redox evolution: Explanations/redox.md
+          - Start at a buffer offset and keep the oxygen: Explanations/fo2_start.md
       - Software design:
           - Code architecture: Explanations/code_architecture.md
           - Coupling loop: Explanations/coupling_loop.md
@@ -100,6 +102,7 @@ nav:
           - Elastic-moduli profiles (rheology_prf.py): Validation/interior_energetics/rheology_prf.md
       - Interior structure:
           - Planet mass of the dummy structure (dummy.py): Validation/interior_struct/dummy_mass.md
+          - Gravity with dissolved volatiles (common.py): Validation/interior_struct/dissolved_volatiles.md
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
       - Orbit:
@@ -120,6 +123,7 @@ nav:
           - Per-node record of the layer scheme (node_record.py): Validation/outgas/node_record.md
           - Layer trapping step (layer_trapping.py): Validation/outgas/layer_trapping.md
           - Volatiles under a closed crust (lid_seal.py): Validation/outgas/lid_seal.md
+          - fO2 start mode (fo2_start.py): Validation/outgas/fo2_start.md
       - Star:
           - Stellar luminosity and instellation (dummy.py): Validation/star/dummy.md
           - Stellar wrapper dispatch (wrapper.py): Validation/star/wrapper.md
@@ -163,6 +167,7 @@ nav:
               - Node record I/O: Reference/api/outgas_node_record_io.md
               - Layer trapping: Reference/api/outgas_layer_trapping.md
               - Lid seal: Reference/api/outgas_lid_seal.md
+              - fO2 start mode: Reference/api/outgas_fo2_start.md
 
   - Community:
       - Contact: Community/contact.md
