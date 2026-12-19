@@ -49,6 +49,7 @@ When the requested mass loss exceeds the per-step escape limit, the helpfile rec
 The controller applies the escape timestep floor to this value.
 An impact can shift the time in the row without changing the step length used by escape.
 A restart therefore uses the saved limit from the last complete snapshot.
+The first step uses this limit even if you change the escape settings at restart.
 Zero means that no limit applies. If the column is absent, PROTEUS warns and uses zero.
 
 ### Resuming a run that stopped with status 19

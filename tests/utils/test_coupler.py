@@ -7658,11 +7658,11 @@ def test_a_file_at_the_kept_time_stays(tmp_path):
     assert (tmp_path / '2.sflux').read_text() == '2'
 
 
-def test_helpfile_without_hysteresis_count_warns_once(tmp_path, caplog):
-    """An absent counter starts at zero on every possible resume row."""
+@pytest.mark.parametrize('key', ['dt_hysteresis_remaining', 'escape_dt_limit'])
+def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
+    """An absent controller column starts at zero on every possible resume row."""
     from proteus.utils.coupler import ReadHelpfileFromCSV
 
-    key = 'dt_hysteresis_remaining'
     row = ZeroHelpfileRow()
     row.pop(key, None)
     pd.DataFrame([row, row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)

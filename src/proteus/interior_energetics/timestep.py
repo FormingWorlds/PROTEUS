@@ -569,8 +569,6 @@ def next_step(
             speed_up = speed_up and (F_atm_12 < dt_rtol * abs(F_atm_2) + dt_atol)
             speed_up = speed_up and (phi_12 < dt_rtol * abs(phi_2) + dt_atol)
 
-            # A slowdown limits the next hysteresis_iters speed-up decisions.
-            # A hold leaves the count unchanged.
             hyst_remaining = (
                 getattr(interior_o, 'dt_hysteresis_remaining', 0)
                 if interior_o is not None

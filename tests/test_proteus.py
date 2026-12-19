@@ -484,8 +484,8 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         [{**ZeroHelpfileRow(), **row} for row in _make_hf_all().to_dict('records')]
     )
     frame.loc[frame.index[-1], key] = remaining or 0
-    limit = 123.125 if remaining == 3 else 0.0
-    frame['escape_dt_limit'] = limit
+    limit = {3: 123.125, 5: 0.0125}.get(remaining, 0.0)
+    frame.loc[frame.index[-1], 'escape_dt_limit'] = limit
     if decision == 'slow':
         frame.loc[frame.index[-1], 'F_atm'] = 1.0e6
     if decision == 'hold':
@@ -524,8 +524,7 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         patch('proteus.utils.coupler.ReadHelpfileFromCSV', ReadHelpfileFromCSV),
         patch('proteus.utils.coupler.select_resumable_snapshot', select_resumable_snapshot),
     )
-    if error is not None:
-        raise error
+    assert error is None
     assert p.hf_row['Time'] == time
     warnings = [
         r for r in caplog.records if r.levelno == logging.WARNING and key in r.getMessage()
@@ -534,7 +533,9 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
     assert steps == [dt]
     assert p.interior_o.escape_dt_limit == continuous.escape_dt_limit
     if limit:
-        assert dt == limit
+        floor = config.params.dt.minimum * config.escape.step_dt_floor_frac
+        assert p.hf_row['escape_dt_limit'] == limit
+        assert dt == max(limit, floor)
     assert p.interior_o.dt_hysteresis_remaining == expected
     assert p.hf_row[key] == expected
 
@@ -561,7 +562,7 @@ def test_resume_escape_limit(tmp_path):
     from hypothesis import example, given, settings
     from hypothesis import strategies as st
 
-    @settings(max_examples=12, deadline=None)
+    @settings(max_examples=12, deadline=None, derandomize=True)
     @given(st.floats())
     @example(0.0)
     @example(23.125)
@@ -3965,18 +3966,22 @@ def test_the_time_advance_ends_a_short_step_on_the_pending_impact(tmp_path, t_im
     assert p.hf_row['age_star'] - p.hf_row['Time'] == pytest.approx(1.0, abs=1.0e-9)
 
 
-@pytest.mark.parametrize('limit, saved', [(np.inf, 0.0), (12.125, 12.125)])
-def test_escape_limit_after_impact_snap(tmp_path, limit, saved):
-    """Escape sees the interior duration even if the row ends on an impact."""
+@pytest.mark.parametrize('fraction, saved', [(0.25, 0.0), (0.75, 100.0 / 3)])
+def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
+    """Escape uses the interior duration even if the row ends on an impact."""
     from types import SimpleNamespace
 
-    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
-    impact = 400.0 + 1e-10
+    from proteus.escape.wrapper import escape_dt_limit
 
-    def escape():
-        """Set a limit only on the step with the impact."""
-        p.interior_o.escape_dt_limit = limit if p.hf_row['Time'] == impact else 5.0
-        return True
+    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
+    impact = 500.0 + 1e-10
+    calls = []
+
+    def escape(config, row, dirs, dt, *, interior_o, **kwargs):
+        """Use a capped step before the impact to expose a stale limit."""
+        calls.append((row['Time'], dt))
+        request = fraction if row['Time'] == impact else 0.5
+        interior_o.escape_dt_limit = escape_dt_limit(request, dt, max_frac=0.25)
 
     with (
         patch(
@@ -3986,12 +3991,16 @@ def test_escape_limit_after_impact_snap(tmp_path, limit, saved):
         patch('proteus.accretion.wrapper.restore_accretion_state'),
         patch('proteus.accretion.wrapper.discard_preimpact_snapshot'),
         patch('proteus.accretion.wrapper.apply_impact'),
-        patch.object(p, '_run_escape_step', side_effect=escape),
     ):
-        _run_main_loop_capturing_plots(p, stop_at_loop=7)
-    assert p.hf_row['Time'] == impact
-    assert impact - 300.0 != p.interior_o.dt
-    assert p.hf_row.get('escape_dt_limit') == saved
+        _run_main_loop_capturing_plots(
+            p,
+            patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
+            patch('proteus.escape.wrapper.run_escape', side_effect=escape),
+            stop_at_loop=8,
+        )
+    assert calls == [(400.0, 100.0), (impact, 100.0)]
+    assert impact - calls[0][0] != calls[1][1]
+    assert p.hf_row['escape_dt_limit'] == saved
 
 
 def test_the_main_loop_applies_a_snapped_impact_in_the_same_iteration(tmp_path):
