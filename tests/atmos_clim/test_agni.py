@@ -3249,6 +3249,26 @@ def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):
     assert captured_kwargs['conv_rtol'] == pytest.approx(7e-3, rel=1e-12)
 
 
+def test_agni_retry_comparisons_distinguish_the_accepted_attempt():
+    """Check the timed calls and dry oxygen errors against the tighter 1500 K solve."""
+    path = Path(__file__).parents[1] / 'data' / 'agni_skin_balance' / 'agni_retry.csv'
+    data = pd.read_csv(path, comment='#')
+    assert list(data['case']) == ['26', '26', 'oxygen', 'oxygen', 'oxygen']
+    assert list(data.attempts) == [3, 2, 1, 3, 1]
+    assert list(data.accepted) == [0, 1, 1, 1, 1]
+    assert list(data.tolerance_divisor) == [1, 1, 1, 1, 100]
+    assert 'method' in data
+    assert list(data.method) == ['grey', 'skin', '1500 K', 'Attempt 3', '1500 K']
+    grey, skin, control, third, _ = data.seconds
+    assert 100 * (1 - skin / grey) == pytest.approx(43.40, abs=0.005)
+    assert round(control) == 338 and round(third) == 2266
+    temperature, flux = data.iloc[2:][['surface_K', 'flux_W_m2']].to_numpy().T
+    np.testing.assert_allclose(
+        temperature[2] - temperature[:2], [0.99, 0.90], rtol=0, atol=0.005
+    )
+    np.testing.assert_allclose(100 * (1 - flux[:2] / flux[2]), [0.24, 0.22], rtol=0, atol=0.005)
+
+
 def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2():
     """Data consistency of the stored profile that the skin balance Validation plot draws; it
     calls no PROTEUS or AGNI code. The file keeps its own numbers:
