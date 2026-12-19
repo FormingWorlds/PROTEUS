@@ -73,6 +73,7 @@
       "consumers": [
         "accretion",
         "escape",
+        "observe",
         "orbit",
         "plot",
         "star"
@@ -147,6 +148,7 @@
         }
       ],
       "consumers": [
+        "observe",
         "orbit",
         "plot"
       ],
@@ -1787,6 +1789,7 @@
       "consumers": [
         "atmos_clim",
         "escape",
+        "observe",
         "plot",
         "star"
       ],
@@ -1823,6 +1826,7 @@
         }
       ],
       "consumers": [
+        "observe",
         "star"
       ],
       "consumers_possible": []
@@ -3276,6 +3280,7 @@
       "consumers": [
         "atmos_clim",
         "main loop",
+        "observe",
         "utils"
       ],
       "consumers_possible": []
@@ -3310,7 +3315,8 @@
         }
       ],
       "consumers": [
-        "main loop"
+        "main loop",
+        "observe"
       ],
       "consumers_possible": []
     },
@@ -3362,6 +3368,7 @@
       "consumers": [
         "atmos_clim",
         "escape",
+        "observe",
         "orbit",
         "plot"
       ],
