@@ -9,6 +9,18 @@ Symbols used here:
 - $G_\mathrm{skin} = k/d$: the skin conductance, and $G_\mathrm{lid}' = \min(G_\mathrm{lid}, G_\mathrm{skin})$: the capped lid conductance, both in W m$^{-2}$ K$^{-1}$;
 - $C$: the cap, in W m$^{-2}$; $F'$: the slope of `F_atm` with the surface temperature, in W m$^{-2}$ K$^{-1}$.
 
+## AGNI start temperatures
+
+In `atmos_clim/agni.py`, `_solve_energy` calls `_set_skin_retry` on attempt 2 only when `loops_total == 0` and the effective surface code is 2. The [skin estimate](../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt) uses positive `skin_d` (m), `skin_k` (W m$^{-1}$ K$^{-1}$) and `tmp_magma` (K). It sets `tmp_surf`, cell centres `tmp` and edges `tmpl` in K.
+
+Before the solve, `update_agni_atmos` interpolates temperatures in log pressure. If the pressure at the lowest cell centre falls, its new temperature cannot fall below the smallest of these 3 values.
+
+- the old temperature at that centre,
+- the input surface temperature,
+- the temperature cap, the larger of 1000 K and `T_magma`.
+
+This bound applies only to the initial estimate at that centre. It does not constrain the converged temperature or change the pressure threshold for a transparent atmosphere.
+
 ## Code that keeps Rule 1
 
 Every lid branch acts only for $w > 0$. With $w = 0$:

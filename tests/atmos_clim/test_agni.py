@@ -3347,8 +3347,13 @@ def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch, success):
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_: [])
     args = (atmos, 0, {'output': '/tmp'}, _make_solve_energy_config(), 2)
     if success:
-        _, converged = agni_mod._solve_energy(*args)
+        # A first-attempt success must preserve even the last bit of the solver output.
+        atmos.tmp_surf = np.nextafter(atmos.tmp_surf, np.inf)
+        atmos.flux_tot[0] = np.nextafter(atmos.flux_tot[0], -np.inf)
+        expected = np.array([atmos.tmp_surf, *atmos.tmp, *atmos.flux_tot]).tobytes()
+        result, converged = agni_mod._solve_energy(*args)
         assert converged
+        assert np.array([result.tmp_surf, *result.tmp, *result.flux_tot]).tobytes() == expected
         fake.setpt.isothermal_b.assert_not_called()
     else:
         with pytest.raises(RuntimeError, match='skin'):
