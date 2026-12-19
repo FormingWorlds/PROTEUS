@@ -484,11 +484,14 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
         [{**ZeroHelpfileRow(), **row} for row in _make_hf_all().to_dict('records')]
     )
     frame.loc[frame.index[-1], key] = remaining or 0
+    limit = 123.125 if remaining == 3 else 0.0
+    frame['escape_dt_limit'] = limit
     if decision == 'slow':
         frame.loc[frame.index[-1], 'F_atm'] = 1.0e6
     if decision == 'hold':
         frame.loc[frame.index[-1], 'atm_fluxes_carried'] = 1
     continuous = _make_interior_o()
+    continuous.escape_dt_limit = limit or np.inf
     if remaining and window:
         continuous.dt_hysteresis_remaining = remaining
     dt = next_step(config, {}, frame.iloc[-1].to_dict(), frame, 1.0, interior_o=continuous)
@@ -497,9 +500,16 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
     time = frame.iloc[-1]['Time']
     (tmp_path / 'data').mkdir(exist_ok=True)
     (tmp_path / 'data' / f'{time:.0f}.json').write_text(f'{{"time_years":{time}}}')
-    frame.loc[len(frame)] = {**frame.iloc[-1], 'Time': time + dt, key: 97}
+    frame.loc[len(frame)] = {
+        **frame.iloc[-1],
+        'Time': time + dt,
+        key: 97,
+        'escape_dt_limit': 2.0,
+    }
     if remaining is None:
-        frame.drop(columns=key).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+        frame.drop(columns=[key, 'escape_dt_limit']).to_csv(
+            tmp_path / 'runtime_helpfile.csv', sep='\t', index=False
+        )
     else:
         WriteHelpfileToCSV(str(tmp_path), frame)
     steps = []
@@ -522,32 +532,55 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
     ]
     assert len(warnings) == int(remaining is None)
     assert steps == [dt]
+    assert p.interior_o.escape_dt_limit == continuous.escape_dt_limit
+    if limit:
+        assert dt == limit
     assert p.interior_o.dt_hysteresis_remaining == expected
     assert p.hf_row[key] == expected
 
 
-def test_resume_rejects_invalid_hysteresis_counts(tmp_path):
-    """A count must be a finite nonnegative integer on the selected row."""
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf, -1, 0.5])
+def test_resume_rejects_invalid_hysteresis_counts(tmp_path, value):
+    """Only an active growth limit needs a finite nonnegative integer count."""
+    p = _make_proteus_instance(tmp_path)
+    frame = _make_hf_df()
+    frame['dt_hysteresis_remaining'] = value
+    p.config.params.dt.hysteresis_iters = 3
+    error = _resume_to_init_star(p, hf_df=frame)
+    assert isinstance(error, ValueError)
+    assert 'dt_hysteresis_remaining' in str(error)
+
+    p.config.params.dt.hysteresis_iters = 0
+    assert _resume_to_init_star(p, hf_df=frame) is None
+    assert p.interior_o.dt_hysteresis_remaining == 0
+
+
+def test_resume_escape_limit(tmp_path):
+    """Restore finite limits exactly, reject corrupt values and leave zero unlimited."""
     pytest.importorskip('hypothesis')
-    from hypothesis import given, settings
+    from hypothesis import example, given, settings
     from hypothesis import strategies as st
 
-    @settings(max_examples=15, deadline=None)
-    @given(
-        st.one_of(
-            st.sampled_from([True, '3', None, np.nan, np.inf, -np.inf, -1, 0.5]),
-            st.floats().filter(lambda x: x < 0 or not x.is_integer()),
-        )
-    )
-    def check(value):
-        """Refuse invalid values before the first interior step."""
+    @settings(max_examples=12, deadline=None)
+    @given(st.floats())
+    @example(0.0)
+    @example(23.125)
+    @example(-1.0)
+    @example(np.inf)
+    @example(-np.inf)
+    @example(np.nan)
+    def check(limit):
+        """Check the selected row before stellar initialisation."""
         p = _make_proteus_instance(tmp_path)
-        p.config.params.dt.hysteresis_iters = 3
         frame = _make_hf_df()
-        frame['dt_hysteresis_remaining'] = value
+        frame['escape_dt_limit'] = limit
         error = _resume_to_init_star(p, hf_df=frame)
-        assert isinstance(error, ValueError)
-        assert 'dt_hysteresis_remaining' in str(error)
+        if np.isfinite(limit) and limit >= 0:
+            assert error is None
+            assert p.interior_o.escape_dt_limit == (limit or np.inf)
+        else:
+            assert isinstance(error, ValueError)
+            assert 'escape_dt_limit' in str(error)
 
     check()
 
@@ -3701,7 +3734,11 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
             patch('proteus.interior_energetics.common.Interior_t')
         )
         mock_interior_t.return_value = SimpleNamespace(
-            dt=100.0, ic=1, aragog_solver=None, dt_hysteresis_remaining=0
+            dt=100.0,
+            ic=1,
+            aragog_solver=None,
+            dt_hysteresis_remaining=0,
+            escape_dt_limit=np.inf,
         )
 
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
@@ -3926,6 +3963,35 @@ def test_the_time_advance_ends_a_short_step_on_the_pending_impact(tmp_path, t_im
     p._advance_to_step_end(t_impact)
     assert p.hf_row['Time'] == (t if lands else t0 + dt)
     assert p.hf_row['age_star'] - p.hf_row['Time'] == pytest.approx(1.0, abs=1.0e-9)
+
+
+@pytest.mark.parametrize('limit, saved', [(np.inf, 0.0), (12.125, 12.125)])
+def test_escape_limit_after_impact_snap(tmp_path, limit, saved):
+    """Escape sees the interior duration even if the row ends on an impact."""
+    from types import SimpleNamespace
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
+    impact = 400.0 + 1e-10
+
+    def escape():
+        """Set a limit only on the step with the impact."""
+        p.interior_o.escape_dt_limit = limit if p.hf_row['Time'] == impact else 5.0
+        return True
+
+    with (
+        patch(
+            'proteus.accretion.wrapper.init_accretion',
+            return_value=[SimpleNamespace(time=impact)],
+        ),
+        patch('proteus.accretion.wrapper.restore_accretion_state'),
+        patch('proteus.accretion.wrapper.discard_preimpact_snapshot'),
+        patch('proteus.accretion.wrapper.apply_impact'),
+        patch.object(p, '_run_escape_step', side_effect=escape),
+    ):
+        _run_main_loop_capturing_plots(p, stop_at_loop=7)
+    assert p.hf_row['Time'] == impact
+    assert impact - 300.0 != p.interior_o.dt
+    assert p.hf_row.get('escape_dt_limit') == saved
 
 
 def test_the_main_loop_applies_a_snapped_impact_in_the_same_iteration(tmp_path):
@@ -4362,7 +4428,11 @@ def _run_main_loop_recording_mass(
             patch('proteus.interior_energetics.common.Interior_t')
         )
         mock_interior_t.return_value = SimpleNamespace(
-            dt=100.0, ic=1, aragog_solver=None, dt_hysteresis_remaining=0
+            dt=100.0,
+            ic=1,
+            aragog_solver=None,
+            dt_hysteresis_remaining=0,
+            escape_dt_limit=np.inf,
         )
 
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
