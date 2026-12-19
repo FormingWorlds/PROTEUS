@@ -268,13 +268,9 @@ An error in the radiogenic flux can change the step size or the time at which th
 Several initialisation rows share time zero.
 The circles must match both the reported power and the flux times area to a relative $10^{-9}$, too small to see.
 The squares use the same rate with the structural mantle mass.
-Their mean is about 39% higher than the mean of the circles.
 
-**Known limit.** The heated mass can differ from the structural mantle mass.
-For 3 Earth masses their ratio was 0.999 when molten, 1.18 at 50% melt and 1.30 at 5% melt, so `F_radio` can rise as the source per kilogram decays.
-
-The molten state used PALEOS v1.3.0 with separate MgSiO$_3$ phases from v1.1.0.
-The other 2 states are replays from a separate run on older two-phase tables of unknown version.
+**Known limit.** The ratio of the heated mass to the structural mantle mass can vary as the mantle cools.
+The 3 Earth mass cases in the table below use snapshots from a separate run with two-phase tables of unknown version.
 The 3 Earth mass rows use the [isotope fractions in PROTEUS](https://github.com/FormingWorlds/PROTEUS/blob/e43592b8253b88c4ed39e3c8af04453f80f4407f/src/proteus/utils/constants.py#L315-L335) for that run.
 The entropy equation blends the densities near the phase boundaries, while the power column uses the table density.
 The table gives the absolute difference as a percentage of the power from the table density.

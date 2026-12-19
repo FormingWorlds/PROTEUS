@@ -493,9 +493,7 @@ SPIDER uses the density times the volume of each shell for both radiogenic and t
 The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) is the power divided by the area at the top of the solver mesh.
 It measures heat production per unit area even when the mantle stores some of the heat.
 
-The heated mass can differ from the structural mantle mass, so `F_radio` can rise while the rate per kilogram decays.
-For 3 Earth masses the mass ratio was 0.999 when molten, 1.18 at 50% melt and 1.30 at 5% melt.
-The last 2 values come from replays of a separate run on older tables.
+At fixed radius, sufficient growth in heated mass can offset radioactive decay and raise `F_radio`.
 
 For Aragog, PROTEUS compares the heat from changes in specific entropy with the accumulated boundary and source energies.
 The latter include the integral of radiogenic power over each step, `step_dE_Q_radio_J`.

@@ -269,7 +269,7 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `step_dE_core_J` | `J` | core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module or energy_balance, 0 otherwise | `interior_energetics/aragog_core.py`<br>`interior_energetics/aragog_core_balance.py`<br>`interior_energetics/wrapper.py` | interior_energetics.module = "aragog", interior_energetics.aragog.core_bc = "core_module"; interior_energetics.module = "aragog", interior_energetics.aragog.core_bc = "energy_balance"; interior_energetics.module = "aragog" | utils |
 | `E_core_residual_J` | `J` | cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module or energy_balance, 0 otherwise | `utils/coupler.py` | always | utils |
 | `E_core_residual_frac` | `1` | E_core_residual_J / max(sum(\|step_dE_F_cmb_J\| + \|the 3 booked terms\|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module or energy_balance, 0 otherwise | `utils/coupler.py` | always |   |
-| `Cp_eff` | `J kg-1 K-1` | mean specific heat (the Aragog entropy solver in 26.12.14 and 26.12.18 divides the sum of cell heat capacities by the structural mantle mass) | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "spider" |   |
+| `Cp_eff` | `J kg-1 K-1` | mean specific heat (the Aragog entropy solver and its JAX runner divide the sum of cell heat capacities by the sum of cell masses, with a minimum denominator of 1 kg) | `interior_energetics/aragog.py`<br>`interior_energetics/aragog_jax.py`<br>`interior_energetics/boundary.py`<br>`interior_energetics/spider.py` | interior_energetics.module = "aragog"; interior_energetics.module = "boundary"; interior_energetics.module = "spider" |   |
 
 ### Host star properties
 
@@ -1311,11 +1311,26 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 ### Heat sources in Aragog and SPIDER
 
 Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` and tidal power `Q_tidal_W` in W.
-Both modules divide `Q_radio_W` by the area at the top of the solver mesh to obtain `F_radio`.
+Both modules divide each power by the area at the top of the solver mesh to obtain `F_radio` and `F_tidal` in W m$^{-2}$.
+With an active lid, Aragog counts the lid mass and the fluid part of the top cell in both powers.
 The radius of that mesh can differ from `R_int` if a structure update follows the step, including during initialisation.
-SPIDER uses the same conversion from `Q_tidal_W` to `F_tidal`.
-With a live lid, Aragog includes the lid mass in `Q_tidal_W`, while `F_tidal` uses the full mantle cells.
-The [energy balance](../Explanations/coupling_loop.md#energy-conservation-diagnostics) uses the fluxes.
+
+The experimental direct JAX runner (`AragogJAXRunner`) holds the radiogenic heating rate constant at its value at the start of each step.
+It evaluates the rate again at the end of the step for `Q_radio_W` and `F_radio`.
+
+#### Heat fluxes on resume
+
+In an older run, the last saved row can use the structural mantle mass for `F_radio` in Aragog or the shell masses `mass_s` in SPIDER.
+The first new row uses the heated mass.
+With adaptive steps and `params.stop.radeqm.enabled = true`, the change in mass definition can distort the estimated time to equilibrium for 1 step.
+Once the run has 2 new rows, both use the same mass definition.
+The [equilibrium test](../Explanations/coupling_loop.md#energy-conservation-diagnostics) uses only the current row.
+
+For a planet of 1 Earth mass, an Aragog run with Zalmoxis resumed at 32 yr.
+The run used no tides and a fixed atmospheric heat loss of 0.205 W m$^{-2}$.
+At 62 yr the first new row and the saved row gave an estimated 73.87 yr to equilibrium.
+Recalculating the saved flux from the power and mesh area gave 1.318 million yr.
+The minimum step of 100.00062 yr applied in both cases.
 
 ### Energy conservation diagnostics (Aragog only)
 

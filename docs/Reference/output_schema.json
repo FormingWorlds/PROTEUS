@@ -3147,7 +3147,7 @@
     {
       "name": "Cp_eff",
       "unit": "J kg-1 K-1",
-      "description": "mean specific heat (the Aragog entropy solver in 26.12.14 and 26.12.18 divides the sum of cell heat capacities by the structural mantle mass)",
+      "description": "mean specific heat (the Aragog entropy solver and its JAX runner divide the sum of cell heat capacities by the sum of cell masses, with a minimum denominator of 1 kg)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [
