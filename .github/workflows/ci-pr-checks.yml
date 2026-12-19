@@ -187,7 +187,7 @@ jobs:
           else
             COV_ARGS=""
           fi
-          # The Linux nightly runs the unit tests in one process to check test order.
+          # 2 workers keep coverage inside the step limit; the Linux nightly runs one process to check test order.
           pytest -m "unit and not skip and not slow and not integration" \
             --ignore=tests/examples \
             --junit-xml=junit-unit-linux.xml \

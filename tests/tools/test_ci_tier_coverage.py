@@ -30,7 +30,6 @@ import shlex
 from pathlib import Path
 
 import pytest
-import yaml
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -406,17 +405,6 @@ def _pytest_command(text: str, marker: str) -> str:
         if marker in m.group(0):
             return ' '.join(m.group(0).replace('\\\n', ' ').split())
     raise AssertionError(f'no pytest invocation names {marker}')
-
-
-def test_linux_pr_unit_step_has_at_least_as_much_time_as_macos():
-    """The Linux unit step also collects coverage and needs at least the macOS time limit."""
-    jobs = yaml.safe_load(PR_CHECKS.read_text())['jobs']
-    minutes = {}
-    for job in ('unit-tests', 'macos-unit-tests'):
-        (step,) = (s for s in jobs[job]['steps'] if s.get('id') == 'unit-tests')
-        minutes[job] = step['timeout-minutes']
-        assert type(minutes[job]) is int and minutes[job] > 0
-    assert minutes['unit-tests'] >= minutes['macos-unit-tests']
 
 
 def test_linux_pr_unit_step_runs_two_workers_and_the_linux_nightly_keeps_one_process():

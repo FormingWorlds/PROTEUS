@@ -81,7 +81,7 @@ Which values of an init row follow the solved structure mass, and which do not? 
 
 The interior and orbit steps of the loop ran on the trial structure, the structure in place before the secant solve. The radiogenic and tidal heat fluxes and the satellite periods on the init rows still come from that structure.
 
-**Known limit.** The surface gravity of the dummy structure uses the interior mass and leaves out the volatile inventory, so at the same radius it is 0.9426 of the gravity of the whole planet mass for `input/dummy.toml` ([issue 1213](https://github.com/FormingWorlds/PROTEUS/issues/1213)).
+**Known limit.** The radius and the surface gravity of the dummy structure leave out the volatiles that the melt dissolves. They add mass but also expand the mantle, and for water the expansion is the larger effect, so the gravity is too high. `input/dummy.toml` starts with a dissolved mass of 5.5 % of `M_int`. If all of it has the density of dissolved water, 1816 kg m$^{-3}$ from Karki et al. (2021)[^cite-karki2021], and the atmosphere mass stays the same, the gravity is about 5 % too high and the surface pressure about 17 %. A run logs a warning once when the dissolved mass is more than 0.4 % of `M_int`. [The gravity with dissolved volatiles](model.md#the-gravity-with-dissolved-volatiles) explains the size and the sign.
 
 #### When the planet mass moves after the init stage
 
@@ -203,3 +203,4 @@ running the full LovePy or Obliqua viscoelastic solvers.
 [^cite-noack2020]: L. Noack, M. Lasbleis, *[Parameterisations of interior properties of rocky planets. An investigation of planets with Earth-like compositions but variable iron content](https://doi.org/10.1051/0004-6361/202037723)*, Astronomy & Astrophysics, 638, A129, 2020. [SciX](https://scixplorer.org/abs/2020A%26A...638A.129N/abstract).
 
 [^cite-demircan1991]: O. Demircan, G. Kahraman, *[Stellar mass-luminosity and mass-radius relations](https://doi.org/10.1007/BF00639097)*, Astrophysics and Space Science, 181, 313-322, 1991. [SciX](https://scixplorer.org/abs/1991Ap%26SS.181..313D/abstract).
+[^cite-karki2021]: B. B. Karki, D. B. Ghosh, S. Karato, *[Behavior and properties of water in silicate melts under deep mantle conditions](https://doi.org/10.1038/s41598-021-90124-7)*, Scientific Reports, 11, 10588, 2021. [SciX](https://scixplorer.org/abs/2021NatSR..1110588K/abstract).
