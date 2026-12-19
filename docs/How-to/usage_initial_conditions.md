@@ -218,8 +218,8 @@ liquidus at the binding depth.
     The superheat is checked exactly at every pressure where the margin can
     change slope: the table pressure nodes, the liquidus-file nodes, and the
     pressures where the liquidus entropy crosses a table entropy node.
-    Between two such pressures the bilinear table can let the margin sag by
-    up to about 1 K on the PALEOS tables.
+    Between these pressures the margin can fall below the values at both ends.
+    This check does not bound the difference inside the interval.
 
     The core-mantle boundary pressure must lie inside the table; PROTEUS raises
     if it is above the table maximum or if the table liquidus is undefined at
@@ -267,6 +267,8 @@ centre temperatures directly.
     `ini_entropy` and `ini_dsdr`, bypassing the melting-curve lookup. Use it
     when reproducing a reference protocol that specifies the entropy IC, such
     as the [Solar System CHILI intercomparison](../Tutorials/chili_intercomparison.md).
+    Check the solidus and liquidus entropies for the chosen tables. At fixed
+    `ini_entropy`, a change in either curve can change the initial melt fraction.
 
 ---
 
