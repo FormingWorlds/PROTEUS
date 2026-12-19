@@ -108,6 +108,20 @@ def start_core_temperature(solver, core_bc: str) -> float | None:
     return float(S0[solver._n_stag + slots.index('T_core')])
 
 
+def config_core_params(core) -> dict:
+    """The settings of a ``core_module`` config section as Aragog's flat keys: without the
+    diagnostics-only keys, and without ``adiabat_exponent`` unless the mode is ``'power_law'``
+    (Aragog refuses an exponent with another mode)."""
+    import attrs
+
+    params = attrs.asdict(core)
+    for key in _DIAGNOSTIC_ONLY_KEYS:
+        params.pop(key)
+    if params['adiabat_mode'] != 'power_law':
+        params.pop('adiabat_exponent')
+    return params
+
+
 def core_module_params(config, hf_row: dict, interior_o, outdir: str) -> dict:
     """Aragog ``core_module_params`` for a solver setup.
 
@@ -122,11 +136,7 @@ def core_module_params(config, hf_row: dict, interior_o, outdir: str) -> dict:
         When no frozen profile is restored and the structure gives no positive
         ``M_core`` and ``P_center``.
     """
-    import attrs
-
-    params = attrs.asdict(config.interior_energetics.aragog.core_module)
-    for key in _DIAGNOSTIC_ONLY_KEYS:
-        params.pop(key)
+    params = config_core_params(config.interior_energetics.aragog.core_module)
     if params['ra_crit_cmb'] == RA_CRIT_EQ16:
         params['ra_crit_cmb'] = None  # aragog's selector of eq. 16
 

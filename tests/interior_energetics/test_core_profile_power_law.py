@@ -17,8 +17,8 @@ from hypothesis import strategies as st
 
 from proteus.config._interior import AragogCoreModule
 from proteus.interior_energetics.aragog_core import (
-    _DIAGNOSTIC_ONLY_KEYS,
     SOLVER_ONLY_KEYS,
+    config_core_params,
     fitted_core_budget,
 )
 from proteus.interior_struct.core_temperature import structure_core_table
@@ -80,9 +80,7 @@ def test_fitted_core_budget_and_structure_table_use_one_law():
     """The core budget fitted for the solver carries the mode and exponent of the config, and
     its adiabat at the centre equals the centre of the Zalmoxis table of the same structure."""
     core = AragogCoreModule(adiabat_mode='power_law', adiabat_exponent=0.33)
-    params = attrs.asdict(core)
-    for key in _DIAGNOSTIC_ONLY_KEYS:
-        params.pop(key)
+    params = config_core_params(core)
     solver = SimpleNamespace(
         parameters=SimpleNamespace(
             boundary_conditions=SimpleNamespace(core_module_params=params)
@@ -98,3 +96,15 @@ def test_fitted_core_budget_and_structure_table_use_one_law():
     )
     assert float(prof.adiabat(0.0, T_CMB)) == pytest.approx(t[-1], rel=1e-9)
     assert not set(SOLVER_ONLY_KEYS) & {'adiabat_mode', 'adiabat_exponent'}
+
+
+def test_config_core_params_passes_the_exponent_with_the_power_law_only():
+    """The flat Aragog keys of the section drop the diagnostics-only keys always and the
+    exponent with 'exact', so that Aragog's refusal of a stray exponent never fires."""
+    exact = config_core_params(AragogCoreModule())
+    power = config_core_params(AragogCoreModule(adiabat_mode='power_law', adiabat_exponent=0.3))
+    assert exact['adiabat_mode'] == 'exact' and 'adiabat_exponent' not in exact
+    assert power['adiabat_exponent'] == pytest.approx(0.3, rel=0, abs=0)
+    for params in (exact, power):
+        assert not {'f_ohm', 'flux_geometry'} & set(params)
+        assert params['c_p'] == pytest.approx(840.0, rel=0, abs=0)

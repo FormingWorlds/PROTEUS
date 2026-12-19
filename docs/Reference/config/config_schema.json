@@ -5915,6 +5915,46 @@
       "group_qualifier": null
     },
     {
+      "path": "interior_energetics.aragog.core_module.adiabat_mode",
+      "toml_section": "interior_energetics.aragog.core_module",
+      "class": "AragogCoreModule",
+      "type": "str",
+      "accepts_none": false,
+      "default": "\"exact\"",
+      "choices": [
+        "exact",
+        "power_law"
+      ],
+      "bounds": null,
+      "description": "Core temperature profile of the Gaussian core: 'exact' integrates d ln T / dr = -alpha g / c_p with constant alpha; 'power_law' sets T = T_cmb (P / P_cmb)^n with n = adiabat_exponent, so that alpha enters no temperature. Both the core module and the core temperature of the structure solve use it.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
+      "path": "interior_energetics.aragog.core_module.adiabat_exponent",
+      "toml_section": "interior_energetics.aragog.core_module",
+      "class": "AragogCoreModule",
+      "type": "float",
+      "accepts_none": false,
+      "default": "0.35",
+      "choices": null,
+      "bounds": [
+        {
+          "op": ">",
+          "value": 0
+        }
+      ],
+      "description": "Exponent n = d ln T / d ln P of the 'power_law' profile [dimensionless], finite and positive. The default 0.35 lies between the exponents of the liquid iron adiabats of Gonzalez-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023] at 2 and 5 Earth masses. Read only with 'power_law'.",
+      "doc_source": "attributes",
+      "group_order": 0,
+      "group_position": 0,
+      "group": null,
+      "group_qualifier": null
+    },
+    {
       "path": "interior_energetics.aragog.core_module.melting_curve",
       "toml_section": "interior_energetics.aragog.core_module",
       "class": "AragogCoreModule",

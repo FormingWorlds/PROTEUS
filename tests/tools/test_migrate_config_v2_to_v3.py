@@ -241,6 +241,8 @@ _REVIEWED_NEUTRAL = frozenset(
         # The core budget is read only when core_bc = "core_module",
         # and a migrated config keeps core_bc at its default, so none of
         # these values reaches the run.
+        'interior_energetics.aragog.core_module.adiabat_exponent',
+        'interior_energetics.aragog.core_module.adiabat_mode',
         'interior_energetics.aragog.core_module.alpha',
         'interior_energetics.aragog.core_module.alpha_c',
         'interior_energetics.aragog.core_module.c_light',

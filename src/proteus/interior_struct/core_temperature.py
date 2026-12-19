@@ -109,8 +109,8 @@ def structure_core_table(config, hf_row, t_anchor, profiles=None):
     Parameters
     ----------
     config : Config
-        Run configuration; ``interior_energetics.aragog.core_module`` gives alpha and c_p of the
-        Gaussian fit.
+        Run configuration; ``interior_energetics.aragog.core_module`` gives alpha, c_p and the
+        adiabat mode and exponent of the Gaussian fit.
     hf_row : dict
         Row with the last structure: ``M_core`` [kg], ``P_center``, ``P_cmb`` [Pa], ``R_core`` [m].
     t_anchor : float
@@ -136,5 +136,9 @@ def structure_core_table(config, hf_row, t_anchor, profiles=None):
             p_cmb=float(hf_row['P_cmb']),
             alpha=float(c.alpha),
             c_p=float(c.c_p),
+            adiabat_mode=c.adiabat_mode,
+            adiabat_exponent=float(c.adiabat_exponent)
+            if c.adiabat_mode == 'power_law'
+            else None,
         )
     return core_temperature_table(profiles, t_anchor)

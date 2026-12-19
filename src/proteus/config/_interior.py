@@ -359,6 +359,17 @@ class AragogCoreModule:
         Zalmoxis structure, whose adiabat sets the core temperature of the next structure solve.
     c_p: float
         Core specific heat capacity [J kg-1 K-1]. Used for that Gaussian core in the same way.
+    adiabat_mode: str
+        Core temperature profile of the Gaussian core: 'exact' integrates
+        d ln T / dr = -alpha g / c_p with constant alpha; 'power_law' sets
+        T = T_cmb (P / P_cmb)^n with n = adiabat_exponent, so that alpha enters no
+        temperature. Both the core module and the core temperature of the structure solve
+        use it.
+    adiabat_exponent: float
+        Exponent n = d ln T / d ln P of the 'power_law' profile [dimensionless], finite and
+        positive. The default 0.35 lies between the exponents of the liquid iron adiabats
+        of Gonzalez-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023] at 2 and 5 Earth
+        masses. Read only with 'power_law'.
     melting_curve: str
         'iron' (Anzellini et al. (2013)[^cite-anzellini2013] via PALEOS, with light-element
         depression) or 'quadratic' (Nimmo (2015)[^cite-nimmo2015] Eq. 6 parameterisation).
@@ -436,6 +447,8 @@ class AragogCoreModule:
 
     alpha: float = field(default=1.35e-5, validator=gt(0))
     c_p: float = field(default=840.0, validator=gt(0))
+    adiabat_mode: str = field(default='exact', validator=in_(('exact', 'power_law')))
+    adiabat_exponent: float = field(default=0.35, validator=(_finite_number, gt(0)))
     melting_curve: str = field(default='iron', validator=in_(('iron', 'quadratic')))
     light_element_fraction: float = field(default=0.0, validator=(ge(0), lt(1)))
     depression: float = field(default=0.0, validator=ge(0))

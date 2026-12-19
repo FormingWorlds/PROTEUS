@@ -427,6 +427,8 @@ from the running mesh.
 |---|---|---|---|
 | `alpha` | float | `1.35e-05` | Core thermal expansion coefficient \[K-1\]. Without a running core module (any other core_bc, or SPIDER) also the expansion coefficient of the Gaussian core fitted to the Zalmoxis structure, whose adiabat sets the core temperature of the next structure solve. Must be > 0. |
 | `c_p` | float | `840.0` | Core specific heat capacity \[J kg-1 K-1\]. Used for that Gaussian core in the same way. Must be > 0. |
+| `adiabat_mode` | str | `"exact"` | Core temperature profile of the Gaussian core: 'exact' integrates d ln T / dr = -alpha g / c_p with constant alpha; 'power_law' sets T = T_cmb (P / P_cmb)^n with n = adiabat_exponent, so that alpha enters no temperature. Both the core module and the core temperature of the structure solve use it. Choices: `"exact"`, `"power_law"`. |
+| `adiabat_exponent` | float | `0.35` | Exponent n = d ln T / d ln P of the 'power_law' profile \[dimensionless\], finite and positive. The default 0.35 lies between the exponents of the liquid iron adiabats of Gonzalez-Cataldo & Militzer (2023)[^cite-gonzalezcataldo2023] at 2 and 5 Earth masses. Read only with 'power_law'. Must be > 0. |
 | `melting_curve` | str | `"iron"` | 'iron' (Anzellini et al. (2013)[^cite-anzellini2013] via PALEOS, with light-element depression) or 'quadratic' (Nimmo (2015)[^cite-nimmo2015] Eq. 6 parameterisation). Choices: `"iron"`, `"quadratic"`. |
 | `light_element_fraction` | float | `0.0` | Mole fraction of light elements depressing the iron melting curve. Must be >= 0 and < 1. |
 | `depression` | float | `0.0` | Melting-point depression per unit mole fraction, as a fraction of the melting temperature \[1\]; its product with light_element_fraction must stay below 1. Must be >= 0. |
@@ -653,3 +655,5 @@ Cross-field constraints enforced when the config file loads:
 [^cite-thiriet2019]: M. Thiriet, D. Breuer, C. Michaut, A.-C. Plesa, *[Scaling laws of convection for cooling planets in a stagnant lid regime](https://doi.org/10.1016/j.pepi.2018.11.003)*, Physics of the Earth and Planetary Interiors, 286, 138-153, 2019. [SciX](https://scixplorer.org/abs/2019PEPI..286..138T/abstract).
 
 [^cite-wolf2018]: A. S. Wolf, D. J. Bower, *[An equation of state for high pressure-temperature liquids (RTpress) with application to MgSiO$_3$ melt](https://doi.org/10.1016/j.pepi.2018.02.004)*, Physics of the Earth and Planetary Interiors, 278, 59-74, 2018. [SciX](https://scixplorer.org/abs/2018PEPI..278...59W/abstract).
+
+[^cite-gonzalezcataldo2023]: F. González-Cataldo, B. Militzer, *[Ab initio determination of iron melting at terapascal pressures and Super-Earths core crystallization](https://doi.org/10.1103/PhysRevResearch.5.033194)*, Physical Review Research, 5, 033194, 2023.
