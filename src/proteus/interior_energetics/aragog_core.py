@@ -399,16 +399,25 @@ def _carried_temperature(old, new, t_old: float, m_core: float) -> tuple:
 
     Below the onset the entropy of fusion of the mass that freezes or melts counts too.
     """
-    q = np.r_[0.0, (np.arange(_MASS_NODES) + 0.5) / _MASS_NODES, 1.0]
-    dP, rho, ln_shape = _parcels(old.profiles, new.profiles, q)
-    alpha, c_p = new.profiles.alpha, new.profiles.c_p
-    ratio = isentropic_ratio(alpha, c_p, dP[1:-1], rho[1:-1], ln_shape[1:-1])
+    profile = new.profiles
+    if profile.adiabat_mode == 'power_law':
+        # The parcel pressure cancels from T / (P + P_h)^n on both adiabats.
+        shift = profile.adiabat_pressure_shift
+        ratio = (
+            (profile.p_cmb + shift) / (old.profiles.p_cmb + shift)
+        ) ** profile.adiabat_exponent
+        parcel = np.full(_MASS_NODES + 2, ratio)
+    else:
+        q = np.r_[0.0, (np.arange(_MASS_NODES) + 0.5) / _MASS_NODES, 1.0]
+        dP, rho, ln_shape = _parcels(old.profiles, profile, q)
+        alpha, c_p = profile.alpha, profile.c_p
+        ratio = isentropic_ratio(alpha, c_p, dP[1:-1], rho[1:-1], ln_shape[1:-1])
+        parcel = np.exp(alpha * dP / (rho * c_p) - ln_shape)
     t_new = t_old * ratio
     frozen = bool(t_old < old.t_onset or t_new < new.t_onset)
     if frozen:
         t_new = _with_fusion_entropy(old, new, t_old, t_new, m_core)
-    # T'/T of each parcel alone; all agree when the new profile is the old one compressed.
-    return t_new, ratio, np.exp(alpha * dP / (rho * c_p) - ln_shape), frozen
+    return t_new, ratio, parcel, frozen
 
 
 def carry_core_across_update(hf_row: dict, interior_o, solver, before: tuple) -> None:
@@ -416,9 +425,10 @@ def carry_core_across_update(hf_row: dict, interior_o, solver, before: tuple) ->
 
     The profile is fitted again to the core mass ``interior_o._frozen_core_m_core`` at
     the new CMB radius and pressure and the row's ``P_center``, and ``T_core`` takes the
-    value that keeps the total entropy: ``isentropic_ratio`` over equal-mass parcels,
-    and below the nucleation onset the entropy of fusion of the mass that the update
-    freezes or melts. The change of the heat content, ``E_new(T_core') - E_old(T_core)``,
+    value that keeps the total entropy. The liquid follows the shifted CMB pressure
+    ratio for the power law and ``isentropic_ratio`` otherwise. Below the nucleation
+    onset the balance includes the entropy of fusion of the mass that freezes or melts.
+    The change of the heat content, ``E_new(T_core') - E_old(T_core)``,
     is added to ``interior_o._core_struct_booked`` for ``step_dE_struct_core_J``.
     Nothing changes when the CMB radius and pressure of the mesh are those of the budget
     before, and the solver changes only after the new state is computed.
