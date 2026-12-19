@@ -92,6 +92,8 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `Time` | `yr` |  | `proteus.py` | always | accretion, atmos_chem, atmos_clim, interior_energetics, interior_struct, main loop, observe, orbit, outgas, plot, star, utils |
+| `dt_hysteresis_remaining` | `1` | adaptive speed-up decisions still subject to the growth limit after this step | `proteus.py` | always | main loop |
+| `escape_dt_limit` | `yr` | upper limit on the next step from escape before the timestep floor, zero if inactive | `proteus.py` | always | main loop |
 
 ### Orbital and spin parameters of planet
 
@@ -1292,6 +1294,7 @@ A computed key is a helpfile column name constructed dynamically at runtime thro
 - `src/proteus/atmos_clim/agni.py::_validate_surface_state`: `dynamic key name` (touches T_surf, T_magma, P_surf)
 - `src/proteus/escape/common.py::calc_unfract_fluxes`: `dynamic key e + key` (touches <element>_kg_total, <element>_kg_atm)
 - `src/proteus/escape/wrapper.py::reservoir_mass`: `dynamic key f'{element}{key}'`
+- `src/proteus/interior_struct/common.py::warn_dry_gravity`: `dynamic key f'{e}_kg_{r}'` (touches <element>_kg_liquid, <element>_kg_sealed)
 - `src/proteus/observe/petitRADTRANS.py::_get_mix`: `dynamic key key` (touches <gas>_vmr)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key k` (touches <element>_kg_total)
 - `src/proteus/outgas/atmodeller.py::calc_surface_pressures_atmodeller`: `dynamic key f'{el}_kg_{r}'` (touches <element>_kg_total)
