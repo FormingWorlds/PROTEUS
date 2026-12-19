@@ -285,8 +285,7 @@ When you open a PR, CI runs:
 The pull-request cycle runs the unit tier only. The smoke, integration, and
 slow tiers run in the nightly workflow.
 
-In 5 successful pull request runs on 19 December 2026, the workflow took 20 to 165 minutes,
-including queue time and retries. The Linux unit test step took 6 to 10 minutes.
+The checks take about 20 minutes once a runner is free. The Linux unit tests take 6 to 10 minutes of this.
 
 ### Nightly validation
 
