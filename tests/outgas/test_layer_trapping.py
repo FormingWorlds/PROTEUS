@@ -862,20 +862,26 @@ def _arrays(record):
 
 
 @pytest.mark.physics_invariant
-def test_the_bound_changes_nothing_where_no_second_stage_overdraws(monkeypatch):
+def test_the_bound_changes_nothing_where_no_second_stage_passes_the_fraction(monkeypatch):
     """Without the bound, steps that stay within it give the same record and row bit for bit.
 
-    The 200 m and 1000 m surface cells reach second-stage shares of 0.43 and
-    0.10, so the bound never acts and no sub-step is repeated: the record
-    arrays and the helpfile row equal those of a run with an infinite bound
-    exactly. The 100 m cell needs the bound: without it a node ends below zero
-    and the drainage stops with an error rather than clip it.
+    The 2000 m and 3000 m surface cells reach second-stage shares of 0.092
+    and 0.088, below twice the sub-step fraction of 0.1, so the bound never acts and
+    no sub-step is repeated: the record arrays and the helpfile row equal
+    those of sub-steps with no bound on their second stage exactly. The 100 m
+    cell needs the bound: without it a node ends below zero and the drainage
+    stops with an error rather than clip it.
     """
-    bound = layer_drainage.STAGE_SHARE_MAX
-    for top in (200.0, 1000.0):
+    substep = layer_drainage._substep
+
+    def unbounded(*args):
+        # No bound inside the sub-step, and a share of 0 so the loop repeats nothing.
+        return (*substep(*args[:-1], np.inf)[:-1], 0.0)
+
+    for top in (2000.0, 3000.0):
         results = []
-        for limit in (bound, np.inf):
-            monkeypatch.setattr(layer_drainage, 'STAGE_SHARE_MAX', limit)
+        for drain in (substep, unbounded):
+            monkeypatch.setattr(layer_drainage, '_substep', drain)
             calls = _spy(monkeypatch)
             interior, row, _ = _run_thin_case(top)
             assert _ran_to_the_end(calls)
@@ -977,10 +983,10 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
     Self-convergence: the water trapped after the second step at
     ``SUBSTEP_FRACTION`` 0.1, 0.03, 0.01 and 0.003 against 0.001, with the
     record equal to the helpfile within 1e-12 after every step at each, and
-    every drainage run to its end. Only the production sub-step repeats one. The production sub-step, which repeats one sub-step, lies
-    2.0e-5 from the reference; from 0.03 to 0.003, with no repeat, the error
-    falls by about 250, as for a second-order scheme. Without the bound the
-    helpfile ends 21.8 % below the reference.
+    every drainage run to its end. The production sub-step and 0.03 repeat one
+    sub-step each. The production sub-step lies 2.0e-5 from the reference; from
+    0.03 to 0.003 the error falls by 77, near the 100 of a second-order scheme.
+    Without the bound the helpfile ends 21.8 % below the reference.
     """
     fractions = [layer_drainage.SUBSTEP_FRACTION, 0.03, 0.01, 0.003, 0.001]
     water, worst, repeats = [], [], []
@@ -996,7 +1002,7 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
         worst.append(np.max(np.abs(gaps)))
         repeats.append(sum(out.repeated for _, out in calls))
     error = np.abs(np.array(water[:-1]) / water[-1] - 1.0)
-    assert repeats == [1, 0, 0, 0, 0]
+    assert repeats == [1, 1, 0, 0, 0]
     assert error[0] < 1.0e-3
     assert np.all(np.diff(error) < 0.0)
     assert max(worst) < 1.0e-12

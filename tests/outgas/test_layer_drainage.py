@@ -754,7 +754,7 @@ def _attempts(monkeypatch):
 
     def spy(*args):
         out = substep(*args)
-        calls.append((args[-1], out[-1]))
+        calls.append((args[5], out[-1]))
         return out
 
     monkeypatch.setattr(layer_drainage, '_substep', spy)
@@ -814,12 +814,12 @@ def test_a_nearly_empty_thin_node_passes_on_no_more_melt_than_it_holds():
     melt, rises many times. Without a bound on the second stage the node
     passes on more than it holds; the clip of the negative stock then adds 8.3 %
     of the melt and of each carried row. The sub-steps that would overdraw are
-    repeated shorter. A 1000 m pair of nodes, which the first stage keeps
-    within its bound, conserves to rounding with no repeat as the control.
+    repeated shorter. A 2000 m pair of nodes, whose second stage stays within
+    its bound, conserves to rounding with no repeat as the control.
     """
     for (top, low), drained, repeats in (
         ((100.0, 119.0), 0.1, True),
-        ((1000.0, 1190.0), 0.0, False),
+        ((2000.0, 2380.0), 0.0, False),
     ):
         out, melt0 = _two_nodes(top, low, 0.01, [0.37, 0.001], 4000.0, rtol=1e-12)
         # Drainage happened (a fifth of the melt of the thin pair, under 1 % of
@@ -862,13 +862,13 @@ def test_a_two_node_layer_conserves_melt_and_carried_mass():
 
 @pytest.mark.physics_invariant
 def test_a_sub_step_after_a_repeat_grows_back():
-    """An empty node fed by a slow one fills over the whole step with one repeat.
+    """An empty node fed by a slow one fills over the whole step with 3 repeats.
 
     The upper node starts empty and is 1e8 times as permeable as the lower, so
     the first sub-step, set by the slow lower node, overdraws it by a share of
-    about 5e7 and is repeated about 1e9 times shorter. Each sub-step after it
-    may at most double the one before, so the step ends within the sub-step
-    budget, within 1e-9 of a sub-step fraction ten times smaller. An empty
+    about 5e7 and is repeated about 1e9 times shorter. Each sub-step after a
+    repeat may at most double the one before, which twice more overdraws and
+    repeats, so the step ends within the sub-step budget, within 1e-9 of a sub-step fraction ten times smaller. An empty
     tracer gives the same melt, and a speed that is not a number stops the
     drainage.
     """
@@ -881,7 +881,7 @@ def test_a_sub_step_after_a_repeat_grows_back():
         return drain_mush_layers(np.array([0.5, 0.0]), *args, speed, tau, 0.4, **kw)
 
     out = drain()
-    assert out.repeated == 1
+    assert out.repeated == 3
     assert out.elapsed == pytest.approx(0.4, rel=1e-12)
     assert out.n_substeps < layer_drainage.MAX_SUBSTEPS / 4
     assert out.psi[1] > 1.0e-4
@@ -904,16 +904,34 @@ def test_a_repeated_sub_step_is_shortened_by_the_fraction_over_the_share(monkeyp
     and no accepted sub-step after it is more than twice the one before.
     """
     calls = _attempts(monkeypatch)
-    for fraction in (layer_drainage.SUBSTEP_FRACTION, 0.01):
+    for fraction, repeats in ((layer_drainage.SUBSTEP_FRACTION, 3), (0.01, 2)):
         calls.clear()
         out = _fed_node(substep_fraction=fraction, max_substeps=10**6)
-        assert out.repeated == 1
+        assert out.repeated == repeats
         (d0, s0), (d1, s1), (d2, _) = calls[:3]
-        assert s0 > layer_drainage.STAGE_SHARE_MAX >= s1
+        assert s0 > 2.0 * fraction >= s1
         assert d1 == pytest.approx(d0 * fraction / s0, rel=1e-14)
         assert d2 == pytest.approx(2.0 * d1, rel=1e-14)
         lengths = np.array([d for d, _ in calls[1:]])
         assert np.all(lengths[1:] <= 2.0 * lengths[:-1] * (1.0 + 1e-14))
+
+
+@pytest.mark.physics_invariant
+def test_a_sub_step_is_repeated_once_its_second_stage_takes_twice_the_fraction(monkeypatch):
+    """A second-stage share of 0.18 is accepted and one of 0.22 repeats the sub-step.
+
+    The first sub-step of the fed empty node spans the whole step t, and its
+    second stage takes 8e8 t^3 of the trial stock of the upper node: 0.1816 at
+    0.61 ms and 0.2197 at 0.65 ms. The second stage may take twice the
+    sub-step fraction of 0.1, so only the larger share is repeated.
+    """
+    calls = _attempts(monkeypatch)
+    for seconds, share, repeated in ((6.1e-4, 0.18158, 0), (6.5e-4, 0.2197, 1)):
+        calls.clear()
+        out = _fed_node(seconds=seconds)
+        assert calls[0] == (seconds, pytest.approx(share, rel=1e-4))
+        assert out.repeated == repeated
+        assert out.elapsed == pytest.approx(seconds, rel=1e-12)
 
 
 @pytest.mark.physics_invariant
@@ -966,18 +984,33 @@ def test_a_drainage_out_of_sub_steps_leaves_the_rest_undrained(caplog):
 
 
 @pytest.mark.physics_invariant
-def test_the_stage_guard_measures_melt_and_carried_mass_against_their_stock(monkeypatch):
-    """Without the bound, a negative node stops the drainage, measured against the stock.
+def test_the_stage_guard_measures_melt_and_carried_mass_against_their_stock():
+    """A sub-step with no bound on its second stage stops on a negative node, against its stock.
 
-    A carried row of 1e-16 in the fed node is driven to -0.00539 of its largest
-    value while the melt stays positive, and a fed node of pore melt 5e-7 is
-    driven to -7.28e-7 of its stock, 3.6e-13 in volume fraction. Both stop with
-    the error. The same melt without the carried rows drains with no error.
+    One sub-step of 0.4 s drives a carried row of 1e-16 in the fed node to
+    -0.00539 of its largest value while the melt stays positive, and one of
+    1.3571e9 s drives a fed node of pore melt 5e-7 to -7.28e-7 of its stock,
+    3.6e-13 in volume fraction. Both stop with the error. The same melt
+    without the carried rows gives a positive state.
     """
-    monkeypatch.setattr(layer_drainage, 'STAGE_SHARE_MAX', np.inf)
-    carried = {'psi': (0.5, 0.04), 'mobility': (1.0, 2.82)}
+
+    def substep(psi, mobility, dt, tracer=None):
+        mob, psi = np.asarray(mobility, dtype=float), np.asarray(psi, dtype=float)
+        column = (
+            [np.arange(2)],
+            np.array([1.0, 0.125]),
+            np.ones(2),
+            lambda p, index: mob[index] * p**2,
+            np.array([1.0, 1.0e-12]),
+        )
+        fluxes = layer_drainage._layer_fluxes(psi, *column)
+        bounds = (np.ones(2), np.ones(2))
+        return layer_drainage._substep(psi, tracer, column, fluxes, bounds, dt, np.inf)
+
+    carried = ([0.5, 0.04], [1.0, 2.82], 0.4)
     with pytest.raises(RuntimeError, match=r'left a node at -0\.00539 of its stock'):
-        _fed_node(tracer=np.array([[0.0, 1.0], [1.0e-16, 0.0]]), **carried)
-    assert np.all(_fed_node(**carried).psi > 0.0)
+        substep(*carried, tracer=np.array([[0.0, 1.0], [1.0e-16, 0.0]]))
+    psi, *_, share = substep(*carried)
+    assert np.all(psi > 0.0) and share > 1.0
     with pytest.raises(RuntimeError, match=r'left a node at -7\.28e-07 of its stock'):
-        _fed_node(psi=(5.0e-7, 0.0), seconds=1.3571e9, max_substeps=1)
+        substep([5.0e-7, 0.0], [1.0, 1.0e8], 1.3571e9)
