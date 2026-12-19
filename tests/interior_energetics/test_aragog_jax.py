@@ -624,7 +624,9 @@ def test_jax_reports_both_source_powers_at_the_endpoint(tmp_path):
     mesh.P_basic = np.linspace(1.1e11, 0, 5)
     mesh.quantity_matrix = np.eye(5, 4)
     result.success, result.t_final, result.n_steps = True, 1.0, 1
-    props = SimpleNamespace(viscosity=np.ones(4), heat_capacity=np.full(4, 1200.0))
+    props = SimpleNamespace(
+        viscosity=np.ones(4), heat_capacity=np.array([900.0, 1100.0, 1300.0, 1500.0])
+    )
     with (
         patch('aragog.jax.solver.solve_entropy', return_value=result) as solve,
         patch('aragog.jax.phase.evaluate_phase', return_value=props),
@@ -633,6 +635,10 @@ def test_jax_reports_both_source_powers_at_the_endpoint(tmp_path):
     # The integrator holds the initial rate constant through the step.
     np.testing.assert_allclose(
         solve.call_args.args[7], [5e-12, 4e-12, 4e-12, 4e-12], rtol=1e-7, atol=0
+    )
+    # Equal volumes and densities from 5000 to 3000 kg/m³ at four evenly spaced nodes.
+    assert out['Cp_eff'] == pytest.approx(
+        np.average(props.heat_capacity, weights=[15, 13, 11, 9]), rel=1e-12
     )
     area = 4 * np.pi * mesh.radii_basic[-1] ** 2
     for name, power in [('radio', 2e-12 * 4 * 4000 * 1e19), ('tidal', 1e-12 * 5000 * 1e19)]:

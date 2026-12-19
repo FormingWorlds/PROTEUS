@@ -5808,9 +5808,13 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
     out = _solver_output(500.0)
     out.mass_stag = np.array([1.0, 1.5, 0.5]) * 1.0e24
     out.Q_radio_total = 7.5e13
+    # The lid covers part of the top cell. Only its fluid mass dissipates the tide.
+    out.Q_tidal_total = 1.0e-11 * 0.4e24
     runner._solve_with_retry = lambda hf_row, interior_o, S0: out
     runner._store_profiles = lambda interior_o, out: None
-    interior_o = SimpleNamespace(aragog_solver=solver, dt=20.0, tides=np.zeros(3))
+    interior_o = SimpleNamespace(
+        aragog_solver=solver, dt=20.0, tides=np.array([0.0, 0.0, 1.0e-11])
+    )
     hf_row = {
         'boundary_layer_thickness': 0.01,
         'boundary_layer_conductivity': 2.0,
@@ -5828,6 +5832,8 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
     assert sim_time == pytest.approx(1500.0)
     assert output['Q_radio_W'] == pytest.approx(out.Q_radio_total)
     assert output['F_radio'] * area == pytest.approx(out.Q_radio_total, rel=1e-12)
+    assert output['Q_tidal_W'] == pytest.approx(out.Q_tidal_total)
+    assert output['F_tidal'] * area == pytest.approx(out.Q_tidal_total, rel=1e-12)
 
 
 @pytest.mark.unit
@@ -5838,12 +5844,15 @@ def test_state_power_without_a_solver_handle(power):
     from proteus.interior_energetics.aragog import AragogRunner
 
     out = _solver_output(0.0)
-    out.Q_radio_total = power
+    out.Q_radio_total = out.Q_tidal_total = power
     out.jconv_b = out.jcond_b = np.zeros(4)
     out.T_stag = np.full(3, out.T_magma)
     res = AragogRunner._build_helpfile_output(out, {'Time': 1000.0, 'F_atm': 1.0e5})
     assert res['Q_radio_W'] == power
     assert res['F_radio'] * 4 * np.pi * out.r_basic[-1] ** 2 == pytest.approx(
+        power, rel=1e-12, abs=0
+    )
+    assert res['F_tidal'] * 4 * np.pi * out.r_basic[-1] ** 2 == pytest.approx(
         power, rel=1e-12, abs=0
     )
 
