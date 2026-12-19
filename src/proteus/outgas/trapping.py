@@ -359,7 +359,8 @@ def derived_total_elements(config: Config) -> tuple[str, ...]:
     stoichiometric O of the H2O, CO2 and SO2 it builds, and it keeps ``O_kg_total`` as
     given, so the reservoirs are not tied to the total. Under ``'from_O_budget'`` with
     CALLIOPE or atmodeller the wrapper restores the authoritative budget after the copy,
-    so oxygen is conserved state there and is absent from this tuple.
+    so oxygen is conserved state there and is absent from this tuple; in the fO2 start
+    mode only the seed call derives ``O_kg_total`` (``outgas.fo2_start``).
 
     Trapping still treats oxygen like every other element around a solve: the
     trapped oxygen is taken out before it and added back to the total the
