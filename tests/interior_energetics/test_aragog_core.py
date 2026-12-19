@@ -219,12 +219,12 @@ GEOMETRY = [
 ]
 
 
-def _core_solver():
+def _core_solver(**settings):
     """A real core budget fitted to the first structure, frozen as the wrapper does."""
     from proteus.config._interior import AragogCoreModule
     from proteus.interior_energetics.aragog_core import config_core_params
 
-    params = config_core_params(AragogCoreModule())
+    params = config_core_params(AragogCoreModule(**settings))
     r_cmb, p_cmb, p_cen = GEOMETRY[0]
     params.update(m_core=M_CORE, p_cen=p_cen)
     solver = _RealSolver(
@@ -286,6 +286,55 @@ def _mass_mean(old, new, t_old, t_new, n=4000):
     rho = 0.5 * (np.asarray(old.density(r_old)) + np.asarray(new.density(r_new)))
     ratio = np.asarray(new.adiabat(r_new, t_new)) / np.asarray(old.adiabat(r_old, t_old))
     return float(np.mean(C_P * np.log(ratio) - ALPHA * dP / rho))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+@pytest.mark.parametrize(('exponent', 'shift'), [(0.37, 21e9), (0.25, 0.0)])
+def test_liquid_core_follows_the_pressure_law_at_a_structure_update(exponent, shift, caplog):
+    """The invariant T/(P + P_h)^n gives the same CMB ratio for every liquid parcel."""
+    from proteus.interior_energetics.aragog_core import _carried_temperature
+
+    solver, interior = _core_solver(
+        adiabat_mode='power_law', adiabat_exponent=exponent, adiabat_pressure_shift=shift
+    )
+    t_old = 6500.0
+    with caplog.at_level('INFO', logger='fwl.proteus.interior_energetics.aragog_core'):
+        old = _update(solver, interior, 1, t_old)
+    new, t_new = solver._core_module_budget, solver._T_core_init
+    p0, p1 = GEOMETRY[0][1], GEOMETRY[1][1]
+    expected = ((p1 + shift) / (p0 + shift)) ** exponent
+    if shift:
+        assert (p1 / p0) ** exponent != pytest.approx(expected, rel=1e-12)
+    assert t_new / t_old == pytest.approx(expected, rel=1e-12)
+    assert f'liquid T_core ratio {expected:.9f}' in caplog.text
+    assert f'all parcels {expected:.6f} to {expected:.6f}' in caplog.text
+    assert 'not the old one compressed' not in caplog.text
+    assert interior._core_struct_booked == pytest.approx(
+        new.heat_content(t_old * expected) - old.heat_content(t_old), rel=1e-12
+    )
+    back, ratio, parcels, frozen = _carried_temperature(new, old, t_new, M_CORE)
+    assert not frozen
+    assert back == pytest.approx(t_old, rel=1e-12)
+    np.testing.assert_allclose(parcels, 1 / expected, rtol=1e-12)
+    assert np.ptp(parcels) / ratio < 1e-15
+
+
+@pytest.mark.physics_invariant
+def test_pressure_law_keeps_the_entropy_of_fusion():
+    """The change in solid mass supplies the entropy above the liquid adiabat."""
+    from proteus.interior_energetics.aragog_core import _inner_core_mass
+
+    solver, interior = _core_solver(adiabat_mode='power_law', adiabat_pressure_shift=21e9)
+    t_old = solver._core_module_budget.t_onset - 150.0
+    old = _update(solver, interior, 1, t_old, heat=False)
+    new, t_new = solver._core_module_budget, solver._T_core_init
+    t_liquid = t_old * ((GEOMETRY[1][1] + 21e9) / (GEOMETRY[0][1] + 21e9)) ** 0.37
+    dm = _inner_core_mass(new, t_new) - _inner_core_mass(old, t_old)
+    assert abs(t_new - t_liquid) > 1e-6
+    assert t_new == pytest.approx(
+        t_liquid * np.exp(new.ds_fusion * dm / (M_CORE * new.profiles.c_p)), abs=1e-8
+    )
 
 
 @pytest.mark.unit
