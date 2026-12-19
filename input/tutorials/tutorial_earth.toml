@@ -1,22 +1,11 @@
-# PROTEUS Tutorial: Earth
-#
-# An Earth-mass planet based on the nominal Earth case of the CHILI
-# intercomparison (Lichtenberg et al. 2026, PSJ 7:108, Table 2), at the
-# PROTEUS default redox state (IW+2). The protocol case at IW+4 is
-# input/chili/intercomp/earth.toml.
-#
-# Planet: 1 M_Earth, two-phase MgSiO3 mantle, 4.7e20 kg H and 2.73e20 kg C
-# Star: Sun at 50 Myr (Spada tracks, solar spectrum)
-# Orbit: 1 AU, no tides
-# Interior: Aragog + Zalmoxis (PALEOS EOS)
-# Atmosphere: AGNI (correlated-k, Proudspire 64 bands)
-# Outgassing: CALLIOPE (C-H-O equilibrium, IW+2)
-# Escape: ZEPHYRUS (dispatcher, efficiency parameter 0.3)
-#
-# Run: proteus start -c input/tutorials/tutorial_earth.toml
-# The first run downloads all required reference data (spectral files,
-# stellar tracks and spectra, interior EOS tables). Add --offline on
-# later runs to skip the reference-data check.
+# Earth at IW+2, based on Lichtenberg et al. (2026, PSJ 7:108, Table 2).
+# The CHILI protocol case at IW+4 is input/chili/intercomp/earth.toml.
+
+# The mantle uses two-phase MgSiO3. The volatile budgets are 4.7e20 kg H and 2.73e20 kg C.
+# The ZEPHYRUS dispatcher selects the escape regime. The efficiency parameter is 0.3.
+
+# Run proteus start -c input/tutorials/tutorial_earth.toml
+# Add --offline when all reference data are on disk.
 
 config_version = "3.2"
 

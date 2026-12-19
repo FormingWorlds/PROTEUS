@@ -55,10 +55,8 @@ _DROP_PREFIXES = (
     'outgas.atmodeller.',
 )
 
-# Hard-coded list of 3.x-only fields whose 3.0 default reproduces the 2.0
-# behaviour (no field present), reviewed once by hand. A new 3.0 field not in
-# this set and not in OVERRIDES fails test_new_field_classified, forcing a
-# decision: pin it (OVERRIDES) or certify it neutral (add it here).
+# These defaults preserve 2.0 behaviour. Each field absent from 2.0 must
+# appear here or in OVERRIDES for test_new_field_classified to pass.
 _REVIEWED_NEUTRAL = frozenset(
     {
         # Elastic moduli profile of the tides. The 3.0 default 'kervazo' sets the shear
