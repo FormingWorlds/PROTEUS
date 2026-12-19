@@ -601,6 +601,8 @@ $$
 T=T_\mathrm{cmb}\left(\frac{P+P_h}{P_\mathrm{cmb}+P_h}\right)^{n_\infty}.
 $$
 
+At a structure update, the liquid core keeps $T_\mathrm{cmb}/(P_\mathrm{cmb}+P_h)^{n_\infty}$ constant, and if iron freezes or melts the entropy balance also includes the entropy of fusion.
+
 The [core settings](../Tutorials/core_table.md#the-pressure-law-for-pure-iron) give the high-pressure exponent $n_\infty$ and shift $P_h$. The defaults of 0.37 and 21 GPa describe pure liquid iron over 15 to 2000 GPa. At 133.3 and 367.6 GPa the ratio of centre to CMB temperature is 1.4074.
 
 - A zero shift gives a constant exponent.
