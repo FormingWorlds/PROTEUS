@@ -1616,6 +1616,7 @@ def test_run_vulcan_warns_when_vulcan_did_not_settle(tmp_path, caplog, end_case,
 @pytest.mark.parametrize(
     'atom_loss, options, named',
     [
+        ({'H': 0.0, 'O': -1.0, 'C': 0.0}, {}, []),
         ({'H': -0.5, 'O': -0.1, 'C': -0.1}, {}, ['H/O by -44.4 %']),
         ({'H': 0.0, 'O': 0.0, 'C': 0.02}, {}, ['C/O by 2.0 %']),
         ({'H': 0.009, 'O': 0.0, 'C': -0.009}, {}, []),
@@ -1624,7 +1625,16 @@ def test_run_vulcan_warns_when_vulcan_did_not_settle(tmp_path, caplog, end_case,
         ({'H': -0.5, 'O': 0.0}, {'use_condense': True}, []),
         (None, {}, []),
     ],
-    ids=['loss', 'gain', 'small', 'same-ratio', 'fixed-surface', 'condensing', 'not-recorded'],
+    ids=[
+        'no-oxygen',
+        'loss',
+        'gain',
+        'small',
+        'same-ratio',
+        'fixed-surface',
+        'condensing',
+        'not-recorded',
+    ],
 )
 def test_run_vulcan_warns_when_a_closed_column_changes_its_atom_ratios(
     tmp_path, monkeypatch, caplog, atom_loss, options, named
@@ -1646,3 +1656,6 @@ def test_run_vulcan_warns_when_a_closed_column_changes_its_atom_ratios(
     assert result is True
     assert re.findall(r'[A-Z][a-z]?/O by -?[\d.]+ %', caplog.text) == named
     assert ('VULCAN changed' in caplog.text) is bool(named)
+    no_oxygen = atom_loss is not None and atom_loss['O'] == -1.0
+    assert ('closed column has no oxygen' in caplog.text) is no_oxygen
+    assert not pd.read_csv(tmp_path / 'offchem' / 'vulcan_700p000.csv', sep=r'\s+').empty
