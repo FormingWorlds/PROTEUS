@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 
+import attrs
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -66,6 +67,7 @@ def test_skin_retry_balances_emission_and_conduction(tmp_path, validation_plot):
     runner = _make_runner(tmp_path, spectral_file='greygas', surf_greyalbedo=0.0)
     cfg, dirs = runner.config, runner.directories
     cfg.atmos_clim.surf_state = 'skin'
+    attrs.validate(cfg.atmos_clim)
     agni.activate_julia(dirs, 0)
     starts = []
     for magma, pressure, logged in (
