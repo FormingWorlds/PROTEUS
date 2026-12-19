@@ -182,6 +182,13 @@ def _write_stubs(stubs, failing_move=False, failing_clone=False):
             f'#!/bin/bash\n{{ printf %s {name}; printf " %q" "$@"; echo; }} >> "$STUB_LOG"\nexit 1\n',
         )
     _write_stub(stubs, 'ssh', '#!/bin/bash\nexit 255\n')
+    real_realpath = shutil.which('realpath')
+    _write_stub(
+        stubs,
+        'realpath',
+        '#!/bin/bash\nprintf "%s\\n" "$@" >> "$STUB_LOG.realpath"\n'
+        + (f'exec "{real_realpath}" "$@"\n' if real_realpath else 'exit 1\n'),
+    )
     if failing_move:
         real_mv = shutil.which('mv')
         _write_stub(
@@ -229,6 +236,12 @@ def _run(tmp_path, case, script, dest_tpl, argv, pin, failing_move=False, failin
         timeout=25,
     )
     return res, dest, before, log.read_text().splitlines()
+
+
+def _resolved(tmp_path):
+    """The arguments of every realpath call of the script, one per line."""
+    log = tmp_path / 'calls.log.realpath'
+    return log.read_text().splitlines() if log.exists() else []
 
 
 def _fetch_target(calls, cwd):
@@ -545,6 +558,7 @@ def test_a_path_with_a_dotdot_component_is_refused(tmp_path, script, case):
         rf"ERROR: \S+/custom/absent/\.\./{name} has a '\.\.' component", res.stderr
     )
     assert calls == [], calls
+    assert [a for a in _resolved(tmp_path) if 'absent' in a] == []  # refused before a resolve
     assert _siblings_kept(path) == []
     assert tree_snapshot(tmp_path / 'elsewhere' if case == 'symlink' else path) == before
 
@@ -590,6 +604,9 @@ def test_an_install_path_with_a_leading_dash_is_a_path(tmp_path, script):
     kept = _assert_moved(res, path, before, calls)
     assert (kept / 'notes.txt').read_text() == 'my own work\n'
     assert not (path / 'notes.txt').exists()  # the user's files left the install path
+    resolved = _resolved(tmp_path)
+    assert './-mod' in resolved, resolved
+    assert [a for a in resolved if a.startswith('-')] == []  # never an option to realpath
 
 
 def test_petsc_stops_when_the_folder_of_its_install_path_is_missing(tmp_path):
