@@ -19,7 +19,7 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 The commands use PALEOS v2 with `interior_struct.zalmoxis.lowt_extension = false`. Use the same tables and settings for both runs so that only the seal changes.
 
-The examples in steps 4 to 6 use the PALEOS v2 tables. The separate comparison in `tests/data/lid_seal/` uses `lowt_extension = true` and CALLIOPE 26.11.8. Its headers identify the code versions.
+The examples in steps 4 to 6 use the PALEOS v2 tables. The [validation cases](../Validation/outgas/lid_seal.md) use stored runs with PALEOS v1, `lowt_extension = true` and CALLIOPE 26.11.8.
 Use your own closing row and the first decrease in each sealed mass. The times and masses can differ from the example.
 
 ## Step 1: the configuration
@@ -140,28 +140,6 @@ mantle melt fraction without the seal: 0.050
 ```
 
 At 140 kyr the atmosphere with the seal holds 3.01 % more water than the atmosphere without it. Use the full precision of the output rows to calculate the difference.
-
-### Separate comparison with the stored runs
-
-The following values and the decomposition of the difference refer only to the stored comparison with `lowt_extension = true`.
-Before the closing step the 2 stored runs agree to the last digit.
-After it they part, but not by much.
-The melt is still 14.0 % of the mantle at 140 kyr, and in both runs almost all the water stays in the mantle.
-With the seal, the atmosphere holds 1.73 % more water than without the seal.
-Replays of the held span of the stored seal run, with one term switched off at a time, split the 1.73 % into 3 terms, in percentage points of the water in the atmosphere of the open run:
-
-- $+1.86$: the held gas keeps the species it had at closure, while the open run turns CO into CO$_2$ as the magma cools; the sealed atmosphere then holds less oxygen, the kept species lower its surface pressure by 1.77 %, and the water needs more mass in the atmosphere to reach the same partial pressure;
-- $-0.07$: the finite leak time keeps this water held;
-- $-0.07$: the rest.
-
-At 140 kyr the stored runs give 1.036 bar with the seal and 1.063 bar without it. The seal lowers the pressure by 2.6 % in total. The kept species alone lower it by 1.77 %. The closing temperature that the seal keeps for the CO$_2$ law changes nothing here: near 1 bar that law does not depend on temperature.
-
-The first term is a known limit of the frozen chemistry: at 140 kyr the sealed atmosphere holds 24.7 % more CO and 6.3 % less CO$_2$ than the open run ([Limits of the leak](../Explanations/lid_seal.md#limits-of-the-leak)).
-
-Over the stored run and 5 starts whose initial superheat differs by up to $2.5 \times 10^{-9}$ K, the closing time varies by 2.5 yr and the water in the atmosphere at 140 kyr by $7.2 \times 10^{-4}$ % with the seal and by $9.6 \times 10^{-4}$ % without it.
-The seal run and the open run of one start agree to the last digit before closure, so the seal effect is their difference at the same start: 1.730 % in each of the 6 starts.
-These starts run on the default mesh, with a 3000 m CMB cell; the spread on other meshes was not measured.
-`tests/data/lid_seal/tutorial_ensemble.csv` holds these end values.
 
 ### Plot the tutorial runs
 

@@ -7,7 +7,7 @@ This page checks the core temperature that PROTEUS gives the Zalmoxis structure 
 - The first case takes the right answer from 2 other ways to solve the same structure. It is a cross-check, not a published value.
 - The second case checks that a resumed run builds the same table as the run before the stop.
 
-After the 2 cases, a measured comparison shows what the table leaves out; no test checks it. A table at the end lists the other tests of the core table.
+A table at the end lists the other tests of the core table.
 
 If the table or its use were wrong, the core radius, the central pressure and the pressure at the core-mantle boundary (CMB) of every Zalmoxis run would be wrong. Each case says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
@@ -84,21 +84,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 ## What the table does not include
 
-The core table is the adiabat of a core with a constant expansion coefficient and heat capacity. No case on this page compares it with the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], which the structure solve and the core energy budget do not use. A separate measurement gives the size of the difference. Its record does not specify the table release, so it cannot serve as a PALEOS v2 reference. The run is `tests/integration/zalmoxis_aragog_calliope.toml` with `planet.temperature_mode = "liquidus_super"`, `core_bc = "energy_balance"`, `update_interval = 100.0` yr, `update_min_interval = 0.0` and a time step of at most 50 yr, at 1, 3 and 4 Earth masses. Its first structure update (102 yr) is solved once more with the isentrope through the same CMB temperature in place of the core table.
-
-In the results below, the column "Centre temperature" gives the centre temperature of the core table relative to the isentrope: a negative value means that the core table is colder at the centre. The columns $R_\mathrm{int}$, $R_\mathrm{core}$ and $P_\mathrm{center}$ give the isentrope solve relative to the core table solve: a negative value means that the isentrope solve gives the smaller value.
-
-| Planet mass | Centre temperature | Planet radius $R_\mathrm{int}$ | Core radius $R_\mathrm{core}$ | Central pressure $P_\mathrm{center}$ |
-|---|---|---|---|---|
-| 1 Earth mass | -20 % | +0.18 % | +0.60 % | -2.8 % |
-| 3 Earth masses | +30 % | -0.01 % | -0.03 % | +1.0 % |
-| 4 Earth masses | +73 % | -0.10 % | -0.34 % | +2.8 % |
-
-The same run with the core table and a relative change of 1e-12 in the super-liquidus temperature offset of the initial condition (`planet.delta_T_super`) gives relative differences of 1.3e-6 or less, so each result lies far above the round-off of the run.
-
-A second measurement gives the size of a limit after a giant impact: the structure solve after an impact takes the core temperature from before the impact. It uses the same configuration at 1 Earth mass, once with `core_bc = "core_module"` and once with `"energy_balance"`, with 1 dry impact of 0.05 Earth masses at 150 yr. A full re-melt of the mantle raises the core temperature of the energy budget by 58 K with `"core_module"` and by 153 K with `"energy_balance"`. A structure solve at the raised temperature gives a core radius 0.04 % and 0.10 % larger. With a re-melt fraction of 0.3, the core temperature did not rise with either `core_bc`.
-
-These separate measurements have no test or committed script. The PALEOS v2 comparison above covers only the 4 solves on the stored state. The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
+The core table is the adiabat of a core with a constant expansion coefficient and heat capacity. No case on this page compares it with the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], which the structure solve and the core energy budget do not use. The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
 
 ## Other checks of the core table
 

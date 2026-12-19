@@ -193,11 +193,11 @@ liquidus at the binding depth.
     entropy is capped at the anchor entropy, and
     a warning names the superheat the anchor reached. The generated P-S tables
     fill cells where PALEOS has no valid state, so on their own they can
-    report a superheat that PALEOS does not support. For 10 Earth masses
-    (core-mantle boundary at 1474 GPa), a request of `delta_T_super = 5000` K
-    reaches a maximum superheat of 2958 K on PALEOS v2. The anchor adiabat
-    has a surface temperature of 5248 K and a core-mantle boundary
-    temperature of 20033 K.
+    report a superheat that PALEOS does not support. For both 1 and 10 Earth masses
+    (core-mantle pressures of 142 and 1474 GPa), a request of
+    `delta_T_super = 5000` K reaches a maximum superheat of 2958 K on
+    PALEOS v2. Both adiabats start at 5248 K at the surface. At 10 Earth
+    masses the temperature at the core-mantle boundary is 20033 K.
 
     The capped initial entropy is the anchor entropy less the `ini_dsdr`
     allowance, and the molten check uses that uniform value. If the P-S

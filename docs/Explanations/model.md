@@ -568,7 +568,7 @@ The [structure comparison with PALEOS v2](../Validation/interior_struct/core_tem
 
 - **Heat content at an update.** With a `core_bc` other than `"core_module"`, the table takes the `T_cmb` of the row before the update. The update then changes the core heat content. With `core_bc = "energy_balance"`, `step_dE_struct_core_J` books that change (`step_dE_impact_core_J` at the update after a giant impact); with the other modes no output column books it.
 - **Constant expansion coefficient.** The core adiabat assumes that the thermal expansion coefficient (`interior_energetics.aragog.core_module.alpha`) and specific heat capacity (`.c_p`) are constant. Neither the structure solve nor the core energy budget uses the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026].
-- **After a giant impact.** The structure solve after an impact takes the core temperature before the impact. A full re-melt of the mantle then raises the core temperature of the energy budget, and the structure keeps the colder core until the next structure solve. In the measured run, a solve at the raised temperature gives a core radius up to 0.10 % larger ([measured values](../Validation/interior_struct/core_temperature.md#what-the-table-does-not-include)).
+- **After a giant impact.** The structure solve after an impact takes the core temperature before the impact. A full re-melt of the mantle then raises the core temperature of the energy budget, and the structure keeps the colder core until the next structure solve.
 
 **Where this is checked.** [The core table gives the structure of 2 independent paths](../Validation/interior_struct/core_temperature.md).
 

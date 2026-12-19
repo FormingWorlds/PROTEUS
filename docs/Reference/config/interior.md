@@ -534,7 +534,9 @@ with prescribed solidus and liquidus and parameterised convective heat transport
 
 ### Mush rheology `[interior_energetics.rheology]`
 
-PALEOS v2 supplies the elastic moduli. PROTEUS disables the Nur profile independently of the installed tables.
+PALEOS v2 supplies the elastic moduli. The tests check the [table values](../../Validation/interior_energetics/rheology_paleos.md)
+and the [Nur relations](../../Validation/interior_energetics/rheology_prf.md) separately.
+Neither check tests the tidal response of the coupled model. The configuration rejects the Nur profile because `NUR_PROFILE_ENABLED` is false in `proteus.config._config`, independent of the installed tables.
 The profile `rheology_elastic_prf = "nur"` uses the critical-porosity model of Nur et al. (1998)[^cite-nur1998], whose one
 elastic parameter is the critical melt volume fraction `nur_critical_melt_volume_fraction`.
 It needs `module = "aragog"` and a PALEOS mantle EOS: the end members (density, adiabatic

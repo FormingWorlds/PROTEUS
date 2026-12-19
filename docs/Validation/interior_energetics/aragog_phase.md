@@ -19,6 +19,8 @@ This page checks the viscosity of partially molten mantle in Aragog: the blend f
 - at $r$ = 1.15 and 50 GPa, the JAX version of the phase evaluator gives the same viscosity as the numpy version;
 - at 25, 50 and 120 GPa the PALEOS v2 tables give $r$ = 1.19, 1.13 and 1.07, and the volume fraction computed back from the densities of Aragog equals $\phi_v$ within $10^{-4}$ for $\phi_v$ of 0.01 and above.
 
+At these pressures the solid is almost as dense at the solidus in PALEOS v2 as in v1, but the melt is denser at the liquidus, so the solid-to-melt density ratio is smaller.
+
 The pinned slopes, rounded to 0.1:
 
 | $r$ | width 0.2 | width 0.15 |

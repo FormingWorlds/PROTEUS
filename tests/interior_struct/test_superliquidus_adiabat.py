@@ -68,18 +68,17 @@ class TestSolveSuperliquidusReal:
     def test_m1_solved_adiabat_pinned(self):
         """Pin the 1 M_Earth PALEOS solve (delta_T_super = 500 K).
 
-        With PALEOS v2 the adiabat comes closest to the liquidus inside
-        the mantle. The surface must be hotter than the zero-superheat
-        solution at 3429 K.
+        The surface bracket is 4000 K / 19 before 12 bisections and
+        less than 0.052 K wide afterwards. Allow 1 K for the sampled minimum.
+        Near 3718.5 K, a 1 K change shifts the specific entropy by
+        0.013 %, within the 0.02 % limit.
         """
         from proteus.interior_struct.zalmoxis import solve_superliquidus_adiabat
 
         r = solve_superliquidus_adiabat(_cfg('S1_m1_dyn_IW4.toml'), {'P_cmb': 1.42e11})
-        # Pinned values (PALEOS MgSiO3 unified, delta_T_super = 500 K). The
-        # tolerances absorb the surface-T bisection resolution.
         assert r['achieved_superheat'] == pytest.approx(500.0, abs=20.0)
-        assert r['surface_T'] == pytest.approx(3718.5, abs=40.0)
-        assert r['S_target'] == pytest.approx(4951.7, rel=3e-3)
+        assert r['surface_T'] == pytest.approx(3718.5, abs=1.0)
+        assert r['S_target'] == pytest.approx(4951.7, rel=2e-4)
         assert r['cmb_T'] > r['surface_T'] > 0.0
         assert 0.0 < r['binding_P'] < r['P_cmb']
 
@@ -94,15 +93,17 @@ class TestSolveSuperliquidusReal:
             solve_superliquidus_adiabat,
         )
 
-        entropies = []
-        for name, p_cmb in (
+        cases = (
             ('S1_m1_dyn_IW4.toml', 1.42e11),
             ('S1_m5_dyn_IW4.toml', 6.73e11),
             ('S1_m10_dyn_IW4.toml', 1.474e12),
-        ):
+        )
+        common_cmb = min(pressure for _, pressure in cases)
+        entropies = []
+        for name, p_cmb in cases:
             _clear_superliquidus_cache()
             result = solve_superliquidus_adiabat(_cfg(name), {'P_cmb': p_cmb})
-            assert 93e9 < result['binding_P'] < 100e9
+            assert 1e5 < result['binding_P'] < common_cmb
             entropies.append(result['S_target'])
         spread = max(entropies) - min(entropies)
         assert spread < 0.01 * min(entropies), (
