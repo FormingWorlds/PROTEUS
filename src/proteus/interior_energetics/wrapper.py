@@ -3034,12 +3034,18 @@ def run_interior(
     # equilibration sees the final zalmoxis_output.dat.
 
 
-def _clear_jax_caches_after_resolve(config: Config) -> None:
-    """Clear JAX caches above half the Linux memory map limit (PROTEUS #1192).
+def _linux_map_count() -> int:
+    """Count virtual memory areas in the current Linux process."""
+    with open('/proc/self/maps', 'rb') as maps:
+        return sum(1 for _ in maps)
 
-    Compiled programs can exhaust the process map limit between structure updates.
-    Check after each accepted Aragog re-solve. At or below half the limit, or
-    without Linux map counts, keep the programs for Aragog and atmodeller.
+
+def _clear_jax_caches_after_resolve(config: Config) -> None:
+    """Limit JAX memory maps after an accepted Aragog structure update.
+
+    On Linux, clear above half the process map limit. Also clear if either
+    count is unreadable or the limit is zero or nonnumeric. Other systems
+    keep the compiled programs.
     """
     jax = sys.modules.get('jax')
     if jax is None or config.interior_energetics.module != 'aragog':
@@ -3047,30 +3053,25 @@ def _clear_jax_caches_after_resolve(config: Config) -> None:
     if sys.platform != 'linux':
         log.debug('Keeping JAX caches outside Linux')
         return
-    t0 = None
     try:
         with open('/proc/sys/vm/max_map_count', 'rb') as limit_file:
-            raw = limit_file.read().strip()
-        if not raw.isdigit() or (limit := int(raw)) == 0:
-            raise ValueError('invalid vm.max_map_count')
-        with open('/proc/self/maps', 'rb') as maps:
-            count = sum(1 for _ in maps)
-        if count == 0:
-            raise ValueError('empty /proc/self/maps')
+            limit = int(limit_file.read())
+        count = _linux_map_count()
+    except Exception as exc:
+        reason = f'Linux map counts unavailable: {exc}'
+    else:
         if 2 * count <= limit:
             return
-        t0 = time.perf_counter()
+        reason = f'{count} of {limit} maps'
+    t0 = time.perf_counter()
+    try:
         jax.clear_caches()
     except Exception as exc:
-        if t0 is None:
-            log.debug('Keeping JAX caches: cannot read Linux map counts: %s', exc)
-        else:
-            log.warning('JAX caches not cleared after the structure re-solve: %s', exc)
+        log.warning('JAX caches not cleared after the structure re-solve: %s', exc)
         return
     log.info(
-        'JAX caches cleared after the structure re-solve (%d of %d maps, %.2f s)',
-        count,
-        limit,
+        'JAX caches cleared after the structure re-solve (%s, %.2f s)',
+        reason,
         time.perf_counter() - t0,
     )
 
