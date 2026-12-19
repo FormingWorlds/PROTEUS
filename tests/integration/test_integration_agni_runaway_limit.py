@@ -45,7 +45,7 @@ def _curve(agni_dir, name, grid):
     """One published OLR curve [W m-2] on `grid` [K]; NaN outside the range of the curve."""
     path = Path(agni_dir) / 'res' / 'literature_data' / 'runaway' / f'{name}_data.txt'
     d = np.loadtxt(path, delimiter=',', comments='#')
-    x, y = d[np.argsort(d[:, 0])].T
+    x, y = d[np.argsort(d[:, 0], kind='stable')].T
     return np.where((grid >= x[0]) & (grid <= x[-1]), np.interp(grid, x, y), np.nan)
 
 
