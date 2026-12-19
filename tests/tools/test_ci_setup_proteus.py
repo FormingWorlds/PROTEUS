@@ -156,6 +156,9 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
     )
     warnings = re.findall(r"print\(f'(warning: [^']+)'\)", ACTION.read_text())
     assert (len(failures), len(warnings)) == (6, 2)
+    phoenix = (ROOT / 'tools/ci_phoenix_window.py').read_text()
+    (warning,) = re.findall(r"print\(f'(::warning::[^']+)'\)", phoenix)
+    warnings.append(warning)
 
     log = tmp_path / 'fwl-download.log'
     output = tmp_path / 'output'
