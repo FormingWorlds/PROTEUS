@@ -122,9 +122,9 @@ class Calliope:
     solubility: bool
         Enable solubility of volatiles into melt.
     nguess: int
-        If CALLIOPE exhausts this many initial guesses (default 1000)
-        without a result, PROTEUS retries once with the same seed and
-        10 times the limit.
+        Maximum number of initial guesses for the first CALLIOPE search
+        (default 1000). If the search exhausts these guesses without a result,
+        PROTEUS retries once with the same fixed seed and 10 times the limit.
     nsolve: int
         Maximum number of iterations of the CALLIOPE equilibrium
         solver per call. Default 3000.
