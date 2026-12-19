@@ -6721,7 +6721,7 @@ def test_aragog_impact_snapshot_absent_with_accretion_off(tmp_path):
     assert (data / '10_int.nc').is_file()
 
 
-def test_aragog_impact_snapshot_beyond_archive_window(tmp_path):
+def test_aragog_impact_snapshot_beyond_archive_window(tmp_path, caplog):
     """Replay consecutive impacts from the first pair outside the extracted times."""
     from proteus.utils import archive
 
@@ -6729,12 +6729,19 @@ def test_aragog_impact_snapshot_beyond_archive_window(tmp_path):
     data = _snapshot_dir(tmp_path, times)
     history = _hf_times(times)
     history['n_impacts_applied'] = range(len(times))
+    mesh = data / '1p000_zalmoxis.dat'
+    mesh.write_text('structure at 1 yr')
     archive.create(str(data))
     archive.extract_latest(str(data))
     assert not (data / '1_int.nc').exists()
     assert (data / '2_int.nc').is_file()
 
-    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert not mesh.exists()
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert mesh.read_text() == 'structure at 1 yr'
+    assert sum('archived files in' in m for m in caplog.messages) == 1
     assert kept['Time'].tolist() == [1]
     assert dropped == times[1:]
     assert (data / '1_int.nc').is_file()
