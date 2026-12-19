@@ -3923,8 +3923,10 @@ def test_the_dry_gravity_warning_is_checked_until_it_is_logged_once(tmp_path, mo
 
 
 def test_a_resumed_run_checks_the_dry_gravity_warning(tmp_path):
-    """A resume starts without a logged warning, so its first step checks the row again."""
+    """Each start begins without a logged warning, so the first step of a resume checks the
+    row, also when an earlier start of the same object logged the warning."""
     p = _make_resume_main_loop_proteus(tmp_path, interior_module='aragog')
+    p.dry_gravity_warned = True
     with patch('proteus.proteus.warn_dry_gravity', return_value=True) as warn:
         _run_resumed_loop_until_stop(
             p, _make_resume_checkpoint_df(), None, _StopAfterAtmosphereCall

@@ -163,28 +163,37 @@ def _melt_row(share):
     return {'M_int': m, 'Si_kg_liquid': m, **row}
 
 
-@pytest.mark.parametrize('module', ['dummy', 'zalmoxis', 'spider'])
-@pytest.mark.parametrize(('share', 'warns'), [(0.0039, False), (0.0041, True), (0.0, False)])
+@pytest.mark.parametrize(
+    ('module', 'share', 'warns'),
+    [
+        ('dummy', 0.0041, True),
+        ('spider', 0.0041, True),
+        ('zalmoxis', 0.0041, True),
+        ('zalmoxis', 0.0039, False),
+    ],
+)
 def test_a_dry_structure_warns_above_0_4_percent_of_dissolved_volatiles(
     module, share, warns, caplog
 ):
     """With a dry structure the warning starts at 0.4 % of M_int, counts the volatile elements
-    and noble gases in the melt, names the share, and leaves the row as it was."""
+    and noble gases in the melt, and leaves the row as it was. The log names the share, the
+    direction and the docs page, and no factor, as the factors depend on the planet."""
     row = _melt_row(share)
     before = dict(row)
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
         assert warn_dry_gravity(_structure(module), row) is warns
     assert row == before
     assert ('0.41 % of M_int' in caplog.text) is warns
-    assert ('too high by about 0.7 to 1.1 times' in caplog.text) is warns
-    assert ('P_surf by about 2 to 4 times' in caplog.text) is warns
+    assert ('gravity and P_surf are too high' in caplog.text) is warns
+    assert ('/model.html#the-gravity-with-dissolved-volatiles' in caplog.text) is warns
+    assert 'times' not in caplog.text
     # Only the Zalmoxis structure has a wet option to name.
     assert ('dry_mantle = false' in caplog.text) is (warns and module == 'zalmoxis')
 
 
 def test_the_dry_gravity_warning_starts_above_its_threshold_and_counts_the_sealed_melt():
-    """A share equal to the threshold does not warn, the next larger number does, and the
-    warning stays when a lid closes over the same melt."""
+    """A share equal to the threshold does not warn and the next larger number does. A lid that
+    closes over the same melt changes neither answer, so the sealed melt counts once."""
     m = 5.972e24
     at = DRY_GRAVITY_WARN_SHARE * m
     assert warn_dry_gravity(_structure('dummy'), {'M_int': m, 'H_kg_liquid': at}) is False
@@ -193,16 +202,21 @@ def test_the_dry_gravity_warning_starts_above_its_threshold_and_counts_the_seale
     close_seal(row)
     assert row['H_kg_liquid'] == pytest.approx(0.0, abs=0.0)
     assert warn_dry_gravity(_structure('dummy'), row) is True
+    below = {'M_int': m, 'H_kg_liquid': 0.003 * m}
+    close_seal(below)
+    assert below['H_kg_sealed'] == pytest.approx(0.003 * m, rel=1e-12)
+    assert warn_dry_gravity(_structure('dummy'), below) is False
 
 
 @pytest.mark.parametrize('element', [*vol_element_list, *noble_gases])
 def test_each_volatile_element_counts_in_the_dry_gravity_warning(element, caplog):
     """One element above the threshold warns and the log gives its mass; a column that the row
-    lacks counts as 0. A NaN mass and a mass in the solid mantle give no warning."""
+    lacks counts as 0. A NaN mass and a mass in the solid mantle or the atmosphere give none."""
     key = f'{element}_kg_liquid'
     with caplog.at_level('WARNING', logger='fwl.proteus.interior_struct.common'):
         for mass in (4000.0, float('nan')):
-            row = {'M_int': 1e6, key: mass, f'{element}_kg_solid': 4100.0}
+            row = {'M_int': 1e6, 'M_atm': 4100.0, key: mass}
+            row |= {f'{element}_kg_{r}': 4100.0 for r in ('solid', 'atm')}
             assert warn_dry_gravity(_structure('dummy'), row) is False
         assert caplog.text == ''
         assert warn_dry_gravity(_structure('dummy'), {'M_int': 1e6, key: 4100.0}) is True

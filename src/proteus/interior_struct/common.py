@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
-# Dissolved share of M_int above which a dry structure warns: P_surf is then 1 to 1.7 % off.
+# Dissolved share of M_int above which a dry structure warns: P_surf is then 1 to 2 % off.
 DRY_GRAVITY_WARN_SHARE = 4e-3
 
 
@@ -155,8 +155,9 @@ def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
         return False
     log.warning(
         'The melt holds %.3e kg of dissolved volatiles, %.2f %% of M_int. The surface gravity '
-        'and radius leave them out; for dissolved water the gravity is too high by about 0.7 '
-        'to 1.1 times this share and P_surf by about 2 to 4 times.%s',
+        'and radius leave them out; for dissolved water, gravity and P_surf are too high.%s '
+        'Size of the error: https://proteus-framework.org/PROTEUS/Explanations/model.html'
+        '#the-gravity-with-dissolved-volatiles',
         dissolved,
         100.0 * dissolved / float(hf_row['M_int']),
         ' interior_struct.zalmoxis.dry_mantle = false puts dissolved water into the mantle '

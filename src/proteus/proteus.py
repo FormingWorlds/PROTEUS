@@ -882,6 +882,7 @@ class Proteus:
         }
         self.init_stage = True
         self._baseline_structure_done = False
+        self.dry_gravity_warned = False
 
         # A resume keeps the separation laws the run was written with; the check reads
         # the old init_coupler.toml, so it runs before any write replaces it.

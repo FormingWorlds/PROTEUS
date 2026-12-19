@@ -1,7 +1,7 @@
 """The surface gravity and pressure that a dry structure gives when the melt holds volatiles.
 
 Dissolved volatiles add mass and volume to the mantle. The tests hold the size and the sign of
-the 2 effects that ``proteus.interior_struct.common.warn_dry_gravity`` quotes, and compare 2
+the 2 effects that ``proteus.interior_struct.common.warn_dry_gravity`` names, and compare 2
 sources for the density of dissolved water, on which the sign depends.
 """
 
@@ -74,7 +74,7 @@ def test_dissolved_water_lowers_the_gravity_by_the_first_order_law(validation_pl
             rest = np.abs(exact - 1.0 - slope * x)[small]
             order = np.polyfit(np.log(x[small]), np.log(rest), 1)[0]
             assert order == pytest.approx(2.0, abs=0.1), name
-        # The factors that the warning quotes. Atmodeller adds the dissolved mass at the dry
+        # The factors that the docs quote. Atmodeller adds the dissolved mass at the dry
         # radius, so its pressure error is larger by 1 share.
         assert 0.65 <= -slope_g <= 1.15, name
         assert 2.0 <= -slope_p and 1 - slope_p <= 4.2, name
