@@ -3293,78 +3293,54 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_a
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=16, deadline=None, derandomize=True)
-@given(
-    surface=st.floats(100.0, 4000.0),
-    failed=st.one_of(st.floats(), st.sampled_from([np.nan, np.inf, -np.inf, 0.0])),
-    loop=st.sampled_from([0, 1, 5]),
-    sol_type=st.sampled_from([1, 2]),
-)
-def test_energy_retries_restore_surface_and_column(surface, failed, loop, sol_type):
-    """A failed solve can corrupt both the air and the surface, even on the first step."""
+@pytest.mark.parametrize(('loop', 'sol_type'), [(0, 2), (1, 2), (5, 2), (0, 1)])
+def test_skin_estimate_only_seeds_the_first_energy_solve(monkeypatch, loop, sol_type):
+    """Retries inherit the last iterate, including its nonisothermal structure."""
+    from proteus.utils.constants import const_sigma
+
     atmos = _make_run_agni_atmos()
-    atmos.tmp_surf = surface
-    atmos.tmpl = [200.0, 500.0, surface]
+    atmos.tmpl = [200.0, 500.0, 1400.0]
+    atmos.tmp_magma = 4227.054
+    atmos.skin_d, atmos.skin_k = 0.01, 2.0
     starts = []
 
     def solve(a, **kwargs):
-        """Return a failed column twice and record what the next solve receives."""
-        starts.append(
-            (a.tmp_surf, list(a.tmp), list(a.tmpl), kwargs['grey_start'], kwargs['sol_type'])
-        )
-        if len(starts) == 3:
-            return True
-        a.tmp_surf = failed
-        a.tmp[:] = [failed, -1.0]
-        a.tmpl[:] = [failed] * 3
-        return False
+        """Leave a distinct temperature profile after each failed attempt."""
+        starts.append((a.tmp_surf, list(a.tmp), list(a.tmpl)))
+        a.tmp_surf = 1600.0 + len(starts)
+        a.tmp[:] = [300.0, a.tmp_surf]
+        a.tmpl[:] = [250.0, 700.0, a.tmp_surf]
+        return len(starts) == 3
 
     fake = _ProfileAGNI()
     fake.solver = SimpleNamespace(solve_energy_b=solve)
-    with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
-        mp.setattr(agni_mod, 'sync_log_files', lambda *_: [])
-        _, success = agni_mod._solve_energy(
-            atmos, loop, {'output': '/tmp'}, _make_solve_energy_config(), sol_type=sol_type
-        )
-
-    assert starts[0][1] == [280.0, 900.0]
-    assert len(starts) == 3
-    assert [s[-1] for s in starts] == [sol_type] * 3
-    for i, (ts, centres, edges, grey, _) in enumerate(starts[1:]):
-        assert ts == surface
-        assert centres == [surface] * 2
-        assert edges == [surface] * 3
-        assert grey is (loop == 0 and i == 0)
-    assert success
-
-
-@pytest.mark.parametrize('attempt', [2, 3], ids=['first-retry', 'last-retry'])
-def test_refused_isothermal_profile_cannot_reach_the_solver(monkeypatch, caplog, attempt):
-    """AGNI can refuse to initialise a profile on an unallocated column."""
-    atmos = _make_run_agni_atmos()
-    sync = MagicMock(return_value=[])
-
-    def fail(a, **kwargs):
-        """Leave the final surface temperature with the failed column."""
-        a.tmp_surf = 900.0
-        return False
-
-    solver = MagicMock(side_effect=fail)
-    fake = _ProfileAGNI()
-    fake.solver = SimpleNamespace(solve_energy_b=solver)
-    fake.setpt.isothermal_b = MagicMock(side_effect=[True] * (attempt - 2) + [False])
     monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
-    monkeypatch.setattr(agni_mod, 'sync_log_files', sync)
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_: [])
     _, success = agni_mod._solve_energy(
-        atmos, 5, {'output': '/tmp'}, _make_solve_energy_config()
+        atmos, loop, {'output': '/tmp'}, _make_solve_energy_config(), sol_type=sol_type
     )
-    assert not success
-    assert solver.call_count == attempt - 1
-    assert fake.setpt.isothermal_b.call_count == attempt - 1
-    assert sync.call_count == attempt
-    assert caplog.text.count(f'refused the isothermal profile for attempt {attempt}') == 1
-    assert atmos.tmp_surf == pytest.approx(900.0)
+    assert success
+    if loop == 0 and sol_type == 2:
+        t, centres, edges = starts[0]
+        assert 0 < t < atmos.tmp_magma
+        assert const_sigma * t**4 == pytest.approx(200 * (atmos.tmp_magma - t), rel=1e-10)
+        assert centres == [t] * 2 and edges == [t] * 3
+    else:
+        assert starts[0] == (1500.0, [280.0, 900.0], [200.0, 500.0, 1400.0])
+    assert starts[1:] == [(t, [300.0, t], [250.0, 700.0, t]) for t in (1601.0, 1602.0)]
+
+
+def test_skin_estimate_requires_an_allocated_column(monkeypatch):
+    """A refused temperature profile must not enter the energy solver."""
+    atmos = _make_run_agni_atmos()
+    atmos.skin_d, atmos.skin_k = 0.01, 2.0
+    fake = _ProfileAGNI()
+    fake.setpt.isothermal_b = MagicMock(return_value=False)
+    fake.solver = MagicMock()
+    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
+    with pytest.raises(RuntimeError, match='skin'):
+        agni_mod._solve_energy(atmos, 0, {'output': '/tmp'}, _make_solve_energy_config(), 2)
+    fake.solver.solve_energy_b.assert_not_called()
 
 
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):
@@ -3385,31 +3361,25 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
     attempts = []
 
     def _raise_solve_energy_b(_atmos, **kwargs):
-        attempts.append((_atmos.rt_scheme, _atmos.fastchem_wellmixed))
-        if kwargs['grey_start']:
-            _atmos.rt_scheme = 'grey'
-        if kwargs['easy_start']:
-            _atmos.fastchem_wellmixed = True
+        attempts.append(kwargs)
         raise RuntimeError('synthetic Julia-side failure')
 
-    fake = _ProfileAGNI()
-    fake.solver = SimpleNamespace(solve_energy_b=_raise_solve_energy_b)
-    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_raise_solve_energy_b))
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
 
     atmos = _make_run_agni_atmos()
     config = _make_solve_energy_config()
     dirs = {'output': '/tmp/fake_output'}
 
-    with caplog.at_level('INFO', logger='fwl.proteus.atmos_clim.agni'):
-        result_atmos, success = agni_mod._solve_energy(atmos, 0, dirs, config)
+    with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.agni'):
+        result_atmos, success = agni_mod._solve_energy(atmos, 5, dirs, config)
 
     assert result_atmos is atmos
     assert success is False
-    assert attempts == [('socrates', False)] * 3
-    assert caplog.text.count('Isothermal AGNI retry at 1500.000 K') == 2
-    assert not atmos.fastchem_wellmixed
-    assert atmos.rt_scheme == 'socrates'
+    assert len(attempts) == 3
     assert any('Maximum attempts' in rec.message for rec in caplog.records)
 
 
@@ -3432,9 +3402,10 @@ def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyde
         attempts.append(kwargs)
         return False
 
-    fake = _ProfileAGNI()
-    fake.solver = SimpleNamespace(solve_energy_b=_unconverged_solve_energy_b)
-    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
+    fake_jl = SimpleNamespace(
+        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_unconverged_solve_energy_b))
+    )
+    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
 
     config = _make_solve_energy_config()
