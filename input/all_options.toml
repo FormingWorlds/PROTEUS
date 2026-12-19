@@ -562,6 +562,9 @@ config_version = "3.1"
         [interior_energetics.aragog.core_module]
             alpha                  = 1.35e-5   # core thermal expansion coefficient [K-1]
             c_p                    = 840.0     # core specific heat capacity [J kg-1 K-1]
+            adiabat_mode           = "exact"   # exact (constant alpha) | power_law (shifted pressure ratio)
+            adiabat_exponent       = 0.37      # high-pressure exponent of power_law
+            adiabat_pressure_shift = "none"    # power_law only [Pa], omit for 2.1e10 or set 0 for a constant exponent
             melting_curve          = "iron"    # iron (Anzellini et al. 2013 via PALEOS) | quadratic (Nimmo 2015 Eq. 6)
             light_element_fraction = 0.0       # mole fraction of light elements depressing the iron curve
             depression             = 0.0       # melting-point depression per unit mole fraction, as a fraction of the melting temperature

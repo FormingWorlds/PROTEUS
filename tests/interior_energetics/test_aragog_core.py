@@ -221,13 +221,10 @@ GEOMETRY = [
 
 def _core_solver():
     """A real core budget fitted to the first structure, frozen as the wrapper does."""
-    import attrs
-
     from proteus.config._interior import AragogCoreModule
+    from proteus.interior_energetics.aragog_core import config_core_params
 
-    params = attrs.asdict(AragogCoreModule())
-    for key in ('f_ohm', 'flux_geometry'):
-        params.pop(key)
+    params = config_core_params(AragogCoreModule())
     r_cmb, p_cmb, p_cen = GEOMETRY[0]
     params.update(m_core=M_CORE, p_cen=p_cen)
     solver = _RealSolver(

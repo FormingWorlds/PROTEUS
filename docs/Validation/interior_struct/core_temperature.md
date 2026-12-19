@@ -2,12 +2,13 @@
 
 ## What this page checks
 
-This page checks the core temperature that PROTEUS gives the Zalmoxis structure solve. PROTEUS builds a table of pressure and temperature pairs on the core adiabat, and Zalmoxis reads it at each core node. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 2 cases:
+This page checks the core temperature that PROTEUS gives the Zalmoxis structure solve. PROTEUS builds a table of pressure and temperature pairs on the core adiabat, and Zalmoxis reads it at each core node. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 3 cases:
 
 - The first case takes the right answer from 2 other ways to solve the same structure. It is a cross-check, not a published value.
 - The second case checks that a resumed run builds the same table as the run before the stop.
+- The third case compares the temperature at each pressure with the analytical power law.
 
-After the 2 cases, a measured comparison shows what the table leaves out; no test checks it. A table at the end lists the other tests of the core table.
+After the 3 cases, a measured comparison shows what the table leaves out; no test checks it. A table at the end lists the other tests of the core table.
 
 If the table or its use were wrong, the core radius, the central pressure and the pressure at the core-mantle boundary (CMB) of every Zalmoxis run would be wrong. Each case says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
@@ -81,9 +82,30 @@ This case has no plot: it checks an exact identity of 2 tables.
     - Test id: `tests/integration/test_slow_core_table_resume.py::test_the_resumed_run_builds_the_core_table_of_the_stopped_run`
     - Command: `pytest tests/integration/test_slow_core_table_resume.py`
 
+## The shift in the structure table
+
+**Why this check exists.** A pressure shift in GPa passed as Pa nearly removes its effect. The core would then have the wrong central temperature.
+
+**What it tests.** The test builds the Zalmoxis table for a Gaussian core at a CMB temperature of 4300 K. It compares all 161 temperatures with the [pressure law](../../Explanations/model.md#how-pressure-sets-the-core-temperature).
+
+**How we know the right answer.** The temperature ratio is the pressure ratio raised to 0.37 after addition of 21 GPa to both pressures.
+
+**Why it matters.** The structure solve uses these temperatures to determine the core density. A separate test checks the budget and table with an exponent of 0.33 and a shift of 7 GPa.
+
+![Core temperature against pressure for the table and the analytical law](../../assets/validation/structure_core_shift.svg#only-light){ width="80%" }
+![Core temperature against pressure for the table and the analytical law](../../assets/validation/structure_core_shift_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** Every tenth table value lies on the solid line. The dashed line gives the constant-expansivity profile for comparison. The horizontal axis gives pressure in GPa and the vertical axis gives temperature in K.
+
+??? info "Test details"
+    - Reference: shifted pressure ratio at each table pressure.
+    - Tolerance: relative $10^{-12}$ for the table, $10^{-9}$ between the fitted budget and the table at the centre.
+    - Test id: `tests/interior_energetics/test_core_profile_power_law.py::test_structure_core_table_follows_the_power_law` and `::test_fitted_core_budget_and_structure_table_use_one_law`.
+    - Command: `pytest tests/interior_energetics/test_core_profile_power_law.py`
+
 ## What the table does not include
 
-The core table is the adiabat of a core with a constant expansion coefficient and heat capacity. No case on this page compares it with the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], which the structure solve and the core energy budget do not use. A single measurement gives the size of the difference. The run is `tests/integration/zalmoxis_aragog_calliope.toml` with `planet.temperature_mode = "liquidus_super"`, `core_bc = "energy_balance"`, `update_interval = 100.0` yr, `update_min_interval = 0.0` and a time step of at most 50 yr, at 1, 3 and 4 Earth masses. Its first structure update (102 yr) is solved once more with the isentrope through the same CMB temperature in place of the core table.
+In the default mode the core table is the adiabat of a core with a constant expansion coefficient and heat capacity. No case on this page compares it with the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], which the structure solve and the core energy budget do not use. A single measurement gives the size of the difference. The run is `tests/integration/zalmoxis_aragog_calliope.toml` with `planet.temperature_mode = "liquidus_super"`, `core_bc = "energy_balance"`, `update_interval = 100.0` yr, `update_min_interval = 0.0` and a time step of at most 50 yr, at 1, 3 and 4 Earth masses. Its first structure update (102 yr) is solved once more with the isentrope through the same CMB temperature in place of the core table.
 
 In the results below, the column "Centre temperature" gives the centre temperature of the core table relative to the isentrope: a negative value means that the core table is colder at the centre. The columns $R_\mathrm{int}$, $R_\mathrm{core}$ and $P_\mathrm{center}$ give the isentrope solve relative to the core table solve: a negative value means that the isentrope solve gives the smaller value.
 

@@ -427,6 +427,9 @@ from the running mesh.
 |---|---|---|---|
 | `alpha` | float | `1.35e-05` | Core thermal expansion coefficient \[K-1\]. Without a running core module (any other core_bc, or SPIDER) also the expansion coefficient of the Gaussian core fitted to the Zalmoxis structure, whose adiabat sets the core temperature of the next structure solve. Must be > 0. |
 | `c_p` | float | `840.0` | Core specific heat capacity \[J kg-1 K-1\]. Used for that Gaussian core in the same way. Must be > 0. |
+| `adiabat_mode` | str | `"exact"` | Core temperature profile of the Gaussian core: 'exact' integrates d ln T / dr = -alpha g / c_p with constant alpha; 'power_law' sets T = T_cmb ((P + P_h) / (P_cmb + P_h))^n. The Gaussian core budget and the structure solver use the same temperature profile. Choices: `"exact"`, `"power_law"`. |
+| `adiabat_exponent` | float | `0.37` | High-pressure exponent n \[dimensionless\], finite and positive. The default for pure liquid iron is 0.37. Read only with 'power_law'. Must be > 0. |
+| `adiabat_pressure_shift` | float or str | `"none"` | Shift P_h \[Pa\], finite and nonnegative. The default for 'power_law' is 2.1e10 Pa. Zero gives a constant exponent. Leave unset for 'exact'. |
 | `melting_curve` | str | `"iron"` | 'iron' (Anzellini et al. (2013)[^cite-anzellini2013] via PALEOS, with light-element depression) or 'quadratic' (Nimmo (2015)[^cite-nimmo2015] Eq. 6 parameterisation). Choices: `"iron"`, `"quadratic"`. |
 | `light_element_fraction` | float | `0.0` | Mole fraction of light elements depressing the iron melting curve. Must be >= 0 and < 1. |
 | `depression` | float | `0.0` | Melting-point depression per unit mole fraction, as a fraction of the melting temperature \[1\]; its product with light_element_fraction must stay below 1. Must be >= 0. |

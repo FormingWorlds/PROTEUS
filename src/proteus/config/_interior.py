@@ -359,6 +359,17 @@ class AragogCoreModule:
         Zalmoxis structure, whose adiabat sets the core temperature of the next structure solve.
     c_p: float
         Core specific heat capacity [J kg-1 K-1]. Used for that Gaussian core in the same way.
+    adiabat_mode: str
+        Core temperature profile of the Gaussian core: 'exact' integrates
+        d ln T / dr = -alpha g / c_p with constant alpha; 'power_law' sets
+        T = T_cmb ((P + P_h) / (P_cmb + P_h))^n. The Gaussian core budget and
+        the structure solver use the same temperature profile.
+    adiabat_exponent: float
+        High-pressure exponent n [dimensionless], finite and positive. The default
+        for pure liquid iron is 0.37. Read only with 'power_law'.
+    adiabat_pressure_shift: float or None
+        Shift P_h [Pa], finite and nonnegative. The default for 'power_law' is
+        2.1e10 Pa. Zero gives a constant exponent. Leave unset for 'exact'.
     melting_curve: str
         'iron' (Anzellini et al. (2013)[^cite-anzellini2013] via PALEOS, with light-element
         depression) or 'quadratic' (Nimmo (2015)[^cite-nimmo2015] Eq. 6 parameterisation).
@@ -436,6 +447,21 @@ class AragogCoreModule:
 
     alpha: float = field(default=1.35e-5, validator=gt(0))
     c_p: float = field(default=840.0, validator=gt(0))
+    adiabat_mode: str = field(default='exact', validator=in_(('exact', 'power_law')))
+    adiabat_exponent: float = field(default=0.37, validator=(_finite_number, gt(0)))
+    adiabat_pressure_shift: float | str = field(default='none')
+
+    @adiabat_pressure_shift.validator
+    def _check_pressure_shift(self, attribute, value):
+        """Accept a finite nonnegative pressure [Pa] only for the power law."""
+        if value == 'none':
+            return
+        if self.adiabat_mode == 'power_law':
+            _finite_number(self, attribute, value)
+            ge(0)(self, attribute, value)
+        elif value is not None:
+            raise ValueError('adiabat_pressure_shift requires adiabat_mode = power_law')
+
     melting_curve: str = field(default='iron', validator=in_(('iron', 'quadratic')))
     light_element_fraction: float = field(default=0.0, validator=(ge(0), lt(1)))
     depression: float = field(default=0.0, validator=ge(0))
@@ -460,6 +486,8 @@ class AragogCoreModule:
     )
 
     def __attrs_post_init__(self):
+        if self.adiabat_pressure_shift == 'none':
+            self.adiabat_pressure_shift = 21e9 if self.adiabat_mode == 'power_law' else None
         # The iron melting curve scales with 1 - depression * light_element_fraction.
         product = self.depression * self.light_element_fraction
         if self.melting_curve == 'iron' and not product < 1:
