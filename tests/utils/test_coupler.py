@@ -4085,6 +4085,7 @@ def _install_updateplots_fakes(monkeypatch, calls):
         'proteus.plot.cpl_global': 'plot_global',
         'proteus.plot.cpl_interior': 'plot_interior',
         'proteus.plot.cpl_interior_cmesh': 'plot_interior_cmesh',
+        'proteus.plot.cpl_observed': 'plot_observed',
         'proteus.plot.cpl_orbit': ('plot_orbit', 'plot_orbit_system', 'plot_lovenumber'),
         'proteus.plot.cpl_saturated': 'plot_saturated',
         'proteus.plot.cpl_sflux': 'plot_sflux',
@@ -4126,7 +4127,11 @@ def test_update_plots_covers_runtime_and_end_branches(monkeypatch, tmp_path):
     cfg = types.SimpleNamespace(
         atmos_clim=types.SimpleNamespace(module='agni'),
         interior_energetics=types.SimpleNamespace(module='aragog'),
-        observe=types.SimpleNamespace(module='petitRADTRANS'),
+        observe=types.SimpleNamespace(
+            module='petitRADTRANS',
+            noise='pandexo',
+            pandexo=types.SimpleNamespace(instruments=('MIRI LRS',), n_occultations=2),
+        ),
         orbit=types.SimpleNamespace(
             module='dummy',
             star_planet_model='sp0d',
@@ -4154,6 +4159,7 @@ def test_update_plots_covers_runtime_and_end_branches(monkeypatch, tmp_path):
     assert 'plot_structure' in called_names
     assert 'plot_fluxes_global' in called_names
     assert 'plot_spectra' in called_names
+    assert called_names.count('plot_observed') == 3  # one per composition source
     assert 'plot_visual' in called_names
     assert 'plot_emission' in called_names
 
@@ -5408,7 +5414,7 @@ def _write_timed_nc(path: str, time: float | None) -> str:
         ds.createDimension('x', 1)
         if time is not None:
             ds.createVariable('time', 'f8')
-            ds['time'][0] = float(time)
+            ds['time'][...] = float(time)
     return path
 
 

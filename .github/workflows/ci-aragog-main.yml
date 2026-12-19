@@ -1,0 +1,160 @@
+name: CI - Aragog main
+
+on:
+  schedule:
+    - cron: '37 15 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-aragog-main
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash -el {0}
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PROTEUS_CI_NIGHTLY: '1'
+      EOS_SHA256: e3842bc494969571428d7f978d8f70972d40a3bc5d6ac2c09f6a96808f4079fb
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-proteus
+        timeout-minutes: 30
+        with:
+          full-data: 'false'
+
+      - name: Install Aragog main and check the imported solver
+        id: aragog
+        run: |
+          set -euo pipefail
+          repo=https://github.com/FormingWorlds/aragog.git
+          ref=$(git ls-remote --exit-code "$repo" refs/heads/main)
+          sha=${ref%%[[:space:]]*}
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          echo "PROTEUS $(git rev-parse HEAD), Aragog $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          python -m pip install --no-deps --force-reinstall "fwl-aragog @ git+$repo@$sha"
+          python - "$sha" <<'PY'
+          import json
+          import sys
+          from importlib.metadata import distribution
+          from pathlib import Path
+
+          from aragog.solver import entropy_solver
+
+          dist = distribution('fwl-aragog')
+          source = json.loads(dist.read_text('direct_url.json') or '{}')
+          actual = source.get('vcs_info', {}).get('commit_id')
+          path = Path(entropy_solver.__file__).resolve()
+          print('Aragog', actual, path)
+          if actual != sys.argv[1] or path != dist.locate_file('aragog/solver/entropy_solver.py').resolve():
+              sys.exit('The imported Aragog solver does not match the requested commit')
+          if not entropy_solver._CVODE_AVAILABLE:
+              sys.exit('Aragog cannot use CVODE')
+          PY
+
+      - name: Check Aragog dependencies
+        id: dependencies
+        run: |
+          if report=$(python -m pip check 2>&1); then
+            echo "$report"
+            exit 0
+          fi
+          shopt -s nocasematch
+          status=0
+          while IFS= read -r line; do
+            if [[ $line == *aragog* ]]; then
+              echo "::error::$line"
+              status=1
+            else
+              echo "::warning::$line"
+            fi
+          done <<< "$report"
+          exit "$status"
+
+      - name: Run unit tests
+        id: unit
+        run: |
+          pytest -m "unit and not skip and not slow and not integration" \
+            --ignore=tests/examples -p no:faulthandler --junitxml=junit-unit.xml -v --tb=short
+
+      - name: Cache the Aragog test archive
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/spider_eos.tar.gz
+          key: aragog-eos-${{ runner.os }}-${{ env.EOS_SHA256 }}
+      - name: Prepare the Aragog tables for the core balance tests
+        id: tables
+        timeout-minutes: 5
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [[ ! -f spider_eos.tar.gz ]]; then
+            curl -fsSL --retry 3 -o spider_eos.tar.gz \
+              https://github.com/FormingWorlds/aragog/releases/download/test-data-v1/spider_eos_test_data.tar.gz
+          fi
+          echo "$EOS_SHA256  spider_eos.tar.gz" | shasum -a 256 -c -
+          python - <<'PY'
+          import re, tarfile
+          from aragog.eos.entropy import EntropyEOS
+          with tarfile.open('spider_eos.tar.gz') as archive:
+              tables = [m for m in archive if m.isfile() and re.fullmatch(r'spider_eos/[\w-]+\.dat', m.name)]
+              archive.extractall(members=tables, filter='data')
+          EntropyEOS('spider_eos')
+          PY
+          for table in spider_eos/*.dat; do test -s "$table.cache.npz"; done
+          mv spider_eos core-balance-eos
+
+      - name: Run smoke tests
+        id: smoke
+        env:
+          ARAGOG_TEST_EOS_DIR: ${{ runner.temp }}/core-balance-eos
+        run: |
+          pytest -m "smoke and not skip and not slow and not integration" \
+            -p no:faulthandler --junitxml=junit-smoke.xml -v --tb=short
+
+      - name: Require the Aragog wrapper and core balance tests
+        id: check
+        run: |
+          python - <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          required = {
+              'test_aragog.test_setup_solver_zalmoxis_inner_radius',
+              'test_aragog.test_cvode_factory_installs_with_empty_mesh_mock',
+              'test_aragog_core_balance_smoke.test_heat_content_over_capacity_is_the_basic_node_temperature',
+              'test_aragog_core_balance_smoke.test_heat_change_plus_cmb_heat_is_the_aragog_closure_term',
+              'test_aragog_core_balance_smoke.test_an_update_on_an_unchanged_mesh_books_zero',
+          }
+          prefix = 'tests.interior_energetics.'
+          passed, skipped = set(), set()
+          for tier in ('unit', 'smoke'):
+              for case in ET.parse(f'junit-{tier}.xml').iter('testcase'):
+                  module = case.get('classname', '')
+                  name = f"{module.removeprefix(prefix)}.{case.get('name')}"
+                  if module.startswith(prefix + 'test_aragog'):
+                      if case.find('skipped') is not None:
+                          skipped.add(name)
+                      else:
+                          passed.add(name)
+          if missing := (required - passed) | skipped:
+              sys.exit(f'Required Aragog tests did not pass: {sorted(missing)}')
+          PY
+
+      - name: Save test reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: aragog-main-results
+          path: junit-*.xml
+          retention-days: 14
