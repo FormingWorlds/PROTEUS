@@ -47,6 +47,8 @@ root="$proteus_root"
 get_parse_args "$@"
 
 if [ -n "$get_install_path" ]; then
+    refuse_dotdot "$get_install_path"
+    case "$get_install_path" in -*) get_install_path="./$get_install_path" ;; esac
     socpath="$(portable_realpath "$get_install_path")"
     # set -euo pipefail is not active yet, so an unresolvable path would
     # otherwise reach git clone as an empty string.

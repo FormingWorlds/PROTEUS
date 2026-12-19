@@ -107,8 +107,13 @@ current_step="Setting up working directory"
 # Default: ./petsc/ relative to current directory; override via first argument.
 # When called from data.py:get_petsc(), the full path is passed as $1.
 petsc_dest="${1:-petsc}"
-petsc_dest="$(portable_realpath "$(dirname "$petsc_dest")")/$(basename "$petsc_dest")"
+refuse_dotdot "$petsc_dest"
+case "$petsc_dest" in -*) petsc_dest="./$petsc_dest" ;; esac
 workpath=$(portable_realpath "$petsc_dest")
+if [ ! -d "${workpath%/*}/" ]; then
+    echo "ERROR: ${workpath%/*}, the folder of $petsc_dest, does not exist" >&2
+    exit 1
+fi
 
 export PETSC_DIR="$workpath"
 echo "PETSC_DIR  = $PETSC_DIR"

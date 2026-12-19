@@ -589,6 +589,7 @@ def test_an_install_path_with_a_leading_dash_is_a_path(tmp_path, script):
     )
     kept = _assert_moved(res, path, before, calls)
     assert (kept / 'notes.txt').read_text() == 'my own work\n'
+    assert not (path / 'notes.txt').exists()  # the user's files left the install path
 
 
 def test_petsc_stops_when_the_folder_of_its_install_path_is_missing(tmp_path):

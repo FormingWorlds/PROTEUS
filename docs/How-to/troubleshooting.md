@@ -286,22 +286,23 @@ python -m pip install -U -e .
 
 The install scripts of SOCRATES, SPIDER, LavAtmos, ThermoEngineLite, petitRADTRANS and
 PETSc delete an existing folder only when it is a clone of the pinned repository, with its
-own `.git` folder, no changes to tracked files and no commits on a branch that are not on a
-remote. Files that git does not track, stashed changes and commits that only a tag holds are
+own `.git` folder, no changes to tracked files and no commits that are not on a remote, also
+on a detached HEAD. Files that git does not track, a change to a file marked
+assume-unchanged (git does not see it), stashed changes and commits that only a tag holds are
 deleted with such a clone, and so is a changed `make/Mk_cmd` in SOCRATES, which its build
 writes again. Any other folder, your own files, a clone with local changes
 or a clone of another repository, is moved aside, and the module is installed into the
 original path. One line names the new place:
 
 ```console
-/path/to/socrates is not a clean clone of the pinned repository; moved it to /path/to/socrates.kept-20261218-230500-4242
+/path/to/socrates is not a clean clone of the pinned repository; moved it to /path/to/socrates.kept-20261218-230500-4242; delete it when you no longer need it
 ```
 
-Your files are in the `.kept-` folder; delete it when you no longer need it. PETSc is
+Your files are in the `.kept-` folder. PETSc is
 unpacked from an archive, so its script moves every earlier install aside in this way; so
 does the petitRADTRANS script with an earlier install whose source it patched. A symbolic link at the install
 path stops these scripts, which neither follow nor remove it; so does a folder that cannot
-be moved. For SOCRATES, SPIDER, LavAtmos and ThermoEngineLite, `--force` deletes a clone of
+be moved, and an install path with a `..` component: give the path without it. For SOCRATES, SPIDER, LavAtmos and ThermoEngineLite, `--force` deletes a clone of
 the pinned repository with local changes; it does not change what happens to any other folder.
 
 The BOREAS install script (`get_boreas.sh`, which `install.sh` does not run) deletes its

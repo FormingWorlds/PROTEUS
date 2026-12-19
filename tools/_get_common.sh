@@ -106,12 +106,20 @@ guard_dirty_checkout() {
     fi
 }
 
+# Usage: refuse_dotdot <path>. Stops the script when <path> has a '..' component, since the folder
+# it names after a resolve can differ from the one the checks see.
+refuse_dotdot() {
+    case "/$1/" in */../*) echo "ERROR: $1 has a '..' component; name the folder without it" >&2; exit 1 ;; esac
+}
+
 # Usage: make_room <path> <script-label> <url> [git pathspec...]. Deletes <path> only when it is its own clone
 # of <url> (https or SSH form) that guard_dirty_checkout lets go; moves anything else aside to
 # <path>.kept-<date>-<pid>. A symbolic link, or a move that fails, stops the script with <path> unchanged.
 make_room() {
     local dir="$1" label="$2" url="$3" origin kept
     shift 3
+    refuse_dotdot "$dir"
+    case "$dir" in -*) dir="./$dir" ;; esac
     while [ "${dir%/}" != "$dir" ] && [ -n "${dir%/}" ]; do dir="${dir%/}"; done
     [ ! -L "$dir" ] || { echo "ERROR: $dir is a symbolic link; it is not followed or removed" >&2; exit 1; }
     { [ ! -e "$dir" ] || { is_empty_dir "$dir" && rmdir "$dir"; }; } && return 0
@@ -125,7 +133,7 @@ make_room() {
     kept="$dir.kept-$(date +%Y%m%d-%H%M%S)-$$"
     { [ ! -e "$kept" ] && [ ! -L "$kept" ] && mv -- "$dir" "$kept"; } ||
         { echo "ERROR: cannot move $dir aside to $kept; it is unchanged" >&2; exit 1; }
-    echo "$dir is not a clean clone of the pinned repository; moved it to $kept"
+    echo "$dir is not a clean clone of the pinned repository; moved it to $kept; delete it when you no longer need it"
 }
 
 # Report whether GitHub accepts an SSH key, as "true" or "false" on stdout.
