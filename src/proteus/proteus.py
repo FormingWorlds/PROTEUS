@@ -1217,6 +1217,18 @@ class Proteus:
 
             # Interior initial condition
             self.interior_o.ic = 2
+            if self.config.params.dt.hysteresis_iters:
+                remaining = self.hf_row.get('dt_hysteresis_remaining', 0)
+                if remaining < 0 or not float(remaining).is_integer():
+                    raise ValueError(
+                        f'Invalid dt_hysteresis_remaining in resume row: {remaining!r}'
+                    )
+                self.interior_o.dt_hysteresis_remaining = int(remaining)
+
+            limit = self.hf_row.get('escape_dt_limit', 0.0)
+            if not np.isfinite(limit) or limit < 0:
+                raise ValueError(f'Invalid escape_dt_limit in resume row: {limit!r}')
+            self.interior_o.escape_dt_limit = limit or np.inf
 
             # Melt-redox tracker state stored with the resume row's snapshot
             from proteus.interior_chem.redox import restore_tracker_state
@@ -1420,6 +1432,7 @@ class Proteus:
                 atmos_o=self.atmos_o,
                 write_data=is_snapshot,
             )
+            self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
             if pending_record is not None:
                 pending_record()
                 pending_record = None
@@ -1507,6 +1520,9 @@ class Proteus:
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
             if self._run_escape_step() and _IT_TIMING_ENABLED:
                 _t_mod['escape'] = time.perf_counter() - _t0
+            # An impact can shift the row time without changing the duration used by escape.
+            limit = self.interior_o.escape_dt_limit
+            self.hf_row['escape_dt_limit'] = 0.0 if limit == np.inf else limit
 
             ############### / ESCAPE
 
