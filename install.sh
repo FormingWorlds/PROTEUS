@@ -1291,7 +1291,7 @@ for soc in "${RAD_DIR:-}" "$SCRIPT_DIR/socrates"; do
 done
 
 if [ "$socrates_compiled" = "true" ]; then
-    soc=$(CDPATH='' cd -P -- "$soc" && pwd -P)
+    case "$soc" in /*) ;; *) soc=$(cd -P "./$soc" && pwd -P) ;; esac
     info "SOCRATES already installed at $soc"
     set_install_var RAD_DIR "$soc"
 else
