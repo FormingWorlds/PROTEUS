@@ -39,7 +39,10 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
     On a remote machine, `tmux` is usually more convenient (see below).
 
 After a slowdown, the adaptive controller can limit the growth factor to `params.dt.hysteresis_sfinc`.
-The [helpfile](../Reference/output.md#model-tracking) column `dt_hysteresis_remaining` counts how many more speed-up decisions use this limit.
+The [helpfile](../Reference/output.md#model-tracking) column `dt_hysteresis_remaining` counts how many more accepted steps with a speed-up decision use this limit.
+All attempts at a step use the same count.
+If the controller requests a speed-up, the accepted step uses one count even if a retry or another limit shortens the step.
+A hold keeps the count and a slowdown resets it.
 A restart keeps the count from the last complete snapshot.
 If the column is absent, PROTEUS warns once and starts the count at zero.
 Changing `params.dt.hysteresis_iters` to another positive value affects the next slowdown.

@@ -629,7 +629,7 @@
           "value": 0
         }
       ],
-      "description": "Number of speed-up decisions subject to the growth limit after an adaptive slowdown. A hold leaves the count unchanged. Another slowdown resets it to this value. Zero disables the limit.",
+      "description": "Number of accepted steps with a speed-up decision subject to the growth limit after an adaptive slowdown. Retries use no extra counts. A hold leaves the count unchanged. Another slowdown resets it to this value. Zero disables the limit.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

@@ -2018,6 +2018,7 @@ def test_spider_retries_use_the_same_growth_limit(remaining, window, expected):
     assert steps[-1] == pytest.approx(expected, rel=1e-14)
     assert steps == pytest.approx([expected / 0.3**i for i in (3, 2, 1, 0)], rel=1e-14)
     assert interior.dt_hysteresis_remaining == remaining
+    assert interior.dt_hysteresis_next == max(0, remaining - 1)
 
 
 @pytest.mark.unit

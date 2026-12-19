@@ -498,7 +498,7 @@ def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, e
     if remaining and window:
         continuous.dt_hysteresis_remaining = remaining
     dt = next_step(config, {}, frame.iloc[-1].to_dict(), frame, 1.0, interior_o=continuous)
-    assert continuous.dt_hysteresis_remaining == expected
+    assert continuous.dt_hysteresis_next == expected
     # The final helpfile row has no snapshot and a different counter.
     time = frame.iloc[-1]['Time']
     (tmp_path / 'data').mkdir(exist_ok=True)

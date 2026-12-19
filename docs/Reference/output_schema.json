@@ -32,7 +32,7 @@
     {
       "name": "dt_hysteresis_remaining",
       "unit": "1",
-      "description": "adaptive speed-up decisions still subject to the growth limit after this step",
+      "description": "accepted steps with a speed-up decision still subject to the growth limit",
       "group": "Model tracking",
       "origin": "literal",
       "producers": [

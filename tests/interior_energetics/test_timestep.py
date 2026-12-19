@@ -418,7 +418,7 @@ class TestHysteresis:
         hf_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
         dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
         assert dt == pytest.approx(1.0e3, rel=1e-9)
-        assert interior_o.dt_hysteresis_remaining == 2
+        assert interior_o.dt_hysteresis_next == 2
 
     def test_rejected_row_with_its_own_fluxes_uses_the_hysteresis_window(self):
         """A rejected last row that keeps its own fluxes is a real speed-up: the step
@@ -435,7 +435,7 @@ class TestHysteresis:
         hf_row = {'Time': 1e5, 'F_atm': 1.0e4, 'Phi_global': 1.0}
         dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
         assert dt == pytest.approx(1.0e3 * 1.1, rel=1e-9)
-        assert interior_o.dt_hysteresis_remaining == 1
+        assert interior_o.dt_hysteresis_next == 1
 
     def test_carried_last_row_still_slows_down(self):
         """The hold replaces only a speed-up; a slow-down on a carried row stays."""
@@ -448,10 +448,10 @@ class TestHysteresis:
         interior_o = _make_interior_o()
         dt = next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
         assert dt == pytest.approx(0.8e3, rel=1e-9)
-        assert interior_o.dt_hysteresis_remaining == 2  # the slow-down armed the window
+        assert interior_o.dt_hysteresis_next == 2  # the slow-down armed the window
 
     def test_slow_down_arms_counter(self):
-        """A slow-down decision sets ``dt_hysteresis_remaining``."""
+        """A slowdown proposes the full window for the next step."""
         from proteus.interior_energetics.timestep import next_step
 
         config = _make_config(hysteresis_iters=3, hysteresis_sfinc=1.1)
@@ -460,8 +460,8 @@ class TestHysteresis:
         interior_o = _make_interior_o()
         assert interior_o.dt_hysteresis_remaining == 0
         next_step(config, {}, hf_row, hf_all, 1.0, interior_o=interior_o)
-        assert interior_o.dt_hysteresis_remaining == 3, (
-            f'Expected counter=3 after slow-down, got {interior_o.dt_hysteresis_remaining}'
+        assert interior_o.dt_hysteresis_next == 3, (
+            f'Expected counter=3 after slow-down, got {interior_o.dt_hysteresis_next}'
         )
 
     def test_active_hysteresis_replaces_sfinc(self):
@@ -493,8 +493,8 @@ class TestHysteresis:
             f'Expected gentler dt = 1.1e3 while hysteresis active, got {dt}'
         )
         # Counter was 2, should now be 1 after this speed-up call.
-        assert interior_o.dt_hysteresis_remaining == 1, (
-            f'Expected counter decremented to 1, got {interior_o.dt_hysteresis_remaining}'
+        assert interior_o.dt_hysteresis_next == 1, (
+            f'Expected counter decremented to 1, got {interior_o.dt_hysteresis_next}'
         )
 
     @pytest.mark.physics_invariant
@@ -556,6 +556,7 @@ class TestHysteresis:
                 interior_o=interior_o,
             )
             dts.append(dt)
+            interior_o.dt_hysteresis_remaining = interior_o.dt_hysteresis_next
             # Simulate PROTEUS advancing: next dtprev would be the
             # dt we just computed, so update hf_all tail time by dt.
             last = hf_all.iloc[-1].copy()
