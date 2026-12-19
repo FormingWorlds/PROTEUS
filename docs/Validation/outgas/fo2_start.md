@@ -6,7 +6,7 @@ This page checks the fO$_2$ start mode (`proteus.outgas.fo2_start`). In this mod
 
 Validation here means that a test runs the code on a case with a known right answer and checks that the result is inside a stated tolerance. If this part of the code is wrong, the run starts from a different oxygen budget than the set offset gives, or it gains or loses oxygen that no process moved, and the fO$_2$ of the whole evolution is wrong.
 
-Each case below has the same layout: why the check exists, what it tests, how we know the right answer, why it matters, a plot with a note on how to read it, and a box "Test details". The last case has no plot, and says why. Every case runs the real solvers. An offset is in dex ($\log_{10}$ units). Symbols used on this page:
+Each case explains why the check exists, what it tests, how we know the right answer and why it matters. A plot and a guide to its symbols precede the "Test details" box. Every case runs the real solvers. An offset is in dex ($\log_{10}$ units). Symbols used on this page:
 
 - $\Delta\mathrm{IW}_\mathrm{start}$: the start offset, `outgas.fO2_shift_IW` \[dex\];
 - $\Delta\mathrm{IW}$: the offset that a solve derives from the O budget, `fO2_shift_IW_derived` \[dex\];
@@ -186,7 +186,13 @@ Over all 12 sweeps the slope lies between -2.7e-05 and 0.998 times the steep lim
 
 At 5 M$_\oplus$ and IW$-$4, CALLIOPE holds 8.7 bar of CH$_4$ at $T_\mathrm{ref}$. Its H returns as H$_2$ at $T_0$, and row 0 lies 0.13 dex below the H$_2$O line of the case above, taken from $T_\mathrm{ref}$ to $T_0$ (atmodeller: 0.001 dex). With condensates, atmodeller would form graphite at 2173 K on this planet and seed 17 % less O. The test does not assert these values.
 
-This case has no plot. Its checks are equalities of single solves; the table above gives the values.
+<figure markdown>
+![Change in IW offset at the start temperature and error relative to the tolerance at 2173 K](../../assets/validation/outgas_fo2_start_reference.svg#only-light)
+![Change in IW offset at the start temperature and error relative to the tolerance at 2173 K](../../assets/validation/outgas_fo2_start_reference_dark.svg#only-dark)
+<figcaption>IW offsets for the 13 states in the table. Colour gives the start offset. Circles show CALLIOPE and crosses show atmodeller.</figcaption>
+</figure>
+
+**How to read the plot.** Panel (a) shows the row-0 offset minus the start offset in dex against the start temperature in K. The inverse hyperbolic sine scale expands the vertical axis near zero to separate small changes. The vertical dashed line marks 2173 K, where the fully molten state without condensates should recover the start offset. Panel (b) shows the absolute offset error at 2173 K divided by the module's tolerance, in table order. The logarithmic axis shows ratios below $10^{-4}$ at $10^{-4}$. Every point in (b) must lie on or below the dashed line at 1.
 
 **Known limit.** The 2 sides of each comparison use the same chemistry solver, so an error in the chemistry itself shows in neither. This case checks how the seed is set up and used. A fresh run holds back no condensed, trapped or layered mass at the seed call, so no state with held-back mass can be tested.
 
@@ -195,3 +201,4 @@ This case has no plot. Its checks are equalities of single solves; the table abo
     - Tolerance: seed equal to the independent solve to a relative $10^{-12}$; offset at $T_\mathrm{ref}$ to $10^{-5}$ (CALLIOPE) or $10^{-9}$ (atmodeller) dex; row-0 offset and $P_\mathrm{surf}$ to the same number as a relative or absolute tolerance, whichever is larger; $|O_\mathrm{res}| \le 10\,r\,O_\mathrm{seed}$; seed at the own melt fraction more than 0.1 % away.
     - Test id: `tests/outgas/test_fo2_start_validation.py::test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref`
     - Command: `pytest tests/outgas/test_fo2_start_validation.py -m reference_pinned`
+    - To regenerate this figure, run all 13 states in one process with `pytest tests/outgas/test_fo2_start_validation.py -k test_the_reference_seed --validation-plots`.

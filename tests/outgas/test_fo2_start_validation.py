@@ -290,10 +290,72 @@ def _solve(dirs, config, row, source, O_kg=0.0, guess=None):
     return r
 
 
+@pytest.fixture(scope='module')
+def seed_points():
+    """Collect the checked offsets by state for one figure in table order."""
+    return {}
+
+
+def _seed_figure(points):
+    """Plot the row-0 shift [dex] and the error at the reference temperature in tolerance units."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    colours = {-4: 'C0', 0: 'C1', 2: 'C2'}
+    markers = {'calliope': 'o', 'atmodeller': 'x'}
+    plt.rcParams['svg.fonttype'] = 'none'
+    ink = plt.rcParams['text.color']
+    fig, (first, back) = plt.subplots(1, 2, figsize=(7.8, 5.8), layout='constrained')
+    first.axvline(SOSSI_T, color=ink, ls='--', lw=1)
+    first.axhline(0, color=ink, lw=0.8, alpha=0.5)
+    back.axhline(1, color=ink, ls='--', lw=1)
+    for i, state in enumerate(STATES, 1):
+        module, start, temperature, shift, error = points[state['name']]
+        style = dict(marker=markers[module], color=colours[start], fillstyle='none', ls='none')
+        first.plot(temperature, shift, markersize=3.8, **style)
+        # A log axis needs a display floor for errors near round-off.
+        back.plot(i, max(error, 1e-4), markersize=6, **style)
+    first.set(xlabel='Start temperature [K]', ylabel='Offset change [dex]', xmargin=0.1)
+    back.set(
+        xlabel='State in table order',
+        ylabel='Error / tolerance',
+        yscale='log',
+        xticks=range(1, len(STATES) + 1, 2),
+    )
+    first.set_yscale('asinh', linear_width=0.005)
+    ticks = [-2, -0.5, -0.1, -0.02, 0, 0.02, 0.1, 0.5]
+    first.set_yticks(ticks, labels=[str(t) for t in ticks])
+    first.minorticks_off()
+    back.minorticks_off()
+    first.set_title('(a) Row 0')
+    back.set_title(f'(b) At {SOSSI_T:.0f} K')
+    handles = [Line2D([], [], color=c, label=f'IW{s:+}') for s, c in colours.items()]
+    for module, marker in markers.items():
+        name = 'CALLIOPE' if module == 'calliope' else module
+        handles.append(
+            Line2D([], [], color=ink, marker=marker, fillstyle='none', ls='none', label=name)
+        )
+    legend = fig.legend(
+        handles=handles,
+        loc='outside lower center',
+        ncols=len(handles),
+        frameon=False,
+        handlelength=1,
+        columnspacing=1.2,
+    )
+    fig.canvas.draw()
+    for ax in fig.axes:
+        for label in (legend, ax.title, ax.xaxis.label, ax.yaxis.label):
+            assert not label.get_window_extent().overlaps(ax.get_window_extent())
+    return fig
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('state', STATES, ids=[s['name'] for s in STATES])
-def test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref(state, tmp_path):
+def test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref(
+    state, tmp_path, seed_points, request
+):
     """Validation: the seed of the 'reference' mode is the O of a buffered solve of the start
     row at T_ref = 2173 K, fully molten (Phi_global = 1) and without condensates (Sossi et al.
     2020, Sci. Adv. 6, eabd1387); that O solved back at T_ref gives the start offset within the
@@ -328,3 +390,18 @@ def test_the_reference_seed_is_the_o_of_the_molten_start_state_at_t_ref(state, t
     if row0['Phi_global'] < 1.0:
         frozen = _solve(dirs, ref, row0 | {'T_magma': T_ref}, 'user_constant')
         assert abs(frozen['O_kg_total'] / seed - 1.0) > 1e-3
+
+    seed_points[state['name']] = (
+        module,
+        start,
+        row0['T_magma'],
+        row['fO2_shift_IW_derived'] - start,
+        abs(back['fO2_shift_IW_derived'] - start) / SOLVE_TOL[module],
+    )
+    # Only the last case can supply the complete figure to the function-scoped fixture.
+    if len(seed_points) == len(STATES):
+        validation_plot = request.getfixturevalue('validation_plot')
+        written = validation_plot(
+            lambda: _seed_figure(seed_points), 'outgas_fo2_start_reference'
+        )
+        assert all(Path(f).stat().st_size <= 40_000 for f in written), written
