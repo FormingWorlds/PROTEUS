@@ -3353,7 +3353,7 @@ def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, caplog, loop, sol
 
 @pytest.mark.parametrize('success', [True, False])
 def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch, success):
-    """A refused profile stops only the retry. A successful first call needs no reset."""
+    """A refused retry raises an error. A successful first attempt needs no reset."""
     atmos = _make_run_agni_atmos()
     atmos.skin_d, atmos.skin_k = 0.01, 2.0
     fake = _ProfileAGNI()
