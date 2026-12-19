@@ -34,7 +34,7 @@ from unittest.mock import MagicMock, create_autospec, patch
 
 import numpy as np
 import pytest
-from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT
+from aragog.config.energy import CONVECTIVE_THRESHOLD_DEFAULT, MLT_SWITCH_WIDTH_DEFAULT
 from aragog.jax.phase import PhaseParams
 from aragog.solver.entropy_solver import EntropySolver
 from hypothesis import example, given, settings
@@ -900,6 +900,9 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     assert (jax_params.bottom_up_grav_sep, jax_params.phase_smoothing_width) == (True, 0.01)
     assert jax_params.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
     assert energy.convective_threshold == CONVECTIVE_THRESHOLD_DEFAULT
+    assert energy.mlt_switch_width == jax_params.mlt_switch_width == MLT_SWITCH_WIDTH_DEFAULT
+    assert kw['boundary_conditions'].inner_boundary_condition == 1
+    assert jax_params.cmb_from_node_1 is False
     # A new PhaseParams argument or stored field fails here until it is handled above.
     compared = {'phi_rheo', 'phi_width', 'viscosity_solid', 'viscosity_liquid', 'grain_size'}
     compared |= {'k_solid', 'k_liquid', 'matprop_smooth_width', 'conduction', 'convection'}
@@ -914,6 +917,7 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
     compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
     handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    handled |= {'cmb_from_node_1', 'mlt_switch_width'}
     present = set(inspect.signature(PhaseParams).parameters)
     present |= {f.name for f in dataclasses.fields(PhaseParams)}
     assert sorted(present ^ handled) == []
