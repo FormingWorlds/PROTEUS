@@ -66,7 +66,7 @@ That row can be older than the last row:
 
 ### Resuming a run after a giant impact
 
-If the latest complete pair is from the impact step, its Aragog snapshot lacks the heat from the re-melt. PROTEUS skips that pair and replays the impact from the last usable earlier pair. Keep accretion enabled for replay. If no earlier pair has enough history, start a new run. A usable snapshot after the impact needs no replay.
+Aragog writes its snapshot before the impact re-melts the mantle. If the search for a restart point reaches the impact step, PROTEUS replays the impact from the last usable earlier pair, even if the impact pair is incomplete. Keep accretion enabled for replay. If no earlier pair has enough history, start a new run. A usable snapshot after the impact needs no replay.
 
 ## Running PROTEUS on remote machines and servers
 
