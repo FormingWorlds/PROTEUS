@@ -404,9 +404,9 @@ class AragogJAXRunner:
             _add('Htotal_s', np.asarray(flux_out.heating), 'staggered', 'W kg-1')
 
             ds.createVariable('time', np.float64)
-            ds['time'][0] = float(time)
+            ds['time'][...] = float(time)
             ds['time'].units = 'yr'
 
             vol = np.asarray(mesh.volume)
             ds.createVariable('phi_global', np.float64)
-            ds['phi_global'][0] = float(np.dot(phi, vol) / vol.sum())
+            ds['phi_global'][...] = float(np.dot(phi, vol) / vol.sum())

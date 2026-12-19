@@ -4451,7 +4451,7 @@ def test_update_solver_infers_the_mesh_pressure_of_an_older_snapshot(tmp_path, c
     elif case == 'not-finite-stored':
         with nc.Dataset(snap, 'r+') as ds:
             ds.createVariable('mesh_surface_pressure', np.float64)
-            ds['mesh_surface_pressure'][0] = np.nan
+            ds['mesh_surface_pressure'][...] = np.nan
     elif case == 'fresh-run-rounded-helpfile':
         # An 11-digit helpfile rounds R down here, leaving a positive residue of about 2 Pa.
         mesh.outer_radius = float('%.10e' % mesh.outer_radius)
@@ -4588,7 +4588,7 @@ def test_snapshot_scalar_tells_absent_from_not_finite(tmp_path, caplog):
     with nc.Dataset(snap, 'r+') as ds:
         ds.createVariable('dSdr_cmb_state', np.float64)  # created, never assigned
         ds.createVariable('mesh_surface_pressure', np.float64)
-        ds['mesh_surface_pressure'][0] = np.nan
+        ds['mesh_surface_pressure'][...] = np.nan
         ds.createDimension('empty', 0)
         ds.createVariable('empty_scalar', np.float64, ('empty',))
     assert _snapshot_scalar(str(tmp_path), 202.0, 'dSdr_cmb_state') == (None, 'absent')
@@ -5627,6 +5627,161 @@ def test_without_the_replay_a_new_solver_books_no_compression_work():
             MagicMock(), {'Time': 1.0}, SimpleNamespace(aragog_solver=solver), 1.0
         )
     assert solver._solution is None
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'core_bc, fails',
+    [('energy_balance', False), ('energy_balance', True), ('core_module', False)],
+    ids=['update', 'failed_reset', 'core_module_refit'],
+)
+def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(core_bc, fails):
+    """A giant-impact re-melt leaves its state in ``_S0`` and no solution; the structure
+    update of the next step books the compression work of the grown planet at the
+    re-melted entropy, ``sum(mass * (h(P_new, S_remelt) - h(P_old, S_remelt)))``, and
+    leaves the solver without a solution. On ``core_module`` the pending impact refit of
+    the core runs after that reset. A failed reset also ends without a solution and keeps
+    the re-melt pending for the next update."""
+    from proteus.interior_energetics.aragog import AragogRunner
+
+    P_new = [135.0e9, 66.0e9, 10.5e9]
+    S_remelt = np.array([7650.0, 7600.0, 7550.0])  # hotter than the solved 7400..7200
+    solver = _carrier_on_the_earlier_mesh(P_new)
+    solver._S0 = np.array([*S_remelt, -6.2e-9])
+    interior_o = SimpleNamespace(
+        aragog_solver=solver, ic=2, _last_entropy=S_remelt.copy(), remelt_pending_reset=True
+    )
+    interior_o._core_refit_pending = {'t_pre': 5000.0}
+    refits = []
+    config = MagicMock()
+    config.interior_energetics.aragog.core_bc = core_bc
+    with (
+        patch.object(AragogRunner, 'update_structure'),
+        patch.object(AragogRunner, 'update_solver'),
+        patch.object(AragogRunner, '_refresh_entropy_eos'),
+        patch(f'{_CORE}.core_state', return_value='before'),
+        patch(
+            'proteus.interior_energetics.aragog.refit_core_at_reset',
+            side_effect=lambda hf, io, sv: refits.append(
+                (sv._last_compression_J, sv._solution)
+            ),
+        ),
+    ):
+        if fails:
+            with (
+                patch.object(
+                    _MeshCarrier, '_initialize_internals', side_effect=OSError('mesh')
+                ),
+                pytest.raises(OSError, match='mesh'),
+            ):
+                AragogRunner._apply_structure_update(config, {'Time': 322.0}, interior_o, 1.0)
+            assert solver._solution is None
+            assert interior_o.remelt_pending_reset is True
+            return
+        AragogRunner._apply_structure_update(config, {'Time': 322.0}, interior_o, 1.0)
+
+    dP = np.array(P_new) - np.array(_P_OLD)
+    mass = np.array(_MASS_OLD)
+    expected = float(np.sum(mass * dP * (1.0 / 4500.0 + 2.0e-8 * S_remelt)))
+    assert solver._last_compression_J == pytest.approx(expected, rel=1e-12)
+    assert solver._last_compression_J > 1.0e30  # a contraction does work on the mantle
+    # Discrimination: at the entropy of the solve before the impact the work is 1.4 % lower.
+    at_solved = float(np.sum(mass * dP * (1.0 / 4500.0 + 2.0e-8 * np.array(_S_SNAP))))
+    assert abs(solver._last_compression_J - at_solved) > 1.0e-2 * at_solved
+    assert solver.seen_solution.y[:3, 0] == pytest.approx(S_remelt)
+    assert solver._solution is None
+    assert interior_o.remelt_pending_reset is False
+    # The refit sees the booked work and the solver without the stand-in solution.
+    if core_bc == 'core_module':
+        assert len(refits) == 1
+        assert refits[0][0] == pytest.approx(expected, rel=1e-12)
+        assert refits[0][1] is None
+    else:
+        assert refits == []
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('sign', [1, -1, 0], ids=['heavier', 'lighter', 'unchanged_pressure'])
+def test_remelt_signed_work_and_core_heat(sign):
+    """At uniform density, dh = dP/rho at fixed entropy. The impact includes the core heat change."""
+    from proteus.interior_energetics import aragog
+    from proteus.interior_energetics import aragog_core_balance as balance
+
+    rho = np.full(3, 4500.0)  # kg/m3
+    mass = np.array(_MASS_OLD)
+    P_new = np.array(_P_OLD) + sign * np.array([15e9, 6e9, 0.5e9])
+    solver = _MeshCarrier([7650.0, 7600.0, 7550.0], dSdr_cmb=-6.2e-9)
+    solver.entropy_eos.specific_enthalpy = lambda P, S: 3000.0 * S + P / rho
+    solver.put_on(_P_OLD, rho, mass / rho, _XI_OLD)
+    solver.next_mesh = (P_new, rho, (1 + 0.1 * sign) * mass / rho, _XI_NEW)
+    held, after = 8.0e30, 8.5e30  # J
+    interior = SimpleNamespace(
+        aragog_solver=solver,
+        ic=2,
+        _last_entropy=solver._S0[:3].copy(),
+        remelt_pending_reset=True,
+        _core_heat_pre_impact=held,
+    )
+    runner = aragog.AragogRunner
+    with (
+        patch.object(runner, 'update_structure'),
+        patch.object(runner, 'update_solver'),
+        patch.object(runner, '_refresh_entropy_eos'),
+        patch.object(aragog, 'aragog_core_balance', wraps=balance) as ledger,
+        patch.object(balance, 'core_heat_content', return_value=after),
+    ):
+        runner._apply_structure_update(_make_aragog_config(), {'Time': 322.0}, interior, 1.0)
+
+    expected = np.sum(mass * (P_new - _P_OLD) / rho)
+    assert solver._last_compression_J == pytest.approx(expected, rel=1e-12)
+    assert np.sign(solver._last_compression_J) == sign
+    ledger.book_core_across_update.assert_called_once_with(interior, solver, held)
+    assert interior._core_impact_heat == pytest.approx(after - held, rel=1e-12)
+    assert interior._core_heat_pre_impact is None
+
+
+@pytest.mark.unit
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'pending, solved, booked',
+    [(False, False, False), (True, True, True), (False, True, True)],
+    ids=['fresh_interior', 'remelt_with_a_solution', 'solved_step'],
+)
+def test_only_a_remelt_without_a_solution_hands_reset_its_state(pending, solved, booked):
+    """A fresh ``Interior_t`` has no pending re-melt, so a solver without a solution books
+    0 J; a solver with a solution measures from that solution, whether a re-melt is pending
+    or not, and keeps it. Every update clears the pending re-melt."""
+    from proteus.interior_energetics.aragog import AragogRunner, state_solution
+    from proteus.interior_energetics.common import Interior_t
+
+    P_new = [135.0e9, 66.0e9, 10.5e9]
+    solver = _carrier_on_the_earlier_mesh(P_new)
+    own = state_solution(np.array([*_S_SNAP, -6.2e-9]), 300.0) if solved else None
+    solver._solution = own
+    solver._S0 = np.array([7650.0, 7600.0, 7550.0, -6.2e-9])  # a state no solve reached
+    interior_o = Interior_t(3)
+    interior_o.aragog_solver, interior_o.ic = solver, 2
+    interior_o._last_entropy = solver._S0[:3].copy()
+    if pending:
+        interior_o.remelt_pending_reset = True
+    config = MagicMock()
+    config.interior_energetics.aragog.core_bc = 'energy_balance'
+    with (
+        patch.object(AragogRunner, 'update_structure'),
+        patch.object(AragogRunner, 'update_solver'),
+        patch.object(AragogRunner, '_refresh_entropy_eos'),
+    ):
+        AragogRunner._apply_structure_update(config, {'Time': 322.0}, interior_o, 1.0)
+
+    dP = np.array(P_new) - np.array(_P_OLD)
+    at_solved = float(
+        np.sum(np.array(_MASS_OLD) * dP * (1.0 / 4500.0 + 2.0e-8 * np.array(_S_SNAP)))
+    )
+    assert solver.seen_solution is own
+    assert solver._solution is own
+    assert solver._last_compression_J == pytest.approx(at_solved if booked else 0.0, rel=1e-12)
+    assert interior_o.remelt_pending_reset is False
 
 
 def _solver_output(dt_actual):

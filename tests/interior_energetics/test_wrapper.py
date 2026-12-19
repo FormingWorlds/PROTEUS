@@ -7320,6 +7320,8 @@ def test_aragog_remelt_carries_the_molten_profile_past_the_next_restore():
     solver.set_initial_entropy(interior_o._last_entropy)
     np.testing.assert_allclose(solver._S0, molten)
     assert interior_o.impact_reset is True
+    # The next structure update measures the compression work from the re-melted state.
+    assert interior_o.remelt_pending_reset is True
 
     # The injected heat is booked, positive for a heating re-melt.
     assert hf_row['step_dE_impact_J'] > 0.0

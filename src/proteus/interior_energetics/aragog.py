@@ -1078,7 +1078,18 @@ class AragogRunner:
         before = aragog_core.core_state(solver) if core_bc == 'core_module' else None
         if core_bc == 'energy_balance':
             heat_before = aragog_core_balance.heat_before_update(interior_o, solver)
-        solver.reset()
+        # A re-melt leaves no solution, from which reset() alone would book no compression work.
+        remelted = (
+            getattr(interior_o, 'remelt_pending_reset', False) and solver._solution is None
+        )
+        if remelted:
+            solver._solution = state_solution(solver._S0, hf_row['Time'])
+        try:
+            solver.reset()
+        finally:
+            if remelted:
+                solver._solution = None
+        interior_o.remelt_pending_reset = False
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:
@@ -3445,11 +3456,11 @@ class AragogRunner:
                 _add('rho_basic_b', out.rho_basic, 'basic', 'kg m-3')
 
             ds.createVariable('time', np.float64)
-            ds['time'][0] = float(time)
+            ds['time'][...] = float(time)
             ds['time'].units = 'yr'
 
             ds.createVariable('phi_global', np.float64)
-            ds['phi_global'][0] = out.Phi_global
+            ds['phi_global'][...] = out.Phi_global
 
             for name, value, units in (
                 ('T_surf_coupled', T_surf_coupled, 'K'),
@@ -3469,7 +3480,7 @@ class AragogRunner:
                     )
                     continue
                 ds.createVariable(name, np.float64)
-                ds[name][0] = value
+                ds[name][...] = value
                 ds[name].units = units
 
             t_shell = getattr(out, 'core_T_shell', None)

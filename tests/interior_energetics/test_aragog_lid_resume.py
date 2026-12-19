@@ -55,7 +55,7 @@ def _snapshot(tmp_path, lid=None, **raw):
         for name, value in raw.items():
             if name not in ds.variables:
                 ds.createVariable(name, np.float64)
-            ds[name][0] = value
+            ds[name][...] = value
     return str(tmp_path)
 
 
