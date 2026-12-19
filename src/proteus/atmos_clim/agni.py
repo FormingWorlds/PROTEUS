@@ -12,6 +12,7 @@ from juliacall import Main as jl
 from juliacall import convert
 from netCDF4 import Dataset
 from scipy.interpolate import PchipInterpolator
+from scipy.optimize import brentq
 
 from proteus.atmos_clim.common import (
     clip_radius_to_hill,
@@ -30,7 +31,7 @@ from proteus.data import (
     dataset_dir,
     missing_files,
 )
-from proteus.utils.constants import gas_list, noble_gases
+from proteus.utils.constants import const_sigma, gas_list, noble_gases
 from proteus.utils.helper import (
     UpdateStatusfile,
     atomic_target,
@@ -1336,7 +1337,7 @@ def _solve_energy(
             Atmosphere struct
         agni_success : bool
             True if AGNI's Newton solver converged on at least one attempt.
-            False if all attempts fail or AGNI refuses the retry profile.
+            False if all attempts exhausted with the "Maximum attempts" path.
     """
 
     # atmosphere solver plotting frequency
@@ -1347,11 +1348,21 @@ def _solve_energy(
     if sol_type is None:
         sol_type = config.atmos_clim.surf_state_int
 
+    if loops_total == 0 and sol_type == 2:
+        # Estimate the initial skin temperature without atmospheric or stellar radiation.
+        conductance = atmos.skin_k / atmos.skin_d
+        magma = atmos.tmp_magma
+        temperature = brentq(
+            lambda t: const_sigma * t**4 - conductance * (magma - t), 0.0, magma
+        )
+        if not jl.AGNI.setpt.isothermal_b(atmos, temperature):
+            raise RuntimeError('AGNI refused the initial skin temperature profile')
+        atmos.tmp_surf = temperature
+        log.info('Initial AGNI skin temperature estimate: %.3f K', temperature)
+
     # tracking
     agni_success = False  # success?
     attempts = 0  # number of attempts so far
-    initial_surface = float(atmos.tmp_surf)
-    rt_scheme, well_mixed = atmos.rt_scheme, atmos.fastchem_wellmixed
 
     # make attempts
     while not agni_success:
@@ -1415,13 +1426,6 @@ def _solve_energy(
 
         # Try solving temperature profile.
         try:
-            if attempts > 1:
-                if not jl.AGNI.setpt.isothermal_b(atmos, initial_surface):
-                    sync_log_files(dirs['output'])
-                    log.error('AGNI refused the isothermal profile for attempt %d', attempts)
-                    break
-                atmos.tmp_surf = initial_surface
-                log.info('Isothermal AGNI retry at %.3f K', initial_surface)
             agni_success = jl.AGNI.solver.solve_energy_b(
                 atmos,
                 sol_type=int(sol_type),
@@ -1450,10 +1454,15 @@ def _solve_energy(
                 ls_min_scale=float(ls_min_scale),
             )
         except Exception as e:
-            # An exception can bypass AGNI's reset of the grey and well-mixed starts.
-            atmos.rt_scheme, atmos.fastchem_wellmixed = rt_scheme, well_mixed
+            # Any Julia-side exception (InexactError on NaN, SingularException,
+            # etc.) is treated as an AGNI non-convergence. We intentionally
+            # use a bare `Exception` here because juliacall raises its own
+            # exception hierarchy that may not be importable at module load
+            # time (chicken-and-egg with juliacall init). The message is
+            # logged with traceback for post-mortem, and agni_success stays
+            # False so the main loop's deadlock counter handles it.
             log.warning(
-                'AGNI raised an exception during the energy solve or profile reset; '
+                'AGNI solve_energy_b raised a Julia-side exception; '
                 'treating as a non-converged attempt. Exception: %s',
                 e,
             )
