@@ -1336,7 +1336,7 @@ def _solve_energy(
             Atmosphere struct
         agni_success : bool
             True if AGNI's Newton solver converged on at least one attempt.
-            False if all attempts exhausted with the "Maximum attempts" path.
+            False if all attempts fail or AGNI refuses the retry profile.
     """
 
     # atmosphere solver plotting frequency
@@ -1351,6 +1351,7 @@ def _solve_energy(
     agni_success = False  # success?
     attempts = 0  # number of attempts so far
     initial_surface = float(atmos.tmp_surf)
+    rt_scheme, well_mixed = atmos.rt_scheme, atmos.fastchem_wellmixed
 
     # make attempts
     while not agni_success:
@@ -1415,10 +1416,11 @@ def _solve_energy(
         # Try solving temperature profile.
         try:
             if attempts > 1:
-                atmos.tmp_surf = initial_surface
                 if not jl.AGNI.setpt.isothermal_b(atmos, initial_surface):
-                    log.warning('AGNI refused the isothermal profile for attempt %d', attempts)
-                    continue
+                    sync_log_files(dirs['output'])
+                    log.error('AGNI refused the isothermal profile for attempt %d', attempts)
+                    break
+                atmos.tmp_surf = initial_surface
                 log.info('Isothermal AGNI retry at %.3f K', initial_surface)
             agni_success = jl.AGNI.solver.solve_energy_b(
                 atmos,
@@ -1448,15 +1450,10 @@ def _solve_energy(
                 ls_min_scale=float(ls_min_scale),
             )
         except Exception as e:
-            # Any Julia-side exception (InexactError on NaN, SingularException,
-            # etc.) is treated as an AGNI non-convergence. We intentionally
-            # use a bare `Exception` here because juliacall raises its own
-            # exception hierarchy that may not be importable at module load
-            # time (chicken-and-egg with juliacall init). The message is
-            # logged with traceback for post-mortem, and agni_success stays
-            # False so the main loop's deadlock counter handles it.
+            # An exception can bypass AGNI's reset of the grey and well-mixed starts.
+            atmos.rt_scheme, atmos.fastchem_wellmixed = rt_scheme, well_mixed
             log.warning(
-                'AGNI solve_energy_b raised a Julia-side exception; '
+                'AGNI raised an exception during the energy solve or profile reset; '
                 'treating as a non-converged attempt. Exception: %s',
                 e,
             )
