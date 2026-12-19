@@ -315,15 +315,34 @@ def _check_aragog_lid(interior) -> None:
 
 
 def _check_aragog_top_cell_dt_limit_surface_bc(interior) -> None:
-    """Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions."""
+    """Reject Aragog top_cell_dt_limit with a surface law evaluated inside the step: grey_body
+    or tangent."""
     if (
         interior.module == 'aragog'
         and interior.aragog.top_cell_dt_limit
-        and interior.surface_bc_mode == 'grey_body'
+        and interior.surface_bc_mode != 'flux'
     ):
         raise ValueError(
             'interior_energetics.aragog.top_cell_dt_limit = true cannot be used with '
-            "interior_energetics.surface_bc_mode = 'grey_body'"
+            f'interior_energetics.surface_bc_mode = {interior.surface_bc_mode!r}: the limit is '
+            'for the held surface flux'
+        )
+
+
+def _check_surface_tangent_module(interior) -> None:
+    """Reject surface_bc_mode = 'tangent' with an interior module other than Aragog, and with
+    the ultra-thin boundary layer, which moves the temperature of the grey law off T_magma."""
+    if interior.surface_bc_mode != 'tangent':
+        return
+    if interior.module != 'aragog':
+        raise ValueError(
+            "interior_energetics.surface_bc_mode = 'tangent' needs interior_energetics.module "
+            f"= 'aragog', got module = {interior.module!r}"
+        )
+    if interior.param_utbl:
+        raise ValueError(
+            "interior_energetics.surface_bc_mode = 'tangent' cannot be used with "
+            'interior_energetics.param_utbl = true: the tangent law is fitted at T_magma'
         )
 
 
@@ -738,7 +757,7 @@ class Aragog:
     tau_drain is finite and the step does not exceed tau_drain (staying active when the
     escape step floor or an impact-landing snap-forward places the step above tau_drain);
     planet.prevent_warming still clamps T_magma, T_surf, Phi_global, and F_int when active.
-    Incompatible with interior_energetics.surface_bc_mode = 'grey_body'; the rule is checked
+    Incompatible with interior_energetics.surface_bc_mode = 'grey_body' or 'tangent'; the rule is checked
     when the config is loaded (a grid case fails when its written TOML is read back). A 1-point EOS
     temperature lookahead probes S_trial = max(S_top - cp_eff * dT_allow / T_top, S_min + 300)
     and replaces the step-start heat capacity cp_eff with the chord heat capacity
@@ -1146,9 +1165,11 @@ class Interior:
         Ultra-thin boundary layer scaling constant [K-1].
     surface_bc_mode: str
         Surface boundary condition for SPIDER/Aragog: 'flux' (prescribed
-        F_atm from the atmosphere module) or 'grey_body' (native grey-body
-        boundary condition computed inside the interior solver).
-        Incompatible with interior_energetics.aragog.top_cell_dt_limit = true.
+        F_atm from the atmosphere module), 'grey_body' (native grey-body
+        boundary condition computed inside the interior solver) or
+        'tangent' (Aragog: a grey body fitted to the flux and slope of the
+        atmosphere at the start of each step). The last 2 are incompatible
+        with interior_energetics.aragog.top_cell_dt_limit = true.
     const_properties: bool
         Enable constant-properties mode: bypass the EOS tables and use the
         analytical T(S) = T_ref * exp((S - S_ref) / Cp) relationship, for
@@ -1271,16 +1292,20 @@ class Interior:
 
     surface_bc_mode: str = field(
         default='flux',
-        validator=in_(('flux', 'grey_body')),
+        validator=in_(('flux', 'grey_body', 'tangent')),
     )
-    """Surface boundary condition mode for SPIDER and Aragog: 'flux' or 'grey_body'.
+    """Surface boundary condition mode: 'flux', 'grey_body' (SPIDER and Aragog) or 'tangent' (Aragog).
     'flux' consumes prescribed F_atm from the atmosphere module as the upper boundary flux.
     'grey_body' evaluates radiative surface cooling sigma * (T_surf^4 - T_eqm^4) inside the
     interior solver per substep from current top-cell T (SPIDER uses -SURFACE_BC 1
     -emissivity0 1.0; Aragog uses outer_boundary_condition=1 with emissivity=1). The
     atmosphere module still runs to populate diagnostic helpfile fields (F_olr, F_sct,
-    R_obs), but its F_atm output is not used by the interior. Incompatible with
-    interior_energetics.aragog.top_cell_dt_limit = true."""
+    R_obs), but its F_atm output is not used by the interior. 'tangent' fits
+    eps * sigma * (T^4 - T_eq^4) to the F_atm and the slope dF_atm/dT_magma of the last 2
+    rows at the start of each Aragog step and evaluates it per substep (Aragog
+    outer_boundary_condition=1); without a usable slope or fit the step takes the held F_atm.
+    grey_body and tangent are incompatible with interior_energetics.aragog.top_cell_dt_limit
+    = true; lid_mush_base needs 'flux'."""
 
     # -----------------------------------------------------------------
     # EOS and rheology parameters exposed to config. Defaults match
@@ -1428,9 +1453,9 @@ class Interior:
 
         All aliases will be removed in a future release. The Aragog cross-field
         checks run last: the top_cell_dt_rel_dT pair (again, for an aragog section
-        changed after its own construction), top_cell_dt_limit against
-        surface_bc_mode = 'grey_body', the solid rheology against the module, and the
-        sub-grid lid.
+        changed after its own construction), top_cell_dt_limit against a surface_bc_mode
+        other than 'flux', 'tangent' against the module, the solid rheology against the
+        module, and the sub-grid lid.
         """
         # Whether each field was supplied is tracked via the sentinel
         # default, not by value-comparison against the resolved default.
@@ -1487,6 +1512,7 @@ class Interior:
 
         _check_top_cell_dt_rel_dT_pair(self.aragog)
         _check_aragog_top_cell_dt_limit_surface_bc(self)
+        _check_surface_tangent_module(self)
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
 

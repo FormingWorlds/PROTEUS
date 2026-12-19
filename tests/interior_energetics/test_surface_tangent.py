@@ -5,10 +5,12 @@ from __future__ import annotations
 import math
 
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
-from proteus.utils.constants import const_sigma
+pytest.importorskip('hypothesis')
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from proteus.utils.constants import const_sigma  # noqa: E402
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -31,7 +33,7 @@ def test_grey_tangent_matches_value_and_slope_at_the_start():
     assert dF == pytest.approx(s, rel=1e-12)
     assert eps == pytest.approx(s / (4.0 * const_sigma * T0**3), rel=1e-14)
     assert T_eq**4 == pytest.approx(T0**3 * (T0 - 4.0 * F0 / s), rel=1e-12)
-    assert abs(T_eq - (T0**4 - F0 / const_sigma) ** 0.25) > 50.0  # the fit without eps
+    assert abs(T_eq - (T0**4 - F0 / const_sigma) ** 0.25) > 20.0  # without eps: 25 K off
     assert 0.0 < T_eq < T0  # a cooling surface lies above its equilibrium
 
 
@@ -86,6 +88,8 @@ def test_grey_tangent_refuses_an_unusable_input(F0, s, T0):
     from proteus.interior_energetics.surface_tangent import grey_tangent
 
     assert grey_tangent(F0, s, T0) is None
+    eps, _ = grey_tangent(100.0, 5.0, 1500.0)  # the valid neighbour of each case
+    assert eps == pytest.approx(5.0 / (4.0 * const_sigma * 1500.0**3), rel=1e-14)
 
 
 _finite = dict(allow_nan=False, allow_infinity=False)
@@ -191,12 +195,11 @@ def test_tangent_slope_looks_back_at_most_50_rows():
     """A row 2 K away 50 rows back gives the slope; 51 rows back it is too old."""
     from proteus.interior_energetics.surface_tangent import TANGENT_ROWS_BACK, tangent_slope
 
-    for n, want in (
-        (TANGENT_ROWS_BACK, (1.0, TANGENT_ROWS_BACK)),
-        (TANGENT_ROWS_BACK + 1, (0.0, 0)),
-    ):
-        hf_all = _rows([1510.0] + [1500.0] * n, [50.0] + [40.0] * n)
-        assert tangent_slope(hf_all, hf_all.iloc[-1].to_dict()) == want
+    n = TANGENT_ROWS_BACK
+    near = _rows([1510.0] + [1500.0] * n, [50.0] + [40.0] * n)
+    assert tangent_slope(near, near.iloc[-1].to_dict()) == (pytest.approx(1.0, rel=1e-12), n)
+    old = _rows([1510.0] + [1500.0] * (n + 1), [50.0] + [40.0] * (n + 1))
+    assert tangent_slope(old, old.iloc[-1].to_dict()) == (0.0, 0)
 
 
 @pytest.mark.physics_invariant

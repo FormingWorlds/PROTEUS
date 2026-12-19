@@ -109,5 +109,6 @@ def test_surface_bc_mode_rejects_other_values(value):
     """surface_bc_mode takes the 3 mode names only, in lower case, and no other type."""
     from proteus.config._interior import Interior
 
-    with pytest.raises((ValueError, TypeError)):
+    with pytest.raises((ValueError, TypeError)) as exc:
         Interior(module='aragog', surface_bc_mode=value)
+    assert 'surface_bc_mode' in str(exc.value)
