@@ -3293,7 +3293,7 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_a
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=16, deadline=None)
+@settings(max_examples=16, deadline=None, derandomize=True)
 @given(
     surface=st.floats(100.0, 4000.0),
     failed=st.one_of(st.floats(), st.sampled_from([np.nan, np.inf, -np.inf, 0.0])),
@@ -3309,7 +3309,9 @@ def test_energy_retries_restore_surface_and_column(surface, failed, loop, sol_ty
 
     def solve(a, **kwargs):
         """Return a failed column twice and record what the next solve receives."""
-        starts.append((a.tmp_surf, list(a.tmp), list(a.tmpl), kwargs['grey_start']))
+        starts.append(
+            (a.tmp_surf, list(a.tmp), list(a.tmpl), kwargs['grey_start'], kwargs['sol_type'])
+        )
         if len(starts) == 3:
             return True
         a.tmp_surf = failed
@@ -3328,7 +3330,8 @@ def test_energy_retries_restore_surface_and_column(surface, failed, loop, sol_ty
 
     assert starts[0][1] == [280.0, 900.0]
     assert len(starts) == 3
-    for i, (ts, centres, edges, grey) in enumerate(starts[1:]):
+    assert [s[-1] for s in starts] == [sol_type] * 3
+    for i, (ts, centres, edges, grey, _) in enumerate(starts[1:]):
         assert ts == surface
         assert centres == [surface] * 2
         assert edges == [surface] * 3
@@ -3336,8 +3339,8 @@ def test_energy_retries_restore_surface_and_column(surface, failed, loop, sol_ty
     assert success
 
 
-@pytest.mark.physics_invariant
-def test_refused_isothermal_profile_cannot_reach_the_solver(monkeypatch, caplog):
+@pytest.mark.parametrize('attempt', [2, 3], ids=['first-retry', 'last-retry'])
+def test_refused_isothermal_profile_cannot_reach_the_solver(monkeypatch, caplog, attempt):
     """AGNI can refuse to initialise a profile on an unallocated column."""
     atmos = _make_run_agni_atmos()
     sync = MagicMock(return_value=[])
@@ -3350,17 +3353,17 @@ def test_refused_isothermal_profile_cannot_reach_the_solver(monkeypatch, caplog)
     solver = MagicMock(side_effect=fail)
     fake = _ProfileAGNI()
     fake.solver = SimpleNamespace(solve_energy_b=solver)
-    fake.setpt.isothermal_b = MagicMock(return_value=False)
+    fake.setpt.isothermal_b = MagicMock(side_effect=[True] * (attempt - 2) + [False])
     monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
     monkeypatch.setattr(agni_mod, 'sync_log_files', sync)
     _, success = agni_mod._solve_energy(
         atmos, 5, {'output': '/tmp'}, _make_solve_energy_config()
     )
     assert not success
-    assert solver.call_count == 1
-    assert fake.setpt.isothermal_b.call_count == 1
-    assert sync.call_count == 2
-    assert caplog.text.count('refused the isothermal profile for attempt 2') == 1
+    assert solver.call_count == attempt - 1
+    assert fake.setpt.isothermal_b.call_count == attempt - 1
+    assert sync.call_count == attempt
+    assert caplog.text.count(f'refused the isothermal profile for attempt {attempt}') == 1
     assert atmos.tmp_surf == pytest.approx(900.0)
 
 
@@ -4048,7 +4051,7 @@ def test_update_agni_atmos_interpolates_a_usable_profile(monkeypatch):
     ],
     ids=['hot_bottom', 'cooler_surface', 'magma_cap', 'warmer_interpolant'],
 )
-def test_pressure_drop_keeps_the_hot_bottom_cell(monkeypatch, surface, magma, expected):
+def test_pressure_drop_keeps_the_hot_bottom_cell(monkeypatch, caplog, surface, magma, expected):
     """The O2 column at 122 yr loses its hot cell if interpolated in absolute pressure alone."""
     fake = _ProfileAGNI()
     _install_profile_fakes(monkeypatch, fake)
@@ -4071,7 +4074,13 @@ def test_pressure_drop_keeps_the_hot_bottom_cell(monkeypatch, surface, magma, ex
         atmos.pl = [5500.0, 6800.0, 9580.295, 11357.943, atmos.p_boa]
 
     fake.atmosphere.generate_pgrid_b = regrid
-    agni_mod.update_agni_atmos(a, row, {}, _build_profile_config())
+    with caplog.at_level('INFO', logger=agni_mod.log.name):
+        agni_mod.update_agni_atmos(a, row, {}, _build_profile_config())
+    interpolated = 1324.473
+    if expected > interpolated:
+        assert f'from {interpolated:.3f} to {expected:.3f} K' in caplog.text
+    else:
+        assert 'Pressure drop raises' not in caplog.text
     assert a.tmp[-1] == pytest.approx(expected, abs=0.01)
     assert a.tmp[-2] == pytest.approx(1337.705, abs=0.01)
     assert a.tmpl[-1] < 1330.0
