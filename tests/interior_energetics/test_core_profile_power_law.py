@@ -43,7 +43,9 @@ def test_core_module_section_has_the_adiabat_mode_and_exponent():
     core = AragogCoreModule()
     assert core.adiabat_mode == 'exact'
     assert core.adiabat_exponent == pytest.approx(0.37, rel=0, abs=0)
-    assert core.adiabat_pressure_shift == pytest.approx(21e9, rel=0, abs=0)
+    assert core.adiabat_pressure_shift is None
+    power = AragogCoreModule(adiabat_mode='power_law')
+    assert power.adiabat_pressure_shift == pytest.approx(21e9, rel=0, abs=0)
     for bad in (0.0, -0.35, True, '0.37', np.inf, np.nan):
         with pytest.raises(ValueError, match='adiabat_exponent'):
             AragogCoreModule(adiabat_mode='power_law', adiabat_exponent=bad)
@@ -103,7 +105,15 @@ def test_core_pressure_shift_rejects_invalid_values(bad):
     """A pressure in Pa must be finite and nonnegative, including at config load."""
     with pytest.raises(ValueError, match='adiabat_pressure_shift'):
         AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=bad)
-    assert AragogCoreModule(adiabat_pressure_shift=0).adiabat_pressure_shift == 0
+    power = AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=0)
+    assert power.adiabat_pressure_shift == 0
+
+
+@pytest.mark.parametrize('shift', [0.0, 21e9])
+def test_exact_refuses_a_pressure_shift(shift):
+    """An explicit shift in Pa has no effect on a constant-alpha profile."""
+    with pytest.raises(ValueError, match='adiabat_pressure_shift'):
+        AragogCoreModule(adiabat_mode='exact', adiabat_pressure_shift=shift)
 
 
 @pytest.mark.physics_invariant
