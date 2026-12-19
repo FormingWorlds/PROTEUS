@@ -308,10 +308,12 @@ def test_resume_without_accretion_leaves_the_ps_tables_alone(tmp_path):
     assert not match.called
 
 
-def _start_mode(config, on):
-    """Set ``config`` to the fO2 start mode, or to a fixed offset (user_constant)."""
-    config.planet.fO2_source = 'from_O_budget' if on else 'user_constant'
-    config.planet.elements.O_mode = 'ic_chemistry'
+def _start_mode(config, mode):
+    """Set ``config`` to the fO2 start mode ('start'), a fixed offset ('fixed') or an
+    O budget of 4e20 kg ('budget')."""
+    config.planet.fO2_source = 'user_constant' if mode == 'fixed' else 'from_O_budget'
+    config.planet.elements.O_mode = 'kg' if mode == 'budget' else 'ic_chemistry'
+    config.planet.elements.O_budget = 4.0e20
 
 
 def _seeded_helpfile(tmp_path, phi_last):
@@ -326,6 +328,7 @@ def _seeded_helpfile(tmp_path, phi_last):
 
     src = _make_hf_df()
     src['Phi_global'] = [1.0, 0.8, 0.6, 0.4, phi_last]
+    src['O_kg_total'] = 4.2e20 - 1e18 * np.arange(1, 6)  # escape takes O after the seed
     hf = None
     for _, rec in src.iterrows():
         row = {**ZeroHelpfileRow(), **rec.to_dict(), 'O_kg_seed': 4.2e20, 'T_O_seed': 2173.0}
@@ -335,9 +338,10 @@ def _seeded_helpfile(tmp_path, phi_last):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('mode', ['fixed', 'budget'])
 @pytest.mark.parametrize('phi_last', [0.6, 0.005], ids=['molten', 'frozen'])
 def test_a_resume_outside_the_start_mode_drops_the_seed_and_a_later_start_resume_refuses(
-    tmp_path, phi_last
+    tmp_path, phi_last, mode
 ):
     """Start mode, then a fixed-offset resume, then a start-mode resume: the fixed-offset
     resume zeroes O_kg_seed and T_O_seed when it loads its row (a frozen run makes no
@@ -347,14 +351,21 @@ def test_a_resume_outside_the_start_mode_drops_the_seed_and_a_later_start_resume
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     (tmp_path / 'data').mkdir(exist_ok=True)
     p.config.params.stop.solid.freeze_volatiles = True
-    _start_mode(p.config, on=False)
+    _start_mode(p.config, mode)
     hf = _seeded_helpfile(tmp_path, phi_last)
 
     early = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     early.config.params.stop.solid.freeze_volatiles = True
-    _start_mode(early.config, on=False)
+    _start_mode(early.config, mode)
     _resume_with_patches(early, hf.copy(), patch('proteus.proteus.setup_logger'))
     assert (early.hf_row['O_kg_seed'], early.hf_row['T_O_seed']) == (0.0, 0.0)  # at load
+    ref = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    ref.config.params.stop.solid.freeze_volatiles = True
+    _start_mode(ref.config, mode)
+    with patch('proteus.outgas.fo2_start.restore_seed'):  # the same resume, seed kept
+        _resume_with_patches(ref, hf.copy(), patch('proteus.proteus.setup_logger'))
+    ref.hf_all.loc[ref.hf_all.index[-1], ['O_kg_seed', 'T_O_seed']] = 0.0
+    pd.testing.assert_frame_equal(early.hf_all, ref.hf_all)  # no other column or row
     seen = []
 
     def interior(dirs, config, hf_all, hf_row, *args, **kwargs):
@@ -367,7 +378,7 @@ def test_a_resume_outside_the_start_mode_drops_the_seed_and_a_later_start_resume
     WriteHelpfileToCSV(str(tmp_path), ExtendHelpfile(p.hf_all, dict(p.hf_row, Time=500.0)))
     q = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     q.config.params.stop.solid.freeze_volatiles = True
-    _start_mode(q.config, on=True)
+    _start_mode(q.config, 'start')
     with pytest.raises(RuntimeError, match='Start a new run'):
         _resume_with_patches(
             q, ReadHelpfileFromCSV(str(tmp_path)), patch('proteus.proteus.setup_logger')
@@ -376,17 +387,22 @@ def test_a_resume_outside_the_start_mode_drops_the_seed_and_a_later_start_resume
 
 @pytest.mark.unit
 def test_a_resume_in_the_start_mode_keeps_the_seed_of_its_row(tmp_path):
-    """A resume in the start mode keeps O_kg_seed and T_O_seed as the row stored them."""
+    """A resume in the start mode keeps every row as stored, the seed and the O budget of
+    the last row included."""
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     (tmp_path / 'data').mkdir(exist_ok=True)
-    _start_mode(p.config, on=True)
+    _start_mode(p.config, 'start')
+    hf = _seeded_helpfile(tmp_path, 0.6)
 
-    _resume_with_patches(
-        p, _seeded_helpfile(tmp_path, 0.6), patch('proteus.proteus.setup_logger')
-    )
+    _resume_with_patches(p, hf.copy(), patch('proteus.proteus.setup_logger'))
+    ref = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    _start_mode(ref.config, 'start')
+    with patch('proteus.outgas.fo2_start.restore_seed'):
+        _resume_with_patches(ref, hf.copy(), patch('proteus.proteus.setup_logger'))
 
     assert (p.hf_row['O_kg_seed'], p.hf_row['T_O_seed']) == (4.2e20, 2173.0)
-    assert p.hf_all.iloc[-1][['O_kg_seed', 'T_O_seed']].tolist() == [4.2e20, 2173.0]
+    assert p.hf_row['O_kg_total'] == hf['O_kg_total'].iloc[-1] < 4.2e20
+    pd.testing.assert_frame_equal(p.hf_all, ref.hf_all)
 
 
 @pytest.mark.unit

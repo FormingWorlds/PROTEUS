@@ -766,7 +766,8 @@ def test_a_recovered_reference_seed_leaves_the_status_it_found(tmp_path, fail, b
     ):
         run_outgassing(dirs, config, row := _start_row(), initial=True)
     assert ReadStatus(tmp_path) == status
-    assert row.get('T_O_seed') == (T0 if status != 27 else None)  # restored row: no seed
+    seeded = (row.get('O_kg_seed', 0.0) > 0.0, row.get('T_O_seed'))
+    assert seeded == ((True, T0) if status != 27 else (False, None))  # no seed stored
 
 
 def test_a_reference_seed_that_falls_back_checks_the_start_offset(caplog):
