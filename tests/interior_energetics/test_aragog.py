@@ -4451,7 +4451,7 @@ def test_update_solver_infers_the_mesh_pressure_of_an_older_snapshot(tmp_path, c
     elif case == 'not-finite-stored':
         with nc.Dataset(snap, 'r+') as ds:
             ds.createVariable('mesh_surface_pressure', np.float64)
-            ds['mesh_surface_pressure'][0] = np.nan
+            ds['mesh_surface_pressure'][...] = np.nan
     elif case == 'fresh-run-rounded-helpfile':
         # An 11-digit helpfile rounds R down here, leaving a positive residue of about 2 Pa.
         mesh.outer_radius = float('%.10e' % mesh.outer_radius)
@@ -4588,7 +4588,7 @@ def test_snapshot_scalar_tells_absent_from_not_finite(tmp_path, caplog):
     with nc.Dataset(snap, 'r+') as ds:
         ds.createVariable('dSdr_cmb_state', np.float64)  # created, never assigned
         ds.createVariable('mesh_surface_pressure', np.float64)
-        ds['mesh_surface_pressure'][0] = np.nan
+        ds['mesh_surface_pressure'][...] = np.nan
         ds.createDimension('empty', 0)
         ds.createVariable('empty_scalar', np.float64, ('empty',))
     assert _snapshot_scalar(str(tmp_path), 202.0, 'dSdr_cmb_state') == (None, 'absent')

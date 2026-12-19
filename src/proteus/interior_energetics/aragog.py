@@ -3466,11 +3466,11 @@ class AragogRunner:
                 _add('rho_basic_b', out.rho_basic, 'basic', 'kg m-3')
 
             ds.createVariable('time', np.float64)
-            ds['time'][0] = float(time)
+            ds['time'][...] = float(time)
             ds['time'].units = 'yr'
 
             ds.createVariable('phi_global', np.float64)
-            ds['phi_global'][0] = out.Phi_global
+            ds['phi_global'][...] = out.Phi_global
 
             for name, value, units in (
                 ('T_surf_coupled', T_surf_coupled, 'K'),
@@ -3490,7 +3490,7 @@ class AragogRunner:
                     )
                     continue
                 ds.createVariable(name, np.float64)
-                ds[name][0] = value
+                ds[name][...] = value
                 ds[name].units = units
 
             t_shell = getattr(out, 'core_T_shell', None)
