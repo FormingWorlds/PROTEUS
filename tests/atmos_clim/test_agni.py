@@ -2497,6 +2497,8 @@ def _make_run_agni_atmos(*, transparent=False):
     # Cell-centre profiles read at the XUV level; two entries to match p
     atmos.tmp = [280.0, 900.0]
     atmos.pl = [100.0, 1.0e4, 1.0e5]
+    atmos.rt_scheme = 'socrates'
+    atmos.fastchem_wellmixed = False
     atmos.g = [9.5, 9.8]
     atmos.is_converged = True
     atmos.tau_band = [[0.01, 0.02], [0.5, 0.6]]
@@ -3296,8 +3298,9 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_a
     surface=st.floats(100.0, 4000.0),
     failed=st.one_of(st.floats(), st.sampled_from([np.nan, np.inf, -np.inf, 0.0])),
     loop=st.sampled_from([0, 1, 5]),
+    sol_type=st.sampled_from([1, 2]),
 )
-def test_energy_retries_restore_surface_and_column(surface, failed, loop):
+def test_energy_retries_restore_surface_and_column(surface, failed, loop, sol_type):
     """A failed solve can corrupt both the air and the surface, even on the first step."""
     atmos = _make_run_agni_atmos()
     atmos.tmp_surf = surface
@@ -3320,7 +3323,7 @@ def test_energy_retries_restore_surface_and_column(surface, failed, loop):
         mp.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
         mp.setattr(agni_mod, 'sync_log_files', lambda *_: [])
         _, success = agni_mod._solve_energy(
-            atmos, loop, {'output': '/tmp'}, _make_solve_energy_config(), sol_type=2
+            atmos, loop, {'output': '/tmp'}, _make_solve_energy_config(), sol_type=sol_type
         )
 
     assert starts[0][1] == [280.0, 900.0]
@@ -3336,18 +3339,28 @@ def test_energy_retries_restore_surface_and_column(surface, failed, loop):
 @pytest.mark.physics_invariant
 def test_refused_isothermal_profile_cannot_reach_the_solver(monkeypatch):
     """AGNI can refuse to initialise a profile on an unallocated column."""
-    solver = MagicMock(return_value=False)
+    atmos = _make_run_agni_atmos()
+    sync = MagicMock(return_value=[])
+
+    def fail(a, **kwargs):
+        """Leave the final surface temperature with the failed column."""
+        a.tmp_surf = 900.0
+        return False
+
+    solver = MagicMock(side_effect=fail)
     fake = _ProfileAGNI()
     fake.solver = SimpleNamespace(solve_energy_b=solver)
     fake.setpt.isothermal_b = MagicMock(return_value=False)
     monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
-    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_: [])
+    monkeypatch.setattr(agni_mod, 'sync_log_files', sync)
     _, success = agni_mod._solve_energy(
-        _make_run_agni_atmos(), 5, {'output': '/tmp'}, _make_solve_energy_config()
+        atmos, 5, {'output': '/tmp'}, _make_solve_energy_config()
     )
     assert not success
     assert solver.call_count == 1
-    assert fake.setpt.isothermal_b.call_count == 2
+    assert fake.setpt.isothermal_b.call_count == 1
+    assert sync.call_count == 2
+    assert atmos.tmp_surf == pytest.approx(900.0)
 
 
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):
@@ -3368,7 +3381,11 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
     attempts = []
 
     def _raise_solve_energy_b(_atmos, **kwargs):
-        attempts.append(kwargs)
+        attempts.append((_atmos.rt_scheme, _atmos.fastchem_wellmixed))
+        if kwargs['grey_start']:
+            _atmos.rt_scheme = 'grey'
+        if kwargs['easy_start']:
+            _atmos.fastchem_wellmixed = True
         raise RuntimeError('synthetic Julia-side failure')
 
     fake_jl = SimpleNamespace(
@@ -3385,11 +3402,13 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
     dirs = {'output': '/tmp/fake_output'}
 
     with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.agni'):
-        result_atmos, success = agni_mod._solve_energy(atmos, 5, dirs, config)
+        result_atmos, success = agni_mod._solve_energy(atmos, 0, dirs, config)
 
     assert result_atmos is atmos
     assert success is False
-    assert len(attempts) == 3
+    assert attempts == [('socrates', False)] * 3
+    assert not atmos.fastchem_wellmixed
+    assert atmos.rt_scheme == 'socrates'
     assert any('Maximum attempts' in rec.message for rec in caplog.records)
 
 
