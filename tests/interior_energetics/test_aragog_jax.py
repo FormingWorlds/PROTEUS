@@ -605,3 +605,33 @@ def test_jax_interior_snapshot_write_that_fails_leaves_no_snapshot(tmp_path):
             ds['mass_s'][:], np.linspace(5000.0, 3000.0, 4) * 1.0e19, rtol=1e-15
         )
         assert float(ds['phi_global'][0]) == pytest.approx(0.75, rel=1e-15)
+
+
+@pytest.mark.physics_invariant
+def test_jax_reports_both_source_powers_at_the_endpoint(tmp_path):
+    """Over one half-life the final radiogenic power halves at fixed cell mass."""
+    runner, result = _jax_writer_runner()
+    runner._config = _make_config(heat_radiogenic=True, heat_tidal=True)
+    interior = _make_interior_o(spider_eos_dir=str(tmp_path), prepopulate_jax=True)
+    runner.aragog_solver = interior.aragog_solver
+    runner._bc_jax = interior._jax_bc
+    runner.aragog_solver._S0 = result.S_final
+    source = MagicMock()
+    source.get_heating.side_effect = lambda t: 4e-12 * 2.0 ** (-t)
+    runner.aragog_solver.parameters.radionuclides = [source]
+    interior.tides = [1e-12, 0.0, 0.0, 0.0]
+    mesh = runner._mesh_jax
+    mesh.P_basic = np.linspace(1.1e11, 0, 5)
+    mesh.quantity_matrix = np.eye(5, 4)
+    result.success, result.t_final, result.n_steps = True, 1.0, 1
+    props = SimpleNamespace(viscosity=np.ones(4), heat_capacity=np.full(4, 1200.0))
+    with (
+        patch('aragog.jax.solver.solve_entropy', return_value=result),
+        patch('aragog.jax.phase.evaluate_phase', return_value=props),
+    ):
+        _, out = runner.run_solver({'F_atm': 1e5}, interior, {}, write_data=False)
+    area = 4 * np.pi * mesh.radii_basic[-1] ** 2
+    for name, power in [('radio', 2e-12 * 4 * 4000 * 1e19), ('tidal', 1e-12 * 5000 * 1e19)]:
+        assert out[f'F_{name}'] * area == pytest.approx(power, rel=1e-12)
+        assert out[f'Q_{name}_W'] == pytest.approx(power, rel=1e-12)
+    np.testing.assert_allclose(runner._last_heating, [3e-12, 2e-12, 2e-12, 2e-12], atol=0)
