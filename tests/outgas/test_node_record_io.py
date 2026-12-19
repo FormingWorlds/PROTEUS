@@ -48,7 +48,7 @@ def _snapshot(path: str, n: int = _N) -> str:
     with nc.Dataset(path, mode='w') as ds:
         ds.createDimension('staggered', n)
         ds.createVariable('time', np.float64)
-        ds['time'][0] = 100.0
+        ds['time'][...] = 100.0
     return path
 
 

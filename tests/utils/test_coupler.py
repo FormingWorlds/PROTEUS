@@ -5414,7 +5414,7 @@ def _write_timed_nc(path: str, time: float | None) -> str:
         ds.createDimension('x', 1)
         if time is not None:
             ds.createVariable('time', 'f8')
-            ds['time'][0] = float(time)
+            ds['time'][...] = float(time)
     return path
 
 
@@ -7656,3 +7656,17 @@ def test_a_file_at_the_kept_time_stays(tmp_path):
     set_aside_after(str(tmp_path), 2.0, '.sflux')
     assert sorted(f.name for f in tmp_path.iterdir()) == ['2.sflux', '3.sflux.incomplete']
     assert (tmp_path / '2.sflux').read_text() == '2'
+
+
+@pytest.mark.parametrize('key', ['dt_hysteresis_remaining', 'escape_dt_limit'])
+def test_helpfile_without_timestep_state_warns_once(tmp_path, caplog, key):
+    """An absent controller column starts at zero on every possible resume row."""
+    from proteus.utils.coupler import ReadHelpfileFromCSV
+
+    row = ZeroHelpfileRow()
+    row.pop(key, None)
+    pd.DataFrame([row, row]).to_csv(tmp_path / 'runtime_helpfile.csv', sep='\t', index=False)
+    with caplog.at_level(logging.WARNING):
+        loaded = ReadHelpfileFromCSV(str(tmp_path))
+    assert loaded[key].tolist() == [0, 0]
+    assert len([r for r in caplog.records if key in r.getMessage()]) == 1
