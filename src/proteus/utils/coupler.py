@@ -1095,6 +1095,9 @@ RESUMABLE_ZERO_FILL_KEYS = frozenset(
         'struct_ref_time',
         'struct_ref_w_H2_liquid',
         'struct_ref_w_H2O_liquid',
+        # the tangent surface mode: zero is another mode
+        'surface_tangent_code',
+        'surface_tangent_slope',
         'T_magma_clipped',
         # Melt-redox offset: rewritten by update_melt_redox every step before the
         # outgassing reads it, so a stored value is never read back.
@@ -1211,6 +1214,8 @@ def GetHelpfileKeys():
         'lid_weight_max',   # largest weight of the Aragog sub-grid lid over the accepted states of the step [1]
         'lid_slope_guard',  # slope guard of the lid slope (cap and open part) in the step that ends at this row: 0 none, 2 slope cut at the grey secant of the 2 rows, 3 a live lid took the newest usable earlier secant, 4 a live lid took the grey tangent (no usable secant in the run), 5 as 3 with that secant cut at the grey tangent; a cap re-solve records the code of its own secant [1]
         'T_magma_clipped',  # 1 where the step clipped a rise of T_magma, else 0 [1]
+        'surface_tangent_slope',  # slope dF_atm/dT_magma of the grey tangent law of the step that ends at this row; 0 without one [W m-2 K-1]
+        'surface_tangent_code',  # surface law of the step that ends at this row in tangent mode: 1 grey tangent, 2 held F_atm without a slope, 3 held F_atm without a grey fit; 0 in another mode [1]
         'T_cmb',           # core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018 [K]
         'T_cmb_node',      # mantle temperature at the core-mantle boundary basic node; with core_bc = core_module the temperature of the bottom-cell entropy at P_cmb, so the CMB contrast is T_cmb - T_cmb_node, or core_T_top - T_cmb_node with stratification [K]
         'T_eqm',            # grey radiative equilibrium temperature [K]

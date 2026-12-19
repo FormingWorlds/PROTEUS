@@ -1406,6 +1406,36 @@
       "consumers_possible": []
     },
     {
+      "name": "surface_tangent_slope",
+      "unit": "W m-2 K-1",
+      "description": "slope dF_atm/dT_magma of the grey tangent law of the step that ends at this row; 0 without one",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "surface_tangent_code",
+      "unit": "1",
+      "description": "surface law of the step that ends at this row in tangent mode: 1 grey tangent, 2 held F_atm without a slope, 3 held F_atm without a grey fit; 0 in another mode",
+      "group": "Temperatures",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        }
+      ],
+      "consumers": [],
+      "consumers_possible": []
+    },
+    {
       "name": "T_cmb",
       "unit": "K",
       "description": "core temperature: the bottom mantle cell, or the core state with core_bc = core_module or bower2018",

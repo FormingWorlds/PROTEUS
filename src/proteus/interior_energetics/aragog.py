@@ -55,6 +55,7 @@ from proteus.interior_energetics.aragog_phase import (
 )
 from proteus.interior_energetics.common import Interior_t
 from proteus.interior_energetics.radiogenic import radiogenic_inputs
+from proteus.interior_energetics.surface_tangent import tangent_boundary
 from proteus.utils.constants import FEI2021_LIQUIDUS_P_CALIB_PA, TDEP_EOS_PREFIXES
 from proteus.utils.julia_env import exit_if_stopped
 from proteus.interior_energetics.timestep import next_step
@@ -749,25 +750,26 @@ def _surface_flux_of_step(
     hf_row : dict
         Row at the start of the step, with ``F_atm``, ``Time`` [yr] and ``lid_weight``.
     surface_bc_mode : str
-        ``'grey_body'`` books the surface node; ``'flux'`` books ``F_atm``, unless a lid acts
-        at the start or at the end of the step.
+        ``'grey_body'`` books the surface node; ``'tangent'`` the step integral; ``'flux'``
+        books ``F_atm``, unless a lid acts at the start or at the end of the step.
     t_end : float or None
         End of the step [yr]; None for a state with no step.
 
     Returns
     -------
     float
-        With a live lid at the start or the end of the step in flux mode, the flux of the step
-        integral ``-step_dE_F_int_J / (A dt)``: the lid sets its own surface flux from the
-        temperature of the atmosphere, and it differs from ``F_atm`` inside the step. The test
-        reads the weight alone, not :func:`lid_acts`: the step integral is the loss of the step
-        in any case, so a weight without a conductance books it too.
+        In tangent mode, and in flux mode with a live lid at the start or the end of the step,
+        the flux of the step integral ``-step_dE_F_int_J / (A dt)``, since the surface flux
+        then changes inside the step: the tangent law follows the top temperature, and the lid
+        sets its own surface flux from the temperature of the atmosphere. The lid test reads
+        the weight alone, not :func:`lid_acts`: the step integral is the loss of the step in
+        any case, so a weight without a conductance books it too.
     """
     if surface_bc_mode == 'grey_body':
         return float(out.heat_flux[-1])
     dt_yr = 0.0 if t_end is None else float(t_end) - float(hf_row['Time'])
     lid = _lid_out(out, 'lid_weight') > 0.0 or float(hf_row.get('lid_weight', 0.0)) > 0.0
-    if not lid or dt_yr <= 0.0:
+    if not (lid or surface_bc_mode == 'tangent') or dt_yr <= 0.0:
         return float(hf_row['F_atm'])
     area = 4.0 * np.pi * float(out.r_basic[-1]) ** 2
     return -float(out.step_dE_F_int_J) / (area * dt_yr * secs_per_year)
@@ -927,7 +929,12 @@ class AragogRunner:
                 )
             if config.params.resume:
                 AragogRunner.update_solver(
-                    dt, hf_row, interior_o, output_dir=dirs['output'], hf_all=hf_all
+                    dt,
+                    hf_row,
+                    interior_o,
+                    output_dir=dirs['output'],
+                    hf_all=hf_all,
+                    surface_bc_mode=config.interior_energetics.surface_bc_mode,
                 )
             _t_init = time.perf_counter()
             interior_o.aragog_solver.initialize()
@@ -1069,7 +1076,13 @@ class AragogRunner:
                 interior_o._last_entropy = S_last
         else:
             AragogRunner.update_structure(config, hf_row, interior_o)
-            AragogRunner.update_solver(dt, hf_row, interior_o, hf_all=hf_all)
+            AragogRunner.update_solver(
+                dt,
+                hf_row,
+                interior_o,
+                hf_all=hf_all,
+                surface_bc_mode=config.interior_energetics.surface_bc_mode,
+            )
         # Refresh before reset() to evaluate new mesh pressures against
         # the updated table ceiling on impact steps.
         AragogRunner._refresh_entropy_eos(config, interior_o)
@@ -2325,10 +2338,12 @@ class AragogRunner:
         interior_o: Interior_t,
         output_dir: str = None,
         hf_all: pd.DataFrame | None = None,
+        surface_bc_mode: str = 'flux',
     ):
         """Update solver for next coupling step (entropy formulation); ``hf_all`` gives the
         slope of the lid cap and the open part: the secant of the last 2 rows, or a fallback
-        from earlier rows, cut at the grey slope."""
+        from earlier rows, cut at the grey slope. In ``'tangent'`` mode it also gives the
+        surface law of the step (:func:`tangent_boundary`)."""
         solver = interior_o.aragog_solver
         solver.parameters.solver.start_time = hf_row['Time']
         solver.parameters.solver.end_time = hf_row['Time'] + dt
@@ -2420,6 +2435,11 @@ class AragogRunner:
         # Without this update, grey_body surface BC mode uses the initial T_eqm
         # for the entire run while the star evolves.
         solver.parameters.boundary_conditions.equilibrium_temperature = hf_row['T_eqm']
+        tangent = surface_bc_mode == 'tangent'
+        fields, slope, code = tangent_boundary(hf_all, hf_row) if tangent else ({}, 0.0, 0)
+        for name, value in fields.items():
+            setattr(bc, name, value)
+        hf_row['surface_tangent_slope'], hf_row['surface_tangent_code'] = slope, code
 
         # Update tidal heating
         solver.parameters.energy.tidal_array = interior_o.tides
