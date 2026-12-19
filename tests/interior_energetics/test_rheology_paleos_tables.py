@@ -8,13 +8,15 @@ K_S and mu of bridgmanite and of the melt reproduce the PALEOS Python API
 (cross-implementation check), and the solid is stiffer in shear than the melt.
 
 The test parses the full tables, so it runs in the slow nightly tier. It fails when a pinned
-table is missing or lacks the moduli columns, and is skipped without the dataset or FWL_DATA. The synthetic-table tests of the same
-module are in ``test_rheology_paleos.py``.
+table is missing or lacks the moduli columns. An absent default dataset skips the test.
+See ``test_rheology_paleos.py`` for the synthetic tables.
 
 See ``docs/How-to/testing.md`` and ``docs/Validation/interior_energetics/rheology_paleos.md``.
 """
 
 from __future__ import annotations
+
+import os
 
 import pytest
 
@@ -24,11 +26,11 @@ pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
 
 def _installed_tables():
-    """Paths of the installed PALEOS MgSiO3 tables, or None without the dataset or FWL_DATA."""
-    try:
-        return rpal.table_paths()
-    except (KeyError, OSError):  # dataset not declared in this fwl-io, or no FWL_DATA
+    """Return both paths for an explicit data root or any local installation."""
+    paths = rpal.table_paths()
+    if not os.environ.get('FWL_DATA') and not any(path.is_file() for path in paths.values()):
         return None
+    return paths
 
 
 @pytest.mark.parametrize('root', [None, '', 'explicit'])
@@ -55,7 +57,7 @@ _INSTALLED = _installed_tables()
 @pytest.mark.reference_pinned
 @pytest.mark.skipif(
     _INSTALLED is None,
-    reason='no PALEOS MgSiO3 dataset in this fwl-io, or no FWL_DATA',
+    reason='no default PALEOS MgSiO3 tables and FWL_DATA is unset',
 )
 def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path, validation_plot):
     """Cross-check with the PALEOS Python API at 50 GPa and 3000 K.
