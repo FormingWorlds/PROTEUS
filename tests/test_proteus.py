@@ -308,6 +308,76 @@ def test_resume_without_accretion_leaves_the_ps_tables_alone(tmp_path):
     assert not match.called
 
 
+def _start_mode(config, on):
+    """Set ``config`` to the fO2 start mode, or to a fixed offset (user_constant)."""
+    config.planet.fO2_source = 'from_O_budget' if on else 'user_constant'
+    config.planet.elements.O_mode = 'ic_chemistry'
+
+
+def _seeded_helpfile(tmp_path, phi_last):
+    """Rows of a start-mode run, through the real writer and reader; the seed is in every row."""
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        ExtendHelpfile,
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+        ZeroHelpfileRow,
+    )
+
+    src = _make_hf_df()
+    src['Phi_global'] = [1.0, 0.8, 0.6, 0.4, phi_last]
+    hf = None
+    for _, rec in src.iterrows():
+        row = {**ZeroHelpfileRow(), **rec.to_dict(), 'O_kg_seed': 4.2e20, 'T_O_seed': 2173.0}
+        hf = CreateHelpfileFromDict(row) if hf is None else ExtendHelpfile(hf, row)
+    WriteHelpfileToCSV(str(tmp_path), hf)
+    return ReadHelpfileFromCSV(str(tmp_path))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('phi_last', [0.6, 0.005], ids=['molten', 'frozen'])
+def test_a_resume_outside_the_start_mode_drops_the_seed_and_a_later_start_resume_refuses(
+    tmp_path, phi_last
+):
+    """Start mode, then a fixed-offset resume, then a start-mode resume: the fixed-offset
+    resume zeroes O_kg_seed and T_O_seed when it loads its row (a frozen run makes no
+    chemistry solve), so the start-mode resume refuses the row instead of using the old seed."""
+    from proteus.utils.coupler import ExtendHelpfile, ReadHelpfileFromCSV, WriteHelpfileToCSV
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    p.config.params.stop.solid.freeze_volatiles = True
+    _start_mode(p.config, on=False)
+    hf = _seeded_helpfile(tmp_path, phi_last)
+
+    _resume_with_patches(p, hf, patch('proteus.proteus.setup_logger'))
+    assert p.crystallized is (phi_last < 0.01)
+    assert (p.hf_row['O_kg_seed'], p.hf_row['T_O_seed']) == (0.0, 0.0)
+
+    WriteHelpfileToCSV(str(tmp_path), ExtendHelpfile(hf, dict(p.hf_row, Time=500.0)))
+    q = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    q.config.params.stop.solid.freeze_volatiles = True
+    _start_mode(q.config, on=True)
+    with pytest.raises(RuntimeError, match='Start a new run'):
+        _resume_with_patches(
+            q, ReadHelpfileFromCSV(str(tmp_path)), patch('proteus.proteus.setup_logger')
+        )
+
+
+@pytest.mark.unit
+def test_a_resume_in_the_start_mode_keeps_the_seed_of_its_row(tmp_path):
+    """A resume in the start mode keeps O_kg_seed and T_O_seed as the row stored them."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    _start_mode(p.config, on=True)
+
+    _resume_with_patches(
+        p, _seeded_helpfile(tmp_path, 0.6), patch('proteus.proteus.setup_logger')
+    )
+
+    assert (p.hf_row['O_kg_seed'], p.hf_row['T_O_seed']) == (4.2e20, 2173.0)
+
+
 @pytest.mark.unit
 def test_resume_checks_the_volatile_change_column_before_any_structure_solve(tmp_path):
     """start(resume=True) reads M_volatile_change through its finite check right
