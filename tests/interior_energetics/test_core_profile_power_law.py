@@ -1,9 +1,4 @@
-"""Tests of the power-law core adiabat T = T_cmb (P / P_cmb)^n in the PROTEUS core paths.
-
-The config section ``[interior_energetics.aragog.core_module]`` selects the law with
-``adiabat_mode = "power_law"`` and its exponent ``adiabat_exponent``. Both the Aragog core
-budget and the core temperature table handed to Zalmoxis must use the same law.
-"""
+"""Check the pressure shift in the Aragog budget and the Zalmoxis core table."""
 
 from __future__ import annotations
 
@@ -30,6 +25,7 @@ T_CMB = 4300.0
 
 
 def _config(**core):
+    """Select the Gaussian core profile in the structure solver."""
     return SimpleNamespace(
         interior_energetics=SimpleNamespace(
             aragog=SimpleNamespace(
@@ -41,11 +37,14 @@ def _config(**core):
 
 def test_core_module_section_has_the_adiabat_mode_and_exponent():
     """The mode takes 'exact' or 'power_law' (an introspectable in_ validator) and the exponent
-    is 0.35 by default; a non-positive exponent or an unknown mode is refused at load."""
+    and shift have the liquid iron defaults. Reject unknown modes and invalid exponents."""
     fields = attrs.fields_dict(AragogCoreModule)
     assert set(fields['adiabat_mode'].validator.options) == {'exact', 'power_law'}
-    assert AragogCoreModule().adiabat_exponent == pytest.approx(0.35, rel=0, abs=0)
-    for bad in (0.0, -0.35):
+    core = AragogCoreModule()
+    assert core.adiabat_mode == 'exact'
+    assert core.adiabat_exponent == pytest.approx(0.37, rel=0, abs=0)
+    assert core.adiabat_pressure_shift == pytest.approx(21e9, rel=0, abs=0)
+    for bad in (0.0, -0.35, True, '0.37', np.inf, np.nan):
         with pytest.raises(ValueError, match='adiabat_exponent'):
             AragogCoreModule(adiabat_mode='power_law', adiabat_exponent=bad)
     with pytest.raises(ValueError, match='adiabat_mode'):
@@ -54,32 +53,66 @@ def test_core_module_section_has_the_adiabat_mode_and_exponent():
 
 @pytest.mark.physics_invariant
 def test_structure_core_table_follows_the_power_law():
-    """With the power law the Zalmoxis core table holds T = T_cmb (P/P_cmb)^0.35 at every node,
-    starts at (P_cmb, T_cmb) and its centre is hotter than the constant-alpha table by > 2 %."""
+    """Check the shifted power law at every Zalmoxis pressure in Pa, including the CMB."""
     p, t = structure_core_table(_config(adiabat_mode='power_law'), dict(ROW), T_CMB)
-    np.testing.assert_allclose(t, T_CMB * (p / ROW['P_cmb']) ** 0.35, rtol=1e-12, atol=0.0)
+    expected = T_CMB * ((p + 21e9) / (ROW['P_cmb'] + 21e9)) ** 0.37
+    np.testing.assert_allclose(t, expected, rtol=1e-12, atol=0.0)
+    assert abs(t[-1] / (T_CMB * (p[-1] / ROW['P_cmb']) ** 0.37) - 1) > 0.01
     assert p[0] == pytest.approx(ROW['P_cmb'], rel=1e-12)
     assert p[-1] == pytest.approx(ROW['P_center'], rel=1e-6)
     _, t_exact = structure_core_table(_config(adiabat_mode='exact'), dict(ROW), T_CMB)
+    assert t[-1] > t_exact[-1]
+
+
+@pytest.mark.physics_invariant
+def test_unshifted_core_table_preserves_the_pressure_ratio():
+    """The zero-shift law with exponent 0.35 exceeds constant alpha by over 2% at the centre."""
+    config = _config(
+        adiabat_mode='power_law', adiabat_exponent=0.35, adiabat_pressure_shift=0.0
+    )
+    p, t = structure_core_table(config, dict(ROW), T_CMB)
+    np.testing.assert_allclose(t, T_CMB * (p / ROW['P_cmb']) ** 0.35, rtol=1e-12, atol=0.0)
+    _, t_exact = structure_core_table(_config(), dict(ROW), T_CMB)
     assert t[-1] > 1.02 * t_exact[-1]
 
 
 @pytest.mark.physics_invariant
 @settings(max_examples=25, deadline=None)
-@given(n=st.floats(min_value=0.1, max_value=0.8))
-def test_structure_core_table_takes_the_configured_exponent(n):
-    """For any configured exponent the table centre is T_cmb (P_cen/P_cmb)^n."""
-    p, t = structure_core_table(
-        _config(adiabat_mode='power_law', adiabat_exponent=n), dict(ROW), T_CMB
+@given(n=st.floats(0.1, 0.8), shift=st.floats(0, 2.5e12), anchor=st.floats(500, 3e4))
+def test_structure_core_table_takes_the_configured_exponent(n, shift, anchor):
+    """A positive anchor in K fixes the CMB value for any valid shift in Pa."""
+    config = _config(adiabat_mode='power_law', adiabat_exponent=n, adiabat_pressure_shift=shift)
+    p, t = structure_core_table(config, dict(ROW), anchor)
+    assert t[0] == pytest.approx(anchor, rel=1e-12)
+    assert t[-1] == pytest.approx(
+        anchor * ((p[-1] + shift) / (ROW['P_cmb'] + shift)) ** n, rel=1e-12
     )
-    assert t[-1] == pytest.approx(T_CMB * (p[-1] / ROW['P_cmb']) ** n, rel=1e-12)
+
+
+@settings(max_examples=30, deadline=None)
+@given(
+    bad=st.one_of(
+        st.booleans(),
+        st.text(),
+        st.none(),
+        st.floats(max_value=-np.nextafter(0.0, 1.0)),
+        st.sampled_from([np.nan, np.inf, -np.inf]),
+    )
+)
+def test_core_pressure_shift_rejects_invalid_values(bad):
+    """A pressure in Pa must be finite and nonnegative, including at config load."""
+    with pytest.raises(ValueError, match='adiabat_pressure_shift'):
+        AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=bad)
+    assert AragogCoreModule(adiabat_pressure_shift=0).adiabat_pressure_shift == 0
 
 
 @pytest.mark.physics_invariant
 def test_fitted_core_budget_and_structure_table_use_one_law():
     """The core budget fitted for the solver carries the mode and exponent of the config, and
     its adiabat at the centre equals the centre of the Zalmoxis table of the same structure."""
-    core = AragogCoreModule(adiabat_mode='power_law', adiabat_exponent=0.33)
+    core = AragogCoreModule(
+        adiabat_mode='power_law', adiabat_exponent=0.33, adiabat_pressure_shift=7e9
+    )
     params = config_core_params(core)
     solver = SimpleNamespace(
         parameters=SimpleNamespace(
@@ -91,11 +124,18 @@ def test_fitted_core_budget_and_structure_table_use_one_law():
     budget, _ = fitted_core_budget(solver, ROW['M_core'], ROW['P_center'])
     prof = budget.profiles
     assert prof.adiabat_mode == 'power_law' and prof.adiabat_exponent == pytest.approx(0.33)
+    assert prof.adiabat_pressure_shift == pytest.approx(7e9, rel=0, abs=0)
     _, t = structure_core_table(
-        _config(adiabat_mode='power_law', adiabat_exponent=0.33), dict(ROW), T_CMB
+        _config(adiabat_mode='power_law', adiabat_exponent=0.33, adiabat_pressure_shift=7e9),
+        dict(ROW),
+        T_CMB,
     )
     assert float(prof.adiabat(0.0, T_CMB)) == pytest.approx(t[-1], rel=1e-9)
-    assert not set(SOLVER_ONLY_KEYS) & {'adiabat_mode', 'adiabat_exponent'}
+    assert not set(SOLVER_ONLY_KEYS) & {
+        'adiabat_mode',
+        'adiabat_exponent',
+        'adiabat_pressure_shift',
+    }
 
 
 def test_config_core_params_passes_the_exponent_with_the_power_law_only():
@@ -104,6 +144,8 @@ def test_config_core_params_passes_the_exponent_with_the_power_law_only():
     exact = config_core_params(AragogCoreModule())
     power = config_core_params(AragogCoreModule(adiabat_mode='power_law', adiabat_exponent=0.3))
     assert exact['adiabat_mode'] == 'exact' and 'adiabat_exponent' not in exact
+    assert 'adiabat_pressure_shift' not in exact
+    assert power['adiabat_pressure_shift'] == pytest.approx(21e9, rel=0, abs=0)
     assert power['adiabat_exponent'] == pytest.approx(0.3, rel=0, abs=0)
     for params in (exact, power):
         assert not {'f_ohm', 'flux_geometry'} & set(params)

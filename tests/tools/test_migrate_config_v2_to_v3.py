@@ -243,6 +243,7 @@ _REVIEWED_NEUTRAL = frozenset(
         # these values reaches the run.
         'interior_energetics.aragog.core_module.adiabat_exponent',
         'interior_energetics.aragog.core_module.adiabat_mode',
+        'interior_energetics.aragog.core_module.adiabat_pressure_shift',
         'interior_energetics.aragog.core_module.alpha',
         'interior_energetics.aragog.core_module.alpha_c',
         'interior_energetics.aragog.core_module.c_light',
