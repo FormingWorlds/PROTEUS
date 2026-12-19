@@ -76,6 +76,8 @@ The states are stored solutions; the [band-count test](spectral_file.md#net-upwa
 
 How much does the continuum change the cooling of a whole planet? The table compares runs of `input/minimal.toml`, an Earth-mass planet with the hydrogen of half an Earth ocean, with and without the continuum. Every entry is the mean of 5 runs whose start values differ by about 1 part in 10$^{10}$, or of 4 runs for Proudspire without the continuum (see the limit below). The last column sets the old defaults (Honeyside with 48 bands, no continuum) against the new ones (Proudspire with 64 bands, with continuum).
 
+The coupled runs used PALEOS record 22776069 for iron and unified MgSiO$_3$ and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../../Reference/data.md#equations-of-state)).
+
 | Quantity | Proudspire 64, without | Proudspire 64, with | Change (%) | Honeyside 48, without | Honeyside 48, with | Change (%) | Old to new defaults (%) |
 |---|---|---|---|---|---|---|---|
 | Time to 50 % melt (yr) | 129,100 | 129,800 | +0.5 | 186,100 | 186,500 | +0.2 | -30 |

@@ -20,7 +20,9 @@ The default of `atmos_clim.spectral_group` and `atmos_clim.spectral_bands` in `s
 
 **Why this check exists.** The test fails when the band-count error of the default file changes at any of 9 states by more than 1 percentage point. That happens when the default file changes, when the content of the file changes, or when the band integration in AGNI or the settings that PROTEUS passes to AGNI change. It also fails when a solve does not converge, or when the converged column does not carry the heat that crosses the conductive skin at the surface.
 
-**What it tests.** The test solves the atmosphere at 9 states. States 1 to 6 are rows of a `minimal.toml` run of an Earth-mass planet, from 462 years to 8.0e5 years. States 7 and 8 change the surface pressure and the composition of state 4. State 9 is a dense atmosphere from a row of another run. $T_m$ is the magma temperature.
+**What it tests.** The test solves the atmosphere at 9 states. States 1 to 6 are rows of a `minimal.toml` run of an Earth-mass planet, from 462 years to 8.0e5 years. State 7 changes only the surface pressure of state 4. State 8 changes both pressure and composition. State 9 is a dense atmosphere from a row of another run. $T_m$ is the magma temperature.
+
+The PALEOS data directory for the source runs contains PALEOS record 22776069 for iron and unified MgSiO$_3$ and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../../Reference/data.md#equations-of-state)).
 
 | State | Source | $T_m$ (K) | Surface pressure (bar) | Gases above 10 % | $F_\mathrm{atm}$ with 2048 bands (W m$^{-2}$) | $\delta$ with 64 bands (%) |
 |---|---|---|---|---|---|---|
@@ -90,7 +92,7 @@ The surface temperature runs from 400 K to 1500 K in steps of 25 K (45 values). 
 
 - At 400 K the 2 curves present differ by 7.6 W m$^{-2}$, so the band is narrow: 279.0 to 294.2 W m$^{-2}$. The default file gives 294.5 W m$^{-2}$, 0.3 W m$^{-2}$ above it. Proudspire with 128, 256 and 2048 bands is 0.2 to 0.6 W m$^{-2}$ above, and with 32 bands inside, so the miss comes from the narrow band at this point, not from the band count. At 400 K the test checks only the stored value.
 - Above about 1700 K the OLR depends strongly on the band count: at 2200 K Proudspire 64 gives 557 W m$^{-2}$ and Proudspire 2048 gives 1188 W m$^{-2}$. The test does not cover that range; the [SOCRATES validation page](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/spectral_file_validation.md#runaway-greenhouse) shows it for the Snowline files.
-- The case checks pure steam only; the other gases are covered by the first case.
+- This case checks pure steam. The first case tests gas mixtures. None of its 9 states contains HCN, O$_3$ or OCS.
 
 ??? info "Test details"
     - Reference: Goldblatt et al. (2013), Kopparapu et al. (2013) and Hamano et al. (2015), digitised from Hamano et al. (2015) Fig. 12a; data in `res/literature_data/runaway` of AGNI. Stored OLR of the default file in `tests/data/agni_runaway/olr.json`.

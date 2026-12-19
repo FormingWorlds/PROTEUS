@@ -109,7 +109,7 @@ With `surf_state = 'skin'`, every level of the AGNI column carries the skin flux
 
 ### The spectral file
 
-Which spectral file should a run use? The default, Proudspire with 64 bands, gives the net upward flux within 10 % of Proudspire with 2048 bands at 7 of 9 tested atmosphere states. A run that needs the flux to a few percent, or that starts from a hot, O$_2$-rich atmosphere, can set 256 bands. With JANUS, 256 bands are the recommended minimum: for an atmosphere with 46 % O$_2$ and a surface at 3242 K the JANUS flux is 64 % too low with 64 bands and 18 % too low with 256 bands.
+Which spectral file should a run use? The default, Proudspire with 64 bands, gives the net upward flux within 10 % of Proudspire with 2048 bands at 7 of 9 tested atmosphere states. A run that needs the flux to a few percent, or that starts from a hot, O$_2$-rich atmosphere, can set 256 bands. With JANUS, 256 bands are the recommended minimum: for an atmosphere with 46 % O$_2$ and the surface temperature fixed at 3242 K the JANUS flux is 64 % too low with 64 bands and 18 % too low with 256 bands.
 
 AGNI and JANUS compute the radiation in the bands of a SOCRATES spectral file, chosen by `atmos_clim.spectral_group` and `atmos_clim.spectral_bands`. For each band the file holds the absorption of each gas as k-terms, the weighted absorption coefficients of the correlated-k method, on a grid of pressure and temperature. Proudspire holds line data for 14 gases ([SOCRATES spectral file reference](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#proudspire)).
 

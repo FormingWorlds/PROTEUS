@@ -5,13 +5,13 @@
 # PROTEUS default redox state (IW+2). The protocol case at IW+4 is
 # input/chili/intercomp/earth.toml.
 #
-# Planet: 1 M_Earth, BSE composition, 3 Earth oceans of H2O + 1e21 kg CO2
+# Planet: 1 M_Earth, two-phase MgSiO3 mantle, 4.7e20 kg H and 2.73e20 kg C
 # Star: Sun at 50 Myr (Spada tracks, solar spectrum)
 # Orbit: 1 AU, no tides
 # Interior: Aragog + Zalmoxis (PALEOS EOS)
 # Atmosphere: AGNI (correlated-k, Proudspire 64 bands)
 # Outgassing: CALLIOPE (C-H-O equilibrium, IW+2)
-# Escape: ZEPHYRUS (energy-limited, 30% efficiency)
+# Escape: ZEPHYRUS (dispatcher, efficiency parameter 0.3)
 #
 # Run: proteus start -c input/tutorials/tutorial_earth.toml
 # The first run downloads all required reference data (spectral files,

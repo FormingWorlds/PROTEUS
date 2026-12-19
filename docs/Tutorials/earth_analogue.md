@@ -117,6 +117,7 @@ proteus plot -c input/tutorials/tutorial_earth.toml all
 ```
 
 !!! note "Settings of the reference run"
+    The PALEOS data directory for this example contains PALEOS record 22776069 for iron and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../Reference/data.md#equations-of-state)).
     The figure and the numbers below come from a run without the
     [gas continuum](../Explanations/model.md#the-gas-continuum)
     (`atmos_clim.continua = false`) and with `solution_rtol = 0.03`. The config

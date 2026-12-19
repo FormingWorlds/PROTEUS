@@ -48,7 +48,8 @@ def test_a_3_0_file_is_refused_with_the_migration_command(tmp_path):
 
     The file also sets reservoir = "outgas", which the dispatcher default
     refuses; the version is reported instead, since that clash is a symptom of
-    the version. The message names the two settings the tool pins, and not AGNI conduction.
+    the version. A 3.0 file needs 4 defaults for escape, top pressure and
+    the 2 spectral keys. A 3.1 file needs only the 2 spectral defaults.
     """
     path = _write(tmp_path, _V3_0.replace('[escape]\n', '[escape]\n    reservoir = "outgas"\n'))
     with pytest.raises(ValueError) as excinfo:
@@ -65,7 +66,7 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     """A file with no config_version is refused as a 3.0 file, the version that allowed it.
 
     Without this, a 3.0 file that never stated its version would load under the
-    3.1 defaults with no message. The same file with the 3.1 version loads, and
+    3.2 defaults with no message. The same file with the 3.2 version loads, and
     the migration tool translates the version-less file.
     """
     body = '[escape]\n    module = "zephyrus"\n'

@@ -388,8 +388,9 @@ def warn_janus_bands(config: Config) -> str | None:
     """Warn that JANUS runs with too few spectral bands, and return the warning.
 
     The JANUS flux depends strongly on the band count in hot atmospheres rich in O2. At the
-    hottest state of ``tests/data/agni_band_count`` (3242 K, 46 % O2) the net upward flux is
-    64 %, 33 % and 18 % below the 2048-band flux with 64, 128 and 256 bands.
+    composition of the hottest state in ``tests/data/agni_band_count`` (46 % O2), with
+    the surface temperature fixed at 3242 K, the net upward flux is 64 %, 33 % and 18 %
+    below the 2048-band flux with 64, 128 and 256 bands.
     """
     atm = config.atmos_clim
     # A local spectral file can have a name in place of a band count
@@ -399,8 +400,8 @@ def warn_janus_bands(config: Config) -> str | None:
     if int(bands) >= JANUS_MIN_BANDS:
         return None
     message = (
-        f'JANUS runs with {bands} spectral bands. In a tested '
-        'atmosphere at 3242 K with 46 % O2, 64 bands give 64 % and 256 bands 18 % less flux '
+        f'JANUS runs with {bands} spectral bands. With 46 % O2 and the surface '
+        'temperature fixed at 3242 K, 64 bands give 64 % and 256 bands 18 % less flux '
         'than 2048 bands: set '
         f'atmos_clim.spectral_bands = "{JANUS_MIN_BANDS}".'
     )

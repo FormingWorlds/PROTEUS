@@ -75,6 +75,7 @@ volume.
     was stopped by hand at 12.1 Myr, before it reached 5% melt or 1 Gyr, with 55.7%
     of melt: over its last 5 Myr its melt fraction decreased by about 0.002
     percentage points per Myr, and its atmospheric flux $F_\mathrm{atm}$ was 0.24 W m$^{-2}$.
+    The PROTEUS runs shown here used PALEOS record 22776069 for iron and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../Reference/data.md#equations-of-state)).
     All PROTEUS runs on this page leave out the
     [gas continuum](../Explanations/model.md#the-gas-continuum); a run of the configs includes it.
     The runs do not follow the long-term solid-state evolution of the mantle or

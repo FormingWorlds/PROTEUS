@@ -13,7 +13,7 @@ test inventoried here.
 A case with a plot shows the tested values against their reference in a light and a dark version. The test writes the plot with the same numbers it asserts, through `validation_plot`, a pytest fixture of the proteus-mpl package that draws and checks the plot of a test. This command writes all plots to `docs/assets/validation/`:
 
 ```console
-pytest -m reference_pinned tests --validation-plots
+PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests --validation-plots
 ```
 
 Without `--validation-plots` the tests write nothing, but each plot test compares the data of its plot with the committed pair and fails when that pair is missing or stale. The command makes every plot again; commit only the pair of the case you changed, because the bytes match only for the same matplotlib and Pillow versions. The physics inside a coupled module, such as Zalmoxis, is validated in the documentation of that module.

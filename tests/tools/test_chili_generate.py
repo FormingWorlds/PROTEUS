@@ -67,12 +67,9 @@ def _diff_paths(a, b, path=''):
 def test_generated_cases_match_tutorials_outside_their_deltas():
     """Every case equals its tutorial base except the declared deltas.
 
-    The contract that keeps the intercomparison and the tutorials in
-    lockstep: a physics field changed in only one of the two surfaces
-    appears here as an undeclared difference. The nominal cases also pin
-    the boundary from the other side: they differ from their tutorial in
-    the output path, the redox state, the stop rule and RUN_SETTINGS only, and the redox
-    state differs in every case.
+    The nominal cases set the output path, redox state, stop rule and RUN_SETTINGS.
+    PROTOCOL_ATMOSPHERE sets 3 more fields and PROTOCOL_ESCAPE sets 4.
+    The redox state differs from the tutorial in every case.
     """
     gen = _load_generator()
     for name, spec in gen.CASE_DELTAS.items():

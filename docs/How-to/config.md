@@ -29,8 +29,7 @@ inventory keeps the surface pressure above 90 bar while the mantle cools. The
 step floor of 100 yr and the step tolerance set how finely the molten stage is
 resolved. The run stops when the melt fraction falls to 0.05, and the interior
 structure is solved once at the start. Every other parameter is left at its
-default. The run takes about 1 h of CPU time and reaches its stop at about
-0.84 Myr, after 92 output rows.
+default.
 [`minimal_quick.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/minimal_quick.toml)
 runs the same modules with a grey atmosphere in place of AGNI. It takes about
 45 min of CPU time and reaches its stop at about 3.55 Myr, after 122 output
@@ -54,12 +53,10 @@ that were filled in for the options you did not set. This is the
 fully-expanded configuration the simulation actually used.
 Three escape settings are the exception: `escape.reservoir`, `escape.hill_clamp`, and `escape.zephyrus.tidal` stay `"none"` when the file leaves them unset, because their default follows the escape scheme. The same file records the escape module and scheme. With `escape.module = "zephyrus"` and `escape.zephyrus.scheme = "dispatcher"` they resolve to `pxuv`, no Hill clip, and the tidal factor. Under `el` they resolve to `outgas`, the Hill clip, and no tidal factor. Any other escape module uses `outgas` and the Hill clip, and has no tidal factor.
 
-**Some parameters are conditionally required.** A parameter that is only
-meaningful for one module is required when that module is selected. For
-example, the `mors` stellar evolution module (`star.module = 'mors'`) requires
-`star.mors.age_now`, whereas the `dummy` module does not. The configuration
-loader reports an error at startup if a required parameter is missing for the
-chosen modules.
+**Some parameters apply to just one module.** The `mors` stellar evolution
+module uses `star.mors.age_now`, which defaults to 4.567 Gyr. The `dummy`
+module does not use this age. The configuration loader reports an error at
+startup if a required parameter is missing for the chosen modules.
 
 **Keys outside the schema are refused.** Loading a configuration fails if the
 file contains a key that the schema does not define, and the error names every
