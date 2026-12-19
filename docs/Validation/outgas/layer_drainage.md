@@ -19,7 +19,7 @@ Each case below has the same layout: why the check exists, what it tests, how we
 | `tests/outgas/test_layer_drainage.py::test_single_node_reproduces_the_front_drainage_integral` | Second code: the drainage integral of the front scheme | One node drains as one parcel of the front scheme, under both buoyancy settings. | 2026-11-24 |
 | `tests/outgas/test_layer_drainage.py::test_compaction_limited_node_decays_exponentially` | Analytical solution $\psi_0 e^{-t/\tau_s}$ | One node whose crystal framework alone sets the rate. | 2026-11-24 |
 | `tests/outgas/test_layer_drainage.py::test_uniform_column_follows_the_kinematic_wave_rarefaction` | Analytical solution of a kinematic wave | A column of 50 and 100 nodes drains on an impermeable base. | 2026-11-24 |
-| `tests/outgas/test_layer_drainage_overdraw.py::test_the_thin_cell_case_converges_with_the_sub_step` | Self-convergence: the same case at a sub-step fraction 100 times smaller | A 100 m surface cell that a deeper cell refills within one sub-step. | 2026-12-19 |
+| `tests/outgas/test_layer_trapping.py::test_the_thin_cell_case_converges_with_the_sub_step` | Self-convergence: the same case at a sub-step fraction 100 times smaller | A 100 m surface cell that a deeper cell refills within one sub-step. | 2026-12-19 |
 
 ## One node drains as the front scheme's parcel
 
@@ -106,8 +106,8 @@ Each case below has the same layout: why the check exists, what it tests, how we
 ??? info "Test details"
     - Reference: the same case at a sub-step fraction of 0.001.
     - Tolerance: relative 1e-3 at the production sub-step; record against helpfile relative 1e-12 after every coupled step; the error falls at each smaller fraction, and its ratio from 0.03 to 0.003 lies between 30 and 1000.
-    - Test id: `tests/outgas/test_layer_drainage_overdraw.py::test_the_thin_cell_case_converges_with_the_sub_step`
-    - Command: `pytest -m reference_pinned tests/outgas/test_layer_drainage_overdraw.py --validation-plots`
+    - Test id: `tests/outgas/test_layer_trapping.py::test_the_thin_cell_case_converges_with_the_sub_step`
+    - Command: `pytest -m reference_pinned tests/outgas/test_layer_trapping.py --validation-plots`
 
 ## Rules checked alongside
 

@@ -13,7 +13,12 @@ interior mesh into the node above. These tests exercise:
   compaction-limited branch,
 * a uniform column against the analytic rarefaction of the kinematic wave,
 * conservation of the melt of a column plus what leaves it,
-* the matrix deformation time against the load above a node.
+* the matrix deformation time against the load above a node,
+* the bound on the second Runge-Kutta stage: a nearly empty thin node passes
+  on no more melt than it holds, a two-node layer conserves melt and carried
+  mass over its parameter range, a repeated sub-step is shortened by the
+  fraction over its share and the sub-steps after it at most double, and the
+  stops and the guard of a drainage that cannot go on.
 
 See ``docs/How-to/testing.md`` and ``docs/Explanations/test_framework.md``
 for the test framework.
@@ -24,6 +29,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
+from proteus.outgas import layer_drainage
 from proteus.outgas.compaction import darcy_velocity, drainage_integral
 from proteus.outgas.layer_drainage import (
     PHASE_LIQUID,
@@ -43,6 +49,11 @@ from proteus.outgas.layer_drainage import (
 from proteus.utils.constants import secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+_R_SURF = 6.371e6
+_COARSE_GRAIN = 1.0e-2  # 1 cm grains: fast percolation, so a thin node turns over in years
+_BOUND = 0.42  # solver porosity of both nodes, constant over the step
+_DRAIN_LOG = 'fwl.proteus.outgas.layer_drainage'
 
 # End-member densities with the ten percent contrast of a silicate mush.
 _RHO_S = 4000.0
@@ -715,3 +726,258 @@ def test_a_node_receives_no_more_than_its_free_pore_space():
     # Discrimination: given the whole node as pore space, the upper node fills past 0.3.
     loose = drain_mush_layers(*args, porosity=np.array([0.4, 1.0]), **kwargs)
     assert loose.psi[1] > 0.3
+
+
+def _fed_node(mobility=(1.0, 1.0e8), psi=(0.5, 0.0), tau=(1.0, 1.0e-12), seconds=0.4, **kw):
+    """Drain a lower node of volume 1 and an upper node of volume 0.125, with unit areas.
+
+    The speed of each node is its ``mobility`` times the square of its pore
+    melt [m s-1]; ``tau`` are the compaction times [s]. By default the upper
+    node starts empty and is 1e8 times as permeable as the lower one.
+    """
+    mob = np.asarray(mobility, dtype=float)
+    return drain_mush_layers(
+        np.asarray(psi, dtype=float),
+        [np.arange(2)],
+        np.array([1.0, 0.125]),
+        np.ones(2),
+        lambda p, index: mob[index] * p**2,
+        np.asarray(tau, dtype=float),
+        seconds,
+        **kw,
+    )
+
+
+def _attempts(monkeypatch):
+    """Record the length [s] and the second-stage share of every sub-step tried."""
+    calls, substep = [], layer_drainage._substep
+
+    def spy(*args):
+        out = substep(*args)
+        calls.append((args[-1], out[-1]))
+        return out
+
+    monkeypatch.setattr(layer_drainage, '_substep', spy)
+    return calls
+
+
+def _two_nodes(top, low, drho_low, psi0, years, rtol):
+    """Drain a layer of two nodes, the upper ``top`` m and the lower ``low`` m thick.
+
+    The upper node has a density contrast of 400 kg/m3, the lower ``drho_low``;
+    the tracer carries the pore melt at concentrations 1 and 2. Asserts that
+    melt and both carried rows held at the end plus what left the layer top
+    equal the start within ``rtol``, and the pore melt lies in [0, solver
+    porosity]. Returns the drainage and the melt volume at the start [m3].
+    """
+    r = np.array([_R_SURF - top - low, _R_SURF - top, _R_SURF])
+    volume, area, centre = node_geometry(r)
+    drho = np.array([drho_low, 400.0])
+    gravity = np.full(2, _G)
+    layers = [np.array([0, 1])]
+
+    def speed(p, index):
+        return darcy_velocity(
+            p, _COARSE_GRAIN, drho[index], gravity[index], 100.0, buoyancy='mixture'
+        )
+
+    psi0 = np.asarray(psi0, dtype=float)
+    tracer = np.vstack([psi0, 2.0 * psi0])
+    out = drain_mush_layers(
+        psi0,
+        layers,
+        volume,
+        area,
+        speed,
+        compaction_times(layers, r, centre, drho, gravity, 1.0e12),
+        years * secs_per_year,
+        tracer=tracer,
+        porosity=np.full(2, _BOUND),
+    )
+    melt0 = float(np.dot(psi0, volume))
+    assert float(np.dot(out.psi, volume)) + out.returned == pytest.approx(melt0, rel=rtol)
+    np.testing.assert_allclose(
+        (out.tracer * volume).sum(axis=1) + out.left, (tracer * volume).sum(axis=1), rtol=rtol
+    )
+    assert np.all((out.psi >= 0.0) & (out.psi <= _BOUND))
+    return out, melt0
+
+
+@pytest.mark.physics_invariant
+def test_a_nearly_empty_thin_node_passes_on_no_more_melt_than_it_holds():
+    """Melt and carried mass of a 119 m and a 100 m node equal the start less what left.
+
+    The upper node starts at a pore melt of 0.001 and the lower at 0.37 with a
+    contrast of 0.01 kg/m3, so the lower node feeds the upper one slowly and the
+    first stage alone sets the sub-step. The upper node fills within the
+    sub-step, and its percolation speed, which grows as the square of its pore
+    melt, rises many times. Without a bound on the second stage the node
+    passes on more than it holds; the clip of the negative stock then adds 8.3 %
+    of the melt and of each carried row. The sub-steps that would overdraw are
+    repeated shorter. A 1000 m pair of nodes, which the first stage keeps
+    within its bound, conserves to rounding with no repeat as the control.
+    """
+    for (top, low), drained, repeats in (
+        ((100.0, 119.0), 0.1, True),
+        ((1000.0, 1190.0), 0.0, False),
+    ):
+        out, melt0 = _two_nodes(top, low, 0.01, [0.37, 0.001], 4000.0, rtol=1e-12)
+        # Drainage happened (a fifth of the melt of the thin pair, under 1 % of
+        # the thick one), and only the thin pair repeated a sub-step.
+        assert drained * melt0 < out.returned < 0.9 * melt0
+        assert (out.repeated > 0) is repeats
+
+
+@pytest.mark.physics_invariant
+def test_a_two_node_layer_conserves_melt_and_carried_mass():
+    """Over pore melt, contrast, node thickness and step, nothing is made or lost.
+
+    The pore melt stays within [0, solver porosity], and the melt and both
+    carried rows held at the end plus what left the layer top equal what the
+    layer held at the start, within 1e-10 of it. The rows stay 1 and 2 times
+    the melt, in the nodes and out of the layer, and the step runs to its end.
+    """
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=60, deadline=None, derandomize=True)
+    @given(
+        psi_low=st.floats(0.05, _BOUND),
+        psi_top=st.floats(1.0e-4, _BOUND),
+        drho_low=st.floats(1.0e-3, 400.0),
+        top=st.floats(30.0, 3000.0),
+        ratio=st.floats(0.5, 3.0),
+        years=st.floats(10.0, 1.0e4),
+    )
+    def conserves(psi_low, psi_top, drho_low, top, ratio, years):
+        out, _ = _two_nodes(top, ratio * top, drho_low, [psi_low, psi_top], years, rtol=1e-10)
+        # The rows carry the melt at 1 and 2 per volume, in the nodes and out.
+        np.testing.assert_allclose(out.tracer, [out.psi, 2.0 * out.psi], rtol=1e-9, atol=1e-15)
+        np.testing.assert_allclose(out.left, [out.returned, 2.0 * out.returned], rtol=1e-9)
+        assert out.elapsed == pytest.approx(years * secs_per_year, rel=1e-12)
+
+    conserves()
+
+
+@pytest.mark.physics_invariant
+def test_a_sub_step_after_a_repeat_grows_back():
+    """An empty node fed by a slow one fills over the whole step with one repeat.
+
+    The upper node starts empty and is 1e8 times as permeable as the lower, so
+    the first sub-step, set by the slow lower node, overdraws it by a share of
+    about 5e7 and is repeated about 1e9 times shorter. Each sub-step after it
+    may at most double the one before, so the step ends within the sub-step
+    budget, within 1e-9 of a sub-step fraction ten times smaller. An empty
+    tracer gives the same melt, and a speed that is not a number stops the
+    drainage.
+    """
+    volume = np.array([1.0, 0.125])
+    args = ([np.arange(2)], volume, np.ones(2))
+    speed = lambda p, index: np.array([1.0, 1.0e8])[index] * p**2  # noqa: E731
+    tau = np.array([1.0, 1.0e-12])
+
+    def drain(**kw):
+        return drain_mush_layers(np.array([0.5, 0.0]), *args, speed, tau, 0.4, **kw)
+
+    out = drain()
+    assert out.repeated == 1
+    assert out.elapsed == pytest.approx(0.4, rel=1e-12)
+    assert out.n_substeps < layer_drainage.MAX_SUBSTEPS / 4
+    assert out.psi[1] > 1.0e-4
+    np.testing.assert_allclose(
+        out.psi, drain(substep_fraction=0.01, max_substeps=10**6).psi, rtol=1e-9
+    )
+    np.testing.assert_array_equal(drain(tracer=np.zeros((0, 2))).psi, out.psi)
+    nan_speed = lambda p, index: np.array([np.nan, 1.0])[index] * p**2  # noqa: E731
+    with pytest.raises(RuntimeError, match='left a node at nan'):
+        drain_mush_layers(np.array([0.3, 0.01]), *args, nan_speed, tau, 0.4)
+
+
+@pytest.mark.physics_invariant
+def test_a_repeated_sub_step_is_shortened_by_the_fraction_over_the_share(monkeypatch):
+    """The repeat of a sub-step of length d and share s lasts d times the fraction over s.
+
+    At sub-step fractions 0.1 and 0.01, the first sub-step of the fed empty
+    node overdraws it and the second, its repeat, has exactly that length and
+    a share within the bound. The sub-step after the repeat is twice as long,
+    and no accepted sub-step after it is more than twice the one before.
+    """
+    calls = _attempts(monkeypatch)
+    for fraction in (layer_drainage.SUBSTEP_FRACTION, 0.01):
+        calls.clear()
+        out = _fed_node(substep_fraction=fraction, max_substeps=10**6)
+        assert out.repeated == 1
+        (d0, s0), (d1, s1), (d2, _) = calls[:3]
+        assert s0 > layer_drainage.STAGE_SHARE_MAX >= s1
+        assert d1 == pytest.approx(d0 * fraction / s0, rel=1e-14)
+        assert d2 == pytest.approx(2.0 * d1, rel=1e-14)
+        lengths = np.array([d for d, _ in calls[1:]])
+        assert np.all(lengths[1:] <= 2.0 * lengths[:-1] * (1.0 + 1e-14))
+
+
+@pytest.mark.physics_invariant
+def test_without_a_repeat_the_sub_step_follows_the_step_limit_alone(monkeypatch):
+    """A one-node layer whose speed falls tenfold below a pore melt of 0.48 lengthens its sub-step.
+
+    No sub-step is repeated, so no cap on the growth applies: the second
+    sub-step is 9 times the first, set by the slower node alone, and the step
+    of 40 s ends in 7 sub-steps.
+    """
+    calls = _attempts(monkeypatch)
+    out = drain_mush_layers(
+        np.array([0.5]),
+        [np.arange(1)],
+        np.ones(1),
+        np.ones(1),
+        lambda p, index: np.where(p > 0.48, 1.0, 0.1) * p**2,
+        np.array([1.0e-12]),
+        40.0,
+    )
+    assert out.repeated == 0
+    assert out.elapsed == pytest.approx(40.0, rel=1e-12)
+    assert out.n_substeps == len(calls) == 7
+    assert calls[1][0] > 8.0 * calls[0][0]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.filterwarnings('ignore:overflow encountered in divide:RuntimeWarning')
+def test_a_drainage_out_of_sub_steps_leaves_the_rest_undrained(caplog):
+    """A drainage that runs out of sub-steps, or whose repeat cannot shorten, stops and says so.
+
+    With a budget of 1 sub-step the fed empty node repeats its first sub-step
+    and stops with nothing drained; with 2 it drains the repeat only. A node
+    so permeable that its share overflows to infinity gives a repeat of zero
+    length, and the drainage stops at once. Each stop is logged.
+    """
+    caplog.set_level('WARNING', logger=_DRAIN_LOG)
+    one = _fed_node(max_substeps=1)
+    assert (one.n_substeps, one.repeated, one.elapsed, one.returned) == (1, 1, 0.0, 0.0)
+    np.testing.assert_array_equal(one.psi, [0.5, 0.0])
+    two = _fed_node(max_substeps=2)
+    assert (two.n_substeps, two.repeated) == (2, 1)
+    assert 0.0 < two.elapsed < 1.0e-8
+    assert two.psi[1] > 0.0
+    huge = _fed_node(mobility=(4.0e-3, 2.0e307), tau=(1.0, 5.0e-308), seconds=100.0)
+    assert (huge.elapsed, huge.repeated, huge.returned) == (0.0, 1, 0.0)
+    stops = [r.getMessage() for r in caplog.records]
+    assert len(stops) == 3 and all('the rest of the step is left undrained' in m for m in stops)
+    assert stops[0].startswith('Layer drainage stopped after 1 sub-steps with 0 of 0.4 s')
+
+
+@pytest.mark.physics_invariant
+def test_the_stage_guard_measures_melt_and_carried_mass_against_their_stock(monkeypatch):
+    """Without the bound, a negative node stops the drainage, measured against the stock.
+
+    A carried row of 1e-16 in the fed node is driven to -0.00539 of its largest
+    value while the melt stays positive, and a fed node of pore melt 5e-7 is
+    driven to -7.28e-7 of its stock, 3.6e-13 in volume fraction. Both stop with
+    the error. The same melt without the carried rows drains with no error.
+    """
+    monkeypatch.setattr(layer_drainage, 'STAGE_SHARE_MAX', np.inf)
+    carried = {'psi': (0.5, 0.04), 'mobility': (1.0, 2.82)}
+    with pytest.raises(RuntimeError, match=r'left a node at -0\.00539 of its stock'):
+        _fed_node(tracer=np.array([[0.0, 1.0], [1.0e-16, 0.0]]), **carried)
+    assert np.all(_fed_node(**carried).psi > 0.0)
+    with pytest.raises(RuntimeError, match=r'left a node at -7\.28e-07 of its stock'):
+        _fed_node(psi=(5.0e-7, 0.0), seconds=1.3571e9, max_substeps=1)
