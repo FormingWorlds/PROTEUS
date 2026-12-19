@@ -785,6 +785,9 @@ def run_vulcan(
     if not (vcfg.use_topflux or vcfg.use_fix_sp_bot or vcfg.condense_sp):
         # Nothing enters or leaves this column, so the atom ratios must stay
         loss = result['atom_loss']
+        if loss.get('O') == -1.0:
+            log.warning('VULCAN closed column has no oxygen at t=%.3e yr', year)
+            loss = {}
         for e in sorted(set(loss) - {'O'}) if 'O' in loss else ():
             change = (1.0 + loss[e]) / (1.0 + loss['O']) - 1.0
             if abs(change) > 0.01:
