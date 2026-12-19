@@ -1132,15 +1132,10 @@ class Proteus:
                 self.hf_all,
                 require_atm=require_atm,
                 interior_module=self.config.interior_energetics.module,
+                min_rows=self.loops['init_loops'] + 2,
+                replay_impacts=self.config.accretion.module is not None,
             )
             if dropped_snapshots:
-                log.warning(
-                    'Resume: dropped %d trailing helpfile row(s) without a '
-                    'complete snapshot pair (times %s); resuming from the last '
-                    'complete state.',
-                    len(dropped_snapshots),
-                    dropped_snapshots,
-                )
                 if len(self.hf_all) <= self.loops['init_loops'] + 1:
                     raise RuntimeError(
                         'Simulation is too short to be resumed after dropping '

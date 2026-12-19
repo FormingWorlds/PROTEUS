@@ -38,6 +38,8 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
 
     On a remote machine, `tmux` is usually more convenient (see below).
 
+Aragog writes its snapshot before a giant impact re-melts the mantle. If restart selects the impact step, PROTEUS restarts from the last usable earlier snapshot and replays the impact. If none exists, the run stops. Keep accretion enabled for the replay.
+
 ### Resuming a run that stopped with status 19
 
 A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The run ends on the last helpfile row before the step that would solve with too little oxygen. The stop gives the interior snapshots, stellar spectra (`.sflux`) and tides files (`<year>_obliqua.nc`) of the dropped step an `.incomplete` name.

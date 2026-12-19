@@ -7728,3 +7728,23 @@ def test_aragog_impact_snapshot_depends_on_new_rock(tmp_path):
         assert dropped == ([20, 30] if landed else [])
 
     check()
+
+
+@pytest.mark.parametrize(
+    ('enabled', 'minimum', 'reason'), [(False, 2, 'accretion'), (True, 3, 'earlier')]
+)
+def test_aragog_impact_snapshot_requires_replay(tmp_path, enabled, minimum, reason):
+    """Keep both files when the history is too short or accretion is off."""
+    data = _snapshot_dir(tmp_path, (10, 20, 30))
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = [0, 0, 1]
+    with pytest.raises(RuntimeError, match=reason):
+        select_resumable_snapshot(
+            str(tmp_path), history, min_rows=minimum, replay_impacts=enabled
+        )
+    assert (data / '30_int.nc').is_file()
+    assert (data / '20_int.nc').is_file()
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
+    assert kept['Time'].tolist() == [10, 20]
+    assert dropped == [30]
