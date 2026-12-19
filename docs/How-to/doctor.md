@@ -79,7 +79,7 @@ The tables below list each situation. The column "Run by update" says whether `p
 
 The doctor checks `FWL_DATA`, `RAD_DIR`, `FC_DIR` and `PYTHON_JULIAPKG_EXE`.
 It prints the `SOCRATES wrapper` line only when it finds both `$RAD_DIR/bin/radlib.a` and `AGNI/Project.toml`.
-If the wrapper is missing, use the absolute path in the `fix:` line. The table uses the path from the example above.
+If the wrapper is missing, use the absolute path in the `fix:` line. This fix needs network access and downloads the AGNI data. The table uses the path from the example above.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|
@@ -89,10 +89,10 @@ If the wrapper is missing, use the absolute path in the `fix:` line. The table u
 | `$RAD_DIR/julia/lib/libSOCRATES_C.so` exists | ok | Nothing | |
 | `$RAD_DIR/julia/lib/libSOCRATES_C.so` is missing | FAIL | `RAD_DIR=/home/user/PROTEUS/socrates bash tools/get_agni.sh 0` | Yes |
 
+To compile SOCRATES, run this command:
+
 !!! warning "This deletes the folder"
     The first part of this command deletes the folder that `RAD_DIR` names, then clones SOCRATES there and compiles it. It refuses a git clone with modified tracked files or commits on no remote. It deletes any other folder without a question. The second part rebuilds AGNI and needs Julia.
-
-To compile SOCRATES, run this command:
 
 ```console
 bash tools/get_socrates.sh "$RAD_DIR" && RAD_DIR="$RAD_DIR" bash tools/get_agni.sh 0

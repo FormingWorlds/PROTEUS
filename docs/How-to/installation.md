@@ -273,8 +273,10 @@ The installer installs every Python module (MORS, JANUS, CALLIOPE, ZEPHYRUS, Ara
 
 If the installer stops, correct the reported problem and run `bash install.sh` again.
 The installer looks for `bin/radlib.a` first in `$RAD_DIR`, then in the `socrates` folder of PROTEUS.
-It reuses the first SOCRATES build it finds.
+It reuses the first SOCRATES build it finds. If it replaces a non-empty `RAD_DIR` with that local build, it prints the old path and the new one.
 AGNI rebuilds the SOCRATES wrapper if the installer compiles SOCRATES or if the reused build lacks `julia/lib/libSOCRATES_C.so`.
+If the wrapper build fails on a reused SOCRATES build, the installer warns, continues and prints the command to try again.
+AGNI cannot run without the wrapper. If the installer compiled SOCRATES itself, a wrapper build failure stops the install.
 
 !!! note "CVODE is required for Aragog"
     Aragog integrates with SUNDIALS CVODE by default (`solver_method = "cvode"`).
@@ -307,7 +309,7 @@ AGNI rebuilds the SOCRATES wrapper if the installer compiles SOCRATES or if the 
 
     With the `julia_depot` of another install in the shell, the Julia steps of `proteus install-all` and `proteus update-all` use the depot of the active environment, or `~/.julia` with no environment, and print one line. The shell keeps its value until `--export-env` records that depot and you activate the environment again.
 
-    - Pass `--export-env` to set the environment variables in the active conda environment and write them to `.proteus-env.sh`, as the installer does. It sets nothing in `base`, keeps a value that holds a single quote in `.proteus-env.sh` only, records `RAD_DIR` only for a folder that holds a built SOCRATES (`<PROTEUS root>/socrates`, else the `RAD_DIR` you have set), `FC_DIR` only for a built FastChem, and `PYTHON_JULIAPKG_EXE` only when it already names an executable Julia; `bash install.sh` selects Julia 1.13 and sets it.
+    - Pass `--export-env` to set the environment variables in the active conda environment and write them to `.proteus-env.sh`, as the installer does. It sets nothing in `base`, keeps a value that holds a single quote in `.proteus-env.sh` only, records `RAD_DIR` only for a folder that holds a built SOCRATES (first `$RAD_DIR`, then `<PROTEUS root>/socrates`), `FC_DIR` only for a built FastChem, and `PYTHON_JULIAPKG_EXE` only when it already names an executable Julia; `bash install.sh` selects Julia 1.13 and sets it.
     - To refresh an existing installation later, use `proteus update-all` (see [Diagnose and update](doctor.md)). It runs no git command in the Python module clones; as with `bash install.sh`, its pip step installs the PyPI release in place of a clone of MORS, JANUS, CALLIOPE, ZEPHYRUS, Aragog or Zalmoxis that is older than the minimum version. To move a clone to its release tag after a version change, run the commands that `bash install.sh` prints for a clone that is not at its tag, or the module's setup script with `--force`.
     
     Both commands operate on the PROTEUS source tree, which they locate from the

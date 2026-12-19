@@ -964,14 +964,14 @@ def _built_socrates(root: Path) -> Path | None:
     Returns
     -------
     Path or None
-        ``<root>/socrates`` (resolved) when it is built, else the ``RAD_DIR``
-        of the environment when that is built, else None.
+        The first build in ``RAD_DIR`` or the resolved ``<root>/socrates`` folder,
+        or None if neither holds a build.
     """
-    if (root / 'socrates' / 'bin' / 'radlib.a').is_file():
-        return (root / 'socrates').resolve()
     rad_dir = os.environ.get('RAD_DIR')
     if rad_dir and (Path(rad_dir) / 'bin' / 'radlib.a').is_file():
         return Path(rad_dir)
+    if (root / 'socrates' / 'bin' / 'radlib.a').is_file():
+        return (root / 'socrates').resolve()
     return None
 
 

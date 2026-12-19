@@ -1281,16 +1281,15 @@ CURRENT_PHASE=4
 phase 4 "SOCRATES"
 
 # A build named by RAD_DIR, else the one in the socrates folder that an earlier run made
-socrates_compiled=false
 socrates_rebuilt=false
 for soc in "${RAD_DIR:-}" "$SCRIPT_DIR/socrates"; do
-    if [ -n "$soc" ] && [ -f "$soc/bin/radlib.a" ]; then
-        socrates_compiled=true
-        break
-    fi
+    [ -n "$soc" ] && [ -f "$soc/bin/radlib.a" ] && break
 done
 
-if [ "$socrates_compiled" = "true" ]; then
+if [ -f "$soc/bin/radlib.a" ]; then
+    if [ -n "${RAD_DIR:-}" ] && [ "$RAD_DIR" != "$soc" ]; then
+        warn "No bin/radlib.a in RAD_DIR=$RAD_DIR. Using $soc instead."
+    fi
     case "$soc" in /*) ;; *) soc=$(cd -P "./$soc" && pwd -P) ;; esac
     info "SOCRATES already installed at $soc"
     set_install_var RAD_DIR "$soc"
@@ -1334,10 +1333,17 @@ if [ -d "$SCRIPT_DIR/AGNI" ] && julia_manifest_of "$SCRIPT_DIR/AGNI" >/dev/null;
     instantiate_julia_project "$SCRIPT_DIR/AGNI"
     # AGNI builds its wrappers into SOCRATES; a new build, or a failed AGNI build, leaves none
     if [ "$socrates_rebuilt" = true ] || [ ! -f "$RAD_DIR/julia/lib/libSOCRATES_C.so" ]; then
-        run_logged --takes "a few minutes" "Building AGNI on SOCRATES" \
+        if ! run_logged --takes "a few minutes" "Building AGNI on SOCRATES" \
             env LD_LIBRARY_PATH="" "$PYTHON_JULIAPKG_EXE" --startup-file=no \
-            "$SCRIPT_DIR/AGNI/deps/build.jl" nodata \
-            || die "Could not build AGNI on SOCRATES (deps/build.jl in $SCRIPT_DIR/AGNI); see the error above"
+            "$SCRIPT_DIR/AGNI/deps/build.jl" nodata; then
+            if [ "$socrates_rebuilt" = true ]; then
+                die "Could not build AGNI on SOCRATES (deps/build.jl in $SCRIPT_DIR/AGNI); see the error above"
+            fi
+            warn "Could not build the AGNI wrapper in $RAD_DIR. AGNI needs this wrapper to run."
+            printf -v agni_retry 'RAD_DIR=%q LD_LIBRARY_PATH="" %q --startup-file=no %q nodata' \
+                "$RAD_DIR" "$PYTHON_JULIAPKG_EXE" "$SCRIPT_DIR/AGNI/deps/build.jl"
+            FAILED_MODULES="${FAILED_MODULES:-}${FAILED_MODULES:+; }AGNI wrapper ($agni_retry)"
+        fi
     fi
 else
     run_logged --takes "several minutes" "Installing AGNI and its Julia packages" \
