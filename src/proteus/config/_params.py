@@ -192,8 +192,8 @@ class TimeStepParams:
         before exit. Must be > 0 when set. Default ``'none'`` (no cooldown
         tail; growth limiting turns off the instant the zone is left).
     hysteresis_iters: int
-        Number of accepted steps with a speed-up decision subject to the
-        growth limit after an adaptive slowdown. Retries use no extra counts.
+        Number of accepted steps that limit a requested increase to the
+        factor ``hysteresis_sfinc`` after a slowdown. Retries use no extra counts.
         A hold leaves the count unchanged. Another slowdown resets it to
         this value. Zero disables the limit.
     hysteresis_sfinc: float

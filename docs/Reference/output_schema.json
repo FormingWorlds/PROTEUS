@@ -32,7 +32,7 @@
     {
       "name": "dt_hysteresis_remaining",
       "unit": "1",
-      "description": "accepted steps with a speed-up decision still subject to the growth limit",
+      "description": "accepted speed-up requests still limited by hysteresis_sfinc after this step",
       "group": "Model tracking",
       "origin": "literal",
       "producers": [
