@@ -101,15 +101,36 @@ def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
         (ROOT / '.github/workflows/docs-install-linux.yml', 'install'),
     ],
 )
-def test_data_key_includes_each_manifest_provider(path, job):
-    """A record or checksum can change without a new fwl-io release."""
+def test_data_key_covers_the_providers_used_by_ci(path, job):
+    """A prefix match must still check downloads and save under the installed data pins."""
     workflow = yaml.safe_load(path.read_text())
     steps = (workflow['runs'] if job is None else workflow['jobs'][job])['steps']
     (key,) = (s for s in steps if s.get('id') == 'data-key')
     (command,) = re.findall(r'^fwl-io cache key .+$', key['run'], re.M)
     providers = re.findall(r'--provider (\S+)', command)
     assert sorted(providers) == ['fwl-io-shared', 'mors', 'proteus']
-    assert '--prefix ' in command
+    (restore,) = (s['with'] for s in steps if s.get('id') == 'data-cache')
+    (save,) = (
+        s
+        for s in steps
+        if s.get('uses', '').startswith('actions/cache/save@')
+        and s['with']['path'] == restore['path']
+    )
+    pins = '${{ steps.data-key.outputs.key }}'
+    primary = '${{ steps.data-cache.outputs.cache-primary-key }}'
+    if job is None:
+        prefix = 'fwl-data-${{ runner.os }}-${{ inputs.full-data }}-'
+        assert '--prefix pins-' in command and restore['key'].endswith(pins)
+        (ready,) = (s for s in steps if s.get('id') == 'data-ready')
+        assert ready['if'] == "steps.data-cache.outputs.cache-hit != 'true'"
+        assert save['if'] == "steps.data-ready.outputs.complete == 'true'"
+        assert save['with']['key'] == primary
+    else:
+        prefix = 'docs-install-data-v1-'
+        assert '--prefix "$CACHE_PREFIX"' in command and key['env']['CACHE_PREFIX'] == primary
+        assert save['with']['key'] == pins
+    assert restore.get('restore-keys', '').strip() == prefix
+    assert restore['key'].startswith(prefix)
 
 
 @pytest.mark.parametrize(
