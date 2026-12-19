@@ -102,7 +102,7 @@ class TestSolveSuperliquidusReal:
         ):
             _clear_superliquidus_cache()
             result = solve_superliquidus_adiabat(_cfg(name), {'P_cmb': p_cmb})
-            assert 0.0 < result['binding_P'] < 1.42e11
+            assert 93e9 < result['binding_P'] < 100e9
             entropies.append(result['S_target'])
         spread = max(entropies) - min(entropies)
         assert spread < 0.01 * min(entropies), (
@@ -129,7 +129,7 @@ class TestSolveSuperliquidusReal:
 
     def test_unreachable_superheat_raises_real(self, monkeypatch):
         """A liquidus the EOS table cannot clear raises instead of returning a
-        partially molten initial condition. Raise the liquidus by 3000 K
+        partially molten initial condition. Raise the liquidus by 3500 K
         so even the hottest PALEOS v2 adiabat falls short at depth.
         """
         import numpy as np
@@ -143,7 +143,7 @@ class TestSolveSuperliquidusReal:
 
         def _hot_liquidus(mantle_eos, config):
             sol, liq = real(mantle_eos, config)
-            return sol, (lambda P: np.asarray(liq(P), dtype=float) + 3000.0)
+            return sol, (lambda P: np.asarray(liq(P), dtype=float) + 3500.0)
 
         monkeypatch.setattr(
             'proteus.interior_struct.zalmoxis.load_zalmoxis_solidus_liquidus_functions',

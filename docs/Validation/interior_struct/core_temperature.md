@@ -19,7 +19,7 @@ If the table or its use were wrong, the core radius, the central pressure and th
 
 **Why this check exists.** The table changes the core density, so a fault in the table, in the call or in how Zalmoxis reads it moves the whole structure. Such a fault gives no error message: the solve still converges, at a wrong radius and pressure.
 
-**What it tests.** The test starts from a stored state: the first structure update, at 102 yr, of a 1 Earth-mass planet with `core_bc = "energy_balance"`. It solves the structure 4 times with `zalmoxis_solver`:
+**What it tests.** The test starts from a stored state: the first structure update, at 102 yr, of a 1 Earth-mass planet with `core_bc = "energy_balance"`. The stored state supplies the input profiles. Only the 4 structure solves use the PALEOS v2 tables. The test runs them with `zalmoxis_solver`:
 
 1. with the core table on the JAX path, the default path;
 2. with the same table on the numpy path, which uses another integrator and other temperature code;
@@ -84,7 +84,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 ## What the table does not include
 
-The core table is the adiabat of a core with a constant expansion coefficient and heat capacity. No case on this page compares it with the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], which the structure solve and the core energy budget do not use. A single measurement gives the size of the difference. The run is `tests/integration/zalmoxis_aragog_calliope.toml` with `planet.temperature_mode = "liquidus_super"`, `core_bc = "energy_balance"`, `update_interval = 100.0` yr, `update_min_interval = 0.0` and a time step of at most 50 yr, at 1, 3 and 4 Earth masses. Its first structure update (102 yr) is solved once more with the isentrope through the same CMB temperature in place of the core table.
+The core table is the adiabat of a core with a constant expansion coefficient and heat capacity. No case on this page compares it with the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], which the structure solve and the core energy budget do not use. A separate measurement gives the size of the difference. Its record does not specify the table release, so it cannot serve as a PALEOS v2 reference. The run is `tests/integration/zalmoxis_aragog_calliope.toml` with `planet.temperature_mode = "liquidus_super"`, `core_bc = "energy_balance"`, `update_interval = 100.0` yr, `update_min_interval = 0.0` and a time step of at most 50 yr, at 1, 3 and 4 Earth masses. Its first structure update (102 yr) is solved once more with the isentrope through the same CMB temperature in place of the core table.
 
 In the results below, the column "Centre temperature" gives the centre temperature of the core table relative to the isentrope: a negative value means that the core table is colder at the centre. The columns $R_\mathrm{int}$, $R_\mathrm{core}$ and $P_\mathrm{center}$ give the isentrope solve relative to the core table solve: a negative value means that the isentrope solve gives the smaller value.
 
@@ -111,6 +111,6 @@ These separate measurements have no test or committed script. The PALEOS v2 comp
 | `tests/interior_energetics/test_wrapper_adiabat_ic.py::test_an_impact_solve_anchors_the_core_table_at_the_row_t_cmb` | A solve after a giant impact takes the row `T_cmb`, else the deepest mantle temperature; a start-up solve the deepest mantle temperature | Row `T_cmb` 5700 K, 0, NaN, negative; start-up | 2026-11-22 |
 
 ## Last verified
-2026-11-22
+The structure comparison uses PALEOS v2, checked on 2026-12-18. The other checks date from 2026-11-22.
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).

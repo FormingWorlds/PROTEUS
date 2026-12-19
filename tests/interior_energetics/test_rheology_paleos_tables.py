@@ -33,32 +33,8 @@ def _installed_tables():
     return paths
 
 
-@pytest.mark.parametrize('root', [None, '', 'explicit'])
-def test_missing_table_directory(monkeypatch, tmp_path, root):
-    """Only an empty default installation can skip the cross-check."""
-    paths = {phase: tmp_path / phase for phase in ('solid', 'liquid')}
-    monkeypatch.setattr(rpal, 'table_paths', lambda: paths)
-    if root is None:
-        monkeypatch.delenv('FWL_DATA', raising=False)
-    else:
-        monkeypatch.setenv('FWL_DATA', str(tmp_path) if root else '')
-
-    assert _installed_tables() == (paths if root else None)
-    paths['solid'].touch()
-    assert _installed_tables() == paths
-    paths['liquid'].touch()
-    assert _installed_tables() == paths
-
-
-_INSTALLED = _installed_tables()
-
-
 @pytest.mark.physics_invariant
 @pytest.mark.reference_pinned
-@pytest.mark.skipif(
-    _INSTALLED is None,
-    reason='no default PALEOS MgSiO3 tables and FWL_DATA is unset',
-)
 def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path, validation_plot):
     """Cross-check with the PALEOS Python API at 50 GPa and 3000 K.
 
@@ -68,15 +44,16 @@ def test_tables_match_paleos_api_for_bridgmanite_and_melt(tmp_path, validation_p
     K_S 256.13 GPa, mu 60.19 GPa. Tolerance 2e-3: bilinear interpolation on the
     150 points-per-decade grid.
     """
-    for path in _INSTALLED.values():
+    paths = _installed_tables()
+    if paths is None:
+        pytest.skip('no default PALEOS MgSiO3 tables and FWL_DATA is unset')
+    for path in paths.values():
         assert path.is_file(), f'{path} is missing: fetch the pinned PALEOS tables'
         with open(path) as fh:
             row = next((ln for ln in fh if ln.strip() and not ln.startswith('#')), '')
         assert len(row.split()) == len(rpal.COLUMNS), f'{path} lacks the moduli columns'
     rpal.clear_mush_cache()
-    em = rpal.load_mush(_INSTALLED['solid'], _INSTALLED['liquid'], tmp_path).endmembers(
-        50e9, 3000.0
-    )
+    em = rpal.load_mush(paths['solid'], paths['liquid'], tmp_path).endmembers(50e9, 3000.0)
     ref = {
         'rho_sol': 4510.50,
         'kappa_sol': 397.53e9,

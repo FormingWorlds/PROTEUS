@@ -198,7 +198,6 @@ def test_the_melted_mass_closes_on_the_pre_impact_cell_masses(partial_remelt, va
     assert shares[0] == pytest.approx(F_MELT, rel=1e-9)
     # A volume basis puts the melt in other cells: the density rises with depth.
     assert abs(shares[1] - F_MELT) > 1e-3
-    # Both EOS shares miss by more than 1e-4, well above the structural tolerance.
     assert abs(shares[2] - F_MELT) > 1e-4
     assert float(np.sum(m)) == pytest.approx(float(d['hf_row']['M_mantle']), rel=1e-9)
     assert 0.0 < float(d['hf_row']['f_remelt']) == F_MELT

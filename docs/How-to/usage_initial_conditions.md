@@ -108,10 +108,10 @@ $$\min_{P}\,\bigl\lbrack\,T_\mathrm{ad}(P) - T_\mathrm{liq}(P)\,\bigr\rbrack = \
 where $T_\mathrm{ad}$ is the (isentropic) initial adiabat and $T_\mathrm{liq}$
 is the configured silicate liquidus. PROTEUS solves for the surface temperature,
 and hence the uniform initial entropy, that satisfies this at the
-most-constraining depth, checking the superheat against the liquidus actually in
+binding depth, checking the superheat against the liquidus actually in
 use. Where the tables reach it, this gives a fully molten initial state with a
 known margin, without you choosing a surface temperature or entropy by hand.
-On PALEOS v2, at 500 K of superheat, the minimum lies between 93 and
+On PALEOS v2, at 500 K of superheat, the binding pressure (where the margin is smallest) lies between 93 and
 100 GPa for planets of 1, 5 and 10 Earth masses. All 3 mantles include
 this pressure range, and their initial entropies agree to within 1 %.
 
@@ -213,7 +213,7 @@ liquidus at the binding depth.
     The cap applies only when the anchor clamps. The anchor measures the
     superheat against the P-T liquidus, but the initial entropy calculation
     uses the P-S table liquidus. The curves differ, so the two calculations
-    can give different superheats at the same entropy.
+    can give different superheats at the same entropy. If the request lies between the two, the P-S calculation can place the initial entropy above the edge of the anchor table.
 
     The superheat is checked exactly at every pressure where the margin can
     change slope: the table pressure nodes, the liquidus-file nodes, and the

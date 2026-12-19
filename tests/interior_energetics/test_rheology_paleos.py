@@ -530,3 +530,22 @@ def test_an_empty_pressure_row_is_bridged_from_its_neighbours(tmp_path):
     one['rho'][1:] = np.nan  # only the lowest pressure row keeps valid nodes
     with pytest.raises(ValueError, match='two'):
         rpal.PhaseTable(one)
+
+
+@pytest.mark.parametrize('root', [None, '', 'explicit'])
+def test_missing_table_directory(monkeypatch, tmp_path, root):
+    """Only an empty default installation can skip the cross-check."""
+    from tests.interior_energetics.test_rheology_paleos_tables import _installed_tables
+
+    paths = {phase: tmp_path / phase for phase in ('solid', 'liquid')}
+    monkeypatch.setattr(rpal, 'table_paths', lambda: paths)
+    if root is None:
+        monkeypatch.delenv('FWL_DATA', raising=False)
+    else:
+        monkeypatch.setenv('FWL_DATA', str(tmp_path) if root else '')
+
+    assert _installed_tables() == (paths if root else None)
+    paths['solid'].touch()
+    assert _installed_tables() == paths
+    paths['liquid'].touch()
+    assert _installed_tables() == paths

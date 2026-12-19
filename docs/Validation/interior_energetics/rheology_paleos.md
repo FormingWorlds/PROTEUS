@@ -3,8 +3,8 @@
 ## What this page checks
 
 A partially molten layer contains crystals and melt. The PALEOS tables give the density, adiabatic bulk modulus and unrelaxed shear modulus of each phase at the pressure and temperature of the layer.
-This test compares the [table reader](../../Reference/config/interior.md) with an independent evaluation by the PALEOS Python API.
-It checks the six inputs to a mixture model. The configuration rejects the Nur profile, even with these tables installed.
+This test compares the table reader in `rheology_paleos.py` with an independent evaluation by the PALEOS Python API.
+It checks the six inputs to the [Nur mush profile](../../Reference/config/interior.md#mush-rheology-interior_energeticsrheology). The configuration rejects the Nur profile, even with these tables installed.
 
 The interpolation, the handling of missing nodes, the bridging of empty pressure rows and the clamping onto each pressure row's valid temperature range are checked against synthetic tables with an analytic bilinear answer, in `tests/interior_energetics/test_rheology_paleos.py`.
 
@@ -16,12 +16,14 @@ The interpolation, the handling of missing nodes, the bridging of empty pressure
 
 **How we know the right answer.** The PALEOS Python API (`paleos.mgsio3_eos`, Wolf15 bridgmanite and Wolf18 melt; Attia et al. (2026)[^cite-attia2026], A&A 713, A225) computes the same quantities directly. The tolerance covers the bilinear interpolation on the 150 points-per-decade grid.
 
-**Why it matters.** The shear modulus measures how strongly each phase resists distortion. Interchanging the solid and melt columns would assign the weaker response to the crystals.
+**Why it matters.** The Nur calculation uses these six values in each layer. The shear modulus measures how strongly each phase resists distortion. Interchanging the solid and melt columns would assign the weaker response to the crystals.
 
 ![Relative difference of the six end members between the tables and the PALEOS API](../../assets/validation/rheology_paleos_api_crosscheck.svg#only-light)
 ![Relative difference of the six end members between the tables and the PALEOS API](../../assets/validation/rheology_paleos_api_crosscheck_dark.svg#only-dark)
 
-**How to read the plot.** Each point shows the table value divided by the API value, minus one, in thousandths. Zero means agreement. The shaded band spans the allowed relative difference of ±0.002.
+*PALEOS v2 table values against the API at 50 GPa and 3000 K.*
+
+**How to read the plot.** Each point shows the table value divided by the API value, minus one, in thousandths. Zero means agreement. The shaded band spans the allowed relative difference of ±0.002. All six points must lie inside it.
 
 ??? info "Test details"
     - Reference: PALEOS Python API, `paleos.mgsio3_eos` (cross-implementation check).

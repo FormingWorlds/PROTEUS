@@ -13,13 +13,13 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 ## Prerequisites
 
 - PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior, and its environment active (`conda activate proteus`).
-- `FWL_DATA` set to a directory with the PALEOS v2 tables and the other interior data. The commands below run offline.
+- `FWL_DATA` set to a directory with the PALEOS v2 tables and the other interior data. Fetch the interior data with `proteus get interiordata --config-path input/tutorials/tutorial_lid_seal.toml` before the offline runs.
 - `tomlkit` and `matplotlib`; both come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
 The commands use PALEOS v2 with `interior_struct.zalmoxis.lowt_extension = false`. Use the same tables and settings for both runs so that only the seal changes.
 
-The example values in steps 4 to 6 refer to the stored comparison in `tests/data/lid_seal/`. Its configuration uses `lowt_extension = true` and CALLIOPE 26.11.8. The file headers identify the code and data for that comparison.
+The examples in steps 4 to 6 use the PALEOS v2 tables. The separate comparison in `tests/data/lid_seal/` uses `lowt_extension = true` and CALLIOPE 26.11.8. Its headers identify the code versions.
 Use your own closing row and the first decrease in each sealed mass. The times and masses can differ from the example.
 
 ## Step 1: the configuration
@@ -78,15 +78,15 @@ print(f"closed at {close['Time']:.0f} yr, crust {close['seal_delta'] / 1e3:.1f} 
 print(f"held: H2O {close['H2O_kg_sealed']:.3e} kg, CO2 {close['CO2_kg_sealed']:.3e} kg")
 ```
 
-Example from the stored runs
+The PALEOS v2 runs give the following output.
 
 ```text
-closed at 94053 yr, crust 65.8 km, top-cell melt fraction 5.1e-04, mantle melt fraction 0.199
-held: H2O 6.924e+18 kg, CO2 2.950e+17 kg
+closed at 29287 yr, crust 65.6 km, top-cell melt fraction 0.0e+00, mantle melt fraction 0.220
+held: H2O 6.925e+18 kg, CO2 4.032e+17 kg
 ```
 
 The seal closes when the top mesh cell freezes.
-The top cell of this mesh is 65.8 km thick, so the crust jumps from 0 to 65.8 km in one step, and any `delta_close` up to 65.8 km closes the seal at the same step.
+The top cell of this mesh is 65.6 km thick, so the crust jumps from 0 to 65.6 km in one step, and any `delta_close` up to 65.6 km closes the seal at the same step.
 About a fifth of the mantle is still molten, and its dissolved water and CO$_2$ are now held under the crust.
 
 ## Step 5: when does each volatile start to leak?
@@ -106,16 +106,16 @@ leaks = held['H2O_kg_sealed'].diff() < 0
 print(f"held / floor of water on the rows where it leaks: at least {(held['H2O_kg_sealed'] / held['H2O_kg_eq'])[leaks].min():.6f}")
 ```
 
-Example from the stored runs
+The PALEOS v2 runs give the following output.
 
 ```text
-floor / held water on the first held step: 0.999739
-CO2 first leaks at 94135 yr, Phi = 0.19854
-H2O first leaks at 94135 yr, Phi = 0.19854
-held / floor of water on the rows where it leaks: at least 1.000261
+floor / held water on the first held step: 0.999481
+CO2 first leaks at 29365 yr, Phi = 0.21947
+H2O first leaks at 29365 yr, Phi = 0.21947
+held / floor of water on the rows where it leaks: at least 1.000379
 ```
 
-On the first held step $\Phi$ falls from 0.19873 to 0.19854, and water and CO$_2$ leak from that step on.
+On the first held step $\Phi$ falls from 0.220 to 0.21947, and water and CO$_2$ leak from that step on.
 From then on the held water follows its floor down and stays above it.
 
 ## Step 6: compare the 2 atmospheres
@@ -129,17 +129,22 @@ print(f"H2O in the melt without the seal: {end_off['H2O_kg_liquid']:.3e} kg")
 print(f"mantle melt fraction without the seal: {end_off['Phi_global']:.3f}")
 ```
 
-Example from the stored runs
+The PALEOS v2 runs give the following output.
 
 ```text
-H2O in the atmosphere at 140 kyr: seal 2.056e+15 kg, no seal 2.021e+15 kg
-surface pressure: seal 1.036 bar, no seal 1.063 bar
-held H2O: 6.923e+18 kg, floor 6.920e+18 kg
-H2O in the melt without the seal: 6.923e+18 kg
-mantle melt fraction without the seal: 0.140
+H2O in the atmosphere at 140 kyr: seal 1.264e+16 kg, no seal 1.227e+16 kg
+surface pressure: seal 1.286 bar, no seal 1.364 bar
+held H2O: 6.913e+18 kg, floor 6.882e+18 kg
+H2O in the melt without the seal: 6.910e+18 kg
+mantle melt fraction without the seal: 0.050
 ```
 
-Before the closing step the 2 runs agree to the last digit.
+At 140 kyr the atmosphere with the seal holds 3.01 % more water than the atmosphere without it. Use the full precision of the output rows to calculate the difference.
+
+### Separate comparison with the stored runs
+
+The following values and the decomposition of the difference refer only to the stored comparison with `lowt_extension = true`.
+Before the closing step the 2 stored runs agree to the last digit.
 After it they part, but not by much.
 The melt is still 14.0 % of the mantle at 140 kyr, and in both runs almost all the water stays in the mantle.
 With the seal, the atmosphere holds 1.73 % more water than without the seal.
@@ -153,7 +158,7 @@ The output above shows a surface pressure 2.6 % lower in total; the kept species
 
 The first term is a known limit of the frozen chemistry: at 140 kyr the sealed atmosphere holds 24.7 % more CO and 6.3 % less CO$_2$ than the open run ([Limits of the leak](../Explanations/lid_seal.md#limits-of-the-leak)).
 
-Over the run printed here and 5 starts whose initial superheat differs by up to $2.5 \times 10^{-9}$ K, the closing time varies by 2.5 yr and the water in the atmosphere at 140 kyr by $7.2 \times 10^{-4}$ % with the seal and by $9.6 \times 10^{-4}$ % without it.
+Over the stored run and 5 starts whose initial superheat differs by up to $2.5 \times 10^{-9}$ K, the closing time varies by 2.5 yr and the water in the atmosphere at 140 kyr by $7.2 \times 10^{-4}$ % with the seal and by $9.6 \times 10^{-4}$ % without it.
 The seal run and the open run of one start agree to the last digit before closure, so the seal effect is their difference at the same start: 1.730 % in each of the 6 starts.
 These starts run on the default mesh, with a 3000 m CMB cell; the spread on other meshes was not measured.
 `tests/data/lid_seal/tutorial_ensemble.csv` holds these end values.
@@ -179,7 +184,7 @@ fig.savefig('output/tutorial_lid_seal/water.png', dpi=150)
 
 ## Step 7: try it yourself
 
-- Set `tau_leak` to `1e2` and run again. Compare the gap between the held water and its floor. Measure the change in atmospheric water at 140 kyr.
+- Set `tau_leak` to `1e2` and run again. Check whether the shorter leak time brings the held water closer to its floor. Measure the change in atmospheric water at 140 kyr.
 - Set `crust_rate` above 0 to add the volcanic leak; the columns `{e}_kg_leak_volc` and `{e}_kg_leak_tau` show the 2 parts in each step, and `seal_volc_capped` shows the steps where the crust production was cut to the melt mass. Both parts stop at the same floor.
 - Set `delta_close` to 0.3 m: on this mesh the seal closes at the same step, because a crust on the mesh is 0 or a whole cell. A thin crust closes the seal earlier only through the Aragog sub-grid lid.
 

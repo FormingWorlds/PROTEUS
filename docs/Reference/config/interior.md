@@ -534,8 +534,8 @@ with prescribed solidus and liquidus and parameterised convective heat transport
 
 ### Mush rheology `[interior_energetics.rheology]`
 
-Crystal-melt mush rheology for the tidal interior profiles, used with
-The disabled profile `rheology_elastic_prf = "nur"` uses the critical-porosity model of Nur et al. (1998)[^cite-nur1998], whose one
+PALEOS v2 supplies the elastic moduli. PROTEUS disables the Nur profile independently of the installed tables.
+The profile `rheology_elastic_prf = "nur"` uses the critical-porosity model of Nur et al. (1998)[^cite-nur1998], whose one
 elastic parameter is the critical melt volume fraction `nur_critical_melt_volume_fraction`.
 It needs `module = "aragog"` and a PALEOS mantle EOS: the end members (density, adiabatic
 bulk modulus and unrelaxed shear modulus of the solid and of the melt) come from the PALEOS

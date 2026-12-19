@@ -470,7 +470,7 @@ def trapping_requires_aragog(instance, attribute, value):
 
 
 # PALEOS v2 supplies the elastic moduli. The Nur profile remains disabled.
-NUR_TABLES_AVAILABLE = False
+NUR_PROFILE_ENABLED = False
 
 
 def tides_need_elastic_moduli(instance, attribute, value):
@@ -486,14 +486,14 @@ def tides_need_elastic_moduli(instance, attribute, value):
 
 def _elastic_choices() -> str:
     """The elastic profiles a tides run can select now."""
-    return '"nur" (PALEOS end members) or "kervazo"' if NUR_TABLES_AVAILABLE else '"kervazo"'
+    return '"nur" (PALEOS end members) or "kervazo"' if NUR_PROFILE_ENABLED else '"kervazo"'
 
 
 def two_phase_tides_need_nur_moduli(instance, attribute, value):
     """The two-phase Obliqua solvers need the drained and melt bulk moduli of 'nur'.
 
     The Kervazo et al. (2021) fits treat the mush as one phase and leave those moduli at
-    zero, so while ``NUR_TABLES_AVAILABLE`` is False the solvers in
+    zero, so while ``NUR_PROFILE_ENABLED`` is False the solvers in
     ``OBLIQUA_TWO_PHASE_SOLVERS`` are refused with every profile.
     """
     from ._orbit import OBLIQUA_TWO_PHASE_SOLVERS
@@ -513,7 +513,7 @@ def two_phase_tides_need_nur_moduli(instance, attribute, value):
         f'{" and ".join(chosen)} {verb} the mush as a solid and a melt phase, from the '
         'drained and melt bulk moduli of interior_energetics.rheology_elastic_prf = "nur"'
     )
-    if not NUR_TABLES_AVAILABLE:
+    if not NUR_PROFILE_ENABLED:
         raise ValueError(
             f'{what}, which is not available yet because the Nur profile is disabled. '
             'Select a one-phase Obliqua solver.'
@@ -528,7 +528,7 @@ def two_phase_tides_need_nur_moduli(instance, attribute, value):
 def nur_rheology_requires_aragog_paleos(instance, attribute, value):
     """The Nur elastic profile needs v_c, the Aragog interior and a PALEOS mantle EOS.
 
-    It is refused outright while ``NUR_TABLES_AVAILABLE`` is False.
+    It is refused outright while ``NUR_PROFILE_ENABLED`` is False.
 
     The Nur profile also needs its critical melt volume fraction. The scheme reads the
     per-layer pressure and temperature that only the Aragog interior resolves, and takes
@@ -543,7 +543,7 @@ def nur_rheology_requires_aragog_paleos(instance, attribute, value):
     prf = getattr(value, 'rheology_elastic_prf', 'none')
     if prf != 'nur':
         return
-    if not NUR_TABLES_AVAILABLE:
+    if not NUR_PROFILE_ENABLED:
         raise ValueError(
             'interior_energetics.rheology_elastic_prf = "nur" is not available yet. '
             'The profile is disabled even with the PALEOS v2 tables. '
