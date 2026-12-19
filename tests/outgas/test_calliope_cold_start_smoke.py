@@ -97,9 +97,10 @@ def test_failing_solve_draws_the_same_guesses_on_a_rerun(monkeypatch, tmp_path):
             calc_surface_pressures(
                 {'output': str(tmp_path)}, config, _surface_pressure_hf_row()
             )
-    # Per run: the cold-start guess plus one redraw after each of the 3 failed attempts.
-    assert len(draws) == 8
-    assert draws[:4] == draws[4:]
+    # A cold start and a redraw per failed attempt, first at 3 and then at 30.
+    assert len(draws) == 2 * (4 + 31)
+    assert draws[:4] == draws[4:8]
+    assert draws[:35] == draws[35:]
 
 
 @pytest.mark.physics_invariant
@@ -129,3 +130,70 @@ def test_low_h_pin_follows_the_iw_buffer_and_names_a_buffer_without_a_pin():
     assert hirschmann != pytest.approx(fischer, rel=_LOW_H_REL)
     with pytest.raises(pytest.fail.Exception, match="IW buffer 'oneill'"):
         _low_h_p_surf('oneill')
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.timeout(600)
+def test_extended_search_at_low_melt_fraction(monkeypatch, tmp_path):
+    """Replay the 728.757 K stop at IW+2 with the preceding partial pressures.
+
+    The logged state lies below the range of the fits. Only numerical
+    convergence and mass closure are tested. Seed 42 first converges on
+    guess 2156 with CALLIOPE 26.12.12 on Linux.
+    """
+    import proteus.outgas.calliope as wrapper
+    from proteus.utils.constants import noble_gases
+
+    cfg = _cold_start_config()
+    cfg.outgas.T_floor = 700.0
+    cfg.outgas.fO2_shift_IW = 2.0
+    cfg.outgas.calliope.nguess = 1000
+    cfg.outgas.calliope.nsolve = 3000
+    cfg.outgas.calliope.p_guess_max = 1e6
+    row = _surface_pressure_hf_row()
+    row.update(
+        Time=297576.27126065583,
+        M_mantle=1.1293116392300264e25,
+        M_int=1.7072501368116657e25,
+        R_int=8485000.0,
+        gravity=15.824,
+        T_magma=728.757,
+        Phi_global=0.117,
+        P_surf=110083.92185157358,
+        H2O_bar=85293.27547539085,
+        CO2_bar=4.678466528377882e-5,
+        O2_bar=2.6316507016138147e-24,
+        H2_bar=21943.26832798519,
+        CH4_bar=2393.4315074270035,
+        CO_bar=7.0547497351929025e-6,
+        N2_bar=1.0748703169200186e-6,
+        NH3_bar=5.791971161982716,
+        S2_bar=5.284719858892351e-10,
+        SO2_bar=1.305447705685931e-10,
+        H2S_bar=448.15451469360926,
+        O_kg_total=7.133608033043676e23,
+    )
+    budgets = dict(
+        H=1.1106416457334965e23,
+        C=1.1106416457334965e22,
+        N=5.553208228667482e21,
+        S=5.553208228667482e21,
+    )
+    row.update({f'{e}_kg_total': m for e, m in budgets.items()})
+    row.update({f'{e}_kg_total': 0.0 for e in noble_gases})
+    real, limits = wrapper.equilibrium_atmosphere, []
+
+    def trace(*args, **kwargs):
+        """Record the attempt limits and reject a fallback."""
+        limits.append(kwargs['nguess'])
+        result = real(*args, **kwargs)
+        assert not result['fallback']
+        return result
+
+    monkeypatch.setattr(wrapper, 'equilibrium_atmosphere', trace)
+    calc_surface_pressures({'output': str(tmp_path)}, cfg, row)
+    assert limits == [1000, 10000]
+    assert row['P_surf'] == pytest.approx(106384.31916, rel=cfg.outgas.solver_rtol)
+    for element, mass in budgets.items():
+        held = sum(row[f'{element}_kg_{part}'] for part in ('atm', 'liquid', 'solid'))
+        assert held == pytest.approx(mass, rel=cfg.outgas.solver_rtol)
