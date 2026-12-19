@@ -6686,6 +6686,35 @@ def test_short_complete_history_keeps_last_pair(tmp_path):
     assert dropped == []
 
 
+def test_aragog_keeps_archive_closed_without_impacts(tmp_path):
+    """A missing final pair alone does not trigger extraction of an older pair."""
+    from proteus.utils import archive
+
+    data = _snapshot_dir(tmp_path, (20,))
+    archive.create(str(data))
+    _snapshot_dir(tmp_path, (10,))
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = 0
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+
+    assert kept['Time'].tolist() == [10]
+    assert dropped == [20, 30]
+    assert not (data / '20_int.nc').exists()
+    assert not (data / '20_atm.nc').exists()
+
+
+def test_aragog_refuses_negative_previous_count(tmp_path):
+    """An unchanged count still fails if the previous count is negative."""
+    data = _snapshot_dir(tmp_path, (10, 20))
+    history = _hf_times([10, 20])
+    history['n_impacts_applied'] = [-1, -1]
+    with pytest.raises(RuntimeError, match='Invalid impact ledger'):
+        select_resumable_snapshot(str(tmp_path), history)
+    assert (data / '20_int.nc').is_file()
+    assert (data / '20_atm.nc').is_file()
+
+
 def test_aragog_skips_absent_archive_members(tmp_path):
     """A sparse archive needs one extraction for the earlier pair."""
     from proteus.utils import archive

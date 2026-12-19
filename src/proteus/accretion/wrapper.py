@@ -499,10 +499,12 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
     the mantle from before the re-melt while the helpfile row it shares a time
     with already carries the impact's mass, orbit and volatile budgets.
 
-    Keep the only snapshot on disk for the interior history. On resume,
-    :func:`proteus.utils.coupler.select_resumable_snapshot` skips the impact
-    row whether or not its snapshot exists. PROTEUS replays the impact from
-    an earlier usable pair or refuses the restart if replay is impossible.
+    Keep the only snapshot on disk for the interior history. If an earlier
+    snapshot exists, remove the unusable pre-impact file to save space.
+    On resume, :func:`proteus.utils.coupler.select_resumable_snapshot`
+    skips any impact row it reaches, even if the snapshot exists.
+    PROTEUS replays the impact from an earlier usable pair or refuses
+    the restart if replay is impossible.
 
     Only the interior modules that write a snapshot need this. The dummy and
     boundary interiors carry their state in the helpfile row itself, which is

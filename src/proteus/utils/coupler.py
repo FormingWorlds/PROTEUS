@@ -2748,7 +2748,8 @@ def select_resumable_snapshot(
     Raises
     ------
     RuntimeError
-        If no usable pair remains or the run cannot replay a giant impact.
+        If no usable pair remains, the run cannot replay a giant impact,
+        or dropping rows leaves fewer than ``min_rows`` rows.
     SnapshotCheckError
         The readability check of a file gives no answer.
     OSError

@@ -51,15 +51,15 @@ Resume the run:
 proteus start --resume -c <config.toml>
 ```
 
-PROTEUS resumes from the last row with a usable snapshot pair. With the Aragog interior, PROTEUS skips any [row that records a giant impact](#resuming-a-run-after-a-giant-impact). Each required snapshot for the selected row must open.
+PROTEUS resumes from the last row with a usable snapshot pair. With the Aragog interior, PROTEUS searches backwards and skips each [giant impact row](#resuming-a-run-after-a-giant-impact) it encounters before it finds a usable pair. Each required snapshot for the selected row must open.
 
 - The dummy and boundary interiors write no interior snapshot. All other interiors require one.
 - The dummy atmosphere writes no atmosphere snapshot. All other atmospheres require one.
 
-The selected row can precede the last helpfile row for several reasons.
+The selected row can precede the last helpfile row.
 
-- with Aragog, because the stop writes no final interior snapshot;
-- with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.
+- With Aragog, the stop writes no final interior snapshot.
+- SPIDER names its snapshot `'%.0f.json'` from the time in years. If the stopped step and the last row round to the same whole year, the stopped step overwrites the snapshot of the last row.
 
 !!! note "The resumed run can stop again"
     With unchanged settings the resumed run can stop again at its first solve. The stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only an `outgas.mass_thresh` below 10$^6$ kg lowers it. Do not raise `outgas.mass_thresh` above every volatile and noble-gas total: the desiccation check can then count the planet as desiccated, and the desiccated path empties the atmosphere and, without solid-phase trapping, the melt.
