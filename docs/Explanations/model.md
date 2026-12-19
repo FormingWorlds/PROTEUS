@@ -211,9 +211,17 @@ A climate module that takes `P_surf` from atmodeller and `gravity` from the help
 
 Which gravity is consistent when the mantle holds dissolved volatiles? That of the wet structure (`interior_struct.zalmoxis.dry_mantle = false`), which solves the mass and the radius together with the dissolved mass inside `M_int`. Its `gravity` is the wet gravity; that of the default dry structure is the dry gravity. The atmodeller gravity is the dry gravity raised by the dissolved mass over `M_int`.
 
-At the surface the gravity is $G$ times all the mass below $R_\mathrm{int}$, divided by $R_\mathrm{int}^2$ (the shell theorem). The dissolved volatiles are part of that mass, but they also make the mantle larger. With a dry structure atmodeller adds the dissolved mass at the dry radius, so its gravity is too high.
+#### Why the dry gravity is too high
 
-The table compares the wet and the dry structure for an H budget alone (`input/all_options.toml` with `H_mode = "kg"` and no C, N or S), at the initial state of the run: a melt fraction of 1, a magma temperature of 3921 K, IW+2 and CALLIOPE. The previous table uses other states (2500 K, a dry interior of $5.97\times10^{24}$ kg).
+At the surface the gravity is $G$ times all the mass below $R_\mathrm{int}$, divided by $R_\mathrm{int}^2$ (the shell theorem). The dissolved volatiles are part of that mass, but they also make the mantle larger. For a dissolved mass $\delta M$ of density $\rho_d$ in an interior of mass $M$ and mean density $\rho_m$, the wet values differ from the dry values, to first order and at the same atmosphere mass, by
+
+$$\frac{\delta g}{g} = \frac{\delta M}{M}\left(1 - \frac{2\rho_m}{3\rho_d}\right), \qquad \frac{\delta P}{P} = \frac{\delta M}{M}\left(1 - \frac{4\rho_m}{3\rho_d}\right).$$
+
+The 1 is the added mass and the other term the larger radius. The pressure $P = m_\mathrm{atm}\,g/(4\pi R_\mathrm{int}^2)$ holds the radius twice, in the gravity and in the area, so its error is larger. Dissolved water has a density of about 1600 to 1800 kg m$^{-3}$ over the mantle, against a mean density of 4000 to 5700 kg m$^{-3}$ for the interior. Both brackets are then negative: the dry gravity is too high. For small shares and the 2 planets of the [validation page](../Validation/interior_struct/dissolved_volatiles.md), the gravity is too high by 0.7 and 1.1 times the dissolved share $\delta M/M$, and the surface pressure by 2.4 and 3.2 times. To add the dissolved mass at the dry radius, as atmodeller does with a dry structure, makes both errors larger by 1 share: 3.4 and 4.2 times for its surface pressure.
+
+#### How large the error is
+
+The table compares the wet and the dry structure for an H budget alone (`input/all_options.toml` with `H_mode = "kg"` and no C, N or S), at the initial state of the run: a melt fraction of 1, a magma temperature of 3906 K, IW+2 and CALLIOPE. The solves used Zalmoxis 26.12.10 and the PALEOS tables [v1.3.0](https://doi.org/10.5281/zenodo.22776069). The previous table uses other states (2500 K, a dry interior of $5.97\times10^{24}$ kg).
 
 | H budget (kg) | Dissolved mass over the dry `M_int` | Wet radius above the dry radius | Wet gravity below the dry gravity | Wet gravity below the atmodeller gravity |
 |---|---|---|---|---|
@@ -221,15 +229,16 @@ The table compares the wet and the dry structure for an H budget alone (`input/a
 | $10^{22}$ | 1.3 % | 1.1 % | 0.92 % | 2.2 % |
 | $5\times10^{22}$ | 4.9 % | 4.0 % | 3.1 % | 7.6 % |
 
-For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below apply.
+For a large H budget with CALLIOPE, use `dry_mantle = false`; the limits below apply. With a dry structure, a run logs a warning once when the dissolved volatiles are more than 0.4 % of `M_int`; a resumed run can log it again. The volatiles under a sealed lid count as well. At this share the surface pressure is about 1 % too high for the 2 planets, or about 1.5 % with atmodeller.
 
 **Known limits.**
 
 - The wet radius comes from the volume-additive mixing of Zalmoxis. No test compares this radius with data or another code.
+- The dummy and SPIDER structures have no wet option.
 - With CALLIOPE only the dissolved H2O goes into the mantle density, with the PALEOS H2O table (see the note "The wet mantle carries dissolved water only" in the [interior configuration reference](../Reference/config/interior.md)). That note adds that atmodeller with the wet structure is not verified for wet-path conservation.
 - `dry_mantle = false` cannot be combined with `outgas.lid_seal.enabled = true`.
 
-**Where this is checked.** No test holds the table.
+**Where this is checked.** [The surface gravity with dissolved volatiles](../Validation/interior_struct/dissolved_volatiles.md) checks the 2 formulas and compares 2 sources for the density of dissolved water. No test holds the table.
 
 ### Noble gases with very small amounts
 

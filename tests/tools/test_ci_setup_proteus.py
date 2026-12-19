@@ -7,7 +7,9 @@ Every mamba or conda solve step of .github/actions/setup-proteus/action.yml sets
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -89,3 +91,88 @@ def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
     assert len({f for f, _ in found}) >= 4, found
     assert len(found) == text_calls, (found, text_calls)
     assert not bad, bad
+
+
+@pytest.mark.parametrize(
+    'workflow,job',
+    [('ci-nightly', 'conda-route-install'), ('docs-install-linux', 'install')],
+)
+def test_installer_download_warnings_prevent_cache_save(tmp_path, workflow, job):
+    """Each installer download warning must suppress the key that permits a cache save."""
+    install = (ROOT / 'install.sh').read_text()
+    commands = re.findall(r'^\s*proteus get .+$', install, re.M)
+    warnings = {line.split('|| warn ')[1].strip('"') for line in commands}
+    assert len(warnings) == 6
+
+    path = ROOT / '.github/workflows' / f'{workflow}.yml'
+    steps = yaml.safe_load(path.read_text())['jobs'][job]['steps']
+    (key,) = (s for s in steps if s.get('id') == 'data-key')
+    (save,) = (
+        s
+        for s in steps
+        if s.get('uses') == 'actions/cache/save@v5' and s['with']['path'] == 'fwl-data-cache'
+    )
+    log = tmp_path / 'install_full.log'
+    output = tmp_path / 'output'
+    stubs = """
+    source() { :; }
+    conda() { :; }
+    fwl-io() { if [[ $1 == cache ]]; then echo "key=${CACHE_PREFIX}pins" >> "$GITHUB_OUTPUT"; fi; }
+    """
+    for message in ['', *sorted(warnings)]:
+        log.write_text(f'[WARN]  {message}\n')
+        output.write_text('')
+        result = subprocess.run(
+            ['bash', '-eo', 'pipefail', '-c', stubs + key['run']],
+            env=dict(
+                os.environ,
+                CACHE_PREFIX='test-',
+                INSTALL_LOG=str(log),
+                GITHUB_OUTPUT=str(output),
+                GITHUB_WORKSPACE=str(tmp_path),
+            ),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert output.read_text() == ('' if message else 'key=test-pins\n'), message
+        assert ('::warning::' in result.stdout) == bool(message)
+    assert key['continue-on-error'] is True
+    assert "steps.data-key.outcome == 'success'" in save['if']
+    assert "steps.data-key.outputs.key != ''" in save['if']
+
+
+def test_data_cache_save_requires_complete_downloads(tmp_path):
+    """Only a clean download log permits the setup action to save FWL_DATA."""
+    steps = yaml.safe_load(ACTION.read_text())['runs']['steps']
+    (ready,) = (s for s in steps if s.get('id') == 'data-ready')
+    (save,) = (s for s in steps if s.get('uses') == 'actions/cache/save@v5')
+    assert save['with']['path'] == '~/fwl_data'
+    assert save['if'] == "steps.data-ready.outputs.complete == 'true'"
+
+    failures = re.findall(
+        r"log\.(?:warning|error)\(\s*'((?:Problem|Failed|Could|Lookup)[^']*)'",
+        (ROOT / 'src/proteus/utils/data.py').read_text(),
+    )
+    warnings = re.findall(r"print\(f'(warning: [^']+)'\)", ACTION.read_text())
+    assert (len(failures), len(warnings)) == (6, 2)
+    phoenix = (ROOT / 'tools/ci_phoenix_window.py').read_text()
+    (warning,) = re.findall(r"print\(f'(::warning::[^']+)'\)", phoenix)
+    warnings.append(warning)
+
+    log = tmp_path / 'fwl-download.log'
+    output = tmp_path / 'output'
+    for message in [None, '', *failures, *warnings]:
+        if message is not None:
+            message = re.sub(r'%[sd]|\{\w+\}', '1', message)
+            log.write_text(f'Download started\n{message}\n')
+        output.write_text('')
+        result = subprocess.run(
+            ['bash', '-e', '-c', ready['run']],
+            env=dict(os.environ, RUNNER_TEMP=str(tmp_path), GITHUB_OUTPUT=str(output)),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert output.read_text() == ('complete=true\n' if message == '' else ''), message
+        assert ('::warning::' in result.stdout) == bool(message)

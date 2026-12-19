@@ -26,7 +26,7 @@ fi
 proteus_tools_dir=$(portable_realpath "$_get_common_dir")
 proteus_root=$(portable_realpath "$proteus_tools_dir/..")
 # Each git call must answer for the folder its -C names, not for a repository these variables name.
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE
+unset GIT_CONFIG GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_NAMESPACE
 
 # Put <PROTEUS root>/.proteus-julia, whose one entry is a link julia to PYTHON_JULIAPKG_EXE, first
 # on PATH, so that a bare julia is the Julia PROTEUS uses; unset or empty changes nothing, and a
@@ -104,6 +104,38 @@ guard_dirty_checkout() {
         echo "       bash tools/$script --force  to discard the checkout." >&2
         exit 1
     fi
+}
+
+# Usage: refuse_dotdot <path>. Stops the script when <path> has a '..' component, since the folder
+# it names after a resolve can differ from the one the checks see.
+refuse_dotdot() {
+    case "/$1/" in */../*) echo "ERROR: $1 has a '..' component; name the folder without it" >&2; exit 1 ;; esac
+}
+
+# Usage: make_room <path> <script-label> <url> [git pathspec...]. Deletes <path> only when it is its own clone
+# of <url> (https or SSH form) that guard_dirty_checkout lets go; moves anything else aside to
+# <path>.kept-<date>-<pid>. A symbolic link, or a move that fails, stops the script with <path> unchanged.
+make_room() {
+    local dir="$1" label="$2" url="$3" origin kept worktrees
+    shift 3
+    refuse_dotdot "$dir"
+    case "$dir" in -*) dir="./$dir" ;; esac
+    while [ "${dir%/}" != "$dir" ] && [ -n "${dir%/}" ]; do dir="${dir%/}"; done
+    [ ! -L "$dir" ] || { echo "ERROR: $dir is a symbolic link; it is not followed or removed" >&2; exit 1; }
+    { [ ! -e "$dir" ] || { is_empty_dir "$dir" && rmdir "$dir"; }; } && return 0
+    origin=$(git -C "$dir" remote get-url origin 2>/dev/null) || origin=""
+    if [ -n "$url" ] && [ -d "$dir/.git" ] && [ ! -L "$dir/.git" ] && is_own_clone "$dir" &&
+        { [ "$origin" = "$url" ] || [ "$origin" = "$(github_ssh_url "$url")" ]; } &&
+        worktrees=$(git -C "$dir" worktree list --porcelain 2>/dev/null) &&
+        [ "$(grep -c '^worktree ' <<< "$worktrees")" = 1 ] &&
+        (guard_dirty_checkout "$dir" "$label" "$@") 2>/dev/null; then
+        rm -rf "$dir" || { echo "ERROR: could not delete all of $dir" >&2; exit 1; }
+        return 0
+    fi
+    kept="$dir.kept-$(date +%Y%m%d-%H%M%S)-$$"
+    { [ ! -e "$kept" ] && [ ! -L "$kept" ] && mv -- "$dir" "$kept"; } ||
+        { echo "ERROR: cannot move $dir aside to $kept; it is unchanged" >&2; exit 1; }
+    echo "$dir is not a clean clone of the pinned repository; moved it to $kept; delete it when you no longer need it"
 }
 
 # Report whether GitHub accepts an SSH key, as "true" or "false" on stdout.
