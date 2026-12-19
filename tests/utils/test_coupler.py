@@ -7731,7 +7731,7 @@ def test_aragog_impact_snapshot_depends_on_new_rock(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ('enabled', 'minimum', 'reason'), [(False, 2, 'accretion'), (True, 3, 'earlier')]
+    ('enabled', 'minimum', 'reason'), [(False, 2, 'accretion'), (True, 3, 'earlier.*3 rows')]
 )
 def test_aragog_impact_snapshot_requires_replay(tmp_path, enabled, minimum, reason):
     """Keep both files when the history is too short or accretion is off."""
@@ -7780,3 +7780,13 @@ def test_aragog_impact_snapshot_invalid_ledger(tmp_path, ledger, bad):
     with pytest.raises(RuntimeError, match='impact ledger'):
         select_resumable_snapshot(str(tmp_path), history)
     assert (data / '30_int.nc').is_file()
+
+
+def test_aragog_impact_snapshot_absent_with_accretion_off(tmp_path):
+    """A missing landing snapshot still requires replay to recover the delivered rock."""
+    data = _snapshot_dir(tmp_path, (10,))
+    history = _hf_times([10, 20])
+    history['n_impacts_applied'] = [0, 1]
+    with pytest.raises(RuntimeError, match='Enable accretion'):
+        select_resumable_snapshot(str(tmp_path), history, replay_impacts=False)
+    assert (data / '10_int.nc').is_file()
