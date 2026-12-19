@@ -1720,7 +1720,7 @@ def test_parameterized_high_ecc_direction_is_enforced_on_config_load(tmp_path):
 
 @pytest.fixture
 def nur_tables_available(monkeypatch):
-    """Lift the refusal of 'nur' that holds until the PALEOS moduli tables are released."""
+    """Enable the Nur profile for tests of its input requirements."""
     monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
 
 
@@ -1737,10 +1737,10 @@ def _nur_instance(prf, module, mantle_eos, v_crit=0.6):
     return instance
 
 
-def test_nur_rheology_is_refused_until_the_moduli_tables_are_released():
+def test_nur_rheology_is_refused_when_disabled():
     """While NUR_TABLES_AVAILABLE is False, 'nur' is refused before any other check, even
-    in a setup that is valid otherwise, and the message names the missing columns and the
-    profiles to use instead; 'kervazo' and 'none' still pass.
+    with valid inputs. The error names the alternative profiles. The presence of
+    elastic moduli in the tables does not enable Nur.
     """
     from proteus.config import _config
 
@@ -1749,7 +1749,7 @@ def test_nur_rheology_is_refused_until_the_moduli_tables_are_released():
         instance = _nur_instance('nur', 'aragog', 'PALEOS:MgSiO3', v_crit=v_crit)
         with pytest.raises(ValueError, match='not available yet') as exc:
             nur_rheology_requires_aragog_paleos(instance, None, instance.interior_energetics)
-        assert 'K_T K_S mu' in str(exc.value) and '"kervazo"' in str(exc.value)
+        assert 'disabled' in str(exc.value) and '"kervazo"' in str(exc.value)
         assert 'nur_critical_melt_volume_fraction' not in str(exc.value)
     for prf in ('kervazo', 'none'):
         other = _nur_instance(prf, 'spider', 'WolfBower2018:MgSiO3')
@@ -1931,8 +1931,8 @@ def _obliqua_instance(prf, module_solid='solid0d', module_fluid='fluid0d', tides
 )
 def test_two_phase_obliqua_solvers_are_not_available_yet(key, solver, monkeypatch):
     """The two-phase Obliqua solvers read the drained and melt bulk moduli that only 'nur'
-    sets. While the PALEOS moduli tables are not released they are refused with every
-    profile, naming the solver; once available, only 'nur' passes."""
+    sets. With Nur disabled, the error names the solver for every profile.
+    With Nur enabled, only 'nur' passes."""
     from proteus.config._orbit import OBLIQUA_TWO_PHASE_SOLVERS
 
     assert solver in OBLIQUA_TWO_PHASE_SOLVERS
@@ -1941,6 +1941,7 @@ def test_two_phase_obliqua_solvers_are_not_available_yet(key, solver, monkeypatc
         with pytest.raises(ValueError, match='not available yet') as exc:
             two_phase_tides_need_nur_moduli(instance, None, instance.interior_energetics)
         assert f'orbit.obliqua.{key} = "{solver}" solves' in str(exc.value)
+        assert 'disabled' in str(exc.value)
         assert 'one-phase Obliqua solver' in str(exc.value)
 
     monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
