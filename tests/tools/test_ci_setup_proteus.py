@@ -150,20 +150,19 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
     assert save['with']['path'] == '~/fwl_data'
     assert save['if'] == "steps.data-ready.outputs.complete == 'true'"
 
-    source = (ROOT / 'src/proteus/utils/data.py').read_text()
     failures = re.findall(
         r"log\.(?:warning|error)\(\s*'((?:Problem|Failed|Could|Lookup)[^']*)'",
-        source,
+        (ROOT / 'src/proteus/utils/data.py').read_text(),
     )
     warnings = re.findall(r"print\(f'(warning: [^']+)'\)", ACTION.read_text())
-    assert len(failures) == 6
-    assert len(warnings) == 2
+    assert (len(failures), len(warnings)) == (6, 2)
 
     log = tmp_path / 'fwl-download.log'
     output = tmp_path / 'output'
-    for message in ['', *failures, *warnings]:
-        message = re.sub(r'%[sd]|\{\w+\}', '1', message)
-        log.write_text(f'Download started\n{message}\n')
+    for message in [None, '', *failures, *warnings]:
+        if message is not None:
+            message = re.sub(r'%[sd]|\{\w+\}', '1', message)
+            log.write_text(f'Download started\n{message}\n')
         output.write_text('')
         result = subprocess.run(
             ['bash', '-e', '-c', ready['run']],
@@ -172,5 +171,5 @@ def test_data_cache_save_requires_complete_downloads(tmp_path):
             text=True,
             check=True,
         )
-        assert output.read_text() == ('' if message else 'complete=true\n'), message
+        assert output.read_text() == ('complete=true\n' if message == '' else ''), message
         assert ('::warning::' in result.stdout) == bool(message)
