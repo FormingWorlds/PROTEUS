@@ -108,16 +108,6 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
   from the atmosphere column and returns a mass loss rate for each element,
   at 30% heating efficiency where the rate is energy-limited.
 
-## Check a second atmosphere attempt
-
-With Julia and AGNI installed, run this example from the repository root. It tests the [start temperature](../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt) directly, so you need not wait for an Earth run to fail.
-
-```bash
-PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_integration_agni_retry.py -m reference_pinned
-```
-
-The test checks that a 1 cm skin with conductivity 2 W m$^{-1}$ K$^{-1}$ gives 1723.770 K for melt at 4227.054 K. Compare this with the [dry oxygen example](../Validation/atmos_clim/agni.md#the-second-attempt-in-agni). Cooler melt at 3663.299 K gives 1635.367 K. Both are starting temperatures. Read `T_surf` in the helpfile for the surface temperature after the solve.
-
 ## Results
 
 After the run completes, generate plots:
@@ -215,6 +205,16 @@ even at low melt fraction; the remaining water is released to the
 atmosphere only as crystallization completes. CO$_2$ (orange) is far less
 soluble in silicate melt, starting at ~14% interior and dropping
 to ~0.5%.
+
+## Check a second atmosphere attempt
+
+For 2 separate test columns, with Julia and AGNI installed, run this example from the repository root. It tests the [start temperature](../Explanations/coupling_loop.md#how-agni-starts-a-second-attempt) directly, so you need not wait for an Earth run to fail.
+
+```bash
+PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_integration_agni_retry.py -m reference_pinned
+```
+
+The test checks that a 1 cm skin with conductivity 2 W m$^{-1}$ K$^{-1}$ gives 1723.770 K for melt at 4227.054 K. Compare this with the [dry oxygen example](../Validation/atmos_clim/agni.md#the-second-attempt-in-agni). Cooler melt at 3663.299 K gives 1635.367 K. Both are starting temperatures. Read `T_surf` in the helpfile for the surface temperature after the solve.
 
 ## Next steps
 

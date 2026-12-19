@@ -324,7 +324,7 @@ A larger difference, or a value that is not finite, raises a `RuntimeError` and 
 
 ## How AGNI starts a second attempt
 
-What temperature does AGNI try if its first energy solve fails? On the first model step, a surface with a conducting [skin](lid_coupling.md) gets a new estimate. PROTEUS gives the surface and every level of the atmosphere the same temperature. AGNI then solves the full energy balance with the same tolerances.
+What temperature does AGNI try if its first energy solve fails? On the first model step, a surface with a conducting [skin](lid_coupling.md) gets a new estimate. PROTEUS gives the surface and every level of the atmosphere the same temperature. AGNI starts its surface unknown 1 K above the lowest cell centre. It then solves the full energy balance with the same tolerances.
 
 To estimate the temperature, treat the surface as a black body that loses all the heat conducted through the skin. The estimate $T$ in K satisfies
 
@@ -334,7 +334,7 @@ $$
 
 Here $\sigma$ is the Stefan-Boltzmann constant, $k$ is the thermal conductivity in W m$^{-1}$ K$^{-1}$ and $d$ is the skin thickness in m. The melt temperature $T_m$ in K includes the effect of any lid. Both fluxes are in W m$^{-2}$. As $T$ rises from zero to $T_m$, emission increases and conduction decreases to zero. They agree at just one temperature.
 
-For melt at 4227 K and a conductance $k/d$ of 200 W m$^{-2}$ K$^{-1}$, the estimate is 1724 K. The atmosphere can absorb heat, so the final surface temperature can differ.
+For melt at 4227 K and a conductance $k/d$ of 200 W m$^{-2}$ K$^{-1}$, the estimate is 1724 K. This estimate assumes unit emissivity and ignores absorption by the atmosphere. It applies even to thick columns, where the final surface can be much hotter.
 
 - If the first attempt succeeds, the solver keeps its result. A separate [pressure bound](../Reference/lid_coupling.md#agni-start-temperatures) can change the input even to that attempt.
 - On the first model step, a fixed surface uses a grey radiation estimate on its first retry. A third attempt or a later step does not use the skin estimate.

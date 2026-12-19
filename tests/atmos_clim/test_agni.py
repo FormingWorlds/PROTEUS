@@ -51,7 +51,7 @@ from proteus.atmos_clim.agni import (
 )
 from proteus.atmos_clim.common import Atmos_t
 from proteus.atmos_clim.spectral_cache import cache_key
-from proteus.utils.constants import noble_gases
+from proteus.utils.constants import const_sigma, noble_gases
 from proteus.utils.coupler import select_resumable_snapshot
 from proteus.utils.helper import snapshot_names_for_time
 
@@ -2497,8 +2497,6 @@ def _make_run_agni_atmos(*, transparent=False):
     # Cell-centre profiles read at the XUV level; two entries to match p
     atmos.tmp = [280.0, 900.0]
     atmos.pl = [100.0, 1.0e4, 1.0e5]
-    atmos.rt_scheme = 'socrates'
-    atmos.fastchem_wellmixed = False
     atmos.g = [9.5, 9.8]
     atmos.is_converged = True
     atmos.tau_band = [[0.01, 0.02], [0.5, 0.6]]
@@ -3294,16 +3292,14 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_a
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(('loop', 'sol_type'), [(0, 2), (1, 2), (5, 2), (0, 1)])
-def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, loop, sol_type):
+def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, caplog, loop, sol_type):
     """Only the first skin retry replaces the failed profile and skips the grey start."""
-    from proteus.utils.constants import const_sigma
-
     atmos = _make_run_agni_atmos()
     atmos.tmpl = [200.0, 500.0, 1400.0]
+    caplog.set_level('INFO', logger=agni_mod.log.name)
     atmos.tmp_magma = 4227.054
     atmos.skin_d, atmos.skin_k = 0.01, 2.0
-    starts = []
-    grey = []
+    starts, grey = [], []
 
     def solve(a, **kwargs):
         """Leave a distinct temperature profile after each failed attempt."""
@@ -3326,6 +3322,7 @@ def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, loop, sol_type):
     assert grey == [False, loop == 0 and sol_type != 2, False]
     if loop == 0 and sol_type == 2:
         t, centres, edges = starts[1]
+        assert f'AGNI skin temperature estimate for attempt 2: {t:.3f} K' in caplog.text
         assert 0 < t < atmos.tmp_magma
         assert const_sigma * t**4 == pytest.approx(200 * (atmos.tmp_magma - t), rel=1e-10)
         assert centres == [t] * 2 and edges == [t] * 3
@@ -3356,8 +3353,10 @@ def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch, success):
         assert np.array([result.tmp_surf, *result.tmp, *result.flux_tot]).tobytes() == expected
         fake.setpt.isothermal_b.assert_not_called()
     else:
+        before = atmos.tmp_surf
         with pytest.raises(RuntimeError, match='skin'):
             agni_mod._solve_energy(*args)
+        assert atmos.tmp_surf == before
         fake.setpt.isothermal_b.assert_called_once()
     fake.solver.solve_energy_b.assert_called_once()
 
@@ -4042,7 +4041,7 @@ def test_update_agni_atmos_interpolates_a_usable_profile(monkeypatch):
     ids=['hot_bottom', 'cooler_surface', 'magma_cap', 'warmer_interpolant'],
 )
 def test_pressure_drop_keeps_the_hot_bottom_cell(monkeypatch, caplog, surface, magma, expected):
-    """The O2 column at 122 yr loses its hot cell if interpolated in absolute pressure alone."""
+    """The O2 column at 122 yr loses its hot cell if interpolated in log pressure alone."""
     fake = _ProfileAGNI()
     _install_profile_fakes(monkeypatch, fake)
     # Lowest four centres at 22 yr [Pa, K]. On resume the edges already span the new grid.

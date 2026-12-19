@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/integration/test_integration_agni_retry.py::test_skin_retry_balances_emission_and_conduction; command: pytest tests/integration/test_integration_agni_retry.py::test_skin_retry_balances_emission_and_conduction --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["Case 26", "Dry oxygen"], null], "lines": [], "collections": [], "values": [], "value_scales": [], "patches": [[10, -0.3, 1.2999999999999998, 0.43999999999999995, 0.25111111111111106, 0.0, 1723.7704878012403, 671.8275312529314, 64.82491243501197]], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [["Grey", "Skin"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 1338.0274296910502, 1338.0274296910502, 1338.0274296910502, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[10, -0.3, 1.2999999999999998, 0.43999999999999995, 0.25111111111111106, 0.0, 2676.0548593821004, 838.1477624641732, -35.9136826643514]], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [["1500 K", "Skin"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.1, 0.1, 0.1, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[10, -0.3, 1.2999999999999998, 0.43999999999999995, 0.25111111111111106, 0.0, 0.985328487272227, 0.37797892790645166, 0.03302406587713951]], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [["1500 K", "Skin"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.1, 0.1, 0.1, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[10, -0.3, 1.2999999999999998, 0.43999999999999995, 0.25111111111111106, 0.0, 0.24021466346734188, 0.09191743050456003, 0.007897250676964035]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/integration/test_integration_agni_retry.py::test_skin_retry_balances_emission_and_conduction; command: pytest tests/integration/test_integration_agni_retry.py::test_skin_retry_balances_emission_and_conduction --validation-plots; summary: {"v": 1, "axes": [{"scales": ["linear", "linear"], "categories": [["Case 26", "Dry oxygen"], null], "lines": [], "collections": [[2, 0.0, 1.0, 0.5, 0.5, 1635.367, 1723.77, 1679.5685, -44.201499999999974]], "values": [], "value_scales": [], "patches": [[10, -0.3, 1.2999999999999998, 0.43999999999999995, 0.25111111111111106, 0.0, 1723.7704878012403, 671.8275312529314, 64.82491243501197]], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [["Grey (failed)", "Skin"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 1338.0274296910502, 1338.0274296910502, 1338.0274296910502, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[10, -0.3, 1.2999999999999998, 0.43999999999999995, 0.25111111111111106, 0.0, 2676.0548593821004, 838.1477624641732, -35.9136826643514]], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [["1500 K", "Skin"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.1, 0.1, 0.1, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[10, -0.3, 1.2999999999999998, 0.43999999999999995, 0.25111111111111106, 0.0, 0.985328487272227, 0.37797892790645166, 0.03302406587713951]], "images": [], "image_scales": [], "extents": []}, {"scales": ["linear", "linear"], "categories": [["1500 K", "Skin"], null], "lines": [[2, 0.0, 1.0, 0.5, 0.5, 0.1, 0.1, 0.1, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [[10, -0.3, 1.2999999999999998, 0.43999999999999995, 0.25111111111111106, 0.0, 0.24021466346734188, 0.09191743050456003, 0.007897250676964035]], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -160,6 +160,17 @@ L 194.736783 46.272291
 z
 " clip-path="url(#p9c2c945482)" style="fill: #e23d28"/>
    </g>
+   <g id="PathCollection_1">
+    <defs>
+     <path id="m2138b1cf5f" d="M 10.246951 0 
+L -10.246951 -0 
+" style="stroke: #10151b; stroke-width: 2.2"/>
+    </defs>
+    <g clip-path="url(#p9c2c945482)">
+     <use xlink:href="#m2138b1cf5f" x="117.279898" y="38.367164" style="fill: #10151b; stroke: #10151b; stroke-width: 2.2"/>
+     <use xlink:href="#m2138b1cf5f" x="227.932591" y="46.272306" style="fill: #10151b; stroke: #10151b; stroke-width: 2.2"/>
+    </g>
+   </g>
    <g id="patch_5">
     <path d="M 75.231875 192.50952 
 L 75.231875 30.66 
@@ -196,7 +207,7 @@ L 388.498804 30.66
       </g>
      </g>
      <g id="text_9">
-      <text style="font-size: 14.5px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #3e4a55" x="388.498804" y="213.57452" transform="rotate(-0 388.498804 213.57452)">Grey</text>
+      <text style="font-size: 14.5px; font-family: 'Instrument Sans', 'DejaVu Sans', sans-serif; text-anchor: middle; fill: #3e4a55" x="388.498804" y="213.57452" transform="rotate(-0 388.498804 213.57452)">Grey (failed)</text>
      </g>
     </g>
     <g id="xtick_4">
