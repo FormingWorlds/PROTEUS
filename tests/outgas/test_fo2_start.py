@@ -705,7 +705,8 @@ def test_a_seed_due_after_the_start_of_a_run_raises_before_any_solve(resume, ini
     config.params.resume = resume
     chem, row = _RefChemistry(), _start_row(O_kg_seed=seed, O_kg_total=1.0e18, O_res=3.0)
     before = repr(row)
-    with pytest.raises(RuntimeError, match='O_kg_seed'):
+    advice = r'O_kg_seed.*Start a new run\. With .*O_mode = "kg", a resumed run keeps the O of its last row'
+    with pytest.raises(RuntimeError, match=advice):
         _outgas(config, row, chem, initial=initial)
     assert chem.calls == [] and repr(row) == before
     row = _start_row(O_kg_seed=O_SEED, O_kg_total=O_SEED)
