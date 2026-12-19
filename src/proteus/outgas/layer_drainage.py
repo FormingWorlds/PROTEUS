@@ -518,6 +518,7 @@ def drain_mush_layers(
             dt = min(dt, substep_fraction * duration)
         dt = min(dt, retry)
         if not dt > 0.0:
+            log.warning(_UNFINISHED, steps, elapsed, duration)
             break
         bounds = (
             _bound_at(start, end, elapsed / duration),
