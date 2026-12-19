@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import logging
 import math
 from typing import TYPE_CHECKING
 
+from proteus.utils.constants import noble_gases, vol_element_list
+
 if TYPE_CHECKING:
     from proteus.config import Config
+
+log = logging.getLogger('fwl.' + __name__)
+
+# Dissolved share of M_int above which a dry structure warns: P_surf is then 1 to 2 % off.
+DRY_GRAVITY_WARN_SHARE = 4e-3
 
 
 def solvus_radius(
@@ -110,6 +118,54 @@ def stored_dissolved_target(hf_row: dict) -> float:
             'The helpfile row is corrupt.'
         )
     return stored
+
+
+def warn_dry_gravity(config: Config, hf_row: dict) -> bool:
+    """Warn when the melt holds enough volatiles to change the surface gravity.
+
+    ``gravity`` is G ``M_int`` / ``R_int``^2. With a dry structure neither value holds the
+    dissolved volatiles, which add mass and expand the mantle. For dissolved water the
+    expansion is the larger effect, so ``gravity`` and ``P_surf`` are too high. The melt
+    under a sealed lid counts as well. The row is not changed.
+
+    Parameters
+    ----------
+    config : Config
+        PROTEUS configuration; read for the structure module and ``zalmoxis.dry_mantle``.
+    hf_row : dict
+        Current helpfile row. Read: ``M_int``, and ``<e>_kg_liquid`` and ``<e>_kg_sealed``
+        of the volatile elements and noble gases [kg].
+
+    Returns
+    -------
+    bool
+        True when the dissolved share of ``M_int`` is above ``DRY_GRAVITY_WARN_SHARE`` and the
+        warning was logged.
+    """
+    struct = config.interior_struct
+    zalmoxis = struct.module == 'zalmoxis'
+    if zalmoxis and not struct.zalmoxis.dry_mantle:
+        return False
+    dissolved = sum(
+        float(hf_row.get(f'{e}_kg_{r}', 0.0))
+        for e in (*vol_element_list, *noble_gases)
+        for r in ('liquid', 'sealed')
+    )
+    if not dissolved > DRY_GRAVITY_WARN_SHARE * float(hf_row['M_int']):
+        return False
+    log.warning(
+        'The melt holds %.3e kg of dissolved volatiles, %.2f %% of M_int. The surface gravity '
+        'and radius leave them out; for dissolved water, gravity and P_surf are too high.%s '
+        'Size of the error: https://proteus-framework.org/PROTEUS/Explanations/model.html'
+        '#the-gravity-with-dissolved-volatiles',
+        dissolved,
+        100.0 * dissolved / float(hf_row['M_int']),
+        ' interior_struct.zalmoxis.dry_mantle = false puts dissolved water into the mantle '
+        'density; it cannot be combined with outgas.lid_seal.enabled.'
+        if zalmoxis
+        else '',
+    )
+    return True
 
 
 def record_volatile_change(config: Config, hf_row: dict, delta: float) -> None:

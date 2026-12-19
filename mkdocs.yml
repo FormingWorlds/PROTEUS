@@ -98,6 +98,7 @@ nav:
           - Elastic-moduli profiles (rheology_prf.py): Validation/interior_energetics/rheology_prf.md
       - Interior structure:
           - Planet mass of the dummy structure (dummy.py): Validation/interior_struct/dummy_mass.md
+          - Gravity with dissolved volatiles (common.py): Validation/interior_struct/dissolved_volatiles.md
           - Core temperature in the structure solve (core_temperature.py): Validation/interior_struct/core_temperature.md
           - Liquidus-super IC anchor (zalmoxis.py): Validation/interior_struct/zalmoxis.md
       - Orbit:
