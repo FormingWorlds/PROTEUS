@@ -1159,7 +1159,10 @@ class Proteus:
                 state = self.hf_all.loc[last, ['Time', 'T_magma', 'Phi_global']].to_numpy()
                 self.hf_all.loc[last, list(_STRUCT_REF_KEYS)] = state
 
-            # Get last row from helpfile dataframe
+            # Get last row from helpfile dataframe; the main loop copies that row again
+            from proteus.outgas.fo2_start import restore_seed
+
+            restore_seed(self.config, self.hf_all)
             self.hf_row = self.hf_all.iloc[-1].to_dict()
 
             # The layer trapping record of that row, from its interior snapshot.

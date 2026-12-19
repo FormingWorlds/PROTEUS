@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Callable
 import numpy as np
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from proteus.config import Config
 
 log = logging.getLogger('fwl.' + __name__)
@@ -53,9 +55,19 @@ def refuse_late_seed(config: Config, hf_row: dict, *, initial: bool) -> None:
     if seed_due(config, hf_row) and (config.params.resume or not initial):
         raise RuntimeError(
             'The fO2 start mode finds no finite positive O seed (O_kg_seed) after the start of '
-            'the run; a seed made now would hold the O of a later state. Start the run again, '
-            'or set planet.elements.O_mode = "kg" with the O budget.'
+            'the run; a seed made now would hold the O of a later state. Start a new run. With '
+            'planet.elements.O_mode = "kg", a resumed run keeps the O of its last row.'
         )
+
+
+def restore_seed(config: Config, hf_all: pd.DataFrame) -> None:
+    """On resume, zero O_kg_seed and T_O_seed in the last row outside the start mode (the O
+    changed since the seed); in the start mode, raise RuntimeError for a row without a seed."""
+    last = hf_all.index[-1]
+    if seeds_o_budget(config):
+        refuse_late_seed(config, hf_all.loc[last].to_dict(), initial=False)
+    else:
+        hf_all.loc[last, ['O_kg_seed', 'T_O_seed']] = 0.0
 
 
 def _seed_mass(hf_row: dict) -> float:

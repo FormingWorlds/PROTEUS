@@ -901,9 +901,10 @@ def planet_fO2_source_compat(instance, attribute, value):
        the budget from then on. It is accepted; rules 3 and 4 apply.
 
     3. ``fO2_source = "from_O_budget"`` requires the volatile budget to
-       be set element-wise. ``volatile_mode = "gas_prs"`` supplies
-       partial pressures directly and makes ``planet.elements.O_mode``
-       inoperative, so there is nothing to invert against. Switch
+       be set element-wise: the solve holds the O target (the budget, or
+       the seed in the fO2 start mode) together with the element budgets
+       of the other volatiles, which ``volatile_mode = "gas_prs"`` makes
+       inert, since it supplies partial pressures directly. Switch
        ``volatile_mode`` to ``"elements"`` or pick a different fO2_source.
 
     4. ``fO2_source = "from_O_budget"`` requires an outgassing backend
@@ -945,13 +946,13 @@ def planet_fO2_source_compat(instance, attribute, value):
     if fO2_source == 'from_O_budget' and volatile_mode == 'gas_prs':
         raise ValueError(
             'planet.fO2_source = "from_O_budget" requires '
-            'planet.volatile_mode = "elements" so the O inventory is '
-            'derived from planet.elements.O_budget. Under '
-            'volatile_mode = "gas_prs" the user supplies partial '
-            'pressures directly and the element budgets are inert, so '
-            'there is no O target to invert against. Either switch '
-            'volatile_mode to "elements" or set fO2_source back to '
-            '"user_constant".'
+            'planet.volatile_mode = "elements": the solve finds the fO2 that '
+            'holds the O target (planet.elements.O_budget, or the O seed in '
+            'the fO2 start mode) together with the element budgets of the '
+            'other volatiles. Under volatile_mode = "gas_prs" the user '
+            'supplies partial pressures directly and the element budgets '
+            'are inert. Either switch volatile_mode to "elements" or set '
+            'fO2_source back to "user_constant".'
         )
 
     if fO2_source == 'from_O_budget' and instance.outgas.module == 'dummy':
