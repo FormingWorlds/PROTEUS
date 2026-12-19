@@ -2734,7 +2734,7 @@ def select_resumable_snapshot(
         convention; ``'dummy'`` and ``'boundary'`` write no interior snapshot
         so the interior half imposes no constraint.
     min_rows : int, optional
-        Minimum history length for replay after a giant impact.
+        Minimum history length after any rows are dropped.
     replay_impacts : bool, optional
         Whether accretion can replay a discarded impact.
 
@@ -2758,13 +2758,10 @@ def select_resumable_snapshot(
     times = [float(t) for t in hf_all['Time'].to_numpy()]
     dropped: list[int] = []
     impacts: list[float] = []
-    landed = None
+    ledger = None
+    archived = None
     if interior_module == 'aragog':
-        ledger = hf_all.filter(['n_impacts_applied', 'M_accreted_rock'])
-        previous = ledger.shift(fill_value=0)
-        if not (np.isfinite(ledger) & (ledger >= previous)).all(axis=None):
-            raise RuntimeError('Invalid impact ledger. Check the impact count and rock mass.')
-        landed = (ledger > previous).any(axis=1)
+        ledger = hf_all.filter(['n_impacts_applied', 'M_accreted_rock']).to_numpy()
     moved: list[tuple[str, str, str | None]] = []  # (moved_to, original, where or None)
     claimed: set[str] = set()  # readable files of dropped rows, deleted once all moves are done
     keep_idx = None
@@ -2779,9 +2776,21 @@ def select_resumable_snapshot(
                 if require_atm
                 else []
             )
-            if impacts and not landed.iat[i]:
+            landed = False
+            if ledger is not None:
+                current = ledger[i]
+                previous = ledger[i - 1] if i else 0
+                if not (np.isfinite(current) & (current >= previous) & (previous >= 0)).all():
+                    raise RuntimeError(
+                        'Invalid impact ledger. Check the impact count and rock mass.'
+                    )
+                landed = (current > previous).any()
+            if impacts and not landed:
+                if archived is None:
+                    archived = archive.member_names(data_dir)
                 names = [*int_paths, *atm_paths, format_subyear_time(t) + '_zalmoxis.dat']
-                archive.extract_names(data_dir, map(os.path.basename, names))
+                if wanted := archived.intersection(map(os.path.basename, names)):
+                    archive.extract_names(data_dir, wanted)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
             # file that records a different time is another step's, so it is not this
             # row's half however well its name fits.
@@ -2793,7 +2802,7 @@ def select_resumable_snapshot(
                 p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
                 for p in atm_paths
             )
-            if landed is not None and landed.iat[i]:
+            if landed:
                 impacts.append(t)
             elif int_ok and atm_ok:
                 keep_idx = i
@@ -2819,6 +2828,11 @@ def select_resumable_snapshot(
             raise RuntimeError(
                 'No complete interior+atmosphere snapshot pair found in the '
                 'helpfile history; cannot resume from disk.'
+            )
+        if dropped and keep_idx + 1 < min_rows:
+            raise RuntimeError(
+                'Simulation is too short to be resumed after dropping '
+                'incomplete trailing snapshots'
             )
         kept_time = times[keep_idx]
         for path, kept_name in _unreadable_orphans(

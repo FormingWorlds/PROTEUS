@@ -6694,8 +6694,12 @@ def test_aragog_skips_absent_archive_members(tmp_path):
     archive.create(str(data))
     history = _hf_times([10, 20, 30, 40])
     history['n_impacts_applied'] = [0, 0, 0, 1]
-    with patch.object(archive, 'extract_names', wraps=archive.extract_names) as extract:
+    with (
+        patch.object(archive, 'member_names', wraps=archive.member_names) as index,
+        patch.object(archive, 'extract_names', wraps=archive.extract_names) as extract,
+    ):
         kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert index.call_count == 1
     assert kept['Time'].tolist() == [10]
     assert dropped == [20, 30, 40]
     assert extract.call_count == 1

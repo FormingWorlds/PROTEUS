@@ -1127,7 +1127,7 @@ class Proteus:
             # wrote at the same rounded time, so the interior and atmosphere
             # both load the matched state instead of the wrong or corrupt one.
             require_atm = self.config.atmos_clim.module != 'dummy'
-            self.hf_all, dropped_snapshots = select_resumable_snapshot(
+            self.hf_all, _ = select_resumable_snapshot(
                 self.directories['output'],
                 self.hf_all,
                 require_atm=require_atm,
@@ -1135,12 +1135,6 @@ class Proteus:
                 min_rows=self.loops['init_loops'] + 2,
                 replay_impacts=self.config.accretion.module is not None,
             )
-            if dropped_snapshots:
-                if len(self.hf_all) <= self.loops['init_loops'] + 1:
-                    raise RuntimeError(
-                        'Simulation is too short to be resumed after dropping '
-                        'incomplete trailing snapshots'
-                    )
 
             # A wet-mantle helpfile from before M_dissolved_target needs it before M_planet.
             if self.config.interior_struct.module == 'zalmoxis':

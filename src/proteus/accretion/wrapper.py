@@ -498,22 +498,11 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
     both writes a snapshot and lands an impact, the snapshot therefore holds
     the mantle from before the re-melt while the helpfile row it shares a time
     with already carries the impact's mass, orbit and volatile budgets.
-    Resuming from that pair would restore a mantle the impact had melted while
-    treating the impact as already applied, so the re-melt would be lost with
-    nothing to signal it.
 
-    Removing the snapshot leaves the row without a complete pair, so
-    :func:`proteus.utils.coupler.select_resumable_snapshot` walks back to the
-    last step that has one and truncates the helpfile to it. The impact then
-    falls after the resume point and is applied again in full. The cost is the
-    steps between the two snapshots, which are recomputed.
-
-    The snapshot is only removed when an older one survives it. Removing the
-    last one would leave a run with no interior state on disk at all: a resume
-    would find no complete pair and refuse, and the run's own interior history
-    would end at the impact. That case is reported instead, since the snapshot
-    it keeps describes the mantle from before the re-melt and a resume from it
-    would carry that inconsistency.
+    Keep the only snapshot on disk for the interior history. On resume,
+    :func:`proteus.utils.coupler.select_resumable_snapshot` skips the impact
+    row whether or not its snapshot exists. PROTEUS replays the impact from
+    an earlier usable pair or refuses the restart if replay is impossible.
 
     Only the interior modules that write a snapshot need this. The dummy and
     boundary interiors carry their state in the helpfile row itself, which is
@@ -539,9 +528,9 @@ def discard_preimpact_snapshot(handler: Proteus) -> None:
 
     if not earlier_snapshot_exists(output, time):
         log.warning(
-            '    the interior snapshot at %.4e yr predates this step re-melt and '
-            'is the only one on disk, so it is kept: resuming from it would start '
-            'from a mantle this impact had already melted',
+            '    the interior snapshot at %.4e yr predates the re-melt and is the '
+            'only one on disk. PROTEUS keeps it for the record. A restart needs '
+            'an earlier snapshot to replay the impact.',
             time,
         )
         return

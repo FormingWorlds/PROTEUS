@@ -51,12 +51,12 @@ Resume the run:
 proteus start --resume -c <config.toml>
 ```
 
-The run continues from the last usable snapshot pair. Aragog skips the [impact step](#resuming-a-run-after-a-giant-impact). A snapshot pair is the 2 snapshots of that row, and both must open:
+PROTEUS resumes from the last row with a usable snapshot pair. With the Aragog interior, PROTEUS skips any [row that records a giant impact](#resuming-a-run-after-a-giant-impact). Each required snapshot for the selected row must open.
 
-- an interior snapshot; the dummy and boundary interiors write none, so the walk needs none;
-- an atmosphere snapshot; with `atmos_clim.module = 'dummy'` the walk needs none.
+- The dummy and boundary interiors write no interior snapshot. All other interiors require one.
+- The dummy atmosphere writes no atmosphere snapshot. All other atmospheres require one.
 
-That row can be older than the last row:
+The selected row can precede the last helpfile row for several reasons.
 
 - with Aragog, because the stop writes no final interior snapshot;
 - with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.
@@ -66,7 +66,7 @@ That row can be older than the last row:
 
 ### Resuming a run after a giant impact
 
-Aragog writes its snapshot before the impact re-melts the mantle. If the search for a restart point reaches the impact step, PROTEUS replays the impact from the last usable earlier pair, even if the impact pair is incomplete. Keep accretion enabled for replay. If no earlier pair has enough history, start a new run. A usable snapshot after the impact needs no replay.
+With the Aragog interior, the snapshot describes the mantle before the impact re-melts it. If the search reaches an impact row, PROTEUS resumes from the last usable earlier pair and replays the impact. This applies whether or not the impact row has a complete pair. Keep accretion enabled for replay. If no earlier pair has enough history, start a new run. A usable snapshot after the impact needs no replay.
 
 ## Running PROTEUS on remote machines and servers
 
