@@ -656,25 +656,53 @@ def test_fO2_source_from_mantle_redox_rejects_incompatible_interior_module():
 
 
 @pytest.mark.unit
-def test_fO2_source_from_O_budget_rejects_ic_chemistry():
-    """from_O_budget (from_O_budget) cannot use O_mode = ic_chemistry because
-    ic_chemistry defers O to the chemistry solver, leaving nothing to
-    invert against.
+def test_fO2_source_from_O_budget_accepts_ic_chemistry_as_the_start_mode():
+    """from_O_budget with O_mode = ic_chemistry is the start mode: the first outgassing call
+    seeds the O budget at outgas.fO2_shift_IW, so a non-zero offset gives no UserWarning.
     """
+    import warnings
+
+    instance = _make_config_instance(
+        **{'planet.fO2_source': 'from_O_budget', 'outgas.fO2_shift_IW': -4.0}
+    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        assert planet_fO2_source_compat(instance, None, None) is None
+    assert caught == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('override', 'match'),
+    [
+        ({'planet.volatile_mode': 'gas_prs'}, 'volatile_mode'),
+        ({'outgas.module': 'dummy'}, 'dummy'),
+    ],
+    ids=['gas-pressures', 'dummy-outgas'],
+)
+def test_fO2_source_start_mode_still_rejects_gas_prs_and_dummy(override, match):
+    """The start mode keeps the from_O_budget rules on the volatile mode and the module."""
     instance = _make_config_instance(
         **{
             'planet.fO2_source': 'from_O_budget',
             'planet.elements': SimpleNamespace(O_mode='ic_chemistry'),
+            **override,
         }
     )
-    with pytest.raises(ValueError, match=r'authoritative O budget') as excinfo:
+    with pytest.raises(ValueError, match=match) as excinfo:
         planet_fO2_source_compat(instance, None, None)
-    # Discrimination: the message must name 'ic_chemistry' (the offending mode)
-    # and at least one concrete-budget alternative. A regression that raised a
-    # generic "incompatible" without naming the offending mode would fail.
-    msg = str(excinfo.value)
-    assert 'ic_chemistry' in msg
-    assert 'ppmw' in msg or 'kg' in msg or 'FeO_mantle_wt_pct' in msg
+    assert 'ic_chemistry' not in str(excinfo.value)  # the start mode itself is not the fault
+
+
+@pytest.mark.parametrize('source', ['user_constant', 'from_O_budget', 'from_mantle_redox'])
+@pytest.mark.parametrize('O_mode', ['ic_chemistry', 'kg', 'ppmw', 'FeO_mantle_wt_pct'])
+def test_fO2_source_accepts_every_O_mode_with_elements_and_calliope(source, O_mode):
+    """With element budgets, CALLIOPE and Aragog every pair of fO2_source and O_mode loads."""
+    instance = _make_config_instance(
+        **{'planet.fO2_source': source, 'planet.elements': SimpleNamespace(O_mode=O_mode)}
+    )
+    assert planet_fO2_source_compat(instance, None, None) is None
+    assert instance.planet.fO2_source == source  # the validator changes nothing
 
 
 @pytest.mark.unit
@@ -698,6 +726,26 @@ def test_fO2_source_from_O_budget_rejects_gas_prs_volatile_mode():
     msg = str(excinfo.value)
     assert 'gas_prs' in msg and 'elements' in msg
     assert 'ic_chemistry' not in msg
+
+
+@pytest.mark.unit
+def test_the_gas_prs_refusal_names_the_seed_as_the_o_target_of_the_start_mode():
+    """In the fO2 start mode the O seed is the target; the refusal gives the need for
+    element budgets as its reason, not a missing O target. Under gas_prs the budgets come
+    from the initial partial pressures (calliope.calc_target_masses), so they are not inert."""
+    instance = _make_config_instance(
+        **{
+            'planet.fO2_source': 'from_O_budget',
+            'planet.elements': SimpleNamespace(O_mode='ic_chemistry'),
+            'planet.volatile_mode': 'gas_prs',
+        }
+    )
+    with pytest.raises(ValueError, match=r'element budgets') as excinfo:
+        planet_fO2_source_compat(instance, None, None)
+    assert 'no O target' not in str(excinfo.value)
+    assert 'O seed' in str(excinfo.value)
+    assert 'initial partial pressures' in str(excinfo.value)
+    assert 'inert' not in str(excinfo.value)
 
 
 @pytest.mark.unit
@@ -2535,3 +2583,65 @@ def test_chemistry_coupled_to_agni_needs_the_agni_climate():
         chemistry_climate_needs_agni(instance, None, instance.atmos_chem)
     instance = cfg('janus', False)
     assert chemistry_climate_needs_agni(instance, None, instance.atmos_chem) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ('T_ref', 'T_floor', 'seed_at', 'source', 'O_mode', 'ok'),
+    [
+        (2173.0, 700.0, 'reference', 'from_O_budget', 'ic_chemistry', True),
+        (1000.0, 1000.0, 'reference', 'from_O_budget', 'ic_chemistry', True),
+        (1000.0, 1000.1, 'reference', 'from_O_budget', 'ic_chemistry', False),
+        (1000.0, 1500.0, 'start', 'from_O_budget', 'ic_chemistry', True),
+        (1000.0, 1500.0, 'reference', 'user_constant', 'ic_chemistry', True),
+        (1000.0, 1500.0, 'reference', 'from_O_budget', 'kg', True),
+    ],
+    ids=['default', 'at-floor', 'below-floor', 'start-seed', 'buffered-run', 'kg-budget'],
+)
+def test_reference_seed_temperature_must_not_lie_below_t_floor(
+    T_ref, T_floor, seed_at, source, O_mode, ok
+):
+    """The outgassing clips T_magma to outgas.T_floor, so a reference seed below it would be
+    made at another temperature; only a reference seed of the start mode is checked."""
+    from proteus.config._config import planet_o_seed_above_t_floor
+
+    instance = _make_config_instance(
+        **{
+            'planet.fO2_source': source,
+            'planet.elements': SimpleNamespace(
+                O_mode=O_mode, O_seed_at=seed_at, O_seed_T=T_ref
+            ),
+            'outgas.T_floor': T_floor,
+        }
+    )
+    if ok:
+        try:
+            assert planet_o_seed_above_t_floor(instance, None, None) is None
+        except ValueError as err:
+            pytest.fail(f'a valid seed temperature was refused: {err}')
+        return
+    with pytest.raises(ValueError, match='O_seed_T') as exc:
+        planet_o_seed_above_t_floor(instance, None, None)
+    assert 'T_floor' in str(exc.value) and '1000.1' in str(exc.value)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(('T_floor', 'ok'), [(700.0, True), (1500.0, False)])
+def test_the_config_reader_checks_the_reference_seed_against_t_floor(tmp_path, T_floor, ok):
+    """read_config_object runs the T_floor check of a reference seed at 1000 K."""
+    from pathlib import Path
+
+    import tomlkit
+
+    root = Path(__file__).resolve().parents[2]
+    doc = tomlkit.parse((root / 'input' / 'tutorials' / 'tutorial_fo2_start.toml').read_text())
+    doc['planet']['elements'].update({'O_seed_at': 'reference', 'O_seed_T': 1000.0})
+    doc['outgas']['T_floor'] = T_floor
+    path = tmp_path / 'seed.toml'
+    path.write_text(tomlkit.dumps(doc))
+    if ok:
+        els = read_config_object(path).planet.elements
+        assert (els.O_seed_at, els.O_seed_T) == ('reference', pytest.approx(1000.0, rel=0))
+        return
+    with pytest.raises(ValueError, match='lies below outgas.T_floor'):
+        read_config_object(path)
