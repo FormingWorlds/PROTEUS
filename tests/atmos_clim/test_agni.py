@@ -2496,6 +2496,7 @@ def _make_run_agni_atmos(*, transparent=False):
     atmos.r = [6.5e6, 6.4e6]
     # Cell-centre profiles read at the XUV level; two entries to match p
     atmos.tmp = [280.0, 900.0]
+    atmos.pl = [100.0, 1.0e4, 1.0e5]
     atmos.g = [9.5, 9.8]
     atmos.is_converged = True
     atmos.tau_band = [[0.01, 0.02], [0.5, 0.6]]
@@ -3332,6 +3333,23 @@ def test_energy_retries_restore_surface_and_column(surface, failed, loop):
     assert success
 
 
+@pytest.mark.physics_invariant
+def test_refused_isothermal_profile_cannot_reach_the_solver(monkeypatch):
+    """AGNI can refuse to initialise a profile on an unallocated column."""
+    solver = MagicMock(return_value=False)
+    fake = _ProfileAGNI()
+    fake.solver = SimpleNamespace(solve_energy_b=solver)
+    fake.setpt.isothermal_b = MagicMock(return_value=False)
+    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_: [])
+    _, success = agni_mod._solve_energy(
+        _make_run_agni_atmos(), 5, {'output': '/tmp'}, _make_solve_energy_config()
+    )
+    assert not success
+    assert solver.call_count == 1
+    assert fake.setpt.isothermal_b.call_count == 2
+
+
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):
     """A Julia-side exception on every attempt is treated as a non-converged
     attempt, not propagated, and the retry ladder gives up after its fixed
@@ -3354,7 +3372,10 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
         raise RuntimeError('synthetic Julia-side failure')
 
     fake_jl = SimpleNamespace(
-        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_raise_solve_energy_b))
+        AGNI=SimpleNamespace(
+            solver=SimpleNamespace(solve_energy_b=_raise_solve_energy_b),
+            setpt=_ProfileAGNI().setpt,
+        )
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
@@ -3392,7 +3413,10 @@ def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyde
         return False
 
     fake_jl = SimpleNamespace(
-        AGNI=SimpleNamespace(solver=SimpleNamespace(solve_energy_b=_unconverged_solve_energy_b))
+        AGNI=SimpleNamespace(
+            solver=SimpleNamespace(solve_energy_b=_unconverged_solve_energy_b),
+            setpt=_ProfileAGNI().setpt,
+        )
     )
     monkeypatch.setattr(agni_mod, 'jl', fake_jl)
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
