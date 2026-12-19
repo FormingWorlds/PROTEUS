@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import os
-import re
 import tempfile
 from pathlib import Path
 
@@ -28,6 +27,7 @@ from proteus.atmos_clim.agni import (  # noqa: E402
 from proteus.atmos_clim.common import read_ncdf_profile  # noqa: E402
 from proteus.star.wrapper import write_spectrum  # noqa: E402
 from proteus.utils.coupler import ZeroHelpfileRow  # noqa: E402
+from proteus.utils.helper import mol_to_ele  # noqa: E402
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 
@@ -199,11 +199,6 @@ def _read_nc(path, *names):
     not RUN_NIGHTLY_SMOKE,
     reason='AGNI coupling test requires Julia/AGNI binaries (nightly only)',
 )
-def _atoms(gas, element):
-    """Atoms of an element in a molecule of a VULCAN or AGNI species name."""
-    return sum(int(k or 1) for k in re.findall(element + r'(?![a-z])(\d*)', gas.split('_')[0]))
-
-
 def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_property):
     """A coupled VULCAN run ends at a state that both the chemistry and the climate accept.
 
@@ -233,7 +228,7 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
     assert run_vulcan(dirs, cfg, hf_row)
 
     data = os.path.join(dirs['output'], 'data')
-    chem = _read_nc(os.path.join(data, '100p000_chem.nc'), 'p', 'tmp', 'x_gas', 'species')
+    chem = _read_nc(os.path.join(data, '100p000_chem.nc'), 'p', 'tmp', 'x_gas', 'species', 'zl')
     coupled = read_ncdf_profile(
         os.path.join(data, '100p000_chematm.nc'),
         extra_keys=['p', 'tmp', 'fl_tot', 'x_gas'],
@@ -263,15 +258,14 @@ def test_coupled_run_ends_where_chemistry_and_climate_agree(snapshot, record_pro
     # measured up to 2.6e-6 (interpolation order); the radicals left out are 4.7e-5 or more
     np.testing.assert_allclose(coupled['co'], co_on_agni, rtol=1e-5)
 
-    # No boundary flux: the atom ratios of the column stay those of the snapshot
-    def atom_ratio(gases, x, p, num, den):
-        count = np.array([[_atoms(gas, e) for gas in gases] for e in (num, den)])
-        atoms = (x @ count.T * np.gradient(p)[:, None]).sum(axis=0)
-        return atoms[0] / atoms[1]
+    # No boundary flux: the atom ratios of the column stay those of the uniform snapshot
+    def atoms(gases, x, element):
+        return x @ [mol_to_ele(gas.split('_')[0]).get(element, 0) for gas in gases]
 
+    n_layer = chem['p'] / chem['tmp'] * np.diff(chem['zl'])  # molecules of each layer
     for num in ('H', 'C'):
-        start = atom_ratio(snap['gases'], snap['x'], snap['p'], num, 'O')
-        end = atom_ratio(species, chem['x_gas'], chem['p'], num, 'O')
+        start = np.divide(*(atoms(snap['gases'], snap['x'][0], e) for e in (num, 'O')))
+        end = np.divide(*(n_layer @ atoms(species, chem['x_gas'], e) for e in (num, 'O')))
         assert end == pytest.approx(start, rel=1e-2), num
 
     # VULCAN saved the temperature it is steady for, from before the last update; the
