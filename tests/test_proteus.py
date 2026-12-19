@@ -381,6 +381,7 @@ def test_a_resume_in_the_start_mode_keeps_the_seed_of_its_row(tmp_path):
     )
 
     assert (p.hf_row['O_kg_seed'], p.hf_row['T_O_seed']) == (4.2e20, 2173.0)
+    assert p.hf_all.iloc[-1][['O_kg_seed', 'T_O_seed']].tolist() == [4.2e20, 2173.0]
 
 
 @pytest.mark.unit

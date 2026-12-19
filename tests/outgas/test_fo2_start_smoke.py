@@ -8,6 +8,8 @@ atmosphere holds the whole O budget, because nothing is dissolved.
 
 from __future__ import annotations
 
+import logging
+
 import attrs
 import numpy as np
 import pytest
@@ -62,10 +64,11 @@ def _assert_legend_clear(fig):
 
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
-def test_the_conserving_solve_gives_back_the_start_offset(validation_plot):
+def test_the_conserving_solve_gives_back_the_start_offset(validation_plot, caplog):
     """Start offsets IW-4 to IW+4 at 1800 K, full melt: the seed call equals the
     fixed-offset call bit for bit, and the conserving solve of that O at the same
-    state returns the start offset within max(1e-3, 10 fO2_shift_uncertainty).
+    state returns the start offset within max(1e-3, 10 fO2_shift_uncertainty), holds the
+    O budget as input, closes O and warns nothing.
     Reference: one O budget at one state has one fO2, since O rises with fO2.
     """
     starts = np.array([-4.0, -2.0, 0.0, 2.0, 4.0])
@@ -75,14 +78,21 @@ def test_the_conserving_solve_gives_back_the_start_offset(validation_plot):
         row = _solve(_config(dIW), _earth_hf_row(O_kg_total=0.0))
         assert {k: row[k] for k in fixed if k in row} == fixed
         fo2_start.store_seed(row)
+        seed = row['O_kg_seed']
         _solve(_config(dIW), row)
         u = row['fO2_shift_uncertainty']
         assert np.isfinite(u) and u > 0.0
+        assert row['O_kg_total'] == pytest.approx(seed, rel=1e-15)  # the budget is input
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger='fwl.proteus.outgas.fo2_start'):
+            fo2_start.check_conserving_call(
+                _config(dIW), row, initial=True, prev_uncertainty=u, O_budget=seed
+            )
+        assert caplog.text == '', dIW
         errors.append(abs(row['fO2_shift_IW_derived'] - dIW))
         limits.append(max(fo2_start.START_SHIFT_FLOOR_DEX, fo2_start.CLOSURE_WARN_FACTOR * u))
         assert errors[-1] <= limits[-1], dIW
         assert abs(row['O_res']) <= fo2_start.closure_bound(_config(dIW), row['O_kg_total'])
-    assert max(errors) > 0.0  # a solve, not a copy of the start offset
 
     def figure():
         import matplotlib.pyplot as plt

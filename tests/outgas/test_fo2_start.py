@@ -394,6 +394,25 @@ def test_speciation_names_each_ratio_the_right_way_up():
     assert 'P_surf 12.5 bar' in text and 'O2 0.25 of the O' in text
 
 
+def test_speciation_gives_nan_for_a_ratio_without_its_denominator():
+    """A gas without H2O or CO2 has no defined ratio, so the state text says nan, not 0."""
+    text = fo2_start.speciation(dict(H2_bar=1.0, H2O_bar=0.0, CO_bar=2.0, CO2_bar=0.0))
+    assert 'H2/H2O nan,' in text
+    assert text.endswith('CO/CO2 nan')
+
+
+def test_an_unbounded_uncertainty_stays_infinite_in_the_row():
+    """The O budget does not fix fO2 when the solve returns inf; the row must not hide it."""
+    row = _row(T_magma=2500.0, Time=1.0e3, O_kg_seed=O_SEED, O_kg_total=O_SEED)
+
+    def chem(dirs, config, hf_row, *, initial):
+        hf_row.update(fO2_shift_IW_derived=-4.0, O_res=0.0, fO2_shift_uncertainty=np.inf)
+
+    _outgas(_config(), row, chem, initial=False)
+    assert np.isposinf(row['fO2_shift_uncertainty'])
+    assert row['O_kg_total'] == O_SEED  # the row is accepted with its budget
+
+
 @pytest.mark.parametrize('bad', [-1.0, float('nan'), float('inf')])
 def test_conserving_call_refuses_an_o_total_that_is_not_finite_and_non_negative(bad):
     """An accepted conserving row holds a finite O_kg_total >= 0."""
@@ -745,8 +764,9 @@ def test_a_recovered_reference_seed_leaves_the_status_it_found(tmp_path, fail, b
         raises,
         patch('proteus.outgas.wrapper._solve_chemistry', _RefChemistry(fail=fail)),
     ):
-        run_outgassing(dirs, config, _start_row(), initial=True)
+        run_outgassing(dirs, config, row := _start_row(), initial=True)
     assert ReadStatus(tmp_path) == status
+    assert row.get('T_O_seed') == (T0 if status != 27 else None)  # restored row: no seed
 
 
 def test_a_reference_seed_that_falls_back_checks_the_start_offset(caplog):

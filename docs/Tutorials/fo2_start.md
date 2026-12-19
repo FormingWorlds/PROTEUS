@@ -17,7 +17,7 @@ The first output row can differ from the set offset, because the default seed is
 - `tomlkit`, `pandas` and `matplotlib`; all come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-Each run took about 50 minutes on a workstation, on 1 thread.
+Each run takes about 50 minutes on a workstation, on 1 thread.
 
 ## Step 1: the configuration
 
