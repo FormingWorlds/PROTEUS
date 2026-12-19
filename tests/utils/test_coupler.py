@@ -7748,3 +7748,35 @@ def test_aragog_impact_snapshot_requires_replay(tmp_path, enabled, minimum, reas
     kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
     assert kept['Time'].tolist() == [10, 20]
     assert dropped == [30]
+
+
+def test_aragog_impact_snapshot_beyond_archive_window(tmp_path):
+    """Replay consecutive impacts from the first pair outside the extracted times."""
+    from proteus.utils import archive
+
+    times = list(range(1, archive.RESUME_SNAPSHOT_TIMES + 2))
+    data = _snapshot_dir(tmp_path, times)
+    history = _hf_times(times)
+    history['n_impacts_applied'] = range(len(times))
+    archive.create(str(data))
+    archive.extract_latest(str(data))
+    assert not (data / '1_int.nc').exists()
+    assert (data / '2_int.nc').is_file()
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].tolist() == [1]
+    assert dropped == times[1:]
+    assert (data / '1_int.nc').is_file()
+    assert (data / '1_atm.nc').is_file()
+
+
+@pytest.mark.parametrize('bad', [float('nan'), float('inf'), -1])
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+def test_aragog_impact_snapshot_invalid_ledger(tmp_path, ledger, bad):
+    """An invalid previous value can hide the increase on the impact row."""
+    data = _snapshot_dir(tmp_path, (10, 20, 30))
+    history = _hf_times([10, 20, 30])
+    history[ledger] = [0, bad, 1]
+    with pytest.raises(RuntimeError, match='impact ledger'):
+        select_resumable_snapshot(str(tmp_path), history)
+    assert (data / '30_int.nc').is_file()
