@@ -4737,28 +4737,25 @@ def _socrates_build(path, wrapper=True):
 
 
 def _run_socrates_and_agni(
-    tmp_path, rad_dir, built_here, build_fails=False, wrapper=True, new_lib=False, env_add=None
+    tmp_path, rad_dir, built_here, build_fails=False, wrapper=True, env_add=None
 ):
     """Run the SOCRATES and AGNI phases with an installed AGNI and stubbed build scripts.
 
     ``rad_dir`` is the RAD_DIR of the shell (None for unset); ``built_here`` puts a built SOCRATES
     in the socrates folder of PROTEUS, with the wrapper library of AGNI when ``wrapper``. The
-    SOCRATES script builds one there, with an old wrapper library left in place when ``new_lib``,
-    and logs its call; the Julia stub logs its arguments with the RAD_DIR it sees, and fails when
+    SOCRATES script builds one there and logs its call; the Julia stub logs its arguments with the RAD_DIR it sees, and fails when
     ``build_fails``. ``env_add`` adds variables to the environment of the shell.
     """
     root = tmp_path / 'PROTEUS'
     if built_here:
         _socrates_build(root / 'socrates', wrapper)
-    lib = root / 'socrates' / 'julia' / 'lib' / 'libSOCRATES_C.so'
     (root / 'AGNI').mkdir(parents=True)
     log = tmp_path / 'calls.log'
     log.write_text('')
     _stub(
         root / 'tools' / 'get_socrates.sh',
         f'#!/bin/sh\necho get_socrates >> {shlex.quote(str(log))}\n'
-        f'mkdir -p "{root}/socrates/bin" && : > "{root}/socrates/bin/radlib.a"\n'
-        + (f'mkdir -p "{lib.parent}" && : > "{lib}"\n' if new_lib else ''),
+        f'mkdir -p "{root}/socrates/bin" && : > "{root}/socrates/bin/radlib.a"\n',
     )
     julia = _stub(
         tmp_path / 'julia',
@@ -4813,9 +4810,9 @@ class TestSocratesAndAgniPhases:
         """With no SOCRATES build anywhere, the script builds one, and the installed AGNI runs its
         build script with RAD_DIR on the new build and without the data download, which writes
         its SOCRATES wrapper again; also when an old wrapper library is still in place."""
-        result, root, calls = _run_socrates_and_agni(
-            tmp_path, None, built_here=False, new_lib=new_lib
-        )
+        if new_lib:
+            _stub(tmp_path / 'PROTEUS' / 'socrates' / 'julia' / 'lib' / 'libSOCRATES_C.so', '')
+        result, root, calls = _run_socrates_and_agni(tmp_path, None, built_here=False)
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == [
             'get_socrates',
@@ -4834,29 +4831,44 @@ class TestSocratesAndAgniPhases:
         ]
 
     @pytest.mark.parametrize(
-        'case', ['relative name', 'leading dash', 'CDPATH with the same name', 'symlink and ..']
+        'case',
+        [
+            'relative name',
+            'leading dash',
+            'named -',
+            'CDPATH with the same name',
+            'symlink and ..',
+            'absolute symlink',
+        ],
     )
-    def test_a_reused_build_is_exported_as_its_physical_path(self, tmp_path, case):
-        """A reused RAD_DIR is exported as the absolute physical path of the build, since the AGNI
-        build reads it from inside the AGNI folder and resolves '..' by name, not by link."""
+    def test_a_relative_rad_dir_is_exported_as_its_physical_path(self, tmp_path, case):
+        """A reused relative RAD_DIR is exported as the absolute physical path of the build, since
+        the AGNI build reads it from inside the AGNI folder and resolves '..' by name, not by link;
+        an absolute RAD_DIR goes on as it is, a symbolic link included."""
         root = tmp_path / 'PROTEUS'
         rad, want, env_add = 'socrates', root / 'socrates', None
-        if case == 'leading dash':
-            rad, want = '-soc', root / '-soc'
+        if case in ('leading dash', 'named -'):
+            rad = '-soc' if case == 'leading dash' else '-'
+            want = root / rad
         if case == 'CDPATH with the same name':
             _socrates_build(tmp_path / 'decoy' / 'socrates')
             env_add = {'CDPATH': str(tmp_path / 'decoy')}
         if case == 'symlink and ..':
             (tmp_path / 'real' / 'sub').mkdir(parents=True)
-            (tmp_path / 'link').symlink_to(tmp_path / 'real' / 'sub')
-            (tmp_path / 'soc').mkdir()  # the folder that '..' by name reaches
-            rad, want = f'{tmp_path}/link/../soc', tmp_path / 'real' / 'soc'
+            root.mkdir()
+            (root / 'link').symlink_to(tmp_path / 'real' / 'sub')
+            (root / 'soc').mkdir()  # the folder that '..' by name reaches
+            rad, want = 'link/../soc', tmp_path / 'real' / 'soc'
+        exported = want
+        if case == 'absolute symlink':
+            (tmp_path / 'abs').symlink_to(tmp_path / 'real')
+            rad, want, exported = str(tmp_path / 'abs'), tmp_path / 'real', tmp_path / 'abs'
         _socrates_build(want)
         result, _, calls = _run_socrates_and_agni(tmp_path, rad, False, env_add=env_add)
         assert result.returncode == 0, result.stdout + result.stderr
         assert calls == []
         sets = [ln for ln in result.stdout.splitlines() if ln.startswith('SET RAD_DIR=')]
-        assert sets == [f'SET RAD_DIR={want}']
+        assert sets == [f'SET RAD_DIR={exported}']
 
     def test_a_socrates_build_named_by_rad_dir_needs_no_agni_build(self, tmp_path):
         """A RAD_DIR with bin/radlib.a is used as it is: no SOCRATES build, no AGNI build."""
