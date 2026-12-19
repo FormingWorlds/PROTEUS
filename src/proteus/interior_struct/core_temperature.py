@@ -137,7 +137,8 @@ def structure_core_table(config, hf_row, t_anchor, profiles=None):
             alpha=float(c.alpha),
             c_p=float(c.c_p),
             adiabat_mode=c.adiabat_mode,
-            adiabat_exponent=float(c.adiabat_exponent)
+            adiabat_exponent=c.adiabat_exponent if c.adiabat_mode == 'power_law' else None,
+            adiabat_pressure_shift=c.adiabat_pressure_shift
             if c.adiabat_mode == 'power_law'
             else None,
         )

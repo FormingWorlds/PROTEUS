@@ -95,7 +95,7 @@ def test_structure_core_table_takes_the_configured_exponent(n, shift, anchor):
 @given(
     bad=st.one_of(
         st.booleans(),
-        st.text(),
+        st.text().filter(lambda value: value != 'none'),
         st.none(),
         st.floats(max_value=-np.nextafter(0.0, 1.0)),
         st.sampled_from([np.nan, np.inf, -np.inf]),
@@ -111,7 +111,9 @@ def test_core_pressure_shift_rejects_invalid_values(bad):
 
 @pytest.mark.parametrize('shift', [0.0, 21e9])
 def test_exact_refuses_a_pressure_shift(shift):
-    """An explicit shift in Pa has no effect on a constant-alpha profile."""
+    """Only the power law accepts an explicit shift in Pa."""
+    power = AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=shift)
+    assert power.adiabat_pressure_shift == shift
     with pytest.raises(ValueError, match='adiabat_pressure_shift'):
         AragogCoreModule(adiabat_mode='exact', adiabat_pressure_shift=shift)
 
@@ -160,3 +162,23 @@ def test_config_core_params_passes_the_exponent_with_the_power_law_only():
     for params in (exact, power):
         assert not {'f_ohm', 'flux_geometry'} & set(params)
         assert params['c_p'] == pytest.approx(840.0, rel=0, abs=0)
+
+
+@pytest.mark.parametrize('mode, shift', [('exact', None), ('power_law', 21e9)])
+def test_core_pressure_shift_round_trip(tmp_path, mode, shift):
+    """Check the default and the TOML snapshot of each core profile."""
+    from pathlib import Path
+
+    from proteus.config import read_config_object
+
+    path = tmp_path / 'core.toml'
+    template = Path(__file__).parents[2] / 'input' / 'dummy.toml'
+    path.write_text(
+        template.read_text()
+        + f'\n[interior_energetics.aragog.core_module]\nadiabat_mode = "{mode}"\n'
+    )
+    config = read_config_object(path)
+    core = config.interior_energetics.aragog.core_module
+    assert core.adiabat_pressure_shift == shift
+    config.write(str(path))
+    assert read_config_object(path).interior_energetics.aragog.core_module == core

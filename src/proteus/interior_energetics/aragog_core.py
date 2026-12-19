@@ -110,8 +110,7 @@ def start_core_temperature(solver, core_bc: str) -> float | None:
 
 def config_core_params(core) -> dict:
     """The settings of a ``core_module`` config section as Aragog's flat keys: without the
-    diagnostics-only keys, and without ``adiabat_exponent`` unless the mode is ``'power_law'``
-    (Aragog refuses an exponent with another mode)."""
+    diagnostics-only keys, and without the power-law parameters unless the mode is ``'power_law'``."""
     import attrs
 
     params = attrs.asdict(core)
@@ -119,6 +118,7 @@ def config_core_params(core) -> dict:
         params.pop(key)
     if params['adiabat_mode'] != 'power_law':
         params.pop('adiabat_exponent')
+        params.pop('adiabat_pressure_shift')
     return params
 
 
