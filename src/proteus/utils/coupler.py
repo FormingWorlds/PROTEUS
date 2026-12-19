@@ -25,7 +25,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from proteus.utils import julia_env
+from proteus.utils import archive, julia_env
 from proteus.utils.constants import (
     condensate_density,
     const_G,
@@ -2662,15 +2662,6 @@ def _incomplete_name(path: str) -> str:
     return target
 
 
-def _is_impact_row(history: pd.DataFrame, i: int) -> bool:
-    """Identify an impact by a rise in the count or cumulative rock mass [kg]."""
-    return any(
-        history[key].iat[i] > (history[key].iat[i - 1] if i else 0)
-        for key in ('n_impacts_applied', 'M_accreted_rock')
-        if key in history
-    )
-
-
 def select_resumable_snapshot(
     output_dir: str,
     hf_all: pd.DataFrame,
@@ -2688,7 +2679,7 @@ def select_resumable_snapshot(
     truncate either half of the most recent pair independently of the
     (atomic) helpfile, which then aborts the resume when a module opens the
     corrupt file. Walk the helpfile from its last row backward to the first
-    row whose interior (when the interior module writes one) and atmosphere
+    usable row whose interior (if stored) and atmosphere
     (when ``require_atm``) snapshots both open cleanly, move the unreadable
     files of the dropped rows aside (``.incomplete`` suffix), out of the name
     patterns of the snapshot readers, and return the helpfile
@@ -2752,7 +2743,7 @@ def select_resumable_snapshot(
     tuple[pd.DataFrame, list[int]]
         The (possibly trimmed) helpfile and the ascending list of dropped
         snapshot times. The helpfile is returned unchanged and the list
-        empty when the latest pair is already complete.
+        empty when the latest pair is complete and usable.
 
     Raises
     ------
@@ -2766,7 +2757,13 @@ def select_resumable_snapshot(
     data_dir = os.path.join(output_dir, 'data')
     times = [float(t) for t in hf_all['Time'].to_numpy()]
     dropped: list[int] = []
-    impacts = []
+    impacts: list[float] = []
+    if interior_module == 'aragog':
+        ledger = hf_all.filter(['n_impacts_applied', 'M_accreted_rock'])
+        previous = ledger.shift(fill_value=0)
+        if not (np.isfinite(ledger) & (ledger >= previous)).all(axis=None):
+            raise RuntimeError('Invalid impact ledger. Check the impact count and rock mass.')
+        landed = (ledger > previous).any(axis=1)
     moved: list[tuple[str, str, str | None]] = []  # (moved_to, original, where or None)
     claimed: set[str] = set()  # readable files of dropped rows, deleted once all moves are done
     keep_idx = None
@@ -2781,6 +2778,10 @@ def select_resumable_snapshot(
                 if require_atm
                 else []
             )
+            if impacts:
+                names = [os.path.basename(p) for p in int_paths + atm_paths]
+                names.append(format_subyear_time(t) + '_zalmoxis.dat')
+                archive.extract_names(data_dir, names)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
             # file that records a different time is another step's, so it is not this
             # row's half however well its name fits.
@@ -2792,14 +2793,12 @@ def select_resumable_snapshot(
                 p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
                 for p in atm_paths
             )
-            if interior_module == 'aragog' and _is_impact_row(hf_all, i):
+            if interior_module == 'aragog' and landed.iat[i]:
                 impacts.append(t)
             elif int_ok and atm_ok:
                 keep_idx = i
                 break
-            # Dropped pair: its halves leave the latest-file globs, the unreadable ones
-            # moved aside now and the readable ones deleted at the end. A file that records
-            # a different time belongs to another step and stays where it is.
+            # Quarantine unreadable halves now. Delete readable ones only after the walk.
             for p in int_paths + atm_paths:
                 if not os.path.exists(p) or not _snapshot_belongs_to(p, t):
                     continue
@@ -2809,13 +2808,13 @@ def select_resumable_snapshot(
                     moved.append((_incomplete_name(p), p, None))
                     os.replace(p, moved[-1][0])
             dropped.append(int(t))
-        if impacts and not replay_impacts:
-            raise RuntimeError('Enable accretion to replay the giant impact on resume.')
         if impacts and (keep_idx is None or keep_idx + 1 < min_rows):
             raise RuntimeError(
-                f'Cannot resume at {impacts[-1]} yr. Aragog writes its snapshot before the '
-                'impact re-melt. No usable earlier snapshot remains. Restart from time zero.'
+                f'At {impacts[-1]} yr the snapshot predates the impact re-melt. '
+                f'No usable earlier snapshot with {min_rows} rows or more. Restart at 0 yr.'
             )
+        if impacts and not replay_impacts:
+            raise RuntimeError('Enable accretion to replay the giant impact on resume.')
         if keep_idx is None:
             raise RuntimeError(
                 'No complete interior+atmosphere snapshot pair found in the '
@@ -2886,7 +2885,7 @@ def select_resumable_snapshot(
         years = ', '.join(map(str, reversed(impacts)))
         log.warning('Resume from %s yr to replay impacts at %s yr.', kept_time, years)
     else:
-        log.warning('Resume: dropped incomplete pairs at %s yr.', sorted(dropped))
+        log.warning('Resume at %s yr. Incomplete pairs at %s yr.', kept_time, sorted(dropped))
     return hf_all.iloc[: keep_idx + 1].reset_index(drop=True), sorted(dropped)
 
 

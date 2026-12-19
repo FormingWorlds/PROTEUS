@@ -226,6 +226,20 @@ def _resume_with_patches(p, hf_df, *extra):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('module', ['dummy', None])
+def test_resume_passes_impact_snapshot_limits(tmp_path, module):
+    """Require a full post-init step and an active accretion module for replay."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.accretion.module = module
+    select = MagicMock(side_effect=_StopAfterMeshRestore)
+    _resume_with_patches(
+        p, _make_hf_df(), patch('proteus.utils.coupler.select_resumable_snapshot', select)
+    )
+    assert select.call_args.kwargs['min_rows'] == p.loops['init_loops'] + 2
+    assert select.call_args.kwargs['replay_impacts'] is (module is not None)
+
+
+@pytest.mark.unit
 def test_resume_matches_the_ps_tables_after_restoring_the_accreted_mass(tmp_path):
     """start(resume=True) points the run at the P-S tables of its mass only after
     restore_accretion_state has restored that mass."""
