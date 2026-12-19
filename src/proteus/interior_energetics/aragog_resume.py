@@ -121,6 +121,18 @@ def read_snapshot_radii(output_dir: str, time: float) -> tuple[str, np.ndarray |
     return snapshot, None
 
 
+def read_snapshot_levels(output_dir: str, time: float) -> tuple[str, int | None]:
+    """Path of the interior snapshot at ``time`` [yr] and its number of basic nodes: the size of
+    ``radius_b``, else one more than the cells of ``entropy_s``, else None."""
+    snapshot = snapshot_path_for_time(os.path.join(output_dir, 'data'), time, '_int.nc')
+    if os.path.isfile(snapshot):
+        with nc.Dataset(snapshot) as ds:
+            for name, extra in (('radius_b', 0), ('entropy_s', 1)):
+                if name in ds.variables:
+                    return snapshot, int(ds[name].size) + extra
+    return snapshot, None
+
+
 def refuse_another_mesh(
     output_dir: str, time: float, r_basic, aragog, num_levels: int, config_path: str
 ) -> None:

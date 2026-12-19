@@ -1297,11 +1297,15 @@ class AragogRunner:
         )
 
         # Zalmoxis and the dummy structure write their mantle profile to zalmoxis_output.dat;
-        # the SPIDER structure keeps the Adams-Williamson profile (eos_method 1).
+        # the SPIDER structure takes a stored spider_mesh.dat, else Adams-Williamson (1).
+        spider_mesh = os.path.join(outdir, 'data', 'spider_mesh.dat')
         if config.interior_struct.module in ('zalmoxis', 'dummy'):
             mesh.eos_method = 2
             # The profile file of the run, or the given copy of one.
             mesh.eos_file = mesh_file or os.path.join(outdir, 'data', 'zalmoxis_output.dat')
+        elif config.interior_struct.module == 'spider' and os.path.isfile(spider_mesh):
+            mesh.eos_method = 2
+            mesh.eos_file = spider_mesh
 
         # Per-cell step caps: each is a SUNDIALS root function that ends the
         # interior sub-solve when a cell's per-step change reaches the cap. On a
@@ -2422,8 +2426,8 @@ class AragogRunner:
         Called at every coupling timestep to keep the mesh consistent with
         the evolving planet radius, core radius, and surface gravity,
         matching SPIDER's behavior of re-reading R_int / R_core / gravity
-        at each call. The profile file zalmoxis_output.dat of a Zalmoxis or
-        dummy structure is re-read inside
+        at each call. The profile file (zalmoxis_output.dat of a Zalmoxis or
+        dummy structure, spider_mesh.dat of a SPIDER structure) is re-read inside
         solver.reset(), which is called by setup_or_update_solver
         immediately after this update. Together this propagates any
         mid-run structure update (e.g. a Zalmoxis re-solve inside

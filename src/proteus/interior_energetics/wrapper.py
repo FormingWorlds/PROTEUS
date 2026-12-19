@@ -209,17 +209,17 @@ def apply_structure_mass(config: Config, hf_row: dict):
         raise StructureMassError(
             f'The {module} mantle mass {m_out!r} kg is not finite and positive.'
         )
-    rtol = 1.0 / (config.interior_energetics.num_levels - 1) ** 2
-    if module == 'aragog' and abs(m_out / m_mantle - 1.0) > rtol:
+    cells2 = (config.interior_energetics.num_levels - 1) ** 2
+    if module == 'aragog' and abs(m_out - m_mantle) * cells2 > m_mantle:
         raise StructureMassError(
             f'The aragog mantle mass {m_out:.9e} kg differs from the dummy structure mantle '
-            f'{m_mantle:.9e} kg by more than 1 / (N - 1)^2 = {rtol:.3e}.'
+            f'{m_mantle:.9e} kg by more than 1 / (N - 1)^2 = {1.0 / cells2:.3e}.'
         )
-    from proteus.interior_struct.dummy import rescale_mantle_split
-
-    hf_row['M_int'] = m_struct
-    hf_row['M_mantle'] = m_mantle
-    rescale_mantle_split(hf_row, m_out)
+    # Both parts before any write, so that a row without one of them stays as it was.
+    scale = m_mantle / m_out
+    liquid, solid = hf_row['M_mantle_liquid'] * scale, hf_row['M_mantle_solid'] * scale
+    hf_row['M_int'], hf_row['M_mantle'] = m_struct, m_mantle
+    hf_row['M_mantle_liquid'], hf_row['M_mantle_solid'] = liquid, solid
 
 
 def _prevent_warming_clamp_active(config: Config) -> bool:

@@ -127,19 +127,24 @@ def restore_structure_mass(config: Config, hf_all, last_init: dict) -> None:
 
 def _refuse_another_level_count(config: Config, time: float, outdir: str) -> None:
     """Raise if the interior snapshot at ``time`` [yr] holds another number of levels than
-    ``interior_energetics.num_levels``. The stored profile counts only without stored radii:
-    an interrupted write can cut it, and the rewrite repairs it."""
-    from proteus.interior_energetics.aragog_resume import read_snapshot_radii
+    ``interior_energetics.num_levels``. The stored profile counts only when the snapshot gives
+    no level count: an interrupted write can cut it, and the rewrite repairs it."""
+    from proteus.interior_energetics.aragog_resume import read_snapshot_levels
 
     num_levels = int(config.interior_energetics.num_levels)
     profile = os.path.join(outdir, 'data', 'zalmoxis_output.dat')
-    path, radii = read_snapshot_radii(outdir, time)
-    if radii is not None:
-        levels = radii.size
-    elif os.path.isfile(profile):
-        path, levels = profile, np.loadtxt(profile, ndmin=2).shape[0]
-    else:
-        return
+    path, levels = read_snapshot_levels(outdir, time)
+    if levels is None:
+        if not os.path.isfile(profile):
+            return
+        path = profile
+        try:
+            levels = np.loadtxt(profile, ndmin=2).shape[0]
+        except ValueError as err:
+            raise RuntimeError(
+                f'Resume refused: {profile} cannot be read ({err}), and the interior snapshot '
+                'gives no level count. Delete it to let the resume write it again.'
+            ) from err
     if levels != num_levels:
         raise RuntimeError(
             f'Resume refused: interior_energetics.num_levels = {num_levels}, but {path} '
@@ -216,8 +221,8 @@ def rescale_mantle_split(hf_row: dict, m_mantle_trial: float) -> None:
     """
     if m_mantle_trial > 0.0:
         scale = hf_row['M_mantle'] / m_mantle_trial
-        hf_row['M_mantle_liquid'] *= scale
-        hf_row['M_mantle_solid'] *= scale
+        liquid, solid = hf_row['M_mantle_liquid'] * scale, hf_row['M_mantle_solid'] * scale
+        hf_row['M_mantle_liquid'], hf_row['M_mantle_solid'] = liquid, solid
 
 
 def solve_dummy_structure(

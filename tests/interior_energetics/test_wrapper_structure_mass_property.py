@@ -6,8 +6,10 @@ Source: ``proteus.interior_energetics.wrapper.apply_structure_mass``.
 Invariants checked:
   - M_int is the structure mass M_int_struct and M_mantle that mass less the core, for every
     energetics module, and the melt share of the energetics output holds
-  - an Aragog mantle mass within 1 / (N - 1)^2 of the structure mantle passes, a positive one
-    outside it stops the run with the bound message, and the row is left as it was
+  - an Aragog mantle mass within 1 / (N - 1)^2 of the structure mantle passes, equality
+    included; a positive one outside it stops the run with the bound message, and the row is
+    left as it was
+  - a row without the liquid or the solid mantle raises and is left as it was
   - a structure mantle or an energetics mantle that is not finite and positive stops the run
     with every energetics module, and the row is left as it was
 """
@@ -88,15 +90,42 @@ def test_an_aragog_mesh_off_the_structure_mantle_stops_the_run(num_levels, facto
     assert row == before
 
 
+def _mantle_at_the_bound(num_levels, side):
+    """Structure mass, core mass and Aragog mantle mass [kg] whose difference is exactly
+    1 / (N - 1)^2 of the structure mantle: multiples of 2^68 kg, without round-off."""
+    k, unit = (num_levels - 1) ** 2, 2.0**68
+    core = 16384 * unit
+    return k * unit + core, core, (k + side) * unit
+
+
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('num_levels', [40, 80, 160])
-@pytest.mark.parametrize('factor', [-1.05, -1.01, -1.0001, 1.0001, 1.01, 1.05])
-def test_an_aragog_mesh_just_outside_the_bound_stops_the_run(num_levels, factor):
-    """An Aragog mantle a factor 1.0001 to 1.05 of the bound off the structure mantle raises."""
-    row = _row((M_STRUCT - M_CORE) * (1.0 + factor / (num_levels - 1) ** 2))
+@pytest.mark.parametrize('num_levels', [40, 65, 80, 160])
+@pytest.mark.parametrize('side', [-1, 1], ids=['below', 'above'])
+def test_the_bound_holds_at_equality_and_not_one_float_beyond(num_levels, side):
+    """An Aragog mantle exactly at the bound passes; the next float beyond it raises and
+    leaves the row as it was."""
+    m_struct, m_core, m_out = _mantle_at_the_bound(num_levels, side)
+    row = _row(m_out, m_struct=m_struct) | {'M_core': m_core}
+    apply_structure_mass(_config('aragog', num_levels), row)
+    assert row['M_mantle'] == pytest.approx(m_struct - m_core, rel=0)
+    assert row['M_mantle_liquid'] == pytest.approx(0.3 * (m_struct - m_core), rel=1e-14)
+
+    beyond = float(np.nextafter(m_out, side * np.inf))
+    row = _row(beyond, m_struct=m_struct) | {'M_core': m_core}
     before = dict(row)
     with pytest.raises(StructureMassError, match=r'by more than 1 / \(N - 1\)\^2'):
         apply_structure_mass(_config('aragog', num_levels), row)
+    assert row == before
+
+
+@pytest.mark.parametrize('key', ['M_mantle_liquid', 'M_mantle_solid'])
+def test_a_row_without_a_mantle_part_is_left_as_it_was(key):
+    """A row that lacks the liquid or the solid mantle raises before any value is written."""
+    row = _row((M_STRUCT - M_CORE) * 1.5)
+    del row[key]
+    before = dict(row)
+    with pytest.raises(KeyError, match=key):
+        apply_structure_mass(_config('dummy'), row)
     assert row == before
 
 

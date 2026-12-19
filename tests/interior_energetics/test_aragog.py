@@ -192,15 +192,16 @@ def test_setup_solver_zalmoxis_inner_radius(tmp_path):
         ('dummy', ('zalmoxis_output.dat',), 2),
         ('dummy', ('zalmoxis_output.dat', 'spider_mesh.dat'), 2),
         ('zalmoxis', ('zalmoxis_output.dat',), 2),
-        ('spider', ('spider_mesh.dat',), 1),
+        ('spider', ('spider_mesh.dat',), 2),
+        ('spider', (), 1),
     ],
-    ids=['dummy', 'dummy-with-spider-mesh', 'zalmoxis', 'spider'],
+    ids=['dummy', 'dummy-with-spider-mesh', 'zalmoxis', 'spider-with-mesh', 'spider'],
 )
 def test_setup_solver_takes_the_mantle_profile_of_the_structure(
     tmp_path, struct_module, files, eos_method
 ):
-    """A dummy or Zalmoxis structure gives Aragog its own mantle profile; a SPIDER structure
-    keeps the Adams-Williamson profile of the same parameters."""
+    """A dummy or Zalmoxis structure gives Aragog its own mantle profile. A SPIDER structure
+    gives a stored ``spider_mesh.dat``, and without that file the Adams-Williamson profile."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     outdir = tmp_path / 'out'
@@ -226,7 +227,8 @@ def test_setup_solver_takes_the_mantle_profile_of_the_structure(
     mesh = mock_params.call_args.kwargs['mesh']
     assert mesh.eos_method == eos_method
     if eos_method == 2:
-        assert mesh.eos_file == str(outdir / 'data' / 'zalmoxis_output.dat')
+        name = 'spider_mesh.dat' if struct_module == 'spider' else 'zalmoxis_output.dat'
+        assert mesh.eos_file == str(outdir / 'data' / name)
 
 
 @pytest.mark.unit

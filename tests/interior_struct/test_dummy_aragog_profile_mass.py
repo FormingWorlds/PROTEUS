@@ -260,46 +260,96 @@ def test_a_run_on_another_mantle_profile_is_refused(tmp_path, factor, refused):
     assert _files(tmp_path) == files
 
 
-def _write_snapshot(out, num_levels, name='1500_int.nc'):
-    """Write the basic radii of an interior snapshot ``name`` with ``num_levels`` nodes."""
+def _write_snapshot(out, num_levels, name='1500_int.nc', variables=('radius_b', 'entropy_s')):
+    """Write the ``variables`` of an interior snapshot ``name`` with ``num_levels`` nodes:
+    basic radii [km] and cell entropies [J kg-1 K-1]."""
     import netCDF4
 
     with netCDF4.Dataset(out / 'data' / name, 'w') as ds:
         ds.createDimension('basic', num_levels)
-        ds.createVariable('radius_b', 'f8', ('basic',))[:] = np.linspace(
-            3.4e3, 6.2e3, num_levels
-        )
+        ds.createDimension('staggered', num_levels - 1)
+        if 'radius_b' in variables:
+            ds.createVariable('radius_b', 'f8', ('basic',))[:] = np.linspace(
+                3.4e3, 6.2e3, num_levels
+            )
+        if 'entropy_s' in variables:
+            ds.createVariable('entropy_s', 'f8', ('staggered',))[:] = 3000.0
 
 
-@pytest.mark.parametrize('stored', ['profile', 'snapshot'])
+def _cut_profile(out, rows, in_row=False):
+    """Cut the profile after ``rows`` rows, or inside the row after them, as an interrupted
+    write does."""
+    profile = _profile(out)
+    lines = profile.read_text().splitlines(keepends=True)
+    tail = lines[rows][: len(lines[rows]) // 2] if in_row else ''
+    profile.write_text(''.join(lines[:rows]) + tail)
+
+
+@pytest.mark.parametrize('stored', ['profile', 'radius_b', 'entropy_s'])
 @pytest.mark.parametrize('num_levels', [79, 81])
 def test_a_resume_with_another_level_count_is_refused(tmp_path, stored, num_levels):
-    """A num_levels that is not the level count of the snapshot of the row, or of the stored
-    profile without a snapshot, is refused with the file named and every file left as it was."""
+    """A num_levels that is not the level count of the snapshot of the row, read from its radii
+    or else its cell entropies, or of the stored profile without a snapshot, is refused with
+    the file named and every file left as it was."""
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path, _config(80 if stored == 'profile' else num_levels))
     name = 'zalmoxis_output.dat'
-    if stored == 'snapshot':
+    if stored != 'profile':
         row['Time'], name = 1500.25, '1500p250_int.nc'  # a time between whole years
-        _write_snapshot(tmp_path, 80, name)
+        _write_snapshot(tmp_path, 80, name, (stored,))
     files = _files(tmp_path)
     with pytest.raises(RuntimeError, match=f'num_levels = {num_levels}, but .*{name} holds 80'):
         rewrite_structure_profile(_config(num_levels), row, str(tmp_path))
     assert _files(tmp_path) == files
 
 
-def test_a_cut_profile_is_written_again_when_the_snapshot_has_the_levels(tmp_path):
-    """A profile cut to 39 of its 80 rows, as by an interrupted write, does not stop the
-    resume from an intact snapshot: the profile gets its bytes back."""
+@pytest.mark.parametrize('stored', ['radius_b', 'entropy_s'])
+def test_a_snapshot_level_count_is_refused_without_a_profile(tmp_path, stored):
+    """Without a profile file the snapshot alone refuses another num_levels: a snapshot
+    entropy on 79 cells does not fit a mesh of 79 levels."""
+    from proteus.interior_struct.dummy import rewrite_structure_profile
+
+    row = _solved_row(tmp_path, _config(79))
+    _write_snapshot(tmp_path, 80, variables=(stored,))
+    _profile(tmp_path).unlink()
+    with pytest.raises(RuntimeError, match='num_levels = 79, but .*1500_int.nc holds 80'):
+        rewrite_structure_profile(_config(79), row, str(tmp_path))
+    assert not _profile(tmp_path).exists()
+
+
+@pytest.mark.parametrize('stored', ['radius_b', 'entropy_s'])
+@pytest.mark.parametrize('in_row', [False, True], ids=['between_rows', 'in_a_row'])
+def test_a_cut_profile_is_written_again_when_the_snapshot_has_the_levels(
+    tmp_path, stored, in_row
+):
+    """A profile cut after 39 of its 80 rows, or inside a row, as by an interrupted write, does
+    not stop the resume from a snapshot that gives the level count: the profile gets its
+    bytes back."""
     from proteus.interior_struct.dummy import rewrite_structure_profile
 
     row = _solved_row(tmp_path)
-    _write_snapshot(tmp_path, 80)
+    _write_snapshot(tmp_path, 80, variables=(stored,))
     files = _files(tmp_path)
-    profile = tmp_path / 'data' / 'zalmoxis_output.dat'
-    profile.write_text(''.join(profile.read_text().splitlines(keepends=True)[:39]))
+    _cut_profile(tmp_path, 39, in_row)
     assert _files(tmp_path) != files
+    rewrite_structure_profile(_config(80), row, str(tmp_path))
+    assert _files(tmp_path) == files
+
+
+def test_a_profile_cut_in_a_row_is_refused_without_a_snapshot(tmp_path):
+    """Without a snapshot count, a profile that cannot be read refuses the resume, names the
+    file and the remedy, and stays as it is; with the file deleted the resume writes it."""
+    from proteus.interior_struct.dummy import rewrite_structure_profile
+
+    row = _solved_row(tmp_path)
+    files = _files(tmp_path)
+    _cut_profile(tmp_path, 39, in_row=True)
+    cut = _files(tmp_path)
+    with pytest.raises(RuntimeError, match='zalmoxis_output.dat cannot be read .*Delete it'):
+        rewrite_structure_profile(_config(80), row, str(tmp_path))
+    assert _files(tmp_path) == cut
+    _profile(tmp_path).unlink()
     rewrite_structure_profile(_config(80), row, str(tmp_path))
     assert _files(tmp_path) == files
 
