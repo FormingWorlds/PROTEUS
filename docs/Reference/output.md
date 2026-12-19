@@ -1318,6 +1318,7 @@ The radius of that mesh can differ from `R_int` if a structure update follows th
 
 The experimental direct JAX runner (`AragogJAXRunner`) holds the radiogenic heating rate constant at its value at the start of each step.
 It evaluates the rate again at the end of the step for `Q_radio_W` and `F_radio`.
+The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also uses this final radiogenic rate.
 
 #### Heat fluxes on resume
 
@@ -1325,8 +1326,10 @@ The last saved row of an older Aragog run can use the structure model's mantle m
 An older SPIDER row can use the shell masses in its JSON field `mass_s` for both fluxes.
 The first new row uses the heated masses described above.
 
-With adaptive steps and `params.stop.radeqm.enabled = true`, a change in mass definition can distort the estimated time to equilibrium for 1 step.
-Once the run has 2 new rows, both use the same mass definition.
+With adaptive steps and `params.stop.radeqm.enabled = true`, the last 2 rows give an estimate of the time to equilibrium.
+Only the first new row can pair with a saved row and mix the 2 mass definitions.
+From the second new row, both fluxes in each pair use the same mass definition.
+If this estimate shortens the next step, later steps can also be shorter because the controller scales the previous step.
 The [equilibrium test](../Explanations/coupling_loop.md#energy-conservation-diagnostics) uses only the current row.
 
 For a planet of 1 Earth mass, an Aragog run with Zalmoxis resumed at 32 yr.
