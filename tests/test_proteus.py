@@ -453,6 +453,7 @@ def _resume_through_first_interior_step(p, interior, *extra, restore=None):
         (0, 3, 'grow', 0),
         (0, 0, 'grow', 0),
         (2, 0, 'grow', 0),
+        pytest.param(3, 0, 'grow', 0, id='escape-limit-without-hysteresis'),
         (5, 2, 'grow', 4),
         (None, 3, 'grow', 0),
         (None, 3, 'slow', 3),
