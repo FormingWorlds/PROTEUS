@@ -122,10 +122,9 @@ class Calliope:
     solubility: bool
         Enable solubility of volatiles into melt.
     nguess: int
-        Maximum number of initial-guess samples for the CALLIOPE
-        equilibrium solver. The samples come from a fixed seed, so identical
-        inputs draw the same guesses, and an input that exhausts the samples
-        fails the same way on a rerun. Default 1000.
+        If CALLIOPE exhausts this many initial guesses (default 1000)
+        without a result, PROTEUS retries once with the same seed and
+        10 times the limit.
     nsolve: int
         Maximum number of iterations of the CALLIOPE equilibrium
         solver per call. Default 3000.

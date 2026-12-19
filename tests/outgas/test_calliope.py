@@ -728,7 +728,7 @@ def test_retry_repeats_the_start_and_preserves_the_budget(source, solver):
         cfg.planet.fO2_source = source
         cfg.outgas.calliope.nguess = limit
         row = _warm_start_hf_row()
-        row.update(P_surf=143.25, Phi_global=0.25)
+        row.update(P_surf=143.25, Phi_global=0.25, fO2_shift_IW_derived=4.0)
         calls = []
 
         def solve(target, opts, **kwargs):

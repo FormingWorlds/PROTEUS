@@ -386,11 +386,41 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
         If the row has no ``{e}_kg_total`` for a volatile element or a noble
         gas. ``O_kg_total`` is needed under every ``planet.fO2_source``.
     """
-    # Inform
-    log.debug('Running CALLIOPE...')
+    limit = config.outgas.calliope.nguess
+    for guesses in (limit, 10 * limit):
+        try:
+            _partition(dirs, config, hf_row, guesses)
+            return
+        except RuntimeError as err:
+            if guesses != limit or not _search_exhausted(err, limit):
+                log.error('Outgassing calculation with CALLIOPE failed')
+                UpdateStatusfile(dirs, 27)
+                if guesses == limit:
+                    raise
+                raise RuntimeError(f'{err} (guess limits {limit} and {guesses})') from err
+            log.warning(
+                'CALLIOPE exhausted %d guesses at T_magma=%g K, Phi_global=%g, '
+                'P_surf=%s bar. Retry with a limit of %d guesses.',
+                limit,
+                hf_row['T_magma'],
+                hf_row['Phi_global'],
+                hf_row.get('P_surf', 'unknown'),
+                10 * limit,
+            )
 
-    # make solvevol options
-    opts = construct_options(dirs, config, hf_row)
+
+def _search_exhausted(error: RuntimeError, limit: int) -> bool:
+    """Match only the fixed-offset and fixed-oxygen search limits in CALLIOPE."""
+    message = 'Could not find solution for volatile abundances'
+    return str(error) == f'{message} (max attempts, {limit})' or str(error).startswith(
+        f'{message} + fO2 under authoritative-O mode (max attempts: {limit}). '
+    )
+
+
+def _partition(dirs: dict, config: Config, hf_row: dict, nguess: int) -> None:
+    """Start a seeded search from the unmodified row and copy back only a result."""
+    log.debug('Running CALLIOPE...')
+    opts = construct_options(dirs, config, hf_row, warn=nguess == config.outgas.calliope.nguess)
 
     # convert masses to dict for calliope. Under planet.fO2_source =
     # "from_O_budget" we additionally pass the running O budget
@@ -444,7 +474,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
                 xtol=config.outgas.solver_atol,
                 rtol=config.outgas.solver_rtol,
                 atol=config.outgas.mass_thresh,
-                nguess=config.outgas.calliope.nguess,
+                nguess=nguess,
                 nsolve=config.outgas.calliope.nsolve,
                 p_guess=p_guess,
                 p_guess_max=config.outgas.calliope.p_guess_max,
@@ -462,7 +492,7 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
                 xtol=config.outgas.solver_atol,
                 rtol=config.outgas.solver_rtol,
                 atol=config.outgas.mass_thresh,
-                nguess=config.outgas.calliope.nguess,
+                nguess=nguess,
                 nsolve=config.outgas.calliope.nsolve,
                 p_guess=p_guess,
                 p_guess_max=config.outgas.calliope.p_guess_max,
@@ -470,10 +500,6 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
                 opt_solver=False,
                 fO2_model=IW_BUFFER,
             )
-    except RuntimeError as e:
-        log.error('Outgassing calculation with CALLIOPE failed')
-        UpdateStatusfile(dirs, 27)
-        raise e
     finally:
         np.random.set_state(state)
 
