@@ -34,7 +34,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 PRT_URL = 'https://github.com/FormingWorlds/petitRADTRANS.git'
 OTHER_URL = 'https://github.com/example/other.git'
-KEPT = re.compile(r'moved it to (.+)$')
+KEPT = re.compile(r'moved it to (.+); delete it when you no longer need it$')
 
 # (script, destination, arguments, pin name or literal url; None for the archive installer)
 SCRIPTS = (
@@ -137,6 +137,8 @@ def _make_case(env, tmp_path, case, dest, url):
     if case == 'empty folder':
         dest.mkdir(parents=True)
         return None
+    if case == 'nothing':
+        return None
     if case.startswith('own clone'):
         _make_own(env, tmp_path, dest, url, origin=case.partition(' at ')[2] or None)
         return dest
@@ -170,7 +172,7 @@ def _write_stubs(stubs, failing_move=False, failing_clone=False):
         stubs,
         'python',
         '#!/bin/bash\nif [ "$1" = -m ] && [ "$2" = pip ]; then echo "pip $*" >> "$STUB_LOG"; '
-        'exit 0; fi\nif [ "$1" = - ]; then cat >/dev/null; exit 1; fi\n'
+        'exit 0; fi\nif [ "$1" = - ]; then cat >> "$STUB_LOG.py"; exit 1; fi\n'
         f'exec "{sys.executable}" "$@"\n',
     )
     for name in ('curl', 'pip'):
@@ -285,7 +287,7 @@ def test_a_symbolic_link_stops_the_script(tmp_path, script, dest, argv, pin):
     res, path, before, calls = _run(tmp_path, 'symlink', script, dest, argv, pin)
     assert res.returncode == 1, res.stdout + res.stderr
     shown = re.search(r'ERROR: (.+) is a symbolic link', res.stderr).group(1)
-    assert _norm(os.path.join(path.parent, shown)) == _norm(path), res.stderr
+    assert _norm(os.path.join(tmp_path / 'plain' / 'cwd', shown)) == _norm(path), res.stderr
     assert os.readlink(path) == str(tmp_path / 'elsewhere')
     assert tree_snapshot(tmp_path / 'elsewhere') == before
     assert calls == [], calls
@@ -399,7 +401,9 @@ def test_prt_keeps_a_folder_at_the_path_of_its_config_file(tmp_path):
     folder.mkdir(parents=True)
     (folder / 'mine.txt').write_text('my own work\n')
     _, path, _, calls = _run(tmp_path, 'empty folder', script, dest, argv, pin)
-    assert _fetch_target(calls, path.parent) == _norm(path), calls  # the script got that far
+    assert _fetch_target(calls, path.parent) == _norm(path), calls
+    run_after_config = 'from petitRADTRANS.radtrans import Radtrans'
+    assert run_after_config in (tmp_path / 'calls.log.py').read_text()  # past the config step
     assert (folder / 'mine.txt').read_text() == 'my own work\n'
 
 
@@ -467,12 +471,17 @@ def test_a_failed_delete_stops_the_script(tmp_path):
     assert (tmp_path / 'prt' / 'setup.py').exists()
 
 
-@pytest.mark.parametrize('kind', ('folder', 'dangling link'))
+@pytest.mark.parametrize('kind', ('folder', 'dangling link', 'file and dangling link'))
 def test_an_occupied_kept_name_stops_the_script(tmp_path, kind):
-    """A folder that already has the kept name is never moved into or over: the script stops and
-    both folders stay as they were."""
-    (tmp_path / 'user').mkdir()
-    (tmp_path / 'user' / 'mine.txt').write_text('mine\n')
+    """A path that already has the kept name is never moved into or over: the script stops and
+    both stay as they were; a file would replace a dangling link, a folder would not."""
+    mine = (
+        tmp_path / 'user'
+        if kind == 'file and dangling link'
+        else tmp_path / 'user' / 'mine.txt'
+    )
+    mine.parent.mkdir(exist_ok=True)
+    mine.write_text('mine\n')
     body = (
         'date() { echo 20260101-000000; }\n'
         + ('mkdir' if kind == 'folder' else 'ln -s nowhere')
@@ -483,7 +492,7 @@ def test_an_occupied_kept_name_stops_the_script(tmp_path, kind):
     assert res.returncode == 1, res.stdout
     assert 'cannot move user aside' in res.stderr
     assert 'GOES_ON' not in res.stdout
-    assert (tmp_path / 'user' / 'mine.txt').read_text() == 'mine\n'
+    assert mine.read_text() == 'mine\n'
     (name,) = [n for n in os.listdir(tmp_path) if n.startswith('user.kept-')]
     occupied = tmp_path / name
     assert occupied.is_symlink() if kind != 'folder' else list(occupied.iterdir()) == []
@@ -519,19 +528,78 @@ def test_a_dirty_clone_whose_git_entry_is_a_file_is_moved(tmp_path, kind):
     kept = _kept_paths(res, dest)
     assert len(kept) == 1, res.stdout
     assert (kept[0] / 'setup.py').read_text() == '# my change\n'
+    assert not dest.exists()  # moved, not copied
 
 
 @pytest.mark.parametrize('case', ('user folder', 'symlink'))
-def test_petsc_checks_the_folder_a_path_through_a_missing_folder_names(tmp_path, case):
-    """``absent/../petsc`` names the existing ``petsc``: the folder there is moved aside, and a
-    symbolic link there stops the script, as for the plain path."""
-    script, dest, _, pin = SCRIPTS[-1]
-    argv = ('{root}/custom/absent/../petsc',)
+@pytest.mark.parametrize('script', ('get_socrates.sh', 'get_petsc.sh'))
+def test_a_path_with_a_dotdot_component_is_refused(tmp_path, script, case):
+    """``absent/../<name>`` would name another folder after a resolve than before it: the script
+    stops before anything resolves it, names the path, and changes nothing."""
+    _, dest, _, pin = next(s for s in SCRIPTS[1:] if s[0] == script)
+    name = Path(dest).name
+    argv = (f'{{root}}/custom/absent/../{name}',)
     res, path, before, calls = _run(tmp_path, case, script, dest, argv, pin)
-    if case == 'symlink':
-        assert res.returncode == 1, res.stdout + res.stderr
-        assert calls == [], calls
-        assert tree_snapshot(tmp_path / 'elsewhere') == before
-    else:
-        kept = _assert_moved(res, path, before, calls)
-        assert (kept / 'notes.txt').read_text() == 'my own work\n'
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert re.search(
+        rf"ERROR: \S+/custom/absent/\.\./{name} has a '\.\.' component", res.stderr
+    )
+    assert calls == [], calls
+    assert _siblings_kept(path) == []
+    assert tree_snapshot(tmp_path / 'elsewhere' if case == 'symlink' else path) == before
+
+
+@pytest.mark.parametrize('path', ('../prt', 'a/../prt', 'prt/..', 'prt/../'))
+def test_the_helper_refuses_a_dotdot_component(tmp_path, path):
+    """make_room refuses a path with a ``..`` component anywhere, naming it, and moves nothing."""
+    (tmp_path / 'a').mkdir()
+    (tmp_path / 'prt').mkdir()
+    (tmp_path / 'prt' / 'notes.txt').write_text('mine\n')
+    res = _helper(tmp_path, f'make_room {path} get_prt.sh "{PRT_URL}"\necho GOES_ON')
+    assert res.returncode == 1, res.stdout
+    assert f"ERROR: {path} has a '..' component" in res.stderr
+    assert 'GOES_ON' not in res.stdout
+    assert (tmp_path / 'prt' / 'notes.txt').read_text() == 'mine\n'
+    assert [n for n in os.listdir(tmp_path) if '.kept-' in n] == []
+
+
+@pytest.mark.parametrize('kind', ('empty folder', 'user folder'))
+def test_the_helper_takes_a_name_with_a_leading_dash_as_a_path(tmp_path, kind):
+    """A folder named ``-prt`` is a path, not an option: an empty one is used as it is, one with
+    files is moved to ``./-prt.kept-...``."""
+    (tmp_path / '-prt').mkdir()
+    if kind == 'user folder':
+        (tmp_path / '-prt' / 'notes.txt').write_text('mine\n')
+    res = _helper(tmp_path, f'make_room -prt get_prt.sh "{PRT_URL}"')
+    assert res.returncode == 0, res.stderr
+    kept = _kept_paths(res, tmp_path / '-prt')
+    assert len(kept) == (kind == 'user folder'), res.stdout
+    assert not (tmp_path / '-prt').exists()
+    if kept:
+        assert (kept[0] / 'notes.txt').read_text() == 'mine\n'
+
+
+@pytest.mark.parametrize('script', ('get_socrates.sh', 'get_petsc.sh'))
+def test_an_install_path_with_a_leading_dash_is_a_path(tmp_path, script):
+    """An install path ``-name`` relative to the working folder is installed into, with the
+    folder there moved aside first, as for any other name."""
+    _, _, _, pin = next(s for s in SCRIPTS[1:] if s[0] == script)
+    res, path, before, calls = _run(
+        tmp_path, 'user folder', script, '{cwd}/-mod', ('-mod',), pin
+    )
+    kept = _assert_moved(res, path, before, calls)
+    assert (kept / 'notes.txt').read_text() == 'my own work\n'
+
+
+def test_petsc_stops_when_the_folder_of_its_install_path_is_missing(tmp_path):
+    """A PETSc install path in a folder that does not exist stops the script with the path named,
+    and creates no folder."""
+    script, dest, _, pin = SCRIPTS[-1]
+    argv = ('{root}/custom/none/petsc',)
+    res, path, _, calls = _run(tmp_path, 'nothing', script, dest, argv, pin)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert re.search(
+        r'ERROR: \S+/custom/none, the folder of \S+/custom/none/petsc,', res.stderr
+    )
+    assert calls == [], calls
+    assert not (path.parent / 'none').exists()
