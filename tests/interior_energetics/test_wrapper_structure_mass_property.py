@@ -16,6 +16,7 @@ Invariants checked:
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -113,7 +114,8 @@ def test_the_bound_holds_at_equality_and_not_one_float_beyond(num_levels, side):
     beyond = float(np.nextafter(m_out, side * np.inf))
     row = _row(beyond, m_struct=m_struct) | {'M_core': m_core}
     before = dict(row)
-    with pytest.raises(StructureMassError, match=r'by more than 1 / \(N - 1\)\^2'):
+    bound = re.escape(f'by more than 1 / (N - 1)^2 = {1.0 / (num_levels - 1) ** 2:.3e}.')
+    with pytest.raises(StructureMassError, match=bound):
         apply_structure_mass(_config('aragog', num_levels), row)
     assert row == before
 
