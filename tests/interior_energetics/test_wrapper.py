@@ -4698,6 +4698,53 @@ def test_equilibrate_initial_state_warns_on_max_iter_reached(tmp_path, caplog):
 # ============================================================================
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('module', ['spider', 'aragog'])
+@pytest.mark.parametrize('abort', [False, True])
+def test_failed_solver_preserves_last_growth_limit(module, abort):
+    """The fallback must still use the last limited step. An abort must leave it available."""
+    from proteus.interior_energetics import wrapper
+    from proteus.interior_energetics.timestep import next_step
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    config = _make_config(hysteresis_iters=3)
+    config.interior_energetics = _make_run_interior_config(
+        prevent_warming=False, module=module
+    ).interior_energetics
+    config.atmos_clim = MagicMock(module='agni')
+    history = _make_hf_all()
+    _, row = _make_run_interior_state()
+    row.update(history.iloc[-1].to_dict())
+    interior = _make_interior_o()
+    interior.ic = 2
+    interior.dt_hysteresis_remaining = 1
+    interior._spider_cumulative_time = row['Time']
+    limit = getattr(wrapper, f'_{module.upper()}_MAX_CONSECUTIVE_FAILS')
+    setattr(interior, f'{module}_fail_count', limit - 1 if abort else 0)
+
+    def fail(*args, **kwargs):
+        """Fail after the controller proposes a longer step."""
+        assert next_step(config, {}, row, history, 1.0, interior) == pytest.approx(1100)
+        raise RuntimeError('solver failed')
+
+    target = 'spider.RunSPIDER' if module == 'spider' else 'aragog.AragogRunner'
+    with patch(f'proteus.interior_energetics.{target}') as solver:
+        call = solver if module == 'spider' else solver.return_value.run_solver
+        call.side_effect = fail
+        if abort:
+            with pytest.raises(RuntimeError, match='solver failed'):
+                wrapper.run_interior({}, config, history, row, interior)
+        else:
+            wrapper.run_interior({}, config, history, row, interior)
+            assert interior.dt == pytest.approx(1100)
+    assert interior.dt_hysteresis_remaining == 1
+    assert getattr(interior, f'{module}_fail_count') == (limit if abort else 1)
+
+
 @pytest.mark.unit
 def test_run_interior_spider_fallback_keeps_hf_row_on_failure():
     """A single SPIDER RuntimeError increments the consecutive-failure

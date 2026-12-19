@@ -1989,6 +1989,37 @@ def test_interp_rho_melt():
 # ============================================================================
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('remaining,window,expected', [(3, 3, 29.7), (0, 0, 43.2)])
+def test_spider_retries_use_the_same_growth_limit(remaining, window, expected):
+    """After three failures the growth limit still applies before the factor of 0.3 cubed."""
+    from proteus.interior_energetics.spider import RunSPIDER
+    from proteus.interior_energetics.timestep import next_step
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    config = _make_config(hysteresis_iters=window)
+    history = _make_hf_all()
+    interior = _make_interior_o()
+    interior.ic = 2
+    interior.dt_hysteresis_remaining = remaining
+    steps = []
+
+    def attempt(dirs, cfg, ic, frame, row, scale, atol, *, mesh_file, interior_o):
+        """Use the adaptive controller on each attempt and accept the fourth."""
+        steps.append(next_step(cfg, dirs, row, frame, scale, interior_o=interior_o))
+        return len(steps) == 4
+
+    with patch('proteus.interior_energetics.spider._try_spider', side_effect=attempt):
+        RunSPIDER({}, config, history, history.iloc[-1].to_dict(), interior)
+    assert steps[-1] == pytest.approx(expected, rel=1e-14)
+    assert steps == pytest.approx([expected / 0.3**i for i in (3, 2, 1, 0)], rel=1e-14)
+    assert interior.dt_hysteresis_remaining == remaining
+
+
 @pytest.mark.unit
 def test_run_spider_success_first_attempt():
     """RunSPIDER returns True when _try_spider succeeds on first attempt."""
