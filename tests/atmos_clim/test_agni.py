@@ -3294,8 +3294,8 @@ def test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_a
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(('loop', 'sol_type'), [(0, 2), (1, 2), (5, 2), (0, 1)])
-def test_skin_estimate_only_seeds_the_first_energy_solve(monkeypatch, loop, sol_type):
-    """Retries inherit the last iterate, including its nonisothermal structure."""
+def test_skin_estimate_only_seeds_the_first_retry(monkeypatch, loop, sol_type):
+    """Only the first skin retry replaces the failed profile and skips the grey start."""
     from proteus.utils.constants import const_sigma
 
     atmos = _make_run_agni_atmos()
@@ -3303,9 +3303,11 @@ def test_skin_estimate_only_seeds_the_first_energy_solve(monkeypatch, loop, sol_
     atmos.tmp_magma = 4227.054
     atmos.skin_d, atmos.skin_k = 0.01, 2.0
     starts = []
+    grey = []
 
     def solve(a, **kwargs):
         """Leave a distinct temperature profile after each failed attempt."""
+        grey.append(kwargs['grey_start'])
         starts.append((a.tmp_surf, list(a.tmp), list(a.tmpl)))
         a.tmp_surf = 1600.0 + len(starts)
         a.tmp[:] = [300.0, a.tmp_surf]
@@ -3320,27 +3322,39 @@ def test_skin_estimate_only_seeds_the_first_energy_solve(monkeypatch, loop, sol_
         atmos, loop, {'output': '/tmp'}, _make_solve_energy_config(), sol_type=sol_type
     )
     assert success
+    assert starts[0] == (1500.0, [280.0, 900.0], [200.0, 500.0, 1400.0])
+    assert grey == [False, loop == 0 and sol_type != 2, False]
     if loop == 0 and sol_type == 2:
-        t, centres, edges = starts[0]
+        t, centres, edges = starts[1]
         assert 0 < t < atmos.tmp_magma
         assert const_sigma * t**4 == pytest.approx(200 * (atmos.tmp_magma - t), rel=1e-10)
         assert centres == [t] * 2 and edges == [t] * 3
     else:
-        assert starts[0] == (1500.0, [280.0, 900.0], [200.0, 500.0, 1400.0])
-    assert starts[1:] == [(t, [300.0, t], [250.0, 700.0, t]) for t in (1601.0, 1602.0)]
+        assert starts[1] == (1601.0, [300.0, 1601.0], [250.0, 700.0, 1601.0])
+    assert starts[2] == (1602.0, [300.0, 1602.0], [250.0, 700.0, 1602.0])
 
 
-def test_skin_estimate_requires_an_allocated_column(monkeypatch):
-    """A refused temperature profile must not enter the energy solver."""
+@pytest.mark.parametrize('success', [True, False])
+def test_first_skin_attempt_needs_no_isothermal_profile(monkeypatch, success):
+    """A refused profile stops only the retry. A successful first call needs no reset."""
     atmos = _make_run_agni_atmos()
     atmos.skin_d, atmos.skin_k = 0.01, 2.0
     fake = _ProfileAGNI()
     fake.setpt.isothermal_b = MagicMock(return_value=False)
     fake.solver = MagicMock()
+    fake.solver.solve_energy_b.return_value = success
     monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
-    with pytest.raises(RuntimeError, match='skin'):
-        agni_mod._solve_energy(atmos, 0, {'output': '/tmp'}, _make_solve_energy_config(), 2)
-    fake.solver.solve_energy_b.assert_not_called()
+    monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_: [])
+    args = (atmos, 0, {'output': '/tmp'}, _make_solve_energy_config(), 2)
+    if success:
+        _, converged = agni_mod._solve_energy(*args)
+        assert converged
+        fake.setpt.isothermal_b.assert_not_called()
+    else:
+        with pytest.raises(RuntimeError, match='skin'):
+            agni_mod._solve_energy(*args)
+        fake.setpt.isothermal_b.assert_called_once()
+    fake.solver.solve_energy_b.assert_called_once()
 
 
 def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplog):
