@@ -60,4 +60,4 @@ The pinned slopes, rounded to 0.1:
     - Test ids: `tests/interior_energetics/test_rheological_transition_sk06.py::test_blend_slope_against_density_ratio` (the plot), `::test_blend_slope_scales_with_contrast_and_holds_at_every_pressure`, `::test_paleos_density_ratio_and_volume_fraction_from_aragog_densities`
     - Command: `pytest tests/interior_energetics/test_rheological_transition_sk06.py --validation-plots` (slow tier; runs the 3 tests above and writes the plot)
 
-[^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006.
+[^cite-scott2006]: T. Scott, D. L. Kohlstedt, *[The effect of large melt fraction on the deformation behavior of peridotite](https://doi.org/10.1016/j.epsl.2006.04.027)*, Earth and Planetary Science Letters, 246, 177-187, 2006. [SciX](https://scixplorer.org/abs/2006E%26PSL.246..177S/abstract).
