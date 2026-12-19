@@ -37,7 +37,9 @@ Where $\delta$ comes from depends on the state of the crust. The Aragog sub-grid
 
 The seal closes when $\delta \ge$ `delta_close` and $\phi_\mathrm{top} <$ `phi_close`. It closes after the chemistry solve of that step, so it holds the melt inventory of the state where the rule fires. A thin crust over a molten top cell does not close the seal.
 
-The default `delta_close` is 10 km. A coarse mesh moves the crust thickness in steps of one cell. On the 79-cell mesh of the [tutorial](../Tutorials/lid_seal.md) the top cell is 65.8 km thick (the mesh is not uniform in radius). So the seal closes when the top cell freezes, for any `delta_close` below 65.8 km, 0.3 m included. Only the Aragog sub-grid lid can see a crust thinner than one cell, so a thin chill crust closes the seal earlier only through that lid.
+The numerical examples here use the stored runs in `tests/data/lid_seal/` with `lowt_extension = true`. The [tutorial](../Tutorials/lid_seal.md) uses PALEOS v2 with `lowt_extension = false`.
+
+The default `delta_close` is 10 km. A coarse mesh moves the crust thickness in steps of one cell. On the 79-cell mesh of the stored run the top cell is 65.8 km thick (the mesh is not uniform in radius). So the seal closes when the top cell freezes, for any `delta_close` below 65.8 km, 0.3 m included. Only the Aragog sub-grid lid can see a crust thinner than one cell, so a thin chill crust closes the seal earlier only through that lid.
 
 The seal covers the whole surface at once. A planet with a molten dayside and a frozen nightside, without heat transport between them, is outside this rule.
 
@@ -103,7 +105,7 @@ The floor is $M_{\mathrm{eq},i} = X_{\mathrm{eq},i}\, R_i$, with $X_{\mathrm{eq}
 
 The floor is one way: a species below its floor does not move, because gas does not dissolve back through the crust.
 
-**Example.** Without front trapping (the default), in the [tutorial](../Tutorials/lid_seal.md) the seal closes at $\Phi_c = 0.19873$. The held water is the dissolved water of the melt and equals its floor. When $\Phi$ falls, the floor falls with it, so water, CO$_2$, CO and CH$_4$ leak from the first held step.
+**Example.** Without front trapping (the default), in the stored run the seal closes at $\Phi_c = 0.19873$. The held water is the dissolved water of the melt and equals its floor. When $\Phi$ falls, the floor falls with it, so water, CO$_2$, CO and CH$_4$ leak from the first held step.
 
 ### The reservoir with front trapping
 

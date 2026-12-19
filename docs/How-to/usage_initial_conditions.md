@@ -99,7 +99,7 @@ writes a diagnostic file.
 ## What to favour
 
 **Use the default `liquidus_super` for most runs.** It starts the mantle on the
-coolest single adiabat that is fully molten everywhere, with at least
+coolest single adiabat that reaches the requested
 $\Delta T_\mathrm{super}$ (`delta_T_super`, in K) of superheat above the
 silicate liquidus:
 
@@ -108,9 +108,7 @@ $$\min_{P}\,\bigl\lbrack\,T_\mathrm{ad}(P) - T_\mathrm{liq}(P)\,\bigr\rbrack = \
 where $T_\mathrm{ad}$ is the (isentropic) initial adiabat and $T_\mathrm{liq}$
 is the configured silicate liquidus. PROTEUS solves for the surface temperature,
 and hence the uniform initial entropy, that satisfies this at the
-binding depth, checking the superheat against the liquidus actually in
-use. Where the tables reach it, this gives a fully molten initial state with a
-known margin, without you choosing a surface temperature or entropy by hand.
+pressure with the smallest sampled margin. The margin between sampled pressures can be smaller.
 On PALEOS v2, at 500 K of superheat, the binding pressure (where the margin is smallest) lies between 93 and
 100 GPa for planets of 1, 5 and 10 Earth masses. All 3 mantles include
 this pressure range, and their initial entropies agree to within 1 %.

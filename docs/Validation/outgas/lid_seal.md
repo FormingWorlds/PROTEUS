@@ -2,6 +2,8 @@
 
 ## What this page checks
 
+The tutorial cases here use the stored runs in `tests/data/lid_seal/` with `lowt_extension = true`. The [PALEOS v2 tutorial](../../Tutorials/lid_seal.md) uses `lowt_extension = false`, so its closure time and water masses differ.
+
 This page checks the lid seal (`proteus.outgas.lid_seal`). It is the part of the model that holds the volatiles dissolved in the magma ocean once a crust closes over it. While the seal holds, the volatiles reach the atmosphere only by a slow leak. The leak stops at a floor: the mass that the melt holds in equilibrium with the atmosphere; with front trapping the floor also counts the solid formed since closure, as trapping buries it. [Volatiles held under a closed crust](../../Explanations/lid_seal.md) explains the model.
 
 Validation here means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, the atmosphere gets the held volatiles too early, too late or in the wrong amount, or more than the melt would release, and the mass of an element is not conserved.

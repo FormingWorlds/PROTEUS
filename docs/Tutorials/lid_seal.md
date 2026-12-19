@@ -115,7 +115,7 @@ H2O first leaks at 29365 yr, Phi = 0.21947
 held / floor of water on the rows where it leaks: at least 1.000379
 ```
 
-On the first held step $\Phi$ falls from 0.220 to 0.21947, and water and CO$_2$ leak from that step on.
+On the first held step $\Phi$ falls from 0.22005 to 0.21947, and water and CO$_2$ leak from that step on.
 From then on the held water follows its floor down and stays above it.
 
 ## Step 6: compare the 2 atmospheres
@@ -154,7 +154,7 @@ Replays of the held span of the stored seal run, with one term switched off at a
 - $-0.07$: the finite leak time keeps this water held;
 - $-0.07$: the rest.
 
-The output above shows a surface pressure 2.6 % lower in total; the kept species alone lower it by 1.77 %. The closing temperature that the seal keeps for the CO$_2$ law changes nothing here: near 1 bar that law does not depend on temperature.
+At 140 kyr the stored runs give 1.036 bar with the seal and 1.063 bar without it. The seal lowers the pressure by 2.6 % in total. The kept species alone lower it by 1.77 %. The closing temperature that the seal keeps for the CO$_2$ law changes nothing here: near 1 bar that law does not depend on temperature.
 
 The first term is a known limit of the frozen chemistry: at 140 kyr the sealed atmosphere holds 24.7 % more CO and 6.3 % less CO$_2$ than the open run ([Limits of the leak](../Explanations/lid_seal.md#limits-of-the-leak)).
 
@@ -163,7 +163,9 @@ The seal run and the open run of one start agree to the last digit before closur
 These starts run on the default mesh, with a 3000 m CMB cell; the spread on other meshes was not measured.
 `tests/data/lid_seal/tutorial_ensemble.csv` holds these end values.
 
-The block plots the water in the atmosphere, and the held water against its floor:
+### Plot the tutorial runs
+
+Use the PALEOS v2 runs from step 6 to plot the water in the atmosphere and the ratio of held water to its floor.
 
 ```python
 import matplotlib.pyplot as plt
