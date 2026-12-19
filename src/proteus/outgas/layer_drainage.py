@@ -94,13 +94,13 @@ seals the part of a mush layer at and below its uppermost dense-melt node.
 The fluxes are integrated with a second-order Runge-Kutta scheme, on sub-steps
 short enough that no node passes on more than :data:`SUBSTEP_FRACTION` of what
 it holds in one of them, and, while the solver porosity changes over the
-step, no longer than that fraction of the step. That bound holds for the first
-stage. Melt that the first stage moves into a nearly empty node raises its
-permeability, so the second stage can ask more of it: a sub-step whose second
-stage takes a share ``s > 1`` of the trial stock of a node is repeated with
-its length times :data:`SUBSTEP_FRACTION` / ``s``, and each later sub-step at
-most doubles the one before. With the second stage held to the trial stock,
-every node keeps a non-negative melt and carried mass.
+step, no longer than that fraction of the step. Melt that the first stage
+moves into a nearly empty node raises its permeability, so the second stage
+can ask more of it: a sub-step whose second stage takes a share ``s`` of the
+trial stock of a node above twice that fraction is repeated with its length
+times :data:`SUBSTEP_FRACTION` / ``s``, and each sub-step after a repeat at
+most doubles the one before. With the second stage held below the trial
+stock, every node keeps a non-negative melt and carried mass.
 """
 
 from __future__ import annotations
@@ -127,8 +127,6 @@ SUBSTEP_FRACTION = 0.1
 # undrained; fast drainage slows itself, so this is a safety net.
 MAX_SUBSTEPS = 20000
 
-# Most a node may pass on in the second stage, as a share of its trial stock.
-STAGE_SHARE_MAX = 1.0
 _UNFINISHED = (
     'Layer drainage stopped after %d sub-steps with %.3g of %.3g s integrated; the rest '
     'of the step is left undrained, an upper bound on what the mush retains.'
@@ -506,6 +504,8 @@ def drain_mush_layers(
     ramp = bool(np.any(start[members] != end[members]))
     t_darcy, t_matrix = np.zeros_like(psi), np.zeros_like(psi)
     elapsed, returned, steps, repeated, retry = 0.0, 0.0, 0, 0, np.inf
+    # The second stage may take twice the share the first stage is held to.
+    stage_limit = 2.0 * substep_fraction
     while layers and elapsed < duration:
         if steps >= max_substeps:
             log.warning(_UNFINISHED, steps, elapsed, duration)
@@ -527,9 +527,9 @@ def drain_mush_layers(
         steps += 1
         before = psi
         psi, tracer, out, t_out, limited, taken = _substep(
-            psi, tracer, column, fluxes, bounds, dt
+            psi, tracer, column, fluxes, bounds, dt, stage_limit
         )
-        if taken > STAGE_SHARE_MAX:
+        if taken > stage_limit:
             retry, repeated = substep_fraction * dt / taken, repeated + 1
             continue
         # After a repeat, each sub-step may at most double the one before.
@@ -566,7 +566,7 @@ def drain_mush_layers(
     )
 
 
-def _substep(psi, tracer, column, fluxes, bounds, dt):
+def _substep(psi, tracer, column, fluxes, bounds, dt, limit):
     """One second-order Runge-Kutta sub-step of the drainage over ``dt`` [s].
 
     The first stage takes the fluxes of ``psi`` against the porosity bound at
@@ -575,13 +575,13 @@ def _substep(psi, tracer, column, fluxes, bounds, dt):
     carried mass, the melt volume that left the layers [m3], the carried
     quantity that left them, per quantity, the nodes their own permeability
     limited in the first stage, and the largest share of its trial stock a
-    node passes on in the second stage [1].
+    node passes on in the second stage [1]. A share above ``limit`` returns
+    the state unchanged, for the caller to repeat the sub-step shorter.
 
     Raises
     ------
     RuntimeError
-        If, with the second stage within :data:`STAGE_SHARE_MAX`, the step
-        still leaves a node with negative melt or carried mass beyond rounding.
+        If, with the second stage within ``limit``, the step still leaves a node with negative melt or carried mass beyond rounding.
     """
     layers, volume = column[0], column[1]
     rate1, t_rate1, out1, t_out1, _ = _rates(psi, tracer, layers, fluxes, volume, bounds[0], dt)
@@ -594,7 +594,7 @@ def _substep(psi, tracer, column, fluxes, bounds, dt):
     rate2, t_rate2, out2, t_out2, share = _rates(
         trial, t_trial, layers, fluxes2, volume, bounds[1], dt
     )
-    if share > STAGE_SHARE_MAX:
+    if share > limit:
         return psi, tracer, 0.0, None, limited, share
     members = np.concatenate(layers)
     new = psi + 0.5 * dt * (rate1 + rate2)

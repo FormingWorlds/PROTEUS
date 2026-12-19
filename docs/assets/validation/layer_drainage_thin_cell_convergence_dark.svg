@@ -6,7 +6,7 @@
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
     <dc:type rdf:resource="http://purl.org/dc/dcmitype/StillImage"/>
-    <dc:description>test: tests/outgas/test_layer_drainage_overdraw.py::test_the_thin_cell_case_converges_with_the_sub_step; command: pytest tests/outgas/test_layer_drainage_overdraw.py::test_the_thin_cell_case_converges_with_the_sub_step --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "log"], "categories": [null, null], "lines": [[4, -2.5228787452803374, -1.0, -1.7614393726401687, -0.42047979088005616, -7.36540254772653, -4.690231225310615, -5.79858049932216, -0.7702367312890646], [4, -2.5228787452803374, -1.0, -1.7614393726401687, -0.42047979088005616, -6.96068070801523, -3.9149232174545556, -5.437801962734893, -0.8409595817601121], [1, 0.0, 0.0, 0.0, 0.0, -3.0, -3.0, -3.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["log", "log"], "categories": [null, null], "lines": [[5, -3.0, -1.0, -2.009151498112135, -0.5, -15.35252977886304, -13.986106821637069, -14.67076946778987, 0.3065573879907411], [1, 0.0, 0.0, 0.0, 0.0, -12.0, -12.0, -12.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
+    <dc:description>test: tests/outgas/test_layer_trapping.py::test_the_thin_cell_case_converges_with_the_sub_step; command: pytest tests/outgas/test_layer_trapping.py::test_the_thin_cell_case_converges_with_the_sub_step --validation-plots; summary: {"v": 1, "axes": [{"scales": ["log", "log"], "categories": [null, null], "lines": [[4, -2.5228787452803374, -1.0, -1.7614393726401687, -0.42047979088005616, -7.36540254772653, -4.690231225310615, -5.928855414907439, -0.7268117594273049], [4, -2.5228787452803374, -1.0, -1.7614393726401687, -0.42047979088005616, -7.481780370356348, -4.436022879795673, -5.9589016250760105, -0.8409595817601122], [1, 0.0, 0.0, 0.0, 0.0, -3.0, -3.0, -3.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}, {"scales": ["log", "log"], "categories": [null, null], "lines": [[5, -3.0, -1.0, -2.009151498112135, -0.5, -15.35252977886304, -13.986106821637069, -14.705987719601007, 0.32416651389630957], [1, 0.0, 0.0, 0.0, 0.0, -12.0, -12.0, -12.0, 0.0]], "collections": [], "values": [], "value_scales": [], "patches": [], "images": [], "image_scales": [], "extents": []}]}</dc:description>
     <dc:format>image/svg+xml</dc:format>
     <dc:creator>
      <cc:Agent>
@@ -774,7 +774,7 @@ z
    </g>
    <g id="line2d_13">
     <path d="M 256.79494 79.449149 
-L 193.180583 86.187603 
+L 193.180583 99.171196 
 L 135.133164 116.518222 
 L 71.518807 146.103069 
 " clip-path="url(#p752a3f87a8)" style="fill: none; stroke: #f2f5f7; stroke-width: 2.2; stroke-linecap: square"/>
@@ -793,16 +793,16 @@ z
     </defs>
     <g clip-path="url(#p752a3f87a8)">
      <use xlink:href="#mda3d4f5774" x="256.79494" y="79.449149" style="fill-opacity: 0; stroke: #f2f5f7"/>
-     <use xlink:href="#mda3d4f5774" x="193.180583" y="86.187603" style="fill-opacity: 0; stroke: #f2f5f7"/>
+     <use xlink:href="#mda3d4f5774" x="193.180583" y="99.171196" style="fill-opacity: 0; stroke: #f2f5f7"/>
      <use xlink:href="#mda3d4f5774" x="135.133164" y="116.518222" style="fill-opacity: 0; stroke: #f2f5f7"/>
      <use xlink:href="#mda3d4f5774" x="71.518807" y="146.103069" style="fill-opacity: 0; stroke: #f2f5f7"/>
     </g>
    </g>
    <g id="line2d_14">
-    <path d="M 256.79494 60.131763 
-L 193.180583 86.187603 
-L 135.133164 109.963278 
-L 71.518807 136.019118 
+    <path d="M 256.79494 73.115356 
+L 193.180583 99.171196 
+L 135.133164 122.946871 
+L 71.518807 149.002711 
 " clip-path="url(#p752a3f87a8)" style="fill: none; stroke-dasharray: 8.14,3.52; stroke-dashoffset: 0; stroke: #e23d28; stroke-width: 2.2"/>
    </g>
    <g id="line2d_15">
@@ -1242,14 +1242,14 @@ L 548.213031 12.42
    </g>
    <g id="line2d_31">
     <path d="M 538.949224 130.235272 
-L 490.510748 117.320445 
+L 490.510748 122.086923 
 L 446.311158 117.320445 
 L 397.872682 93.248623 
 L 353.673091 100.781355 
 " clip-path="url(#pac92ff0ee7)" style="fill: none; stroke: #f2f5f7; stroke-width: 2.2; stroke-linecap: square"/>
     <g clip-path="url(#pac92ff0ee7)">
      <use xlink:href="#mda3d4f5774" x="538.949224" y="130.235272" style="fill-opacity: 0; stroke: #f2f5f7"/>
-     <use xlink:href="#mda3d4f5774" x="490.510748" y="117.320445" style="fill-opacity: 0; stroke: #f2f5f7"/>
+     <use xlink:href="#mda3d4f5774" x="490.510748" y="122.086923" style="fill-opacity: 0; stroke: #f2f5f7"/>
      <use xlink:href="#mda3d4f5774" x="446.311158" y="117.320445" style="fill-opacity: 0; stroke: #f2f5f7"/>
      <use xlink:href="#mda3d4f5774" x="397.872682" y="93.248623" style="fill-opacity: 0; stroke: #f2f5f7"/>
      <use xlink:href="#mda3d4f5774" x="353.673091" y="100.781355" style="fill-opacity: 0; stroke: #f2f5f7"/>
