@@ -248,10 +248,11 @@ The run without the key and the reference run resolve to the same configuration,
 A heat source in watts per kilogram then gives different powers.
 
 **What it tests.** A coupled run uses Aragog with the dummy structure, no tides and no lid.
-On each row, including initialisation and resume, the radiogenic flux `F_radio` in W m$^{-2}$ times $4\pi R^2$ must give `Q_radio_W` in watts.
-The test records the radius $R$ in metres at the top of the solver mesh before any structure update.
+The test checks an uninterrupted run and 2 restarts, with and without the saved entropy gradient at the core boundary.
+It records the radius $R$ in metres at the top of the solver mesh before any structure update.
+On every row, including initialisation, the radiogenic flux `F_radio` in W m$^{-2}$ times $4\pi R^2$ must give `Q_radio_W` in watts.
 
-**How we know the right answer.** Equation 1 of Bower et al. (2018)[^cite-bower2018] gives the source as the volume integral of density times heat production per kilogram.
+**How we know the right answer.** Equation 1 of Bower et al. (2018) gives the source as the volume integral of density times heat production per kilogram.
 The radioactive decay law gives the rate $H(t)$ in W kg$^{-1}$ from the configured abundances and half-lives at the recorded end time $t$ of each solve.
 For each cell $i$, the snapshot gives its density $\rho_i$ and the radii that enclose its volume $V_i$.
 The last initialisation solve ends at 0 yr, but its row shows 1 yr.
@@ -264,13 +265,16 @@ An error in the radiogenic flux can change the step size or the time at which th
 ![Radiogenic power from the cell masses and from the structural mesh](../../assets/validation/interior_energetics_radiogenic_power.svg#only-light)
 ![Radiogenic power from the cell masses and from the structural mesh](../../assets/validation/interior_energetics_radiogenic_power_dark.svg#only-dark)
 
-**How to read the plot.** The graph shows radiogenic power in TW against model time in years for the uninterrupted run.
+**How to read the plot.** The graph shows radiogenic power in terawatts ($10^{12}$ W) against model time in years for the uninterrupted run.
 Several initialisation rows share time zero.
-The circles must match both the reported power and the flux times area to a relative $10^{-9}$, too small to see.
-The squares use the same rate with the structural mantle mass.
+The circles show the sum over cells.
+The test requires both the reported power and the flux times area to match this sum to a relative $10^{-9}$.
+The differences are too small to see.
+For comparison, the squares use the same rate with the structural mantle mass.
 
 **Known limit.** The ratio of the heated mass to the structural mantle mass can vary as the mantle cools.
-The 3 Earth mass cases in the table below use snapshots from a separate run with two-phase tables of unknown version.
+The 1 Earth mass snapshots below use Aragog with a fixed Zalmoxis structure, a grey atmosphere and no tides.
+The 3 Earth mass snapshots come from a separate run with two-phase tables of unknown version.
 The 3 Earth mass rows use the [isotope fractions in PROTEUS](https://github.com/FormingWorlds/PROTEUS/blob/e43592b8253b88c4ed39e3c8af04453f80f4407f/src/proteus/utils/constants.py#L315-L335) for that run.
 The entropy equation blends the densities near the phase boundaries, while the power column uses the table density.
 The table gives the absolute difference as a percentage of the power from the table density.

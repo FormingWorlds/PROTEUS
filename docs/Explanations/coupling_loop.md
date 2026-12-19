@@ -479,26 +479,24 @@ Under the ZEPHYRUS dispatcher the clip is off unless set: the dispatcher tests t
 ## Energy conservation diagnostics
 
 Which heat sources enter the energy balance, and how does PROTEUS check it?
-The net heat loss is `F_atm - F_radio - F_tidal` in W m$^{-2}$.
-With `params.stop.radeqm.enabled = true`, the planet meets the equilibrium criterion when the magnitude of this loss is at most `atol + rtol * abs(F_atm)`.
+The net heat loss is the atmospheric flux minus the radiogenic and tidal fluxes, `F_atm - F_radio - F_tidal` in W m$^{-2}$.
+With `params.stop.radeqm.enabled = true`, equilibrium requires a loss of magnitude at most `atol + rtol * abs(F_atm)`.
+In `params.stop.radeqm`, `atol` has units of W m$^{-2}$ and `rtol` is dimensionless.
 If `planet.prevent_warming = true`, a negative net loss also meets the stop criterion because the planet would gain heat.
 The test skips rows that reuse atmospheric fluxes from an earlier solve.
-With the equilibrium test enabled and `params.dt.method = "adaptive"`, the last 2 net losses give an estimate of the time to equilibrium.
-This estimate can limit the next step, so the heat sources affect both the step size and the time at which the run stops.
+With the test enabled and `params.dt.method = "adaptive"`, the last 2 losses give an estimate of the time to equilibrium.
+This estimate can limit the next step, including [on resume](../Reference/output.md#heat-fluxes-on-resume).
 
-Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` in W.
-Each shell contributes its rate in W kg$^{-1}$ times its heated mass in kg.
-With an active lid, Aragog counts the lid and the fluid part of the top cell in this mass for both radiogenic and tidal power.
-SPIDER uses the density times the volume of each shell for both radiogenic and tidal power.
-The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) is the power divided by the area at the top of the solver mesh.
-It measures heat production per unit area even when the mantle stores some of the heat.
-
-At fixed radius, sufficient growth in heated mass can offset radioactive decay and raise `F_radio`.
+Aragog and SPIDER divide radiogenic and tidal power (`Q_radio_W` and `Q_tidal_W`, in W) by the area at the top of the solver mesh.
+These fluxes measure heat production per unit area even when the mantle stores heat.
+Each shell contributes its rate in W kg$^{-1}$ times its [heated mass](../Reference/output.md#heat-sources-in-aragog-and-spider) in kg.
+At fixed shell volume, a rise in density increases this mass.
+The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) can then rise even as the rate per kilogram decays.
 
 For Aragog, PROTEUS compares the heat from changes in specific entropy with the accumulated boundary and source energies.
-The latter include the integral of radiogenic power over each step, `step_dE_Q_radio_J`.
+These include the step integrals of radiogenic and tidal power, `step_dE_Q_radio_J` and `step_dE_Q_tidal_J`, in J.
 Multiplication of the final power by the duration of a step misses any change in power within the step.
 The helpfile gives the difference in joules (`E_residual_cons_J`) and as a fraction of the accumulated heat (`E_residual_cons_frac`).
 
 For a finer per-component flux decomposition in the Aragog NetCDF output,
-set `write_flux_diagnostics = true` (disabled by default).
+set `interior_energetics.write_flux_diagnostics = true` (disabled by default).
