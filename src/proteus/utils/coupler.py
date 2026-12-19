@@ -2758,6 +2758,7 @@ def select_resumable_snapshot(
     times = [float(t) for t in hf_all['Time'].to_numpy()]
     dropped: list[int] = []
     impacts: list[float] = []
+    landed = None
     if interior_module == 'aragog':
         ledger = hf_all.filter(['n_impacts_applied', 'M_accreted_rock'])
         previous = ledger.shift(fill_value=0)
@@ -2778,10 +2779,9 @@ def select_resumable_snapshot(
                 if require_atm
                 else []
             )
-            if impacts:
-                names = [os.path.basename(p) for p in int_paths + atm_paths]
-                names.append(format_subyear_time(t) + '_zalmoxis.dat')
-                archive.extract_names(data_dir, names)
+            if impacts and not landed.iat[i]:
+                names = [*int_paths, *atm_paths, format_subyear_time(t) + '_zalmoxis.dat']
+                archive.extract_names(data_dir, map(os.path.basename, names))
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
             # file that records a different time is another step's, so it is not this
             # row's half however well its name fits.
@@ -2793,7 +2793,7 @@ def select_resumable_snapshot(
                 p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
                 for p in atm_paths
             )
-            if interior_module == 'aragog' and landed.iat[i]:
+            if landed is not None and landed.iat[i]:
                 impacts.append(t)
             elif int_ok and atm_ok:
                 keep_idx = i

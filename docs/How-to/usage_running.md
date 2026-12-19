@@ -51,7 +51,7 @@ Resume the run:
 proteus start --resume -c <config.toml>
 ```
 
-The run goes on from the last row that has a complete snapshot pair. A snapshot pair is the 2 snapshots of that row, and both must open:
+The run continues from the last usable snapshot pair. Aragog skips the [impact step](#resuming-a-run-after-a-giant-impact). A snapshot pair is the 2 snapshots of that row, and both must open:
 
 - an interior snapshot; the dummy and boundary interiors write none, so the walk needs none;
 - an atmosphere snapshot; with `atmos_clim.module = 'dummy'` the walk needs none.
@@ -66,7 +66,7 @@ That row can be older than the last row:
 
 ### Resuming a run after a giant impact
 
-Aragog writes its snapshot before the impact re-melts the mantle. To include that heat, PROTEUS skips the impact snapshot and replays the impact from the last usable earlier snapshot. Keep accretion enabled. If no earlier snapshot is usable, start a new run.
+If the latest complete pair is from the impact step, its Aragog snapshot lacks the heat from the re-melt. PROTEUS skips that pair and replays the impact from the last usable earlier pair. Keep accretion enabled for replay. If no earlier pair has enough history, start a new run. A usable snapshot after the impact needs no replay.
 
 ## Running PROTEUS on remote machines and servers
 
@@ -151,7 +151,7 @@ To track performance over a longer time, use [proteus-bench](https://github.com/
 
 A simulation can generate a large number of files, which becomes a problem when running large [parameter grids](usage_grids.md). The `params.out.archive_mod` configuration option tells PROTEUS when to gather a run's output files into `.tar` archives.
 
-A resumed run (`--resume`) unpacks from `data.tar` only the files it reads: the runtime files, such as the EOS tables, and the snapshots of the latest 10 snapshot times. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
+On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
 
 Archiving makes the files inaccessible for analysis or plotting. Extract the archives from a run using:
 

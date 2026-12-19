@@ -6679,11 +6679,8 @@ def test_aragog_impact_snapshot_depends_on_new_rock(tmp_path):
         """Keep the later row exactly when its mass matches the preceding one."""
         _snapshot_dir(tmp_path, (10, 20, 30))
         history = _hf_times([10, 20, 30])
-        history['M_accreted_rock'] = [
-            0,
-            mass,
-            math.nextafter(mass, math.inf) if landed else mass,
-        ]
+        last = math.nextafter(mass, math.inf) if landed else mass
+        history['M_accreted_rock'] = [0, mass, last]
         kept, dropped = select_resumable_snapshot(str(tmp_path), history, require_atm=False)
         assert kept['Time'].tolist() == ([10] if landed else [10, 20, 30])
         assert dropped == ([20, 30] if landed else [])
