@@ -162,11 +162,12 @@ def test_exact_refuses_a_pressure_shift(shift):
 
 
 @pytest.mark.physics_invariant
-def test_fitted_core_budget_and_structure_table_use_one_law():
+@pytest.mark.parametrize('shift', [0.0, 7e9])
+def test_fitted_core_budget_and_structure_table_use_one_law(shift):
     """The core budget fitted for the solver carries the mode and exponent of the config, and
     its adiabat at the centre equals the centre of the Zalmoxis table of the same structure."""
     core = AragogCoreModule(
-        adiabat_mode='power_law', adiabat_exponent=0.33, adiabat_pressure_shift=7e9
+        adiabat_mode='power_law', adiabat_exponent=0.33, adiabat_pressure_shift=shift
     )
     params = config_core_params(core)
     solver = SimpleNamespace(
@@ -179,9 +180,9 @@ def test_fitted_core_budget_and_structure_table_use_one_law():
     budget, _ = fitted_core_budget(solver, ROW['M_core'], ROW['P_center'])
     prof = budget.profiles
     assert prof.adiabat_mode == 'power_law' and prof.adiabat_exponent == pytest.approx(0.33)
-    assert prof.adiabat_pressure_shift == pytest.approx(7e9, rel=0, abs=0)
+    assert prof.adiabat_pressure_shift == pytest.approx(shift, rel=0, abs=0)
     _, t = structure_core_table(
-        _config(adiabat_mode='power_law', adiabat_exponent=0.33, adiabat_pressure_shift=7e9),
+        _config(adiabat_mode='power_law', adiabat_exponent=0.33, adiabat_pressure_shift=shift),
         dict(ROW),
         T_CMB,
     )
@@ -207,8 +208,16 @@ def test_config_core_params_passes_the_exponent_with_the_power_law_only():
         assert params['c_p'] == pytest.approx(840.0, rel=0, abs=0)
 
 
-@pytest.mark.parametrize('mode, shift', [('exact', None), ('power_law', 21e9)])
-def test_core_pressure_shift_round_trip(tmp_path, mode, shift):
+@pytest.mark.parametrize(
+    'mode, setting, shift',
+    [
+        ('exact', '', None),
+        ('power_law', '', 21e9),
+        ('power_law', '0', 0),
+        ('power_law', '7e9', 7e9),
+    ],
+)
+def test_core_pressure_shift_round_trip(tmp_path, mode, setting, shift):
     """Check the default and the TOML snapshot of each core profile."""
 
     path = tmp_path / 'core.toml'
@@ -216,9 +225,21 @@ def test_core_pressure_shift_round_trip(tmp_path, mode, shift):
     path.write_text(
         template.read_text()
         + f'\n[interior_energetics.aragog.core_module]\nadiabat_mode = "{mode}"\n'
+        + (f'adiabat_pressure_shift = {setting}\n' if setting else '')
     )
     config = read_config_object(path)
     core = config.interior_energetics.aragog.core_module
     assert core.adiabat_pressure_shift == shift
     config.write(str(path))
     assert read_config_object(path).interior_energetics.aragog.core_module == core
+
+
+@pytest.mark.parametrize('mode, expected', [('exact', None), ('power_law', 21e9)])
+def test_resetting_the_pressure_shift_uses_the_mode_default(mode, expected):
+    """Grid assignments and TOML input use the same missing-value convention."""
+    core = AragogCoreModule(adiabat_mode=mode)
+    if mode == 'power_law':
+        core.adiabat_pressure_shift = 0
+    core.adiabat_pressure_shift = 'none'
+    assert core.adiabat_pressure_shift == expected
+    assert config_core_params(core).get('adiabat_pressure_shift') == expected

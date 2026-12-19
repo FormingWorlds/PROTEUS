@@ -84,9 +84,9 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 ## The shift in the structure table
 
-**Why this check exists.** A pressure shift in GPa passed as Pa nearly removes its effect. The core would then have the wrong central temperature.
+**Why this check exists.** The shift is in Pa. A value of 21 in place of `2.1e10` nearly removes its effect. The core would then have the wrong central temperature.
 
-**What it tests.** The test builds the Zalmoxis table for a Gaussian core at a CMB temperature of 4300 K. It compares all 161 temperatures with the [pressure law](../../Explanations/model.md#how-pressure-sets-the-core-temperature).
+**What it tests.** The test builds the Zalmoxis table for a Gaussian core at a CMB temperature of 4300 K. Pressure rises from 133.3 GPa at the CMB to 367.6 GPa at the centre. It compares all 161 temperatures with the [pressure law](../../Explanations/model.md#how-pressure-sets-the-core-temperature).
 
 **How we know the right answer.** The temperature ratio is the pressure ratio raised to 0.37 after addition of 21 GPa to both pressures.
 
