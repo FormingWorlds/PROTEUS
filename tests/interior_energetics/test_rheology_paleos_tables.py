@@ -31,6 +31,23 @@ def _installed_tables():
         return None
 
 
+@pytest.mark.parametrize('root', [None, '', 'explicit'])
+def test_missing_table_directory(monkeypatch, tmp_path, root):
+    """Only an empty default installation can skip the cross-check."""
+    paths = {phase: tmp_path / phase for phase in ('solid', 'liquid')}
+    monkeypatch.setattr(rpal, 'table_paths', lambda: paths)
+    if root is None:
+        monkeypatch.delenv('FWL_DATA', raising=False)
+    else:
+        monkeypatch.setenv('FWL_DATA', str(tmp_path) if root else '')
+
+    assert _installed_tables() == (paths if root else None)
+    paths['solid'].touch()
+    assert _installed_tables() == paths
+    paths['liquid'].touch()
+    assert _installed_tables() == paths
+
+
 _INSTALLED = _installed_tables()
 
 
