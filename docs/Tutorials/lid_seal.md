@@ -13,12 +13,14 @@ The leak stops at the floor `{x}_kg_eq`: the mass that the melt dissolves at the
 ## Prerequisites
 
 - PROTEUS installed with `bash install.sh` (see the [installation guide](../How-to/installation.md)), with the Aragog interior, and its environment active (`conda activate proteus`).
-- `FWL_DATA` set; the first run downloads the interior data.
+- `FWL_DATA` set to a directory with the PALEOS v2 tables and the other interior data. The commands below run offline.
 - `tomlkit` and `matplotlib`; both come with `pip install -e ".[develop]"`.
 
 Run the commands from the PROTEUS folder. Run the Python blocks in one Python session, in the order of the steps.
-Each run took about 20 minutes on a workstation.
-The printed values come from runs with CALLIOPE 26.11.8.
+The commands use PALEOS v2 with `interior_struct.zalmoxis.lowt_extension = false`. Use the same tables and settings for both runs so that only the seal changes.
+
+The example values in steps 4 to 6 refer to the stored comparison in `tests/data/lid_seal/`. Its configuration uses `lowt_extension = true` and CALLIOPE 26.11.8. The file headers identify the code and data for that comparison.
+Use your own closing row and the first decrease in each sealed mass. The times and masses can differ from the example.
 
 ## Step 1: the configuration
 
@@ -76,7 +78,7 @@ print(f"closed at {close['Time']:.0f} yr, crust {close['seal_delta'] / 1e3:.1f} 
 print(f"held: H2O {close['H2O_kg_sealed']:.3e} kg, CO2 {close['CO2_kg_sealed']:.3e} kg")
 ```
 
-The run printed:
+Example from the stored runs
 
 ```text
 closed at 94053 yr, crust 65.8 km, top-cell melt fraction 5.1e-04, mantle melt fraction 0.199
@@ -104,7 +106,7 @@ leaks = held['H2O_kg_sealed'].diff() < 0
 print(f"held / floor of water on the rows where it leaks: at least {(held['H2O_kg_sealed'] / held['H2O_kg_eq'])[leaks].min():.6f}")
 ```
 
-The run printed:
+Example from the stored runs
 
 ```text
 floor / held water on the first held step: 0.999739
@@ -127,7 +129,7 @@ print(f"H2O in the melt without the seal: {end_off['H2O_kg_liquid']:.3e} kg")
 print(f"mantle melt fraction without the seal: {end_off['Phi_global']:.3f}")
 ```
 
-The run printed:
+Example from the stored runs
 
 ```text
 H2O in the atmosphere at 140 kyr: seal 2.056e+15 kg, no seal 2.021e+15 kg
@@ -141,7 +143,7 @@ Before the closing step the 2 runs agree to the last digit.
 After it they part, but not by much.
 The melt is still 14.0 % of the mantle at 140 kyr, and in both runs almost all the water stays in the mantle.
 With the seal, the atmosphere holds 1.73 % more water than without the seal.
-Replays of the held span of this run, with one term switched off at a time, split the 1.73 % into 3 terms, in percentage points of the water in the atmosphere of the open run:
+Replays of the held span of the stored seal run, with one term switched off at a time, split the 1.73 % into 3 terms, in percentage points of the water in the atmosphere of the open run:
 
 - $+1.86$: the held gas keeps the species it had at closure, while the open run turns CO into CO$_2$ as the magma cools; the sealed atmosphere then holds less oxygen, the kept species lower its surface pressure by 1.77 %, and the water needs more mass in the atmosphere to reach the same partial pressure;
 - $-0.07$: the finite leak time keeps this water held;
@@ -177,7 +179,7 @@ fig.savefig('output/tutorial_lid_seal/water.png', dpi=150)
 
 ## Step 7: try it yourself
 
-- Set `tau_leak` to `1e2` and run again: the leak follows the floor more closely, and the water in the atmosphere at 140 kyr changes by less than 0.1 %.
+- Set `tau_leak` to `1e2` and run again. Compare the gap between the held water and its floor. Measure the change in atmospheric water at 140 kyr.
 - Set `crust_rate` above 0 to add the volcanic leak; the columns `{e}_kg_leak_volc` and `{e}_kg_leak_tau` show the 2 parts in each step, and `seal_volc_capped` shows the steps where the crust production was cut to the melt mass. Both parts stop at the same floor.
 - Set `delta_close` to 0.3 m: on this mesh the seal closes at the same step, because a crust on the mesh is 0 or a whole cell. A thin crust closes the seal earlier only through the Aragog sub-grid lid.
 

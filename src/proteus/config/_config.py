@@ -469,8 +469,7 @@ def trapping_requires_aragog(instance, attribute, value):
         )
 
 
-# The registered PALEOS MgSiO3 tables have no elastic moduli yet; set True (or remove the
-# check) with the PALEOS release that adds the K_T K_S mu columns.
+# PALEOS v2 supplies the elastic moduli. The Nur profile remains disabled.
 NUR_TABLES_AVAILABLE = False
 
 
@@ -516,8 +515,8 @@ def two_phase_tides_need_nur_moduli(instance, attribute, value):
     )
     if not NUR_TABLES_AVAILABLE:
         raise ValueError(
-            f'{what}, which is not available yet (the PALEOS tables with elastic moduli are '
-            'not released). Select a one-phase Obliqua solver.'
+            f'{what}, which is not available yet because the Nur profile is disabled. '
+            'Select a one-phase Obliqua solver.'
         )
     if value.rheology_elastic_prf != 'nur':
         raise ValueError(
@@ -546,9 +545,9 @@ def nur_rheology_requires_aragog_paleos(instance, attribute, value):
         return
     if not NUR_TABLES_AVAILABLE:
         raise ValueError(
-            'interior_energetics.rheology_elastic_prf = "nur" is not available yet: it needs '
-            'the PALEOS MgSiO3 tables with elastic moduli (K_T K_S mu columns), which the '
-            'registered PALEOS release does not include. Select "kervazo" or "none".'
+            'interior_energetics.rheology_elastic_prf = "nur" is not available yet. '
+            'The profile is disabled even with the PALEOS v2 tables. '
+            'Select "kervazo" or "none".'
         )
     if value.rheology.nur_critical_melt_volume_fraction is None:
         raise ValueError(
