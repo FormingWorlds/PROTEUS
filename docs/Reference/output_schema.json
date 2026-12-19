@@ -2698,6 +2698,10 @@
           "condition": "interior_energetics.module = \"aragog\""
         },
         {
+          "file": "src/proteus/interior_energetics/aragog_jax.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
           "file": "src/proteus/interior_energetics/spider.py",
           "condition": "interior_energetics.module = \"spider\""
         }
@@ -2714,6 +2718,10 @@
       "producers": [
         {
           "file": "src/proteus/interior_energetics/aragog.py",
+          "condition": "interior_energetics.module = \"aragog\""
+        },
+        {
+          "file": "src/proteus/interior_energetics/aragog_jax.py",
           "condition": "interior_energetics.module = \"aragog\""
         },
         {
@@ -3139,7 +3147,7 @@
     {
       "name": "Cp_eff",
       "unit": "J kg-1 K-1",
-      "description": "effective mantle heat capacity",
+      "description": "mean specific heat (in Aragog, Cp_eff times M_mantle need not equal total heat capacity)",
       "group": "Energy-conservation columns",
       "origin": "literal",
       "producers": [

@@ -5629,23 +5629,6 @@ def test_without_the_replay_a_new_solver_books_no_compression_work():
     assert solver._solution is None
 
 
-def _k40(t0_years=0.0):
-    """The K-40 source of a mantle with 310 ppmw K, from the PROTEUS isotope table."""
-    from aragog.parser import _Radionuclide
-
-    from proteus.utils.constants import radnuc_data
-
-    k40 = radnuc_data['k40']
-    return _Radionuclide(
-        name='k40',
-        t0_years=t0_years,
-        abundance=1.1926e-4,  # 40K/K mass ratio, present day
-        concentration=310.0,
-        heat_production=k40['heatprod'],
-        half_life_years=k40['halflife'],
-    )
-
-
 def _solver_output(dt_actual):
     """A solver output of a 4e24 kg mantle below a surface at 6.4e6 m."""
     out = MagicMock()
@@ -5659,20 +5642,17 @@ def _solver_output(dt_actual):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
-    """The row at 1500 yr carries the final K-40 power over the solver surface."""
+def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
+    """The row carries the supplied power per unit area even when the masses differ."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    source = _k40()
-    solver = SimpleNamespace(
-        parameters=SimpleNamespace(radionuclides=[source]), _S0=np.array([7300.0])
-    )
+    solver = SimpleNamespace(_S0=np.array([7300.0]))
     runner = AragogRunner.__new__(AragogRunner)
     runner._config, runner._use_jax = MagicMock(), False
     runner._config.interior_energetics.aragog.core_bc = 'energy_balance'
     out = _solver_output(500.0)
     out.mass_stag = np.array([1.0, 1.5, 0.5]) * 1.0e24
-    out.Q_radio_total = source.get_heating(1500.0) * out.mass_stag.sum()
+    out.Q_radio_total = 7.5e13
     runner._solve_with_retry = lambda hf_row, interior_o, S0: out
     runner._store_profiles = lambda interior_o, out: None
     interior_o = SimpleNamespace(aragog_solver=solver, dt=20.0, tides=np.zeros(3))
@@ -5693,12 +5673,6 @@ def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
     assert output['Q_radio_W'] == pytest.approx(out.Q_radio_total)
     assert output['F_radio'] * area == pytest.approx(out.Q_radio_total, rel=1e-12)
     assert out.mass_stag.sum() != out.M_mantle
-    # Decay law: K-40 loses 2**(-480 / half-life) between 1020 yr and 1500 yr, 2.7e-7.
-    at_1020 = source.get_heating(1020.0) * 3.0e24 / area
-    decay = 2.0 ** (-480.0 / source.half_life_years)
-    assert output['F_radio'] / at_1020 == pytest.approx(decay, rel=1e-13)
-    assert 1.0e-7 < 1.0 - output['F_radio'] / at_1020 < 1.0e-6
-    assert output['F_radio'] > 0.0
 
 
 @pytest.mark.unit

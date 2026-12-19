@@ -46,20 +46,32 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture(scope='module')
-def aragog_sources():
+def aragog_sources(tmp_path_factory):
     """Record the producing mesh, including init calls that share a snapshot time."""
-    from proteus.interior_energetics.aragog import AragogRunner
+    import netCDF4 as nc
+
+    from proteus.interior_energetics.aragog import AragogRunner, format_subyear_time
     from proteus.utils import coupler
 
+    # Initial rows share a time, so read each snapshot before the next solve replaces it.
+    directory = tmp_path_factory.mktemp('source_snapshot')
+    (directory / 'data').mkdir()
     build = AragogRunner._build_helpfile_output
     pending = []
     calls = []
 
-    def observe(out, *args, **kwargs):
+    def observe(out, hf_row, interior_o, **kwargs):
         """Read the real output before the structure solve can replace the radius."""
-        row = build(out, *args, **kwargs)
-        rate = np.ravel(out.heating)
-        pending.append((out.r_basic[-1], rate @ out.mass_stag, rate[0] * out.M_mantle))
+        row = build(out, hf_row, interior_o=interior_o, **kwargs)
+        time = hf_row['Time'] + out.dt_actual
+        AragogRunner._write_output_ncdf(str(directory), time, out)
+        with nc.Dataset(directory / 'data' / f'{format_subyear_time(time)}_int.nc') as ds:
+            radius = np.asarray(ds['radius_b'][:]) * 1e3
+            volume = 4 * np.pi / 3 * np.diff(radius**3)
+            mass = np.asarray(ds['density_s'][:]) @ volume
+        rate = np.ravel(interior_o.aragog_solver.state.heating_radio)
+        assert np.all(rate == rate[0])
+        pending.append((radius[-1], mass, out.M_mantle, time, rate[0]))
         return row
 
     def record(write):

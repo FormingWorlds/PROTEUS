@@ -287,7 +287,7 @@ consecutive iterations (if `params.stop.strict = true`) or one iteration
 | Maximum iterations | `params.stop.iters` | Loop count exceeds `maximum` |
 | Maximum time | `params.stop.time` | Simulation time exceeds `maximum` |
 | Solidification | `params.stop.solid` | Global melt fraction below `phi_crit` |
-| Radiative equilibrium | `params.stop.radeqm` | $\|F_\mathrm{int} - F_\mathrm{atm}\|$ within tolerance; not checked on a row with `atm_fluxes_carried` = 1 |
+| Radiative equilibrium | `params.stop.radeqm` | $\lvert F_\mathrm{atm}-F_\mathrm{tidal}-F_\mathrm{radio}\rvert \le$ `rtol` $\lvert F_\mathrm{atm}\rvert$ + `atol`. Rows with `atm_fluxes_carried = 1` are excluded. |
 | Atmosphere loss | `params.stop.escape` | Surface pressure below `p_stop` |
 | Disintegration | `params.stop.disint` | Planet inside Roche limit or spinning beyond breakup |
 | Unconverged atmosphere | none, always active | 150 consecutive iterations without a converged atmosphere solve |
@@ -478,16 +478,20 @@ Under the ZEPHYRUS dispatcher the clip is off unless set: the dispatcher tests t
 
 ## Energy conservation diagnostics
 
-How much heat must the atmosphere lose for the planet to reach radiative equilibrium?
-The test compares `F_atm` with the sum of `F_radio` and `F_tidal`, all in W/m².
-The adaptive time step also uses the last two values of this difference to estimate the time to equilibrium.
+Which heat sources enter the energy balance, and how does PROTEUS check it?
+The radiative equilibrium test compares the atmospheric loss `F_atm` with the sum of `F_radio` and `F_tidal`, all in W m$^{-2}$.
+The adaptive time step uses the last 2 values of this difference to estimate the time to equilibrium.
 
-Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` in watts.
-Each shell contributes its rate in W/kg times the mass that receives the heat.
-Aragog includes the lid and the fluid part of the top cell when the lid is active.
+Aragog and SPIDER report the instantaneous radiogenic power `Q_radio_W` in W.
+Each shell contributes its rate in W kg$^{-1}$ times its heated mass in kg.
+With an active lid, Aragog counts the lid and the fluid part of the top cell in this mass.
 SPIDER uses the density times the volume of each shell for both radiogenic and tidal power.
-The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) is the radiogenic power divided by the area at the top of the solver mesh.
-It expresses the heat source per unit area, even when the mantle stores some of the heat.
+The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) is the power divided by the area at the top of the solver mesh.
+It measures heat production per unit area even when the mantle stores some of the heat.
+
+The heated mass can differ from the structural mantle mass, so `F_radio` can rise while the rate per kilogram decays.
+For 3 Earth masses the mass ratio was 0.999 when molten, 1.18 at 50% melt and 1.30 at 5% melt.
+The last 2 values come from replays of a separate run on older tables.
 
 For Aragog, PROTEUS compares the heat from changes in specific entropy with the accumulated boundary and source energies.
 The latter include the integral of radiogenic power over each step, `step_dE_Q_radio_J`.

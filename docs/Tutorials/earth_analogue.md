@@ -112,11 +112,12 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
 
 ### Check the radiogenic power
 
-This example keeps the interior radius fixed after initialisation.
-Use the rows after time zero because the radius can change during initialisation.
-Multiply the radiogenic flux in W/m² by the area at the top of the mantle.
-The result must equal the power in watts from [the heated cells](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux).
+This example sets `interior_struct.zalmoxis.update_interval = 0.0`, so Zalmoxis solves the structure only during initialisation.
+Omit the rows at time zero because the radius can still change there.
+On later rows, `R_int` in metres is the radius at the top of the Aragog mesh.
+Multiply `F_radio` in W m$^{-2}$ by $4\pi R_\mathrm{int}^2$ to recover the [radiogenic power](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) in W.
 Run this check from the PROTEUS directory.
+It prints nothing when the relative difference is at most $10^{-9}$ on every selected row.
 
 ```python
 import numpy as np

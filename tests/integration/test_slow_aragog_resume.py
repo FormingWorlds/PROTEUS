@@ -49,6 +49,7 @@ from helpers import PROTEUS_ROOT
 
 from proteus import Proteus
 from proteus.config._interior import default_rtol
+from proteus.interior_energetics.radiogenic import radiogenic_heating, radiogenic_inputs
 
 # resume_runs setup counts against the first test: 2613-2898 s on CI, over 3600 s on a slow runner.
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(7200)]
@@ -215,6 +216,7 @@ def resume_runs(tmp_path_factory, aragog_sources):
     return {
         'ctrl': ctrl,
         'sources': sources,
+        'inventory': radiogenic_inputs(control.config),
         'restored': restored,
         'fd': fd,
         't_seam': t_seam,
@@ -239,15 +241,21 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
         rows = resume_runs[name]
         power = rows['Q_radio_W'].to_numpy()
         assert np.all(np.isfinite(power) & (power > 0))
-        radius, cell, _ = resume_runs['sources'][name].T
+        radius, mass, _, _, _ = resume_runs['sources'][name].T
+        rate = radiogenic_heating(*resume_runs['inventory'], rows['Time'].to_numpy())
+        cell = rate * mass
         np.testing.assert_allclose(
             rows['F_radio'] * (4 * np.pi * radius**2), power, rtol=1e-9, atol=0
         )
         np.testing.assert_allclose(power, cell, rtol=1e-9, atol=0)
 
     times = resume_runs['ctrl']['Time']
-    _, cell, mesh = resume_runs['sources']['ctrl'].T
-    assert not np.allclose(mesh, cell, rtol=1e-3)
+    _, mass, structure, _, _ = resume_runs['sources']['ctrl'].T
+    rate = radiogenic_heating(*resume_runs['inventory'], times.to_numpy())
+    cell, mesh = rate * mass, rate * structure
+    assert not np.allclose(mesh, cell, rtol=1e-3), (
+        'This case no longer separates the two masses. Choose another case.'
+    )
 
     def figure():
         """Show the two power estimates for the uninterrupted run."""
@@ -255,7 +263,7 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
 
         fig, ax = plt.subplots(figsize=(6, 4))
         ax.plot(times, cell / 1e12, 'o-', label='Cell integral')
-        ax.plot(times, mesh / 1e12, 's--', label='Mesh estimate')
+        ax.plot(times, mesh / 1e12, 's--', label='Structural mass')
         ax.set(xlabel='Time (yr)', ylabel='Radiogenic power (TW)')
         legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1), ncol=2)
         fig.tight_layout()
@@ -264,6 +272,18 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
         return fig
 
     validation_plot(figure, 'interior_energetics_radiogenic_power')
+
+
+@pytest.mark.slow
+@pytest.mark.physics_invariant
+def test_solver_samples_radiogenic_heating_at_the_step_end(resume_runs):
+    """With tides off, the real entropy solver returns H(Time + dt) in W/kg."""
+    # The last initialisation solve has zero duration even if the row clock advances.
+    for sources in resume_runs['sources'].values():
+        times, measured = sources[:, 3:].T
+        rates = radiogenic_heating(*resume_runs['inventory'], times)
+        assert np.any(np.abs(rates[1:] / rates[:-1] - 1) > 1e-9)
+        np.testing.assert_allclose(measured, rates, rtol=1e-12, atol=0)
 
 
 @pytest.mark.slow

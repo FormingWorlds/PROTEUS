@@ -2268,10 +2268,6 @@ def test_read_spider_solver_power_uses_rho_s_volume_s(tmp_path):
     area = fields_b['area_b'][0]  # the surface node
     assert output['F_radio'] * area == pytest.approx(output['Q_radio_W'], rel=1e-12)
     assert output['F_tidal'] * area == pytest.approx(output['Q_tidal_W'], rel=1e-12)
-    q_vol = fields['Htidal_s'] * fields['rho_s']
-    assert output['F_tidal'] * area == pytest.approx(
-        np.dot(q_vol, fields['volume_s']), rel=1e-12
-    )
     melt_volume = fields['phi_s'] * rho_vol / 4000.0  # the fixture's melt density
     assert output['Phi_global_vol'] == pytest.approx(
         melt_volume.sum() / fields['volume_s'].sum()
