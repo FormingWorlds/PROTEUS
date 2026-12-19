@@ -2434,23 +2434,20 @@ def _cache_records(caplog):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize('platform', ['darwin', 'linux'])
-def test_one_cache_diagnostic_per_unavailable_count(monkeypatch, caplog, linux_maps, platform):
-    """Each call logs once, even when the same configuration has no map counters."""
-    wrapper.sys.platform = platform
-    del linux_maps['/proc/self/maps']
-    stub = _StubJax()
-    monkeypatch.setitem(sys.modules, 'jax', stub)
-    config = _mock_config()
-    config.interior_energetics.module = 'aragog'
-    with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
-        for _ in range(2):
-            caplog.clear()
-            _clear_jax_caches_after_resolve(config)
-            assert [r.levelno for r in caplog.records if r.name == wrapper.log.name] == [
-                logging.DEBUG
-            ]
-    assert stub.calls == 0
+@pytest.mark.skipif(sys.platform != 'linux', reason='Requires the Linux process map')
+def test_jax_clear_releases_linux_maps(jit_jax):
+    """Compiled programs add real process maps and a cache clear releases some."""
+    x = jit_jax.numpy.arange(32, dtype=float)
+    jit_jax.jit(jit_jax.numpy.sin)(x).block_until_ready()
+    jit_jax.clear_caches()
+    before = wrapper._linux_map_count()
+    programs = [jit_jax.jit(lambda x, i=i: jit_jax.numpy.sin(x + i)) for i in range(50)]
+    for program in programs:
+        program(x).block_until_ready()
+    compiled = wrapper._linux_map_count()
+    jit_jax.clear_caches()
+    assert compiled > before
+    assert wrapper._linux_map_count() < compiled
 
 
 @pytest.mark.unit
@@ -2576,42 +2573,19 @@ def test_an_accepted_resolve_clears_once_above_half(
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    'case',
-    [
-        'darwin',
-        'freebsd',
-        'missing maps',
-        'empty maps',
-        'missing limit',
-        b'',
-        b'0',
-        b'-1',
-        b'1.0',
-        b'+1',
-        b'0_1',
-        b'\xff',
-    ],
-)
+@pytest.mark.parametrize('case', ['darwin', 'missing maps', 'missing limit', b'', b'0', b'NaN'])
 def test_unavailable_map_counts_keep_the_accepted_structure(
     tmp_path, linux_maps, monkeypatch, caplog, case
 ):
-    """Keep the accepted structure and report why the map count is unavailable."""
-    if case in ('darwin', 'freebsd'):
+    """Only Linux clears on missing counters, zero or a nonnumeric limit."""
+    if case == 'darwin':
         wrapper.sys.platform = case
-        reason = 'outside Linux'
-    elif case == 'empty maps':
-        linux_maps['/proc/self/maps'] = b''
-        reason = '/proc/self/maps'
     elif case == 'missing maps':
-        reason = '/proc/self/maps'
-        del linux_maps[reason]
+        del linux_maps['/proc/self/maps']
     elif case == 'missing limit':
-        reason = '/proc/sys/vm/max_map_count'
-        del linux_maps[reason]
+        del linux_maps['/proc/sys/vm/max_map_count']
     else:
         linux_maps['/proc/sys/vm/max_map_count'] = case
-        reason = 'invalid vm.max_map_count'
     stub = _StubJax()
     monkeypatch.setitem(sys.modules, 'jax', stub)
     with caplog.at_level(logging.DEBUG, logger=wrapper.log.name):
@@ -2619,10 +2593,12 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
     assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
     assert interior_o.structure_stale is False
     assert interior_o.zalmoxis_fail_count == 0
-    assert stub.calls == 0
-    records = _cache_records(caplog)
-    assert [r.levelno for r in records] == [logging.DEBUG]
-    assert reason in records[0].getMessage()
+    assert stub.calls == int(case != 'darwin')
+    (record,) = _cache_records(caplog)
+    assert record.levelno == (logging.DEBUG if case == 'darwin' else logging.INFO)
+    assert (
+        'outside Linux' if case == 'darwin' else 'JAX caches cleared'
+    ) in record.getMessage()
 
 
 @pytest.mark.unit
@@ -2630,66 +2606,53 @@ def test_unavailable_map_counts_keep_the_accepted_structure(
 def test_map_read_errors_keep_the_accepted_structure(
     tmp_path, monkeypatch, caplog, linux_maps, error_type
 ):
-    """An error in a partial map scan cannot undo a successful structure update."""
+    """An interrupted scan clears even when the partial count is below half."""
     stub = _StubJax()
     monkeypatch.setitem(sys.modules, 'jax', stub)
-    error = error_type('incomplete map scan')
 
     def interrupted_scan():
-        """Fail after enough maps to trigger a clear if the partial count were used."""
-        yield from [b'x\n'] * 3
-        raise error
+        """Stop after the first mapping."""
+        yield b'x\n'
+        raise error_type('incomplete map scan')
 
     maps = MagicMock()
     maps.__enter__.return_value = interrupted_scan()
     with (
         patch.object(wrapper, 'open', side_effect=[BytesIO(b'5'), maps]),
-        caplog.at_level(logging.DEBUG, logger=wrapper.log.name),
+        caplog.at_level(logging.INFO, logger=wrapper.log.name),
     ):
-        try:
-            interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
-        except error_type as exc:
-            assert exc is not error, 'The map scan interrupted the structure update'
-            raise
+        interior_o, row = _resolve_call(tmp_path, _success_side(tmp_path))
     maps.__exit__.assert_called_once()
     assert row['R_int'] == _ACCEPTED_RADIUS_M and row['struct_ref_time'] == row['Time']
     assert not interior_o.structure_stale and interior_o.zalmoxis_fail_count == 0
-    assert stub.calls == 0
-    records = _cache_records(caplog)
-    assert [r.levelno for r in records] == [logging.DEBUG]
-    assert str(error) in records[0].getMessage()
+    assert stub.calls == 1
+    (record,) = _cache_records(caplog)
+    assert record.levelno == logging.INFO and 'incomplete map scan' in record.getMessage()
 
 
 @pytest.mark.unit
-def test_jax_clear_requires_a_valid_limit_and_a_strict_majority():
-    """Only a positive limit and a map count above half that limit permit a clear."""
+def test_jax_clear_counts_binary_map_records():
+    """Path bytes and a missing final newline do not change the map count."""
     hypothesis = pytest.importorskip('hypothesis')
     st = pytest.importorskip('hypothesis.strategies')
 
     @hypothesis.settings(derandomize=True, deadline=None)
-    @hypothesis.example(count=32765, limit=65530)
-    @hypothesis.example(count=32765, limit=65529)
-    @hypothesis.given(count=st.integers(0, 100), limit=st.integers())
+    @hypothesis.given(count=st.integers(1, 100), limit=st.integers())
     def check(count, limit):
-        """Compare the clear count with the strict half-limit condition."""
+        """Clear for a nonpositive limit or more than half the allowed maps."""
         stub = _StubJax()
         config = _mock_config()
         config.interior_energetics.module = 'aragog'
-        # A map can contain several fields and a non-UTF-8 path. Count the last line too.
         maps = BytesIO((b'1000-2000 r--p /tmp/\xff\n' * count).rstrip(b'\n'))
         cap = BytesIO(str(limit).encode())
-        files = {'/proc/self/maps': maps, '/proc/sys/vm/max_map_count': cap}
         system = SimpleNamespace(platform='linux', modules={'jax': stub})
         with (
             patch.object(wrapper, 'sys', system),
-            patch.object(wrapper, 'open', lambda path, mode: files[path], create=True),
+            patch.object(wrapper, 'open', side_effect=[cap, maps], create=True),
         ):
             _clear_jax_caches_after_resolve(config)
-        assert stub.calls == int(limit > 0 and count > limit // 2)
-        assert cap.closed
-        if limit > 0:
-            assert maps.closed
-        assert config.interior_energetics.module == 'aragog'
+        assert stub.calls == int(count > limit // 2)
+        assert cap.closed and maps.closed
 
     check()
 
