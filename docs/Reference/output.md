@@ -97,11 +97,11 @@ Each iteration carries the previous row forward and overwrites only the columns 
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
-| `semimajorax` | `m` | semi-major axis | `accretion/wrapper.py`<br>`orbit/orbit.py`<br>`orbit/parameterized.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true | accretion, escape, orbit, plot, star |
+| `semimajorax` | `m` | semi-major axis | `accretion/wrapper.py`<br>`orbit/orbit.py`<br>`orbit/parameterized.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true | accretion, escape, observe, orbit, plot, star |
 | `sma_dot_planet` | `m s-1` | semi-major axis derivative | `orbit/orbit.py`<br>`orbit/satellite.py` | orbit.evolve = true; orbit.satellite = true |   |
 | `separation` | `m` | time-averaged separation | `orbit/wrapper.py` | always | orbit, plot, utils |
 | `perihelion` | `m` | lowest point in orbit | `orbit/wrapper.py` | always | orbit |
-| `orbital_period` | `s` | orbital duration | `orbit/wrapper.py` | always | orbit, plot |
+| `orbital_period` | `s` | orbital duration | `orbit/wrapper.py` | always | observe, orbit, plot |
 | `eccentricity` | `1` | orbital eccentricity | `accretion/wrapper.py`<br>`orbit/orbit.py`<br>`orbit/parameterized.py`<br>`orbit/wrapper.py` | always; orbit.evolve = true | accretion, escape, orbit, plot, star |
 | `ecc_dot_planet` | `1 s-1` | eccentricity derivative | `orbit/orbit.py`<br>`orbit/satellite.py` | orbit.evolve = true; orbit.satellite = true |   |
 | `dEdt_orb` | `W` | orbital energy rate of a prescribed track | `orbit/parameterized.py` | always | orbit |
@@ -197,9 +197,9 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `F_net` | `W m-2` | flux difference F_int-F_atm | `atmos_clim/wrapper.py` | always |   |
 | `F_olr` | `W m-2` | outgoing longwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
 | `F_sct` | `W m-2` | outgoing shortwave radiation | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, plot |
-| `F_ins` | `W m-2` | incoming instellation flux | `star/wrapper.py` | always | atmos_clim, escape, plot, star |
+| `F_ins` | `W m-2` | incoming instellation flux | `star/wrapper.py` | always | atmos_clim, escape, observe, plot, star |
 | `F_xuv` | `W m-2` | incoming XUV radiation flux | `star/wrapper.py` | always | escape, star |
-| `bol_scale` | `1` | bolometric scaling factor | `star/wrapper.py` | always | star |
+| `bol_scale` | `1` | bolometric scaling factor | `star/wrapper.py` | always | observe, star |
 | `tau_atm_TOA` | `1` | optical depth at TOA, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `tau_atm_surface` | `1` | optical depth at surface, at ref wavelength | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
 | `atm_Ra_max` | `1` | maximum Rayleigh number across levels | `atmos_clim/agni.py` | atmos_clim.module = "agni" |   |
@@ -280,16 +280,16 @@ Each iteration carries the previous row forward and overwrites only the columns 
 | `age_star` | `yr` | age relative to deuterium fusion 'stellar birthline' | `proteus.py` | always | escape, main loop, star |
 | `T_star` | `K` | photospheric temperature | `star/wrapper.py` | always | observe, star |
 | `star_inst_time` | `yr` | time of the last update of the stellar radius, temperature and fluxes | `proteus.py` | always | main loop |
-| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, utils |
+| `star_spec_time` | `yr` | time of the last update of the stellar spectrum | `proteus.py` | always | atmos_clim, main loop, observe, utils |
 | `star_spec_age` | `yr` | star age of that spectrum | `proteus.py` | always | main loop |
-| `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | main loop |
+| `star_spec_dist` | `m` | flux-weighted star-planet distance that spectrum is scaled to; 0 before the first | `proteus.py` | always | main loop, observe |
 
 ### Planet observational properties
 
 | Column | Unit | Description | Producer | Written when | Read by |
 |---|---|---|---|---|---|
 | `p_obs` | `bar` | transit pressure level | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim |
-| `R_obs` | `m` | transit radius | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, escape, orbit, plot |
+| `R_obs` | `m` | transit radius | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, escape, observe, orbit, plot |
 | `T_obs` | `K` | transit temperature | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim, escape |
 | `g_obs` | `m s-2` | transit gravity | `atmos_clim/agni.py`<br>`atmos_clim/dummy.py`<br>`atmos_clim/janus.py` | atmos_clim.module = "agni"; atmos_clim.module = "dummy"; atmos_clim.module = "janus" | atmos_clim |
 | `rho_obs` | `kg m-3` | transit bulk density | `atmos_clim/wrapper.py` | always |   |

@@ -59,11 +59,7 @@ jobs:
         with:
           full-data: 'true'
 
-  # ============================================================
-  # Unit tier: fast Python-only tests, no real binaries.
-  # Runs on both OS for parity. Each job produces its own
-  # .coverage SQLite + per-OS coverage XML.
-  # ============================================================
+  # Unit and smoke tests share a coverage file on each platform.
   unit-tier:
     name: Unit tier (${{ matrix.os }})
     needs: build-caches
@@ -84,6 +80,7 @@ jobs:
     timeout-minutes: 50
     env:
       COVERAGE_FILE: .coverage.unit.${{ matrix.os }}
+      EOS_SHA256: e3842bc494969571428d7f978d8f70972d40a3bc5d6ac2c09f6a96808f4079fb
     steps:
       - uses: actions/checkout@v6
         with:
@@ -91,16 +88,11 @@ jobs:
       - uses: ./.github/actions/setup-proteus
         timeout-minutes: 30
         with:
-          # No unit or smoke test here needs full-data-only datasets. The real-module
-          # smoke tests (CALLIOPE outgassing, atmodeller noble gas) keep
-          # interior_energetics.module = 'dummy' and never read FWL_DATA; only the
-          # ARAGOG/SPIDER interior EOS and melting-curve lookups, which run under
-          # full-data: 'true', would.
+          # The core balance smoke tests use the Aragog release tables below.
           full-data: 'false'
-      - name: Run unit + smoke tier
+      - name: Run unit tests
+        id: unit
         run: |
-          # Unit tier produces COVERAGE_FILE; smoke uses --cov-append on
-          # the same file so the unit tier artifact carries both.
           pytest -m "unit and not skip and not slow and not integration" \
             --ignore=tests/examples \
             ${{ matrix.unit_xdist }} \
@@ -111,6 +103,37 @@ jobs:
             --cov-report= \
             --cov-fail-under=0 \
             -v --tb=short
+      - name: Cache the Aragog test archive
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/spider_eos.tar.gz
+          key: aragog-eos-${{ runner.os }}-${{ env.EOS_SHA256 }}
+      - name: Prepare the Aragog tables for the core balance tests
+        timeout-minutes: 5
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [[ ! -f spider_eos.tar.gz ]]; then
+            curl -fsSL --retry 3 -o spider_eos.tar.gz \
+              https://github.com/FormingWorlds/aragog/releases/download/test-data-v1/spider_eos_test_data.tar.gz
+          fi
+          echo "$EOS_SHA256  spider_eos.tar.gz" | shasum -a 256 -c -
+          python - <<'PY'
+          import re, tarfile
+          from aragog.eos.entropy import EntropyEOS
+          # A cold parse under coverage can exceed the 60 s smoke timeout.
+          with tarfile.open('spider_eos.tar.gz') as archive:
+              tables = [m for m in archive if m.isfile() and re.fullmatch(r'spider_eos/[\w-]+\.dat', m.name)]
+              archive.extractall(members=tables, filter='data')
+          EntropyEOS('spider_eos')
+          PY
+          for table in spider_eos/*.dat; do test -s "$table.cache.npz"; done
+          mv spider_eos core-balance-eos
+      - name: Run smoke tests
+        id: smoke
+        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
+        env:
+          ARAGOG_TEST_EOS_DIR: ${{ runner.temp }}/core-balance-eos
+        run: |
           pytest -m "smoke and not skip and not slow and not integration" \
             -p no:faulthandler \
             --junitxml=junit-smoke-${{ matrix.os }}.xml \
@@ -119,6 +142,27 @@ jobs:
             --cov-report= \
             --cov-fail-under=0 \
             -v --tb=short
+      - name: Check required smoke tests
+        id: check
+        if: ${{ !cancelled() && steps.unit.outcome == 'success' }}
+        run: |
+          python - junit-smoke-${{ matrix.os }}.xml <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          required = {
+              'tests.interior_energetics.test_aragog_core_balance_smoke.test_heat_content_over_capacity_is_the_basic_node_temperature',
+              'tests.interior_energetics.test_aragog_core_balance_smoke.test_heat_change_plus_cmb_heat_is_the_aragog_closure_term',
+              'tests.interior_energetics.test_aragog_core_balance_smoke.test_an_update_on_an_unchanged_mesh_books_zero',
+          }
+          passed = {
+              f"{case.get('classname')}.{case.get('name')}"
+              for case in ET.parse(sys.argv[1]).iter('testcase')
+              if not any(case.find(tag) is not None for tag in ('skipped', 'failure', 'error'))
+          }
+          if missing := required - passed:
+              sys.exit(f"Required smoke tests did not pass: {sorted(missing)}")
+          PY
       - name: Upload unit + smoke artifacts
         id: upload-unit
         if: always()
