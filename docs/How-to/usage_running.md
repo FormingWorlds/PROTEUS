@@ -49,6 +49,12 @@ Resume from a snapshot outside this range or start again.
 Whenever either model resumes without a usable orbit file, PROTEUS warns you and resets the orbit substep, resonance history and cooldown.
 The first step is approximate because both tidal responses use an interior one step ahead of that in an uninterrupted run.
 
+For example, an Earth-Moon run with `ps1d`, SPIDER and AGNI resumes at 21 yr.
+Without the orbit file, PROTEUS issues one warning about the missing snapshot.
+At 1,021 yr, the first step after the restart, the surface tidal heat flux (`F_tidal`) is 1.16 MW m$^{-2}$.
+With the orbit file, the flux is 0.684 MW m$^{-2}$, the same as in the uninterrupted run.
+The size of the difference depends on the state at the restart.
+
 ### Resuming a run that stopped with status 19
 
 A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The run ends on the last helpfile row before the step that would solve with too little oxygen. The stop gives the interior snapshots, stellar spectra (`.sflux`) and tides files (`<year>_obliqua.nc`) of the dropped step an `.incomplete` name.
