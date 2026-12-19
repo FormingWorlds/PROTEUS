@@ -81,8 +81,9 @@ def test_nur_profile_needs_critical_fraction_aragog_and_paleos(monkeypatch):
 
 
 def test_surface_bc_mode_tangent_is_an_aragog_mode():
-    """'tangent' is accepted with Aragog and refused with SPIDER, with the lid of the mush base
-    and with the top-cell step limit, each by a message that names the other setting."""
+    """'tangent' is accepted with Aragog and refused with SPIDER, with the lid of the mush base,
+    with the top-cell step limit and with the ultra-thin boundary layer, each by a message that
+    names the other setting."""
     from proteus.config._interior import Aragog, Interior, Rheology
 
     assert Interior(module='aragog', surface_bc_mode='tangent').surface_bc_mode == 'tangent'
@@ -92,6 +93,9 @@ def test_surface_bc_mode_tangent_is_an_aragog_mode():
         Interior(
             module='aragog', surface_bc_mode='tangent', aragog=Aragog(top_cell_dt_limit=True)
         )
+    with pytest.raises(ValueError, match='param_utbl'):
+        Interior(module='aragog', surface_bc_mode='tangent', param_utbl=True)
+    assert Interior(module='aragog', surface_bc_mode='grey_body', param_utbl=True).param_utbl
     with pytest.raises(ValueError, match="surface_bc_mode = 'flux'"):
         Interior(
             module='aragog',
