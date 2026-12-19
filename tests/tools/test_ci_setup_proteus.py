@@ -94,6 +94,25 @@ def test_every_caller_step_has_the_setup_timeout_of_its_data_input():
 
 
 @pytest.mark.parametrize(
+    'path,job',
+    [
+        (ACTION, None),
+        (ROOT / '.github/workflows/ci-nightly.yml', 'conda-route-install'),
+        (ROOT / '.github/workflows/docs-install-linux.yml', 'install'),
+    ],
+)
+def test_data_key_includes_each_manifest_provider(path, job):
+    """A record or checksum can change without a new fwl-io release."""
+    workflow = yaml.safe_load(path.read_text())
+    steps = (workflow['runs'] if job is None else workflow['jobs'][job])['steps']
+    (key,) = (s for s in steps if s.get('id') == 'data-key')
+    (command,) = re.findall(r'^fwl-io cache key .+$', key['run'], re.M)
+    providers = re.findall(r'--provider (\S+)', command)
+    assert sorted(providers) == ['fwl-io-shared', 'mors', 'proteus']
+    assert '--prefix ' in command
+
+
+@pytest.mark.parametrize(
     'workflow,job',
     [('ci-nightly', 'conda-route-install'), ('docs-install-linux', 'install')],
 )
