@@ -49,7 +49,7 @@ from helpers import PROTEUS_ROOT
 
 from proteus import Proteus
 from proteus.config._interior import default_rtol
-from proteus.interior_energetics.radiogenic import radiogenic_heating, radiogenic_inputs
+from proteus.utils.constants import radnuc_data
 
 # resume_runs setup counts against the first test: 2613-2898 s on CI, over 3600 s on a slow runner.
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(7200)]
@@ -184,6 +184,26 @@ def _resume(run_dir, iters_max):
     return runner.hf_all.reset_index(drop=True), passed[0]
 
 
+def _dummy_heating(config, time_yr):
+    """Return the specific heat production (W/kg) of the four isotopes in dummy.toml."""
+    ie = config.interior_energetics
+    t0 = (ie.radio_tref - config.star.age_ini) * 1e9
+    inventory = (
+        ('k40', ie.radio_K, ie.radio_K40_abund),
+        ('th232', ie.radio_Th, ie.radio_Th232_abund),
+        ('u235', ie.radio_U, ie.radio_U235_abund),
+        ('u238', ie.radio_U, ie.radio_U238_abund),
+    )
+    return sum(
+        ppm
+        * 1e-6
+        * fraction
+        * radnuc_data[iso]['heatprod']
+        * np.exp2((t0 - time_yr) / radnuc_data[iso]['halflife'])
+        for iso, ppm, fraction in inventory
+    )
+
+
 @pytest.fixture(scope='module')
 def resume_runs(tmp_path_factory, aragog_sources):
     """Control run plus the restored and the finite-difference resumes."""
@@ -216,7 +236,9 @@ def resume_runs(tmp_path_factory, aragog_sources):
     return {
         'ctrl': ctrl,
         'sources': sources,
-        'inventory': radiogenic_inputs(control.config),
+        'rates': {
+            name: _dummy_heating(control.config, data[:, 3]) for name, data in sources.items()
+        },
         'restored': restored,
         'fd': fd,
         't_seam': t_seam,
@@ -242,7 +264,7 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
         power = rows['Q_radio_W'].to_numpy()
         assert np.all(np.isfinite(power) & (power > 0))
         radius, mass, _, _, _ = resume_runs['sources'][name].T
-        rate = radiogenic_heating(*resume_runs['inventory'], rows['Time'].to_numpy())
+        rate = resume_runs['rates'][name]
         cell = rate * mass
         np.testing.assert_allclose(
             rows['F_radio'] * (4 * np.pi * radius**2), power, rtol=1e-9, atol=0
@@ -251,7 +273,7 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
 
     times = resume_runs['ctrl']['Time']
     _, mass, structure, _, _ = resume_runs['sources']['ctrl'].T
-    rate = radiogenic_heating(*resume_runs['inventory'], times.to_numpy())
+    rate = resume_runs['rates']['ctrl']
     cell, mesh = rate * mass, rate * structure
     assert not np.allclose(mesh, cell, rtol=1e-3), (
         'This case no longer separates the two masses. Choose another case.'
@@ -279,9 +301,9 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
 def test_solver_samples_radiogenic_heating_at_the_step_end(resume_runs):
     """With tides off, the real entropy solver returns H(Time + dt) in W/kg."""
     # The last initialisation solve has zero duration even if the row clock advances.
-    for sources in resume_runs['sources'].values():
-        times, measured = sources[:, 3:].T
-        rates = radiogenic_heating(*resume_runs['inventory'], times)
+    for name, sources in resume_runs['sources'].items():
+        measured = sources[:, 4]
+        rates = resume_runs['rates'][name]
         assert np.any(np.abs(rates[1:] / rates[:-1] - 1) > 1e-9)
         np.testing.assert_allclose(measured, rates, rtol=1e-12, atol=0)
 

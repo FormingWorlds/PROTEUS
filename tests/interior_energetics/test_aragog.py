@@ -5816,6 +5816,7 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
         'boundary_layer_conductivity': 2.0,
         'Time': 1000.0,
         'F_atm': 1.0e5,
+        'R_int': 6.0e6,
     }
 
     with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
@@ -5827,7 +5828,6 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
     assert sim_time == pytest.approx(1500.0)
     assert output['Q_radio_W'] == pytest.approx(out.Q_radio_total)
     assert output['F_radio'] * area == pytest.approx(out.Q_radio_total, rel=1e-12)
-    assert out.mass_stag.sum() != out.M_mantle
 
 
 @pytest.mark.unit

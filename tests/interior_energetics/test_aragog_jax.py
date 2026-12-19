@@ -626,10 +626,14 @@ def test_jax_reports_both_source_powers_at_the_endpoint(tmp_path):
     result.success, result.t_final, result.n_steps = True, 1.0, 1
     props = SimpleNamespace(viscosity=np.ones(4), heat_capacity=np.full(4, 1200.0))
     with (
-        patch('aragog.jax.solver.solve_entropy', return_value=result),
+        patch('aragog.jax.solver.solve_entropy', return_value=result) as solve,
         patch('aragog.jax.phase.evaluate_phase', return_value=props),
     ):
         _, out = runner.run_solver({'F_atm': 1e5}, interior, {}, write_data=False)
+    # The integrator holds the initial rate constant through the step.
+    np.testing.assert_allclose(
+        solve.call_args.args[7], [5e-12, 4e-12, 4e-12, 4e-12], rtol=1e-7, atol=0
+    )
     area = 4 * np.pi * mesh.radii_basic[-1] ** 2
     for name, power in [('radio', 2e-12 * 4 * 4000 * 1e19), ('tidal', 1e-12 * 5000 * 1e19)]:
         assert out[f'F_{name}'] * area == pytest.approx(power, rel=1e-12)

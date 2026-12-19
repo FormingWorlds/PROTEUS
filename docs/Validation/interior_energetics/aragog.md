@@ -252,10 +252,9 @@ On each row, including initialisation and resume, the radiogenic flux `F_radio` 
 The test records the radius $R$ in metres at the top of the solver mesh before any structure update.
 
 **How we know the right answer.** Equation 1 of Bower et al. (2018)[^cite-bower2018] gives the source as the volume integral of density times heat production per kilogram.
-The radioactive decay law gives the rate $H(t)$ in W kg$^{-1}$ from the configured abundances and half-lives at the row time $t$.
+The radioactive decay law gives the rate $H(t)$ in W kg$^{-1}$ from the configured abundances and half-lives at the recorded end time $t$ of each solve.
 For each cell $i$, the snapshot gives its density $\rho_i$ and the radii that enclose its volume $V_i$.
 The last initialisation solve ends at 0 yr, but its row shows 1 yr.
-The rate changes by less than the test tolerance in that year.
 A separate test checks the rate at the actual end of each solve.
 Multiply the sum of $\rho_i V_i$ by $H(t)$ to obtain the power independently of Aragog's heating calculation.
 
@@ -277,8 +276,16 @@ For 3 Earth masses their ratio was 0.999 when molten, 1.18 at 50% melt and 1.30 
 The molten state used PALEOS v1.3.0 with separate MgSiO$_3$ phases from v1.1.0.
 The other 2 states are replays from a separate run on older two-phase tables of unknown version.
 The entropy equation blends the densities near the phase boundaries, while the power column uses the table density.
-Near 50% melt the two powers differed by less than 0.1% in every cell of the 1 and 3 Earth mass snapshots.
-The largest differences were 0.000067% and 0.000802%, respectively.
+The table gives the absolute difference as a percentage of the power from the table density.
+The melt fraction refers to the whole mantle.
+The last column compares the sums over all cells.
+
+| Mass (Earth masses) | Melt fraction (%) | Largest cell difference (%) | Total power difference (%) |
+| ---: | ---: | ---: | ---: |
+| 1 | 49.48 | 0.000067 | 0.000002 |
+| 1 | 4.88 | 0.002947 | 0.001203 |
+| 3 | 49.79 | 0.000802 | 0.000151 |
+| 3 | 4.99 | 0.001046 | 0.000505 |
 
 ??? info "Test details"
     - Reference: $Q = H(t)\sum_i \rho_i V_i$ from Bower et al. (2018) Eq. 1 and $F = Q/(4\pi R^2)$.
