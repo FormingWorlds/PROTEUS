@@ -3337,7 +3337,7 @@ def test_energy_retries_restore_surface_and_column(surface, failed, loop, sol_ty
 
 
 @pytest.mark.physics_invariant
-def test_refused_isothermal_profile_cannot_reach_the_solver(monkeypatch):
+def test_refused_isothermal_profile_cannot_reach_the_solver(monkeypatch, caplog):
     """AGNI can refuse to initialise a profile on an unallocated column."""
     atmos = _make_run_agni_atmos()
     sync = MagicMock(return_value=[])
@@ -3360,6 +3360,7 @@ def test_refused_isothermal_profile_cannot_reach_the_solver(monkeypatch):
     assert solver.call_count == 1
     assert fake.setpt.isothermal_b.call_count == 1
     assert sync.call_count == 2
+    assert caplog.text.count('refused the isothermal profile for attempt 2') == 1
     assert atmos.tmp_surf == pytest.approx(900.0)
 
 
@@ -3397,12 +3398,13 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
     config = _make_solve_energy_config()
     dirs = {'output': '/tmp/fake_output'}
 
-    with caplog.at_level('WARNING', logger='fwl.proteus.atmos_clim.agni'):
+    with caplog.at_level('INFO', logger='fwl.proteus.atmos_clim.agni'):
         result_atmos, success = agni_mod._solve_energy(atmos, 0, dirs, config)
 
     assert result_atmos is atmos
     assert success is False
     assert attempts == [('socrates', False)] * 3
+    assert caplog.text.count('Isothermal AGNI retry at 1500.000 K') == 2
     assert not atmos.fastchem_wellmixed
     assert atmos.rt_scheme == 'socrates'
     assert any('Maximum attempts' in rec.message for rec in caplog.records)
@@ -4126,6 +4128,22 @@ def _resume_case(monkeypatch, tmp_path):
         'T_magma': 2400.0,
     }
     return fake_agni, carried, rebuilt, path, hf_row
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('hot', [True, False], ids=['warm_bottom', 'isothermal'])
+def test_small_pressure_drop_logs_only_a_changed_start(monkeypatch, tmp_path, caplog, hot):
+    """A 1 percent pressure drop puts the last centre between the lowest two old centres."""
+    _, a, _, _, row = _resume_case(monkeypatch, tmp_path)
+    if not hot:
+        a.tmp[:] = [a.tmp[-1]] * len(a.tmp)
+    old_p, old_t = a.p[-2:], a.tmp[-1]
+    row['P_surf'] = 99.0
+    with caplog.at_level('INFO', logger='fwl.proteus.atmos_clim.agni'):
+        agni_mod.update_agni_atmos(a, row, {}, _build_profile_config())
+    assert old_p[0] < a.p[-1] < old_p[1]
+    assert a.tmp[-1] == old_t
+    assert caplog.text.count('Pressure drop raises the bottom temperature guess') == int(hot)
 
 
 @pytest.mark.unit
