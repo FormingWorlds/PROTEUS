@@ -313,12 +313,13 @@ def _check_record(record, hf_row: dict, rtol: float = 1.0e-9) -> None:
     """
     for sp in RECORD_SPECIES:
         held, counted = record.trapped(sp), trapped_kg(hf_row, sp)
-        if abs(held - counted) > rtol * max(abs(held), abs(counted)):
+        if not abs(held - counted) <= rtol * max(abs(held), abs(counted)):
             log.warning(
-                'Trapping: the record holds %.6g kg of %s, the helpfile %.6g kg.',
+                'Trapping: the record holds %.12g kg of %s, the helpfile %.12g kg, %.3g kg apart.',
                 held,
                 sp,
                 counted,
+                held - counted,
             )
 
 

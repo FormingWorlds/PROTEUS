@@ -97,9 +97,10 @@ it holds in one of them, and, while the solver porosity changes over the
 step, no longer than that fraction of the step. That bound holds for the first
 stage. Melt that the first stage moves into a nearly empty node raises its
 permeability, so the second stage can ask more of it: a sub-step whose second
-stage takes more from a node than its trial state holds is repeated, shorter
-by that excess times :data:`SUBSTEP_FRACTION`. With the second stage held to
-the trial stock, every node keeps a positive melt and carried mass.
+stage takes a share ``s > 1`` of the trial stock of a node is repeated with
+its length times :data:`SUBSTEP_FRACTION` / ``s``, and each later sub-step at
+most doubles the one before. With the second stage held to the trial stock,
+every node keeps a non-negative melt and carried mass.
 """
 
 from __future__ import annotations
@@ -527,7 +528,8 @@ def drain_mush_layers(
         if result[-1] > STAGE_SHARE_MAX:
             retry, repeated = substep_fraction * dt / result[-1], repeated + 1
             continue
-        retry, before = np.inf, psi
+        # After a repeat, each sub-step may at most double the one before.
+        retry, before = (np.inf if retry == np.inf else 2.0 * dt), psi
         psi, tracer, out, t_out, limited, _ = result
         remelt = _drain_remelt(remelt, psi, before, members)
         psi, tracer, kept, remelt = _follow(
@@ -593,17 +595,17 @@ def _substep(psi, tracer, column, fluxes, bounds, dt):
         return psi, tracer, 0.0, None, limited, share
     members = np.concatenate(layers)
     new = psi + 0.5 * dt * (rate1 + rate2)
-    floor = [float(np.min(new[members]))]
+    floor = np.min(new[members]) / max(np.max(psi[members]), 1e-300)
     psi = np.clip(new, 0.0, 1.0)
     t_out = None
     if tracer is not None:
         new = tracer + 0.5 * dt * (t_rate1 + t_rate2)
         scale = np.maximum(np.max(np.abs(tracer[:, members]), axis=1), 1e-300)
-        floor.append(float(np.min(new[:, members] / scale[:, None])))
+        floor = np.minimum(floor, np.min(new[:, members] / scale[:, None], initial=np.inf))
         tracer = np.maximum(new, 0.0)
         t_out = 0.5 * dt * (t_out1 + t_out2)
-    if min(floor) < -1.0e-12:
-        raise RuntimeError(f'layer drainage left a node at {min(floor):.3g} of its stock')
+    if not floor >= -1.0e-12:
+        raise RuntimeError(f'layer drainage left a node at {floor:.3g} of its stock')
     return psi, tracer, 0.5 * dt * (out1 + out2), t_out, limited, share
 
 
