@@ -903,8 +903,9 @@ def planet_fO2_source_compat(instance, attribute, value):
     3. ``fO2_source = "from_O_budget"`` requires the volatile budget to
        be set element-wise: the solve holds the O target (the budget, or
        the seed in the fO2 start mode) together with the element budgets
-       of the other volatiles, which ``volatile_mode = "gas_prs"`` makes
-       inert, since it supplies partial pressures directly. Switch
+       of the other volatiles from ``planet.elements``. Under
+       ``volatile_mode = "gas_prs"`` those budgets come from the initial
+       partial pressures, which this source does not support. Switch
        ``volatile_mode`` to ``"elements"`` or pick a different fO2_source.
 
     4. ``fO2_source = "from_O_budget"`` requires an outgassing backend
@@ -949,10 +950,10 @@ def planet_fO2_source_compat(instance, attribute, value):
             'planet.volatile_mode = "elements": the solve finds the fO2 that '
             'holds the O target (planet.elements.O_budget, or the O seed in '
             'the fO2 start mode) together with the element budgets of the '
-            'other volatiles. Under volatile_mode = "gas_prs" the user '
-            'supplies partial pressures directly and the element budgets '
-            'are inert. Either switch volatile_mode to "elements" or set '
-            'fO2_source back to "user_constant".'
+            'other volatiles from planet.elements. Under volatile_mode = '
+            '"gas_prs" those budgets come from the initial partial pressures, '
+            'which this source does not support. Either switch volatile_mode '
+            'to "elements" or set fO2_source back to "user_constant".'
         )
 
     if fO2_source == 'from_O_budget' and instance.outgas.module == 'dummy':
