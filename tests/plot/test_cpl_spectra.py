@@ -1,8 +1,9 @@
 """Unit tests for ``proteus.plot.cpl_spectra``.
 
-Covers ``plot_spectra`` (both-files-missing skip, single-file load
-fallback, full-path two-panel plot) and ``plot_spectra_entry``.
-Matplotlib + the read_transit / read_eclipse helpers are mocked.
+Covers ``plot_spectra`` (both-files-missing skip, single-file fallbacks, the
+three-panel layout, the y range taken from the plotted wavelengths, the per-gas
+contributions and their styles) and ``plot_spectra_entry``. The spectrum readers
+are mocked; matplotlib draws for real on the Agg backend.
 
 Testing standards:
   - docs/How-to/testing.md
@@ -13,11 +14,14 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import matplotlib
 import numpy as np
 import pandas as pd
 import pytest
 
 import proteus.plot.cpl_spectra as spectra_mod
+
+matplotlib.use('Agg')
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -27,189 +31,224 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 # ---------------------------------------------------------------------------
 
 
-def _make_spectrum_df(n: int = 100, label: str = 'all') -> pd.DataFrame:
-    """Build a synthetic transit / eclipse spectrum DataFrame.
+def _spectrum(wl, removed: dict[str, float] | None = None, far_ir: float = 0.0) -> pd.DataFrame:
+    """Build a spectrum table in the output format of ``observe``.
 
-    Has the canonical 'Wavelength/um' column plus one or more flux
-    columns (the function plots one line per non-Wavelength column).
-    Label 'None' marks the full-atmosphere line (drawn in black,
-    zorder=6); other labels are coloured.
+    The baseline is ``None/ppm``; each entry of ``removed`` adds a column
+    ``<gas>_removed/ppm`` that lies that many ppm below the baseline. ``far_ir``
+    is added to the baseline past 30 um, outside the default plot range.
     """
-    wl = np.logspace(np.log10(0.5), np.log10(20.0), n)
-    df = pd.DataFrame({'Wavelength/um': wl})
-    df[f'depth_{label}/ppm'] = 100 + 50 * np.sin(2 * np.pi * np.log(wl))
+    wl = np.asarray(wl, dtype=float)
+    base = 100.0 + 50.0 * np.sin(2 * np.pi * np.log(wl)) + np.where(wl > 30.0, far_ir, 0.0)
+    df = pd.DataFrame({'Wavelength/um': wl, 'None/ppm': base})
+    for gas, drop in (removed or {}).items():
+        df[f'{gas}_removed/ppm'] = base - drop
     return df
 
 
-def _install_mock_plt(monkeypatch):
-    """Patch the module's ``plt`` binding; return mocks for the 2-panel
-    subplot layout (fig, (axt, axb)).
-    """
-    mock_plt = MagicMock()
-    mock_fig = MagicMock()
-    mock_axt = MagicMock()
-    mock_axb = MagicMock()
-    mock_plt.subplots.return_value = (mock_fig, [mock_axt, mock_axb])
-    monkeypatch.setattr(spectra_mod, 'plt', mock_plt)
-    return mock_plt, mock_fig, mock_axt, mock_axb
+def _readers(monkeypatch, transit=None, eclipse=None):
+    """Make the readers return the given tables, or raise FileNotFoundError for None."""
+    for name, df in [('read_transit', transit), ('read_eclipse', eclipse)]:
+        mock = (
+            MagicMock(return_value=df)
+            if df is not None
+            else MagicMock(side_effect=FileNotFoundError())
+        )
+        monkeypatch.setattr(spectra_mod, name, mock)
+
+
+def _draw(monkeypatch, tmp_path, **kwargs):
+    """Run ``plot_spectra`` in ``tmp_path``; return the saved path and the open figure."""
+    (tmp_path / 'plots').mkdir(exist_ok=True)
+    kept = []
+    monkeypatch.setattr(spectra_mod.plt, 'close', kept.append)
+    kwargs.setdefault('style', None)
+    path = spectra_mod.plot_spectra(output_dir=str(tmp_path), plot_format='png', **kwargs)
+    return path, (kept[0] if kept else None)
+
+
+WL = np.logspace(np.log10(0.3), np.log10(100.0), 400)
 
 
 # ---------------------------------------------------------------------------
-# plot_spectra: missing-file behaviour
+# plot_spectra
 # ---------------------------------------------------------------------------
 
 
 def test_plot_spectra_returns_early_when_both_files_absent(monkeypatch, tmp_path):
-    """When both transit and eclipse readers raise FileNotFoundError, the
-    function logs warnings for each and returns without creating a
-    figure. Discrimination: subplots must not be called.
+    """Without a transit and an eclipse file no figure is drawn or saved.
+
+    Discrimination: the function returns None and the plots folder stays empty.
     """
-    mock_plt, _, _, _ = _install_mock_plt(monkeypatch)
-    monkeypatch.setattr(spectra_mod, 'read_transit', MagicMock(side_effect=FileNotFoundError()))
-    monkeypatch.setattr(spectra_mod, 'read_eclipse', MagicMock(side_effect=FileNotFoundError()))
+    _readers(monkeypatch)
+    path, fig = _draw(monkeypatch, tmp_path)
 
-    result = spectra_mod.plot_spectra(output_dir=str(tmp_path))
-
-    assert result is None
-    assert mock_plt.subplots.call_count == 0
+    assert path is None
+    assert fig is None
+    assert list((tmp_path / 'plots').iterdir()) == []
 
 
-# ---------------------------------------------------------------------------
-# plot_spectra: partial-data path (only transit)
-# ---------------------------------------------------------------------------
+def test_plot_spectra_draws_three_panels_and_saves_under_the_source_name(monkeypatch, tmp_path):
+    """Transit and eclipse give three stacked panels and one file named after the source.
 
-
-def test_plot_spectra_proceeds_with_only_transit_available(monkeypatch, tmp_path):
-    """When only the transit file is present (eclipse raises FileNotFound),
-    the function still produces the figure with the transit panel
-    populated. Discrimination: at least one plot line per transit-column
-    is drawn on the top axis.
+    The top two panels carry only the full-atmosphere spectrum, drawn in the
+    neutral colour of the style; the gases appear only in the bottom panel.
     """
-    plots_dir = tmp_path / 'plots'
-    plots_dir.mkdir()
-    transit_df = _make_spectrum_df(label='all')
-    monkeypatch.setattr(spectra_mod, 'read_transit', MagicMock(return_value=transit_df))
-    monkeypatch.setattr(spectra_mod, 'read_eclipse', MagicMock(side_effect=FileNotFoundError()))
+    df = _spectrum(WL, {'H2O': 30.0, 'CO2': 5.0})
+    _readers(monkeypatch, transit=df, eclipse=df)
+    path, fig = _draw(monkeypatch, tmp_path, source='offchem')
 
-    mock_plt, mock_fig, mock_axt, mock_axb = _install_mock_plt(monkeypatch)
-
-    spectra_mod.plot_spectra(output_dir=str(tmp_path), plot_format='pdf')
-
-    assert mock_plt.subplots.call_count == 1
-    # Discrimination: transit panel has one line (one non-wavelength column);
-    # eclipse panel has none because df_eclipse is None.
-    assert mock_axt.plot.call_count == 1
-    assert mock_axb.plot.call_count == 0
-    assert mock_fig.savefig.call_count == 1
+    assert path.endswith('plot_spectra_offchem.png')
+    assert (tmp_path / 'plots' / 'plot_spectra_offchem.png').is_file()
+    axs = fig.axes
+    assert len(axs) == 3
+    assert [len(ax.lines) for ax in axs[:2]] == [1, 1]
+    neutral = spectra_mod.style_neutral()
+    assert matplotlib.colors.to_rgb(axs[0].lines[0].get_color()) == pytest.approx(neutral)
+    labels = [t.get_text() for t in axs[2].get_legend().get_texts()]
+    assert labels == ['H$_2$O', 'CO$_2$']
 
 
-def test_plot_spectra_full_path_both_panels_populated(monkeypatch, tmp_path):
-    """When both transit and eclipse data are present, both panels get
-    one plot line per non-Wavelength column. With one flux column each,
-    that gives 1+1 = 2 total plot calls across the two axes.
+def test_plot_spectra_y_range_follows_the_plotted_wavelengths(monkeypatch, tmp_path):
+    """Each panel scales its y axis to the data between wlmin and wlmax.
+
+    The baseline rises by 1e6 ppm past 30 um, outside the default 0.5 to 20 um.
+    Discrimination: autoscaling over the whole table would put the upper limit
+    near 1e6 ppm; the drawn range stays below 200 ppm and needs no offset text.
     """
-    plots_dir = tmp_path / 'plots'
-    plots_dir.mkdir()
-    transit_df = _make_spectrum_df(label='all')
-    eclipse_df = _make_spectrum_df(label='no_H2O')
-    monkeypatch.setattr(spectra_mod, 'read_transit', MagicMock(return_value=transit_df))
-    monkeypatch.setattr(spectra_mod, 'read_eclipse', MagicMock(return_value=eclipse_df))
+    df = _spectrum(WL, {'H2O': 30.0}, far_ir=1.0e6)
+    _readers(monkeypatch, transit=df, eclipse=df)
+    _, fig = _draw(monkeypatch, tmp_path)
+    fig.canvas.draw()
 
-    mock_plt, mock_fig, mock_axt, mock_axb = _install_mock_plt(monkeypatch)
-
-    spectra_mod.plot_spectra(
-        output_dir=str(tmp_path),
-        plot_format='pdf',
-        wlmin=0.5,
-        wlmax=20.0,
-        source='profile',
-    )
-
-    # Discrimination: both panels get exactly one line each
-    assert mock_axt.plot.call_count == 1
-    assert mock_axb.plot.call_count == 1
-    assert mock_fig.savefig.call_count == 1
-    saved_path = mock_fig.savefig.call_args.args[0]
-    assert saved_path.endswith('plot_spectra_profile.pdf')
+    for ax in fig.axes[:2]:
+        lo, hi = ax.get_ylim()
+        assert 40.0 < lo < 60.0
+        assert 140.0 < hi < 200.0
+        assert ax.yaxis.get_offset_text().get_text() == ''
+    xdata = fig.axes[0].lines[0].get_xdata()
+    assert xdata.min() >= 0.5
+    assert xdata.max() <= 20.0
 
 
-def test_plot_spectra_uses_source_in_output_filename(monkeypatch, tmp_path):
-    """Saved plot filename should include the selected atmospheric source.
+def test_plot_spectra_contributions_are_full_minus_removed_and_ordered(monkeypatch, tmp_path):
+    """The bottom panel shows the full depth minus the depth without each gas.
 
-    New naming contract is plot_spectra_{source}.{ext}.
+    Gases sit at 5, 30 and -8 ppm (a gas whose removal deepens the transit, as a
+    heavy gas does through the scale height). Discrimination: plotting the removed
+    spectrum itself would give values near 100 ppm; the order follows the largest
+    absolute contribution, so the negative gas comes before the 5 ppm one.
     """
-    plots_dir = tmp_path / 'plots'
-    plots_dir.mkdir()
-    transit_df = _make_spectrum_df(label='all')
-    eclipse_df = _make_spectrum_df(label='all')
-    monkeypatch.setattr(spectra_mod, 'read_transit', MagicMock(return_value=transit_df))
-    monkeypatch.setattr(spectra_mod, 'read_eclipse', MagicMock(return_value=eclipse_df))
+    df = _spectrum(WL, {'CO2': 5.0, 'H2O': 30.0, 'N2': -8.0})
+    _readers(monkeypatch, transit=df)
+    _, fig = _draw(monkeypatch, tmp_path)
 
-    mock_plt, mock_fig, _, _ = _install_mock_plt(monkeypatch)
-
-    spectra_mod.plot_spectra(output_dir=str(tmp_path), plot_format='png', source='offchem')
-
-    assert mock_plt.subplots.call_count == 1
-    assert mock_fig.savefig.call_count == 1
-    saved_path = mock_fig.savefig.call_args.args[0]
-    assert saved_path.endswith('plot_spectra_offchem.png')
+    ax = fig.axes[2]
+    labels = [t.get_text() for t in ax.get_legend().get_texts()]
+    assert labels == ['H$_2$O', 'N$_2$', 'CO$_2$']
+    gas_lines = [line for line in ax.lines if line.get_label() in labels]
+    for line, expected in zip(gas_lines, [30.0, -8.0, 5.0]):
+        np.testing.assert_allclose(line.get_ydata(), expected, rtol=1e-12)
+    assert 'transit' in ax.get_ylabel().lower()
 
 
-def test_plot_spectra_full_path_label_none_special_styling(monkeypatch, tmp_path):
-    """Columns whose extracted label is 'None' are drawn in black with
-    zorder=6 (the full-atmosphere reference). Other labels use coloured
-    lines with zorder=4. Discrimination: with one 'None' column and one
-    other column, exactly one plot call uses color='black'.
+def test_plot_spectra_without_transit_uses_the_eclipse_for_contributions(monkeypatch, tmp_path):
+    """Without a transit file the top panel says so and the gas panel uses the eclipse.
+
+    Discrimination: the top panel has no line, and the bottom label names the eclipse.
     """
-    plots_dir = tmp_path / 'plots'
-    plots_dir.mkdir()
-    # Build a transit df with both a 'None' column (reference) and a 'CO2' column
-    wl = np.logspace(np.log10(0.5), np.log10(20.0), 50)
-    df = pd.DataFrame({'Wavelength/um': wl})
-    df['depth_None/ppm'] = 100 + 50 * np.sin(2 * np.pi * np.log(wl))
-    df['depth_CO2/ppm'] = 80 + 40 * np.sin(2 * np.pi * np.log(wl))
-    monkeypatch.setattr(spectra_mod, 'read_transit', MagicMock(return_value=df))
-    monkeypatch.setattr(spectra_mod, 'read_eclipse', MagicMock(side_effect=FileNotFoundError()))
+    _readers(monkeypatch, eclipse=_spectrum(WL, {'H2O': 3.0}))
+    _, fig = _draw(monkeypatch, tmp_path)
 
-    mock_plt, mock_fig, mock_axt, _ = _install_mock_plt(monkeypatch)
-
-    spectra_mod.plot_spectra(output_dir=str(tmp_path))
-
-    # Discrimination: one of the two plot calls must use color='black'
-    # (the 'None' reference), the other a non-black color.
-    colors = [call.kwargs.get('color') for call in mock_axt.plot.call_args_list]
-    assert colors.count('black') == 1
-    assert any(c != 'black' for c in colors)
+    top, _, bottom = fig.axes
+    assert len(top.lines) == 0
+    assert [t.get_text() for t in top.texts] == ['No transit spectrum']
+    assert 'eclipse' in bottom.get_ylabel().lower()
+    assert len(bottom.get_legend().get_texts()) == 1
 
 
-def test_plot_spectra_removed_species_columns_overlay(monkeypatch, tmp_path):
-    """Removed-species columns (<SPECIES>_removed/ppm) should be plotted as
-    separate overlays with species-specific labels/colors (not collapsed to
-    a generic 'removed' label).
+def test_plot_spectra_without_removed_columns_notes_the_empty_gas_panel(monkeypatch, tmp_path):
+    """A table with only the baseline leaves the gas panel empty with a note, not a crash."""
+    _readers(monkeypatch, transit=_spectrum(WL))
+    _, fig = _draw(monkeypatch, tmp_path)
+
+    bottom = fig.axes[2]
+    assert bottom.get_legend() is None
+    assert [t.get_text() for t in bottom.texts] == ['No spectra with a gas removed']
+    assert len(fig.axes[0].lines) == 1
+
+
+def test_gas_styles_use_the_fixed_colour_of_each_gas_for_the_background():
+    """A gas in GAS_COLOURS keeps its colour whatever its rank, light or dark per background.
+
+    Discrimination: H2O is blue (ocean on light, azure on dark) even when it is not
+    first, and the dark value differs from the light one.
     """
-    plots_dir = tmp_path / 'plots'
-    plots_dir.mkdir()
+    light = {'text.color': 'black', 'axes.facecolor': 'white'}
+    dark = {'text.color': 'white', 'axes.facecolor': 'black'}
+    with matplotlib.rc_context(light):
+        on_light = dict(zip(['CO2', 'H2O'], spectra_mod._gas_styles(['CO2', 'H2O'])))
+    with matplotlib.rc_context(dark):
+        on_dark = dict(zip(['CO2', 'H2O'], spectra_mod._gas_styles(['CO2', 'H2O'])))
 
-    wl = np.logspace(np.log10(0.5), np.log10(20.0), 50)
-    df = pd.DataFrame({'Wavelength/um': wl})
-    df['None/ppm'] = 100 + 50 * np.sin(2 * np.pi * np.log(wl))
-    df['H2O_removed/ppm'] = 95 + 45 * np.sin(2 * np.pi * np.log(wl))
-    df['CO2_removed/ppm'] = 90 + 40 * np.sin(2 * np.pi * np.log(wl))
+    to_rgb = matplotlib.colors.to_rgb
+    assert on_light['H2O'] == (to_rgb('#1B6FA8'), '-')
+    assert on_dark['H2O'] == (to_rgb('#4FA3D9'), '-')
+    assert on_light['CO2'][0] == to_rgb('#E23D28')
+    assert on_light['H2O'][0][2] > on_light['H2O'][0][0]
 
-    monkeypatch.setattr(spectra_mod, 'read_transit', MagicMock(return_value=df))
-    monkeypatch.setattr(spectra_mod, 'read_eclipse', MagicMock(side_effect=FileNotFoundError()))
 
-    _, _, mock_axt, _ = _install_mock_plt(monkeypatch)
+def test_gas_styles_give_unknown_gases_free_hues_then_dashes():
+    """Gases without a fixed colour take cycle hues that are neither neutral nor in use.
 
-    spectra_mod.plot_spectra(output_dir=str(tmp_path))
+    With the cycle black, red, blue and H2O drawn in its fixed blue, three unknown
+    gases get red and blue dashed, then red dotted: black is the neutral of the
+    style, and blue differs enough from the H2O colour to stay available.
+    """
+    rc = {
+        'axes.prop_cycle': matplotlib.cycler(color=['black', 'red', 'blue']),
+        'text.color': 'black',
+        'axes.facecolor': 'white',
+    }
+    with matplotlib.rc_context(rc):
+        styles = spectra_mod._gas_styles(['H2O', 'Xa', 'Xb', 'Xc'])
 
-    # Baseline + two removed overlays.
-    assert mock_axt.plot.call_count == 3
+    assert styles[0] == (matplotlib.colors.to_rgb('#1B6FA8'), '-')
+    assert styles[1:] == [
+        ((1.0, 0.0, 0.0), '--'),
+        ((0.0, 0.0, 1.0), '--'),
+        ((1.0, 0.0, 0.0), ':'),
+    ]
+    assert spectra_mod._gas_styles([]) == []
 
-    labels = [call.kwargs.get('label') for call in mock_axt.plot.call_args_list]
-    assert 'H$_2$O' in labels
-    assert 'CO$_2$' in labels
-    assert 'removed' not in labels
+
+def test_spectra_style_applies_proteus_mpl_and_restores_the_settings():
+    """The style context draws in proteus-mpl when installed and restores matplotlib after.
+
+    None keeps the active style. Discrimination: the proteus-mpl light background is
+    the Paper colour, not the white of the default style.
+    """
+    pytest.importorskip('proteus_mpl')
+    before = matplotlib.rcParams['axes.facecolor']
+    with spectra_mod.spectra_style('light'):
+        inside = matplotlib.colors.to_hex(matplotlib.rcParams['axes.facecolor'])
+    with spectra_mod.spectra_style(None):
+        kept = matplotlib.rcParams['axes.facecolor']
+
+    assert inside.lower() == '#f2f5f7'
+    assert matplotlib.rcParams['axes.facecolor'] == before
+    assert kept == before
+
+
+def test_spectra_style_without_proteus_mpl_keeps_the_active_style(monkeypatch, caplog):
+    """Without proteus-mpl the plot is drawn in the active style and the fall-back is logged."""
+    monkeypatch.setitem(__import__('sys').modules, 'proteus_mpl', None)
+    before = matplotlib.rcParams['axes.facecolor']
+    with caplog.at_level('INFO'), spectra_mod.spectra_style('dark'):
+        inside = matplotlib.rcParams['axes.facecolor']
+
+    assert inside == before
+    assert 'proteus-mpl is not installed' in caplog.text
 
 
 # ---------------------------------------------------------------------------
@@ -224,7 +263,9 @@ def test_plot_spectra_entry_forwards_handler_attributes(monkeypatch):
     """
     captured = {}
 
-    def fake_plot(output_dir, plot_format='pdf', wlmin=0.5, wlmax=20.0, source='profile'):
+    def fake_plot(
+        output_dir, plot_format='pdf', wlmin=0.5, wlmax=20.0, source='profile', style='light'
+    ):
         captured['output_dir'] = output_dir
         captured['plot_format'] = plot_format
 

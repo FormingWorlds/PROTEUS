@@ -11,6 +11,17 @@ def zero_if_none(val: str) -> float:
     return 0.0 if val == 'none' else val
 
 
+def int_if_whole(val):
+    """Convert a finite float with no fractional part, such as 3.0, into an int.
+
+    Grid axes from ``arange`` and ``linspace`` pass floats; every other value, 2.5, inf,
+    nan, a bool or a string, is returned unchanged for the validator to refuse.
+    """
+    if isinstance(val, float) and val.is_integer():
+        return int(val)
+    return val
+
+
 def dict_replace_none(data):
     """
     Replace all None values with "none" strings.
