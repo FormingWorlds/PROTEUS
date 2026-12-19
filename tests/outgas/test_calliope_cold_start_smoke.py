@@ -103,9 +103,11 @@ def test_failing_solve_draws_the_same_guesses_on_a_rerun(monkeypatch, tmp_path):
 
 
 @pytest.mark.physics_invariant
-def test_seeded_low_h_cold_start_returns_the_physical_root(tmp_path):
-    """A low-H, C-rich inventory at IW+2 and 1500 K returns the physical root:
-    positive H2O and H2, and each element closes within the solver's mass gate."""
+def test_seeded_low_h_cold_start_returns_the_physical_root(tmp_path, monkeypatch):
+    """The low-H root at IW+2 and 1500 K is independent of the CALLIOPE default."""
+    import calliope.oxygen_fugacity as fug
+
+    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'fischer')
     config = _cold_start_config()
     config.outgas.fO2_shift_IW = 2.0
     hf_row = _surface_pressure_hf_row()

@@ -58,12 +58,13 @@ def test_status_reference_follows_the_iw_buffer(monkeypatch):
     """Each IW buffer with a reference gets its own status; a buffer without one fails by name."""
     import calliope.oxygen_fugacity as fo2
 
-    status = {}
-    for model in ('fischer', 'hirschmann'):
-        monkeypatch.setattr(fo2, 'DEFAULT_FO2_MODEL', model)
-        status[model] = _status_reference().read_text().split('\n')[0]
-    assert status == {'fischer': '15', 'hirschmann': '13'}
-    monkeypatch.setattr(fo2, 'DEFAULT_FO2_MODEL', 'oneill')
+    from proteus.interior_chem import redox
+
+    monkeypatch.setattr(fo2, 'DEFAULT_FO2_MODEL', 'fischer')
+    for model, status in [('fischer', '15'), ('hirschmann', '13'), ('sastre27', '13')]:
+        monkeypatch.setattr(redox, 'IW_BUFFER', model)
+        assert _status_reference().read_text().splitlines()[0] == status
+    monkeypatch.setattr(redox, 'IW_BUFFER', 'oneill')
     with pytest.raises(pytest.fail.Exception, match="IW buffer 'oneill'"):
         _status_reference()
 

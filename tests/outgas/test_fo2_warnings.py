@@ -368,19 +368,23 @@ def test_buffer_warning_counts_only_rows_that_ran_an_outgassing_call(caplog):
 
 
 @pytest.mark.physics_invariant
-def test_buffer_warning_needs_the_hirschmann_default_of_calliope(caplog, monkeypatch):
-    """A CALLIOPE whose default buffer is Fischer (2011) has no stated range: no buffer warning."""
+@pytest.mark.parametrize(
+    'buffer,default,warnings',
+    [('sastre27', 'fischer', 1), ('hirschmann', 'fischer', 1), ('fischer', 'hirschmann', 0)],
+)
+def test_buffer_warning_follows_the_iw_buffer_of_the_solve(
+    caplog, monkeypatch, buffer, default, warnings
+):
+    """Only the selected CALLIOPE fit determines whether 3500 K exceeds its range."""
     import calliope.oxygen_fugacity as fug
 
-    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'fischer')
-    assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 0
-    assert (
-        _run(_config(module='atmodeller'), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1]
-        == 1
-    )
-    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', 'hirschmann')
-    fo2_warnings._calliope_default_buffer.cache_clear()
-    assert _run(_config(), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1] == 1
+    from proteus.interior_chem import redox
+
+    monkeypatch.setattr(fug, 'DEFAULT_FO2_MODEL', default)
+    monkeypatch.setattr(redox, 'IW_BUFFER', buffer)
+    rows = _rows([0.0, 0.0], T=[2000.0, 3500.0])
+    assert _run(_config(), rows, caplog)[1] == warnings
+    assert _run(_config(module='atmodeller'), rows, caplog)[1] == 1
 
 
 _FIXED = 'its fO2 there is an extrapolation'
@@ -418,19 +422,14 @@ def test_buffer_warning_names_what_the_extrapolation_affects(caplog, module, sou
 
 
 @pytest.mark.physics_invariant
-def test_calliope_without_a_named_default_buffer_skips_the_check_with_one_line(
-    caplog, monkeypatch
-):
-    """A CALLIOPE that names no DEFAULT_FO2_MODEL logs one line for the run and no buffer warning."""
+def test_buffer_warning_needs_no_calliope_default(caplog, monkeypatch):
+    """With no library default the selected fit still warns once on each side."""
     import calliope.oxygen_fugacity as fug
 
     monkeypatch.delattr(fug, 'DEFAULT_FO2_MODEL')
-    assert _run(_config(), _rows([0.0] * 3, T=[3500.0, 3600.0, 800.0]), caplog)[1] == 0
-    assert caplog.text.count('names no DEFAULT_FO2_MODEL') == 1
-    assert (
-        _run(_config(module='atmodeller'), _rows([0.0, 0.0], T=[2000.0, 3500.0]), caplog)[1]
-        == 1
-    )
+    rows = _rows([0.0] * 3, T=[3500.0, 3600.0, 800.0])
+    assert _run(_config(), rows, caplog)[1] == 2
+    assert '3500.0 K' in caplog.text and '800.0 K' in caplog.text
 
 
 @pytest.mark.physics_invariant
