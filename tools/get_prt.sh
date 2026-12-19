@@ -15,6 +15,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/_get_common.sh" || exit 1
 # Make room; a tree with the patch below counts as changed, so it is moved aside
 workpath="prt/"
 uri="https://github.com/FormingWorlds/petitRADTRANS.git"
+get_force=false
 make_room "$workpath" get_prt.sh "$uri"
 
 # Installing meson first

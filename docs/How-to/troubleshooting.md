@@ -284,26 +284,37 @@ python -m pip install -U -e .
 
 ### An install refuses to replace a module checkout {#an-install-refuses-to-replace-a-module-checkout}
 
-The install scripts of SOCRATES, SPIDER, LavAtmos, ThermoEngineLite, petitRADTRANS and
-PETSc delete an existing folder only when it is a clone of the pinned repository, with its
-own `.git` folder, no changes to tracked files and no commits that are not on a remote, also
-on a detached HEAD. Files that git does not track, a change to a file marked
-assume-unchanged (git does not see it), stashed changes and commits that only a tag holds are
-deleted with such a clone, and so is a changed `make/Mk_cmd` in SOCRATES, which its build
-writes again. Any other folder, your own files, a clone with local changes
-or a clone of another repository, is moved aside, and the module is installed into the
-original path. One line names the new place:
+The install scripts for SOCRATES, SPIDER, LavAtmos, ThermoEngineLite and petitRADTRANS
+delete an existing clone of the expected repository only if it has its own `.git` directory
+and no linked worktrees. For SPIDER, a non-empty `SPIDER_GIT_URL` replaces the pinned
+URL as the expected repository.
+
+Save untracked files before you reinstall. Git can also miss changes to files marked
+`assume-unchanged` or `skip-worktree`. The scripts delete these files with the clone,
+along with stashed changes and commits that only a tag holds. SOCRATES ignores changes
+to `make/Mk_cmd`, which its build writes again.
+
+If Git reports changes to tracked files or commits on no remote, even on a detached
+HEAD, the scripts move the clone aside. They do the same for other folders, including
+clones of another repository. The module goes into the original path.
+One line names the new location.
 
 ```console
 /path/to/socrates is not a clean clone of the pinned repository; moved it to /path/to/socrates.kept-20261218-230500-4242; delete it when you no longer need it
 ```
 
-Your files are in the `.kept-` folder. PETSc is
-unpacked from an archive, so its script moves every earlier install aside in this way; so
-does the petitRADTRANS script with an earlier install whose source it patched. A symbolic link at the install
-path stops these scripts, which neither follow nor remove it; so does a folder that cannot
-be moved, and an install path with a `..` component: give the path without it. For SOCRATES, SPIDER, LavAtmos and ThermoEngineLite, `--force` deletes a clone of
-the pinned repository with local changes; it does not change what happens to any other folder.
+Your files are in the `.kept-` folder. If the installer moved a linked worktree or its
+main checkout, run `git worktree repair` from the saved folder to restore the links.
+Keep the main checkout while any worktree depends on it.
+
+PETSc comes from an archive, so its script moves every earlier install aside.
+The petitRADTRANS script does the same for an install whose source it patched.
+A symbolic link at the install path stops these scripts, as does a folder that cannot
+be moved or a path with a `..` component. Give the path without `..`.
+
+For SOCRATES, SPIDER, LavAtmos and ThermoEngineLite, `--force` discards local changes
+and unpushed commits in a clone of the expected repository. Even with `--force`, the
+scripts move aside a clone with linked worktrees or a symbolic link at `.git`.
 
 The BOREAS install script (`get_boreas.sh`, which `install.sh` does not run) deletes its
 checkout on every run. It stops when the checkout has changes to tracked files or commits

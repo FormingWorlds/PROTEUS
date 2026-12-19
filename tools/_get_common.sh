@@ -116,7 +116,7 @@ refuse_dotdot() {
 # of <url> (https or SSH form) that guard_dirty_checkout lets go; moves anything else aside to
 # <path>.kept-<date>-<pid>. A symbolic link, or a move that fails, stops the script with <path> unchanged.
 make_room() {
-    local dir="$1" label="$2" url="$3" origin kept
+    local dir="$1" label="$2" url="$3" origin kept worktrees
     shift 3
     refuse_dotdot "$dir"
     case "$dir" in -*) dir="./$dir" ;; esac
@@ -124,8 +124,10 @@ make_room() {
     [ ! -L "$dir" ] || { echo "ERROR: $dir is a symbolic link; it is not followed or removed" >&2; exit 1; }
     { [ ! -e "$dir" ] || { is_empty_dir "$dir" && rmdir "$dir"; }; } && return 0
     origin=$(git -C "$dir" remote get-url origin 2>/dev/null) || origin=""
-    if [ -n "$url" ] && [ -d "$dir/.git" ] && is_own_clone "$dir" &&
+    if [ -n "$url" ] && [ -d "$dir/.git" ] && [ ! -L "$dir/.git" ] && is_own_clone "$dir" &&
         { [ "$origin" = "$url" ] || [ "$origin" = "$(github_ssh_url "$url")" ]; } &&
+        worktrees=$(git -C "$dir" worktree list --porcelain 2>/dev/null) &&
+        [ "$(grep -c '^worktree ' <<< "$worktrees")" = 1 ] &&
         (guard_dirty_checkout "$dir" "$label" "$@") 2>/dev/null; then
         rm -rf "$dir" || { echo "ERROR: could not delete all of $dir" >&2; exit 1; }
         return 0
