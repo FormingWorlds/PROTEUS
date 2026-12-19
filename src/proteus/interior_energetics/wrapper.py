@@ -2337,6 +2337,7 @@ def _remelt_aragog(
         solver.set_initial_entropy(S_ic)
 
     log.info('    mantle re-melted: Aragog restarts from the re-melted entropy profile')
+    interior_o.remelt_pending_reset = True
 
     molten_out = evaluate_molten_state(solver, hf_row)
     if molten_out is not None:

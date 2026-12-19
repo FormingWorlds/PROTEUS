@@ -202,6 +202,8 @@ def _resume_with_patches(p, hf_df, *extra):
         )
         mock_int = MagicMock()
         mock_int.ic = 1
+        mock_int.dt_hysteresis_remaining = 0
+        mock_int.escape_dt_limit = np.inf
         mock_interior_t.return_value = mock_int
 
         # Stop execution at init_star (runs after mesh restoration)
@@ -371,7 +373,7 @@ def test_a_resume_outside_the_start_mode_drops_the_seed_and_a_later_start_resume
     def interior(dirs, config, hf_all, hf_row, *args, **kwargs):
         seen.append((hf_row['O_kg_seed'], hf_row['T_O_seed']))
 
-    assert _resume_through_first_interior_step(p, interior, hf=hf) is None
+    assert _resume_through_first_interior_step(p, interior, hf_df=hf) is None
     assert p.crystallized is (phi_last < 0.01)
     assert seen == [(0.0, 0.0)]  # the first step's row, copied from the stored last row
 
@@ -487,12 +489,12 @@ def _resumable_run_with_buoyancy(tmp_path, stored):
     return p, stored_text
 
 
-def _resume_to_init_star(p, *extra, hf=None):
-    """Resume ``p`` from ``hf`` (default `_make_hf_df`) until start() reaches init_star, or
-    until an ``extra`` patch stops it; return what start() raised, or None."""
-    hf = _make_hf_df() if hf is None else hf
+def _resume_to_init_star(p, *extra, hf_df=None):
+    """Resume ``p`` until start() reaches init_star, or until an ``extra`` patch stops it;
+    return what start() raised, or None."""
     try:
-        _resume_with_patches(p, hf, patch('proteus.proteus.setup_logger'), *extra)
+        frame = _make_hf_df() if hf_df is None else hf_df
+        _resume_with_patches(p, frame, patch('proteus.proteus.setup_logger'), *extra)
     except Exception as exc:
         return exc
     return None
@@ -520,10 +522,10 @@ def _resume_to_main_loop(p, *extra, restore=None):
     )
 
 
-def _resume_through_first_interior_step(p, interior, restore=None, hf=None):
-    """Resume ``p`` from ``hf`` into the main loop; ``interior`` stands in for run_interior,
-    and the run stops at the step after it; ``restore`` stands in for restore_accretion_state.
-    Return what start() raised, None at that stop."""
+def _resume_through_first_interior_step(p, interior, *extra, restore=None, hf_df=None):
+    """Resume ``p`` from ``hf_df`` (default `_make_hf_df`) into the main loop; ``interior``
+    stands in for run_interior, and the run stops at the step after it; ``restore`` stands
+    in for restore_accretion_state. Return what start() raised, None at that stop."""
     stop = patch.object(type(p), '_advance_to_step_end', side_effect=_StopAfterMeshRestore)
     return _resume_to_init_star(
         p,
@@ -535,8 +537,152 @@ def _resume_through_first_interior_step(p, interior, restore=None, hf=None):
         patch('proteus.proteus.is_write_snapshot', return_value=False),
         patch('proteus.interior_energetics.wrapper.run_interior', side_effect=interior),
         stop,
-        hf=hf,
+        *extra,
+        hf_df=hf_df,
     )
+
+
+@pytest.mark.parametrize(
+    'remaining,window,decision,expected',
+    [
+        (3, 3, 'grow', 2),
+        (2, 3, 'grow', 1),
+        (1, 3, 'grow', 0),
+        (0, 3, 'grow', 0),
+        (0, 0, 'grow', 0),
+        (2, 0, 'grow', 0),
+        pytest.param(3, 0, 'grow', 0, id='escape-limit-without-hysteresis'),
+        (5, 2, 'grow', 4),
+        (None, 3, 'grow', 0),
+        (None, 3, 'slow', 3),
+        (1, 3, 'hold', 1),
+        (0, 3, 'slow', 3),
+    ],
+)
+def test_resume_hysteresis_step(tmp_path, caplog, remaining, window, decision, expected):
+    """Restart at the last complete snapshot and check the first step and its new count."""
+    from proteus.interior_energetics.timestep import next_step
+    from proteus.utils.coupler import (
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+        ZeroHelpfileRow,
+        select_resumable_snapshot,
+    )
+    from tests.interior_energetics.test_timestep import (
+        _make_config,
+        _make_hf_all,
+        _make_interior_o,
+    )
+
+    key = 'dt_hysteresis_remaining'
+    config = _make_config(hysteresis_iters=window)
+    p = _make_proteus_instance(tmp_path)
+    p.config.params.dt = config.params.dt
+    p.config.atmos_clim.module = 'dummy'
+    frame = pd.DataFrame(
+        [{**ZeroHelpfileRow(), **row} for row in _make_hf_all().to_dict('records')]
+    )
+    frame.loc[frame.index[-1], key] = remaining or 0
+    limit = {3: 123.125, 5: 0.0125}.get(remaining, 0.0)
+    frame.loc[frame.index[-1], 'escape_dt_limit'] = limit
+    if decision == 'slow':
+        frame.loc[frame.index[-1], 'F_atm'] = 1.0e6
+    if decision == 'hold':
+        frame.loc[frame.index[-1], 'atm_fluxes_carried'] = 1
+    continuous = _make_interior_o()
+    continuous.escape_dt_limit = limit or np.inf
+    if remaining and window:
+        continuous.dt_hysteresis_remaining = remaining
+    dt = next_step(config, {}, frame.iloc[-1].to_dict(), frame, 1.0, interior_o=continuous)
+    assert continuous.dt_hysteresis_remaining == expected
+    # The final helpfile row has no snapshot and a different counter.
+    time = frame.iloc[-1]['Time']
+    (tmp_path / 'data').mkdir(exist_ok=True)
+    (tmp_path / 'data' / f'{time:.0f}.json').write_text(f'{{"time_years":{time}}}')
+    frame.loc[len(frame)] = {
+        **frame.iloc[-1],
+        'Time': time + dt,
+        key: 97,
+        'escape_dt_limit': 2.0,
+    }
+    if remaining is None:
+        frame.drop(columns=[key, 'escape_dt_limit']).to_csv(
+            tmp_path / 'runtime_helpfile.csv', sep='\t', index=False
+        )
+    else:
+        WriteHelpfileToCSV(str(tmp_path), frame)
+    steps = []
+
+    def advance(dirs, cfg, history, row, interior, **kwargs):
+        """Use the restored state in the adaptive controller."""
+        steps.append(next_step(config, dirs, row, history, 1.0, interior_o=interior))
+
+    error = _resume_through_first_interior_step(
+        p,
+        advance,
+        patch('proteus.utils.coupler.ReadHelpfileFromCSV', ReadHelpfileFromCSV),
+        patch('proteus.utils.coupler.select_resumable_snapshot', select_resumable_snapshot),
+    )
+    assert error is None
+    assert p.hf_row['Time'] == time
+    warnings = [
+        r for r in caplog.records if r.levelno == logging.WARNING and key in r.getMessage()
+    ]
+    assert len(warnings) == int(remaining is None)
+    assert steps == [dt]
+    assert p.interior_o.escape_dt_limit == continuous.escape_dt_limit
+    if limit:
+        floor = config.params.dt.minimum * config.escape.step_dt_floor_frac
+        assert p.hf_row['escape_dt_limit'] == limit
+        assert dt == max(limit, floor)
+    assert p.interior_o.dt_hysteresis_remaining == expected
+    assert p.hf_row[key] == expected
+
+
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf, -1, 0.5])
+def test_resume_rejects_invalid_hysteresis_counts(tmp_path, value):
+    """Only an active growth limit needs a finite nonnegative integer count."""
+    p = _make_proteus_instance(tmp_path)
+    frame = _make_hf_df()
+    frame['dt_hysteresis_remaining'] = value
+    p.config.params.dt.hysteresis_iters = 3
+    error = _resume_to_init_star(p, hf_df=frame)
+    assert isinstance(error, ValueError)
+    assert 'dt_hysteresis_remaining' in str(error)
+
+    p.config.params.dt.hysteresis_iters = 0
+    assert _resume_to_init_star(p, hf_df=frame) is None
+    assert p.interior_o.dt_hysteresis_remaining == 0
+
+
+def test_resume_escape_limit(tmp_path):
+    """Restore finite limits exactly, reject corrupt values and leave zero unlimited."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import example, given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=12, deadline=None, derandomize=True)
+    @given(st.floats())
+    @example(0.0)
+    @example(23.125)
+    @example(-1.0)
+    @example(np.inf)
+    @example(-np.inf)
+    @example(np.nan)
+    def check(limit):
+        """Check the selected row before stellar initialisation."""
+        p = _make_proteus_instance(tmp_path)
+        frame = _make_hf_df()
+        frame['escape_dt_limit'] = limit
+        error = _resume_to_init_star(p, hf_df=frame)
+        if np.isfinite(limit) and limit >= 0:
+            assert error is None
+            assert p.interior_o.escape_dt_limit == (limit or np.inf)
+        else:
+            assert isinstance(error, ValueError)
+            assert 'escape_dt_limit' in str(error)
+
+    check()
 
 
 @pytest.mark.unit
@@ -3687,7 +3833,13 @@ def _run_main_loop_capturing_plots(p, *extra, stop_at_loop):
         mock_interior_t = stack.enter_context(
             patch('proteus.interior_energetics.common.Interior_t')
         )
-        mock_interior_t.return_value = SimpleNamespace(dt=100.0, ic=1, aragog_solver=None)
+        mock_interior_t.return_value = SimpleNamespace(
+            dt=100.0,
+            ic=1,
+            aragog_solver=None,
+            dt_hysteresis_remaining=0,
+            escape_dt_limit=np.inf,
+        )
 
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
         mock_atmos_t.return_value = SimpleNamespace(converged=True)
@@ -3911,6 +4063,43 @@ def test_the_time_advance_ends_a_short_step_on_the_pending_impact(tmp_path, t_im
     p._advance_to_step_end(t_impact)
     assert p.hf_row['Time'] == (t if lands else t0 + dt)
     assert p.hf_row['age_star'] - p.hf_row['Time'] == pytest.approx(1.0, abs=1.0e-9)
+
+
+@pytest.mark.parametrize('fraction, saved', [(0.25, 0.0), (0.75, 100.0 / 3)])
+def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
+    """Escape uses the interior duration even if the row ends on an impact."""
+    from types import SimpleNamespace
+
+    from proteus.escape.wrapper import escape_dt_limit
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=1, write_mod=1, dt_write_rel=0.0)
+    impact = 500.0 + 1e-10
+    calls = []
+
+    def escape(config, row, dirs, dt, *, interior_o, **kwargs):
+        """Use a capped step before the impact to expose a stale limit."""
+        calls.append((row['Time'], dt))
+        request = fraction if row['Time'] == impact else 0.5
+        interior_o.escape_dt_limit = escape_dt_limit(request, dt, max_frac=0.25)
+
+    with (
+        patch(
+            'proteus.accretion.wrapper.init_accretion',
+            return_value=[SimpleNamespace(time=impact)],
+        ),
+        patch('proteus.accretion.wrapper.restore_accretion_state'),
+        patch('proteus.accretion.wrapper.discard_preimpact_snapshot'),
+        patch('proteus.accretion.wrapper.apply_impact'),
+    ):
+        _run_main_loop_capturing_plots(
+            p,
+            patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
+            patch('proteus.escape.wrapper.run_escape', side_effect=escape),
+            stop_at_loop=8,
+        )
+    assert calls == [(400.0, 100.0), (impact, 100.0)]
+    assert impact - calls[0][0] != calls[1][1]
+    assert p.hf_row['escape_dt_limit'] == saved
 
 
 def test_the_main_loop_applies_a_snapped_impact_in_the_same_iteration(tmp_path):
@@ -4346,7 +4535,13 @@ def _run_main_loop_recording_mass(
         mock_interior_t = stack.enter_context(
             patch('proteus.interior_energetics.common.Interior_t')
         )
-        mock_interior_t.return_value = SimpleNamespace(dt=100.0, ic=1, aragog_solver=None)
+        mock_interior_t.return_value = SimpleNamespace(
+            dt=100.0,
+            ic=1,
+            aragog_solver=None,
+            dt_hysteresis_remaining=0,
+            escape_dt_limit=np.inf,
+        )
 
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
         mock_atmos_t.return_value = SimpleNamespace(converged=True)
