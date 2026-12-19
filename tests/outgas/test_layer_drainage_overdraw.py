@@ -18,8 +18,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.outgas import layer_drainage, node_entry
 from proteus.outgas.common import element_masses_from_species
@@ -106,31 +104,38 @@ def test_a_nearly_empty_thin_node_passes_on_no_more_melt_than_it_holds():
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=60, deadline=None, derandomize=True)
-@given(
-    psi_low=st.floats(0.05, _BOUND),
-    psi_top=st.floats(1.0e-4, _BOUND),
-    drho_low=st.floats(1.0e-3, 400.0),
-    top=st.floats(30.0, 3000.0),
-    ratio=st.floats(0.5, 3.0),
-    years=st.floats(10.0, 1.0e4),
-)
-def test_a_two_node_layer_conserves_melt_and_carried_mass(
-    psi_low, psi_top, drho_low, top, ratio, years
-):
+def test_a_two_node_layer_conserves_melt_and_carried_mass():
     """Over pore melt, contrast, node thickness and step, nothing is made or lost.
 
     The pore melt stays within [0, solver porosity], and the melt and both
     carried rows held at the end plus what left the layer top equal what the
     layer held at the start, within 1e-10 of it.
     """
-    out, volume, tracer = _two_nodes(top, ratio * top, drho_low, [psi_low, psi_top], years)
-    melt0 = float(np.dot([psi_low, psi_top], volume))
-    assert float(np.dot(out.psi, volume)) + out.returned == pytest.approx(melt0, rel=1e-10)
-    np.testing.assert_allclose(
-        (out.tracer * volume).sum(axis=1) + out.left, (tracer * volume).sum(axis=1), rtol=1e-10
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=60, deadline=None, derandomize=True)
+    @given(
+        psi_low=st.floats(0.05, _BOUND),
+        psi_top=st.floats(1.0e-4, _BOUND),
+        drho_low=st.floats(1.0e-3, 400.0),
+        top=st.floats(30.0, 3000.0),
+        ratio=st.floats(0.5, 3.0),
+        years=st.floats(10.0, 1.0e4),
     )
-    assert np.all((out.psi >= 0.0) & (out.psi <= _BOUND))
+    def conserves(psi_low, psi_top, drho_low, top, ratio, years):
+        out, volume, tracer = _two_nodes(top, ratio * top, drho_low, [psi_low, psi_top], years)
+        melt0 = float(np.dot([psi_low, psi_top], volume))
+        assert float(np.dot(out.psi, volume)) + out.returned == pytest.approx(melt0, rel=1e-10)
+        np.testing.assert_allclose(
+            (out.tracer * volume).sum(axis=1) + out.left,
+            (tracer * volume).sum(axis=1),
+            rtol=1e-10,
+        )
+        assert np.all((out.psi >= 0.0) & (out.psi <= _BOUND))
+
+    conserves()
 
 
 def _thin_surface_case(top=100.0):
