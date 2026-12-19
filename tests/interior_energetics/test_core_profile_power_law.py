@@ -8,8 +8,6 @@ from types import SimpleNamespace
 import attrs
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from proteus.config import read_config_object
 from proteus.config._interior import AragogCoreModule
@@ -106,34 +104,52 @@ def test_unshifted_core_table_preserves_the_pressure_ratio():
 
 
 @pytest.mark.physics_invariant
-@settings(max_examples=25, deadline=None)
-@given(n=st.floats(0.1, 0.8), shift=st.floats(0, 2.5e12), anchor=st.floats(500, 3e4))
-def test_structure_core_table_takes_the_configured_exponent(n, shift, anchor):
+def test_structure_core_table_takes_the_configured_exponent():
     """A positive anchor in K fixes the CMB value for any valid shift in Pa."""
-    config = _config(adiabat_mode='power_law', adiabat_exponent=n, adiabat_pressure_shift=shift)
-    p, t = structure_core_table(config, dict(ROW), anchor)
-    assert t[0] == pytest.approx(anchor, rel=1e-12)
-    assert t[-1] == pytest.approx(
-        anchor * ((p[-1] + shift) / (ROW['P_cmb'] + shift)) ** n, rel=1e-12
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(max_examples=25, deadline=None)
+    @hypothesis.given(
+        n=st.floats(0.1, 0.8), shift=st.floats(0, 2.5e12), anchor=st.floats(500, 3e4)
     )
+    def check(n, shift, anchor):
+        """Compare the boundary and centre temperatures in K."""
+        config = _config(
+            adiabat_mode='power_law', adiabat_exponent=n, adiabat_pressure_shift=shift
+        )
+        p, t = structure_core_table(config, dict(ROW), anchor)
+        assert t[0] == pytest.approx(anchor, rel=1e-12)
+        assert t[-1] == pytest.approx(
+            anchor * ((p[-1] + shift) / (ROW['P_cmb'] + shift)) ** n, rel=1e-12
+        )
+
+    check()
 
 
-@settings(max_examples=30, deadline=None)
-@given(
-    bad=st.one_of(
-        st.booleans(),
-        st.text().filter(lambda value: value != 'none'),
-        st.none(),
-        st.floats(max_value=-np.nextafter(0.0, 1.0)),
-        st.sampled_from([np.nan, np.inf, -np.inf]),
-    )
-)
-def test_core_pressure_shift_rejects_invalid_values(bad):
+def test_core_pressure_shift_rejects_invalid_values():
     """A pressure in Pa must be finite and nonnegative, including at config load."""
-    with pytest.raises(ValueError, match='adiabat_pressure_shift'):
-        AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=bad)
-    power = AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=0)
-    assert power.adiabat_pressure_shift == 0
+    hypothesis = pytest.importorskip('hypothesis')
+    st = hypothesis.strategies
+
+    @hypothesis.settings(max_examples=30, deadline=None)
+    @hypothesis.given(
+        bad=st.one_of(
+            st.booleans(),
+            st.text().filter(lambda value: value != 'none'),
+            st.none(),
+            st.floats(max_value=-np.nextafter(0.0, 1.0)),
+            st.sampled_from([np.nan, np.inf, -np.inf]),
+        )
+    )
+    def check(bad):
+        """Reject invalid shifts and accept zero pressure in Pa."""
+        with pytest.raises(ValueError, match='adiabat_pressure_shift'):
+            AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=bad)
+        power = AragogCoreModule(adiabat_mode='power_law', adiabat_pressure_shift=0)
+        assert power.adiabat_pressure_shift == 0
+
+    check()
 
 
 @pytest.mark.parametrize('shift', [0.0, 21e9])
