@@ -1078,7 +1078,18 @@ class AragogRunner:
         before = aragog_core.core_state(solver) if core_bc == 'core_module' else None
         if core_bc == 'energy_balance':
             heat_before = aragog_core_balance.heat_before_update(interior_o, solver)
-        solver.reset()
+        # A re-melt leaves no solution, from which reset() alone would book no compression work.
+        remelted = (
+            getattr(interior_o, 'remelt_pending_reset', False) and solver._solution is None
+        )
+        if remelted:
+            solver._solution = state_solution(solver._S0, hf_row['Time'])
+        try:
+            solver.reset()
+        finally:
+            if remelted:
+                solver._solution = None
+        interior_o.remelt_pending_reset = False
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:
