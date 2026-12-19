@@ -3388,13 +3388,9 @@ def test_solve_energy_exhausts_attempts_on_repeated_exception(monkeypatch, caplo
             _atmos.fastchem_wellmixed = True
         raise RuntimeError('synthetic Julia-side failure')
 
-    fake_jl = SimpleNamespace(
-        AGNI=SimpleNamespace(
-            solver=SimpleNamespace(solve_energy_b=_raise_solve_energy_b),
-            setpt=_ProfileAGNI().setpt,
-        )
-    )
-    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    fake = _ProfileAGNI()
+    fake.solver = SimpleNamespace(solve_energy_b=_raise_solve_energy_b)
+    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
 
     atmos = _make_run_agni_atmos()
@@ -3431,13 +3427,9 @@ def test_solve_energy_passes_broyden_and_drops_it_on_retries(monkeypatch, broyde
         attempts.append(kwargs)
         return False
 
-    fake_jl = SimpleNamespace(
-        AGNI=SimpleNamespace(
-            solver=SimpleNamespace(solve_energy_b=_unconverged_solve_energy_b),
-            setpt=_ProfileAGNI().setpt,
-        )
-    )
-    monkeypatch.setattr(agni_mod, 'jl', fake_jl)
+    fake = _ProfileAGNI()
+    fake.solver = SimpleNamespace(solve_energy_b=_unconverged_solve_energy_b)
+    monkeypatch.setattr(agni_mod, 'jl', SimpleNamespace(AGNI=fake))
     monkeypatch.setattr(agni_mod, 'sync_log_files', lambda *_a, **_k: [])
 
     config = _make_solve_energy_config()
@@ -4052,6 +4044,7 @@ def test_update_agni_atmos_interpolates_a_usable_profile(monkeypatch):
         (1690.0, 1600.0, 1600.0),
         (1200.0, 3663.0, 1324.472),
     ],
+    ids=['hot_bottom', 'cooler_surface', 'magma_cap', 'warmer_interpolant'],
 )
 def test_pressure_drop_keeps_the_hot_bottom_cell(monkeypatch, surface, magma, expected):
     """The O2 column at 122 yr loses its hot cell if interpolated in absolute pressure alone."""
