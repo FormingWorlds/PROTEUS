@@ -28,6 +28,7 @@ from proteus.outgas.common import (
     o_is_trace_constraint,
     o_trace_others,
 )
+from proteus.outgas.fo2_start import call_fO2_source
 from proteus.utils.helper import eval_gas_mmw
 
 if TYPE_CHECKING:
@@ -85,14 +86,15 @@ def _o2_log10_fugacity(config: Config, hf_row: dict, T: float) -> float | None:
     Returns
     -------
     float or None
-        log10 fO2 [bar]; None under ``from_O_budget``, where the O budget constrains O.
+        log10 fO2 [bar]; None under ``from_O_budget``, where the O budget constrains O, except
+        at the seed call of the fO2 start mode (``proteus.outgas.fo2_start``).
 
     Raises
     ------
     ValueError
         If ``T`` or the offset is NaN or infinite.
     """
-    source = config.planet.fO2_source
+    source = call_fO2_source(config, hf_row)
     if source == 'user_constant':
         offset = config.outgas.fO2_shift_IW
     elif source == 'from_mantle_redox':
@@ -245,7 +247,7 @@ def calc_surface_pressures_atmodeller(
     )
 
     atm_config = config.outgas.atmodeller
-    fO2_source = config.planet.fO2_source
+    fO2_source = call_fO2_source(config, hf_row)
     species_elements = _SPECIES_ELEMENTS | {g: {g} for g in noble_gases}
 
     # O joins the mass constraints only under from_O_budget; otherwise the fO2 fixes it.
@@ -288,7 +290,8 @@ def calc_surface_pressures_atmodeller(
             raise ValueError(
                 'planet.fO2_source = "from_O_budget" requires hf_row["O_kg_total"] above '
                 f'outgas.mass_thresh = {config.outgas.mass_thresh:.1e} kg, but it is '
-                f'{totals["O"]:.3e} kg. Increase planet.elements.O_budget or switch to '
+                f'{totals["O"]:.3e} kg. Increase planet.elements.O_budget '
+                '(in the fO2 start mode, outgas.fO2_shift_IW) or switch to '
                 'fO2_source = "user_constant".'
             )
         M_dry = float(hf_row['M_int']) - stored_dissolved_target(hf_row)
