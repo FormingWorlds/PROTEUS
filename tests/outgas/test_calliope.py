@@ -29,8 +29,6 @@ from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
-from hypothesis import strategies as st
 
 # calliope is an optional dependency; skip if not installed
 pytest.importorskip('calliope')
@@ -716,50 +714,58 @@ _SOLVERS = [
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('source,solver', _SOLVERS)
-@given(limit=st.integers(min_value=1))
-@settings(max_examples=15, deadline=None)
-def test_retry_repeats_the_start_and_preserves_the_budget(source, solver, limit):
+def test_retry_repeats_the_start_and_preserves_the_budget(source, solver):
     """An exhausted search repeats the same guesses with the same element budgets."""
-    cfg = _cold_start_config()
-    cfg.planet.fO2_source = source
-    cfg.outgas.calliope.nguess = limit
-    row = _warm_start_hf_row()
-    row.update(P_surf=143.25, Phi_global=0.25)
-    calls = []
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
 
-    def solve(target, opts, **kwargs):
-        """Consume a guess and change the input dictionaries on failure."""
-        if source == 'from_O_budget':
-            assert kwargs['random_seed'] == 42
-        else:
-            assert 'random_seed' not in kwargs
-            assert np.random.uniform() == np.random.RandomState(42).uniform()
-        calls.append(kwargs.pop('nguess'))
-        assert target['H'] == row['H_kg_total']
-        assert opts['Phi_global'] == row['Phi_global']
-        assert kwargs['p_guess']['N2'] == row['N2_bar']
-        if len(calls) == 1:
-            target['H'] = opts['Phi_global'] = kwargs['p_guess']['N2'] = 0.0
-            raise _exhaustion(source, limit)
-        return {'P_surf': 85.25, 'O_res': 0.0, 'fO2_shift_derived': 2.0}
+    @given(limit=st.integers(min_value=1))
+    @settings(max_examples=15, deadline=None)
+    def check(limit):
+        """Check both calls for any positive attempt limit."""
+        cfg = _cold_start_config()
+        cfg.planet.fO2_source = source
+        cfg.outgas.calliope.nguess = limit
+        row = _warm_start_hf_row()
+        row.update(P_surf=143.25, Phi_global=0.25)
+        calls = []
 
-    np.random.seed(17)
-    with (
-        patch(f'proteus.outgas.calliope.{solver}', side_effect=solve),
-        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
-        patch('proteus.outgas.calliope.log.warning') as warn,
-    ):
-        calc_surface_pressures({}, cfg, row)
-    assert calls == [limit, 10 * limit]
-    assert cfg.outgas.calliope.nguess == limit
-    assert row['P_surf'] == pytest.approx(85.25)
-    assert np.random.uniform() == np.random.RandomState(17).uniform()
-    status.assert_not_called()
-    warn.assert_called_once()
-    fmt, *args = warn.call_args.args
-    message = fmt % tuple(args)
-    for value in ('1800', '0.25', '143.25', str(limit), str(10 * limit)):
-        assert value in message
+        def solve(target, opts, **kwargs):
+            """Consume a guess and change the input dictionaries on failure."""
+            if source == 'from_O_budget':
+                assert kwargs['random_seed'] == 42
+            else:
+                assert 'random_seed' not in kwargs
+                assert np.random.uniform() == np.random.RandomState(42).uniform()
+            calls.append(kwargs.pop('nguess'))
+            assert target['H'] == row['H_kg_total']
+            assert opts['Phi_global'] == row['Phi_global']
+            assert kwargs['p_guess']['N2'] == row['N2_bar']
+            if len(calls) == 1:
+                target['H'] = opts['Phi_global'] = kwargs['p_guess']['N2'] = 0.0
+                raise _exhaustion(source, limit)
+            return {'P_surf': 85.25, 'O_res': 0.0, 'fO2_shift_derived': 2.0}
+
+        np.random.seed(17)
+        with (
+            patch(f'proteus.outgas.calliope.{solver}', side_effect=solve),
+            patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+            patch('proteus.outgas.calliope.log.warning') as warn,
+        ):
+            calc_surface_pressures({}, cfg, row)
+        assert calls == [limit, 10 * limit]
+        assert cfg.outgas.calliope.nguess == limit
+        assert row['P_surf'] == pytest.approx(85.25)
+        assert np.random.uniform() == np.random.RandomState(17).uniform()
+        status.assert_not_called()
+        warn.assert_called_once()
+        fmt, *args = warn.call_args.args
+        message = fmt % tuple(args)
+        for value in ('1800', '0.25', '143.25', str(limit), str(10 * limit)):
+            assert value in message
+
+    check()
 
 
 @pytest.mark.parametrize('source,solver', _SOLVERS)
