@@ -450,7 +450,9 @@ class Outgas:
     fO2_shift_IW: float
         Oxygen fugacity relative to Iron-Wustite [log10 units]. With
         planet.fO2_source = 'from_O_budget' and O_mode = 'ic_chemistry' it is the start
-        offset that sets the O budget.
+        offset that sets the O budget; by default it holds at planet.elements.O_seed_T
+        (2173 K), fully molten, and with planet.elements.O_seed_at = 'start' at the start
+        state.
     mass_thresh: float
         Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
         as absent. Escape sets a non-noble element whose reachable mass is below it to its

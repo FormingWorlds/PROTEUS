@@ -8100,7 +8100,7 @@
           "value": 12.0
         }
       ],
-      "description": "Oxygen fugacity relative to Iron-Wustite [log10 units]. With planet.fO2_source = 'from_O_budget' and O_mode = 'ic_chemistry' it is the start offset that sets the O budget.",
+      "description": "Oxygen fugacity relative to Iron-Wustite [log10 units]. With planet.fO2_source = 'from_O_budget' and O_mode = 'ic_chemistry' it is the start offset that sets the O budget; by default it holds at planet.elements.O_seed_T (2173 K), fully molten, and with planet.elements.O_seed_at = 'start' at the start state.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,

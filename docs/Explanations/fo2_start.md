@@ -2,7 +2,7 @@
 
 This page answers one question: how does a run start at a set oxygen fugacity and then let the fugacity follow the oxygen that the planet keeps?
 
-The short answer: one chemistry solve holds the oxygen fugacity (fO$_2$) at a set offset from the iron-wüstite (IW) buffer. By default this solve runs on the start state at a reference temperature of 2173 K, fully molten. The oxygen that it puts into the atmosphere and the melt becomes the budget of the run. Later, only escape and giant impacts change that budget, and every solve finds the fO$_2$ that matches it. The first output row can already lie off the set offset, because the planet can start at another temperature than 2173 K.
+The short answer: one chemistry solve holds the oxygen fugacity (fO$_2$) at a set offset from the iron-wüstite (IW) buffer. By default this solve runs on the start state at a reference temperature of 2173 K, fully molten, so the set offset holds at 2173 K; with `planet.elements.O_seed_at = "start"` it holds at the start state. The oxygen that the solve puts into the atmosphere and the melt becomes the budget of the run. Later, escape, the escape floor, the loss of all volatiles (desiccation) and giant impacts change that budget, and every solve finds the fO$_2$ that matches it. The first output row can already lie off the set offset, because the planet can start at another temperature than 2173 K.
 
 ## Terms used on this page
 
@@ -39,7 +39,7 @@ Two more settings say where the start offset holds ([Where the start offset hold
 - `planet.elements.O_seed_at = "reference"` (default): the seed is made at `planet.elements.O_seed_T` \[K\], by default 2173 K, fully molten.
 - `planet.elements.O_seed_at = "start"`: the seed is made at the start state.
 
-The configuration check stops an `O_seed_T` outside 1000 to 3000 K, the range of the IW fit, or below `outgas.T_floor`.
+The configuration check stops an `O_seed_T` outside 1000 to 3000 K, the range of the IW fit. With `O_seed_at = "reference"`, it also stops an `O_seed_T` below `outgas.T_floor`.
 
 The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing module has no chemistry to solve for fO$_2$, so the configuration check stops a run that combines it with this mode. The check also stops `volatile_mode = "gas_prs"` with this mode.
 
@@ -54,9 +54,9 @@ The mode needs CALLIOPE or atmodeller as `outgas.module`. The dummy outgassing m
     - If one of the 3 solves fails, or the check solve misses the start offset, the code makes the seed at the start state instead and logs a WARNING.
     - The output column `T_O_seed` \[K\] gives the temperature of the seed: $T_\mathrm{ref}$, or after this fallback $T_0$, not below `outgas.T_floor`.
 2. **Later solves of the initialisation stage.** The code sets every element budget again at each initialisation step. It puts `O_kg_seed` back into `O_kg_total`, so the seed is not made again.
-3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. With CALLIOPE the result must lie between IW$-$12 and IW+12.
+3. **Solves of the evolution.** `O_kg_total` is the input. Escape takes O from it ([Escape](../Reference/config/escape_outgas.md)), and a giant impact can strip or deliver O. The escape floor also removes O when its reachable mass falls below `outgas.mass_thresh`; with atmodeller, only when H, C, N and S are below it too ([Mass that the escape floor removes](outgas.md#mass-that-the-escape-floor-removes)). A desiccated planet loses the O of its atmosphere, and of its melt unless trapping is on. The solver finds the IW offset that gives this O mass and writes it to `fO2_shift_IW_derived`. With CALLIOPE the result must lie between IW$-$12 and IW+12.
 
-A resumed run reads `O_kg_seed` from the last row of the output file, so it continues with the same budget. The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the first guess of the solver and the rule for the dummy structure.
+A resumed run reads `O_kg_seed` from the last row of the output file, so it continues with the same budget. A resume outside this mode sets `O_kg_seed` and `T_O_seed` to 0, because such a run changes the O; a later resume in this mode then stops ([Warnings and errors](#warnings-and-errors)). The [Reference page](../Reference/api/outgas_fo2_start.md#details-of-the-solves) gives the first guess of the solver and the rule for the dummy structure.
 
 ## Where the start offset holds
 
@@ -83,7 +83,7 @@ A cooler or part-frozen start also gets the molten O budget at $T_\mathrm{ref}$.
 
 ## Why the fO$_2$ changes as the melt freezes
 
-At full melt, most of the free O sits in the dissolved volatiles. As the melt freezes, the dissolved fraction falls, and the volatiles leave the melt. The free O does not change, so the O that leaves the melt goes into the atmosphere. More O in the atmosphere at the same H and C budgets means a higher fO$_2$.
+At full melt, most of the free O sits in the dissolved volatiles. As the melt freezes, the dissolved fraction falls, and the volatiles leave the melt. The free O does not change, so the O that leaves the melt goes into the atmosphere. At a fixed temperature, more O in the atmosphere at the same H and C budgets means a higher fO$_2$.
 
 The fixed-offset mode does the opposite. It keeps fO$_2$ at the set offset, and the solver adds or removes O at each solve to do that. The O it adds or removes is not taken from any reservoir.
 
@@ -120,7 +120,7 @@ CALLIOPE and atmodeller give different seeds for the same planet and start offse
 
 ## How firmly the O budget fixes the fO$_2$
 
-The output column `fO2_shift_uncertainty` \[dex\], called $u$ below, says how far the derived offset can move while every element budget stays inside the solver tolerance. CALLIOPE computes it as $r\,(1 + c) / |s|$. Here $r$ is `outgas.solver_rtol`, the relative tolerance of the solver, and $s = \mathrm{d} \ln O / \mathrm{d} \log_{10} f\mathrm{O_2}$ is the change of the O budget with the offset, and $c$ is the sum of $|\mathrm{d} \ln O / \mathrm{d} \ln M_e|$ over the other element budgets $M_e$. When nearly all O sits in H$_2$O, CO$_2$ and SO$_2$, $s$ is small and $u$ is large: the O budget then says little about fO$_2$. The value is infinite when $s$ is 0 or when the 2 derivatives cannot be computed.
+The output column `fO2_shift_uncertainty` \[dex\], called $u$ below, says how far the derived offset can move while every element budget stays inside the solver tolerance. CALLIOPE computes it as $r\,(1 + c) / |s|$. Here $r$ is `outgas.solver_rtol`, the relative tolerance of the solver, and $s = \mathrm{d} \ln O / \mathrm{d} \log_{10} f\mathrm{O_2}$ is the change of the O budget with the offset, and $c$ is the sum of $|\mathrm{d} \ln O / \mathrm{d} \ln M_e|$ over the other element budgets $M_e$. $u$ is a local linear estimate: it uses the 2 derivatives at the solved state. When nearly all O sits in H$_2$O, CO$_2$ and SO$_2$, $s$ is small and $u$ is large: the O budget then says little about fO$_2$. The value is infinite when $s$ is 0 or when the 2 derivatives cannot be computed.
 
 With atmodeller the code does not compute $u$: the 2 derivatives would need 2 more solves at each step. The column then holds 0, as in the fixed-offset modes, and the start offset check uses $10^{-3}$ dex alone.
 
@@ -128,13 +128,13 @@ With atmodeller the code does not compute $u$: the 2 derivatives would need 2 mo
 
 The code checks each solve after the seed. A warning does not stop the run.
 
-- **O closure.** The solve must match its O budget $O$ \[kg\]: `O_kg_total` less the trapped O and the condensed O that the run holds back. CALLIOPE accepts a solve when its O residual $|O_\mathrm{res}|$ \[kg\] is at most $r\,O$. The code warns when $|O_\mathrm{res}|$ is above $10\,r\,O$. atmodeller stops the run itself when its closure error is above $10^{-6}\,O$, so this warning does not fire with atmodeller.
+- **O closure.** The solve must match its O budget $O$ \[kg\]: `O_kg_total` less the trapped O and the condensed O that the run holds back. CALLIOPE accepts a solve when its O residual $|O_\mathrm{res}|$ \[kg\] is at most $r\,O$ or 10 kg, whichever is larger. The code warns when $|O_\mathrm{res}|$ is above $10\,r\,O$. atmodeller stops the run itself when its closure error is above $10^{-6}\,O$, so this warning does not fire with atmodeller while $r$ is at least $10^{-7}$ (default $10^{-4}$).
 - **Reference seed.** The code warns when the seed at $T_\mathrm{ref}$ fails and the seed is made at the start state (first call, above).
 - **Start offset.** With `O_seed_at = "start"`, or after a reference seed falls back: in the initialisation stage the state hardly changes, so the derived offset must stay at the start offset. The code warns when they differ by more than $10^{-3}$ dex or $10\,u$, whichever is larger. Here $u$ is `fO2_shift_uncertainty` (section above). With atmodeller and a seed below 1000 K this warning can fire on a correct start ([why](../Reference/api/outgas_fo2_start.md#the-start-offset-warning)).
 - **Weak O constraint.** The code warns when $u$ goes above 0.1 dex, and again when it falls below 0.1 dex. Each warning gives the value and the time.
 - **Small seed.** The code warns when the seed is at or below `outgas.mass_thresh` \[kg\]. Lower the threshold for such a planet ([why](../Reference/api/outgas_fo2_start.md#the-small-seed-warning)).
 - **Extrapolated seed.** The code warns once, at the first output row, when the seed was made outside the data range of its IW buffer: 1000 to 3000 K, or 833 to 3000 K with atmodeller, which uses its own buffer below 1000 K (data from 833 to 1184 K).
-- **Errors.** The run stops when the seed is not a finite mass above 0, or when a later `O_kg_total` is not finite or is below 0. It also stops at a chemistry solve of a resumed run, or of a step after the initialisation stage, when `O_kg_seed` is not finite and above 0, as a seed made then would hold the O of a later state (a fully frozen or dry run makes no such solve); start the run again, or set `O_mode = "kg"` with the O budget.
+- **Errors.** The run stops when the seed is not a finite mass above 0, or when a later `O_kg_total` is not finite or is below 0. It also stops when `O_kg_seed` is not finite and above 0 at a resume in this mode, or at a chemistry solve after the initialisation stage, as a seed made then would hold the O of a later state. Start a new run; with `O_mode = "kg"`, a resumed run keeps the O of its last row.
 
 ## Limits
 
@@ -145,6 +145,7 @@ The code checks each solve after the seed. A warning does not stop the run.
 - A start-state seed above 3000 K is made at an extrapolated buffer, and the O budget of the whole run depends on that extrapolation. Row 0 and the offsets of a hot run are read against the extrapolated buffer.
 - CALLIOPE searches the derived offset between IW$-$12 and IW+12. O$_2$-rich gas that cools can need more: the 1 M$_\oplus$ planet seeded at IW+2 at 4227 K holds 85 bar of O$_2$, which is IW+13.55 at 1500 K, and CALLIOPE stops there.
 - CALLIOPE has no condensed phase. When water condenses, its O stays in the atmosphere in CALLIOPE, and goes to the condensate in atmodeller.
+- A planet with almost no volatiles is not inverted by CALLIOPE. With $10^{12}$ kg H, far below `outgas.mass_thresh`, and no C, N or S, at the Earth-mass IW+0 start state, both modules fail the reference seed and seed at the start state; CALLIOPE then finds no solve for that O budget at the same state, so the run stops at its next solve, while atmodeller goes on at the start offset.
 
 ### Limits of the module comparison
 
