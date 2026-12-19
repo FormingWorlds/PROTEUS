@@ -1,41 +1,17 @@
 #!/usr/bin/env python3
 """Translate a PROTEUS configuration file from format version 2.0 to the current format.
 
-The output carries the current format version, 3.1, and is compared against the
-current defaults, so a 2.0 file goes to 3.1 in one step.
+The output carries the current format version, 3.2, and is compared against the
+current defaults, so a 2.0 file goes to 3.2 in one step.
 
-The 2.0 to 3.0 change is a structural refactor, not a value tweak: the interior
-splits into ``[interior_struct]`` and ``[interior_energetics]``, the volatile
-inventory moves under ``[planet]``, several fields are renamed, and a number of
-schema defaults change. A naive rename pass silently reverts omitted fields to a
-3.0 default that may differ from the 2.0 value, producing a file that loads
-cleanly but simulates a different planet.
+The tool fills omitted fields from the 2.0 defaults in
+``migrate_data/v2_defaults.json``, maps the active fields to the 3.2 schema
+and writes explicit values and defaults that differ from 3.2. It also sets
+fields such as ``kappah_floor`` that affect the result and have no 2.0 key.
 
-This tool avoids that failure mode with a materialise-map-emit engine:
-
-1. Materialise the full 2.0 configuration by overlaying the user's explicit
-   values on the 2.0 schema defaults (``migrate_data/v2_defaults.json``), so no
-   field is left implicit.
-2. Map every materialised field to its 3.0 location, applying renames and value
-   transforms. Inactive-module sub-blocks are dropped (they never affect the
-   run); any active-module field with no 3.0 home raises a warning so nothing is
-   lost silently.
-3. Emit only the values that deviate from the 3.0 default, plus the fields the
-   user set explicitly and the small set of new-in-3.0 fields whose default
-   changes behaviour relative to 2.0 (for example ``kappah_floor``). Every
-   divergent default, whether at an identical path or a renamed one, is therefore
-   pinned automatically.
-
-The result is validated against the 3.0 ``Config`` schema: a key or section the
-schema cannot accept, or a structural error, is raised rather than written. A user
-key outside the 2.0 schema is left out, as the 2.0 loader ignored it, and listed in
-the report. The unit test
-(``tests/tools/test_migrate_config_v2_to_v3.py``) checks map completeness,
-new-field classification, and per-field regression. A separate developer harness
-resolves each 2.0 input through main's loader and the 3.0 output through this
-branch's loader and asserts field-by-field equivalence across the map; because
-it needs both schema revisions importable from two checkouts, it is run manually
-against a checkout of main rather than in the unit suite.
+The report lists unrecognised input keys and warns about active fields
+without a target. The tool validates the translated configuration against
+the 3.2 schema before it writes the file.
 
 Usage
 -----
@@ -46,7 +22,7 @@ Usage
 Notes
 -----
 The interior structure module ``zalmoxis`` and the energetics module ``aragog``
-were substantially redesigned between 2.0 and 3.0. When a config selects one of
+were substantially redesigned between 2.0 and 3.2. When a config selects one of
 those as its active module, the tool maps the fields it can and warns on the
 rest; an exact reproduction of those two backends is not guaranteed and the
 warning says so. The common 2.0 stack (SPIDER-internal structure, SPIDER or
@@ -69,7 +45,7 @@ _DATA = Path(__file__).resolve().parent / 'migrate_data'
 
 
 def _struct_module(v):
-    """Map the 2.0 structure module name to its 3.0 equivalent.
+    """Map the 2.0 structure module name to its 3.2 equivalent.
 
     The 2.0 ``"self"`` module (SPIDER computes its own radial structure) is
     named ``"spider"`` in 3.0; ``zalmoxis`` and ``dummy`` are unchanged.
@@ -78,7 +54,7 @@ def _struct_module(v):
 
 
 def _mixing_length(v):
-    """Map the 2.0 integer mixing-length code to the 3.0 string.
+    """Map the 2.0 integer mixing-length code to the 3.2 string.
 
     SPIDER uses ``1`` for the nearest-boundary scheme and ``2`` for the
     constant scheme; 3.0 expresses these as ``"nearest"`` and ``"constant"``.
@@ -227,7 +203,7 @@ INTERIOR_RENAMES = {
 
 # Value transforms keyed on the 2.0 path.
 TRANSFORMS = {
-    'version': lambda v: '3.1',
+    'version': lambda v: CURRENT_VERSION,
     'struct.module': _struct_module,
     'interior.spider.mixing_length': _mixing_length,
     'delivery.initial': _volatile_mode,
@@ -264,7 +240,7 @@ OVERRIDES = {
     # 2.0 sized escape from the unmodified XUV radius; the 3.0 default clips
     # it to the Hill radius. Pin off so migrated runs reproduce 2.0 rates.
     'escape.hill_clamp': False,
-    # 2.0 had energy-limited escape only; the 3.0 default is the ZEPHYRUS regime
+    # 2.0 had energy-limited escape only; the 3.2 default is the ZEPHYRUS regime
     # dispatcher. Pin the energy-limited scheme so migrated runs keep their 2.0 rates.
     'escape.zephyrus.scheme': 'el',
     # 2.0 hardcoded a 4.0 K poststep-change cap when tidal heating was active
@@ -328,6 +304,9 @@ _ORBIT_FIELDS = {
 # transform independent of an importable proteus at call time; verified
 # against proteus.utils.constants.M_earth / AU.
 _M_EARTH_KG = 5.972e24
+
+# Format version of the output.
+CURRENT_VERSION = '3.2'
 
 # Volatiles partial-pressure block: delivery.volatiles.X -> planet.gas_prs.X.
 _VOLATILE_SPECIES = ('H2O', 'CO2', 'N2', 'S2', 'SO2', 'H2S', 'NH3', 'H2', 'CH4', 'CO')
@@ -407,10 +386,10 @@ class MigrationReport:
             lines += [f'  ! {w}' for w in self.warnings]
         lines.append(f'Renamed/moved fields: {len(self.renamed)}')
         if self.pinned_divergent:
-            lines.append('Pinned (2.0 value differs from 3.0 default):')
+            lines.append('Pinned (2.0 value differs from 3.2 default):')
             lines += [f'  - {p} = {v!r}' for p, v in sorted(self.pinned_divergent)]
         if self.overridden:
-            lines.append('Backwards-compat overrides for new 3.0 fields:')
+            lines.append('Settings that preserve 2.0 behaviour:')
             lines += [f'  - {p} = {v!r}' for p, v in sorted(self.overridden)]
         if self.dropped_removed:
             lines.append(f'Dropped (removed in 3.0): {sorted(self.dropped_removed)}')
@@ -442,7 +421,7 @@ def _stub_pipeline():
 
 
 def _v3_defaults():
-    """Return the live 3.0 schema defaults as a flat dict (stub-import safe)."""
+    """Return the live 3.2 schema defaults as a flat dict (stub-import safe)."""
     _stub_pipeline()
     import typing
 
@@ -620,7 +599,7 @@ def _handle_elements(eff_v2, explicit, v3, report):
         report.warnings.append(
             'use_metallicity = true: 3.0 scales N and S from metallicity '
             'unconditionally (2.0 gated this on NH_ratio/SH_ratio > 0). Verify '
-            'the intended N and S inclusion in the 3.0 run.'
+            'the intended N and S inclusion in the translated run.'
         )
 
 
@@ -638,6 +617,11 @@ def _handle_atmos_hoist(eff_v2, explicit, v3, active, report):
         src = f'atmos_clim.{mod}.{field}'
         if src in eff_v2:
             v3[f'atmos_clim.{field}'] = eff_v2[src]
+    # 2.0 left these unset by default; unset means the file that 3.0 and 3.1 took
+    for field, old in (('spectral_group', 'Honeyside'), ('spectral_bands', '48')):
+        path = f'atmos_clim.{field}'
+        if _normalise(v3.get(path)) is None:
+            v3[path] = old
 
 
 def _handle_temperature_mode(eff_v2, explicit, v3, active, report):
@@ -654,7 +638,7 @@ def _handle_temperature_mode(eff_v2, explicit, v3, active, report):
         else:
             report.warnings.append(
                 'SPIDER interior without ini_entropy; temperature_mode left at '
-                'the 3.0 default. Set planet.temperature_mode explicitly.'
+                'the 3.2 default. Set planet.temperature_mode explicitly.'
             )
     elif mod in ('aragog', 'dummy'):
         ini_t = eff_v2.get(f'interior.{mod}.ini_tmagma')
@@ -733,7 +717,7 @@ def _handle_orbit_dispatch(eff_v2, explicit, v3, report):
 
 
 def translate(v2_toml: dict):
-    """Translate a parsed 2.0 config dict into a validated 3.0 config dict.
+    """Translate a parsed 2.0 config dict into a validated 3.2 config dict.
 
     Parameters
     ----------
@@ -743,14 +727,14 @@ def translate(v2_toml: dict):
     Returns
     -------
     nested_v3 : dict
-        The 3.0 config as a nested dict, validated through the 3.0 schema.
+        The 3.2 config as a nested dict, validated through the 3.2 schema.
     report : MigrationReport
         What the translation renamed, pinned, overrode, dropped, and warned on.
 
     Raises
     ------
     UnknownConfigKeyError
-        If the translation produces a key or section the 3.0 schema cannot accept.
+        If the translation produces a key or section the 3.2 schema cannot accept.
     """
     report = MigrationReport()
     v2_defaults = _load_v2_defaults()
@@ -767,12 +751,12 @@ def translate(v2_toml: dict):
     active = _active_modules(eff_v2)
     if active['interior'] == 'aragog':
         report.warnings.append(
-            'Active interior module is aragog; 3.0 aragog differs from 2.0. '
+            'Active interior module is aragog; 3.2 aragog differs from 2.0. '
             'Faithful reproduction is not guaranteed; review the result.'
         )
     if active['struct'] == 'zalmoxis':
         report.warnings.append(
-            'Active structure module is zalmoxis; 3.0 zalmoxis (PALEOS/Newton) '
+            'Active structure module is zalmoxis; 3.2 zalmoxis (PALEOS/Newton) '
             'differs from 2.0 (Seager2007). Review interior_struct.zalmoxis.'
         )
 
@@ -780,8 +764,8 @@ def translate(v2_toml: dict):
     inactive_bare = {p[:-1] for p in inactive}  # bare block leaves (Optional=None)
     interior_renames = INTERIOR_RENAMES.get(active['interior'], {})
 
-    v3 = {}  # flat 3.0 path -> value
-    provenance_explicit = set()  # 3.0 paths originating from explicit 2.0 fields
+    v3 = {}  # flat 3.2 path -> value
+    provenance_explicit = set()  # 3.2 paths originating from explicit 2.0 fields
 
     def emit(v3_path, value, src_path):
         v3[v3_path] = value
@@ -823,8 +807,8 @@ def translate(v2_toml: dict):
             # the field at its 3.0 default and say so.
             report.warnings.append(
                 'atmos_clim.albedo_pl was a lookup-table path in 2.0 '
-                f'({val!r}); 3.0 accepts a constant only and the lookup has '
-                'been removed. Left at the 3.0 default. Set a constant bond '
+                f'({val!r}); 3.2 accepts a constant only and the lookup has '
+                'been removed. Left at the 3.2 default. Set a constant bond '
                 'albedo by hand to approximate the 2.0 run.'
             )
             continue
@@ -911,7 +895,7 @@ def translate(v2_toml: dict):
             if path == 'planet.mass_tot':
                 report.warnings.append(
                     'Structure was radius-specified in 2.0 (mass_tot unset). '
-                    'planet.mass_tot is left at the 3.0 default and '
+                    'planet.mass_tot is left at the 3.2 default and '
                     'planet.R_int_override carries the radius; verify the '
                     'intended planet mass.'
                 )
@@ -921,7 +905,7 @@ def translate(v2_toml: dict):
             keep[path] = val
             if deviates and path not in provenance_explicit and path not in OVERRIDES:
                 report.pinned_divergent.append((path, val))
-    keep['config_version'] = '3.1'
+    keep['config_version'] = CURRENT_VERSION
 
     nested = _unflatten(keep)
     _validate(nested)
@@ -929,12 +913,12 @@ def translate(v2_toml: dict):
 
 
 def _validate(nested_v3):
-    """Account for every key of the nested 3.0 dict, then structure it through the schema.
+    """Account for every key of the nested 3.2 dict, then structure it through the schema.
 
     Raises
     ------
     UnknownConfigKeyError
-        If the translation produced a key or section the 3.0 schema cannot accept;
+        If the translation produced a key or section the 3.2 schema cannot accept;
         ``cattrs`` would otherwise drop it and the field would sit at its default.
     """
     _stub_pipeline()
@@ -949,7 +933,7 @@ def _validate(nested_v3):
     orphans, mistyped = find_key_problems(nested_v3)
     if orphans or mistyped:
         raise UnknownConfigKeyError(
-            format_orphan_message(orphans, 'the migrated 3.0 config', mistyped)
+            format_orphan_message(orphans, 'the migrated 3.2 config', mistyped)
         )
     converter.structure(nested_v3, Config)
 
@@ -974,13 +958,13 @@ _GRID_AXIS_RENAMES = {
 
 
 def translate_grid(grid_toml: dict):
-    """Translate a 2.0 grid-config dict to 3.0.
+    """Translate a 2.0 grid-config dict to 3.2.
 
-    Renames axis table names to 3.0 Config paths and adds ``config_version``.
+    Renames axis table names to 3.2 Config paths and adds ``config_version``.
     The base config referenced by ``ref_config`` must be migrated separately.
     """
     report = MigrationReport()
-    out = {'config_version': '3.1'}
+    out = {'config_version': CURRENT_VERSION}
     for key, val in grid_toml.items():
         if key in ('version', 'config_version'):
             continue
@@ -1035,7 +1019,7 @@ def _replace_none(d):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description='Migrate a PROTEUS config from 2.0 to 3.0.')
+    ap = argparse.ArgumentParser(description='Migrate a PROTEUS config from 2.0 to 3.2.')
     ap.add_argument('input', type=Path, help='2.0 TOML config (or grid config with --grid)')
     ap.add_argument('-o', '--output', type=Path, default=None, help='output path')
     ap.add_argument('--grid', action='store_true', help='input is a grid config')
@@ -1051,7 +1035,7 @@ def main(argv=None):
         nested, report = translate_grid(data) if args.grid else translate(data)
     except UnknownConfigKeyError as exc:
         print(
-            f'Not written: the migration of {args.input} produced keys the 3.0 schema '
+            f'Not written: the migration of {args.input} produced keys the 3.2 schema '
             f'rejects. This is a fault in the migration tables, not in the input.\n{exc}',
             file=sys.stderr,
         )

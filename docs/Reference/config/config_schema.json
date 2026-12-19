@@ -9654,7 +9654,7 @@
       "default": "\"greybody\"",
       "choices": null,
       "bounds": null,
-      "description": "Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum, e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.",
+      "description": "Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum (Zenodo record 15880455), e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.",
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 0,
@@ -10735,7 +10735,7 @@
       "class": "AtmosClim",
       "type": "str",
       "accepts_none": false,
-      "default": "\"Honeyside\"",
+      "default": "\"Proudspire\"",
       "choices": null,
       "bounds": null,
       "description": "Spectral file group defining gas opacities. See https://proteus-framework.org/SOCRATES/Reference/proteus_spectral_file_reference.html",
@@ -10751,10 +10751,10 @@
       "class": "AtmosClim",
       "type": "str",
       "accepts_none": false,
-      "default": "\"48\"",
+      "default": "\"64\"",
       "choices": null,
       "bounds": null,
-      "description": "Number of wavenumber bands in k-table.",
+      "description": "Number of wavenumber bands in k-table; a band count that `spectral_group` has (see Reference data: Spectral files), or one with a file placed at the path that the error names.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,
@@ -10915,7 +10915,7 @@
       "description": "Enable aerosol radiative effects.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 3,
+      "group_position": 4,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -10931,7 +10931,7 @@
       "description": "Enable water cloud radiative effects (AGNI, JANUS only).",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 1,
+      "group_position": 2,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -10956,7 +10956,7 @@
       "description": "Condensate retention fraction (0 = full rainout, 1 = fully retained).",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 2,
+      "group_position": 3,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -10981,7 +10981,7 @@
       "description": "Grey surface albedo.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 5,
+      "group_position": 6,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -11006,7 +11006,7 @@
       "description": "Planetary bond albedo (0 to 1).",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 4,
+      "group_position": 5,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -11023,6 +11023,22 @@
       "doc_source": "attributes",
       "group_order": 1,
       "group_position": 0,
+      "group": "Radiative properties",
+      "group_qualifier": null
+    },
+    {
+      "path": "atmos_clim.continua",
+      "toml_section": "atmos_clim",
+      "class": "AtmosClim",
+      "type": "bool",
+      "accepts_none": false,
+      "default": "true",
+      "choices": null,
+      "bounds": null,
+      "description": "Include the continuum absorption of the spectral file in AGNI: collision-induced absorption and the H2O continuum. Leave it on for science runs; off is for tests and comparisons. JANUS always includes it.",
+      "doc_source": "attributes",
+      "group_order": 1,
+      "group_position": 1,
       "group": "Radiative properties",
       "group_qualifier": null
     },
@@ -13918,7 +13934,7 @@
       "class": "Config",
       "type": "str",
       "accepts_none": false,
-      "default": "\"3.1\"",
+      "default": "\"3.2\"",
       "choices": null,
       "bounds": null,
       "description": "Version of the configuration file format.",
@@ -14065,6 +14081,17 @@
         "surf_state"
       ],
       "doc": "Validate AGNI settings: pressure ordering, surface-state support, rainout, spectral file."
+    },
+    {
+      "validator": "valid_continua",
+      "module": "_atmos_clim.py",
+      "attached_to": [
+        "atmos_clim.continua"
+      ],
+      "touches": [
+        "module"
+      ],
+      "doc": "Refuse `continua = false` with JANUS, which always includes the continuum."
     },
     {
       "validator": "valid_janus",

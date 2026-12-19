@@ -355,14 +355,16 @@ jobs:
               tests/integration/test_slow_core_table_resume.py
               tests/integration/test_slow_structure_resume.py
           # ---- shard: agni (real AGNI grey-gas + real Aragog, the Honeyside 48 skin
-          # balance of one column, Proudspire 64 one column and a coupled run;
-          # Linux-only: the macOS arm64 path is not yet validated) ----
+          # balance of one column, Proudspire 64 in one column and a coupled run, and the
+          # band-count error of the default spectral file at 9 states; Linux-only: the
+          # macOS arm64 path is not yet validated) ----
           - shard: agni
             tier: extended
             os: ubuntu-latest
             files: >-
               tests/integration/test_slow_agni_aragog.py
               tests/integration/test_slow_agni_skin_balance.py
+              tests/integration/test_slow_agni_band_count.py
               tests/atmos_clim/test_slow_steam_fill_column.py
               tests/atmos_clim/test_slow_carried_flux_coupled.py
           # ---- shard: orbit-evection (pure orbit.satellite physics,
