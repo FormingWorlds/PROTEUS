@@ -761,9 +761,10 @@ def test_retry_repeats_the_start_and_preserves_the_budget(source, solver):
         status.assert_not_called()
         warn.assert_called_once()
         fmt, *args = warn.call_args.args
-        message = fmt % tuple(args)
-        for value in ('1800', '0.25', '143.25', str(limit), str(10 * limit)):
-            assert value in message
+        assert fmt % tuple(args) == (
+            f'CALLIOPE exhausted {limit} guesses at T_magma=1800 K, Phi_global=0.25, '
+            f'P_surf=143.25 bar. Retry with a limit of {10 * limit} guesses.'
+        )
 
     check()
 

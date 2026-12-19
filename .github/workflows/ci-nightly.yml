@@ -298,6 +298,7 @@ jobs:
               tests/integration/test_slow_aragog_separation_buoyancy.py
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
+              tests/outgas/test_slow_calliope_search.py
           - shard: aragog-resume
             tier: critical
             os: ubuntu-latest
@@ -327,6 +328,7 @@ jobs:
               tests/integration/test_slow_aragog_separation_buoyancy.py
               tests/outgas/test_atmodeller_validation.py
               tests/outgas/test_slow_atmodeller_solve.py
+              tests/outgas/test_slow_calliope_search.py
 
           # ---- shard: zalmoxis-dummy (real Zalmoxis + dummy
           # everything else; Linux-only because the test is
