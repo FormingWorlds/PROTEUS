@@ -5701,6 +5701,46 @@ def test_the_update_after_a_remelt_books_the_compression_work_of_the_impact(core
         assert refits == []
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('sign', [1, -1, 0], ids=['heavier', 'lighter', 'unchanged_pressure'])
+def test_remelt_signed_work_and_core_heat(sign):
+    """At uniform density, dh = dP/rho at fixed entropy. The impact includes the core heat change."""
+    from proteus.interior_energetics import aragog
+    from proteus.interior_energetics import aragog_core_balance as balance
+
+    rho = np.full(3, 4500.0)  # kg/m3
+    mass = np.array(_MASS_OLD)
+    P_new = np.array(_P_OLD) + sign * np.array([15e9, 6e9, 0.5e9])
+    solver = _MeshCarrier([7650.0, 7600.0, 7550.0], dSdr_cmb=-6.2e-9)
+    solver.entropy_eos.specific_enthalpy = lambda P, S: 3000.0 * S + P / rho
+    solver.put_on(_P_OLD, rho, mass / rho, _XI_OLD)
+    solver.next_mesh = (P_new, rho, (1 + 0.1 * sign) * mass / rho, _XI_NEW)
+    held, after = 8.0e30, 8.5e30  # J
+    interior = SimpleNamespace(
+        aragog_solver=solver,
+        ic=2,
+        _last_entropy=solver._S0[:3].copy(),
+        remelt_pending_reset=True,
+        _core_heat_pre_impact=held,
+    )
+    runner = aragog.AragogRunner
+    with (
+        patch.object(runner, 'update_structure'),
+        patch.object(runner, 'update_solver'),
+        patch.object(runner, '_refresh_entropy_eos'),
+        patch.object(aragog, 'aragog_core_balance', wraps=balance) as ledger,
+        patch.object(balance, 'core_heat_content', return_value=after),
+    ):
+        runner._apply_structure_update(_make_aragog_config(), {'Time': 322.0}, interior, 1.0)
+
+    expected = np.sum(mass * (P_new - _P_OLD) / rho)
+    assert solver._last_compression_J == pytest.approx(expected, rel=1e-12)
+    assert np.sign(solver._last_compression_J) == sign
+    ledger.book_core_across_update.assert_called_once_with(interior, solver, held)
+    assert interior._core_impact_heat == pytest.approx(after - held, rel=1e-12)
+    assert interior._core_heat_pre_impact is None
+
+
 @pytest.mark.unit
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize(
