@@ -112,15 +112,9 @@ With `"energy_balance"` the core cools with the base of the mantle, and the core
 
 The rows between updates keep the structure of the last update, so `R_core` and `P_center` change only at the update rows.
 
-## Where to go next
-
-- [The core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve): the rule and its limits.
-- [Core temperature in the structure solve](../Validation/interior_struct/core_temperature.md): the check of the structure against 2 independent solves.
-- [Core evolution](../How-to/usage_core_evolution.md): the settings of `core_bc = "core_module"`.
-
 ## The pressure law for pure iron
 
-To repeat the core budget run with a pressure-dependent slope, add this section to the copy from Step 3. Use a separate output path. The earlier comparisons use the default `"exact"` mode.
+To repeat the core budget run with a pressure-dependent slope, add this section to the copy from Step 3. Set `params.out.path` to `tutorial_core_table_power` and repeat the run command from Step 3. The earlier comparisons use the default `"exact"` mode.
 
 ```toml
 [interior_energetics.aragog.core_module]
@@ -129,4 +123,10 @@ adiabat_exponent = 0.37
 adiabat_pressure_shift = 2.1e10
 ```
 
-The pressure shift is in Pa. Set it to zero for a constant exponent. Omit the shift for `"exact"`. The [temperature law](../Explanations/model.md#how-pressure-sets-the-core-temperature) sets both the structure table and the core budget.
+The pressure shift is in Pa. At 133.3 GPa the local exponent is 0.320. At 367.6 GPa it is 0.350. Set it to zero for a constant exponent. Omit the shift for `"exact"`. The [temperature law](../Explanations/model.md#how-pressure-sets-the-core-temperature) sets both the structure table and the core budget.
+
+## Where to go next
+
+- [The core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve): the rule and its limits.
+- [Core temperature in the structure solve](../Validation/interior_struct/core_temperature.md): the check of the structure against 2 independent solves.
+- [Core evolution](../How-to/usage_core_evolution.md): the settings of `core_bc = "core_module"`.
