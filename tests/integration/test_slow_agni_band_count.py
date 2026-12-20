@@ -10,8 +10,8 @@ and asserts that each solve converges and carries the skin flux within 5e-3.
 
 Data in tests/data/agni_band_count: states.json holds per state the helpfile values that the
 AGNI path reads, the stored Proudspire 64 cell-centre pressures and temperatures, the
-Proudspire 2048 flux and the stored dev; star_*.npz the stellar spectra; config_*.toml the
-resolved run configurations.
+Proudspire 2048 flux, the stored dev and the flux scale relative to star_0.npz.
+The config_*.toml files hold the resolved run configurations.
 """
 
 from __future__ import annotations
@@ -67,9 +67,10 @@ def _resolve(rec):
             download_spectral_file(default.spectral_group, default.spectral_bands)
 
         star = os.path.join(dirs['output'], 'data', rec['star_file'])
-        spec = np.load(DATA / f'{rec["star"]}.npz')
-        lines = ''.join('%.8e\t%.8e\n' % wf for wf in zip(spec['wl'], spec['fl']))
-        Path(star).write_text(meta['stars'][rec['star']] + '\n' + lines)
+        with np.load(DATA / 'star_0.npz') as spec:
+            flux = spec['fl'] * rec['flux_scale']
+            lines = ''.join('%.8e\t%.8e\n' % wf for wf in zip(spec['wl'], flux))
+        Path(star).write_text(meta['star_header'] + '\n' + lines)
 
         hf_row = dict(rec['hf_row'])
         agni_mod.activate_julia(dirs, 0)

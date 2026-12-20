@@ -4,7 +4,7 @@
 Each version step changed defaults that a file can rely on without stating them, so the loader refuses an older file. This tool applies every step from the version of the file to the current one (``STEPS``):
 
 - 3.0 to 3.1: ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on. 3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the tidal factor off, which ``scheme = "el"`` reproduces. ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher lies inside the atmosphere column.
-- 3.1 to 3.2: the default spectral file went from Honeyside with 48 bands to Proudspire with 64 bands. AGNI includes the gas continuum (``atmos_clim.continua``), which 3.1 left out; the tool writes nothing for it, so a translated file runs with the continuum and its results change.
+- 3.1 to 3.2: the default spectral file went from Honeyside with 48 bands to Proudspire with 64 bands. AGNI includes the gas continuum by default. If an AGNI or grid file omits ``atmos_clim.continua``, the tool writes nothing for it and prints a notice that AGNI results change.
 
 The tool sets each changed default to its old value where the file leaves it unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
@@ -162,6 +162,7 @@ def main(argv: list[str] | None = None) -> int:
 
     text = args.input.read_text()
     doc = tomlkit.parse(text)
+    version = str(doc.get('config_version', OLDEST_VERSION))
     try:
         pinned = migrate(doc)
     except ValueError as exc:
@@ -181,6 +182,16 @@ def main(argv: list[str] | None = None) -> int:
     out.write_text(tomlkit.dumps(doc))
 
     print(f'Wrote {out} (config_version = "{NEW_VERSION}")')
+    clim = doc.get('atmos_clim', {})
+    if (
+        version in ('3.0', '3.1')
+        and ('ref_config' in doc or clim.get('module', 'agni') == 'agni')
+        and 'continua' not in clim
+        and 'atmos_clim.continua' not in doc
+    ):
+        print(
+            'AGNI now includes the gas continuum by default (atmos_clim.continua), so results change.'
+        )
     for line in pinned:
         print(f'  pinned {line}')
     for path in dropped:

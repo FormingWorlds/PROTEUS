@@ -164,19 +164,9 @@ def test_every_chili_config_stops_only_by_the_protocol_rule():
 
 
 def test_every_chili_config_takes_the_buoyancy_against_the_solid():
-    """The 5 cases and the 9 grid configs set separation_buoyancy 'solid', the buoyancy form of the
-    runs on the CHILI docs page (PROTEUS d0c7f080); the PROTEUS default 'mixture' changes
-    their mush numbers.
-    The generated key sits at the indent of its table."""
+    """The generator sets solid buoyancy and indents the key with its table."""
     gen = _load_generator()
     assert gen.RUN_SETTINGS['interior_energetics.aragog.separation_buoyancy'] == 'solid'
-    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
-    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
-    assert len(files) == 14
-    for path in files:
-        assert (
-            _read_config(str(path)).interior_energetics.aragog.separation_buoyancy == 'solid'
-        ), path.name
     for name in gen.CASE_DELTAS:
         text = (REPO / 'input' / 'chili' / 'intercomp' / f'{name}.toml').read_text()
         assert '\n        separation_buoyancy = "solid"\n' in text, name

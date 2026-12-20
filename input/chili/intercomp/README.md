@@ -25,6 +25,8 @@ star needs Baraffe, and the escape treatment for those cases awaits a
 protocol decision. The `*.grid.toml` files are `proteus grid` specs
 sweeping the protocol H and C inventories.
 
+The submitted CHILI runs omitted the gas continuum, but the generated cases include it.
+
 In every case `star.bol_scale` keeps its default of 1: the MORS track
 luminosity is used directly, as in the tutorial configs, rather than
 rescaling the bolometric flux to match a different track family at the

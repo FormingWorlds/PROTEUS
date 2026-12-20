@@ -14,7 +14,7 @@ The default of `atmos_clim.spectral_group` and `atmos_clim.spectral_bands` in `s
 | Test | Reference | What it checks |
 |---|---|---|
 | `test_slow_agni_band_count::test_proudspire_64_keeps_its_stored_band_count_error_at_9_states` | Stored Proudspire 2048 solves of the same 9 states at the same tolerance | `F_atm` with the default file differs from the 2048-band value by its stored amount within 1 percentage point, on converged solves; largest stored difference 13.2 % (8,663 bar) |
-| `test_integration_agni_runaway_limit::test_default_spectral_file_reproduces_the_runaway_radiation_limit` | Goldblatt et al. (2013)[^cite-goldblatt2013], Kopparapu et al. (2013)[^cite-kopparapu2013] and Hamano et al. (2015)[^cite-hamano2015], digitised from Hamano et al. (2015) Fig. 12a | OLR of a pure-steam atmosphere with the default file lies in the band of the published curves present at 425 to 1500 K, and its mean over 400 to 1500 K in the window of their means |
+| `test_integration_agni_runaway_limit::test_default_spectral_file_reproduces_the_runaway_radiation_limit` | Goldblatt et al. (2013)[^cite-goldblatt2013], Kopparapu et al. (2013)[^cite-kopparapu2013] and Hamano et al. (2015)[^cite-hamano2015], digitised from Hamano et al. (2015) Fig. 12a | OLR of a pure-steam atmosphere with the default file lies in the extended published range at 425 to 1500 K, and its mean over 400 to 1500 K in the window of their means |
 
 ## Net upward flux with 64 bands against 2048 bands
 
@@ -69,7 +69,7 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, tight
 
 ## Radiation limit of a steam atmosphere
 
-**Why this check exists.** The outgoing longwave radiation (OLR) of a steam atmosphere depends on the water line data of the spectral file and on the band integration. The test fails when the default file gives an OLR outside the band of the published models at any surface temperature from 425 to 1500 K, or when any of its 45 values changes by more than 1 part in 10$^4$. The test tells spectral files apart: Honeyside with 48 bands gives 266 to 269 W m$^{-2}$, below the band at all 45 temperatures.
+**Why this check exists.** The outgoing longwave radiation (OLR) of a steam atmosphere depends on the water line data of the spectral file and on the band integration. The test fails when the default file gives an OLR outside the extended published range at any surface temperature from 425 to 1500 K, or when any of its 45 values changes by more than 1 part in 10$^4$. The test tells spectral files apart: Honeyside with 48 bands gives 266 to 269 W m$^{-2}$, below the published range at all 45 temperatures.
 
 **What it tests.** The column is pure water vapour with an inventory of 270 bar, as in the canonical runaway notebook of AGNI:
 
@@ -79,24 +79,24 @@ At each state AGNI solves with the default file at `solution_rtol` = 1e-3, tight
 
 The surface temperature runs from 400 K to 1500 K in steps of 25 K (45 values). At each value AGNI computes the radiation of the prescribed column once; there is no energy solve, so no solver tolerance enters.
 
-**How we know the right answer.** Above about 400 K the emission of a steam atmosphere comes from its upper part, where the temperature follows the saturation curve, so the OLR stays near a limit as the surface warms. Goldblatt et al. (2013), Kopparapu et al. (2013) and Hamano et al. (2015) computed this limit with independent codes; their curves are digitised from Fig. 12a of Hamano et al. (2015). The Hamano et al. (2015) curve starts at 1319 K, so below 1325 K the band comes from the other 2 curves. At each temperature the band runs from the lowest curve present minus half the spread $s$ of the curves present to the highest plus $s/2$. The mean over 400 to 1500 K must lie between 264.7 and 308.3 W m$^{-2}$: 5 % below the lowest and 5 % above the highest curve mean, each curve mean taken over its own part of 400 to 1500 K. The band and the stored 400 K value lie inside this window, so a file that passes the first 2 checks also passes the mean check.
+**How we know the right answer.** Above about 400 K the emission of a steam atmosphere comes from its upper part, where the temperature follows the saturation curve, so the OLR stays near a limit as the surface warms. Goldblatt et al. (2013), Kopparapu et al. (2013) and Hamano et al. (2015) computed this limit with independent codes; their curves are digitised from Fig. 12a of Hamano et al. (2015). The Hamano et al. (2015) curve starts at 1319 K, so below 1325 K the published range comes from the other 2 curves. For this test we extend the published range by half the spread $s$ of the available curves on each side. The mean over 400 to 1500 K must lie between 264.7 and 308.3 W m$^{-2}$: 5 % below the lowest and 5 % above the highest curve mean, each curve mean taken over its own part of 400 to 1500 K. This extended range and the stored 400 K value lie inside this window, so a file that passes the first 2 checks also passes the mean check.
 
 **Why it matters.** Water is a main gas of many PROTEUS runs, and the radiation limit sets how fast a steam atmosphere can lose heat while its surface is below about 1700 K.
 
 ![OLR of a pure-steam atmosphere with Proudspire 64 against surface temperature, with 3 published curves](../../assets/validation/atmos_clim_agni_runaway_limit.svg#only-light){ width="80%" }
 ![OLR of a pure-steam atmosphere with Proudspire 64 against surface temperature, with 3 published curves](../../assets/validation/atmos_clim_agni_runaway_limit_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the surface temperature in K and the y-axis the OLR in W m$^{-2}$. The dashed lines are the 3 published curves, drawn at the 25 K steps of the test. The shaded area is the band of the test, and the solid line is the stored OLR with the default file. The plot draws the stored values, so it is the same after every run; a pass means that the OLR of the run stays inside the shaded area from 425 K to 1500 K. The circle marks 400 K, the known miss below.
+**How to read the plot.** The x-axis is the surface temperature in K and the y-axis the OLR in W m$^{-2}$. The dashed lines are the 3 published curves, drawn at the 25 K steps of the test. The shaded area is the published range extended by half the spread on each side, and the solid line is the stored OLR with the default file. The plot draws the stored values, so it is the same after every run; a pass means that the OLR of the run stays inside the shaded area from 425 K to 1500 K. The circle marks 400 K, the known miss below.
 
 **Known limit.**
 
-- At 400 K the 2 curves present differ by 7.6 W m$^{-2}$, so the band is narrow: 279.0 to 294.2 W m$^{-2}$. The default file gives 294.5 W m$^{-2}$, 0.3 W m$^{-2}$ above it. Proudspire with 128, 256 and 2048 bands is 0.2 to 0.6 W m$^{-2}$ above, and with 32 bands inside, so the miss comes from the narrow band at this point, not from the band count. At 400 K the test checks only the stored value.
+- At 400 K the 2 curves present differ by 7.6 W m$^{-2}$, so the extended published range is narrow at 279.0 to 294.2 W m$^{-2}$. The default file gives 294.5 W m$^{-2}$, 0.3 W m$^{-2}$ above it. Proudspire with 128, 256 and 2048 bands is 0.2 to 0.6 W m$^{-2}$ above, and with 32 bands inside, so the miss comes from the narrow extended range at this point. At 400 K the test checks only the stored value.
 - Above about 1700 K the OLR depends strongly on the band count: at 2200 K Proudspire 64 gives 557 W m$^{-2}$ and Proudspire 2048 gives 1188 W m$^{-2}$. The test does not cover that range; the [SOCRATES validation page](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/spectral_file_validation.md#runaway-greenhouse) shows it for the Snowline files.
 - This case checks pure steam. The first case tests gas mixtures. None of its 9 states contains HCN, O$_3$ or OCS.
 
 ??? info "Test details"
     - Reference: Goldblatt et al. (2013), Kopparapu et al. (2013) and Hamano et al. (2015), digitised from Hamano et al. (2015) Fig. 12a; data in `res/literature_data/runaway` of AGNI. Stored OLR of the default file in `tests/data/agni_runaway/olr.json`.
-    - Tolerance: at 425 to 1500 K, inside \[lowest curve $- s/2$, highest curve $+ s/2$\] of the curves present; mean over 400 to 1500 K in \[264.7, 308.3\] W m$^{-2}$; every temperature equal to its stored value within relative 1e-4. The band alone would pass a change of 5 %.
+    - Tolerance: at 425 to 1500 K, inside \[lowest curve $- s/2$, highest curve $+ s/2$\] of the curves present; mean over 400 to 1500 K in \[264.7, 308.3\] W m$^{-2}$; every temperature equal to its stored value within relative 1e-4. The extended published range alone would pass a change of 5 %.
     - Needs: the Julia AGNI installation; the test skips unless `PROTEUS_CI_NIGHTLY=1` is set, as in the nightly workflow.
     - Test id: `tests/integration/test_integration_agni_runaway_limit.py::test_default_spectral_file_reproduces_the_runaway_radiation_limit`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_runaway_limit.py --validation-plots`
