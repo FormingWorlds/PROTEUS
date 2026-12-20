@@ -101,10 +101,14 @@ The tool writes the old value of each setting that changed after the version of 
 !!! warning "Transparent pressure limit in version 3.3"
     The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar.
 
-    New files use 0.0001 bar by default. To use that limit in a translated file, remove the line with `psurf_thresh`. First check that the model top pressure is low enough for the grid to fit. A top pressure of 0.0001 bar leaves no room for the grid at this limit.
+    New files use 0.0001 bar by default. Between 0.0001 and 0.1 bar this can change the [heat loss](../Validation/atmos_clim/agni.md#gas-opacity-near-the-transparent-limit). The limit must be positive. Check that `atmos_clim.p_top` leaves room for the [pressure grid](../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent) before you remove `psurf_thresh` to use the default.
 
 !!! warning "Results of AGNI runs change with version 3.2"
-    The tool writes nothing for the gas continuum, so a translated file runs with it unless the file itself sets `atmos_clim.continua = false`. The continuum is real absorption: without it a thick steam atmosphere loses too much heat. At a surface temperature of 600 K and a water inventory of 270 bar, AGNI with Proudspire 64 gives 293 W m$^{-2}$ with the continuum and 483 W m$^{-2}$ without it. In a coupled run of `input/minimal.toml` with Honeyside 48, the mantle takes 3.6 % longer to reach 5 % melt ([all changes](../Validation/atmos_clim/continuum.md#change-in-a-coupled-run)). Compare a run from before version 3.2 with a new run only with this in mind.
+    Both migration tools print a notice after `Wrote` for an AGNI or grid file from before 3.2 that omits `atmos_clim.continua`. They leave the key unset. AGNI includes the [gas continuum](../Explanations/model.md#the-gas-continuum) by default when it uses a spectral file. Set `atmos_clim.continua = false` only for a comparison.
+
+    A translated 3.1 file that omits both spectral settings keeps Honeyside 48. With that file, the continuum increases the time to 5 % melt by 3.6 % in a [coupled run](../Validation/atmos_clim/continuum.md#change-in-a-coupled-run) of `input/minimal.toml`.
+
+    The [steam test](../Validation/atmos_clim/continuum.md#steam-atmosphere-with-and-without-the-continuum) uses Proudspire 64, the default for new files. At 600 K with a water inventory of 270 bar, AGNI emits 293 W m$^{-2}$ with the continuum and 483 W m$^{-2}$ without it.
 
 A grid file only has its `config_version` updated, since the settings belong in its reference configuration. A run started under an older version is resumed with its translated configuration. Since 3.1 a float setting given as a string, such as `planet.mass_tot = "1.0"`, is refused. Write it as a number. A 2.0 file is translated to the current version in one step by `tools/migrate_config_v2_to_v3.py`.
 

@@ -2,7 +2,9 @@
 
 ## What this page checks
 
-AGNI supplies the heat flux that cools the interior. For a transparent atmosphere the surface emits directly to space, so the Stefan-Boltzmann law gives the outgoing longwave radiation (OLR). For a full atmosphere the flux at the top must agree with the heat conducted through the surface layer. Matched columns show how much gas opacity matters near the pressure where PROTEUS changes solver. Each case gives the physical reference, a plot and the test details.
+AGNI supplies the heat flux that cools the interior. For a transparent atmosphere the surface emits directly to space, so the Stefan-Boltzmann law gives the outgoing longwave radiation (OLR). For a full atmosphere the flux at the top must agree with the heat conducted through the surface layer. We compare the calculated fluxes with these physical references to within the stated tolerances.
+
+A separate test checks the pressure grid at the [transparent limit](../../Explanations/coupling_loop.md#when-does-agni-treat-the-atmosphere-as-transparent). Pairs of stored columns show how much gas opacity matters near this pressure.
 
 ## Source under test
 `src/proteus/atmos_clim/agni.py` (transparent-atmosphere branch and energy solve of `run_agni`) and the default of `atmos_clim.agni.solution_rtol` in `src/proteus/config/_atmos_clim.py`
@@ -15,8 +17,8 @@ AGNI supplies the heat flux that cools the interior. For a transparent atmospher
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_scales_with_surface_emissivity` | Kirchhoff's law: emissivity 1 minus the albedo | A surface of albedo 0.3 under a transparent column (optical depth 0) emits 0.7 sigma T_surf^4 at the top of the atmosphere and at the surface boundary (rel=1e-9) |
 | `test_integration_agni_transparent_limit::test_transparent_banded_olr_recovers_blackbody_emission` | Stefan-Boltzmann law, evaluated through the spectral file and the SOCRATES two-stream solver | The banded transparent solve recovers sigma T_surf^4 from 1000 K to 3000 K. The largest residual measured across that range with the default spectral file, Proudspire 64, is 6.9e-5 relative, and the test admits 5e-4 |
 | `test_slow_agni_skin_balance::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound` | Nicholls et al. (2025)[^cite-nicholls2025] Eq. 11 and 18, with the acceptance rule of the AGNI solver | Every level flux of the first-row solve at 4168 K and 154 bar lies within 51^(3/4) (atol + 3e-3 c_max) of the skin flux F_t, and AGNI's acceptance value is below atol + 3e-3 c_max; stored solve: top flux 1.0000 F_t, largest level difference 0.00045 F_t, against a bound of 0.057 F_t |
-| `test_real_agni_grid_at_transparency_limit` | Pressure at the boundaries | The full grid extends to 10 Pa at the default limit. |
-| `test_agni_transparency_pairs` | Conductive skin flux | The stored fluxes meet the bound for 30 matched pairs of columns. |
+| `test_integration_agni_transparent_limit::test_real_agni_grid_at_transparency_limit` | Configured top pressure and imposed surface pressure | The full grid extends to 10 Pa at the default limit. |
+| `test_integration_agni_transparency_pairs::test_agni_transparency_pairs` | Heat conducted through the surface layer | The stored net fluxes of 30 pairs agree with the conductive flux to within the bound from the solver residuals. |
 
 ## Black-body emission of a grey-gas transparent column
 
@@ -133,20 +135,20 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 ## Gas opacity near the transparent limit
 
-**Why this check exists.** A thin gas can still absorb radiation. Ignoring absorption can change the sign of the heat flux. For steam at 0.1 bar the full column gives about -5.50 kW/m² and the transparent column gives +7.81 kW/m² at the cooler reference temperature.
+**Why this check exists.** A thin gas can still absorb radiation. Ignoring absorption can change the sign of the heat flux. For steam at 0.1 bar with a reference temperature of 800 K, the full column gives a net flux of about -5.50 kW/m² and the transparent column gives +7.81 kW/m². A negative flux heats the planet.
 
 **What it tests.** Each pair compares a full column with a transparent column at the same gravity, stellar spectrum and magma temperature. The reference temperature is the surface temperature of the transparent solution, either 800 K or 1680 K. The three gases are water vapour, carbon dioxide and hydrogen. Each full column uses 64 Proudspire bands and continuum absorption. Each column starts isothermal. Rainout and oceans are off.
 
 **How we know the right answer.** The heat through the surface layer is its conductivity times the temperature drop divided by its thickness. The outgoing net flux at the top must agree with this heat flux within the accumulated solver residuals. The [skin balance check](#energy-balance-of-a-hot-thick-column) gives the bound. The test checks the stored fluxes against this bound. It does not repeat the radiative transfer calculation. The separate grid test runs AGNI at the limit and on either side of it. The comparison cannot establish a pressure where all gases become transparent.
 
-**Why it matters.** At 0.0001 bar, steam reduces the outward flux by 7.79% at 800 K and 3.75% at 1680 K. Carbon dioxide reduces it by 9.66% and 1.77%. The resulting surface temperature affects the heat loss from the interior.
+**Why it matters.** At 0.0001 bar, steam reduces the net outward flux by 7.79% at 800 K and 3.75% at 1680 K. Carbon dioxide reduces it by 9.66% and 1.77%. The resulting surface temperature affects the heat loss from the interior.
 
 ![Flux and surface temperature changes for three pure gases](../../assets/validation/atmos_clim_agni_transparency.svg#only-light){ width="100%" }
 ![Flux and surface temperature changes for three pure gases](../../assets/validation/atmos_clim_agni_transparency_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The horizontal axis gives the full column's surface pressure in bar. The upper panels show full minus transparent flux as a percentage of transparent flux. The lower panels show full minus transparent surface temperature in kelvin. The vertical scales are linear near zero and logarithmic farther away. The leftmost points mark the default limit. A positive value means the full solver returned a larger outward flux. For hydrogen the difference can be smaller than the uncertainty from the solver residuals. Its sign alone does not establish a change in cooling rate.
+**How to read the plot.** The horizontal axis gives the full column's surface pressure in bar. The upper panels show the difference in net upward flux (full minus transparent) as a percentage of the transparent net flux. The lower panels show full minus transparent surface temperature in kelvin. The vertical scales are linear near zero and logarithmic farther away. The leftmost points mark the default limit. A positive value means the full solver returned a larger outward flux. For hydrogen the difference can be smaller than the uncertainty from the solver residuals. Its sign alone does not establish a change in cooling rate.
 
-**Known limit.** A static molecular hydrogen column at 1680 K cannot extend to the specified top pressure on this planet. At 10 Pa the pressure work for ideal molecular hydrogen along the temperature profile is 1.71 times the available gravitational potential. The hot hydrogen pairs test the numerical calculation only. At 0.03 and 0.01 bar the full columns fail AGNI's radial step check. In both pairs labelled 0.1 bar, the transparent hydrogen column retains warnings about the radial extent of the initial grid. The flags clear when AGNI calculates the layer properties again on the final grid. The differences for weak absorbers can be comparable to the solver tolerance.
+**Known limit.** The columns `bound_full` and `bound_transparent` in the data file record the radial step check. A false value flags a problem with the radial grid even if the energy solver converges. A static molecular hydrogen column at 1680 K cannot extend to the specified top pressure on this planet. At 10 Pa the pressure work for ideal molecular hydrogen along the temperature profile is 1.71 times the available gravitational potential. The hot hydrogen pairs test the numerical calculation only. At 0.03 and 0.01 bar the full columns fail AGNI's radial step check. In both pairs labelled 0.1 bar, the transparent hydrogen column retains warnings about the radial extent of the initial grid. The flags clear when AGNI calculates the layer properties again on the final grid. The differences for weak absorbers can be comparable to the solver tolerance.
 
 ??? info "Test details"
     - Reference: [30 pairs of AGNI columns](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/data/atmos_clim/agni_transparency.csv). The flux unit is W/m². The calculations use AGNI 1.15.2 and a 50-cell grid. The pressure label refers to the full column. The transparent column spans 1 to 1.1 times the top pressure of 1e-10 bar.
@@ -155,11 +157,11 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
     - Test id: `test_agni_transparency_pairs` checks the stored columns. `test_real_agni_grid_at_transparency_limit` checks the live solver selection and grid at 10 Pa and the adjacent pressures.
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_transparent_limit.py tests/integration/test_integration_agni_transparency_pairs.py --validation-plots`
 
-### Crossing the pressure limit in a coupled run
+### A coupled run with the limit set to 0.1 bar
 
-Regime case 26 stops at 0.001 bar, before the surface pressure reaches 0.0001 bar. For this comparison both runs use an escape stop of 0.0000999 bar. Only the transparent pressure limit differs between them. At a limit of 0.1 bar, the surface pressure falls from 0.114 to 0.0815 bar between 122 and 282 yr. The net outward flux (`F_atm`) falls by 2.4% and the surface temperature (`T_surf`) falls by 10.5 K.
+An Earth-mass planet at 0.1 au from a solar-mass star loses its atmosphere through escape. The run uses Proudspire 64, a hydrogen inventory of 0.01 ppm by mass in the mantle and an escape stop pressure of 0.0000999 bar. With `psurf_thresh = 0.1`, the surface pressure falls from 0.114 to 0.0815 bar between 122 and 282 yr. The net outward flux (`F_atm`) falls by 2.4% and the surface temperature (`T_surf`) falls by 10.5 K.
 
-The atmosphere solve at 122 yr did not converge (`atm_converged = -1`). These differences include the evolution of the planet over the step and the error in the first atmosphere. They do not measure the effect of the change of solver alone.
+The atmosphere solve at 122 yr did not converge (`atm_converged = -1`). These differences include the evolution of the planet over the step and the error in the first atmosphere. They cannot isolate the effect of the solver change or predict the jump at the default limit of 0.0001 bar.
 
 ## Coverage
 

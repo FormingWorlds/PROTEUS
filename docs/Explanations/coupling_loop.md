@@ -338,11 +338,13 @@ diagnostic message identifying the stuck state.
 
 ## When does AGNI treat the atmosphere as transparent?
 
-PROTEUS compares the surface pressure with `atmos_clim.agni.psurf_thresh` in bar. The default limit is 0.0001 bar, or 10 Pa. It sets where the solver changes its treatment of radiation. The opacity of a particular gas can still matter at that pressure.
+In a transparent atmosphere, radiation from the surface reaches space without absorption or scattering by gas. PROTEUS compares the surface pressure with `atmos_clim.agni.psurf_thresh` in bar. The default limit is 0.0001 bar, or 10 Pa. It sets where the solver changes its treatment of radiation. The opacity of a particular gas can still matter at that pressure.
 
 - Below the limit AGNI turns off gas opacity and scattering. It places the bottom of the model column at 1.1 times the top pressure.
 - At or above the limit AGNI uses the full column. If the pressure rises back to the limit, PROTEUS allocates the column again to restore opacity.
-- If the full grid cannot retain the top and surface pressures, PROTEUS reports an error. Lower `atmos_clim.p_top` or increase the limit.
+- PROTEUS rejects a configuration if the full grid cannot fit between the top pressure and the pressure limit. It also checks both boundaries when AGNI builds the grid. Lower `atmos_clim.p_top` or increase the limit.
+
+In a full column, AGNI samples the grid edge nearest to the observation pressure `atmos_clim.p_obs` when you set it to a number. If the requested pressure exceeds the surface pressure, the reported radius `R_obs` is the surface radius. The output `p_obs` still gives the requested pressure in bar.
 
 At 10 Pa a steam column with a transparent surface temperature of 800 K gives 7.79% less outward flux when gas absorption is included. This difference depends on composition, irradiation and temperature.
 

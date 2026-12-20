@@ -1053,7 +1053,8 @@ def main(argv=None):
         and 'atmos_clim.continua' not in data
     ):
         print(
-            'AGNI now includes the gas continuum by default (atmos_clim.continua), so results change.'
+            'AGNI now includes the gas continuum by default (atmos_clim.continua), '
+            'so AGNI runs with a spectral file give different results.'
         )
     print(report.text())
     return 0

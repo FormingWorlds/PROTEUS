@@ -297,22 +297,33 @@ def test_version_reports_the_effect_of_an_omitted_limit(tmp_path, version):
 @pytest.mark.parametrize(
     'version, body, warn',
     [
+        (None, '', True),
+        (3.1, '', True),
         ('3.0', '', True),
         ('3.1', '[atmos_clim]\nmodule = "agni"', True),
         ('3.1', '[atmos_clim]\ncontinua = false', False),
         ('3.1', '[atmos_clim]\ncontinua = true', False),
         ('3.1', '[atmos_clim]\nmodule = "janus"', False),
         ('3.1', 'ref_config = "base.toml"', True),
-        ('3.1', 'ref_config = "base.toml"\n["atmos_clim.continua"]\nvalues = [false]', False),
+        (
+            '3.1',
+            'ref_config = "base.toml"\n["atmos_clim.continua"]\nmethod = "direct"\nvalues = [false]',
+            False,
+        ),
         ('3.2', '', False),
     ],
 )
 def test_continuum_notice(tmp_path, capsys, version, body, warn):
     """Only migrations across 3.2 with an implicit AGNI continuum need a notice."""
-    src = _write(tmp_path, f'config_version = "{version}"\n{body}\n')
+    header = '' if version is None else f'config_version = {version!r}\n'
+    src = _write(tmp_path, f'{header}{body}\n')
     assert mig.main([str(src)]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith('Wrote ')
-    assert [i for i, line in enumerate(lines) if 'atmos_clim.continua' in line] == (
-        [1] if warn else []
-    )
+    notices = [i for i, line in enumerate(lines) if 'atmos_clim.continua' in line]
+    assert notices == ([1] if warn else [])
+    if warn:
+        assert lines[1] == (
+            'AGNI now includes the gas continuum by default (atmos_clim.continua), '
+            'so AGNI runs with a spectral file give different results.'
+        )
