@@ -112,7 +112,6 @@ jax_cache = false
 #     stop   = 0.15
 #     count  = 25
 
-# Spectral bands (string values)
 # ["atmos_clim.spectral_bands"]
 #     method = "direct"
 #     values = ["32", "64", "128"]
