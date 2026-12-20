@@ -5795,7 +5795,7 @@
         "bdf"
       ],
       "bounds": null,
-      "description": "ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs scikits-odes-sundials and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy).",
+      "description": "ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs sundials4py==7.9.0 and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy).",
       "doc_source": "field_docstring",
       "group_order": 0,
       "group_position": 0,
@@ -7147,8 +7147,8 @@
         "nearest"
       ],
       "bounds": null,
-      "description": "Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true.",
-      "doc_source": "attributes",
+      "description": "Mixing length profile. Aragog requires 'constant' with core_bc 'energy_balance' or 'gradient' because 'nearest' gives zero mixing length at the core boundary.",
+      "doc_source": "field_docstring",
       "group_order": 3,
       "group_position": 4,
       "group": "Rheology and convection",

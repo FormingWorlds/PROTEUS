@@ -148,7 +148,9 @@ The package check reads the first of `JuliaManifest-v1.13.toml`, `Manifest-v1.13
 
 #### CVODE
 
-The `cvode` line checks that Aragog can use the SUNDIALS CVODE solver.
+The `cvode` line checks whether Aragog can load `sundials4py==7.9.0`.
+An environment with only `scikits.odes` fails this check. A run that requests CVODE
+stops at setup. The repair command installs the pinned Aragog package and its binding.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|

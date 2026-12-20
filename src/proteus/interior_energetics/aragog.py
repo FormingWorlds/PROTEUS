@@ -2,7 +2,6 @@
 from __future__ import annotations  # noqa: I001
 
 import glob
-import importlib.util
 import inspect
 import logging
 import os
@@ -31,6 +30,7 @@ from aragog.parser import (
     _Radionuclide,
     _SolverParameters,
 )
+from proteus.utils.install_env import require_aragog_cvode
 from proteus.accretion.common import snap_to_impact
 from proteus.atmos_clim.common import (
     lid_acts,
@@ -257,25 +257,10 @@ _STEP_PROGRESS_WINDOW = 20
 
 
 def _cvode_loads() -> bool:
-    """Report whether CVODE is importable, extension included.
-
-    Locating the package is not enough to know a run is integrating with it.
-    The wrapper is compiled against the SUNDIALS C library, so a version or
-    ABI mismatch leaves a package that is found and then fails on import, and
-    Aragog quietly falls back to the scipy integrator. Loading the submodule
-    is the same test the solver itself and `proteus doctor` apply, which is
-    what keeps a stall on a broken build from being reported as a healthy one.
-
-    Returns
-    -------
-    bool
-        True when ``scikits_odes_sundials.cvode`` imports.
-    """
-    if importlib.util.find_spec('scikits_odes_sundials') is None:
-        return False
+    """Return whether Aragog can use CVODE for the stall diagnostic."""
     try:
-        importlib.import_module('scikits_odes_sundials.cvode')
-    except Exception:
+        require_aragog_cvode()
+    except ImportError:
         return False
     return True
 
@@ -373,43 +358,30 @@ _DIAG_ENV_LOGGED = False
 
 
 def require_cvode(config: Config) -> None:
-    """Stop when Aragog is asked for CVODE and CVODE cannot be imported.
-
-    The default Aragog integrator is SUNDIALS CVODE, imported by Aragog from
-    ``scikits_odes_sundials``. Aragog itself falls back to scipy Radau when
-    that import fails, which is a different integrator and not a like-for-like
-    substitute. Only an explicit ``solver_method`` of ``radau`` or ``bdf``
-    selects scipy, so this refuses to continue without CVODE otherwise.
+    """Refuse the fallback to Radau when Aragog must use CVODE.
 
     Parameters
     ----------
     config : Config
-        PROTEUS configuration. Nothing is checked unless the interior module is
-        Aragog and ``interior_energetics.aragog.solver_method`` is ``'cvode'``.
+        Interior module and solver selection.
 
     Raises
     ------
     ImportError
-        When ``scikits_odes_sundials.cvode`` or one of the three names Aragog
-        imports from it (``CVODE``, ``CV_RootFunction``, ``StatusEnum``) cannot be
-        imported. The message names the package, the install command and the
-        explicit scipy options.
+        If the selected solver cannot load its binding.
     """
     if config.interior_energetics.module != 'aragog':
         return
     if config.interior_energetics.aragog.solver_method != 'cvode':
         return
     try:
-        from scikits_odes_sundials.cvode import CVODE, CV_RootFunction, StatusEnum  # noqa: F401
+        require_aragog_cvode()
     except ImportError as exc:
         raise ImportError(
-            'Aragog needs the SUNDIALS CVODE solver (solver_method = "cvode"), but '
-            f'scikits_odes_sundials.cvode cannot be imported ({exc}). Install it with '
-            '"bash tools/get_cvode.sh" from the PROTEUS root (needs an active conda '
-            'environment), or choose scipy explicitly with '
+            f'{exc} To select SciPy explicitly, set '
             '[interior_energetics.aragog] solver_method = "radau" or "bdf".'
         ) from exc
-    log.debug('CVODE (scikits_odes_sundials) is available for Aragog')
+    log.debug('CVODE (sundials4py) is available for Aragog')
 
 
 def ode_solver_name(config: Config) -> str:

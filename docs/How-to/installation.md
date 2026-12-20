@@ -277,11 +277,11 @@ phases.
 
 !!! note "CVODE is required for Aragog"
     Aragog integrates with SUNDIALS CVODE by default (`solver_method = "cvode"`).
-    The installer builds it (`scikits-odes-sundials` on the SUNDIALS C library,
-    through `tools/get_cvode.sh`, which needs an active conda environment) and
-    warns when that fails, since only Aragog on the default solver needs it.
-    A run with Aragog on the default `solver_method = "cvode"` stops at setup,
-    with the same install command in the message, when CVODE cannot be imported.
+    The installer uses the Aragog revision and `sundials4py==7.9.0` in `tools/get_cvode.sh`.
+    If your environment contains only `scikits.odes`, run `bash tools/get_cvode.sh` from
+    the PROTEUS root with the environment active. This installs the pinned Aragog
+    package in place of an editable install. It leaves the checkout on disk.
+    A run that requests CVODE stops at setup if Aragog cannot load the binding.
     Choosing `solver_method = "radau"` or `"bdf"` selects scipy on purpose and
     does not need CVODE. See [Aragog stops at setup](troubleshooting.md#aragog-stops-at-setup-cvode-cannot-be-imported).
 

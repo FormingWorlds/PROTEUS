@@ -283,19 +283,15 @@ bash tools/get_aragog.sh
 bash tools/get_zalmoxis.sh
 ```
 
-Aragog integrates with the SUNDIALS CVODE solver by default, so install it
-too (this needs the active conda environment); only Aragog on its default
-`solver_method = "cvode"` needs it:
+Aragog uses SUNDIALS CVODE by default. From the PROTEUS root, install the pinned
+Aragog package and its `sundials4py==7.9.0` binding in the active environment.
 
 ```console
 bash tools/get_cvode.sh
 ```
 
-!!! info "Editable checkouts override PyPI versions"
-    `fwl-aragog` and `fwl-zalmoxis` are listed as PyPI dependencies in
-    `pyproject.toml` as a fallback for users who install PROTEUS without
-    cloning submodules. The editable sibling checkouts take precedence on
-    `sys.path`. Run `proteus doctor` to confirm which versions are active.
+This command replaces the editable Aragog installation. It leaves the source
+folder intact. Run `proteus doctor` to check which packages Python imports.
 
 !!! warning "A module folder that is already there is kept"
     Run again, these commands keep a module folder that is already there,

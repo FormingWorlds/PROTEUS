@@ -1457,7 +1457,7 @@ run_logged --takes "a few minutes" "Installing PROTEUS and its remaining depende
     || die "Could not install PROTEUS and its remaining dependencies (pip install -e \".[develop]\"); see the error above"
 
 # The PROTEUS install can replace packages; Aragog on "cvode" needs CVODE to still import.
-python -c "from scikits_odes_sundials.cvode import CVODE, CV_RootFunction, StatusEnum" >/dev/null 2>&1 \
+python -c "from aragog.solver.cvode import available; raise SystemExit(not available())" >/dev/null 2>&1 \
     || warn "CVODE does not import after the PROTEUS install. Aragog with solver_method = \"cvode\" stops at setup until it does; re-run bash tools/get_cvode.sh."
 
 info "Setting up pre-commit hooks..."

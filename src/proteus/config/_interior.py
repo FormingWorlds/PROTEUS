@@ -618,7 +618,7 @@ class Aragog:
         default='cvode',
         validator=in_(('cvode', 'radau', 'bdf')),
     )
-    """ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs scikits-odes-sundials and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy)."""
+    """ODE solver: 'cvode' (SUNDIALS, SPIDER parity; needs sundials4py==7.9.0 and stops the run at setup without it), 'radau' (scipy), 'bdf' (scipy)."""
     scalar_gravity_override: bool = field(default=False)
     """Scalar-gravity comparison setting. When True, the external mesh file that
     Zalmoxis writes has its gravity column overwritten with a uniform scalar
@@ -1232,6 +1232,8 @@ class Interior:
     rheology: MushRheology = field(factory=MushRheology)
 
     mixing_length: str = field(default='constant', validator=in_(('constant', 'nearest')))
+    """Mixing length profile. Aragog requires 'constant' with core_bc 'energy_balance' or
+    'gradient' because 'nearest' gives zero mixing length at the core boundary."""
     grain_size: float = field(default=1e-3, validator=gt(0))
     flux_guess: float = field(default=-1)
     tmagma_atol: float = field(default=20.0, validator=ge(0))
@@ -1489,6 +1491,16 @@ class Interior:
         _check_aragog_top_cell_dt_limit_surface_bc(self)
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
+        if (
+            self.module == 'aragog'
+            and self.mixing_length == 'nearest'
+            and self.aragog.core_bc in ('energy_balance', 'gradient')
+        ):
+            raise ValueError(
+                f"interior_energetics.mixing_length = 'nearest' gives zero length at the "
+                f'core boundary with aragog.core_bc = {self.aragog.core_bc!r}. '
+                "Set mixing_length = 'constant'."
+            )
 
 
 # Thematic grouping for the generated configuration reference. Each entry is

@@ -25,7 +25,7 @@ step-by-step guide or the advice below,
 | `Resume: a structure update was pending at the stop` | [A resumed run and the uninterrupted run](#a-resumed-run-and-the-uninterrupted-run) |
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
-| `Aragog needs the SUNDIALS CVODE solver` / `scikits_odes_sundials.cvode cannot be imported` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
+| `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
 | `Out-of-date modules detected` | [Module updates](#out-of-date-modules-detected) |
 | `Refusing to delete it` during an install | [Module checkout kept](#an-install-refuses-to-replace-a-module-checkout) |
@@ -103,16 +103,27 @@ A call that takes its maximum number of CVODE steps without reaching its end (`C
 
 ### Aragog stops at setup: CVODE cannot be imported {#aragog-stops-at-setup-cvode-cannot-be-imported}
 
-`proteus start` with `interior_energetics.module = "aragog"` stops before any work with `ImportError: Aragog needs the SUNDIALS CVODE solver (solver_method = "cvode"), but scikits_odes_sundials.cvode cannot be imported`. The default Aragog integrator is CVODE from the SUNDIALS library; the Aragog package alone would switch to scipy Radau with only a log warning, so PROTEUS refuses to start instead.
+Aragog needs `sundials4py==7.9.0` for the default `solver_method = "cvode"`.
+If the binding is missing, incompatible or replaced by `scikits.odes`, PROTEUS stops before it changes the output directory.
 
-Install CVODE into the active conda environment from the PROTEUS root:
+Activate the Python environment that runs PROTEUS. From the PROTEUS root, run
 
 ```bash
 bash tools/get_cvode.sh
-python -c "from scikits_odes_sundials.cvode import CVODE, CV_RootFunction, StatusEnum"
 ```
 
-`proteus install-all`, `proteus update-all` and `install.sh` run the same script and only warn when it fails, so the failure first shows at the start of an Aragog run. To use scipy on purpose, set `solver_method = "radau"` or `"bdf"` in `[interior_energetics.aragog]`; the run then needs no CVODE, and its results are those of a different integrator.
+Check the `cvode` line in `proteus doctor`. If the binding fails to load,
+`install.sh`, `proteus install-all` and `proteus update-all` warn and continue because other interior solvers can still run.
+To select a different
+integrator, set `solver_method = "radau"` or `"bdf"` in `[interior_energetics.aragog]`.
+Both use SciPy and can give different results.
+
+### Aragog reaches the CVODE step bound
+
+The bound `solver.max_steps_per_call` limits the number of internal steps in one call.
+If Aragog exceeds it, PROTEUS stops without a retry. The `status` file gives code 21,
+the time interval, the stop time in years and the step count. The last row of
+`runtime_helpfile.csv` is the last accepted state. The failed step contributes no row.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 

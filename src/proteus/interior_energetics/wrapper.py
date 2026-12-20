@@ -2778,7 +2778,7 @@ def run_interior(
         )
 
     elif config.interior_energetics.module == 'aragog':
-        from aragog.solver.entropy_solver import AcceptedStateRangeError
+        from aragog.solver import entropy_solver
 
         from proteus.interior_energetics.aragog import AragogRunner, InteriorStalledError
 
@@ -2794,7 +2794,14 @@ def run_interior(
                     write_data=write_data,
                 )
             interior_o.aragog_fail_count = 0
-        except (InteriorStalledError, AcceptedStateRangeError):
+        except getattr(entropy_solver, 'AragogStepBoundError', ()) as exc:
+            from proteus.utils.coupler import WriteHelpfileToCSV
+
+            UpdateStatusfile(dirs, 21, reason=str(exc))
+            if hf_all is not None and not hf_all.empty:
+                WriteHelpfileToCSV(dirs['output'], hf_all)
+            raise
+        except (InteriorStalledError, entropy_solver.AcceptedStateRangeError):
             # Zero progress across successful steps, or an accepted state outside the EOS tables
             # on the last attempt of the ladder: stop the run, not under the retry counter.
             UpdateStatusfile(dirs, 21)
