@@ -6995,9 +6995,12 @@ def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
     record = tmp_path / 'init_coupler.toml'
     saved = 'config_version = "3.2"\n' + record.read_text()
     record.write_text(saved)
+    status = tmp_path / 'status'
+    status.write_text('1\n')
     for _ in range(2):
         error = _resume_to_init_star(p)
         assert isinstance(error, ValueError), repr(error)
         assert 'user_constant' in str(error)
         assert record.read_text() == saved
         p.config.write.assert_not_called()
+        assert status.read_text() == '1\n'

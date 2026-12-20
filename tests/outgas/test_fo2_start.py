@@ -844,14 +844,12 @@ def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     """An explicit oxygen mass must not turn into a chemistry seed by omission."""
     saved = tmp_path / 'init_coupler.toml'
     source = 'planet.fO2_source = "from_O_budget"\n'
-    saved.write_text(
-        f'config_version = "{version}"\n' + source + 'planet.elements.O_mode = "kg"'
-    )
+    saved.write_text(f'config_version = "{version}"\n{source}planet.elements.O_mode = "kg"')
     path = tmp_path / 'config.toml'
     path.write_text(source)
     with pytest.raises(ValueError, match='kg') as exc:
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
-    assert 'planet.fO2_source = "from_O_budget"' in str(exc.value)
+    assert 'fO2_source' not in str(exc.value)
     path.write_text(source + 'planet.elements.O_mode = "ic_chemistry"')
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
     saved.write_text('config_version = "3.3"\n')
@@ -890,3 +888,35 @@ def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
         assert record.read_bytes() == original
 
     compare()
+
+
+@pytest.mark.parametrize('header', ['', 'config_version = "3.4"\n'])
+def test_recorded_oxygen_choices_do_not_need_a_version(tmp_path, header):
+    """The version supplies missing values only."""
+    saved = tmp_path / 'init_coupler.toml'
+    request = tmp_path / 'request.toml'
+    request.write_text('')
+    text = header + 'planet.elements.O_mode = "ic_chemistry"\n'
+    saved.write_text(text + 'planet.fO2_source = "from_O_budget"')
+    fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    saved.write_text(text + 'planet.fO2_source = "user_constant"')
+    with pytest.raises(ValueError, match='user_constant'):
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    saved.write_text(text)
+    with pytest.raises(ValueError, match='Cannot determine'):
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+
+
+@pytest.mark.parametrize('setting', ['fO2_source = "bogus"', 'elements.O_mode = 999'])
+def test_bad_saved_oxygen_values_are_never_recommended(tmp_path, setting):
+    """An unreadable request cannot authorise a change of oxygen law."""
+    saved = tmp_path / 'init_coupler.toml'
+    request = tmp_path / 'request.toml'
+    saved.write_text('config_version = "3.2"\n')
+    with pytest.raises(ValueError, match='user_constant'):
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    request.write_text('')
+    saved.write_text(f'config_version = "3.3"\nplanet.{setting}\n')
+    with pytest.raises(ValueError, match='Cannot determine') as exc:
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    assert setting not in str(exc.value)
