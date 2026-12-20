@@ -1,8 +1,9 @@
 # Escape and outgassing
 
-The `[escape]` section configures atmospheric escape (mass loss to space).
-The `[outgas]` section configures volatile outgassing (partitioning between
-interior and atmosphere).
+The `[outgas]` section sets how volatiles partition between the interior
+and the atmosphere. The `[escape]` section sets how much mass the planet
+loses to space. Each loss reduces the inventory available for the next
+[outgassing calculation](../../Explanations/outgas.md).
 
 Submodule documentation:
 [ZEPHYRUS](https://github.com/FormingWorlds/ZEPHYRUS) |
@@ -37,7 +38,7 @@ efficiency.
 | `Pxuv` | float | `5e-05` | Pressure at which XUV radiation becomes opaque \[bar\]. Used by "el", and by the dispatcher when ``base_method = "fixed_pressure"``. Must be >= 0. |
 | `efficiency` | float | `0.1` | Escape efficiency factor. Must be >= 0 and <= 1. |
 | `tidal` | bool or none | `none` | Tidal reduction of the escape barrier. Unset resolves to on under the dispatcher and off under "el". |
-| `base_method` | str | `"lopez"` | Dispatcher wind base: "lopez" (where the base is optically thick to XUV, Lopez 2017[^cite-lopez2017]) or "fixed_pressure" (at ``Pxuv``). Choices: `"lopez"`, `"fixed_pressure"`. |
+| `base_method` | str | `"lopez"` | Dispatcher wind base: "lopez" (where the base is optically thick to XUV, Lopez (2017)[^cite-lopez2017]) or "fixed_pressure" (at ``Pxuv``). Choices: `"lopez"`, `"fixed_pressure"`. |
 | `base_out_of_range` | str | `"clamp"` | Dispatcher wind base above the top of the atmosphere profile: "clamp" to the top level, or "extend" the profile above it with the Bates upper structure of the hydrostatic branch. Choices: `"clamp"`, `"extend"`. |
 | `P_photo` | float | `0.02` | Photospheric level of the dispatcher \[bar\]: the radius of the energy-limited rate and the boil-off launch level. Must be > 0. |
 | `kappa_photo` | float | `0.01` | Grey photospheric opacity \[m2 kg-1\]; the boil-off rate scales as its inverse. Must be > 0. |
@@ -121,7 +122,7 @@ planetary surface conditions.
 | `module` | str | `"calliope"` | Outgassing module to be used. Choices: `"calliope"`, `"atmodeller"`, `"dummy"`. |
 | `fO2_shift_IW` | float | `2.0` | Offset from the iron-wüstite buffer \[dex\]. The default oxygen law (planet.fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') sets the free oxygen budget at this offset in a fully molten mantle at planet.elements.O_seed_T (2173 K). With planet.elements.O_seed_at = 'start' or if the reference solve fails, it uses the start state. With an explicit oxygen budget the offset is an initial guess. With planet.fO2_source = 'user_constant' the offset stays fixed. Must be >= -12.0 and <= 12.0. |
 | `mass_thresh` | float | `1e+16` | Minimum threshold for element mass \[kg\]. Outgassing treats H, C, N or S below it as absent. Escape sets a non-noble element whose reachable mass is below it to its unreachable mass; noble gases are exempt. The steps on which this escape floor is off, and the exemption of O under planet.fO2_source = 'from_O_budget', are in [Mass that the escape floor removes](https://proteus-framework.org/PROTEUS/Explanations/outgas.html#mass-that-the-escape-floor-removes). CALLIOPE also uses it as the absolute mass tolerance \[kg\] of its equilibrium solve. Must be > 0.0. |
-| `h2_binodal` | bool | `false` | Enable binodal-controlled H2 partitioning between atmosphere and magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model. Not available yet: `true` is rejected when the config loads. |
+| `h2_binodal` | bool | `false` | Enable binodal-controlled H2 partitioning between atmosphere and magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025]. Not available yet: `true` is rejected when the config loads. |
 | `T_floor` | float | `700.0` | Temperature floor \[K\]. The outgassing temperature is clamped to this value from below for the chemistry solve and the target masses. Must be > 0.0. |
 | `solver_rtol` | float | `0.0001` | Relative tolerance \[1\] of the CALLIOPE and atmodeller equilibrium solvers. It is also the relative tolerance of the per-element mass closure check that runs after each outgassing step while trapping is on. Must be > 0.0. |
 | `solver_atol` | float | `1e-06` | Absolute tolerance of the equilibrium solvers: CALLIOPE takes it as `xtol` of its root solve, atmodeller as `atol`. Unused by the dummy module. Must be > 0.0. |
@@ -147,15 +148,16 @@ planetary surface conditions.
 
 ### CALLIOPE `[outgas.calliope]`
 
-CALLIOPE uses Gibbs free energy minimisation to compute the gas-melt
-equilibrium at the planetary surface, handling C-H-N-O-S chemistry with
-fO$_2$ buffering. The `include_*` switches exclude individual species from
-the equilibrium when set to `false`; the noble gases are excluded by default
-because their budgets are set in `[planet.elements]`.
+CALLIOPE solves for gas and melt in equilibrium at the surface.
+It can use a specified oxygen fugacity (fO$_2$) or solve for it from the
+oxygen budget (`planet.fO2_source = "from_O_budget"`).
+Set `include_*` to `false` to exclude an optional species.
+Noble gases are off by default. To include one, enable it and give it
+a positive budget in `[planet.elements]`.
 
 <!-- BEGIN GENERATED: config-table [outgas.calliope] -->
 <!-- Generated by tools/generate_config_reference.py; edit src/proteus/config/, not this table -->
-**Species switches** (set to `false` to exclude a species from the equilibrium)
+**Species** (H2O, CO2, N2 and S2 are required)
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
@@ -174,15 +176,15 @@ because their budgets are set in `[planet.elements]`.
 | `include_Ar` | bool | `false` | If True, include Ar (noble gas; budget set in planet.elements). |
 | `include_Kr` | bool | `false` | If True, include Kr (noble gas; budget set in planet.elements). |
 | `include_Xe` | bool | `false` | If True, include Xe (noble gas; budget set in planet.elements). |
-| `solubility` | bool | `true` | Enable solubility of volatiles into melt. |
 
 **Solver**
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `nguess` | int | `1000` | Maximum number of initial-guess samples for the CALLIOPE equilibrium solver. The samples come from a fixed seed, so identical inputs draw the same guesses, and an input that exhausts the samples fails the same way on a rerun. Default 1000. Must be > 0. |
-| `nsolve` | int | `3000` | Maximum number of iterations of the CALLIOPE equilibrium solver per call. Default 3000. Must be > 0. |
-| `p_guess_max` | float | `100000.0` | Upper bound \[bar\] of the CALLIOPE Monte-Carlo cold-start surface- pressure draw. Sets where the cold start samples, so raising it helps the solver find a high-pressure (e.g. sub-Neptune) basin faster. It does NOT raise the maximum pressure the solver can accept (CALLIOPE's fixed 1e7 bar box), so it is bounded to (0, 1e7\]. Default 1e5. Must be > 0 and <= 10000000.0. |
+| `solubility` | bool | `true` | Enable solubility of volatiles into melt. |
+| `nguess` | int | `1000` | Number of initial guesses in the first search. If CALLIOPE exhausts them without a result, PROTEUS retries once with 10 times this limit. Both searches use seed 42. A fixed-offset search can return a fallback outside an element tolerance. This counts as a result. Must be > 0. |
+| `nsolve` | int | `3000` | Limit on function evaluations per root search with fsolve. Must be > 0. |
+| `p_guess_max` | float | `100000.0` | Upper bound \[bar\] for random partial pressure guesses. This applies to the first draw without a previous solution and to subsequent draws after failed attempts. It does not bound the solution pressure. Must be > 0 and <= 10000000.0. |
 <!-- END GENERATED: config-table [outgas.calliope] -->
 
 ### Atmodeller `[outgas.atmodeller]`
@@ -308,3 +310,4 @@ Cross-field constraints enforced when the config file loads:
 [^cite-schaefer2015]: L. Schaefer, D. Sasselov, *[The persistence of oceans on Earth-like planets: insights from the deep-water cycle](https://doi.org/10.1088/0004-637X/801/1/40)*, The Astrophysical Journal, 801, 40, 2015. [SciX](https://scixplorer.org/abs/2015ApJ...801...40S/abstract).
 [^cite-caldiroli2022]: A. Caldiroli, F. Haardt, E. Gallo, R. Spinelli, I. Malsky, E. Rauscher, *[Irradiation-driven escape of primordial planetary atmospheres. II. Evaporation efficiency of sub-Neptunes through hot Jupiters](https://doi.org/10.1051/0004-6361/202142763)*, Astronomy & Astrophysics, 663, A122, 2022. [SciX](https://scixplorer.org/abs/2022A%26A...663A.122C/abstract).
 [^cite-lopez2017]: E. D. Lopez, *[Born dry in the photoevaporation desert: Kepler's ultra-short-period planets formed water-poor](https://doi.org/10.1093/mnras/stx1558)*, Monthly Notices of the Royal Astronomical Society, 472, 245-253, 2017. [SciX](https://scixplorer.org/abs/2017MNRAS.472..245L/abstract).
+[^cite-rogers2025]: J. G. Rogers, E. D. Young, H. E. Schlichting, *[Redefining interiors and envelopes: hydrogen-silicate miscibility and its consequences for the structure and evolution of sub-Neptunes](https://doi.org/10.1093/mnras/staf1940)*, Monthly Notices of the Royal Astronomical Society, 544, 3496-3511, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.544.3496R/abstract).
