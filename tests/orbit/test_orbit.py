@@ -1208,6 +1208,7 @@ def test_parameterized_undersampling_warning_is_confined_to_the_window(caplog, t
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.usefixtures('snapshot_hansen_limits')
 @pytest.mark.parametrize('saved', [False, True])
 def test_sp1d_resume_advances_with_the_planet_response(
     tmp_path, monkeypatch, _fast_hansen_table, saved

@@ -257,25 +257,29 @@ def test_invalid_orbit_clock_uses_initial_substep(tmp_path, monkeypatch, model):
     check()
 
 
-@pytest.mark.parametrize('angle', [np.nextafter(1.0, 2.0), np.nan])
-def test_orbit_matches_the_helpfile_on_disk(tmp_path, angle):
+@pytest.mark.parametrize(
+    'model,angle', [('ps1d', np.nextafter(1.0, 2.0)), ('ps1d', np.nan), ('sp1d', None)]
+)
+def test_orbit_matches_the_helpfile_on_disk(tmp_path, model, angle):
     """The selected row must retain each orbit value to the last bit."""
-    from proteus.orbit.resume import _ROW
+    from proteus.orbit.resume import _ROW, _STAR_ROW
     from proteus.utils.coupler import GetHelpfileKeys, ReadHelpfileFromCSV, WriteHelpfileToCSV
 
-    orbit, row, tides, interior = _case('ps1d')
-    row = {key: np.nextafter(row[key], np.inf) for key in _ROW}
-    row['evection_angle'] = angle
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
+    fields = _STAR_ROW if model == 'sp1d' else _ROW
+    row = {key: np.nextafter(row[key], np.inf) for key in fields}
+    if angle is not None:
+        row['evection_angle'] = angle
     save_orbit(orbit, tmp_path, row, tides, interior)
     WriteHelpfileToCSV(
         str(tmp_path), pd.DataFrame([dict.fromkeys(GetHelpfileKeys(), 0.0) | row])
     )
     disk = ReadHelpfileFromCSV(str(tmp_path)).iloc[-1].to_dict()
-    np.testing.assert_array_equal([disk[k] for k in _ROW], [row[k] for k in _ROW])
+    np.testing.assert_array_equal([disk[k] for k in fields], [row[k] for k in fields])
     result = restore_orbit(orbit, tmp_path, disk, interior)
     assert not result.needs_response
     assert result.dt_yr == pytest.approx(tides.dt_yr)
-    disk['evection_angle'] = 1.0
+    disk['eccentricity' if model == 'sp1d' else 'evection_angle'] = 1.0
     assert restore_orbit(orbit, tmp_path, disk, interior).needs_response
 
 
@@ -634,6 +638,20 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog, bad):
     assert caplog.text.count('dt0_yr') == 1 and 'tides_recent.dat' in caplog.text
     reason = {'missing': 'missing orbit snapshot', 'cells': 'bad orbit field phi'}
     assert reason.get(bad, 'does not match') in caplog.text
+
+
+@pytest.mark.parametrize('field', ['Time', 'semimajorax', 'eccentricity', 'axial_period'])
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
+def test_star_coordinates_must_be_finite(tmp_path, monkeypatch, field, value):
+    """Matching nonfinite coordinates cannot identify a valid star orbit."""
+    orbit, row, tides, interior = _star_case()
+    row[field] = value
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert (tmp_path / (format_subyear_time(row['Time']) + '_orbit.nc')).is_file()
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: True)
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': 2}
 
 
 @pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
