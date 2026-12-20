@@ -13,6 +13,7 @@ from scipy import integrate
 
 from proteus.config import Config
 from proteus.interior_energetics.common import Interior_t, get_C_planet
+from proteus.orbit.hansen import HansenEccentricityError
 from proteus.utils.helper import UpdateStatusfile
 
 log = logging.getLogger('fwl.' + __name__)
@@ -104,10 +105,38 @@ def kmin_kmax_for_m0_mirror(nmk: NDArray[np.int_]) -> tuple[int, int]:
     return kmin, kmax
 
 
+def _integrate_orbit(fun, t_span, y0, *args, **kwargs):
+    """Repeat an out-of-grid trial from the initial orbit with shorter steps.
+
+    A real crossing cannot be integrated within the table. Limit the cost
+    of such a crossing to eight halvings and propagate the last range error.
+    """
+    start, stop = t_span
+    trial_time = start
+
+    def rate(t, y, *params):
+        """Record the time of the trial that requests the tidal response."""
+        nonlocal trial_time
+        trial_time = t
+        return fun(t, y, *params)
+
+    for retry in range(9):
+        try:
+            return integrate.solve_ivp(rate, t_span, y0, *args, **kwargs)
+        except HansenEccentricityError:
+            if trial_time == start or retry == 8:
+                raise
+            limit = min(abs(stop - start), kwargs.get('max_step', np.inf)) / 2
+            # SciPy probes the initial slope before it applies max_step.
+            first = kwargs.get('first_step') or abs(trial_time - start)
+            kwargs['first_step'] = min(first / 2, limit)
+            kwargs['max_step'] = limit
+
+
 def solve_ivp(*args, **kwargs):
     """Reject failed solves and non-finite states before the orbit advances."""
     try:
-        sol = integrate.solve_ivp(*args, **kwargs)
+        sol = _integrate_orbit(*args, **kwargs)
     except ValueError as exc:
         if str(exc) not in (
             'All components of the initial state `y0` must be finite.',

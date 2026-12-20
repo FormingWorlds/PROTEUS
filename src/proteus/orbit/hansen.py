@@ -161,7 +161,7 @@ _DEFAULT_E_GRID = np.concatenate(
     [
         np.arange(0.0, 0.05, 0.005),
         np.arange(0.05, 0.85, 0.01),
-        np.arange(0.85, 0.90, 0.005),
+        np.linspace(0.85, 0.90, 11),
     ]
 )
 
@@ -170,10 +170,16 @@ class HansenRangeError(ValueError):
     """The eccentricity or a requested harmonic lies outside the Hansen table."""
 
 
+class HansenEccentricityError(HansenRangeError):
+    """The eccentricity lies outside the active table."""
+
+
 def _check_eccentricity(e: float, grid: NDArray[np.floating]) -> None:
     """Require a dimensionless eccentricity inside the closed interval of the grid."""
     if not grid[0] <= e <= grid[-1]:
-        raise HansenRangeError(f'eccentricity {e} outside Hansen grid [{grid[0]}, {grid[-1]}]')
+        raise HansenEccentricityError(
+            f'eccentricity {e} outside Hansen grid [{grid[0]}, {grid[-1]}]'
+        )
 
 
 def _select_k_range(
@@ -244,14 +250,17 @@ def padded_k_range_for_evection(
 ) -> tuple[int, int]:
     """Select modes for the forecast eccentricity, with an optional explicit cap.
 
-    The rate is per year and the step is in years. A forecast outside the
-    table raises HansenRangeError.
+    The rate is per year and the step is in years. The forecast selects
+    harmonics up to the grid edge. An explicit cap cannot exclude the
+    current orbit.
     """
-    _check_eccentricity(e_now, _DEFAULT_E_GRID)
+    init_k_range_table()
+    grid = _k_range_table.e_grid
+    _check_eccentricity(e_now, grid)
     e_pad = e_now + abs(padding_factor * de_dt_yr) * max(dt_next_yr, 0.0)
     if e_cap is not None:
-        e_pad = min(e_pad, e_cap)
-    return kmin_kmax_for_e(e_pad)
+        e_pad = min(e_pad, max(e_now, e_cap))
+    return kmin_kmax_for_e(min(e_pad, grid[-1]))
 
 
 def default_k_limits() -> tuple[int, int]:

@@ -464,7 +464,9 @@ distinguish three different notions of "step":
 
 ## Hansen coefficients
 
-The tidal models `sp1d`, `ps1d` and `ps1d_evec` use [Hansen coefficients](../../src/proteus/orbit/hansen.py) for eccentricities from 0 to 0.9, inclusive. The code searches harmonics up to $|k|=500$ and stores coefficients from $k=-460$ to $460$. The tide of order zero needs both signs of each harmonic. For example, an evection forecast of 0.88 requires both $k=340$ and $k=-340$. The code interpolates coefficients linearly between grid points. An eccentricity, forecast or harmonic outside the table raises `HansenRangeError`. See the [direct quadrature check](../Validation/orbit/satellite.md#hansen-coefficients-at-high-eccentricity).
+The tidal models `sp1d`, `ps1d` and `ps1d_evec` split the varying tide into harmonics. The [Hansen coefficients](../../src/proteus/orbit/hansen.py) give the amplitude of each harmonic at a given eccentricity. The code searches up to $|k|=500$ and stores both signs up to $|k|=460$. The tide of order zero needs both signs. For example, a forecast of 0.88 requires both $k=340$ and $k=-340$.
+
+The table covers eccentricities from 0 to 0.9 inclusive. The code interpolates linearly between grid points. The forecast for the next step only selects harmonics, so it stops at the grid edge. If a trial leaves the grid, the solver repeats the integration with a smaller step. An initial eccentricity or harmonic outside the table raises `HansenRangeError`. See the [direct quadrature check](../Validation/orbit/hansen.md#hansen-coefficients-at-high-eccentricity).
 
 ## Adaptive substep controller
 
