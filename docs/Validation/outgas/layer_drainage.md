@@ -88,24 +88,31 @@ Each case below has the same layout: why the check exists, what it tests, how we
 
 ## A thin surface cell converges with the sub-step
 
-**Why this check exists.** The sub-step is set by the fluxes of the first Runge-Kutta stage. Melt that the first stage moves into a nearly empty node raises its permeability, so the second stage can ask that node for more melt than it holds. A thin node at the top of a layer is the case where this happens. If the scheme let the node pass on more than it holds, the clip of its negative stock would create volatiles in the record of the buried mass that the helpfile counts as drained, and the test fails.
+**Why this check exists.** Inflow can raise the permeability of a nearly empty cell during a sub-step. The second drainage stage can then remove more melt than the cell holds. Setting a negative stock to zero would create mass.
 
-**What it tests.** A mantle of 79 cells with a 119 m and a 100 m cell at the top, both in the mush at a melt mass fraction of 0.395, 1 cm grains and a matrix viscosity of 1e12 Pa s. The first step drains the surface cell to a pore melt of 0.01. In the second step the cell below it turns from dense to buoyant melt and refills it. The water trapped after 2 steps of 4000 yr is computed at sub-steps of 0.1, 0.03, 0.01 and 0.003 of the shortest turnover time, and compared with the result at 0.001.
+**What it tests.** The top 2 of 79 mantle cells are 119 m and 100 m thick. Both start in the mush at a melt mass fraction of 0.395. The grain size is 1 cm and the matrix viscosity is 1e12 Pa s. In the first 4000 yr the surface cell drains. In the next 4000 yr the melt below it becomes buoyant and refills it.
 
-**How we know the right answer.** The case has no closed-form solution, so the reference is the scheme itself at a sub-step fraction 100 times smaller (0.001). The error of a second-order scheme falls as the square of the sub-step, so the result at 0.001 is a numerical reference close to the exact solution of the drainage equations, and a scheme that is right converges to it. Independently, the per-node record and the helpfile count the same trapped mass by two routes, the node stores and the fluxes out of the layer tops, and they must agree after every coupled step.
+**How we know the right answer.** This is a self-convergence test. We compare the final trapped water mass at sub-step fractions of 0.1, 0.03, 0.01 and 0.003 with the result at 0.001. We also compare the node stores with the helpfile after each step. These checks measure numerical error and mass closure. They cannot establish whether the drainage law describes a real mantle.
 
-**Why it matters.** The record sets what a node returns to the melt when it remelts or drains, and the helpfile sets the reservoirs the chemistry sees. If the two differ, the volatile budget of the run no longer closes. The overdraw grows fast as the cell thins: in this case, without the bound, the second stage asks a 1000 m cell for 0.10 of its stock, a 200 m cell for 0.43, and a 100 m cell for 3.8.
+**Why it matters.** The node stores determine what returns to the ocean when a cell remelts. The helpfile sets the mass available to the chemistry. A mismatch breaks the volatile budget.
 
 ![Water trapped in a thin surface cell against a 100 times smaller sub-step fraction, and the record against the helpfile](../../assets/validation/layer_drainage_thin_cell_convergence.svg#only-light){ width="95%" }
 ![Water trapped in a thin surface cell against a 100 times smaller sub-step fraction, and the record against the helpfile](../../assets/validation/layer_drainage_thin_cell_convergence_dark.svg#only-dark){ width="95%" }
 
-**How to read the plot.** The left panel shows the relative error of the water trapped against the sub-step on log axes. Circles are the layer scheme, the dashed line falls as the square of the sub-step, and the horizontal line is the tolerance. The right panel shows the largest relative difference between the record and the helpfile over all trapped species, with the 1e-12 tolerance as a line; a circle at 1e-16 marks a difference of 1e-16 or less. A pass means that the circle at 0.1 lies below the tolerance on the left and every circle on the right lies below its line. At the production sub-step the error is 2.0e-5. The production sub-step and 0.03 each repeat one sub-step. From 0.03 to 0.003 the error falls by 77, near the factor 100 of a second-order scheme.
+**How to read the plot.** Both panels use the sub-step fraction on the horizontal axis. The left circles show the relative error in trapped water, about 2.0e-5 at the default fraction of 0.1. From 0.03 to 0.003 the error falls by a factor of 76.5, compared with 100 for the dashed second-order line. The right circles show the largest relative difference between the record and the helpfile across species and steps. Values below 1e-16 appear at 1e-16. The horizontal lines mark the tolerances.
 
-**Known limit.** The reference comes from the same scheme, so the case checks convergence and the agreement of record and helpfile, not the drainage law; the cases above check the law. The step of 4000 yr lies within 2.0e-5 of the reference; a shorter step can lie further off. Against a sub-step fraction of 1e-4, a step of 500 yr in a 150 m cell drains 11 % more water (5.7e-4 of the water trapped), because the second stage may take up to 0.2 of a node's stock, and a step of 300 yr in this 100 m cell drains 44 % more (1.3e-3 of the water trapped), because the sub-step does not follow how fast an empty node fills. The density profile is prescribed near a density inversion of the melt; no coupled run has shown it.
+**Known limit.** A shorter coupling step can give a larger relative error in the water that drains. For each case below we first drain for 4000 yr at a fraction of 0.1. From that same state we compare the second step at 0.1 and 0.0001. The last column divides the excess by **all water trapped in the mush before the second step**.
+
+| Surface cell | Second step | Retries at 0.1 | Excess relative to water drained at 0.0001 | Excess relative to trapped water |
+|---|---|---|---|---|
+| 150 m | 500 yr | 1 | 11 % | 5.7e-4 |
+| 100 m | 300 yr | 0 | 44 % | 1.3e-3 |
+
+In the 100 m case, rapid inflow fills the cell without a retry. The limit on outflow cannot control this error. Both cases use a prescribed density profile near a melt density inversion.
 
 ??? info "Test details"
     - Reference: the same case at a sub-step fraction of 0.001.
-    - Tolerance: relative 1e-3 at the production sub-step; record against helpfile relative 1e-12 after every coupled step; the error falls at each smaller fraction, and its ratio from 0.03 to 0.003 lies between 30 and 1000.
+    - Tolerance: relative error below 4e-5 at 0.1 and record differences below 1e-12 after every step. The error falls at each smaller fraction. The ratio of errors at 0.03 and 0.003 lies between 50 and 150. The runs at 0.1 and 0.03 retry once each. The finer runs have no retries.
     - Test id: `tests/outgas/test_layer_trapping.py::test_the_thin_cell_case_converges_with_the_sub_step`
     - Command: `pytest -m reference_pinned tests/outgas/test_layer_trapping.py --validation-plots`
 
@@ -122,7 +129,7 @@ The drainage tests also check these rules, which have no published reference:
 - a nearly closed node holds the melt below it without shortening the sub-steps: a column of 10 nodes under a top node of porosity 5e-4 drains a step of 1e11 s in fewer than 1000 sub-steps;
 - a node whose density tables put the melt at or above the solid density holds itself and the mush below it;
 - no node passes on more melt in the second stage of a sub-step than its trial state holds: such a sub-step is repeated shorter, so a thin two-node layer and a range of pore melts, contrasts, thicknesses and steps conserve their melt and volatiles to 1e-10 or better;
-- where no second stage reaches that bound, the result is the same bit for bit as without the bound.
+- where no second stage exceeds $\min(1,2f)$ of the trial stock, the result agrees bit for bit with the calculation without retries. Here $f$ is the sub-step fraction.
 
 ## The drainage equation
 

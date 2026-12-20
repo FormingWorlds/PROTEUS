@@ -135,6 +135,16 @@ fig.savefig('output/tutorial_layer_trapping/trapping.png', dpi=150)
 The trapped share of the layer run can step down as well as up: melt that drains out of the mush returns its volatiles to the ocean, and `trap_kg_returned` holds that mass in each step.
 The CO$_2$ and N$_2$ pressures of a run can fall while the mass of carbon and nitrogen in its atmosphere stays the same: the water that the ocean releases lowers the mean molar mass of the atmosphere, so the same mass of CO$_2$ is a smaller share of the surface pressure.
 
+### Check the drainage step
+
+Inspect the number of drainage sub-steps in rows with mush. This count includes rejected attempts. It cannot tell you how many attempts the solver repeated.
+
+```python
+print(mush[['Time', 'trap_n_mush', 'trap_n_substeps', 'trap_kg_returned']].tail())
+```
+
+If the log reports an unfinished drainage step, the rest of that interval remains undrained. See [why a thin cell can need a shorter step](../Explanations/outgas.md#why-can-a-thin-cell-need-a-shorter-step).
+
 ## Step 7: try it yourself
 
 - Set `interior_energetics.grain_size` to `1e-2`: grains 10 times larger make a mush 100 times more permeable, so more melt drains and the mantle keeps less.

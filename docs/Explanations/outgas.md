@@ -479,6 +479,14 @@ The solver's own porosity of the node bounds its pore melt, taken linear in time
 
 **Example.** A node holds $\psi = 0.3$ while its solver porosity is 0.1. The 0.2 beyond it crystallises. Its crystals keep $D_Z$ times the concentration of the melt they grow from, and the 0.1 of melt left carries the rest of the volatiles, at almost three times the concentration. Drained for long enough, the node keeps the crystals' share alone, $0.2\,D_Z$ of its volatiles per unit of the concentration.
 
+### Why can a thin cell need a shorter step?
+
+A nearly empty cell can fill quickly from below. As melt enters its pores, its permeability rises. A flux calculated at that higher permeability can empty the cell before the sub-step ends.
+
+The solver first estimates the pore melt at the end of the sub-step. It then uses this trial state to calculate a second flux. At the default settings, if that flux would remove more than 20 % of the trial stock, the solver retries with a [shorter sub-step](../Reference/layer_trapping.md#sub-steps). This protects the stock. Rapid inflow can still cause a large error in the amount that drains.
+
+**Where this is checked.** [Convergence in a thin surface cell](../Validation/outgas/layer_drainage.md#a-thin-surface-cell-converges-with-the-sub-step).
+
 ### Volatiles
 
 A node's pore melt leaves contact with the magma ocean when it enters the mush. All the volatiles in it are buried then: $C_Z\,F\,m$ of each species, with $F = \Phi_c$ the melt mass fraction of its pore melt and $m$ \[kg\] the node mass. They move with the melt as it drains. Melt that leaves a mush layer returns its share to the melt reservoir, and what a node holds when it freezes is locked.

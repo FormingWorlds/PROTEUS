@@ -25,10 +25,11 @@ Symbols used here:
 
 The fluxes are integrated with Heun's second-order Runge-Kutta scheme. The first stage takes the fluxes of the pore melt against the bound at the start of the sub-step, the second those of the trial state, held to the bound at its end, against that bound.
 
-- Each sub-step spans at most a tenth (`SUBSTEP_FRACTION = 0.1`) of the shortest time any node takes to pass on what it holds, $\psi V / q$, with the fluxes of the first stage. This keeps the first stage positive.
-- Melt that the first stage moves into a nearly empty node raises its permeability; at low pore melt the percolation speed grows about as the square of it. The second stage can then ask more of that node than the first, most of all in a thin node at the top of a layer. Let $s$ be the largest share $q\,\Delta t / (\psi V)$ that the second stage takes from the trial stock of a node. A sub-step with $s$ above twice `SUBSTEP_FRACTION`, 0.2, is repeated with the length $\Delta t \cdot$ `SUBSTEP_FRACTION` $/ s$, and after a repeat each sub-step is at most twice the one before. With neither stage taking more than the stock of a node, the pore melt and the volatiles of every node stay non-negative, and what leaves the nodes is what the layer tops pass on. `Drainage.repeated` counts the repeats; a negative stock beyond rounding stops the run with an error.
-- The limit keeps the error of a sub-step small, not zero. In a 150 m surface cell that a deeper cell refills, a step of 500 yr drains 11 % more water than a sub-step fraction 1000 times smaller, 5.7e-4 of the water trapped in the cell. A nearly empty node that fills in one sub-step can be in error with no share above the limit, because the sub-step follows how fast each node empties, not how fast an empty node fills: a 100 m cell drains 44 % too much water in a step of 300 yr, 1.3e-3 of the water trapped.
-- While the porosity of a draining node changes within the step, a sub-step also spans at most a tenth of the step, so the bound is followed in ten pieces or more.
+- Let $f$ be the sub-step fraction, with $0 < f \leq 1$. The default is `SUBSTEP_FRACTION = 0.1`. Each sub-step spans at most $f$ times the shortest turnover time $\psi V/q$ in the first stage.
+- Inflow can raise the permeability of a nearly empty node. Let $s$ be the largest share $q\,\Delta t/(\psi V)$ of any node's trial stock that the second stage would pass on. If $s > \min(1,2f)$, the solver discards the trial and retries with duration $\Delta t\,f/s$. At the default fraction, the limit is 0.2.
+- After a retry, each sub-step can at most double the preceding duration. `Drainage.repeated` counts rejected attempts. A negative stock beyond rounding stops the run.
+- The limit controls outflow. A nearly empty cell can still fill too fast for the chosen duration. The [thin-cell comparison](../Validation/outgas/layer_drainage.md#a-thin-surface-cell-converges-with-the-sub-step) gives the errors for 100 m and 150 m surface cells.
+- While the porosity of a draining node changes within the step, a sub-step also spans at most $f$ times the step.
 - What a node receives is capped in each stage at what it passes on plus its free pore space, taken from the top of the layer down (`_limit_inflow`). The cap needs no sub-step limit of its own, so a nearly closed node holds the melt below it without shortening the sub-steps.
 - After `MAX_SUBSTEPS = 20000` sub-steps of one drainage call, repeats included, the rest of that call is left undrained (a coupled step drains in one call per interval between the times nodes enter the mush), with a warning: an upper bound on what the mush keeps. A draining column slows as it drains, so this is a safety net.
 
@@ -45,6 +46,10 @@ For a rigid layer of thickness $L$, they estimate the compaction time as $\eta_s
 ## Node masses
 
 The node masses are Aragog's cell masses, rescaled so that they sum to $M_\mathrm{mantle}$, the mass the melt concentrations of the chemistry refer to. Aragog writes each cell mass as its current density times a fixed volume, and that sum grows past the mantle mass as the mantle cools.
+
+## Trapped mass check
+
+The code compares each species mass in the node record with its `_kg_trapped` column after the layer step. It warns if either mass is negative or non-finite. It also warns if the absolute difference exceeds 1e-9 times the largest of the two masses and the species inventory in kg. Only a finite, non-negative `_kg_total` contributes to this scale.
 
 ## Returns, escape and desiccation
 
