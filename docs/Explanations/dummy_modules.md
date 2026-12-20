@@ -172,6 +172,8 @@ with a known, constant input rate.
 
 ### Outgassing: dummy (`outgas.module = 'dummy'`)
 
+Set `planet.fO2_source = "user_constant"`. The dummy module cannot derive oxygen fugacity from the [oxygen inventory](fo2_start.md).
+
 Parameterised volatile partitioning without a thermodynamic solver.
 Elemental budgets are split between atmosphere and melt using the global
 melt fraction as a partition coefficient: the dissolved fraction scales

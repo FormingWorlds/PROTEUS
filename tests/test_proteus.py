@@ -66,6 +66,14 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     return text
 
 
+def _set_explicit_oxygen_request(p, tmp_path):
+    """Supply the input file that each mock resume reads before the first write."""
+    p.config_path = tmp_path / 'request.toml'
+    p.config_path.write_text(
+        'planet.fO2_source = "user_constant"\nplanet.elements.O_mode = "ic_chemistry"\n'
+    )
+
+
 def _make_proteus_instance(
     tmp_path,
     *,
@@ -112,6 +120,7 @@ def _make_proteus_instance(
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 
@@ -3748,6 +3757,7 @@ def _make_main_loop_proteus(tmp_path, *, plot_mod, write_mod, dt_write_rel, vapo
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 
@@ -5095,6 +5105,7 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 

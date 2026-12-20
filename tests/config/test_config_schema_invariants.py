@@ -600,7 +600,7 @@ def test_planet_oxygen_mode_explicit_accepts_all_four_documented_modes(mode):
 # ---------------------------------------------------------------------------
 @pytest.mark.unit
 def test_fO2_source_user_constant_accepts_all_O_modes():
-    """The default fO2_source = "user_constant" accepts every (O_mode,
+    """The fixed offset fO2_source = "user_constant" accepts every (O_mode,
     volatile_mode) combination; this is the legacy-compatible path.
     """
     combos_checked = 0
@@ -1374,7 +1374,7 @@ def _make_combo_toml(combo, tmp_path):
     """Render a TOML string for a given module combo, writing to tmp_path."""
     outgas, ie, ac, achem, escape, star, orbit, struct = combo
     parts = [
-        'config_version = "3.2"',
+        'config_version = "3.3"',
         '[orbit]',
         '    semimajoraxis = 1.0',
         f'    module = "{orbit}"' if orbit is not None else '    module = "none"',
@@ -1420,7 +1420,7 @@ def test_module_cross_product_either_validates_or_raises_clearly(tmp_path):
     Additional guards:
     - Every accepted Config must round-trip the (outgas, interior, atmos)
       module names through structuring; a silent module-rename is a bug.
-    - Every accepted Config must validate config_version == "3.2".
+    - Every accepted Config must validate config_version == "3.3".
     - Acceptance count must be > 0 and rejection count must be > 0; if
       every combo accepts the validators are too loose; if every combo
       rejects the test surface is broken.
@@ -1471,7 +1471,7 @@ def test_module_cross_product_either_validates_or_raises_clearly(tmp_path):
             assert cfg.outgas.module == combo[0]
             assert cfg.interior_energetics.module == combo[1]
             assert cfg.atmos_clim.module == combo[2]
-            assert cfg.config_version == '3.2'
+            assert cfg.config_version == '3.3'
         except permitted as e:
             rejected += 1
             msg = str(e)

@@ -253,6 +253,7 @@ def test_the_warned_column_is_the_one_the_structure_target_removes():
     from proteus.interior_struct.zalmoxis import _structure_target_masses
 
     config = read_config_object(QUICK)
+    config.planet.fO2_source = 'user_constant'
     config.interior_struct.zalmoxis.dry_mantle = True
     col, other = 'O_kg_total', 'O_kg_atm'
     row = {'O_kg_total': 2e21, 'O_kg_atm': 1e21, 'H_kg_total': 3e20, 'H_kg_atm': 2e20}
@@ -270,6 +271,7 @@ def test_real_config_reaches_both_warnings(caplog):
     from proteus.config import read_config_object
 
     config = read_config_object(QUICK)
+    config.planet.fO2_source = 'user_constant'
     config.interior_struct.zalmoxis.update_interval = 1e9
     n_o, n_t = _run(config, _rows([0.0, 0.01], T=[2000.0, 3500.0]), caplog)
     assert (n_o, n_t) == (1, 1)

@@ -854,3 +854,34 @@ def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     saved.write_text('config_version = "3.3"\n')
     path.write_text('')
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+
+
+def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
+    """For every pair of laws, only an explicit setting permits a change."""
+    sources = st.sampled_from(['user_constant', 'from_O_budget', 'from_mantle_redox'])
+    modes = st.sampled_from(['ic_chemistry', 'kg', 'ppmw', 'FeO_mantle_wt_pct'])
+    record = tmp_path / 'init_coupler.toml'
+    request = tmp_path / 'request.toml'
+
+    @given(sources, modes, sources, modes, st.booleans(), st.booleans())
+    @settings(deadline=None)
+    def compare(old, old_mode, new, new_mode, set_source, set_mode):
+        """Compare a saved law with the choices in a resume file."""
+        record.write_text(
+            f'config_version = "3.3"\nplanet.fO2_source = "{old}"\n'
+            f'planet.elements.O_mode = "{old_mode}"\n'
+        )
+        source = f'planet.fO2_source = "{new}"\n' if set_source else ''
+        mode = f'planet.elements.O_mode = "{new_mode}"\n' if set_mode else ''
+        request.write_text(source + mode)
+        config = _config(
+            source=new if set_source else 'from_O_budget',
+            O_mode=new_mode if set_mode else 'ic_chemistry',
+        )
+        if (set_source or old == 'from_O_budget') and (set_mode or old_mode == 'ic_chemistry'):
+            fo2_start.check_resume_oxygen(config, request, tmp_path)
+        else:
+            with pytest.raises(ValueError, match='oxygen law'):
+                fo2_start.check_resume_oxygen(config, request, tmp_path)
+
+    compare()

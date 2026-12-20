@@ -1,6 +1,6 @@
 # Start at a buffer offset and keep the oxygen
 
-This tutorial shows the fO$_2$ start mode: the run starts at a set offset from the iron-wüstite (IW) buffer, and then keeps the oxygen (O) that this start gives.
+This tutorial shows the default fO$_2$ start mode: the run starts at a set offset from the iron-wüstite (IW) buffer, and then keeps the oxygen (O) that this start gives.
 You run the same planet twice, once in the start mode and once at a fixed offset.
 Then you read the seed, follow the offset as the magma ocean freezes, and check the O budget of both runs.
 

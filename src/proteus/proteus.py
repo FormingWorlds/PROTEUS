@@ -837,8 +837,11 @@ class Proteus:
         self.config.params.resume = resume
         self.config.params.offline = offline
 
-        # Clean output directory if starting fresh
-        if not self.config.params.resume:
+        if self.config.params.resume:
+            from proteus.outgas.fo2_start import check_resume_oxygen
+
+            check_resume_oxygen(self.config, self.config_path, self.directories['output'])
+        else:
             CleanDir(self.directories['output'])
             CleanDir(self.directories['output/data'])
             CleanDir(self.directories['output/observe'])

@@ -448,11 +448,13 @@ class Outgas:
     module: str
         Outgassing module to be used. Choices: 'calliope', 'atmodeller', 'dummy'.
     fO2_shift_IW: float
-        Oxygen fugacity relative to Iron-Wustite [log10 units]. With
-        planet.fO2_source = 'from_O_budget' and O_mode = 'ic_chemistry' it is the start
-        offset that sets the O budget; by default it holds at planet.elements.O_seed_T
-        (2173 K), fully molten, and at the start state with planet.elements.O_seed_at =
-        'start' or when the seed at O_seed_T fails.
+        Offset from the iron-wüstite buffer [dex]. The default oxygen law
+        (planet.fO2_source = 'from_O_budget', O_mode = 'ic_chemistry') sets
+        the free oxygen budget at this offset in a fully molten mantle at
+        planet.elements.O_seed_T (2173 K). With planet.elements.O_seed_at =
+        'start' or if the reference solve fails, it uses the start state.
+        With an explicit oxygen budget the offset is an initial guess.
+        With planet.fO2_source = 'user_constant' the offset stays fixed.
     mass_thresh: float
         Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
         as absent. Escape sets a non-noble element whose reachable mass is below it to its
