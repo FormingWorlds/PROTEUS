@@ -909,7 +909,8 @@ def test_a_record_apart_from_the_helpfile_is_reported(caplog):
     interior, row, _ = next(steps)
     interior.trap_record.pore['H2O'][-2] += 1.0e-8 * row['H2O_kg_total']
     next(steps)
-    assert caplog.records and all('kg of H2O,' in r.getMessage() for r in caplog.records)
+    assert len(caplog.records) == 1
+    assert 'kg of H2O,' in caplog.records[0].getMessage()
     interior, row, _ = _run_thin_case()
     record = interior.trap_record
     caplog.clear()
@@ -964,8 +965,7 @@ def _empty_record():
 def test_a_record_or_helpfile_mass_that_is_not_a_mass_is_reported(caplog, bad, in_record):
     """Check the raw gap in kg even when the other reservoir is empty."""
     caplog.set_level('WARNING', logger=_TRAP_LOG)
-    record, row = _empty_record(), {}
-    row['CO2_kg_trapped'] = 0.0
+    record, row = _empty_record(), {'CO2_kg_total': 1.0e17, 'CO2_kg_trapped': 0.0}
     _check_record(record, row)
     assert record.trapped('CO2') == 0.0
     assert not caplog.records
