@@ -283,3 +283,16 @@ def test_oxygen_migration(tmp_path, version, source):
     assert doc['config_version'] == '3.4'
     assert mig.migrate(doc) == []
     assert tomlkit.dumps(doc) == text
+
+
+@pytest.mark.parametrize('version', ['3.2', '3.3'])
+def test_implicit_fixed_offset_after_migration(tmp_path, version):
+    """Load the translated file and check that the oxygen source stays fixed."""
+    src = _write(tmp_path, f'config_version = "{version}"\n[planet]\nmass_tot = 1.0\n')
+    with pytest.raises(ValueError, match='user_constant') as exc:
+        read_config_object(src)
+    message = str(exc.value)
+    assert 'sets  and' not in message and 'gas continuum' not in message
+    out = tmp_path / 'translated.toml'
+    assert mig.main([str(src), '-o', str(out)]) == 0
+    assert read_config_object(out).planet.fO2_source == 'user_constant'
