@@ -31515,18 +31515,6 @@
       "function": "calc_surface_pressures_atmodeller"
     },
     {
-      "file": "src/proteus/outgas/layer_trapping.py",
-      "kind": "read",
-      "reason": "template <sp>_kg_trapped",
-      "function": "_check_record"
-    },
-    {
-      "file": "src/proteus/outgas/layer_trapping.py",
-      "kind": "read",
-      "reason": "template <sp>_kg_total",
-      "function": "_check_record"
-    },
-    {
       "file": "src/proteus/plot/cpl_global.py",
       "kind": "read",
       "reason": "dynamic key k",
