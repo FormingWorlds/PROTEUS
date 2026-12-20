@@ -1828,6 +1828,7 @@ def test_first_orbit_after_resume_without_spectra(
 
 @pytest.mark.physics_invariant
 @pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
+@pytest.mark.usefixtures('snapshot_hansen_limits')
 def test_saved_orbit_repeats_the_continuous_substeps(
     _fast_hansen_table, tmp_path, caplog, model
 ):
