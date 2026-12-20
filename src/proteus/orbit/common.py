@@ -105,6 +105,22 @@ def kmin_kmax_for_m0_mirror(nmk: NDArray[np.int_]) -> tuple[int, int]:
     return kmin, kmax
 
 
+def _orbit_jacobian(fun, t, y, *params):
+    """Estimate the rate Jacobian from the side that lies inside the Hansen grid."""
+    base = np.asarray(fun(t, y, *params))
+    jac = np.empty((y.size, y.size))
+    for j, step in enumerate(np.sqrt(np.finfo(float).eps) * np.maximum(1.0, np.abs(y))):
+        probe = y.copy()
+        probe[j] += step
+        try:
+            rate = fun(t, probe, *params)
+        except HansenEccentricityError:
+            probe[j] = y[j] - step
+            rate = fun(t, probe, *params)
+        jac[:, j] = (rate - base) / (probe[j] - y[j])
+    return jac
+
+
 def _integrate_orbit(fun, t_span, y0, *args, **kwargs):
     """Repeat an out-of-grid trial from the initial orbit with shorter steps.
 
@@ -113,19 +129,34 @@ def _integrate_orbit(fun, t_span, y0, *args, **kwargs):
     """
     start, stop = t_span
     trial_time = start
+    evaluated = False
+    method = args[0] if args else kwargs.get('method')
 
     def rate(t, y, *params):
         """Record the time of the trial that requests the tidal response."""
-        nonlocal trial_time
+        nonlocal trial_time, evaluated
         trial_time = t
-        return fun(t, y, *params)
+        value = fun(t, y, *params)
+        evaluated = True
+        return value
 
-    for retry in range(9):
+    def jacobian(t, y, *params):
+        """Differentiate the same rates with the parameters passed through solve_ivp."""
+        return _orbit_jacobian(fun, t, y, *params)
+
+    retries = 0
+    while True:
         try:
             return integrate.solve_ivp(rate, t_span, y0, *args, **kwargs)
         except HansenEccentricityError:
-            if trial_time == start or retry == 8:
+            if not evaluated:
                 raise
+            if method in ('Radau', 'BDF') and kwargs.get('jac') is None:
+                kwargs['jac'] = jacobian
+                continue
+            if trial_time == start or retries == 8:
+                raise
+            retries += 1
             limit = min(abs(stop - start), kwargs.get('max_step', np.inf)) / 2
             # SciPy probes the initial slope before it applies max_step.
             first = kwargs.get('first_step') or abs(trial_time - start)
