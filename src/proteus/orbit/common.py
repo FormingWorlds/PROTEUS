@@ -9,6 +9,7 @@ from typing import Any, List, Optional
 import netCDF4 as nc
 import numpy as np
 from numpy.typing import NDArray
+from scipy import integrate
 
 from proteus.config import Config
 from proteus.interior_energetics.common import Interior_t, get_C_planet
@@ -51,6 +52,7 @@ class Tides_t:
     evection_ecc_history: List[tuple] = field(default_factory=list)
     evection_zone_active: bool = False
     evection_cooldown_remaining: int = 0
+    needs_response: bool = False
 
     def add(self, primary, perturber):
         """Add a new tidal interaction between the primary and the perturber.
@@ -102,6 +104,22 @@ def kmin_kmax_for_m0_mirror(nmk: NDArray[np.int_]) -> tuple[int, int]:
     return kmin, kmax
 
 
+def solve_ivp(*args, **kwargs):
+    """Reject failed solves and non-finite states before the orbit advances."""
+    try:
+        sol = integrate.solve_ivp(*args, **kwargs)
+    except ValueError as exc:
+        if str(exc) not in (
+            'All components of the initial state `y0` must be finite.',
+            'array must not contain infs or NaNs',
+        ):
+            raise
+        raise FloatingPointError(str(exc)) from exc
+    if not sol.success:
+        raise FloatingPointError(sol.message)
+    return sol
+
+
 def run_adaptive_orbit_substeps(
     hf_row: dict,
     config: Config,
@@ -148,8 +166,8 @@ def run_adaptive_orbit_substeps(
         "extra" data, forwarded to `on_accept_fn` only if the substep is
         accepted.
     state_is_valid_fn : callable(attempt) -> bool
-        Whether the state `step_fn` produced is physical; False (or an
-        exception from `step_fn`) rejects and shrinks the substep.
+        Whether the state `step_fn` produced is physical; False or a numerical
+        failure rejects the trial. Other exceptions stop the integration.
     rel_change_fn : callable(attempt, hf_row) -> dict[str, float]
         Named relative-change metrics; keys must match `rel_change_limits`.
     rel_change_limits : dict[str, float]
@@ -317,7 +335,7 @@ def run_adaptive_orbit_substeps(
                     dt_yr,
                     bad_fields,
                 )
-        except Exception:
+        except (FloatingPointError, OverflowError, ZeroDivisionError, np.linalg.LinAlgError):
             log.warning(
                 '%s: substep raised (model=%s, dt_yr=%.3e, t_elapsed=%.6e/%.6e yr)',
                 log_label,
@@ -329,6 +347,11 @@ def run_adaptive_orbit_substeps(
             )
             ok = False
             extra = None
+        except Exception as exc:
+            log.error(
+                '%s: cannot advance %s at t=%.6e yr: %s', log_label, model, t_elapsed, exc
+            )
+            raise
 
         # Check the tracked quantities' relative change against their limits.
         rel_changes = {}

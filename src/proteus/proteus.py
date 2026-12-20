@@ -629,6 +629,18 @@ class Proteus:
         debit_escaped_mass(self.config, self.hf_row, kg_before - readable_total(self.hf_row))
         return True
 
+    def _save_orbit(self):
+        """Keep the satellite response with the snapshot for this helpfile row."""
+        from proteus.orbit.resume import save_orbit
+
+        save_orbit(
+            self.config.orbit,
+            self.directories['output/data'],
+            self.hf_row,
+            self.tides_o,
+            self.interior_o,
+        )
+
     def _save_zalmoxis_output(self):
         """Copy ``zalmoxis_output.dat`` next to the snapshot of the row being written."""
         if (
@@ -768,6 +780,7 @@ class Proteus:
 
         #    orbit
         from proteus.orbit.common import Tides_t
+        from proteus.orbit.resume import restore_orbit
         from proteus.orbit.wrapper import init_orbit, refresh_mass_dependent_orbit, run_orbit
 
         #   solid-phase volatile trapping, and the melt held under a closed crust
@@ -1233,8 +1246,10 @@ class Proteus:
                 self.config, self.directories, self.hf_row['Time'], self.interior_o
             )
 
-            # Restore tides data
-            if self.config.orbit.module is not None:
+            self.tides_o = restore_orbit(
+                self.config.orbit, self.directories['output/data'], self.hf_row, self.interior_o
+            )
+            if self.config.orbit.module is not None and not self.tides_o.interactions:
                 self.interior_o.resume_tides(self.directories['output'])
 
             # Restore the stale-structure flag so a resume that lands on a
@@ -1765,6 +1780,7 @@ class Proteus:
             if is_snapshot:
                 _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
                 self._save_zalmoxis_output()
+                self._save_orbit()
                 WriteHelpfileToCSV(self.directories['output'], self.hf_all)
                 if _IT_TIMING_ENABLED:
                     _t_mod['write'] = time.perf_counter() - _t0
@@ -1823,6 +1839,8 @@ class Proteus:
 
         # Write conditions at the end of simulation
         log.info('Writing data')
+        if not self.o_trace_stop:
+            self._save_orbit()
         WriteHelpfileToCSV(self.directories['output'], self.hf_all)
         from proteus.outgas.fo2_warnings import summarise_trace_oxygen
 
@@ -1967,6 +1985,7 @@ class Proteus:
             'Writing the atmosphere snapshot for a chemistry target'
         )
         write_atmosphere_snapshot(self.atmos_o, self.config, self.directories, self.hf_row)
+        self._save_orbit()
         WriteHelpfileToCSV(self.directories['output'], self.hf_all)
         return True
 

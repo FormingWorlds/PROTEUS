@@ -17,6 +17,7 @@ step-by-step guide or the advice below,
 | `Resume: moved the unreadable snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: kept the unreadable snapshot ... of a dropped row` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: ... exists again; kept the moved file as ...` or `Resume: could not put back ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
+| `SnapshotCheckError` for `<time>_orbit.nc` | [The orbit snapshot check stops a restart](#orbit-snapshot-check) |
 | `SnapshotCheckError: Checking the snapshot ...` | [A resume moves an unreadable snapshot aside](#a-resume-moves-an-unreadable-snapshot-aside) |
 | `Resume: no Zalmoxis structure file matches the helpfile row` | [Resume stops on the Zalmoxis structure](#resume-stops-no-zalmoxis-structure-file-matches-the-row) |
 | `interior_energetics.aragog.<law>` or `interior_energetics.mixing_length is ... but the run was written with`, or `... is not recorded in`, after `Resume refused:` | [Resume stops on a separation law](#resume-stops-on-a-separation-law) |
@@ -133,6 +134,38 @@ Either run the configuration again from `t = 0`, or check out the PROTEUS versio
 
 To keep a long run resumable across an upgrade, note the PROTEUS version it was launched with and stay on it until the run finishes.
 
+### The orbit snapshot check stops a restart {#orbit-snapshot-check}
+
+For a `SnapshotCheckError` that names `data/<time>_orbit.nc`, keep the file in place.
+PROTEUS selects the restart row before it checks the orbit snapshot.
+Moving that file cannot select an earlier row.
+
+- If the check times out, retry when the machine and file system are less busy.
+- If the file opens in the check but fails to open in the run, check whether another process has it open for writing.
+  Wait for the writer to finish before you resume.
+- For an import or permission error, check the Python environment or read access to the file.
+
+If the error persists, copy the run folder before you change any files.
+Restore the orbit snapshot for the selected row from a backup of the same run.
+The initial search in `data/data.tar` extracts snapshots for the latest 10 times and leaves existing files in place.
+
+To recover an older snapshot or replace a damaged file, work in the copy of the run folder.
+For example, for a restart at 21 yr, check that the archive lists `21p000_orbit.nc`.
+Use the exact name for the selected time in both commands.
+
+```bash
+tar -tf data/data.tar 21p000_orbit.nc
+```
+
+If the name appears, move any existing `data/21p000_orbit.nc` to a safe place outside `data/`.
+Then extract the snapshot and resume the copy of the run.
+
+```bash
+tar -xf data/data.tar -C data 21p000_orbit.nc
+```
+
+Without a usable copy, [a satellite restart](usage_running.md#resuming-a-run-with-a-satellite) can be approximate or stop near evection resonance.
+
 ### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}
 
 A snapshot is a file in the `data/` folder of the run, such as `<time>_atm.nc` or `<time>_int.nc`, from which the run can continue at that time. The time in the name is in years, with `p` for the decimal point: `32257599p418` is t = 32257599.418 yr. A resume prints a warning when it moves a snapshot aside, that is, renames it to a name ending in `.incomplete`:
@@ -153,6 +186,8 @@ A resume starts from the last row of the helpfile (`runtime_helpfile.csv` in the
 The renamed file keeps its bytes. Delete it when you no longer need it. When `params.out.archive_mod` is set, the run packs the files of `data/` into `data/data.tar` at its end, the `.incomplete` files too, and each resume unpacks them from the archive again: delete such a file from the archive as well.
 
 The resume deletes files only after every move has succeeded. When it stops before that, for example on a failed rename or an interrupt, every file it moved is back under its name and no file is deleted. A moved file keeps its `.incomplete` name when a new file took its name meanwhile (warning `Resume: ... exists again`) or when the rename back fails (warning `Resume: could not put back`). When a delete fails, the resume stops with that error after the moves; fix the cause the error names and resume again: the next resume drops the same rows and deletes the rest of their files.
+
+The table below applies to interior and atmosphere snapshots. For `<time>_orbit.nc`, follow the [orbit snapshot instructions](#orbit-snapshot-check).
 
 The resume stops with a `SnapshotCheckError` when it cannot find out whether a file opens. The error names the file and the cause, the status file reads 20 (`Error (generic case, or configuration issue)`) and `proteus start` exits with code 1. What to do depends on the cause the error names:
 

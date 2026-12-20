@@ -575,3 +575,16 @@ def test_padded_k_range_for_evection_clips_to_e_cap(_fast_k_range_table):
     # own top-of-domain saturation instead of this function's e_cap, the
     # result would equal kmin_kmax_for_e(0.8), not kmin_kmax_for_e(0.5).
     assert huge_pad != kmin_kmax_for_e(0.8)
+
+
+def test_default_hansen_limits_cover_every_tabulated_range(monkeypatch):
+    """The snapshot reader needs the full table limits, including interior maxima."""
+    limits = hansen_mod._KRangeTable(
+        e_grid=np.array([0.0, 0.1, 0.2]),
+        kmin=np.array([-2, -5, -4]),
+        kmax=np.array([2, 4, 6]),
+    )
+    monkeypatch.setattr(hansen_mod, '_k_range_table', limits)
+    low, high = hansen_mod.default_k_limits()
+    assert low == -5
+    assert high == 6
