@@ -914,13 +914,11 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d(
 
     with (
         patch('proteus.orbit.hansen.init_hansen_table') as mock_init_hansen,
-        patch('proteus.orbit.hansen.init_k_range_table') as mock_init_krange,
         patch('proteus.orbit.obliqua.LN_from_lookup') as mock_ln_lookup,
     ):
         run_orbit(hf_row, config, dirs={}, tides_o=tides, interior_o=interior_o)
 
     assert not tides.needs_response
-    assert mock_init_krange.call_count == 1
     assert mock_init_hansen.call_count == 1
     assert mock_ln_lookup.call_count == 1
 

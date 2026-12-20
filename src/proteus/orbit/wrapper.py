@@ -342,14 +342,15 @@ def run_orbit(
     # Time step
     current_time = float(hf_row['Time'])
 
-    if config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec'):
-        from proteus.orbit.hansen import init_hansen_table, init_k_range_table
+    satellite = config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec')
+    if satellite:
+        from proteus.orbit.hansen import init_hansen_table
 
         # The first call can be a resume. Use the same grid at every start.
-        init_k_range_table()
         init_hansen_table(
             np.concatenate([np.arange(0.0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003)])
         )
+    if satellite or config.orbit.star_planet_model == 'sp1d':
         if tides_o.needs_response and current_time > 1:
             _update_tides(hf_row, config, dirs, tides_o, interior_o)
         tides_o.needs_response = False
@@ -520,7 +521,7 @@ def run_orbit(
 
 
 def _update_tides(hf_row, config, dirs, tides_o, interior_o):
-    """Compute the tidal heating profile [W/kg] and both satellite responses when active."""
+    """Compute the tidal heating profile [W/kg] and the active tidal responses."""
     # Initialise, set tidal heating to zero
     interior_o.tides = np.zeros(len(interior_o.phi))
 

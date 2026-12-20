@@ -443,6 +443,23 @@ def test_run_adaptive_orbit_substeps_cumulative_cap_gated_to_ps0d():
         assert run(other_model) == pytest.approx(20.0, rel=1e-9)
 
 
+def _try_one_year(row, step):
+    """Advance a scalar for one year and halve the step after each rejection."""
+    run_adaptive_orbit_substeps(
+        row,
+        _make_solver_config(dt0_yr=1.0, shrink=0.5),
+        {},
+        Tides_t(),
+        _make_interior_o(1.0),
+        'ps1d',
+        step,
+        lambda row: True,
+        lambda *args: {},
+        {},
+        needs_c_planet=False,
+    )
+
+
 @pytest.mark.parametrize(
     'error', [KeyError('planet <- satellite'), ValueError('bad mode'), TypeError('bad type')]
 )
@@ -458,19 +475,7 @@ def test_substep_stops_on_invalid_input(error, caplog):
 
     row = {'Time': 10.0, 'x': 1.0}
     with pytest.raises(type(error), match=error.args[0]):
-        run_adaptive_orbit_substeps(
-            row,
-            _make_solver_config(dt0_yr=1.0),
-            {},
-            Tides_t(),
-            _make_interior_o(1.0),
-            'ps1d',
-            step,
-            lambda row: True,
-            lambda *args: {},
-            {},
-            needs_c_planet=False,
-        )
+        _try_one_year(row, step)
     assert attempts == [1.0]
     assert row['x'] == 1
     assert any(
@@ -493,19 +498,7 @@ def test_substep_retries_a_numerical_failure(error):
             raise error()
 
     row = {'Time': 10.0, 'x': 0.0}
-    run_adaptive_orbit_substeps(
-        row,
-        _make_solver_config(dt0_yr=1.0, shrink=0.5),
-        {},
-        Tides_t(),
-        _make_interior_o(1.0),
-        'ps1d',
-        step,
-        lambda row: True,
-        lambda *args: {},
-        {},
-        needs_c_planet=False,
-    )
+    _try_one_year(row, step)
     assert attempts == [1.0, 0.5, 0.5]
     assert row['x'] == pytest.approx(1.0)
 
@@ -532,19 +525,7 @@ def test_nonfinite_trial_rate_retries_the_orbit_step(method):
         accepted.append(dt)
 
     row = {'Time': 10.0, 'x': 1.0}
-    run_adaptive_orbit_substeps(
-        row,
-        _make_solver_config(dt0_yr=1.0, shrink=0.5),
-        {},
-        Tides_t(),
-        _make_interior_o(1.0),
-        'ps1d',
-        step,
-        lambda row: True,
-        lambda *args: {},
-        {},
-        needs_c_planet=False,
-    )
+    _try_one_year(row, step)
     assert attempts == [1.0, 0.5, 0.5]
     assert accepted == [0.5, 0.5]
     assert row['x'] == pytest.approx(2.0)

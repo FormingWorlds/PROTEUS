@@ -117,7 +117,7 @@ def _read(ds, orbit, row, cells):
             setattr(tides, key, float(value))
     modes = len(ds.dimensions['mode'])
     nmk = _array(ds, 'nmk', (modes, 3))
-    if not modes or nmk.dtype.kind not in 'iu':
+    if not modes or nmk.dtype.kind not in 'iu' or not nmk.any():
         raise ValueError('invalid tidal modes')
     for primary, other in _PAIRS:
         response = tides.add(primary, other)
@@ -149,8 +149,14 @@ def _read(ds, orbit, row, cells):
 
 def restore_orbit(orbit, folder, row, interior):
     """Restore the selected orbit or request a fresh response before its first advance."""
-    from proteus.utils.coupler import _netcdf_readable
+    from proteus.utils.coupler import SnapshotCheckError, _netcdf_readable
 
+    if orbit.star_planet_model == 'sp1d':
+        log.warning(
+            'The first star orbit step is approximate. The planet response to the star '
+            'will use the updated interior.'
+        )
+        return Tides_t(needs_response=True)
     if not _active(orbit):
         return Tides_t()
     path = _path(folder, row)
@@ -161,6 +167,8 @@ def restore_orbit(orbit, folder, row, interior):
             raise ValueError('unreadable orbit snapshot')
         with nc.Dataset(path) as ds:
             tides, phi, heat = _read(ds, orbit, row, interior.nlev_s)
+    except SnapshotCheckError:
+        raise
     except (
         OSError,
         RuntimeError,
@@ -186,11 +194,12 @@ def restore_orbit(orbit, folder, row, interior):
                     f'Cannot restore {path} ({exc}). Unknown evection state at |d|={distance:g} '
                     f'(limit={limit:g}, resonance_margin_enter={enter:g}, '
                     f'resonance_margin_exit={leave:g}). '
-                    'Resume from a snapshot outside this range or start again.'
+                    'Restore the matching orbit snapshot from a backup or start again.'
                 ) from exc
         log.warning(
             'Cannot restore %s (%s). The first satellite step is approximate. '
-            'Both tidal responses will use the updated interior instead of the previous one, '
+            'The heating and melt fraction in tides_recent.dat can belong to a different step. '
+            'Both tidal responses will use the updated interior, '
             'with the initial orbit substep.%s',
             path,
             exc,

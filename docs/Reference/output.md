@@ -20,11 +20,11 @@ output/<run_name>/
         plot_interior.png
         ...
     data/                   # Module-specific output files
-        <iter>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
-        <iter>_int.nc       # Interior profiles (NetCDF, per snapshot)
+        <time>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
+        <time>_int.nc       # Interior profiles (NetCDF, per snapshot)
         <time>_orbit.nc     # Tidal spectra of both bodies, tidal heating, melt fraction and orbit controller state (ps1d and ps1d_evec)
         zalmoxis_output.dat # Zalmoxis structure profile (latest)
-        <iter>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
+        <time>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
         spider_eos/         # Cached EOS lookup tables (if Aragog/SPIDER)
         ...
     observe/                # Synthetic observations (if enabled)
@@ -35,6 +35,28 @@ output/<run_name>/
 `<source>` is `outgas`, `profile`, or `offchem`, depending on
 `observe.source`. With `observe.source = "all"` (default), PROTEUS writes one
 pair of files per available source.
+
+## Orbit snapshots
+
+For a satellite with `ps1d` or `ps1d_evec`, PROTEUS writes `data/<time>_orbit.nc` in NetCDF format.
+The time in years has three decimal places, with `p` for the decimal point.
+For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
+See [Resuming a run with a satellite](../How-to/usage_running.md#resuming-a-run-with-a-satellite) for the checks at restart.
+
+| NetCDF attributes | Meaning |
+|---|---|
+| `model`, `module` | Satellite orbit model and tidal response module |
+| `Time`, `semimajorax_sat`, `eccentricity_sat`, `axial_period`, `axial_period_sat`, `evection_angle` | Values and units of the corresponding helpfile columns |
+| `dt_yr`, `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | Orbit substep, last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
+| `active`, `zone`, `cooldown` | Resonance filter flag, wider approach or active band flag, and remaining cooldown steps |
+
+| NetCDF arrays | Meaning |
+|---|---|
+| `nmk` | Degree, order and frequency index for each mode |
+| `planet_sigma`, `satellite_sigma` | Forcing frequencies in rad/s |
+| `planet_real`, `planet_imag`, `satellite_real`, `satellite_imag` | Real and imaginary parts of the dimensionless Love numbers per mode |
+| `phi`, `tides` | Melt fraction and tidal heating in W/kg per interior cell |
+| `ecc_history`, `band_history` | Pairs of time in years and eccentricity, and the last two relative distances from resonance |
 
 ## Status codes
 

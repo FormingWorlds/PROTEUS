@@ -1,6 +1,6 @@
 # Running and output
 
-This page covers how to launch a single PROTEUS simulation from the command line, how to run it on a remote machine, where the results are written, and how to archive them. For running many simulations at once, see [Parameter grids](usage_grids.md).
+This page covers how to launch or resume a single PROTEUS simulation from the command line, how to run it on a remote machine, where the results are written, and how to archive them. For running many simulations at once, see [Parameter grids](usage_grids.md).
 
 ## Running PROTEUS from the terminal
 
@@ -38,22 +38,38 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
 
     On a remote machine, `tmux` is usually more convenient (see below).
 
+## Resuming a stopped run
+
+```console
+proteus start --resume -c <config.toml>
+```
+
+PROTEUS selects the last helpfile row with readable interior and atmosphere snapshots.
+The dummy and boundary interiors need no interior snapshot.
+A dummy atmosphere needs no atmosphere snapshot.
+For `orbit.star_planet_model = 'sp1d'`, PROTEUS computes the planet's response to the star before the first orbit advance.
+This step is approximate because it uses the updated interior.
+
 ### Resuming a run with a satellite
 
-For `ps1d` and `ps1d_evec`, keep the [orbit snapshot](../Reference/output.md#directory-structure) (`data/<time>_orbit.nc`) with the interior and atmosphere snapshots.
-The first orbit step uses the saved tidal responses of the planet and satellite.
-If the file is missing, damaged or inconsistent with the selected row, `ps1d_evec` first checks the [relative distance from resonance](../Explanations/orbit.md#evection-resonance-ps1d_evec).
-The limit is 1.5 times the larger of `orbit.solver.resonance_margin_enter` and `orbit.solver.resonance_margin_exit`.
-If the distance is finite and its magnitude is at or below this limit, the run stops because the resonance history is unknown.
-Resume from a snapshot outside this range or start again.
-Whenever either model resumes without a usable orbit file, PROTEUS warns you and resets the orbit substep, resonance history and cooldown.
-The first step is approximate because both tidal responses use an interior one step ahead of that in an uninterrupted run.
+For `orbit.planet_satellite_model = 'ps1d'` or `'ps1d_evec'`, keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the other snapshots.
+It stores how each body responds to the other's tidal forcing, and the heat that the next interior step needs.
 
-For example, an Earth-Moon run with `ps1d`, SPIDER and AGNI resumes at 21 yr.
-Without the orbit file, PROTEUS issues one warning about the missing snapshot.
-At 1,021 yr, the first step after the restart, the surface tidal heat flux (`F_tidal`) is 1.16 MW m$^{-2}$.
-With the orbit file, the flux is 0.684 MW m$^{-2}$, the same as in the uninterrupted run.
-The size of the difference depends on the state at the restart.
+If the orbit snapshot is missing, damaged or inconsistent with the selected row or model, PROTEUS warns you before an approximate restart.
+The first interior step can use heating and melt fractions from `data/tides_recent.dat`, which can belong to a different step.
+After that step, PROTEUS computes both tidal responses from the updated interior and resets the [orbit substep](../Explanations/orbit.md#adaptive-substep-controller).
+
+For `ps1d_evec`, this fallback also resets the resonance history and the time step cooldown.
+At the selected row, PROTEUS checks the [relative distance from resonance](../Explanations/orbit.md#evection-resonance-ps1d_evec).
+The limit is 1.5 times the larger of `orbit.solver.resonance_margin_enter` and `orbit.solver.resonance_margin_exit`.
+If the distance is finite and its magnitude is at or below this limit, the run stops with `Unknown evection state`.
+Restore the matching orbit snapshot from a backup or start again.
+PROTEUS does not select an earlier row on the basis of the orbit snapshot.
+
+In an Earth-Moon run with `ps1d`, SPIDER and AGNI, the restart time is 21 yr.
+At 1,021 yr, the first step after restart, the surface tidal heat flux (`F_tidal`) is 1.16 MW m$^{-2}$ without the orbit snapshot.
+With the orbit snapshot, the flux is 0.684 MW m$^{-2}$, the same as in the uninterrupted run.
+These values depend on the state at restart.
 
 ### Resuming a run that stopped with status 19
 
@@ -62,18 +78,8 @@ A run can stop with status 19, volatile oxygen spent ([When escape drains the ox
 !!! warning "Files that the stop does not move"
     A tides file with the whole-year name of the last row can keep the state of the dropped step, and so can the files with one name for the whole run: `zalmoxis_output.dat`, `spider_mesh.dat`, `sat_tides.nc` and `fine_evection_data.csv`.
 
-Resume the run:
-
-```console
-proteus start --resume -c <config.toml>
-```
-
-The run goes on from the last row that has a complete snapshot pair. A snapshot pair is the 2 snapshots of that row, and both must open:
-
-- an interior snapshot; the dummy and boundary interiors write none, so the walk needs none;
-- an atmosphere snapshot; with `atmos_clim.module = 'dummy'` the walk needs none.
-
-That row can be older than the last row:
+[Resume the stopped run](#resuming-a-stopped-run) with the same configuration.
+The selected row can be older than the last row for two reasons.
 
 - with Aragog, because the stop writes no final interior snapshot;
 - with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.

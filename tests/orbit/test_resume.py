@@ -23,6 +23,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 def _case(model='ps1d_evec'):
     """Build two distinct spectra sharing the same modes."""
     orbit = SimpleNamespace(
+        star_planet_model=None,
         planet_satellite_model=model,
         module='lovepy',
         solver=OrbitSolver(),
@@ -211,21 +212,11 @@ def test_in_band_snapshot_preserves_unscheduled_csv_target(tmp_path):
 
     orbit, row, tides, interior = _case()
     tides.fine_csv_next_target_yr = None
-    sample = dict.fromkeys(
-        (
-            'omega_p',
-            'omega_s',
-            'sma',
-            'ecc',
-            'phi',
-            'da_planet_tide_cum',
-            'da_sat_tide_cum',
-            'de_planet_tide_cum',
-            'de_sat_tide_cum',
-            'filter',
-        ),
-        np.ones(1),
+    fields = (
+        'omega_p omega_s sma ecc phi da_planet_tide_cum da_sat_tide_cum '
+        'de_planet_tide_cum de_sat_tide_cum filter'
     )
+    sample = dict.fromkeys(fields.split(), np.ones(1))
     sample['t_abs_yr'] = np.array([row['Time']])
     _flush_fine_evection_csv(tides, tmp_path, sample, True, 1.0)
     assert tides.fine_csv_next_target_yr == -np.inf
@@ -307,7 +298,7 @@ def test_evection_neighbourhood_includes_its_boundary(tmp_path, monkeypatch):
         )
         limit = 1.5 * larger
         row['semimajorax_sat'] = R_earth * (1 + sign * limit)
-        with pytest.raises(ValueError, match='snapshot outside'):
+        with pytest.raises(ValueError, match='matching orbit snapshot'):
             restore_orbit(orbit, tmp_path, row, interior)
         row['semimajorax_sat'] += sign
         assert restore_orbit(orbit, tmp_path, row, interior).needs_response

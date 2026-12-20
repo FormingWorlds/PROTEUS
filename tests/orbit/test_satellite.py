@@ -66,6 +66,8 @@ See also:
 
 from __future__ import annotations
 
+import logging
+import sys
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -75,6 +77,7 @@ import pytest
 import proteus.orbit.hansen as hansen_mod
 from proteus.config._orbit import OrbitSolver
 from proteus.orbit.common import Tides_t
+from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.orbit.satellite import (
     _flush_fine_evection_csv,
     _in_evection_band,
@@ -86,6 +89,7 @@ from proteus.orbit.satellite import (
     ps1d,
     ps1d_evec,
 )
+from proteus.orbit.wrapper import run_orbit
 from proteus.utils.constants import M_earth, R_earth, const_G, secs_per_year
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -1774,10 +1778,6 @@ def test_first_orbit_after_resume_without_spectra(
     monkeypatch, _fast_hansen_table, caplog, tmp_path
 ):
     """The first resumed year must advance both spins and the satellite orbit."""
-    import logging
-    import sys
-
-    from proteus.orbit.wrapper import run_orbit
 
     config = _make_satellite_config('ps1d')
     config.orbit.star_planet_model = None
@@ -1806,12 +1806,10 @@ def test_first_orbit_after_resume_without_spectra(
     reference = _make_ps1d_tides(-0.01 - 0.02j)
     expected = row.copy()
     evolve_orbit_satellite(expected, config, {}, reference, interior)
-    from proteus.orbit.resume import restore_orbit
 
     tides = restore_orbit(config.orbit, tmp_path, row, interior)
     assert tides.needs_response
     grids = []
-    monkeypatch.setattr(hansen_mod, 'init_k_range_table', lambda: None)
     monkeypatch.setattr(hansen_mod, 'init_hansen_table', grids.append)
     calls = []
 
@@ -1848,11 +1846,9 @@ def test_first_orbit_after_resume_without_spectra(
 @pytest.mark.physics_invariant
 def test_saved_orbit_repeats_the_continuous_substeps(_fast_hansen_table, tmp_path, caplog):
     """Both spins, the orbit and the accepted substep count match after a disk round trip."""
-    import logging
-
-    from proteus.orbit.resume import restore_orbit, save_orbit
 
     config = _make_satellite_config('ps1d')
+    config.orbit.star_planet_model = None
     config.orbit.module = 'obliqua'
     config.orbit.satellite = SimpleNamespace(include_satellite=True)
     interior = _make_interior_for_c_planet(5500.0)
