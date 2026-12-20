@@ -4862,6 +4862,7 @@ def test_write_atmos_ncdf_names_the_file_by_time_and_suffix(tmp_path):
 @pytest.mark.parametrize(
     'pressure, thin',
     [
+        (2e-5, True),
         (np.nextafter(1e-4, 0), True),
         (1e-4, False),
         (np.nextafter(1e-4, 1), False),
@@ -4882,8 +4883,8 @@ def test_transparent_limit_in_bar(monkeypatch, pressure, thin):
     agni_mod.update_agni_atmos(column, row, {}, cfg)
     assert ('make_transparent' in solver.calls) is thin
     assert ('generate_pgrid' in solver.calls) is not thin
-    if not thin:
-        assert column.p_boa == pytest.approx(pressure * 1e5, rel=1e-13, abs=0)
+    expected_pa = 10.0 if thin else pressure * 1e5
+    assert column.p_boa == pytest.approx(expected_pa, rel=1e-13, abs=0)
 
 
 @pytest.mark.physics_invariant
@@ -4895,9 +4896,9 @@ def test_displaced_pressure_boundary(monkeypatch, edge):
     column = _ProfileAtmosphere([1.5, 3.0, 7.0], [300.0, 800.0, 1900.0])
 
     def displace(atmos):
-        """Move one edge by 1 percent."""
+        """Move one edge by a relative error of 1e-8."""
         solver._generate_pgrid_b(atmos)
-        atmos.pl[edge] *= 0.99
+        atmos.pl[edge] *= 1.0 - 1e-8
         if edge == 0:
             atmos.p_toa = atmos.pl[edge]
 

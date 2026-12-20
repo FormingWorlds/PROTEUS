@@ -786,8 +786,8 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
     # A rebuild frees the struct it replaces; the first build has none to free.
     assert [c.args for c in deallocate.call_args_list] == ([] if first_build else [(previous,)])
 
-    if recover:
-        hf_row['P_surf'] = math.nextafter(1e-4, 0)
+    if not first_build:
+        hf_row['P_surf'] = math.nextafter(1e-4, 0) if recover else 0.01
         with (
             patch('proteus.atmos_clim.agni.deallocate_atmos') as free,
             patch('proteus.atmos_clim.agni.init_agni_atmos') as build,
