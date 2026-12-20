@@ -28,7 +28,7 @@ The box "Test details" at the end of each case gives the reference, the toleranc
 
 ## How the runs were made
 
-All runs use the lid-seal tutorial configuration (`input/tutorials/tutorial_lid_seal.toml`, 1 Earth mass) for 100 kyr, except the last case, which uses a planet of 1.5 Earth masses for 300 kyr.
+The stored runs use PALEOS v1 and the lid-seal tutorial configuration (`input/tutorials/tutorial_lid_seal.toml`, 1 Earth mass) for 100 kyr, except the last case, which uses a planet of 1.5 Earth masses for 300 kyr.
 Each run sets the mesh and the mixing length in its configuration.
 The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of each run and stores $T_\mathrm{cmb}$ and $F_\mathrm{cmb}$ of every row of the 12 runs in `tests/data/mixing_length/cmb_flux.npz`, with the PROTEUS and Aragog commits of the runs.
 The tests read this file; they do not run PROTEUS.

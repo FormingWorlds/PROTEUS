@@ -7,7 +7,7 @@ This page checks the core temperature that PROTEUS gives the Zalmoxis structure 
 - The first case takes the right answer from 2 other ways to solve the same structure. It is a cross-check, not a published value.
 - The second case checks that a resumed run builds the same table as the run before the stop.
 
-After the 2 cases, a measured comparison shows what the table leaves out; no test checks it. A table at the end lists the other tests of the core table.
+A table at the end lists the other tests of the core table.
 
 If the table or its use were wrong, the core radius, the central pressure and the pressure at the core-mantle boundary (CMB) of every Zalmoxis run would be wrong. Each case says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
@@ -19,18 +19,18 @@ If the table or its use were wrong, the core radius, the central pressure and th
 
 **Why this check exists.** The table changes the core density, so a fault in the table, in the call or in how Zalmoxis reads it moves the whole structure. Such a fault gives no error message: the solve still converges, at a wrong radius and pressure.
 
-**What it tests.** The test starts from a stored state: the first structure update, at 102 yr, of a 1 Earth-mass planet with `core_bc = "energy_balance"`. It solves the structure 4 times with `zalmoxis_solver`:
+**What it tests.** The test starts from a stored state: the first structure update, at 102 yr, of a 1 Earth-mass planet with `core_bc = "energy_balance"`. The stored state supplies the input profiles. Only the 4 structure solves use the PALEOS v2 tables. The test runs them with `zalmoxis_solver`:
 
 1. with the core table on the JAX path, the default path;
 2. with the same table on the numpy path, which uses another integrator and other temperature code;
 3. without the table, with the core temperature given by radius and iterated 4 times on the core node pressures (a fixed point);
 4. without the table, with the whole core at the temperature of the deepest mantle node.
 
-Solves 2 and 3 must give the core radius $R_\mathrm{core}$, the planet radius $R_\mathrm{int}$, the central pressure $P_\mathrm{center}$ and the CMB pressure $P_\mathrm{cmb}$ of solve 1 within a relative 1e-5. The largest of the 4 differences of solve 4 must be more than 1e-2 (here $P_\mathrm{center}$, 4.6e-2), so the test can see a table that has no effect.
+Solves 2 and 3 must give the core radius $R_\mathrm{core}$, the planet radius $R_\mathrm{int}$, the central pressure $P_\mathrm{center}$ and the CMB pressure $P_\mathrm{cmb}$ of solve 1 within a relative 1e-5. The largest of the 4 differences of solve 4 must be more than 1e-2 (here $P_\mathrm{center}$, 4.8e-2), so the test can see a table that has no effect.
 
 **How we know the right answer.** Solves 2 and 3 reach the same structure in 2 different ways. A fault in the JAX code of the table, or in the table read, moves solve 1 away from both.
 
-**Why it matters.** With the table, the core radius is 0.74 % larger and the central pressure 4.4 % lower than with the core at the deepest mantle temperature (measured on this state). PROTEUS gives the table to every Zalmoxis solve that has a mantle temperature profile, which includes every structure update of a run.
+**Why it matters.** With the table, the core radius is 0.80 % larger and the central pressure 4.6 % lower than with the core at the deepest mantle temperature (measured on this state). PROTEUS gives the table to every Zalmoxis solve that has a mantle temperature profile, which includes every structure update of a run.
 
 ![Temperature against radius in the core and the lower mantle for the 4 solves](../../assets/validation/structure_core_table_temperature.svg#only-light){ width="80%" }
 ![Temperature against radius in the core and the lower mantle for the 4 solves](../../assets/validation/structure_core_table_temperature_dark.svg#only-dark){ width="80%" }
@@ -46,16 +46,17 @@ The measured differences of solves 2 and 3 come from 2 different numerical metho
 
 | Value | Solve 2, numpy path | Solve 3, fixed point | Solve 4, deepest mantle temperature |
 |---|---|---|---|
-| $R_\mathrm{core}$ | 2.0e-8 | 3.0e-8 | 7.3e-3 |
-| $R_\mathrm{int}$ | 6.8e-9 | 1.6e-7 | 2.2e-3 |
-| $P_\mathrm{center}$ | 3.3e-8 | 5.5e-7 | 4.6e-2 |
-| $P_\mathrm{cmb}$ | 4.8e-7 | 4.5e-8 | 1.8e-2 |
+| $R_\mathrm{core}$ | 1.0e-7 | 1.7e-8 | 7.9e-3 |
+| $R_\mathrm{int}$ | 2.9e-8 | 3.6e-8 | 2.8e-3 |
+| $P_\mathrm{center}$ | 1.5e-7 | 4.9e-7 | 4.8e-2 |
+| $P_\mathrm{cmb}$ | 7.1e-8 | 1.1e-7 | 2.0e-2 |
 
-The values are the relative differences to solve 1, measured on macOS arm64. The percentages under **Why it matters** (0.74 % and 4.4 %) are relative to solve 4, so they differ a little from the solve 4 column, which is relative to solve 1. With `--junitxml=<file>`, as in the nightly run, the test also writes the 12 values to the JUnit XML report.
+The values are the relative differences to solve 1, measured with PALEOS v2 on macOS arm64. The percentages under **Why it matters** (0.80 % and 4.6 %) are relative to solve 4, so they differ a little from the solve 4 column, which is relative to solve 1. With `--junitxml=<file>`, as in the nightly run, the test also writes the 12 values to the JUnit XML report.
 
 **Known limit.** The fixed point uses the same table values at the core node pressures, so a wrong table (a wrong adiabat or anchor) moves all 3 solves the same way. This test does not check the table values themselves. The checks in the next section do: one compares the Gaussian table with a separate integration of the adiabat, and the others check which core and which temperature each solve takes.
 
 ??? info "Test details"
+    - Last compared with PALEOS v2: 2026-12-18.
     - Reference: cross-check against the numpy path and a fixed point without the table, on the stored state `tests/interior_struct/fixtures/structure_core_table/state_eb_102yr.npz`.
     - Tolerance: relative 1e-5 on each of $R_\mathrm{core}$, $R_\mathrm{int}$, $P_\mathrm{center}$ and $P_\mathrm{cmb}$ for solves 2 and 3; more than 1e-2 for the largest of the 4 differences of solve 4.
     - Test id: `tests/interior_struct/test_slow_structure_core_table.py::test_the_core_table_gives_the_structure_of_two_independent_paths`
@@ -83,21 +84,7 @@ This case has no plot: it checks an exact identity of 2 tables.
 
 ## What the table does not include
 
-The core table is the adiabat of a core with a constant expansion coefficient and heat capacity. No case on this page compares it with the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], which the structure solve and the core energy budget do not use. A single measurement gives the size of the difference. The run is `tests/integration/zalmoxis_aragog_calliope.toml` with `planet.temperature_mode = "liquidus_super"`, `core_bc = "energy_balance"`, `update_interval = 100.0` yr, `update_min_interval = 0.0` and a time step of at most 50 yr, at 1, 3 and 4 Earth masses. Its first structure update (102 yr) is solved once more with the isentrope through the same CMB temperature in place of the core table.
-
-In the results below, the column "Centre temperature" gives the centre temperature of the core table relative to the isentrope: a negative value means that the core table is colder at the centre. The columns $R_\mathrm{int}$, $R_\mathrm{core}$ and $P_\mathrm{center}$ give the isentrope solve relative to the core table solve: a negative value means that the isentrope solve gives the smaller value.
-
-| Planet mass | Centre temperature | Planet radius $R_\mathrm{int}$ | Core radius $R_\mathrm{core}$ | Central pressure $P_\mathrm{center}$ |
-|---|---|---|---|---|
-| 1 Earth mass | -20 % | +0.18 % | +0.60 % | -2.8 % |
-| 3 Earth masses | +30 % | -0.01 % | -0.03 % | +1.0 % |
-| 4 Earth masses | +73 % | -0.10 % | -0.34 % | +2.8 % |
-
-The same run with the core table and a relative change of 1e-12 in the super-liquidus temperature offset of the initial condition (`planet.delta_T_super`) gives relative differences of 1.3e-6 or less, so each result lies far above the round-off of the run.
-
-A second measurement gives the size of a limit after a giant impact: the structure solve after an impact takes the core temperature from before the impact. It uses the same configuration at 1 Earth mass, once with `core_bc = "core_module"` and once with `"energy_balance"`, with 1 dry impact of 0.05 Earth masses at 150 yr. A full re-melt of the mantle raises the core temperature of the energy budget by 58 K with `"core_module"` and by 153 K with `"energy_balance"`. A structure solve at the raised temperature gives a core radius 0.04 % and 0.10 % larger. With a re-melt fraction of 0.3, the core temperature did not rise with either `core_bc`.
-
-These measurements have no test and no committed script. The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
+The core table is the adiabat of a core with a constant expansion coefficient and heat capacity. No case on this page compares it with the isentrope of the PALEOS liquid iron table of Attia et al. (2026)[^cite-attia2026], which the structure solve and the core energy budget do not use. The limits of the table are in [Limits of the core temperature table](../../Explanations/model.md#limits-of-the-core-temperature-table).
 
 ## Other checks of the core table
 
@@ -110,6 +97,6 @@ These measurements have no test and no committed script. The limits of the table
 | `tests/interior_energetics/test_wrapper_adiabat_ic.py::test_an_impact_solve_anchors_the_core_table_at_the_row_t_cmb` | A solve after a giant impact takes the row `T_cmb`, else the deepest mantle temperature; a start-up solve the deepest mantle temperature | Row `T_cmb` 5700 K, 0, NaN, negative; start-up | 2026-11-22 |
 
 ## Last verified
-2026-11-22
+The structure comparison uses PALEOS v2, checked on 2026-12-18. The other checks date from 2026-11-22.
 
 [^cite-attia2026]: M. Attia, T. Lichtenberg, E. Jungová, M. Sastre, *[PALEOS: Multiphase equations of state and mass-radius relations for exoplanet interiors](https://doi.org/10.1051/0004-6361/202660790)*, Astronomy & Astrophysics, 713, A225, 2026. [SciX](https://scixplorer.org/abs/2026A%26A...713A.225A/abstract).

@@ -1767,9 +1767,9 @@ def test_parameterized_high_ecc_direction_is_enforced_on_config_load(tmp_path):
 
 
 @pytest.fixture
-def nur_tables_available(monkeypatch):
-    """Lift the refusal of 'nur' that holds until the PALEOS moduli tables are released."""
-    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
+def nur_profile_enabled(monkeypatch):
+    """Enable the Nur profile for tests of its input requirements."""
+    monkeypatch.setattr('proteus.config._config.NUR_PROFILE_ENABLED', True)
 
 
 def _nur_instance(prf, module, mantle_eos, v_crit=0.6):
@@ -1785,19 +1785,19 @@ def _nur_instance(prf, module, mantle_eos, v_crit=0.6):
     return instance
 
 
-def test_nur_rheology_is_refused_until_the_moduli_tables_are_released():
-    """While NUR_TABLES_AVAILABLE is False, 'nur' is refused before any other check, even
-    in a setup that is valid otherwise, and the message names the missing columns and the
-    profiles to use instead; 'kervazo' and 'none' still pass.
+def test_nur_rheology_is_refused_when_disabled():
+    """While NUR_PROFILE_ENABLED is False, 'nur' is refused before any other check, even
+    with valid inputs. The error names the alternative profiles. The presence of
+    elastic moduli in the tables does not enable Nur.
     """
     from proteus.config import _config
 
-    assert _config.NUR_TABLES_AVAILABLE is False
+    assert _config.NUR_PROFILE_ENABLED is False
     for v_crit in (0.6, None):  # refused before the v_c check
         instance = _nur_instance('nur', 'aragog', 'PALEOS:MgSiO3', v_crit=v_crit)
         with pytest.raises(ValueError, match='not available yet') as exc:
             nur_rheology_requires_aragog_paleos(instance, None, instance.interior_energetics)
-        assert 'K_T K_S mu' in str(exc.value) and '"kervazo"' in str(exc.value)
+        assert 'disabled' in str(exc.value) and '"kervazo"' in str(exc.value)
         assert 'nur_critical_melt_volume_fraction' not in str(exc.value)
     for prf in ('kervazo', 'none'):
         other = _nur_instance(prf, 'spider', 'WolfBower2018:MgSiO3')
@@ -1806,7 +1806,7 @@ def test_nur_rheology_is_refused_until_the_moduli_tables_are_released():
         )
 
 
-@pytest.mark.usefixtures('nur_tables_available')
+@pytest.mark.usefixtures('nur_profile_enabled')
 @pytest.mark.parametrize(
     'mantle_eos',
     [
@@ -1830,7 +1830,7 @@ def test_nur_rheology_accepts_aragog_with_a_paleos_mantle(mantle_eos):
     assert instance.interior_energetics.rheology_elastic_prf == 'nur'
 
 
-@pytest.mark.usefixtures('nur_tables_available')
+@pytest.mark.usefixtures('nur_profile_enabled')
 def test_nur_rheology_needs_the_critical_fraction():
     """Without v_c the Nur profile is refused before the interior checks run."""
     instance = _nur_instance('nur', 'aragog', 'PALEOS:MgSiO3', v_crit=None)
@@ -1839,7 +1839,7 @@ def test_nur_rheology_needs_the_critical_fraction():
     assert 'module = "aragog"' not in str(exc.value)
 
 
-@pytest.mark.usefixtures('nur_tables_available')
+@pytest.mark.usefixtures('nur_profile_enabled')
 @pytest.mark.parametrize('module', ['spider', 'dummy', 'boundary'])
 def test_nur_rheology_rejects_interiors_without_layer_temperatures(module):
     """Any interior but Aragog is refused, with both settings named in the message.
@@ -1860,7 +1860,7 @@ def test_nur_rheology_rejects_interiors_without_layer_temperatures(module):
         )
 
 
-@pytest.mark.usefixtures('nur_tables_available')
+@pytest.mark.usefixtures('nur_profile_enabled')
 @pytest.mark.parametrize(
     'mantle_eos',
     [
@@ -1885,7 +1885,7 @@ def test_nur_rheology_rejects_a_mantle_eos_without_paleos(mantle_eos):
     assert 'module = "aragog"' not in str(exc.value)  # the interior check passed
 
 
-@pytest.mark.usefixtures('nur_tables_available')
+@pytest.mark.usefixtures('nur_profile_enabled')
 def test_nur_rheology_rule_is_enforced_on_config_load(tmp_path):
     """The rule is registered on the Config: minimal.toml (Aragog, PALEOS:MgSiO3) loads with
     'nur' and v_c = 0.6, the same file is refused with SPIDER or a WolfBower2018 mantle, and
@@ -1939,7 +1939,7 @@ def test_nur_rheology_rule_is_enforced_on_config_load(tmp_path):
 def test_tidal_solvers_refuse_an_interior_without_elastic_moduli(tides, monkeypatch):
     """Obliqua and LovePy solve the tidal response from the interior's shear and bulk
     moduli, so the 'none' profile, which leaves them at zero, is refused with both settings
-    named; the message offers "nur" only once its tables are available. 'kervazo' and
+    named; the message offers "nur" only when the profile is enabled. 'kervazo' and
     'nur' pass, and 'none' stays accepted without those solvers."""
     instance = _make_config_instance(**{'orbit.module': tides})
     instance.interior_energetics.rheology_elastic_prf = 'none'
@@ -1947,7 +1947,7 @@ def test_tidal_solvers_refuse_an_interior_without_elastic_moduli(tides, monkeypa
         tides_need_elastic_moduli(instance, None, instance.interior_energetics)
     assert f'orbit.module = "{tides}"' in str(exc.value)
     assert '"kervazo"' in str(exc.value) and '"nur"' not in str(exc.value)
-    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
+    monkeypatch.setattr('proteus.config._config.NUR_PROFILE_ENABLED', True)
     with pytest.raises(ValueError, match='"nur"'):
         tides_need_elastic_moduli(instance, None, instance.interior_energetics)
     for prf in ('kervazo', 'nur'):
@@ -1979,8 +1979,8 @@ def _obliqua_instance(prf, module_solid='solid0d', module_fluid='fluid0d', tides
 )
 def test_two_phase_obliqua_solvers_are_not_available_yet(key, solver, monkeypatch):
     """The two-phase Obliqua solvers read the drained and melt bulk moduli that only 'nur'
-    sets. While the PALEOS moduli tables are not released they are refused with every
-    profile, naming the solver; once available, only 'nur' passes."""
+    sets. With Nur disabled, the error names the solver for every profile.
+    With Nur enabled, only 'nur' passes."""
     from proteus.config._orbit import OBLIQUA_TWO_PHASE_SOLVERS
 
     assert solver in OBLIQUA_TWO_PHASE_SOLVERS
@@ -1989,9 +1989,10 @@ def test_two_phase_obliqua_solvers_are_not_available_yet(key, solver, monkeypatc
         with pytest.raises(ValueError, match='not available yet') as exc:
             two_phase_tides_need_nur_moduli(instance, None, instance.interior_energetics)
         assert f'orbit.obliqua.{key} = "{solver}" solves' in str(exc.value)
+        assert 'disabled' in str(exc.value)
         assert 'one-phase Obliqua solver' in str(exc.value)
 
-    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
+    monkeypatch.setattr('proteus.config._config.NUR_PROFILE_ENABLED', True)
     kervazo = _obliqua_instance('kervazo', **{key: solver})
     with pytest.raises(ValueError, match='not "kervazo"'):
         two_phase_tides_need_nur_moduli(kervazo, None, kervazo.interior_energetics)
