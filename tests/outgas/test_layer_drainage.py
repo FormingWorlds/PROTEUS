@@ -945,6 +945,10 @@ def test_share_equal_to_the_limit_needs_no_repeat(monkeypatch):
         assert calls[0][1] == pytest.approx(mobility / 64)
         assert out.repeated == int(mobility > 16)
         assert out.elapsed == pytest.approx(0.125)
+        if mobility == 16:
+            # At equality the two top fluxes are 0 and 1/32 m3/s over 1/8 s.
+            assert out.returned == pytest.approx(1 / 512, rel=1e-14, abs=0)
+            assert np.dot(out.psi, [1, 0.125]) == pytest.approx(0.5 - 1 / 512, rel=1e-14)
 
 
 @pytest.mark.physics_invariant
@@ -992,28 +996,35 @@ def test_stock_floor_excludes_nodes_outside_the_layer(monkeypatch, carried):
     fluxes = [(np.zeros(2), np.zeros(2, dtype=bool))]
     monkeypatch.setattr(layer_drainage, '_layer_fluxes', lambda *args: fluxes)
 
-    def run(deficit):
-        """Drive either melt or tracer just below zero in 1 s."""
+    tracer = psi[None, :] * 1.0e-8
+
+    def residual(deficit):
+        """Return the normalised stock after clipping, or None for a rejected state."""
         change = np.array([0.0, -0.5 - deficit, 0.0])
 
         def rates(*args):
             """Return the same rate at both evaluations."""
             return (
                 np.zeros(3) if carried else change,
-                change[None, :] if carried else np.zeros((1, 3)),
+                change[None, :] * 1.0e-8 if carried else np.zeros((1, 3)),
                 0.0,
                 np.zeros(1),
                 0.0,
             )
 
         monkeypatch.setattr(layer_drainage, '_rates', rates)
-        return layer_drainage._substep(psi, psi[None, :], column, fluxes, (psi, psi), 1.0, 0.2)
+        try:
+            melt, mass, *_ = layer_drainage._substep(
+                psi, tracer, column, fluxes, (psi, psi), 1.0, 0.2
+            )
+        except RuntimeError as exc:
+            assert 'of its stock' in str(exc)
+            return None
+        assert (melt[1] if carried else mass[0, 1] / 1e-8) == pytest.approx(0.5)
+        return mass[0, 1] / 1e-8 if carried else melt[1]
 
-    melt, tracer, *_ = run(5e-13)
-    assert (tracer[0, 1] if carried else melt[1]) == 0.0
-    assert (melt[1] if carried else tracer[0, 1]) == pytest.approx(0.5)
-    with pytest.raises(RuntimeError, match='of its stock'):
-        run(2e-12)
+    assert residual(5e-13) == 0.0
+    assert residual(2e-12) is None
 
 
 @pytest.mark.physics_invariant
