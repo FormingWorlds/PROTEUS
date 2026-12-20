@@ -51,8 +51,8 @@ def test_regime_input(path):
         assert stop.strict
         assert (stop.radeqm.atol, stop.radeqm.rtol) == pytest.approx((1, 0.001))
     if case in (3, 4, 12, 17):
-        assert stop.time.maximum == pytest.approx(5e9)
-        assert stop.time.enabled and not stop.solid.enabled and not stop.escape.enabled
+        assert stop.solid.enabled and stop.solid.phi_crit == pytest.approx(0.01)
+        assert not stop.time.enabled and not stop.escape.enabled and not stop.strict
     if case and not chili:
         assert cfg.star.age_ini == pytest.approx(0.01)
         assert not cfg.interior_struct.zalmoxis.dry_mantle
@@ -139,11 +139,31 @@ def test_pressure_and_radiative_stops():
         suite.check_end(rows, 13, 11, stop)
     with pytest.raises(ValueError, match='unexpected'):
         suite.check_end(rows, 3, 12, stop)
-    with pytest.raises(ValueError, match='predicate'):
+    with pytest.raises(ValueError, match='unexpected'):
         suite.check_end(rows, 3, 13, stop)
     suite.check_end(rows, 2, 10, stop)
     assert rows.Phi_global.iloc[-1] == 0
     assert stop.escape.p_stop == pytest.approx(0.001)
+
+
+@pytest.mark.parametrize('case', [3, 4, 12, 17])
+def test_cooling_end(case):
+    """Distinguish a normal clock stop from a premature or inconsistent result."""
+    stop = read_config_object(CASES[case]).params.stop
+    warm = track().assign(Phi_global=0.02, runtime=[0, 1, 2, 86399, 86400])
+    cold = warm.copy()
+    cold.loc[4, 'Phi_global'] = 0.01
+    suite.check_end(warm, case, 11, stop)
+    suite.check_end(cold, case, 10, stop)
+    for rows, code in (
+        (warm, 10),
+        (cold, 11),
+        (warm.assign(runtime=86399), 11),
+        (warm.assign(runtime=86400), 11),
+        (warm.assign(Phi_global=[1, 1, 0, 1, 1]), 11),
+    ):
+        with pytest.raises(ValueError, match='predicate'):
+            suite.check_end(rows, case, code, stop)
 
 
 def inventory():
@@ -235,11 +255,20 @@ def test_submission_variants(tmp_path, monkeypatch):
     assert read_config_object(
         ledger / '22-plus-s0/case.toml'
     ).outgas.fO2_shift_IW == pytest.approx(6)
+    for case in ('03', '04', '12', '17'):
+        suite.main([*base, case])
+        stop = read_config_object(ledger / f'{case}-s0/case.toml').params.stop
+        assert stop.clock.enabled and stop.clock.maximum == pytest.approx(86400)
+        assert stop.solid.enabled and not stop.time.enabled
+        assert (
+            '--time=25:05:00' in calls[-1] and 'timeout --kill-after=60 90000 ' in calls[-1][-1]
+        )
     for case in ('03', '09', '13'):
         suite.main([*base, case, '--short'])
         folder = ledger / f'{case}-short-s0'
         stop = read_config_object(folder / 'case.toml').params.stop
         assert stop.time.enabled and stop.time.maximum == pytest.approx(1e6)
+        assert not stop.solid.enabled
         assert not stop.strict and not stop.radeqm.enabled and not stop.escape.enabled
         assert read_config_object(CASES[int(case)]).params.stop.time.maximum > 1e6
         job = json.loads((folder / 'job.json').read_text())
@@ -379,7 +408,8 @@ def test_submit_collect(tmp_path, monkeypatch):
     assert suite.main(get)
     (folder / 'exit_code').write_text('124')
     assert suite.main(get)
-    assert json.loads((ledger / 'report.json').read_text())['03']['state'] == 'TIMEOUT'
+    timeout = json.loads((ledger / 'report.json').read_text())['03']
+    assert timeout['state'] == 'TIMEOUT' and timeout['end_states'] == ['failure']
     (folder / 'exit_code').write_text('0')
     job = json.loads((folder / 'job.json').read_text())
     job.pop('short', None)
@@ -392,7 +422,7 @@ def test_submit_collect(tmp_path, monkeypatch):
         folder / 'result.json',
         dict(
             machine=['norma', 'cpu', 1],
-            code=13,
+            code=10,
             phi_crit=0.01,
             wall_s=12.0,
             prepare_s=0.0,
@@ -458,8 +488,20 @@ def test_submit_collect(tmp_path, monkeypatch):
     assert suite.main(get)
     (folder / 'exit_code').write_text('0')
     result = json.loads((folder / 'result.json').read_text())
-    suite.write(folder / 'result.json', result | {'code': 10})
+    suite.write(folder / 'result.json', result | {'code': 11})
     assert suite.main(get)
+    assert json.loads((ledger / 'report.json').read_text())['03']['end_states'] == ['failure']
+    (ledger / '03.csv').rename(ledger / 'solid.csv')
+    (ledger / '03.npz').rename(ledger / 'solid.npz')
+    warm = track().assign(Phi_global=0.2, runtime=[0, 1, 2, 5, 86400])
+    warm.to_csv(folder / 'rows.csv.gz', index=False)
+    clock = result | dict(code=11, rows=suite.digest(folder / 'rows.csv.gz'), wall_s=86401.0)
+    suite.write(folder / 'result.json', clock)
+    assert suite.main(compare)
+    row = json.loads((ledger / 'report.json').read_text())['03']
+    assert row['state'] == 'REVIEW' and row['end_states'] == ['24 h']
+    assert row['comparison_end_yr'] == pytest.approx(8.0)
+    assert 'end_state' in row['changes']['reference']
     track().assign(F_atm=np.inf).to_csv(folder / 'rows.csv.gz', index=False)
     suite.write(folder / 'result.json', result | {'rows': suite.digest(folder / 'rows.csv.gz')})
     assert suite.main(get)
@@ -469,8 +511,10 @@ def test_submit_collect(tmp_path, monkeypatch):
     assert suite.main(get)
 
 
-@pytest.mark.parametrize(('case', 'impact'), [(6, False), (4, False), (4, True)])
-def test_restart_worker(tmp_path, monkeypatch, case, impact):
+@pytest.mark.parametrize(
+    ('case', 'impact', 'code'), [(6, False, 12), (4, False, 10), (4, True, 10), (4, False, 11)]
+)
+def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
     """Run the worker with a synthetic model output and the real helpfile reader."""
     from types import SimpleNamespace
 
@@ -565,26 +609,27 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact):
             frame.loc[11, 'T_magma'] += 10
             frame.loc[11:, 'runtime'] -= 7
         if case == 4 and resume:
-            frame.loc[16, 'Phi_global'] = 0.01
-            frame.loc[17:, 'T_magma'] = 9999.0
-            frame.loc[22, 'Time'] = model.config.params.stop.time.maximum
+            if code == 10:
+                frame.loc[22, 'Phi_global'] = 0.01
+            else:
+                frame.loc[22, 'runtime'] = 86400.0
             frame.loc[15, 'E_core_residual_frac'] = 0.002
-            frame.loc[20, 'E_core_residual_frac'] = 0.004
             frame.loc[12:, 'H_kg_floor_deleted'] = 8.0
             frame.loc[12:, ['H_kg_atm', 'H_kg_total']] = 92.0
             if impact:
                 frame.loc[14:, 'n_impacts_applied'] = 1.0
         frame.to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
-        (out / 'status').write_text('13\n' if case == 4 and resume else '12\n')
+        (out / 'status').write_text(f'{code if resume else 12}\n')
 
     monkeypatch.setattr(Proteus, 'start', start)
     suite.main(['execute'])
     result = json.loads((tmp_path / 'result.json').read_text())
+    assert result['code'] == code
     assert agni.write_atmos_ncdf is save
     if case == 4:
         assert calls == [('planet', 11, False), ('planet', 23, True)]
         frame = pd.read_csv(tmp_path / 'rows.csv.gz')
-        assert frame.Time.tolist() == list(range(8, 15))
+        assert frame.Time.tolist() == list(range(8, 21))
         assert frame.runtime.iloc[:2].tolist() == [0.0, 4.0]
         assert result['run_steps'] == 12
         if impact:
@@ -1149,7 +1194,7 @@ def _cooling_record(case=12, seed=0, end=4.0, frozen=True):
         data=None,
     )
     meta = dict(
-        code=13,
+        code=10 if frozen else 11,
         flags=dict(aragog_version='test'),
         machine=['norma', 'cpu', 1],
         wall_s=9000.0,
@@ -1195,6 +1240,9 @@ def test_compare_every_start_at_the_same_model_age():
     assert current['values']['end_yr'] == pytest.approx(2.5)
     assert current['values']['T_magma'] == pytest.approx(3250.0)
     assert current['values']['wall_s'] == pytest.approx(250.0)
+    assert current['states'] == ['solid'] and previous['states'] == ['24 h']
+    with pytest.raises(ValueError, match='incompatible'):
+        suite.evaluate({0: _cooling_record()}, ref, previous | dict(code=13))
     assert 'T_magma' not in changes['previous']
     assert 'end_state' in changes['previous'] and 'end_state' in changes['reference']
     bad = _cooling_record()
