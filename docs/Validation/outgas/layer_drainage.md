@@ -90,16 +90,16 @@ Each case below has the same layout: why the check exists, what it tests, how we
 
 **Why this check exists.** Inflow can raise the permeability of a nearly empty cell during a sub-step. The second drainage stage can then remove more melt than the cell holds. Setting a negative stock to zero would create mass.
 
-**What it tests.** The top 2 of 79 mantle cells are 119 m and 100 m thick. Both start in the mush at a melt mass fraction of 0.395. The grain size is 1 cm and the matrix viscosity is 1e12 Pa s. In the first 4000 yr the surface cell drains. In the next 4000 yr the melt below it becomes buoyant and refills it.
+**What it tests.** The surface cell is 100 m thick and the cell below it is 119 m thick. Each of the 79 cells represents one mantle node. Both start in the mush at a melt mass fraction of 0.395. The grain size is 1 cm and the matrix viscosity is 1e12 Pa s. In the first 4000 yr the surface cell drains. In the next 4000 yr the melt below it becomes buoyant and refills it. Shorter sub-steps must give successively smaller errors in the water left in the mush.
 
-**How we know the right answer.** This is a self-convergence test. We compare the final trapped water mass at sub-step fractions of 0.1, 0.03, 0.01 and 0.003 with the result at 0.001. We also compare the node stores with the helpfile after each step. These checks measure numerical error and mass closure. They cannot establish whether the drainage law describes a real mantle.
+**How we know the right answer.** This is a self-convergence test. The sub-step fraction limits how much pore melt a node can lose in the first stage. We compare the final trapped water mass at sub-step fractions of 0.1, 0.03, 0.01 and 0.003 with the result at 0.001. We also compare the node stores with the helpfile after each step. These checks measure numerical error and mass closure. They cannot establish whether the drainage law describes a real mantle.
 
 **Why it matters.** The node stores determine what returns to the ocean when a cell remelts. The helpfile sets the mass available to the chemistry. A mismatch breaks the volatile budget.
 
 ![Water trapped in a thin surface cell against a 100 times smaller sub-step fraction, and the record against the helpfile](../../assets/validation/layer_drainage_thin_cell_convergence.svg#only-light){ width="95%" }
 ![Water trapped in a thin surface cell against a 100 times smaller sub-step fraction, and the record against the helpfile](../../assets/validation/layer_drainage_thin_cell_convergence_dark.svg#only-dark){ width="95%" }
 
-**How to read the plot.** Both panels use the sub-step fraction on the horizontal axis. The left circles show the relative error in trapped water, about 2.0e-5 at the default fraction of 0.1. From 0.03 to 0.003 the error falls by a factor of 76.5, compared with 100 for the dashed second-order line. The right circles show the largest relative difference between the record and the helpfile across species and steps. Values below 1e-16 appear at 1e-16. The horizontal lines mark the tolerances.
+**How to read the plot.** Both axes in each panel are logarithmic and dimensionless. The horizontal axis gives the sub-step fraction. The left circles show the relative error in trapped water, about 2.0e-5 at the default fraction of 0.1. From 0.03 to 0.003 the error falls by a factor of 76.5, compared with 100 for the dashed second-order line. The right circles show the largest relative difference between the record and the helpfile across species and steps. Values below 1e-16 appear at 1e-16. The dashed line is a guide. The horizontal lines mark the limits for the default water error (4e-5) and every mass difference (1e-12).
 
 **Known limit.** A shorter coupling step can give a larger relative error in the water that drains. For each case below we first drain for 4000 yr at a fraction of 0.1. From that same state we compare the second step at 0.1 and 0.0001. The last column divides the excess by **all water trapped in the mush before the second step**.
 
@@ -128,8 +128,8 @@ The drainage tests also check these rules, which have no published reference:
 - a node receives from below no more than it passes on plus its free pore space, the solver's melt fraction less its pore melt, so no node fills beyond it;
 - a nearly closed node holds the melt below it without shortening the sub-steps: a column of 10 nodes under a top node of porosity 5e-4 drains a step of 1e11 s in fewer than 1000 sub-steps;
 - a node whose density tables put the melt at or above the solid density holds itself and the mush below it;
-- no node passes on more melt in the second stage of a sub-step than its trial state holds: such a sub-step is repeated shorter, so a thin two-node layer and a range of pore melts, contrasts, thicknesses and steps conserve their melt and volatiles to 1e-10 or better;
-- where no second stage exceeds $\min(1,2f)$ of the trial stock, the result agrees bit for bit with the calculation without retries. Here $f$ is the sub-step fraction.
+- for sub-step fraction $f$, no node passes on more than $\min(1,2f)$ of its trial pore melt in the second stage. The default limit is 20 %. Above this limit the drainage scheme retries with a shorter sub-step. The thin layers in the tests conserve melt and volatiles to 1e-10 or better.
+- where no second stage exceeds this limit, the result agrees bit for bit with the calculation without retries.
 
 ## The drainage equation
 

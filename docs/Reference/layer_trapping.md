@@ -7,6 +7,7 @@ Symbols used here:
 - $\psi$: the pore melt of a node, as a fraction of its volume \[1\];
 - $\phi$: the solver's melt volume fraction of the node, its porosity \[1\];
 - $V$, $A$: the volume \[m$^3$\] and the upper face area \[m$^2$\] of a node;
+- $\Delta t$: the duration of a drainage sub-step \[s\].
 - $q$: the melt volume that leaves the top of a node per second \[m$^3$ s$^{-1}$\];
 - $D_Z$: the crystal/melt partition coefficient of species $Z$, `outgas.D_const_<Z>` \[1\].
 
@@ -25,13 +26,13 @@ Symbols used here:
 
 The fluxes are integrated with Heun's second-order Runge-Kutta scheme. The first stage takes the fluxes of the pore melt against the bound at the start of the sub-step, the second those of the trial state, held to the bound at its end, against that bound.
 
-- Let $f$ be the sub-step fraction, with $0 < f \leq 1$. The default is `SUBSTEP_FRACTION = 0.1`. Each sub-step spans at most $f$ times the shortest turnover time $\psi V/q$ in the first stage.
-- Inflow can raise the permeability of a nearly empty node. Let $s$ be the largest share $q\,\Delta t/(\psi V)$ of any node's trial stock that the second stage would pass on. If $s > \min(1,2f)$, the solver discards the trial and retries with duration $\Delta t\,f/s$. At the default fraction, the limit is 0.2.
-- After a retry, each sub-step can at most double the preceding duration. `Drainage.repeated` counts rejected attempts. A negative stock beyond rounding stops the run.
-- The limit controls outflow. A nearly empty cell can still fill too fast for the chosen duration. The [thin-cell comparison](../Validation/outgas/layer_drainage.md#a-thin-surface-cell-converges-with-the-sub-step) gives the errors for 100 m and 150 m surface cells.
+- Let $f$ be the sub-step fraction, with $0 < f \leq 1$. Values outside this interval raise `ValueError`. The default is `SUBSTEP_FRACTION = 0.1`. Each sub-step spans at most $f$ times the shortest turnover time $\psi V/q$ in the first stage.
+- Inflow can raise the permeability of a nearly empty node. Let $s$ be the largest share $q\,\Delta t/(\psi V)$ of any node's trial pore-melt volume $\psi V$ that the second stage would pass on. Here $q$ is the flux after the inflow limit. If $s > \min(1,2f)$, the solver discards the trial and retries with duration $\Delta t\,f/s$. At the default fraction, the limit is 0.2.
+- After a retry, each sub-step can at most double the preceding duration. `Drainage.repeated` counts rejected attempts. For pore-melt fraction and each amount carried per unit volume, the scale is the largest absolute initial value across the open layers of the sub-step, with a minimum of 1e-300. A value below -1e-12 times its scale raises `RuntimeError`.
+- The limit controls outflow. A nearly empty node can still fill too fast for the chosen duration. The [thin-cell comparison](../Validation/outgas/layer_drainage.md#a-thin-surface-cell-converges-with-the-sub-step) gives the errors for 100 m and 150 m surface nodes.
 - While the porosity of a draining node changes within the step, a sub-step also spans at most $f$ times the step.
 - What a node receives is capped in each stage at what it passes on plus its free pore space, taken from the top of the layer down (`_limit_inflow`). The cap needs no sub-step limit of its own, so a nearly closed node holds the melt below it without shortening the sub-steps.
-- After `MAX_SUBSTEPS = 20000` sub-steps of one drainage call, repeats included, the rest of that call is left undrained (a coupled step drains in one call per interval between the times nodes enter the mush), with a warning: an upper bound on what the mush keeps. A draining column slows as it drains, so this is a safety net.
+- Each interval between the times when nodes enter the mush has its own drainage call. If the call reaches `MAX_SUBSTEPS = 20000` attempts before it finishes, the scheme logs a warning and leaves the rest of that interval undrained.
 
 ## Sealed layers and dense melt
 
@@ -81,7 +82,8 @@ The trapping columns have one meaning in both modes. For `"layers"` they read as
 - `trap_t_res` \[yr\]: the mass-weighted time the nodes that froze spent in the mush.
 - `trap_n_mush`: the mush nodes of the whole mesh; 0 with `"front"`. `trap_n_exited`: the nodes that froze in the step.
 - `trap_frac_bound` \[1\]: the mass share of the nodes that froze on the no-drainage bound; 0 when none froze. It includes nodes that drained before their mush layer was sealed, so it is not the share that kept their entry pore melt.
-- `trap_kg_returned` \[kg\]: the mass returned to the melt this step. `trap_Phi_ocean` \[1\]: the ocean melt the chemistry dissolves into; 0 with `"front"`. `trap_n_substeps`: the drainage sub-steps of the step.
+- `trap_kg_returned` \[kg\]: the mass returned to the melt this step. `trap_Phi_ocean` \[1\]: the ocean melt the chemistry dissolves into; 0 with `"front"`.
+- `trap_n_substeps` \[1\] counts all drainage attempts in the coupling step, including rejected attempts.
 
 ## Limits
 

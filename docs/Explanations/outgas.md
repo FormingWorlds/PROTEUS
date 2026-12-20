@@ -481,9 +481,11 @@ The solver's own porosity of the node bounds its pore melt, taken linear in time
 
 ### Why can a thin cell need a shorter step?
 
-A nearly empty cell can fill quickly from below. As melt enters its pores, its permeability rises. A flux calculated at that higher permeability can empty the cell before the sub-step ends.
+Each node represents a mantle cell. For the same surface area, a thinner cell has less volume. The same inflow from below therefore raises its pore-melt fraction faster. As the pores fill, the permeability rises and melt can leave the node faster.
 
-The solver first estimates the pore melt at the end of the sub-step. It then uses this trial state to calculate a second flux. At the default settings, if that flux would remove more than 20 % of the trial stock, the solver retries with a [shorter sub-step](../Reference/layer_trapping.md#sub-steps). This protects the stock. Rapid inflow can still cause a large error in the amount that drains.
+The drainage scheme divides the time between calls to the interior model into sub-steps. It estimates the volume of pore melt at the end of each sub-step and uses this trial volume to calculate the outflow again. If that outflow would remove more than 20 % of the trial volume at the default settings, the scheme retries with a [shorter sub-step](../Reference/layer_trapping.md#sub-steps).
+
+This test limits outflow only. Rapid inflow can fill a nearly empty node before the scheme updates the permeability. The amount that drains can then have a large relative error. A negative volume beyond rounding stops the run. If a drainage call reaches 20 000 attempts before it finishes, the log warns that part of the interval remains undrained.
 
 **Where this is checked.** [Convergence in a thin surface cell](../Validation/outgas/layer_drainage.md#a-thin-surface-cell-converges-with-the-sub-step).
 

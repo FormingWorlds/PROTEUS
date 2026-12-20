@@ -113,6 +113,16 @@ for frac in (0.25, 0.5, 0.75):
 Once the mush forms, the ocean melt falls faster than the global melt fraction, because more and more of the melt sits between the crystals of the mush.
 The chemistry dissolves the volatiles into the ocean melt alone, so the water the shrinking ocean cannot hold goes to the atmosphere, or is buried by the nodes that leave the ocean.
 
+### Check the drainage step
+
+The drainage scheme splits each coupling step into shorter sub-steps. It retries a sub-step if too much melt would leave a node. In rows with mush, inspect the total number of attempts. This count includes rejected attempts but does not show them separately.
+
+```python
+print(mush[['Time', 'trap_n_mush', 'trap_n_substeps', 'trap_kg_returned']].tail())
+```
+
+Search the log in `output/tutorial_layer_trapping/` for `Layer drainage stopped after`. Each interval between entries into the mush allows 20 000 attempts. This warning means that part of an interval remains undrained. The total for the coupling step can exceed 20 000 if several nodes enter at different times. See [why a thin cell can need a shorter step](../Explanations/outgas.md#why-can-a-thin-cell-need-a-shorter-step).
+
 ## Step 6: compare the 3 atmospheres
 
 The block plots the trapped share of hydrogen and the water in the atmosphere of each run:
@@ -134,16 +144,6 @@ fig.savefig('output/tutorial_layer_trapping/trapping.png', dpi=150)
 
 The trapped share of the layer run can step down as well as up: melt that drains out of the mush returns its volatiles to the ocean, and `trap_kg_returned` holds that mass in each step.
 The CO$_2$ and N$_2$ pressures of a run can fall while the mass of carbon and nitrogen in its atmosphere stays the same: the water that the ocean releases lowers the mean molar mass of the atmosphere, so the same mass of CO$_2$ is a smaller share of the surface pressure.
-
-### Check the drainage step
-
-Inspect the number of drainage sub-steps in rows with mush. This count includes rejected attempts. It cannot tell you how many attempts the solver repeated.
-
-```python
-print(mush[['Time', 'trap_n_mush', 'trap_n_substeps', 'trap_kg_returned']].tail())
-```
-
-If the log reports an unfinished drainage step, the rest of that interval remains undrained. See [why a thin cell can need a shorter step](../Explanations/outgas.md#why-can-a-thin-cell-need-a-shorter-step).
 
 ## Step 7: try it yourself
 

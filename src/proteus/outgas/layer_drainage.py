@@ -157,7 +157,7 @@ class Drainage:
     kept: np.ndarray | None = None  # of it, net into the crystals: grown less melted
     remelt: np.ndarray | None = None  # pore melt grown from crystals as the porosity rose [1]
     left: np.ndarray | None = None  # of it, times node volume, out of the layer tops
-    repeated: int = 0  # sub-steps repeated because the second stage overdrew a node
+    repeated: int = 0  # attempts rejected above the second-stage outflow limit
 
 
 def melt_volume_fraction(
