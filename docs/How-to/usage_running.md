@@ -69,7 +69,7 @@ Zero means that no limit applies. If the column is absent, PROTEUS warns and use
 For `orbit.star_planet_model = 'sp1d'`, set `orbit.perturber = 'star'`.
 Keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the interior snapshot.
 PROTEUS checks the orbit model and tidal module against the configuration.
-The time, semi-major axis, eccentricity and spin period must match the selected helpfile row.
+The time, semi-major axis, eccentricity and spin period must be finite and match the selected helpfile row.
 
 **With a matching snapshot**, the first interior step uses the saved heating and melt fraction.
 The first orbit step uses the saved response of the planet to the star.
@@ -132,7 +132,7 @@ The selected row can precede the last helpfile row.
 
 PROTEUS schedules snapshots by step count (`params.out.write_mod`) and elapsed time (`params.out.dt_write_rel`).
 If the last accepted step fell between scheduled snapshots, it can have a final atmosphere snapshot but no orbit snapshot.
-The [satellite checks](#resuming-a-run-with-a-satellite) still apply.
+The restart checks for [star-planet tides](#resuming-a-run-with-star-planet-tides) and [satellite tides](#resuming-a-run-with-a-satellite) still apply.
 For `ps1d_evec`, the default `params.out.write_mod = 1` saves the orbit at each accepted step once both responses are available.
 
 !!! note "The resumed run can stop again"

@@ -124,13 +124,14 @@ def _array(ds, name, shape):
 def _read(ds, orbit, model, row, cells):
     """Read into fresh objects so an incomplete file cannot supply half a response."""
     pairs, coordinates, clocks = _fields(model, row)
+    values = list(coordinates.values())
     if (
         ds.model != model
-        or (model == 'sp1d' and orbit.perturber != 'star')
+        or (model == 'sp1d' and (orbit.perturber != 'star' or not np.isfinite(values).all()))
         or ds.module != orbit.module
         or not np.array_equal(
             [ds.getncattr(k) for k in coordinates],
-            list(coordinates.values()),
+            values,
             equal_nan=True,
         )
     ):
