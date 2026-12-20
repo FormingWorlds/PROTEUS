@@ -362,12 +362,25 @@ def test_submit_collect(tmp_path, monkeypatch):
             code=13,
             wall_s=12.0,
             prepare_s=0.0,
+            flags=dict(max_abs_residual=0.01, marks=['many_internal_steps']),
             diagnostics={},
             rows=suite.digest(folder / 'rows.csv.gz'),
             manifest=suite.digest(folder / 'manifest.json'),
         ),
     )
+    original = json.loads((folder / 'result.json').read_text())
+    bad = dict(max_abs_residual=0.011, first_excess_yr=2.0, ledger_misses=3)
+    suite.write(folder / 'result.json', original | {'flags': bad})
+    assert suite.main(get)
+    report = json.loads((ledger / 'report.json').read_text())['03']
+    assert report['state'] == 'FAIL' and report['flags'] == bad
+    assert not (ledger / '03-plain.csv').exists()
+    suite.write(folder / 'result.json', original | {'failure': 'reservoir imbalance'})
+    assert suite.main(get)
+    assert json.loads((ledger / 'report.json').read_text())['03']['flags'] == original['flags']
+    suite.write(folder / 'result.json', original)
     assert not suite.main(get)
+    assert json.loads((ledger / 'report.json').read_text())['03']['flags'] == original['flags']
     assert not suite.main(get)
     assert json.loads((ledger / 'report.json').read_text())['03']['state'] == 'MEASURED'
     base = suite.load_csv(ledger / '03-plain.csv')
@@ -474,6 +487,9 @@ def test_restart_worker(tmp_path, monkeypatch):
             esc_rate_total=0.0,
             E_state_cons_J=10.0,
             step_solver_residual_J=0.0,
+            runtime=np.arange(count, dtype=float),
+            T_cmb=4000.0,
+            R_core=3e6,
             M_planet=1.0e24,
             n_impacts_applied=0.0,
             E_state_heat_cons_J=0.0,
@@ -485,6 +501,7 @@ def test_restart_worker(tmp_path, monkeypatch):
         )
         if resume:
             frame.loc[11, 'T_magma'] += 10
+            frame.loc[11:, 'runtime'] -= 7
         frame.to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
         (out / 'status').write_text('12\n')
 
@@ -494,6 +511,7 @@ def test_restart_worker(tmp_path, monkeypatch):
     assert agni.write_atmos_ncdf is save
     assert checks == [(b'y', b'n')] * 3
     assert calls == [('control', 23, False), ('planet', 11, False), ('planet', 23, True)]
+    assert result['flags']['max_row_s'] == pytest.approx(4.0)
     assert result['diagnostics']['restart_T_magma'] == pytest.approx(10)
     assert result['diagnostics']['restart_R_int'] == 0
     assert pd.read_csv(tmp_path / 'rows.csv.gz').Time.tolist() == list(range(8, 21))
@@ -636,6 +654,7 @@ def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
 def test_depleted_inventory(capsys):
     """Use the initial mass even when a reservoir reaches zero."""
     cfg = read_config_object(CASES[9])
+    cfg.outgas.solver_rtol = 1e-6
     frame = inventory().assign(
         N_kg_total=[1e10, 0, 0, 0, 0],
         N_kg_atm=[1e10 - 7, 19993, 0, 0, 0],
@@ -858,3 +877,72 @@ def test_impact_counter():
     ):
         with pytest.raises(ValueError, match='impact'):
             suite.closure(rows.assign(n_impacts_applied=counter), cfg)
+
+
+def test_solver_mass_tolerance():
+    """Use the case tolerance even when the initial inventory exceeds the floor."""
+    cfg = read_config_object(CASES[14])
+    rows = inventory().assign(N_kg_total=1e10, N_kg_atm=1e10 - 7 + 62000)
+    assert suite.closure(rows, cfg)['N_kg_error'] == pytest.approx(62000)
+    cfg.outgas.solver_rtol = 5e-6
+    with pytest.raises(ValueError, match='reservoir imbalance'):
+        suite.closure(rows, cfg)
+
+
+def test_booked_heat_at_smooth_temperature(tmp_path):
+    """Distinguish a single booked spike in case 17 from sustained or thermal changes."""
+    rows = pd.read_csv(_ROOT / 'tests/data/regimes/case17.csv')
+    flags = suite.run_flags(rows.assign(F_cmb=0.0), tmp_path)
+    assert flags['max_abs_residual'] == pytest.approx(0.345053888)
+    assert flags['first_excess_yr'] == pytest.approx(6914.57464)
+    assert flags['max_row_s'] == pytest.approx(736.101895)
+    assert flags['marks'] == ['slow_row']
+    assert flags['ledger_misses'] is None and flags['max_internal_steps'] is None
+    (spike,) = flags['booked_cmb_flux_spikes']
+    assert spike['time_yr'] == pytest.approx(6914.57464)
+    assert spike['flux_W_m2'] == pytest.approx(780270.35)
+    for column, value in [('T_cmb', 8050), ('step_dE_F_cmb_J', 5e30)]:
+        other = rows.copy()
+        other.loc[3, column] = value
+        assert not suite.run_flags(other, tmp_path)['booked_cmb_flux_spikes']
+
+
+@pytest.mark.parametrize('sign', [-1, 1])
+def test_report_limits(tmp_path, sign):
+    """Exclude the initial state and include the first crossing of either sign."""
+    rows = pd.read_csv(_ROOT / 'tests/data/regimes/case17.csv').assign(
+        E_residual_cons_frac=[2, 0, 0.01 * sign, 0], runtime=[0, 300, 450, 600]
+    )
+    log = tmp_path / 'proteus_00.log'
+    first = (
+        'EntropySolver: integrating from 1 to 3 yr (Phi_init=0.999, atol=1e-8)\n'
+        'EntropySolver: 20000 internal steps, 70000 RHS evals\n'
+    )
+    log.write_text(first)
+    flags = suite.run_flags(rows, tmp_path)
+    assert flags['first_excess_yr'] is None and flags['marks'] == []
+    assert flags['ledger_misses'] == 0 and flags['max_internal_steps'] == 20000
+    log.write_text(
+        first + 'EntropySolver: integrating from 3 to 5 yr (Phi_init=0.7, rtol=1e-8)\n'
+    )
+    (tmp_path / 'proteus_01.log').write_text(
+        'EntropySolver: 999999 internal steps, missing start\n'
+        'EntropySolver: integrating from 3 to 6 yr (Phi_init=0.6, rtol=1e-8)\n'
+        'EntropySolver: 20001 internal steps, 93000 RHS evals\n'
+        'EntropySolver: integration failed\n'
+        'EntropySolver: CMB closure ledger miss 1 above the bound\n' + first
+    )
+    rows.loc[1, 'E_residual_cons_frac'] = sign * 0.011
+    rows.loc[3, 'E_residual_cons_frac'] = sign * 0.4
+    flags = suite.run_flags(rows, tmp_path)
+    assert flags['first_excess_yr'] == pytest.approx(rows.Time[1])
+    assert flags['max_abs_residual'] == pytest.approx(0.4)
+    assert flags['marks'] == ['many_internal_steps']
+    assert flags['ledger_misses'] == 1 and flags['max_internal_steps'] == 20001
+    assert flags['call_start_yr'] == pytest.approx(3)
+    assert flags['call_end_yr'] == pytest.approx(6)
+    assert flags['phi_init'] == pytest.approx(0.6)
+    with pytest.raises(ValueError, match='non-finite'):
+        suite.run_flags(rows.assign(E_residual_cons_frac=np.nan), tmp_path)
+    with pytest.raises(ValueError, match='runtime'):
+        suite.run_flags(rows.assign(runtime=[0, 9, 3, 5]), tmp_path)
