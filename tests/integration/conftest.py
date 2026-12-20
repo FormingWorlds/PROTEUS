@@ -45,6 +45,55 @@ if TYPE_CHECKING:
     from pandas import DataFrame
 
 
+@pytest.fixture(scope='module')
+def aragog_sources():
+    """Record the producing mesh, including init calls that share a snapshot time."""
+    from proteus.interior_energetics.aragog import AragogRunner
+    from proteus.utils import coupler
+
+    build = AragogRunner._build_helpfile_output
+    pending = []
+    calls = []
+
+    def observe(out, hf_row, interior_o, **kwargs):
+        """Read the real output before the structure solve can replace the radius."""
+        row = build(out, hf_row, interior_o=interior_o, **kwargs)
+        time = hf_row['Time'] + out.dt_actual
+        radius = out.r_basic
+        volume = 4 * np.pi / 3 * np.diff(radius**3)
+        mass = out.rho_stag @ volume
+        rate = np.ravel(interior_o.aragog_solver.state.heating_radio)
+        assert np.all(rate == rate[0])
+        pending.append((radius[-1], mass, out.M_mantle, time, rate[0]))
+        return row
+
+    def record(write):
+        """Associate each row with the last solve before the coupler accepts it."""
+
+        def append(*args):
+            """Keep the accepted state and discard trial solves."""
+            result = write(*args)
+            calls.append(pending[-1])
+            pending.clear()
+            return result
+
+        return append
+
+    def collect(rows, prefix=()):
+        """Join a resumed history to the calls that produced its saved rows."""
+        n_saved = len(rows) - len(calls)
+        assert calls and 0 <= n_saved <= len(prefix)
+        data = np.asarray([*prefix[:n_saved], *calls])
+        calls.clear()
+        return data
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(AragogRunner, '_build_helpfile_output', staticmethod(observe))
+        mp.setattr(coupler, 'CreateHelpfileFromDict', record(coupler.CreateHelpfileFromDict))
+        mp.setattr(coupler, 'ExtendHelpfile', record(coupler.ExtendHelpfile))
+        yield collect
+
+
 @pytest.fixture
 def proteus_multi_timestep_run():
     """

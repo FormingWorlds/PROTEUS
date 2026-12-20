@@ -1244,8 +1244,8 @@ def GetHelpfileKeys():
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
         'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
         'atm_fluxes_carried',  # 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve [1]
-        'F_tidal',          # tidal heat flux arising at surface [W m-2]
-        'F_radio',          # radiogenic heat flux arising at surface [W m-2]
+        'F_tidal',          # tidal power per unit area at the top of the mantle [W m-2]
+        'F_radio',          # radiogenic power per unit area at the top of the mantle [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]
 
         # Planet interior properties
@@ -1280,8 +1280,8 @@ def GetHelpfileKeys():
         'E_th_mantle',      # thermal-energy proxy [J] (do not use for conservation)
         'E_state_J',         # state-mass integrated mantle enthalpy [J] (diagnostic only)
         'E_state_cons_J',    # frozen-mass integrated mantle enthalpy [J] (diagnostic only)
-        'Q_radio_W',         # instantaneous mantle-integrated radiogenic power [W]
-        'Q_tidal_W',         # instantaneous mantle-integrated tidal power [W]
+        'Q_radio_W',         # instantaneous radiogenic power summed over heated cells [W]
+        'Q_tidal_W',         # instantaneous tidal power summed over heated cells [W]
         'step_dE_F_int_J',   # per-call ∫ -F_int*A_int dt [J]
         'step_dE_F_cmb_J',   # per-call ∫ +F_cmb*A_cmb dt [J]
         'step_dE_Q_radio_J', # per-call ∫ +Q_radio dt [J] (live-density, predicted side)
@@ -1303,7 +1303,7 @@ def GetHelpfileKeys():
         'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
         'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
         'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module or energy_balance, 0 otherwise [1]
-        'Cp_eff',           # effective mantle heat capacity [J kg-1 K-1]
+        'Cp_eff',           # mean specific heat (Aragog divides the sum of cell heat capacities by the sum of cell masses. The direct JAX runner uses the same mass sum with a lower limit of 1 kg.) [J kg-1 K-1]
 
         # Host star properties
         'M_star',           # mass of star [kg]
