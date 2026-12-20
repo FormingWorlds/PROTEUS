@@ -264,3 +264,29 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
 
     doc = tomlkit.parse(text)
     assert mig.drop_retired(doc) == []  # nothing left to remove
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
+@pytest.mark.parametrize('limit', [None, 0.1, 0.001])
+def test_migrate_agni_limit(tmp_path, version, limit):
+    """An omitted limit follows the default and an explicit limit survives migration."""
+    body = f'config_version = "{version}"\n[atmos_clim]\nmodule = "agni"\n'
+    if limit is not None:
+        body += f'[atmos_clim.agni]\npsurf_thresh = {limit}\n'
+    target = tmp_path / 'current.toml'
+    assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
+    config = read_config_object(target)
+    assert config.config_version == '3.3'
+    assert config.atmos_clim.agni.psurf_thresh == (1e-4 if limit is None else limit)
+    assert ('psurf_thresh' in target.read_text()) == (limit is not None)
+
+
+@pytest.mark.parametrize('version', ['3.1', '3.2'])
+def test_version_reports_the_effect_of_an_omitted_limit(tmp_path, version):
+    """The version error gives the command and both pressure limits in bar."""
+    with pytest.raises(ValueError, match='migrate_config_v3.py.*psurf_thresh.*0.0001.*0.1'):
+        read_config_object(_write(tmp_path, f'config_version = "{version}"\n'))
+    current = _write(tmp_path, 'config_version = "3.3"\n', name='current.toml')
+    assert read_config_object(current).atmos_clim.agni.psurf_thresh == pytest.approx(
+        1e-4, rel=1e-12
+    )

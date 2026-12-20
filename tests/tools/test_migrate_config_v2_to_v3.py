@@ -1368,3 +1368,16 @@ def test_vulcan_vertical_advection_is_pinned_on_for_migrated_configs():
     flat, _ = _translate(v2)
     assert flat['atmos_chem.vulcan.use_vz'] is True
     assert flat['atmos_chem.updraft_const'] == pytest.approx(5.0)
+
+
+def test_migrate_agni_limit_v2():
+    """Only a stated pressure limit carries over from a version 2 input."""
+    config = _minimal_spider_v2()
+    climate = config.setdefault('atmos_clim', {})
+    climate['module'] = 'agni'
+    climate.setdefault('agni', {}).pop('psurf_thresh', None)
+    flat, _ = _translate(config)
+    assert 'atmos_clim.agni.psurf_thresh' not in flat
+    climate['agni']['psurf_thresh'] = 0.1
+    flat, _ = _translate(config)
+    assert flat['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
