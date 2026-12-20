@@ -915,6 +915,8 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table(time_yr, needs_r
         assert tides.needs_response is needs_response
     else:
         mock_init_hansen.assert_called_once()
+        grid = mock_init_hansen.call_args.args[0]
+        assert grid[0] == 0 and grid[-1] >= 0.89
         assert not tides.needs_response
         mock_ln_lookup.assert_called_once()
 
@@ -1626,6 +1628,35 @@ def test_sp0d_stops_without_applying_a_partial_orbit():
     assert isinstance(error.value.__cause__, FloatingPointError)
     assert str(error.value.__cause__) == failure.message
     assert row == before
+
+
+def test_satellite_recomputes_a_missing_response_once():
+    """Only a missing response adds a tidal calculation before the orbit advances."""
+    from proteus.orbit.common import Tides_t
+
+    config = _make_obliqua_config(n=[2])
+    config.orbit.planet_satellite_model = 'ps1d'
+    config.orbit.satellite.include_satellite = True
+    row = dict(
+        _make_obliqua_hf_row(),
+        R_sat=0.27 * R_earth,
+        eccentricity_sat=0.02,
+        axial_period_sat=2e6,
+    )
+    tides = Tides_t()
+    with (
+        patch('proteus.orbit.hansen.init_hansen_table'),
+        patch('proteus.orbit.satellite.evolve_orbit_satellite'),
+        patch('proteus.orbit.wrapper._update_tides') as response,
+    ):
+        for step, expected in enumerate((1, 2, 1)):
+            if step == 1:
+                tides.needs_response = True
+            response.reset_mock()
+            run_orbit(row, config, {}, tides, MagicMock())
+            assert response.call_count == expected
+            assert not tides.needs_response
+            row['Time'] += 1
 
 
 def test_disabled_satellite_skips_hansen_and_initial_response():

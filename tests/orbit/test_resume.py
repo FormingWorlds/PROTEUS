@@ -98,6 +98,7 @@ def test_archived_orbit_restores_both_spectra_and_interior(tmp_path, model):
         'wrong model',
         'bad spectrum',
         'bad heat',
+        'masked heat',
     ],
 )
 def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
@@ -115,12 +116,18 @@ def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
         elif reason in ('bad spectrum', 'bad heat'):
             with nc.Dataset(path, 'a') as ds:
                 ds['satellite_imag' if reason == 'bad spectrum' else 'tides'][0] = np.nan
+        elif reason == 'masked heat':
+            with nc.Dataset(path, 'a') as ds:
+                ds['tides'][0] = np.ma.masked
+                assert np.ma.is_masked(ds['tides'][:])
     cells = 3 if reason == 'grid' else interior.nlev_s
     target = SimpleNamespace(nlev_s=cells)
     result = restore_orbit(orbit, tmp_path, row, target)
     assert vars(target) == {'nlev_s': cells}
     assert result == Tides_t(needs_response=True)
     assert len(caplog.records) == 1
+    if reason == 'masked heat':
+        assert 'bad orbit field tides' in caplog.text
     assert 'approximate' in caplog.text and 'tides_recent.dat' in caplog.text
     assert ('cooldown' in caplog.text) == (orbit.planet_satellite_model == 'ps1d_evec')
 
@@ -418,6 +425,7 @@ def test_inconclusive_orbit_probe_stops_resume(tmp_path, monkeypatch, locked):
         ],
         ([[2, 1, 1], [2, 1, -2]], 'i8'),
         ([[2, 0, 1], [2, 2, 1]], 'u8'),
+        ([[2, 0, 1], [2, 2, 1]], 'f8'),
     ],
 )
 def test_invalid_mode_requires_fresh_spectra(tmp_path, caplog, modes, dtype):
@@ -431,6 +439,30 @@ def test_invalid_mode_requires_fresh_spectra(tmp_path, caplog, modes, dtype):
     assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
     assert 'invalid tidal modes' in caplog.text
     assert vars(target) == {'nlev_s': 2}
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'order,k,valid', [(2, -3, False), (0, 3, False), (2, -2, True), (2, 4, True)]
+)
+def test_snapshot_hansen_limits_include_the_order_zero_mirror(
+    tmp_path, monkeypatch, caplog, order, k, valid
+):
+    """Both endpoints are valid, but order zero also needs the coefficient at -k."""
+    monkeypatch.setattr('proteus.orbit.resume.default_k_limits', lambda: (-2, 4))
+    orbit, row, tides, interior = _case('ps1d')
+    modes = np.array([[2, 0, 1], [2, order, k]])
+    for entry in tides.interactions:
+        entry.nmk = modes
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    result = restore_orbit(orbit, tmp_path, row, SimpleNamespace(nlev_s=2))
+    if valid:
+        assert not result.needs_response
+        for entry in tides.interactions:
+            np.testing.assert_array_equal(result.get(entry.primary, entry.perturber).nmk, modes)
+    else:
+        assert result.needs_response
+        assert 'invalid tidal modes' in caplog.text
 
 
 @pytest.mark.parametrize('bad_mode', [False, True])
