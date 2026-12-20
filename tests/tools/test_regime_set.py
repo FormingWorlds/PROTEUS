@@ -1182,6 +1182,7 @@ def _cooling_record(case=12, seed=0, end=4.0, frozen=True):
     )
     rows.loc[4, 'T_magma'] = 9999.0
     if not frozen:
+        rows.loc[3, 'runtime'] = 86400.0
         rows = rows.iloc[:-1]
     job = dict(
         case=case,
@@ -1245,6 +1246,8 @@ def test_compare_every_start_at_the_same_model_age():
         suite.evaluate({0: _cooling_record()}, ref, previous | dict(code=13))
     assert 'T_magma' not in changes['previous']
     assert 'end_state' in changes['previous'] and 'end_state' in changes['reference']
+    with pytest.raises(ValueError, match='incompatible'):
+        suite.evaluate({0: _cooling_record()}, ref, previous | dict(code=10))
     bad = _cooling_record()
     bad[2]['Time'] += 10
     with pytest.raises(ValueError, match='overlap'):
