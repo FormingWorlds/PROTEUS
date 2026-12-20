@@ -617,11 +617,7 @@ def run_leg(model, agni, resume):
         raise ValueError('no atmosphere snapshots')
 
 
-class ClockStop(TimeoutError):
-    """The model reached its clock limit during a step-limited run."""
-
-
-def leg(config, name, limit=None, resume=False):
+def leg(config, name, limit=None, resume=False, *, cooling_prefix=False):
     """Run one offline leg and require a status file and finite diagnostic columns."""
     from proteus import Proteus
     from proteus.atmos_clim import agni
@@ -648,10 +644,12 @@ def leg(config, name, limit=None, resume=False):
         raise ValueError('unexpected output path')
     run_leg(model, agni, resume)
     code = int((target / 'status').read_text().splitlines()[0])
-    if code == 11 and limit is not None:
-        raise ClockStop('clock limit')
+    if code == 11 and limit is not None and not cooling_prefix:
+        raise TimeoutError('clock limit')
     raw = read_helpfile_table(target / 'runtime_helpfile.csv')
     frame = advances(raw)
+    if cooling_prefix and code == 11:
+        return frame, code
     if limit is not None and (code != 12 or len(frame) != limit + 1):
         raise ValueError(f'expected {limit} steps, got {len(frame) - 1} and status {code}')
     return frame, code
@@ -720,18 +718,14 @@ def execute():
         kick(seed)
     cooling = case in SOLID_LIMIT and not job.get('short', False)
     if offset:
-        try:
-            prefix, _ = leg(config, 'planet', offset)
-        except ClockStop:
-            if cooling:
-                return RESTART_CLOCK_EXIT
-            raise
+        prefix, prefix_code = leg(config, 'planet', offset, cooling_prefix=cooling)
         prefix.to_csv('prefix.csv.gz', index=False)
         if cooling:
             elapsed = float(prefix.runtime.iloc[-1])
             if not np.isfinite(elapsed) or elapsed < 0:
                 raise ValueError('invalid run time before restart')
-            if elapsed >= LIMIT:
+            if prefix_code == 11 or elapsed >= LIMIT:
+                check_cooling_end(prefix, 11, cfg.params.stop.solid.phi_crit)
                 return RESTART_CLOCK_EXIT
             config['params']['stop']['clock']['maximum'] = LIMIT - elapsed
     prepared = time.monotonic()
