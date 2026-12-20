@@ -3734,35 +3734,43 @@ class TestSupportPromptAndCliExit:
 class TestCheckCvode:
     """check_cvode reports whether Aragog can use its production integrator."""
 
-    def test_pass_when_the_wrapper_imports(self, monkeypatch):
-        """Aragog can use CVODE without scikits."""
-        cvode = pytest.importorskip('aragog.solver.cvode')
-        monkeypatch.setattr(cvode, 'IMPORT_ERROR', None)
-        monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
-        r = check_cvode()
-        assert r.status == PASS
-        assert r.fix_cmd is None
-        assert r.category == 'environment'
+    @pytest.fixture
+    def binding(self, tmp_path, monkeypatch):
+        """Give a new interpreter its own Aragog package."""
+        package = tmp_path / 'aragog'
+        solver = package / 'solver'
+        solver.mkdir(parents=True)
+        for folder in (package, solver):
+            (folder / '__init__.py').touch()
+        monkeypatch.setenv(
+            'PYTHONPATH', str(tmp_path) + os.pathsep + os.getenv('PYTHONPATH', '')
+        )
+        return solver / 'cvode.py'
+
+    def test_cvode_recheck_reads_the_installed_binding(self, binding, monkeypatch):
+        """A repair changes the installed package while the doctor process stays alive."""
+        monkeypatch.setitem(sys.modules, 'aragog.solver.cvode', None)
+        before = check_cvode()
+        assert before.status == WARN
+        assert before.fix_cmd == 'bash tools/get_cvode.sh'
+        assert 'sundials4py==7.9.0' in before.message
+
+        binding.write_text('IMPORT_ERROR = None\ndef available(): return True\n')
+        after = check_cvode()
+        assert after.status == PASS
+        assert after.fix_cmd is None
+        assert after.category == 'environment'
 
     @pytest.mark.parametrize('error', ['missing extension', 'requires sundials4py==7.9.0'])
-    def test_warn_when_aragog_rejects_the_binding(self, monkeypatch, error):
+    def test_warn_when_aragog_rejects_the_binding(self, binding, error):
         """The warning gives the cause and the same remedy as a run."""
-        cvode = pytest.importorskip('aragog.solver.cvode')
-        monkeypatch.setattr(cvode, 'IMPORT_ERROR', error)
+        binding.write_text(f'IMPORT_ERROR = {error!r}\ndef available(): return False\n')
         r = check_cvode()
         assert r.status == WARN
         assert r.fix_cmd == 'bash tools/get_cvode.sh'
         assert r.auto_fixable
         assert error in r.message and 'sundials4py==7.9.0' in r.message
         assert 'Radau instead' not in r.message
-
-    def test_warn_on_an_old_aragog(self, monkeypatch):
-        """A missing Aragog interface requires the same upgrade."""
-        monkeypatch.setitem(sys.modules, 'aragog.solver.cvode', None)
-        r = check_cvode()
-        assert r.status == WARN
-        assert r.fix_cmd == 'bash tools/get_cvode.sh'
-        assert 'sundials4py==7.9.0' in r.message
 
     def test_the_check_is_wired_into_the_diagnose_run(self):
         """`proteus doctor` runs the check rather than only defining it.
