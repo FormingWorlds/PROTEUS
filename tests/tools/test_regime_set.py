@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import tomllib
 from pathlib import Path
@@ -9,12 +10,16 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from tools import regime_set as suite
 
 from proteus.config import read_config_object
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
-INPUT = Path(__file__).resolve().parents[2] / 'input'
+_ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location('regime_set', _ROOT / 'tools' / 'regime_set.py')
+suite = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(suite)
+
+INPUT = _ROOT / 'input'
 CASES = sorted((INPUT / 'regimes').glob('*.toml'))
 
 
@@ -637,14 +642,15 @@ def test_depleted_inventory(capsys):
         N_kg_atm=[1e10 - 7, 19993, 0, 0, 0],
         N_kg_floor_deleted=[0, 1e10, 1e10, 1e10, 1e10],
     )
+    with pytest.raises(ValueError) as exc:
+        suite.closure(frame.assign(C_kg_total=-1), cfg)
+    assert str(exc.value) == "['C'] reservoir imbalance"
     assert suite.closure(frame, cfg)['N_kg_error'] == pytest.approx(20000)
     frame.loc[1, 'N_kg_atm'] += 1
     with pytest.raises(ValueError, match='reservoir'):
         suite.closure(frame, cfg)
     text = capsys.readouterr().out
     assert '20001' in text and 'S_kg_error' in text
-    with pytest.raises(ValueError, match='reservoir'):
-        suite.closure(inventory().assign(C_kg_total=-1), cfg)
 
 
 def test_escape_integral():
@@ -663,6 +669,9 @@ def test_escape_integral():
         H_kg_atm=[3, 2, 1, 1, 1],
         H_kg_floor_deleted=[3, 3, 3.5, 3.5, 3.5],
     )
+    with pytest.raises(ValueError) as exc:
+        suite.closure(rows.assign(H_kg_total=10, H_kg_atm=3), cfg)
+    assert str(exc.value) == 'H escape imbalance of -2 kg'
     result = suite.closure(rows, cfg)
     assert result['H_kg_requested'] == pytest.approx(2)
     assert result['H_kg_escaped'] == pytest.approx(1.5)
