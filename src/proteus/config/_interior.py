@@ -4,7 +4,7 @@ import math
 import numbers
 import warnings
 
-from attrs import Converter, define, field
+from attrs import Converter, define, field, setters
 from attrs.validators import ge, gt, in_, le, lt, optional
 
 from ._converters import none_if_none
@@ -342,11 +342,22 @@ def valid_aragog(instance, attribute, value):
         raise ValueError('Must enable at least one energy transport term in Aragog')
 
 
+def _default_shift(mode):
+    """Return the pressure shift in Pa, or None for constant expansivity."""
+    return 21e9 if mode == 'power_law' else None
+
+
 def _pressure_shift(value, core):
     """Use the mode default in Pa for an omitted shift or a TOML reset."""
-    if value == 'none':
-        return 21e9 if core.adiabat_mode == 'power_law' else None
-    return value
+    return _default_shift(core.adiabat_mode) if value == 'none' else value
+
+
+def _change_adiabat(core, attribute, mode):
+    """Reset the pressure shift in Pa after validation of a different mode."""
+    if mode != core.adiabat_mode:
+        # The shift validator still sees the old mode during assignment.
+        object.__setattr__(core, 'adiabat_pressure_shift', _default_shift(mode))
+    return mode
 
 
 @define
@@ -454,7 +465,11 @@ class AragogCoreModule:
 
     alpha: float = field(default=1.35e-5, validator=gt(0))
     c_p: float = field(default=840.0, validator=gt(0))
-    adiabat_mode: str = field(default='exact', validator=in_(('exact', 'power_law')))
+    adiabat_mode: str = field(
+        default='exact',
+        validator=in_(('exact', 'power_law')),
+        on_setattr=[setters.validate, _change_adiabat],
+    )
     adiabat_exponent: float = field(default=0.37, validator=(_finite_number, gt(0)))
     adiabat_pressure_shift: float | str = field(
         default='none', converter=Converter(_pressure_shift, takes_self=True)

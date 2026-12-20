@@ -125,6 +125,8 @@ adiabat_pressure_shift = 2.1e10
 
 The pressure shift is in Pa. At 133.3 GPa the local exponent is 0.320. At 367.6 GPa it is 0.350. Set it to zero for a constant exponent. Omit the shift for `"exact"`. The [temperature law](../Explanations/model.md#how-pressure-sets-the-core-temperature) sets both the structure table and the core budget.
 
+In a Python grid, set `adiabat_mode` before `adiabat_pressure_shift`. A change of mode resets the shift to the default for that mode. Assignment of the same mode keeps the current shift.
+
 ## Where to go next
 
 - [The core temperature in the structure solve](../Explanations/model.md#the-core-temperature-in-the-structure-solve): the rule and its limits.
