@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from proteus.config._orbit import OrbitSolver
+from proteus.orbit import hansen
 from proteus.orbit.common import Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.utils import archive
@@ -19,6 +20,15 @@ from proteus.utils.coupler import SnapshotCheckError, select_resumable_snapshot
 from proteus.utils.helper import format_subyear_time
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+
+@pytest.fixture(scope='module', autouse=True)
+def _snapshot_hansen_limits():
+    """Snapshots need only the widest harmonic range, at the largest grid eccentricity."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(hansen, '_k_range_table', None)
+        hansen.init_k_range_table(e_grid=hansen._DEFAULT_E_GRID[-1:])
+        yield
 
 
 def _case(model='ps1d_evec'):
