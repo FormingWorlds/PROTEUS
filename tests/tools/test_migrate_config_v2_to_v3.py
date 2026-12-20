@@ -1368,3 +1368,37 @@ def test_vulcan_vertical_advection_is_pinned_on_for_migrated_configs():
     flat, _ = _translate(v2)
     assert flat['atmos_chem.vulcan.use_vz'] is True
     assert flat['atmos_chem.updraft_const'] == pytest.approx(5.0)
+
+
+@pytest.mark.parametrize(
+    'module, setting, warn',
+    [
+        ('agni', None, True),
+        ('agni', False, False),
+        ('agni', True, False),
+        ('janus', None, False),
+        ('grid', None, True),
+        ('grid', False, False),
+    ],
+)
+def test_continuum_notice(tmp_path, capsys, module, setting, warn):
+    """The notice follows the output path unless the file sets the flag or uses JANUS."""
+    src = tmp_path / 'old.toml'
+    args = [str(src)]
+    if module == 'grid':
+        args.append('--grid')
+        data = {'ref_config': 'base.toml'}
+        if setting is not None:
+            data['atmos_clim.continua'] = {'values': [setting]}
+    else:
+        data = _minimal_spider_v2()
+        data['atmos_clim'] = {'module': module, 'surf_state': 'skin'}
+        if setting is not None:
+            data['atmos_clim']['continua'] = setting
+    mig._dump_toml(data, src)
+    assert mig.main(args) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith('Wrote ')
+    assert [i for i, line in enumerate(lines) if 'atmos_clim.continua' in line] == (
+        [1] if warn else []
+    )
