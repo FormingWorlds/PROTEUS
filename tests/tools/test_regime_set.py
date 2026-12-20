@@ -901,6 +901,10 @@ def test_booked_heat_at_smooth_temperature(tmp_path):
     (spike,) = flags['booked_cmb_flux_spikes']
     assert spike['time_yr'] == pytest.approx(6914.57464)
     assert spike['flux_W_m2'] == pytest.approx(780270.35)
+    # A structure update at the end of the step affects only the next call.
+    updated = rows.copy()
+    updated.loc[2, 'R_core'] = rows.R_core.iloc[3]
+    assert suite.booked_spikes(updated) == [spike]
     for column, value in [('T_cmb', 8050), ('step_dE_F_cmb_J', 5e30)]:
         other = rows.copy()
         other.loc[3, column] = value
@@ -930,6 +934,7 @@ def test_report_limits(tmp_path, sign):
         'EntropySolver: integrating from 3 to 6 yr (Phi_init=0.6, rtol=1e-8)\n'
         'EntropySolver: 20001 internal steps, 93000 RHS evals\n'
         'EntropySolver: integration failed\n'
+        'EntropySolver: CMB ledger miss -3.91852e+26 above 10x the bound 3.46043e+25\n'
         'EntropySolver: CMB closure ledger miss 1 above the bound\n' + first
     )
     rows.loc[1, 'E_residual_cons_frac'] = sign * 0.011
@@ -938,7 +943,7 @@ def test_report_limits(tmp_path, sign):
     assert flags['first_excess_yr'] == pytest.approx(rows.Time[1])
     assert flags['max_abs_residual'] == pytest.approx(0.4)
     assert flags['marks'] == ['many_internal_steps']
-    assert flags['ledger_misses'] == 1 and flags['max_internal_steps'] == 20001
+    assert flags['ledger_misses'] == 2 and flags['max_internal_steps'] == 20001
     assert flags['call_start_yr'] == pytest.approx(3)
     assert flags['call_end_yr'] == pytest.approx(6)
     assert flags['phi_init'] == pytest.approx(0.6)
