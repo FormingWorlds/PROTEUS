@@ -991,9 +991,14 @@ def test_trapped_mass_check_without_an_inventory(caplog):
     del row['CO2_kg_total'], row['CO2_kg_trapped']
     _check_record(record, row)
     assert not caplog.records
-    record.pore['CO2'][-2] = 1.0
-    _check_record(record, {**row, 'CO2_kg_trapped': 2.0}, rtol=0.5)
-    assert not caplog.records
+    for held, reported in ((1.0, 2.0), (2.0, 1.0)):
+        record.pore['CO2'][-2] = held
+        row['CO2_kg_trapped'] = reported
+        _check_record(record, row, rtol=0.5)
+        assert not caplog.records
+        _check_record(record, row, rtol=0.499)
+        assert len(caplog.records) == 1 and 'kg of CO2,' in caplog.records[0].getMessage()
+        caplog.clear()
     record.pore['CO2'][-2] = -1.0
     _check_record(record, {**row, 'CO2_kg_trapped': -1.0})
     assert len(caplog.records) == 1 and 'kg of CO2,' in caplog.records[0].getMessage()

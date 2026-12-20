@@ -1150,8 +1150,9 @@ def test_full_turnover_accepts_roundoff_in_the_trial_density():
 
 
 @pytest.mark.physics_invariant
-def test_trial_density_sets_the_roundoff_limit_per_species(monkeypatch):
-    """A second tracer with a larger density cannot mask a deficit above 1e-12."""
+@pytest.mark.parametrize('lower_trial', [1.0, 32.0])
+def test_trial_density_sets_the_roundoff_limit_per_species(monkeypatch, lower_trial):
+    """A higher trial density in another node or species cannot mask a deficit above 1e-12."""
     column = _fed_column((1.0, 1.0), (1.0, 1.0))
     psi = np.full(2, 0.5)
     tracer = np.array([[1.0, 0.0], [100.0, 100.0]])
@@ -1159,11 +1160,12 @@ def test_trial_density_sets_the_roundoff_limit_per_species(monkeypatch):
 
     def advance(deficit):
         """Set the upper trial density to 8 kg/m3 and the final one to -8 times deficit."""
-        changes = iter((8.0, -8.0 * (1.0 + 2.0 * deficit)))
+        gain = lower_trial - tracer[0, 0]
+        changes = iter(((gain, 8.0), (-gain, -8.0 * (1.0 + 2.0 * deficit))))
 
         def rates(*args):
             """Prescribe the two tracer rates in kg/m3/s."""
-            rate = np.array([[0.0, next(changes)], [0.0, 0.0]])
+            rate = np.array([next(changes), (0.0, 0.0)])
             return np.zeros(2), rate, 0.0, np.zeros(2), 1.0
 
         monkeypatch.setattr(layer_drainage, '_rates', rates)
