@@ -4,7 +4,7 @@
 
 This page checks `src/proteus/interior_energetics/rheology_prf.py`, which gives the tidal modules the elastic moduli and the bulk viscosity of a partially molten mantle. It has two profiles: the fits of Kervazo et al. (2021)[^cite-kervazo2021], which take the melt fraction alone, and the critical-porosity model of Nur et al. (1998)[^cite-nur1998], which mixes the solid and melt moduli of PALEOS. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If this part of the code is wrong, a tidal run dissipates its heat in the wrong layers without an error message. Each case below says why the check exists, what it tests, how we know the right answer and why it matters. A box "Test details" ends each case.
 
-The Nur profile is not available yet: it needs the PALEOS tables with elastic moduli. Its formulas are checked here on fixed end members, so the checks hold when the tables arrive.
+The configuration disables the Nur profile even with the PALEOS v2 tables. These tests use fixed end members. A [separate check](rheology_paleos.md) compares the elastic moduli in the tables with the PALEOS API.
 
 ## Hashin-Shtrikman shear bounds
 
