@@ -4575,7 +4575,7 @@
     {
       "name": "trap_n_substeps",
       "unit": "1",
-      "description": "drainage sub-steps of the layer scheme this step",
+      "description": "drainage attempts this step, including rejected sub-steps",
       "group": "Solid-phase volatile trapping",
       "origin": "literal",
       "producers": [
