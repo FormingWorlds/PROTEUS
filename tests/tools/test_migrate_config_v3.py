@@ -216,3 +216,7 @@ def test_version_3_1_reports_the_effect_of_an_omitted_limit(tmp_path):
     """The version error gives the command and both pressure limits in bar."""
     with pytest.raises(ValueError, match='migrate_config_v3.py.*psurf_thresh.*0.0001.*0.1'):
         read_config_object(_write(tmp_path, 'config_version = "3.1"\n'))
+    current = _write(tmp_path, 'config_version = "3.2"\n', name='current.toml')
+    assert read_config_object(current).atmos_clim.agni.psurf_thresh == pytest.approx(
+        1e-4, rel=1e-12
+    )

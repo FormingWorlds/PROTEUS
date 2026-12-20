@@ -1208,3 +1208,15 @@ def test_agni_solution_rtol_keeps_every_finite_positive_number(rtol):
     assert Agni(solution_rtol=rtol).solution_rtol == rtol
     with pytest.raises(ValueError, match='solution_rtol'):
         Agni(solution_rtol=-rtol)
+
+
+@given(st.one_of(st.booleans(), st.text(), st.none(), st.floats()))
+def test_agni_pressure_domain(value):
+    """The pressure limit accepts only finite positive numbers in bar."""
+    from proteus.config._atmos_clim import Agni
+
+    if isinstance(value, float) and math.isfinite(value) and value > 0:
+        assert Agni(psurf_thresh=value).psurf_thresh == value
+    else:
+        with pytest.raises(ValueError, match='psurf_thresh'):
+            Agni(psurf_thresh=value)

@@ -9,8 +9,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from hypothesis import given
-from hypothesis import strategies as st
 
 from proteus.config._atmos_clim import (
     Agni,
@@ -612,7 +610,7 @@ def test_toml_agni_tolerance_keeps_a_number_as_a_float(tmp_path, key, value, exp
 
 def test_agni_default_transparent_pressure():
     """The default limit is 10 Pa, with a much lower pressure at the top."""
-    assert AtmosClim(module='agni').agni.psurf_thresh == 1e-4
+    assert AtmosClim(module='agni').agni.psurf_thresh == pytest.approx(1e-4, rel=0, abs=0)
     assert AtmosClim(module='agni').p_top < 1e-4
 
 
@@ -630,17 +628,7 @@ def test_agni_grid_preserves_top(levels, ratio):
         column(1.0)
     with pytest.raises(ValueError, match='psurf_thresh'):
         column(ratio - 1e-6)
-    assert column(ratio).p_top == 1e-4
-
-
-@given(st.one_of(st.booleans(), st.text(), st.none(), st.floats()))
-def test_agni_pressure_domain(value):
-    """The pressure limit accepts only finite positive numbers in bar."""
-    if isinstance(value, float) and math.isfinite(value) and value > 0:
-        assert Agni(psurf_thresh=value).psurf_thresh == value
-    else:
-        with pytest.raises(ValueError, match='psurf_thresh'):
-            Agni(psurf_thresh=value)
+    assert column(ratio).p_top == pytest.approx(1e-4, rel=0, abs=0)
 
 
 @pytest.mark.parametrize('top', [0.0, -1.0, math.nan, math.inf])
@@ -648,9 +636,12 @@ def test_agni_top_requires_a_finite_pressure(top):
     """The grid cannot take the logarithm of a nonpositive or nonfinite pressure."""
     with pytest.raises(ValueError, match='p_top'):
         AtmosClim(module='agni', p_top=top)
+    assert AtmosClim(module='agni', p_top=1e-6).p_top == pytest.approx(1e-6, rel=1e-12)
 
 
 def test_agni_grid_rejects_an_unrepresentable_pressure():
     """The error message must remain available when a pressure overflows in Pa."""
     with pytest.raises(ValueError, match='pressure grid'):
         AtmosClim(module='agni', p_top=1e305)
+    with pytest.raises(ValueError, match='pressure grid'):
+        AtmosClim(module='agni', num_levels=1000000)

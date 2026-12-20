@@ -1374,4 +1374,4 @@ def test_migrate_agni_limit_v2():
     assert 'atmos_clim.agni.psurf_thresh' not in flat
     climate['agni']['psurf_thresh'] = 0.1
     flat, _ = _translate(config)
-    assert flat['atmos_clim.agni.psurf_thresh'] == 0.1
+    assert flat['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)

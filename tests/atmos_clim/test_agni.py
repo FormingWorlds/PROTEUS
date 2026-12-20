@@ -4882,6 +4882,8 @@ def test_displaced_pressure_boundary(monkeypatch, edge):
         solver._generate_pgrid_b(atmos)
         atmos.pl[edge] *= 0.99
 
+    agni_mod._apply_surface_pressure(column, 1e-4)
+    assert column.pl[0] == column.p_toa and column.pl[-1] == column.p_boa
     solver.atmosphere.generate_pgrid_b = displace
     with pytest.raises(RuntimeError, match='pressure grid'):
         agni_mod._apply_surface_pressure(column, 1e-4)
