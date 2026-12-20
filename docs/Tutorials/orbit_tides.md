@@ -39,6 +39,12 @@ describes each step.
 
 ## Physical setup
 
+This example uses `ps1d` and sets `interior_energetics.heat_tidal = true`.
+Keep this setting if you change to [`ps0d`](../Explanations/orbit.md).
+With the default `false`, every interior module reports zero `F_tidal`.
+The satellite distance then stays constant in `ps0d`.
+The planet can still spin faster or slower as its mass distribution changes.
+
 The physical setup for the orbit and tides tutorial involves defining the 
 properties of the planet and its satellite. For the satellite a data file called 
 `tutorial_earth_moon.json` is included in the `input/tutorials/` directory relative 
