@@ -39,6 +39,8 @@ END = {
 }
 EVENTS = {10, 11, 15, 18, 20, 21}
 FIELDS = ('T_magma', 'Phi_global', 'R_int', 'P_surf', 'F_atm')
+SOLID_LIMIT = {3, 4, 12, 17}
+TRACK = ('Time', 'M_planet', 'n_impacts_applied', *FIELDS, 'runtime')
 MELT = (0.95, 0.4, 0.05, 0.01)
 STEP = ('F_int', 'F_cmb', 'Q_radio', 'Q_tidal', 'impact')
 CPU_INFO = Path('/proc/cpuinfo')
@@ -702,6 +704,13 @@ def execute():
     elif case in EVENTS and not offset < event_index(case, frame) <= offset + 12:
         raise ValueError('event outside restart window')
     check_end(window, case, code, cfg.params.stop, job.get('short', False))
+    threshold = None
+    if case in SOLID_LIMIT and not job.get('short', False):
+        threshold = cfg.params.stop.solid.phi_crit
+        frame = solid_prefix(frame, threshold)
+        window = frame.iloc[offset:].reset_index(drop=True)
+        if len(window) < 2:
+            raise ValueError('restart at or after solidification')
     flags, diagnostics, failure = inspect_run(frame, cfg, Path('planet'), offset)
     cols = ['Time', 'M_planet', 'n_impacts_applied', *FIELDS]
     if case == 6:
@@ -712,12 +721,17 @@ def execute():
             diagnostics['restart_' + field] = delta.iloc[offset + 1 :].max()
         if (frame.Time.iloc[: offset + 1] != control.Time.iloc[: offset + 1]).any():
             raise ValueError('control and restart have different initial times')
+    if threshold is not None:
+        cols.append('runtime')
+        if offset:
+            window.loc[0, 'runtime'] = 0.0
     window[cols].to_csv('rows.csv.gz', index=False)
     write(
         Path('result.json'),
         dict(
             machine=machine,
             code=code,
+            phi_crit=threshold,
             offset=offset,
             prepare_s=prepared - start,
             wall_s=time.monotonic() - prepared,
@@ -862,6 +876,13 @@ def collect_run(folder, fetch):
         raise ValueError('run identity or checksum mismatch')
     if result['code'] != (13 if job.get('short', False) else END.get(job['case'], 12)):
         raise ValueError('wrong termination code')
+    if job['case'] in SOLID_LIMIT and not job.get('short', False):
+        path = folder / 'case.toml'
+        if digest(path) != job['config']:
+            raise ValueError('case file changed')
+        stop = tomllib.loads(path.read_text())['params']['stop']
+        if result.get('phi_crit') != stop['solid']['phi_crit']:
+            raise ValueError('solidification threshold differs from input')
     frame = pd.read_csv(folder / 'rows.csv.gz', dtype=str).astype(float)
     if (
         len(frame) < 2
@@ -870,6 +891,93 @@ def collect_run(folder, fetch):
     ):
         raise ValueError('invalid rows')
     return job, result, frame
+
+
+def solid_prefix(frame, threshold):
+    """Keep accepted rows through the first solid mantle, even if it later remelts."""
+    if isinstance(threshold, bool) or not 0 < threshold < 1:
+        raise ValueError('invalid solidification threshold')
+    solid = np.flatnonzero(frame.Phi_global <= threshold)
+    prefix = frame.iloc[: solid[0] + 1] if len(solid) else frame
+    if not prefix.Phi_global.between(0, 1).all():
+        raise ValueError('invalid melt fraction')
+    if len(prefix) < 2:
+        raise ValueError('no advance before solidification')
+    return prefix
+
+
+def interval(frame, start, end):
+    """Interpolate boundary rows in years without extrapolation or impact jumps."""
+    t = frame.Time.to_numpy()
+    if not t[0] <= start < end <= t[-1]:
+        raise ValueError('no common model time overlap')
+    lo, hi = np.searchsorted(t, [start, end])
+    first = lo if t[lo] == start else lo - 1
+    part = frame.iloc[first : hi + 1].copy()
+    for age, i, pos in ((start, lo, 0), (end, hi, -1)):
+        if t[i] == age:
+            continue
+        left, right = frame.iloc[i - 1], frame.iloc[i]
+        if left.n_impacts_applied != right.n_impacts_applied:
+            raise ValueError(f'no continuous bracket for {age} yr')
+        part.iloc[pos] = left + (right - left) * ((age - t[i - 1]) / (t[i] - t[i - 1]))
+        part.iloc[pos, 0] = age
+    return part
+
+
+def aligned(*samples):
+    """Recompute all landmarks and scatter over the intersection of the stored tracks."""
+    tracks = []
+    for sample in samples:
+        if len(sample['tracks']) != sample['starts']:
+            raise ValueError('missing trajectory')
+        group = []
+        for data in sample['tracks']:
+            frame = pd.DataFrame(data, columns=TRACK, dtype=float)
+            if (
+                not np.isfinite(frame.to_numpy()).all()
+                or not (np.diff(frame.Time) > 0).all()
+                or (frame.runtime < 0).any()
+                or (np.diff(frame.runtime) < 0).any()
+                or len(solid_prefix(frame, sample['phi_crit'])) != len(frame)
+            ):
+                raise ValueError('invalid trajectory')
+            group.append(frame)
+        tracks.append(group)
+    start = max(f.Time.iloc[0] for group in tracks for f in group)
+    end = min(f.Time.iloc[-1] for group in tracks for f in group)
+    ages = np.linspace(start, end, 5)[1:-1].tolist()
+    results = []
+    for sample, group in zip(samples, tracks, strict=True):
+        metrics_by_seed = []
+        states = []
+        for frame in group:
+            part = interval(frame, start, end)
+            elapsed = part.runtime.iloc[-1] - part.runtime.iloc[0]
+            if elapsed <= 0:
+                raise ValueError('invalid elapsed time')
+            metrics_by_seed.append(landmarks(part, ages) | {'wall_s': elapsed})
+            states.append(
+                'solid' if frame.Phi_global.iloc[-1] <= sample['phi_crit'] else 'molten'
+            )
+        values = metrics_by_seed[0]
+        common = set.intersection(*(set(row) for row in metrics_by_seed))
+        spread = {
+            k: max(abs(row[k] - v) for row in metrics_by_seed)
+            for k, v in values.items()
+            if k in common
+        }
+        results.append(
+            sample
+            | dict(
+                mixed_crossings=any(row.keys() != common for row in metrics_by_seed),
+                ages=ages,
+                states=states,
+                values={k: values[k] for k in spread},
+                spread=spread,
+            )
+        )
+    return results
 
 
 def metrics(record, ages):
@@ -884,8 +992,7 @@ def metrics(record, ages):
 def snapshot(records, ages, scatter):
     """Measure worst absolute deviations from the unperturbed result."""
     job, result, _ = records[0]
-    values = metrics(records[0], ages)
-    spread = dict.fromkeys(values, 0.0)
+
     for seed in range(1, 4) if scatter else ():
         other, meta, _ = records[seed]
         if result['flags']['aragog_version'] != meta['flags']['aragog_version']:
@@ -894,12 +1001,7 @@ def snapshot(records, ages, scatter):
             job[k] != other[k] for k in ('sha', 'key', 'config', 'tool', 'install', 'data')
         ):
             raise ValueError('mixed scatter runs')
-        trial = metrics(records[seed], ages)
-        if trial.keys() != values.keys():
-            raise ValueError('crossing changed across starts')
-        for k in spread:
-            spread[k] = max(spread[k], abs(trial[k] - values[k]))
-    return dict(
+    meta = dict(
         sha=job['sha'],
         aragog_version=result['flags']['aragog_version'],
         starts=4 if scatter else 1,
@@ -907,21 +1009,44 @@ def snapshot(records, ages, scatter):
         ages=ages,
         code=result['code'],
         config=job['config'],
-        values=values,
-        spread=spread,
     )
+    if job.get('case') in SOLID_LIMIT and not job.get('short', False):
+        threshold = result['phi_crit']
+        tracks = []
+        for seed in range(meta['starts']):
+            _, sample, frame = records[seed]
+            if sample['phi_crit'] != threshold:
+                raise ValueError('mixed solidification thresholds')
+            measured = [sample['wall_s'], *sample['diagnostics'].values()]
+            if not np.isfinite(measured).all() or sample['wall_s'] <= 0:
+                raise ValueError('invalid measurement')
+            prefix = solid_prefix(frame, threshold)
+            tracks.append(prefix[list(TRACK)].to_numpy(dtype=float).tolist())
+        return aligned(meta | dict(tracks=tracks, phi_crit=threshold, key=job['key']))[0]
+    values = metrics(records[0], ages)
+    spread = dict.fromkeys(values, 0.0)
+    for seed in range(1, meta['starts']):
+        trial = metrics(records[seed], ages)
+        if trial.keys() != values.keys():
+            raise ValueError('crossing changed across starts')
+        for k in spread:
+            spread[k] = max(spread[k], abs(trial[k] - values[k]))
+    return meta | dict(values=values, spread=spread)
 
 
 def save_csv(path, snap):
-    """Write compact landmarks without changing a previous measurement."""
+    """Write compact landmarks and checksum the compressed trajectory of each start."""
+    meta = {k: v for k, v in snap.items() if k not in ('values', 'spread', 'tracks')}
+    if path.exists():
+        raise FileExistsError(path)
+    if 'tracks' in snap:
+        sidecar = path.with_suffix('.npz')
+        with sidecar.open('xb') as data:
+            np.savez_compressed(data, *snap['tracks'])
+        meta['trajectory_sha256'] = digest(sidecar)
     with path.open('x', newline='') as stream:
         writer = csv.writer(stream)
-        writer.writerow(
-            [
-                'meta',
-                json.dumps({k: v for k, v in snap.items() if k not in ('values', 'spread')}),
-            ]
-        )
+        writer.writerow(['meta', json.dumps(meta, separators=(',', ':'))])
         for k, v in snap['values'].items():
             writer.writerow([k, v, snap['spread'][k]])
 
@@ -938,19 +1063,49 @@ def load_csv(path):
             if key in values:
                 raise ValueError(f'duplicate metric {key}')
             values[key], spread[key] = float(v), float(s)
-    return json.loads(meta) | dict(values=values, spread=spread)
+    sample = json.loads(meta) | dict(values=values, spread=spread)
+    if 'trajectory_sha256' in sample:
+        sidecar = path.with_suffix('.npz')
+        if digest(sidecar) != sample.pop('trajectory_sha256'):
+            raise ValueError('trajectory checksum mismatch')
+        with np.load(sidecar, allow_pickle=False) as data:
+            names = [f'arr_{i}' for i in range(sample['starts'])]
+            if sample['starts'] not in (1, 4) or data.files != names:
+                raise ValueError('missing or duplicate trajectory')
+            sample['tracks'] = [data[name].tolist() for name in names]
+    return sample
 
 
 def evaluate(records, baseline, previous):
-    """Compare with both dates at the fixed reference ages and scatter."""
+    """Compare with both dates at common ages against the reference scatter."""
     if baseline['starts'] != 4:
         raise ValueError('reference lacks the three perturbed starts')
     current = snapshot(records, baseline['ages'], False)
+    if 'tracks' in current:
+        for other in (baseline, previous):
+            if 'tracks' not in other or any(
+                other[k] != current[k] for k in ('key', 'phi_crit')
+            ):
+                raise ValueError('missing or incompatible trajectory')
+        current, baseline, previous = aligned(current, baseline, previous)
     changes = {}
     for label, other in (('reference', baseline), ('previous', previous)):
         if any(other[k] != current[k] for k in ('machine', 'ages', 'code', 'config')):
             raise ValueError(f'incompatible {label} machine, samples, stop or inputs')
-        changes[label] = compare(current['values'], other['values'], baseline['spread'])
+        if 'tracks' not in current:
+            changes[label] = compare(current['values'], other['values'], baseline['spread'])
+            continue
+        keys = current['values'].keys() & other['values'].keys() & baseline['spread'].keys()
+        changes[label] = compare(
+            *(
+                {k: d[k] for k in sorted(keys)}
+                for d in (current['values'], other['values'], baseline['spread'])
+            )
+        )
+        if set(current['states']) != set(other['states']):
+            changes[label]['end_state'] = dict(current=current['states'], other=other['states'])
+        if other['mixed_crossings'] or current['values'].keys() != other['values'].keys():
+            changes[label]['crossings'] = 'different melt crossings'
     return current, changes
 
 
@@ -987,6 +1142,16 @@ def collect(args):
             else:
                 ages = frame.Time.iloc[[len(frame) * i // 4 for i in (1, 2, 3)]].tolist()
                 snap = snapshot(records, ages, args.scatter)
+            if 'tracks' in snap:
+                details.update(
+                    diagnostics=result['diagnostics'],
+                    end_states=snap['states'],
+                    comparison_end_yr=snap['values']['end_yr'],
+                )
+                if len(set(snap['states'])) > 1:
+                    changes['starts'] = {'end_state': snap['states']}
+                if snap['mixed_crossings']:
+                    changes.setdefault('starts', {})['crossings'] = 'different melt crossings'
             state = 'REVIEW' if any(changes.values()) else 'PASS' if changes else 'MEASURED'
             dest = args.ledger / (
                 f'{key}-plain.csv' if args.measure and not args.scatter else f'{key}.csv'

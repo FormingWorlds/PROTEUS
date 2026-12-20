@@ -138,6 +138,28 @@ cause and size of each accepted shift separately. Keep the original
 reference so a series of small changes remains visible. Replace it only
 in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
 
+### Compare cooling histories before solidification
+
+For full cases 3, 4, 12 and 17, keep the compressed `.npz` file beside
+each CSV. The CSV contains its checksum. Each trajectory ends at the
+first accepted row with `Phi_global` at or below `params.stop.solid.phi_crit`,
+or at the last available row if the mantle stays molten. A later remelt
+cannot extend the trajectory. The run itself retains its configured stops.
+
+The comparison starts at the latest initial age and ends at the earliest
+final age across the current run, previous run and all reference starts.
+The tool samples the three interior quarter points of this interval.
+It recomputes the landmarks, elapsed time and reference scatter on this
+interval. It never extrapolates or interpolates across an impact.
+An empty interval fails the check.
+
+In `report.json`, read `comparison_end_yr` for the common age and
+`end_states` for the state at each trajectory's own endpoint.
+Different states or different sets of melt crossings require review.
+The mass and energy checks use each run through its own endpoint.
+The report gives the run cost in `wall_s`. The CSV gives the elapsed
+seconds between the two common ages.
+
 ## How the tool checks energy and solver cost
 
 Read `flags` in `report.json` for the run without a seed. With
