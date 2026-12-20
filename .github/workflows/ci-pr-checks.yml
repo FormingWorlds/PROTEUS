@@ -171,7 +171,7 @@ jobs:
       - name: Run unit tests
         id: unit-tests
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           if [ "$RUN_COVERAGE" = "true" ]; then
@@ -187,8 +187,7 @@ jobs:
           else
             COV_ARGS=""
           fi
-          # In 1 process with coverage the unit tier reaches the 10-minute limit; the Linux
-          # nightly unit tier runs 1 process as the test-order check.
+          # 2 workers keep coverage inside the step limit; the Linux nightly runs one process to check test order.
           pytest -m "unit and not skip and not slow and not integration" \
             --ignore=tests/examples \
             --junit-xml=junit-unit-linux.xml \

@@ -30,6 +30,40 @@
       "consumers_possible": []
     },
     {
+      "name": "dt_hysteresis_remaining",
+      "unit": "1",
+      "description": "adaptive speed-up decisions still subject to the growth limit after this step",
+      "group": "Model tracking",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
+      "name": "escape_dt_limit",
+      "unit": "yr",
+      "description": "upper limit on the next step from escape before the timestep floor, zero if inactive",
+      "group": "Model tracking",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "main loop"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "semimajorax",
       "unit": "m",
       "description": "semi-major axis",
@@ -3824,6 +3858,31 @@
       "consumers_possible": []
     },
     {
+      "name": "fO2_shift_uncertainty",
+      "unit": "dex",
+      "description": "derived IW offset change inside the solver tolerance, 0 if not computed",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/calliope.py",
+          "condition": "outgas.module = \"calliope\""
+        },
+        {
+          "file": "src/proteus/outgas/dummy.py",
+          "condition": "outgas.module = \"dummy\""
+        },
+        {
+          "file": "src/proteus/outgas/wrapper.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "fO2_vapourise_derived",
       "unit": "log10 bar",
       "description": "rock-vapour fO2",
@@ -3858,6 +3917,27 @@
       "consumers_possible": []
     },
     {
+      "name": "O_kg_seed",
+      "unit": "kg",
+      "description": "O budget seeded at the start offset, fO2 start mode",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        },
+        {
+          "file": "src/proteus/proteus.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
+      "consumers_possible": []
+    },
+    {
       "name": "O_res",
       "unit": "kg",
       "description": "O mass-balance residual",
@@ -3881,7 +3961,9 @@
           "condition": "always"
         }
       ],
-      "consumers": [],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -3897,6 +3979,23 @@
         }
       ],
       "consumers": [],
+      "consumers_possible": []
+    },
+    {
+      "name": "T_O_seed",
+      "unit": "K",
+      "description": "temperature of the O seed, fO2 start mode; 0 before it",
+      "group": "Atmospheric composition from outgassing",
+      "origin": "literal",
+      "producers": [
+        {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        }
+      ],
+      "consumers": [
+        "outgas"
+      ],
       "consumers_possible": []
     },
     {
@@ -22812,6 +22911,10 @@
           "condition": "outgas.module = \"dummy\""
         },
         {
+          "file": "src/proteus/outgas/fo2_start.py",
+          "condition": "always"
+        },
+        {
           "file": "src/proteus/outgas/wrapper.py",
           "condition": "always"
         }
@@ -31386,6 +31489,12 @@
       "kind": "read",
       "reason": "dynamic key f'{element}{key}'",
       "function": "reservoir_mass"
+    },
+    {
+      "file": "src/proteus/interior_struct/common.py",
+      "kind": "read",
+      "reason": "dynamic key f'{e}_kg_{r}'",
+      "function": "warn_dry_gravity"
     },
     {
       "file": "src/proteus/observe/petitRADTRANS.py",

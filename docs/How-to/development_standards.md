@@ -77,8 +77,8 @@ state that `report_clone_state` reads with read-only git calls, after
 installs the folder as it is), the summary entry for install.sh
 (`record_clone_stays`), the error suffix for a path that a failure leaves
 unchanged (`unchanged_note`), and `swap_in_checkout`, which puts a finished
-new checkout in the place of the old one. A script that replaces a checkout
-clones into a temporary sibling and calls `swap_in_checkout` last, so a failed
+new checkout in the place of the old one. Scripts that use `swap_in_checkout`
+clone into a temporary sibling and call it last, so a failed
 clone or checkout, or a signal between its two moves, leaves the old one as it
 was.
 
@@ -94,7 +94,7 @@ its work path at the filesystem root.
 
 Add a helper to the library rather than copying one into a script, and give it
 a parameter for the variation a caller needs: `get_socrates.sh` passes a git
-pathspec to `guard_dirty_checkout` so its regenerable `make/Mk_cmd` does not
+pathspec to `make_room`, which passes it to `guard_dirty_checkout` so `make/Mk_cmd` does not
 count as local work. The helpers target bash 3.2 and run the same with or
 without `set -euo pipefail`, because the scripts differ on that.
 
