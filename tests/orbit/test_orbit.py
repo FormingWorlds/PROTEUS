@@ -1240,6 +1240,7 @@ def test_sp1d_resume_advances_with_the_planet_response(
     interior = _uniform_sphere_interior_for_c_planet()
     interior.dt = 100.0
     interior.phi = np.ones(len(interior.density))
+    interior.nlev_s = len(interior.phi)
     expected = row.copy()
     reference = _make_planet_star_tides(-0.01 - 0.02j)
     if saved:
@@ -1258,11 +1259,20 @@ def test_sp1d_resume_advances_with_the_planet_response(
         return 0.02
 
     monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', respond)
+    trials = []
+
+    def advance(state, responses, step, cfg):
+        """Record the first trial before the controller adjusts its step."""
+        trials.append(step)
+        return sp1d(state, responses, step, cfg)
+
+    monkeypatch.setattr('proteus.orbit.orbit.sp1d', advance)
     tides = restore_orbit(config.orbit, tmp_path, row, interior)
     if saved:
         assert tides.dt_yr == pytest.approx(0.25)
     before = row.copy()
     run_orbit(row, config, {'output': str(tmp_path)}, tides, interior)
+    assert trials[0] == pytest.approx(0.25 if saved else config.orbit.solver.dt0_yr)
     for key in ('eccentricity', 'semimajorax', 'axial_period'):
         assert expected[key] != before[key]
         assert row[key] - before[key] == pytest.approx(

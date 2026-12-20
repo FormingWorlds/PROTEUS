@@ -1,4 +1,4 @@
-"""Save satellite tides and prepare the first orbital response on resume."""
+"""Save tidal responses and prepare the first orbital response on resume."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from proteus.utils.helper import atomic_target, format_subyear_time
 log = logging.getLogger('fwl.' + __name__)
 
 _PAIRS = (('planet', 'satellite'), ('satellite', 'planet'))
+_STAR_ROW = ('Time', 'semimajorax', 'eccentricity', 'axial_period')
 _ROW = (
     'Time',
     'semimajorax_sat',
@@ -27,12 +28,27 @@ _ROW = (
 _CLOCKS = ('dt_yr', 'fine_csv_last_t_yr', 'fine_csv_next_target_yr')
 
 
-def _active(orbit):
-    """Return whether the satellite orbit needs both tidal spectra."""
-    return (
+def _model(orbit):
+    """Return the orbit model that consumes a saved spectrum, if any."""
+    if orbit.star_planet_model == 'sp1d':
+        return 'sp1d'
+    if (
         orbit.planet_satellite_model in ('ps1d', 'ps1d_evec')
         and orbit.satellite.include_satellite
-    )
+    ):
+        return orbit.planet_satellite_model
+    return None
+
+
+def _fields(model, row):
+    """Select the interactions, orbit coordinates and clocks for this model."""
+    if model == 'sp1d':
+        return (
+            (('planet', 'star'),),
+            {key: row[key] for key in _STAR_ROW},
+            ('dt_yr',),
+        )
+    return _PAIRS, {key: row[key] for key in _ROW}, _CLOCKS
 
 
 def _path(folder, row):
@@ -41,37 +57,31 @@ def _path(folder, row):
 
 
 def save_orbit(orbit, folder, row, tides, interior):
-    """Write both tidal responses and the controller state beside the interior snapshot.
+    """Write the tidal responses and the controller state beside the interior snapshot.
 
-    The two bodies share the mode indices. Frequencies are in rad/s, clocks
+    The responses share the mode indices. Frequencies are in rad/s, clocks
     in years, and the tidal heat source in W/kg.
     """
-    if not _active(orbit) or not tides.interactions:
+    model = _model(orbit)
+    if not model or not tides.interactions:
         return
-    planet = tides.get('planet', 'satellite')
-    band = tides.resonance_state
-    history = band.get('hist_d_a_rel', [])
+    pairs, coordinates, clocks = _fields(model, row)
+    planet = tides.get(*pairs[0])
     with atomic_target(_path(folder, row)) as tmp, nc.Dataset(tmp, 'w') as ds:
-        ds.model = orbit.planet_satellite_model
+        ds.model = model
         ds.module = orbit.module
-        for key in _ROW:
-            ds.setncattr(key, float(row[key]))
-        for key in _CLOCKS:
+        for key, value in coordinates.items():
+            ds.setncattr(key, float(value))
+        for key in clocks:
             value = getattr(tides, key)
             ds.setncattr(key, -1.0 if value is None else float(value))
-        ds.cooldown = int(tides.evection_cooldown_remaining)
-        ds.zone = int(tides.evection_zone_active)
-        ds.active = int(band.get('active', False))
         ds.createDimension('mode', len(planet.nmk))
         ds.createDimension('index', 3)
         ds.createDimension('cell', len(interior.phi))
-        ds.createDimension('sample', len(tides.evection_ecc_history))
-        ds.createDimension('pair', 2)
-        ds.createDimension('distance', len(history))
         # A readable header can survive loss of the array data.
         variable = partial(ds.createVariable, fletcher32=True)
         variable('nmk', 'i8', ('mode', 'index'))[:] = planet.nmk
-        for primary, other in _PAIRS:
+        for primary, other in pairs:
             response = tides.get(primary, other)
             for key, data in (
                 ('sigma', response.sigma),
@@ -81,6 +91,16 @@ def save_orbit(orbit, folder, row, tides, interior):
                 variable(f'{primary}_{key}', 'f8', ('mode',))[:] = data
         for key in ('phi', 'tides'):
             variable(key, 'f8', ('cell',))[:] = getattr(interior, key)
+        if model == 'sp1d':
+            return
+        band = tides.resonance_state
+        history = band.get('hist_d_a_rel', [])
+        ds.cooldown = int(tides.evection_cooldown_remaining)
+        ds.zone = int(tides.evection_zone_active)
+        ds.active = int(band.get('active', False))
+        ds.createDimension('sample', len(tides.evection_ecc_history))
+        ds.createDimension('pair', 2)
+        ds.createDimension('distance', len(history))
         variable('ecc_history', 'f8', ('sample', 'pair'))[:] = np.asarray(
             tides.evection_ecc_history
         ).reshape(-1, 2)
@@ -99,18 +119,22 @@ def _array(ds, name, shape):
     return np.asarray(values)
 
 
-def _read(ds, orbit, row, cells):
+def _read(ds, orbit, model, row, cells):
     """Read into fresh objects so an incomplete file cannot supply half a response."""
+    pairs, coordinates, clocks = _fields(model, row)
     if (
-        ds.model != orbit.planet_satellite_model
+        ds.model != model
+        or (model == 'sp1d' and orbit.perturber != 'star')
         or ds.module != orbit.module
         or not np.array_equal(
-            [ds.getncattr(k) for k in _ROW], [row[k] for k in _ROW], equal_nan=True
+            [ds.getncattr(k) for k in coordinates],
+            list(coordinates.values()),
+            equal_nan=True,
         )
     ):
         raise ValueError('orbit snapshot does not match the model, time or orbit')
     tides = Tides_t()
-    for key in _CLOCKS:
+    for key in clocks:
         value = ds.getncattr(key)
         # Before the first out-of-band sample the storage target is unbounded.
         if key == 'fine_csv_next_target_yr' and value == -np.inf:
@@ -135,13 +159,20 @@ def _read(ds, orbit, row, cells):
     kmin, kmax = kmin_kmax_for_m0_mirror(nmk)
     if kmin < low or kmax > high:
         raise ValueError('invalid tidal modes')
-    for primary, other in _PAIRS:
+    for primary, other in pairs:
         response = tides.add(primary, other)
         response.nmk = nmk
         response.sigma = _array(ds, primary + '_sigma', (modes,))
         response.LNk = _array(ds, primary + '_real', (modes,)) + 1j * _array(
             ds, primary + '_imag', (modes,)
         )
+    if model != 'sp1d':
+        _read_evection(ds, tides)
+    return tides, _array(ds, 'phi', (cells,)), _array(ds, 'tides', (cells,))
+
+
+def _read_evection(ds, tides):
+    """Restore the satellite filter and its short histories."""
     if (
         ds.cooldown < 0
         or int(ds.cooldown) != ds.cooldown
@@ -160,21 +191,14 @@ def _read(ds, orbit, row, cells):
         )
     samples = _array(ds, 'ecc_history', (len(ds.dimensions['sample']), 2))
     tides.evection_ecc_history = [tuple(sample) for sample in samples]
-    return tides, _array(ds, 'phi', (cells,)), _array(ds, 'tides', (cells,))
 
 
 def restore_orbit(orbit, folder, row, interior):
     """Restore the selected orbit or request a fresh response before its first advance."""
     from proteus.utils.coupler import SnapshotCheckError, _netcdf_readable
 
-    if orbit.star_planet_model == 'sp1d':
-        log.warning(
-            'The first star orbit step is approximate. The planet response to the star '
-            'will use the updated interior. The heating and melt fraction in tides_recent.dat '
-            'can belong to a different step. The orbit substep resets to orbit.solver.dt0_yr.'
-        )
-        return Tides_t(needs_response=True)
-    if not _active(orbit):
+    model = _model(orbit)
+    if not model:
         return Tides_t()
     path = _path(folder, row)
     try:
@@ -190,7 +214,7 @@ def restore_orbit(orbit, folder, row, interior):
                 'Check whether another process holds it open.'
             ) from exc
         with ds:
-            tides, phi, heat = _read(ds, orbit, row, interior.nlev_s)
+            tides, phi, heat = _read(ds, orbit, model, row, interior.nlev_s)
     except SnapshotCheckError:
         raise
     except (
@@ -203,7 +227,17 @@ def restore_orbit(orbit, folder, row, interior):
         IndexError,
         OverflowError,
     ) as exc:
-        if orbit.planet_satellite_model == 'ps1d_evec':
+        if model == 'sp1d':
+            log.warning(
+                'Cannot restore %s (%s). The first star orbit step is approximate. '
+                'The heating and melt fraction in tides_recent.dat can belong to a different step. '
+                'The planet response will use the updated interior and the orbit substep '
+                'will reset to orbit.solver.dt0_yr.',
+                path,
+                exc,
+            )
+            return Tides_t(needs_response=True)
+        if model == 'ps1d_evec':
             from proteus.orbit.satellite import EVECTION_NEIGHBOURHOOD_FACTOR, _in_evection_band
 
             enter = orbit.solver.resonance_margin_enter
@@ -228,7 +262,7 @@ def restore_orbit(orbit, folder, row, interior):
             path,
             exc,
             ' The evection band, history and cooldown start from their initial values.'
-            if orbit.planet_satellite_model == 'ps1d_evec'
+            if model == 'ps1d_evec'
             else '',
         )
         return Tides_t(needs_response=True)

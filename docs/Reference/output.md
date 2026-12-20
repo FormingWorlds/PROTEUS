@@ -24,7 +24,7 @@ output/<run_name>/
         <time>_int.nc       # Aragog interior profile (NetCDF)
         <year>.json         # SPIDER interior state (whole-year name)
         tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
-        <time>_orbit.nc     # Tidal spectra of both bodies, tidal heating, melt fraction and orbit controller state (ps1d and ps1d_evec)
+        <time>_orbit.nc     # Tidal response, heating, melt fraction and orbit substep (sp1d, ps1d and ps1d_evec)
         zalmoxis_output.dat # Zalmoxis structure profile (latest)
         <time>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
         spider_eos/         # Cached EOS lookup tables (if Aragog/SPIDER)
@@ -40,24 +40,30 @@ pair of files per available source.
 
 ## Orbit snapshots
 
-The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
-PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.
-The star-planet model `sp1d` writes no orbit snapshot.
+PROTEUS writes `data/<time>_orbit.nc` in NetCDF format once the tidal responses are available.
+
+- For [star-planet tides](../How-to/usage_running.md#resuming-a-run-with-star-planet-tides) (`orbit.star_planet_model = 'sp1d'`), the file holds the response of the planet to the star. The star has no tidal response in this model.
+- For [satellite tides](../How-to/usage_running.md#resuming-a-run-with-a-satellite) (`orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`), the file holds both responses.
+
 NetCDF checks the Fletcher32 checksum of each array chunk on read.
 If the check fails, PROTEUS treats the snapshot as damaged.
 The check can miss damage that affects both the data and the checksum.
 The time in years has three decimal places, with `p` for the decimal point.
 For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
-See [Resuming a run with a satellite](../How-to/usage_running.md#resuming-a-run-with-a-satellite) for the checks at restart.
 
 | Attribute | Meaning |
 |---|---|
-| `model`, `module` | Satellite orbit model and tidal response module |
-| `Time`, `semimajorax_sat`, `eccentricity_sat`, `axial_period`, `axial_period_sat`, `evection_angle` | Values and units of the corresponding helpfile columns |
-| `dt_yr`, `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | Orbit substep, last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
-| `active` | 1 when the evection resonance filter is on, otherwise 0 |
-| `zone` | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
-| `cooldown` | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
+| `model`, `module` | Orbit model and tidal response module |
+| `Time`, `axial_period` | Time (yr) and planetary spin period (s) |
+| `semimajorax`, `eccentricity` | Planetary semi-major axis (m) and eccentricity, for `sp1d` only |
+| `dt_yr` | Adaptive orbit substep (yr), or -1 if unset |
+| `semimajorax_sat`, `eccentricity_sat`, `axial_period_sat`, `evection_angle` | Satellite models only, in the units of the corresponding helpfile columns |
+| `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | Satellite models only. Last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
+| `active` | Satellite models only. 1 when the evection resonance filter is on, otherwise 0 |
+| `zone` | Satellite models only. 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
+| `cooldown` | Satellite models only. Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
+
+Only the satellite models write the arrays with the prefix `satellite_` and the histories `ecc_history` and `band_history`.
 
 | Array | Meaning |
 |---|---|

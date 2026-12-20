@@ -164,7 +164,8 @@ Then extract the snapshot and resume the copy of the run.
 tar -xf data/data.tar -C data 21p000_orbit.nc
 ```
 
-Without a usable copy, [a satellite restart](usage_running.md#resuming-a-run-with-a-satellite) can be approximate or stop near evection resonance.
+Without a usable copy, [a star-planet restart](usage_running.md#resuming-a-run-with-star-planet-tides) with `sp1d` uses an approximate first step.
+For [a satellite restart](usage_running.md#resuming-a-run-with-a-satellite), PROTEUS can take an approximate step or stop near evection resonance.
 
 ### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}
 

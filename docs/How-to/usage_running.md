@@ -66,7 +66,14 @@ Zero means that no limit applies. If the column is absent, PROTEUS warns and use
 
 ### Resuming a run with star-planet tides
 
-With `orbit.star_planet_model = 'sp1d'`, PROTEUS saves no orbit snapshot, so the first step after restart is approximate.
+With `orbit.star_planet_model = 'sp1d'`, keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the interior snapshot.
+PROTEUS checks the model, tidal module, time, semi-major axis, eccentricity and spin period against the selected run and row.
+The first interior step uses the saved heating and melt fraction.
+The first orbit step uses the saved response of the planet to the star and the saved substep, if set.
+PROTEUS then computes the response for the next step.
+
+If the file check is inconclusive, follow the [instructions for `SnapshotCheckError`](troubleshooting.md#orbit-snapshot-check).
+If the file is absent, damaged or inconsistent, PROTEUS warns you that the first step is approximate.
 The interior can read the heating and melt fraction from `data/tides_recent.dat`, which can belong to a different step.
 After that interior step, PROTEUS computes the planet's response to the star before it advances the orbit.
 The adaptive orbit solver starts again from `orbit.solver.dt0_yr`.
