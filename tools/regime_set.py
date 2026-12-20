@@ -713,9 +713,15 @@ def execute():
         offset = prepare(config, case)
     if seed:
         kick(seed)
+    cooling = case in SOLID_LIMIT and not job.get('short', False)
     if offset:
         prefix, _ = leg(config, 'planet', offset)
         prefix.to_csv('prefix.csv.gz', index=False)
+        if cooling:
+            elapsed = float(prefix.runtime.iloc[-1])
+            if not 0 <= elapsed < LIMIT:
+                raise TimeoutError('clock limit before restart')
+            config['params']['stop']['clock']['maximum'] = LIMIT - elapsed
     prepared = time.monotonic()
     limit = None if case in END or case in SOLID_LIMIT else offset + 12
     frame, code = leg(config, 'planet', limit, resume=bool(offset))
@@ -724,6 +730,8 @@ def execute():
     if seed and not Path('start.npz').exists():
         raise ValueError('solver did not receive kick')
     window = frame.iloc[offset:].reset_index(drop=True)
+    if cooling and offset:
+        window.loc[1:, 'runtime'] += elapsed
     if case == 21:
         impacts = np.flatnonzero(window.f_remelt > 0)
         if len(impacts) != 1 or not impacts[0] or window.Phi_global[impacts[0] - 1] >= 0.4:
@@ -734,11 +742,9 @@ def execute():
     run_steps = len(window) - 1
     flags, diagnostics, failure = inspect_run(frame, cfg, Path('planet'), offset)
     threshold = None
-    if case in SOLID_LIMIT and not job.get('short', False):
+    if cooling:
         threshold = cfg.params.stop.solid.phi_crit
-        frame = solid_prefix(frame, threshold)
-        window = frame.iloc[offset:].reset_index(drop=True)
-        if len(window) < 2:
+        if len(window) < 2 or len(solid_prefix(frame, threshold)) != len(frame):
             raise ValueError('restart at or after solidification')
         if not failure:
             profile = {}
@@ -761,8 +767,6 @@ def execute():
     if threshold is not None:
         cols.append('runtime')
         cols.extend(k for k in window if k.startswith(('peak_', 'delta_')))
-        if offset:
-            window.loc[0, 'runtime'] = 0.0
     window[cols].to_csv('rows.csv.gz', index=False)
     write(
         Path('result.json'),
@@ -926,8 +930,13 @@ def collect_run(folder, fetch):
         stop = tomllib.loads(path.read_text())['params']['stop']
         if result.get('phi_crit') != stop['solid']['phi_crit']:
             raise ValueError('solidification threshold differs from input')
-        if stop.get('clock') != dict(enabled=True, maximum=LIMIT):
-            raise ValueError('wrong clock limit')
+        if (
+            not stop['solid']['enabled']
+            or stop['time']['enabled']
+            or stop.get('strict', False)
+            or stop.get('clock') != dict(enabled=True, maximum=LIMIT)
+        ):
+            raise ValueError('wrong clock limit or solidification settings')
     elif result['code'] != (13 if short else END.get(job['case'], 12)):
         raise ValueError('wrong termination code')
     frame = pd.read_csv(folder / 'rows.csv.gz', dtype=str).astype(float)
@@ -991,6 +1000,7 @@ def aligned(*samples):
                 or not (np.diff(frame.Time) > 0).all()
                 or (frame.runtime < 0).any()
                 or (np.diff(frame.runtime) < 0).any()
+                or (frame.runtime.iloc[:-1] >= LIMIT).any()
                 or len(solid_prefix(frame, sample['phi_crit'])) != len(frame)
             ):
                 raise ValueError('invalid trajectory')

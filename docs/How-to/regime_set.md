@@ -46,6 +46,16 @@ radiogenic fluxes from the atmospheric flux. The absolute residual must
 not exceed 1 W m⁻² plus 0.1% of the absolute atmospheric flux.
 Compare the final melt fraction with the reference at this stop.
 
+For cases 3, 4, 12 and 17 without `--short`, the submitted copy sets
+`params.stop.clock.maximum` to 86400 s. PROTEUS stops at the first accepted step
+that meets either condition.
+
+- **Solid** (status 10). The mantle melt mass fraction `Phi_global` falls
+  to or below `params.stop.solid.phi_crit` (0.01).
+- **24 h** (status 11). The elapsed run time reaches 24 h while the melt
+  fraction still exceeds 0.01. Use this row even if the planet needs
+  more time to solidify.
+
 For 24 and 25, take the larger of the fluid Roche limit for an Earth analogue
 and twice the largest stellar radius on the [MORS track](../Reference/config/star_orbit.md)
 with `tracks = "spada"` from 10 Myr to 5 Gyr.
@@ -80,7 +90,7 @@ The tool changes only the submitted copy and records the result under
 a separate name, for example `13-short`. The short copy disables the
 pressure, balance and solidification stops. The time limit must stop the
 run (status 13) on the first step that reaches or exceeds 1 Myr.
-Full runs retain their original limits.
+For full runs, see [Choose the stop and spectrum](#choose-the-stop-and-spectrum).
 
 ## Recreate a late state
 
@@ -132,34 +142,32 @@ For case 6, the fields with the prefix `restart_` give the maximum
 absolute differences from an uninterrupted 20-step run over the 12
 resumed advances.
 
+### Check the outcome
+
 A missing result, a non-finite value or the wrong end state fails the
-check. A forced exit at the external time limit gives `TIMEOUT` and no
-measurement. Review shifts outside the scatter
-and costs above 1.5 times either comparison. Record the commit range,
+check. The external time limit is 24 h. Full cases 3, 4, 12 and 17
+allow 25 h for the whole job, including preparation and output.
+For a restart in case 4 or 17, the tool subtracts the elapsed run time
+before the restart from the 24 h budget. A forced exit gives `TIMEOUT`
+and no measurement.
+
+Review shifts outside the scatter and costs above 1.5 times either comparison.
+Record the commit range,
 cause and size of each accepted shift separately. Keep the original
 reference so a series of small changes remains visible. Replace it only
 in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
 
 ### Compare cooling histories before solidification
 
-For cases 3, 4, 12 and 17 without `--short`, the submitted copy sets
-`params.stop.clock.maximum` to 86400 s. Stop at the first accepted row
-that meets either condition.
+For full cases 3, 4, 12 and 17 the tool compares only the ages that all
+trajectories cover. A trajectory contains the accepted steps through the first solid row or the 24 h stop.
+A later remelt cannot extend it. For different end states the report shows
+`REVIEW` and the comparison at the common age.
 
-- **Solid** (status 10). The mantle melt mass fraction `Phi_global` falls
-  to or below `params.stop.solid.phi_crit` (0.01).
-- **24 h** (status 11). The model clock reaches 24 h while the melt
-  fraction still exceeds 0.01. Use this row even if the planet needs
-  more time to solidify.
-
-The clock starts again on resume. The external limit of 25 h covers the
-whole job, including preparation and the final output. Compare runs with
-different end states at their common age and review the difference.
-
-Measure each batch from the latest initial age to the earliest endpoint.
-For comparisons, take this common interval across the current batch,
-previous batch and all reference runs. Measure reference scatter over
-that interval.
+For `--measure`, the interval runs from the latest initial age to the
+earliest endpoint in the batch. For comparisons, the tool uses the
+overlap across the current batch, previous batch and all reference runs.
+It calculates the reference scatter over this interval.
 
 - Sample physical fields at 25%, 50% and 75% of the interval. Interpolate
   cumulative masses at both boundaries to calculate changes.
@@ -167,22 +175,25 @@ that interval.
   endpoints. Only `E_residual_cons_frac` excludes age zero. Cumulative
   residuals retain contributions from before a restart.
 - `solid_yr` is the age of the first accepted solid row, even beyond the
-  common interval. It depends on step size. Review differences in end
-  states or other melt crossings.
+  common interval. It depends on step size. A shift above 1% outside
+  the scatter requires owner review.
 
 Keep the compressed `.npz` beside its CSV. The CSV records the checksum
 and summarises the batch over its own interval. Missing or damaged
 trajectories, empty intervals and peaks without accepted samples fail
 the check. The tool never extrapolates or interpolates across impacts.
-With escape enabled, an impact in the trajectory fails the mass check.
+With escape enabled, an impact in the trajectory fails the
+[mass check](#how-the-tool-checks-masses-and-atmosphere-files).
 
-Read the time spans in `report.json` as follows.
+### Read the report for the 4 cooling cases
+
+In `report.json`, check the interval of each quantity.
 
 - `comparison_end_yr` and `comparison_wall_s` give the common end age
-  and elapsed seconds.
+  and elapsed seconds for the plain run over that interval.
 - `endpoints_yr` and `end_states` give each trajectory's endpoint and
-  state (`solid` or `24 h`), plain run first. A failed batch lists
-  `failure` in `end_states` and gives the reason separately.
+  state (`solid` or `24 h`), plain run first. For these 4 full cases,
+  `FAIL` and `TIMEOUT` give `end_states = ["failure"]` and a `reason` field.
 - `diagnostics` covers the plain run from age zero through its trajectory
   endpoint, including rows before a restart.
 - Checks and flags cover the full run. Steps and `wall_s` cover the timed
@@ -269,6 +280,7 @@ and any mass deleted at the reservoir floor to the final mass. The sum
 must agree with the initial inventory to within 1%. For an initially
 absent element the tool uses the absolute limit of 10,000 kg. An impact
 can supply or strip material, so the escape check excludes the impact step.
+The 4 full cooling cases also require an uninterrupted trajectory.
 If the budget fails, check for a cap on an individual element or mass
 removed at desiccation before attributing the difference to escape.
 
