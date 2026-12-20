@@ -321,6 +321,53 @@ def test_liquid_core_follows_the_pressure_law_at_a_structure_update(exponent, sh
 
 
 @pytest.mark.physics_invariant
+@pytest.mark.reference_pinned
+def test_liquid_core_pressure_ratio(validation_plot):
+    """Check compression and expansion against constant T/(P + P_h)^n at fixed mass."""
+    from aragog.core import build_core_module_budget
+
+    from proteus.interior_energetics.aragog_core import _carried_temperature
+
+    shift, exponent = 21e9, 0.37
+    params = dict(
+        adiabat_mode='power_law', adiabat_pressure_shift=shift, adiabat_exponent=exponent
+    )
+    budgets = [
+        build_core_module_budget(params, r_cmb=r, p_cmb_fallback=p, m_core=M_CORE, p_cen=centre)
+        for r, p, centre in GEOMETRY
+    ]
+    pressure = np.array([p for _, p, _ in GEOMETRY])
+    p0, t0 = pressure[1], 6500.0
+    ratios = []
+    for budget in budgets:
+        temperature, _, _, frozen = _carried_temperature(budgets[1], budget, t0, M_CORE)
+        assert not frozen
+        ratios.append(temperature / t0)
+    expected = ((pressure + shift) / (p0 + shift)) ** exponent
+    np.testing.assert_allclose(ratios, expected, rtol=1e-12, atol=0)
+    assert np.all(np.abs((pressure[::2] / p0) ** exponent - expected[::2]) > 1e-3)
+
+    def figure():
+        """Compare CMB temperature ratios at the three measured pressures in GPa."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6.4, 4.2))
+        p = np.linspace(pressure.min(), pressure.max())
+        ax.plot(p / 1e9, ((p + shift) / (p0 + shift)) ** exponent, label='Pressure law')
+        ax.plot(p / 1e9, (p / p0) ** exponent, '--', label='Without shift')
+        ax.plot(pressure / 1e9, ratios, 'o', mfc='none', label='Core update')
+        ax.set(xlabel='CMB pressure [GPa]', ylabel='CMB temperature ratio [1]')
+        legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1), ncol=3, frameon=False)
+        fig.tight_layout()
+        fig.canvas.draw()
+        for artist in (legend, ax.xaxis.label, ax.yaxis.label):
+            assert not artist.get_window_extent().overlaps(ax.get_window_extent())
+        return fig
+
+    validation_plot(figure, 'core_update_pressure_ratio')
+
+
+@pytest.mark.physics_invariant
 def test_pressure_law_keeps_the_entropy_of_fusion():
     """The change in solid mass supplies the entropy above the liquid adiabat."""
     from proteus.interior_energetics.aragog_core import _inner_core_mass
