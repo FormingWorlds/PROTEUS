@@ -138,11 +138,37 @@ cause and size of each accepted shift separately. Keep the original
 reference so a series of small changes remains visible. Replace it only
 in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
 
+## Energy and cost per call
+
+Read `flags` in `report.json` for the plain run and `seed_flags` for
+the perturbed starts. The check includes the prefix of a restart.
+After the rows at age zero, an absolute `E_residual_cons_frac` above
+0.01 fails the case, even during measurement. `max_abs_residual` gives
+the peak magnitude. `first_excess_yr` gives the first age above the
+limit or `null` if the residual stays within it.
+
+`booked_cmb_flux_spikes` lists isolated peaks in the heat flux recorded
+at the core-mantle boundary (CMB). Each flux is the step energy divided
+by the step duration and the area of the core. Its magnitude must exceed
+1 W m⁻² and 10 times both neighbouring magnitudes. The two adjacent
+rates of change of CMB temperature must have the same sign and agree
+within a factor of 2, or both be zero. Check the ledger before you
+interpret a spike as heat loss from the core.
+
+`ledger_misses` counts CMB closure warnings in the planet logs.
+`max_internal_steps` includes failed attempts. `call_start_yr`,
+`call_end_yr` and `phi_init` give the logged start, requested end and
+initial melt fraction of that call. Missing logs give `null`.
+`max_row_s` measures elapsed wall time between accepted rows.
+More than 20,000 internal steps in one call or more than 300 s for one
+row adds a mark. Neither mark fails the case.
+
 ## How the tool checks masses and atmosphere files
 
 For hydrogen, carbon, nitrogen, sulphur and oxygen, add the masses in the atmosphere, liquid,
 solid, condensates and sealed reservoir. The sum must match the recorded
-total to within 10,000 kg plus one millionth of the initial element mass. The tool prints the
+total to within 10,000 kg plus the initial element mass multiplied by
+`outgas.solver_rtol`. The tool prints the
 largest absolute error in kg for each element. It checks the phases of buffered oxygen too, but excludes it from the
 escape budget because its source can change the total.
 

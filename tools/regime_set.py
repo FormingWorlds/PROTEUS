@@ -43,6 +43,7 @@ MELT = (0.95, 0.4, 0.05, 0.01)
 STEP = ('F_int', 'F_cmb', 'Q_radio', 'Q_tidal', 'impact')
 CPU_INFO = Path('/proc/cpuinfo')
 LIMIT = 86400
+ENERGY_LIMIT = 0.01
 THREADS = (
     'OPENBLAS_NUM_THREADS',
     'OMP_NUM_THREADS',
@@ -161,6 +162,9 @@ def closure(frame, cfg):
     """Check reservoir masses in kg and reconstruct cumulative heat in J."""
     if not np.isfinite(frame.to_numpy()).all():
         raise ValueError('non-finite helpfile')
+    rtol = cfg.outgas.solver_rtol
+    if not np.isfinite(rtol) or rtol <= 0:
+        raise ValueError('invalid element mass tolerance')
     out = {}
     failed = []
     elements = 'HCNSO' if cfg.planet.fO2_source == 'from_O_budget' else 'HCNS'
@@ -173,7 +177,7 @@ def closure(frame, cfg):
         error = abs(parts - total).max()
         out[prefix + 'error'] = error
         print(f'{prefix}error = {error} kg')
-        if (total < 0).any() or error > 1e4 + 1e-6 * total.iloc[0]:
+        if (total < 0).any() or error > 1e4 + rtol * total.iloc[0]:
             failed.append(element)
         if element not in elements:
             out['O_change_kg'] = total.iloc[-1] - total.iloc[0]
@@ -209,9 +213,119 @@ def closure(frame, cfg):
         rtol=1e-12,
     ):
         raise ValueError('inconsistent energy residual')
-    for key in ('E_residual_cons_frac', 'solver_residual_J', 'E_core_residual_frac'):
+    out['E_residual_cons_frac'] = abs(frame.E_residual_cons_frac.iloc[1:]).max()
+    for key in ('solver_residual_J', 'E_core_residual_frac'):
         out[key] = abs(frame[key]).max()
     return out
+
+
+def solver_cost(folder):
+    """Count ledger warnings and pair each solver count with its own start line."""
+    misses = None
+    peak = start = end = phi = None
+    for path in sorted(folder.glob('proteus_[0-9]*.log')):
+        pending = None
+        misses = misses or 0
+        with path.open(errors='replace') as stream:
+            for line in stream:
+                if 'EntropySolver:' not in line:
+                    continue
+                misses += 'CMB closure ledger miss' in line
+                if 'integrating from' in line:
+                    pending = re.search(
+                        r'integrating from (\S+) to (\S+) yr \(Phi_init=([^,)]+)', line
+                    )
+                elif pending and (
+                    count := re.search(r'EntropySolver: (\d+) internal steps', line)
+                ):
+                    steps = int(count[1])
+                    if peak is None or steps > peak:
+                        peak = steps
+                        start, end, phi = map(float, pending.groups())
+                        if not np.isfinite([start, end, phi]).all():
+                            raise ValueError('non-finite solver call')
+                    pending = None
+    return dict(
+        ledger_misses=misses,
+        max_internal_steps=peak,
+        call_start_yr=start,
+        call_end_yr=end,
+        phi_init=phi,
+    )
+
+
+def booked_spikes(frame):
+    """Locate isolated peaks in booked CMB flux (W/m²) at smooth temperature."""
+    from proteus.utils.constants import secs_per_year
+
+    dt = np.diff(frame.Time)
+    radius = frame.R_core.to_numpy()[1:]
+    if (dt <= 0).any() or (radius <= 0).any():
+        raise ValueError('invalid step duration or core radius')
+    flux = frame.step_dE_F_cmb_J.to_numpy()[1:] / (4 * np.pi * radius**2 * dt * secs_per_year)
+    slope = np.diff(frame.T_cmb) / dt
+    if not np.isfinite([flux, slope]).all():
+        raise ValueError('non-finite core heat flux or temperature slope')
+    left, right = slope[1:-1], slope[2:]
+    smooth = (np.sign(left) == np.sign(right)) & (
+        np.maximum(abs(left), abs(right)) <= 2 * np.minimum(abs(left), abs(right))
+    )
+    peak = abs(flux[1:-1]) > np.maximum(1, 10 * np.maximum(abs(flux[:-2]), abs(flux[2:])))
+    return [
+        dict(time_yr=float(frame.Time.iloc[i + 2]), flux_W_m2=float(flux[i + 1]))
+        for i in np.flatnonzero(peak & smooth)
+    ]
+
+
+def run_flags(frame, folder, offset=0):
+    """Measure residuals and costs over all advances, including the restart prefix."""
+    if not np.isfinite(frame.to_numpy()).all():
+        raise ValueError('non-finite helpfile')
+    rows = frame.iloc[1:]
+    residual = abs(rows.E_residual_cons_frac)
+    excess = rows.Time[residual > ENERGY_LIMIT]
+    elapsed = np.diff(frame.runtime)
+    if offset and offset < len(elapsed):
+        # The resumed process measures wall time from its own start.
+        elapsed[offset] = frame.runtime.iloc[offset + 1]
+    if (elapsed < 0).any():
+        raise ValueError('decreasing runtime within a leg')
+    cost = solver_cost(folder)
+    marks = []
+    if (cost['max_internal_steps'] or 0) > 20000:
+        marks.append('many_internal_steps')
+    if elapsed.max() > 300:
+        marks.append('slow_row')
+    return dict(
+        max_abs_residual=float(residual.max()),
+        first_excess_yr=float(excess.iloc[0]) if len(excess) else None,
+        booked_cmb_flux_spikes=booked_spikes(frame),
+        max_row_s=float(elapsed.max()),
+        marks=marks,
+        **cost,
+    )
+
+
+def inspect_run(frame, cfg, folder, offset=0):
+    """Measure a complete run or a stored prefix without assuming a stop condition."""
+    flags = run_flags(frame, folder, offset)
+    failure = None
+    try:
+        diagnostics = closure(frame, cfg)
+    except ValueError as exc:
+        # Keep the timing and energy record when a separate ledger fails.
+        diagnostics = {}
+        failure = str(exc)
+    return flags, diagnostics, failure
+
+
+def check_sample(sample, seed):
+    """Reject failed ledgers before a run enters a reference or a comparison."""
+    peak = sample['flags']['max_abs_residual']
+    if not np.isfinite(peak) or not 0 <= peak <= ENERGY_LIMIT:
+        raise ValueError(f'seed {seed} energy residual {peak} outside [0, {ENERGY_LIMIT}]')
+    if sample.get('failure'):
+        raise ValueError(f'seed {seed}: {sample["failure"]}')
 
 
 def landmarks(frame, ages):
@@ -547,7 +661,7 @@ def execute():
     elif case in EVENTS and not offset < event_index(case, frame) <= offset + 12:
         raise ValueError('event outside restart window')
     check_end(window, case, code, cfg.params.stop, job.get('short', False))
-    diagnostics = closure(frame, cfg)
+    flags, diagnostics, failure = inspect_run(frame, cfg, Path('planet'), offset)
     cols = ['Time', 'M_planet', 'n_impacts_applied', *FIELDS]
     if case == 6:
         # Compare the first resumed step too. A change of step size is visible in Time.
@@ -567,6 +681,8 @@ def execute():
             prepare_s=prepared - start,
             wall_s=time.monotonic() - prepared,
             diagnostics={key: float(value) for key, value in diagnostics.items()},
+            flags=flags,
+            failure=failure,
             rows=digest(Path('rows.csv.gz')),
             manifest=digest(Path('manifest.json')),
         ),
@@ -800,6 +916,7 @@ def collect(args):
     report = {}
     for case in args.case:
         key = case_key(args, case)
+        details = {}
         try:
             records = {
                 s: collect_run(args.ledger / f'{key}-s{s}', not args.local)
@@ -811,6 +928,11 @@ def collect(args):
                 for s, (j, _, _) in records.items()
             ):
                 raise ValueError('case identity mismatch')
+            details['flags'] = result['flags']
+            if args.scatter:
+                details['seed_flags'] = {s: r['flags'] for s, (_, r, _) in records.items() if s}
+            for seed, (_, sample, _) in records.items():
+                check_sample(sample, seed)
             changes = {}
             if args.reference:
                 snap, changes = evaluate(
@@ -850,6 +972,7 @@ def collect(args):
             subprocess.CalledProcessError,
         ) as exc:
             report[key] = dict(state='FAIL', reason=str(exc))
+        report[key].update(details)
         print(key, json.dumps(report[key]))
         failures += report[key]['state'] not in ('PASS', 'MEASURED')
     path = args.ledger / 'report.json'
