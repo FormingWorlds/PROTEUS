@@ -1208,11 +1208,12 @@ def test_parameterized_undersampling_warning_is_confined_to_the_window(caplog, t
 
 
 @pytest.mark.physics_invariant
-def test_sp1d_resume_advances_with_a_fresh_planet_response(
-    tmp_path, monkeypatch, _fast_hansen_table
+@pytest.mark.parametrize('saved', [False, True])
+def test_sp1d_resume_advances_with_the_planet_response(
+    tmp_path, monkeypatch, _fast_hansen_table, saved
 ):
     """Use the planet response before the first resumed star orbit step."""
-    from proteus.orbit.resume import restore_orbit
+    from proteus.orbit.resume import restore_orbit, save_orbit
     from proteus.orbit.wrapper import run_orbit
 
     config = _make_star_planet_config('sp1d')
@@ -1241,6 +1242,12 @@ def test_sp1d_resume_advances_with_a_fresh_planet_response(
     interior.phi = np.ones(len(interior.density))
     expected = row.copy()
     reference = _make_planet_star_tides(-0.01 - 0.02j)
+    if saved:
+        reference.dt_yr = 0.25
+        response = reference.get('planet', 'star')
+        response.sigma = np.arange(len(response.nmk), dtype=float)
+        interior.tides = np.full_like(interior.phi, 1e-8)
+        save_orbit(config.orbit, tmp_path, row, reference, interior)
     evolve_orbit_star(expected, config, {}, reference, interior)
     calls = []
 
@@ -1252,6 +1259,8 @@ def test_sp1d_resume_advances_with_a_fresh_planet_response(
 
     monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', respond)
     tides = restore_orbit(config.orbit, tmp_path, row, interior)
+    if saved:
+        assert tides.dt_yr == pytest.approx(0.25)
     before = row.copy()
     run_orbit(row, config, {'output': str(tmp_path)}, tides, interior)
     for key in ('eccentricity', 'semimajorax', 'axial_period'):
@@ -1262,6 +1271,7 @@ def test_sp1d_resume_advances_with_a_fresh_planet_response(
     period = (
         2 * np.pi * np.sqrt(before['semimajorax'] ** 3 / (const_G * (_SP1D_MST + _SP1D_MPL)))
     )
-    assert calls[0] == pytest.approx((before['eccentricity'], period), rel=1e-12)
-    assert calls[1:] == [(row['eccentricity'], row['orbital_period'])]
+    if not saved:
+        assert calls.pop(0) == pytest.approx((before['eccentricity'], period), rel=1e-12)
+    assert calls == [(row['eccentricity'], row['orbital_period'])]
     assert not tides.needs_response

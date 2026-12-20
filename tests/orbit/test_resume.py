@@ -1,4 +1,4 @@
-"""Satellite orbit snapshots, including incomplete and older runs."""
+"""Orbit snapshots, including incomplete and older runs."""
 
 from __future__ import annotations
 
@@ -483,11 +483,13 @@ def test_bad_snapshot_stops_near_resonance(tmp_path, bad_mode):
     assert vars(target) == {'nlev_s': 2}
 
 
-def test_lost_heat_data_does_not_restore_zero_heating(tmp_path):
+@pytest.mark.parametrize('model', ['ps1d', 'sp1d'])
+def test_lost_heat_data_does_not_restore_zero_heating(tmp_path, model):
     """A full-length file with lost heat data still has a readable header."""
-    orbit, row, tides, interior = _case('ps1d')
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case(model)
     save_orbit(orbit, tmp_path, row, tides, interior)
-    path = next(tmp_path.glob('*_orbit.nc'))
+    path = tmp_path / '12p250_orbit.nc'
+    assert path.is_file()
     data = path.read_bytes()
     heat = interior.tides.tobytes()
     assert data.count(heat) == 1
@@ -497,14 +499,135 @@ def test_lost_heat_data_does_not_restore_zero_heating(tmp_path):
     assert vars(target) == {'nlev_s': 2}
 
 
-def test_star_resume_warns_about_first_interior_step(tmp_path, caplog):
-    """The first step uses the latest heating file and the initial orbit substep."""
+def _star_case():
+    """Give the planet a signed spectrum and omit all satellite fields."""
     orbit, row, tides, interior = _case(None)
     orbit.star_planet_model = 'sp1d'
+    orbit.perturber = 'star'
     orbit.satellite.include_satellite = False
+    response = tides.get('planet', 'satellite')
+    response.perturber = 'star'
+    return (
+        orbit,
+        dict(
+            Time=row['Time'],
+            semimajorax=1.5e10,
+            eccentricity=0.07,
+            axial_period=row['axial_period'],
+        ),
+        Tides_t(interactions=[response], dt_yr=tides.dt_yr),
+        interior,
+    )
+
+
+@pytest.mark.parametrize('module,step', [('obliqua', 0.3), ('lovepy', None)])
+def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
+    """A fractional checkpoint carries one spectrum and the next interior source."""
+    orbit, row, tides, interior = _star_case()
+    orbit.module = module
+    tides.dt_yr = step
     save_orbit(orbit, tmp_path, row, tides, interior)
-    assert not list(tmp_path.iterdir())
+    path = tmp_path / '12p250_orbit.nc'
+    assert path.is_file()
+    with nc.Dataset(path) as ds:
+        assert ds.model == 'sp1d' and ds.module == module
+        assert set(ds.variables) == {
+            'nmk',
+            'planet_sigma',
+            'planet_real',
+            'planet_imag',
+            'phi',
+            'tides',
+        }
+        assert set(ds.dimensions) == {'mode', 'index', 'cell'}
+        assert all(v.filters()['fletcher32'] for v in ds.variables.values())
+        assert not {
+            'zone',
+            'active',
+            'cooldown',
+            'fine_csv_last_t_yr',
+            'fine_csv_next_target_yr',
+        } & set(ds.ncattrs())
+    archive.create(str(tmp_path))
+    assert not path.exists()
+    archive.extract_latest(str(tmp_path))
     target = SimpleNamespace(nlev_s=2)
-    assert restore_orbit(orbit, None, row, target) == Tides_t(needs_response=True)
-    assert vars(target) == {'nlev_s': 2}
-    assert 'tides_recent.dat' in caplog.text and 'dt0_yr' in caplog.text
+    result = restore_orbit(orbit, tmp_path, row, target)
+    assert not result.needs_response and len(result.interactions) == 1
+    assert result.dt_yr == step
+    for key in ('nmk', 'sigma', 'LNk'):
+        np.testing.assert_array_equal(
+            getattr(result.get('planet', 'star'), key),
+            getattr(tides.get('planet', 'star'), key),
+        )
+    for key in ('phi', 'tides'):
+        np.testing.assert_array_equal(getattr(target, key), getattr(interior, key))
+    assert 'approximate' not in caplog.text
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        'missing',
+        'model',
+        'module',
+        'perturber',
+        'Time',
+        'semimajorax',
+        'eccentricity',
+        'axial_period',
+        'cells',
+    ],
+)
+def test_star_resume_warns_about_first_interior_step(tmp_path, caplog, bad):
+    """Reject the entire response even for a one-bit orbit mismatch."""
+    orbit, row, tides, interior = _star_case()
+    if bad != 'missing':
+        save_orbit(orbit, tmp_path, row, tides, interior)
+        path = tmp_path / '12p250_orbit.nc'
+        assert path.is_file()
+        if bad == 'perturber':
+            orbit.perturber = 'satellite'
+        elif bad in ('model', 'module'):
+            with nc.Dataset(path, 'a') as ds:
+                ds.setncattr(bad, 'ps1d' if bad == 'model' else 'obliqua')
+        elif bad in row:
+            row[bad] = np.nextafter(row[bad], np.inf)
+    cells = 3 if bad == 'cells' else 2
+    target = SimpleNamespace(nlev_s=cells)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': cells}
+    assert caplog.text.count('dt0_yr') == 1 and 'tides_recent.dat' in caplog.text
+
+
+def test_star_damage_discards_every_field(tmp_path, monkeypatch):
+    """Invalid clocks or nonfinite data cannot leave heat or a partial spectrum."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    orbit, row, tides, interior = _star_case()
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: True)
+
+    @settings(max_examples=15, deadline=None)
+    @given(
+        st.sampled_from(
+            ['planet_real', 'planet_imag', 'planet_sigma', 'phi', 'tides', 'dt_yr']
+        ),
+        st.sampled_from([np.nan, np.inf, -np.inf]),
+    )
+    def check(field, value):
+        """Damage one field in an otherwise valid file."""
+        save_orbit(orbit, tmp_path, row, tides, interior)
+        path = tmp_path / '12p250_orbit.nc'
+        assert path.is_file()
+        with nc.Dataset(path, 'a') as ds:
+            if field == 'dt_yr':
+                ds.dt_yr = value
+            else:
+                ds[field][-1] = value
+        target = SimpleNamespace(nlev_s=2)
+        assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+        assert vars(target) == {'nlev_s': 2}
+
+    check()
