@@ -162,9 +162,12 @@ def closure(frame, cfg):
     """Check reservoir masses in kg and reconstruct cumulative heat in J."""
     if not np.isfinite(frame.to_numpy()).all():
         raise ValueError('non-finite helpfile')
-    rtol = cfg.outgas.solver_rtol
-    if not np.isfinite(rtol) or rtol <= 0:
-        raise ValueError('invalid element mass tolerance')
+    rtol, threshold = cfg.outgas.solver_rtol, cfg.outgas.mass_thresh
+    for value in (rtol, threshold):
+        if isinstance(value, bool) or not np.isfinite(value) or value <= 0:
+            raise ValueError('invalid element mass tolerance')
+    # A full chemistry threshold can exceed the deficit in a trace element.
+    margin = min(threshold, 1e4)
     out = {}
     failed = []
     elements = 'HCNSO' if cfg.planet.fO2_source == 'from_O_budget' else 'HCNS'
@@ -174,10 +177,11 @@ def closure(frame, cfg):
         parts = sum(
             frame[prefix + k] for k in ('atm', 'liquid', 'solid', 'condensed', 'sealed')
         )
-        error = abs(parts - total).max()
+        errors = abs(parts - total)
+        error = errors.max()
         out[prefix + 'error'] = error
         print(f'{prefix}error = {error} kg')
-        if (total < 0).any() or error > 1e4 + rtol * total.iloc[0]:
+        if (total < 0).any() or (errors > margin + rtol * total).any():
             failed.append(element)
         if element not in elements:
             out['O_change_kg'] = total.iloc[-1] - total.iloc[0]
