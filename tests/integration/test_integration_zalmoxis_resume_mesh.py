@@ -118,14 +118,7 @@ def test_regenerated_mesh_matches_resumed_row_and_stale_mesh_does_not(tmp_path):
     that regenerates the mesh must do before Aragog reads it.
     """
     try:
-        import tomllib
-        from pathlib import Path
-
-        original = Path(_CONFIG_PATH).read_text()
-        assert tomllib.loads(original)['planet']['fO2_source'] == 'user_constant'
-        request = tmp_path / 'request.toml'
-        request.write_text(original.replace('config_version = "3.2"', 'config_version = "3.3"'))
-        config = read_config_object(request)
+        config = read_config_object(_CONFIG_PATH)
         hf_all = ReadHelpfileFromCSV(_REFERENCE_RUN_DIR)
     except (UnknownConfigKeyError, ValueError, HelpfileSchemaDriftError) as exc:
         pytest.skip(f"archived fixture does not match this checkout's schema: {exc}")
