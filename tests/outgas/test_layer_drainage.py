@@ -1100,9 +1100,13 @@ def test_a_drainage_out_of_sub_steps_leaves_the_rest_undrained(caplog):
     assert two.psi[1] > 0.0
     huge = _fed_node(mobility=(4.0e-3, 2.0e307), tau=(1.0, 5.0e-308), seconds=100.0)
     assert (huge.elapsed, huge.repeated, huge.returned) == (0.0, 1, 0.0)
+    partial = _fed_node(mobility=(1.0, 0.0), seconds=1.0, max_substeps=1)
+    assert partial.elapsed == pytest.approx(0.4)
     stops = [r.getMessage() for r in caplog.records]
-    assert len(stops) == 3 and all('the rest of the step is left undrained' in m for m in stops)
-    assert stops[0].startswith('Layer drainage stopped after 1 sub-steps with 0 of 0.4 s')
+    assert len(stops) == 4 and all('s undrained' in m for m in stops)
+    assert 'attempts = 1,' in stops[0] and '0 of 0.4 s integrated' in stops[0]
+    assert '100 s undrained' in stops[2]
+    assert '0.6 s undrained' in stops[3]
 
 
 @pytest.mark.physics_invariant

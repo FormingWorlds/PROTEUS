@@ -125,8 +125,8 @@ SUBSTEP_FRACTION = 0.1
 MAX_SUBSTEPS = 20000
 
 _UNFINISHED = (
-    'Layer drainage stopped after %d sub-steps with %.3g of %.3g s integrated; the rest '
-    'of the step is left undrained, an upper bound on what the mush retains.'
+    'Layer drainage stopped, attempts = %d, %.3g of %.3g s integrated '
+    'and %.3g s undrained. The retained melt is an upper bound.'
 )
 
 
@@ -477,6 +477,8 @@ def drain_mush_layers(
     ------
     ValueError
         If ``substep_fraction`` lies outside (0, 1].
+    RuntimeError
+        If a sub-step leaves negative pore melt or tracer density beyond round-off.
     """
     if not 0.0 < substep_fraction <= 1.0:
         raise ValueError(f'substep_fraction must lie in (0, 1], got {substep_fraction!r}')
@@ -507,7 +509,6 @@ def drain_mush_layers(
     stage_limit = min(1.0, 2.0 * substep_fraction)
     while layers and elapsed < duration:
         if steps >= max_substeps:
-            log.warning(_UNFINISHED, steps, elapsed, duration)
             break
         fluxes = _layer_fluxes(psi, *column)
         dt = min(
@@ -517,7 +518,6 @@ def drain_mush_layers(
             dt = min(dt, substep_fraction * duration)
         dt = min(dt, retry)
         if not dt > 0.0:
-            log.warning(_UNFINISHED, steps, elapsed, duration)
             break
         bounds = (
             _bound_at(start, end, elapsed / duration),
@@ -544,6 +544,8 @@ def drain_mush_layers(
         t_darcy[members & limited] += dt
         t_matrix[members & ~limited] += dt
         elapsed += dt
+    if layers and elapsed < duration:
+        log.warning(_UNFINISHED, steps, elapsed, duration, duration - elapsed)
     psi, tracer, kept, remelt = _follow(psi, tracer, kept, remelt, stores, followed, end, known)
 
     matrix_speed = 0.0
@@ -603,7 +605,9 @@ def _substep(psi, tracer, column, fluxes, bounds, dt, limit):
     if tracer is not None:
         new = tracer + 0.5 * dt * (t_rate1 + t_rate2)
         scale = np.maximum(np.max(np.abs(tracer[:, members]), axis=1), 1e-300)
-        floor = np.minimum(floor, np.min(new[:, members] / scale[:, None], initial=np.inf))
+        # Inflow can concentrate a tracer in a small node during the trial.
+        scale = np.maximum(scale[:, None], t_trial[:, members])
+        floor = np.minimum(floor, np.min(new[:, members] / scale, initial=np.inf))
         tracer = np.maximum(new, 0.0)
         t_out = 0.5 * dt * (t_out1 + t_out2)
     if not floor >= -1.0e-12:

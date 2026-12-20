@@ -28,7 +28,7 @@ The fluxes are integrated with Heun's second-order Runge-Kutta scheme. The first
 
 - Let $f$ be the sub-step fraction, with $0 < f \leq 1$. Values outside this interval raise `ValueError`. The default is `SUBSTEP_FRACTION = 0.1`. Each sub-step spans at most $f$ times the shortest turnover time $\psi V/q$ in the first stage.
 - Inflow can raise the permeability of a nearly empty node. Let $s$ be the largest share $q\,\Delta t/(\psi V)$ of any node's trial pore-melt volume $\psi V$ that the second stage would pass on. Here $q$ is the flux after the inflow limit. If $s > \min(1,2f)$, the solver discards the trial and retries with duration $\Delta t\,f/s$. At the default fraction, the limit is 0.2.
-- After a retry, each sub-step can at most double the preceding duration. `Drainage.repeated` counts rejected attempts. For pore-melt fraction and each amount carried per unit volume, the scale is the largest absolute initial value across the open layers of the sub-step, with a minimum of 1e-300. A value below -1e-12 times its scale raises `RuntimeError`.
+- After a retry, each sub-step can at most double the preceding duration. `Drainage.repeated` counts rejected attempts. For pore-melt fraction and each amount carried per unit volume, the scale is the largest absolute initial value across the open layers of the sub-step, with a minimum of 1e-300. For a tracer, each node uses the larger of that scale and its own trial density. A value below -1e-12 times its scale raises `RuntimeError`.
 - The limit controls outflow. A nearly empty node can still fill too fast for the chosen duration. The [thin-cell comparison](../Validation/outgas/layer_drainage.md#a-thin-surface-cell-converges-with-the-sub-step) gives the errors for 100 m and 150 m surface nodes.
 - While the porosity of a draining node changes within the step, a sub-step also spans at most $f$ times the step.
 - What a node receives is capped in each stage at what it passes on plus its free pore space, taken from the top of the layer down (`_limit_inflow`). The cap needs no sub-step limit of its own, so a nearly closed node holds the melt below it without shortening the sub-steps.
@@ -87,6 +87,7 @@ The trapping columns have one meaning in both modes. For `"layers"` they read as
 
 ## Limits
 
+- At a mobility ratio of $10^{12}$ and $f = 1$, a two-node column can exhaust all attempts without drainage, in which case the warning gives the undrained time in seconds.
 - The pore melt of a cooling node is held at $\min(\psi, \phi)$, less any remelt it gained: melt that drained below the solver porosity does not crystallise until the porosity falls to it. This is the most drainage the porosity allows, so the trapped share is a lower bound in this respect.
 - The bound is linear in time between the step ends; the solver's own path within the step is not known.
 - The crystals of a mush node exchange volatiles with its pore melt at $D_Z$ times the pore melt's concentration, as fractional crystallisation run forwards or backwards; they are not re-equilibrated with the pore melt as a whole.
