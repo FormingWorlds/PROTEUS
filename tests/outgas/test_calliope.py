@@ -778,7 +778,7 @@ def test_final_error_keeps_diagnostics_and_writes_status_once(source, solver, re
     cfg.outgas.calliope.nguess = 13
     errors = [_exhaustion(source, 13), _exhaustion(source, 130)]
     if not retry_fails:
-        errors = [_exhaustion(source, 31)]
+        errors = [_exhaustion(source, 130)]
     row = _surface_pressure_hf_row()
     row.pop('P_surf', None)
     before = row.copy()
@@ -856,12 +856,15 @@ def test_temperature_floor_warns_once_before_the_first_guess():
     """A retry uses the same clipped temperature without a second clip warning."""
     cfg = _cold_start_config()
     row = _surface_pressure_hf_row()
+    cfg.outgas.calliope.solubility = False
     row['T_magma'] = cfg.outgas.T_floor - 1
+    row['Phi_global'] = 0.75
     clip = f'Outgassing temperature clipped to {cfg.outgas.T_floor:.1f} K'
 
     def solve(target, opts, **kwargs):
         """Check the clip at both calls and exhaust the first search."""
         assert opts['T_magma'] == cfg.outgas.T_floor
+        assert opts['Phi_global'] == 0.0
         assert sum(c.args[0] == clip for c in warn.call_args_list) == 1
         if kwargs['nguess'] == cfg.outgas.calliope.nguess:
             raise _exhaustion('user_constant', kwargs['nguess'])
@@ -873,3 +876,52 @@ def test_temperature_floor_warns_once_before_the_first_guess():
     ):
         calc_surface_pressures({}, cfg, row)
     assert row['P_surf'] == pytest.approx(85.25)
+    fmt, *args = warn.call_args.args
+    assert f'T_magma={cfg.outgas.T_floor:g} K, Phi_global=0,' in fmt % tuple(args)
+
+
+@pytest.mark.physics_invariant
+def test_reference_oxygen_start_retries_each_search():
+    """The seed, inverse check and first atmosphere each get the full search."""
+    from proteus.outgas.wrapper import run_outgassing
+    from proteus.utils.coupler import ZeroHelpfileRow
+
+    cfg = _cold_start_config()
+    cfg.params.resume = False
+    cfg.outgas.module = 'calliope'
+    cfg.outgas.h2_binodal = False
+    cfg.planet.fO2_source = 'from_O_budget'
+    cfg.planet.elements.O_mode = 'ic_chemistry'
+    cfg.planet.elements.O_seed_at = 'reference'
+    cfg.planet.elements.O_seed_T = 2173.0
+    row = ZeroHelpfileRow()
+    row.update(_surface_pressure_hf_row())
+    seed_kg = 7e21
+    calls = []
+
+    def solve(target, opts, **kwargs):
+        """Exhaust the first search for each temperature and oxygen source."""
+        source = 'from_O_budget' if 'fO2_hint' in kwargs else 'user_constant'
+        limit = kwargs['nguess']
+        calls.append((source, opts['T_magma'], limit))
+        if source == 'from_O_budget':
+            assert target['O'] == seed_kg
+        if limit == 100:
+            raise _exhaustion(source, limit)
+        return {'O_kg_total': seed_kg, 'O_res': 0.0, 'fO2_shift_derived': 4.0, 'P_surf': 85.25}
+
+    with (
+        patch('proteus.outgas.calliope.equilibrium_atmosphere', solve),
+        patch('proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O', solve),
+    ):
+        run_outgassing({}, cfg, row, initial=True)
+    assert calls == [
+        ('user_constant', 2173, 100),
+        ('user_constant', 2173, 1000),
+        ('from_O_budget', 2173, 100),
+        ('from_O_budget', 2173, 1000),
+        ('from_O_budget', 1800, 100),
+        ('from_O_budget', 1800, 1000),
+    ]
+    assert row['T_O_seed'] == 2173
+    assert row['O_kg_total'] == row['O_kg_seed'] == seed_kg
