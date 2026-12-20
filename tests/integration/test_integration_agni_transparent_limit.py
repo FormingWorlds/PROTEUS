@@ -434,6 +434,31 @@ def test_transparent_greygas_olr_scales_with_surface_emissivity(validation_plot)
         )
 
 
+@pytest.mark.skipif(
+    not RUN_NIGHTLY_SMOKE,
+    reason='AGNI coupling test requires Julia/AGNI binaries (nightly only)',
+)
+@pytest.mark.parametrize('continua', [None, False], ids=['default', 'off'])
+def test_the_continuum_switch_reaches_the_live_agni_atmosphere(continua):
+    """The SOCRATES control of the live atmosphere has the generalised continuum on by default
+    and off with `continua = false`, for a spectral file that holds continuum data (block 19)."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        runner = _make_runner(tmpdir, spectral_file=None, surf_greyalbedo=0.0)
+        if continua is not None:
+            runner.config.atmos_clim.continua = continua
+        dirs = runner.directories
+        if not os.path.isfile(get_spfile_path(dirs['fwl'], runner.config)):
+            pytest.skip('spectral file not present in FWL_DATA')
+        os.makedirs(dirs['output/data'], exist_ok=True)
+        write_spectrum(*_stellar_spectrum(), {'Time': 0.0, 'age_star': 4.6e9}, dirs['output'])
+
+        activate_julia(dirs, 0)
+        star_file = os.path.join(dirs['output'], 'data', '0.sflux')
+        atmos = init_agni_atmos(dirs, runner.config, _make_hf_row(1000.0), star_file)
+        assert bool(atmos.spectrum.Basic.l_present[19])
+        assert bool(atmos.control.l_cont_gen) is (continua is None)
+
+
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 @pytest.mark.skipif(

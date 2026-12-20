@@ -4065,6 +4065,27 @@ def test_the_time_advance_ends_a_short_step_on_the_pending_impact(tmp_path, t_im
     assert p.hf_row['age_star'] - p.hf_row['Time'] == pytest.approx(1.0, abs=1.0e-9)
 
 
+def test_a_run_warns_of_its_radiation_settings_at_start_and_end(tmp_path):
+    """A complete run calls the continuum warning before the first iteration and after the last,
+    and the JANUS band-count warning once, before the first, each with the config of the run."""
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    calls = []
+
+    def _record(name):
+        return lambda config: calls.append(
+            (name, p.loops and p.loops['total'], config is p.config)
+        )
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.atmos_clim.common.warn_continuum_off', _record('continuum')),
+        patch('proteus.atmos_clim.common.warn_janus_bands', _record('janus')),
+        stop_at_loop=4,
+    )
+    assert calls == [('continuum', None, True), ('janus', None, True), ('continuum', 4, True)]
+    assert p.finished_both is True
+
+
 @pytest.mark.parametrize('fraction, saved', [(0.25, 0.0), (0.75, 100.0 / 3)])
 def test_escape_limit_after_impact_snap(tmp_path, fraction, saved):
     """Escape uses the interior duration even if the row ends on an impact."""

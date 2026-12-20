@@ -31,11 +31,17 @@ def vulcan_layers(P_b: float = 1.0e8, P_t: float = 1.0e2, nz: int = 6) -> dict:
 
 
 def write_vulcan_netcdf(
-    fpath: str, layers: dict, species: list, x_gas: np.ndarray, end_case: int | None = None
+    fpath: str,
+    layers: dict,
+    species: list,
+    x_gas: np.ndarray,
+    end_case: int | None = None,
+    atom_loss: dict | None = None,
 ) -> None:
     """Write `layers` (from `vulcan_layers`) and mixing ratios as a VULCAN NetCDF file.
 
     `end_case`, when given, is written with a `termination` text, as VULCAN writes them.
+    `atom_loss`, when given, holds the relative change of the atoms of each element.
     """
     import netCDF4 as nc
 
@@ -62,3 +68,9 @@ def write_vulcan_netcdf(
         if end_case is not None:
             ds.end_case = int(end_case)
             ds.termination = f'end case {end_case}'
+        if atom_loss is not None:
+            ds.createDimension('atom', len(atom_loss))
+            ds.createVariable('atom', str, ('atom',))[:] = np.array(
+                list(atom_loss), dtype=object
+            )
+            put('atom_loss', ('atom',), list(atom_loss.values()))

@@ -1,14 +1,24 @@
 #!/usr/bin/env python3
-"""Translate a PROTEUS 3.x configuration or grid file to format 3.2.
+"""Translate a PROTEUS configuration file from an earlier 3.x format version to the current one.
 
-For 3.0 inputs, preserve the energy-limited escape scheme and the top
-pressure where the file omits them. All versions keep explicit AGNI
-pressure limits. An omitted limit selects the default of 0.0001 bar.
-Grid files take their settings from the reference file.
+Each version step changed defaults that a file can rely on without stating them, so the loader refuses an older file. This tool applies every step from the version of the file to the current one (``STEPS``):
+
+- 3.0 to 3.1: ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on. 3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the tidal factor off, which ``scheme = "el"`` reproduces. ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher lies inside the atmosphere column.
+- 3.1 to 3.2: the default spectral file went from Honeyside with 48 bands to Proudspire with 64 bands. AGNI includes the gas continuum (``atmos_clim.continua``), which 3.1 left out; the tool writes nothing for it, so a translated file runs with the continuum and its results change.
+- 3.2 to 3.3: the tool writes ``atmos_clim.agni.psurf_thresh = 0.1`` (bar) where the file omits it. The default for new files is 0.0001 bar.
+
+The tool pins the escape, pressure and spectral defaults where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
+
+The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses as unknown. A file of the current version only has these keys removed.
+
+A grid file (one with ``ref_config``) only has its ``config_version`` updated,
+since the grid manager does not read the key and the pins belong in the
+reference config.
 
 Usage
 -----
     python tools/migrate_config_v3.py old.toml -o new.toml
+    python tools/migrate_config_v3.py old.toml      # writes old.v3_3.toml
 """
 
 from __future__ import annotations
@@ -20,14 +30,29 @@ from pathlib import Path
 
 import tomlkit
 
-OLD_VERSION = '3.0'
-NEW_VERSION = '3.2'
+# One entry per step: from version, to version, dotted path -> default before the step.
+STEPS = (
+    ('3.0', '3.1', {'escape.zephyrus.scheme': 'el', 'atmos_clim.p_top': 1.0e-6}),
+    (
+        '3.1',
+        '3.2',
+        {'atmos_clim.spectral_group': 'Honeyside', 'atmos_clim.spectral_bands': '48'},
+    ),
+    ('3.2', '3.3', {'atmos_clim.agni.psurf_thresh': 0.1}),
+)
+OLDEST_VERSION, NEW_VERSION = STEPS[0][0], STEPS[-1][1]
 
-# Dotted path -> the 3.0 default that 3.1 changed.
-PINS = {
-    'escape.zephyrus.scheme': 'el',
-    'atmos_clim.p_top': 1.0e-6,
-}
+
+def pins_from(version: str) -> dict:
+    """Return old defaults to pin, raising ValueError for an unknown version."""
+    known = [old for old, _, _ in STEPS] + [NEW_VERSION]
+    if version not in known:
+        raise ValueError(f'expected config_version {", ".join(known)}, found "{version}"')
+    pins = {}
+    for _, _, changed in reversed(STEPS[known.index(version) :]):
+        pins.update(changed)
+    return pins
+
 
 # Keys no longer read: Obliqua takes the melt bulk modulus and the drained frame modulus
 # from the interior rheology profiles.
@@ -68,15 +93,17 @@ def drop_retired(doc) -> list[str]:
 
 
 def migrate(doc) -> list[str]:
-    """Set the current version and preserve the implicit 3.0 settings."""
-    version = str(doc.get('config_version', OLD_VERSION))
-    if version not in (OLD_VERSION, '3.1', NEW_VERSION):
-        raise ValueError(f'expected config_version 3.0, 3.1 or 3.2, found "{version}"')
+    """Translate a parsed 3.x document in place and return what was pinned.
+
+    A document of the current version takes no pins. The ``RETIRED`` keys are left to
+    :func:`drop_retired`. An unknown version raises the ``ValueError`` of :func:`pins_from`.
+    """
+    pins = pins_from(str(doc.get('config_version', OLDEST_VERSION)))
     doc['config_version'] = NEW_VERSION
-    if version != OLD_VERSION or 'ref_config' in doc:
+    if 'ref_config' in doc:
         return []
     pinned = []
-    for path, value in PINS.items():
+    for path, value in pins.items():
         if _has(doc, path):
             continue
         *parents, leaf = path.split('.')
@@ -107,11 +134,12 @@ def check(before: str, after: str) -> list[str]:
         old, new = _flat(tomllib.loads(before)), _flat(tomllib.loads(after))
     except tomllib.TOMLDecodeError as exc:
         return [f'the output is not valid TOML ({exc})']
-    pin = old.get('config_version', OLD_VERSION) == OLD_VERSION and 'ref_config' not in old
+    pins = (
+        {} if 'ref_config' in old else pins_from(str(old.get('config_version', OLDEST_VERSION)))
+    )
     want = {k: v for k, v in old.items() if k not in RETIRED}
     want['config_version'] = NEW_VERSION
-    if pin:
-        want.update({k: v for k, v in PINS.items() if k not in old})
+    want.update({k: v for k, v in pins.items() if k not in old})
     problems = [f'{k} is missing or changed' for k in want if new.get(k) != want[k]]
     problems += [f'{k} was added' for k in new if k not in want]
     return problems
@@ -120,12 +148,13 @@ def check(before: str, after: str) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('input', type=Path, help='3.x config or grid file')
+    suffix = f'.v{NEW_VERSION.replace(".", "_")}.toml'
     parser.add_argument(
-        '-o', '--output', type=Path, help='output path (default: <input>.v3_2.toml)'
+        '-o', '--output', type=Path, help=f'output path (default: <input>{suffix})'
     )
     args = parser.parse_args(argv)
 
-    out = args.output or args.input.with_suffix('.v3_2.toml')
+    out = args.output or args.input.with_suffix(suffix)
     if out.resolve() == args.input.resolve():
         print('Refusing to overwrite the input file. Choose another --output.', file=sys.stderr)
         return 1

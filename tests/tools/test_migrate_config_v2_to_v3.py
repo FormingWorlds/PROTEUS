@@ -1,24 +1,7 @@
-"""Tests for the 2.0 -> 3.0 config migration tool.
+"""Check the migration from 2.0 to 3.3 against the 2.0 defaults and the live schema.
 
-Three guarantees are checked without any external dependency, using the baked
-2.0 default snapshot and the live 3.0 schema:
-
-* map completeness: every 2.0 field is either copied (identical path), renamed,
-  consumed by a special handler, removed deliberately, or droppable as an
-  inactive-module sub-block. A 2.0 field matching none of these would be lost
-  silently, so the test fails if one appears.
-* new-field classification: the set of 3.0-only fields equals the reviewed
-  union of OVERRIDES (pinned for backwards-compatibility) and a hard-coded
-  reviewed-neutral allowlist. A field added to the 3.0 schema later lands in
-  neither set and fails the test, forcing a conscious classification.
-* regression: representative 2.0 inputs translate to a validated 3.0 config with
-  the expected field placements, units, and values.
-
-A separate developer harness (tools/migrate_data is the data; the harness lives
-under output_files and is not committed) resolves each 2.0 input through main's
-loader and the 3.0 output through the PR loader and asserts field-by-field
-equivalence; it needs both schema revisions importable from two checkouts, so it
-is run manually rather than in this unit suite.
+Account for each source field, classify fields absent from 2.0 and check
+the values and units of the translated configurations.
 """
 
 from __future__ import annotations
@@ -72,10 +55,8 @@ _DROP_PREFIXES = (
     'outgas.atmodeller.',
 )
 
-# Hard-coded list of 3.0-only fields whose 3.0 default reproduces the 2.0
-# behaviour (no field present), reviewed once by hand. A new 3.0 field not in
-# this set and not in OVERRIDES fails test_new_field_classified, forcing a
-# decision: pin it (OVERRIDES) or certify it neutral (add it here).
+# These defaults preserve 2.0 behaviour. Each field absent from 2.0 must
+# appear here or in OVERRIDES for test_new_field_classified to pass.
 _REVIEWED_NEUTRAL = frozenset(
     {
         # Elastic moduli profile of the tides. The 3.0 default 'kervazo' sets the shear
@@ -85,7 +66,7 @@ _REVIEWED_NEUTRAL = frozenset(
         # elastic profile reads it, and the default profile is 'kervazo'.
         'interior_energetics.rheology.nur_critical_melt_volume_fraction',
         # Column fluid solver of Obliqua. Inert on a migrated config: only
-        # orbit.obliqua.module_fluid = 'fluid1d-relax' reads them, a 3.0-only option.
+        # orbit.obliqua.module_fluid = 'fluid1d-relax' reads them, a 3.x-only option.
         'orbit.obliqua.fluid.n_sub',
         'orbit.obliqua.fluid.visc_fluid',
         # Solid-phase volatile trapping. Inert on a migrated config:
@@ -168,6 +149,8 @@ _REVIEWED_NEUTRAL = frozenset(
         'atmos_clim.agni.hydrograv_steps',
         # The default loads every gas of the spectral file, as 2.0 did.
         'atmos_clim.agni.load_all_opacities',
+        # Not neutral for the fluxes: a migrated config runs with the gas continuum on.
+        'atmos_clim.continua',
         'atmos_clim.agni.spectral_file',
         'atmos_clim.agni.tau_obs',
         'atmos_clim.agni.wl_obs',
@@ -631,7 +614,7 @@ def test_map_completeness():
 
 
 def _compute_pm(v3_defaults):
-    """3.0-only field paths (not reachable from any 2.0 field)."""
+    """3.x-only field paths (not reachable from any 2.0 field)."""
     v2 = mig._load_v2_defaults()
     interior_all = {}
     for d in mig.INTERIOR_RENAMES.values():
@@ -674,9 +657,9 @@ def _compute_pm(v3_defaults):
 
 
 def test_new_field_classified():
-    """Every 3.0-only field is an override or in the reviewed-neutral allowlist.
+    """Every 3.x-only field is an override or in the reviewed-neutral allowlist.
 
-    Exact set equality (both directions): a new 3.0 schema field lands in neither
+    Exact set equality (both directions): a new 3.3 schema field lands in neither
     set and fails here, and a removed field leaves a stale allowlist entry that
     also fails, so the classification cannot silently drift.
     """
@@ -684,7 +667,7 @@ def test_new_field_classified():
     pm = _compute_pm(v3_defaults)
     overridden = set(mig.OVERRIDES)
     assert (pm - overridden) == _REVIEWED_NEUTRAL, (
-        '3.0-only fields changed; classify the difference as override or neutral. '
+        '3.x-only fields changed; classify the difference as override or neutral. '
         f'new (unclassified): {sorted((pm - overridden) - _REVIEWED_NEUTRAL)}; '
         f'stale allowlist entries: {sorted(_REVIEWED_NEUTRAL - (pm - overridden))}'
     )
@@ -701,7 +684,7 @@ def test_kappah_floor_and_maximum_rel_overrides():
 
 
 def test_hill_clamp_override_reproduces_unclipped_2_0_escape():
-    """2.0 sized escape from the unmodified XUV radius; the 3.0 default clips
+    """2.0 sized escape from the unmodified XUV radius; the 3.3 default clips
     it to the Hill radius. The override pins the clip off, so a migrated
     config keeps its 2.0 escape rates rather than silently gaining the bound.
     """
@@ -716,7 +699,7 @@ def test_hill_clamp_override_reproduces_unclipped_2_0_escape():
 
 
 def test_scheme_override_reproduces_energy_limited_2_0_escape():
-    """2.0 computed energy-limited escape only; the 3.0 default is the dispatcher.
+    """2.0 computed energy-limited escape only; the 3.3 default is the dispatcher.
 
     The override pins the energy-limited scheme, under which the reservoir and
     the tidal factor resolve to the 2.0 defaults, so a migrated config keeps
@@ -733,7 +716,7 @@ def test_scheme_override_reproduces_energy_limited_2_0_escape():
 
 def test_bol_scale_window_override_reproduces_unwindowed_2_0_scaling():
     """2.0 had no time-gating on bol_scale: a non-unity factor applied for
-    the whole run. The live 3.0 default (bol_scale_start=None) disables
+    the whole run. The live 3.3 default (bol_scale_start=None) disables
     scaling outright regardless of bol_scale, so a naive migration would
     silently turn off any bol_scale a 2.0 config had set. The override
     must pin an always-open window: start at t=0 and a duration far
@@ -756,7 +739,7 @@ def test_bol_scale_window_override_reproduces_unwindowed_2_0_scaling():
 
 def test_tmagma_tides_step_override_reproduces_hardcoded_2_0_cap():
     """2.0 hardcoded a 4.0 K poststep-change cap whenever tidal heating was
-    active (not user-configurable). The live 3.0 default of 10.0 K would
+    active (not user-configurable). The live 3.3 default of 10.0 K would
     relax that cap for a migrated tidal-heating run, so the override must
     pin the field to the stricter 2.0 value rather than let it default.
     """
@@ -854,7 +837,7 @@ def _minimal_spider_v2():
 def test_spider_interior_split_and_renames():
     """The interior splits cleanly and the SPIDER renames map correctly."""
     flat, _ = _translate(_minimal_spider_v2())
-    assert flat['config_version'] == '3.2'
+    assert flat['config_version'] == '3.3'
     assert flat['interior_struct.module'] == 'spider'
     assert flat['interior_struct.core_frac_mode'] == 'radius'
     assert flat['interior_struct.core_frac'] == pytest.approx(0.55)
@@ -865,11 +848,34 @@ def test_spider_interior_split_and_renames():
     assert flat['interior_energetics.flux_guess'] == pytest.approx(1000.0)
 
 
+@pytest.mark.parametrize('module', ['agni', 'janus'])
+@pytest.mark.parametrize(
+    'stated',
+    [
+        {},
+        {'spectral_group': 'Dayspring'},
+        {'spectral_bands': '16'},
+        {'spectral_group': 'Dayspring', 'spectral_bands': '16'},
+        {'spectral_group': 'none', 'spectral_bands': 'none'},
+    ],
+)
+def test_an_unset_spectral_key_of_a_2_0_file_takes_the_old_file(module, stated):
+    """Each spectral key that a 2.0 file leaves unset or as "none" becomes Honeyside or 48, the
+    pins of a 3.1 file, and a stated one is kept. Nothing is written for the continuum, which is then on."""
+    v2 = _minimal_spider_v2()
+    v2['atmos_clim'] = {'module': module, 'surf_state': 'skin', module: dict(stated)}
+    clim = mig.translate(v2)[0]['atmos_clim']
+    stated = {k: v for k, v in stated.items() if v != 'none'}
+    want = {'spectral_group': 'Honeyside', 'spectral_bands': '48', **stated}
+    assert {k: clim.get(k) for k in want} == want
+    assert 'continua' not in clim
+
+
 def test_dummy_mantle_rho_is_dropped():
     """A 2.0 dummy interior's mantle_rho is dropped, because 3.0 derives the density.
 
     An explicit value is reported as dropped and reaches no 3.0 field: const_rho keeps
-    its 3.0 default (4000), not the 2.0 value (3300) or the 2.0 default (4550).
+    its 3.3 default (4000), not the 2.0 value (3300) or the 2.0 default (4550).
     """
     v2 = _minimal_spider_v2()
     # The SPIDER structure needs a mantle mass from the interior, which the dummy lacks.
@@ -1092,10 +1098,10 @@ def test_orbit_satellite_sma_converts_metres_to_earth_radii():
 
 def test_albedo_lookup_table_is_dropped_with_a_warning():
     """A 2.0 config whose ``albedo_pl`` names a CSV lookup table migrates to a
-    valid 3.0 config, leaving the field at its default and saying so.
+    valid 3.3 config, leaving the field at its default and saying so.
 
     2.0 accepted either a constant or a path; 3.0 narrowed the field to a float
-    and removed the lookup. Copying the path through would emit a 3.0 config
+    and removed the lookup. Copying the path through would emit a 3.3 config
     that fails validation, and quietly substituting a number would change the
     physics without telling the user. Edge case: a numeric ``albedo_pl`` is
     unaffected and must still be copied verbatim.
@@ -1138,7 +1144,7 @@ def test_clean_spider_config_warns_only_about_legacy_observe_synthesis():
 
 
 def test_grid_axis_renames():
-    """Grid axis table names map to 3.0 Config paths and config_version is set."""
+    """Grid axis table names map to 3.3 Config paths and config_version is set."""
     grid = {
         'version': '2.0',
         'output': 'g/',
@@ -1157,7 +1163,7 @@ def test_grid_axis_renames():
         'delivery.elements.SH_ratio': {'method': 'direct', 'values': [1, 2]},
     }
     out, report = mig.translate_grid(grid)
-    assert out['config_version'] == '3.2'
+    assert out['config_version'] == '3.3'
     assert 'planet.elements.H_budget' in out
     assert 'planet.elements.S_budget' in out
     assert 'outgas.fO2_shift_IW' in out  # unchanged axis
@@ -1167,13 +1173,13 @@ def test_grid_axis_renames():
 
 
 def test_translated_key_outside_the_schema_is_refused_by_name(monkeypatch):
-    """A 3.0 path the translation emits but the schema lacks stops the migration and is named."""
+    """A 3.3 path the translation emits but the schema lacks stops the migration and is named."""
     from proteus.config.orphans import UnknownConfigKeyError
 
     monkeypatch.setitem(mig.OVERRIDES, 'planet.mass_totl', 2.0)
     with pytest.raises(UnknownConfigKeyError, match=r'"planet\.mass_totl"') as exc:
         mig.translate(_minimal_spider_v2())
-    assert 'in the migrated 3.0 config' in str(exc.value)
+    assert 'in the migrated 3.3 config' in str(exc.value)
 
 
 def test_main_writes_nothing_when_a_translated_key_is_refused(monkeypatch, tmp_path, capsys):
@@ -1281,7 +1287,7 @@ def test_main_prints_the_left_out_keys(tmp_path, capsys):
 
 @pytest.mark.parametrize('field, value', [('mass', 'heavy'), ('age_ini', [1, 2])])
 def test_wrong_typed_value_is_refused_by_the_schema(field, value, tmp_path):
-    """A 2.0 field holding a value of the wrong type fails 3.0 structuring and nothing is written."""
+    """A 2.0 field holding a value of the wrong type fails 3.3 structuring and nothing is written."""
     import cattrs
 
     v2 = _minimal_spider_v2()
@@ -1329,7 +1335,7 @@ def test_chem_when_maps_to_mode_and_times(module, when, mode, times):
 
 def test_agni_solver_keeps_its_2_0_jacobian_and_linesearch_when_migrated():
     """2.0 finite-differenced the AGNI jacobian at every step with the
-    backtracking linesearch. The 3.0 defaults are Broyden updates with the
+    backtracking linesearch. The 3.3 defaults are Broyden updates with the
     non-monotone Armijo linesearch, so a migrated config pins broyden off (a
     new field, through OVERRIDES) and keeps the 2.0 ls_default of 2 (a changed
     default, which the migration writes out because it differs)."""
@@ -1368,12 +1374,10 @@ def test_vulcan_vertical_advection_is_pinned_on_for_migrated_configs():
 def test_migrate_agni_limit_v2(limit):
     """The version 2 default of 0.1 bar leaves room above a 0.0001 bar model top."""
     config = _minimal_spider_v2()
-    climate = config['atmos_clim']
-    climate['module'] = 'agni'
-    climate['agni']['p_top'] = 1e-4
-    climate['agni'].pop('psurf_thresh', None)
+    agni = config['atmos_clim']['agni']
+    agni['p_top'] = 1e-4
     if limit is not None:
-        climate['agni']['psurf_thresh'] = limit
+        agni['psurf_thresh'] = limit
     flat, _ = _translate(config)
     assert flat['atmos_clim.p_top'] == pytest.approx(1e-4, rel=1e-12)
     assert flat['atmos_clim.agni.psurf_thresh'] == pytest.approx(

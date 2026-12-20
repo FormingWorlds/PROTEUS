@@ -36,6 +36,15 @@ def valid_rayleigh(instance, attribute, value):
         raise ValueError('AGNI grey gas is incompatible with Rayleigh scattering')
 
 
+def valid_continua(instance, attribute, value):
+    """Refuse `continua = false` with JANUS, which always includes the continuum."""
+    if not value and instance.module == 'janus':
+        raise ValueError(
+            'JANUS always includes the gas continuum. Remove `continua = false`, or use '
+            "module = 'agni' for a comparison without it."
+        )
+
+
 def valid_aerosols_enabled(instance, attribute, value):
     """Aerosol scattering needs band-resolved RT.
 
@@ -202,7 +211,7 @@ class Agni:
     verbosity: int
         Logging and output verbosity for agni (0:none, 1:info, 2:debug).
     surf_material: str
-        Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum, e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.
+        Surface scattering material: the file name of a Hammond et al. (2024)[^cite-hammond2024] spectrum (Zenodo record 15880455), e.g. 'lunarmarebasalt.dat', or 'greybody' to use surf_greyalbedo.
     chemistry: str | None
         Atmospheric chemistry treatment. Choices: 'none', 'eq' (FastChem).
     solve_energy: bool
@@ -474,7 +483,7 @@ class AtmosClim:
     spectral_group: str
         Spectral file group defining gas opacities. See https://proteus-framework.org/SOCRATES/Reference/proteus_spectral_file_reference.html
     spectral_bands: str
-        Number of wavenumber bands in k-table.
+        Number of wavenumber bands in k-table; a band count that `spectral_group` has (see Reference data: Spectral files), or one with a file placed at the path that the error names.
     spectral_cache: str | None
         Folder in which to reuse prepared spectral files across runs that share
         a stellar spectrum. None disables the cache and every run builds its own.
@@ -514,6 +523,8 @@ class AtmosClim:
         Condensate retention fraction (0 = full rainout, 1 = fully retained).
     rayleigh: bool
         Include Rayleigh scattering (AGNI, JANUS only).
+    continua: bool
+        Include the continuum absorption of the spectral file in AGNI: collision-induced absorption and the H2O continuum. Leave it on for science runs; off is for tests and comparisons. JANUS always includes it.
     tmp_minimum: float
         Minimum temperature throughout the atmosphere [K] (AGNI, JANUS only).
     agni: Agni
@@ -531,8 +542,8 @@ class AtmosClim:
     dummy: Dummy = field(factory=Dummy)
 
     # Grid and spectral setup (shared by agni + janus)
-    spectral_group: str = field(default='Honeyside')
-    spectral_bands: str = field(default='48')
+    spectral_group: str = field(default='Proudspire')
+    spectral_bands: str = field(default='64')
     spectral_cache: str | None = field(default=None, converter=none_if_none)
     num_levels: int = field(default=50, validator=ge(15))
     p_top: float = field(default=1e-10, validator=gt(0))
@@ -551,6 +562,7 @@ class AtmosClim:
     surf_greyalbedo: float = field(default=0.1, validator=(ge(0), le(1)))
     albedo_pl: float = field(default=0.0, validator=(ge(0), le(1)))
     rayleigh: bool = field(default=True, validator=valid_rayleigh)
+    continua: bool = field(default=True, validator=valid_continua)
     tmp_minimum: float = field(default=0.5, validator=gt(0))
 
     @property
@@ -589,6 +601,7 @@ DOC_GROUPS = {
             None,
             (
                 'rayleigh',
+                'continua',
                 'cloud_enabled',
                 'cloud_alpha',
                 'aerosols_enabled',

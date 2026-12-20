@@ -2,7 +2,7 @@
 # The Earth analogue of input/tutorials/tutorial_earth.toml at 1.5 AU, under a grey (dummy)
 # atmosphere so that a run takes minutes, with 4e18 kg of N and outgas.trap_mode = "layers".
 
-config_version = "3.2"
+config_version = "3.3"
 
 [params.out]
     path    = "tutorial_layer_trapping"

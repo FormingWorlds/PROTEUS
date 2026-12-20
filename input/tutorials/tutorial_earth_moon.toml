@@ -5,7 +5,7 @@
 # stellar tracks and spectra, interior EOS tables). Add --offline on
 # later runs to skip the reference-data check.
 
-config_version = "3.2"
+config_version = "3.3"
 
 [params.out]
     path    = "tutorial_earth_moon"
@@ -211,8 +211,8 @@ config_version = "3.2"
     surface_k      = 2.0
     rayleigh       = false
     albedo_pl      = 0.1
-    spectral_group = "Dayspring"
-    spectral_bands = "48"
+    spectral_group = "Proudspire"
+    spectral_bands = "64"
     num_levels     = 50
     p_top          = 1e-10
 

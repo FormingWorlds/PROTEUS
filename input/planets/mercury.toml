@@ -4,7 +4,7 @@
 # ----------------------------------------------------
 
 # Config file format version (must match the PROTEUS version you are running)
-config_version = "3.2"
+config_version = "3.3"
 
 # Code execution, outputs, time-stepping, convergence
 [params]
@@ -488,7 +488,7 @@ config_version = "3.2"
         mlt_criterion         = "s"          # convection criterion: s (Schwarzschild) | l (Ledoux)
 
         # Surface properties
-        surf_material         = "tholeiiticbasalt.dat"  # surface scattering (Hammond+2024); "greybody" uses surf_greyalbedo
+        surf_material         = "tholeiiticbasalt.dat"  # surface scattering (Hammond+2025); "greybody" uses surf_greyalbedo
         surf_roughness        = 1e-3         # characteristic roughness scale [m]
         surf_windspeed        = 2.0          # characteristic wind speed [m/s]
 

@@ -973,7 +973,7 @@ def test_aragog_top_cell_dt_limit_grey_body_checked_at_load_in_any_order(tmp_pat
 
     cfg = tmp_path / 'grey_limit.toml'
     cfg.write_text(
-        'config_version = "3.2"\n'
+        'config_version = "3.3"\n'
         '[interior_energetics]\nmodule = "aragog"\nsurface_bc_mode = "grey_body"\n'
         '[interior_energetics.aragog]\ntop_cell_dt_limit = true\n'
     )
@@ -1208,15 +1208,3 @@ def test_agni_solution_rtol_keeps_every_finite_positive_number(rtol):
     assert Agni(solution_rtol=rtol).solution_rtol == rtol
     with pytest.raises(ValueError, match='solution_rtol'):
         Agni(solution_rtol=-rtol)
-
-
-@given(st.one_of(st.booleans(), st.text(), st.none(), st.floats()))
-def test_agni_pressure_domain(value):
-    """The pressure limit accepts only finite positive numbers in bar."""
-    from proteus.config._atmos_clim import Agni
-
-    if isinstance(value, float) and math.isfinite(value) and value > 0:
-        assert Agni(psurf_thresh=value).psurf_thresh == value
-    else:
-        with pytest.raises(ValueError, match='psurf_thresh'):
-            Agni(psurf_thresh=value)

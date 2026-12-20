@@ -22,6 +22,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 import re
+import tomllib
 from pathlib import Path
 
 import attrs
@@ -66,12 +67,9 @@ def _diff_paths(a, b, path=''):
 def test_generated_cases_match_tutorials_outside_their_deltas():
     """Every case equals its tutorial base except the declared deltas.
 
-    The contract that keeps the intercomparison and the tutorials in
-    lockstep: a physics field changed in only one of the two surfaces
-    appears here as an undeclared difference. The nominal cases also pin
-    the boundary from the other side: they differ from their tutorial in
-    the output path, the redox state and the stop rule only, and the redox
-    state differs in every case.
+    The nominal cases set the output path, redox state, stop rule and RUN_SETTINGS.
+    PROTOCOL_ATMOSPHERE sets 3 more fields and PROTOCOL_ESCAPE sets 4.
+    The redox state differs from the tutorial in every case.
     """
     gen = _load_generator()
     for name, spec in gen.CASE_DELTAS.items():
@@ -167,10 +165,11 @@ def test_every_chili_config_stops_only_by_the_protocol_rule():
 
 def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     """The 5 cases and the 9 grid configs set separation_buoyancy 'solid', the buoyancy form of the
-    submitted runs; the PROTEUS default 'mixture' changes their mush numbers. A case cannot set its
-    own value, and the generated key sits at the indent of its table."""
+    runs on the CHILI docs page (PROTEUS d0c7f080); the PROTEUS default 'mixture' changes
+    their mush numbers.
+    The generated key sits at the indent of its table."""
     gen = _load_generator()
-    assert gen.RUN_SETTINGS == {'interior_energetics.aragog.separation_buoyancy': 'solid'}
+    assert gen.RUN_SETTINGS['interior_energetics.aragog.separation_buoyancy'] == 'solid'
     files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
     files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
     assert len(files) == 14
@@ -181,9 +180,50 @@ def test_every_chili_config_takes_the_buoyancy_against_the_solid():
     for name in gen.CASE_DELTAS:
         text = (REPO / 'input' / 'chili' / 'intercomp' / f'{name}.toml').read_text()
         assert '\n        separation_buoyancy = "solid"\n' in text, name
-    gen.CASE_DELTAS['tr1e']['set']['interior_energetics.aragog.separation_buoyancy'] = 'mixture'
-    with pytest.raises(ValueError, match=r'tr1e: .*separation_buoyancy'):
+
+
+@pytest.mark.parametrize('dotted', _load_generator().RUN_SETTINGS)
+def test_every_chili_config_writes_each_run_setting(dotted):
+    """The 5 cases and the 9 grid configs write each RUN_SETTINGS value in the file itself, so a
+    PROTEUS default with the same value cannot hide a missing pin, and no case can set its own."""
+    gen = _load_generator()
+    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    assert len(files) == 14
+    for path in files:
+        node = tomllib.loads(path.read_text())
+        for key in dotted.split('.'):
+            assert key in node, f'{path.name}: {dotted}'
+            node = node[key]
+        assert node == gen.RUN_SETTINGS[dotted], f'{path.name}: {dotted}'
+    gen.CASE_DELTAS['tr1e']['set'][dotted] = 'clash'
+    with pytest.raises(ValueError, match=rf'tr1e: .*{dotted.split(".")[-1]}'):
         gen.generate_case('tr1e')
+
+
+def test_tutorials_and_chili_runs_keep_their_settings():
+    """Both tutorials write Proudspire 64 and no solution_rtol; RUN_SETTINGS holds the values that the CHILI cases keep from the runs on the docs page
+    (PROTEUS d0c7f080). The AGNI tolerance is not one of them: every case takes the PROTEUS default."""
+    for name in ('tutorial_earth', 'tutorial_venus'):
+        path = REPO / 'input' / 'tutorials' / f'{name}.toml'
+        a = tomllib.loads(path.read_text())['atmos_clim']
+        got = (a['spectral_group'], a['spectral_bands'], a['agni'].get('solution_rtol'))
+        assert got == ('Proudspire', '64', None), name
+    gen = _load_generator()
+    assert gen.RUN_SETTINGS == {
+        'atmos_clim.spectral_bands': '48',
+        'atmos_clim.spectral_group': 'Dayspring',
+        'interior_energetics.aragog.separation_buoyancy': 'solid',
+    }
+    files = [REPO / 'input' / 'chili' / 'intercomp' / f'{n}.toml' for n in gen.CASE_DELTAS]
+    files += sorted((REPO / 'input' / 'tutorials' / 'chili_grid').glob('earth_H*_C*.toml'))
+    assert len(files) == 14
+    for path in files:
+        written = tomllib.loads(path.read_text())['atmos_clim'].get('agni', {})
+        assert 'solution_rtol' not in written, path.name
+        assert _read_config(str(path)).atmos_clim.agni.solution_rtol == pytest.approx(3e-3), (
+            path.name
+        )
 
 
 @pytest.mark.parametrize(

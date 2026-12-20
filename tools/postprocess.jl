@@ -1,9 +1,8 @@
 #!/usr/bin/env -S julia
 
-# This Julia script post-processes PROTEUS output data with a high resolution radiative
-# transfer configuration (using AGNI, so you must install it first). By default it uses
-# the Honeyside4096 spectral file to do this. The resultant data are stored in a a new
-# file called ppr.nc, in the PROTEUS run output folder.
+# Post-processes PROTEUS output with high-resolution radiative transfer in AGNI (install it
+# first), by default with the Proudspire 2048 spectral file. The result goes to ppr.nc in
+# the PROTEUS run output folder.
 
 # Activate environment
 # Assuming that this file is in PROTEUS/tools/
@@ -221,18 +220,18 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
     # re-sample files
     if nsamples == 1
         # use last
-        years = Int[all_years[end]]
+        years = Float64[all_years[end]]
         files = String[all_files[end]]
         nsamples = 1
 
     elseif nsamples == 2
         # use first and last
-        years = Int[all_years[1], all_years[end]]
+        years = Float64[all_years[1], all_years[end]]
         files = String[all_files[1], all_files[end]]
 
     elseif nsamples < nfiles
         # sample file names linearly
-        years = Int[]
+        years = Float64[]
         files = String[]
         stride::Int = Int(ceil(nfiles/(nsamples-1)))
         for i in range(start=1, step=stride, stop=nfiles)
@@ -257,21 +256,23 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
     star_files = glob("*.sflux", joinpath(output_dir , "data"))
     star_years = Int[]
     for f in star_files
-        s = split(split(f,"/")[end],".")[1]
-        push!(star_years, parse(Int, s))
+        # -1.sflux is the copy of the modern spectrum, not a spectrum of the evolution
+        t = parse(Int, split(split(f,"/")[end],".")[1])
+        t >= 0 && push!(star_years, t)
     end
     sort!(star_years)
 
     # use high resolution file
     if isempty(spfile)
-        sf_matches = glob("r*/Honeyside.sf",
-                          joinpath(ENV["FWL_DATA"], "atmos_clim", "spectral_files", "honeyside", "4096"))
-        isempty(sf_matches) && error("Honeyside 4096 spectral file not found; run `proteus get spectral`")
+        sf_matches = glob("r*/Proudspire.sf",
+                          joinpath(ENV["FWL_DATA"], "atmos_clim", "spectral_files", "proudspire", "2048"))
+        isempty(sf_matches) && error("Proudspire 2048 spectral file not found; run `proteus get spectral`")
         # Version directories are r<record-id>; take the highest record id, numerically.
         record_ids = [something(tryparse(Int, splitpath(f)[end-1][2:end]), -1) for f in sf_matches]
-        maximum(record_ids) < 0 && error("No r<record-id> directory holds Honeyside.sf")
+        maximum(record_ids) < 0 && error("No r<record-id> directory holds Proudspire.sf")
         spectral_file = sf_matches[argmax(record_ids)]
-        count(>=(0), record_ids) > 1 && @warn "Several Honeyside 4096 versions found; using $spectral_file"
+        count(>=(0), record_ids) > 1 && @warn "Several Proudspire 2048 versions found; using $spectral_file"
+        isempty(star_years) && error("No stellar spectrum of the evolution (.sflux) in $output_dir/data")
         star_file = joinpath(output_dir, "data", "$(star_years[1]).sflux")
         @info "Spectral file not provided. Will use $spectral_file"
     else
@@ -299,7 +300,7 @@ function postproc(output_dir::String, nsamples::Int, spfile::String)
 
     # Years
     star_idx::Int = 1
-    current_time::Int = years[1]
+    current_time::Float64 = years[1]
 
     # Loop over netcdfs and post-process them
     @info(" ")

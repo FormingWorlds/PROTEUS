@@ -786,6 +786,23 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
     # A rebuild frees the struct it replaces; the first build has none to free.
     assert [c.args for c in deallocate.call_args_list] == ([] if first_build else [(previous,)])
 
+    if recover:
+        hf_row['P_surf'] = math.nextafter(1e-4, 0)
+        with (
+            patch('proteus.atmos_clim.agni.deallocate_atmos') as free,
+            patch('proteus.atmos_clim.agni.init_agni_atmos') as build,
+            patch(
+                'proteus.atmos_clim.agni.update_agni_atmos', side_effect=_StopAfterInit
+            ) as update,
+            pytest.raises(_StopAfterInit),
+        ):
+            atmos_wrapper.run_atmosphere(
+                atmos_o, config, dirs, {'total': 7}, [1.0], [1.0], False, hf_all, hf_row
+            )
+        update.assert_called_once_with(previous, hf_row, dirs, config)
+        free.assert_not_called()
+        build.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # carry_converged_levels: levels of a rejected structure are not used

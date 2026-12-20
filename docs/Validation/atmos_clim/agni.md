@@ -13,7 +13,7 @@ AGNI supplies the heat flux that cools the interior. For a transparent atmospher
 |---|---|---|
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_equals_blackbody_emission` | Stefan-Boltzmann law, CODATA 2018 constant 5.670374419e-8 W m-2 K-4 | Transparent grey-gas solve returns `F_olr` = sigma T_surf^4 at 1000, 1500, 2000 and 3000 K (rel=1e-5) |
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_scales_with_surface_emissivity` | Kirchhoff's law: emissivity 1 minus the albedo | A surface of albedo 0.3 under a transparent column (optical depth 0) emits 0.7 sigma T_surf^4 at the top of the atmosphere and at the surface boundary (rel=1e-9) |
-| `test_integration_agni_transparent_limit::test_transparent_banded_olr_recovers_blackbody_emission` | Stefan-Boltzmann law, evaluated through the spectral file and the SOCRATES two-stream solver | The banded transparent solve recovers sigma T_surf^4 from 1000 K to 3000 K. The largest residual measured across that range is 8.1e-5 relative, and the test admits 5e-4 |
+| `test_integration_agni_transparent_limit::test_transparent_banded_olr_recovers_blackbody_emission` | Stefan-Boltzmann law, evaluated through the spectral file and the SOCRATES two-stream solver | The banded transparent solve recovers sigma T_surf^4 from 1000 K to 3000 K. The largest residual measured across that range with the default spectral file, Proudspire 64, is 6.9e-5 relative, and the test admits 5e-4 |
 | `test_slow_agni_skin_balance::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound` | Nicholls et al. (2025)[^cite-nicholls2025] Eq. 11 and 18, with the acceptance rule of the AGNI solver | Every level flux of the first-row solve at 4168 K and 154 bar lies within 51^(3/4) (atol + 3e-3 c_max) of the skin flux F_t, and AGNI's acceptance value is below atol + 3e-3 c_max; stored solve: top flux 1.0000 F_t, largest level difference 0.00045 F_t, against a bound of 0.057 F_t |
 | `test_real_agni_grid_at_transparency_limit` | Pressure at the boundaries | The full grid extends to 10 Pa at the default limit. |
 | `test_agni_transparency_pairs` | Conductive skin flux | The stored fluxes meet the bound for 30 matched pairs of columns. |
@@ -64,13 +64,13 @@ AGNI supplies the heat flux that cools the interior. For a transparent atmospher
 
 **Why this check exists.** The banded scheme integrates the Planck function over the bands of a spectral file with the SOCRATES two-stream solver. A wrong band integration gives a wrong OLR without an error message.
 
-**What it tests.** The banded transparent solve at the 4 surface temperatures must recover $\sigma T_s^4$, with more than 1 band. The largest residual measured over that range is 8.1e-5 relative.
+**What it tests.** The banded transparent solve at the 4 surface temperatures must recover $\sigma T_s^4$, with more than 1 band. The largest residual measured over that range with the default spectral file, Proudspire 64, is 6.9e-5 relative.
 
 **How we know the right answer.** The same Stefan-Boltzmann limit. The banded scheme falls slightly below it, because it evaluates the Planck function at band centres and truncates it outside the spectral range.
 
 **Why it matters.** Runs with a SOCRATES spectral file take `F_olr` from this band integration.
 
-**Known limit.** The test needs the spectral file in `FWL_DATA` and skips without it.
+**Known limit.** The test needs the default spectral file, Proudspire 64, in `FWL_DATA` and skips without it.
 
 ![Outgoing longwave flux of the transparent banded solve against surface temperature](../../assets/validation/atmos_clim_agni_banded_blackbody.svg#only-light){ width="80%" }
 ![Outgoing longwave flux of the transparent banded solve against surface temperature](../../assets/validation/atmos_clim_agni_banded_blackbody_dark.svg#only-dark){ width="80%" }
@@ -137,16 +137,16 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 **What it tests.** Each pair compares a full column with a transparent column at the same gravity, stellar spectrum and magma temperature. The reference temperature is the surface temperature of the transparent solution, either 800 K or 1680 K. The three gases are water vapour, carbon dioxide and hydrogen. Each full column uses 64 Proudspire bands and continuum absorption. Each column starts isothermal. Rainout and oceans are off.
 
-**How we know the right answer.** The heat through the surface layer is its conductivity times the temperature drop divided by its thickness. The outgoing net flux at the top must agree with this heat flux within the accumulated solver residuals. The [skin balance check](#energy-balance-of-a-hot-thick-column) gives the bound. The full column gives a reference for the effect of opacity. The comparison cannot establish a pressure where all gases become transparent.
+**How we know the right answer.** The heat through the surface layer is its conductivity times the temperature drop divided by its thickness. The outgoing net flux at the top must agree with this heat flux within the accumulated solver residuals. The [skin balance check](#energy-balance-of-a-hot-thick-column) gives the bound. The test checks the stored fluxes against this bound. It does not repeat the radiative transfer calculation. The separate grid test runs AGNI at the limit and on either side of it. The comparison cannot establish a pressure where all gases become transparent.
 
 **Why it matters.** At 0.0001 bar, steam reduces the outward flux by 7.79% at 800 K and 3.75% at 1680 K. Carbon dioxide reduces it by 9.66% and 1.77%. The resulting surface temperature affects the heat loss from the interior.
 
 ![Flux and surface temperature changes for three pure gases](../../assets/validation/atmos_clim_agni_transparency.svg#only-light){ width="100%" }
 ![Flux and surface temperature changes for three pure gases](../../assets/validation/atmos_clim_agni_transparency_dark.svg#only-dark){ width="100%" }
 
-**How to read the plot.** The horizontal axis gives the full column's surface pressure in bar. The upper panels show full minus transparent flux as a percentage of transparent flux. The lower panels show full minus transparent surface temperature in kelvin. The vertical scales are linear near zero and logarithmic farther away. The leftmost points mark the default limit. A positive flux change means faster heat loss.
+**How to read the plot.** The horizontal axis gives the full column's surface pressure in bar. The upper panels show full minus transparent flux as a percentage of transparent flux. The lower panels show full minus transparent surface temperature in kelvin. The vertical scales are linear near zero and logarithmic farther away. The leftmost points mark the default limit. A positive value means the full solver returned a larger outward flux. For hydrogen the difference can be smaller than the uncertainty from the solver residuals. Its sign alone does not establish a change in cooling rate.
 
-**Known limit.** A static molecular hydrogen column at 1680 K cannot extend to the specified top pressure on this planet. At 10 Pa the pressure work for ideal molecular hydrogen along the temperature profile is 1.71 times the available gravitational potential. The hot hydrogen pairs test the numerical calculation only. At 0.03 and 0.01 bar the full columns fail AGNI's radial step check. At 0.1 bar both transparent hydrogen columns retain flags from the initial grid. The flags clear when AGNI calculates the layer properties again on the final grid. The differences for weak absorbers can be comparable to the solver tolerance.
+**Known limit.** A static molecular hydrogen column at 1680 K cannot extend to the specified top pressure on this planet. At 10 Pa the pressure work for ideal molecular hydrogen along the temperature profile is 1.71 times the available gravitational potential. The hot hydrogen pairs test the numerical calculation only. At 0.03 and 0.01 bar the full columns fail AGNI's radial step check. In both pairs labelled 0.1 bar, the transparent hydrogen column retains warnings about the radial extent of the initial grid. The flags clear when AGNI calculates the layer properties again on the final grid. The differences for weak absorbers can be comparable to the solver tolerance.
 
 ??? info "Test details"
     - Reference: [30 pairs of AGNI columns](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/data/atmos_clim/agni_transparency.csv). The flux unit is W/m². The calculations use AGNI 1.15.2 and a 50-cell grid. The pressure label refers to the full column. The transparent column spans 1 to 1.1 times the top pressure of 1e-10 bar.
@@ -154,6 +154,12 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
     - Tolerance: the fourth norm of the 50 flux differences and the lower boundary residual must be below 0.5 W/m² plus 0.003 times the largest absolute net flux at the deepest 4 levels. The top flux mismatch must be below this tolerance times $51^{3/4}$. The transparent surface must recover its reference temperature to 0.001 K.
     - Test id: `test_agni_transparency_pairs` checks the stored columns. `test_real_agni_grid_at_transparency_limit` checks the live solver selection and grid at 10 Pa and the adjacent pressures.
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_transparent_limit.py tests/integration/test_integration_agni_transparency_pairs.py --validation-plots`
+
+### Crossing the pressure limit in a coupled run
+
+Regime case 26 stops at 0.001 bar, before the surface pressure reaches 0.0001 bar. For this comparison both runs use an escape stop of 0.0000999 bar. Only the transparent pressure limit differs between them. At a limit of 0.1 bar, the surface pressure falls from 0.114 to 0.0815 bar between 122 and 282 yr. The net outward flux (`F_atm`) falls by 2.4% and the surface temperature (`T_surf`) falls by 10.5 K.
+
+The atmosphere solve at 122 yr did not converge (`atm_converged = -1`). These differences include the evolution of the planet over the step and the error in the first atmosphere. They do not measure the effect of the change of solver alone.
 
 ## Coverage
 

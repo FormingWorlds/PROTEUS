@@ -29,8 +29,7 @@ inventory keeps the surface pressure above 90 bar while the mantle cools. The
 step floor of 100 yr and the step tolerance set how finely the molten stage is
 resolved. The run stops when the melt fraction falls to 0.05, and the interior
 structure is solved once at the start. Every other parameter is left at its
-default. The run takes about 1 h of CPU time and reaches its stop at about
-0.84 Myr, after 92 output rows.
+default.
 [`minimal_quick.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/minimal_quick.toml)
 runs the same modules with a grey atmosphere in place of AGNI. It takes about
 45 min of CPU time and reaches its stop at about 3.55 Myr, after 122 output
@@ -54,12 +53,10 @@ that were filled in for the options you did not set. This is the
 fully-expanded configuration the simulation actually used.
 Three escape settings are the exception: `escape.reservoir`, `escape.hill_clamp`, and `escape.zephyrus.tidal` stay `"none"` when the file leaves them unset, because their default follows the escape scheme. The same file records the escape module and scheme. With `escape.module = "zephyrus"` and `escape.zephyrus.scheme = "dispatcher"` they resolve to `pxuv`, no Hill clip, and the tidal factor. Under `el` they resolve to `outgas`, the Hill clip, and no tidal factor. Any other escape module uses `outgas` and the Hill clip, and has no tidal factor.
 
-**Some parameters are conditionally required.** A parameter that is only
-meaningful for one module is required when that module is selected. For
-example, the `mors` stellar evolution module (`star.module = 'mors'`) requires
-`star.mors.age_now`, whereas the `dummy` module does not. The configuration
-loader reports an error at startup if a required parameter is missing for the
-chosen modules.
+**Some parameters apply to just one module.** The `mors` stellar evolution
+module uses `star.mors.age_now`, which defaults to 4.567 Gyr. The `dummy`
+module does not use this age. The configuration loader reports an error at
+startup if a required parameter is missing for the chosen modules.
 
 **Keys outside the schema are refused.** Loading a configuration fails if the
 file contains a key that the schema does not define, and the error names every
@@ -81,27 +78,35 @@ and the fix is to remove the extra brackets.
 
 ## Format versions
 
-Use `config_version = "3.2"`. PROTEUS refuses other versions and treats a missing version as 3.0. Translate a 3.0 or 3.1 file with this command.
+Every configuration file states its format in `config_version`, and a file of another version is refused when it is read. The current version is `"3.3"`. A file without the key is read as 3.0, the version that allowed leaving it out, and is refused with the same message.
+
+Why refuse a file that would still load? Each version changed defaults that an older file can rely on without stating them, so the file would run differently and not say so. The table lists these settings.
+
+| Version | Setting | Value before | Default now |
+|---|---|---|---|
+| 3.1 | `escape.zephyrus.scheme` | energy-limited escape (`"el"`) | `"dispatcher"`, the ZEPHYRUS regime dispatcher |
+| 3.1 | `atmos_clim.p_top` | 1e-6 bar | 1e-10 bar |
+| 3.2 | `atmos_clim.spectral_group`, `atmos_clim.spectral_bands` | `"Honeyside"`, `"48"` | `"Proudspire"`, `"64"` |
+| 3.2 | `atmos_clim.continua` | no gas continuum in AGNI | `true`, with the gas continuum |
+| 3.3 | `atmos_clim.agni.psurf_thresh` | 0.1 bar | 0.0001 bar |
+
+Under the dispatcher an unset `escape.reservoir` means `pxuv` (3.0: `outgas`), an unset `escape.hill_clamp` means off (3.0: on), and an unset `escape.zephyrus.tidal` means on (3.0: off). The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column. Use this command for a 3.0, 3.1 or 3.2 file.
 
 ```console
 python tools/migrate_config_v3.py old.toml -o new.toml
 ```
 
-The tool preserves explicit values and comments. A grid file takes its settings from its reference file. Translate both files. Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file. Write numbers as numbers, for example `planet.mass_tot = 1.0`.
+The tool writes the old value of each setting that changed after the version of the file, wherever the file leaves it unset, except for the gas continuum. For example, a 3.1 file can need both spectral settings and the AGNI pressure limit. The tool keeps every value that PROTEUS still reads, removes the retired keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power` with the comments on their lines, keeps all other comments, and writes the current `config_version`. To move the file to a new default, delete the line that the tool added.
 
-### Surface pressure and transparency
+!!! warning "Transparent pressure limit in version 3.3"
+    The migration tool writes `psurf_thresh = 0.1` under `[atmos_clim.agni]` if the file omits the limit. It keeps an explicit value. Both values are in bar.
 
-An omitted `atmos_clim.agni.psurf_thresh` selects 0.0001 bar after translation. AGNI solves the full column from 0.0001 bar up to, but excluding, 0.1 bar where a file without this key previously selected transparency. This can change the heat flux, surface temperature and cost of a run. Below 0.0001 bar AGNI uses the transparent solver. At 0.0001 bar it retains gas opacity.
+    New files use 0.0001 bar by default. To use that limit in a translated file, remove the line with `psurf_thresh`. First check that the model top pressure is low enough for the grid to fit. A top pressure of 0.0001 bar leaves no room for the grid at this limit.
 
-To retain the 0.1 bar limit, set `psurf_thresh = 0.1` under `[atmos_clim.agni]`. For a resume, translate the stored `init_coupler.toml` with its explicit limit. PROTEUS reads the file you pass to the resume command.
+!!! warning "Results of AGNI runs change with version 3.2"
+    The tool writes nothing for the gas continuum, so a translated file runs with it unless the file itself sets `atmos_clim.continua = false`. The continuum is real absorption: without it a thick steam atmosphere loses too much heat. At a surface temperature of 600 K and a water inventory of 270 bar, AGNI gives 268 W m$^{-2}$ with the Honeyside file and the continuum, and 450 W m$^{-2}$ without it. In a coupled run of `input/minimal.toml` with that file, the mantle takes 3.6 % longer to reach 5 % melt ([all changes](../Validation/atmos_clim/continuum.md#change-in-a-coupled-run)). Compare a run from before version 3.2 with a new run only with this in mind.
 
-The full pressure grid must fit between `atmos_clim.p_top` and the limit. A top pressure of 0.0001 bar equals the default limit and leaves no room. Lower the top pressure or increase the limit. The error message gives the minimum for your number of levels.
-
-### Escape and top pressure
-
-For a 3.0 file the tool sets `escape.zephyrus.scheme = "el"` and `atmos_clim.p_top = 1e-6` where omitted. These values preserve energy-limited escape and the top pressure in bar. Remove the two entries to use the ZEPHYRUS dispatcher and a top pressure of 1e-10 bar. This pressure places the wind base for hydrogen near a nanobar inside the column.
-
-With the dispatcher, an omitted `escape.reservoir` selects `pxuv`. The Hill clip defaults to off and the tidal factor to on. The energy-limited scheme uses `outgas`, the Hill clip on and the tidal factor off.
+A grid file only has its `config_version` updated, since the settings belong in its reference configuration. A run started under an older version is resumed with its translated configuration. Since 3.1 a float setting given as a string, such as `planet.mass_tot = "1.0"`, is refused. Write it as a number. A 2.0 file is translated to the current version in one step by `tools/migrate_config_v2_to_v3.py`.
 
 See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/all_options.toml) for a comprehensive example. Have a look at the other [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input) for ideas of how to set up your config in practice.
 

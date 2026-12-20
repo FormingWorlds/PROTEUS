@@ -195,25 +195,35 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.2'
+CURRENT_CONFIG_VERSION = '3.3'
+
+# Earlier format version -> the settings whose defaults changed in the step after it
+_CHANGED_DEFAULTS = {
+    '3.0': 'escape.zephyrus.scheme = "el" and atmos_clim.p_top = 1e-6',
+    '3.1': 'atmos_clim.spectral_group = "Honeyside" and atmos_clim.spectral_bands = "48"',
+    '3.2': 'atmos_clim.agni.psurf_thresh = 0.1 bar',
+}
 
 
 def valid_config_version(instance, attribute, value):
-    """Require the current format and give the translation command for older 3.x inputs."""
-    if value == '3.0':
-        raise ValueError(
-            'Config file version "3.0" predates the escape dispatcher defaults of '
-            f'version "{CURRENT_CONFIG_VERSION}". Translate it with '
-            '`python tools/migrate_config_v3.py <file>`, which sets '
-            'escape.zephyrus.scheme = "el" and '
-            'atmos_clim.p_top = 1e-6 where the file leaves them unset. '
-            'See docs/How-to/config.md, "Format versions".'
+    """Refuse a config file written for another format version.
+
+    The migration preserves the escape scheme, model top, spectral file
+    and AGNI pressure limit. AGNI includes the gas continuum by default.
+    """
+    if value in _CHANGED_DEFAULTS:
+        pins = ' and '.join(text for old, text in _CHANGED_DEFAULTS.items() if old >= value)
+        continuum = (
+            'For AGNI with a spectral file, the gas continuum can change the results. '
+            if value in ('3.0', '3.1')
+            else ''
         )
-    if value == '3.1':
         raise ValueError(
-            'Translate version "3.1" with `python tools/migrate_config_v3.py <file>`. '
-            'An omitted atmos_clim.agni.psurf_thresh gives 0.0001 bar. '
-            'Specify 0.1 bar to retain that limit.'
+            f'Config file version "{value}" predates defaults of version '
+            f'"{CURRENT_CONFIG_VERSION}". Translate it with '
+            f'`python tools/migrate_config_v3.py <file>`, which sets {pins} '
+            'where the file leaves them unset. New files use a limit of 0.0001 bar. '
+            f'{continuum}See docs/How-to/config.md, "Format versions".'
         )
     if value != CURRENT_CONFIG_VERSION:
         raise ValueError(

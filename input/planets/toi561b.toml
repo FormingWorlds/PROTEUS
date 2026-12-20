@@ -1,7 +1,7 @@
 # PROTEUS configuration file for TOI-561 b.
 # Includes a orbit.parameterized migration track
 
-config_version = "3.2"
+config_version = "3.3"
 
 [atmos_chem]
 Kzz_const = "none"

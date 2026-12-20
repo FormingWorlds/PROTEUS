@@ -19,6 +19,7 @@ from proteus.config._atmos_clim import (
     valid_rayleigh,
     valid_surface_skin,
 )
+from proteus.utils.data import SPECTRAL_FILE_FOLDERS
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
@@ -608,6 +609,103 @@ def test_toml_agni_tolerance_keeps_a_number_as_a_float(tmp_path, key, value, exp
     assert loaded == expected != getattr(Agni(), key)
 
 
+def test_the_default_spectral_file_is_proudspire_64_and_is_served():
+    """The default spectral file is Proudspire 64, a Generation III k-table set that
+    `proteus get spectral` serves; `input/all_options.toml` states the default."""
+    from proteus.config import read_config_object
+    from proteus.config._atmos_clim import AtmosClim
+
+    cfg = read_config_object(Path(__file__).parents[2] / 'input' / 'all_options.toml')
+    for clim in (AtmosClim(), cfg.atmos_clim):
+        assert (clim.spectral_group, clim.spectral_bands) == ('Proudspire', '64')
+    assert 'Proudspire/64' in SPECTRAL_FILE_FOLDERS
+
+
+hypothesis = pytest.importorskip('hypothesis')
+st = hypothesis.strategies
+_SERVED = [f.split('/') for f in SPECTRAL_FILE_FOLDERS]
+
+
+@hypothesis.settings(derandomize=True, max_examples=40, deadline=None)
+@hypothesis.given(
+    group=st.sampled_from(sorted({g for g, _ in _SERVED}) + ['MyGroup']),
+    bands=st.one_of(
+        st.sampled_from(sorted({b for _, b in _SERVED})),
+        st.text(max_size=4),
+        st.integers(-1, 4096),
+        st.booleans(),
+        st.floats(allow_nan=True, allow_infinity=True),
+    ),
+)
+@hypothesis.example(group='Proudspire', bands='64')
+@hypothesis.example(group='Proudspire', bands='')
+@hypothesis.example(group='Proudspire', bands=True)
+@hypothesis.example(group='Honeyside', bands=float('nan'))
+def test_any_spectral_file_setting_is_kept_or_stops_with_its_fix(group, bands):
+    """Over any TOML value of spectral_bands, an empty string fails at read, and any other
+    value reads as its string and, with no file present, stops with the fix of its case."""
+    import tempfile
+
+    import tomlkit
+
+    from proteus.atmos_clim.common import require_spfile_path
+    from proteus.config import read_config_object
+
+    root = Path(__file__).parents[2]
+    with tempfile.TemporaryDirectory() as tmp:
+        cfg_path = Path(tmp) / 'cfg.toml'
+        doc = tomlkit.parse((root / 'input' / 'minimal.toml').read_text())
+        doc['atmos_clim'] = {'spectral_group': group, 'spectral_bands': bands}
+        cfg_path.write_text(tomlkit.dumps(doc))
+        if bands == '':
+            with pytest.raises(ValueError, match='Invalid configuration'):
+                read_config_object(cfg_path)
+            return
+        cfg = read_config_object(cfg_path)
+        atm = cfg.atmos_clim
+        assert (atm.spectral_group, atm.spectral_bands) == (group, str(bands))
+        dirs = {'fwl': tmp, 'output': str(Path(tmp) / 'out')}
+        with pytest.raises(FileNotFoundError) as exc:
+            require_spfile_path(dirs, cfg)
+    msg = str(exc.value)
+    if [group, str(bands)] in _SERVED:
+        assert 'proteus get spectral' in msg
+    elif group != 'MyGroup':
+        assert f'{group} has no {bands!s}-band file in the manifest' in msg
+    else:
+        assert 'No manifest declares this group and band count' in msg
+
+
+def test_a_config_file_that_names_its_spectral_file_keeps_it_and_its_path(tmp_path):
+    """A config file that sets Honeyside 48 reads Honeyside 48 and the Honeyside 48
+    k-table; a config file that sets no spectral file reads Proudspire 64."""
+    from proteus.atmos_clim.common import get_spfile_path
+    from proteus.config import read_config_object
+
+    root = Path(__file__).parents[2]
+    own = read_config_object(
+        root / 'tests' / 'data' / 'agni_band_count' / 'config_minimal_h48.toml'
+    )
+    unset = read_config_object(root / 'input' / 'minimal.toml')
+    for cfg, group, bands, record in (
+        (own, 'Honeyside', '48', 'r15799652'),
+        (unset, 'Proudspire', '64', 'r23838157'),
+    ):
+        assert (cfg.atmos_clim.spectral_group, cfg.atmos_clim.spectral_bands) == (group, bands)
+        path = Path(get_spfile_path(str(tmp_path), cfg))
+        assert path.parts[-4:] == (group.lower(), bands, record, f'{group}.sf')
+
+
+def test_janus_refuses_continua_false():
+    """JANUS always includes the gas continuum, so switching it off is refused, not ignored."""
+    from proteus.config._atmos_clim import AtmosClim
+
+    assert AtmosClim(module='janus').continua is True
+    assert AtmosClim(module='agni', continua=False).continua is False
+    with pytest.raises(ValueError, match='JANUS always includes the gas continuum'):
+        AtmosClim(module='janus', continua=False)
+
+
 def test_agni_default_transparent_pressure():
     """The default limit is 10 Pa, with a much lower pressure at the top."""
     assert AtmosClim(module='agni').agni.psurf_thresh == pytest.approx(1e-4, rel=0, abs=0)
@@ -624,10 +722,9 @@ def test_agni_grid_preserves_top(levels, ratio):
             module='agni', num_levels=levels, p_top=1e-4, agni=Agni(psurf_thresh=factor * 1e-4)
         )
 
-    with pytest.raises(ValueError, match='psurf_thresh'):
-        column(1.0)
-    with pytest.raises(ValueError, match='psurf_thresh'):
-        column(ratio - 1e-6)
+    for factor in (1.0, ratio - 1e-6):
+        with pytest.raises(ValueError, match='psurf_thresh'):
+            column(factor)
     assert column(ratio).p_top == pytest.approx(1e-4, rel=0, abs=0)
 
 
@@ -645,3 +742,14 @@ def test_agni_grid_rejects_an_unrepresentable_pressure():
         AtmosClim(module='agni', p_top=1e305)
     with pytest.raises(ValueError, match='pressure grid'):
         AtmosClim(module='agni', num_levels=1000000)
+
+
+@hypothesis.given(st.one_of(st.booleans(), st.text(), st.none(), st.floats()))
+def test_agni_pressure_domain(value):
+    """The limit accepts finite positive pressures in bar."""
+    if isinstance(value, float) and math.isfinite(value) and value > 0:
+        assert Agni(psurf_thresh=value).psurf_thresh == value
+        assert Agni(psurf_thresh=value).psurf_thresh > 0
+    else:
+        with pytest.raises(ValueError, match='psurf_thresh'):
+            Agni(psurf_thresh=value)
