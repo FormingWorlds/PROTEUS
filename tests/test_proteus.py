@@ -859,6 +859,9 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
         repr(overrides)
     )
     with ExitStack() as stack:
+        check_oxygen = stack.enter_context(
+            patch('proteus.outgas.fo2_start.check_resume_oxygen')
+        )
         for target in _START_PATCHES:
             stack.enter_context(patch(target))
         stack.enter_context(patch('proteus.proteus.CleanDir'))
@@ -873,6 +876,7 @@ def test_a_fresh_run_records_its_config_with_the_allow_switch_off(tmp_path):
     record = (tmp_path / 'init_coupler.toml').read_text()
     assert "'interior_energetics.aragog.allow_resume_law_change': False" in record
     p.config.write.assert_called_once()
+    check_oxygen.assert_not_called()
 
 
 @pytest.mark.unit
@@ -6984,6 +6988,47 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'saved, request_text, mode, expected_seed',
+    [
+        pytest.param(
+            'config_version = "3.3"\n', '', 'start', (4.2e20, 2173.0), id='budget-default'
+        ),
+        pytest.param(
+            '',
+            'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n',
+            'start',
+            (4.2e20, 2173.0),
+            id='explicit-law',
+        ),
+        pytest.param(
+            'config_version = "3.2"\n',
+            'planet.fO2_source = "user_constant"\n',
+            'fixed',
+            (0.0, 0.0),
+            id='fixed-offset',
+        ),
+    ],
+)
+def test_resume_restores_oxygen_for_the_requested_law(
+    tmp_path, saved, request_text, mode, expected_seed
+):
+    """Resume with the last oxygen mass after escape and keep the seed only in start mode."""
+    p, laws = _resumable_run_with_buoyancy(tmp_path, 'mixture')
+    _start_mode(p.config, mode)
+    p.config_path.write_text(request_text)
+    (tmp_path / 'init_coupler.toml').write_text(saved + laws)
+    hf = _seeded_helpfile(tmp_path, 0.6)
+    last_mass = hf['O_kg_total'].iloc[-1]
+
+    error = _resume_to_init_star(p, hf_df=hf)
+
+    assert error is None, repr(error)
+    assert p.hf_row['O_kg_total'] == last_mass < 4.2e20
+    assert (p.hf_row['O_kg_seed'], p.hf_row['T_O_seed']) == expected_seed
 
 
 @pytest.mark.unit
