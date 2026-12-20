@@ -105,9 +105,9 @@ def kmin_kmax_for_m0_mirror(nmk: NDArray[np.int_]) -> tuple[int, int]:
 
 
 def solve_ivp(*args, **kwargs):
-    """Treat non-finite states and Jacobians as numerical failures of an orbit trial."""
+    """Reject failed solves and non-finite states before the orbit advances."""
     try:
-        return integrate.solve_ivp(*args, **kwargs)
+        sol = integrate.solve_ivp(*args, **kwargs)
     except ValueError as exc:
         if str(exc) not in (
             'All components of the initial state `y0` must be finite.',
@@ -115,6 +115,9 @@ def solve_ivp(*args, **kwargs):
         ):
             raise
         raise FloatingPointError(str(exc)) from exc
+    if not sol.success:
+        raise FloatingPointError(sol.message)
+    return sol
 
 
 def run_adaptive_orbit_substeps(

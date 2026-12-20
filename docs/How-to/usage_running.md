@@ -90,7 +90,10 @@ If the snapshot is missing, damaged or inconsistent with the selected row, orbit
    PROTEUS then computes both tidal responses on that interior and resets the [orbit substep](../Explanations/orbit.md#adaptive-substep-controller).
    For `ps1d_evec`, the resonance filter, history and time step cooldown return to their initial states.
    For this model, the last sample time and next output time for `fine_evection_data.csv` also reset.
-   Check for repeated times before you use that file.
+
+After any `ps1d_evec` restart, check `fine_evection_data.csv` for repeated times.
+Even when PROTEUS restores the orbit snapshot, the file can contain samples from after the selected row.
+PROTEUS appends new samples when it repeats those steps.
 
 In an Earth-Moon run with `ps1d`, SPIDER and AGNI, the restart time is 21 yr.
 At 1,021 yr, the first step after restart, the surface tidal heat flux (`F_tidal`) is 1.16 MW m$^{-2}$ without the orbit snapshot.

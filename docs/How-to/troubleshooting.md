@@ -147,7 +147,23 @@ Moving that file cannot select an earlier row.
 
 If the error persists, copy the run folder before you change any files.
 Restore the orbit snapshot for the selected row from a backup of the same run.
-Check for a copy in `data/data.tar` too, as PROTEUS can extract the file again on restart.
+The initial search in `data/data.tar` extracts snapshots for the latest 10 times and leaves existing files in place.
+
+To recover an older snapshot or replace a damaged file, work in the copy of the run folder.
+For example, for a restart at 21 yr, check that the archive lists `21p000_orbit.nc`.
+Use the exact name for the selected time in both commands.
+
+```bash
+tar -tf data/data.tar 21p000_orbit.nc
+```
+
+If the name appears, move any existing `data/21p000_orbit.nc` to a safe place outside `data/`.
+Then extract the snapshot and resume the copy of the run.
+
+```bash
+tar -xf data/data.tar -C data 21p000_orbit.nc
+```
+
 Without a usable copy, [a satellite restart](usage_running.md#resuming-a-run-with-a-satellite) can be approximate or stop near evection resonance.
 
 ### A resume moves an unreadable snapshot aside {#a-resume-moves-an-unreadable-snapshot-aside}

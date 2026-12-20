@@ -342,7 +342,10 @@ def run_orbit(
     # Time step
     current_time = float(hf_row['Time'])
 
-    satellite = config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec')
+    satellite = (
+        config.orbit.planet_satellite_model in ('ps1d', 'ps1d_evec')
+        and config.orbit.satellite.include_satellite
+    )
     if satellite:
         from proteus.orbit.hansen import init_hansen_table
 
