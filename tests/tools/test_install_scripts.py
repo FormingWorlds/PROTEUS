@@ -2678,7 +2678,7 @@ def test_get_cvode_checks_the_pinned_binding(tmp_path, pip_code, probe_code):
     assert result.returncode == (pip_code or probe_code)
     assert lines[0].startswith('-m pip install ')
     assert 'sundials4py==7.9.0' in lines[0]
-    assert 'FormingWorlds/aragog.git@6d858af49c8a86f63006ff0b9f6b9e33514fa63a' in lines[0]
+    assert 'FormingWorlds/aragog.git@4e8931e13c153d912cc127a798a70ef36a03612d' in lines[0]
     if pip_code:
         assert len(lines) == 1
     else:
