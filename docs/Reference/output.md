@@ -21,7 +21,9 @@ output/<run_name>/
         ...
     data/                   # Module-specific output files
         <time>_atm.nc       # Atmosphere profiles (NetCDF, per snapshot)
-        <time>_int.nc       # Interior profiles (NetCDF, per snapshot)
+        <time>_int.nc       # Aragog interior profile (NetCDF)
+        <year>.json         # SPIDER interior state (whole-year name)
+        tides_recent.dat    # Latest melt fraction and tidal heating (W/kg) per cell
         <time>_orbit.nc     # Tidal spectra of both bodies, tidal heating, melt fraction and orbit controller state (ps1d and ps1d_evec)
         zalmoxis_output.dat # Zalmoxis structure profile (latest)
         <time>_zalmoxis.dat # Zalmoxis structure profile saved with each snapshot of a Zalmoxis + Aragog run, restored on resume
@@ -38,19 +40,24 @@ pair of files per available source.
 
 ## Orbit snapshots
 
-For a satellite with `ps1d` or `ps1d_evec`, PROTEUS writes `data/<time>_orbit.nc` in NetCDF format.
+The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
+PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.
+The star-planet model `sp1d` writes no orbit snapshot.
+Each array has a Fletcher32 checksum to detect damage to its data.
 The time in years has three decimal places, with `p` for the decimal point.
 For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
 See [Resuming a run with a satellite](../How-to/usage_running.md#resuming-a-run-with-a-satellite) for the checks at restart.
 
-| NetCDF attributes | Meaning |
+| Attribute | Meaning |
 |---|---|
 | `model`, `module` | Satellite orbit model and tidal response module |
 | `Time`, `semimajorax_sat`, `eccentricity_sat`, `axial_period`, `axial_period_sat`, `evection_angle` | Values and units of the corresponding helpfile columns |
 | `dt_yr`, `fine_csv_last_t_yr`, `fine_csv_next_target_yr` | Orbit substep, last sample time and next target time in years. A value of -1 means unset. The next target can be negative infinity before the first sample outside the band. |
-| `active`, `zone`, `cooldown` | Resonance filter flag, wider approach or active band flag, and remaining cooldown steps |
+| `active` | 1 when the evection resonance filter is on, otherwise 0 |
+| `zone` | 1 when the filter is on or the absolute relative distance from resonance is at most `orbit.solver.resonance_margin_approach`, otherwise 0 |
+| `cooldown` | Steps for which the limit on time step growth remains in force after the satellite leaves the zone, if enabled |
 
-| NetCDF arrays | Meaning |
+| Array | Meaning |
 |---|---|
 | `nmk` | Degree, order and frequency index for each mode |
 | `planet_sigma`, `satellite_sigma` | Forcing frequencies in rad/s |

@@ -352,6 +352,10 @@ def run_orbit(
         )
     if satellite or config.orbit.star_planet_model == 'sp1d':
         if tides_o.needs_response and current_time > 1:
+            # An impact can change the mass and orbit before the first advance.
+            update_period(hf_row)
+            if satellite:
+                update_period_sat(hf_row)
             _update_tides(hf_row, config, dirs, tides_o, interior_o)
         tides_o.needs_response = False
 

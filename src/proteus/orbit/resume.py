@@ -1,14 +1,16 @@
-"""Store the response used by the next satellite orbit and interior step."""
+"""Save satellite tides and prepare the first orbital response on resume."""
 
 from __future__ import annotations
 
 import logging
 import os
+from functools import partial
 
 import netCDF4 as nc
 import numpy as np
 
-from proteus.orbit.common import Tides_t
+from proteus.orbit.common import Tides_t, kmin_kmax_for_m0_mirror
+from proteus.orbit.hansen import default_k_limits
 from proteus.utils.helper import atomic_target, format_subyear_time
 
 log = logging.getLogger('fwl.' + __name__)
@@ -66,7 +68,9 @@ def save_orbit(orbit, folder, row, tides, interior):
         ds.createDimension('sample', len(tides.evection_ecc_history))
         ds.createDimension('pair', 2)
         ds.createDimension('distance', len(history))
-        ds.createVariable('nmk', 'i8', ('mode', 'index'))[:] = planet.nmk
+        # A readable header can survive loss of the array data.
+        variable = partial(ds.createVariable, fletcher32=True)
+        variable('nmk', 'i8', ('mode', 'index'))[:] = planet.nmk
         for primary, other in _PAIRS:
             response = tides.get(primary, other)
             for key, data in (
@@ -74,13 +78,13 @@ def save_orbit(orbit, folder, row, tides, interior):
                 ('real', response.LNk.real),
                 ('imag', response.LNk.imag),
             ):
-                ds.createVariable(f'{primary}_{key}', 'f8', ('mode',))[:] = data
+                variable(f'{primary}_{key}', 'f8', ('mode',))[:] = data
         for key in ('phi', 'tides'):
-            ds.createVariable(key, 'f8', ('cell',))[:] = getattr(interior, key)
-        ds.createVariable('ecc_history', 'f8', ('sample', 'pair'))[:] = np.asarray(
+            variable(key, 'f8', ('cell',))[:] = getattr(interior, key)
+        variable('ecc_history', 'f8', ('sample', 'pair'))[:] = np.asarray(
             tides.evection_ecc_history
         ).reshape(-1, 2)
-        ds.createVariable('band_history', 'f8', ('distance',))[:] = history
+        variable('band_history', 'f8', ('distance',))[:] = history
 
 
 def _array(ds, name, shape):
@@ -117,7 +121,19 @@ def _read(ds, orbit, row, cells):
             setattr(tides, key, float(value))
     modes = len(ds.dimensions['mode'])
     nmk = _array(ds, 'nmk', (modes, 3))
-    if not modes or nmk.dtype.kind not in 'iu' or not nmk.any():
+    degree, order, _ = nmk.T
+    if (
+        not modes
+        or nmk.dtype.kind != 'i'
+        or (degree < 2).any()
+        or (order < -degree).any()
+        or (order > degree).any()
+        or not ((order == 0) | (order == 2)).any()
+    ):
+        raise ValueError('invalid tidal modes')
+    low, high = default_k_limits()
+    kmin, kmax = kmin_kmax_for_m0_mirror(nmk)
+    if kmin < low or kmax > high:
         raise ValueError('invalid tidal modes')
     for primary, other in _PAIRS:
         response = tides.add(primary, other)
@@ -136,7 +152,7 @@ def _read(ds, orbit, row, cells):
     tides.evection_zone_active = bool(ds.zone)
     tides.evection_cooldown_remaining = int(ds.cooldown)
     distances = _array(ds, 'band_history', (len(ds.dimensions['distance']),)).tolist()
-    if len(distances) > 2:
+    if len(distances) > 2 or (ds.active and not distances):
         raise ValueError('invalid evection history')
     if distances:
         tides.resonance_state = dict(
@@ -154,7 +170,8 @@ def restore_orbit(orbit, folder, row, interior):
     if orbit.star_planet_model == 'sp1d':
         log.warning(
             'The first star orbit step is approximate. The planet response to the star '
-            'will use the updated interior.'
+            'will use the updated interior. The heating and melt fraction in tides_recent.dat '
+            'can belong to a different step. The orbit substep resets to orbit.solver.dt0_yr.'
         )
         return Tides_t(needs_response=True)
     if not _active(orbit):
@@ -165,7 +182,14 @@ def restore_orbit(orbit, folder, row, interior):
             raise FileNotFoundError('missing orbit snapshot')
         if not _netcdf_readable(path):
             raise ValueError('unreadable orbit snapshot')
-        with nc.Dataset(path) as ds:
+        try:
+            ds = nc.Dataset(path)
+        except OSError as exc:
+            raise SnapshotCheckError(
+                f'The snapshot {path} opens in the check but not in the run ({exc}). '
+                'Check whether another process holds it open.'
+            ) from exc
+        with ds:
             tides, phi, heat = _read(ds, orbit, row, interior.nlev_s)
     except SnapshotCheckError:
         raise

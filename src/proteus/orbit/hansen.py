@@ -244,6 +244,12 @@ def padded_k_range_for_evection(
     return kmin_kmax_for_e(e_pad)
 
 
+def default_k_limits() -> tuple[int, int]:
+    """Return the inclusive frequency index limits of the default Hansen table."""
+    init_k_range_table()
+    return int(_k_range_table.kmin.min()), int(_k_range_table.kmax.max())
+
+
 def init_hansen_table(
     e_grid: Optional[NDArray[np.floating]] = None,
     kmin: Optional[int] = None,
@@ -264,9 +270,9 @@ def init_hansen_table(
         return
 
     if kmin is None or kmax is None:
-        init_k_range_table()
-        kmin = int(_k_range_table.kmin.min()) if kmin is None else kmin
-        kmax = int(_k_range_table.kmax.max()) if kmax is None else kmax
+        low, high = default_k_limits()
+        kmin = low if kmin is None else kmin
+        kmax = high if kmax is None else kmax
 
     e_grid = _DEFAULT_E_GRID if e_grid is None else np.asarray(e_grid, dtype=float)
     n_k = kmax - kmin + 1
