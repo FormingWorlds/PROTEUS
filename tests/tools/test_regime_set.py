@@ -622,6 +622,7 @@ def test_invalid_restart_prefix(tmp_path, monkeypatch, field, index, value, code
 @pytest.mark.parametrize(
     ('case', 'impact', 'code', 'prefix_code', 'elapsed'),
     [
+        (1, False, None, 11, 8),
         (6, False, 12, 12, 10),
         (4, False, 10, 12, 10),
         (4, True, 10, 12, 10),
@@ -748,6 +749,11 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
 
     monkeypatch.setattr(Proteus, 'start', start)
     prefix_rows = 9 if prefix_code == 11 else 11
+    if case == 1:
+        with pytest.raises(TimeoutError, match='clock limit'):
+            suite.main(['execute'])
+        assert calls == [('planet', prefix_rows, False)]
+        return
     if prefix_code == 11 and elapsed < suite.LIMIT:
         with pytest.raises(ValueError, match='stop predicate failed'):
             suite.main(['execute'])

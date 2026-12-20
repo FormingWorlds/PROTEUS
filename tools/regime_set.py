@@ -42,6 +42,8 @@ STEP = ('F_int', 'F_cmb', 'Q_radio', 'Q_tidal', 'impact')
 CPU_INFO = Path('/proc/cpuinfo')
 LIMIT = 86400
 RESTART_CLOCK_EXIT = 76
+INVALID_RUNTIME_EXIT = 77
+INVALID_MELT_EXIT = 78
 ENERGY_LIMIT = 0.01
 THREADS = (
     'OPENBLAS_NUM_THREADS',
@@ -617,8 +619,8 @@ def run_leg(model, agni, resume):
         raise ValueError('no atmosphere snapshots')
 
 
-def leg(config, name, limit=None, resume=False, *, cooling_prefix=False):
-    """Run one offline leg and require a status file and finite diagnostic columns."""
+def leg(config, name, limit=None, resume=False, *, prefix=False):
+    """Return the accepted rows and status, or no rows and the exit code for a bad prefix."""
     from proteus import Proteus
     from proteus.atmos_clim import agni
     from proteus.utils.coupler import read_helpfile_table
@@ -644,11 +646,21 @@ def leg(config, name, limit=None, resume=False, *, cooling_prefix=False):
         raise ValueError('unexpected output path')
     run_leg(model, agni, resume)
     code = int((target / 'status').read_text().splitlines()[0])
-    if code == 11 and limit is not None and not cooling_prefix:
+    if code == 11 and limit is not None and not prefix:
         raise TimeoutError('clock limit')
     raw = read_helpfile_table(target / 'runtime_helpfile.csv')
+    if prefix:
+        runtime = raw.runtime.to_numpy()
+        if (
+            not np.isfinite(runtime).all()
+            or (runtime < 0).any()
+            or (runtime[1:] <= runtime[:-1]).any()
+        ):
+            return None, INVALID_RUNTIME_EXIT
+        if not np.isfinite(raw.Phi_global).all():
+            return None, INVALID_MELT_EXIT
     frame = advances(raw)
-    if cooling_prefix and code == 11:
+    if prefix and code == 11:
         return frame, code
     if limit is not None and (code != 12 or len(frame) != limit + 1):
         raise ValueError(f'expected {limit} steps, got {len(frame) - 1} and status {code}')
@@ -718,12 +730,14 @@ def execute():
         kick(seed)
     cooling = case in SOLID_LIMIT and not job.get('short', False)
     if offset:
-        prefix, prefix_code = leg(config, 'planet', offset, cooling_prefix=cooling)
+        prefix, prefix_code = leg(config, 'planet', offset, prefix=True)
+        if prefix is None:
+            return prefix_code
+        if prefix_code == 11 and not cooling:
+            raise TimeoutError('clock limit')
         prefix.to_csv('prefix.csv.gz', index=False)
         if cooling:
             elapsed = float(prefix.runtime.iloc[-1])
-            if not np.isfinite(elapsed) or elapsed < 0:
-                raise ValueError('invalid run time before restart')
             if prefix_code == 11 or elapsed >= LIMIT:
                 check_cooling_end(prefix, 11, cfg.params.stop.solid.phi_crit)
                 return RESTART_CLOCK_EXIT
@@ -921,6 +935,11 @@ def collect_run(folder, fetch):
         and job['restart']
     ):
         raise TimeoutError('clock limit before restart')
+    if job['restart'] or job['case'] in EVENTS:
+        if rc == INVALID_RUNTIME_EXIT:
+            raise ValueError('invalid run time before restart')
+        if rc == INVALID_MELT_EXIT:
+            raise ValueError('invalid melt fraction before restart')
     if rc == 124:
         raise TimeoutError('external time limit')
     if rc:
