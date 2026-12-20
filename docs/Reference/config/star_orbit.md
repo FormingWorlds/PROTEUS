@@ -6,7 +6,8 @@ any satellite.
 
 For `orbit.planet_satellite_model = "ps0d"`, set `interior_energetics.heat_tidal = true`
 to let tides change the satellite distance and the planet spin.
-The [`ps0d` equations](../../Explanations/orbit.md) use the interior flux `F_tidal`.
+The [`ps0d` equations](../../Explanations/orbit.md#planet-satellite-models-orbitplanet_satellite_model) multiply the tidal heat flux `F_tidal` (W m$^{-2}$) by $4\pi R_\mathrm{int}^2$ to obtain tidal power (W).
+Here `R_int` is the interior radius in metres after any structure update.
 With the default `false`, every interior module reports zero flux.
 The satellite distance stays constant, but a change in the planet's moment of inertia can change its spin.
 

@@ -5848,7 +5848,11 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize(('radio', 'tidal'), [(0.0, 1.2e12), (7.5e13, 0.0)])
+@pytest.mark.parametrize(
+    ('radio', 'tidal'),
+    [(0.0, 1.2e12), (7.5e13, 0.0)],
+    ids=['tidal-only', 'radiogenic-only'],
+)
 def test_state_power_without_a_solver_handle(radio, tidal):
     """The instantaneous power is available even when no step or solver handle exists."""
     from proteus.interior_energetics.aragog import AragogRunner

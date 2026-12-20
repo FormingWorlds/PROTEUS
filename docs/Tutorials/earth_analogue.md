@@ -112,7 +112,12 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
 
 ### Check the radiogenic power
 
-This example sets `interior_struct.zalmoxis.update_interval = 0.0` to keep the structure fixed after initialisation.
+This example sets `interior_struct.zalmoxis.update_interval = 0.0` to disable periodic structure updates.
+This run uses Aragog with `planet.temperature_mode = "liquidus_super"`.
+Zalmoxis already uses the fully molten adiabat during initialisation, so PROTEUS skips the structure update at the first evolution step.
+Other temperature modes, such as `"adiabatic_from_cmb"`, require another structure solve at that step.
+Once it converges, the structure stays fixed.
+
 Skip the 4 initialisation rows.
 Also skip any row where Zalmoxis updates the structure after Aragog calculates the flux.
 On such a row, the model time `Time` equals the time of the last structure update `struct_ref_time`, both in years.

@@ -82,6 +82,7 @@ def _make_runner(output_dir, iters_max):
     runner = Proteus(config_path=_config_with_output_path(output_dir))
     cfg = runner.config
     cfg.interior_energetics.module = 'aragog'
+    cfg.orbit.dummy.Phi_tide = '>0.0'  # Supply tidal rates in the molten mantle.
     cfg.interior_energetics.rtol = default_rtol('aragog')  # dummy.toml resolved it for 'dummy'
     cfg.interior_struct.melting_dir = 'Monteux-600'
     assert cfg.interior_energetics.aragog.core_bc == 'energy_balance'
@@ -256,7 +257,8 @@ def resume_runs(tmp_path_factory, aragog_sources):
 def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
     """Bower et al. (2018), Eq. 1, integrates the specific heat source over cell mass.
 
-    With no tides or surface lid, the total source is entirely radiogenic.
+    The orbit supplies tidal rates, but tidal heating is disabled.
+    With no surface lid, the total source is entirely radiogenic.
     The initial structure solve can change the radius after the interior step.
     At the first common age after restart the radiogenic rates in W/kg must agree.
     """
@@ -264,6 +266,9 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
     specific_power = []
     for name in ('ctrl', 'restored', 'fd'):
         rows = resume_runs[name]
+        np.testing.assert_array_equal(
+            rows[['F_tidal', 'Q_tidal_W', 'step_dE_Q_tidal_J', 'step_dE_Q_tidal_cons_J']], 0.0
+        )
         power = rows['Q_radio_W'].to_numpy()
         assert np.all(np.isfinite(power) & (power > 0))
         radius, mass, _, _, _ = resume_runs['sources'][name].T

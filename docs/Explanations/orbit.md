@@ -263,9 +263,13 @@ and `a_f = sma_final`.
 
     `ps0d` uses only the orbit part of that model (Eqs. 58-60): a
     circular orbit with zero obliquity and inclination, and a fixed
-    total angular momentum L of planet spin plus satellite orbit. The
-    tidal power of Eq. 58 is the tidal heating flux `F_tidal` of the
-    interior module times the planet surface area. With the default
+    total angular momentum L of planet spin plus satellite orbit.
+    For Eq. 58, `ps0d` multiplies the tidal heat flux `F_tidal` (W m$^{-2}$)
+    by $4\pi R_\mathrm{int}^2$ to obtain tidal power (W).
+    It uses the interior radius `R_int` (m) after any structure update.
+    Aragog and SPIDER calculate the flux at the top of their mesh.
+    If the two radii differ, the power in Eq. 58 can differ from the
+    interior solver's tidal power `Q_tidal_W` (W). With the default
     `interior_energetics.heat_tidal = false`, all interior modules report
     zero `F_tidal`. The satellite stays at the same distance and tides
     exert no torque on the planet. Its spin period can still change
