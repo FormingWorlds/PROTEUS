@@ -22,7 +22,7 @@ import toml
 
 INPUT = Path(__file__).resolve().parents[1] / 'input' / 'regimes'
 END = {
-    1: 10,
+    1: 14,
     2: 10,
     3: 13,
     4: 13,
@@ -81,23 +81,29 @@ def advances(frame):
     return frame.iloc[np.flatnonzero(dt > 0)[0] :].reset_index(drop=True)
 
 
-def check_end(frame, case, code, stop):
+def check_end(frame, case, code, stop, short=False):
     """Require the physical predicate and its matching termination code."""
     if code == 11:
         raise TimeoutError('clock limit')
-    if code != END.get(case, 12):
+    if code != (13 if short else END.get(case, 12)):
         raise ValueError(f'unexpected status {code} for case {case}')
     row = frame.iloc[-1]
     if code == 10:
         ok = row.Phi_global <= stop.solid.phi_crit
     elif code == 13:
         ok = row.Time >= stop.time.maximum
+        if short:
+            ok = len(frame) >= 2 and frame.Time.iloc[-2] < 1e6 <= row.Time
     elif code == 14:
-        residual = row.F_atm - row.F_tidal - row.F_radio
+        pair = frame.tail(2)
+        residual = pair.F_atm - pair.F_tidal - pair.F_radio
         ok = (
-            row.atm_fluxes_carried == 0
-            and row.atm_converged == 1
-            and abs(residual) <= stop.radeqm.atol + stop.radeqm.rtol * abs(row.F_atm)
+            len(pair) == 2
+            and (
+                (pair.atm_fluxes_carried == 0)
+                & (pair.atm_converged == 1)
+                & (abs(residual) <= 1 + 0.001 * abs(pair.F_atm))
+            ).all()
         )
     elif code == 15:
         ok = frame.P_surf.max() > stop.escape.p_stop >= row.P_surf and row.esc_kg_cumulative > 0
@@ -107,26 +113,75 @@ def check_end(frame, case, code, stop):
         raise ValueError(f'stop predicate failed for status {code}')
 
 
+def escape_budget(frame, elements):
+    """Compare step debits with the losses from each initial inventory in kg."""
+    from proteus.utils.constants import secs_per_year
+
+    rows = frame.iloc[1:]
+    dt = np.diff(frame.Time) * secs_per_year
+    rate = rows.esc_rate_total.to_numpy()
+    step = rows.esc_step_kg.to_numpy()
+    expected = np.cumsum(np.r_[frame.esc_kg_cumulative.iloc[0], step])
+    if (
+        (rate < 0).any()
+        or (step < 0).any()
+        or (step > rate * dt * (1 + 1e-10)).any()
+        or not np.array_equal(expected, frame.esc_kg_cumulative)
+    ):
+        raise ValueError('inconsistent escape ledger')
+    seconds = np.divide(step, rate, out=np.zeros_like(dt), where=rate > 0)
+    out = {}
+    for e in elements:
+        prefix = e + '_kg_'
+        mass = frame[prefix + 'total']
+        floor = frame[prefix + 'floor_deleted']
+        rates = rows['esc_rate_' + e].to_numpy()
+        applied = rates @ seconds
+        deleted = floor.iloc[-1] - floor.iloc[0]
+        out[prefix + 'requested'] = rates @ dt
+        out[prefix + 'escaped'] = applied
+        out[prefix + 'deleted'] = deleted
+        initial = mass.iloc[0]
+        error = initial - mass.iloc[-1] - applied - deleted
+        if (
+            (rates < 0).any()
+            or (rates > rate * (1 + 1e-12)).any()
+            or (np.diff(floor) < 0).any()
+            or abs(error) > (0.01 * initial if initial else 1e4)
+        ):
+            raise ValueError(f'{e} escape imbalance of {error:g} kg')
+    return out
+
+
 def closure(frame, cfg):
     """Check reservoir masses in kg and reconstruct cumulative heat in J."""
     if not np.isfinite(frame.to_numpy()).all():
         raise ValueError('non-finite helpfile')
     out = {}
+    failed = []
+    elements = 'HCNSO' if cfg.planet.fO2_source == 'from_O_budget' else 'HCNS'
     for element in 'HCNSO':
         prefix = element + '_kg_'
         total = frame[prefix + 'total']
         parts = sum(
             frame[prefix + k] for k in ('atm', 'liquid', 'solid', 'condensed', 'sealed')
         )
-        err = abs(parts - total)
-        out[prefix + 'error'] = err.max()
-        if element == 'O' and cfg.planet.fO2_source != 'from_O_budget':
+        error = abs(parts - total).max()
+        out[prefix + 'error'] = error
+        print(f'{prefix}error = {error} kg')
+        if (total < 0).any():
+            failed.append(element)
+        elif element not in elements:
             out['O_change_kg'] = total.iloc[-1] - total.iloc[0]
-            continue
-        if (total < 0).any() or (
-            err > np.maximum(1.0, total * max(1e-6, cfg.outgas.solver_rtol))
-        ).any():
-            raise ValueError(f'{element} reservoir imbalance')
+        elif error > 1e4 + 1e-6 * total.iloc[0]:
+            failed.append(element)
+    if failed:
+        raise ValueError(f'{failed} reservoir imbalance')
+    if cfg.escape.module:
+        for index, (_, segment) in enumerate(frame.groupby('n_impacts_applied', sort=False)):
+            budget = escape_budget(segment, elements)
+            suffix = f'_after_impact_{index}' if index else ''
+            out.update({k + suffix: v for k, v in budget.items()})
     if (frame.E_state_cons_J.iloc[1:] == 0).any():
         raise ValueError('missing Aragog heat ledger')
     heat = frame.step_dE_state_heat_J + frame.step_dE_impact_J
@@ -335,9 +390,47 @@ def provenance(job, cfg):
     return machine
 
 
+def atmosphere_flags(path):
+    """Read the scalar continuum and transparency flags from an AGNI snapshot."""
+    from netCDF4 import Dataset
+
+    with Dataset(path) as ds:
+        flags = [ds.variables.get(name) for name in ('flag_continuum', 'transparent')]
+        if all(v is not None and v.shape == () for v in flags):
+            pair = tuple(v[...].item() for v in flags)
+            if pair in ((b'y', b'n'), (b'n', b'y')):
+                return pair
+    raise ValueError(f'invalid atmosphere flags in {path}')
+
+
+def run_leg(model, agni, resume):
+    """Check each AGNI file after the atomic write, including on resume."""
+    from unittest.mock import patch
+
+    save = agni.write_atmos_ncdf
+    checks = 0
+
+    def checked_save(atmos, dirs, time, suffix='_atm.nc'):
+        """Require a new snapshot even when several rows share a time stamp."""
+        nonlocal checks
+        path = Path(dirs['output']) / 'data' / (agni.format_subyear_time(time) + suffix)
+        before = path.stat().st_ino if path.exists() else None
+        save(atmos, dirs, time, suffix)
+        if path.stat().st_ino == before:
+            raise ValueError(f'stale atmosphere file {path}')
+        atmosphere_flags(path)
+        checks += 1
+
+    with patch.object(agni, 'write_atmos_ncdf', checked_save):
+        model.start(offline=True, resume=resume)
+    if not checks:
+        raise ValueError('no atmosphere snapshots')
+
+
 def leg(config, name, limit=None, resume=False):
     """Run one offline leg and require a status file and finite diagnostic columns."""
     from proteus import Proteus
+    from proteus.atmos_clim import agni
     from proteus.utils.coupler import read_helpfile_table
 
     target = Path.cwd() / name
@@ -358,7 +451,7 @@ def leg(config, name, limit=None, resume=False):
     model.init_directories()
     if Path(model.directories['output']).resolve() != target:
         raise ValueError('unexpected output path')
-    model.start(offline=True, resume=resume)
+    run_leg(model, agni, resume)
     code = int((target / 'status').read_text().splitlines()[0])
     if code == 11:
         raise TimeoutError('clock limit')
@@ -449,7 +542,7 @@ def execute():
             raise ValueError('impact did not follow partial solidification')
     elif case in EVENTS and not offset < event_index(case, frame) <= offset + 12:
         raise ValueError('event outside restart window')
-    check_end(window, case, code, cfg.params.stop)
+    check_end(window, case, code, cfg.params.stop, job['short'])
     diagnostics = closure(frame, cfg)
     cols = ['Time', 'M_planet', 'n_impacts_applied', *FIELDS]
     if case == 6:
@@ -496,6 +589,11 @@ def submit(args):
         folder = args.ledger / f'{key}-s{args.seed}'
         folder.mkdir(parents=True)
         config = tomllib.loads(path.read_text())
+        if args.short:
+            stop = config['params']['stop']
+            stop['strict'] = False
+            stop['time'].update(enabled=True, maximum=1e6)
+            stop['radeqm']['enabled'] = False
         if args.positive:
             config['outgas']['fO2_shift_IW'] = 6.0
         (folder / 'case.toml').write_text(toml.dumps(config))
@@ -504,6 +602,7 @@ def submit(args):
         job = dict(
             case=case,
             key=key,
+            short=args.short,
             sha=sha,
             host=args.host,
             install=args.install,
@@ -599,7 +698,7 @@ def collect_run(folder, fetch):
         or digest(folder / 'manifest.json') != result['manifest']
     ):
         raise ValueError('run identity or checksum mismatch')
-    if result['code'] != END.get(job['case'], 12):
+    if result['code'] != (13 if job['short'] else END.get(job['case'], 12)):
         raise ValueError('wrong termination code')
     frame = pd.read_csv(folder / 'rows.csv.gz', dtype=str).astype(float)
     if (
@@ -757,6 +856,10 @@ def collect(args):
 
 def case_key(args, case):
     """Keep control and restart variants in separate job and reference files."""
+    if args.short:
+        if case not in (3, 9, 13) or args.restart or args.positive or args.method:
+            raise ValueError('--short requires an unmodified case 3, 9 or 13')
+        return f'{case:02}-short'
     variant = f'-{args.method}{args.hysteresis}' if args.method else ''
     if args.restart:
         variant += f'-r{args.restart}'
@@ -780,6 +883,7 @@ def main(argv=None):
         cmd.add_argument('--restart', type=int, default=0)
         cmd.add_argument('--method', choices=('adaptive', 'maximum'))
         cmd.add_argument('--hysteresis', choices=(0, 3), type=int, default=0)
+        cmd.add_argument('--short', action='store_true', help='stop 3, 9 or 13 at 1 Myr')
         cmd.add_argument('--positive', action='store_true', help='use IW+6 for 22')
     send.add_argument('--ref', required=True)
     send.add_argument('--install')
@@ -799,6 +903,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.action == 'execute':
         return execute()
+    if args.short:
+        for case in args.case:
+            case_key(args, case)
     if args.hysteresis and not args.method:
         parser.error('specify --method for hysteresis')
     if args.action == 'submit':

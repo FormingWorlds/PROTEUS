@@ -396,8 +396,24 @@ def test_submit_collect(tmp_path, monkeypatch):
 
 def test_restart_worker(tmp_path, monkeypatch):
     """Run the worker with a synthetic model output and the real helpfile reader."""
+    from types import SimpleNamespace
+
+    from netCDF4 import Dataset
+
+    import proteus.atmos_clim as climate
     from proteus import Proteus
 
+    def save(atmos, dirs, time, suffix):
+        """Write scalar flags under a new inode on each pass."""
+        data = Path(dirs['output']) / 'data'
+        data.mkdir(exist_ok=True)
+        with Dataset(data / 'temporary.nc', 'w') as ds:
+            ds.createVariable('flag_continuum', 'S1')[...] = b'y'
+            ds.createVariable('transparent', 'S1')[...] = b'n'
+        (data / 'temporary.nc').replace(data / (str(time) + suffix))
+
+    agni = SimpleNamespace(write_atmos_ncdf=save, format_subyear_time=str)
+    monkeypatch.setattr(climate, 'agni', agni, raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(suite.os, 'sched_getaffinity', lambda _: {3}, raising=False)
     monkeypatch.setattr(suite.os, 'sched_setaffinity', lambda *_: None, raising=False)
@@ -406,7 +422,15 @@ def test_restart_worker(tmp_path, monkeypatch):
     monkeypatch.setattr(suite, 'provenance', lambda *_: ['norma', 'cpu', 1])
     path = tmp_path / 'case.toml'
     path.write_text(CASES[6].read_text())
-    job = dict(case=6, seed=0, config=suite.digest(path), method=None, data=None, restart=8)
+    job = dict(
+        case=6,
+        short=False,
+        seed=0,
+        config=suite.digest(path),
+        method=None,
+        data=None,
+        restart=8,
+    )
     suite.write(tmp_path / 'job.json', job)
     (tmp_path / 'manifest.json').write_text('{}')
     calls = []
@@ -417,17 +441,30 @@ def test_restart_worker(tmp_path, monkeypatch):
         out = Path(model.directories['output'])
         assert out.exists() == resume
         out.mkdir(exist_ok=resume)
+        agni.write_atmos_ncdf(None, model.directories, 0)
         count = model.config.params.stop.iters.maximum + 1
         calls.append((out.name, count, resume))
         frame = pd.DataFrame({'Time': [0, 0, 0, *range(1, count - 2)]})
         for field in suite.FIELDS:
             frame[field] = 1.0
         for e in 'HCNSO':
-            for reservoir in ('total', 'atm', 'liquid', 'solid', 'condensed', 'sealed'):
+            frame['esc_rate_' + e] = 0.0
+            for reservoir in (
+                'total',
+                'atm',
+                'liquid',
+                'solid',
+                'condensed',
+                'sealed',
+                'floor_deleted',
+            ):
                 frame[f'{e}_kg_{reservoir}'] = 0.0
         for term in (*suite.STEP, 'state_heat'):
             frame[f'step_dE_{term}_J'] = 0.0
         frame = frame.assign(
+            esc_step_kg=0.0,
+            esc_kg_cumulative=0.0,
+            esc_rate_total=0.0,
             E_state_cons_J=10.0,
             step_solver_residual_J=0.0,
             M_planet=1.0e24,
@@ -447,6 +484,7 @@ def test_restart_worker(tmp_path, monkeypatch):
     monkeypatch.setattr(Proteus, 'start', start)
     suite.main(['execute'])
     result = json.loads((tmp_path / 'result.json').read_text())
+    assert agni.write_atmos_ncdf is save
     assert calls == [('control', 23, False), ('planet', 11, False), ('planet', 23, True)]
     assert result['diagnostics']['restart_T_magma'] == pytest.approx(10)
     assert result['diagnostics']['restart_R_int'] == 0
@@ -655,3 +693,40 @@ def test_atmosphere_flags(tmp_path, flags):
         ds.createVariable('transparent', 'S1')[...] = b'n'
     with pytest.raises(ValueError, match='atmosphere'):
         suite.atmosphere_flags(path)
+
+
+def test_stale_snapshot(tmp_path):
+    """Reject an absent write even if an earlier snapshot has the same name."""
+    from types import SimpleNamespace
+
+    def ignore(*args, **kwargs):
+        """Return without a write, as for an unallocated column."""
+
+    agni = SimpleNamespace(write_atmos_ncdf=ignore, format_subyear_time=str)
+    model = SimpleNamespace(start=ignore)
+    with pytest.raises(ValueError, match='no atmosphere'):
+        suite.run_leg(model, agni, False)
+    (tmp_path / 'data').mkdir()
+    (tmp_path / 'data/0_atm.nc').touch()
+    model.start = lambda **kw: agni.write_atmos_ncdf(None, dict(output=tmp_path), 0)
+    with pytest.raises(ValueError, match='stale atmosphere'):
+        suite.run_leg(model, agni, True)
+    assert agni.write_atmos_ncdf is ignore
+
+
+def test_escape_across_impact():
+    """Exclude the delivery step and check the escape ledger on both sides."""
+    cfg = read_config_object(CASES[21])
+    rows = inventory().assign(
+        n_impacts_applied=[0, 0, 1, 1, 1],
+        esc_kg_cumulative=[0, 0, 5, 5, 5],
+        C_kg_total=[10, 10, 20, 20, 20],
+        C_kg_atm=[3, 3, 13, 13, 13],
+    )
+    result = suite.closure(rows, cfg)
+    assert result['C_kg_escaped_after_impact_1'] == 0
+    for i in [1, 4]:
+        bad = rows.copy()
+        bad.loc[i, 'C_kg_total'] -= 1
+        with pytest.raises(ValueError, match='escape'):
+            suite.closure(bad, cfg)

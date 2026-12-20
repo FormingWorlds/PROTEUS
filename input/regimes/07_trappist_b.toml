@@ -138,6 +138,9 @@ efficiency = 0.3
 scheme = "el"
 tidal = false
 
+[params.stop]
+strict = true
+
 [params.stop.time]
 maximum = 1000000000.0
 

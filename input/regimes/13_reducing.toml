@@ -150,6 +150,9 @@ efficiency = 0.1
 T_exo_mode = "prescribed"
 T_exo = 1000.0
 
+[params.stop]
+strict = true
+
 [params.stop.time]
 maximum = 5000000000.0
 

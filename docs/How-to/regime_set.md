@@ -9,7 +9,8 @@ reference run measures reproducibility. It cannot establish physical accuracy.
 | Cases | What to check | Required end |
 |---|---|---|
 | 0 | Earth with the target checkout's `input/all_options.toml` | 12 steps |
-| 1, 2 | CHILI Earth and Venus | 5% melt |
+| 1 | CHILI Earth | Radiative balance for the weekly check |
+| 2 | CHILI Venus | 5% melt |
 | 3, 4 | Half an Earth mass and a 3 Earth mass planet with a live core | 5 Gyr |
 | 5, 6 | Deep mantle and a small core | 12 steps, with a restart after 8 steps in 6 |
 | 7, 8 | TRAPPIST-1 b and a planet without escape | Radiative balance |
@@ -32,6 +33,14 @@ with the prescribed spectrum and short stop rules. Cases 5 and 22 use
 atmodeller. The other cases use CALLIOPE. Add `--positive` to both commands
 for the IW+6 variant of case 22. Its usual value is IW-6.
 
+Only cases 1, 7, 8, 13 and 14 use the radiative balance stop. The weekly
+Earth check ends at balance. The CHILI Earth endpoint remains 5% melt.
+PROTEUS must return status 14 in strict mode. Each of the final 2 rows must
+have a converged atmosphere with fresh fluxes. Subtract the tidal and
+radiogenic fluxes from the atmospheric flux. The absolute residual must
+not exceed 1 W m⁻² plus 0.1% of the absolute atmospheric flux.
+Compare the final melt fraction with the reference at this stop.
+
 For 24 and 25, take the larger of the fluid Roche limit for an Earth analogue
 and twice the largest stellar radius on the Spada track from 10 Myr to 5 Gyr.
 The radius sets the distance in both cases.
@@ -46,6 +55,13 @@ each batch. Keep the same host class and CPU model for each case.
 python tools/regime_set.py submit --ref origin/main --install main \
     --host norma2 --ledger output_files/week01 --case 1 3 6
 ```
+
+For a separate 1 Myr run of cases 3, 9 and 13, add `--short` to both
+`submit` and `collect`. Omit restart, redox and step size options. The
+tool changes only the submitted copy and records the result under a
+separate name, for example `13-short`. It requires status 13 on the
+first step that reaches or exceeds 1 Myr. The full runs retain their
+original limits.
 
 The Norma command needs the site's `norma` client. On Habrok, run the command
 in the activated installation on a shared filesystem. Use `--host habrok`
@@ -106,6 +122,24 @@ ledger. With fixed oxygen fugacity the oxygen inventory can change.
 For case 6, the fields with the prefix `restart_` give the maximum
 absolute differences from an uninterrupted 20-step run over the 12
 resumed advances.
+
+## Check the mass and atmosphere records
+
+Each phase sum must match its element total to within 10,000 kg plus
+one millionth of the initial mass of the element. The tool prints the
+largest absolute error in kg for each element. It reports buffered oxygen
+separately because the oxygen source can change its total.
+
+For escape, multiply the element rate at the end of each step by its
+duration in seconds to obtain the requested mass. The applied mass is
+`esc_step_kg` times the element's share of the total rate. Add this loss
+and any mass deleted at the reservoir floor to the final mass. The sum
+must agree with the initial inventory to within 1%. For an initially
+absent element the tool uses the absolute limit of 10,000 kg. An impact
+can supply or strip material, so the escape check excludes the impact step.
+
+Each AGNI snapshot must record scalar flags. The allowed pairs for
+`(flag_continuum, transparent)` are `(y, n)` and `(n, y)`.
 
 A missing result, a non-finite value or the wrong end state fails the
 check. The 24 h limit gives a timeout. Review shifts outside the scatter

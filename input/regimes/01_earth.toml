@@ -138,6 +138,9 @@ efficiency = 0.3
 scheme = "el"
 tidal = false
 
+[params.stop]
+strict = true
+
 [params.stop.time]
 maximum = 1000000000.0
 
@@ -146,7 +149,7 @@ phi_crit = 0.05
 enabled = true
 
 [params.stop.radeqm]
-enabled = false
+enabled = true
 
 [params.stop.escape]
 enabled = false
