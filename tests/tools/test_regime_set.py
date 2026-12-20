@@ -297,6 +297,7 @@ def test_submission_variants(tmp_path, monkeypatch):
         stop = read_config_object(folder / 'case.toml').params.stop
         assert stop.time.enabled and stop.time.maximum == pytest.approx(1e6)
         assert not stop.solid.enabled
+        assert 'timeout --kill-after=60 86400 ' in calls[-1][-1]
         assert not stop.strict and not stop.radeqm.enabled and not stop.escape.enabled
         assert read_config_object(CASES[int(case)]).params.stop.time.maximum > 1e6
         job = json.loads((folder / 'job.json').read_text())
@@ -424,6 +425,7 @@ def test_submit_collect(tmp_path, monkeypatch):
         if cmd[0] == 'git':
             return 'a' * 40
         assert cmd[:2] == ('norma', 'submit')
+        assert cmd[cmd.index('timeout') + 2] == '90000'
         assert (kwargs['cwd'] / 'case.toml').exists()
         return 'run trial: cluster 123, folder remote'
 
@@ -466,6 +468,21 @@ def test_submit_collect(tmp_path, monkeypatch):
         ),
     )
     original = json.loads((folder / 'result.json').read_text())
+    path = folder / 'case.toml'
+    source = path.read_text()
+    assert source.count('maximum = 86400') == 1
+    path.write_text(source.replace('maximum = 86400', 'maximum = 42'))
+    wrong = job | dict(config=suite.digest(path))
+    suite.write(folder / 'job.json', wrong)
+    manifest_path = folder / 'manifest.json'
+    manifest = json.loads(manifest_path.read_text())
+    suite.write(manifest_path, manifest | dict(job=wrong))
+    suite.write(folder / 'result.json', original | dict(manifest=suite.digest(manifest_path)))
+    with pytest.raises(ValueError, match='clock limit'):
+        suite.collect_run(folder, False)
+    suite.write(folder / 'job.json', job)
+    suite.write(manifest_path, manifest)
+    path.write_text(source)
     suite.write(folder / 'result.json', original | {'phi_crit': 0.4})
     with pytest.raises(ValueError, match='threshold'):
         suite.collect_run(folder, False)
@@ -540,7 +557,8 @@ def test_submit_collect(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ('case', 'impact', 'code'), [(6, False, 12), (4, False, 10), (4, True, 10), (4, False, 11)]
+    ('case', 'impact', 'code'),
+    [(6, False, 12), (4, False, 10), (4, True, 10), (4, False, 11), (4, False, 12)],
 )
 def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
     """Run the worker with a synthetic model output and the real helpfile reader."""
@@ -569,7 +587,10 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
         monkeypatch.setenv(key, str(tmp_path))
     monkeypatch.setattr(suite, 'provenance', lambda *_: ['norma', 'cpu', 1])
     path = tmp_path / 'case.toml'
-    path.write_text(CASES[case].read_text())
+    source = CASES[case].read_text()
+    if case == 4:
+        source += '\n[params.stop.clock]\nenabled = true\nmaximum = 86400\n'
+    path.write_text(source)
     job = dict(
         case=case,
         short=False,
@@ -636,11 +657,14 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
         if resume:
             frame.loc[11, 'T_magma'] += 10
             frame.loc[11:, 'runtime'] -= 7
+        if case == 4 and code == 12:
+            frame.loc[10, 'runtime'] = 86400.0
         if case == 4 and resume:
+            assert model.config.params.stop.clock.maximum == pytest.approx(86390)
             if code == 10:
                 frame.loc[22, 'Phi_global'] = 0.01
             else:
-                frame.loc[22, 'runtime'] = 86400.0
+                frame.loc[22, 'runtime'] = 86390.0
             frame.loc[15, 'E_core_residual_frac'] = 0.002
             frame.loc[12:, 'H_kg_floor_deleted'] = 8.0
             frame.loc[12:, ['H_kg_atm', 'H_kg_total']] = 92.0
@@ -650,6 +674,12 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
         (out / 'status').write_text(f'{code if resume else 12}\n')
 
     monkeypatch.setattr(Proteus, 'start', start)
+    if case == 4 and code == 12:
+        with pytest.raises(TimeoutError, match='clock'):
+            suite.main(['execute'])
+        assert calls == [('planet', 11, False)]
+        assert not (tmp_path / 'result.json').exists()
+        return
     suite.main(['execute'])
     result = json.loads((tmp_path / 'result.json').read_text())
     assert result['code'] == code
@@ -658,11 +688,14 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
         assert calls == [('planet', 11, False), ('planet', 23, True)]
         frame = pd.read_csv(tmp_path / 'rows.csv.gz')
         assert frame.Time.tolist() == list(range(8, 21))
-        assert frame.runtime.iloc[:2].tolist() == [0.0, 4.0]
+        assert frame.runtime.iloc[:2].tolist() == [10.0, 14.0]
+        if code == 11:
+            assert frame.runtime.iloc[-1] == pytest.approx(86400)
         assert result['run_steps'] == 12
         if impact:
             assert 'unexpected impact' in result['failure']
             assert result['diagnostics'] == {}
+            assert not any(k.startswith(('peak_', 'delta_')) for k in frame)
             return
         assert result['diagnostics']['E_core_residual_frac'] == pytest.approx(0.003)
         assert result['failure'] is None
@@ -1270,6 +1303,10 @@ def test_compare_every_start_at_the_same_model_age():
     assert current['values']['T_magma'] == pytest.approx(3250.0)
     assert current['values']['wall_s'] == pytest.approx(250.0)
     assert current['states'] == ['solid'] and previous['states'] == ['24 h']
+    corrupt = suite.snapshot({0: _cooling_record(end=4.0, frozen=False)}, [], False)
+    corrupt['tracks'][0][-2][suite.TRACK.index('runtime')] = 86400.0
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.evaluate({0: _cooling_record()}, ref, corrupt)
     with pytest.raises(ValueError, match='incompatible'):
         suite.evaluate({0: _cooling_record()}, ref, previous | dict(code=13))
     assert 'T_magma' not in changes['previous']
