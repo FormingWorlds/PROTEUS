@@ -310,26 +310,23 @@ def _describe(step: TrappingStep, layers, hf_row: dict, prev: dict, mass) -> Non
 def _check_record(record, hf_row: dict, rtol: float = 1.0e-9) -> None:
     """Warn where the per-node record and the ``_kg_trapped`` columns disagree.
 
-    Per species, a record that is not finite, a column that is not a finite
-    non-negative mass, or a difference beyond
-    ``rtol`` of the largest of the two and the species inventory
-    (``_kg_total``), is logged; both describe the same trapped mass after
-    every step. The inventory scale keeps the rounding left in a column whose
-    reservoir has emptied from counting as a difference.
+    Both masses must be finite and non-negative. The tolerance is ``rtol``
+    times the larger mass or the species inventory in kg, whichever is
+    greatest. Only a finite, non-negative inventory can set this scale.
+    This allows for rounding when the trapped reservoir empties.
     """
     for sp in RECORD_SPECIES:
         held, raw = record.trapped(sp), float(hf_row.get(f'{sp}_kg_trapped', 0.0))
-        counted = trapped_kg(hf_row, sp)
-        scale = max(abs(held), counted, abs(float(hf_row.get(f'{sp}_kg_total', 0.0))))
-        if not (
-            np.isfinite(held) and 0.0 <= raw < np.inf and abs(held - counted) <= rtol * scale
-        ):
+        total = float(hf_row.get(f'{sp}_kg_total', 0.0))
+        scale = max(held, raw, total if 0.0 <= total < np.inf else 0.0)
+        gap = abs(held - raw)
+        if not (0.0 <= held < np.inf and 0.0 <= raw < np.inf and gap <= rtol * scale):
             log.warning(
                 'Trapping: the record holds %.12g kg of %s, the helpfile %.12g kg, %.3g kg apart.',
                 held,
                 sp,
                 raw,
-                abs(held - counted),
+                gap,
             )
 
 

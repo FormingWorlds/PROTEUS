@@ -91,16 +91,13 @@ Melt that leaves the top of a mush layer rejoins the magma ocean, or leaves
 through the surface when the layer reaches the top of the mesh. A mush layer
 capped by a solid node is sealed: nothing leaves it. :func:`split_at_dense`
 seals the part of a mush layer at and below its uppermost dense-melt node.
-The fluxes are integrated with a second-order Runge-Kutta scheme, on sub-steps
-short enough that no node passes on more than :data:`SUBSTEP_FRACTION` of what
-it holds in one of them, and, while the solver porosity changes over the
-step, no longer than that fraction of the step. Melt that the first stage
-moves into a nearly empty node raises its permeability, so the second stage
-can ask more of it: a sub-step whose second stage takes a share ``s`` of the
-trial stock of a node above twice that fraction is repeated with its length
-times :data:`SUBSTEP_FRACTION` / ``s``, and each sub-step after a repeat at
-most doubles the one before. With the second stage held below the trial
-stock, every node keeps a non-negative melt and carried mass.
+The second-order Runge-Kutta scheme limits the first stage to a fraction
+``f`` of each node's stock. The default is :data:`SUBSTEP_FRACTION`. If porosity
+changes, the sub-step also spans at most that fraction of the full step.
+Melt that enters a nearly empty node can raise its permeability sharply.
+If the second stage would pass on a share ``s > min(1, 2 f)`` of any node's
+trial stock, the solver repeats the sub-step with its length scaled by
+``f / s``. Each subsequent sub-step can at most double the preceding length.
 """
 
 from __future__ import annotations
@@ -506,8 +503,8 @@ def drain_mush_layers(
     ramp = bool(np.any(start[members] != end[members]))
     t_darcy, t_matrix = np.zeros_like(psi), np.zeros_like(psi)
     elapsed, returned, steps, repeated, retry = 0.0, 0.0, 0, 0, np.inf
-    # The second stage may take twice the share the first stage is held to.
-    stage_limit = 2.0 * substep_fraction
+    # Even at large fractions the second stage cannot spend more than the trial stock.
+    stage_limit = min(1.0, 2.0 * substep_fraction)
     while layers and elapsed < duration:
         if steps >= max_substeps:
             log.warning(_UNFINISHED, steps, elapsed, duration)
