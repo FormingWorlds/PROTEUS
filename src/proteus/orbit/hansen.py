@@ -155,14 +155,9 @@ class _KRangeTable:
 _hansen_table: Optional[_HansenTable] = None
 _k_range_table: Optional[_KRangeTable] = None
 
-# Default eccentricity grid shared by both tables: fine near e=0 (where
-# Hansen coefficients vary fastest in relative terms) and coarser at high e.
+# Include the upper endpoint beyond the last regular node at 0.898.
 _DEFAULT_E_GRID = np.concatenate(
-    [
-        np.arange(0.0, 0.05, 0.005),
-        np.arange(0.05, 0.85, 0.01),
-        np.linspace(0.85, 0.90, 11),
-    ]
+    [np.arange(0.0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003), [0.9]]
 )
 
 

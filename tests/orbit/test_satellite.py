@@ -1787,8 +1787,7 @@ def test_first_orbit_after_resume_without_spectra(
 
     tides = restore_orbit(config.orbit, tmp_path, row, interior)
     assert tides.needs_response
-    grids = []
-    monkeypatch.setattr(hansen_mod, 'init_hansen_table', grids.append)
+    initial_table = hansen_mod._hansen_table
     calls = []
 
     def planet(*args):
@@ -1823,8 +1822,7 @@ def test_first_orbit_after_resume_without_spectra(
     assert calls[0] == pytest.approx(period, rel=1e-12)
     assert calls[1:] == ['satellite', row['orbital_period_sat'], 'satellite']
     assert not tides.needs_response
-    assert grids[0][1] == pytest.approx(0.002)
-    assert grids[0][-1] == pytest.approx(0.9, abs=0)
+    assert hansen_mod._hansen_table is initial_table
 
 
 @pytest.mark.physics_invariant
