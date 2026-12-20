@@ -26,6 +26,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger('fwl.' + __name__)
 
+# Causes of the mush viscosity fallback already logged; each warns once per process.
+_FALLBACK_LOGGED: set[str] = set()
+
 # Dissolved species the step can bury: the volatiles and the noble gases.
 TRAPPED_SPECIES = tuple(vol_list) + tuple(noble_gases)
 # Every trapped reservoir once: the species, then the volatile elements.
@@ -166,6 +169,51 @@ def critical_melt_fraction(config: Config) -> float:
     or from the interior rheology.
     """
     return float(config.interior_energetics.rfront_loc)
+
+
+def mush_viscosity(config: Config, solver_visc, n: int) -> np.ndarray:
+    """Matrix viscosity the mush compacts with at each of ``n`` nodes [Pa s].
+
+    The single definition for both trapping schemes. A positive
+    ``outgas.trap_mush_log10visc`` sets every node. Otherwise each node takes
+    ``solver_visc``, the viscosity the interior solver gives the node: the log-linear
+    blend of the solid and melt viscosities over the rheological transition, so the
+    matrix weakens with melt as the solver's own does and no separate melt weakening
+    is applied. When the solver gives no such profile, or one that is mis-sized or
+    not positive and finite, every node takes the solid viscosity
+    ``interior_energetics.solid_log10visc``. It warns when the rheology is on or when
+    the profile is present but unusable, once per cause, as the step repeats every
+    iteration.
+
+    Parameters
+    ----------
+    config : Config
+        Model configuration.
+    solver_visc : array_like or None
+        Blended viscosity of the interior solver at each node [Pa s].
+    n : int
+        Number of nodes.
+    """
+    log10_set = float(config.outgas.trap_mush_log10visc)
+    if log10_set > 0.0:
+        return np.full(n, 10.0**log10_set)
+    mu = None if solver_visc is None else np.asarray(solver_visc, dtype=float).ravel()
+    if mu is not None and mu.size == n and np.all(np.isfinite(mu) & (mu > 0.0)):
+        return mu.copy()
+    solid = 10.0 ** float(config.interior_energetics.solid_log10visc)
+    cause = 'absent' if mu is None else 'unusable'
+    warns = mu is not None or config.interior_energetics.aragog.rheology.enabled
+    if warns and cause not in _FALLBACK_LOGGED:
+        _FALLBACK_LOGGED.add(cause)
+        log.warning(
+            'Trapping: no usable viscosity from the interior solver (%s for %d '
+            'nodes); the mush compacts at interior_energetics.solid_log10visc, %.3g Pa s. '
+            'Later steps that fall back for this reason are not logged.',
+            'none' if mu is None else f'{mu.size} values',
+            n,
+            solid,
+        )
+    return np.full(n, solid)
 
 
 def partition_coefficients(config: Config) -> dict[str, float]:
