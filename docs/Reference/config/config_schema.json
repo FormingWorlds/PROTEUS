@@ -8137,7 +8137,7 @@
       "default": "false",
       "choices": null,
       "bounds": null,
-      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean using the Rogers+2025 H2-MgSiO3 miscibility model. Not available yet: `true` is rejected when the config loads.",
+      "description": "Enable binodal-controlled H2 partitioning between atmosphere and magma ocean with the H2-MgSiO3 miscibility model of Rogers et al. (2025)[^cite-rogers2025]. Not available yet: `true` is rejected when the config loads.",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
@@ -8574,8 +8574,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_CO2",
@@ -8590,8 +8590,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 1,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_N2",
@@ -8606,8 +8606,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 2,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_S2",
@@ -8622,8 +8622,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 3,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_SO2",
@@ -8638,8 +8638,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 4,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_H2S",
@@ -8654,8 +8654,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 5,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_NH3",
@@ -8670,8 +8670,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 6,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_H2",
@@ -8686,8 +8686,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 7,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_CH4",
@@ -8702,8 +8702,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 8,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_CO",
@@ -8718,8 +8718,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 9,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_He",
@@ -8734,8 +8734,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 10,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_Ne",
@@ -8750,8 +8750,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 11,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_Ar",
@@ -8766,8 +8766,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 12,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_Kr",
@@ -8782,8 +8782,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 13,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.include_Xe",
@@ -8798,8 +8798,8 @@
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 14,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group": "Species",
+      "group_qualifier": "H2O, CO2, N2 and S2 are required"
     },
     {
       "path": "outgas.calliope.solubility",
@@ -8812,10 +8812,10 @@
       "bounds": null,
       "description": "Enable solubility of volatiles into melt.",
       "doc_source": "attributes",
-      "group_order": 0,
-      "group_position": 15,
-      "group": "Species switches",
-      "group_qualifier": "set to `false` to exclude a species from the equilibrium"
+      "group_order": 1,
+      "group_position": 0,
+      "group": "Solver",
+      "group_qualifier": null
     },
     {
       "path": "outgas.calliope.nguess",
@@ -8831,10 +8831,10 @@
           "value": 0
         }
       ],
-      "description": "Maximum number of initial-guess samples for the CALLIOPE equilibrium solver. The samples come from a fixed seed, so identical inputs draw the same guesses, and an input that exhausts the samples fails the same way on a rerun. Default 1000.",
+      "description": "Number of initial guesses in the first search. If CALLIOPE exhausts them without a result, PROTEUS retries once with 10 times this limit. Both searches use seed 42. A fixed-offset search can return a fallback outside an element tolerance. This counts as a result.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 0,
+      "group_position": 1,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -8852,10 +8852,10 @@
           "value": 0
         }
       ],
-      "description": "Maximum number of iterations of the CALLIOPE equilibrium solver per call. Default 3000.",
+      "description": "Limit on function evaluations per root search with fsolve.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 1,
+      "group_position": 2,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -8877,10 +8877,10 @@
           "value": 10000000.0
         }
       ],
-      "description": "Upper bound [bar] of the CALLIOPE Monte-Carlo cold-start surface- pressure draw. Sets where the cold start samples, so raising it helps the solver find a high-pressure (e.g. sub-Neptune) basin faster. It does NOT raise the maximum pressure the solver can accept (CALLIOPE's fixed 1e7 bar box), so it is bounded to (0, 1e7]. Default 1e5.",
+      "description": "Upper bound [bar] for random partial pressure guesses. This applies to the first draw without a previous solution and to subsequent draws after failed attempts. It does not bound the solution pressure.",
       "doc_source": "attributes",
       "group_order": 1,
-      "group_position": 2,
+      "group_position": 3,
       "group": "Solver",
       "group_qualifier": null
     },
@@ -11880,7 +11880,7 @@
         "fixed_pressure"
       ],
       "bounds": null,
-      "description": "Dispatcher wind base: \"lopez\" (where the base is optically thick to XUV, Lopez 2017[^cite-lopez2017]) or \"fixed_pressure\" (at ``Pxuv``).",
+      "description": "Dispatcher wind base: \"lopez\" (where the base is optically thick to XUV, Lopez (2017)[^cite-lopez2017]) or \"fixed_pressure\" (at ``Pxuv``).",
       "doc_source": "attributes",
       "group_order": 0,
       "group_position": 0,
