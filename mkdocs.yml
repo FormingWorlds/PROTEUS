@@ -80,7 +80,9 @@ nav:
           - Impact atmosphere loss and impactor mass (wrapper.py): Validation/accretion/wrapper.md
       - Atmosphere climate:
           - Transparent black-body limit (agni.py): Validation/atmos_clim/agni.md
+          - Gas continuum (agni.py): Validation/atmos_clim/continuum.md
           - Lid and open surface in the call (common.py): Validation/atmos_clim/common.md
+          - Spectral resolution of the default file (_atmos_clim.py): Validation/atmos_clim/spectral_file.md
           - Column that cannot set the energy balance (wrapper.py): Validation/atmos_clim/wrapper.md
       - Escape:
           - Coupling to the ZEPHYRUS dispatcher (dispatcher.py): Validation/escape/dispatcher.md
@@ -92,7 +94,7 @@ nav:
           - Mantle adiabat and melt fraction (adiabat.py): Validation/interior_energetics/adiabat.md
           - Boundary backend on a mantle adiabat (boundary.py): Validation/interior_energetics/boundary.md
           - Radiogenic decay and solidification front (common.py): Validation/interior_energetics/common.md
-          - Mixing length at the core-mantle boundary (aragog.py): Validation/interior_energetics/aragog.md
+          - Aragog heat fluxes (aragog.py): Validation/interior_energetics/aragog.md
           - Partial giant-impact re-melt (remelt.py): Validation/interior_energetics/remelt.md
           - Melt curve and mantle shells (resolved_mantle.py): Validation/interior_energetics/resolved_mantle.md
           - Mush end members (rheology_paleos.py): Validation/interior_energetics/rheology_paleos.md

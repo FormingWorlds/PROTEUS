@@ -13,7 +13,7 @@ execution of simulations to study the effects of tides on planetary orbits.
 - SPIDER (with PETSc), which the installer does not build
   (commands below)
 - `FWL_DATA` and `RAD_DIR` environment variables set
-- Spectral files downloaded (`proteus get spectral -n Dayspring -b 48`)
+- Spectral files downloaded (`proteus get spectral -n Proudspire -b 64`)
 - Solar spectrum downloaded (`proteus get stellar`)
 - Interior data downloaded, including the EOS tables that SPIDER reads
   (`proteus get interiordata --config-path input/tutorials/tutorial_earth_moon.toml`)
@@ -38,6 +38,12 @@ The [optional modules](../How-to/optionalmodules_installation.md) page
 describes each step.
 
 ## Physical setup
+
+This example uses `ps1d` and sets `interior_energetics.heat_tidal = true`.
+Keep this setting if you change to [`ps0d`](../Explanations/orbit.md).
+With the default `false`, every interior module reports zero `F_tidal`.
+The satellite distance then stays constant in `ps0d`.
+The planet can still spin faster or slower as its mass distribution changes.
 
 The physical setup for the orbit and tides tutorial involves defining the 
 properties of the planet and its satellite. For the satellite a data file called 
@@ -133,7 +139,7 @@ The config at `input/tutorials/tutorial_earth_moon.toml` sets:
   temperature profile (`atmos_clim.agni.solve_energy = false`): a dry adiabat
   from the surface, which is held at the magma temperature
   (`atmos_clim.surf_state = "fixed"`), with condensation above it. It uses
-  Dayspring 48-band correlated-k opacities and real-gas corrections.
+  Proudspire 64-band correlated-k opacities and real-gas corrections.
 - **Escape**: the ZEPHYRUS dispatcher selects the escape regime at each step
   from the atmosphere column and returns a mass loss rate for each element,
   at 20% heating efficiency where the rate is energy-limited.
@@ -149,6 +155,13 @@ proteus plot -c input/tutorials/tutorial_earth_moon.toml all
 The run also writes these plots by itself when it ends. Its Love number
 figure, shown below, holds every snapshot; `proteus plot` draws that figure
 from a sample of 8 snapshots.
+
+!!! note "Atmosphere settings of the reference run"
+    The reference run below used the Dayspring spectral file with 48 bands
+    (`atmos_clim.spectral_group = "Dayspring"`, `atmos_clim.spectral_bands = "48"`)
+    and no gas continuum (`atmos_clim.continua = false`).
+    The config sets Proudspire with 64 bands and keeps the continuum, the PROTEUS defaults, so a run of it gives
+    numbers and figures that differ from those below.
 
 The config limits the run to 8 &times; 10<sup>5</sup> yr of evolution
 (`params.stop.time.maximum`), so the reference run below ends at that time

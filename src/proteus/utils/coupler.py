@@ -25,7 +25,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from proteus.utils import julia_env
+from proteus.utils import archive, julia_env
 from proteus.utils.constants import (
     condensate_density,
     const_G,
@@ -1244,8 +1244,8 @@ def GetHelpfileKeys():
         'atm_levels_stale',  # consecutive iterations without a converged solve of this run [1]
         'atm_nonphysical_iters',  # columns that could not set the energy balance since the last converged solve [1]
         'atm_fluxes_carried',  # 1 when F_atm, F_olr, F_sct and the albedo come from the last converged solve [1]
-        'F_tidal',          # tidal heat flux arising at surface [W m-2]
-        'F_radio',          # radiogenic heat flux arising at surface [W m-2]
+        'F_tidal',          # tidal power per unit area at the top of the mantle [W m-2]
+        'F_radio',          # radiogenic power per unit area at the top of the mantle [W m-2]
         'F_cmb',             # heat flux at the CMB (signed, +out-of-core) [W m-2]
 
         # Planet interior properties
@@ -1280,8 +1280,8 @@ def GetHelpfileKeys():
         'E_th_mantle',      # thermal-energy proxy [J] (do not use for conservation)
         'E_state_J',         # state-mass integrated mantle enthalpy [J] (diagnostic only)
         'E_state_cons_J',    # frozen-mass integrated mantle enthalpy [J] (diagnostic only)
-        'Q_radio_W',         # instantaneous mantle-integrated radiogenic power [W]
-        'Q_tidal_W',         # instantaneous mantle-integrated tidal power [W]
+        'Q_radio_W',         # instantaneous radiogenic power summed over heated cells [W]
+        'Q_tidal_W',         # instantaneous tidal power summed over heated cells [W]
         'step_dE_F_int_J',   # per-call ∫ -F_int*A_int dt [J]
         'step_dE_F_cmb_J',   # per-call ∫ +F_cmb*A_cmb dt [J]
         'step_dE_Q_radio_J', # per-call ∫ +Q_radio dt [J] (live-density, predicted side)
@@ -1303,7 +1303,7 @@ def GetHelpfileKeys():
         'step_dE_core_J',       # core heat change over the call net of its internal source, plus the jump of the heat content since the last kept call; computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
         'E_core_residual_J',    # cumulative core ledger: sum(step_dE_core_J + step_dE_F_cmb_J - step_dE_impact_core_J - step_dE_impact_core_refit_J - step_dE_struct_core_J); computed only with core_bc = core_module or energy_balance, 0 otherwise [J]
         'E_core_residual_frac', # E_core_residual_J / max(sum(|step_dE_F_cmb_J| + |the 3 booked terms|), 1 J); a booked term equals the jump it explains by construction, so the fraction checks the bookkeeping of those terms and the solver's core heat against its CMB flux; computed only with core_bc = core_module or energy_balance, 0 otherwise [1]
-        'Cp_eff',           # effective mantle heat capacity [J kg-1 K-1]
+        'Cp_eff',           # mean specific heat (Aragog divides the sum of cell heat capacities by the sum of cell masses. The direct JAX runner uses the same mass sum with a lower limit of 1 kg.) [J kg-1 K-1]
 
         # Host star properties
         'M_star',           # mass of star [kg]
@@ -2679,8 +2679,10 @@ def select_resumable_snapshot(
     hf_all: pd.DataFrame,
     require_atm: bool = True,
     interior_module: str = 'aragog',
+    min_rows: int = 1,
+    replay_impacts: bool = True,
 ) -> tuple[pd.DataFrame, list[int]]:
-    """Trim the helpfile to the latest row backed by a complete snapshot pair.
+    """Trim to the latest complete pair, skipping Aragog snapshots before a re-melt.
 
     On resume the interior loads its snapshot keyed off ``hf_row['Time']``,
     and the AGNI build of the evolution seeds its profile from the ``*_atm.nc``
@@ -2689,7 +2691,7 @@ def select_resumable_snapshot(
     truncate either half of the most recent pair independently of the
     (atomic) helpfile, which then aborts the resume when a module opens the
     corrupt file. Walk the helpfile from its last row backward to the first
-    row whose interior (when the interior module writes one) and atmosphere
+    usable row whose interior (if stored) and atmosphere
     (when ``require_atm``) snapshots both open cleanly, move the unreadable
     files of the dropped rows aside (``.incomplete`` suffix), out of the name
     patterns of the snapshot readers, and return the helpfile
@@ -2743,18 +2745,23 @@ def select_resumable_snapshot(
         ``'dummy'``, ``'boundary'``). Selects the interior filename
         convention; ``'dummy'`` and ``'boundary'`` write no interior snapshot
         so the interior half imposes no constraint.
+    min_rows : int, optional
+        Minimum history length after any rows are dropped.
+    replay_impacts : bool, optional
+        Whether accretion can replay a discarded impact.
 
     Returns
     -------
     tuple[pd.DataFrame, list[int]]
         The (possibly trimmed) helpfile and the ascending list of dropped
         snapshot times. The helpfile is returned unchanged and the list
-        empty when the latest pair is already complete.
+        empty when the latest pair is complete and usable.
 
     Raises
     ------
     RuntimeError
-        If no row in the helpfile has a complete snapshot pair.
+        If no usable pair remains, the run cannot replay a giant impact,
+        or dropping rows leaves fewer than ``min_rows`` rows.
     SnapshotCheckError
         The readability check of a file gives no answer.
     OSError
@@ -2763,6 +2770,11 @@ def select_resumable_snapshot(
     data_dir = os.path.join(output_dir, 'data')
     times = [float(t) for t in hf_all['Time'].to_numpy()]
     dropped: list[int] = []
+    impacts: list[float] = []
+    ledger = None
+    archived = None
+    if interior_module == 'aragog':
+        ledger = hf_all.filter(['n_impacts_applied', 'M_accreted_rock']).to_numpy()
     moved: list[tuple[str, str, str | None]] = []  # (moved_to, original, where or None)
     claimed: set[str] = set()  # readable files of dropped rows, deleted once all moves are done
     keep_idx = None
@@ -2777,6 +2789,21 @@ def select_resumable_snapshot(
                 if require_atm
                 else []
             )
+            landed = False
+            if ledger is not None:
+                current = ledger[i]
+                previous = ledger[i - 1] if i else 0
+                if not (np.isfinite(current) & (current >= previous) & (previous >= 0)).all():
+                    raise RuntimeError(
+                        'Invalid impact ledger. Check the impact count and rock mass.'
+                    )
+                landed = (current > previous).any()
+            if impacts and not landed:
+                if archived is None:
+                    archived = archive.member_names(data_dir)
+                names = [*int_paths, *atm_paths, format_subyear_time(t) + '_zalmoxis.dat']
+                if wanted := archived.intersection(map(os.path.basename, names)):
+                    archive.extract_names(data_dir, wanted)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
             # file that records a different time is another step's, so it is not this
             # row's half however well its name fits.
@@ -2788,12 +2815,12 @@ def select_resumable_snapshot(
                 p not in claimed and _snapshot_readable(p) and _snapshot_belongs_to(p, t)
                 for p in atm_paths
             )
-            if int_ok and atm_ok:
+            if landed:
+                impacts.append(t)
+            elif int_ok and atm_ok:
                 keep_idx = i
                 break
-            # Incomplete pair: its halves leave the latest-file globs, the unreadable ones
-            # moved aside now and the readable ones deleted at the end. A file that records
-            # a different time belongs to another step and stays where it is.
+            # Quarantine unreadable halves now. Delete readable ones only after the walk.
             for p in int_paths + atm_paths:
                 if not os.path.exists(p) or not _snapshot_belongs_to(p, t):
                     continue
@@ -2803,10 +2830,22 @@ def select_resumable_snapshot(
                     moved.append((_incomplete_name(p), p, None))
                     os.replace(p, moved[-1][0])
             dropped.append(int(t))
+        if impacts and (keep_idx is None or keep_idx + 1 < min_rows):
+            raise RuntimeError(
+                f'At {impacts[-1]} yr the snapshot predates the impact re-melt. '
+                f'No usable earlier snapshot with {min_rows} rows or more. Restart at 0 yr.'
+            )
+        if impacts and not replay_impacts:
+            raise RuntimeError('Enable accretion to replay the giant impact on resume.')
         if keep_idx is None:
             raise RuntimeError(
                 'No complete interior+atmosphere snapshot pair found in the '
                 'helpfile history; cannot resume from disk.'
+            )
+        if dropped and keep_idx + 1 < min_rows:
+            raise RuntimeError(
+                'Simulation is too short to be resumed after dropping '
+                'incomplete trailing snapshots'
             )
         kept_time = times[keep_idx]
         for path, kept_name in _unreadable_orphans(
@@ -2869,6 +2908,11 @@ def select_resumable_snapshot(
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
     if not dropped:
         return hf_all, []
+    if impacts:
+        years = ', '.join(map(str, reversed(impacts)))
+        log.warning('Resume from %s yr to replay impacts at %s yr.', kept_time, years)
+    else:
+        log.warning('Resume at %s yr. Incomplete pairs at %s yr.', kept_time, sorted(dropped))
     return hf_all.iloc[: keep_idx + 1].reset_index(drop=True), sorted(dropped)
 
 

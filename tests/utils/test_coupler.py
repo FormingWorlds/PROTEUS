@@ -46,6 +46,7 @@ import pandas as pd
 import pytest
 
 import proteus.utils.coupler as coupler_mod
+from proteus.utils import archive
 from proteus.utils.constants import element_list, vol_list
 from proteus.utils.coupler import (
     _DRIFT_REPORT_LIMIT,
@@ -6631,6 +6632,202 @@ def _snapshot_dir(tmp_path, row_times):
         _write_valid_nc(str(data / f'{t}_int.nc'))
         _write_valid_nc(str(data / f'{t}_atm.nc'))
     return data
+
+
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+def test_aragog_skips_impact_snapshot(tmp_path, caplog, ledger):
+    """Walk past a torn pair and two impacts to the last complete pre-impact pair."""
+    data = _snapshot_dir(tmp_path, (10, 20, '30p125', 40))
+    _write_corrupt_nc(str(data / '50_atm.nc'))
+    _write_valid_nc(str(data / '50_int.nc'))
+    history = _hf_times([10, 20, 30.125, 40, 50])
+    history[['n_impacts_applied', 'M_accreted_rock']] = 0
+    history[ledger] = [1, 1, 2, 4, 4]
+
+    with caplog.at_level(logging.WARNING, logger='fwl'):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].tolist() == [10, 20]
+    assert dropped == [30, 40, 50]
+    assert (data / '20_int.nc').is_file()
+    assert not (data / '30p125_int.nc').exists()
+    assert not (data / '40_atm.nc').exists()
+    assert [m for m in caplog.messages if 'replay' in m] == [
+        'Resume from 20.0 yr to replay impacts at 30.125, 40.0 yr.'
+    ]
+
+
+@pytest.mark.parametrize('bad', [math.nan, math.inf])
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+@pytest.mark.parametrize('torn', [True, False])
+def test_aragog_ignores_unvisited_ledger_cells(tmp_path, torn, ledger, bad):
+    """An older gap cannot affect the last complete pair or its predecessor."""
+    data = _snapshot_dir(tmp_path, (40, 50))
+    history = _hf_times([10, 20, 30, 40, 50])
+    history[ledger] = [0, bad, 0, 0, 0] if torn else [bad, 0, 0, 0, 0]
+    if torn:
+        _write_corrupt_nc(str(data / '50_atm.nc'))
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert kept['Time'].iloc[-1] == (40 if torn else 50)
+    assert dropped == ([50] if torn else [])
+
+
+def test_short_complete_history_keeps_last_pair(tmp_path):
+    """The minimum for a trimmed history does not apply to an intact pair."""
+    _snapshot_dir(tmp_path, (10,))
+    history = _hf_times([10])
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
+    assert kept is history
+    assert dropped == []
+
+
+def test_aragog_keeps_archive_closed_without_impacts(tmp_path):
+    """A missing final pair alone does not trigger extraction of an older pair."""
+    data = _snapshot_dir(tmp_path, (20,))
+    archive.create(str(data))
+    _snapshot_dir(tmp_path, (10,))
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = 0
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+
+    assert kept['Time'].tolist() == [10]
+    assert dropped == [20, 30]
+    assert not (data / '20_int.nc').exists()
+    assert not (data / '20_atm.nc').exists()
+
+
+def test_aragog_skips_absent_archive_members(tmp_path):
+    """A sparse archive needs one extraction for the earlier pair."""
+    data = _snapshot_dir(tmp_path, (10,))
+    archive.create(str(data))
+    history = _hf_times([10, 20, 30, 40])
+    history['n_impacts_applied'] = [0, 0, 0, 1]
+    with (
+        patch.object(archive, 'member_names', wraps=archive.member_names) as index,
+        patch.object(archive, 'extract_names', wraps=archive.extract_names) as extract,
+    ):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert index.call_count == 1
+    assert kept['Time'].tolist() == [10]
+    assert dropped == [20, 30, 40]
+    assert extract.call_count == 1
+
+
+def test_aragog_refuses_lone_impact_snapshot(tmp_path):
+    """A refusal restores a torn later file and leaves the only interior intact."""
+    data = _snapshot_dir(tmp_path, (20,))
+    _write_corrupt_nc(str(data / '30_int.nc'))
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = [0, 1, 1]
+    before = {p.name: p.read_bytes() for p in data.iterdir()}
+    with pytest.raises(RuntimeError, match='20.*re-melt.*earlier'):
+        select_resumable_snapshot(str(tmp_path), history, require_atm=False)
+    assert {p.name: p.read_bytes() for p in data.iterdir()} == before
+
+
+@pytest.mark.parametrize('module', ['dummy', 'boundary', 'spider'])
+def test_other_interiors_keep_impact_row(tmp_path, module):
+    """The Aragog re-melt check does not apply to scalar state or SPIDER JSON."""
+    data = _snapshot_dir(tmp_path, ())
+    if module == 'spider':
+        _write_valid_json(str(data / '20.json'))
+    history = _hf_times([10, 20])
+    history['n_impacts_applied'] = [0, 1]
+    kept, dropped = select_resumable_snapshot(
+        str(tmp_path), history, require_atm=False, interior_module=module
+    )
+    assert kept is history
+    assert dropped == []
+
+
+def test_aragog_impact_snapshot_depends_on_new_rock(tmp_path):
+    """An unchanged positive rock mass permits restart after an earlier impact."""
+    pytest.importorskip('hypothesis')
+    from hypothesis import given, settings
+    from hypothesis import strategies as st
+
+    @settings(max_examples=12, deadline=None, derandomize=True)
+    @given(mass=st.floats(1e18, 1e24), landed=st.booleans())
+    def check(mass, landed):
+        """Keep the later row exactly when its mass matches the preceding one."""
+        _snapshot_dir(tmp_path, (10, 20, 30))
+        history = _hf_times([10, 20, 30])
+        last = math.nextafter(mass, math.inf) if landed else mass
+        history['M_accreted_rock'] = [0, mass, last]
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history, require_atm=False)
+        assert kept['Time'].tolist() == ([10] if landed else [10, 20, 30])
+        assert dropped == ([20, 30] if landed else [])
+
+    check()
+
+
+@pytest.mark.parametrize(
+    ('snapshots', 'enabled', 'minimum', 'reason'),
+    [
+        ((10, 20, 30), False, 2, 'Enable accretion'),
+        ((10, 20), False, 2, 'Enable accretion'),
+        ((10, 20, 30), True, 3, 'earlier.*3 rows'),
+    ],
+)
+def test_aragog_impact_snapshot_requires_replay(tmp_path, snapshots, enabled, minimum, reason):
+    """Keep all available pairs if the history is too short or accretion is off."""
+    data = _snapshot_dir(tmp_path, snapshots)
+    history = _hf_times([10, 20, 30])
+    history['n_impacts_applied'] = [0, 0, 1]
+    with pytest.raises(RuntimeError, match=reason):
+        select_resumable_snapshot(
+            str(tmp_path), history, min_rows=minimum, replay_impacts=enabled
+        )
+    for time in snapshots:
+        assert (data / f'{time}_int.nc').is_file()
+        assert (data / f'{time}_atm.nc').is_file()
+
+    kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
+    assert kept['Time'].tolist() == [10, 20]
+    assert dropped == [30]
+
+
+def test_aragog_impact_snapshot_beyond_archive_window(tmp_path, caplog):
+    """Replay consecutive impacts from the first pair outside the extracted times."""
+    times = list(range(1, archive.RESUME_SNAPSHOT_TIMES + 2))
+    data = _snapshot_dir(tmp_path, times)
+    history = _hf_times(times)
+    history['n_impacts_applied'] = range(len(times))
+    mesh = data / '1p000_zalmoxis.dat'
+    mesh.write_text('structure at 1 yr')
+    archive.create(str(data))
+    archive.extract_latest(str(data))
+    assert not (data / '1_int.nc').exists()
+    assert (data / '2_int.nc').is_file()
+
+    assert not mesh.exists()
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger='fwl'):
+        kept, dropped = select_resumable_snapshot(str(tmp_path), history)
+    assert mesh.read_text() == 'structure at 1 yr'
+    assert sum('archived files in' in m for m in caplog.messages) == 1
+    assert kept['Time'].tolist() == [1]
+    assert dropped == times[1:]
+    assert (data / '1_int.nc').is_file()
+    assert (data / '1_atm.nc').is_file()
+
+
+@pytest.mark.parametrize(
+    'values',
+    [[0, math.nan, 1], [0, math.inf, 1], [0, -1, 1], [0, 0, math.inf], [0, -1, -1]],
+    ids=['previous-nan', 'previous-inf', 'previous-negative', 'final-inf', 'both-negative'],
+)
+@pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
+def test_aragog_impact_snapshot_invalid_ledger(tmp_path, ledger, values):
+    """Refuse an invalid count or rock mass before either snapshot file changes."""
+    data = _snapshot_dir(tmp_path, (10, 20, 30))
+    history = _hf_times([10, 20, 30])
+    history[ledger] = values
+    with pytest.raises(RuntimeError, match='Invalid impact ledger'):
+        select_resumable_snapshot(str(tmp_path), history)
+    assert (data / '30_int.nc').is_file()
+    assert (data / '30_atm.nc').is_file()
 
 
 def test_select_resumable_snapshot_quarantines_a_truncated_atm_after_the_last_row(tmp_path):

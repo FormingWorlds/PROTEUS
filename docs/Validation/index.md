@@ -13,7 +13,7 @@ test inventoried here.
 A case with a plot shows the tested values against their reference in a light and a dark version. The test writes the plot with the same numbers it asserts, through `validation_plot`, a pytest fixture of the proteus-mpl package that draws and checks the plot of a test. This command writes all plots to `docs/assets/validation/`:
 
 ```console
-pytest -m reference_pinned tests --validation-plots
+PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests --validation-plots
 ```
 
 Without `--validation-plots` the tests write nothing, but each plot test compares the data of its plot with the committed pair and fails when that pair is missing or stale. The command makes every plot again; commit only the pair of the case you changed, because the bytes match only for the same matplotlib and Pillow versions. The physics inside a coupled module, such as Zalmoxis, is validated in the documentation of that module.
@@ -25,13 +25,15 @@ Without `--validation-plots` the tests write nothing, but each plot test compare
 | Accretion | `accretion/dummy.py` | [Analytical accretion](accretion/dummy.md) | [collision speed](accretion/dummy.md#collision-speed-and-the-mutual-escape-speed) |
 | Accretion | `accretion/wrapper.py` | [Impact atmosphere loss and impactor mass](accretion/wrapper.md) | [Kegerreis loss law](accretion/wrapper.md#kegerreis-et-al-2020-loss-law) |
 | Atmosphere climate | `atmos_clim/agni.py` | [Transparent black-body limit and energy balance](atmos_clim/agni.md) | [grey-gas column](atmos_clim/agni.md#black-body-emission-of-a-grey-gas-transparent-column), [skin flux](atmos_clim/agni.md#energy-balance-of-a-hot-thick-column) |
+| Atmosphere climate | `atmos_clim/agni.py` | [Gas continuum](atmos_clim/continuum.md) | [steam with and without the continuum](atmos_clim/continuum.md#steam-atmosphere-with-and-without-the-continuum) |
 | Atmosphere climate | `atmos_clim/common.py` | [Lid and open surface in the call](atmos_clim/common.md) | [parallel sum](atmos_clim/common.md#the-atmosphere-call-sees-the-lid-and-the-open-surface-in-parallel) |
+| Atmosphere climate | `config/_atmos_clim.py` | [Spectral resolution of the default spectral file](atmos_clim/spectral_file.md) | [band-count error](atmos_clim/spectral_file.md#net-upward-flux-with-64-bands-against-2048-bands) |
 | Atmosphere climate | `atmos_clim/wrapper.py` | [Column that cannot set the energy balance](atmos_clim/wrapper.md) | [steam column at the fill value](atmos_clim/wrapper.md#a-failed-steam-column-at-the-fill-value-takes-the-last-converged-fluxes) |
 | Escape | `escape/dispatcher.py` | [Coupling to the ZEPHYRUS dispatcher](escape/dispatcher.md) | [energy-limited rate](escape/dispatcher.md#an-energy-limited-state-escapes-at-the-energy-limited-rate) |
 | Interior energetics | `interior_energetics/adiabat.py` | [Mantle adiabat and melt fraction](interior_energetics/adiabat.md) | |
 | Interior energetics | `interior_energetics/boundary.py` | [Boundary backend on a mantle adiabat](interior_energetics/boundary.md) | |
 | Interior energetics | `interior_energetics/common.py` | [Radiogenic decay and solidification front](interior_energetics/common.md) | |
-| Interior energetics | `interior_energetics/aragog.py` | [Mixing length at the core-mantle boundary](interior_energetics/aragog.md) | [core heat flux](interior_energetics/aragog.md#the-constant-length-keeps-the-heat-flux-out-of-the-core-on-every-mesh) |
+| Interior energetics | `interior_energetics/aragog.py` | [Aragog heat fluxes](interior_energetics/aragog.md) | [core heat flux](interior_energetics/aragog.md#the-constant-length-keeps-the-heat-flux-out-of-the-core-on-every-mesh), [radiogenic power](interior_energetics/aragog.md#radiogenic-power-and-surface-flux) |
 | Interior energetics | `interior_energetics/aragog_phase.py` | [Rheological transition](interior_energetics/aragog_phase.md) | [slope in melt volume fraction](interior_energetics/aragog_phase.md#slope-of-the-viscosity-in-melt-volume-fraction) |
 | Interior chemistry | `interior_chem/redox.py` | [Melt Fe3+/Fe2+ against Schaefer et al. (2024)](interior_chem/redox.md)[^cite-schaefer2024] | [melt ferric fraction](interior_chem/redox.md#crystallisation-on-the-schaefer-et-al-2024-sequence) |
 | Interior energetics | `interior_energetics/remelt.py` | [Partial giant-impact re-melt](interior_energetics/remelt.md) | [melt front](interior_energetics/remelt.md#melt-front-against-the-closed-form) |

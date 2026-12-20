@@ -2335,7 +2335,9 @@ def _jax_factory_config():
 
 
 @pytest.mark.unit
-def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('tidal', [False, True], ids=['tides-off', 'tides-on'])
+def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch, tidal):
     """The JAX right-hand side follows the structure it is asked to integrate.
 
     The factory is called once per solve. It reads the mesh from the solver at
@@ -2346,6 +2348,7 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
     while every other consumer sees the new one.
 
     Verifies:
+    - Each shell receives its tidal rate in W/kg when tides are enabled and zero otherwise.
     - The mesh is read once per factory call, not once per install, so two
       solves read it twice.
     - The second read sees the replaced mesh object, not the one present when
@@ -2358,6 +2361,7 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
     monkeypatch.delenv('PROTEUS_CI_NIGHTLY', raising=False)
 
     before_mesh, after_mesh = object(), object()
+    rates = np.linspace(0.0, 1e-9, 79)
     solver = SimpleNamespace(
         _n_stag=79,
         _r_basic_flat=np.linspace(2.86e6, 5.84e6, 80),
@@ -2365,7 +2369,7 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
         evaluator=SimpleNamespace(mesh=before_mesh),
         parameters=SimpleNamespace(
             boundary_conditions=MagicMock(),
-            energy=SimpleNamespace(tidal_array=np.zeros(79)),
+            energy=SimpleNamespace(tidal=tidal, tidal_array=rates.copy()),
             radionuclides=[],
             mesh=SimpleNamespace(core_density=10800.0),
         ),
@@ -2381,10 +2385,12 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
         patch(
             'aragog.solver.cvode_jax.build_jax_rhs_and_jacobian',
             return_value=('rhs', 'jac', {}),
-        ),
+        ) as build,
         patch('proteus.interior_energetics.aragog._cached_entropy_eos_jax'),
     ):
-        AragogRunner._maybe_install_jax_cvode_factory(_jax_factory_config(), interior_o)
+        config = _jax_factory_config()
+        config.interior_energetics.heat_tidal = tidal
+        AragogRunner._maybe_install_jax_cvode_factory(config, interior_o)
         factory = installed.get('factory')
         assert factory is not None, 'the factory was not installed'
 
@@ -2397,11 +2403,15 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
 
         # A structure change replaces the mesh between solves.
         solver.evaluator.mesh = after_mesh
+        solver.parameters.energy.tidal_array = np.array([2e-9])
         factory(MagicMock(), 'energy_balance')
         assert mesh_arrays.from_numpy_mesh.call_count == 2
 
     meshes = [c.args[0] for c in mesh_arrays.from_numpy_mesh.call_args_list]
     assert meshes == [before_mesh, after_mesh]
+    for call, expected in zip(build.call_args_list, (rates, np.full(79, 2e-9)), strict=True):
+        assert call.args[4].shape == expected.shape
+        np.testing.assert_allclose(call.args[4], expected if tidal else 0.0, atol=0)
 
 
 @pytest.mark.unit
@@ -5775,23 +5785,6 @@ def test_only_a_remelt_without_a_solution_hands_reset_its_state(pending, solved,
     assert interior_o.remelt_pending_reset is False
 
 
-def _k40(t0_years=0.0):
-    """The K-40 source of a mantle with 310 ppmw K, from the PROTEUS isotope table."""
-    from aragog.parser import _Radionuclide
-
-    from proteus.utils.constants import radnuc_data
-
-    k40 = radnuc_data['k40']
-    return _Radionuclide(
-        name='k40',
-        t0_years=t0_years,
-        abundance=1.1926e-4,  # 40K/K mass ratio, present day
-        concentration=310.0,
-        heat_production=k40['heatprod'],
-        half_life_years=k40['halflife'],
-    )
-
-
 def _solver_output(dt_actual):
     """A solver output of a 4e24 kg mantle below a surface at 6.4e6 m."""
     out = MagicMock()
@@ -5805,28 +5798,30 @@ def _solver_output(dt_actual):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
-    """A step of 500 yr from 1000 yr, after a step of 20 yr, reports the K-40
-    heat at 1500 yr, the time of the row it writes: ``F_radio`` is the decay law
-    at 1500 yr times the mantle mass over the surface area, and it differs from
-    the value at 1020 yr (the time plus the previous step) by the decay over 480 yr."""
+def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
+    """The row carries the supplied power per unit area even when the masses differ."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    source = _k40()
-    solver = SimpleNamespace(
-        parameters=SimpleNamespace(radionuclides=[source]), _S0=np.array([7300.0])
-    )
+    solver = SimpleNamespace(_S0=np.array([7300.0]))
     runner = AragogRunner.__new__(AragogRunner)
     runner._config, runner._use_jax = MagicMock(), False
     runner._config.interior_energetics.aragog.core_bc = 'energy_balance'
-    runner._solve_with_retry = lambda hf_row, interior_o, S0: _solver_output(500.0)
+    out = _solver_output(500.0)
+    out.mass_stag = np.array([1.0, 1.5, 0.5]) * 1.0e24
+    out.Q_radio_total = 7.5e13
+    # The fluid and lid together weigh 0.6e24 kg in the top cell.
+    out.Q_tidal_total = 1.0e-11 * 0.6e24
+    runner._solve_with_retry = lambda hf_row, interior_o, S0: out
     runner._store_profiles = lambda interior_o, out: None
-    interior_o = SimpleNamespace(aragog_solver=solver, dt=20.0, tides=np.zeros(3))
+    interior_o = SimpleNamespace(
+        aragog_solver=solver, dt=20.0, tides=np.array([0.0, 0.0, 1.0e-11])
+    )
     hf_row = {
         'boundary_layer_thickness': 0.01,
         'boundary_layer_conductivity': 2.0,
         'Time': 1000.0,
         'F_atm': 1.0e5,
+        'R_int': 6.0e6,
     }
 
     with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
@@ -5836,43 +5831,33 @@ def test_the_radiogenic_heat_is_sampled_at_the_end_of_the_step(tmp_path):
 
     area = 4.0 * np.pi * 6.4e6**2
     assert sim_time == pytest.approx(1500.0)
-    assert output['F_radio'] == pytest.approx(source.get_heating(1500.0) * 4.0e24 / area)
-    # Decay law: K-40 loses 2**(-480 / half-life) between 1020 yr and 1500 yr, 2.7e-7.
-    at_1020 = source.get_heating(1020.0) * 4.0e24 / area
-    decay = 2.0 ** (-480.0 / source.half_life_years)
-    assert output['F_radio'] / at_1020 == pytest.approx(decay, rel=1e-13)
-    assert 1.0e-7 < 1.0 - output['F_radio'] / at_1020 < 1.0e-6
-    assert output['F_radio'] > 0.0
+    assert output['Q_radio_W'] == pytest.approx(out.Q_radio_total)
+    assert output['F_radio'] * area == pytest.approx(out.Q_radio_total, rel=1e-12)
+    assert output['Q_tidal_W'] == pytest.approx(out.Q_tidal_total)
+    assert output['F_tidal'] * area == pytest.approx(out.Q_tidal_total, rel=1e-12)
 
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-def test_a_state_with_no_step_reports_the_radiogenic_heat_at_the_time_of_its_row():
-    """Without an end time the output builder samples at the time of the row, as
-    for the re-melted state of an impact row, whatever the stored step length is;
-    without radionuclides the heat is zero."""
+@pytest.mark.parametrize(
+    ('radio', 'tidal'),
+    [(0.0, 1.2e12), (7.5e13, 0.0)],
+    ids=['tidal-only', 'radiogenic-only'],
+)
+def test_state_power_without_a_solver_handle(radio, tidal):
+    """The instantaneous power is available even when no step or solver handle exists."""
     from proteus.interior_energetics.aragog import AragogRunner
 
-    source = _k40()
-    area = 4.0 * np.pi * 6.4e6**2
-    heat = {}
-    for label, sources, t_end in (
-        ('row', [source], None),
-        ('end', [source], 1500.0),
-        ('off', [], None),
-    ):
-        solver = SimpleNamespace(parameters=SimpleNamespace(radionuclides=sources))
-        interior_o = SimpleNamespace(aragog_solver=solver, dt=20.0, tides=np.zeros(3))
-        with patch('proteus.interior_energetics.aragog._estimate_T_pot', return_value=3000.0):
-            res = AragogRunner._build_helpfile_output(
-                _solver_output(0.0), {'Time': 1000.0, 'F_atm': 1.0e5}, interior_o, t_end=t_end
-            )
-        heat[label] = res['F_radio']
-
-    assert heat['row'] == pytest.approx(source.get_heating(1000.0) * 4.0e24 / area, rel=1e-13)
-    assert heat['end'] == pytest.approx(source.get_heating(1500.0) * 4.0e24 / area, rel=1e-13)
-    assert heat['row'] > heat['end'] > 0.0  # the source decays
-    assert heat['off'] == pytest.approx(0.0, abs=1e-30)
+    out = _solver_output(0.0)
+    out.Q_radio_total, out.Q_tidal_total = radio, tidal
+    out.jconv_b = out.jcond_b = np.zeros(4)
+    out.T_stag = np.full(3, out.T_magma)
+    res = AragogRunner._build_helpfile_output(out, {'Time': 1000.0, 'F_atm': 1.0e5})
+    area = 4 * np.pi * out.r_basic[-1] ** 2
+    assert res['Q_radio_W'] == radio
+    assert res['Q_tidal_W'] == tidal
+    assert res['F_radio'] * area == pytest.approx(radio, rel=1e-12, abs=0)
+    assert res['F_tidal'] * area == pytest.approx(tidal, rel=1e-12, abs=0)
 
 
 def _two_column_solution(last_column):
@@ -5947,7 +5932,16 @@ def test_the_update_of_an_initial_stage_loop_takes_the_entropy_from_the_solution
     ):
         solver = _carrier_on_the_earlier_mesh(P_new)
         solver._solution = solution
-        interior_o = SimpleNamespace(aragog_solver=solver, ic=1)
+        solver.parameters.energy.tidal_array = np.zeros(3)
+        tides = np.array([0.0, 1e-10, 2e-10])
+
+        def check_tidal_rates(solver=solver, tides=tides, reset=solver.reset):
+            """Check the rates when the new mesh reads them."""
+            np.testing.assert_array_equal(solver.parameters.energy.tidal_array, tides)
+            reset()
+
+        solver.reset = MagicMock(side_effect=check_tidal_rates)
+        interior_o = SimpleNamespace(aragog_solver=solver, ic=1, tides=tides)
         interior_o._last_entropy = np.array(_S_SNAP)
         with (
             patch.object(AragogRunner, 'update_structure'),
@@ -5956,6 +5950,8 @@ def test_the_update_of_an_initial_stage_loop_takes_the_entropy_from_the_solution
         ):
             AragogRunner._apply_structure_update(config, {'Time': 0.0}, interior_o, 0.0)
         assert not update_solver.called
+        solver.reset.assert_called_once_with()
+        np.testing.assert_array_equal(solver.parameters.energy.tidal_array, tides)
         carried[label] = (list(interior_o._last_entropy), solver._S0[:3].copy())
 
     assert carried['solved'][0] == pytest.approx(solved)

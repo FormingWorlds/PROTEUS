@@ -227,6 +227,60 @@ def _resume_with_patches(p, hf_df, *extra):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize('module', ['dummy', None])
+def test_resume_passes_impact_snapshot_limits(tmp_path, module):
+    """Require a full post-init step and an active accretion module for replay."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.accretion.module = module
+    select = MagicMock(side_effect=_StopAfterMeshRestore)
+    _resume_with_patches(
+        p, _make_hf_df(), patch('proteus.utils.coupler.select_resumable_snapshot', select)
+    )
+    assert select.call_args.kwargs['min_rows'] == p.loops['init_loops'] + 2
+    assert select.call_args.kwargs['replay_impacts'] is (module is not None)
+
+
+@pytest.mark.unit
+def test_resume_uses_the_history_returned_by_the_snapshot_selector(tmp_path):
+    """Resume at the last retained row when the final snapshot is incomplete."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    kept = _make_hf_df()
+    history = pd.concat([kept, kept.iloc[[-1]].assign(Time=500.0)], ignore_index=True)
+    select = patch(
+        'proteus.utils.coupler.select_resumable_snapshot', return_value=(kept, [500])
+    )
+
+    _resume_with_patches(p, history, select)
+
+    assert p.hf_all['Time'].tolist() == [0, 100, 200, 300, 400]
+    assert p.hf_row['Time'] == pytest.approx(400.0)
+
+
+@pytest.mark.unit
+def test_short_resume_preserves_snapshots(tmp_path):
+    """Refuse a four-row history after a torn fifth pair and keep both halves."""
+    from netCDF4 import Dataset
+
+    from proteus.utils.coupler import select_resumable_snapshot
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy')
+    p.config.atmos_clim.module = 'agni'
+    data = tmp_path / 'data'
+    data.mkdir(exist_ok=True)
+    for time in (300, 400):
+        (data / f'{time}.json').write_text('{"data": {"S": [1.0, 2.0]}}')
+    with Dataset(data / '300_atm.nc', 'w') as ds:
+        ds.createDimension('x', 1)
+    (data / '400_atm.nc').write_bytes(b'torn')
+    before = {path.name: path.read_bytes() for path in data.iterdir()}
+
+    select = patch('proteus.utils.coupler.select_resumable_snapshot', select_resumable_snapshot)
+    with pytest.raises(RuntimeError, match='too short to be resumed after dropping'):
+        _resume_with_patches(p, _make_hf_df(), select)
+    assert {path.name: path.read_bytes() for path in data.iterdir()} == before
+
+
+@pytest.mark.unit
 def test_resume_matches_the_ps_tables_after_restoring_the_accreted_mass(tmp_path):
     """start(resume=True) points the run at the P-S tables of its mass only after
     restore_accretion_state has restored that mass."""
@@ -4058,6 +4112,27 @@ def test_the_time_advance_ends_a_short_step_on_the_pending_impact(tmp_path, t_im
     p._advance_to_step_end(t_impact)
     assert p.hf_row['Time'] == (t if lands else t0 + dt)
     assert p.hf_row['age_star'] - p.hf_row['Time'] == pytest.approx(1.0, abs=1.0e-9)
+
+
+def test_a_run_warns_of_its_radiation_settings_at_start_and_end(tmp_path):
+    """A complete run calls the continuum warning before the first iteration and after the last,
+    and the JANUS band-count warning once, before the first, each with the config of the run."""
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    calls = []
+
+    def _record(name):
+        return lambda config: calls.append(
+            (name, p.loops and p.loops['total'], config is p.config)
+        )
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.atmos_clim.common.warn_continuum_off', _record('continuum')),
+        patch('proteus.atmos_clim.common.warn_janus_bands', _record('janus')),
+        stop_at_loop=4,
+    )
+    assert calls == [('continuum', None, True), ('janus', None, True), ('continuum', 4, True)]
+    assert p.finished_both is True
 
 
 @pytest.mark.parametrize('fraction, saved', [(0.25, 0.0), (0.75, 100.0 / 3)])

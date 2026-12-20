@@ -195,21 +195,28 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.1'
+CURRENT_CONFIG_VERSION = '3.2'
+
+# Earlier format version -> the settings whose defaults changed in the step after it
+_CHANGED_DEFAULTS = {
+    '3.0': 'escape.zephyrus.scheme = "el" and atmos_clim.p_top = 1e-6',
+    '3.1': 'atmos_clim.spectral_group = "Honeyside" and atmos_clim.spectral_bands = "48"',
+}
 
 
 def valid_config_version(instance, attribute, value):
     """Refuse a config file written for another format version.
 
-    A 3.0 file is refused with the migration command, because 3.1 changed two defaults that a 3.0 file relies on without stating them: the escape scheme (energy-limited to the ZEPHYRUS dispatcher, which brings its own reservoir, Hill clip, and tidal defaults) and ``atmos_clim.p_top`` (1e-6 to 1e-10 bar).
+    A 3.0 or 3.1 file is refused with the migration command, because later versions changed defaults that such a file relies on without stating them: in 3.1 the escape scheme and ``atmos_clim.p_top``, in 3.2 the spectral file. Since 3.2 AGNI also includes the gas continuum, which the migration leaves on.
     """
-    if value == '3.0':
+    if value in _CHANGED_DEFAULTS:
+        pins = ' and '.join(text for old, text in _CHANGED_DEFAULTS.items() if old >= value)
         raise ValueError(
-            'Config file version "3.0" predates the escape dispatcher defaults of '
-            f'version "{CURRENT_CONFIG_VERSION}". Translate it with '
-            '`python tools/migrate_config_v3_0_to_v3_1.py <file>`, which sets '
-            'escape.zephyrus.scheme = "el" and '
-            'atmos_clim.p_top = 1e-6 where the file leaves them unset. '
+            f'Config file version "{value}" predates defaults of version '
+            f'"{CURRENT_CONFIG_VERSION}". Translate it with '
+            f'`python tools/migrate_config_v3.py <file>`, which sets {pins} '
+            'where the file leaves them unset. For AGNI with a spectral file, the gas continuum '
+            'can change the results of a translated file. '
             'See docs/How-to/config.md, "Format versions".'
         )
     if value != CURRENT_CONFIG_VERSION:
