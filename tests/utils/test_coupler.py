@@ -46,6 +46,7 @@ import pandas as pd
 import pytest
 
 import proteus.utils.coupler as coupler_mod
+from proteus.utils import archive
 from proteus.utils.constants import element_list, vol_list
 from proteus.utils.coupler import (
     _DRIFT_REPORT_LIMIT,
@@ -6640,9 +6641,8 @@ def test_aragog_skips_impact_snapshot(tmp_path, caplog, ledger):
     _write_corrupt_nc(str(data / '50_atm.nc'))
     _write_valid_nc(str(data / '50_int.nc'))
     history = _hf_times([10, 20, 30.125, 40, 50])
+    history[['n_impacts_applied', 'M_accreted_rock']] = 0
     history[ledger] = [1, 1, 2, 4, 4]
-    history['f_remelt'] = [1, 0, 0.25, 0, 0]
-    history['step_dE_impact_J'] = 0
 
     with caplog.at_level(logging.WARNING, logger='fwl'):
         kept, dropped = select_resumable_snapshot(str(tmp_path), history)
@@ -6672,27 +6672,6 @@ def test_aragog_ignores_unvisited_ledger_cells(tmp_path, torn, ledger, bad):
     assert dropped == ([50] if torn else [])
 
 
-def test_aragog_refuses_infinite_final_count(tmp_path):
-    """An infinite count cannot identify an impact to replay."""
-    data = _snapshot_dir(tmp_path, (10, 20))
-    history = _hf_times([10, 20])
-    history['n_impacts_applied'] = [0, math.inf]
-    with pytest.raises(RuntimeError, match='impact ledger'):
-        select_resumable_snapshot(str(tmp_path), history)
-    assert (data / '20_int.nc').is_file()
-
-
-def test_aragog_replays_impact_without_rock(tmp_path):
-    """The count alone records an impact that delivers no rock."""
-    _snapshot_dir(tmp_path, (10, 20))
-    history = _hf_times([10, 20])
-    history['n_impacts_applied'] = [0, 1]
-    history['M_accreted_rock'] = 0
-    kept, dropped = select_resumable_snapshot(str(tmp_path), history)
-    assert kept['Time'].tolist() == [10]
-    assert dropped == [20]
-
-
 def test_short_complete_history_keeps_last_pair(tmp_path):
     """The minimum for a trimmed history does not apply to an intact pair."""
     _snapshot_dir(tmp_path, (10,))
@@ -6704,8 +6683,6 @@ def test_short_complete_history_keeps_last_pair(tmp_path):
 
 def test_aragog_keeps_archive_closed_without_impacts(tmp_path):
     """A missing final pair alone does not trigger extraction of an older pair."""
-    from proteus.utils import archive
-
     data = _snapshot_dir(tmp_path, (20,))
     archive.create(str(data))
     _snapshot_dir(tmp_path, (10,))
@@ -6720,21 +6697,8 @@ def test_aragog_keeps_archive_closed_without_impacts(tmp_path):
     assert not (data / '20_atm.nc').exists()
 
 
-def test_aragog_refuses_negative_previous_count(tmp_path):
-    """An unchanged count still fails if the previous count is negative."""
-    data = _snapshot_dir(tmp_path, (10, 20))
-    history = _hf_times([10, 20])
-    history['n_impacts_applied'] = [-1, -1]
-    with pytest.raises(RuntimeError, match='Invalid impact ledger'):
-        select_resumable_snapshot(str(tmp_path), history)
-    assert (data / '20_int.nc').is_file()
-    assert (data / '20_atm.nc').is_file()
-
-
 def test_aragog_skips_absent_archive_members(tmp_path):
     """A sparse archive needs one extraction for the earlier pair."""
-    from proteus.utils import archive
-
     data = _snapshot_dir(tmp_path, (10,))
     archive.create(str(data))
     history = _hf_times([10, 20, 30, 40])
@@ -6799,39 +6763,33 @@ def test_aragog_impact_snapshot_depends_on_new_rock(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ('enabled', 'minimum', 'reason'), [(False, 2, 'accretion'), (True, 3, 'earlier.*3 rows')]
+    ('snapshots', 'enabled', 'minimum', 'reason'),
+    [
+        ((10, 20, 30), False, 2, 'Enable accretion'),
+        ((10, 20), False, 2, 'Enable accretion'),
+        ((10, 20, 30), True, 3, 'earlier.*3 rows'),
+    ],
 )
-def test_aragog_impact_snapshot_requires_replay(tmp_path, enabled, minimum, reason):
-    """Keep both files when the history is too short or accretion is off."""
-    data = _snapshot_dir(tmp_path, (10, 20, 30))
+def test_aragog_impact_snapshot_requires_replay(tmp_path, snapshots, enabled, minimum, reason):
+    """Keep all available pairs if the history is too short or accretion is off."""
+    data = _snapshot_dir(tmp_path, snapshots)
     history = _hf_times([10, 20, 30])
     history['n_impacts_applied'] = [0, 0, 1]
     with pytest.raises(RuntimeError, match=reason):
         select_resumable_snapshot(
             str(tmp_path), history, min_rows=minimum, replay_impacts=enabled
         )
-    assert (data / '30_int.nc').is_file()
-    assert (data / '20_int.nc').is_file()
+    for time in snapshots:
+        assert (data / f'{time}_int.nc').is_file()
+        assert (data / f'{time}_atm.nc').is_file()
 
     kept, dropped = select_resumable_snapshot(str(tmp_path), history, min_rows=2)
     assert kept['Time'].tolist() == [10, 20]
     assert dropped == [30]
 
 
-def test_aragog_impact_snapshot_absent_with_accretion_off(tmp_path):
-    """A missing landing snapshot still requires replay to recover the delivered rock."""
-    data = _snapshot_dir(tmp_path, (10,))
-    history = _hf_times([10, 20])
-    history['n_impacts_applied'] = [0, 1]
-    with pytest.raises(RuntimeError, match='Enable accretion'):
-        select_resumable_snapshot(str(tmp_path), history, replay_impacts=False)
-    assert (data / '10_int.nc').is_file()
-
-
 def test_aragog_impact_snapshot_beyond_archive_window(tmp_path, caplog):
     """Replay consecutive impacts from the first pair outside the extracted times."""
-    from proteus.utils import archive
-
     times = list(range(1, archive.RESUME_SNAPSHOT_TIMES + 2))
     data = _snapshot_dir(tmp_path, times)
     history = _hf_times(times)
@@ -6855,16 +6813,21 @@ def test_aragog_impact_snapshot_beyond_archive_window(tmp_path, caplog):
     assert (data / '1_atm.nc').is_file()
 
 
-@pytest.mark.parametrize('bad', [float('nan'), float('inf'), -1])
+@pytest.mark.parametrize(
+    'values',
+    [[0, math.nan, 1], [0, math.inf, 1], [0, -1, 1], [0, 0, math.inf], [0, -1, -1]],
+    ids=['previous-nan', 'previous-inf', 'previous-negative', 'final-inf', 'both-negative'],
+)
 @pytest.mark.parametrize('ledger', ['n_impacts_applied', 'M_accreted_rock'])
-def test_aragog_impact_snapshot_invalid_ledger(tmp_path, ledger, bad):
-    """An invalid previous value can hide the increase on the impact row."""
+def test_aragog_impact_snapshot_invalid_ledger(tmp_path, ledger, values):
+    """Refuse an invalid count or rock mass before either snapshot file changes."""
     data = _snapshot_dir(tmp_path, (10, 20, 30))
     history = _hf_times([10, 20, 30])
-    history[ledger] = [0, bad, 1]
-    with pytest.raises(RuntimeError, match='impact ledger'):
+    history[ledger] = values
+    with pytest.raises(RuntimeError, match='Invalid impact ledger'):
         select_resumable_snapshot(str(tmp_path), history)
     assert (data / '30_int.nc').is_file()
+    assert (data / '30_atm.nc').is_file()
 
 
 def test_select_resumable_snapshot_quarantines_a_truncated_atm_after_the_last_row(tmp_path):

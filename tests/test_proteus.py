@@ -242,6 +242,22 @@ def test_resume_passes_impact_snapshot_limits(tmp_path, module):
 
 
 @pytest.mark.unit
+def test_resume_uses_the_history_returned_by_the_snapshot_selector(tmp_path):
+    """Resume at the last retained row when the final snapshot is incomplete."""
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    kept = _make_hf_df()
+    history = pd.concat([kept, kept.iloc[[-1]].assign(Time=500.0)], ignore_index=True)
+    select = patch(
+        'proteus.utils.coupler.select_resumable_snapshot', return_value=(kept, [500])
+    )
+
+    _resume_with_patches(p, history, select)
+
+    assert p.hf_all['Time'].tolist() == [0, 100, 200, 300, 400]
+    assert p.hf_row['Time'] == pytest.approx(400.0)
+
+
+@pytest.mark.unit
 def test_short_resume_preserves_snapshots(tmp_path):
     """Refuse a four-row history after a torn fifth pair and keep both halves."""
     from netCDF4 import Dataset
