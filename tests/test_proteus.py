@@ -6365,9 +6365,11 @@ def test_chemistry_target_snapshot_written_only_at_a_crossed_target(
     with (
         patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot') as mock_write,
         patch('proteus.utils.coupler.WriteHelpfileToCSV') as mock_csv,
+        patch.object(p, '_save_orbit') as save_orbit,
     ):
         result = p._write_chemistry_target_snapshot()
 
+    assert save_orbit.call_count == int(written)
     assert result is written
     assert mock_write.call_count == int(written)
     # the helpfile goes to disk with the snapshot, so a resume sees the snapshot's row
@@ -7014,3 +7016,145 @@ def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
     assert 'O_kg_seed' in str(error)
     assert record.read_text() == saved
     p.config.write.assert_not_called()
+
+
+@pytest.mark.parametrize('source', ['snapshot', 'fallback', 'module'])
+def test_resume_selects_the_tidal_heat_for_the_last_row(tmp_path, source):
+    """Read the latest heat file only when the selected row lacks a saved response."""
+    from proteus.orbit.common import Tides_t
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.orbit.module = 'obliqua'
+    p.config.orbit.planet_satellite_model = None if source == 'module' else 'ps1d'
+    p.config.orbit.satellite.include_satellite = source != 'module'
+    tides = Tides_t(needs_response=source == 'fallback')
+    if source == 'snapshot':
+        tides.add('planet', 'satellite')
+        tides.add('satellite', 'planet')
+    restore = MagicMock(return_value=tides)
+    _resume_with_patches(p, _make_hf_df(), patch('proteus.orbit.resume.restore_orbit', restore))
+    restore.assert_called_once_with(
+        p.config.orbit, p.directories['output/data'], p.hf_row, p.interior_o
+    )
+    assert p.hf_row['Time'] == pytest.approx(400.0)
+    assert p.tides_o is tides
+    if source == 'snapshot':
+        p.interior_o.resume_tides.assert_not_called()
+    else:
+        p.interior_o.resume_tides.assert_called_once_with(p.directories['output'])
+
+
+def test_first_pass_stop_without_satellite_response_writes_helpfile(tmp_path):
+    """A stop before the first tidal response must leave a readable row."""
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+    )
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+
+    def stop(*args):
+        """End the run with the first orbit still unevaluated."""
+        p.finished_both = True
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.orbit.wrapper.run_orbit', side_effect=stop),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
+        stop_at_loop=4,
+    )
+    rows = ReadHelpfileFromCSV(str(tmp_path))
+    assert len(rows) == p.loops['total'] == 1
+    assert not p.tides_o.interactions
+    assert not list((tmp_path / 'data').glob('*_orbit.nc'))
+
+
+def test_chemistry_target_without_response_writes_helpfile(tmp_path):
+    """The chemistry target still records its row without an orbit to save."""
+    from proteus.orbit.common import Tides_t
+
+    p = _chemistry_target_proteus(tmp_path, [15.0])
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+    p.tides_o = Tides_t()
+    with (
+        patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot'),
+        patch('proteus.utils.coupler.WriteHelpfileToCSV') as write,
+    ):
+        assert p._write_chemistry_target_snapshot()
+    write.assert_called_once_with(p.directories['output'], p.hf_all)
+    assert not list((tmp_path / 'data').glob('*_orbit.nc'))
+
+
+@pytest.mark.parametrize(
+    'stop, write_mod',
+    [(1, 1), (5, 1), (5, 3), (None, 2)],
+    ids=['initial', 'later', 'between', 'normal'],
+)
+def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
+    """Only a normal stop writes the final orbit between scheduled snapshots."""
+    import netCDF4 as nc
+
+    from proteus.outgas.common import OxygenTraceSpent
+    from proteus.utils.coupler import (
+        CreateHelpfileFromDict,
+        ExtendHelpfile,
+        ReadHelpfileFromCSV,
+        WriteHelpfileToCSV,
+    )
+    from proteus.utils.helper import format_subyear_time
+
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+
+    p.config.orbit.module = 'obliqua'
+
+    def exhaust_oxygen(*args):
+        """Mark the discarded trial with a different heating rate and spectrum."""
+        p.interior_o.phi = np.array([0.5])
+        p.interior_o.tides = np.array([1e-7])
+        for pair in [('planet', 'satellite'), ('satellite', 'planet')]:
+            response = p.tides_o.add(*pair)
+            response.nmk = np.array([[2, 2, 1]])
+            response.sigma = np.array([1e-5])
+            response.LNk = np.array([0.5 - 0.01j])
+        p.tides_o.dt_yr = 0.5
+        if p.loops['total'] == stop:
+            p.tides_o.dt_yr = 0.25
+            p.tides_o.get('satellite', 'planet').LNk *= 2
+            p.interior_o.tides *= 2
+            raise OxygenTraceSpent(0.0, 1.0)
+
+    _run_main_loop_capturing_plots(
+        p,
+        patch('proteus.orbit.wrapper.init_orbit'),
+        patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
+        patch(
+            'proteus.outgas.wrapper.run_outgassing_and_vapourisation',
+            side_effect=exhaust_oxygen,
+        ),
+        patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
+        patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
+        stop_at_loop=6,
+    )
+    rows = ReadHelpfileFromCSV(str(tmp_path))
+    assert p.o_trace_stop == (stop is not None)
+    assert len(rows) == (6 if stop is None else stop)
+    assert rows.Time.iloc[-1] == p.hf_row['Time']
+    assert (rows.Time.iloc[-1] > 0) == (stop != 1)
+    times = list(rows.Time.iloc[::write_mod])
+    if stop is None:
+        times.append(rows.Time.iloc[-1])
+    paths = [tmp_path / 'data' / (format_subyear_time(t) + '_orbit.nc') for t in times]
+    assert set((tmp_path / 'data').glob('*_orbit.nc')) == set(paths)
+    with nc.Dataset(paths[-1]) as ds:
+        assert ds.Time == times[-1]
+        assert ds.dt_yr == pytest.approx(0.5)
+        assert ds['satellite_imag'][0] == pytest.approx(-0.01)
+        assert ds['tides'][0] == pytest.approx(1e-7)
