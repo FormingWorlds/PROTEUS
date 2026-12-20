@@ -29,7 +29,7 @@ from proteus.config import (
     read_config_object,
     structure_config,
 )
-from proteus.interior_struct.common import solvus_radius
+from proteus.interior_struct.common import solvus_radius, warn_dry_gravity
 from proteus.utils.constants import noble_gases, vap_list, vol_list
 from proteus.utils.helper import (
     CleanDir,
@@ -283,6 +283,7 @@ class Proteus:
         self.finished_prev = False  # Satisfied termination in prev iteration
         self.finished_both = False  # Satisfied termination in current and previous
         self.desiccated = False  # Entire volatile inventory has been lost
+        self.dry_gravity_warned = False  # warn_dry_gravity has logged its warning
         self.crystallized = (
             False  # Mantle solidified, outgassing stopped but evolution continues
         )
@@ -894,6 +895,7 @@ class Proteus:
         }
         self.init_stage = True
         self._baseline_structure_done = False
+        self.dry_gravity_warned = False
 
         # A resume keeps the separation laws the run was written with; the check reads
         # the old init_coupler.toml, so it runs before any write replaces it.
@@ -1172,7 +1174,10 @@ class Proteus:
                 state = self.hf_all.loc[last, ['Time', 'T_magma', 'Phi_global']].to_numpy()
                 self.hf_all.loc[last, list(_STRUCT_REF_KEYS)] = state
 
-            # Get last row from helpfile dataframe
+            # Get last row from helpfile dataframe; the main loop copies that row again
+            from proteus.outgas.fo2_start import restore_seed
+
+            restore_seed(self.config, self.hf_all)
             self.hf_row = self.hf_all.iloc[-1].to_dict()
 
             # The layer trapping record of that row, from its interior snapshot.
@@ -1230,6 +1235,18 @@ class Proteus:
 
             # Interior initial condition
             self.interior_o.ic = 2
+            if self.config.params.dt.hysteresis_iters:
+                remaining = self.hf_row.get('dt_hysteresis_remaining', 0)
+                if remaining < 0 or not float(remaining).is_integer():
+                    raise ValueError(
+                        f'Invalid dt_hysteresis_remaining in resume row: {remaining!r}'
+                    )
+                self.interior_o.dt_hysteresis_remaining = int(remaining)
+
+            limit = self.hf_row.get('escape_dt_limit', 0.0)
+            if not np.isfinite(limit) or limit < 0:
+                raise ValueError(f'Invalid escape_dt_limit in resume row: {limit!r}')
+            self.interior_o.escape_dt_limit = limit or np.inf
 
             # Melt-redox tracker state stored with the resume row's snapshot
             from proteus.interior_chem.redox import restore_tracker_state
@@ -1435,6 +1452,7 @@ class Proteus:
                 atmos_o=self.atmos_o,
                 write_data=is_snapshot,
             )
+            self.hf_row['dt_hysteresis_remaining'] = self.interior_o.dt_hysteresis_remaining
             if pending_record is not None:
                 pending_record()
                 pending_record = None
@@ -1522,6 +1540,9 @@ class Proteus:
             _t0 = time.perf_counter() if _IT_TIMING_ENABLED else 0.0
             if self._run_escape_step() and _IT_TIMING_ENABLED:
                 _t_mod['escape'] = time.perf_counter() - _t0
+            # An impact can shift the row time without changing the duration used by escape.
+            limit = self.interior_o.escape_dt_limit
+            self.hf_row['escape_dt_limit'] = 0.0 if limit == np.inf else limit
 
             ############### / ESCAPE
 
@@ -1591,6 +1612,8 @@ class Proteus:
                 import proteus.interior_struct.dummy as dummy_struct
 
                 def _inventory():
+                    if self.loops['total'] == 0:  # seed O anew with each trial of row 0 only
+                        self.hf_row['O_kg_seed'] = 0.0
                     calc_target_elemental_inventories(
                         self.directories, self.config, self.hf_row
                     )
@@ -1637,6 +1660,9 @@ class Proteus:
             # a code path updating P_surf without keeping the partial
             # pressures in sync.
             assert_surface_pressure_consistency(self.config, self.hf_row)
+
+            if not self.dry_gravity_warned:
+                self.dry_gravity_warned = warn_dry_gravity(self.config, self.hf_row)
 
             # Conductive skin for the atmosphere step, from the condensates just solved for
             update_surface_skin(self.config, self.hf_row)

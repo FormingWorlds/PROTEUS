@@ -99,7 +99,7 @@ writes a diagnostic file.
 ## What to favour
 
 **Use the default `liquidus_super` for most runs.** It starts the mantle on the
-coolest single adiabat that is fully molten everywhere, with at least
+coolest single adiabat that reaches the requested
 $\Delta T_\mathrm{super}$ (`delta_T_super`, in K) of superheat above the
 silicate liquidus:
 
@@ -108,11 +108,10 @@ $$\min_{P}\,\bigl\lbrack\,T_\mathrm{ad}(P) - T_\mathrm{liq}(P)\,\bigr\rbrack = \
 where $T_\mathrm{ad}$ is the (isentropic) initial adiabat and $T_\mathrm{liq}$
 is the configured silicate liquidus. PROTEUS solves for the surface temperature,
 and hence the uniform initial entropy, that satisfies this at the
-most-constraining depth, checking the superheat against the liquidus actually in
-use. Where the tables reach it, this gives a fully molten initial state with a
-known margin, without you choosing a surface temperature or entropy by hand.
-Because the binding depth is shallow, the solved entropy is essentially
-independent of planet mass, so a mass grid starts on a common adiabat.
+pressure with the smallest sampled margin. The margin between sampled pressures can be smaller.
+On PALEOS v2, at 500 K of superheat, the binding pressure (where the margin is smallest) lies between 93 and
+100 GPa for planets of 1, 5 and 10 Earth masses. All 3 mantles include
+this pressure range, and their initial entropies agree to within 1 %.
 
 Whether the default `delta_T_super = 500` K is reachable depends on the P-S
 tables, the core-mantle boundary pressure and `planet.ini_dsdr`. On
@@ -194,14 +193,11 @@ liquidus at the binding depth.
     entropy is capped at the anchor entropy, and
     a warning names the superheat the anchor reached. The generated P-S tables
     fill cells where PALEOS has no valid state, so on their own they can
-    report a superheat that PALEOS does not support. For 10 Earth masses
-    (core-mantle boundary at 1474 GPa), `delta_T_super = 5000` K and
-    `ini_dsdr = 0`, the capped initial adiabat matches the anchor within
-    0.1 K at the surface and at the core-mantle boundary, and is up to 38 K
-    colder near 1.25 GPa: at these entropies the first P-S table row above
-    1 bar (1.26 GPa) holds cells filled with the 1 bar values. With
-    `ini_dsdr < 0` the deepest node sits at the cap and the rest of the
-    profile is colder.
+    report a superheat that PALEOS does not support. For both 1 and 10 Earth masses
+    (core-mantle pressures of 142 and 1474 GPa), a request of
+    `delta_T_super = 5000` K reaches a maximum superheat of 2958 K on
+    PALEOS v2. Both adiabats start at 5248 K at the surface. At 10 Earth
+    masses the temperature at the core-mantle boundary is 20033 K.
 
     The capped initial entropy is the anchor entropy less the `ini_dsdr`
     allowance, and the molten check uses that uniform value. If the P-S
@@ -212,28 +208,16 @@ liquidus at the binding depth.
     is not, the message gives its P-S superheat and the anchor superheat
     against the P-T liquidus.
 
-    This cap has two known limits:
-
-    - The cap applies only when the anchor clamps. The anchor measures the
-      superheat against the P-T liquidus and the initial entropy against the
-      P-S table liquidus, and the two curves differ. For 10 Earth masses the
-      anchor reaches a requested `delta_T_super` of up to about 1181 K, but
-      at the anchor edge entropy the P-S tables give only about 1135 K of
-      superheat (measured with `ini_dsdr = 0`). A request in between puts
-      the initial entropy up to about 53 J/kg/K above the anchor edge (at
-      1180 K the surface is 35 K and the core-mantle boundary 113 K hotter
-      than the anchor at its edge).
-    - For 10 Earth masses the anchor edge comes from a narrow band near 1 GPa
-      (0.99 to 1.08 GPa) where the PALEOS liquid table has no valid state at
-      these temperatures. Whether an adiabat is marked valid depends on
-      which pressures the adiabat samples in that band, so the edge, and the
-      cap with it, can shift with the core-mantle boundary pressure.
+    The cap applies only when the anchor clamps. The anchor measures the
+    superheat against the P-T liquidus, but the initial entropy calculation
+    uses the P-S table liquidus. The curves differ, so the two calculations
+    can give different superheats at the same entropy. If the request lies between the two, the P-S calculation can place the initial entropy above the edge of the anchor table.
 
     The superheat is checked exactly at every pressure where the margin can
     change slope: the table pressure nodes, the liquidus-file nodes, and the
     pressures where the liquidus entropy crosses a table entropy node.
-    Between two such pressures the bilinear table can let the margin sag by
-    up to about 1 K on the PALEOS tables.
+    Between these pressures the margin can fall below the values at both ends.
+    This check does not bound the difference inside the interval.
 
     The core-mantle boundary pressure must lie inside the table; PROTEUS raises
     if it is above the table maximum or if the table liquidus is undefined at
@@ -281,6 +265,8 @@ centre temperatures directly.
     `ini_entropy` and `ini_dsdr`, bypassing the melting-curve lookup. Use it
     when reproducing a reference protocol that specifies the entropy IC, such
     as the [Solar System CHILI intercomparison](../Tutorials/chili_intercomparison.md).
+    Check the solidus and liquidus entropies for the chosen tables. At fixed
+    `ini_entropy`, a change in either curve can change the initial melt fraction.
 
 ---
 

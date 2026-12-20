@@ -50,6 +50,20 @@ A dummy atmosphere needs no atmosphere snapshot.
 For `orbit.star_planet_model = 'sp1d'`, PROTEUS computes the planet's response to the star before the first orbit advance.
 This step is approximate because it uses the updated interior.
 
+After a slowdown, the adaptive controller can limit the growth factor to `params.dt.hysteresis_sfinc`.
+The [helpfile](../Reference/output.md#model-tracking) column `dt_hysteresis_remaining` counts how many more speed-up decisions use this limit.
+A restart keeps the count from the last complete snapshot.
+If the column is absent, PROTEUS warns once and starts the count at zero.
+Changing `params.dt.hysteresis_iters` to another positive value affects the next slowdown.
+The default value of zero disables the limit immediately.
+
+When the requested mass loss exceeds the per-step escape limit, the helpfile records the upper limit on the next timestep in `escape_dt_limit` (years).
+The controller applies the escape timestep floor to this value.
+An impact can shift the time in the row without changing the step length used by escape.
+A restart therefore uses the saved limit from the last complete snapshot.
+The first step uses this limit even if you change the escape settings at restart.
+Zero means that no limit applies. If the column is absent, PROTEUS warns and uses zero.
+
 ### Resuming a run with a satellite
 
 For `orbit.planet_satellite_model = 'ps1d'` or `'ps1d_evec'`, keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the other snapshots.
