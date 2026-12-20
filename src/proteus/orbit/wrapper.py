@@ -351,7 +351,7 @@ def run_orbit(
 
         # The first call can be a resume. Use the same grid at every start.
         init_hansen_table(
-            np.concatenate([np.arange(0.0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003)])
+            np.concatenate([np.arange(0.0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003), [0.9]])
         )
     if satellite or config.orbit.star_planet_model == 'sp1d':
         if tides_o.needs_response and current_time > 1:

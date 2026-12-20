@@ -602,31 +602,32 @@ def test_hansen_table_matches_eccentric_anomaly_integral(monkeypatch, validation
     modes = np.unique(np.r_[np.arange(-460, 461, 23), -340, -334, -2, 2, 334, 340])
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
     init_hansen_table(grid, -460, 460)
-    errors = []
     for e in grid:
-        _, values = get_all_m_hansen(e, 2, -460, 460)
-        residuals = []
+        k, values = get_all_m_hansen(e, 2, -460, 460)
+        reference = {}
         for m in (0, 2):
             expected = _hansen_integral(e, m, modes, 4096)
             coarse = _hansen_integral(e, m, modes, 2048)
             np.testing.assert_allclose(coarse, expected, atol=1e-12, rtol=0)
             if m == 2:
                 assert np.max(np.abs(expected - expected[::-1])) > 1e-2
-            actual = values[m][modes + 460]
-            np.testing.assert_allclose(actual, expected, atol=1e-12, rtol=0)
-            residuals.append(np.abs(actual - expected))
-        errors.append(np.max(residuals, axis=0))
+            np.testing.assert_allclose(values[m][modes + 460], expected, atol=1e-12, rtol=0)
+            reference[m] = expected
 
     def figure():
-        """Show the larger absolute error of the two orders at each harmonic."""
+        """Compare the two tidal orders at the largest eccentricity in the test."""
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4), layout='constrained')
-        for e, error in zip(grid, errors, strict=True):
-            ax.plot(modes, error, '.-', label=f'e = {e}')
+        for m in (0, 2):
+            (line,) = ax.plot(k, values[m], label=f'm = {m}')
+            ax.plot(modes, reference[m], 'o', mfc='none', color=line.get_color())
+        ax.set_xlim(-120, 200)
         ax.set_xlabel('Harmonic index k')
-        ax.set_ylabel('Absolute coefficient error')
-        ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=3)
+        ax.set_ylabel('Hansen coefficient')
+        legend = ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=2)
+        fig.canvas.draw()
+        assert legend.get_window_extent().y0 > ax.get_window_extent().y1
         return fig
 
     validation_plot(figure, 'orbit_hansen_integral')

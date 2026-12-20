@@ -31,6 +31,29 @@ This page checks the planet-satellite tides of `proteus.orbit.satellite`: the an
     - Test id: `tests/orbit/test_satellite.py::test_ps0d_bootstrap_am_uses_satellite_mass_not_planet_mass`
     - Command: `pytest -m reference_pinned tests/orbit/test_satellite.py --validation-plots`
 
+## Hansen coefficients at high eccentricity
+
+**Why this check exists.** The tide varies rapidly near the closest approach of an eccentric satellite. More harmonics then contribute to the tidal response.
+
+**What it tests.** The test compares the coefficients of orders 0 and 2 at eccentricities 0.05, 0.74 and 0.88. It samples both signs of the harmonic index $k$ out to $|k|=460$.
+
+**How we know the right answer.** Equation 49 of Correia & Valente (2022)[^cite-correia2022] gives the integral over mean anomaly $M$. The test integrates directly over eccentric anomaly $E$, with $M=E-e\sin E$ for eccentricity $e$. The change of variable gives a weight of $(1-e\cos E)^{-2}$ for degree $-3$. This bypasses the Kepler solver and the Fourier transform used to build the table.
+
+**Why it matters.** A reversed sign of $k$ changes the tide of order 2 and hence the torque on the planet.
+
+![Hansen coefficients and quadrature values at eccentricity 0.88](../../assets/validation/orbit_hansen_integral.svg#only-light){ width="80%" }
+![Hansen coefficients and quadrature values at eccentricity 0.88](../../assets/validation/orbit_hansen_integral_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** At eccentricity 0.88 the circles from direct quadrature must lie on the curves from the table. The order-zero curve is symmetric about $k=0$. The plot shows the central harmonics where the coefficients are largest.
+
+**Known limit.** The comparison checks grid points. It does not bound the interpolation error between them.
+
+??? info "Test details"
+    - Reference: Correia & Valente (2022), Eq. 49.
+    - Tolerance: $10^{-12}$ absolute for the dimensionless coefficients and for the change from 2048 to 4096 quadrature points.
+    - Test id: `tests/orbit/test_hansen.py::test_hansen_table_matches_eccentric_anomaly_integral`
+    - Command: `pytest tests/orbit/test_hansen.py -m reference_pinned -k test_hansen_table_matches_eccentric_anomaly_integral --validation-plots`
+
 ## Capture into the evection resonance
 
 **Why this check exists.** In the evection resonance the precession of the lunar orbit matches the orbital period of the Earth around the Sun, and the eccentricity of the satellite orbit grows. A wrong tidal rate or a wrong resonance term changes when the capture happens, or stops it, without an error message.

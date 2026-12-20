@@ -96,7 +96,7 @@ spectrum in `tides_o`).
     Setting `orbit.obliqua.solid.inertial_terms` to `true` solves the full 
     finite-frequency problem instead of the quasi-static ($\omega \to 0$) approximation. 
     When tidal forcing matches a normal-mode frequency of the body, it produces a 
-    physically real, bounded peak in the Love number—not a numerical grid artifact.
+    bounded peak in the Love number at that frequency.
 
     * **When they occur:** Only when parts of the mantle are molten or mushy.
     * **Control knob:** Use `params.dt.mushy_maximum` to tighten timesteps during solidification.
@@ -110,7 +110,7 @@ spectrum in `tides_o`).
 | Model | Evolves | Reference | Notes |
 |---|---|---|---|
 | `sp0d` | `semimajorax`, `eccentricity`, `axial_period` (locked to the orbital period) | Driscoll & Barnes (2015)[^cite-driscoll2015], Eq. 15-16 | Closed-form two-ODE system in `(a, e)` only; no spin dynamics, so it is **not** angular-momentum-conserving by construction. The spin stays synchronous, so `orbit.axial_period` must be unset. |
-| `sp1d` | `axial_period`, `semimajorax`, `eccentricity`, `plan_star_am` | Correia & Valente (2022)[^cite-correia2022] | Vectorial, Hansen-coefficient formulation restricted to planetary tides (star assumed non-dissipative). Genuinely angular-momentum-conserving; verified by dedicated tests. |
+| `sp1d` | `axial_period`, `semimajorax`, `eccentricity`, `plan_star_am` | Correia & Valente (2022)[^cite-correia2022] | Vectorial, Hansen-coefficient formulation restricted to planetary tides (star assumed non-dissipative). Tests check conservation of angular momentum. |
 | `parameterized` | `semimajorax`, `eccentricity`, `axial_period` (locked to the orbital period), `dEdt_orb` | Postolec et al. (2026)[^cite-postolec2026], Eq. 1-4 | Prescribed migration track, not a tidal model: the orbit is a closed-form function of time, no tidal force is computed, and no angular momentum is exchanged with the interior (no tidal heating). Use it to impose a migration history, not to derive one. Giant impacts are rejected (`accretion.module = 'none'` is required). |
 
 ??? note "sp0d in a nutshell - Driscoll & Barnes (2015)"
@@ -464,22 +464,7 @@ distinguish three different notions of "step":
 
 ## Hansen coefficients
 
-The `sp1d`/`ps1d`/`ps1d_evec` vectorial tidal models expand the tide-raising
-potential in Hansen coefficients `X_k^{n,m}(e)`, evaluated at every ODE
-substep. A direct FFT evaluation is too slow for that (implicit solvers
-probe many micro-varying eccentricities per step), and nearest-neighbor
-caching would introduce discontinuities that break implicit solvers.
-[`orbit.hansen`](../../src/proteus/orbit/hansen.py) instead pre-tabulates,
-once per run, the eccentricity-dependent mode window `[k_min, k_max]`
-(since the number of significant modes grows from ~10 near `e=0` to
-several hundred above `e=0.8`) and then the coefficient values themselves
-on that window, both linearly interpolated in `e` thereafter. The tables
-are warmed up once by `orbit.wrapper.run_orbit` at `Time<=1`; a hot-path
-call lazily builds them if warm-up was skipped. 
-
-!!! warning "High eccentricity"
-    The underlying Kepler solver does not converge beyond `e~0.90`, hence 
-    a warning is issued.
+The tidal models `sp1d`, `ps1d` and `ps1d_evec` use [Hansen coefficients](../../src/proteus/orbit/hansen.py) for eccentricities from 0 to 0.9, inclusive. The code searches harmonics up to $|k|=500$ and stores coefficients from $k=-460$ to $460$. The tide of order zero needs both signs of each harmonic. For example, an evection forecast of 0.88 requires both $k=340$ and $k=-340$. The code interpolates coefficients linearly between grid points. An eccentricity, forecast or harmonic outside the table raises `HansenRangeError`. See the [direct quadrature check](../Validation/orbit/satellite.md#hansen-coefficients-at-high-eccentricity).
 
 ## Adaptive substep controller
 
@@ -548,7 +533,7 @@ Orbital and rotational state feed three physical stopping conditions
   raw total and as a targeted spin-vs-orbital exchange test sized to
   catch a bug the raw total alone would miss.
 - **Slow/integration tests** (`tests/integration/test_slow_orbit_evection_ctl.py`,
-  `@pytest.mark.slow`) drive the real `ps1d_evec` model end-to-end and
+  `@pytest.mark.slow`) run `ps1d_evec` and
   compare against the published Rufu & Canup (2020) evection trajectory.
 - Per-source-file test inventories, references, and re-derivations are
   tracked under

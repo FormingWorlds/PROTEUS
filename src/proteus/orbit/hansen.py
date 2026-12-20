@@ -166,8 +166,18 @@ _DEFAULT_E_GRID = np.concatenate(
 )
 
 
+class HansenRangeError(ValueError):
+    """The eccentricity or a requested harmonic lies outside the Hansen table."""
+
+
+def _check_eccentricity(e: float, grid: NDArray[np.floating]) -> None:
+    """Require a dimensionless eccentricity inside the closed interval of the grid."""
+    if not grid[0] <= e <= grid[-1]:
+        raise HansenRangeError(f'eccentricity {e} outside Hansen grid [{grid[0]}, {grid[-1]}]')
+
+
 def _select_k_range(
-    e: float, threshold: float = 0.001, k_search_max: int = 450, pad: int = 2
+    e: float, threshold: float = 0.001, k_search_max: int = 500, pad: int = 2
 ) -> tuple[int, int]:
     """Widest [kmin, kmax] (padded) such that the m=0 and m=2 Hansen
     branches (the dissipative/heating-relevant ones) both have |X_k| below
@@ -219,7 +229,7 @@ def kmin_kmax_for_e(e: float) -> tuple[int, int]:
     if _k_range_table is None:
         init_k_range_table()
     table = _k_range_table
-    e = min(max(e, 0.0), table.e_grid[-1])
+    _check_eccentricity(e, table.e_grid)
     idx = np.searchsorted(table.e_grid, e, side='right') - 1
     idx = min(max(idx, 0), len(table.e_grid) - 1)
     return int(table.kmin[idx]), int(table.kmax[idx])
@@ -232,22 +242,23 @@ def padded_k_range_for_evection(
     padding_factor: float = 1.0,
     e_cap: float | None = None,
 ) -> tuple[int, int]:
-    """[kmin, kmax] appropriate for where eccentricity is headed over the
-    NEXT macro-step, not just where it is right now."""
-    if e_cap is None:
-        e_cap = float(_DEFAULT_E_GRID[-1])
+    """Select modes for the forecast eccentricity, with an optional explicit cap.
 
-    e_pad = min(
-        e_cap,
-        max(0.0, e_now) + abs(padding_factor) * abs(de_dt_yr) * max(dt_next_yr, 0.0),
-    )
+    The rate is per year and the step is in years. A forecast outside the
+    table raises HansenRangeError.
+    """
+    _check_eccentricity(e_now, _DEFAULT_E_GRID)
+    e_pad = e_now + abs(padding_factor * de_dt_yr) * max(dt_next_yr, 0.0)
+    if e_cap is not None:
+        e_pad = min(e_pad, e_cap)
     return kmin_kmax_for_e(e_pad)
 
 
 def default_k_limits() -> tuple[int, int]:
-    """Return the inclusive frequency index limits of the default Hansen table."""
+    """Cover both signs of every selected harmonic for the order-zero tide."""
     init_k_range_table()
-    return int(_k_range_table.kmin.min()), int(_k_range_table.kmax.max())
+    limit = max(-int(_k_range_table.kmin.min()), int(_k_range_table.kmax.max()))
+    return -limit, limit
 
 
 def init_hansen_table(
@@ -308,21 +319,23 @@ def get_all_m_hansen(e: float, n_deg: int, kmin: int, kmax: int):
     k_range : ndarray
         Array of k values from kmin to kmax.
     results : dict
-        m -> ndarray of Hansen coefficients X_k^{n_deg,m}(e), same shape as k_range.
+        Each order maps to dimensionless coefficients of degree -(n_deg + 1).
+
+    Raises
+    ------
+    HansenRangeError
+        If the eccentricity or the requested harmonic window lies outside the table.
     """
     if _hansen_table is None:
         init_hansen_table(n_deg=n_deg)
     table = _hansen_table
 
-    if kmin < table.kmin or kmax > table.kmax:
-        log.warning(
-            f'Requested k-range [{kmin}, {kmax}] exceeds pre-tabulated '
-            f'[{table.kmin}, {table.kmax}]; results will be truncated.'
+    if not table.kmin <= kmin <= kmax <= table.kmax:
+        raise HansenRangeError(
+            f'Invalid k range [{kmin}, {kmax}] for Hansen table [{table.kmin}, {table.kmax}]'
         )
-        kmin = max(kmin, table.kmin)
-        kmax = min(kmax, table.kmax)
 
-    e = min(max(e, 0.0), table.e_grid[-1])
+    _check_eccentricity(e, table.e_grid)
     idx = np.searchsorted(table.e_grid, e, side='right') - 1
     idx = min(max(idx, 0), len(table.e_grid) - 2)
     e0, e1 = table.e_grid[idx], table.e_grid[idx + 1]
