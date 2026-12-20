@@ -946,3 +946,39 @@ def test_report_limits(tmp_path, sign):
         suite.run_flags(rows.assign(E_residual_cons_frac=np.nan), tmp_path)
     with pytest.raises(ValueError, match='runtime'):
         suite.run_flags(rows.assign(runtime=[0, 9, 3, 5]), tmp_path)
+
+
+def test_scatter_failure_keeps_cost(tmp_path, monkeypatch):
+    """Reject an excess in a perturbed run before computing the spread."""
+
+    def sample(folder, fetch):
+        """Return a single excess in the third perturbation."""
+        seed = int(folder.name[-1])
+        flags = dict(max_abs_residual=0.1 if seed == 3 else 0, max_row_s=420)
+        return dict(case=3, seed=seed, key='03'), dict(flags=flags), track()
+
+    monkeypatch.setattr(suite, 'collect_run', sample)
+    assert suite.main(
+        ['collect', '--case', '3', '--ledger', str(tmp_path), '--measure', '--scatter']
+    )
+    report = json.loads((tmp_path / 'report.json').read_text())['03']
+    assert report['state'] == 'FAIL' and 'seed 3' in report['reason']
+    assert report['seed_flags']['3']['max_row_s'] == 420
+    assert not (tmp_path / '03.csv').exists()
+
+
+def test_invalid_measurements(tmp_path):
+    """Reject invalid areas, solver times and unbounded mass tolerances."""
+    rows = pd.read_csv(_ROOT / 'tests/data/regimes/case17.csv')
+    with pytest.raises(ValueError, match='radius'):
+        suite.run_flags(rows.assign(R_core=0), tmp_path)
+    (tmp_path / 'proteus_00.log').write_text(
+        'EntropySolver: integrating from nan to 3 yr (Phi_init=0.6, rtol=1e-8)\n'
+        'EntropySolver: 12 internal steps, 99 RHS evals\n'
+    )
+    with pytest.raises(ValueError, match='non-finite solver call'):
+        suite.run_flags(rows, tmp_path)
+    cfg = read_config_object(CASES[14])
+    cfg.outgas.solver_rtol = np.inf
+    with pytest.raises(ValueError, match='tolerance'):
+        suite.closure(inventory(), cfg)
