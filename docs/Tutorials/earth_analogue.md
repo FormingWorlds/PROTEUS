@@ -112,6 +112,37 @@ The config at `input/tutorials/tutorial_earth.toml` sets:
 
 ## Results
 
+### Check the radiogenic power
+
+This example sets `interior_struct.zalmoxis.update_interval = 0.0` to disable periodic structure updates.
+This run uses Aragog with `planet.temperature_mode = "liquidus_super"`.
+Zalmoxis already uses the fully molten adiabat during initialisation, so PROTEUS skips the structure update at the first evolution step.
+Other temperature modes, such as `"adiabatic_from_cmb"`, require another structure solve at that step.
+Once it converges, the structure stays fixed.
+
+Skip the 4 initialisation rows.
+Also skip any row where Zalmoxis updates the structure after Aragog calculates the flux.
+On such a row, the model time `Time` equals the time of the last structure update `struct_ref_time`, both in years.
+On the remaining rows, `R_int` in metres is the radius at the top of the Aragog mesh.
+Multiply `F_radio` in W m$^{-2}$ by $4\pi R_\mathrm{int}^2$ to recover the [radiogenic power](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) in W.
+Run this check from the PROTEUS directory.
+It prints nothing when the relative difference is at most $10^{-9}$ on every selected row.
+
+```python
+import numpy as np
+import pandas as pd
+
+rows = pd.read_csv("output/tutorial_earth/runtime_helpfile.csv", sep="\t")
+rows = rows.iloc[4:]
+rows = rows.loc[rows["Time"] > rows["struct_ref_time"]]
+assert not rows.empty
+area = 4 * np.pi * rows["R_int"] ** 2
+assert (rows["Q_radio_W"] > 0).all()
+np.testing.assert_allclose(rows["F_radio"] * area, rows["Q_radio_W"], rtol=1e-9, atol=0)
+```
+
+### Heat fluxes and temperatures
+
 After the run completes, generate plots:
 
 ```bash
