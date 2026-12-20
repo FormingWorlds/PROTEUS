@@ -768,16 +768,17 @@ def _thin_surface_case(top=100.0):
     r = np.r_[np.linspace(3.48e6, _R_SURF - 2.19 * top, 78), _R_SURF - top, _R_SURF]
     volume = node_geometry(r)[0]
     x = np.r_[np.full(77, 0.8), 0.395, 0.395]
+    melt_density = np.full(80, 4399.99)
+    melt_density[-3:] = [4400.01, 3600.0, 3600.0]
     interior = _interior(
         x,
         radius=r,
         mass=volume * 3800.0,
         density=np.full(79, 3800.0),
         rho_solid_b=np.full(80, 4000.0),
-        rho_melt_b=4000.0 - np.r_[np.full(78, -399.99), 400.0, 400.0],
+        rho_melt_b=melt_density,
         g_b=np.full(80, _G),
     )
-    interior.rho_melt_b[-3] = 4400.01
     row = _hf_row(x, M_mantle=float(np.sum(interior.mass)))
     species = {sp: (i + 1) * 1.0e17 for i, sp in enumerate(TRAPPED_SPECIES)}
     for name, kg in {**species, **element_masses_from_species(species)}.items():
@@ -939,24 +940,44 @@ def test_a_record_apart_from_the_helpfile_is_reported(caplog):
 
 
 @pytest.mark.physics_invariant
-def test_a_record_or_helpfile_mass_that_is_not_a_mass_is_reported(caplog):
-    """A record that is not finite, or a column that is not finite or below zero, is named.
-
-    The checker compares the column itself, not its value clamped to zero, so
-    a column of NaN, of infinity or of -1 kg is reported, and so is a record
-    node of NaN, each for that species alone.
-    """
+@pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf])
+@pytest.mark.parametrize('in_record', [True, False])
+def test_a_record_or_helpfile_mass_that_is_not_a_mass_is_reported(caplog, bad, in_record):
+    """Check the raw gap in kg even when the other reservoir is empty."""
     caplog.set_level('WARNING', logger=_TRAP_LOG)
     interior, row, _ = _run_thin_case()
     record = interior.trap_record
-    for bad in (np.nan, np.inf, -1.0):
-        caplog.clear()
-        _check_record(record, {**row, 'CO2_kg_trapped': bad})
-        assert len(caplog.records) == 1 and 'kg of CO2,' in caplog.records[0].getMessage()
-    caplog.clear()
-    record.pore['N2'][-2] = np.nan
+    record.pore['CO2'][:] = record.crystal['CO2'][:] = 0.0
+    row['CO2_kg_trapped'] = 0.0
     _check_record(record, row)
-    assert len(caplog.records) == 1 and 'nan kg of N2,' in caplog.records[0].getMessage()
+    assert record.trapped('CO2') == 0.0
+    assert not caplog.records
+    held, raw = (bad, 0.0) if in_record else (0.0, bad)
+    record.pore['CO2'][-2] = held
+    _check_record(record, {**row, 'CO2_kg_trapped': raw})
+    assert [r.getMessage() for r in caplog.records] == [
+        f'Trapping: the record holds {held:.12g} kg of CO2, the helpfile '
+        f'{raw:.12g} kg, {abs(held - raw):.3g} kg apart.'
+    ]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('total', [0.0, -1e28, np.inf, np.nan, 1e17])
+def test_record_tolerance_uses_only_valid_inventories(caplog, total):
+    """Check gaps on both sides of 1e-9 of the largest valid mass in kg."""
+    caplog.set_level('WARNING', logger=_TRAP_LOG)
+    interior, row, _ = _run_thin_case()
+    record = interior.trap_record
+    record.pore['CO2'][:] = record.crystal['CO2'][:] = 0.0
+    record.pore['CO2'][-2] = 1e15
+    scale = 1e17 if total > 0 and np.isfinite(total) else 1e15
+    row['CO2_kg_total'] = total
+    for relative, count in [(5e-10, 0), (2e-9, 1)]:
+        caplog.clear()
+        row['CO2_kg_trapped'] = 1e15 - relative * scale
+        _check_record(record, row)
+        assert len(caplog.records) == count
+        assert all('kg of CO2,' in r.getMessage() for r in caplog.records)
 
 
 @pytest.mark.physics_invariant
@@ -983,7 +1004,7 @@ def test_an_emptied_record_with_rounding_left_in_the_helpfile_is_not_reported(ca
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_plot):
-    """The 100 m case at the production sub-step is within 1e-3 of a sub-step 100 times shorter.
+    """The 100 m case at the production sub-step is within 4e-5 of a sub-step 100 times shorter.
 
     Self-convergence: the water trapped after the second step at
     ``SUBSTEP_FRACTION`` 0.1, 0.03, 0.01 and 0.003 against 0.001, with the
@@ -1008,11 +1029,12 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
         repeats.append(sum(out.repeated for _, out in calls))
     error = np.abs(np.array(water[:-1]) / water[-1] - 1.0)
     assert repeats == [1, 1, 0, 0, 0]
-    assert error[0] < 1.0e-3
+    assert np.all(np.isfinite(error)) and np.all(np.isfinite(worst))
+    assert error[0] < 4.0e-5
     assert np.all(np.diff(error) < 0.0)
-    assert max(worst) < 1.0e-12
+    assert np.max(worst) < 1.0e-12
     # Second order: a tenth of the sub-step gives about a hundredth of the error.
-    assert 30.0 < error[1] / error[3] < 1000.0
+    assert 50.0 < error[1] / error[3] < 150.0
 
     def figure():
         import matplotlib.pyplot as plt
@@ -1021,7 +1043,7 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
         x = np.array(fractions[:-1])
         ax1.loglog(x, error, 'o-', mfc='none', label='layer drainage')
         ax1.loglog(x, error[1] * (x / 0.03) ** 2, '--', label='second order')
-        ax1.axhline(1.0e-3, color='C2', alpha=0.5, label='tolerance')
+        ax1.axhline(4.0e-5, color='C2', alpha=0.5, label='tolerance')
         ax1.set_ylim(1.0e-8, 1.0e-2)
         ax1.set_ylabel('error in water')
         ax1.legend(fontsize=8, loc='lower right')
