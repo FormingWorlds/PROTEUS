@@ -41,6 +41,7 @@ MELT = (0.95, 0.4, 0.05, 0.01)
 STEP = ('F_int', 'F_cmb', 'Q_radio', 'Q_tidal', 'impact')
 CPU_INFO = Path('/proc/cpuinfo')
 LIMIT = 86400
+RESTART_CLOCK_EXIT = 76
 ENERGY_LIMIT = 0.01
 THREADS = (
     'OPENBLAS_NUM_THREADS',
@@ -719,8 +720,10 @@ def execute():
         prefix.to_csv('prefix.csv.gz', index=False)
         if cooling:
             elapsed = float(prefix.runtime.iloc[-1])
-            if not 0 <= elapsed < LIMIT:
-                raise TimeoutError('clock limit before restart')
+            if not np.isfinite(elapsed) or elapsed < 0:
+                raise ValueError('invalid run time before restart')
+            if elapsed >= LIMIT:
+                return RESTART_CLOCK_EXIT
             config['params']['stop']['clock']['maximum'] = LIMIT - elapsed
     prepared = time.monotonic()
     limit = None if case in END or case in SOLID_LIMIT else offset + 12
@@ -908,6 +911,8 @@ def collect_run(folder, fetch):
             cmd.extend(['--include', '/' + file])
         run(*cmd)
     rc = int((folder / 'exit_code').read_text())
+    if rc == RESTART_CLOCK_EXIT:
+        raise TimeoutError('clock limit before restart')
     if rc == 124:
         raise TimeoutError('external time limit')
     if rc:
