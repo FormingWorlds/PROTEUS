@@ -2026,6 +2026,9 @@ def test_require_cvode_passes_when_cvode_imports(monkeypatch):
     from proteus.interior_energetics.aragog import require_cvode
 
     monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    if not cvode.available():
+        pytest.skip(cvode.IMPORT_ERROR)
     assert require_cvode(_cvode_config()) is None
     assert entropy_solver._CVODE_AVAILABLE is True
 
@@ -2146,7 +2149,10 @@ def test_a_stall_names_the_front_when_cvode_is_already_integrating():
         runner._config = SimpleNamespace(
             interior_energetics=SimpleNamespace(aragog=SimpleNamespace(solver_method=method))
         )
-        with patch('aragog.solver.cvode.available', return_value=found and imports):
+        if not found:
+            with patch.dict(sys.modules, {'aragog.solver.cvode': None}):
+                return runner._stall_remedy()
+        with patch('aragog.solver.cvode.available', return_value=imports):
             return runner._stall_remedy()
 
     on_cvode = remedy('cvode')

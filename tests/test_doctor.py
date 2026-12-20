@@ -3736,8 +3736,8 @@ class TestCheckCvode:
 
     def test_pass_when_the_wrapper_imports(self, monkeypatch):
         """Aragog can use CVODE without scikits."""
-        import sys
-
+        cvode = pytest.importorskip('aragog.solver.cvode')
+        monkeypatch.setattr(cvode, 'IMPORT_ERROR', None)
         monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
         r = check_cvode()
         assert r.status == PASS
@@ -3758,8 +3758,6 @@ class TestCheckCvode:
 
     def test_warn_on_an_old_aragog(self, monkeypatch):
         """A missing Aragog interface requires the same upgrade."""
-        import sys
-
         monkeypatch.setitem(sys.modules, 'aragog.solver.cvode', None)
         r = check_cvode()
         assert r.status == WARN

@@ -2679,7 +2679,9 @@ def test_get_cvode_checks_the_pinned_binding(tmp_path, pip_code, probe_code):
     assert lines[0].startswith('-m pip install ')
     assert 'sundials4py==7.9.0' in lines[0]
     assert 'FormingWorlds/aragog.git@074232a71177b172e0aafa91eb6083d03b34d91b' in lines[0]
-    if not pip_code:
+    if pip_code:
+        assert len(lines) == 1
+    else:
         assert 'aragog.solver.cvode import available' in lines[1]
 
 

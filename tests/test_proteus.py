@@ -1174,6 +1174,8 @@ def _in_solver_callback(stop):
 def test_cvode_propagates_a_stop_in_its_callback():
     """The Aragog binding must propagate a stop from inside a CVODE step."""
     cvode = pytest.importorskip('aragog.solver.cvode')
+    if not cvode.available():
+        pytest.skip(cvode.IMPORT_ERROR)
     calls = []
 
     def rhs(t, y, ydot):

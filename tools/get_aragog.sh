@@ -3,6 +3,12 @@
 # place of an old one, takes the Aragog branch named like the PROTEUS feature branch, if any, else
 # the fwl-aragog floor tag. An existing folder is installed as it is; only --force replaces it.
 
+aragog_https="https://github.com/FormingWorlds/aragog.git"
+if [ "$#" -eq 1 ] && [ "$1" = --cvode ]; then
+    revision=074232a71177b172e0aafa91eb6083d03b34d91b
+    exec python -m pip install "fwl-aragog @ git+${aragog_https}@${revision}" 'sundials4py==7.9.0'
+fi
+
 echo "Set up Aragog..."
 
 # Shared helpers: see tools/_get_common.sh.
@@ -29,7 +35,7 @@ echo "Cloning from GitHub"
 if [ "$use_ssh" = true ]; then
     uri="git@github.com:FormingWorlds/aragog.git"
 else
-    uri="https://github.com/FormingWorlds/aragog.git"
+    uri="$aragog_https"
 fi
 echo "    $uri -> $tmp_clone"
 git clone "$uri" "$tmp_clone" ||

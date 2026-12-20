@@ -296,7 +296,7 @@ controlled parity tests.
 | `rfront_wid` | float | `0.2` | Width of the rheological transition in melt mass fraction: the scale of the tanh in the viscosity blend of Aragog and SPIDER. The melt weight of the blend is 0.12 at rfront_loc - rfront_wid and 0.88 at rfront_loc + rfront_wid when these melt fractions lie between the solidus and the liquidus. The CMB critical Rayleigh number by phase takes the same melt weight (see ``ra_crit_cmb``). See the rheological transition in the Explanations page of the model. Must be > 0 and < 1. |
 | `grain_size` | float | `0.001` | Crystal settling grain size \[m\]. Must be > 0. |
 | `rheology_elastic_prf` | str | `"kervazo"` | Elastic rheology model for the tidal interior profiles: 'kervazo', 'nur', or 'none'. Choices: `"none"`, `"kervazo"`, `"nur"`. |
-| `mixing_length` | str | `"constant"` | Mixing length profile. Aragog requires 'constant' with core_bc 'energy_balance' or 'gradient' because 'nearest' gives zero mixing length at the core boundary. Choices: `"constant"`, `"nearest"`. |
+| `mixing_length` | str | `"constant"` | Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is refused unless interior_energetics.aragog.allow_resume_law_change is true. With core_bc 'energy_balance' or 'gradient', Aragog requires 'constant' because 'nearest' gives zero mixing length at the core boundary. Choices: `"constant"`, `"nearest"`. |
 | `kappah_floor` | float | `10.0` | Eddy diffusivity floor \[m2 s-1\]; prevents mixing-length transport from freezing out. Must be >= 0. |
 
 **Coupling limits**

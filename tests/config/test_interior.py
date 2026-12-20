@@ -96,3 +96,25 @@ def test_mixing_length_and_core_boundary(module, length, bc):
         config = Interior(**args)
         assert config.mixing_length == length
         assert config.aragog.core_bc == bc
+
+
+def test_mixing_length_and_core_boundary_reject_unknown_values():
+    """Invalid options must fail before the solver uses a boundary condition."""
+    from proteus.config._interior import Aragog, Interior
+
+    hypothesis = pytest.importorskip('hypothesis')
+    st = pytest.importorskip('hypothesis.strategies')
+    scalars = st.none() | st.booleans() | st.integers() | st.floats() | st.text()
+
+    @hypothesis.given(value=scalars | st.lists(scalars))
+    def check(value):
+        """Check each option independently of the other field."""
+        if value not in ('nearest', 'constant'):
+            with pytest.raises(ValueError, match='mixing_length'):
+                Interior(module='aragog', mixing_length=value)
+        choices = ('energy_balance', 'core_module', 'gradient', 'bower2018', 'quasi_steady')
+        if value not in choices:
+            with pytest.raises(ValueError, match='core_bc'):
+                Aragog(core_bc=value)
+
+    check()

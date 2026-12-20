@@ -648,13 +648,11 @@ runs:
         set -euo pipefail
         bash tools/get_vulcan.sh --force
 
-    # ------------------------------------------------------------------
-    # 8b. Paired-branch submodules (aragog, Zalmoxis). When PROTEUS is on a
-    # feature branch that the submodule also carries, install that submodule
-    # branch editable so it shadows the released fwl-* pulled in by the PROTEUS
-    # install above, and CI exercises the real paired code. main and branches
-    # with no matching submodule branch are untouched and keep the PyPI release.
-    # ------------------------------------------------------------------
+    - name: Install Aragog with the CVODE binding
+      shell: bash -el {0}
+      run: bash tools/get_cvode.sh
+
+    # A matching feature branch takes precedence over the installed version.
     - name: Install paired-branch submodules
       shell: bash -el {0}
       run: |
@@ -689,7 +687,7 @@ runs:
                 echo "$name has a matching '$branch' branch; installing it editable to shadow the PyPI release."
                 bash "$script" --force
               elif [ "$rc" -eq 2 ]; then
-                echo "No $name branch named '$branch'; keeping the released $name (PyPI)."
+                echo "No $name branch named '$branch'; keeping the installed $name."
               else
                 echo "ERROR: git ls-remote failed (exit $rc) probing $name for branch '$branch'; refusing to silently keep the PyPI release." >&2
                 exit 1
@@ -700,10 +698,6 @@ runs:
     # Aragog's default solver is CVODE and PROTEUS stops at setup without it.
     # Aragog itself falls back to scipy Radau when the import fails, so this
     # step fails the job on that fallback and prints the flag the tests rely on.
-    - name: Install Aragog with the CVODE binding
-      shell: bash -el {0}
-      run: bash tools/get_cvode.sh
-
     - name: Verify Aragog runs on CVODE
       shell: bash -el {0}
       run: |

@@ -1125,6 +1125,8 @@ class Interior:
         Mixing-length scale of Aragog and SPIDER: 'constant' (0.25 of the mantle depth at
         every node) or 'nearest' (distance to the nearest boundary). A resume that changes the recorded value is
         refused unless interior_energetics.aragog.allow_resume_law_change is true.
+        With core_bc 'energy_balance' or 'gradient', Aragog requires 'constant'
+        because 'nearest' gives zero mixing length at the core boundary.
     kappah_floor: float
         Eddy diffusivity floor [m2 s-1]; prevents mixing-length transport
         from freezing out.
@@ -1232,8 +1234,6 @@ class Interior:
     rheology: MushRheology = field(factory=MushRheology)
 
     mixing_length: str = field(default='constant', validator=in_(('constant', 'nearest')))
-    """Mixing length profile. Aragog requires 'constant' with core_bc 'energy_balance' or
-    'gradient' because 'nearest' gives zero mixing length at the core boundary."""
     grain_size: float = field(default=1e-3, validator=gt(0))
     flux_guess: float = field(default=-1)
     tmagma_atol: float = field(default=20.0, validator=ge(0))

@@ -215,7 +215,11 @@ Resume refused:
   interior_energetics.mixing_length is 'constant' (the default; run.toml does not set it), but the run was written with 'nearest' (output/run/init_coupler.toml); set it to 'nearest' to keep the law, or set interior_energetics.aragog.allow_resume_law_change = true to switch it at the resume
 ```
 
-Set `mixing_length = 'nearest'` in the `[interior_energetics]` table of the config file to continue under the law of the run, or set `interior_energetics.aragog.allow_resume_law_change = true` to switch to `'constant'` at the resume row. The switch also covers a SPIDER run.
+To keep the same law, set `mixing_length = 'nearest'` in `[interior_energetics]`.
+Aragog rejects this value when `core_bc` is `'energy_balance'` or `'gradient'`.
+For either condition, start a new run with `mixing_length = 'constant'` or explicitly change the law at the resume row.
+To change the law at that row, set `mixing_length = 'constant'` and `interior_energetics.aragog.allow_resume_law_change = true`.
+This permission also applies to SPIDER.
 
 A resumed Aragog run must also build the mesh of the run, because the snapshot entropy is put back node by node. In its first interior step the resume compares the node radii it builds with the `radius_b` of the interior snapshot, and stops with status 20 and a message such as:
 
