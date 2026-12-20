@@ -302,7 +302,13 @@ def test_two_comparators_and_scatter(tmp_path):
     records = {}
     for seed, delta in enumerate([0, 2, -7, 4]):
         job = dict(key='03', seed=seed, sha='abc', config='c', tool='t', install='i', data='d')
-        result = dict(code=13, machine=['norma', 'cpu', 1], wall_s=10.0, diagnostics={})
+        result = dict(
+            code=13,
+            machine=['norma', 'cpu', 1],
+            wall_s=10.0,
+            diagnostics={},
+            flags=dict(aragog_version='26.12.20'),
+        )
         rows = track()
         rows.T_magma += delta
         records[seed] = (job, result, rows)
@@ -319,9 +325,34 @@ def test_two_comparators_and_scatter(tmp_path):
     assert set(changes['previous']) == {'T_magma'}
     with pytest.raises(ValueError, match='incompatible'):
         suite.evaluate(records, snap, old | dict(machine=['habrok', 'cpu', 1]))
+    records[2][1]['flags']['aragog_version'] = '26.12.14'
+    with pytest.raises(ValueError, match='mixed Aragog versions'):
+        suite.snapshot(records, [1.0, 2.0], True)
+    records[2][1]['flags']['aragog_version'] = '26.12.20'
     records[2][1]['machine'] = ['norma', 'other', 1]
     with pytest.raises(ValueError, match='mixed'):
         suite.snapshot(records, [1.0, 2.0], True)
+
+
+def test_surface_history():
+    """Exclude early drops and count clipped rises on the accepted time grid."""
+    frame = pd.DataFrame(dict(Time=np.arange(33) ** 2, T_magma=3000.0, T_magma_clipped=0))
+    frame.loc[29, 'T_magma'] = 2500
+    frame.loc[30:, 'T_magma'] = [2450, 2500, 2420]
+    frame.loc[[0, 31], 'T_magma_clipped'] = 1
+    assert suite.surface_history(frame) == {
+        'clipped_rows': 2,
+        'first_clip_yr': 0.0,
+        'last_clip_yr': 961.0,
+        'max_fall_K': 80.0,
+    }
+    assert suite.surface_history(frame.iloc[:31])['max_fall_K'] == pytest.approx(50)
+    assert suite.surface_history(frame.iloc[:30])['max_fall_K'] is None
+    clear = suite.surface_history(frame.assign(T_magma_clipped=0, T_magma=3000.0))
+    assert clear == dict(clipped_rows=0, first_clip_yr=None, last_clip_yr=None, max_fall_K=0)
+    for invalid in (-1, 2, np.nan, np.inf):
+        with pytest.raises(ValueError, match='T_magma_clipped'):
+            suite.surface_history(frame.assign(T_magma_clipped=invalid))
 
 
 def test_submit_collect(tmp_path, monkeypatch):
@@ -362,7 +393,12 @@ def test_submit_collect(tmp_path, monkeypatch):
             code=13,
             wall_s=12.0,
             prepare_s=0.0,
-            flags=dict(max_abs_residual=0.01, marks=['many_internal_steps']),
+            flags=dict(
+                max_abs_residual=0.01,
+                clipped_rows=2,
+                marks=['many_internal_steps', 'T_magma_clipped'],
+                aragog_version='26.12.20',
+            ),
             diagnostics={},
             rows=suite.digest(folder / 'rows.csv.gz'),
             manifest=suite.digest(folder / 'manifest.json'),
@@ -398,7 +434,15 @@ def test_submit_collect(tmp_path, monkeypatch):
     monkeypatch.setattr(suite, 'run', fetch)
     compare = ['collect', *args, '--reference', str(refs), '--previous', str(refs)]
     assert not suite.main(compare)
-    assert json.loads((ledger / 'report.json').read_text())['03']['state'] == 'PASS'
+    row = json.loads((ledger / 'report.json').read_text())['03']
+    assert row['state'] == 'PASS' and row['flags']['clipped_rows'] == 2
+    assert 'T_magma_clipped' in row['flags']['marks']
+    assert row['flags']['aragog_version'] == base['aragog_version'] == '26.12.20'
+    unmarked = original['flags'] | dict(marks=[])
+    suite.write(folder / 'result.json', original | dict(flags=unmarked))
+    assert suite.main(get)
+    assert 'clip' in json.loads((ledger / 'report.json').read_text())['03']['reason']
+    suite.write(folder / 'result.json', original)
     (folder / 'exit_code').write_text('2')
     assert suite.main(get)
     (folder / 'exit_code').write_text('0')
@@ -488,6 +532,7 @@ def test_restart_worker(tmp_path, monkeypatch):
             E_state_cons_J=10.0,
             step_solver_residual_J=0.0,
             runtime=np.arange(count, dtype=float),
+            T_magma_clipped=(frame.Time == 3).astype(float),
             T_cmb=4000.0,
             R_core=3e6,
             M_planet=1.0e24,
@@ -512,6 +557,9 @@ def test_restart_worker(tmp_path, monkeypatch):
     assert checks == [(b'y', b'n')] * 3
     assert calls == [('control', 23, False), ('planet', 11, False), ('planet', 23, True)]
     assert result['flags']['max_row_s'] == pytest.approx(4.0)
+    assert result['flags']['clipped_rows'] == 1
+    assert result['flags']['first_clip_yr'] == pytest.approx(3)
+    assert result['flags']['marks'] == ['T_magma_clipped']
     assert result['diagnostics']['restart_T_magma'] == pytest.approx(10)
     assert result['diagnostics']['restart_R_int'] == 0
     assert pd.read_csv(tmp_path / 'rows.csv.gz').Time.tolist() == list(range(8, 21))
@@ -920,9 +968,16 @@ def test_solver_mass_tolerance():
         suite.closure(rows, cfg)
 
 
+def _case17_rows():
+    """Add a constant surface temperature to the stored core flux example."""
+    return pd.read_csv(_ROOT / 'tests/data/regimes/case17.csv').assign(
+        T_magma=3000.0, T_magma_clipped=0
+    )
+
+
 def test_booked_heat_at_smooth_temperature(tmp_path):
     """Distinguish a single booked spike in case 17 from sustained or thermal changes."""
-    rows = pd.read_csv(_ROOT / 'tests/data/regimes/case17.csv')
+    rows = _case17_rows()
     flags = suite.run_flags(rows.assign(F_cmb=0.0), tmp_path)
     assert flags['max_abs_residual'] == pytest.approx(0.345053888)
     assert flags['first_excess_yr'] == pytest.approx(6914.57464)
@@ -945,7 +1000,7 @@ def test_booked_heat_at_smooth_temperature(tmp_path):
 @pytest.mark.parametrize('sign', [-1, 1])
 def test_report_limits(tmp_path, sign):
     """Exclude the initial state and include the first crossing of either sign."""
-    rows = pd.read_csv(_ROOT / 'tests/data/regimes/case17.csv').assign(
+    rows = _case17_rows().assign(
         E_residual_cons_frac=[2, 0, 0.01 * sign, 0], runtime=[0, 300, 450, 600]
     )
     log = tmp_path / 'proteus_00.log'
@@ -953,10 +1008,11 @@ def test_report_limits(tmp_path, sign):
         'EntropySolver: integrating from 1 to 3 yr (Phi_init=0.999, atol=1e-8)\n'
         'EntropySolver: 20000 internal steps, 70000 RHS evals\n'
     )
-    log.write_text(first)
+    log.write_text('[ INFO  ] Interior module   aragog version 26.12.18+g1234\n' + first)
     flags = suite.run_flags(rows, tmp_path)
     assert flags['first_excess_yr'] is None and flags['marks'] == []
     assert flags['ledger_misses'] == 0 and flags['max_internal_steps'] == 20000
+    assert flags['aragog_version'] == '26.12.18+g1234'
     log.write_text(
         first + 'EntropySolver: integrating from 3 to 5 yr (Phi_init=0.7, rtol=1e-8)\n'
     )
@@ -990,7 +1046,9 @@ def test_scatter_failure_keeps_cost(tmp_path, monkeypatch):
     def sample(folder, fetch):
         """Return a single excess in the third perturbation."""
         seed = int(folder.name[-1])
-        flags = dict(max_abs_residual=0.1 if seed == 3 else 0, max_row_s=420)
+        flags = dict(
+            max_abs_residual=0.1 if seed == 3 else 0, max_row_s=420, clipped_rows=0, marks=[]
+        )
         return dict(case=3, seed=seed, key='03'), dict(flags=flags), track()
 
     monkeypatch.setattr(suite, 'collect_run', sample)
@@ -1005,7 +1063,7 @@ def test_scatter_failure_keeps_cost(tmp_path, monkeypatch):
 
 def test_invalid_measurements(tmp_path):
     """Reject invalid areas, solver times and unbounded mass tolerances."""
-    rows = pd.read_csv(_ROOT / 'tests/data/regimes/case17.csv')
+    rows = _case17_rows()
     with pytest.raises(ValueError, match='radius'):
         suite.run_flags(rows.assign(R_core=0), tmp_path)
     (tmp_path / 'proteus_00.log').write_text(
