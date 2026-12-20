@@ -1331,6 +1331,8 @@ The total heating rate `Htotal_s` in W kg$^{-1}$ in the interior snapshot also u
 The last saved row of an older Aragog run can use the structure model's mantle mass for `F_radio` and full cells for `F_tidal` even with a lid.
 An older SPIDER row can use the shell masses in its JSON field `mass_s` for both fluxes.
 The first new row uses the heated masses described above.
+With `interior_energetics.heat_tidal = false`, a saved Aragog row can still contain a nonzero `F_tidal`.
+The first new Aragog row reports zero `F_tidal` in that case.
 
 With adaptive steps and `params.stop.radeqm.enabled = true`, the last 2 rows give an estimate of the time to equilibrium.
 Only the first new row can pair with a saved row and mix the 2 mass definitions.

@@ -491,7 +491,8 @@ Aragog and SPIDER divide radiogenic and tidal power (`Q_radio_W` and `Q_tidal_W`
 These fluxes measure heat production per unit area even when the mantle stores heat.
 During initialisation, Aragog uses the tidal rates from the most recent orbit calculation.
 The rates can give a nonzero power even when the step has zero duration and adds no energy.
-With `interior_energetics.heat_tidal = false`, Aragog excludes those rates from both the heat equation and the reported power.
+With the default `interior_energetics.heat_tidal = false`, Aragog reports zero tidal power.
+Even when the orbit module supplies tidal rates, the JAX solver adds no tidal heat to the mantle.
 Each shell contributes its rate in W kg$^{-1}$ times its [heated mass](../Reference/output.md#heat-sources-in-aragog-and-spider) in kg.
 At fixed shell volume, a rise in density increases this mass.
 The [radiogenic flux](../Validation/interior_energetics/aragog.md#radiogenic-power-and-surface-flux) can then rise even as the rate per kilogram decays.

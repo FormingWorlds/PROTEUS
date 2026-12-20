@@ -5848,23 +5848,21 @@ def test_radiogenic_flux_uses_the_reported_power_and_solver_radius(tmp_path):
 
 @pytest.mark.unit
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('power', [0.0, 7.5e13])
-def test_state_power_without_a_solver_handle(power):
+@pytest.mark.parametrize(('radio', 'tidal'), [(0.0, 1.2e12), (7.5e13, 0.0)])
+def test_state_power_without_a_solver_handle(radio, tidal):
     """The instantaneous power is available even when no step or solver handle exists."""
     from proteus.interior_energetics.aragog import AragogRunner
 
     out = _solver_output(0.0)
-    out.Q_radio_total = out.Q_tidal_total = power
+    out.Q_radio_total, out.Q_tidal_total = radio, tidal
     out.jconv_b = out.jcond_b = np.zeros(4)
     out.T_stag = np.full(3, out.T_magma)
     res = AragogRunner._build_helpfile_output(out, {'Time': 1000.0, 'F_atm': 1.0e5})
-    assert res['Q_radio_W'] == power
-    assert res['F_radio'] * 4 * np.pi * out.r_basic[-1] ** 2 == pytest.approx(
-        power, rel=1e-12, abs=0
-    )
-    assert res['F_tidal'] * 4 * np.pi * out.r_basic[-1] ** 2 == pytest.approx(
-        power, rel=1e-12, abs=0
-    )
+    area = 4 * np.pi * out.r_basic[-1] ** 2
+    assert res['Q_radio_W'] == radio
+    assert res['Q_tidal_W'] == tidal
+    assert res['F_radio'] * area == pytest.approx(radio, rel=1e-12, abs=0)
+    assert res['F_tidal'] * area == pytest.approx(tidal, rel=1e-12, abs=0)
 
 
 def _two_column_solution(last_column):

@@ -265,10 +265,13 @@ and `a_f = sma_final`.
     circular orbit with zero obliquity and inclination, and a fixed
     total angular momentum L of planet spin plus satellite orbit. The
     tidal power of Eq. 58 is the tidal heating flux `F_tidal` of the
-    interior module times the planet surface area. With
-    `interior_energetics.heat_tidal` false, the default, the `dummy`,
-    `spider` and `boundary` interior modules report `F_tidal` as zero.
-    The model slows the planet spin by Eq. 58 and expands the orbit so
+    interior module times the planet surface area. With the default
+    `interior_energetics.heat_tidal = false`, all interior modules report
+    zero `F_tidal`. The satellite stays at the same distance and tides
+    exert no torque on the planet. Its spin period can still change
+    with its moment of inertia (`C_int`) to conserve spin angular momentum.
+    Set `interior_energetics.heat_tidal = true` to include tidal heating.
+    Positive tidal power slows the spin by Eq. 58 and expands the orbit so
     that L stays the same, to the tolerance of the ODE solver, for a
     planet of constant mass. Eq. 60 writes the orbital term of L with
     the satellite mass, the `M_sat << M_planet` form; the two-body form

@@ -119,6 +119,9 @@ def test_radiogenic_flux_uses_the_radius_of_the_step(runs, record_property):
         np.testing.assert_allclose(
             rows['F_radio'] * (4 * np.pi * used**2), power, rtol=1e-9, atol=0
         )
+        assert not np.allclose(
+            rows['F_radio'] * (4 * np.pi * rows['R_int'] ** 2), power, rtol=1e-9, atol=0
+        )
 
 
 @pytest.mark.physics_invariant

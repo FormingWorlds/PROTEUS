@@ -256,10 +256,11 @@ On every row, including initialisation, the radiogenic flux `F_radio` in W m$^{-
 
 **How we know the right answer.** Equation 1 of Bower et al. (2018) gives the source as the volume integral of density times heat production per kilogram.
 The radioactive decay law gives the rate $H(t)$ in W kg$^{-1}$ from the configured abundances and half-lives at the recorded end time $t$ of each solve.
-For each cell $i$, the snapshot gives its density $\rho_i$ and the radii that enclose its volume $V_i$.
+The test calculates this rate independently of Aragog.
+For each cell $i$, Aragog supplies the density $\rho_i$ and the radii that enclose its volume $V_i$.
 The last initialisation solve ends at 0 yr, but its row shows 1 yr.
 A separate test checks the rate at the actual end of each solve.
-Multiply the sum of $\rho_i V_i$ by $H(t)$ to obtain the power independently of Aragog's heating calculation.
+Multiply the sum of $\rho_i V_i$ by $H(t)$ to obtain the expected power.
 
 **Why it matters.** The [coupling loop](../../Explanations/coupling_loop.md#energy-conservation-diagnostics) compares atmospheric heat loss with interior heat production.
 An error in the radiogenic flux can change the step size or the time at which the run stops.

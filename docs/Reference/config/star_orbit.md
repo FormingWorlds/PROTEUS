@@ -4,6 +4,12 @@ The `[star]` section configures the host star model and spectral properties.
 The `[orbit]` section configures the planetary orbit, tidal evolution, and
 any satellite.
 
+For `orbit.planet_satellite_model = "ps0d"`, set `interior_energetics.heat_tidal = true`
+to let tides change the satellite distance and the planet spin.
+The [`ps0d` equations](../../Explanations/orbit.md) use the interior flux `F_tidal`.
+With the default `false`, every interior module reports zero flux.
+The satellite distance stays constant, but a change in the planet's moment of inertia can change its spin.
+
 Submodule documentation:
 [MORS](https://proteus-framework.org/MORS/) |
 [Obliqua](https://proteus-framework.org/Obliqua/).
