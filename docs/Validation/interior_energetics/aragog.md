@@ -4,7 +4,9 @@
 
 This page checks how the mixing length of the Aragog interior solver sets the heat flux out of the core (`interior_energetics.mixing_length`, read in `src/proteus/interior_energetics/aragog.py`).
 The mixing length is the distance a hot or cold parcel of mantle rock moves before it mixes with its surroundings; a longer length gives stronger convection.
-PROTEUS uses the `constant` length by default, and `nearest` on request; [Mixing-length theory](https://proteus-framework.org/aragog/Explanations/mixing_length.html) in the Aragog documentation explains both.
+PROTEUS uses the `constant` length by default.
+Aragog requires this choice for `core_bc = "energy_balance"` and `core_bc = "gradient"`, because `nearest` gives zero length at the core boundary.
+[Mixing-length theory](https://proteus-framework.org/aragog/Explanations/mixing_length.html) in the Aragog documentation explains both.
 The same setting selects the mixing length of SPIDER (`-mixing_length 1` for `nearest`, 2 for `constant`); this page checks Aragog only.
 A resume that changes the setting is refused unless `interior_energetics.aragog.allow_resume_law_change` is true; this field of the Aragog table also covers a SPIDER run.
 Validation here means that we run the code on cases where physics gives a clear requirement, and check that the runs meet it.

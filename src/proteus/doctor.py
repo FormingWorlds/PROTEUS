@@ -45,7 +45,6 @@ from proteus.utils.install_env import (
     julia_depot_entries,
     missing_julia_packages,
     other_depot_words,
-    require_aragog_cvode,
 )
 
 # ─── Check result types ──────────────────────────────────────────────
@@ -960,14 +959,21 @@ def check_julia_depot() -> CheckResult:
 
 def check_cvode() -> CheckResult:
     """Report whether Aragog can use its default solver."""
-    try:
-        require_aragog_cvode()
-    except ImportError as exc:
+    # A package repair can change the binding while this process holds the old module.
+    probe = (
+        'from proteus.utils.install_env import require_aragog_cvode\n'
+        'try: require_aragog_cvode()\n'
+        'except ImportError as exc: raise SystemExit(str(exc))'
+    )
+    result = subprocess.run(
+        [sys.executable, '-c', probe], capture_output=True, text=True, timeout=60
+    )
+    if result.returncode:
         return CheckResult(
             name='cvode',
             category='environment',
             status=WARN,
-            message=str(exc),
+            message=result.stderr.strip() or 'Aragog could not load CVODE',
             fix_cmd='bash tools/get_cvode.sh',
         )
     return CheckResult(

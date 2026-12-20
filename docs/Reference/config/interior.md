@@ -594,6 +594,7 @@ The configuration still disables `"nur"` and rejects all three two-phase solvers
 Cross-field constraints enforced when the config file loads:
 
 - Reject the Aragog sub-grid lid where Aragog refuses it or where it cannot act.
+- Aragog requires constant mixing length for the energy_balance and gradient core conditions.
 - Reject the Aragog solid rheology when another interior module runs.
 - Reject Aragog top_cell_dt_limit with grey_body surface boundary conditions.
 - Require top_cell_dt_rel_dT_solid <= top_cell_dt_rel_dT.

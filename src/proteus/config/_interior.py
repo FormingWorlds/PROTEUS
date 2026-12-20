@@ -266,6 +266,20 @@ def _check_aragog_rheology_module(interior) -> None:
         )
 
 
+def _check_aragog_mixing_length(interior) -> None:
+    """Aragog requires constant mixing length for the energy_balance and gradient core conditions."""
+    if (
+        interior.module == 'aragog'
+        and interior.mixing_length == 'nearest'
+        and interior.aragog.core_bc in ('energy_balance', 'gradient')
+    ):
+        raise ValueError(
+            f"interior_energetics.mixing_length = 'nearest' gives zero length at the "
+            f'core boundary with aragog.core_bc = {interior.aragog.core_bc!r}. '
+            "Set mixing_length = 'constant'."
+        )
+
+
 def _check_aragog_lid(interior) -> None:
     """Reject the Aragog sub-grid lid where Aragog refuses it or where it cannot act.
 
@@ -1491,16 +1505,7 @@ class Interior:
         _check_aragog_top_cell_dt_limit_surface_bc(self)
         _check_aragog_rheology_module(self)
         _check_aragog_lid(self)
-        if (
-            self.module == 'aragog'
-            and self.mixing_length == 'nearest'
-            and self.aragog.core_bc in ('energy_balance', 'gradient')
-        ):
-            raise ValueError(
-                f"interior_energetics.mixing_length = 'nearest' gives zero length at the "
-                f'core boundary with aragog.core_bc = {self.aragog.core_bc!r}. '
-                "Set mixing_length = 'constant'."
-            )
+        _check_aragog_mixing_length(self)
 
 
 # Thematic grouping for the generated configuration reference. Each entry is

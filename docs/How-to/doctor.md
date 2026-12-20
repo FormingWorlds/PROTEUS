@@ -151,6 +151,8 @@ The package check reads the first of `JuliaManifest-v1.13.toml`, `Manifest-v1.13
 The `cvode` line checks whether Aragog can load `sundials4py==7.9.0`.
 An environment with only `scikits.odes` fails this check. A run that requests CVODE
 stops at setup. The repair command installs the pinned Aragog package and its binding.
+Like `install.sh`, `proteus install-all` and `proteus update-all`, it replaces
+the editable Aragog installation and leaves the checkout on disk.
 
 | Situation | Status | What to run | Run by update |
 |-----------|--------|-------------|-------------------------|

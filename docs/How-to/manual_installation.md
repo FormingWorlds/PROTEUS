@@ -294,7 +294,7 @@ This command replaces the editable Aragog installation. It leaves the source
 folder intact. Run `proteus doctor` to check which packages Python imports.
 
 !!! warning "A module folder that is already there is kept"
-    Run again, these commands keep a module folder that is already there,
+    The editable module installers keep a module folder that is already there,
     whatever it holds: they run no git command that changes it, delete or
     replace nothing in it, install it as it is and print the commands that
     move it to its release tag by hand. The editable install can still

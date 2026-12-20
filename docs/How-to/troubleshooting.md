@@ -26,6 +26,7 @@ step-by-step guide or the advice below,
 | `the sub-grid lid restarts as the phantom lid` / `Resume: the lid of the snapshot at t = ... yr is refused` | [A resumed run with the sub-grid lid](#a-resumed-run-with-the-sub-grid-lid) |
 | Simulation fails to converge (general) | [Stabilise a simulation](stabilise_run.md) |
 | `Aragog needs the SUNDIALS CVODE solver` / `sundials4py==7.9.0` | [Aragog stops at setup](#aragog-stops-at-setup-cvode-cannot-be-imported) |
+| `AragogStepBoundError` / `bound solver.max_steps_per_call` | [Aragog reaches the CVODE step bound](#aragog-reaches-the-cvode-step-bound) |
 | `Permission denied (publickey)` | [SSH keys](#cannot-clone-module-or-permission-denied-publickey) |
 | `Out-of-date modules detected` | [Module updates](#out-of-date-modules-detected) |
 | `Refusing to delete it` during an install | [Module checkout kept](#an-install-refuses-to-replace-a-module-checkout) |
@@ -118,12 +119,16 @@ To select a different
 integrator, set `solver_method = "radau"` or `"bdf"` in `[interior_energetics.aragog]`.
 Both use SciPy and can give different results.
 
-### Aragog reaches the CVODE step bound
+### Aragog reaches the CVODE step bound {#aragog-reaches-the-cvode-step-bound}
 
-The bound `solver.max_steps_per_call` limits the number of internal steps in one call.
-If Aragog exceeds it, PROTEUS stops without a retry. The `status` file gives code 21,
-the time interval, the stop time in years and the step count. The last row of
-`runtime_helpfile.csv` is the last accepted state. The failed step contributes no row.
+If the status file starts with code 21 and the second line includes
+`CVODE steps (bound solver.max_steps_per_call =`, Aragog reached its limit on the
+total number of internal steps in one call. This limit belongs to Aragog.
+It is not a PROTEUS config option. PROTEUS stops without a retry.
+
+Read the second line for the time interval, stop time in years and step count.
+If the run accepted any rows, the last row of `runtime_helpfile.csv` gives the
+last accepted state. The failed step contributes no row.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 

@@ -14686,6 +14686,21 @@
       "doc": "Reject the Aragog sub-grid lid where Aragog refuses it or where it cannot act."
     },
     {
+      "validator": "_check_aragog_mixing_length",
+      "module": "_interior.py",
+      "attached_to": [
+        "interior_energetics.aragog.core_bc",
+        "interior_energetics.mixing_length",
+        "interior_energetics.module"
+      ],
+      "touches": [
+        "interior_energetics.aragog.core_bc",
+        "interior_energetics.mixing_length",
+        "interior_energetics.module"
+      ],
+      "doc": "Aragog requires constant mixing length for the energy_balance and gradient core conditions."
+    },
+    {
       "validator": "_check_aragog_rheology_module",
       "module": "_interior.py",
       "attached_to": [
