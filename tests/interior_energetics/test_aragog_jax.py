@@ -212,6 +212,8 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
             config, {'output': str(tmp_path)}, {'F_atm': 1e5}, None, interior_o
         )
 
+    accepted_tides = np.full_like(runner.aragog_solver._S0, 1e-10)
+    runner._last_tidal = accepted_tides
     failed_result = SimpleNamespace(success=False, t_final=0.5, n_steps=12345, S_final=None)
     # Sentinel: confirm interior_o._last_entropy is not set before the call.
     interior_o._last_entropy = None
@@ -226,13 +228,7 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
                 write_data=False,
             )
 
-    # Discrimination: side effects must not have run after a failed solve.
-    # The contract at aragog_jax.py:223-233 raises BEFORE the
-    # ``interior_o._last_entropy = np.asarray(result.S_final)`` line, so a
-    # failed solve must leave _last_entropy untouched. A regression that
-    # moved the assignment above the success check would update the
-    # entropy IC with garbage from the failed result and silently corrupt
-    # the next coupling step.
+    assert runner._last_tidal is accepted_tides
     assert interior_o._last_entropy is None, (
         '_last_entropy was written despite the failed solve; '
         'side effect leaked from a failed solver result'
@@ -616,8 +612,9 @@ def test_jax_reports_both_source_powers_at_the_endpoint(tmp_path):
     runner.aragog_solver = interior.aragog_solver
     runner._bc_jax = interior._jax_bc
     runner.aragog_solver._S0 = result.S_final
-    source = MagicMock()
-    source.get_heating.side_effect = lambda t: 4e-12 * 2.0 ** (-t)
+    # A nonuniform test source distinguishes the cell integral from a mean rate.
+    rates = np.array([4.0, 4.0, 4.0, 8.0]) * 1e-12
+    source = SimpleNamespace(get_heating=lambda t: rates * 2.0 ** (-t))
     runner.aragog_solver.parameters.radionuclides = [source]
     interior.tides = [1e-12, 0.0, 0.0, 0.0]
     mesh = runner._mesh_jax
@@ -634,14 +631,18 @@ def test_jax_reports_both_source_powers_at_the_endpoint(tmp_path):
         _, out = runner.run_solver({'F_atm': 1e5}, interior, {}, write_data=False)
     # The integrator holds the initial rate constant through the step.
     np.testing.assert_allclose(
-        solve.call_args.args[7], [5e-12, 4e-12, 4e-12, 4e-12], rtol=1e-7, atol=0
+        solve.call_args.args[7], [5e-12, 4e-12, 4e-12, 8e-12], rtol=1e-7, atol=0
     )
     # Equal volumes and densities from 5000 to 3000 kg/m³ at four evenly spaced nodes.
     assert out['Cp_eff'] == pytest.approx(
         np.average(props.heat_capacity, weights=[15, 13, 11, 9]), rel=1e-12
     )
     area = 4 * np.pi * mesh.radii_basic[-1] ** 2
-    for name, power in [('radio', 2e-12 * 4 * 4000 * 1e19), ('tidal', 1e-12 * 5000 * 1e19)]:
+    assert {'Q_radio_W', 'Q_tidal_W'} <= out.keys()
+    for name, power in [
+        ('radio', 2e-12 * (4 * 4000 + 3000) * 1e19),
+        ('tidal', 1e-12 * 5000 * 1e19),
+    ]:
         assert out[f'F_{name}'] * area == pytest.approx(power, rel=1e-12)
         assert out[f'Q_{name}_W'] == pytest.approx(power, rel=1e-12)
-    np.testing.assert_allclose(runner._last_heating, [3e-12, 2e-12, 2e-12, 2e-12], atol=0)
+    np.testing.assert_allclose(runner._last_heating, [3e-12, 2e-12, 2e-12, 4e-12], atol=0)

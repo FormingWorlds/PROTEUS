@@ -2344,7 +2344,9 @@ def _jax_factory_config():
 
 
 @pytest.mark.unit
-def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('tidal', [False, True])
+def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch, tidal):
     """The JAX right-hand side follows the structure it is asked to integrate.
 
     The factory is called once per solve. It reads the mesh from the solver at
@@ -2374,7 +2376,7 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
         evaluator=SimpleNamespace(mesh=before_mesh),
         parameters=SimpleNamespace(
             boundary_conditions=MagicMock(),
-            energy=SimpleNamespace(tidal_array=np.zeros(79)),
+            energy=SimpleNamespace(tidal=tidal, tidal_array=np.full(79, 1e-9)),
             radionuclides=[],
             mesh=SimpleNamespace(core_density=10800.0),
         ),
@@ -2390,10 +2392,12 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
         patch(
             'aragog.solver.cvode_jax.build_jax_rhs_and_jacobian',
             return_value=('rhs', 'jac', {}),
-        ),
+        ) as build,
         patch('proteus.interior_energetics.aragog._cached_entropy_eos_jax'),
     ):
-        AragogRunner._maybe_install_jax_cvode_factory(_jax_factory_config(), interior_o)
+        config = _jax_factory_config()
+        config.interior_energetics.heat_tidal = tidal
+        AragogRunner._maybe_install_jax_cvode_factory(config, interior_o)
         factory = installed.get('factory')
         assert factory is not None, 'the factory was not installed'
 
@@ -2406,11 +2410,14 @@ def test_the_jax_right_hand_side_reads_the_mesh_on_every_solve(monkeypatch):
 
         # A structure change replaces the mesh between solves.
         solver.evaluator.mesh = after_mesh
+        solver.parameters.energy.tidal_array = np.array([2e-9])
         factory(MagicMock(), 'energy_balance')
         assert mesh_arrays.from_numpy_mesh.call_count == 2
 
     meshes = [c.args[0] for c in mesh_arrays.from_numpy_mesh.call_args_list]
     assert meshes == [before_mesh, after_mesh]
+    for call, rate in zip(build.call_args_list, (1e-9, 2e-9), strict=True):
+        np.testing.assert_allclose(call.args[4], rate if tidal else 0.0, atol=0)
 
 
 @pytest.mark.unit
@@ -5929,7 +5936,9 @@ def test_the_update_of_an_initial_stage_loop_takes_the_entropy_from_the_solution
     ):
         solver = _carrier_on_the_earlier_mesh(P_new)
         solver._solution = solution
-        interior_o = SimpleNamespace(aragog_solver=solver, ic=1)
+        solver.parameters.energy.tidal_array = np.zeros(3)
+        tides = np.array([0.0, 1e-10, 2e-10])
+        interior_o = SimpleNamespace(aragog_solver=solver, ic=1, tides=tides)
         interior_o._last_entropy = np.array(_S_SNAP)
         with (
             patch.object(AragogRunner, 'update_structure'),
@@ -5938,6 +5947,7 @@ def test_the_update_of_an_initial_stage_loop_takes_the_entropy_from_the_solution
         ):
             AragogRunner._apply_structure_update(config, {'Time': 0.0}, interior_o, 0.0)
         assert not update_solver.called
+        np.testing.assert_array_equal(solver.parameters.energy.tidal_array, tides)
         carried[label] = (list(interior_o._last_entropy), solver._S0[:3].copy())
 
     assert carried['solved'][0] == pytest.approx(solved)
