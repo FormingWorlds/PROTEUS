@@ -556,6 +556,7 @@ class _FakeAtmosphere:
         self.tmp = [300.0]
         self.tmpl = [295.0, 305.0]
         self.pl = [1e4, 1e5]
+        self.p_toa = 1e4
         self.p_boa = 1e5
         self.p_oboa = 1e5
         self.tmp_surf = 1500.0
@@ -2090,6 +2091,7 @@ def _build_complete_atmos_stub() -> SimpleNamespace:
         tmp=[300.0],
         tmpl=[295.0, 305.0],
         pl=[1e4, 1e5],
+        p_toa=1e4,
         p_boa=1e5,
         p_oboa=1e5,
         tmp_surf=1500.0,
@@ -2173,11 +2175,12 @@ def test_check_agni_schema_rejects_multiple_missing_fields(tmp_path):
     del atmos.tau_band
     del atmos.flux_tot
     del atmos.gas_vmr
+    del atmos.p_toa
     dirs = {'output': str(tmp_path)}
     with pytest.raises(RuntimeError) as excinfo:
         agni_mod._check_agni_schema(atmos, dirs)
     message = str(excinfo.value)
-    for name in ('tau_band', 'flux_tot', 'gas_vmr'):
+    for name in ('tau_band', 'flux_tot', 'gas_vmr', 'p_toa'):
         assert name in message, f'{name} must appear in the schema-mismatch message'
     # Discriminating: a regression that reported only the first missing
     # field would fail this test because the other two would be absent
@@ -4895,6 +4898,8 @@ def test_displaced_pressure_boundary(monkeypatch, edge):
         """Move one edge by 1 percent."""
         solver._generate_pgrid_b(atmos)
         atmos.pl[edge] *= 0.99
+        if edge == 0:
+            atmos.p_toa = atmos.pl[edge]
 
     agni_mod._apply_surface_pressure(column, 1e-4)
     assert column.pl[0] == column.p_toa and column.pl[-1] == column.p_boa
