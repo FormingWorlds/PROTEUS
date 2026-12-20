@@ -284,40 +284,69 @@ python -m pip install -U -e .
 
 ### An install refuses to replace a module checkout {#an-install-refuses-to-replace-a-module-checkout}
 
-An install script that replaces its checkout on every run (SOCRATES, SPIDER,
-BOREAS, LavAtmos, ThermoEngineLite) stops rather than delete one that holds
-work you would not get back (under `install.sh` the message is in the last lines of
-the failed step and in the log file `install_<date>_<time>.log`):
+The install scripts for SOCRATES, SPIDER, LavAtmos, ThermoEngineLite and petitRADTRANS
+delete an existing clone of the expected repository only if it has its own `.git` directory
+and no linked worktrees. For SPIDER, a non-empty `SPIDER_GIT_URL` replaces the pinned
+URL as the expected repository.
+
+Save untracked files before you reinstall. Git can also miss changes to files marked
+`assume-unchanged` or `skip-worktree`. The scripts delete these files with the clone,
+along with stashed changes and commits that only a tag holds. SOCRATES ignores changes
+to `make/Mk_cmd`, which its build writes again.
+
+If Git reports changes to tracked files or commits on no remote, even on a detached
+HEAD, the scripts move the clone aside. They do the same for other folders, including
+clones of another repository. The module goes into the original path.
+One line names the new location.
 
 ```console
-ERROR: /path/to/socrates has uncommitted changes or commits not on a remote.
-       Refusing to delete it. Commit and push your work, or run
-       bash tools/get_socrates.sh --force  to discard the checkout.
+/path/to/socrates is not a clean clone of the pinned repository; moved it to /path/to/socrates.kept-20261218-230500-4242; delete it when you no longer need it
 ```
 
-Commit and push the work, and the next run replaces the checkout normally.
+Your files are in the `.kept-` folder. If the installer moved a linked worktree or its
+main checkout, run `git worktree repair` from the saved folder to restore the links.
+Keep the main checkout while any worktree depends on it.
 
-`install.sh` and `proteus install-all` never pass `--force`, so they cannot
-step over this for you. To discard the checkout deliberately, run the script
-the message names by hand, from the PROTEUS folder:
+PETSc comes from an archive, so its script moves every earlier install aside.
+The petitRADTRANS script does the same for an install whose source it patched.
+A symbolic link at the install path stops these scripts, as does a folder that cannot
+be moved or a path with a `..` component. Give the path without `..`.
+
+For SOCRATES, SPIDER, LavAtmos and ThermoEngineLite, `--force` discards local changes
+and unpushed commits in a clone of the expected repository. Even with `--force`, the
+scripts move aside a clone with linked worktrees or a symbolic link at `.git`.
+
+The BOREAS install script (`get_boreas.sh`, which `install.sh` does not run) deletes its
+checkout on every run. It stops when the checkout has changes to tracked files or commits
+that are not on a remote:
 
 ```console
-bash tools/get_socrates.sh --force
+ERROR: /path/to/BOREAS has uncommitted changes or commits not on a remote.
+       Refusing to delete it. Commit and push your work, or run
+       bash tools/get_boreas.sh --force  to discard the checkout.
+```
+
+Commit and push the work, and the next run replaces the checkout normally. A folder that is
+not a git clone, a linked worktree, and files that git does not track are deleted without
+this message. To
+discard the checkout deliberately, run from the PROTEUS folder:
+
+```console
+bash tools/get_boreas.sh --force
 ```
 
 A second message reports a checkout git cannot read at all, from a truncated
 copy or a clone interrupted after it started writing refs:
 
 ```console
-ERROR: git could not report the state of /path/to/socrates, so whether
+ERROR: git could not report the state of /path/to/BOREAS, so whether
        it holds local work is unknown. Refusing to delete it.
        Inspect the checkout, or run
-       bash tools/get_socrates.sh --force  to discard it.
+       bash tools/get_boreas.sh --force  to discard it.
 ```
 
 The same `--force` discards it. A clone killed before it committed anything
-is not affected: there is nothing to lose, so the next install refreshes it
-without asking.
+does not get either message: the next install deletes it and clones it again.
 
 The setup scripts of the Python modules (MORS, JANUS, CALLIOPE, ZEPHYRUS,
 Aragog, Zalmoxis, VULCAN, Morrigan and atmodeller) never give these two messages: without

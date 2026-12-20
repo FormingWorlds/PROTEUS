@@ -11,6 +11,7 @@ import pytest
 
 from proteus.config._converters import (
     dict_replace_none,
+    int_if_whole,
     lowercase,
     none_if_none,
     zero_if_none,
@@ -239,3 +240,34 @@ class TestLowercase:
         assert lowercase('Module123') == 'module123'
         assert lowercase('test_value') == 'test_value'
         assert lowercase('CONFIG-FILE.TOML') == 'config-file.toml'
+
+
+class TestIntIfWhole:
+    """Test int_if_whole: a whole float from a grid axis becomes an int, all else passes."""
+
+    @pytest.mark.unit
+    def test_whole_floats_become_ints(self):
+        """3.0, 1.0 and -2.0 become the ints 3, 1 and -2; an int passes unchanged."""
+        for value, expected in ((3.0, 3), (1.0, 1), (-2.0, -2), (7, 7)):
+            out = int_if_whole(value)
+            assert out == expected
+            assert type(out) is int
+
+    @pytest.mark.unit
+    @pytest.mark.parametrize(
+        'value',
+        [2.5, float('inf'), float('-inf'), True, '3', None],
+        ids=['fraction', 'infinite', 'minus_infinite', 'bool', 'string', 'none'],
+    )
+    def test_other_values_pass_unchanged_for_the_validator(self, value):
+        """A fraction, inf, a bool, a string or None is returned as is, not cut to an int."""
+        out = int_if_whole(value)
+        assert out is value
+        assert type(out) is type(value)
+
+    @pytest.mark.unit
+    def test_nan_passes_unchanged(self):
+        """nan has no integer value: it is returned as a float for the validator."""
+        out = int_if_whole(float('nan'))
+        assert isinstance(out, float)
+        assert out != out

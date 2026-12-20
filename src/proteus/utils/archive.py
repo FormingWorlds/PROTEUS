@@ -301,6 +301,15 @@ def extract_latest(dir: str, count: int = RESUME_SNAPSHOT_TIMES) -> None:
         _extract_missing(tar_file, dir, lambda n: times[n] is None or times[n] >= latest[0])
 
 
+def member_names(dir: str) -> set[str]:
+    """Return the names in the archive of ``dir``, or an empty set if it is absent."""
+    dir = os.path.abspath(dir)
+    if not archive_exists(dir, ignore_warnings=True):
+        return set()
+    with tarfile.open(_tarfile_from_dir(dir), 'r') as tar_file:
+        return set(tar_file.getnames())
+
+
 def extract_names(dir: str, names) -> None:
     """
     Extract the archived files called `names` from the tar file in `dir`, leaving the tar file whole.

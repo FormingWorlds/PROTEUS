@@ -38,6 +38,20 @@ By default PROTEUS checks whether any lookup tables or data need to be downloade
 
     On a remote machine, `tmux` is usually more convenient (see below).
 
+After a slowdown, the adaptive controller can limit the growth factor to `params.dt.hysteresis_sfinc`.
+The [helpfile](../Reference/output.md#model-tracking) column `dt_hysteresis_remaining` counts how many more speed-up decisions use this limit.
+A restart keeps the count from the last complete snapshot.
+If the column is absent, PROTEUS warns once and starts the count at zero.
+Changing `params.dt.hysteresis_iters` to another positive value affects the next slowdown.
+The default value of zero disables the limit immediately.
+
+When the requested mass loss exceeds the per-step escape limit, the helpfile records the upper limit on the next timestep in `escape_dt_limit` (years).
+The controller applies the escape timestep floor to this value.
+An impact can shift the time in the row without changing the step length used by escape.
+A restart therefore uses the saved limit from the last complete snapshot.
+The first step uses this limit even if you change the escape settings at restart.
+Zero means that no limit applies. If the column is absent, PROTEUS warns and uses zero.
+
 ### Resuming a run that stopped with status 19
 
 A run can stop with status 19, volatile oxygen spent ([When escape drains the oxygen budget](../Explanations/outgas.md#when-escape-drains-the-oxygen-budget)). The run ends on the last helpfile row before the step that would solve with too little oxygen. The stop gives the interior snapshots, stellar spectra (`.sflux`) and tides files (`<year>_obliqua.nc`) of the dropped step an `.incomplete` name.
@@ -51,18 +65,22 @@ Resume the run:
 proteus start --resume -c <config.toml>
 ```
 
-The run goes on from the last row that has a complete snapshot pair. A snapshot pair is the 2 snapshots of that row, and both must open:
+PROTEUS resumes from the last row with a usable snapshot pair. With the Aragog interior, PROTEUS searches backwards and skips each [giant impact row](#resuming-a-run-after-a-giant-impact) it encounters before it finds a usable pair. Each required snapshot for the selected row must open.
 
-- an interior snapshot; the dummy and boundary interiors write none, so the walk needs none;
-- an atmosphere snapshot; with `atmos_clim.module = 'dummy'` the walk needs none.
+- The dummy and boundary interiors write no interior snapshot. All other interiors require one.
+- The dummy atmosphere writes no atmosphere snapshot. All other atmospheres require one.
 
-That row can be older than the last row:
+The selected row can precede the last helpfile row.
 
-- with Aragog, because the stop writes no final interior snapshot;
-- with SPIDER, when the time of the stopped step and the time of the last row round to the same whole year: SPIDER names its snapshot `'%.0f.json'` from the time, so the stopped step overwrites the snapshot of the last row.
+- With Aragog, the stop writes no final interior snapshot.
+- SPIDER names its snapshot `'%.0f.json'` from the time in years. If the stopped step and the last row round to the same whole year, the stopped step overwrites the snapshot of the last row.
 
 !!! note "The resumed run can stop again"
     With unchanged settings the resumed run can stop again at its first solve. The stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only an `outgas.mass_thresh` below 10$^6$ kg lowers it. Do not raise `outgas.mass_thresh` above every volatile and noble-gas total: the desiccation check can then count the planet as desiccated, and the desiccated path empties the atmosphere and, without solid-phase trapping, the melt.
+
+### Resuming a run after a giant impact
+
+With the Aragog interior, the snapshot describes the mantle before the impact re-melts it. If the search reaches an impact row, PROTEUS resumes from the last usable earlier pair and replays the impact. This applies whether or not the impact row has a complete pair. Keep accretion enabled for replay. If no earlier pair has enough history, start a new run. A usable snapshot after the impact needs no replay.
 
 ## Running PROTEUS on remote machines and servers
 
@@ -147,7 +165,7 @@ To track performance over a longer time, use [proteus-bench](https://github.com/
 
 A simulation can generate a large number of files, which becomes a problem when running large [parameter grids](usage_grids.md). The `params.out.archive_mod` configuration option tells PROTEUS when to gather a run's output files into `.tar` archives.
 
-A resumed run (`--resume`) unpacks from `data.tar` only the files it reads: the runtime files, such as the EOS tables, and the snapshots of the latest 10 snapshot times. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
+On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
 
 Archiving makes the files inaccessible for analysis or plotting. Extract the archives from a run using:
 

@@ -446,6 +446,24 @@ def test_required_julia_is_the_one_of_the_install_script():
     assert f'Manifest-v{major}.{minor}.toml' in page
 
 
+def test_the_essential_install_fetches_the_default_spectral_file():
+    """The essential data mode of the installer downloads the k-table that a config with no
+    spectral file reads, so an offline run of input/minimal.toml finds it."""
+    from proteus.config._atmos_clim import AtmosClim
+    from proteus.utils.data import spectral_band_counts
+
+    text = (Path(__file__).parents[2] / 'install.sh').read_text()
+    start = text.index('    essential)')
+    fetched = re.findall(
+        r'^\s*proteus get spectral -n (\w+) -b (\d+)',
+        text[start : text.index(';;', start)],
+        re.M,
+    )
+    default = AtmosClim()
+    assert (default.spectral_group, default.spectral_bands) in fetched, fetched
+    assert all(bands in spectral_band_counts(group) for group, bands in fetched), fetched
+
+
 def test_a_launcher_or_another_version_is_named_as_the_reason(tmp_path):
     """The reason names the binary, so a CI log shows what ran, and a dead binary gives a reason."""
     stub = tmp_path / 'julia'

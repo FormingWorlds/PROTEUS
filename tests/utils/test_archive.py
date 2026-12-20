@@ -36,6 +36,18 @@ def _tar_member_counts(tar_path) -> Counter:
 # ---------------------------------------------------------------------------
 
 
+def test_member_names_without_and_with_archive(tmp_path):
+    """List only the archived files and leave them in the archive."""
+    for name in ('10_int.nc', '10_atm.nc'):
+        (tmp_path / name).write_bytes(b'snapshot')
+    assert archive_mod.member_names(str(tmp_path)) == set()
+
+    archive_mod.create(str(tmp_path))
+    (tmp_path / '20_int.nc').write_bytes(b'later')
+    assert archive_mod.member_names(str(tmp_path)) == {'10_int.nc', '10_atm.nc'}
+    assert not (tmp_path / '10_int.nc').exists()
+
+
 def test_archive_exists_returns_false_when_no_tar(tmp_path, caplog):
     """A directory with no `<basename>.tar` returns False and logs a
     warning unless ignore_warnings is True. Discrimination against a

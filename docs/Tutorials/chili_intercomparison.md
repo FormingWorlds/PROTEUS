@@ -75,6 +75,9 @@ volume.
     was stopped by hand at 12.1 Myr, before it reached 5% melt or 1 Gyr, with 55.7%
     of melt: over its last 5 Myr its melt fraction decreased by about 0.002
     percentage points per Myr, and its atmospheric flux $F_\mathrm{atm}$ was 0.24 W m$^{-2}$.
+    The PROTEUS runs shown here used PALEOS record 22776069 for iron and record 19680050 for two-phase MgSiO$_3$ (see the [current defaults](../Reference/data.md#equations-of-state)).
+    All PROTEUS runs on this page leave out the
+    [gas continuum](../Explanations/model.md#the-gas-continuum); a run of the configs includes it.
     The runs do not follow the long-term solid-state evolution of the mantle or
     the loss of the atmosphere after their end. The PROTEUS results in the CHILI
     paper and the results shown here come from different versions of the code and
@@ -129,8 +132,10 @@ Monitor progress with `tail -f output/chili_earth/proteus_00.log`
     specs). A nominal case equals its tutorial config in every field
     except the output path, the redox state, which the generator sets to
     the protocol value IW+4, the stop rule above, which the generator
-    sets for every case, and the separation buoyancy described below;
-    unit tests keep the two in lockstep.
+    sets for every case, the separation buoyancy described below, the
+    spectral file (Dayspring 48), the atmosphere grid (45 levels up to
+    10$^{-4}$ bar, without atmospheric conduction) and the energy-limited escape
+    scheme; unit tests keep the two in lockstep.
     TRAPPIST-1 &alpha; is the extreme case of the protocol, a fictitious
     lava world at 6.75 $\times$ 10$^{-4}$ AU, inside the Roche limit of
     the star [^cite-lichtenberg2026]. PROTEUS runs this case and warns

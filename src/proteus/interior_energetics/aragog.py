@@ -1078,7 +1078,18 @@ class AragogRunner:
         before = aragog_core.core_state(solver) if core_bc == 'core_module' else None
         if core_bc == 'energy_balance':
             heat_before = aragog_core_balance.heat_before_update(interior_o, solver)
-        solver.reset()
+        # A re-melt leaves no solution, from which reset() alone would book no compression work.
+        remelted = (
+            getattr(interior_o, 'remelt_pending_reset', False) and solver._solution is None
+        )
+        if remelted:
+            solver._solution = state_solution(solver._S0, hf_row['Time'])
+        try:
+            solver.reset()
+        finally:
+            if remelted:
+                solver._solution = None
+        interior_o.remelt_pending_reset = False
         if core_bc == 'core_module':
             # An impact refit covers the structure change of its reset.
             if getattr(interior_o, '_core_refit_pending', None) is not None:
@@ -1471,7 +1482,7 @@ class AragogRunner:
             # the 2-phase registry key that matches the requested EOS family
             # so PALEOS-API runs consume API-generated tables (not the
             # shipped-Zenodo ones that live under the PALEOS-2phase key).
-            # The -highres variant (Zenodo 19680050, 600 pts/decade) is
+            # The -highres variant (Zenodo 25242964, 600 pts/decade) is
             # opt-in; default is the 150-pts/decade tables.
             from proteus.interior_struct.zalmoxis import twophase_registry_key
 
@@ -1665,7 +1676,8 @@ class AragogRunner:
             Interior state receiving phi, visc, density, radius, mass, temp and
             pres, and at the basic nodes the melt fraction, mixture density,
             phase-boundary densities and gravity that the trapping step drains
-            the freezing front with.
+            the freezing front with. The blended viscosity ``visc`` is the one
+            the trapping step compacts the mush with.
         out : SolverOutput
             Solver state; ``r_basic`` stays in metres, as the structure update
             compares it with the core radius in metres.
@@ -3447,6 +3459,10 @@ class AragogRunner:
             _add('pres_s', out.P_stag / 1e9, 'staggered', 'GPa')
             _add('radius_b', out.r_basic / 1e3, 'basic', 'km')
             _add('log10visc_s', np.log10(np.maximum(out.visc_stag, 1e-10)), 'staggered', 'Pa s')
+            visc_solid = getattr(out, 'visc_solid_stag', None)
+            if visc_solid is not None:
+                log10_solid = np.log10(np.maximum(visc_solid, 1e-10))
+                _add('log10visc_solid_s', log10_solid, 'staggered', 'Pa s')
             _add('density_s', out.rho_stag, 'staggered', 'kg m-3')
             _add('Ftotal_b', out.heat_flux, 'basic', 'W m-2')
             _add('Htotal_s', out.heating, 'staggered', 'W kg-1')
@@ -3466,11 +3482,11 @@ class AragogRunner:
                 _add('rho_basic_b', out.rho_basic, 'basic', 'kg m-3')
 
             ds.createVariable('time', np.float64)
-            ds['time'][0] = float(time)
+            ds['time'][...] = float(time)
             ds['time'].units = 'yr'
 
             ds.createVariable('phi_global', np.float64)
-            ds['phi_global'][0] = out.Phi_global
+            ds['phi_global'][...] = out.Phi_global
 
             for name, value, units in (
                 ('T_surf_coupled', T_surf_coupled, 'K'),
@@ -3490,7 +3506,7 @@ class AragogRunner:
                     )
                     continue
                 ds.createVariable(name, np.float64)
-                ds[name][0] = value
+                ds[name][...] = value
                 ds[name].units = units
 
             t_shell = getattr(out, 'core_T_shell', None)
