@@ -1,4 +1,4 @@
-"""Check the pressure and element budgets after a low-temperature CALLIOPE search."""
+"""Check the pressure and element budgets in ``proteus.outgas.calliope`` at low melt fraction."""
 
 from __future__ import annotations
 
@@ -7,10 +7,7 @@ import pytest
 pytest.importorskip('calliope')
 
 from proteus.outgas.calliope import calc_surface_pressures
-from tests.outgas._calliope_helpers import (
-    _cold_start_config,
-    _surface_pressure_hf_row,
-)
+from tests.outgas._calliope_helpers import _cold_start_config, _surface_pressure_hf_row
 
 pytestmark = [pytest.mark.slow, pytest.mark.timeout(3600)]
 
@@ -24,7 +21,7 @@ def test_extended_search_at_low_melt_fraction(monkeypatch, tmp_path):
     guess 2156 with CALLIOPE 26.12.12 on Linux.
     """
     import proteus.outgas.calliope as wrapper
-    from proteus.utils.constants import noble_gases
+    from proteus.utils.constants import noble_gases, vol_list
 
     cfg = _cold_start_config()
     cfg.outgas.T_floor = 700.0
@@ -74,7 +71,10 @@ def test_extended_search_at_low_melt_fraction(monkeypatch, tmp_path):
 
     monkeypatch.setattr(wrapper, 'equilibrium_atmosphere', trace)
     calc_surface_pressures({'output': str(tmp_path)}, cfg, row)
-    assert limits in ([1000], [1000, 10000])
+    assert limits == [1000, 10000]
+    assert sum(row[f'{s}_bar'] for s in vol_list) == pytest.approx(row['P_surf'])
+    assert sum(row[f'{s}_vmr'] for s in vol_list) == pytest.approx(1.0)
+    budgets['O'] = row['O_kg_total']
     assert row['P_surf'] == pytest.approx(106384.31916, rel=cfg.outgas.solver_rtol)
     for element, mass in budgets.items():
         held = sum(row[f'{element}_kg_{part}'] for part in ('atm', 'liquid', 'solid'))

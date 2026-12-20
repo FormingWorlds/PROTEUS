@@ -708,6 +708,7 @@ def _exhaustion(source, limit):
 
 _SOLVERS = [
     ('user_constant', 'equilibrium_atmosphere'),
+    ('from_mantle_redox', 'equilibrium_atmosphere'),
     ('from_O_budget', 'equilibrium_atmosphere_authoritative_O'),
 ]
 
@@ -716,26 +717,37 @@ _SOLVERS = [
 @pytest.mark.parametrize('source,solver', _SOLVERS)
 def test_retry_repeats_the_start_and_preserves_the_budget(source, solver):
     """An exhausted search repeats the same guesses with the same element budgets."""
-    pytest.importorskip('hypothesis')
-    from hypothesis import given, settings
-    from hypothesis import strategies as st
+    hypothesis = pytest.importorskip('hypothesis')
 
-    @given(limit=st.integers(min_value=1))
-    @settings(max_examples=15, deadline=None)
+    @hypothesis.given(limit=hypothesis.strategies.integers(min_value=1))
+    @hypothesis.settings(max_examples=15, deadline=None)
     def check(limit):
         """Check both calls for any positive attempt limit."""
         cfg = _cold_start_config()
         cfg.planet.fO2_source = source
         cfg.outgas.calliope.nguess = limit
         row = _warm_start_hf_row()
-        row.update(P_surf=143.25, Phi_global=0.25, fO2_shift_IW_derived=4.0)
+        oxygen = 7e21
+        row.update(
+            P_surf=143.25,
+            Phi_global=0.25,
+            O_kg_total=oxygen,
+            fO2_shift_IW_derived=3.0,
+            fO2_shift_IW_mantle=-2.0,
+        )
         calls = []
 
         def solve(target, opts, **kwargs):
             """Consume a guess and change the input dictionaries on failure."""
             if source == 'from_O_budget':
                 assert kwargs['random_seed'] == 42
+                assert target['O'] == oxygen
+                assert kwargs['p_guess']['fO2_shift_IW'] == row['fO2_shift_IW_derived']
+                if not calls:
+                    target['O'] = kwargs['p_guess']['fO2_shift_IW'] = 0.0
             else:
+                if source == 'from_mantle_redox':
+                    assert opts['fO2_shift_IW'] == row['fO2_shift_IW_mantle']
                 assert 'random_seed' not in kwargs
                 assert np.random.uniform() == np.random.RandomState(42).uniform()
             calls.append(kwargs.pop('nguess'))
@@ -745,7 +757,12 @@ def test_retry_repeats_the_start_and_preserves_the_budget(source, solver):
             if len(calls) == 1:
                 target['H'] = opts['Phi_global'] = kwargs['p_guess']['N2'] = 0.0
                 raise _exhaustion(source, limit)
-            return {'P_surf': 85.25, 'O_res': 0.0, 'fO2_shift_derived': 2.0}
+            return {
+                'P_surf': 85.25,
+                'O_kg_total': np.nextafter(oxygen, 0.0),
+                'O_res': 0.0,
+                'fO2_shift_derived': 2.0,
+            }
 
         np.random.seed(17)
         with (
@@ -754,6 +771,8 @@ def test_retry_repeats_the_start_and_preserves_the_budget(source, solver):
             patch('proteus.outgas.calliope.log.warning') as warn,
         ):
             calc_surface_pressures({}, cfg, row)
+        if source == 'from_O_budget':
+            assert row['O_kg_total'] == oxygen
         assert calls == [limit, 10 * limit]
         assert cfg.outgas.calliope.nguess == limit
         assert row['P_surf'] == pytest.approx(85.25)
@@ -780,6 +799,7 @@ def test_final_error_keeps_diagnostics_and_writes_status_once(source, solver, re
     if not retry_fails:
         errors = [_exhaustion(source, 130)]
     row = _surface_pressure_hf_row()
+    row['fO2_shift_IW_mantle'] = -2.0
     row.pop('P_surf', None)
     before = row.copy()
     np.random.seed(19)
@@ -807,20 +827,27 @@ def test_final_error_keeps_diagnostics_and_writes_status_once(source, solver, re
     assert np.random.uniform() == np.random.RandomState(19).uniform()
 
 
-@pytest.mark.physics_invariant
-@pytest.mark.parametrize('source,solver', _SOLVERS)
-@pytest.mark.parametrize('fallback', [False, True])
+@pytest.mark.parametrize(
+    'source,solver,fallback',
+    [
+        ('user_constant', 'equilibrium_atmosphere', False),
+        ('user_constant', 'equilibrium_atmosphere', True),
+        ('from_O_budget', 'equilibrium_atmosphere_authoritative_O', None),
+    ],
+)
 def test_keep_first_pressure_bit_for_bit(source, solver, fallback):
-    """A returned fallback has priority over a different root on the next guess."""
+    """Keep the first pressure, including a fixed-offset fallback, without a second solve."""
     cfg = _cold_start_config()
     cfg.planet.fO2_source = source
     row = _surface_pressure_hf_row()
     first = np.nextafter(250.0, 0.0)
-    result = {'P_surf': first, 'fallback': fallback, 'O_res': 0.0, 'fO2_shift_derived': 2.0}
+    result = {'P_surf': first, 'O_res': 0.0, 'fO2_shift_derived': 2.0}
+    if fallback is not None:
+        result['fallback'] = fallback
     with (
         patch(
             f'proteus.outgas.calliope.{solver}',
-            side_effect=[result, dict(result, P_surf=250.0, fallback=False)],
+            side_effect=[result, dict(result, P_surf=250.0)],
         ) as solve,
         patch('proteus.outgas.calliope.log.warning') as warn,
     ):
@@ -832,24 +859,74 @@ def test_keep_first_pressure_bit_for_bit(source, solver, fallback):
 
 
 @pytest.mark.parametrize(
-    'message',
+    'source,error',
     [
-        'Solver diverged',
-        'Could not find solution for volatile abundances (max attempts, 100) in a different search',
+        ('user_constant', RuntimeError('Solver diverged')),
+        ('user_constant', RuntimeError(str(_exhaustion('user_constant', 100)) + ' elsewhere')),
+        ('user_constant', _exhaustion('from_O_budget', 100)),
+        ('from_O_budget', _exhaustion('user_constant', 100)),
+        (
+            'from_O_budget',
+            RuntimeError(
+                str(_exhaustion('from_O_budget', 100)).replace(
+                    'Final attempt:', 'Other search:'
+                )
+            ),
+        ),
     ],
 )
-def test_unrelated_error_stops_the_search(message):
-    """Only the exact exhaustion diagnostic permits a retry."""
+def test_unrelated_error_stops_the_search(source, error):
+    """Only the active solver's exhaustion diagnostic permits a retry."""
+    cfg = _cold_start_config()
+    cfg.planet.fO2_source = source
+    with (
+        patch(f'proteus.outgas.calliope.{dict(_SOLVERS)[source]}', side_effect=error) as solve,
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+        pytest.raises(RuntimeError) as caught,
+    ):
+        calc_surface_pressures({}, cfg, _surface_pressure_hf_row())
+    solve.assert_called_once()
+    assert caught.value is error
+    status.assert_called_once_with({}, 27)
+
+
+@pytest.mark.parametrize(
+    'error', [ValueError('bad input'), FloatingPointError('overflow'), RecursionError('depth')]
+)
+def test_retry_preserves_solver_error(error):
+    """Report both limits without changing the type of a solver failure."""
     with (
         patch(
-            'proteus.outgas.calliope.equilibrium_atmosphere', side_effect=RuntimeError(message)
-        ) as solve,
-        patch('proteus.outgas.calliope.UpdateStatusfile'),
-        pytest.raises(RuntimeError) as error,
+            'proteus.outgas.calliope.equilibrium_atmosphere',
+            side_effect=[_exhaustion('user_constant', 100), error],
+        ),
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
+        pytest.raises(type(error)) as caught,
     ):
         calc_surface_pressures({}, _cold_start_config(), _surface_pressure_hf_row())
-    solve.assert_called_once()
-    assert str(error.value) == message
+    status.assert_called_once_with({}, 27)
+    assert caught.value is error
+    assert 'guess limits 100 and 1000' in caught.value.__notes__
+
+
+def test_retry_reports_fallback():
+    """Identify a fallback after the longer search and keep its pressure."""
+    row = _surface_pressure_hf_row()
+    with (
+        patch(
+            'proteus.outgas.calliope.equilibrium_atmosphere',
+            side_effect=[
+                _exhaustion('user_constant', 100),
+                {'fallback': True, 'P_surf': 85.25},
+            ],
+        ) as solve,
+        patch('proteus.outgas.calliope.log.warning') as warn,
+    ):
+        calc_surface_pressures({}, _cold_start_config(), row)
+    assert row['P_surf'] == pytest.approx(85.25)
+    assert solve.call_count == 2
+    assert 'fallback' in warn.call_args.args[0]
+    assert warn.call_args.args[1] == 1000
 
 
 def test_temperature_floor_warns_once_before_the_first_guess():
