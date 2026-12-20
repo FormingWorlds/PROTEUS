@@ -147,14 +147,42 @@ def test_pressure_and_radiative_stops():
 
 
 @pytest.mark.parametrize('case', [3, 4, 12, 17])
-def test_cooling_end(case):
+def test_cooling_end(case, tmp_path, monkeypatch):
     """Distinguish a normal clock stop from a premature or inconsistent result."""
-    stop = read_config_object(CASES[case]).params.stop
+    from types import SimpleNamespace
+
+    from proteus.utils.terminate import check_termination
+
+    ledger = tmp_path / 'clock'
+    monkeypatch.setattr(suite, 'run', lambda *args, **kwargs: '123')
+    suite.main(
+        [
+            'submit',
+            '--ledger',
+            str(ledger),
+            '--case',
+            str(case),
+            '--ref',
+            'HEAD',
+            '--host',
+            'habrok',
+        ]
+    )
+    path = ledger / f'{case:02}-s0/case.toml'
+    model = SimpleNamespace(
+        config=read_config_object(path), directories={'output': tmp_path}, lockfile=path
+    )
+    stop = model.config.params.stop
     warm = track().assign(Phi_global=0.02, runtime=[0, 1, 2, 86399, 86400])
     cold = warm.copy()
     cold.loc[4, 'Phi_global'] = 0.01
-    suite.check_end(warm, case, 11, stop)
-    suite.check_end(cold, case, 10, stop)
+    model.hf_row = warm.iloc[-2]
+    assert not check_termination(model)
+    for rows, code in ((warm, 11), (cold, 10)):
+        model.hf_row = rows.iloc[-1]
+        assert check_termination(model)
+        assert int((tmp_path / 'status').read_text().splitlines()[0]) == code
+        suite.check_end(rows, case, code, stop)
     for rows, code in (
         (warm, 10),
         (cold, 11),
