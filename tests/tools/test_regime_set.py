@@ -165,8 +165,7 @@ def inventory():
     )
     for e in 'HCNSO':
         frame[f'esc_rate_{e}'] = frame[f'{e}_kg_floor_deleted'] = 0.0
-    frame = frame.assign(esc_step_kg=0.0, esc_kg_cumulative=0.0, esc_rate_total=0.0)
-    return frame
+    return frame.assign(esc_step_kg=0.0, esc_kg_cumulative=0.0, esc_rate_total=0.0)
 
 
 def test_inventory_and_energy():
@@ -460,16 +459,8 @@ def test_restart_worker(tmp_path, monkeypatch):
         for field in suite.FIELDS:
             frame[field] = 1.0
         for e in 'HCNSO':
-            frame['esc_rate_' + e] = 0.0
-            for reservoir in (
-                'total',
-                'atm',
-                'liquid',
-                'solid',
-                'condensed',
-                'sealed',
-                'floor_deleted',
-            ):
+            frame['esc_rate_' + e] = frame[f'{e}_kg_floor_deleted'] = 0.0
+            for reservoir in ('total', 'atm', 'liquid', 'solid', 'condensed', 'sealed'):
                 frame[f'{e}_kg_{reservoir}'] = 0.0
         for term in (*suite.STEP, 'state_heat'):
             frame[f'step_dE_{term}_J'] = 0.0
@@ -806,3 +797,26 @@ def test_prefix_preserves_stop(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match='prefix written'):
         suite.leg(config, 'planet', 8)
     assert config == tomllib.loads(CASES[1].read_text())
+
+
+def test_malformed_snapshot_text(tmp_path):
+    """A variable length string cannot replace a scalar character flag."""
+    from netCDF4 import Dataset
+
+    path = tmp_path / '1_atm.nc'
+    with Dataset(path, 'w') as ds:
+        ds.createVariable('flag_continuum', str)[...] = 'y'
+        ds.createVariable('transparent', 'S1')[...] = b'n'
+    with Dataset(path) as ds:
+        assert ds['flag_continuum'][...] == 'y'
+    with pytest.raises(ValueError, match='atmosphere'):
+        suite.atmosphere_flags(path)
+
+
+def test_impact_counter():
+    """Disjoint intervals must not share an escape ledger."""
+    cfg = read_config_object(CASES[21])
+    rows = inventory()
+    for counter in ([0, 1, 1, 0, 0], [0, 0, 0.5, 1, 1]):
+        with pytest.raises(ValueError, match='impact'):
+            suite.closure(rows.assign(n_impacts_applied=counter), cfg)
