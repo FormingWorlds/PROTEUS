@@ -192,6 +192,7 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
     producing nonsense output.
 
     Verifies:
+    - The accepted tidal, radiogenic and total heating rates in W/kg survive a failure.
     - ``solve_entropy`` mocked to return ``success=False`` triggers
       RuntimeError.
     - The error message names the relevant diagnostics (final time,
@@ -202,8 +203,9 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
       regression that changed this default would alter the error
       message and fail the regex match below.
     """
-    config = _make_config()
+    config = _make_config(heat_tidal=True)
     interior_o = _make_interior_o(spider_eos_dir=str(tmp_path), prepopulate_jax=True)
+    interior_o.tides = [2e-10]
 
     # Mock _build_mesh_arrays so __init__ doesn't try to call the real
     # MeshArrays.from_numpy_mesh on the MagicMock solver.
@@ -213,7 +215,10 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
         )
 
     accepted_tides = np.full_like(runner.aragog_solver._S0, 1e-10)
-    runner._last_tidal = accepted_tides
+    runner._last_tidal = accepted_tides.copy()
+    accepted_radio = np.full_like(accepted_tides, 3e-12)
+    runner._last_radio = accepted_radio.copy()
+    runner._last_heating = accepted_tides + accepted_radio
     failed_result = SimpleNamespace(success=False, t_final=0.5, n_steps=12345, S_final=None)
     # Sentinel: confirm interior_o._last_entropy is not set before the call.
     interior_o._last_entropy = None
@@ -228,7 +233,9 @@ def test_run_solver_raises_when_diffrax_result_fails(tmp_path):
                 write_data=False,
             )
 
-    assert runner._last_tidal is accepted_tides
+    np.testing.assert_array_equal(runner._last_tidal, accepted_tides)
+    np.testing.assert_array_equal(runner._last_radio, accepted_radio)
+    np.testing.assert_array_equal(runner._last_heating, accepted_tides + accepted_radio)
     assert interior_o._last_entropy is None, (
         '_last_entropy was written despite the failed solve; '
         'side effect leaked from a failed solver result'

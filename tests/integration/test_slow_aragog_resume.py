@@ -258,7 +258,10 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
 
     With no tides or surface lid, the total source is entirely radiogenic.
     The initial structure solve can change the radius after the interior step.
+    At the first common age after restart the radiogenic rates in W/kg must agree.
     """
+    first = np.flatnonzero(resume_runs['ctrl']['Time'] > resume_runs['t_seam'])[0]
+    specific_power = []
     for name in ('ctrl', 'restored', 'fd'):
         rows = resume_runs[name]
         power = rows['Q_radio_W'].to_numpy()
@@ -270,6 +273,13 @@ def test_radiogenic_flux_recovers_cell_power(resume_runs, validation_plot):
             rows['F_radio'] * (4 * np.pi * radius**2), power, rtol=1e-9, atol=0
         )
         np.testing.assert_allclose(power, cell, rtol=1e-9, atol=0)
+        assert rows['Time'].iloc[first] == pytest.approx(
+            resume_runs['ctrl']['Time'].iloc[first]
+        )
+        specific_power.append(power[first] / mass[first])
+
+    # The gradient can change cell mass, but not decay at the same age.
+    np.testing.assert_allclose(specific_power[1:], specific_power[0], rtol=1e-12, atol=0)
 
     times = resume_runs['ctrl']['Time']
     _, mass, structure, _, _ = resume_runs['sources']['ctrl'].T
