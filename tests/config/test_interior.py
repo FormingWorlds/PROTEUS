@@ -51,8 +51,8 @@ def test_nur_critical_fraction_accepts_value_or_none_and_rejects_range():
 
 
 def test_nur_profile_needs_critical_fraction_aragog_and_paleos(monkeypatch):
-    """rheology_elastic_prf = 'nur' is refused until the PALEOS moduli tables are released.
-    After that, it fails without the critical fraction or without Aragog.
+    """rheology_elastic_prf = 'nur' is disabled even with the PALEOS v2 tables.
+    When enabled for this test, it fails without the critical fraction or without Aragog.
 
     A valid configuration (aragog, PALEOS mantle EOS, v_c = 0.45) loads; the TOML literal
     "none" for the optional fraction loads as None.
@@ -66,8 +66,7 @@ def test_nur_profile_needs_critical_fraction_aragog_and_paleos(monkeypatch):
     ie = attrs.evolve(cfg.interior_energetics, rheology_elastic_prf='nur', module='aragog')
     with pytest.raises(ValueError, match='not available yet'):
         attrs.evolve(cfg, interior_energetics=ie)
-    # the remaining checks, as they apply once the PALEOS moduli tables are released
-    monkeypatch.setattr('proteus.config._config.NUR_TABLES_AVAILABLE', True)
+    monkeypatch.setattr('proteus.config._config.NUR_PROFILE_ENABLED', True)
     with pytest.raises(ValueError, match='nur_critical_melt_volume_fraction'):
         attrs.evolve(cfg, interior_energetics=ie)
     rh = attrs.evolve(ie.rheology, nur_critical_melt_volume_fraction=0.45)

@@ -422,7 +422,7 @@ def warn_tidal_rheology(config: Config) -> list[str]:
         return []
     messages = []
     if config.interior_energetics.rheology_elastic_prf == 'kervazo':
-        from proteus.config._config import NUR_TABLES_AVAILABLE
+        from proteus.config._config import NUR_PROFILE_ENABLED
 
         message = (
             'Tidal elastic moduli from the Kervazo et al. (2021) fits: their melt shear '
@@ -430,7 +430,7 @@ def warn_tidal_rheology(config: Config) -> list[str]:
             'viscoelastic laws of the tides take the unrelaxed modulus, which levels off '
             'near 1e10 Pa. Partially molten layers are far too soft in shear.'
         )
-        if NUR_TABLES_AVAILABLE:
+        if NUR_PROFILE_ENABLED:
             message += (
                 ' rheology_elastic_prf = "nur" takes the unrelaxed melt modulus from PALEOS.'
             )

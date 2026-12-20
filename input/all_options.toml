@@ -145,7 +145,7 @@ config_version = "3.1"
     f_differentiation         = 0.50         # differentiation heat retention [0-1] (accretion only)
 
     # Redox and oxygen budget
-    fO2_source                = "user_constant"  # user_constant | from_O_budget (authoritative O accounting) | from_mantle_redox (tracked Fe3+/Fe2+, requires interior_energetics.module = spider | aragog)
+    fO2_source                = "user_constant"  # user_constant | from_O_budget (authoritative O accounting; with O_mode = ic_chemistry the O budget is seeded at outgas.fO2_shift_IW) | from_mantle_redox (tracked Fe3+/Fe2+, requires interior_energetics.module = spider | aragog)
 
     # Initial volatile inventory
     volatile_mode             = 'elements'   # set volatile inventory by: 'elements' | 'gas_prs'
@@ -169,6 +169,8 @@ config_version = "3.1"
     [planet.elements]
         O_mode                = "ic_chemistry"  # ic_chemistry | ppmw | kg | FeO_mantle_wt_pct
         O_budget              = 0.0          # ignored for ic_chemistry mode
+        O_seed_at             = "reference"  # reference | start: where the fO2 start mode seeds the O budget
+        O_seed_T              = 2173.0       # temperature of the reference seed [K], 1000-3000 and >= outgas.T_floor
         H_mode                = "oceans"     # oceans | ppmw | kg
         H_budget              = 1.0          # unit defined by H_mode
         C_mode                = "C/H"        # C/H mass ratio | ppmw | kg
@@ -650,7 +652,7 @@ config_version = "3.1"
 
     # Drainage integral over the freezing front the solver resolves
     trap_phi_min              = 0.01         # porosity below which a node counts as solid [1]
-    trap_mush_log10visc       = -1.0         # log10 mush viscosity [Pa s]; negative selects 20
+    trap_mush_log10visc       = -1.0         # log10 mush viscosity [Pa s]; 0 or below takes the solver's blended viscosity per node
     trap_n_front_min          = 3            # fewest nodes a front must span to be integrated
     trap_max_front_fraction   = 1.0          # largest fraction of the mantle the front may occupy; 1 = no limit
 
