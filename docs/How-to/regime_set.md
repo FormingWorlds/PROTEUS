@@ -149,17 +149,20 @@ limit or `null` if the residual stays within it.
 
 `booked_cmb_flux_spikes` lists isolated peaks in the heat flux recorded
 at the core-mantle boundary (CMB). Each flux is the step energy divided
-by the step duration and the area of the core. Its magnitude must exceed
+by the step duration and the core area at the start of the step.
+Its magnitude must exceed
 1 W m⁻² and 10 times both neighbouring magnitudes. The two adjacent
 rates of change of CMB temperature must have the same sign and agree
 within a factor of 2, or both be zero. Check the ledger before you
 interpret a spike as heat loss from the core.
 
-`ledger_misses` counts CMB closure warnings in the planet logs.
+`ledger_misses` counts CMB closure warnings in the planet logs, including
+refused calls that the solver repeats at a tighter tolerance.
 `max_internal_steps` includes failed attempts. `call_start_yr`,
 `call_end_yr` and `phi_init` give the logged start, requested end and
 initial melt fraction of that call. Missing logs give `null`.
-`max_row_s` measures elapsed wall time between accepted rows.
+`max_row_s` measures elapsed wall time between accepted rows. The first
+row after a restart includes the time to initialise the new process.
 More than 20,000 internal steps in one call or more than 300 s for one
 row adds a mark. Neither mark fails the case.
 

@@ -230,7 +230,7 @@ def solver_cost(folder):
             for line in stream:
                 if 'EntropySolver:' not in line:
                     continue
-                misses += 'CMB closure ledger miss' in line
+                misses += 'CMB closure ledger miss' in line or 'CMB ledger miss' in line
                 if 'integrating from' in line:
                     pending = re.search(
                         r'integrating from (\S+) to (\S+) yr \(Phi_init=([^,)]+)', line
@@ -259,7 +259,7 @@ def booked_spikes(frame):
     from proteus.utils.constants import secs_per_year
 
     dt = np.diff(frame.Time)
-    radius = frame.R_core.to_numpy()[1:]
+    radius = frame.R_core.to_numpy()[:-1]
     if (dt <= 0).any() or (radius <= 0).any():
         raise ValueError('invalid step duration or core radius')
     flux = frame.step_dE_F_cmb_J.to_numpy()[1:] / (4 * np.pi * radius**2 * dt * secs_per_year)
