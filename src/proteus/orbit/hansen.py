@@ -159,6 +159,8 @@ _k_range_table: Optional[_KRangeTable] = None
 _DEFAULT_E_GRID = np.concatenate(
     [np.arange(0.0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003), [0.9]]
 )
+# The harmonic window changes at nominal thousandths. Interpolation uses the sampled grid.
+_DEFAULT_K_BOUNDARIES = _DEFAULT_E_GRID.round(3)
 
 
 class HansenRangeError(ValueError):
@@ -231,7 +233,8 @@ def kmin_kmax_for_e(e: float) -> tuple[int, int]:
         init_k_range_table()
     table = _k_range_table
     _check_eccentricity(e, table.e_grid)
-    idx = np.searchsorted(table.e_grid, e, side='right') - 1
+    nodes = _DEFAULT_K_BOUNDARIES if table.e_grid is _DEFAULT_E_GRID else table.e_grid
+    idx = np.searchsorted(nodes, e, side='right') - 1
     idx = min(max(idx, 0), len(table.e_grid) - 1)
     return int(table.kmin[idx]), int(table.kmax[idx])
 
