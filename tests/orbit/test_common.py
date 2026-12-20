@@ -685,3 +685,27 @@ def test_orbit_jacobian_at_hansen_edge(tidal_grid, method):
 
     with pytest.raises(tidal_grid.HansenRangeError, match=r'eccentricity 0\.91 .*0\.9\]'):
         solve_ivp(rate, (0, 1), [0.91, 0.4], method=method, args=(0.9,))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'method, speed, target', [('RK45', 1000, 0.89999), ('Radau', 10000, 0.899999)]
+)
+def test_orbit_retry_uses_the_failed_interval(tidal_grid, method, speed, target):
+    """Fast relaxation stays inside the grid even if a later trial overshoots."""
+    from proteus.orbit.common import solve_ivp
+
+    rejected = []
+
+    def rate(t, y):
+        """Relax towards a fixed eccentricity just below the limit."""
+        if y[0] > 0.9:
+            rejected.append(t)
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2)
+        return speed * (target - y)
+
+    result = solve_ivp(rate, (0, 1), [0.86], method=method, rtol=1e-6, atol=1e-9)
+    assert rejected and min(rejected) > 0
+    assert result.t[-1] == 1
+    assert np.all(result.y[0] <= 0.9)
+    assert result.y[0, -1] == pytest.approx(target, abs=1e-8)
