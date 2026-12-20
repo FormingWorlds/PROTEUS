@@ -469,8 +469,8 @@ def test_submit_collect(tmp_path, monkeypatch):
     assert suite.main(get)
 
 
-@pytest.mark.parametrize('case', [6, 4])
-def test_restart_worker(tmp_path, monkeypatch, case):
+@pytest.mark.parametrize(('case', 'impact'), [(6, False), (4, False), (4, True)])
+def test_restart_worker(tmp_path, monkeypatch, case, impact):
     """Run the worker with a synthetic model output and the real helpfile reader."""
     from types import SimpleNamespace
 
@@ -558,6 +558,9 @@ def test_restart_worker(tmp_path, monkeypatch, case):
             E_residual_cons_frac=0.0,
             E_core_residual_frac=0.0,
         )
+        if case == 4:
+            frame.loc[5, 'E_core_residual_frac'] = 0.003
+            frame['H_kg_total'] = frame['H_kg_atm'] = 100.0
         if resume:
             frame.loc[11, 'T_magma'] += 10
             frame.loc[11:, 'runtime'] -= 7
@@ -568,6 +571,9 @@ def test_restart_worker(tmp_path, monkeypatch, case):
             frame.loc[15, 'E_core_residual_frac'] = 0.002
             frame.loc[20, 'E_core_residual_frac'] = 0.004
             frame.loc[12:, 'H_kg_floor_deleted'] = 8.0
+            frame.loc[12:, ['H_kg_atm', 'H_kg_total']] = 92.0
+            if impact:
+                frame.loc[14:, 'n_impacts_applied'] = 1.0
         frame.to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
         (out / 'status').write_text('13\n' if case == 4 and resume else '12\n')
 
@@ -581,13 +587,17 @@ def test_restart_worker(tmp_path, monkeypatch, case):
         assert frame.Time.tolist() == list(range(8, 15))
         assert frame.runtime.iloc[:2].tolist() == [0.0, 4.0]
         assert result['run_steps'] == 12
-        assert result['diagnostics']['E_core_residual_frac'] == pytest.approx(0.002)
+        if impact:
+            assert 'unexpected impact' in result['failure']
+            assert result['diagnostics'] == {}
+            return
+        assert result['diagnostics']['E_core_residual_frac'] == pytest.approx(0.003)
         assert result['failure'] is None
         run = (job | dict(key='04', sha='abc'), result, frame)
         snap = suite.snapshot({0: run}, [], False)
         assert snap['values']['E_core_residual_frac'] == pytest.approx(0.002)
         assert snap['values']['H_kg_deleted'] == pytest.approx(8.0)
-        assert snap['values']['T_magma_max'] < 9999
+        assert snap['values']['T_magma_max'] == pytest.approx(11)
         return
     assert checks == [(b'y', b'n')] * 3
     assert calls == [('control', 23, False), ('planet', 11, False), ('planet', 23, True)]
@@ -1255,7 +1265,7 @@ def test_solid_endpoints_do_not_create_partial_crossings():
     later[2].loc[2, 'Phi_global'] = 0.04
     current, changes = suite.evaluate({0: later}, ref, ref)
     assert current['values']['end_yr'] == pytest.approx(4.0)
-    assert 'solid_yr' in changes['reference']
+    assert changes['reference']['solid_yr']['review'] == 'owner'
     assert 'crossings' not in changes['reference']
 
 
@@ -1271,8 +1281,8 @@ def test_shared_age_diagnostic_scatter_and_trajectory_checks():
     short[2]['peak_solver_residual_J'] = [0.0, 0.0, 8.0, 0.0]
     sample = suite.snapshot({0: short}, [], False)
     base, trial = suite.aligned(ref, sample)
-    assert base['values']['solver_residual_J'] == pytest.approx(50.0)
-    assert base['spread']['solver_residual_J'] == pytest.approx(1.5)
+    assert base['values']['solver_residual_J'] == 0
+    assert base['spread']['solver_residual_J'] == pytest.approx(3.0)
     assert trial['values']['solver_residual_J'] == pytest.approx(8.0)
     assert 'solver_residual_J' in suite.evaluate({0: short}, ref, sample)[1]['reference']
     with pytest.raises(ValueError, match='trajectory'):
@@ -1285,3 +1295,74 @@ def test_shared_age_diagnostic_scatter_and_trajectory_checks():
     np.testing.assert_allclose(part.T_magma, [2975.0, 2725.0])
     with pytest.raises(ValueError, match='bracket'):
         suite.interval(track().assign(n_impacts_applied=[0, 0, 1, 1, 1]), 1.5, 3.0)
+
+
+def test_case12_accepted_peaks(tmp_path):
+    """Compare the low-flux runs across the last complete step of the shorter run."""
+    data = pd.read_csv(Path(__file__).with_name('regime_case12.csv'))
+    samples = []
+    for run in ('longer', 'shorter'):
+        rows = data.loc[data.run == run].drop(columns='run')
+        job, meta, _ = _cooling_record(case=12)
+        meta['diagnostics'] = {
+            k.removeprefix('peak_'): rows[k].max() for k in rows if k.startswith('peak_')
+        }
+        meta['diagnostics']['H_kg_escaped'] = rows.delta_H_kg_escaped.diff().sum()
+        path = tmp_path / f'{run}.csv'
+        suite.save_csv(path, suite.snapshot({0: (job, meta, rows)}, [], False))
+        samples.append(suite.load_csv(path))
+    longer, shorter = suite.aligned(*samples)
+    values = longer['values']
+    assert values['end_yr'] == pytest.approx(802464.7515825882, abs=1e-9)
+    assert values['H_kg_error'] == pytest.approx(500558823424, abs=0)
+    assert values['C_kg_error'] == pytest.approx(76409372672, abs=0)
+    assert values['solver_residual_J'] == pytest.approx(5512720429514136, abs=0)
+    assert shorter['values']['solver_residual_J'] == pytest.approx(6197127809979893, abs=0)
+    rows = data.loc[data.run == 'longer']
+    levels = np.interp(
+        [790464.7515825882, values['end_yr']], rows.Time, rows.delta_H_kg_escaped
+    )
+    assert values['H_kg_escaped'] == pytest.approx(levels[1] - levels[0], abs=0.01)
+
+
+def test_peak_boundaries():
+    """Exclude the initial heat ratio at zero age and retain a later restart row."""
+
+    def sample(times):
+        """Supply a residual at the first row and a smaller peak later."""
+        job, meta, frame = _cooling_record(frozen=False)
+        meta['diagnostics'] = {'E_residual_cons_frac': 0.003}
+        frame = frame.assign(Time=times, peak_E_residual_cons_frac=[0.009, 0.003, 0.001, 0.002])
+        return suite.snapshot({0: (job, meta, frame)}, [], False)
+
+    full = sample([0, 1, 2, 4])
+    restart = sample([1, 2, 3, 4])
+    assert full['values']['E_residual_cons_frac'] == pytest.approx(0.003)
+    assert restart['values']['E_residual_cons_frac'] == pytest.approx(0.009)
+    with pytest.raises(ValueError, match='no accepted'):
+        suite.aligned(full, sample([2.1, 2.2, 2.3, 2.4]))
+
+
+def test_trajectory_diagnostic_columns():
+    """Reject missing metadata, inconsistent seeds and two reductions of the same field."""
+    runs = {i: _cooling_record(seed=i) for i in range(4)}
+    for _, meta, frame in runs.values():
+        meta['diagnostics'] = {'mass': 1.0}
+        frame['peak_mass'] = 1.0
+    ref = suite.snapshot(runs, [], True)
+    damaged = ref.copy()
+    del damaged['columns']
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.evaluate({0: runs[0]}, ref, damaged)
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.aligned(damaged)
+    runs[1][2]['delta_mass'] = 1.0
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.snapshot(runs, [], True)
+    del runs[1][2]['peak_mass']
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.snapshot(runs, [], True)
+    for _, _, frame in runs.values():
+        frame['peak_mass'] = frame['delta_mass'] = 1.0
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.snapshot(runs, [], True)
