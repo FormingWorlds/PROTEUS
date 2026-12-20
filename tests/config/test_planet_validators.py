@@ -280,9 +280,16 @@ def test_oxygen_start_defaults():
     assert planet.elements.O_seed_T == 2173
 
 
-@given(st.one_of(st.none(), st.booleans(), st.floats(), st.integers(), st.text()))
-def test_invalid_oxygen_source(value):
+@given(
+    st.sampled_from(['user_constant', 'from_O_budget', 'from_mantle_redox']),
+    st.one_of(st.none(), st.booleans(), st.floats(), st.integers(), st.text()),
+)
+def test_invalid_oxygen_source(valid, value):
     """Only the three named oxygen laws are valid."""
+    planet = Planet(fO2_source=valid)
     if value not in ('user_constant', 'from_O_budget', 'from_mantle_redox'):
+        with pytest.raises((TypeError, ValueError), match='fO2_source'):
+            planet.fO2_source = value
+        assert planet.fO2_source == valid
         with pytest.raises((TypeError, ValueError), match='fO2_source'):
             Planet(fO2_source=value)

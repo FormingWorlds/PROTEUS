@@ -813,8 +813,9 @@ def test_resume_requires_the_original_implicit_source(tmp_path, version):
     record.write_text(f'config_version = "{version}"\n[planet]\nmass_tot = 1.0\n')
     path = tmp_path / 'config.toml'
     path.write_text('config_version = "3.3"\n')
-    with pytest.raises(ValueError, match='user_constant'):
+    with pytest.raises(ValueError, match='user_constant') as exc:
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    assert 'planet.elements.O_mode = "ic_chemistry"' in str(exc.value)
     path.write_text('[planet]\nfO2_source = "user_constant"\n')
     fo2_start.check_resume_oxygen(_config(source='user_constant'), path, tmp_path)
     path.write_text('[planet]\nfO2_source = "from_O_budget"\n')
@@ -831,8 +832,9 @@ def test_resume_requires_explicit_oxygen_when_record_is_ambiguous(tmp_path, reco
     mode = 'planet.elements.O_mode = "ic_chemistry"\n'
     for text, key in [('', 'fO2_source'), (source, 'O_mode'), (mode, 'fO2_source')]:
         path.write_text(text)
-        with pytest.raises(ValueError, match=key):
+        with pytest.raises(ValueError, match=key) as exc:
             fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+        assert str(tmp_path / 'init_coupler.toml') in str(exc.value)
     path.write_text(source + mode)
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
 
@@ -847,8 +849,9 @@ def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     )
     path = tmp_path / 'config.toml'
     path.write_text(source)
-    with pytest.raises(ValueError, match='kg'):
+    with pytest.raises(ValueError, match='kg') as exc:
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    assert 'planet.fO2_source = "from_O_budget"' in str(exc.value)
     path.write_text(source + 'planet.elements.O_mode = "ic_chemistry"')
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
     saved.write_text('config_version = "3.3"\n')
@@ -878,10 +881,12 @@ def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
             source=new if set_source else 'from_O_budget',
             O_mode=new_mode if set_mode else 'ic_chemistry',
         )
+        original = record.read_bytes()
         if (set_source or old == 'from_O_budget') and (set_mode or old_mode == 'ic_chemistry'):
             fo2_start.check_resume_oxygen(config, request, tmp_path)
         else:
             with pytest.raises(ValueError, match='oxygen law'):
                 fo2_start.check_resume_oxygen(config, request, tmp_path)
+        assert record.read_bytes() == original
 
     compare()
