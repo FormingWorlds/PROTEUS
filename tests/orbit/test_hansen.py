@@ -305,14 +305,15 @@ def test_kmin_kmax_for_e_builds_once_and_rejects_outside_grid(monkeypatch):
     def fake_init(e_grid=None, force=False):
         built['n_calls'] += 1
         hansen_mod._k_range_table = _KRangeTable(
-            e_grid=np.array([0.0, 0.5]), kmin=np.array([-6, -10]), kmax=np.array([6, 12])
+            e_grid=np.array([0.0, 0.5]), kmin=np.array([-6, -10]), kmax=np.array([14, 12])
         )
 
     monkeypatch.setattr(hansen_mod, 'init_k_range_table', fake_init)
 
     kmin, kmax = kmin_kmax_for_e(0.05)
     assert built['n_calls'] == 1
-    assert (kmin, kmax) == (-6, 6)
+    assert (kmin, kmax) == (-10, 14)
+    assert kmin_kmax_for_e(0.0) == (-6, 14)
 
     assert kmin_kmax_for_e(0.5) == (-10, 12)
     for e in (-0.01, np.nextafter(0.5, 1), np.nan, np.inf):
@@ -568,20 +569,24 @@ def test_default_hansen_limits_cover_every_tabulated_range(monkeypatch):
 
 @pytest.mark.physics_invariant
 def test_harmonic_window_at_nominal_grid_node(monkeypatch):
-    """Select the harmonic window at the node and the lower window between nodes."""
+    """Retain the sectoral harmonic k = 327 above the cutoff just below e = 0.88."""
 
     def window(e):
-        """Compute only the two windows on either side of the boundary."""
-        return _select_k_range(e) if 0.876 < e < 0.881 else (-2, 4)
+        """Compute the windows at the node and its two neighbours."""
+        return _select_k_range(e) if 0.876 < e < 0.884 else (-2, 4)
 
     monkeypatch.setattr(hansen_mod, '_select_k_range', window)
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
-    assert kmin_kmax_for_e(0.8799) == (-235, 326)
+    assert kmin_kmax_for_e(0.877) == (-235, 326)
+    amplitude = _hansen_integral(0.8799, 2, np.array([327]), 65536).item()
+    assert abs(amplitude) > 0.001
+    assert kmin_kmax_for_e(0.8799) == (-245, 340)
     assert kmin_kmax_for_e(0.88) == (-245, 340)
+    assert kmin_kmax_for_e(np.nextafter(0.88, 1)) == _select_k_range(0.883)
     assert padded_k_range_for_evection(0.87, 0.01, 1.0) == (-245, 340)
 
     init_k_range_table(np.array([0.877, 0.8801, 0.9]), force=True)
-    assert kmin_kmax_for_e(0.88) == (-235, 326)
+    assert kmin_kmax_for_e(0.88) == _select_k_range(0.8801)
     assert kmin_kmax_for_e(0.8801) == _select_k_range(0.8801)
 
 
