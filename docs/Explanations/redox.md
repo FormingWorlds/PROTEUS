@@ -8,9 +8,9 @@ See [Planet configuration](../Reference/config/planet.md) for configuration fiel
 
 ## Why track the redox state
 
-With the default `planet.fO2_source = "user_constant"`, outgassing uses a fixed oxygen-fugacity offset from the iron-wüstite (IW) buffer:
-
-`outgas.fO2_shift_IW`.
+By default, `planet.fO2_source = "from_O_budget"` lets the oxygen fugacity follow the [free oxygen inventory](fo2_start.md).
+The first solve sets that inventory at the chosen offset from the iron-wüstite (IW) buffer unless you specify an oxygen budget.
+To hold the offset at `outgas.fO2_shift_IW`, set `planet.fO2_source = "user_constant"`.
 
 In a crystallizing magma ocean, this offset can evolve. Fe$^{3+}$ and Fe$^{2+}$ partition differently between the melt and newly formed crystals, changing the Fe$^{3+}$/Fe$^{2+}$ ratio of the remaining melt and therefore its $f_{\rm O_2}$.
 
@@ -45,7 +45,7 @@ Setting `planet.fO2_source = "from_mantle_redox"` enables this calculation. PROT
 
 | Key | Meaning | Default |
 |---|---|---|
-| `planet.fO2_source` | Set to `"from_mantle_redox"` to enable the tracker. Other values disable it. | `"user_constant"` |
+| `planet.fO2_source` | Set to `"from_mantle_redox"` to enable the tracker. Other values disable it. | `"from_O_budget"` |
 | `planet.interior_chem.ferric_fraction_initial` | Initial melt Fe$^{3+}$/Fe$_{\rm T}$, $f_0$, in the interval $(0,1)$. | `0.1` |
 | `planet.interior_chem.metal_saturation` | Off by default. `true` adds a check for Fe-metal saturation (3FeO = 2FeO$_{1.5}$ + Fe) between crystallization steps, following Schaefer et al. (2024, Section 2.7), and counts cells below $\phi=0.15$ as solid. This page describes the model with `false`; the module docstring of `interior_chem/redox.py` describes the metal step. | `false` |
 | `planet.interior_chem.partition_coefficients` | Fe$^{2+}$ and Fe$^{3+}$ partition coefficients: `"mgsio3"` (bridgmanite and pyroxenes), `"bulk_BSE"` (bulk values of the Schaefer et al. layers) or `"mgsio3_kd"` (`"mgsio3"` with a pressure- and temperature-dependent Fe$^{2+}$ coefficient in bridgmanite and post-perovskite); see [step 4](#4-partition-iron-into-the-new-solid). | `"mgsio3"` |

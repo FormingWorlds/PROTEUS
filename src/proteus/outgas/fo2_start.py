@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 import numpy as np
@@ -57,6 +58,55 @@ def refuse_late_seed(config: Config, hf_row: dict, *, initial: bool) -> None:
             'The fO2 start mode finds no finite positive O seed (O_kg_seed) after the start of '
             'the run; a seed made now would hold the O of a later state. Start a new run. With '
             'planet.elements.O_mode = "kg", a resumed run keeps the O of its last row.'
+        )
+
+
+def check_resume_oxygen(
+    config: Config, config_path: Path | str, output_dir: Path | str
+) -> None:
+    """Refuse an implicit change of oxygen law before any resume write.
+
+    Parameters
+    ----------
+    config
+        Requested configuration with defaults applied.
+    config_path
+        Input file that identifies the user's explicit choices.
+    output_dir
+        Run directory with the original configuration in init_coupler.toml.
+    """
+    from proteus.config import read_config
+
+    requested = read_config(config_path).get('planet', {})
+    explicit_source = 'fO2_source' in requested
+    explicit_mode = 'O_mode' in requested.get('elements', {})
+    if explicit_source and explicit_mode:
+        return
+
+    record = Path(output_dir) / 'init_coupler.toml'
+    try:
+        saved = read_config(record)
+    except (OSError, ValueError):
+        saved = {}
+    version = str(saved.get('config_version', ''))
+    planet = saved.get('planet', {})
+    elements = planet.get('elements', {}) if isinstance(planet, dict) else None
+    if version not in ('3.0', '3.1', '3.2', '3.3') or not isinstance(elements, dict):
+        raise ValueError(
+            f'Cannot determine the oxygen law from {record}. Set the original '
+            'planet.fO2_source and planet.elements.O_mode explicitly to resume.'
+        )
+
+    default = 'from_O_budget' if version == '3.3' else 'user_constant'
+    source = planet.get('fO2_source', default)
+    mode = elements.get('O_mode', 'ic_chemistry')
+    if (not explicit_source and source != config.planet.fO2_source) or (
+        not explicit_mode and mode != config.planet.elements.O_mode
+    ):
+        raise ValueError(
+            f'The requested defaults change the oxygen law in {record}. '
+            f'To resume with the original law, set planet.fO2_source = "{source}" '
+            f'and planet.elements.O_mode = "{mode}".'
         )
 
 
