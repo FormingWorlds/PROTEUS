@@ -56,7 +56,7 @@ There is no plot because the flag has only 2 values, on and off.
 
 - At 400 K the OLR with the continuum lies 0.3 W m$^{-2}$ above the extended published range, so the steam test omits that temperature from the range check.
 - The 3 curves use different H$_2$O continua (MT_CKD 2.4, MT_CKD 2.5 and the BPS formalism). The case compares models, not measurements.
-- The curves are read from 1 figure, Fig. 12a of Hamano et al. (2015), for a column of 260 bar. The reads differ from the lines of the figure by at most 1.1 W m$^{-2}$ between 400 and 1500 K. The 10 bar difference to our column changes the OLR with the continuum by at most 0.03 W m$^{-2}$ up to 1500 K.
+- Figure 12a of Hamano et al. (2015) shows all 3 curves for a steam column of 260 bar. The AGNI files contain a 2020 DataThief reading of the figure. An independent reading of the vector paths in the PDF agrees within 1.1 W m$^{-2}$ at all 98 shared points on the 25 K grid from 400 to 1500 K. The 10 bar difference to our column changes the OLR with the continuum by at most 0.03 W m$^{-2}$ up to 1500 K.
 - The case covers pure steam up to 1500 K. The published curves go on to 1970 to 2270 K, but there the spectral file is too coarse for this test: at 2200 K, 64 bands and 2048 bands differ by 53 % ([Spectral resolution](spectral_file.md#radiation-limit-of-a-steam-atmosphere)).
 - Steam tests the self continuum of H$_2$O. It does not test the other pairs of gases.
 
