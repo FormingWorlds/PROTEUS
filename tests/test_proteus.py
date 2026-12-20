@@ -6280,9 +6280,11 @@ def test_chemistry_target_snapshot_written_only_at_a_crossed_target(
     with (
         patch('proteus.atmos_clim.wrapper.write_atmosphere_snapshot') as mock_write,
         patch('proteus.utils.coupler.WriteHelpfileToCSV') as mock_csv,
+        patch.object(p, '_save_orbit') as save_orbit,
     ):
         result = p._write_chemistry_target_snapshot()
 
+    assert save_orbit.call_count == int(written)
     assert result is written
     assert mock_write.call_count == int(written)
     # the helpfile goes to disk with the snapshot, so a resume sees the snapshot's row
@@ -6899,6 +6901,24 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
 
 
+def test_resume_keeps_the_orbit_heat_instead_of_the_latest_heat_file(tmp_path):
+    """A restored response supplies the heat at the selected row."""
+    from proteus.orbit.common import Tides_t
+
+    p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
+    p.config.orbit.module = 'obliqua'
+    p.config.orbit.planet_satellite_model = 'ps1d'
+    p.config.orbit.satellite.include_satellite = True
+    tides = Tides_t()
+    tides.add('planet', 'satellite')
+    tides.add('satellite', 'planet')
+    _resume_with_patches(
+        p, _make_hf_df(), patch('proteus.orbit.resume.restore_orbit', return_value=tides)
+    )
+    assert p.tides_o is tides
+    p.interior_o.resume_tides.assert_not_called()
+
+
 def test_first_pass_stop_without_satellite_response_writes_helpfile(tmp_path):
     """A stop before the first tidal response must leave a readable row."""
     from proteus.utils.coupler import (
@@ -6945,9 +6965,13 @@ def test_chemistry_target_without_response_writes_helpfile(tmp_path):
     assert not list((tmp_path / 'data').glob('*_orbit.nc'))
 
 
-@pytest.mark.parametrize('stop', [1, 5])
-def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path, stop):
-    """The discarded orbit must never replace the orbit of the kept row."""
+@pytest.mark.parametrize(
+    'stop, write_mod',
+    [(1, 1), (5, 1), (5, 3), (None, 2)],
+    ids=['initial', 'later', 'between', 'normal'],
+)
+def test_final_orbit_matches_the_last_accepted_step(tmp_path, stop, write_mod):
+    """Only a normal stop writes the final orbit between scheduled snapshots."""
     import netCDF4 as nc
 
     from proteus.outgas.common import OxygenTraceSpent
@@ -6959,7 +6983,7 @@ def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path, 
     )
     from proteus.utils.helper import format_subyear_time
 
-    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
+    p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=write_mod, dt_write_rel=0.0)
     p.config.orbit.planet_satellite_model = 'ps1d'
     p.config.orbit.satellite.include_satellite = True
 
@@ -6992,15 +7016,20 @@ def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path, 
         patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
         patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
         patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
-        stop_at_loop=7,
+        stop_at_loop=6,
     )
     rows = ReadHelpfileFromCSV(str(tmp_path))
-    assert p.o_trace_stop and len(rows) == stop
+    assert p.o_trace_stop == (stop is not None)
+    assert len(rows) == (6 if stop is None else stop)
     assert rows.Time.iloc[-1] == p.hf_row['Time']
-    assert (rows.Time.iloc[-1] > 0) == (stop > 1)
-    path = tmp_path / 'data' / (format_subyear_time(rows.Time.iloc[-1]) + '_orbit.nc')
-    with nc.Dataset(path) as ds:
-        assert ds.Time == rows.Time.iloc[-1]
+    assert (rows.Time.iloc[-1] > 0) == (stop != 1)
+    times = list(rows.Time.iloc[::write_mod])
+    if stop is None:
+        times.append(rows.Time.iloc[-1])
+    paths = [tmp_path / 'data' / (format_subyear_time(t) + '_orbit.nc') for t in times]
+    assert set((tmp_path / 'data').glob('*_orbit.nc')) == set(paths)
+    with nc.Dataset(paths[-1]) as ds:
+        assert ds.Time == times[-1]
         assert ds.dt_yr == pytest.approx(0.5)
         assert ds['satellite_imag'][0] == pytest.approx(-0.01)
         assert ds['tides'][0] == pytest.approx(1e-7)

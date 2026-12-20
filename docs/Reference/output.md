@@ -43,7 +43,9 @@ pair of files per available source.
 The orbit snapshot supplies the tidal response of each body and the heat for the first interior step on resume.
 PROTEUS writes `data/<time>_orbit.nc` in NetCDF format for `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` set to `ps1d` or `ps1d_evec`, once the responses are available.
 The star-planet model `sp1d` writes no orbit snapshot.
-Each array has a Fletcher32 checksum to detect damage to its data.
+NetCDF checks the Fletcher32 checksum of each array chunk on read.
+If the check fails, PROTEUS treats the snapshot as damaged.
+The check can miss damage that affects both the data and the checksum.
 The time in years has three decimal places, with `p` for the decimal point.
 For example, the orbit snapshot at 12.25 yr is `12p250_orbit.nc`.
 See [Resuming a run with a satellite](../How-to/usage_running.md#resuming-a-run-with-a-satellite) for the checks at restart.

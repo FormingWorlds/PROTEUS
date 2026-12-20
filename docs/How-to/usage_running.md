@@ -66,7 +66,7 @@ Zero means that no limit applies. If the column is absent, PROTEUS warns and use
 
 ### Resuming a run with star-planet tides
 
-For `orbit.star_planet_model = 'sp1d'`, the first step is approximate.
+With `orbit.star_planet_model = 'sp1d'`, PROTEUS saves no orbit snapshot, so the first step after restart is approximate.
 The interior can read the heating and melt fraction from `data/tides_recent.dat`, which can belong to a different step.
 After that interior step, PROTEUS computes the planet's response to the star before it advances the orbit.
 The adaptive orbit solver starts again from `orbit.solver.dt0_yr`.
@@ -75,21 +75,22 @@ The adaptive orbit solver starts again from `orbit.solver.dt0_yr`.
 
 If `orbit.satellite.include_satellite = true` and `orbit.planet_satellite_model` is `ps1d` or `ps1d_evec`, keep the [orbit snapshot](../Reference/output.md#orbit-snapshots) with the other snapshots.
 It stores how each body responds to the other's tidal forcing, and the heat that the next interior step needs.
-The orbit snapshot does not affect which helpfile row PROTEUS selects.
 
-If the file check times out or the file opens in the check but not in the run, PROTEUS stops with [`SnapshotCheckError`](troubleshooting.md#a-resume-moves-an-unreadable-snapshot-aside).
-Check whether another process holds the file open before you resume.
+If PROTEUS cannot determine whether the file opens, it stops with [`SnapshotCheckError`](troubleshooting.md#orbit-snapshot-check).
+Removing the orbit file leaves the selected row unchanged.
 
-If the snapshot is missing, damaged or inconsistent with the selected row, orbit model or tidal module, the next step depends on the orbit model.
+If the snapshot is missing, damaged or inconsistent with the selected row, orbit model or tidal module, PROTEUS cannot use it.
 
-- For `ps1d_evec`, PROTEUS first checks the [relative distance from resonance](../Explanations/orbit.md#evection-resonance-ps1d_evec) at the selected row.
-  The limit is 1.5 times the larger of `orbit.solver.resonance_margin_enter` and `orbit.solver.resonance_margin_exit`.
-  If the distance is finite and its magnitude is at or below this limit, the run stops with `Unknown evection state`.
-  Restore the matching orbit snapshot from a backup or start again.
-- Otherwise, and for `ps1d`, PROTEUS warns you before an approximate restart.
-  The first interior step can use heating and melt fractions from `data/tides_recent.dat`, which can belong to a different step.
-  PROTEUS then computes both tidal responses on that interior and resets the [orbit substep](../Explanations/orbit.md#adaptive-substep-controller).
-  For `ps1d_evec`, the resonance filter, history and time step cooldown also return to their initial states.
+1. For `ps1d_evec`, PROTEUS first checks the [relative distance from resonance](../Explanations/orbit.md#evection-resonance-ps1d_evec) at the selected row.
+   The limit is 1.5 times the larger of `orbit.solver.resonance_margin_enter` and `orbit.solver.resonance_margin_exit`.
+   If the distance is finite and its magnitude is at or below this limit, the run stops with `Unknown evection state`.
+   Restore the matching orbit snapshot from a backup or start again.
+2. In all other cases, including `ps1d`, PROTEUS warns you before an approximate restart.
+   The first interior step can use heating and melt fractions from `data/tides_recent.dat`, which can belong to a different step.
+   PROTEUS then computes both tidal responses on that interior and resets the [orbit substep](../Explanations/orbit.md#adaptive-substep-controller).
+   For `ps1d_evec`, the resonance filter, history and time step cooldown return to their initial states.
+   For this model, the last sample time and next output time for `fine_evection_data.csv` also reset.
+   Check for repeated times before you use that file.
 
 In an Earth-Moon run with `ps1d`, SPIDER and AGNI, the restart time is 21 yr.
 At 1,021 yr, the first step after restart, the surface tidal heat flux (`F_tidal`) is 1.16 MW m$^{-2}$ without the orbit snapshot.
@@ -109,9 +110,10 @@ The selected row can be older than the last row for two reasons.
 - With Aragog, the stop writes no final interior snapshot.
 - With SPIDER, the stopped step can overwrite the snapshot of the last row if both times round to the same whole year.
 
+PROTEUS schedules snapshots by step count (`params.out.write_mod`) and elapsed time (`params.out.dt_write_rel`).
 If the last accepted step fell between scheduled snapshots, it can have a final atmosphere snapshot but no orbit snapshot.
 The [satellite checks](#resuming-a-run-with-a-satellite) still apply.
-For `ps1d_evec`, set `params.out.write_mod = 1` before the run to keep an orbit snapshot at each accepted step.
+For `ps1d_evec`, the default `params.out.write_mod = 1` saves the orbit at each accepted step once both responses are available.
 
 !!! note "The resumed run can stop again"
     With unchanged settings the resumed run can stop again at its first solve. The stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only an `outgas.mass_thresh` below 10$^6$ kg lowers it. Do not raise `outgas.mass_thresh` above every volatile and noble-gas total: the desiccation check can then count the planet as desiccated, and the desiccated path empties the atmosphere and, without solid-phase trapping, the melt.

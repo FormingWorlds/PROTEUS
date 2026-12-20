@@ -113,6 +113,19 @@ def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
         assert 'does not match' in caplog.text
 
 
+@pytest.mark.parametrize('change', ['grid', 'model'])
+def test_orbit_requires_the_same_grid_and_satellite_model(tmp_path, change):
+    """A change of grid or satellite model invalidates the stored heat and spectra."""
+    orbit, row, tides, interior = _case()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    if change == 'model':
+        orbit.planet_satellite_model = 'ps1d'
+    cells = 3 if change == 'grid' else interior.nlev_s
+    target = SimpleNamespace(nlev_s=cells)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': cells}
+
+
 @pytest.mark.parametrize('model', [None, 'ps0d', 'ps1d', 'ps1d_evec'])
 def test_no_checkpoint_without_satellite(model):
     """A disabled satellite must never open the data directory."""
