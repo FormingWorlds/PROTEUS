@@ -108,10 +108,15 @@ A run can stop with status 19, volatile oxygen spent ([When escape drains the ox
     A tides file with the whole-year name of the last row can keep the state of the dropped step, and so can the files with one name for the whole run: `zalmoxis_output.dat`, `spider_mesh.dat`, `sat_tides.nc` and `fine_evection_data.csv`.
 
 [Resume the stopped run](#resuming-a-stopped-run) with the same configuration.
-The selected row can be older than the last row for two reasons.
+PROTEUS resumes from the last row with a usable snapshot pair. With the Aragog interior, PROTEUS searches backwards and skips each [giant impact row](#resuming-a-run-after-a-giant-impact) it encounters before it finds a usable pair. Each required snapshot for the selected row must open.
+
+- The dummy and boundary interiors write no interior snapshot. All other interiors require one.
+- The dummy atmosphere writes no atmosphere snapshot. All other atmospheres require one.
+
+The selected row can precede the last helpfile row.
 
 - With Aragog, the stop writes no final interior snapshot.
-- With SPIDER, the stopped step can overwrite the snapshot of the last row if both times round to the same whole year.
+- SPIDER names its snapshot `'%.0f.json'` from the time in years. If the stopped step and the last row round to the same whole year, the stopped step overwrites the snapshot of the last row.
 
 PROTEUS schedules snapshots by step count (`params.out.write_mod`) and elapsed time (`params.out.dt_write_rel`).
 If the last accepted step fell between scheduled snapshots, it can have a final atmosphere snapshot but no orbit snapshot.
@@ -120,6 +125,10 @@ For `ps1d_evec`, the default `params.out.write_mod = 1` saves the orbit at each 
 
 !!! note "The resumed run can stop again"
     With unchanged settings the resumed run can stop again at its first solve. The stop value is the lower of `outgas.mass_thresh` and 10$^6$ kg, so only an `outgas.mass_thresh` below 10$^6$ kg lowers it. Do not raise `outgas.mass_thresh` above every volatile and noble-gas total: the desiccation check can then count the planet as desiccated, and the desiccated path empties the atmosphere and, without solid-phase trapping, the melt.
+
+### Resuming a run after a giant impact
+
+With the Aragog interior, the snapshot describes the mantle before the impact re-melts it. If the search reaches an impact row, PROTEUS resumes from the last usable earlier pair and replays the impact. This applies whether or not the impact row has a complete pair. Keep accretion enabled for replay. If no earlier pair has enough history, start a new run. A usable snapshot after the impact needs no replay.
 
 ## Running PROTEUS on remote machines and servers
 
@@ -204,7 +213,7 @@ To track performance over a longer time, use [proteus-bench](https://github.com/
 
 A simulation can generate a large number of files, which becomes a problem when running large [parameter grids](usage_grids.md). The `params.out.archive_mod` configuration option tells PROTEUS when to gather a run's output files into `.tar` archives.
 
-A resumed run (`--resume`) unpacks from `data.tar` only the files it reads: the runtime files, such as the EOS tables, and the snapshots of the latest 10 snapshot times. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
+On resume, PROTEUS unpacks the runtime files, such as the EOS tables, and the latest 10 snapshot times from `data.tar`. To [replay a giant impact](#resuming-a-run-after-a-giant-impact), it also reads older snapshots as needed. The archive itself is not changed, and archiving skips a file whose archived copy has the same size and modification time.
 
 Archiving makes the files inaccessible for analysis or plotting. Extract the archives from a run using:
 
