@@ -50,7 +50,7 @@ The node masses are Aragog's cell masses, rescaled so that they sum to $M_\mathr
 
 ## Trapped mass check
 
-The code compares each species mass in the node record with its `_kg_trapped` column after the layer step. For an existing record it also checks for a shortfall before it assigns missing mass to the crystals. It warns if either mass is negative or non-finite. It also warns if the absolute difference exceeds 1e-9 times the largest of the two masses and the species inventory in kg. Only a finite, non-negative `_kg_total` contributes to this scale.
+The code checks each `_kg_trapped` mass before and after the layer step against the available node record, with at most one warning per species per step. If the mantle froze without profiles, the code checks for a shortfall after the crystals take up the missing mass. It warns if either mass is negative or non-finite. It also warns if the absolute difference exceeds 1e-9 times the largest of the two masses and the species inventory in kg. Only a finite, non-negative `_kg_total` contributes to this scale.
 
 ## Returns, escape and desiccation
 

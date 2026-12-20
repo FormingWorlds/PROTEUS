@@ -307,30 +307,32 @@ def _describe(step: TrappingStep, layers, hf_row: dict, prev: dict, mass) -> Non
         step.front_courant = step.v_front * dt_s / layers.thickness
 
 
-def _check_record(record, hf_row: dict, rtol: float = 1.0e-9, *, deficits_only=False) -> None:
-    """Warn where the per-node record and the ``_kg_trapped`` columns disagree.
-
-    Both masses must be finite and non-negative. The tolerance is ``rtol``
-    times the larger mass or the species inventory in kg, whichever is
-    greatest. Only a finite, non-negative inventory can set this scale.
-    This allows for rounding when the trapped reservoir empties. Before
-    adoption, check only the deficits that adoption can hide.
-    """
+def _check_record(record, hf_row: dict, rtol=1e-9, *, skip=(), recovering=False) -> set[str]:
+    """Return the species warned about for invalid or inconsistent trapped masses [kg]."""
+    warned = set()
     for sp in RECORD_SPECIES:
-        held, raw = record.trapped(sp), float(hf_row.get(f'{sp}_kg_trapped', 0.0))
-        if deficits_only and not held < raw:
+        if sp in skip:
             continue
-        total = float(hf_row.get(f'{sp}_kg_total', 0.0))
-        scale = max(held, raw, total if 0.0 <= total < np.inf else 0.0)
-        gap = abs(held - raw)
-        if not (0.0 <= held < np.inf and 0.0 <= raw < np.inf and gap <= rtol * scale):
+        raw = float(hf_row.get(f'{sp}_kg_trapped', 0.0))
+        if record is None:
+            if 0.0 <= raw < np.inf:
+                continue
+            log.warning('Trapping: the helpfile holds %.12g kg of %s before burial.', raw, sp)
+        else:
+            held = record.trapped(sp)
+            if recovering and 0.0 <= held < raw < np.inf:
+                continue
+            total = float(hf_row.get(f'{sp}_kg_total', 0.0))
+            scale = max(held, raw, total if 0.0 <= total < np.inf else 0.0)
+            gap = abs(held - raw)
+            if 0.0 <= held < np.inf and 0.0 <= raw < np.inf and gap <= rtol * scale:
+                continue
             log.warning(
-                'Trapping: the record holds %.12g kg of %s, the helpfile %.12g kg, %.3g kg apart.',
-                held,
-                sp,
-                raw,
-                gap,
+                f'Trapping: the record holds {held:.12g} kg of {sp}, the helpfile '
+                f'{raw:.12g} kg, {gap:.3g} kg apart.'
             )
+        warned.add(sp)
+    return warned
 
 
 def _log(step: TrappingStep, layers) -> None:
@@ -510,6 +512,7 @@ def run_layer_trapping(
     """
     profiles = layer_profiles(hf_row, interior_o)
     if profiles is None:
+        _check_record(None, hf_row)
         return _fallback(config, hf_row, prev, interior_o, dm_rm, melt_mass)
     tr = config.outgas
     rfront_loc = critical_melt_fraction(config)
@@ -519,10 +522,9 @@ def run_layer_trapping(
         melt_mass = float(prev.get('M_mantle', hf_row.get('M_mantle', 0.0))) * ocean_prev
     record = _usable_record(interior_o, profiles['n'])
     trapped = {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
-    if record is not None:
-        _check_record(record, hf_row, deficits_only=True)
-    elif any(kg > 0.0 for kg in trapped.values()):
-        # The run trapped before this record: restart it on the previous step.
+    frozen = prev.get('trap_branch') == BRANCH_FALLBACK and prev.get('trap_kg_step', 0) > 0
+    warned = _check_record(record, hf_row, recovering=frozen)
+    if record is None and any(kg > 0.0 for kg in trapped.values()):
         record = _seed_from_snapshot(dirs, prev, profiles, rfront_loc, float(tr.trap_phi_min))
     if record is not None:
         adopt_unrecorded(record, profiles['mass'], trapped)
@@ -574,12 +576,10 @@ def run_layer_trapping(
         step.branch = BRANCH_REMELT
     apply_to_reservoirs(hf_row, step.trapped_kg)
     if record is None:
-        # A record started this step holds only this step's burials; trapped mass
-        # from before it is assigned now, so it remelts with its nodes.
-        adopt_unrecorded(
-            new_record, profiles['mass'], {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
-        )
-    _check_record(new_record, hf_row)
+        # Assign older trapped mass after the new record takes this step's burials.
+        trapped = {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
+        adopt_unrecorded(new_record, profiles['mass'], trapped)
+    _check_record(new_record, hf_row, skip=warned)
     interior_o.trap_record = new_record
     record_step(hf_row, step)
     _log(step, layers)

@@ -4,7 +4,7 @@
 
 This page checks how the layer trapping scheme (`outgas.trap_mode = "layers"`) drains the melt held between the crystals of the mush, node by node (`proteus.outgas.layer_drainage`). A node is one cell of the radial mesh of the Aragog interior solver. The melt between the crystals of a node is its pore melt. It rises into the node above when the melt is lighter than the crystals, and the scheme keeps what is left when the node freezes.
 
-Validation here means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The answers come from the drainage integral of the front scheme, a second code, from 2 analytical solutions, and for a thin cell from the same case run with a sub-step fraction 100 times smaller. If this part of the code were wrong, a run would trap too much or too little water and CO$_2$ in its mantle, and the atmosphere would get the rest. Every case runs at the sub-step the scheme uses in a real run, `SUBSTEP_FRACTION = 0.1`.
+Validation here means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The answers come from the drainage integral of the front scheme, a second code, from 2 analytical solutions, and for a thin cell from the same case run with a sub-step fraction of 0.0003. If this part of the code were wrong, a run would trap too much or too little water and CO$_2$ in its mantle, and the atmosphere would get the rest. Every case runs at the sub-step the scheme uses in a real run, `SUBSTEP_FRACTION = 0.1`.
 
 Each case below has the same layout: why the check exists, what it tests, how we know the right answer, why it matters, a plot, and a box "Test details". Symbols used on this page:
 
