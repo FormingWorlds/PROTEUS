@@ -1,0 +1,93 @@
+"""Reference columns for the transition between full and transparent AGNI."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from proteus.config._atmos_clim import Agni
+
+pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
+
+PAIRS = Path(__file__).parents[1] / 'data' / 'atmos_clim' / 'agni_transparency.csv'
+GASES = ('H2O', 'CO2', 'H2')
+PRESSURES = (0.1, 0.03, 0.01, 0.001, 0.0001)
+
+
+def _plot_pairs(pairs):
+    """Plot the signed flux and temperature differences at matched pressures."""
+    import matplotlib.pyplot as plt
+
+    fig, axes = plt.subplots(2, 2, figsize=(9, 6), sharex=True, sharey='row')
+    for column, temperature in enumerate((800, 1680)):
+        ax, lower = axes[:, column]
+        ax.set_title(f'{temperature} K')
+        for gas, marker in zip(GASES, 'os^', strict=True):
+            rows = pairs[(pairs.reference_K == temperature) & (pairs.gas == gas)]
+            x = rows.pressure_bar
+            style = dict(marker=marker, markersize=5, fillstyle='none')
+            ax.plot(x, rows.flux_change, label=gas if column == 0 else None, **style)
+            lower.plot(x, rows.temperature_change, **style)
+        ax.set_yscale('symlog', linthresh=0.25)
+        lower.set_yscale('symlog', linthresh=1)
+        lower.set_xscale('log')
+        ax.set_yticks([-100, -1, 0, 0.2], ['-100', '-1', '0', '0.2'])
+        lower.set_yticks([0, 1, 10, 100], ['0', '1', '10', '100'])
+        lower.set_xticks([1e-4, 1e-3, 1e-2, 1e-1], ['0.0001', '0.001', '0.01', '0.1'])
+        lower.set_xlabel('Pressure [bar]')
+        for panel in (ax, lower):
+            panel.minorticks_off()
+            panel.grid(False)
+            panel.tick_params(top=False, right=False)
+            panel.axhline(0, color=panel.spines['left'].get_edgecolor(), alpha=0.4, lw=0.7)
+    axes[0, 0].set_ylabel('Flux change [%]')
+    axes[1, 0].set_ylabel('Change [K]')
+    legend = fig.legend(loc='lower center', ncol=3)
+    fig.tight_layout(rect=(0, 0.1, 1, 1))
+    fig.canvas.draw()
+    for ax in axes.flat:
+        for artist in (ax, ax.xaxis.label, *ax.get_xticklabels()):
+            assert not legend.get_window_extent().overlaps(artist.get_window_extent())
+        for line in ax.lines:
+            points = line.get_transform().transform(line.get_xydata())
+            for label in (ax.title, ax.yaxis.label, ax.xaxis.label):
+                assert not any(label.get_window_extent().contains(*point) for point in points)
+    return fig
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_agni_transparency_pairs(validation_plot):
+    """The skin flux constrains the flux at the top for each of 60 stored solves."""
+    pairs = pd.read_csv(PAIRS)
+    keys = ['gas', 'reference_K', 'pressure_bar']
+    expected = pd.MultiIndex.from_product([GASES, (800, 1680), PRESSURES], names=keys)
+    assert pairs.set_index(keys).index.equals(expected)
+    for mode in ('full', 'transparent'):
+        cost = pairs['residual_Wm2_' + mode]
+        tolerance = pairs['tolerance_Wm2_' + mode]
+        assert ((cost >= 0) & (cost < tolerance)).all()
+        surface = pairs['T_K_' + mode]
+        assert (surface > 0).all()
+        # The 50 flux differences and the skin residual sum to the top flux
+        # minus conduction through a 0.01 m skin of conductivity 2 W/(m K).
+        mismatch = abs(pairs['F_Wm2_' + mode] - 200 * (pairs.magma_K - surface))
+        assert (mismatch < 51**0.75 * tolerance).all()
+
+    hot_hydrogen = (pairs.gas == 'H2') & (pairs.reference_K == 1680)
+    assert (~pairs.bound_full == (hot_hydrogen & pairs.pressure_bar.isin([0.03, 0.01]))).all()
+    stale = (pairs.gas == 'H2') & pairs.pressure_bar.eq(0.1)
+    assert (~pairs.bound_transparent == stale).all()
+    assert np.allclose(pairs.T_K_transparent, pairs.reference_K, rtol=0, atol=0.001)
+    assert (pairs.F_Wm2_transparent > 0).all()
+    pairs['flux_change'] = 100 * (pairs.F_Wm2_full / pairs.F_Wm2_transparent - 1)
+    pairs['temperature_change'] = pairs.T_K_full - pairs.T_K_transparent
+    steam = pairs[(pairs.gas == 'H2O') & (pairs.reference_K == 800)]
+    limit = Agni().psurf_thresh
+    assert limit == min(PRESSURES)
+    assert steam.loc[steam.pressure_bar.eq(limit), 'F_Wm2_full'].item() > 0
+    assert steam.loc[steam.pressure_bar.eq(0.1), 'F_Wm2_full'].item() < 0
+    validation_plot(lambda: _plot_pairs(pairs), 'atmos_clim_agni_transparency')

@@ -635,7 +635,7 @@ def test_valid_config_version_rejects_old():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    with pytest.raises(ValueError, match='config_version = "3.2"'):
+    with pytest.raises(ValueError, match='config_version = "3.3"'):
         valid_config_version(instance, SimpleNamespace(), '2.0')
 
     # Discrimination: the rejection path must not mutate the input instance.
@@ -655,7 +655,7 @@ def test_valid_config_version_accepts_current():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    result = valid_config_version(instance, SimpleNamespace(), '3.2')
+    result = valid_config_version(instance, SimpleNamespace(), '3.3')
     assert result is None  # contract: validator returns None silently on accepted version
     assert vars(instance) == {}  # validator must not mutate the input instance
 
@@ -2144,6 +2144,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_psurf_thresh():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=0.2,  # Greater than psurf_thresh,
@@ -2178,6 +2179,7 @@ def test_atmos_clim_agni_p_top_must_be_less_than_p_obs():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=2.0,  # Greater than p_obs,
@@ -2210,6 +2212,7 @@ def test_atmos_clim_agni_solve_energy_required_for_skin_surf_state():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2243,6 +2246,7 @@ def test_atmos_clim_agni_latent_heat_requires_rainout():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -2277,6 +2281,7 @@ def test_atmos_clim_agni_spectral_group_required():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group=None,
         spectral_bands='16',
         p_top=1e-5,
@@ -2309,6 +2314,7 @@ def test_atmos_clim_agni_spectral_bands_required():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands=None,
         p_top=1e-5,
@@ -2340,6 +2346,7 @@ def test_atmos_clim_agni_valid_complete_config():
 
     instance = SimpleNamespace(
         module='agni',
+        num_levels=50,
         spectral_group='sw_lw',
         spectral_bands='16',
         p_top=1e-5,
@@ -3569,7 +3576,7 @@ def test_planet_config_parses_on_the_current_schema(path):
 
     raw = read_config(path)
 
-    assert raw['config_version'] == '3.2'
+    assert raw['config_version'] == '3.3'
     assert 'interior' not in raw
 
     block = raw.get('orbit', {}).get('parameterized')

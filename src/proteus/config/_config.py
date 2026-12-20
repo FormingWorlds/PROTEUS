@@ -195,7 +195,7 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.2'
+CURRENT_CONFIG_VERSION = '3.3'
 
 # Earlier format version -> the settings whose defaults changed in the step after it
 _CHANGED_DEFAULTS = {
@@ -207,8 +207,16 @@ _CHANGED_DEFAULTS = {
 def valid_config_version(instance, attribute, value):
     """Refuse a config file written for another format version.
 
-    A 3.0 or 3.1 file is refused with the migration command, because later versions changed defaults that such a file relies on without stating them: in 3.1 the escape scheme and ``atmos_clim.p_top``, in 3.2 the spectral file. Since 3.2 AGNI also includes the gas continuum, which the migration leaves on.
+    A 3.0, 3.1 or 3.2 file is refused with the migration command, because later versions changed defaults that such a file relies on without stating them: in 3.1 the escape scheme and ``atmos_clim.p_top``, in 3.2 the spectral file. Since 3.2 AGNI also includes the gas continuum, which the migration leaves on. An omitted AGNI pressure limit takes the 3.3 default of 0.0001 bar.
     """
+    pressure = (
+        'An omitted atmos_clim.agni.psurf_thresh gives 0.0001 bar. '
+        'Specify 0.1 bar to retain that limit. '
+    )
+    if value == '3.2':
+        raise ValueError(
+            f'Version 3.2 predates the AGNI limit. Use python tools/migrate_config_v3.py <file>. {pressure}'
+        )
     if value in _CHANGED_DEFAULTS:
         pins = ' and '.join(text for old, text in _CHANGED_DEFAULTS.items() if old >= value)
         raise ValueError(
@@ -216,7 +224,7 @@ def valid_config_version(instance, attribute, value):
             f'"{CURRENT_CONFIG_VERSION}". Translate it with '
             f'`python tools/migrate_config_v3.py <file>`, which sets {pins} '
             'where the file leaves them unset. For AGNI with a spectral file, the gas continuum '
-            'can change the results of a translated file. '
+            f'can change the results of a translated file. {pressure}'
             'See docs/How-to/config.md, "Format versions".'
         )
     if value != CURRENT_CONFIG_VERSION:

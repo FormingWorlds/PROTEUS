@@ -1,5 +1,5 @@
 # PROTEUS configuration file (version 2.0)
-config_version = "3.2"
+config_version = "3.3"
 
     [params.out]
         path        = "dummy_agni"

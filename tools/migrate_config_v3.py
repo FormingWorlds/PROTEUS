@@ -6,7 +6,9 @@ Each version step changed defaults that a file can rely on without stating them,
 - 3.0 to 3.1: ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on. 3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the tidal factor off, which ``scheme = "el"`` reproduces. ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher lies inside the atmosphere column.
 - 3.1 to 3.2: the default spectral file went from Honeyside with 48 bands to Proudspire with 64 bands. AGNI includes the gas continuum (``atmos_clim.continua``), which 3.1 left out; the tool writes nothing for it, so a translated file runs with the continuum and its results change.
 
-The tool sets each changed default to its old value where the file leaves it unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
+- 3.2 to 3.3: an omitted ``atmos_clim.agni.psurf_thresh`` gives 0.0001 bar. An explicit limit stays in bar.
+
+The tool pins the escape, top pressure and spectral defaults where the file leaves them unset, keeps every value the file states, and writes the current ``config_version``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
 
 The tool also removes the keys that are no longer read (``RETIRED``), which the loader refuses as unknown. A file of the current version only has these keys removed.
 
@@ -17,7 +19,7 @@ reference config.
 Usage
 -----
     python tools/migrate_config_v3.py old.toml -o new.toml
-    python tools/migrate_config_v3.py old.toml      # writes old.v3_2.toml
+    python tools/migrate_config_v3.py old.toml      # writes old.v3_3.toml
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ STEPS = (
         '3.2',
         {'atmos_clim.spectral_group': 'Honeyside', 'atmos_clim.spectral_bands': '48'},
     ),
+    ('3.2', '3.3', {}),
 )
 OLDEST_VERSION, NEW_VERSION = STEPS[0][0], STEPS[-1][1]
 

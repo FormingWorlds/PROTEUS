@@ -78,7 +78,7 @@ and the fix is to remove the extra brackets.
 
 ## Format versions
 
-Every configuration file states its format in `config_version`, and a file of another version is refused when it is read. The current version is `"3.2"`. A file without the key is read as 3.0, the version that allowed leaving it out, and is refused with the same message.
+Every configuration file states its format in `config_version`, and a file of another version is refused when it is read. The current version is `"3.3"`. A file without the key is read as 3.0, the version that allowed leaving it out, and is refused with the same message.
 
 Why refuse a file that would still load? Each version changed defaults that an older file can rely on without stating them, so the file would run differently and not say so. The table lists these settings.
 
@@ -88,14 +88,20 @@ Why refuse a file that would still load? Each version changed defaults that an o
 | 3.1 | `atmos_clim.p_top` | 1e-6 bar | 1e-10 bar |
 | 3.2 | `atmos_clim.spectral_group`, `atmos_clim.spectral_bands` | `"Honeyside"`, `"48"` | `"Proudspire"`, `"64"` |
 | 3.2 | `atmos_clim.continua` | no gas continuum in AGNI | `true`, with the gas continuum |
+| 3.3 | `atmos_clim.agni.psurf_thresh` | 0.1 bar | 0.0001 bar |
 
-Under the dispatcher an unset `escape.reservoir` means `pxuv` (3.0: `outgas`), an unset `escape.hill_clamp` means off (3.0: on), and an unset `escape.zephyrus.tidal` means on (3.0: off). The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column. One command translates a 3.0 or a 3.1 file:
+Under the dispatcher an unset `escape.reservoir` means `pxuv` (3.0: `outgas`), an unset `escape.hill_clamp` means off (3.0: on), and an unset `escape.zephyrus.tidal` means on (3.0: off). The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column. Use this command for a 3.0, 3.1 or 3.2 file.
 
 ```console
 python tools/migrate_config_v3.py old.toml -o new.toml
 ```
 
-The tool writes the old value of each setting that changed after the version of the file, wherever the file leaves it unset, with one exception, the gas continuum. A 3.1 file therefore gets at most the 2 spectral settings. The tool keeps every value that PROTEUS still reads, removes the retired keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power` with the comments on their lines, keeps all other comments, and writes the current `config_version`. To move the file to a new default, delete the line that the tool added.
+The tool writes the old value of each setting that changed after the version of the file, wherever the file leaves it unset, except for the gas continuum and the transparent pressure limit. A 3.1 file therefore gets at most the 2 spectral settings. The tool keeps every value that PROTEUS still reads, removes the retired keys `orbit.obliqua.solid.bulk_l` and `orbit.obliqua.solid.dbulk_power` with the comments on their lines, keeps all other comments, and writes the current `config_version`. To move the file to a new default, delete the line that the tool added.
+
+!!! warning "Transparent pressure limit in version 3.3"
+    The tool keeps an explicit `atmos_clim.agni.psurf_thresh` in bar. If the file omits it, AGNI uses 0.0001 bar. From 0.0001 bar up to but excluding 0.1 bar, AGNI then solves the full column. This can change the heat flux, surface temperature and run time. To keep the earlier limit, set `psurf_thresh = 0.1` under `[atmos_clim.agni]`.
+
+    The pressure grid must fit between `atmos_clim.p_top` and the limit. For a top pressure of 0.0001 bar, lower the top pressure or increase the limit. The error message gives the minimum for your number of levels.
 
 !!! warning "Results of AGNI runs change with version 3.2"
     The tool writes nothing for the gas continuum, so a translated file runs with it unless the file itself sets `atmos_clim.continua = false`. The continuum is real absorption: without it a thick steam atmosphere loses too much heat. At a surface temperature of 600 K and a water inventory of 270 bar, AGNI gives 268 W m$^{-2}$ with the Honeyside file and the continuum, and 450 W m$^{-2}$ without it. In a coupled run of `input/minimal.toml` with that file, the mantle takes 3.6 % longer to reach 5 % melt ([all changes](../Validation/atmos_clim/continuum.md#change-in-a-coupled-run)). Compare a run from before version 3.2 with a new run only with this in mind.

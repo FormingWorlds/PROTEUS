@@ -3661,6 +3661,7 @@ class _ProfileAtmosphere:
             + [self.p[-1] * 2.0]
         )
         self.tmpl = [self.tmp[0]] * (len(self.tmp) + 1)
+        self.p_toa = 1.0
         self.p_boa = self.pl[-1]
         self.p_oboa = self.pl[-1]
         self.tmp_surf = 1500.0
@@ -4895,6 +4896,8 @@ def test_displaced_pressure_boundary(monkeypatch, edge):
         solver._generate_pgrid_b(atmos)
         atmos.pl[edge] *= 0.99
 
+    agni_mod._apply_surface_pressure(column, 1e-4)
+    assert column.pl[0] == column.p_toa and column.pl[-1] == column.p_boa
     solver.atmosphere.generate_pgrid_b = displace
     with pytest.raises(RuntimeError, match='pressure grid'):
         agni_mod._apply_surface_pressure(column, 1e-4)

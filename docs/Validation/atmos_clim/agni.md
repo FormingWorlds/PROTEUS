@@ -2,11 +2,7 @@
 
 ## What this page checks
 
-This page checks 2 parts of the AGNI atmosphere in PROTEUS. The first is the transparent limit, the branch of `run_agni` for an atmosphere with no opacity. There the outgoing longwave radiation (OLR) is the thermal emission of the surface alone, which the Stefan-Boltzmann law gives in closed form. The second is how far the flux at each level of a full radiative-convective solve at the default solver tolerance can be from the heat that crosses the conductive skin, the thin layer between the magma and the atmosphere.
-
-Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. If the transparent limit is wrong, the surface boundary condition, the band integration or the mapping of the AGNI fluxes onto the helpfile is wrong. The helpfile is the table of output values that PROTEUS writes at each step. If the energy balance is wrong, the atmosphere returns a top flux that does not match the heat that crosses the skin.
-
-AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one value for all wavelengths; the banded scheme splits the spectrum into bands from a SOCRATES spectral file. Each case below says why the check exists, what it tests, how we know the right answer and why it matters, and a box "Test details" ends it. The tests need the Julia AGNI installation and skip unless `PROTEUS_CI_NIGHTLY=1` is set, as in the nightly workflow.
+AGNI supplies the heat flux that cools the interior. For a transparent atmosphere the surface emits directly to space, so the Stefan-Boltzmann law gives the outgoing longwave radiation (OLR). For a full atmosphere the flux at the top must agree with the heat conducted through the surface layer. Matched columns show how much gas opacity matters near the pressure where PROTEUS changes solver. Each case gives the physical reference, a plot and the test details.
 
 ## Source under test
 `src/proteus/atmos_clim/agni.py` (transparent-atmosphere branch and energy solve of `run_agni`) and the default of `atmos_clim.agni.solution_rtol` in `src/proteus/config/_atmos_clim.py`
@@ -19,6 +15,8 @@ AGNI has 2 radiation schemes. The grey-gas scheme treats the opacity as one valu
 | `test_integration_agni_transparent_limit::test_transparent_greygas_olr_scales_with_surface_emissivity` | Kirchhoff's law: emissivity 1 minus the albedo | A surface of albedo 0.3 under a transparent column (optical depth 0) emits 0.7 sigma T_surf^4 at the top of the atmosphere and at the surface boundary (rel=1e-9) |
 | `test_integration_agni_transparent_limit::test_transparent_banded_olr_recovers_blackbody_emission` | Stefan-Boltzmann law, evaluated through the spectral file and the SOCRATES two-stream solver | The banded transparent solve recovers sigma T_surf^4 from 1000 K to 3000 K. The largest residual measured across that range with the default spectral file, Proudspire 64, is 6.9e-5 relative, and the test admits 5e-4 |
 | `test_slow_agni_skin_balance::test_hot_thick_column_carries_the_skin_flux_within_the_acceptance_bound` | Nicholls et al. (2025)[^cite-nicholls2025] Eq. 11 and 18, with the acceptance rule of the AGNI solver | Every level flux of the first-row solve at 4168 K and 154 bar lies within 51^(3/4) (atol + 3e-3 c_max) of the skin flux F_t, and AGNI's acceptance value is below atol + 3e-3 c_max; stored solve: top flux 1.0000 F_t, largest level difference 0.00045 F_t, against a bound of 0.057 F_t |
+| `test_real_agni_grid_at_transparency_limit` | Pressure at the boundaries | The full grid extends to 10 Pa at the default limit. |
+| `test_agni_transparency_pairs` | Conductive skin flux | The stored fluxes meet the bound for 30 matched pairs of columns. |
 
 ## Black-body emission of a grey-gas transparent column
 
@@ -133,6 +131,34 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_slow_agni_skin_balance.py --validation-plots`
     - Tier: slow, timeout 3600 s; the unit tier checks the consistency of the stored file with `tests/atmos_clim/test_agni.py::test_stored_skin_balance_profile_lies_inside_its_bound_at_3e_3_and_outside_at_3e_2`.
 
+## Gas opacity near the transparent limit
+
+**Why this check exists.** A thin gas can still absorb radiation. Ignoring absorption can change the sign of the heat flux. For steam at 0.1 bar the full column gives about -5.50 kW/m² and the transparent column gives +7.81 kW/m² at the cooler reference temperature.
+
+**What it tests.** Each pair compares a full column with a transparent column at the same gravity, stellar spectrum and magma temperature. The reference temperature is the surface temperature of the transparent solution, either 800 K or 1680 K. The three gases are water vapour, carbon dioxide and hydrogen. Each full column uses 64 Proudspire bands and continuum absorption. Each column starts isothermal. Rainout and oceans are off.
+
+**How we know the right answer.** The heat through the surface layer is its conductivity times the temperature drop divided by its thickness. The outgoing net flux at the top must agree with this heat flux within the accumulated solver residuals. The [skin balance check](#energy-balance-of-a-hot-thick-column) gives the bound. The full column gives a reference for the effect of opacity. The comparison cannot establish a pressure where all gases become transparent.
+
+**Why it matters.** At 0.0001 bar, steam reduces the outward flux by 7.79% at 800 K and 3.75% at 1680 K. Carbon dioxide reduces it by 9.66% and 1.77%. The resulting surface temperature affects the heat loss from the interior.
+
+![Flux and surface temperature changes for three pure gases](../../assets/validation/atmos_clim_agni_transparency.svg#only-light){ width="100%" }
+![Flux and surface temperature changes for three pure gases](../../assets/validation/atmos_clim_agni_transparency_dark.svg#only-dark){ width="100%" }
+
+**How to read the plot.** The horizontal axis gives the full column's surface pressure in bar. The upper panels show full minus transparent flux as a percentage of transparent flux. The lower panels show full minus transparent surface temperature in kelvin. The vertical scales are linear near zero and logarithmic farther away. The leftmost points mark the default limit. A positive flux change means faster heat loss.
+
+**Known limit.** A static molecular hydrogen column at 1680 K cannot extend to the specified top pressure on this planet. At 10 Pa the pressure work for ideal molecular hydrogen along the temperature profile is 1.71 times the available gravitational potential. The hot hydrogen pairs test the numerical calculation only. At 0.03 and 0.01 bar the full columns fail AGNI's radial step check. At 0.1 bar both transparent hydrogen columns retain flags from the initial grid. The flags clear when AGNI calculates the layer properties again on the final grid. The differences for weak absorbers can be comparable to the solver tolerance.
+
+??? info "Test details"
+    - Reference: [30 pairs of AGNI columns](https://github.com/FormingWorlds/PROTEUS/blob/main/tests/data/atmos_clim/agni_transparency.csv). The flux unit is W/m². The calculations use AGNI 1.15.2 and a 50-cell grid. The pressure label refers to the full column. The transparent column spans 1 to 1.1 times the top pressure of 1e-10 bar.
+    - Boundary condition: a fixed surface temperature gives the transparent flux. Add this flux times 0.01 m divided by 2 W/(m K) to the reference temperature to obtain the magma temperature. Solve both columns with this magma temperature.
+    - Tolerance: the fourth norm of the 50 flux differences and the lower boundary residual must be below 0.5 W/m² plus 0.003 times the largest absolute net flux at the deepest 4 levels. The top flux mismatch must be below this tolerance times $51^{3/4}$. The transparent surface must recover its reference temperature to 0.001 K.
+    - Test id: `test_agni_transparency_pairs` checks the stored columns. `test_real_agni_grid_at_transparency_limit` checks the live solver selection and grid at 10 Pa and the adjacent pressures.
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_transparent_limit.py tests/integration/test_integration_agni_transparency_pairs.py --validation-plots`
+
+### Crossing the pressure limit in a coupled run
+
+Regime case 26 stops at 0.001 bar, before the surface pressure reaches 0.0001 bar. For this comparison both runs use an escape stop of 0.0000999 bar. Only the transparent pressure limit differs between them. The flux and temperature changes between adjacent rows include the evolution of the planet over the step.
+
 ## Coverage
 
 Besides the values in the cases, the grey-gas test and the banded test both run the shared asserts of `_assert_blackbody_limit`, each at its own tolerance. They assert that `F_olr` is positive, between 1e4 and 1e5 W m$^{-2}$ at 1000 K, and rises with the surface temperature. They also assert that the upward longwave flux is the same at the top and at the bottom of the column, that the net upward flux `F_atm` equals `F_olr`, and that the reflected flux `F_sct` is 0, as there is no stellar flux.
@@ -161,6 +187,8 @@ no closed-form reference at the conditions PROTEUS runs. The banded case builds 
 FWL_DATA and skips when that file is absent.
 
 ## Last verified
-2026-12-04
+
+- Transparent emission, pressure grid and paired columns, 2026-12-20.
+- Hot, thick column, 2026-12-04.
 
 [^cite-nicholls2025]: H. Nicholls, R. T. Pierrehumbert, T. Lichtenberg, L. Soucasse, S. Smeets, *[Convective shutdown in the atmospheres of lava worlds](https://doi.org/10.1093/mnras/stae2772)*, Monthly Notices of the Royal Astronomical Society, 536, 2957-2971, 2025. [SciX](https://scixplorer.org/abs/2025MNRAS.536.2957N/abstract).
