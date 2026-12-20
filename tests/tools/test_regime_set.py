@@ -1078,3 +1078,112 @@ def test_invalid_measurements(tmp_path):
             setattr(cfg.outgas, name, value)
             with pytest.raises(ValueError, match='tolerance'):
                 suite.closure(inventory(), cfg)
+
+
+def _cooling_record(case=12, seed=0, end=4.0, frozen=True):
+    """Build a common linear cooling path with a hot row after solidification."""
+    times = np.array([0.0, 1.0, 2.0, end, end + 1])
+    rows = track().assign(
+        Time=times,
+        T_magma=3500 - 100 * times,
+        runtime=100 * times,
+        Phi_global=[1.0, 0.8, 0.5, 0.01 if frozen else 0.2, 0.9],
+        n_impacts_applied=0.0,
+    )
+    rows.loc[4, 'T_magma'] = 9999.0
+    if not frozen:
+        rows = rows.iloc[:-1]
+    job = dict(
+        case=case,
+        key=f'{case:02}',
+        seed=seed,
+        sha='abc',
+        config='c',
+        tool='t',
+        install='i',
+        data=None,
+    )
+    meta = dict(
+        code=13,
+        flags=dict(aragog_version='test'),
+        machine=['norma', 'cpu', 1],
+        wall_s=9000.0,
+        diagnostics={},
+        phi_crit=0.01,
+    )
+    return job, meta, rows
+
+
+@pytest.mark.parametrize('case', [3, 4, 12, 17])
+def test_first_solid_row_limits_the_reference(case, tmp_path):
+    """At equality keep the first solid state and exclude a subsequent remelt."""
+    runs = {i: _cooling_record(case, i) for i in range(4)}
+    snap = suite.snapshot(runs, [1.0, 2.0, 4.0], True)
+    assert snap['values']['end_yr'] == pytest.approx(4.0)
+    assert snap['values']['T_magma_min'] == pytest.approx(3100.0)
+    assert snap['values']['T_magma_max'] == pytest.approx(3500.0)
+    assert snap['values']['wall_s'] == pytest.approx(400.0)
+    assert snap['values']['remelts'] == 0
+    file = tmp_path / 'measured.csv'
+    suite.save_csv(file, snap)
+    assert suite.load_csv(file) == snap
+    with np.load(file.with_suffix('.npz'), allow_pickle=False) as data:
+        assert len(data.files) == 4
+        for key in data.files:
+            assert data[key].shape[0] == 4
+            assert np.max(data[key][:, 0]) == pytest.approx(4.0)
+    file.with_suffix('.npz').write_bytes(b'changed')
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.load_csv(file)
+
+
+def test_compare_every_start_at_the_same_model_age():
+    """The shortest reference start sets the age for all three measurements."""
+    runs = {i: _cooling_record(seed=i, end=4.0 + i) for i in range(4)}
+    runs[2] = _cooling_record(seed=2, end=3.0, frozen=False)
+    runs[2][2].loc[3, 'T_magma'] += 7.0
+    ref = suite.snapshot(runs, [1.0, 2.0, 4.0], True)
+    assert ref['values']['end_yr'] == pytest.approx(3.0)
+    assert ref['spread']['T_magma'] == pytest.approx(7.0)
+    previous = suite.snapshot({0: _cooling_record(end=2.5, frozen=False)}, [], False)
+    current, changes = suite.evaluate({0: _cooling_record(end=6.0)}, ref, previous)
+    assert current['values']['end_yr'] == pytest.approx(2.5)
+    assert current['values']['T_magma'] == pytest.approx(3250.0)
+    assert current['values']['wall_s'] == pytest.approx(250.0)
+    assert 'T_magma' not in changes['previous']
+    assert 'end_state' in changes['previous'] and 'end_state' in changes['reference']
+    bad = _cooling_record()
+    bad[2]['Time'] += 10
+    with pytest.raises(ValueError, match='overlap'):
+        suite.evaluate({0: bad}, ref, previous)
+
+
+def test_no_interpolation_through_an_impact_or_invalid_melt():
+    """Reject missing brackets and corrupt thresholds before publication."""
+    runs = {i: _cooling_record(seed=i) for i in range(4)}
+    ref = suite.snapshot(runs, [], True)
+    other = suite.snapshot({0: _cooling_record(end=3.0)}, [], False)
+    bad = _cooling_record()
+    bad[2].loc[3:, 'n_impacts_applied'] = 1
+    with pytest.raises(ValueError, match='bracket'):
+        suite.evaluate({0: bad}, ref, other)
+    for phi in [np.nan, np.inf, -0.01, 1.1]:
+        bad = _cooling_record()
+        bad[2].loc[1, 'Phi_global'] = phi
+        with pytest.raises(ValueError, match='melt'):
+            suite.snapshot({0: bad}, [], False)
+    for phi in (0.0, 1.0, np.nan, True):
+        bad = _cooling_record()
+        bad[1]['phi_crit'] = phi
+        with pytest.raises(ValueError, match='threshold'):
+            suite.snapshot({0: bad}, [], False)
+
+
+def test_short_case_excludes_the_solidification_cap():
+    """A short run keeps the prescribed time stop even if it freezes earlier."""
+    job, result, rows = _cooling_record(3)
+    job.update(short=True, key='03-short')
+    snap = suite.snapshot({0: (job, result, rows)}, [1.0, 2.0], False)
+    assert snap['values']['end_yr'] == pytest.approx(5.0)
+    assert 'tracks' not in snap
+    assert snap['values']['remelts'] == 1
