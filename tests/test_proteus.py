@@ -6937,7 +6937,7 @@ def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
     p, _ = _resumable_run_with_buoyancy(tmp_path, 'mixture')
     _start_mode(p.config, 'start')
     p.config_path = tmp_path / 'request.toml'
-    p.config_path.write_text('config_version = "3.3"\n')
+    p.config_path.write_text('config_version = "3.4"\n')
     record = tmp_path / 'init_coupler.toml'
     saved = 'config_version = "3.2"\n' + record.read_text()
     record.write_text(saved)

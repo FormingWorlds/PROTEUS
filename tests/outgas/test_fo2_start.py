@@ -806,13 +806,13 @@ def test_a_fallback_at_a_start_temperature_equal_to_t_ref_still_warns(caplog):
     assert chem.calls[-1] == ('user_constant', T_REF, 0.6, True)
 
 
-@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2', '3.3'])
 def test_resume_requires_the_original_implicit_source(tmp_path, version):
     """A fixed offset must not become an oxygen inventory by omission."""
     record = tmp_path / 'init_coupler.toml'
     record.write_text(f'config_version = "{version}"\n[planet]\nmass_tot = 1.0\n')
     path = tmp_path / 'config.toml'
-    path.write_text('config_version = "3.3"\n')
+    path.write_text('config_version = "3.4"\n')
     with pytest.raises(ValueError, match='user_constant') as exc:
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
     assert 'planet.elements.O_mode = "ic_chemistry"' in str(exc.value)
@@ -839,7 +839,7 @@ def test_resume_requires_explicit_oxygen_when_record_is_ambiguous(tmp_path, reco
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
 
 
-@pytest.mark.parametrize('version', ['3.2', '3.3'])
+@pytest.mark.parametrize('version', ['3.2', '3.3', '3.4'])
 def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     """An explicit oxygen mass must not turn into a chemistry seed by omission."""
     saved = tmp_path / 'init_coupler.toml'
@@ -854,7 +854,7 @@ def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
     assert 'planet.fO2_source = "from_O_budget"' in str(exc.value)
     path.write_text(source + 'planet.elements.O_mode = "ic_chemistry"')
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
-    saved.write_text('config_version = "3.3"\n')
+    saved.write_text('config_version = "3.4"\n')
     path.write_text('')
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
 
@@ -871,7 +871,7 @@ def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
     def compare(old, old_mode, new, new_mode, set_source, set_mode):
         """Compare a saved law with the choices in a resume file."""
         record.write_text(
-            f'config_version = "3.3"\nplanet.fO2_source = "{old}"\n'
+            f'config_version = "3.4"\nplanet.fO2_source = "{old}"\n'
             f'planet.elements.O_mode = "{old_mode}"\n'
         )
         source = f'planet.fO2_source = "{new}"\n' if set_source else ''
