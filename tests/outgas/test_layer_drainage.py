@@ -1106,6 +1106,69 @@ def test_a_drainage_out_of_sub_steps_leaves_the_rest_undrained(caplog):
 
 
 @pytest.mark.physics_invariant
+def test_stalled_column_reports_undrained_time_and_conserves_both_stocks(caplog):
+    """At a mobility ratio of 1e12, all 8 attempts can fail without any transfer."""
+    caplog.set_level('WARNING', logger=_DRAIN_LOG)
+    column = _fed_column((1.0, 1.0e12), (1.0, 1.0))
+    tracer = np.array([[0.7, 0.0], [1e-16, 0.0]])
+    out = drain_mush_layers(
+        np.array([0.5, 0.0]), *column, 0.4, substep_fraction=1.0, max_substeps=8, tracer=tracer
+    )
+    assert (out.n_substeps, out.repeated, out.elapsed) == (8, 8, 0.0)
+    assert out.psi @ column[1] + out.returned == pytest.approx(0.5, rel=1e-14)
+    np.testing.assert_allclose(out.tracer @ column[1] + out.left, tracer[:, 0], rtol=1e-14)
+    warnings = [r for r in caplog.records if r.name == _DRAIN_LOG and r.levelname == 'WARNING']
+    assert len(warnings) == 1
+    assert '0.4 s undrained' in warnings[0].getMessage()
+
+
+@pytest.mark.physics_invariant
+def test_full_turnover_accepts_roundoff_in_the_trial_density():
+    """A small upper node receives the lower node's tracer and passes it on in 1 s."""
+    volume = np.array([620607.2618005902, 0.9195744618976646])
+    out = drain_mush_layers(
+        np.array([volume[1] / volume[0], 0.0]),
+        [np.arange(2)],
+        volume,
+        np.ones(2),
+        lambda p, index: volume[index],
+        np.full(2, 1e-12),
+        1.0,
+        substep_fraction=1.0,
+        tracer=np.array([[1.0, 0.0]]),
+    )
+    assert (out.n_substeps, out.repeated) == (1, 0)
+    assert out.psi @ volume + out.returned == pytest.approx(volume[1], rel=1e-14)
+    np.testing.assert_allclose(out.tracer @ volume + out.left, volume[:1], rtol=1e-14)
+    np.testing.assert_allclose(out.tracer, [[0.5, 0.0]], rtol=1e-14)
+
+
+@pytest.mark.physics_invariant
+def test_trial_density_sets_the_roundoff_limit_per_species(monkeypatch):
+    """A second tracer with a larger density cannot mask a deficit above 1e-12."""
+    column = _fed_column((1.0, 1.0), (1.0, 1.0))
+    psi = np.full(2, 0.5)
+    tracer = np.array([[1.0, 0.0], [100.0, 0.0]])
+    fluxes = layer_drainage._layer_fluxes(psi, *column)
+
+    def advance(deficit):
+        """Set the upper trial density to 8 kg/m3 and the final one to -8 times deficit."""
+        changes = iter((8.0, -8.0 * (1.0 + 2.0 * deficit)))
+
+        def rates(*args):
+            """Prescribe the two tracer rates in kg/m3/s."""
+            rate = np.array([[0.0, next(changes)], [0.0, 0.0]])
+            return np.zeros(2), rate, 0.0, np.zeros(2), 1.0
+
+        monkeypatch.setattr(layer_drainage, '_rates', rates)
+        return layer_drainage._substep(psi, tracer, column, fluxes, (psi, psi), 1.0, 1.0)
+
+    assert advance(0.999e-12)[1][0, 1] == 0.0
+    with pytest.raises(RuntimeError, match='left a node'):
+        advance(1.001e-12)
+
+
+@pytest.mark.physics_invariant
 def test_the_stage_guard_measures_melt_and_carried_mass_against_their_stock():
     """A sub-step with no bound on its second stage stops on a negative node, against its stock.
 
