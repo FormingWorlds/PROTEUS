@@ -817,6 +817,8 @@ def test_impact_counter():
     """Disjoint intervals must not share an escape ledger."""
     cfg = read_config_object(CASES[21])
     rows = inventory()
+    separate = suite.closure(rows.assign(n_impacts_applied=[0, 1, 1, 2, 2]), cfg)
+    assert separate['C_kg_escaped_after_impact_2'] == 0
     for counter in ([0, 1, 1, 0, 0], [0, 0, 0.5, 1, 1]):
         with pytest.raises(ValueError, match='impact'):
             suite.closure(rows.assign(n_impacts_applied=counter), cfg)
