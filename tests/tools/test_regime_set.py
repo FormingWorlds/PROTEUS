@@ -557,10 +557,20 @@ def test_submit_collect(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ('case', 'impact', 'code'),
-    [(6, False, 12), (4, False, 10), (4, True, 10), (4, False, 11), (4, False, 12)],
+    ('case', 'impact', 'code', 'prefix_code', 'elapsed'),
+    [
+        (6, False, 12, 12, 10),
+        (4, False, 10, 12, 10),
+        (4, True, 10, 12, 10),
+        (4, False, 11, 12, 10),
+        (4, False, None, 12, 86400),
+        (4, False, None, 11, 86401),
+        (4, False, None, 12, -1),
+        (4, False, None, 12, np.inf),
+        (4, False, None, 12, np.nan),
+    ],
 )
-def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
+def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, elapsed):
     """Run the worker with a synthetic model output and the real helpfile reader."""
     from types import SimpleNamespace
 
@@ -657,8 +667,8 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
         if resume:
             frame.loc[11, 'T_magma'] += 10
             frame.loc[11:, 'runtime'] -= 7
-        if case == 4 and code == 12:
-            frame.loc[10, 'runtime'] = 86400.0
+        if not resume and case == 4:
+            frame.loc[10, 'runtime'] = elapsed
         if case == 4 and resume:
             assert model.config.params.stop.clock.maximum == pytest.approx(86390)
             if code == 10:
@@ -671,15 +681,24 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
             if impact:
                 frame.loc[14:, 'n_impacts_applied'] = 1.0
         frame.to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
-        (out / 'status').write_text(f'{code if resume else 12}\n')
+        (out / 'status').write_text(f'{code if resume else prefix_code}\n')
 
     monkeypatch.setattr(Proteus, 'start', start)
-    if case == 4 and code == 12:
+    if not np.isfinite(elapsed) or elapsed < 0:
+        with pytest.raises(ValueError, match='invalid run time before restart'):
+            suite.main(['execute'])
+        assert calls == [('planet', 11, False)]
+        return
+    if code is None:
         status = suite.main(['execute'])
-        assert status and status != 124
+        assert status == suite.RESTART_CLOCK_EXIT
+        assert 2 < status < 124
         (tmp_path / 'exit_code').write_text(str(status))
         suite.write(tmp_path / 'scheduler.json', {'id': '123'})
         with pytest.raises(TimeoutError, match='clock limit before restart'):
+            suite.collect_run(tmp_path, False)
+        suite.write(tmp_path / 'job.json', job | {'restart': 0})
+        with pytest.raises(ValueError, match='job exited'):
             suite.collect_run(tmp_path, False)
         assert calls == [('planet', 11, False)]
         assert not (tmp_path / 'result.json').exists()
