@@ -76,41 +76,40 @@ def check_resume_oxygen(
         Run directory with the original configuration in init_coupler.toml.
     """
     from proteus.config import read_config
-    from proteus.config._config import CURRENT_CONFIG_VERSION
 
     try:
         requested = read_config(config_path).get('planet', {})
     except (OSError, ValueError):
         requested = {}
+    if not isinstance(requested, dict) or not isinstance(requested.get('elements', {}), dict):
+        raise ValueError(f'Expected planet and planet.elements tables in {config_path}.')
     explicit_source = 'fO2_source' in requested
     explicit_mode = 'O_mode' in requested.get('elements', {})
-    if explicit_source and explicit_mode:
-        return
 
     record = Path(output_dir) / 'init_coupler.toml'
     try:
         saved = read_config(record)
     except (OSError, ValueError):
         saved = {}
-    version = saved.get('config_version')
+    version = str(saved.get('config_version'))
     planet = saved.get('planet', {})
     elements = planet.get('elements', {}) if isinstance(planet, dict) else None
-    source = mode = None
+    default = source = mode = None
     if isinstance(elements, dict):
         if version in ('3.0', '3.1', '3.2'):
             default = 'user_constant'
-        elif version in ('3.3', CURRENT_CONFIG_VERSION):
+        elif version == '3.3':
             default = 'from_O_budget'
-        else:
-            default = None
         source = planet.get('fO2_source', default)
         mode = elements.get('O_mode', 'ic_chemistry' if default else None)
-    if source not in ('user_constant', 'from_O_budget', 'from_mantle_redox') or mode not in (
+    known_source = source in ('user_constant', 'from_O_budget', 'from_mantle_redox')
+    known_mode = mode in (
         'ic_chemistry',
         'kg',
         'ppmw',
         'FeO_mantle_wt_pct',
-    ):
+    )
+    if not (known_source or explicit_source) or not (known_mode or explicit_mode):
         raise ValueError(
             f'Cannot determine the oxygen law from {record}. Set the original '
             'planet.fO2_source and planet.elements.O_mode explicitly to resume.'
@@ -125,6 +124,15 @@ def check_resume_oxygen(
         raise ValueError(
             f'The requested defaults change the oxygen law in {record}. '
             'To retain the recorded settings, set ' + ' and '.join(changes) + '.'
+        )
+
+    if seeds_o_budget(config) and (
+        (known_source and source != 'from_O_budget') or (known_mode and mode != 'ic_chemistry')
+    ):
+        raise ValueError(
+            f'The oxygen law in {record} supplies no initial O_kg_seed. '
+            'Start a new run to set it, or use planet.elements.O_mode = "kg" '
+            'to keep the oxygen mass of the saved row.'
         )
 
 
@@ -214,7 +222,12 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
     attempts fail, raise RuntimeError with both errors.
     """
     offset = float(config.outgas.fO2_shift_IW)
-    T0 = max(float(hf_row['T_magma']), float(config.outgas.T_floor))
+    temperature = float(hf_row['T_magma'])
+    if not np.isfinite(temperature):
+        raise RuntimeError(
+            f'T_magma must be finite to set the oxygen budget, got {temperature} K'
+        )
+    T0 = max(temperature, float(config.outgas.T_floor))
     if config.planet.elements.O_seed_at == 'start':
         _seed_at_start(hf_row, solve, T0)
         return None

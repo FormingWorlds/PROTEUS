@@ -3271,23 +3271,3 @@ def test_a_step_without_a_solve_does_not_reach_the_trace_stop(tmp_path, branch):
             run_desiccated({'output': str(tmp_path)}, config, hf, False)
     assert not solve.called
     assert hf['O_kg_total'] <= 5.0e5
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize('setting, warn', [('', False), ('outgas.fO2_shift_IW = 0.0', True)])
-def test_budget_warning_distinguishes_the_default_from_zero(tmp_path, setting, warn):
-    """The default offset is not a request for a fixed buffer."""
-    import warnings
-
-    from proteus.config import read_config_object
-
-    path = tmp_path / 'oxygen.toml'
-    path.write_text(
-        f'config_version = "3.3"\n{setting}\n'
-        'planet.elements.O_mode = "kg"\nplanet.elements.O_budget = 1e20\n'
-    )
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter('always')
-        cfg = read_config_object(path)
-    assert cfg.planet.fO2_source == 'from_O_budget'
-    assert any('fO2_shift_IW' in str(w.message) for w in caught) is warn

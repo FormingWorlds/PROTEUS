@@ -89,12 +89,12 @@ def _check_resume_oxygen(start):
     """Refuse a change of oxygen law before the run can overwrite its saved status."""
 
     @functools.wraps(start)
-    def wrapper(self, *, resume=False, offline=False):
-        if resume:
+    def wrapper(self, **kwargs):
+        if kwargs.get('resume', False):
             from proteus.outgas.fo2_start import check_resume_oxygen
 
             check_resume_oxygen(self.config, self.config_path, self.directories['output'])
-        return start(self, resume=resume, offline=offline)
+        return start(self, **kwargs)
 
     return wrapper
 

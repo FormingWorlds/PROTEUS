@@ -24,7 +24,7 @@ Each run takes about 50 minutes on a workstation, on 1 thread.
 The configuration is `input/tutorials/tutorial_fo2_start.toml`.
 An Earth-mass planet at 1 AU cools from a magma ocean under a grey (dummy) atmosphere, with the Aragog interior and the CALLIOPE chemistry.
 The run stops when the melt fraction of the mantle falls to 0.01.
-The file states the two defaults for the oxygen source and inventory mode explicitly. It sets the reference offset to IW$-$2.
+The file states the two defaults for the oxygen source and inventory mode explicitly. It sets the start offset to IW$-$2.
 
 ```toml
 [planet]

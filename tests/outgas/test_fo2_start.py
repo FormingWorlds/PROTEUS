@@ -921,8 +921,9 @@ def test_recorded_oxygen_choices_do_not_need_a_version(tmp_path, header):
 def test_unreadable_request_cannot_authorise_a_change(tmp_path, version):
     """Both version spellings supply the fixed offset when the request is absent."""
     (tmp_path / 'init_coupler.toml').write_text(f'config_version = {version}\n')
-    with pytest.raises(ValueError, match='user_constant'):
+    with pytest.raises(ValueError, match='user_constant') as exc:
         fo2_start.check_resume_oxygen(_config(), tmp_path / 'missing.toml', tmp_path)
+    assert 'O_mode' not in str(exc.value)
 
 
 @pytest.mark.parametrize('text', ['planet = 1', 'planet.elements = 1'])
@@ -930,8 +931,9 @@ def test_bad_request_tables_cannot_authorise_a_change(tmp_path, text):
     """Name the malformed request before any write to the saved run."""
     request = tmp_path / 'request.toml'
     request.write_text(text)
-    with pytest.raises(ValueError, match='request.toml'):
+    with pytest.raises(ValueError, match='request.toml') as exc:
         fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    assert 'planet.elements' in str(exc.value)
 
 
 @pytest.mark.parametrize('key, value', [('fO2_source', '"bogus"'), ('elements.O_mode', '999')])
@@ -943,7 +945,13 @@ def test_bad_saved_oxygen_values_are_never_recommended(tmp_path, key, value):
     saved.write_text(f'config_version = "3.3"\nplanet.{key} = {value}\n')
     with pytest.raises(ValueError, match='Cannot determine') as exc:
         fo2_start.check_resume_oxygen(_config(), request, tmp_path)
-    assert value.strip('"') not in str(exc.value).split('Set')[-1]
+    message = str(exc.value).replace(str(saved), '')
+    assert value.strip('"') not in message
+    request.write_text(
+        'planet.' + key + ' = "' + ('user_constant' if key == 'fO2_source' else 'kg') + '"'
+    )
+    config = _config(source='user_constant') if key == 'fO2_source' else _config(O_mode='kg')
+    fo2_start.check_resume_oxygen(config, request, tmp_path)
 
 
 @pytest.mark.parametrize('temperature', [np.nan, np.inf, -np.inf])

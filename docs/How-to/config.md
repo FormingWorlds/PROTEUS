@@ -1,6 +1,7 @@
 # Configuration file
 
 PROTEUS uses [TOML](https://toml.io/en/) to structure its configuration files.
+Write numeric settings as numbers. For example, `planet.mass_tot = 1.0` is a number but `"1.0"` is a string.
 This page lists all parameters with their types, defaults, and descriptions.
 For topic-specific parameter guides, see the **configuration reference** pages:
 
@@ -81,7 +82,6 @@ and the fix is to remove the extra brackets.
 Set `config_version = "3.3"` in each configuration file.
 PROTEUS refuses other versions because an omitted setting can change the result.
 It treats a missing version as 3.0.
-Write numeric settings as numbers. For example, `planet.mass_tot = 1.0` is a number but `"1.0"` is a string.
 The table lists the relevant defaults.
 
 | Version | Setting | Value before | Default now |
@@ -133,19 +133,15 @@ Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
 
 ### Resume a run
 
-A restart needs the oxygen law of the saved run unless you request a change.
-Translate a copy of the input file.
-Keep `init_coupler.toml` in the output directory unchanged.
-PROTEUS checks the oxygen source and the initial oxygen inventory mode against that record.
-When the record omits the oxygen source, versions 3.0 through 3.2 use `user_constant` and version 3.3 uses `from_O_budget`.
-PROTEUS refuses an implicit change of either setting.
-This check covers oxygen only. For an older AGNI run, check the gas continuum setting separately before you resume.
-A record with both oxygen settings needs no version for this check.
-If PROTEUS cannot determine the saved law, specify both `planet.fO2_source` and `planet.elements.O_mode` explicitly.
+1. Translate a copy of the input file. Keep `init_coupler.toml` in the output directory unchanged.
+2. Check the oxygen source (`planet.fO2_source`) and how the initial oxygen mass is set (`planet.elements.O_mode`). PROTEUS refuses a change to either setting unless you specify it in the input file.
+3. If the record omits the source, versions 3.0 through 3.2 imply `user_constant` and version 3.3 implies `from_O_budget`. A record with both settings needs no version. If the record is ambiguous, specify both settings.
+4. For an older AGNI run, check the gas continuum separately. The oxygen check does not cover it.
 
 For `from_O_budget` with `ic_chemistry`, the first chemistry solve sets the initial oxygen mass in kg.
 The selected row must contain that finite positive mass in `O_kg_seed`.
 PROTEUS cannot reconstruct the initial inventory from a later state.
+For a run without a seed, use `planet.fO2_source = "from_O_budget"` with `planet.elements.O_mode = "kg"` to keep the oxygen mass of the saved row.
 
 See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/all_options.toml) for a comprehensive example. Have a look at the other [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input) for ideas of how to set up your config in practice.
 

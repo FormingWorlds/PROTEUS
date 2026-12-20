@@ -2,7 +2,9 @@
 
 This page answers one question: how does a run start at a set oxygen fugacity and then let the fugacity follow the oxygen that the planet keeps?
 
-By default, `planet.fO2_source = "from_O_budget"` and `planet.elements.O_mode = "ic_chemistry"`. One chemistry solve holds the oxygen fugacity (fO$_2$) at a set offset from the iron-wüstite (IW) buffer. The reference solve uses a fully molten mantle at 2173 K. Set `planet.elements.O_seed_at = "start"` to use the actual start state instead. The oxygen mass of that solve becomes the budget of the run. Later, escape, the escape floor, desiccation and giant impacts change that budget, and every solve finds the fO$_2$ that matches it. The first output row can already lie off the set offset, because the planet can start at another temperature than 2173 K.
+A fully molten mantle at 2173 K sets the default oxygen budget. The first chemistry solve holds the oxygen fugacity (fO$_2$) at a chosen offset from the iron-wüstite (IW) buffer. The mass of free oxygen in that state sets the budget. The first output row can have another offset if the planet starts at another temperature. Later solves find the fO$_2$ that matches the oxygen left after escape, loss at the escape floor, desiccation and giant impacts.
+
+The defaults are `planet.fO2_source = "from_O_budget"` and `planet.elements.O_mode = "ic_chemistry"`. To set the budget at the start state instead, use `planet.elements.O_seed_at = "start"`.
 
 ## Terms used on this page
 
@@ -18,7 +20,7 @@ By default, `planet.fO2_source = "from_O_budget"` and `planet.elements.O_mode = 
 - **Reference temperature** $T_\mathrm{ref}$: the temperature at which the start offset holds, `planet.elements.O_seed_T` \[K\].
 - **Start temperature** $T_0$: the magma temperature of the first output row, row 0 \[K\].
 
-## How to choose the start offset
+## How to set up the start mode
 
 This example states the two defaults explicitly and sets the offset to IW$-$2.
 

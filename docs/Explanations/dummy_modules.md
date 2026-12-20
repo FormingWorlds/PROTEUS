@@ -172,7 +172,7 @@ with a known, constant input rate.
 
 ### Outgassing: dummy (`outgas.module = 'dummy'`)
 
-The dummy module has no chemistry solver to derive oxygen fugacity from the [oxygen inventory](fo2_start.md). Set `planet.fO2_source = "user_constant"` to bypass that solve. The dummy module does not apply a chemical buffer.
+For dummy outgassing, set `planet.fO2_source = "user_constant"`. The default requires a chemistry solver to derive oxygen fugacity from the [oxygen budget](fo2_start.md). The dummy module has no such solver and imposes no chemical buffer.
 
 Parameterised volatile partitioning without a thermodynamic solver.
 Elemental budgets are split between atmosphere and melt using the global

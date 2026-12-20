@@ -45,14 +45,12 @@ reference points.
 
 ### Redox state
 
-The default is `fO2_source = "from_O_budget"`.
-
-When `fO2_source = "user_constant"`, the atmospheric fO$_2$ is buffered at the
-iron-wustite offset set by `outgas.fO2_shift_IW`. When `fO2_source = "from_O_budget"`,
-the O budget from `planet.elements.O_mode`/`O_budget` is authoritative and the
-chemistry solver derives the fO$_2$ that produces the supplied O inventory.
-With `O_mode = "ic_chemistry"` there is no user O budget: the first solve at
-`outgas.fO2_shift_IW` sets it ([Start at a buffer offset and keep the oxygen](../../Explanations/fo2_start.md)).
+By default, `fO2_source = "from_O_budget"`. The chemistry solver finds the
+oxygen fugacity that matches the free oxygen budget. With `O_mode = "ic_chemistry"`,
+the first solve at `outgas.fO2_shift_IW` sets that budget
+([Start at a buffer offset and keep the oxygen](../../Explanations/fo2_start.md)).
+With `fO2_source = "user_constant"`, the offset from the iron-wüstite buffer
+stays at `outgas.fO2_shift_IW`.
 When `fO2_source = "from_mantle_redox"`, the fO$_2$ follows the melt Fe$^{3+}$/Fe$^{2+}$
 ratio tracked through fractional crystallization (requires `interior_energetics.module`
 `spider` or `aragog`); the tracker options are in `[planet.interior_chem]`.

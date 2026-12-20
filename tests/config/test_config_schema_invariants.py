@@ -230,7 +230,7 @@ def _make_config_instance(**overrides):
     """
     base = SimpleNamespace(
         accretion=SimpleNamespace(module=None),
-        outgas=SimpleNamespace(module='calliope', fO2_shift_IW=0.0),
+        outgas=SimpleNamespace(module='calliope', fO2_shift_IW=2.0),
         escape=SimpleNamespace(module='zephyrus'),
         atmos_chem=SimpleNamespace(module=None),
         atmos_clim=SimpleNamespace(module='agni', surf_state='fixed'),
@@ -255,7 +255,7 @@ def _make_config_instance(**overrides):
             mass_tot=1.0,
             elements=SimpleNamespace(O_mode='ic_chemistry'),
             volatile_mode='elements',
-            fO2_source='user_constant',
+            fO2_source='from_O_budget',
         ),
     )
     for path, value in overrides.items():
@@ -2634,3 +2634,18 @@ def test_the_config_reader_checks_the_reference_seed_against_t_floor(tmp_path, T
         return
     with pytest.raises(ValueError, match='lies below outgas.T_floor'):
         read_config_object(path)
+
+
+@pytest.mark.parametrize('setting, warn', [('', False), ('outgas.fO2_shift_IW = 0.0', True)])
+def test_budget_warning_distinguishes_the_default_from_zero(tmp_path, setting, warn, recwarn):
+    """The default offset is not a request for a fixed buffer."""
+    from proteus.config import read_config_object
+
+    path = tmp_path / 'oxygen.toml'
+    path.write_text(
+        f'config_version = "3.3"\n{setting}\n'
+        'planet.elements.O_mode = "kg"\nplanet.elements.O_budget = 1e20\n'
+    )
+    cfg = read_config_object(path)
+    assert cfg.planet.fO2_source == 'from_O_budget'
+    assert any('fO2_shift_IW' in str(w.message) for w in recwarn) is warn

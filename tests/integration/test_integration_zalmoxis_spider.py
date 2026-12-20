@@ -78,7 +78,7 @@ def _base_config_kwargs():
     from proteus.config._atmos_clim import AtmosClim
     from proteus.config._escape import Escape
     from proteus.config._outgas import Outgas
-    from proteus.config._planet import Elements, Planet
+    from proteus.config._planet import Planet
     from proteus.config._star import Star, StarDummy
 
     return dict(
@@ -86,9 +86,7 @@ def _base_config_kwargs():
         escape=Escape(module='dummy'),
         outgas=Outgas(module='dummy'),
         star=Star(module='dummy', dummy=StarDummy(calculate_radius=True)),
-        planet=Planet(
-            mass_tot=1.0, fO2_source='user_constant', elements=Elements(O_mode='ic_chemistry')
-        ),
+        planet=Planet(mass_tot=1.0, fO2_source='user_constant'),
     )
 
 

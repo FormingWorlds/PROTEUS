@@ -158,7 +158,8 @@ The run also writes these plots by itself when it ends. Its Love number
 figure, shown below, holds every snapshot; `proteus plot` draws that figure
 from a sample of 8 snapshots.
 
-!!! note "Atmosphere settings of the reference run"
+!!! note "Settings of the reference run"
+    The results below use a fixed IW+2 offset (`planet.fO2_source = "user_constant"`).
     The reference run below used the Dayspring spectral file with 48 bands
     (`atmos_clim.spectral_group = "Dayspring"`, `atmos_clim.spectral_bands = "48"`)
     and no gas continuum (`atmos_clim.continua = false`).

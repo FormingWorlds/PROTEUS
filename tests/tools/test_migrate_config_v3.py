@@ -346,3 +346,7 @@ def test_migration_retains_fixed_oxygen_when_no_inversion_is_possible(tmp_path, 
     mig.migrate(doc)
     config = read_config_object(_write(tmp_path, tomlkit.dumps(doc)))
     assert config.planet.fO2_source == 'user_constant'
+    if setting.startswith('outgas'):
+        assert config.outgas.module == 'dummy'
+    else:
+        assert config.planet.volatile_mode == 'gas_prs'

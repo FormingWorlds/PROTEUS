@@ -452,7 +452,8 @@ class Outgas:
         'start' or if the reference solve fails, it uses the start state.
         With an explicit oxygen budget the offset is an initial guess.
         With planet.fO2_source = 'user_constant' the offset stays fixed.
-        With 'from_mantle_redox' the iron ratio in the melt sets the offset.
+        With planet.fO2_source = 'from_mantle_redox' the Fe3+/Fe2+ ratio
+        in the melt sets the offset. Dummy outgassing imposes no buffer.
     mass_thresh: float
         Minimum threshold for element mass [kg]. Outgassing treats H, C, N or S below it
         as absent. Escape sets a non-noble element whose reachable mass is below it to its
