@@ -76,8 +76,12 @@ def check_resume_oxygen(
         Run directory with the original configuration in init_coupler.toml.
     """
     from proteus.config import read_config
+    from proteus.config._config import CURRENT_CONFIG_VERSION
 
-    requested = read_config(config_path).get('planet', {})
+    try:
+        requested = read_config(config_path).get('planet', {})
+    except (OSError, ValueError):
+        requested = {}
     explicit_source = 'fO2_source' in requested
     explicit_mode = 'O_mode' in requested.get('elements', {})
     if explicit_source and explicit_mode:
@@ -88,25 +92,39 @@ def check_resume_oxygen(
         saved = read_config(record)
     except (OSError, ValueError):
         saved = {}
-    version = str(saved.get('config_version', ''))
+    version = saved.get('config_version')
     planet = saved.get('planet', {})
     elements = planet.get('elements', {}) if isinstance(planet, dict) else None
-    if version not in ('3.0', '3.1', '3.2', '3.3') or not isinstance(elements, dict):
+    source = mode = None
+    if isinstance(elements, dict):
+        if version in ('3.0', '3.1', '3.2'):
+            default = 'user_constant'
+        elif version in ('3.3', CURRENT_CONFIG_VERSION):
+            default = 'from_O_budget'
+        else:
+            default = None
+        source = planet.get('fO2_source', default)
+        mode = elements.get('O_mode', 'ic_chemistry' if default else None)
+    if source not in ('user_constant', 'from_O_budget', 'from_mantle_redox') or mode not in (
+        'ic_chemistry',
+        'kg',
+        'ppmw',
+        'FeO_mantle_wt_pct',
+    ):
         raise ValueError(
             f'Cannot determine the oxygen law from {record}. Set the original '
             'planet.fO2_source and planet.elements.O_mode explicitly to resume.'
         )
 
-    default = 'from_O_budget' if version == '3.3' else 'user_constant'
-    source = planet.get('fO2_source', default)
-    mode = elements.get('O_mode', 'ic_chemistry')
-    if (not explicit_source and source != config.planet.fO2_source) or (
-        not explicit_mode and mode != config.planet.elements.O_mode
-    ):
+    changes = []
+    if not explicit_source and source != config.planet.fO2_source:
+        changes.append(f'planet.fO2_source = "{source}"')
+    if not explicit_mode and mode != config.planet.elements.O_mode:
+        changes.append(f'planet.elements.O_mode = "{mode}"')
+    if changes:
         raise ValueError(
             f'The requested defaults change the oxygen law in {record}. '
-            f'To resume with the original law, set planet.fO2_source = "{source}" '
-            f'and planet.elements.O_mode = "{mode}".'
+            'To retain the recorded settings, set ' + ' and '.join(changes) + '.'
         )
 
 

@@ -245,6 +245,7 @@ OVERRIDES = {
     # 2.0 had energy-limited escape only; the 3.3 default is the ZEPHYRUS regime
     # dispatcher. Pin the energy-limited scheme so migrated runs keep their 2.0 rates.
     'escape.zephyrus.scheme': 'el',
+    # A 2.0 run holds the IW offset fixed throughout the evolution.
     'planet.fO2_source': 'user_constant',
     # 2.0 hardcoded a 4.0 K poststep-change cap when tidal heating was active
     # (not configurable); the 3.0 default of 10.0 K would relax that cap for

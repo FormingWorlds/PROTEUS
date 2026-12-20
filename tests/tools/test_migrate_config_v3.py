@@ -198,6 +198,7 @@ def test_stated_values_are_never_replaced():
         '[atmos_clim.agni]\nconduction = true\n'
     )
     assert mig.migrate(doc) == []
+    assert doc['planet']['fO2_source'] == 'from_O_budget'
     assert doc['escape']['zephyrus']['scheme'] == 'dispatcher'
     assert doc['atmos_clim']['p_top'] == pytest.approx(2.0e-4, rel=1e-12)
     assert doc['atmos_clim']['agni']['conduction'] is True

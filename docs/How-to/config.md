@@ -81,6 +81,7 @@ and the fix is to remove the extra brackets.
 Set `config_version = "3.3"` in each configuration file.
 PROTEUS refuses other versions because an omitted setting can change the result.
 It treats a missing version as 3.0.
+Write numeric settings as numbers. For example, `planet.mass_tot = 1.0` is a number but `"1.0"` is a string.
 The table lists the relevant defaults.
 
 | Version | Setting | Value before | Default now |
@@ -91,13 +92,15 @@ The table lists the relevant defaults.
 | 3.2 | `atmos_clim.continua` | no gas continuum in AGNI | `true`, with the gas continuum |
 | 3.3 | `planet.fO2_source` | `"user_constant"`, fixed offset | `"from_O_budget"`, offset from the oxygen inventory |
 
-By default, the [first chemistry solve](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset.
+By default, the [first chemistry solve](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset in a fully molten mantle at 2173 K.
+The first output row can have another offset if the starting temperature differs.
 Later solves find the offset that matches the available oxygen.
 For a fixed offset, set `planet.fO2_source = "user_constant"`.
-Use this setting for dummy outgassing or initial partial pressures (`planet.volatile_mode = "gas_prs"`).
+The default oxygen law requires a chemistry solver and element budgets.
+PROTEUS refuses it with dummy outgassing or initial partial pressures (`planet.volatile_mode = "gas_prs"`).
 
 For the ZEPHYRUS dispatcher, an omitted `escape.reservoir` selects `pxuv`.
-The Hill clamp defaults to off and the tidal correction to on.
+The default for `escape.hill_clamp` is off and the default for `escape.zephyrus.tidal` is on.
 Version 3.0 uses `outgas`, with the clamp on and the tidal correction off.
 The top pressure of 1e-10 bar keeps the XUV wind base of the dispatcher, near a nanobar for hydrogen, inside the column.
 
@@ -126,17 +129,19 @@ It preserves comments except those on the lines it removes.
     The [steam test](../Validation/atmos_clim/continuum.md#steam-atmosphere-with-and-without-the-continuum) uses Proudspire 64, the default for new files. At 600 K with a water inventory of 270 bar, AGNI emits 293 W m$^{-2}$ with the continuum and 483 W m$^{-2}$ without it.
 
 For a grid, translate the reference configuration as well, because the tool updates only the version in the grid file.
-Write numeric settings as numbers, for example `planet.mass_tot = 1.0`.
 Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
 
 ### Resume a run
 
-Translate a copy.
+A restart needs the oxygen law of the saved run unless you request a change.
+Translate a copy of the input file.
 Keep `init_coupler.toml` in the output directory unchanged.
 PROTEUS checks the oxygen source and the initial oxygen inventory mode against that record.
 When the record omits the oxygen source, versions 3.0 through 3.2 use `user_constant` and version 3.3 uses `from_O_budget`.
 PROTEUS refuses an implicit change of either setting.
-If the record is missing, unreadable or has an unknown version, specify both `planet.fO2_source` and `planet.elements.O_mode` explicitly.
+This check covers oxygen only. For an older AGNI run, check the gas continuum setting separately before you resume.
+A record with both oxygen settings needs no version for this check.
+If PROTEUS cannot determine the saved law, specify both `planet.fO2_source` and `planet.elements.O_mode` explicitly.
 
 For `from_O_budget` with `ic_chemistry`, the first chemistry solve sets the initial oxygen mass in kg.
 The selected row must contain that finite positive mass in `O_kg_seed`.

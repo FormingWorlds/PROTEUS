@@ -45,6 +45,8 @@ reference points.
 
 ### Redox state
 
+The default is `fO2_source = "from_O_budget"`.
+
 When `fO2_source = "user_constant"`, the atmospheric fO$_2$ is buffered at the
 iron-wustite offset set by `outgas.fO2_shift_IW`. When `fO2_source = "from_O_budget"`,
 the O budget from `planet.elements.O_mode`/`O_budget` is authoritative and the

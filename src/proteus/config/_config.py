@@ -4,7 +4,7 @@ import logging
 import os
 
 import tomlkit
-from attrs import asdict, define, field
+from attrs import asdict, define, field, fields
 
 from ._accretion import Accretion
 from ._atmos_chem import AtmosChem
@@ -212,7 +212,8 @@ def valid_config_version(instance, attribute, value):
     spectral files and oxygen fugacity. AGNI uses the configured gas continuum.
     """
     if value in _CHANGED_DEFAULTS:
-        pins = ' and '.join(text for old, text in _CHANGED_DEFAULTS.items() if old >= value)
+        versions = list(_CHANGED_DEFAULTS)
+        pins = ' and '.join(_CHANGED_DEFAULTS[v] for v in versions[versions.index(value) :])
         warning = (
             'For AGNI with a spectral file, the gas continuum can change the results of a translated file. '
             if value in ('3.0', '3.1')
@@ -222,7 +223,7 @@ def valid_config_version(instance, attribute, value):
             f'Config file version "{value}" predates defaults of version '
             f'"{CURRENT_CONFIG_VERSION}". Translate it with '
             f'`python tools/migrate_config_v3.py <file>`, which sets {pins} '
-            f'where the file leaves them unset. {warning}'
+            f'for omitted settings. {warning}'
             'See docs/How-to/config.md, "Format versions".'
         )
     if value != CURRENT_CONFIG_VERSION:
@@ -971,7 +972,7 @@ def planet_fO2_source_compat(instance, attribute, value):
         import warnings
 
         fO2_shift_IW = instance.outgas.fO2_shift_IW
-        if fO2_shift_IW != 0.0:
+        if fO2_shift_IW != fields(Outgas).fO2_shift_IW.default:
             warnings.warn(
                 'outgas.fO2_shift_IW = %.3f is set but '
                 'planet.fO2_source = "from_O_budget" derives the buffer '

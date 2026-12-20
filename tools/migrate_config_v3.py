@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     if any(line.startswith('planet.fO2_source =') for line in pinned):
         print(
             'New files use planet.fO2_source = "from_O_budget" by default. '
-            'The chosen offset sets the initial oxygen inventory. '
+            'For element budgets with CALLIOPE or atmodeller, the default chemistry solve sets the initial oxygen inventory. '
             'This file keeps the fixed offset with planet.fO2_source = "user_constant".'
         )
     for line in pinned:

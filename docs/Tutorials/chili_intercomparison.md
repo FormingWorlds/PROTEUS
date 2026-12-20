@@ -130,8 +130,8 @@ Monitor progress with `tail -f output/chili_earth/proteus_00.log`
     under `input/chili/intercomp/` from the tutorial configs (nominal
     Earth and Venus, TRAPPIST-1 b/e/&alpha;, and the H/C inventory grid
     specs). A nominal case equals its tutorial config in every field
-    except the output path, the redox state, which the generator sets to
-    the protocol value IW+4, the stop rule above, which the generator
+    except the output path, the oxygen law and offset
+    (`planet.fO2_source = "user_constant"` holds IW+4 throughout), the stop rule above, which the generator
     sets for every case, the separation buoyancy described below, the
     spectral file (Dayspring 48), the atmosphere grid (45 levels up to
     10$^{-4}$ bar, without atmospheric conduction) and the energy-limited escape

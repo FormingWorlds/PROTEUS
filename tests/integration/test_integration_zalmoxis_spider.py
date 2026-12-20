@@ -73,8 +73,7 @@ def _base_config_kwargs():
     """Base Config kwargs for the (zalmoxis, spider) combination.
 
     ``atmos_clim='dummy'`` avoids the ``janus_escape_atmosphere``
-    cross-validator. The fO2 buffer goes through ``ic_chemistry`` so
-    no outgas backend beyond dummy is implicitly required.
+    cross-validator. Dummy outgassing needs a fixed IW offset.
     """
     from proteus.config._atmos_clim import AtmosClim
     from proteus.config._escape import Escape
@@ -87,7 +86,9 @@ def _base_config_kwargs():
         escape=Escape(module='dummy'),
         outgas=Outgas(module='dummy'),
         star=Star(module='dummy', dummy=StarDummy(calculate_radius=True)),
-        planet=Planet(mass_tot=1.0, elements=Elements(O_mode='ic_chemistry')),
+        planet=Planet(
+            mass_tot=1.0, fO2_source='user_constant', elements=Elements(O_mode='ic_chemistry')
+        ),
     )
 
 

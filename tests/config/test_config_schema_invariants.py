@@ -797,8 +797,8 @@ def test_fO2_source_from_O_budget_warns_when_fO2_shift_IW_set():
 
 
 @pytest.mark.unit
-def test_fO2_source_from_O_budget_silent_when_fO2_shift_IW_zero():
-    """Default fO2_shift_IW = 0 under from_O_budget is silent (no spurious warning)."""
+def test_fO2_source_from_O_budget_silent_at_default_offset():
+    """The default offset is only an initial guess for an explicit oxygen mass."""
     import warnings
 
     instance = _make_config_instance(
@@ -806,19 +806,14 @@ def test_fO2_source_from_O_budget_silent_when_fO2_shift_IW_zero():
             'planet.fO2_source': 'from_O_budget',
             'planet.elements': SimpleNamespace(O_mode='ppmw'),
             'outgas.module': 'calliope',
-            'outgas.fO2_shift_IW': 0.0,
+            'outgas.fO2_shift_IW': 2.0,
         }
     )
     with warnings.catch_warnings():
         warnings.simplefilter('error')  # any warning becomes an error
         result = planet_fO2_source_compat(instance, None, None)
-    assert (
-        result is None
-    )  # contract: from_O_budget + zero shift is silent (no warning, no raise)
-    # Discriminating check: fO2_shift_IW must be exactly zero. Any non-zero value
-    # under from_O_budget would have produced the solver-initial-guess UserWarning
-    # (which `simplefilter('error')` would have re-raised).
-    assert instance.outgas.fO2_shift_IW == pytest.approx(0.0, abs=1e-12)
+    assert result is None
+    assert instance.outgas.fO2_shift_IW == pytest.approx(2.0)
 
 
 # ---------------------------------------------------------------------------

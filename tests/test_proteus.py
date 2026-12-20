@@ -3811,7 +3811,6 @@ def _make_main_loop_proteus(tmp_path, *, plot_mod, write_mod, dt_write_rel, vapo
     ):
         p = Proteus(config_path='dummy.toml')
 
-    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 

@@ -2,7 +2,7 @@
 
 This page answers one question: how does a run start at a set oxygen fugacity and then let the fugacity follow the oxygen that the planet keeps?
 
-By default, `planet.fO2_source = "from_O_budget"` and `planet.elements.O_mode = "ic_chemistry"`. One chemistry solve holds the oxygen fugacity (fO$_2$) at a set offset from the iron-wüstite (IW) buffer. By default this solve runs on the start state at a reference temperature of 2173 K, fully molten, so the set offset holds at 2173 K; with `planet.elements.O_seed_at = "start"` it holds at the start state. The oxygen mass of that solve becomes the budget of the run. Later, escape, the escape floor, desiccation and giant impacts change that budget, and every solve finds the fO$_2$ that matches it. The first output row can already lie off the set offset, because the planet can start at another temperature than 2173 K.
+By default, `planet.fO2_source = "from_O_budget"` and `planet.elements.O_mode = "ic_chemistry"`. One chemistry solve holds the oxygen fugacity (fO$_2$) at a set offset from the iron-wüstite (IW) buffer. The reference solve uses a fully molten mantle at 2173 K. Set `planet.elements.O_seed_at = "start"` to use the actual start state instead. The oxygen mass of that solve becomes the budget of the run. Later, escape, the escape floor, desiccation and giant impacts change that budget, and every solve finds the fO$_2$ that matches it. The first output row can already lie off the set offset, because the planet can start at another temperature than 2173 K.
 
 ## Terms used on this page
 
@@ -18,9 +18,9 @@ By default, `planet.fO2_source = "from_O_budget"` and `planet.elements.O_mode = 
 - **Reference temperature** $T_\mathrm{ref}$: the temperature at which the start offset holds, `planet.elements.O_seed_T` \[K\].
 - **Start temperature** $T_0$: the magma temperature of the first output row, row 0 \[K\].
 
-## How to turn it on
+## How to choose the start offset
 
-Set 3 options:
+This example states the two defaults explicitly and sets the offset to IW$-$2.
 
 ```toml
 [planet]

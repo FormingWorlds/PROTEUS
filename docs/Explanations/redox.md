@@ -12,7 +12,7 @@ By default, `planet.fO2_source = "from_O_budget"` lets the oxygen fugacity follo
 The first solve sets that inventory at the chosen offset from the iron-wüstite (IW) buffer unless you specify an oxygen budget.
 To hold the offset at `outgas.fO2_shift_IW`, set `planet.fO2_source = "user_constant"`.
 
-In a crystallizing magma ocean, this offset can evolve. Fe$^{3+}$ and Fe$^{2+}$ partition differently between the melt and newly formed crystals, changing the Fe$^{3+}$/Fe$^{2+}$ ratio of the remaining melt and therefore its $f_{\rm O_2}$.
+Neither of these settings follows the iron in the melt. In a crystallising magma ocean, the iron ratio changes. Fe$^{3+}$ and Fe$^{2+}$ partition differently between the melt and newly formed crystals, changing the Fe$^{3+}$/Fe$^{2+}$ ratio of the remaining melt and therefore its $f_{\rm O_2}$.
 
 Setting `planet.fO2_source = "from_mantle_redox"` enables this calculation. PROTEUS then derives the outgassing $f_{\rm O_2}$ from the tracked Fe$^{3+}$/Fe$^{2+}$ ratio at every coupling step.
 

@@ -815,7 +815,7 @@ def test_resume_requires_the_original_implicit_source(tmp_path, version):
     path.write_text('config_version = "3.3"\n')
     with pytest.raises(ValueError, match='user_constant') as exc:
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
-    assert 'planet.elements.O_mode = "ic_chemistry"' in str(exc.value)
+    assert 'O_mode' not in str(exc.value)
     path.write_text('[planet]\nfO2_source = "user_constant"\n')
     fo2_start.check_resume_oxygen(_config(source='user_constant'), path, tmp_path)
     path.write_text('[planet]\nfO2_source = "from_O_budget"\n')

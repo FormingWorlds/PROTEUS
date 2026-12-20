@@ -128,7 +128,9 @@ The config at `input/tutorials/tutorial_earth_moon.toml` sets:
   `MgSiO3_Wolf_Bower_2018_1TPa` EOS tables.
 - **Outgassing**: CALLIOPE partitions the hydrogen, carbon, nitrogen and
   sulfur volatiles (among them H$_2$O, CO$_2$, CO, H$_2$, CH$_4$ and N$_2$)
-  between atmosphere and melt at the fO$_2$ = IW+2 buffer.
+  between atmosphere and melt. A [reference solve](../Explanations/fo2_start.md)
+  at IW+2 and 2173 K sets the oxygen inventory for a fully molten mantle.
+  The oxygen fugacity then follows the available oxygen.
 - **Atmosphere**: AGNI computes the radiative fluxes on a prescribed
   temperature profile (`atmos_clim.agni.solve_energy = false`): a dry adiabat
   from the surface, which is held at the magma temperature
