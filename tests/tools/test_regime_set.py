@@ -675,8 +675,12 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code):
 
     monkeypatch.setattr(Proteus, 'start', start)
     if case == 4 and code == 12:
-        with pytest.raises(TimeoutError, match='clock'):
-            suite.main(['execute'])
+        status = suite.main(['execute'])
+        assert status and status != 124
+        (tmp_path / 'exit_code').write_text(str(status))
+        suite.write(tmp_path / 'scheduler.json', {'id': '123'})
+        with pytest.raises(TimeoutError, match='clock limit before restart'):
+            suite.collect_run(tmp_path, False)
         assert calls == [('planet', 11, False)]
         assert not (tmp_path / 'result.json').exists()
         return
