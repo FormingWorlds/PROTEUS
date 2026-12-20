@@ -1003,6 +1003,7 @@ def test_largest_share_across_open_layers_uses_the_final_pore_space():
     )
     # Stage 1 sends 0.1 m3. Stage 2 can replace only the 0.005 m3 that leaves.
     assert new[0] == pytest.approx(0.5 - (0.1 + 0.005) / 2)
+    assert new[3] == pytest.approx(0.5 - (0.005 + 0.00495) / 2)
     assert tracer[0, 0] == pytest.approx(new[0])
     assert share == pytest.approx(0.05)
 

@@ -954,6 +954,75 @@ def test_short_record_warns_before_the_missing_mass_enters_crystals(caplog):
         )
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('raw', [1e15, np.inf])
+def test_an_all_liquid_record_warns_once_for_unassigned_water(caplog, raw):
+    """No node can take the missing water, so the gap survives the step."""
+    x = np.ones(_N)
+    interior, row = _interior(x), _hf_row(x)
+    run_trapping(_config(), row, _hf_all(phi=1.0), interior)
+    assert np.all(interior.trap_record.phase == PHASE_LIQUID)
+    current = dict(row, Time=3e4, H2O_kg_trapped=raw)
+    run_trapping(_config(), current, pd.DataFrame([row]), interior)
+    assert interior.trap_record.trapped('H2O') == 0.0
+    assert [r.getMessage() for r in caplog.records] == [
+        f'Trapping: the record holds 0 kg of H2O, the helpfile {raw:.12g} kg, {raw:.3g} kg apart.'
+    ]
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('excess', [False, True])
+def test_full_remelt_reports_only_an_excess_in_the_initial_record(caplog, excess):
+    """The return empties both stores even if the record holds twice the available mass."""
+    config = _config(melt_log10visc=30.0)
+    interior, row = _interior(_X_FREEZE), _hf_row(_X_FREEZE)
+    run_trapping(config, row, _hf_all(), interior)
+    held = interior.trap_record.trapped('H2O')
+    raw = row['H2O_kg_trapped'] / (2 if excess else 1)
+    assert raw > 0.0
+    interior.phi = np.ones(_N)
+    current = dict(row, Time=3e4, Phi_global=1.0, H2O_kg_trapped=raw)
+    run_trapping(config, current, pd.DataFrame([row]), interior)
+    assert interior.trap_record.trapped('H2O') == current['H2O_kg_trapped'] == 0.0
+    assert [r.getMessage() for r in caplog.records] == [
+        f'Trapping: the record holds {held:.12g} kg of H2O, the helpfile '
+        f'{raw:.12g} kg, {held - raw:.3g} kg apart.'
+    ] * excess
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('raw', [-1.0, np.nan])
+def test_first_burial_reports_invalid_trapped_water_before_replacement(caplog, raw):
+    """The first burial replaces the invalid mass with a positive mass."""
+    row = _hf_row(_X_FREEZE, H2O_kg_trapped=raw)
+    run_trapping(_config(), row, _hf_all(), _interior(_X_FREEZE))
+    assert row['H2O_kg_trapped'] > 0.0
+    assert len(caplog.records) == 1
+    assert f'{raw:.12g} kg of H2O' in caplog.records[0].getMessage()
+
+
+@pytest.mark.physics_invariant
+def test_crystals_take_up_water_from_freezing_without_profiles_quietly(caplog):
+    """The next step with profiles assigns the crystals their share of the water."""
+    config = _config(melt_log10visc=30.0)
+    interior, row = _interior(_X_FREEZE), _hf_row(_X_FREEZE)
+    run_trapping(config, row, _hf_all(), interior)
+    density = interior.rho_solid_b
+    interior.rho_solid_b = None
+    interior.phi = _X_FREEZE.copy()
+    interior.phi[-2:] -= 0.1
+    frozen = dict(row, Time=3e4, Phi_global=float(np.mean(interior.phi)))
+    step = run_trapping(config, frozen, pd.DataFrame([row]), interior)
+    assert step.branch == BRANCH_FALLBACK
+    assert frozen['H2O_kg_trapped'] > interior.trap_record.trapped('H2O') > 0.0
+    interior.rho_solid_b = density
+    caplog.clear()
+    current = dict(frozen, Time=4e4)
+    run_trapping(config, current, pd.DataFrame([frozen]), interior)
+    assert interior.trap_record.trapped('H2O') == pytest.approx(frozen['H2O_kg_trapped'])
+    assert not caplog.records
+
+
 def _empty_record():
     """One mush node with no trapped mass."""
     return NodeRecord.initial(np.array([PHASE_MUSH]), np.array([0.3]), np.array([0.3]), 0.0)
