@@ -264,3 +264,22 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
 
     doc = tomlkit.parse(text)
     assert mig.drop_retired(doc) == []  # nothing left to remove
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
+@pytest.mark.parametrize(
+    'source', [None, 'user_constant', 'from_O_budget', 'from_mantle_redox']
+)
+def test_oxygen_migration(tmp_path, version, source):
+    """Preserve the oxygen law and make a second pass a no-op."""
+    doc = tomlkit.parse(f'config_version = "{version}"\n[planet]\nmass_tot = 1.0\n')
+    if source:
+        doc['planet']['fO2_source'] = source
+    with pytest.raises(ValueError, match='migrate_config_v3'):
+        read_config_object(_write(tmp_path, tomlkit.dumps(doc)))
+    mig.migrate(doc)
+    text = tomlkit.dumps(doc)
+    assert doc['planet']['fO2_source'] == (source or 'user_constant')
+    assert doc['config_version'] == '3.3'
+    assert mig.migrate(doc) == []
+    assert tomlkit.dumps(doc) == text

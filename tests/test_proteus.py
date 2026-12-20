@@ -6918,3 +6918,21 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
+
+
+@pytest.mark.unit
+def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
+    """The implicit oxygen law must match the saved run on every attempt."""
+    p, _ = _resumable_run_with_buoyancy(tmp_path, 'mixture')
+    _start_mode(p.config, 'start')
+    p.config_path = tmp_path / 'request.toml'
+    p.config_path.write_text('config_version = "3.3"\n')
+    record = tmp_path / 'init_coupler.toml'
+    saved = 'config_version = "3.2"\n' + record.read_text()
+    record.write_text(saved)
+    for _ in range(2):
+        error = _resume_to_init_star(p)
+        assert isinstance(error, ValueError), repr(error)
+        assert 'user_constant' in str(error)
+        assert record.read_text() == saved
+        p.config.write.assert_not_called()

@@ -508,7 +508,6 @@ _REVIEWED_NEUTRAL = frozenset(
         'params.out.dt_write_rel',
         'params.stop.solid.freeze_volatiles',
         'planet.delta_T_super',
-        'planet.fO2_source',
         # Default 0.1 is the value previously hard-coded in the redox
         # tracker, so a migrated 2.0 config keeps its existing behaviour.
         'planet.interior_chem.ferric_fraction_initial',
@@ -837,7 +836,8 @@ def _minimal_spider_v2():
 def test_spider_interior_split_and_renames():
     """The interior splits cleanly and the SPIDER renames map correctly."""
     flat, _ = _translate(_minimal_spider_v2())
-    assert flat['config_version'] == '3.2'
+    assert flat['planet.fO2_source'] == 'user_constant'
+    assert flat['config_version'] == '3.3'
     assert flat['interior_struct.module'] == 'spider'
     assert flat['interior_struct.core_frac_mode'] == 'radius'
     assert flat['interior_struct.core_frac'] == pytest.approx(0.55)
