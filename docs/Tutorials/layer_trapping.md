@@ -121,7 +121,7 @@ The drainage scheme splits each coupling step into shorter sub-steps. It retries
 print(mush[['Time', 'trap_n_mush', 'trap_n_substeps', 'trap_kg_returned']].tail())
 ```
 
-Search the log in `output/tutorial_layer_trapping/` for `Layer drainage stopped after`. Each interval between entries into the mush allows 20 000 attempts. This warning means that part of an interval remains undrained. The total for the coupling step can exceed 20 000 if several nodes enter at different times. See [why a thin cell can need a shorter step](../Explanations/outgas.md#why-can-a-thin-cell-need-a-shorter-step).
+Search the log in `output/tutorial_layer_trapping/` for `Layer drainage stopped`. Each interval between entries into the mush allows 20 000 attempts. The warning gives the time left undrained in seconds. The total for the coupling step can exceed 20 000 if several nodes enter at different times. See [why a thin cell can need a shorter step](../Explanations/outgas.md#why-can-a-thin-cell-need-a-shorter-step).
 
 ## Step 6: compare the 3 atmospheres
 
