@@ -689,22 +689,24 @@ class _StopAfterInit(Exception):
 
 
 @pytest.mark.parametrize(
-    ('first_build', 'resume', 'use_cache'),
+    ('first_build', 'resume', 'use_cache', 'recover'),
     [
-        (True, False, True),
-        (False, False, False),
-        (True, True, True),
-        (False, True, False),
+        (True, False, True, False),
+        (False, False, False, False),
+        (True, True, True, False),
+        (False, True, False, False),
+        (False, False, False, True),
     ],
     ids=[
         'first-build-uses-cache',
         'spectrum-update-bypasses-it',
         'resumed-first-build-keeps-the-restored-surface-temperature',
         'spectrum-update-after-a-resume-keeps-the-surface-temperature',
+        'full-column-after-transparency',
     ],
 )
 def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
-    tmp_path, first_build, resume, use_cache
+    tmp_path, first_build, resume, use_cache, recover
 ):
     """The first AGNI build of a run may use the spectral-file cache, because
     its stellar spectrum can match another run's. A rebuild after a spectrum
@@ -718,7 +720,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
     run keeps the T_surf of its restored row.
     """
     atmos_o = Atmos_t()
-    previous = None if first_build else object()
+    previous = None if first_build else SimpleNamespace(transparent=recover)
     atmos_o._atm = previous
     config = SimpleNamespace(
         atmos_clim=SimpleNamespace(
@@ -729,12 +731,12 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
             surf_state='skin',  # T_surf is then set only by the first-build rule
             surface_d=0.01,  # m
             surface_k=2.0,  # W m-1 K-1
-            agni=SimpleNamespace(verbosity=0),
+            agni=SimpleNamespace(verbosity=0, psurf_thresh=1e-4),
         ),
         interior_energetics=SimpleNamespace(module='aragog'),
         params=SimpleNamespace(resume=resume),
     )
-    hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7}
+    hf_row = {'T_magma': 1800.0, 'T_surf': 0.0, 'star_spec_time': 1200.7, 'P_surf': 1e-4}
 
     seen = {}
     dirs = {'output': str(tmp_path), 'fwl': str(tmp_path)}
@@ -756,6 +758,10 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
         patch('proteus.atmos_clim.agni.activate_julia'),
         patch('proteus.atmos_clim.agni.deallocate_atmos') as deallocate,
         patch('proteus.atmos_clim.agni.init_agni_atmos', side_effect=_init),
+        patch(
+            'proteus.atmos_clim.agni.update_agni_atmos',
+            side_effect=AssertionError('stale column'),
+        ),
         pytest.raises(_StopAfterInit),
     ):
         atmos_wrapper.run_atmosphere(
@@ -765,7 +771,7 @@ def test_run_atmosphere_uses_the_spectral_cache_only_for_the_first_agni_build(
             {'total': 0 if first_build else 7},
             [1.0],
             [1.0],
-            not first_build,
+            not first_build and not recover,
             hf_all,
             hf_row,
         )

@@ -4838,3 +4838,49 @@ def test_write_atmos_ncdf_names_the_file_by_time_and_suffix(tmp_path):
         str(tmp_path / 'data' / '700p000_chematm.nc.partial'),
     ]
     assert all(c.args[0] is atmos for c in mock_jl.AGNI.save.write_ncdf.call_args_list)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize(
+    'pressure, thin',
+    [
+        (np.nextafter(1e-4, 0), True),
+        (1e-4, False),
+        (np.nextafter(1e-4, 1), False),
+        (0.01, False),
+    ],
+)
+def test_transparent_limit_in_bar(monkeypatch, pressure, thin):
+    """The full column includes the limit and reaches the supplied pressure in Pa."""
+    from proteus.config._atmos_clim import Agni
+
+    solver = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, solver)
+    cfg = _build_profile_config()
+    cfg.atmos_clim.agni = Agni()
+    row = _saturation_update_row(0.01, 2.0)
+    row['P_surf'] = pressure
+    column = _ProfileAtmosphere([1.5, 3.0, 7.0], [300.0, 800.0, 1900.0])
+    agni_mod.update_agni_atmos(column, row, {}, cfg)
+    assert ('make_transparent' in solver.calls) is thin
+    assert ('generate_pgrid' in solver.calls) is not thin
+    assert column.p_boa == (10.0 if thin else pressure * 1e5)
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('edge', [0, -1])
+def test_displaced_pressure_boundary(monkeypatch, edge):
+    """A full column must retain both boundary pressures after the grid update."""
+    solver = _ProfileAGNI()
+    _install_profile_fakes(monkeypatch, solver)
+    column = _ProfileAtmosphere([1.5, 3.0, 7.0], [300.0, 800.0, 1900.0])
+    column.p_toa = solver.P_TOP
+
+    def displace(atmos):
+        """Move one edge by 1 percent."""
+        solver._generate_pgrid_b(atmos)
+        atmos.pl[edge] *= 0.99
+
+    solver.atmosphere.generate_pgrid_b = displace
+    with pytest.raises(RuntimeError, match='pressure grid'):
+        agni_mod._apply_surface_pressure(column, 1e-4)

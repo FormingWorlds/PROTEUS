@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from proteus.config._atmos_clim import (
+    Agni,
+    AtmosClim,
     surf_state_to_int,
     valid_agni,
     valid_p_obs,
@@ -33,6 +38,7 @@ def _make_agni_instance(**kwargs):
         'spectral_group': 'Honeyside',
         'spectral_bands': '64',
         'p_top': 1e-5,
+        'num_levels': 50,
         'p_obs': 1e-3,
     }
     agni_defaults = {
@@ -602,3 +608,36 @@ def test_toml_agni_tolerance_keeps_a_number_as_a_float(tmp_path, key, value, exp
     )
     assert type(loaded) is float
     assert loaded == expected != getattr(Agni(), key)
+
+
+def test_agni_default_transparent_pressure():
+    """The default limit is 10 Pa, with a much lower pressure at the top."""
+    assert AtmosClim(module='agni').agni.psurf_thresh == 1e-4
+    assert AtmosClim(module='agni').p_top < 1e-4
+
+
+@pytest.mark.parametrize('levels, ratio', [(45, 1.044593), (50, 1.049830)])
+def test_agni_grid_preserves_top(levels, ratio):
+    """Bracket the first undistorted grid for a 10 Pa top to 1 part per million."""
+
+    def column(factor):
+        """Set the bottom to top pressure ratio at the transition."""
+        return AtmosClim(
+            module='agni', num_levels=levels, p_top=1e-4, agni=Agni(psurf_thresh=factor * 1e-4)
+        )
+
+    with pytest.raises(ValueError, match='psurf_thresh'):
+        column(1.0)
+    with pytest.raises(ValueError, match='psurf_thresh'):
+        column(ratio - 1e-6)
+    assert column(ratio).p_top == 1e-4
+
+
+@given(st.one_of(st.booleans(), st.text(), st.none(), st.floats()))
+def test_agni_pressure_domain(value):
+    """The pressure limit accepts only finite positive numbers in bar."""
+    if isinstance(value, float) and math.isfinite(value) and value > 0:
+        assert Agni(psurf_thresh=value).psurf_thresh == value
+    else:
+        with pytest.raises(ValueError, match='psurf_thresh'):
+            Agni(psurf_thresh=value)
