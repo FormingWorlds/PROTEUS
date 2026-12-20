@@ -3747,9 +3747,31 @@ class TestCheckCvode:
         )
         return solver / 'cvode.py'
 
-    def test_cvode_recheck_reads_the_installed_binding(self, binding, monkeypatch):
-        """A repair changes the installed package while the doctor process stays alive."""
-        monkeypatch.setitem(sys.modules, 'aragog.solver.cvode', None)
+    @pytest.mark.parametrize(
+        'error', [OSError('no interpreter'), subprocess.TimeoutExpired('python', 60)]
+    )
+    def test_cvode_probe_cannot_run(self, error):
+        """A failed probe gives no evidence that the binding needs a repair."""
+        with patch.object(doctor.subprocess, 'run', side_effect=error):
+            result = check_cvode()
+        assert result.status == WARN
+        assert result.fix_cmd is None
+        assert str(error) in result.message
+
+    @pytest.mark.parametrize('message', ['', 'process crashed'])
+    def test_cvode_probe_crash(self, message):
+        """A failed interpreter must not trigger an automatic install."""
+        crash = subprocess.CompletedProcess([], 1, stderr=message)
+        with patch.object(doctor.subprocess, 'run', return_value=crash):
+            result = check_cvode()
+        assert result.status == WARN
+        assert result.fix_cmd is None
+        assert (message or 'exit code 1') in result.message
+
+    def test_cvode_recheck_reads_the_installed_binding(self, binding, tmp_path):
+        """A new process must see the repaired package without a Julia runtime."""
+        (tmp_path / 'juliacall.py').write_text('raise RuntimeError("unexpected Julia import")')
+        assert not binding.exists()
         before = check_cvode()
         assert before.status == WARN
         assert before.fix_cmd == 'bash tools/get_cvode.sh'

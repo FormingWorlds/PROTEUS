@@ -3432,6 +3432,18 @@ def _paired_site(tmp_path: Path, repo: str, dist: str) -> dict:
     return site
 
 
+@pytest.mark.parametrize('args', [('--cvode', '--force'), ('--force', '--cvode')])
+def test_cvode_install_refuses_checkout_options(tmp_path, args):
+    """The binding install must never replace a source checkout."""
+    site = _paired_site(tmp_path, 'aragog', 'fwl-aragog')
+    result = _run_tool(site, 'get_aragog.sh', *args)
+    assert result.returncode == 2, result
+    assert '--cvode' in result.stderr
+    assert not _git_calls(site, 'clone')
+    assert not (site['root'] / 'aragog').exists()
+    assert site['log'].read_text() == ''
+
+
 def _git_calls(site: dict, subcommand: str) -> list[str]:
     """The logged git calls of the site whose subcommand is ``subcommand``."""
     return [
