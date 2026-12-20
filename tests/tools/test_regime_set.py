@@ -19,8 +19,7 @@ _spec = importlib.util.spec_from_file_location('regime_set', _ROOT / 'tools' / '
 suite = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(suite)
 
-INPUT = _ROOT / 'input'
-CASES = sorted((INPUT / 'regimes').glob('*.toml'))
+CASES = sorted(suite.INPUT.glob('*.toml'))
 
 
 def test_case_numbers():
@@ -505,7 +504,7 @@ def test_control_event_time(tmp_path, monkeypatch):
     from proteus.accretion.common import read_timeline
 
     monkeypatch.chdir(tmp_path)
-    (tmp_path / 'impact.csv').write_bytes((INPUT / 'regimes/impact.csv').read_bytes())
+    (tmp_path / 'impact.csv').write_bytes((suite.INPUT / 'impact.csv').read_bytes())
 
     def control(config, name):
         """Locate an event during the ninth advance of an uninterrupted run."""
@@ -643,14 +642,15 @@ def test_depleted_inventory(capsys):
         N_kg_floor_deleted=[0, 1e10, 1e10, 1e10, 1e10],
     )
     with pytest.raises(ValueError) as exc:
-        suite.closure(frame.assign(C_kg_total=-1), cfg)
+        suite.closure(frame.assign(C_kg_total=[10, 10, -1, 10, 10]), cfg)
     assert str(exc.value) == "['C'] reservoir imbalance"
     assert suite.closure(frame, cfg)['N_kg_error'] == pytest.approx(20000)
+    capsys.readouterr()
     frame.loc[1, 'N_kg_atm'] += 1
-    with pytest.raises(ValueError, match='reservoir'):
+    frame.loc[2, ['N_kg_total', 'N_kg_atm']] = [2e10, 2e10 - 7]
+    with pytest.raises(ValueError, match=r"^\['N'\] reservoir imbalance$"):
         suite.closure(frame, cfg)
-    text = capsys.readouterr().out
-    assert '20001' in text and 'S_kg_error' in text
+    assert 'N_kg_error = 20001' in capsys.readouterr().out
 
 
 def test_escape_integral():
@@ -665,22 +665,25 @@ def test_escape_integral():
         esc_rate_O=rate / 2,
         esc_step_kg=[0, 2, 1, 0, 0],
         esc_kg_cumulative=[0, 2, 3, 3, 3],
-        H_kg_total=[10, 9, 8, 8, 8],
-        H_kg_atm=[3, 2, 1, 1, 1],
-        H_kg_floor_deleted=[3, 3, 3.5, 3.5, 3.5],
+        H_kg_total=[10, 9, 7.75, 7.75, 7.75],
+        H_kg_atm=[3, 2, 0.75, 0.75, 0.75],
+        H_kg_floor_deleted=[3, 3, 3.75, 3.75, 3.75],
     )
-    with pytest.raises(ValueError) as exc:
-        suite.closure(rows.assign(H_kg_total=10, H_kg_atm=3), cfg)
-    assert str(exc.value) == 'H escape imbalance of -2 kg'
+    with pytest.raises(ValueError, match=r'^H escape imbalance of -1\.25 kg$'):
+        suite.closure(rows.assign(H_kg_total=[10, 9, 9, 9, 9], H_kg_atm=[3, 2, 2, 2, 2]), cfg)
     result = suite.closure(rows, cfg)
     assert result['H_kg_requested'] == pytest.approx(2)
     assert result['H_kg_escaped'] == pytest.approx(1.5)
-    assert result['H_kg_deleted'] == pytest.approx(0.5)
-    for key in ('esc_kg_cumulative', 'esc_rate_total', 'H_kg_floor_deleted', 'esc_rate_H'):
-        with pytest.raises(ValueError, match='escape'):
+    assert result['H_kg_deleted'] == pytest.approx(0.75)
+    for key in ('esc_kg_cumulative', 'esc_rate_total'):
+        with pytest.raises(ValueError, match='inconsistent escape ledger'):
             suite.closure(rows.assign(**{key: 0.0}), cfg)
+    for key, error in [('H_kg_floor_deleted', 0.75), ('esc_rate_H', 1.5)]:
+        with pytest.raises(ValueError) as exc:
+            suite.closure(rows.assign(**{key: 0.0}), cfg)
+        assert str(exc.value) == f'H escape imbalance of {error} kg'
     cfg.planet.fO2_source = 'from_O_budget'
-    with pytest.raises(ValueError, match='escape'):
+    with pytest.raises(ValueError, match=r'^O escape imbalance of -1\.5 kg$'):
         suite.closure(rows, cfg)
 
 
@@ -824,10 +827,21 @@ def test_malformed_snapshot_text(tmp_path):
 
 def test_impact_counter():
     """Disjoint intervals must not share an escape ledger."""
+    from proteus.utils.constants import secs_per_year
+
     cfg = read_config_object(CASES[21])
-    rows = inventory()
+    rate = np.array([0, 0, 0.5, 0, 1]) / secs_per_year
+    rows = inventory().assign(
+        esc_rate_total=rate,
+        esc_rate_C=rate,
+        esc_step_kg=[0, 0, 1, 0, 2],
+        esc_kg_cumulative=[0, 0, 1, 1, 3],
+        C_kg_total=[10, 12, 11, 15, 13],
+        C_kg_atm=[3, 5, 4, 8, 6],
+    )
     separate = suite.closure(rows.assign(n_impacts_applied=[0, 1, 1, 2, 2]), cfg)
-    assert separate['C_kg_escaped_after_impact_2'] == 0
+    assert separate['C_kg_escaped_after_impact_1'] == pytest.approx(1.0)
+    assert separate['C_kg_escaped_after_impact_2'] == pytest.approx(2.0)
     for counter in ([0, 1, 1, 0, 0], [0, 0, 0.5, 1, 1]):
         with pytest.raises(ValueError, match='impact'):
             suite.closure(rows.assign(n_impacts_applied=counter), cfg)
