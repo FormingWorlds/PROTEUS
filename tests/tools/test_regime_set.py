@@ -13,7 +13,7 @@ from tools import regime_set as suite
 
 from proteus.config import read_config_object
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 INPUT = Path(__file__).resolve().parents[2] / 'input'
 CASES = sorted((INPUT / 'regimes').glob('*.toml'))
 
@@ -40,7 +40,10 @@ def test_regime_input(path):
         ('Dayspring', '48') if chili else ('Proudspire', '64')
     )
     stop = cfg.params.stop
-    assert stop.radeqm.enabled == (case in (7, 8, 13, 14))
+    assert stop.radeqm.enabled == (case in (1, 7, 8, 13, 14))
+    if stop.radeqm.enabled:
+        assert stop.strict
+        assert (stop.radeqm.atol, stop.radeqm.rtol) == pytest.approx((1, 0.001))
     if case in (3, 4, 12, 17):
         assert stop.time.maximum == pytest.approx(5e9)
         assert stop.time.enabled and not stop.solid.enabled and not stop.escape.enabled
@@ -110,7 +113,18 @@ def test_pressure_and_radiative_stops():
         esc_kg_cumulative=1.0, atm_fluxes_carried=0, atm_converged=1, F_tidal=0.0, F_radio=0.0
     )
     suite.check_end(rows, 26, 15, stop)
+    with pytest.raises(ValueError, match='predicate'):
+        suite.check_end(rows, 13, 14, stop)
+    rows.loc[3, ['F_tidal', 'F_radio']] = [10.0, 9.0]
     suite.check_end(rows, 13, 14, stop)
+    suite.check_end(rows, 1, 14, stop)
+    for field in ('atm_fluxes_carried', 'atm_converged'):
+        bad = rows.copy()
+        bad.loc[3, field] = 1 - bad.loc[3, field]
+        with pytest.raises(ValueError, match='predicate'):
+            suite.check_end(bad, 1, 14, stop)
+    with pytest.raises(ValueError, match='predicate'):
+        suite.check_end(rows.tail(1), 1, 14, stop)
     with pytest.raises(ValueError, match='predicate'):
         suite.check_end(rows.assign(P_surf=0), 26, 15, stop)
     with pytest.raises(ValueError, match='predicate'):
@@ -121,14 +135,13 @@ def test_pressure_and_radiative_stops():
         suite.check_end(rows, 3, 12, stop)
     with pytest.raises(ValueError, match='predicate'):
         suite.check_end(rows, 3, 13, stop)
-    suite.check_end(rows, 1, 10, stop)
+    suite.check_end(rows, 2, 10, stop)
     assert rows.Phi_global.iloc[-1] == 0
     assert stop.escape.p_stop == pytest.approx(0.001)
 
 
-def test_inventory_and_energy():
+def inventory():
     """Break each side of the mass and energy checks independently."""
-    cfg = read_config_object(CASES[3])
     frame = track()
     for e in 'HCNSO':
         for name, value in dict(
@@ -148,10 +161,20 @@ def test_inventory_and_energy():
         E_residual_cons_frac=0.0,
         E_core_residual_frac=0.0,
     )
+    for e in 'HCNSO':
+        frame[f'esc_rate_{e}'] = frame[f'{e}_kg_floor_deleted'] = 0.0
+    frame = frame.assign(esc_step_kg=0.0, esc_kg_cumulative=0.0, esc_rate_total=0.0)
+    return frame
+
+
+def test_inventory_and_energy():
+    """Reject missing phases and inconsistent heat terms."""
+    cfg = read_config_object(CASES[3])
+    frame = inventory()
     assert suite.closure(frame, cfg)['H_kg_error'] == 0
     assert suite.closure(frame, cfg)['solver_residual_J'] == 0
     with pytest.raises(ValueError, match='reservoir'):
-        suite.closure(frame.assign(N_kg_atm=9.0), cfg)
+        suite.closure(frame.assign(N_kg_atm=10004.0), cfg)
     with pytest.raises(ValueError, match='dE_predicted'):
         suite.closure(frame.assign(step_dE_F_int_J=-1), cfg)
     with pytest.raises(ValueError, match='heat ledger'):
@@ -207,6 +230,22 @@ def test_submission_variants(tmp_path, monkeypatch):
     assert read_config_object(
         ledger / '22-plus-s0/case.toml'
     ).outgas.fO2_shift_IW == pytest.approx(6)
+    for case in ('03', '09', '13'):
+        suite.main([*base, case, '--short'])
+        folder = ledger / f'{case}-short-s0'
+        stop = read_config_object(folder / 'case.toml').params.stop
+        assert stop.time.enabled and stop.time.maximum == pytest.approx(1e6)
+        assert not stop.strict and not stop.radeqm.enabled
+        assert read_config_object(CASES[int(case)]).params.stop.time.maximum > 1e6
+        job = json.loads((folder / 'job.json').read_text())
+        assert job['key'] == f'{case}-short'
+        sample = track().assign(Time=[0, 1, 2, 999999, 1000001])
+        suite.check_end(sample, int(case), 13, stop, short=True)
+        with pytest.raises(ValueError, match='predicate'):
+            suite.check_end(sample.assign(Time=1e6), int(case), 13, stop, short=True)
+    for flags in (['1'], ['9', '--restart', '8'], ['3', '--method', 'maximum']):
+        with pytest.raises(ValueError, match='short'):
+            suite.main([*base, *flags, '--short'])
     with pytest.raises(ValueError, match='prepare'):
         suite.main([*base, '10'])
     with pytest.raises(ValueError, match='positive'):
@@ -546,3 +585,73 @@ def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
         suite.main(args)
     assert (tmp_path / 'batch/03-s0/submission.txt').read_text() == 'unknown\n'
     assert not (tmp_path / 'batch/03-s0/scheduler.json').exists()
+
+
+def test_depleted_inventory(capsys):
+    """Use the initial mass even when a reservoir reaches zero."""
+    cfg = read_config_object(CASES[9])
+    frame = inventory().assign(
+        N_kg_total=[1e10, 0, 0, 0, 0],
+        N_kg_atm=[1e10 - 7, 19993, 0, 0, 0],
+        N_kg_floor_deleted=[0, 1e10, 1e10, 1e10, 1e10],
+    )
+    assert suite.closure(frame, cfg)['N_kg_error'] == pytest.approx(20000)
+    frame.loc[1, 'N_kg_atm'] += 1
+    with pytest.raises(ValueError, match='reservoir'):
+        suite.closure(frame, cfg)
+    text = capsys.readouterr().out
+    assert '20001' in text and 'S_kg_error' in text
+    with pytest.raises(ValueError, match='reservoir'):
+        suite.closure(inventory().assign(C_kg_total=-1), cfg)
+
+
+def test_escape_integral():
+    """Separate the capped debit from requested mass and floor deletions."""
+    from proteus.utils.constants import secs_per_year
+
+    cfg = read_config_object(CASES[9])
+    rate = np.array([0, 2, 1, 0, 0]) / secs_per_year
+    rows = inventory().assign(
+        esc_rate_total=rate,
+        esc_rate_H=rate / 2,
+        esc_rate_O=rate / 2,
+        esc_step_kg=[0, 2, 1, 0, 0],
+        esc_kg_cumulative=[0, 2, 3, 3, 3],
+        H_kg_total=[10, 9, 8, 8, 8],
+        H_kg_atm=[3, 2, 1, 1, 1],
+        H_kg_floor_deleted=[3, 3, 3.5, 3.5, 3.5],
+    )
+    result = suite.closure(rows, cfg)
+    assert result['H_kg_requested'] == pytest.approx(2)
+    assert result['H_kg_escaped'] == pytest.approx(1.5)
+    assert result['H_kg_deleted'] == pytest.approx(0.5)
+    for key in ('esc_kg_cumulative', 'esc_rate_total', 'H_kg_floor_deleted', 'esc_rate_H'):
+        with pytest.raises(ValueError, match='escape'):
+            suite.closure(rows.assign(**{key: 0.0}), cfg)
+    cfg.planet.fO2_source = 'from_O_budget'
+    with pytest.raises(ValueError, match='escape'):
+        suite.closure(rows, cfg)
+
+
+@pytest.mark.parametrize('flags', ['yn', 'ny', 'yy', 'nn', 'xn', 'y'])
+def test_atmosphere_flags(tmp_path, flags):
+    """Only complementary scalar byte flags describe a valid atmosphere."""
+    from netCDF4 import Dataset
+
+    path = tmp_path / '1_atm.nc'
+    with Dataset(path, 'w') as ds:
+        for name, value in zip(('flag_continuum', 'transparent'), flags):
+            ds.createVariable(name, 'S1')[...] = value.encode()
+    if flags in ('yn', 'ny'):
+        assert suite.atmosphere_flags(path) == tuple(
+            flags.encode()[i : i + 1] for i in range(2)
+        )
+    else:
+        with pytest.raises(ValueError, match='atmosphere'):
+            suite.atmosphere_flags(path)
+    with Dataset(path, 'w') as ds:
+        ds.createDimension('one', 1)
+        ds.createVariable('flag_continuum', 'S1', ('one',))[:] = b'y'
+        ds.createVariable('transparent', 'S1')[...] = b'n'
+    with pytest.raises(ValueError, match='atmosphere'):
+        suite.atmosphere_flags(path)
