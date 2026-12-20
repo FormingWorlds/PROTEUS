@@ -67,7 +67,6 @@ See also:
 from __future__ import annotations
 
 import logging
-import sys
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -1787,7 +1786,6 @@ def test_first_orbit_after_resume_without_spectra(
     config.orbit.satellite = SimpleNamespace(include_satellite=True)
     offsets = SimpleNamespace(offset_spin=0.0, offset_roche=0.0)
     config.params.stop = SimpleNamespace(disint=offsets, disint_sat=offsets)
-    config.params.resume = True
     interior = _make_interior_for_c_planet(5500.0)
     interior.dt = 1.0
     interior.phi = np.ones(19)
@@ -1825,11 +1823,8 @@ def test_first_orbit_after_resume_without_spectra(
         calls.append('satellite')
         tides.interactions.append(reference.interactions[1])
 
-    monkeypatch.setitem(
-        sys.modules,
-        'proteus.orbit.obliqua',
-        SimpleNamespace(run_obliqua=planet, LN_from_lookup=satellite),
-    )
+    monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', planet)
+    monkeypatch.setattr('proteus.orbit.obliqua.LN_from_lookup', satellite)
     before = row.copy()
     with caplog.at_level(logging.DEBUG, logger='fwl.proteus.orbit.common'):
         run_orbit(row, config, {}, tides, interior)
@@ -1853,10 +1848,13 @@ def test_first_orbit_after_resume_without_spectra(
 
 
 @pytest.mark.physics_invariant
-def test_saved_orbit_repeats_the_continuous_substeps(_fast_hansen_table, tmp_path, caplog):
+@pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
+def test_saved_orbit_repeats_the_continuous_substeps(
+    _fast_hansen_table, tmp_path, caplog, model
+):
     """Both spins, the orbit and the accepted substep count match after a disk round trip."""
 
-    config = _make_satellite_config('ps1d')
+    config = _make_satellite_config(model)
     config.orbit.star_planet_model = None
     config.orbit.module = 'obliqua'
     config.orbit.satellite = SimpleNamespace(include_satellite=True)
@@ -1866,31 +1864,30 @@ def test_saved_orbit_repeats_the_continuous_substeps(_fast_hansen_table, tmp_pat
     interior.phi = np.ones(interior.nlev_s)
     interior.tides = np.zeros(interior.nlev_s)
     row = dict(_make_evolve_hf_row(), evection_angle=0.0, C_sat=_PS1D_CSA, R_sat=_PS1D_RSA)
+    if model == 'ps1d_evec':
+        row = _make_ps1d_evec_hf_row(ecc=0.05)
+    dirs = {'output/data': str(tmp_path)}
     live = _make_ps1d_tides(-0.01 - 0.02j)
     for response in live.interactions:
         response.sigma = np.zeros(len(response.nmk))
-    evolve_orbit_satellite(row, config, {}, live, interior)
+    evolve_orbit_satellite(row, config, dirs, live, interior)
     assert live.dt_yr != config.orbit.solver.dt0_yr
     save_orbit(config.orbit, tmp_path, row, live, interior)
     restored = restore_orbit(config.orbit, tmp_path, row, interior)
     assert restored.dt_yr == live.dt_yr
+    keys = ['semimajorax_sat', 'eccentricity_sat', 'axial_period', 'axial_period_sat']
+    if model == 'ps1d_evec':
+        keys.append('evection_angle')
     outputs = []
     with caplog.at_level(logging.DEBUG, logger='fwl.proteus.orbit.common'):
         for tides in (live, restored):
             trial = dict(row, Time=row['Time'] + 1.0)
-            evolve_orbit_satellite(trial, config, {}, tides, interior)
-            outputs.append(
-                [
-                    trial[k] - row[k]
-                    for k in (
-                        'semimajorax_sat',
-                        'eccentricity_sat',
-                        'axial_period',
-                        'axial_period_sat',
-                    )
-                ]
-            )
-    exits = [r.message for r in caplog.records if 'EXIT model=ps1d ' in r.message]
+            evolve_orbit_satellite(trial, config, dirs, tides, interior)
+            outputs.append([trial[k] - row[k] for k in keys])
+    if model == 'ps1d_evec':
+        assert restored.resonance_state == live.resonance_state
+        assert restored.fine_csv_last_t_yr == live.fine_csv_last_t_yr
+    exits = [r.message for r in caplog.records if f'EXIT model={model} ' in r.message]
     assert len(exits) == 2 and 'complete=True' in exits[0] and exits[0] == exits[1]
     assert all(outputs[0])
     np.testing.assert_allclose(outputs[1], outputs[0], rtol=1e-12, atol=0.0)

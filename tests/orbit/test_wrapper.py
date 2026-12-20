@@ -1603,3 +1603,48 @@ def test_star_response_at_initial_time_is_computed_once():
     response.assert_called_once()
     assert not tides.needs_response
     assert row['eccentricity'] == pytest.approx(0.1)
+
+
+@pytest.mark.physics_invariant
+def test_sp0d_stops_without_applying_a_partial_orbit():
+    """A failed direct solve must leave both orbital elements unchanged."""
+    from proteus.orbit.common import Tides_t
+
+    config = _make_obliqua_config(n=[2])
+    config.orbit.star_planet_model = 'sp0d'
+    row = dict(_make_obliqua_hf_row(), Imk2=0.01, eccentricity=0.1)
+    before = row.copy()
+    failure = types.SimpleNamespace(
+        success=False, message='step too small', y=[[0.9 * AU], [0.05]]
+    )
+    with (
+        patch('proteus.orbit.common.integrate.solve_ivp', return_value=failure) as solve,
+        patch('proteus.orbit.wrapper.UpdateStatusfile') as status,
+        patch('proteus.orbit.wrapper._update_tides') as response,
+        pytest.raises(RuntimeError, match='model=sp0d') as error,
+    ):
+        run_orbit(row, config, {}, Tides_t(), MagicMock(dt=1.0))
+    solve.assert_called_once()
+    status.assert_called_once_with({}, 26)
+    response.assert_not_called()
+    assert isinstance(error.value.__cause__, FloatingPointError)
+    assert str(error.value.__cause__) == failure.message
+    assert row == before
+
+
+def test_disabled_satellite_skips_hansen_and_initial_response():
+    """A disabled satellite requires only the normal heat update at the end of the step."""
+    from proteus.orbit.common import Tides_t
+
+    config = _make_obliqua_config(n=[2])
+    config.orbit.planet_satellite_model = 'ps1d'
+    config.orbit.satellite.include_satellite = False
+    tides = Tides_t(needs_response=True)
+    with (
+        patch('proteus.orbit.hansen.init_hansen_table') as table,
+        patch('proteus.orbit.satellite.evolve_orbit_satellite'),
+        patch('proteus.orbit.wrapper._update_tides') as response,
+    ):
+        run_orbit(_make_obliqua_hf_row(), config, {}, tides, MagicMock())
+    table.assert_not_called()
+    response.assert_called_once()

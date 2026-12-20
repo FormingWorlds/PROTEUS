@@ -6901,22 +6901,30 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
 
 
-def test_resume_keeps_the_orbit_heat_instead_of_the_latest_heat_file(tmp_path):
-    """A restored response supplies the heat at the selected row."""
+@pytest.mark.parametrize('source', ['snapshot', 'fallback', 'module'])
+def test_resume_selects_the_tidal_heat_for_the_last_row(tmp_path, source):
+    """Read the latest heat file only when the selected row lacks a saved response."""
     from proteus.orbit.common import Tides_t
 
     p = _make_proteus_instance(tmp_path, struct_module='dummy', interior_module='aragog')
     p.config.orbit.module = 'obliqua'
-    p.config.orbit.planet_satellite_model = 'ps1d'
-    p.config.orbit.satellite.include_satellite = True
-    tides = Tides_t()
-    tides.add('planet', 'satellite')
-    tides.add('satellite', 'planet')
-    _resume_with_patches(
-        p, _make_hf_df(), patch('proteus.orbit.resume.restore_orbit', return_value=tides)
+    p.config.orbit.planet_satellite_model = None if source == 'module' else 'ps1d'
+    p.config.orbit.satellite.include_satellite = source != 'module'
+    tides = Tides_t(needs_response=source == 'fallback')
+    if source == 'snapshot':
+        tides.add('planet', 'satellite')
+        tides.add('satellite', 'planet')
+    restore = MagicMock(return_value=tides)
+    _resume_with_patches(p, _make_hf_df(), patch('proteus.orbit.resume.restore_orbit', restore))
+    restore.assert_called_once_with(
+        p.config.orbit, p.directories['output/data'], p.hf_row, p.interior_o
     )
+    assert p.hf_row['Time'] == pytest.approx(400.0)
     assert p.tides_o is tides
-    p.interior_o.resume_tides.assert_not_called()
+    if source == 'snapshot':
+        p.interior_o.resume_tides.assert_not_called()
+    else:
+        p.interior_o.resume_tides.assert_called_once_with(p.directories['output'])
 
 
 def test_first_pass_stop_without_satellite_response_writes_helpfile(tmp_path):

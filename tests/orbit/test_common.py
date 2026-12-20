@@ -539,3 +539,44 @@ def test_orbit_solver_distinguishes_nonfinite_input_from_bad_method():
         solve_ivp(lambda t, y: y, (0, 1), [np.nan])
     with pytest.raises(ValueError, match='method'):
         solve_ivp(lambda t, y: y, (0, 1), [1.0], method='unknown')
+
+
+@pytest.mark.physics_invariant
+def test_short_radau_solution_does_not_count_as_a_full_step():
+    """A finite prefix of a failed trial contributes no elapsed time or displacement."""
+    from proteus.orbit.common import solve_ivp
+
+    attempts = []
+    accepted = []
+
+    def step(row, dt, elapsed):
+        """Limit the local interval over which the unit rate is defined."""
+        attempts.append(dt)
+        result = solve_ivp(
+            lambda t, y: np.array([1.0 if t <= 0.3 else np.nan]),
+            (0, dt),
+            [row['x']],
+            method='Radau',
+        )
+        row['x'] = result.y[0, -1]
+        accepted.append((elapsed, result.t[-1]))
+
+    row = {'Time': 10.0, 'x': 1.0}
+    _try_one_year(row, step)
+    assert attempts[:3] == [1.0, 0.5, 0.25]
+    assert sum(duration for _, duration in accepted) == pytest.approx(1.0)
+    assert row['x'] == pytest.approx(2.0)
+
+
+def test_terminal_orbit_event_is_a_success():
+    """A terminal event can stop the solver before the requested end time."""
+    from proteus.orbit.common import solve_ivp
+
+    def stop(t, y):
+        """Stop when the integrated coordinate reaches 1.3."""
+        return y[0] - 1.3
+
+    stop.terminal = True
+    result = solve_ivp(lambda t, y: np.ones_like(y), (0, 1), [1.0], events=stop, method='Radau')
+    assert result.status == 1
+    assert result.t[-1] == pytest.approx(0.3)

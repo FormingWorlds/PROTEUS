@@ -85,7 +85,16 @@ def test_archived_orbit_restores_both_spectra_and_interior(tmp_path, model):
 
 
 @pytest.mark.parametrize(
-    'reason', ['missing', 'truncated', 'stale', 'wrong model', 'bad spectrum', 'bad heat']
+    'reason',
+    [
+        'missing',
+        'truncated',
+        'grid',
+        'satellite model',
+        'wrong model',
+        'bad spectrum',
+        'bad heat',
+    ],
 )
 def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
     """A missing or invalid file requires one approximate first step."""
@@ -95,35 +104,66 @@ def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
         path = next(tmp_path.glob('*_orbit.nc'))
         if reason == 'truncated':
             path.write_bytes(b'bad')
-        elif reason == 'stale':
-            row['Time'] += 0.00001
+        elif reason == 'satellite model':
+            orbit.planet_satellite_model = 'ps1d'
         elif reason == 'wrong model':
             orbit.module = 'obliqua'
-        else:
+        elif reason in ('bad spectrum', 'bad heat'):
             with nc.Dataset(path, 'a') as ds:
                 ds['satellite_imag' if reason == 'bad spectrum' else 'tides'][0] = np.nan
-    target = SimpleNamespace(nlev_s=2)
+    cells = 3 if reason == 'grid' else interior.nlev_s
+    target = SimpleNamespace(nlev_s=cells)
     result = restore_orbit(orbit, tmp_path, row, target)
-    assert vars(target) == {'nlev_s': 2}
+    assert vars(target) == {'nlev_s': cells}
     assert result == Tides_t(needs_response=True)
     assert len(caplog.records) == 1
-    assert 'approximate' in caplog.text and 'cooldown' in caplog.text
-    assert 'tides_recent.dat' in caplog.text
-    if reason == 'stale':
-        assert 'does not match' in caplog.text
+    assert 'approximate' in caplog.text and 'tides_recent.dat' in caplog.text
+    assert ('cooldown' in caplog.text) == (orbit.planet_satellite_model == 'ps1d_evec')
 
 
-@pytest.mark.parametrize('change', ['grid', 'model'])
-def test_orbit_requires_the_same_grid_and_satellite_model(tmp_path, change):
-    """A change of grid or satellite model invalidates the stored heat and spectra."""
-    orbit, row, tides, interior = _case()
+@pytest.mark.parametrize(
+    'key',
+    [
+        'Time',
+        'semimajorax_sat',
+        'eccentricity_sat',
+        'axial_period',
+        'axial_period_sat',
+        'evection_angle',
+    ],
+)
+def test_response_requires_an_exact_orbit(tmp_path, caplog, key):
+    """One representable change in any orbit coordinate invalidates the spectra."""
+    orbit, row, tides, interior = _case('ps1d')
     save_orbit(orbit, tmp_path, row, tides, interior)
-    if change == 'model':
-        orbit.planet_satellite_model = 'ps1d'
-    cells = 3 if change == 'grid' else interior.nlev_s
-    target = SimpleNamespace(nlev_s=cells)
+    row[key] = np.nextafter(row[key], np.inf)
+    assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t(needs_response=True)
+    assert 'does not match' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'key,value',
+    [
+        ('cooldown', -1),
+        ('cooldown', 0.5),
+        ('zone', 2),
+        ('active', -1),
+        ('history', [0.1, 0.2, 0.3]),
+    ],
+)
+def test_invalid_evection_controller_requires_fresh_spectra(tmp_path, caplog, key, value):
+    """A bad filter state or a third distance invalidates the entire response."""
+    orbit, row, tides, interior = _case()
+    if key == 'history':
+        tides.resonance_state['hist_d_a_rel'] = value
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    if key != 'history':
+        with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
+            ds.setncattr(key, value)
+    target = SimpleNamespace(nlev_s=2)
     assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
-    assert vars(target) == {'nlev_s': cells}
+    assert vars(target) == {'nlev_s': 2}
+    assert 'invalid evection' in caplog.text
 
 
 @pytest.mark.parametrize('model', [None, 'ps0d', 'ps1d', 'ps1d_evec'])
@@ -340,14 +380,23 @@ def test_inconclusive_orbit_probe_stops_resume(tmp_path, monkeypatch, locked):
 
 
 @pytest.mark.parametrize(
-    'mode', [(0, 0, 0), (1, 0, 1), (2, 3, 1), (2, -3, 0), (2, 2, 500), (2, 0, 500)]
+    'modes,dtype',
+    [
+        *[
+            ([[2, 0, 1], mode], 'i8')
+            for mode in [(0, 0, 0), (1, 0, 1), (2, 3, 1), (2, -3, 0), (2, 2, 500), (2, 0, 500)]
+        ],
+        ([[2, 1, 1], [2, 1, -2]], 'i8'),
+        ([[2, 0, 1], [2, 2, 1]], 'u8'),
+    ],
 )
-def test_invalid_mode_requires_fresh_spectra(tmp_path, caplog, mode):
-    """One invalid mode invalidates both spectra, even if the other rows are intact."""
+def test_invalid_mode_requires_fresh_spectra(tmp_path, caplog, modes, dtype):
+    """Require signed indices and at least one mode that supplies planar torque."""
     orbit, row, tides, interior = _case('ps1d')
     save_orbit(orbit, tmp_path, row, tides, interior)
     with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
-        ds['nmk'][1] = mode
+        ds.renameVariable('nmk', 'old')
+        ds.createVariable('nmk', dtype, ('mode', 'index'))[:] = modes
     target = SimpleNamespace(nlev_s=2)
     assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
     assert 'invalid tidal modes' in caplog.text
@@ -397,23 +446,3 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog):
     assert restore_orbit(orbit, None, row, target) == Tides_t(needs_response=True)
     assert vars(target) == {'nlev_s': 2}
     assert 'tides_recent.dat' in caplog.text and 'dt0_yr' in caplog.text
-
-
-def test_unsigned_modes_cannot_represent_negative_frequencies(tmp_path, caplog):
-    """The mirrored m=0 modes require signed index arithmetic."""
-    orbit, row, tides, interior = _case('ps1d')
-    save_orbit(orbit, tmp_path, row, tides, interior)
-    with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
-        ds.renameVariable('nmk', 'old')
-        ds.createVariable('nmk', 'u8', ('mode', 'index'))[:] = [[2, 0, 1], [2, 2, 1]]
-    assert restore_orbit(orbit, tmp_path, row, interior).needs_response
-    assert 'invalid tidal modes' in caplog.text
-
-
-def test_orbit_requires_modes_used_by_the_planar_tides(tmp_path, caplog):
-    """Orders other than zero and two supply neither planar torque."""
-    orbit, row, tides, interior = _case('ps1d')
-    tides.interactions[0].nmk[:, 1] = 1
-    save_orbit(orbit, tmp_path, row, tides, interior)
-    assert restore_orbit(orbit, tmp_path, row, interior).needs_response
-    assert 'invalid tidal modes' in caplog.text
