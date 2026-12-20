@@ -264,3 +264,39 @@ def test_mode_assignment_keeps_the_core_config_valid(tmp_path, shift):
     assert 'adiabat_pressure_shift' not in config_core_params(core)
     config.write(str(path))
     assert read_config_object(path).interior_energetics.aragog.core_module == core
+
+
+@pytest.mark.parametrize('mode', ['exact', 'power_law'])
+def test_shift_assignment_accepts_the_same_values_as_construction(mode):
+    """Check the valid pressure shifts in Pa before and after a grid assignment."""
+    expected = {'none': None}
+    if mode == 'power_law':
+        expected = {'none': 21e9, 0: 0, 7e9: 7e9}
+    initial, assigned = {}, {}
+    for value in ('none', -1, 0, 7e9):
+        try:
+            core = AragogCoreModule(adiabat_mode=mode, adiabat_pressure_shift=value)
+            initial[value] = core.adiabat_pressure_shift
+        except ValueError:
+            pass
+        try:
+            core = AragogCoreModule(adiabat_mode=mode)
+            core.adiabat_pressure_shift = value
+            assigned[value] = core.adiabat_pressure_shift
+        except ValueError:
+            pass
+    assert initial == expected
+    assert assigned == expected
+
+
+def test_exact_table_does_not_read_an_inactive_shift(monkeypatch):
+    """The constant expansivity fit requires no pressure shift, even at zero Pa."""
+    from unittest.mock import PropertyMock
+
+    config = _config(adiabat_mode='exact')
+    shift = PropertyMock(return_value=None)
+    monkeypatch.setattr(AragogCoreModule, 'adiabat_pressure_shift', shift)
+    pressure, temperature = structure_core_table(config, dict(ROW), T_CMB)
+    assert shift.call_count == 0
+    assert pressure[0] == pytest.approx(ROW['P_cmb'])
+    assert temperature[0] == pytest.approx(T_CMB)
