@@ -2801,7 +2801,8 @@ def select_resumable_snapshot(
             if impacts and not landed:
                 if archived is None:
                     archived = archive.member_names(data_dir)
-                names = [*int_paths, *atm_paths, format_subyear_time(t) + '_zalmoxis.dat']
+                stamp = format_subyear_time(t)
+                names = [*int_paths, *atm_paths, stamp + '_zalmoxis.dat', stamp + '_orbit.nc']
                 if wanted := archived.intersection(map(os.path.basename, names)):
                     archive.extract_names(data_dir, wanted)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
