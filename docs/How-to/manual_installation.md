@@ -258,10 +258,9 @@ conda deactivate && conda activate proteus
 
 ## 7. Install Python submodules
 
-Clone and install each submodule in editable mode. Each command clones the
-module at the release tag that matches its minimum version in
-`pyproject.toml` and installs it editable, the same code that `install.sh`
-installs.
+Run the module setup scripts from the PROTEUS root.
+They make editable installations from local clones.
+The Aragog clone gives you the source code. The CVODE step below selects the package that PROTEUS uses.
 
 ```console
 # MORS - stellar evolution (https://proteus-framework.org/MORS/)

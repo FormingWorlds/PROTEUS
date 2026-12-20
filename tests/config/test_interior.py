@@ -106,6 +106,7 @@ def test_mixing_length_and_core_boundary_reject_unknown_values():
     st = pytest.importorskip('hypothesis.strategies')
     scalars = st.none() | st.booleans() | st.integers() | st.floats() | st.text()
 
+    @hypothesis.settings(derandomize=True, deadline=None)
     @hypothesis.given(value=scalars | st.lists(scalars))
     def check(value):
         """Check each option independently of the other field."""

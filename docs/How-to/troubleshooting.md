@@ -129,6 +129,8 @@ It is not a PROTEUS config option. PROTEUS stops without a retry.
 Read the second line for the time interval, stop time in years and step count.
 If the run accepted any rows, the last row of `runtime_helpfile.csv` gives the
 last accepted state. The failed step contributes no row.
+Keep the status file, the run log and the configuration with the last snapshots.
+Report the failed interval and step count with these files so the solver call can be reproduced.
 
 ### Resuming a run written by an older PROTEUS {#resuming-a-run-written-by-an-older-proteus}
 
@@ -234,7 +236,9 @@ Resume refused: the interior snapshot output/run/data/5000p000_int.nc holds a me
 
 Set `num_levels`, `cmb_cell_thickness` and `surface_cell_thickness` to the values the run used; `allow_resume_law_change` does not cover the mesh. When the resume builds the solver on a structure that moved since the snapshot (see the structure update below), the check compares the node count and the 2 end cells: a set cell must keep its length to 1 m, and a uniform cell, scaled with the mantle thickness, must agree to 10 %. It does not compare `mass_coordinates`. An older snapshot without `radius_b` is not checked.
 
-A run on the uniform mesh whose config file sets no cell field builds the default 3000 m cell at the CMB when it is resumed with the same file, and stops with status 20 on the mesh check: the snapshot holds a bottom cell of 35561.0 m on 80 nodes for an Earth-mass planet, the resume builds 3000.0 m. Set `cmb_cell_thickness = 0` in the `[interior_energetics.aragog]` table to resume it. The default `surface_cell_thickness = 'uniform'` builds the top cell of the uniform mesh, so set `surface_cell_thickness` only when the run used another value. If the record of such a run holds `mixing_length = 'nearest'` and the config file does not set the field, the resume stops on the mixing length first, before its first interior step and so before the mesh check; set `mixing_length = 'nearest'` as well.
+A run on the uniform mesh whose config file sets no cell field builds the default 3000 m cell at the CMB when it is resumed with the same file, and stops with status 20 on the mesh check: the snapshot holds a bottom cell of 35561.0 m on 80 nodes for an Earth-mass planet, the resume builds 3000.0 m. Set `cmb_cell_thickness = 0` in the `[interior_energetics.aragog]` table to resume it. The default `surface_cell_thickness = 'uniform'` builds the top cell of the uniform mesh, so set `surface_cell_thickness` only when the run used another value. If the record of such a run holds `mixing_length = 'nearest'` and the config file does not set the field, the resume stops on the mixing length first, before its first interior step and so before the mesh check.
+Keep `nearest` only if the core boundary condition permits it.
+For `energy_balance` or `gradient`, use the instructions above to change the law or start a new run.
 
 ### A resumed run and the uninterrupted run {#a-resumed-run-and-the-uninterrupted-run}
 
@@ -247,7 +251,7 @@ Resume: the interior snapshot at t = 3.220037e+02 yr is on an earlier structure 
 Resume: a structure update was pending at the stop. With core_bc = 'core_module' the solver is built on the structure of the row and the update is not replayed from the earlier mesh
 ```
 
-The first appears when no mesh file of the earlier structure is left. The second appears for a core boundary condition other than `energy_balance`, and when a giant impact landed between the snapshot and the row. In both cases, the run continues on the structure of its row: the first resumed step records no compression work, and the entropy is handed over by node. The resumed run then differs from the uninterrupted one from that step on. A structure update that moves both radii by less than 1 m is not detected and is handled in the same way, without a warning. A snapshot that holds its node radii and another node count stops the resume (see the mesh check below); only an older snapshot without node radii and with another node count starts from a fresh initial condition on its row. If the solver is built on the earlier structure and the snapshot entropy does not fit its cells, the resume stops with an error, and the run must start again from t = 0.
+The first appears when no mesh file of the earlier structure is left. The second appears for a core boundary condition other than `energy_balance`, and when a giant impact landed between the snapshot and the row. In both cases, the run continues on the structure of its row: the first resumed step records no compression work, and the entropy is handed over by node. The resumed run then differs from the uninterrupted one from that step on. A structure update that moves both radii by less than 1 m is not detected and is handled in the same way, without a warning. A snapshot that holds its node radii and another node count stops the resume (see the mesh check above); only an older snapshot without node radii and with another node count starts from a fresh initial condition on its row. If the solver is built on the earlier structure and the snapshot entropy does not fit its cells, the resume stops with an error, and the run must start again from t = 0.
 
 ### A resumed run with the sub-grid lid {#a-resumed-run-with-the-sub-grid-lid}
 

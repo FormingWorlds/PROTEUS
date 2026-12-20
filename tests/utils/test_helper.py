@@ -1186,7 +1186,6 @@ def test_atomic_target_stops_on_a_failed_file_flush_and_ignores_a_directory_flus
 def test_status_reason_respects_the_stop_signal(tmp_path, monkeypatch, signal):
     """The stop signal takes precedence over a solver error and its reason."""
     from proteus.utils import julia_env
-    from proteus.utils.helper import UpdateStatusfile
 
     monkeypatch.setattr(julia_env, 'STOP_SIGNAL', signal)
     reason = 'CVODE reached the step bound'

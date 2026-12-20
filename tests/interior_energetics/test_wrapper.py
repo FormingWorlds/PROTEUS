@@ -9465,13 +9465,17 @@ def test_run_interior_hands_the_config_to_the_rheology():
 
 @pytest.mark.unit
 @pytest.mark.parametrize('history', ['accepted', 'empty', 'absent'])
-def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history):
+@pytest.mark.parametrize('stop', [None, 15])
+def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history, stop, monkeypatch):
     """A fatal step bound must preserve the unsaved row and the reason for the stop."""
     import pandas as pd
 
     from proteus.interior_energetics.wrapper import run_interior
+    from proteus.utils import julia_env
     from proteus.utils.coupler import WriteHelpfileToCSV, ZeroHelpfileRow
+    from proteus.utils.helper import CommentFromStatus
 
+    monkeypatch.setattr(julia_env, 'STOP_SIGNAL', stop)
     solver = pytest.importorskip('aragog.solver.entropy_solver')
     error = solver.AragogStepBoundError(90, 100, 95, 500001, 500000)
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
@@ -9493,7 +9497,8 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history):
     assert caught.value is error
     retry.assert_not_called()
     assert interior.aragog_fail_count == 2
-    assert (tmp_path / 'status').read_text().splitlines() == ['21', str(error)]
+    expected = ['25', CommentFromStatus(25)] if stop else ['21', str(error)]
+    assert (tmp_path / 'status').read_text().splitlines() == expected
     if history != 'accepted':
         assert not (tmp_path / 'runtime_helpfile.csv').exists()
         return

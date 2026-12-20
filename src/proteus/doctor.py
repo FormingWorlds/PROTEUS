@@ -959,29 +959,26 @@ def check_julia_depot() -> CheckResult:
 
 def check_cvode() -> CheckResult:
     """Report whether Aragog can use its default solver."""
-    # A package repair can change the binding while this process holds the old module.
-    probe = (
-        'from proteus.utils.install_env import require_aragog_cvode\n'
-        'try: require_aragog_cvode()\n'
-        'except ImportError as exc: raise SystemExit(str(exc))'
-    )
-    result = subprocess.run(
-        [sys.executable, '-c', probe], capture_output=True, text=True, timeout=60
-    )
-    if result.returncode:
-        return CheckResult(
-            name='cvode',
-            category='environment',
-            status=WARN,
-            message=result.stderr.strip() or 'Aragog could not load CVODE',
-            fix_cmd='bash tools/get_cvode.sh',
+    # Run the helper by path so the fresh interpreter does not start Julia.
+    probe = Path(__file__).parent / 'utils' / 'install_env.py'
+    try:
+        result = subprocess.run(
+            [sys.executable, '-P', str(probe)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
         )
-    return CheckResult(
-        name='cvode',
-        category='environment',
-        status=PASS,
-        message='available for the Aragog interior',
-    )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return CheckResult('cvode', 'environment', WARN, f'CVODE check failed: {exc}')
+    if result.returncode == 0:
+        return CheckResult('cvode', 'environment', PASS, 'available for the Aragog interior')
+    if result.returncode == 3 and result.stdout.strip():
+        return CheckResult(
+            'cvode', 'environment', WARN, result.stdout.strip(), 'bash tools/get_cvode.sh'
+        )
+    message = result.stderr.strip() or f'exit code {result.returncode}'
+    return CheckResult('cvode', 'environment', WARN, f'CVODE check failed: {message}')
 
 
 def _installed_version(name: str) -> Version | None:

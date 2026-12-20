@@ -4,10 +4,16 @@
 # the fwl-aragog floor tag. An existing folder is installed as it is; only --force replaces it.
 
 aragog_https="https://github.com/FormingWorlds/aragog.git"
-if [ "$#" -eq 1 ] && [ "$1" = --cvode ]; then
+# --cvode installs the pinned package without a checkout.
+for arg in "$@"; do
+    [ "$arg" = --cvode ] || continue
+    if [ "$#" -ne 1 ]; then
+        echo "Use --cvode alone to install the pinned Aragog package." >&2
+        exit 2
+    fi
     revision=074232a71177b172e0aafa91eb6083d03b34d91b
     exec python -m pip install "fwl-aragog @ git+${aragog_https}@${revision}" 'sundials4py==7.9.0'
-fi
+done
 
 echo "Set up Aragog..."
 

@@ -254,13 +254,16 @@ PROTEUS and the setup scripts in `tools/` find Julia 1.13 through `PYTHON_JULIAP
 - An environment with no value of its own keeps the value of the environment it was activated from, as for `FWL_DATA`. The value of another environment that a switch leaves live in `base` reaches a new environment in the same way, and the installer then binds it. To leave it, run `conda deactivate` until no environment is active, then activate the environment.
 - An install from before this rule keeps working on `~/.julia` until you run `bash install.sh` again. That run moves it to its own depot, with no question. It first prints the size and the commands that stay on the old depot: `conda env config vars set -p "$CONDA_PREFIX" JULIA_DEPOT_PATH=$HOME/.julia:`, `conda deactivate`, `conda activate "$CONDA_PREFIX"` and `bash install.sh`. For an old depot in another folder, name that folder in the first command. The installer deletes nothing in `~/.julia`; do not remove its `juliaup` folder.
 
-The installer installs every Python module (MORS, JANUS, CALLIOPE, ZEPHYRUS, Aragog, Zalmoxis, Morrigan, VULCAN and atmodeller) and PROTEUS itself in editable mode, each from a clone in the PROTEUS folder, so a change in a clone takes effect without a new install. fwl-io, which downloads the reference data, is installed from PyPI.
+The installer installs PROTEUS and its Python modules from local clones in editable mode, with 2 exceptions.
+It installs fwl-io from PyPI to download reference data.
+For Aragog, the CVODE step replaces the editable install with the pinned package.
+Changes in the Aragog clone then have no effect on a run.
 
 - A new module clone is at the release tag of the module's minimum version in `pyproject.toml`; a new atmodeller or Obliqua clone is at the commit that `pyproject.toml` pins under `[tool.proteus.modules]`.
 - A new Aragog or Zalmoxis clone takes the branch of the same name instead when PROTEUS is on a feature branch that the module also has.
 - Running the installer again does not update a module clone that is already there. It installs the clone as it is and names each one that is not at its tag or pinned commit, with the commands that move it there and reinstall it, and the command that replaces it with a new clone, for example `bash tools/get_python_module.sh MORS --force`.
 
-!!! note "The one exception: a clone older than the minimum version"
+!!! note "A clone older than the minimum version"
     If a clone of MORS, JANUS, CALLIOPE, ZEPHYRUS, Aragog or Zalmoxis that stays is older than the minimum version, the PROTEUS install that follows replaces its editable install with the release from PyPI. PROTEUS then imports that release, not the clone, and `proteus doctor` shows the version without the `[editable @ ...]` mark. To use the clone again, move it to its tag and reinstall it, or replace it with a new clone, with the commands that the installer prints.
 
 !!! note "Developing a module"
@@ -281,6 +284,9 @@ phases.
     If your environment contains only `scikits.odes`, run `bash tools/get_cvode.sh` from
     the PROTEUS root with the environment active. This installs the pinned Aragog
     package in place of an editable install. It leaves the checkout on disk.
+    CI installs a matching Aragog feature branch after this step when one exists.
+    To test that branch locally, check the branch in the Aragog clone, run
+    `python -m pip install -e ./aragog` and check the result with `proteus doctor`.
     A run that requests CVODE stops at setup if Aragog cannot load the binding.
     Choosing `solver_method = "radau"` or `"bdf"` selects scipy on purpose and
     does not need CVODE. See [Aragog stops at setup](troubleshooting.md#aragog-stops-at-setup-cvode-cannot-be-imported).

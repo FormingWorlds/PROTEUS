@@ -364,3 +364,13 @@ def export_install_vars(root: Path, variables: dict[str, str]) -> tuple[Path, st
     prefix = active_conda_prefix()
     bound = prefix is not None and bind_to_conda_env(prefix, variables)
     return path, prefix, bound
+
+
+if __name__ == '__main__':
+    import sys
+
+    try:
+        require_aragog_cvode()
+    except ImportError as exc:
+        print(exc)
+        sys.exit(3)
