@@ -481,6 +481,16 @@ The solver's own porosity of the node bounds its pore melt, taken linear in time
 
 **Example.** A node holds $\psi = 0.3$ while its solver porosity is 0.1. The 0.2 beyond it crystallises. Its crystals keep $D_Z$ times the concentration of the melt they grow from, and the 0.1 of melt left carries the rest of the volatiles, at almost three times the concentration. Drained for long enough, the node keeps the crystals' share alone, $0.2\,D_Z$ of its volatiles per unit of the concentration.
 
+### Why can a thin cell need a shorter step?
+
+Each node represents a mantle cell. For the same surface area, a thinner cell has less volume. The same inflow from below therefore raises its pore-melt fraction faster. As the pores fill, the permeability rises and melt can leave the node faster.
+
+The drainage scheme divides the time between calls to the interior model into sub-steps. It estimates the volume of pore melt at the end of each sub-step and uses this trial volume to calculate the outflow again. If that outflow would remove more than 20 % of the trial volume at the default settings, the scheme retries with a [shorter sub-step](../Reference/layer_trapping.md#sub-steps).
+
+This test limits outflow only. Rapid inflow can fill a nearly empty node before the scheme updates the permeability. The amount that drains can then have a large relative error. A negative volume beyond rounding stops the run. If a drainage call reaches 20 000 attempts before it finishes, the log warns that part of the interval remains undrained.
+
+**Where this is checked.** [Convergence in a thin surface cell](../Validation/outgas/layer_drainage.md#a-thin-surface-cell-converges-with-the-sub-step).
+
 ### Volatiles
 
 A node's pore melt leaves contact with the magma ocean when it enters the mush. All the volatiles in it are buried then: $C_Z\,F\,m$ of each species, with $F = \Phi_c$ the melt mass fraction of its pore melt and $m$ \[kg\] the node mass. They move with the melt as it drains. Melt that leaves a mush layer returns its share to the melt reservoir, and what a node holds when it freezes is locked.
