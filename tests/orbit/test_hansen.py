@@ -534,15 +534,23 @@ def test_padded_k_range_for_evection_ignores_the_sign_of_de_dt(_fast_k_range_tab
 
 @pytest.mark.physics_invariant
 def test_padded_k_range_for_evection_clips_to_e_cap(_fast_k_range_table):
-    """Only an explicit forecast cap can limit the predicted eccentricity."""
-    e_now = 0.2
-    huge_pad = padded_k_range_for_evection(
-        e_now, de_dt_yr=10.0, dt_next_yr=1000.0, padding_factor=1.0, e_cap=0.5
-    )
-    assert huge_pad == kmin_kmax_for_e(0.5)
-    with pytest.raises(hansen_mod.HansenRangeError, match='eccentricity'):
-        padded_k_range_for_evection(e_now, 10.0, 1000.0)
-    assert huge_pad != kmin_kmax_for_e(0.8)
+    """Neither sign of the rate can carry the forecast beyond the active grid."""
+    edge = kmin_kmax_for_e(0.8)
+    for rate in (-10.0, 10.0):
+        assert padded_k_range_for_evection(0.2, rate, 1000.0) == edge
+        assert padded_k_range_for_evection(0.2, rate, 1000.0, e_cap=0.9) == edge
+        assert padded_k_range_for_evection(0.2, rate, 1000.0, e_cap=0.5) == kmin_kmax_for_e(0.5)
+    assert edge != kmin_kmax_for_e(0.5)
+    assert padded_k_range_for_evection(0.8, -0.1, 1.0, e_cap=0.5) == edge
+
+
+def test_forecast_cap_cannot_mask_an_invalid_orbit(_fast_k_range_table):
+    """Report the actual eccentricity and the active grid limit even with a lower cap."""
+    for e in (0.81, -0.1, np.nan, np.inf):
+        with pytest.raises(hansen_mod.HansenRangeError) as error:
+            padded_k_range_for_evection(e, 0.1, 1.0, e_cap=0.5)
+        assert f'eccentricity {e} ' in str(error.value)
+        assert '[0.0, 0.8]' in str(error.value)
 
 
 def test_default_hansen_limits_cover_every_tabulated_range(monkeypatch):
@@ -563,7 +571,7 @@ def test_evection_prediction_includes_the_zonal_mirror(monkeypatch):
     """A prediction of 0.88 needs both signs of k = 340 for the zonal tide."""
     from proteus.orbit.common import kmin_kmax_for_m0_mirror
 
-    grid = np.array([0.88, 0.9])
+    grid = np.array([0.87, 0.88, 0.9])
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
     init_k_range_table(grid)
@@ -597,15 +605,15 @@ def _hansen_integral(e, m, modes, samples):
 @pytest.mark.reference_pinned
 @pytest.mark.physics_invariant
 def test_hansen_table_matches_eccentric_anomaly_integral(monkeypatch, validation_plot):
-    """Compare grid nodes with Correia & Valente (2022), Eq. 49, for both tidal orders."""
-    grid = np.array([0.05, 0.74, 0.88])
+    """Compare grid nodes with Correia & Valente (2022), Eq. 49, for all five tidal orders."""
+    grid = np.array([0.05, 0.74, 0.88, 0.9])
     modes = np.unique(np.r_[np.arange(-460, 461, 23), -340, -334, -2, 2, 334, 340])
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
     init_hansen_table(grid, -460, 460)
     for e in grid:
         k, values = get_all_m_hansen(e, 2, -460, 460)
         reference = {}
-        for m in (0, 2):
+        for m in range(-2, 3):
             expected = _hansen_integral(e, m, modes, 4096)
             coarse = _hansen_integral(e, m, modes, 2048)
             np.testing.assert_allclose(coarse, expected, atol=1e-12, rtol=0)
@@ -613,15 +621,17 @@ def test_hansen_table_matches_eccentric_anomaly_integral(monkeypatch, validation
                 assert np.max(np.abs(expected - expected[::-1])) > 1e-2
             np.testing.assert_allclose(values[m][modes + 460], expected, atol=1e-12, rtol=0)
             reference[m] = expected
+        if e == grid[2]:
+            plotted_values, plotted_reference = values, reference
 
     def figure():
-        """Compare the two tidal orders at the largest eccentricity in the test."""
+        """Show the zonal and sectoral harmonics at eccentricity 0.88."""
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=(6, 4), layout='constrained')
         for m in (0, 2):
-            (line,) = ax.plot(k, values[m], label=f'm = {m}')
-            ax.plot(modes, reference[m], 'o', mfc='none', color=line.get_color())
+            (line,) = ax.plot(k, plotted_values[m], label=f'm = {m}')
+            ax.plot(modes, plotted_reference[m], 'o', mfc='none', color=line.get_color())
         ax.set_xlim(-120, 200)
         ax.set_xlabel('Harmonic index k')
         ax.set_ylabel('Hansen coefficient')

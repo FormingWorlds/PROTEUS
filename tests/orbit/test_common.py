@@ -580,3 +580,83 @@ def test_terminal_orbit_event_is_a_success():
     result = solve_ivp(lambda t, y: np.ones_like(y), (0, 1), [1.0], events=stop, method='Radau')
     assert result.status == 1
     assert result.t[-1] == pytest.approx(0.3)
+
+
+@pytest.fixture
+def tidal_grid(monkeypatch):
+    """Tabulate a short interval that includes the upper eccentricity limit."""
+    from proteus.orbit import hansen
+
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.init_hansen_table(np.array([0.85, 0.9]), -2, 2)
+    return hansen
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('first_step', [None, 0.1])
+def test_orbit_solver_retries_a_hansen_trial(tidal_grid, first_step):
+    """Relaxation towards 0.8995 stays below 0.9 even when a trial crosses it."""
+    from proteus.orbit.common import solve_ivp
+
+    samples = []
+
+    def rate(t, y):
+        """Check each trial against the coefficient table."""
+        samples.append((t, y[0]))
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2)
+        return 100 * (0.8995 - y)
+
+    def advance(step):
+        """Use the same RK tolerances for the reference and the large step."""
+        return solve_ivp(rate, (0, 0.1), [0.899], first_step=step, rtol=1e-9, atol=1e-12)
+
+    ref = advance(0.001)
+    samples.clear()
+    result = advance(first_step)
+    failed = next(i for i, (_, e) in enumerate(samples) if e > 0.9)
+    assert samples[failed + 1][0] == 0
+    assert 0 < samples[failed + 2][0] < samples[failed][0]
+    assert np.all(result.y[0] <= 0.9)
+    assert result.t[-1] == pytest.approx(0.1)
+    assert result.y[0, -1] == pytest.approx(ref.y[0, -1], abs=1e-9)
+    assert result.y[0, -1] == pytest.approx(0.8995 - 0.0005 * np.exp(-10), abs=1e-9)
+
+
+def test_orbit_solver_stops_on_invalid_initial_eccentricity_or_modes(tidal_grid):
+    """A smaller trial cannot change the initial state or supply missing harmonics."""
+    from proteus.orbit.common import solve_ivp
+
+    calls = []
+
+    def rate(t, y):
+        """Request a missing mode only after the first derivative."""
+        calls.append(t)
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2 if t == 0 else 3)
+        return -y
+
+    with pytest.raises(tidal_grid.HansenRangeError, match=r'eccentricity 0\.91 .*0\.9\]'):
+        solve_ivp(rate, (0, 1), [0.91])
+    assert calls == [0]
+    calls.clear()
+    with pytest.raises(tidal_grid.HansenRangeError, match='k range'):
+        solve_ivp(rate, (0, 1), [0.88])
+    assert len(calls) == 2
+
+
+def test_orbit_solver_cannot_integrate_past_the_hansen_limit(tidal_grid):
+    """The solution e = 0.89 + t crosses the edge at t = 0.01."""
+    from proteus.orbit.common import solve_ivp
+
+    starts = []
+
+    def rate(t, y):
+        """Increase eccentricity at a constant rate."""
+        if t == 0:
+            starts.append(y[0])
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2)
+        return np.ones_like(y)
+
+    with pytest.raises(tidal_grid.HansenRangeError, match=r'eccentricity .*0\.9\]'):
+        solve_ivp(rate, (0, 0.02), [0.89], first_step=0.02)
+    assert 1 < len(starts) <= 10
+    np.testing.assert_array_equal(starts, np.full(len(starts), 0.89))
