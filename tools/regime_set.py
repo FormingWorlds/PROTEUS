@@ -118,7 +118,7 @@ def check_end(frame, case, code, stop, short=False):
         raise ValueError(f'stop predicate failed for status {code}')
 
 
-def escape_budget(frame, elements):
+def escape_budget(frame, elements, profile=None):
     """Compare step debits with the losses from each initial inventory in kg."""
     from proteus.utils.constants import secs_per_year
 
@@ -148,6 +148,10 @@ def escape_budget(frame, elements):
         out[prefix + 'requested'] = rates @ dt
         out[prefix + 'escaped'] = applied
         out[prefix + 'deleted'] = deleted
+        if profile is not None:
+            profile['delta_' + prefix + 'requested'] = np.cumsum(np.r_[0.0, rates * dt])
+            profile['delta_' + prefix + 'escaped'] = np.cumsum(np.r_[0.0, rates * seconds])
+            profile['delta_' + prefix + 'deleted'] = floor.to_numpy()
         initial = mass.iloc[0]
         error = initial - mass.iloc[-1] - applied - deleted
         if (
@@ -160,7 +164,7 @@ def escape_budget(frame, elements):
     return out
 
 
-def closure(frame, cfg):
+def closure(frame, cfg, profile=None):
     """Check reservoir masses in kg and reconstruct cumulative heat in J."""
     if not np.isfinite(frame.to_numpy()).all():
         raise ValueError('non-finite helpfile')
@@ -182,11 +186,15 @@ def closure(frame, cfg):
         errors = abs(parts - total)
         error = errors.max()
         out[prefix + 'error'] = error
+        if profile is not None:
+            profile['peak_' + prefix + 'error'] = errors.to_numpy()
         print(f'{prefix}error = {error} kg')
         if (total < 0).any() or (errors > margin + rtol * total).any():
             failed.append(element)
         if element not in elements:
             out['O_change_kg'] = total.iloc[-1] - total.iloc[0]
+            if profile is not None:
+                profile['delta_O_change_kg'] = total.to_numpy()
     if failed:
         raise ValueError(f'{failed} reservoir imbalance')
     counts = frame.n_impacts_applied.to_numpy()
@@ -194,7 +202,9 @@ def closure(frame, cfg):
         raise ValueError('inconsistent impact count')
     if cfg.escape.module:
         for index, (_, segment) in enumerate(frame.groupby('n_impacts_applied', sort=False)):
-            budget = escape_budget(segment, elements)
+            if profile is not None and len(segment) != len(frame):
+                raise ValueError('unexpected impact in cooling trajectory')
+            budget = escape_budget(segment, elements, profile)
             suffix = f'_after_impact_{index}' if index else ''
             out.update({k + suffix: v for k, v in budget.items()})
     if (frame.E_state_cons_J.iloc[1:] == 0).any():
@@ -222,6 +232,9 @@ def closure(frame, cfg):
     out['E_residual_cons_frac'] = abs(frame.E_residual_cons_frac.iloc[1:]).max()
     for key in ('solver_residual_J', 'E_core_residual_frac'):
         out[key] = abs(frame[key]).max()
+    if profile is not None:
+        for key in ('E_residual_cons_frac', 'solver_residual_J', 'E_core_residual_frac'):
+            profile['peak_' + key] = abs(frame[key].to_numpy())
     return out
 
 
@@ -704,6 +717,8 @@ def execute():
     elif case in EVENTS and not offset < event_index(case, frame) <= offset + 12:
         raise ValueError('event outside restart window')
     check_end(window, case, code, cfg.params.stop, job.get('short', False))
+    run_steps = len(window) - 1
+    flags, diagnostics, failure = inspect_run(frame, cfg, Path('planet'), offset)
     threshold = None
     if case in SOLID_LIMIT and not job.get('short', False):
         threshold = cfg.params.stop.solid.phi_crit
@@ -711,8 +726,15 @@ def execute():
         window = frame.iloc[offset:].reset_index(drop=True)
         if len(window) < 2:
             raise ValueError('restart at or after solidification')
-    flags, diagnostics, failure = inspect_run(frame, cfg, Path('planet'), offset)
-    cols = ['Time', 'M_planet', 'n_impacts_applied', *FIELDS]
+        if not failure:
+            profile = {}
+            try:
+                diagnostics = closure(frame, cfg, profile)
+            except ValueError as exc:
+                failure = str(exc)
+            else:
+                window = window.assign(**{k: v[offset:] for k, v in profile.items()})
+    cols = list(TRACK[:-1])
     if case == 6:
         # Compare the first resumed step too. A change of step size is visible in Time.
         control[cols].to_csv('control.csv.gz', index=False)
@@ -723,6 +745,7 @@ def execute():
             raise ValueError('control and restart have different initial times')
     if threshold is not None:
         cols.append('runtime')
+        cols.extend(k for k in window if k.startswith(('peak_', 'delta_')))
         if offset:
             window.loc[0, 'runtime'] = 0.0
     window[cols].to_csv('rows.csv.gz', index=False)
@@ -732,6 +755,7 @@ def execute():
             machine=machine,
             code=code,
             phi_crit=threshold,
+            run_steps=run_steps,
             offset=offset,
             prepare_s=prepared - start,
             wall_s=time.monotonic() - prepared,
@@ -933,7 +957,10 @@ def aligned(*samples):
             raise ValueError('missing trajectory')
         group = []
         for data in sample['tracks']:
-            frame = pd.DataFrame(data, columns=TRACK, dtype=float)
+            columns = sample.get('columns', list(TRACK))
+            if tuple(columns[: len(TRACK)]) != TRACK or len(set(columns)) != len(columns):
+                raise ValueError('invalid trajectory columns')
+            frame = pd.DataFrame(data, columns=columns, dtype=float)
             if (
                 not np.isfinite(frame.to_numpy()).all()
                 or not (np.diff(frame.Time) > 0).all()
@@ -956,10 +983,26 @@ def aligned(*samples):
             elapsed = part.runtime.iloc[-1] - part.runtime.iloc[0]
             if elapsed <= 0:
                 raise ValueError('invalid elapsed time')
-            metrics_by_seed.append(landmarks(part, ages) | {'wall_s': elapsed})
-            states.append(
-                'solid' if frame.Phi_global.iloc[-1] <= sample['phi_crit'] else 'molten'
-            )
+            metrics = landmarks(part, ages) | {'wall_s': elapsed}
+            threshold = sample['phi_crit']
+            for key in (f'count_{threshold}', f'first_{threshold}_yr', f'last_{threshold}_yr'):
+                metrics.pop(key, None)
+            solid = frame.Phi_global.iloc[-1] <= threshold
+            if solid:
+                metrics['solid_yr'] = frame.Time.iloc[-1]
+            for col in part.columns[len(TRACK) :]:
+                kind, name = col.split('_', 1)
+                series = part[col]
+                if kind == 'peak':
+                    metrics[name] = (
+                        series.iloc[1:] if name == 'E_residual_cons_frac' else series
+                    ).max()
+                elif kind == 'delta':
+                    metrics[name] = series.iloc[-1] - series.iloc[0]
+                else:
+                    raise ValueError('unknown diagnostic in trajectory')
+            metrics_by_seed.append(metrics)
+            states.append('solid' if solid else 'molten')
         values = metrics_by_seed[0]
         common = set.intersection(*(set(row) for row in metrics_by_seed))
         spread = {
@@ -970,7 +1013,10 @@ def aligned(*samples):
         results.append(
             sample
             | dict(
-                mixed_crossings=any(row.keys() != common for row in metrics_by_seed),
+                endpoints_yr=[f.Time.iloc[-1] for f in group],
+                mixed_crossings=any(
+                    row.keys() - common - {'solid_yr'} for row in metrics_by_seed
+                ),
                 ages=ages,
                 states=states,
                 values={k: values[k] for k in spread},
@@ -992,7 +1038,6 @@ def metrics(record, ages):
 def snapshot(records, ages, scatter):
     """Measure worst absolute deviations from the unperturbed result."""
     job, result, _ = records[0]
-
     for seed in range(1, 4) if scatter else ():
         other, meta, _ = records[seed]
         if result['flags']['aragog_version'] != meta['flags']['aragog_version']:
@@ -1012,6 +1057,10 @@ def snapshot(records, ages, scatter):
     )
     if job.get('case') in SOLID_LIMIT and not job.get('short', False):
         threshold = result['phi_crit']
+        columns = list(TRACK) + sorted(
+            k for k in records[0][2] if k.startswith(('peak_', 'delta_'))
+        )
+        meta['columns'] = columns
         tracks = []
         for seed in range(meta['starts']):
             _, sample, frame = records[seed]
@@ -1021,7 +1070,11 @@ def snapshot(records, ages, scatter):
             if not np.isfinite(measured).all() or sample['wall_s'] <= 0:
                 raise ValueError('invalid measurement')
             prefix = solid_prefix(frame, threshold)
-            tracks.append(prefix[list(TRACK)].to_numpy(dtype=float).tolist())
+            if {k.split('_', 1)[1] for k in columns[len(TRACK) :]} != sample[
+                'diagnostics'
+            ].keys():
+                raise ValueError('missing trajectory diagnostics')
+            tracks.append(prefix[columns].to_numpy(dtype=float).tolist())
         return aligned(meta | dict(tracks=tracks, phi_crit=threshold, key=job['key']))[0]
     values = metrics(records[0], ages)
     spread = dict.fromkeys(values, 0.0)
@@ -1084,7 +1137,7 @@ def evaluate(records, baseline, previous):
     if 'tracks' in current:
         for other in (baseline, previous):
             if 'tracks' not in other or any(
-                other[k] != current[k] for k in ('key', 'phi_crit')
+                other[k] != current[k] for k in ('key', 'phi_crit', 'columns')
             ):
                 raise ValueError('missing or incompatible trajectory')
         current, baseline, previous = aligned(current, baseline, previous)
@@ -1095,16 +1148,12 @@ def evaluate(records, baseline, previous):
         if 'tracks' not in current:
             changes[label] = compare(current['values'], other['values'], baseline['spread'])
             continue
-        keys = current['values'].keys() & other['values'].keys() & baseline['spread'].keys()
-        changes[label] = compare(
-            *(
-                {k: d[k] for k in sorted(keys)}
-                for d in (current['values'], other['values'], baseline['spread'])
-            )
-        )
+        metrics = (current['values'], other['values'], baseline['spread'])
+        keys = sorted(set(metrics[0]).intersection(*metrics[1:]))
+        changes[label] = compare(*({k: d[k] for k in keys} for d in metrics))
         if set(current['states']) != set(other['states']):
             changes[label]['end_state'] = dict(current=current['states'], other=other['states'])
-        if other['mixed_crossings'] or current['values'].keys() != other['values'].keys():
+        if other['mixed_crossings'] or (metrics[0].keys() ^ metrics[1].keys()) - {'solid_yr'}:
             changes[label]['crossings'] = 'different melt crossings'
     return current, changes
 
@@ -1145,6 +1194,8 @@ def collect(args):
             if 'tracks' in snap:
                 details.update(
                     diagnostics=result['diagnostics'],
+                    endpoints_yr=snap['endpoints_yr'],
+                    comparison_wall_s=snap['values']['wall_s'],
                     end_states=snap['states'],
                     comparison_end_yr=snap['values']['end_yr'],
                 )
@@ -1156,6 +1207,8 @@ def collect(args):
             dest = args.ledger / (
                 f'{key}-plain.csv' if args.measure and not args.scatter else f'{key}.csv'
             )
+            if args.reference and 'tracks' in snap:
+                snap = snapshot(records, [], False)
             if not dest.exists():
                 save_csv(dest, snap)
             elif load_csv(dest) != snap:
@@ -1167,7 +1220,7 @@ def collect(args):
                 code=result['code'],
                 wall_s=result['wall_s'],
                 prepare_s=result['prepare_s'],
-                steps=len(frame) - 1,
+                steps=result.get('run_steps', len(frame) - 1),
             )
         except TimeoutError as exc:
             report[key] = dict(state='TIMEOUT', reason=str(exc))

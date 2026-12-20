@@ -1243,10 +1243,17 @@ def test_solid_endpoints_do_not_create_partial_crossings():
     """Compare the solidification times separately from the overlapping samples."""
     runs = {i: _cooling_record(seed=i, end=4.0 + i) for i in range(4)}
     ref = suite.snapshot(runs, [], True)
+    assert ref['mixed_crossings']
+    assert 'first_0.05_yr' not in ref['values']
+    for _, _, rows in runs.values():
+        rows.loc[2, 'Phi_global'] = 0.04
+    ref = suite.snapshot(runs, [], True)
     assert not ref['mixed_crossings']
     assert ref['spread']['solid_yr'] == pytest.approx(3.0)
     assert 'first_0.01_yr' not in ref['values']
-    current, changes = suite.evaluate({0: _cooling_record(end=9.0)}, ref, ref)
+    later = _cooling_record(end=9.0)
+    later[2].loc[2, 'Phi_global'] = 0.04
+    current, changes = suite.evaluate({0: later}, ref, ref)
     assert current['values']['end_yr'] == pytest.approx(4.0)
     assert 'solid_yr' in changes['reference']
     assert 'crossings' not in changes['reference']
