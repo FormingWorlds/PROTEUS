@@ -660,3 +660,28 @@ def test_orbit_solver_cannot_integrate_past_the_hansen_limit(tidal_grid):
         solve_ivp(rate, (0, 0.02), [0.89], first_step=0.02)
     assert 1 < len(starts) <= 10
     np.testing.assert_array_equal(starts, np.full(len(starts), 0.89))
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('method', ['Radau', 'BDF'])
+def test_orbit_jacobian_at_hansen_edge(tidal_grid, method):
+    """The eccentricity stays at the upper limit while a second coordinate decays."""
+    from proteus.orbit.common import solve_ivp
+
+    samples = []
+
+    def rate(t, y, limit):
+        """Couple the second coordinate to a stationary orbit at the edge."""
+        tidal_grid.get_all_m_hansen(y[0], 2, -2, 2)
+        samples.append((t, y[0]))
+        return np.array([limit - y[0], y[0] - y[1]])
+
+    result = solve_ivp(
+        rate, (0, 1), [0.9, 0.4], method=method, args=(0.9,), rtol=1e-9, atol=1e-12
+    )
+    assert any(t == 0 and e < 0.9 for t, e in samples)
+    np.testing.assert_array_equal(result.y[0], 0.9)
+    assert result.y[1, -1] == pytest.approx(0.9 - 0.5 * np.exp(-1), abs=1e-8)
+
+    with pytest.raises(tidal_grid.HansenRangeError, match=r'eccentricity 0\.91 .*0\.9\]'):
+        solve_ivp(rate, (0, 1), [0.91, 0.4], method=method, args=(0.9,))
