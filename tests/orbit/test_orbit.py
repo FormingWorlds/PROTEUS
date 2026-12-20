@@ -1268,8 +1268,6 @@ def test_sp1d_resume_advances_with_the_planet_response(
 
     monkeypatch.setattr('proteus.orbit.orbit.sp1d', advance)
     tides = restore_orbit(config.orbit, tmp_path, row, interior)
-    if saved:
-        assert tides.dt_yr == pytest.approx(0.25)
     before = row.copy()
     run_orbit(row, config, {'output': str(tmp_path)}, tides, interior)
     assert trials[0] == pytest.approx(0.25 if saved else config.orbit.solver.dt0_yr)

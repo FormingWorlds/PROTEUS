@@ -68,15 +68,21 @@ def _case(model='ps1d_evec'):
 def test_archived_orbit_restores_both_spectra_and_interior(tmp_path, model):
     """The selected time can be fractional and the response can have either sign."""
     orbit, row, tides, interior = _case(model)
+    row.update(semimajorax=1.5e11, eccentricity=0.07)
     if model == 'ps1d':
         tides.resonance_state = {}
         tides.evection_ecc_history = []
         tides.dt_yr = None
     save_orbit(orbit, tmp_path, row, tides, interior)
+    path = tmp_path / '12p250_orbit.nc'
+    assert path.is_file()
+    with nc.Dataset(path) as ds:
+        assert 'semimajorax_sat' in ds.ncattrs() and 'semimajorax' not in ds.ncattrs()
+        assert ds.semimajorax_sat == row['semimajorax_sat']
     archive.create(str(tmp_path))
     assert not list(tmp_path.glob('*_orbit.nc'))
     archive.extract_latest(str(tmp_path))
-    target = SimpleNamespace(nlev_s=2)
+    target = SimpleNamespace(nlev_s=2, phi=None, tides=None)
     result = restore_orbit(orbit, tmp_path, row, target)
     for key in ('phi', 'tides'):
         np.testing.assert_array_equal(getattr(target, key), getattr(interior, key))
@@ -178,12 +184,13 @@ def test_invalid_evection_controller_requires_fresh_spectra(tmp_path, caplog, ke
 
 
 @pytest.mark.parametrize('model', [None, 'ps0d', 'ps1d', 'ps1d_evec'])
-def test_no_checkpoint_without_satellite(model):
-    """A disabled satellite must never open the data directory."""
+def test_no_checkpoint_without_satellite(tmp_path, model):
+    """A disabled satellite neither writes nor requests a snapshot."""
     orbit, row, tides, interior = _case(model)
     orbit.satellite.include_satellite = False
-    assert save_orbit(orbit, None, row, tides, interior) is None
-    assert restore_orbit(orbit, None, row, interior) == Tides_t()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert not list(tmp_path.iterdir())
+    assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t()
 
 
 def test_drop_later_orbit_with_incomplete_snapshot(tmp_path):
@@ -219,13 +226,14 @@ def test_unreadable_orbit_uses_fresh_tides(tmp_path, monkeypatch, caplog):
     assert 'unreadable' in caplog.text
 
 
-def test_invalid_orbit_clock_uses_initial_substep(tmp_path, monkeypatch):
+@pytest.mark.parametrize('model', ['ps1d_evec', 'sp1d'])
+def test_invalid_orbit_clock_uses_initial_substep(tmp_path, monkeypatch, model):
     """Invalid substeps must never enter the adaptive loop."""
     pytest.importorskip('hypothesis')
     from hypothesis import given, settings
     from hypothesis import strategies as st
 
-    orbit, row, tides, interior = _case()
+    orbit, row, tides, interior = _star_case() if model == 'sp1d' else _case()
     save_orbit(orbit, tmp_path, row, tides, interior)
     path = next(tmp_path.glob('*_orbit.nc'))
     monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: True)
@@ -520,12 +528,36 @@ def _star_case():
     )
 
 
+def test_star_checkpoint_requires_stellar_forcing(tmp_path):
+    """A satellite perturber cannot supply the spectrum for a star orbit."""
+    orbit, row, tides, interior = _star_case()
+    orbit.perturber = 'satellite'
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert not list(tmp_path.iterdir())
+    assert restore_orbit(orbit, tmp_path, row, interior) == Tides_t(needs_response=True)
+
+
+def test_no_checkpoint_before_first_response(tmp_path):
+    """An empty response list needs no lookup and leaves no file."""
+    orbit, row, source, interior = _star_case()
+    tides = Tides_t()
+    tides.get = Mock(return_value=source.interactions[0])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    tides.get.assert_not_called()
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize('module,step', [('obliqua', 0.3), ('lovepy', None)])
 def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
     """A fractional checkpoint carries one spectrum and the next interior source."""
     orbit, row, tides, interior = _star_case()
     orbit.module = module
     tides.dt_yr = step
+    if step is None:
+        # Even with other responses in memory, only the star drives this orbit.
+        _, satellite_row, other, _ = _case()
+        row.update(satellite_row)
+        tides.interactions.extend(other.interactions)
     save_orbit(orbit, tmp_path, row, tides, interior)
     path = tmp_path / '12p250_orbit.nc'
     assert path.is_file()
@@ -541,17 +573,19 @@ def test_star_archive_restores_only_the_planet(tmp_path, caplog, module, step):
         }
         assert set(ds.dimensions) == {'mode', 'index', 'cell'}
         assert all(v.filters()['fletcher32'] for v in ds.variables.values())
-        assert not {
-            'zone',
-            'active',
-            'cooldown',
-            'fine_csv_last_t_yr',
-            'fine_csv_next_target_yr',
-        } & set(ds.ncattrs())
+        assert set(ds.ncattrs()) == {
+            'model',
+            'module',
+            'Time',
+            'semimajorax',
+            'eccentricity',
+            'axial_period',
+            'dt_yr',
+        }
     archive.create(str(tmp_path))
     assert not path.exists()
     archive.extract_latest(str(tmp_path))
-    target = SimpleNamespace(nlev_s=2)
+    target = SimpleNamespace(nlev_s=2, phi=None, tides=None)
     result = restore_orbit(orbit, tmp_path, row, target)
     assert not result.needs_response and len(result.interactions) == 1
     assert result.dt_yr == step
@@ -598,36 +632,26 @@ def test_star_resume_warns_about_first_interior_step(tmp_path, caplog, bad):
     assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
     assert vars(target) == {'nlev_s': cells}
     assert caplog.text.count('dt0_yr') == 1 and 'tides_recent.dat' in caplog.text
+    reason = {'missing': 'missing orbit snapshot', 'cells': 'bad orbit field phi'}
+    assert reason.get(bad, 'does not match') in caplog.text
 
 
-def test_star_damage_discards_every_field(tmp_path, monkeypatch):
+@pytest.mark.parametrize('value', [np.nan, np.inf, -np.inf])
+@pytest.mark.parametrize(
+    'field', ['planet_real', 'planet_imag', 'planet_sigma', 'phi', 'tides', 'dt_yr']
+)
+def test_star_damage_discards_every_field(tmp_path, monkeypatch, field, value):
     """Invalid clocks or nonfinite data cannot leave heat or a partial spectrum."""
-    pytest.importorskip('hypothesis')
-    from hypothesis import given, settings
-    from hypothesis import strategies as st
-
     orbit, row, tides, interior = _star_case()
     monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', lambda path: True)
-
-    @settings(max_examples=15, deadline=None)
-    @given(
-        st.sampled_from(
-            ['planet_real', 'planet_imag', 'planet_sigma', 'phi', 'tides', 'dt_yr']
-        ),
-        st.sampled_from([np.nan, np.inf, -np.inf]),
-    )
-    def check(field, value):
-        """Damage one field in an otherwise valid file."""
-        save_orbit(orbit, tmp_path, row, tides, interior)
-        path = tmp_path / '12p250_orbit.nc'
-        assert path.is_file()
-        with nc.Dataset(path, 'a') as ds:
-            if field == 'dt_yr':
-                ds.dt_yr = value
-            else:
-                ds[field][-1] = value
-        target = SimpleNamespace(nlev_s=2)
-        assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
-        assert vars(target) == {'nlev_s': 2}
-
-    check()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    path = tmp_path / '12p250_orbit.nc'
+    assert path.is_file()
+    with nc.Dataset(path, 'a') as ds:
+        if field == 'dt_yr':
+            ds.dt_yr = value
+        else:
+            ds[field][-1] = value
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': 2}
