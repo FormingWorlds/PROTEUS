@@ -3734,60 +3734,37 @@ class TestSupportPromptAndCliExit:
 class TestCheckCvode:
     """check_cvode reports whether Aragog can use its production integrator."""
 
-    def test_pass_when_the_wrapper_imports(self):
-        """An importable wrapper passes and suggests nothing.
+    def test_pass_when_the_wrapper_imports(self, monkeypatch):
+        """Aragog can use CVODE without scikits."""
+        import sys
 
-        Contract clause: the check exists to surface a silent fallback, so on
-        a healthy install it must be quiet. A fix command on a passing check
-        would put an unnecessary conda build in front of `proteus update`.
-        """
-        with (
-            patch('proteus.doctor.importlib.util.find_spec', return_value=object()),
-            patch('proteus.doctor.importlib.import_module', return_value=object()),
-        ):
-            r = check_cvode()
+        monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
+        r = check_cvode()
         assert r.status == PASS
         assert r.fix_cmd is None
         assert r.category == 'environment'
 
-    def test_warn_when_the_wrapper_is_absent(self):
-        """A missing wrapper warns and names the script that installs it.
-
-        Contract clause: without the wrapper Aragog integrates with scipy
-        Radau, which is a different solver, so the operator has to be told
-        before a long coupled run rather than only in the per-solve log line.
-        """
-        with patch('proteus.doctor.importlib.util.find_spec', return_value=None):
-            r = check_cvode()
+    @pytest.mark.parametrize('error', ['missing extension', 'requires sundials4py==7.9.0'])
+    def test_warn_when_aragog_rejects_the_binding(self, monkeypatch, error):
+        """The warning gives the cause and the same remedy as a run."""
+        cvode = pytest.importorskip('aragog.solver.cvode')
+        monkeypatch.setattr(cvode, 'IMPORT_ERROR', error)
+        r = check_cvode()
         assert r.status == WARN
         assert r.fix_cmd == 'bash tools/get_cvode.sh'
-        # Runnable from the repo root, so `proteus update` can apply it
-        # rather than only printing it.
-        assert r.auto_fixable is True
-        # The message says what the run does instead, not just that something
-        # is missing.
-        assert 'Radau' in r.message
+        assert r.auto_fixable
+        assert error in r.message and 'sundials4py==7.9.0' in r.message
+        assert 'Radau instead' not in r.message
 
-    def test_warn_when_the_wrapper_is_installed_but_does_not_load(self):
-        """A wrapper that imports and then fails warns, naming the failure.
+    def test_warn_on_an_old_aragog(self, monkeypatch):
+        """A missing Aragog interface requires the same upgrade."""
+        import sys
 
-        Physical scenario for the operator: the wrapper is compiled against
-        the SUNDIALS C library, so an ABI or version mismatch leaves the
-        package importable by name while the extension fails to load. That
-        state passes a presence check and still falls back to Radau, so it
-        has to be caught here.
-        """
-        with (
-            patch('proteus.doctor.importlib.util.find_spec', return_value=object()),
-            patch(
-                'proteus.doctor.importlib.import_module',
-                side_effect=ImportError('libsundials_cvode.so: cannot open'),
-            ),
-        ):
-            r = check_cvode()
+        monkeypatch.setitem(sys.modules, 'aragog.solver.cvode', None)
+        r = check_cvode()
         assert r.status == WARN
-        assert 'ImportError' in r.message
         assert r.fix_cmd == 'bash tools/get_cvode.sh'
+        assert 'sundials4py==7.9.0' in r.message
 
     def test_the_check_is_wired_into_the_diagnose_run(self):
         """`proteus doctor` runs the check rather than only defining it.

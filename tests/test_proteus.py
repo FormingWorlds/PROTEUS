@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sys
 import warnings
 from contextlib import ExitStack, nullcontext
 from pathlib import Path
@@ -1165,19 +1164,16 @@ _MODULE_CONFIG = 'proteus.utils.coupler.print_module_configuration'
 
 
 def _in_solver_callback(stop):
-    """The error a C solver raises when `stop` comes from its Python callback: CVODE of
-    scikits.odes (the Aragog solve) gives SystemError with `stop` as its context."""
+    """Simulate a C solver that wraps a stop from a Python callback."""
     exc = SystemError('the right-hand side routine failed')
     exc.__context__ = stop
     return exc
 
 
 @pytest.mark.unit
-def test_cvode_wraps_or_drops_a_stop_in_its_callback():
-    """The premise of the solver-callback cases below, with the real CVODE: a SystemExit
-    from the right-hand side comes back as SystemError with the stop as its context, or
-    CVODE drops it and reports a failed solve; it never passes through as SystemExit."""
-    cvode = pytest.importorskip('scikits_odes_sundials.cvode')
+def test_cvode_propagates_a_stop_in_its_callback():
+    """The Aragog binding must propagate a stop from inside a CVODE step."""
+    cvode = pytest.importorskip('aragog.solver.cvode')
     calls = []
 
     def rhs(t, y, ydot):
@@ -1186,13 +1182,10 @@ def test_cvode_wraps_or_drops_a_stop_in_its_callback():
             raise SystemExit(143)
         ydot[0] = -y[0]
 
-    try:
-        out = cvode.CVODE(rhs, old_api=False).solve(np.linspace(0.0, 1.0, 3), np.array([1.0]))
-    except SystemError as err:
-        assert isinstance(err.__context__, SystemExit)
-        assert err.__context__.code == 143
-    else:
-        assert out.flag < 0
+    with pytest.raises(SystemExit) as exc:
+        cvode.CVODE(rhs, rtol=1e-8, atol=1e-8).solve(np.linspace(0.0, 1.0, 3), np.array([1.0]))
+    assert exc.value.code == 143
+    assert len(calls) == 5
 
 
 def _stop_with(exc, code_first, seen, dirs):
@@ -5460,10 +5453,9 @@ def test_solvus_override_skips_an_unphysical_solvus(tmp_path, r_solvus_frac):
 
 @pytest.fixture
 def cvode_missing(monkeypatch):
-    """Make ``import scikits_odes_sundials.cvode`` fail as on a machine without CVODE."""
-    # aragog reads its CVODE flag once, at first import: load it before hiding the module.
-    pytest.importorskip('aragog.solver.entropy_solver')
-    monkeypatch.setitem(sys.modules, 'scikits_odes_sundials.cvode', None)
+    """The solver cannot use the extension even if another CVODE package imports."""
+    cvode = pytest.importorskip('aragog.solver.cvode')
+    monkeypatch.setattr(cvode, 'IMPORT_ERROR', 'sundials4py==7.9.0 required')
 
 
 def test_start_stops_before_touching_output_when_aragog_lacks_cvode(

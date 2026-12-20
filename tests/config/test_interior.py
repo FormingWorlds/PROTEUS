@@ -77,3 +77,22 @@ def test_nur_profile_needs_critical_fraction_aragog_and_paleos(monkeypatch):
     )
     with pytest.raises(ValueError, match='requires interior_energetics.module'):
         attrs.evolve(cfg, interior_energetics=attrs.evolve(ie_ok, module='dummy'))
+
+
+@pytest.mark.parametrize('module', ['aragog', 'spider'])
+@pytest.mark.parametrize('length', ['nearest', 'constant'])
+@pytest.mark.parametrize(
+    'bc', ['energy_balance', 'core_module', 'gradient', 'bower2018', 'quasi_steady']
+)
+def test_mixing_length_and_core_boundary(module, length, bc):
+    """Both Aragog conditions that use the CMB face need a nonzero length."""
+    from proteus.config._interior import Aragog, Interior
+
+    args = dict(module=module, mixing_length=length, aragog=Aragog(core_bc=bc))
+    if module == 'aragog' and length == 'nearest' and bc in ('gradient', 'energy_balance'):
+        with pytest.raises(ValueError, match=f'mixing_length.*nearest.*{bc}'):
+            Interior(**args)
+    else:
+        config = Interior(**args)
+        assert config.mixing_length == length
+        assert config.aragog.core_bc == bc
