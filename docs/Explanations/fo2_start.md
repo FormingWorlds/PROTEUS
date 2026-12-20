@@ -2,7 +2,9 @@
 
 This page answers one question: how does a run start at a set oxygen fugacity and then let the fugacity follow the oxygen that the planet keeps?
 
-A fully molten mantle at 2173 K sets the default oxygen budget. The first chemistry solve holds the oxygen fugacity (fO$_2$) at a chosen offset from the iron-wüstite (IW) buffer. The mass of free oxygen in that state sets the budget. The first output row can have another offset if the planet starts at another temperature. Later solves find the fO$_2$ that matches the oxygen left after escape, loss at the escape floor, desiccation and giant impacts.
+The first chemistry solve sets the oxygen budget for a fully molten mantle at 2173 K by default. It holds the oxygen fugacity (fO$_2$) at the offset from the iron-wüstite (IW) buffer set by `outgas.fO2_shift_IW`. The first output row can have a different offset if the temperature or melt fraction differs from the reference state, or if atmodeller forms condensates.
+
+Later solves find the fO$_2$ that matches the available mass of free oxygen. Escape, the escape floor and desiccation can remove oxygen. A giant impact can both strip oxygen from the atmosphere and deliver oxygen to the planet.
 
 The defaults are `planet.fO2_source = "from_O_budget"` and `planet.elements.O_mode = "ic_chemistry"`. To set the budget at the start state instead, use `planet.elements.O_seed_at = "start"`.
 

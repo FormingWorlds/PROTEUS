@@ -95,13 +95,14 @@ def check_resume_oxygen(
     planet = saved.get('planet', {})
     elements = planet.get('elements', {}) if isinstance(planet, dict) else None
     default = source = mode = None
-    if isinstance(elements, dict):
+    if isinstance(planet, dict):
         if version in ('3.0', '3.1', '3.2'):
             default = 'user_constant'
         elif version == '3.3':
             default = 'from_O_budget'
         source = planet.get('fO2_source', default)
-        mode = elements.get('O_mode', 'ic_chemistry' if default else None)
+        if isinstance(elements, dict):
+            mode = elements.get('O_mode', 'ic_chemistry' if default else None)
     known_source = source in ('user_constant', 'from_O_budget', 'from_mantle_redox')
     known_mode = mode in (
         'ic_chemistry',
@@ -223,9 +224,9 @@ def seed_call(config: Config, hf_row: dict, solve: Callable[[dict], None]) -> fl
     """
     offset = float(config.outgas.fO2_shift_IW)
     temperature = float(hf_row['T_magma'])
-    if not np.isfinite(temperature):
+    if not np.isfinite(temperature) or temperature <= 0.0:
         raise RuntimeError(
-            f'T_magma must be finite to set the oxygen budget, got {temperature} K'
+            f'T_magma must be finite and above 0 K to set the oxygen budget, got {temperature} K'
         )
     T0 = max(temperature, float(config.outgas.T_floor))
     if config.planet.elements.O_seed_at == 'start':

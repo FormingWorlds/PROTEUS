@@ -134,14 +134,15 @@ Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file.
 ### Resume a run
 
 1. Translate a copy of the input file. Keep `init_coupler.toml` in the output directory unchanged.
-2. Check the oxygen source (`planet.fO2_source`) and how the initial oxygen mass is set (`planet.elements.O_mode`). PROTEUS refuses a change to either setting unless you specify it in the input file.
-3. If the record omits the source, versions 3.0 through 3.2 imply `user_constant` and version 3.3 implies `from_O_budget`. A record with both settings needs no version. If the record is ambiguous, specify both settings.
+2. Compare the oxygen settings in the input file with the saved record. If the record omits `planet.fO2_source`, versions 3.0 through 3.2 imply `user_constant` and version 3.3 implies `from_O_budget`. In all four versions, `planet.elements.O_mode` defaults to `ic_chemistry`.
+3. Specify each setting that you want to change. PROTEUS refuses a change by default. A record with both settings needs no version. If PROTEUS cannot determine the saved oxygen law, specify both settings in the input file.
 4. For an older AGNI run, check the gas continuum separately. The oxygen check does not cover it.
 
-For `from_O_budget` with `ic_chemistry`, the first chemistry solve sets the initial oxygen mass in kg.
-The selected row must contain that finite positive mass in `O_kg_seed`.
-PROTEUS cannot reconstruct the initial inventory from a later state.
-For a run without a seed, use `planet.fO2_source = "from_O_budget"` with `planet.elements.O_mode = "kg"` to keep the oxygen mass of the saved row.
+Even an explicit request for `from_O_budget` with `ic_chemistry` requires the original oxygen seed.
+The first chemistry solve sets this initial oxygen mass in kg.
+The row selected for the restart must contain a finite, positive `O_kg_seed`.
+If the saved run has no seed, start a new run to set one.
+To keep the oxygen mass of the saved row instead, use `planet.fO2_source = "from_O_budget"` with `planet.elements.O_mode = "kg"`.
 
 See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/all_options.toml) for a comprehensive example. Have a look at the other [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input) for ideas of how to set up your config in practice.
 
