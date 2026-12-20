@@ -226,17 +226,23 @@ def init_k_range_table(
 
 
 def kmin_kmax_for_e(e: float) -> tuple[int, int]:
-    """Eccentricity-appropriate [kmin, kmax] window. Lazily builds the
-    lookup table (with default settings) on first use if it hasn't been
-    built yet, so this is safe to call without any setup step."""
+    """Return the inclusive harmonic range for dimensionless eccentricity e.
+
+    At a grid point use its own range. Between points include both ranges
+    because a harmonic can exceed the cutoff before the next grid point.
+    """
     if _k_range_table is None:
         init_k_range_table()
     table = _k_range_table
     _check_eccentricity(e, table.e_grid)
     nodes = _DEFAULT_K_BOUNDARIES if table.e_grid is _DEFAULT_E_GRID else table.e_grid
-    idx = np.searchsorted(nodes, e, side='right') - 1
-    idx = min(max(idx, 0), len(table.e_grid) - 1)
-    return int(table.kmin[idx]), int(table.kmax[idx])
+    right = np.searchsorted(nodes, e)
+    if nodes[right] == e:
+        return int(table.kmin[right]), int(table.kmax[right])
+    return (
+        int(min(table.kmin[right - 1], table.kmin[right])),
+        int(max(table.kmax[right - 1], table.kmax[right])),
+    )
 
 
 def padded_k_range_for_evection(
