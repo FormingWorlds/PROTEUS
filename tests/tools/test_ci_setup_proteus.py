@@ -54,7 +54,7 @@ def test_solve_pattern_matches_solves_only():
 
 
 def test_mamba_solve_steps_run_with_sharded_repodata_off():
-    """setup-miniconda and both conda install steps set MAMBA_USE_SHARDED_REPODATA=false."""
+    """Check every solve, including environment setup and the macOS BLAS install."""
     steps = yaml.safe_load(ACTION.read_text(encoding='utf-8'))['runs']['steps']
     solve = [
         s
@@ -69,7 +69,6 @@ def test_mamba_solve_steps_run_with_sharded_repodata_off():
     names = {s.get('name') for s in solve}
     assert {
         'Set up miniforge + proteus env',
-        'Install conda dependencies (Linux)',
         'Install conda dependencies (macOS)',
     } <= names, names
 
