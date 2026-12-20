@@ -897,8 +897,9 @@ def test_the_bound_changes_nothing_where_no_second_stage_passes_the_fraction(mon
         assert a.keys() == b.keys() and len(a) > 10
         for name in a:
             np.testing.assert_array_equal(a[name], b[name], err_msg=f'{top} m: {name}')
-        assert row_a == row_b
+        np.testing.assert_equal(row_a, row_b)
         assert row_a['H2O_kg_trapped'] > 0.0
+    monkeypatch.setattr(layer_drainage, '_substep', unbounded)
     with pytest.raises(RuntimeError, match='left a node at'):
         _run_thin_case(100.0)
 
@@ -940,7 +941,7 @@ def test_a_record_apart_from_the_helpfile_is_reported(caplog):
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf])
+@pytest.mark.parametrize('bad', [-1.0, np.nan, np.inf, -np.inf])
 @pytest.mark.parametrize('in_record', [True, False])
 def test_a_record_or_helpfile_mass_that_is_not_a_mass_is_reported(caplog, bad, in_record):
     """Check the raw gap in kg even when the other reservoir is empty."""
@@ -962,7 +963,7 @@ def test_a_record_or_helpfile_mass_that_is_not_a_mass_is_reported(caplog, bad, i
 
 
 @pytest.mark.physics_invariant
-@pytest.mark.parametrize('total', [0.0, -1e28, np.inf, np.nan, 1e17])
+@pytest.mark.parametrize('total', [0.0, -1e28, np.inf, -np.inf, np.nan, 1e17])
 def test_record_tolerance_uses_only_valid_inventories(caplog, total):
     """Check gaps on both sides of 1e-9 of the largest valid mass in kg."""
     caplog.set_level('WARNING', logger=_TRAP_LOG)
@@ -978,6 +979,24 @@ def test_record_tolerance_uses_only_valid_inventories(caplog, total):
         _check_record(record, row)
         assert len(caplog.records) == count
         assert all('kg of CO2,' in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.physics_invariant
+def test_trapped_mass_check_without_an_inventory(caplog):
+    """The larger trapped mass sets the scale when the inventory is absent."""
+    caplog.set_level('WARNING', logger=_TRAP_LOG)
+    interior, row, _ = _run_thin_case()
+    record = interior.trap_record
+    record.pore['CO2'][:] = record.crystal['CO2'][:] = 0.0
+    del row['CO2_kg_total'], row['CO2_kg_trapped']
+    _check_record(record, row)
+    assert not caplog.records
+    record.pore['CO2'][-2] = 1.0
+    _check_record(record, {**row, 'CO2_kg_trapped': 2.0}, rtol=0.5)
+    assert not caplog.records
+    record.pore['CO2'][-2] = -1.0
+    _check_record(record, {**row, 'CO2_kg_trapped': -1.0})
+    assert len(caplog.records) == 1 and 'kg of CO2,' in caplog.records[0].getMessage()
 
 
 @pytest.mark.physics_invariant

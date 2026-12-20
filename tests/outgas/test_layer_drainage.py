@@ -926,7 +926,10 @@ def test_a_repeated_sub_step_is_shortened_by_the_fraction_over_the_share(monkeyp
 def test_second_stage_never_passes_more_than_the_trial_stock(monkeypatch, fraction, mobility):
     """At large fractions, retry a share above unity and conserve the initial 0.5 m3."""
     calls = _attempts(monkeypatch)
-    out = _fed_node(mobility=(1, mobility), substep_fraction=fraction)
+    tracer = np.array([[1.0, 0.0]])
+    out = _fed_node(mobility=(1, mobility), substep_fraction=fraction, tracer=tracer)
+    assert np.all(out.tracer >= 0.0) and out.left[0] > 0.0
+    assert out.tracer[0] @ [1, 0.125] + out.left[0] == pytest.approx(1.0, rel=1e-14)
     share = 8 * mobility * 0.4**3
     assert calls[0][1] == pytest.approx(share)
     assert out.repeated == 1
@@ -939,16 +942,18 @@ def test_second_stage_never_passes_more_than_the_trial_stock(monkeypatch, fracti
 def test_share_equal_to_the_limit_needs_no_repeat(monkeypatch):
     """At 0.125 s the upper node passes mobility / 64 of its stock."""
     calls = _attempts(monkeypatch)
-    for mobility in (15.99, 16.0, 16.01):
-        calls.clear()
-        out = _fed_node(mobility=(1, mobility), seconds=0.125, substep_fraction=0.125)
-        assert calls[0][1] == pytest.approx(mobility / 64)
-        assert out.repeated == int(mobility > 16)
-        assert out.elapsed == pytest.approx(0.125)
-        if mobility == 16:
-            # At equality the two top fluxes are 0 and 1/32 m3/s over 1/8 s.
-            assert out.returned == pytest.approx(1 / 512, rel=1e-14, abs=0)
-            assert np.dot(out.psi, [1, 0.125]) == pytest.approx(0.5 - 1 / 512, rel=1e-14)
+    for fraction, threshold in ((0.125, 16.0), (0.75, 64.0), (1.0, 64.0)):
+        for mobility in (threshold - 0.01, threshold, threshold + 0.01):
+            calls.clear()
+            out = _fed_node(mobility=(1, mobility), seconds=0.125, substep_fraction=fraction)
+            assert calls[0][1] == pytest.approx(mobility / 64)
+            assert out.repeated == int(mobility > threshold)
+            assert out.elapsed == pytest.approx(0.125)
+            if mobility == threshold:
+                # The lower node supplies 1/8 m3/s. The trial pore fraction above is 1/8.
+                released = 0.5 * 0.125 * mobility * 0.125**3
+                assert out.returned == pytest.approx(released, rel=1e-14, abs=0)
+                assert np.dot(out.psi, [1, 0.125]) == pytest.approx(0.5 - released, rel=1e-14)
 
 
 @pytest.mark.physics_invariant
@@ -985,6 +990,12 @@ def test_share_uses_the_largest_flux_after_the_inflow_limit():
     np.testing.assert_allclose(rate, [-0.06, 0.05])
     assert returned == pytest.approx(0.01)
     assert share == pytest.approx(0.12)
+    for flux, expected in ((0.0, 0.0), (0.01, np.inf)):
+        fluxes = [(np.array([flux]), None)]
+        *_, share = layer_drainage._rates(
+            np.zeros(1), None, [np.arange(1)], fluxes, np.ones(1), np.ones(1), 1.0
+        )
+        assert share == expected
 
 
 @pytest.mark.physics_invariant
