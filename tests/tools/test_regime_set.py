@@ -658,15 +658,16 @@ def test_escape_integral():
     from proteus.utils.constants import secs_per_year
 
     cfg = read_config_object(CASES[9])
-    rate = np.array([0, 2, 1, 0, 0]) / secs_per_year
+    rate = np.array([0, 4, 1, 0, 0]) / secs_per_year
+    hydrogen = np.array([0, 1, 0.5, 0, 0]) / secs_per_year
     rows = inventory().assign(
         esc_rate_total=rate,
-        esc_rate_H=rate / 2,
-        esc_rate_O=rate / 2,
-        esc_step_kg=[0, 2, 1, 0, 0],
-        esc_kg_cumulative=[0, 2, 3, 3, 3],
-        H_kg_total=[10, 9, 7.75, 7.75, 7.75],
-        H_kg_atm=[3, 2, 0.75, 0.75, 0.75],
+        esc_rate_H=hydrogen,
+        esc_rate_O=rate - hydrogen,
+        esc_step_kg=[0, 2, 2, 0, 0],
+        esc_kg_cumulative=[0, 2, 4, 4, 4],
+        H_kg_total=[10, 9.5, 7.75, 7.75, 7.75],
+        H_kg_atm=[3, 2.5, 0.75, 0.75, 0.75],
         H_kg_floor_deleted=[3, 3, 3.75, 3.75, 3.75],
     )
     with pytest.raises(ValueError, match=r'^H escape imbalance of -1\.25 kg$'):
@@ -682,8 +683,15 @@ def test_escape_integral():
         with pytest.raises(ValueError) as exc:
             suite.closure(rows.assign(**{key: 0.0}), cfg)
         assert str(exc.value) == f'H escape imbalance of {error} kg'
+    for key, values in (
+        ('H_kg_floor_deleted', [3, 4, 3.75, 3.75, 3.75]),
+        ('esc_rate_H', np.array([0, -1, 1, 0, 0]) / secs_per_year),
+        ('esc_rate_H', np.array([0, 1, 0.5, 1, 0]) / secs_per_year),
+    ):
+        with pytest.raises(ValueError, match='H escape imbalance'):
+            suite.closure(rows.assign(**{key: values}), cfg)
     cfg.planet.fO2_source = 'from_O_budget'
-    with pytest.raises(ValueError, match=r'^O escape imbalance of -1\.5 kg$'):
+    with pytest.raises(ValueError, match=r'^O escape imbalance of -2\.5 kg$'):
         suite.closure(rows, cfg)
 
 
@@ -842,6 +850,11 @@ def test_impact_counter():
     separate = suite.closure(rows.assign(n_impacts_applied=[0, 1, 1, 2, 2]), cfg)
     assert separate['C_kg_escaped_after_impact_1'] == pytest.approx(1.0)
     assert separate['C_kg_escaped_after_impact_2'] == pytest.approx(2.0)
-    for counter in ([0, 1, 1, 0, 0], [0, 0, 0.5, 1, 1]):
+    for counter in (
+        [1, 2, 2, 3, 3],
+        [0, 1, 1, 3, 3],
+        [0, 1, 1, 0, 0],
+        [0, 0, 0.5, 1, 1],
+    ):
         with pytest.raises(ValueError, match='impact'):
             suite.closure(rows.assign(n_impacts_applied=counter), cfg)
