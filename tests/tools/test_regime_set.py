@@ -385,12 +385,15 @@ def test_submit_collect(tmp_path, monkeypatch):
     job.pop('short', None)
     suite.write(folder / 'job.json', job)
     suite.write(folder / 'manifest.json', dict(job=job, machine=['norma', 'cpu', 1]))
-    track().to_csv(folder / 'rows.csv.gz', index=False)
+    track().assign(runtime=[0.0, 1.0, 3.0, 5.0, 8.0]).to_csv(
+        folder / 'rows.csv.gz', index=False
+    )
     suite.write(
         folder / 'result.json',
         dict(
             machine=['norma', 'cpu', 1],
             code=13,
+            phi_crit=0.01,
             wall_s=12.0,
             prepare_s=0.0,
             flags=dict(
@@ -405,6 +408,9 @@ def test_submit_collect(tmp_path, monkeypatch):
         ),
     )
     original = json.loads((folder / 'result.json').read_text())
+    suite.write(folder / 'result.json', original | {'phi_crit': 0.4})
+    with pytest.raises(ValueError, match='threshold'):
+        suite.collect_run(folder, False)
     bad = dict(max_abs_residual=0.011, first_excess_yr=2.0, ledger_misses=3)
     suite.write(folder / 'result.json', original | {'flags': bad})
     assert suite.main(get)
@@ -424,7 +430,10 @@ def test_submit_collect(tmp_path, monkeypatch):
     refs.mkdir()
     with pytest.raises(ValueError, match='three perturbed'):
         suite.evaluate({0: suite.collect_run(folder, False)}, base, base)
-    suite.save_csv(refs / '03.csv', base | {'starts': 4})
+    suite.save_csv(
+        refs / '03.csv',
+        base | {'starts': 4, 'tracks': base['tracks'] * 4, 'states': base['states'] * 4},
+    )
 
     def fetch(*cmd):
         """Check the fetch request against files already on disk."""
@@ -437,6 +446,8 @@ def test_submit_collect(tmp_path, monkeypatch):
     row = json.loads((ledger / 'report.json').read_text())['03']
     assert row['state'] == 'PASS' and row['flags']['clipped_rows'] == 2
     assert 'T_magma_clipped' in row['flags']['marks']
+    assert row['end_states'] == ['solid']
+    assert row['comparison_end_yr'] == pytest.approx(8.0)
     assert row['flags']['aragog_version'] == base['aragog_version'] == '26.12.20'
     unmarked = original['flags'] | dict(marks=[])
     suite.write(folder / 'result.json', original | dict(flags=unmarked))
@@ -1187,3 +1198,18 @@ def test_short_case_excludes_the_solidification_cap():
     assert snap['values']['end_yr'] == pytest.approx(5.0)
     assert 'tracks' not in snap
     assert snap['values']['remelts'] == 1
+
+
+def test_adjacent_melt_fractions_and_invalid_measurements():
+    """Use the first row below the threshold and reject corrupted measurements."""
+    record = _cooling_record()
+    _, result, frame = record
+    frame.loc[2:3, 'Phi_global'] = [np.nextafter(0.01, 1.0), np.nextafter(0.01, 0.0)]
+    assert len(suite.solid_prefix(frame, 0.01)) == 4
+    result['diagnostics']['mass'] = np.inf
+    with pytest.raises(ValueError, match='measurement'):
+        suite.snapshot({0: record}, [], False)
+    result['diagnostics'].clear()
+    frame.loc[0, 'runtime'] = -1.0
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.snapshot({0: record}, [], False)
