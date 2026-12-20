@@ -196,7 +196,11 @@ def _aragog_interior(
 
 
 def _drainage_config():
-    """Front trapping with the drainage integral over the resolved front."""
+    """Front trapping with the drainage integral over the resolved front.
+
+    The interior doubles give no solid viscosity, so the matrix compacts at
+    ``solid_log10visc``, 1e20 Pa s.
+    """
     config = _config(
         trap_phi_min=0.01,
         trap_mush_log10visc=-1.0,
@@ -207,7 +211,10 @@ def _drainage_config():
         rfront_loc=0.5,
         grain_size=1.0e-3,
         melt_log10visc=2.0,
-        aragog=SimpleNamespace(separation_buoyancy='mixture'),
+        solid_log10visc=20.0,
+        aragog=SimpleNamespace(
+            separation_buoyancy='mixture', rheology=SimpleNamespace(enabled=False)
+        ),
     )
     return config
 

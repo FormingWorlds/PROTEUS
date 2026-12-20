@@ -1676,7 +1676,8 @@ class AragogRunner:
             Interior state receiving phi, visc, density, radius, mass, temp and
             pres, and at the basic nodes the melt fraction, mixture density,
             phase-boundary densities and gravity that the trapping step drains
-            the freezing front with.
+            the freezing front with. The blended viscosity ``visc`` is the one
+            the trapping step compacts the mush with.
         out : SolverOutput
             Solver state; ``r_basic`` stays in metres, as the structure update
             compares it with the core radius in metres.
@@ -3458,6 +3459,10 @@ class AragogRunner:
             _add('pres_s', out.P_stag / 1e9, 'staggered', 'GPa')
             _add('radius_b', out.r_basic / 1e3, 'basic', 'km')
             _add('log10visc_s', np.log10(np.maximum(out.visc_stag, 1e-10)), 'staggered', 'Pa s')
+            visc_solid = getattr(out, 'visc_solid_stag', None)
+            if visc_solid is not None:
+                log10_solid = np.log10(np.maximum(visc_solid, 1e-10))
+                _add('log10visc_solid_s', log10_solid, 'staggered', 'Pa s')
             _add('density_s', out.rho_stag, 'staggered', 'kg m-3')
             _add('Ftotal_b', out.heat_flux, 'basic', 'W m-2')
             _add('Htotal_s', out.heating, 'staggered', 'W kg-1')
