@@ -144,6 +144,21 @@ Read `flags` in `report.json` for the run without a seed. With
 `--scatter`, read `seed_flags` for each perturbed start. The checks
 include the rows before a restart.
 
+### Surface temperature
+
+When PROTEUS limits a rise in surface temperature, the row has
+`T_magma_clipped = 1`. The report adds `T_magma_clipped` to `marks`
+if any row has this flag. The mark alone does not fail a case.
+`clipped_rows` counts these rows. `first_clip_yr` and `last_clip_yr`
+give their first and last ages in years, or `null` if there are none.
+
+`max_fall_K` gives the largest decrease in `T_magma` over one step,
+from rows 30 to 31 onwards. Row 1 is the last state at age zero.
+The value is zero if the temperature never falls over these steps
+and `null` if there are fewer than 31 rows.
+`aragog_version` gives the version in the run log, or `null` if the
+log lacks a version. The case CSV records it with the PROTEUS commit.
+
 ### Energy residual
 
 `E_residual_cons_frac` measures the difference between the cumulative

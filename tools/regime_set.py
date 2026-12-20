@@ -225,13 +225,15 @@ def closure(frame, cfg):
 
 def solver_cost(folder):
     """Count ledger warnings and pair each solver count with its own start line."""
-    misses = None
+    version = misses = None
     peak = start = end = phi = None
     for path in sorted(folder.glob('proteus_[0-9]*.log')):
         pending = None
         misses = misses or 0
         with path.open(errors='replace') as stream:
             for line in stream:
+                if 'Interior module' in line and 'aragog version ' in line:
+                    version = line.split('aragog version ', 1)[1].strip()
                 if 'EntropySolver:' not in line:
                     continue
                 misses += 'CMB closure ledger miss' in line or 'CMB ledger miss' in line
@@ -250,6 +252,7 @@ def solver_cost(folder):
                             raise ValueError('non-finite solver call')
                     pending = None
     return dict(
+        aragog_version=version,
         ledger_misses=misses,
         max_internal_steps=peak,
         call_start_yr=start,
@@ -281,6 +284,33 @@ def booked_spikes(frame):
     ]
 
 
+def surface_history(frame):
+    """Count limited surface rises and measure late cooling on the full run.
+
+    Parameters
+    ----------
+    frame : pandas.DataFrame
+        Accepted rows with time in yr, temperature in K and a dimensionless clip flag.
+
+    Returns
+    -------
+    dict
+        Clip count, first and last ages in yr and largest fall in K after row 30.
+        A missing age or an empty interval has value None.
+    """
+    flags = frame.T_magma_clipped
+    if not flags.isin([0, 1]).all():
+        raise ValueError('invalid T_magma_clipped')
+    times = frame.Time[flags > 0]
+    falls = -np.diff(frame.T_magma.to_numpy()[29:])
+    return dict(
+        clipped_rows=len(times),
+        first_clip_yr=float(times.iloc[0]) if len(times) else None,
+        last_clip_yr=float(times.iloc[-1]) if len(times) else None,
+        max_fall_K=float(falls.max(initial=0)) if len(falls) else None,
+    )
+
+
 def run_flags(frame, folder, offset=0):
     """Measure residuals and costs over all advances, including the restart prefix."""
     if not np.isfinite(frame.to_numpy()).all():
@@ -300,12 +330,16 @@ def run_flags(frame, folder, offset=0):
         marks.append('many_internal_steps')
     if elapsed.max() > 300:
         marks.append('slow_row')
+    surface = surface_history(frame)
+    if surface['clipped_rows']:
+        marks.append('T_magma_clipped')
     return dict(
         max_abs_residual=float(residual.max()),
         first_excess_yr=float(excess.iloc[0]) if len(excess) else None,
         booked_cmb_flux_spikes=booked_spikes(frame),
         max_row_s=float(elapsed.max()),
         marks=marks,
+        **surface,
         **cost,
     )
 
@@ -328,6 +362,9 @@ def check_sample(sample, seed):
     peak = sample['flags']['max_abs_residual']
     if not np.isfinite(peak) or not 0 <= peak <= ENERGY_LIMIT:
         raise ValueError(f'seed {seed} energy residual {peak} outside [0, {ENERGY_LIMIT}]')
+    flags = sample['flags']
+    if (flags['clipped_rows'] > 0) != ('T_magma_clipped' in flags['marks']):
+        raise ValueError(f'seed {seed} inconsistent surface clip mark')
     if sample.get('failure'):
         raise ValueError(f'seed {seed}: {sample["failure"]}')
 
@@ -851,6 +888,8 @@ def snapshot(records, ages, scatter):
     spread = dict.fromkeys(values, 0.0)
     for seed in range(1, 4) if scatter else ():
         other, meta, _ = records[seed]
+        if result['flags']['aragog_version'] != meta['flags']['aragog_version']:
+            raise ValueError('mixed Aragog versions')
         if result['machine'] != meta['machine'] or any(
             job[k] != other[k] for k in ('sha', 'key', 'config', 'tool', 'install', 'data')
         ):
@@ -862,6 +901,7 @@ def snapshot(records, ages, scatter):
             spread[k] = max(spread[k], abs(trial[k] - values[k]))
     return dict(
         sha=job['sha'],
+        aragog_version=result['flags']['aragog_version'],
         starts=4 if scatter else 1,
         machine=result['machine'],
         ages=ages,
