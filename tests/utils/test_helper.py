@@ -1180,3 +1180,17 @@ def test_atomic_target_stops_on_a_failed_file_flush_and_ignores_a_directory_flus
         pytest.fail(f'a directory that cannot be flushed stopped the write: {exc!r}')
     assert final.read_bytes() == b'new complete file'
     assert failed == ['file', 'dir']
+
+
+@pytest.mark.parametrize('signal', [None, 15])
+def test_status_reason_respects_the_stop_signal(tmp_path, monkeypatch, signal):
+    """The stop signal takes precedence over a solver error and its reason."""
+    from proteus.utils import julia_env
+    from proteus.utils.helper import UpdateStatusfile
+
+    monkeypatch.setattr(julia_env, 'STOP_SIGNAL', signal)
+    reason = 'CVODE reached the step bound'
+    UpdateStatusfile({'output': str(tmp_path)}, 21, reason=reason)
+    code, message = (tmp_path / 'status').read_text().splitlines()
+    assert code == ('25' if signal else '21')
+    assert message == (CommentFromStatus(25) if signal else reason)

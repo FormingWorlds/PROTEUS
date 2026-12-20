@@ -9464,7 +9464,8 @@ def test_run_interior_hands_the_config_to_the_rheology():
 
 
 @pytest.mark.unit
-def test_aragog_step_bound_saves_only_accepted_rows(tmp_path):
+@pytest.mark.parametrize('history', ['accepted', 'empty', 'absent'])
+def test_aragog_step_bound_saves_only_accepted_rows(tmp_path, history):
     """A fatal step bound must preserve the unsaved row and the reason for the stop."""
     import pandas as pd
 
@@ -9476,8 +9477,12 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path):
     config = _make_run_interior_config(prevent_warming=False, module='aragog')
     _, trial = _make_run_interior_state()
     accepted = pd.DataFrame([ZeroHelpfileRow() | {'Time': t} for t in (80.0, 90.0)])
-    WriteHelpfileToCSV(str(tmp_path), accepted.iloc[:1])
+    if history == 'accepted':
+        WriteHelpfileToCSV(str(tmp_path), accepted.iloc[:1])
+    else:
+        accepted = None if history == 'absent' else accepted.iloc[:0]
     interior = _mock_interior_o()
+    interior.aragog_fail_count = 2
     with (
         patch('proteus.interior_energetics.aragog.AragogRunner') as runner,
         patch('proteus.interior_energetics.timestep.next_step') as retry,
@@ -9487,7 +9492,10 @@ def test_aragog_step_bound_saves_only_accepted_rows(tmp_path):
         run_interior({'output': str(tmp_path)}, config, accepted, trial, interior)
     assert caught.value is error
     retry.assert_not_called()
-    assert interior.aragog_fail_count == 0
+    assert interior.aragog_fail_count == 2
     assert (tmp_path / 'status').read_text().splitlines() == ['21', str(error)]
+    if history != 'accepted':
+        assert not (tmp_path / 'runtime_helpfile.csv').exists()
+        return
     saved = pd.read_csv(tmp_path / 'runtime_helpfile.csv', sep='\t')
     assert saved.Time.tolist() == [80.0, 90.0]
