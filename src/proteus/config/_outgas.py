@@ -122,15 +122,16 @@ class Calliope:
     solubility: bool
         Enable solubility of volatiles into melt.
     nguess: int
-        First search limit. If no result is found, PROTEUS retries once
-        with 10 times this limit. Both searches use seed 42, so the retry
-        repeats the initial guesses. A fallback counts as a result.
+        Number of initial guesses in the first search. If CALLIOPE exhausts
+        them without a result, PROTEUS retries once with 10 times this limit.
+        Both searches use seed 42. A fixed-offset search can return a fallback
+        outside an element tolerance. This counts as a result.
     nsolve: int
-        Maximum iterations per equilibrium solve.
+        Limit on function evaluations per root search with fsolve.
     p_guess_max: float
-        Upper bound [bar] for the initial surface pressure on a cold start.
-        A higher value lets the search start at higher pressures.
-        The solver accepts pressures up to 1e7 bar regardless of this setting.
+        Upper bound [bar] for random partial pressure guesses. This applies
+        to the first draw without a previous solution and to subsequent draws
+        after failed attempts. It does not bound the solution pressure.
     """
 
     include_H2O: bool = field(default=True)

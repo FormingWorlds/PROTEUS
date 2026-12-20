@@ -182,9 +182,9 @@ a positive budget in `[planet.elements]`.
 | Parameter | Type | Default | Description |
 |---|---|---|---|
 | `solubility` | bool | `true` | Enable solubility of volatiles into melt. |
-| `nguess` | int | `1000` | First search limit. If no result is found, PROTEUS retries once with 10 times this limit. Both searches use seed 42, so the retry repeats the initial guesses. A fallback counts as a result. Must be > 0. |
-| `nsolve` | int | `3000` | Maximum iterations per equilibrium solve. Must be > 0. |
-| `p_guess_max` | float | `100000.0` | Upper bound \[bar\] for the initial surface pressure on a cold start. A higher value lets the search start at higher pressures. The solver accepts pressures up to 1e7 bar regardless of this setting. Must be > 0 and <= 10000000.0. |
+| `nguess` | int | `1000` | Number of initial guesses in the first search. If CALLIOPE exhausts them without a result, PROTEUS retries once with 10 times this limit. Both searches use seed 42. A fixed-offset search can return a fallback outside an element tolerance. This counts as a result. Must be > 0. |
+| `nsolve` | int | `3000` | Limit on function evaluations per root search with fsolve. Must be > 0. |
+| `p_guess_max` | float | `100000.0` | Upper bound \[bar\] for random partial pressure guesses. This applies to the first draw without a previous solution and to subsequent draws after failed attempts. It does not bound the solution pressure. Must be > 0 and <= 10000000.0. |
 <!-- END GENERATED: config-table [outgas.calliope] -->
 
 ### Atmodeller `[outgas.atmodeller]`

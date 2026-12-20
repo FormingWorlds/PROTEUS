@@ -742,7 +742,7 @@ def test_retry_repeats_the_start_and_preserves_the_budget(source, solver):
             if source == 'from_O_budget':
                 assert kwargs['random_seed'] == 42
                 assert target['O'] == oxygen
-                assert kwargs['p_guess']['fO2_shift_IW'] == row['fO2_shift_IW_derived']
+                assert kwargs['p_guess'].get('fO2_shift_IW') == row['fO2_shift_IW_derived']
                 if not calls:
                     target['O'] = kwargs['p_guess']['fO2_shift_IW'] = 0.0
             else:
@@ -890,23 +890,22 @@ def test_unrelated_error_stops_the_search(source, error):
     status.assert_called_once_with({}, 27)
 
 
-@pytest.mark.parametrize(
-    'error', [ValueError('bad input'), FloatingPointError('overflow'), RecursionError('depth')]
-)
-def test_retry_preserves_solver_error(error):
+@pytest.mark.parametrize('error_type', [ValueError, FloatingPointError, RecursionError])
+def test_retry_preserves_solver_error(error_type):
     """Report both limits without changing the type of a solver failure."""
+    error = error_type('solver failed')
     with (
         patch(
             'proteus.outgas.calliope.equilibrium_atmosphere',
             side_effect=[_exhaustion('user_constant', 100), error],
         ),
         patch('proteus.outgas.calliope.UpdateStatusfile') as status,
-        pytest.raises(type(error)) as caught,
+        pytest.raises((ValueError, FloatingPointError, RuntimeError)) as caught,
     ):
         calc_surface_pressures({}, _cold_start_config(), _surface_pressure_hf_row())
     status.assert_called_once_with({}, 27)
     assert caught.value is error
-    assert 'guess limits 100 and 1000' in caught.value.__notes__
+    assert 'guess limits 100 and 1000' in getattr(caught.value, '__notes__', ())
 
 
 def test_retry_reports_fallback():
@@ -990,8 +989,12 @@ def test_reference_oxygen_start_retries_each_search():
     with (
         patch('proteus.outgas.calliope.equilibrium_atmosphere', solve),
         patch('proteus.outgas.calliope.equilibrium_atmosphere_authoritative_O', solve),
+        patch('proteus.outgas.calliope.UpdateStatusfile') as status,
     ):
-        run_outgassing({}, cfg, row, initial=True)
+        try:
+            run_outgassing({}, cfg, row, initial=True)
+        finally:
+            status.assert_not_called()
     assert calls == [
         ('user_constant', 2173, 100),
         ('user_constant', 2173, 1000),
