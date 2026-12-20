@@ -4550,6 +4550,8 @@ def test_final_snapshot_skipped_on_the_diffrax_path(tmp_path, monkeypatch):
     flag = 'proteus.interior_energetics.aragog._DIFFRAX_RESEARCH_ONLY'
     (tmp_path / 'data').mkdir()
     config = MagicMock()
+    config.outgas.trap_mode = 'layers'
+    config.interior_energetics.module = 'aragog'
     config.interior_energetics.aragog.core_bc = 'energy_balance'
     config.interior_energetics.write_flux_diagnostics = False
     interior_o = MagicMock()
@@ -4568,7 +4570,9 @@ def test_final_snapshot_skipped_on_the_diffrax_path(tmp_path, monkeypatch):
     assert list((tmp_path / 'data').glob('*_int.nc')) == []
     monkeypatch.setattr(flag, False)
     write_final_snapshot(config, interior_o, dirs, row)
-    assert len(list((tmp_path / 'data').glob('*_int.nc'))) == 1
+    (path,) = (tmp_path / 'data').glob('*_int.nc')
+    st = path.stat()
+    assert interior_o.trap_snapshot == (str(path), row['Time'], st.st_size, st.st_mtime_ns)
 
 
 def test_snapshot_scalar_tells_absent_from_not_finite(tmp_path, caplog):

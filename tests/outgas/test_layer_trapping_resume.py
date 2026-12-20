@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import netCDF4 as nc
 import numpy as np
@@ -71,7 +73,12 @@ def test_the_record_survives_a_resume_through_the_interior_snapshot(tmp_path):
     hf_row = _hf_row(_X_FREEZE)
     path = _snapshot(output, hf_row['Time'])
     stiff = _config(melt_log10visc=30.0)
-    run_trapping(stiff, hf_row, _hf_all(), _interior(_X_FREEZE), dirs=dirs)
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, hf_row['Time'])
+    with patch('subprocess.run', side_effect=subprocess.TimeoutExpired('python', 120)) as child:
+        run_trapping(stiff, hf_row, _hf_all(), interior, dirs=dirs)
+    child.assert_not_called()
+    assert interior.trap_snapshot is None
     with nc.Dataset(path) as ds:
         stored = np.array(ds.variables['trap_pore_H2O_s'][:])
         stored += np.array(ds.variables['trap_crystal_H2O_s'][:])
@@ -169,6 +176,7 @@ def test_persisting_without_a_record_or_a_snapshot_writes_nothing(tmp_path):
     persist_node_record({'output': output}, {'Time': 2.0e4}, interior)
     assert not os.path.exists(os.path.join(output, 'data'))
     path = _snapshot(output, 2.0e4)
+    _written(interior, path, 2.0e4)
     persist_node_record({'output': output}, {'Time': 2.0e4}, interior)
     with nc.Dataset(path) as ds:
         assert 'trap_phase_s' in ds.variables
@@ -183,9 +191,11 @@ def test_an_unreadable_snapshot_restarts_the_record_with_a_warning(tmp_path, cap
     output = str(tmp_path)
     hf_row = _hf_row(_X_FREEZE)
     path = _snapshot(output, hf_row['Time'])
+    interior = _interior(_X_FREEZE)
+    _written(interior, path, hf_row['Time'])
     with open(path, 'wb') as handle:
         handle.write(b'not a netCDF file')
-    run_trapping(_config(), hf_row, _hf_all(), _interior(_X_FREEZE), dirs={'output': output})
+    run_trapping(_config(), hf_row, _hf_all(), interior, dirs={'output': output})
     assert any('could not write' in r.getMessage() for r in caplog.records)
     assert hf_row['H2O_kg_trapped'] == pytest.approx(_C_H2O * 0.6 * _M_NODE, rel=1e-10)
 
@@ -212,7 +222,7 @@ def _resume_snapshot(output: str, time: float, x: np.ndarray, n: int = _N) -> No
 
 
 @pytest.mark.physics_invariant
-def test_a_resume_without_a_record_buries_the_nodes_that_leave_the_ocean(tmp_path):
+def test_a_resume_without_a_record_buries_the_nodes_that_leave_the_ocean(tmp_path, caplog):
     """Resumed from a snapshot without a record, the first step restarts the
     record on that snapshot's melt fraction: node 5, which leaves the ocean in
     that step, buries C F m as in the run that kept its record, while the mush
@@ -244,6 +254,16 @@ def test_a_resume_without_a_record_buries_the_nodes_that_leave_the_ocean(tmp_pat
         _resume_snapshot(output, first['Time'], fine, n)
         resumed = dict(first, Time=3.0e4, Phi_global=float(np.mean(x)))
         interior = _interior(x)
+        if n == _N:
+            path = snapshot_path_for_time(
+                os.path.join(output, 'data'), first['Time'], '_int.nc'
+            )
+            _written(kept, path, first['Time'])
+            os.utime(path, ns=(0, 0))
+            persist_node_record({'output': output}, first, kept)
+            assert 'melt fraction' in caplog.text and 'new record' in caplog.text
+        restore_node_record(_config(resume=True), {'output': output}, first, interior)
+        assert interior.trap_record is None
         run_trapping(config, resumed, hf_all, interior, dirs={'output': output})
         assert resumed['H2O_kg_trapped'] == pytest.approx(continuous, rel=1e-9), n
         np.testing.assert_array_equal(interior.trap_record.t_entry, kept.trap_record.t_entry)
@@ -251,3 +271,37 @@ def test_a_resume_without_a_record_buries_the_nodes_that_leave_the_ocean(tmp_pat
     run_trapping(config, blind, hf_all, _interior(x))
     # Discrimination: without the earlier profile node 5 is found in the mush.
     assert continuous - blind['H2O_kg_trapped'] == pytest.approx(entered, rel=1e-6)
+
+
+def _written(interior, path, time):
+    """Record the file version immediately after the writer closes it."""
+    st = os.stat(path)
+    interior.trap_snapshot = (path, time, st.st_size, st.st_mtime_ns)
+
+
+@pytest.mark.parametrize('case', ['missing', 'changed', 'other row', 'skipped'])
+@pytest.mark.physics_invariant
+def test_only_the_fresh_snapshot_gets_the_record(tmp_path, caplog, case):
+    """A stale file cannot acquire the current row's trapped mass."""
+    dirs = {'output': str(tmp_path)}
+    row = _hf_row(_X_FREEZE)
+    interior = _interior(_X_FREEZE, trap_snapshot=None)
+    path = _snapshot(dirs['output'], row['Time'])
+    if case != 'skipped':
+        _written(interior, path, row['Time'] + (0.0001 if case == 'other row' else 0))
+    if case == 'missing':
+        os.remove(path)
+    if case == 'changed':
+        os.utime(path, ns=(0, 0))
+
+    with patch('subprocess.run', side_effect=AssertionError('unexpected probe')):
+        run_trapping(_config(), row, _hf_all(), interior, dirs=dirs)
+    assert interior.trap_snapshot is None
+    assert row['H2O_kg_trapped'] == pytest.approx(_C_H2O * 0.6 * _M_NODE, rel=1e-10)
+    if case != 'skipped':
+        assert path in caplog.text and 'new record' in caplog.text
+    if case == 'missing':
+        assert not os.path.exists(path)
+    else:
+        with nc.Dataset(path) as ds:
+            assert 'trap_phase_s' not in ds.variables

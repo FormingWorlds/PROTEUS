@@ -6987,6 +6987,7 @@ def test_a_snapshot_check_that_cannot_answer_stops_the_resume(
     assert valid in str(err.value)
     if how == 'timeout':
         assert run.timeout == 120
+        assert 'try again' in str(err.value)
 
 
 def test_a_failed_snapshot_check_moves_and_deletes_nothing(tmp_path, monkeypatch):
