@@ -914,6 +914,14 @@ def test_every_shared_phase_field_reaches_the_numpy_and_the_jax_path(tmp_path):
     compared |= {'log10_visc_solid', 'log10_visc_liquid', 'phase_smoothing_tanh'}
     compared |= {'separation_viscosity_mixture', 'separation_buoyancy_mixture'}
     handled = compared | {'bottom_up_grav_sep', 'phase_smoothing_width', 'convective_threshold'}
+    if hasattr(energy, 'mlt_switch_width'):
+        from aragog.config.energy import MLT_SWITCH_WIDTH_DEFAULT
+
+        assert (
+            energy.mlt_switch_width == jax_params.mlt_switch_width == MLT_SWITCH_WIDTH_DEFAULT
+        )
+        assert jax_params.cmb_from_node_1 is False
+        handled |= {'mlt_switch_width', 'cmb_from_node_1'}
     present = set(inspect.signature(PhaseParams).parameters)
     present |= {f.name for f in dataclasses.fields(PhaseParams)}
     assert sorted(present ^ handled) == []
