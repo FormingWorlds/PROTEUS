@@ -878,18 +878,9 @@ def _make_init_branch_hf_row():
 
 
 @pytest.mark.parametrize(('time_yr', 'needs_response'), [(0.0, False), (1.0, True)])
-def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d(
-    time_yr, needs_response
-):
-    """Time<=1 init branch, with a satellite configured and
-    ``planet_satellite_model='ps1d'``: run_orbit must (a) set every
-    independent satellite orbital parameter from config in SI units,
-    (b) put the satellite spin into 1:1 spin-orbit resonance when
-    ``axial_period_sat`` is unset, and (c) trigger the one-time
-    Hansen-coefficient table setup (patched here -- the real sweep is
-    a ~minute one-time cost, out of the unit tier's budget) and the
-    Love-number lookup extraction (patched -- reads an external file).
-    """
+@pytest.mark.parametrize('model', ['ps0d', 'ps1d', 'ps1d_evec'])
+def test_run_orbit_bootstraps_satellite_params_and_hansen_table(time_yr, needs_response, model):
+    """Only the two frequency-dependent models need the Hansen table at startup."""
     from unittest.mock import MagicMock
 
     from proteus.orbit.wrapper import run_orbit
@@ -904,7 +895,7 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d(
         evection_angle=10.0,
         axial_period_sat=None,
     )
-    config = _make_init_branch_config(planet_satellite_model='ps1d', satellite=satellite)
+    config = _make_init_branch_config(planet_satellite_model=model, satellite=satellite)
     hf_row = _make_init_branch_hf_row()
     hf_row['Time'] = time_yr
     tides = MagicMock(needs_response=needs_response)
@@ -918,9 +909,14 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table_for_ps1d(
     ):
         run_orbit(hf_row, config, dirs={}, tides_o=tides, interior_o=interior_o)
 
-    assert not tides.needs_response
-    assert mock_init_hansen.call_count == 1
-    assert mock_ln_lookup.call_count == 1
+    if model == 'ps0d':
+        mock_init_hansen.assert_not_called()
+        mock_ln_lookup.assert_not_called()
+        assert tides.needs_response is needs_response
+    else:
+        mock_init_hansen.assert_called_once()
+        assert not tides.needs_response
+        mock_ln_lookup.assert_called_once()
 
     assert hf_row['M_sat'] == pytest.approx(0.0123 * M_earth, rel=1e-12)
     assert hf_row['R_sat'] == pytest.approx(0.273 * R_earth, rel=1e-12)
@@ -1615,7 +1611,7 @@ def test_sp0d_stops_without_applying_a_partial_orbit():
     row = dict(_make_obliqua_hf_row(), Imk2=0.01, eccentricity=0.1)
     before = row.copy()
     failure = types.SimpleNamespace(
-        success=False, message='step too small', y=[[0.9 * AU], [0.05]]
+        success=False, status=-1, message='step too small', y=[[0.9 * AU], [0.05]]
     )
     with (
         patch('proteus.orbit.common.integrate.solve_ivp', return_value=failure) as solve,

@@ -1078,18 +1078,7 @@ def test_evolve_orbit_satellite_ps0d_dispatch_evolves_hf_row():
 
 
 def test_evolve_orbit_satellite_ps0d_engages_substep_controller_near_its_pole():
-    """Regression for a real tutorial failure: with intense early tidal
-    heating (large ``F_tidal``), ``ps0d``'s own equations (Korenaga
-    2023, Eq. 58-60) migrate the satellite on a timescale far shorter
-    than a typical interior-driven outer ``dt`` -- here the state below
-    (mirroring an actual tutorial run's post-migration configuration)
-    has a semimajor-axis doubling time of ~130 yr against a 1e4 yr outer
-    window, the same order as PROTEUS's own ``params.dt.minimum`` floor.
-    ``ps0d`` must resolve this through the same accept/reject substep
-    controller ``ps1d``/``ps1d_evec`` already use
-    (``run_adaptive_orbit_substeps``), not by silently applying the
-    entire outer window as a single ``solve_ivp`` call.
-    """
+    """Near the pole a direct solve fails but the controller can reduce the step."""
     state = dict(
         R_int=6.533829e6,
         M_int=5.971455e24,
@@ -1102,15 +1091,12 @@ def test_evolve_orbit_satellite_ps0d_engages_substep_controller_near_its_pole():
         C_int=7.326364e37,
     )
 
-    # Discrimination baseline: the raw, unguarded ps0d entry point (what
-    # the pre-fix dispatch called directly) over the same outer dt.
     raw_hf_row = dict(state, Time=100.0)
-    sma_before = raw_hf_row['semimajorax_sat']
-    ps0d(raw_hf_row, dt=1e4, config=_SOLVER_CONFIG)
-    raw_rel_change = abs(raw_hf_row['semimajorax_sat'] - sma_before) / sma_before
-    assert raw_rel_change > 1.0  # the actual bug: >100% change in one uncontrolled step
+    before = raw_hf_row.copy()
+    with pytest.raises(FloatingPointError):
+        ps0d(raw_hf_row, dt=1e4, config=_SOLVER_CONFIG)
+    assert raw_hf_row == before
 
-    # The fixed, controller-routed call: same initial state, same outer dt.
     hf_row = dict(state, Time=100.0, eccentricity_sat=0.05, axial_period_sat=32661.0)
     config = _make_satellite_config('ps0d')
     interior_o = SimpleNamespace(
@@ -1122,15 +1108,8 @@ def test_evolve_orbit_satellite_ps0d_engages_substep_controller_near_its_pole():
 
     assert np.isfinite(hf_row['semimajorax_sat'])
     assert hf_row['semimajorax_sat'] > 0.0
-    # The controller must have actually engaged: tides_o.dt_yr is its
-    # persisted internal step size, left untouched (None) by the old
-    # single-jump dispatch that bypassed run_adaptive_orbit_substeps.
     assert tides_o.dt_yr is not None
-    # Discrimination: approaching this model's own singularity forces the
-    # controller to shrink its internal step far below the outer window,
-    # orders of magnitude smaller than the 1e4 yr requested, unlike the
-    # single full-window leap the raw call above took.
-    assert tides_o.dt_yr < 1.0
+    assert 0.0 < tides_o.dt_yr < 1.0
 
 
 def test_evolve_orbit_satellite_ps0d_caps_cumulative_drift_per_call():
