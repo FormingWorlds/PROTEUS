@@ -335,3 +335,14 @@ def test_implicit_fixed_offset_after_migration(tmp_path, capsys):
     assert 'from_O_budget' in notice and 'user_constant' in notice
     assert 'atmos_clim.continua' not in notice
     assert read_config_object(out).planet.fO2_source == 'user_constant'
+
+
+@pytest.mark.parametrize(
+    'setting', ['outgas.module = "dummy"', 'planet.volatile_mode = "gas_prs"']
+)
+def test_migration_retains_fixed_oxygen_when_no_inversion_is_possible(tmp_path, setting):
+    """The migrated file must load without an oxygen inversion."""
+    doc = tomlkit.parse(f'config_version = "3.2"\n{setting}\n')
+    mig.migrate(doc)
+    config = read_config_object(_write(tmp_path, tomlkit.dumps(doc)))
+    assert config.planet.fO2_source == 'user_constant'

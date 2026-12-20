@@ -801,14 +801,8 @@ def test_fO2_source_from_O_budget_silent_at_default_offset():
     """The default offset is only an initial guess for an explicit oxygen mass."""
     import warnings
 
-    instance = _make_config_instance(
-        **{
-            'planet.fO2_source': 'from_O_budget',
-            'planet.elements': SimpleNamespace(O_mode='ppmw'),
-            'outgas.module': 'calliope',
-            'outgas.fO2_shift_IW': 2.0,
-        }
-    )
+    instance = _make_config_instance(**{'planet.elements': SimpleNamespace(O_mode='ppmw')})
+    assert instance.planet.fO2_source == 'from_O_budget'
     with warnings.catch_warnings():
         warnings.simplefilter('error')  # any warning becomes an error
         result = planet_fO2_source_compat(instance, None, None)

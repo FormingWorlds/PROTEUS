@@ -7003,3 +7003,14 @@ def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
         assert record.read_text() == saved
         p.config.write.assert_not_called()
         assert status.read_text() == '1\n'
+
+    p.config_path.write_text(
+        'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n'
+    )
+    status.write_text('10\n')
+    error = _resume_to_init_star(p)
+    assert status.read_text() == '10\n'
+    assert isinstance(error, ValueError), repr(error)
+    assert 'O_kg_seed' in str(error)
+    assert record.read_text() == saved
+    p.config.write.assert_not_called()

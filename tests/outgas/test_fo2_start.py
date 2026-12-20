@@ -819,7 +819,8 @@ def test_resume_requires_the_original_implicit_source(tmp_path, version):
     path.write_text('[planet]\nfO2_source = "user_constant"\n')
     fo2_start.check_resume_oxygen(_config(source='user_constant'), path, tmp_path)
     path.write_text('[planet]\nfO2_source = "from_O_budget"\n')
-    fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    with pytest.raises(ValueError, match='O_kg_seed'):
+        fo2_start.check_resume_oxygen(_config(), path, tmp_path)
 
 
 @pytest.mark.parametrize('record', [None, '[bad', '', 'planet = 1', 'config_version = "9"'])
@@ -851,7 +852,8 @@ def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
         fo2_start.check_resume_oxygen(_config(), path, tmp_path)
     assert 'fO2_source' not in str(exc.value)
     path.write_text(source + 'planet.elements.O_mode = "ic_chemistry"')
-    fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    with pytest.raises(ValueError, match='O_kg_seed'):
+        fo2_start.check_resume_oxygen(_config(), path, tmp_path)
     saved.write_text('config_version = "3.3"\n')
     path.write_text('')
     fo2_start.check_resume_oxygen(_config(), path, tmp_path)
@@ -880,7 +882,15 @@ def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
             O_mode=new_mode if set_mode else 'ic_chemistry',
         )
         original = record.read_bytes()
-        if (set_source or old == 'from_O_budget') and (set_mode or old_mode == 'ic_chemistry'):
+        seeded = old == 'from_O_budget' and old_mode == 'ic_chemistry'
+        wants_seed = (not set_source or new == 'from_O_budget') and (
+            not set_mode or new_mode == 'ic_chemistry'
+        )
+        if (
+            (set_source or old == 'from_O_budget')
+            and (set_mode or old_mode == 'ic_chemistry')
+            and (seeded or not wants_seed)
+        ):
             fo2_start.check_resume_oxygen(config, request, tmp_path)
         else:
             with pytest.raises(ValueError, match='oxygen law'):
@@ -907,16 +917,40 @@ def test_recorded_oxygen_choices_do_not_need_a_version(tmp_path, header):
         fo2_start.check_resume_oxygen(_config(), request, tmp_path)
 
 
-@pytest.mark.parametrize('setting', ['fO2_source = "bogus"', 'elements.O_mode = 999'])
-def test_bad_saved_oxygen_values_are_never_recommended(tmp_path, setting):
-    """An unreadable request cannot authorise a change of oxygen law."""
+@pytest.mark.parametrize('version', ['3.2', '"3.2"'])
+def test_unreadable_request_cannot_authorise_a_change(tmp_path, version):
+    """Both version spellings supply the fixed offset when the request is absent."""
+    (tmp_path / 'init_coupler.toml').write_text(f'config_version = {version}\n')
+    with pytest.raises(ValueError, match='user_constant'):
+        fo2_start.check_resume_oxygen(_config(), tmp_path / 'missing.toml', tmp_path)
+
+
+@pytest.mark.parametrize('text', ['planet = 1', 'planet.elements = 1'])
+def test_bad_request_tables_cannot_authorise_a_change(tmp_path, text):
+    """Name the malformed request before any write to the saved run."""
+    request = tmp_path / 'request.toml'
+    request.write_text(text)
+    with pytest.raises(ValueError, match='request.toml'):
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+
+
+@pytest.mark.parametrize('key, value', [('fO2_source', '"bogus"'), ('elements.O_mode', '999')])
+def test_bad_saved_oxygen_values_are_never_recommended(tmp_path, key, value):
+    """An invalid oxygen setting cannot serve as advice for a restart."""
     saved = tmp_path / 'init_coupler.toml'
     request = tmp_path / 'request.toml'
-    saved.write_text('config_version = "3.2"\n')
-    with pytest.raises(ValueError, match='user_constant'):
-        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
     request.write_text('')
-    saved.write_text(f'config_version = "3.3"\nplanet.{setting}\n')
+    saved.write_text(f'config_version = "3.3"\nplanet.{key} = {value}\n')
     with pytest.raises(ValueError, match='Cannot determine') as exc:
         fo2_start.check_resume_oxygen(_config(), request, tmp_path)
-    assert setting not in str(exc.value)
+    assert value.strip('"') not in str(exc.value).split('Set')[-1]
+
+
+@pytest.mark.parametrize('temperature', [np.nan, np.inf, -np.inf])
+def test_invalid_start_temperature_never_reaches_the_seed_solve(temperature):
+    """A nonfinite magma temperature cannot define a seed temperature in K."""
+    row = _start_row(T_magma=temperature)
+    solve = MagicMock()
+    with pytest.raises(RuntimeError, match='T_magma'):
+        fo2_start.seed_call(_config(), row, solve)
+    solve.assert_not_called()
