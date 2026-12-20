@@ -565,6 +565,8 @@ def test_submit_collect(tmp_path, monkeypatch):
         (4, False, 11, 12, 10),
         (4, False, None, 12, 86400),
         (4, False, None, 11, 86401),
+        (4, False, None, 11, 8),
+        (4, False, None, 11, np.inf),
         (4, False, None, 12, -1),
         (4, False, None, 12, np.inf),
         (4, False, None, 12, np.nan),
@@ -632,6 +634,8 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
         count = model.config.params.stop.iters.maximum + 1
         if resume and case == 4:
             count = 23
+        if not resume and prefix_code == 11:
+            count = 9
         calls.append((out.name, count, resume))
         frame = pd.DataFrame({'Time': [0, 0, 0, *range(1, count - 2)]})
         for field in suite.FIELDS:
@@ -668,7 +672,7 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
             frame.loc[11, 'T_magma'] += 10
             frame.loc[11:, 'runtime'] -= 7
         if not resume and case == 4:
-            frame.loc[10, 'runtime'] = elapsed
+            frame.loc[count - 1, 'runtime'] = elapsed
         if case == 4 and resume:
             assert model.config.params.stop.clock.maximum == pytest.approx(86390)
             if code == 10:
@@ -684,10 +688,16 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
         (out / 'status').write_text(f'{code if resume else prefix_code}\n')
 
     monkeypatch.setattr(Proteus, 'start', start)
+    prefix_rows = 9 if prefix_code == 11 else 11
     if not np.isfinite(elapsed) or elapsed < 0:
         with pytest.raises(ValueError, match='invalid run time before restart'):
             suite.main(['execute'])
-        assert calls == [('planet', 11, False)]
+        assert calls == [('planet', prefix_rows, False)]
+        return
+    if prefix_code == 11 and elapsed < suite.LIMIT:
+        with pytest.raises(ValueError, match='stop predicate failed'):
+            suite.main(['execute'])
+        assert calls == [('planet', prefix_rows, False)]
         return
     if code is None:
         status = suite.main(['execute'])
@@ -700,7 +710,7 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
         suite.write(tmp_path / 'job.json', job | {'restart': 0})
         with pytest.raises(ValueError, match='job exited'):
             suite.collect_run(tmp_path, False)
-        assert calls == [('planet', 11, False)]
+        assert calls == [('planet', prefix_rows, False)]
         assert not (tmp_path / 'result.json').exists()
         return
     suite.main(['execute'])
