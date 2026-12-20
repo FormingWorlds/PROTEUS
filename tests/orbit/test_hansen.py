@@ -588,3 +588,24 @@ def test_default_hansen_limits_cover_every_tabulated_range(monkeypatch):
     low, high = hansen_mod.default_k_limits()
     assert low == -5
     assert high == 6
+
+
+@pytest.mark.physics_invariant
+def test_evection_prediction_includes_the_zonal_mirror(monkeypatch):
+    """A prediction of 0.88 needs both signs of k = 340 for the zonal tide."""
+    from proteus.orbit.common import kmin_kmax_for_m0_mirror
+
+    grid = np.array([0.88, 0.9])
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    init_k_range_table(grid)
+    init_hansen_table(grid)
+    low, high = padded_k_range_for_evection(0.87, 0.01, 1.0)
+    assert (low, high) == (-245, 340)
+    for k in (high, 334, 460):
+        bounds = kmin_kmax_for_m0_mirror(np.array([[2, 0, k], [2, 2, low]]))
+        modes, values = get_all_m_hansen(0.88, 2, *bounds)
+        np.testing.assert_array_equal(modes, np.arange(-k, k + 1))
+        assert values[0][0] == pytest.approx(values[0][-1], abs=1e-14)
+    assert kmin_kmax_for_e(0.9) == (-333, 460)
+    assert hansen_mod.default_k_limits() == (-460, 460)
