@@ -1071,9 +1071,9 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
         ax1.set_ylim(1.0e-8, 1.0e-2)
         ax1.set_ylabel('error in water')
         ax1.legend(fontsize=8, loc='lower right')
-        ax2.loglog(fractions, np.maximum(worst, 1e-16), 'o-', mfc='none')
+        ax2.loglog(fractions, np.maximum(worst, 1e-14), 'o-', mfc='none')
         ax2.axhline(1.0e-12, color='C2', alpha=0.5)
-        ax2.set_ylim(3.0e-17, 1.0e-11)
+        ax2.set_ylim(3.0e-15, 1.0e-11)
         ax2.set_ylabel('record error')
         for ax in (ax1, ax2):
             ax.set_xlabel('sub-step fraction')
