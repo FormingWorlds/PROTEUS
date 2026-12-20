@@ -1584,3 +1584,22 @@ def test_the_mass_dependent_orbit_follows_a_new_interior_mass(satellite):
     assert ratios == pytest.approx([2.0, 0.5, 8.0**-0.5], rel=1e-12)
     sat_ratio = row.get('roche_limit_sat', np.nan) / before['roche_limit_sat']
     assert sat_ratio == pytest.approx(2.0, rel=1e-12) if satellite else np.isnan(sat_ratio)
+
+
+def test_star_response_at_initial_time_is_computed_once():
+    """The initial step sets up the orbit without an advance."""
+    from proteus.orbit.common import Tides_t
+    from proteus.orbit.wrapper import run_orbit
+
+    config = _make_obliqua_config(n=[2])
+    config.orbit.star_planet_model = 'sp1d'
+    config.orbit.semimajoraxis = 1.0
+    config.orbit.axial_period = None
+    config.orbit.eccentricity = 0.1
+    row = dict(_make_obliqua_hf_row(), Time=1.0)
+    tides = Tides_t(needs_response=True)
+    with patch('proteus.orbit.obliqua.run_obliqua', return_value=0.01) as response:
+        run_orbit(row, config, {}, tides, MagicMock(phi=np.ones(2)))
+    response.assert_called_once()
+    assert not tides.needs_response
+    assert row['eccentricity'] == pytest.approx(0.1)

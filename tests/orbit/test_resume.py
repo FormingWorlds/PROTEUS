@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import netCDF4 as nc
 import numpy as np
@@ -14,7 +15,7 @@ from proteus.orbit.common import Tides_t
 from proteus.orbit.resume import restore_orbit, save_orbit
 from proteus.utils import archive
 from proteus.utils.constants import M_earth, R_earth
-from proteus.utils.coupler import select_resumable_snapshot
+from proteus.utils.coupler import SnapshotCheckError, select_resumable_snapshot
 from proteus.utils.helper import format_subyear_time
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -306,30 +307,100 @@ def test_evection_neighbourhood_includes_its_boundary(tmp_path, monkeypatch):
     check()
 
 
-def test_inconclusive_orbit_probe_stops_resume(tmp_path, monkeypatch):
-    """A probe timeout gives no evidence that the file is damaged."""
-    from proteus.utils.coupler import SnapshotCheckError
-
+@pytest.mark.parametrize('locked', [False, True])
+def test_inconclusive_orbit_probe_stops_resume(tmp_path, monkeypatch, locked):
+    """Neither a timeout nor a lock after a successful probe proves file damage."""
     orbit, row, tides, interior = _case()
     save_orbit(orbit, tmp_path, row, tides, interior)
-
-    def timeout(path):
-        """Simulate a probe that could not read the file in time."""
-        raise SnapshotCheckError('probe timeout')
-
-    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', timeout)
+    if locked:
+        probe = Mock(return_value=True)
+        monkeypatch.setattr(nc, 'Dataset', Mock(side_effect=OSError(-101, 'HDF error')))
+        reason = 'another process'
+    else:
+        reason = 'probe timeout'
+        probe = Mock(side_effect=SnapshotCheckError(reason))
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', probe)
     target = SimpleNamespace(nlev_s=2)
-    with pytest.raises(SnapshotCheckError, match='probe timeout'):
+    with pytest.raises(SnapshotCheckError, match=reason):
         restore_orbit(orbit, tmp_path, row, target)
     assert vars(target) == {'nlev_s': 2}
 
 
-def test_zeroed_modes_require_fresh_spectra(tmp_path):
-    """A zeroed mode table cannot describe a tidal response."""
+@pytest.mark.parametrize(
+    'mode', [(0, 0, 0), (1, 0, 1), (2, 3, 1), (2, -3, 0), (2, 2, 500), (2, 0, 500)]
+)
+def test_invalid_mode_requires_fresh_spectra(tmp_path, caplog, mode):
+    """One invalid mode invalidates both spectra, even if the other rows are intact."""
     orbit, row, tides, interior = _case('ps1d')
     save_orbit(orbit, tmp_path, row, tides, interior)
     with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
-        ds['nmk'][:] = 0
-    result = restore_orbit(orbit, tmp_path, row, interior)
-    assert result.needs_response
-    assert not result.interactions
+        ds['nmk'][1] = mode
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert 'invalid tidal modes' in caplog.text
+    assert vars(target) == {'nlev_s': 2}
+
+
+@pytest.mark.parametrize('bad_mode', [False, True])
+def test_bad_snapshot_stops_near_resonance(tmp_path, bad_mode):
+    """Neither a lost mode nor a lost distance permits a fresh start in the band."""
+    from proteus.orbit.satellite import compute_a_res_prime
+
+    orbit, row, tides, interior = _case()
+    row['semimajorax_sat'] = R_earth * compute_a_res_prime(row)
+    if bad_mode:
+        tides.interactions[0].nmk[1] = 0
+    else:
+        tides.resonance_state = dict(active=True, hist_d_a_rel=[])
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    target = SimpleNamespace(nlev_s=2)
+    with pytest.raises(ValueError, match='Unknown evection state'):
+        restore_orbit(orbit, tmp_path, row, target)
+    assert vars(target) == {'nlev_s': 2}
+
+
+def test_lost_heat_data_does_not_restore_zero_heating(tmp_path):
+    """A full-length file with lost heat data still has a readable header."""
+    orbit, row, tides, interior = _case('ps1d')
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    path = next(tmp_path.glob('*_orbit.nc'))
+    data = path.read_bytes()
+    heat = interior.tides.tobytes()
+    assert data.count(heat) == 1
+    path.write_bytes(data.replace(heat, bytes(len(heat))))
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, tmp_path, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': 2}
+
+
+def test_star_resume_warns_about_first_interior_step(tmp_path, caplog):
+    """The first step uses the latest heating file and the initial orbit substep."""
+    orbit, row, tides, interior = _case(None)
+    orbit.star_planet_model = 'sp1d'
+    orbit.satellite.include_satellite = False
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert not list(tmp_path.iterdir())
+    target = SimpleNamespace(nlev_s=2)
+    assert restore_orbit(orbit, None, row, target) == Tides_t(needs_response=True)
+    assert vars(target) == {'nlev_s': 2}
+    assert 'tides_recent.dat' in caplog.text and 'dt0_yr' in caplog.text
+
+
+def test_unsigned_modes_cannot_represent_negative_frequencies(tmp_path, caplog):
+    """The mirrored m=0 modes require signed index arithmetic."""
+    orbit, row, tides, interior = _case('ps1d')
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
+        ds.renameVariable('nmk', 'old')
+        ds.createVariable('nmk', 'u8', ('mode', 'index'))[:] = [[2, 0, 1], [2, 2, 1]]
+    assert restore_orbit(orbit, tmp_path, row, interior).needs_response
+    assert 'invalid tidal modes' in caplog.text
+
+
+def test_orbit_requires_modes_used_by_the_planar_tides(tmp_path, caplog):
+    """Orders other than zero and two supply neither planar torque."""
+    orbit, row, tides, interior = _case('ps1d')
+    tides.interactions[0].nmk[:, 1] = 1
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    assert restore_orbit(orbit, tmp_path, row, interior).needs_response
+    assert 'invalid tidal modes' in caplog.text

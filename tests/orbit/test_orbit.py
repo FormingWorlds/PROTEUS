@@ -1207,6 +1207,7 @@ def test_parameterized_undersampling_warning_is_confined_to_the_window(caplog, t
     assert len(inside) == 1
 
 
+@pytest.mark.physics_invariant
 def test_sp1d_resume_advances_with_a_fresh_planet_response(
     tmp_path, monkeypatch, _fast_hansen_table
 ):
@@ -1227,6 +1228,7 @@ def test_sp1d_resume_advances_with_a_fresh_planet_response(
     row = dict(
         _make_sp1d_hf_row(),
         Time=5000.0,
+        orbital_period=86400.0,
         M_planet=_SP1D_MPL,
         M_sat=0.0,
         semimajorax_sat=0.0,
@@ -1244,15 +1246,22 @@ def test_sp1d_resume_advances_with_a_fresh_planet_response(
 
     def respond(state, dirs, interior, tides, config):
         """Supply a known spectrum at each call to the external tidal model."""
-        calls.append(state['eccentricity'])
+        calls.append((state['eccentricity'], state['orbital_period']))
         tides.interactions[:] = reference.interactions
         return 0.02
 
     monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', respond)
     tides = restore_orbit(config.orbit, tmp_path, row, interior)
-    before = row['eccentricity']
+    before = row.copy()
     run_orbit(row, config, {'output': str(tmp_path)}, tides, interior)
-    assert row['eccentricity'] < before
-    assert row['eccentricity'] == pytest.approx(expected['eccentricity'], rel=1e-12)
-    assert calls == [before, row['eccentricity']]
+    for key in ('eccentricity', 'semimajorax', 'axial_period'):
+        assert expected[key] != before[key]
+        assert row[key] - before[key] == pytest.approx(
+            expected[key] - before[key], rel=1e-12, abs=0
+        )
+    period = (
+        2 * np.pi * np.sqrt(before['semimajorax'] ** 3 / (const_G * (_SP1D_MST + _SP1D_MPL)))
+    )
+    assert calls[0] == pytest.approx((before['eccentricity'], period), rel=1e-12)
+    assert calls[1:] == [(row['eccentricity'], row['orbital_period'])]
     assert not tides.needs_response

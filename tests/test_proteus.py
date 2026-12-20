@@ -6945,16 +6945,19 @@ def test_chemistry_target_without_response_writes_helpfile(tmp_path):
     assert not list((tmp_path / 'data').glob('*_orbit.nc'))
 
 
-def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path):
+@pytest.mark.parametrize('stop', [1, 5])
+def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path, stop):
     """The discarded orbit must never replace the orbit of the kept row."""
     import netCDF4 as nc
 
     from proteus.outgas.common import OxygenTraceSpent
     from proteus.utils.coupler import (
         CreateHelpfileFromDict,
+        ExtendHelpfile,
         ReadHelpfileFromCSV,
         WriteHelpfileToCSV,
     )
+    from proteus.utils.helper import format_subyear_time
 
     p = _make_main_loop_proteus(tmp_path, plot_mod=None, write_mod=1, dt_write_rel=0.0)
     p.config.orbit.planet_satellite_model = 'ps1d'
@@ -6963,7 +6966,7 @@ def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path):
     p.config.orbit.module = 'obliqua'
 
     def exhaust_oxygen(*args):
-        """Mark the second trial with a different heating rate and discard it."""
+        """Mark the discarded trial with a different heating rate and spectrum."""
         p.interior_o.phi = np.array([0.5])
         p.interior_o.tides = np.array([1e-7])
         for pair in [('planet', 'satellite'), ('satellite', 'planet')]:
@@ -6971,25 +6974,33 @@ def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path):
             response.nmk = np.array([[2, 2, 1]])
             response.sigma = np.array([1e-5])
             response.LNk = np.array([0.5 - 0.01j])
-        if p.loops['total']:
+        p.tides_o.dt_yr = 0.5
+        if p.loops['total'] == stop:
+            p.tides_o.dt_yr = 0.25
+            p.tides_o.get('satellite', 'planet').LNk *= 2
             p.interior_o.tides *= 2
             raise OxygenTraceSpent(0.0, 1.0)
 
     _run_main_loop_capturing_plots(
         p,
         patch('proteus.orbit.wrapper.init_orbit'),
+        patch('proteus.outgas.wrapper.check_desiccation', return_value=False),
         patch(
             'proteus.outgas.wrapper.run_outgassing_and_vapourisation',
             side_effect=exhaust_oxygen,
         ),
         patch('proteus.utils.coupler.CreateHelpfileFromDict', CreateHelpfileFromDict),
+        patch('proteus.utils.coupler.ExtendHelpfile', ExtendHelpfile),
         patch('proteus.utils.coupler.WriteHelpfileToCSV', WriteHelpfileToCSV),
-        stop_at_loop=4,
+        stop_at_loop=7,
     )
     rows = ReadHelpfileFromCSV(str(tmp_path))
-    assert p.o_trace_stop and len(rows) == 1
+    assert p.o_trace_stop and len(rows) == stop
     assert rows.Time.iloc[-1] == p.hf_row['Time']
-    (path,) = (tmp_path / 'data').glob('*_orbit.nc')
+    assert (rows.Time.iloc[-1] > 0) == (stop > 1)
+    path = tmp_path / 'data' / (format_subyear_time(rows.Time.iloc[-1]) + '_orbit.nc')
     with nc.Dataset(path) as ds:
         assert ds.Time == rows.Time.iloc[-1]
+        assert ds.dt_yr == pytest.approx(0.5)
+        assert ds['satellite_imag'][0] == pytest.approx(-0.01)
         assert ds['tides'][0] == pytest.approx(1e-7)

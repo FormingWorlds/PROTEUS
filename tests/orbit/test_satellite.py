@@ -1798,6 +1798,7 @@ def test_first_orbit_after_resume_without_spectra(
         R_sat=_PS1D_RSA,
         M_star=2e30,
         M_planet=M_earth,
+        orbital_period_sat=86400.0,
         semimajorax=1.5e11,
         eccentricity=0.01,
         R_obs=R_earth,
@@ -1815,7 +1816,7 @@ def test_first_orbit_after_resume_without_spectra(
 
     def planet(*args):
         """Supply the response of the planet at the start of the step."""
-        calls.append('planet')
+        calls.append(args[0]['orbital_period_sat'])
         tides.interactions.append(reference.interactions[0])
         return 0.02
 
@@ -1838,7 +1839,15 @@ def test_first_orbit_after_resume_without_spectra(
             expected[name] - before[name], rel=1e-12, abs=0
         )
     assert 't_elapsed=1.000000e+00/1.000000e+00 yr' in caplog.text
-    assert calls == ['planet', 'satellite'] * 2
+    period = (
+        2
+        * np.pi
+        * np.sqrt(
+            before['semimajorax_sat'] ** 3 / (const_G * (before['M_planet'] + before['M_sat']))
+        )
+    )
+    assert calls[0] == pytest.approx(period, rel=1e-12)
+    assert calls[1:] == ['satellite', row['orbital_period_sat'], 'satellite']
     assert not tides.needs_response
     assert grids[0][1] == pytest.approx(0.002)
 
