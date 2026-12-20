@@ -1,8 +1,9 @@
 # Compare planetary regimes
 
-Use the cases in `input/regimes/` to check how a code change affects planetary
-evolution. The cases sample a range of initial conditions. Agreement with a
-reference run measures reproducibility. It cannot establish physical accuracy.
+Use `tools/regime_set.py` to submit any of the 27 cases in `input/regimes/`.
+Compare the planetary evolution and run time with a reference and the
+previous batch. Agreement measures reproducibility. It cannot establish
+physical accuracy.
 
 ## Select a case
 
@@ -27,22 +28,27 @@ reference run measures reproducibility. It cannot establish physical accuracy.
 | 24, 25 | Inner orbits around stars of 0.2 and 1.2 solar masses | 12 steps |
 | 26 | A thin atmosphere with the ZEPHYRUS dispatcher | Pressure at or below 0.001 bar |
 
+## Choose the stop and spectrum
+
 The CHILI cases use static structures and 48 Dayspring bands. The other
 cases use 64 Proudspire bands. Case 0 reads the target options at run time
 with the prescribed spectrum and short stop rules. Cases 5 and 22 use
 atmodeller. The other cases use CALLIOPE. Add `--positive` to both commands
 for the IW+6 variant of case 22. Its usual value is IW-6.
 
-Only cases 1, 7, 8, 13 and 14 use the radiative balance stop. The weekly
-Earth check ends at balance. The CHILI Earth endpoint remains 5% melt.
-PROTEUS must return status 14 in strict mode. Each of the final 2 rows must
+Only cases 1, 7, 8, 13 and 14 use the radiative balance stop. Use
+balance for the weekly Earth check. The CHILI Earth endpoint of 5% melt
+requires a separate run without the balance stop.
+
+For the weekly balance cases PROTEUS must return status 14 in strict mode. Each of the final 2 rows must
 have a converged atmosphere with fresh fluxes. Subtract the tidal and
 radiogenic fluxes from the atmospheric flux. The absolute residual must
 not exceed 1 W m⁻² plus 0.1% of the absolute atmospheric flux.
 Compare the final melt fraction with the reference at this stop.
 
 For 24 and 25, take the larger of the fluid Roche limit for an Earth analogue
-and twice the largest stellar radius on the Spada track from 10 Myr to 5 Gyr.
+and twice the largest stellar radius on the [MORS track](../Reference/config/star_orbit.md)
+with `tracks = "spada"` from 10 Myr to 5 Gyr.
 The radius sets the distance in both cases.
 
 ## Submit a run
@@ -56,13 +62,6 @@ python tools/regime_set.py submit --ref origin/main --install main \
     --host norma2 --ledger output_files/week01 --case 1 3 6
 ```
 
-For a separate 1 Myr run of cases 3, 9 and 13, add `--short` to both
-`submit` and `collect`. Omit restart, redox and step size options. The
-tool changes only the submitted copy and records the result under a
-separate name, for example `13-short`. It requires status 13 on the
-first step that reaches or exceeds 1 Myr. The full runs retain their
-original limits.
-
 The Norma command needs the site's `norma` client. On Habrok, run the command
 in the activated installation on a shared filesystem. Use `--host habrok`
 and omit `--install`. Slurm must have access to the ledger. Set `PROTEUS_DIR`,
@@ -72,6 +71,15 @@ directory, pass its absolute path on the compute node with `--data`.
 The ledger holds each input, job ID and command. A second submission to the
 same case directory fails. Inspect the scheduler before retrying a submission
 that lost its connection. Use a new directory for the retry.
+
+### Stop at 1 Myr
+
+For cases 3, 9 and 13, add `--short` to both `submit` and `collect`.
+Omit `--restart`, `--method`, `--hysteresis` and `--positive`.
+The tool changes only the submitted copy and records the result under
+a separate name, for example `13-short`. The time limit must stop the
+run (status 13) on the first step that reaches or exceeds 1 Myr.
+Full runs retain their original limits.
 
 ## Recreate a late state
 
@@ -123,10 +131,18 @@ For case 6, the fields with the prefix `restart_` give the maximum
 absolute differences from an uninterrupted 20-step run over the 12
 resumed advances.
 
-## Check the mass and atmosphere records
+A missing result, a non-finite value or the wrong end state fails the
+check. The 24 h limit gives a timeout. Review shifts outside the scatter
+and costs above 1.5 times either comparison. Record the commit range,
+cause and size of each accepted shift separately. Keep the original
+reference so a series of small changes remains visible. Replace it only
+in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
 
-Each phase sum must match its element total to within 10,000 kg plus
-one millionth of the initial mass of the element. The tool prints the
+## How the tool checks masses and atmosphere files
+
+For each conserved element, add its masses in the atmosphere, liquid,
+solid, condensates and sealed reservoir. The sum must match the recorded
+total to within 10,000 kg plus one millionth of the initial element mass. The tool prints the
 largest absolute error in kg for each element. It reports buffered oxygen
 separately because the oxygen source can change its total.
 
@@ -140,10 +156,3 @@ can supply or strip material, so the escape check excludes the impact step.
 
 Each AGNI snapshot must record scalar flags. The allowed pairs for
 `(flag_continuum, transparent)` are `(y, n)` and `(n, y)`.
-
-A missing result, a non-finite value or the wrong end state fails the
-check. The 24 h limit gives a timeout. Review shifts outside the scatter
-and costs above 1.5 times either comparison. Record the commit range,
-cause and size of each accepted shift separately. Keep the original
-reference so a series of small changes remains visible. Replace it only
-in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
