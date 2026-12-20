@@ -190,7 +190,8 @@ def main(argv: list[str] | None = None) -> int:
         and 'atmos_clim.continua' not in doc
     ):
         print(
-            'AGNI now includes the gas continuum by default (atmos_clim.continua), so results change.'
+            'AGNI now includes the gas continuum by default (atmos_clim.continua), '
+            'so AGNI runs with a spectral file give different results.'
         )
     for line in pinned:
         print(f'  pinned {line}')

@@ -117,6 +117,11 @@ A band merges absorption features of different strength, so fewer bands are fast
 
 **Where this is checked.** [Spectral resolution of the default spectral file](../Validation/atmos_clim/spectral_file.md).
 
+#### Limits of the k-tables
+
+- The grid of Proudspire 64 spans 1 Pa (10$^{-5}$ bar) to 10$^4$ bar and 25 K to 5000 K. Outside it, SOCRATES uses the absorption at the nearest edge (`inter_pt_lookup.F90`). The default top of the column, `p_top` = 10$^{-10}$ bar (10$^{-5}$ Pa), lies far above this grid, so all layers above the 1 Pa level get the absorption at 1 Pa.
+- The CH$_4$ and NH$_3$ data, from the DACE opacity database, stop at 10$^3$ bar and at 2500 K (CH$_4$) or 1900 K (NH$_3$); beyond, these gases use the nearest point ([Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)).
+
 ### The gas continuum
 
 Between its spectral lines a gas still absorbs. Part of this continuum comes from H$_2$O, and part from collision-induced absorption: 2 molecules that collide form a short-lived pair, and the pair absorbs where each molecule alone does not. The absorption grows with the product of the 2 partial pressures, so it matters most in thick atmospheres.
@@ -128,11 +133,6 @@ Unless a config sets `atmos_clim.continua = false`, AGNI includes the continuum 
 The data on collision-induced absorption stop at 800 K or below, except those of H$_2$-H$_2$, and those of the pairs with O$_2$ stop at 363 K or below. In a hotter gas the file uses the cross-section at the highest data temperature. The H$_2$O self-continuum is known at 296 K and scaled to other temperatures. So the continuum of a hot, O$_2$-rich early atmosphere is uncertain.
 
 **Where this is checked.** [Gas continuum in AGNI](../Validation/atmos_clim/continuum.md) compares the steam case with 3 published models and gives the change in a coupled run. [Continuum data](../Reference/data.md#continuum-data-of-the-default-file) lists the data range of each pair.
-
-#### Limits of the k-tables
-
-- The grid of Proudspire 64 spans 1 Pa (10$^{-5}$ bar) to 10$^4$ bar and 25 K to 5000 K. Outside it, SOCRATES uses the absorption at the nearest edge (`inter_pt_lookup.F90`). The default top of the column, `p_top` = 10$^{-10}$ bar (10$^{-5}$ Pa), lies far above this grid, so all layers above the 1 Pa level get the absorption at 1 Pa.
-- The CH$_4$ and NH$_3$ data, from the DACE opacity database, stop at 10$^3$ bar and at 2500 K (CH$_4$) or 1900 K (NH$_3$); beyond, these gases use the nearest point ([Caveats](https://github.com/FormingWorlds/SOCRATES/blob/4a7bfd9c/docs/Reference/proteus_spectral_file_reference.md#caveats)).
 
 Config section: `[atmos_clim]`. Reference: [Atmosphere configuration](../Reference/config/atmosphere.md).
 

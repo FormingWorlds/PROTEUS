@@ -11,6 +11,8 @@ The default of `atmos_clim.spectral_group` and `atmos_clim.spectral_bands` in `s
 
 ## Tests
 
+At each temperature, the published range spans the lowest to the highest available curve. The test extends this range by half its width on each side.
+
 | Test | Reference | What it checks |
 |---|---|---|
 | `test_slow_agni_band_count::test_proudspire_64_keeps_its_stored_band_count_error_at_9_states` | Stored Proudspire 2048 solves of the same 9 states at the same tolerance | `F_atm` with the default file differs from the 2048-band value by its stored amount within 1 percentage point, on converged solves; largest stored difference 13.2 % (8,663 bar) |

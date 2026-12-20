@@ -2,14 +2,16 @@
 
 ## What this page checks
 
-Does AGNI include the absorption between the spectral lines of a gas, the gas continuum, when PROTEUS runs it? Without it, heat from the deep, hot layers of a steam atmosphere escapes through the gaps between the water bands, and the magma ocean below cools too fast.
+The [gas continuum](../../Explanations/model.md#the-gas-continuum) is absorption between the spectral lines of a gas. Without it, a thick steam atmosphere loses too much heat and the magma ocean cools too fast.
 
-One test reads the setting inside the live AGNI atmosphere. Two tests compare the radiation of a steam atmosphere with 3 published models, once with and once without the continuum. The rest of the page shows how much the continuum changes the heat loss of other atmospheres and of a coupled run. [The gas continuum](../../Explanations/model.md#the-gas-continuum) explains the mechanism and the setting `atmos_clim.continua`.
+We check whether AGNI passes the requested setting to its radiation code and compare the emitted radiation with 3 published models. Each test gives its reference and tolerance in the test details. The later sections compare heat loss in other atmospheres and in a coupled run.
 
 ## Source under test
 `init_agni_atmos` in `src/proteus/atmos_clim/agni.py`, the default of `atmos_clim.continua` in `src/proteus/config/_atmos_clim.py`, and the continuum data of the default spectral file
 
 ## Tests
+
+At each temperature, the published range spans the lowest to the highest available curve. The test extends this range by half its width on each side.
 
 | Test | Reference | What it checks |
 |---|---|---|
@@ -19,13 +21,13 @@ One test reads the setting inside the live AGNI atmosphere. Two tests compare th
 
 ## Gas continuum setting in AGNI
 
-**Why this check exists.** A configuration can request the gas continuum even if the radiation code never receives that setting.
+**Why this check exists.** If PROTEUS fails to pass the continuum setting to AGNI, both choices can give the same heat loss.
 
-**What it tests.** The test starts AGNI with a spectral file that contains continuum data. It reads the SOCRATES control flag for the default setting and for `continua = false`.
+**What it tests.** The test starts AGNI with a spectral file that contains continuum data. It reads the control flag in SOCRATES, the radiation code inside AGNI, for the default setting and for `continua = false`.
 
 **How we know the right answer.** The flag must be on by default and off when the configuration sets `continua = false`.
 
-**Why it matters.** The flag tells us whether SOCRATES includes continuum absorption in the heat loss calculation.
+**Why it matters.** If the flag stays off, the outgoing radiation of a steam atmosphere can be too high even with the default setting.
 
 There is no plot because the flag has only 2 values, on and off.
 
@@ -37,7 +39,7 @@ There is no plot because the flag has only 2 values, on and off.
 
 ## Steam atmosphere with and without the continuum
 
-**Why this check exists.** The published models of a steam atmosphere all include an H$_2$O continuum, so their curves tell whether AGNI includes one. The test fails if the 2 settings give the same result, or if the result without the continuum comes close to the published range. Then the [steam test](spectral_file.md#radiation-limit-of-a-steam-atmosphere) could no longer tell the 2 settings apart.
+**Why this check exists.** The published models of a steam atmosphere all include an H$_2$O continuum, so their curves tell whether AGNI includes one. The test fails if the 2 settings give the same result, or if the result without the continuum comes close to the extended published range. Then the [steam test](spectral_file.md#radiation-limit-of-a-steam-atmosphere) could no longer tell the 2 settings apart.
 
 **What it tests.** The column is the pure-steam column of the steam test: a water inventory of 270 bar, 45 surface temperatures from 400 to 1500 K, the default spectral file, and one radiation call per temperature. The only change is the switch.
 
@@ -48,7 +50,7 @@ There is no plot because the flag has only 2 values, on and off.
 ![OLR of a pure-steam atmosphere with and without the gas continuum against surface temperature, with 3 published curves](../../assets/validation/atmos_clim_agni_continuum_steam.svg#only-light){ width="80%" }
 ![OLR of a pure-steam atmosphere with and without the gas continuum against surface temperature, with 3 published curves](../../assets/validation/atmos_clim_agni_continuum_steam_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the surface temperature in K and the y-axis the OLR in W m$^{-2}$. The dashed lines are the 3 published curves and the shaded area shows the published range extended by half the spread on each side. The solid line, with the continuum, follows this range. The dash-dotted line, without it, lies about 190 W m$^{-2}$ higher. The plot draws the stored values, so it is the same after every run.
+**How to read the plot.** The x-axis is the surface temperature in K and the y-axis the OLR in W m$^{-2}$. The dashed lines are the 3 published curves and the shaded area shows the published range extended by half the spread on each side. The solid line, with the continuum, follows this range. The dash-dotted line, without it, lies about 189 to 202 W m$^{-2}$ higher from 400 to 1500 K. The plot draws the stored values, so it is the same after every run.
 
 **Known limit.**
 

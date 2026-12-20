@@ -1389,7 +1389,7 @@ def test_continuum_notice(tmp_path, capsys, module, setting, warn):
         args.append('--grid')
         data = {'ref_config': 'base.toml'}
         if setting is not None:
-            data['atmos_clim.continua'] = {'values': [setting]}
+            data['atmos_clim.continua'] = {'method': 'direct', 'values': [setting]}
     else:
         data = _minimal_spider_v2()
         data['atmos_clim'] = {'module': module, 'surf_state': 'skin'}
@@ -1399,6 +1399,10 @@ def test_continuum_notice(tmp_path, capsys, module, setting, warn):
     assert mig.main(args) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith('Wrote ')
-    assert [i for i, line in enumerate(lines) if 'atmos_clim.continua' in line] == (
-        [1] if warn else []
-    )
+    notices = [i for i, line in enumerate(lines) if 'atmos_clim.continua' in line]
+    assert notices == ([1] if warn else [])
+    if warn:
+        assert lines[1] == (
+            'AGNI now includes the gas continuum by default (atmos_clim.continua), '
+            'so AGNI runs with a spectral file give different results.'
+        )
