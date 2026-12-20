@@ -469,7 +469,8 @@ def test_submit_collect(tmp_path, monkeypatch):
     assert suite.main(get)
 
 
-def test_restart_worker(tmp_path, monkeypatch):
+@pytest.mark.parametrize('case', [6, 4])
+def test_restart_worker(tmp_path, monkeypatch, case):
     """Run the worker with a synthetic model output and the real helpfile reader."""
     from types import SimpleNamespace
 
@@ -496,9 +497,9 @@ def test_restart_worker(tmp_path, monkeypatch):
         monkeypatch.setenv(key, str(tmp_path))
     monkeypatch.setattr(suite, 'provenance', lambda *_: ['norma', 'cpu', 1])
     path = tmp_path / 'case.toml'
-    path.write_text(CASES[6].read_text())
+    path.write_text(CASES[case].read_text())
     job = dict(
-        case=6,
+        case=case,
         short=False,
         seed=0,
         config=suite.digest(path),
@@ -526,6 +527,8 @@ def test_restart_worker(tmp_path, monkeypatch):
         out.mkdir(exist_ok=resume)
         agni.write_atmos_ncdf(None, model.directories, 0)
         count = model.config.params.stop.iters.maximum + 1
+        if resume and case == 4:
+            count = 23
         calls.append((out.name, count, resume))
         frame = pd.DataFrame({'Time': [0, 0, 0, *range(1, count - 2)]})
         for field in suite.FIELDS:
@@ -558,13 +561,34 @@ def test_restart_worker(tmp_path, monkeypatch):
         if resume:
             frame.loc[11, 'T_magma'] += 10
             frame.loc[11:, 'runtime'] -= 7
+        if case == 4 and resume:
+            frame.loc[16, 'Phi_global'] = 0.01
+            frame.loc[17:, 'T_magma'] = 9999.0
+            frame.loc[22, 'Time'] = model.config.params.stop.time.maximum
+            frame.loc[15, 'E_core_residual_frac'] = 0.002
+            frame.loc[20, 'E_core_residual_frac'] = 0.004
+            frame.loc[12:, 'H_kg_floor_deleted'] = 8.0
         frame.to_csv(out / 'runtime_helpfile.csv', sep='\t', index=False)
-        (out / 'status').write_text('12\n')
+        (out / 'status').write_text('13\n' if case == 4 and resume else '12\n')
 
     monkeypatch.setattr(Proteus, 'start', start)
     suite.main(['execute'])
     result = json.loads((tmp_path / 'result.json').read_text())
     assert agni.write_atmos_ncdf is save
+    if case == 4:
+        assert calls == [('planet', 11, False), ('planet', 23, True)]
+        frame = pd.read_csv(tmp_path / 'rows.csv.gz')
+        assert frame.Time.tolist() == list(range(8, 15))
+        assert frame.runtime.iloc[:2].tolist() == [0.0, 4.0]
+        assert result['run_steps'] == 12
+        assert result['diagnostics']['E_core_residual_frac'] == pytest.approx(0.002)
+        assert result['failure'] is None
+        run = (job | dict(key='04', sha='abc'), result, frame)
+        snap = suite.snapshot({0: run}, [], False)
+        assert snap['values']['E_core_residual_frac'] == pytest.approx(0.002)
+        assert snap['values']['H_kg_deleted'] == pytest.approx(8.0)
+        assert snap['values']['T_magma_max'] < 9999
+        return
     assert checks == [(b'y', b'n')] * 3
     assert calls == [('control', 23, False), ('planet', 11, False), ('planet', 23, True)]
     assert result['flags']['max_row_s'] == pytest.approx(4.0)
@@ -1213,3 +1237,44 @@ def test_adjacent_melt_fractions_and_invalid_measurements():
     frame.loc[0, 'runtime'] = -1.0
     with pytest.raises(ValueError, match='trajectory'):
         suite.snapshot({0: record}, [], False)
+
+
+def test_solid_endpoints_do_not_create_partial_crossings():
+    """Compare the solidification times separately from the overlapping samples."""
+    runs = {i: _cooling_record(seed=i, end=4.0 + i) for i in range(4)}
+    ref = suite.snapshot(runs, [], True)
+    assert not ref['mixed_crossings']
+    assert ref['spread']['solid_yr'] == pytest.approx(3.0)
+    assert 'first_0.01_yr' not in ref['values']
+    current, changes = suite.evaluate({0: _cooling_record(end=9.0)}, ref, ref)
+    assert current['values']['end_yr'] == pytest.approx(4.0)
+    assert 'solid_yr' in changes['reference']
+    assert 'crossings' not in changes['reference']
+
+
+def test_shared_age_diagnostic_scatter_and_trajectory_checks():
+    """A large late residual cannot change the comparison at an earlier age."""
+    runs = {i: _cooling_record(seed=i) for i in range(4)}
+    for seed, (_, meta, frame) in runs.items():
+        meta['diagnostics'] = {'solver_residual_J': 100.0}
+        frame['peak_solver_residual_J'] = [0.0, 0.0, float(seed), 100.0, 200.0]
+    ref = suite.snapshot(runs, [], True)
+    short = _cooling_record(end=3.0, frozen=False)
+    short[1]['diagnostics'] = {'solver_residual_J': 8.0}
+    short[2]['peak_solver_residual_J'] = [0.0, 0.0, 8.0, 0.0]
+    sample = suite.snapshot({0: short}, [], False)
+    base, trial = suite.aligned(ref, sample)
+    assert base['values']['solver_residual_J'] == pytest.approx(50.0)
+    assert base['spread']['solver_residual_J'] == pytest.approx(1.5)
+    assert trial['values']['solver_residual_J'] == pytest.approx(8.0)
+    assert 'solver_residual_J' in suite.evaluate({0: short}, ref, sample)[1]['reference']
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.evaluate({0: short}, ref, sample | dict(key='17'))
+    with pytest.raises(ValueError, match='trajectory'):
+        suite.aligned(ref | dict(tracks=ref['tracks'][:1]))
+    with pytest.raises(ValueError, match='solidification'):
+        suite.solid_prefix(track().assign(Phi_global=0.0), 0.01)
+    part = suite.interval(track().astype(float), 1.5, 2.5)
+    np.testing.assert_allclose(part.T_magma, [2975.0, 2725.0])
+    with pytest.raises(ValueError, match='bracket'):
+        suite.interval(track().assign(n_impacts_applied=[0, 0, 1, 1, 1]), 1.5, 3.0)
