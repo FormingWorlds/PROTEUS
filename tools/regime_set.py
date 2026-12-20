@@ -617,6 +617,10 @@ def run_leg(model, agni, resume):
         raise ValueError('no atmosphere snapshots')
 
 
+class ClockStop(TimeoutError):
+    """The model reached its clock limit during a step-limited run."""
+
+
 def leg(config, name, limit=None, resume=False):
     """Run one offline leg and require a status file and finite diagnostic columns."""
     from proteus import Proteus
@@ -645,7 +649,7 @@ def leg(config, name, limit=None, resume=False):
     run_leg(model, agni, resume)
     code = int((target / 'status').read_text().splitlines()[0])
     if code == 11 and limit is not None:
-        raise TimeoutError('clock limit')
+        raise ClockStop('clock limit')
     raw = read_helpfile_table(target / 'runtime_helpfile.csv')
     frame = advances(raw)
     if limit is not None and (code != 12 or len(frame) != limit + 1):
@@ -716,7 +720,12 @@ def execute():
         kick(seed)
     cooling = case in SOLID_LIMIT and not job.get('short', False)
     if offset:
-        prefix, _ = leg(config, 'planet', offset)
+        try:
+            prefix, _ = leg(config, 'planet', offset)
+        except ClockStop:
+            if cooling:
+                return RESTART_CLOCK_EXIT
+            raise
         prefix.to_csv('prefix.csv.gz', index=False)
         if cooling:
             elapsed = float(prefix.runtime.iloc[-1])
@@ -911,7 +920,12 @@ def collect_run(folder, fetch):
             cmd.extend(['--include', '/' + file])
         run(*cmd)
     rc = int((folder / 'exit_code').read_text())
-    if rc == RESTART_CLOCK_EXIT:
+    if (
+        rc == RESTART_CLOCK_EXIT
+        and job['case'] in SOLID_LIMIT
+        and not job.get('short', False)
+        and job['restart']
+    ):
         raise TimeoutError('clock limit before restart')
     if rc == 124:
         raise TimeoutError('external time limit')
