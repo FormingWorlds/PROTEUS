@@ -97,7 +97,10 @@ changes, the sub-step also spans at most that fraction of the full step.
 Melt that enters a nearly empty node can raise its permeability sharply.
 If the second stage would pass on a share ``s > min(1, 2 f)`` of any node's
 trial stock, the solver repeats the sub-step with its length scaled by
-``f / s``. Each subsequent sub-step can at most double the preceding length.
+``min(f, 0.5) / s``. Each subsequent sub-step can at most double the preceding
+length. The outflow limit does not control the integration error during rapid
+inflow. In the thin surface cell test, only runs without retries approach
+second order as the sub-step fraction decreases.
 """
 
 from __future__ import annotations
@@ -529,7 +532,7 @@ def drain_mush_layers(
             psi, tracer, column, fluxes, bounds, dt, stage_limit
         )
         if taken > stage_limit:
-            retry, repeated = substep_fraction * dt / taken, repeated + 1
+            retry, repeated = 0.5 * stage_limit * dt / taken, repeated + 1
             continue
         # After a repeat, each sub-step may at most double the one before.
         retry = np.inf if retry == np.inf else 2.0 * dt

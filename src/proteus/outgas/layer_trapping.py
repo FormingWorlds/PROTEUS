@@ -307,16 +307,19 @@ def _describe(step: TrappingStep, layers, hf_row: dict, prev: dict, mass) -> Non
         step.front_courant = step.v_front * dt_s / layers.thickness
 
 
-def _check_record(record, hf_row: dict, rtol: float = 1.0e-9) -> None:
+def _check_record(record, hf_row: dict, rtol: float = 1.0e-9, *, deficits_only=False) -> None:
     """Warn where the per-node record and the ``_kg_trapped`` columns disagree.
 
     Both masses must be finite and non-negative. The tolerance is ``rtol``
     times the larger mass or the species inventory in kg, whichever is
     greatest. Only a finite, non-negative inventory can set this scale.
-    This allows for rounding when the trapped reservoir empties.
+    This allows for rounding when the trapped reservoir empties. Before
+    adoption, check only the deficits that adoption can hide.
     """
     for sp in RECORD_SPECIES:
         held, raw = record.trapped(sp), float(hf_row.get(f'{sp}_kg_trapped', 0.0))
+        if deficits_only and not held < raw:
+            continue
         total = float(hf_row.get(f'{sp}_kg_total', 0.0))
         scale = max(held, raw, total if 0.0 <= total < np.inf else 0.0)
         gap = abs(held - raw)
@@ -516,7 +519,9 @@ def run_layer_trapping(
         melt_mass = float(prev.get('M_mantle', hf_row.get('M_mantle', 0.0))) * ocean_prev
     record = _usable_record(interior_o, profiles['n'])
     trapped = {sp: trapped_kg(hf_row, sp) for sp in RECORD_SPECIES}
-    if record is None and any(kg > 0.0 for kg in trapped.values()):
+    if record is not None:
+        _check_record(record, hf_row, deficits_only=True)
+    elif any(kg > 0.0 for kg in trapped.values()):
         # The run trapped before this record: restart it on the previous step.
         record = _seed_from_snapshot(dirs, prev, profiles, rfront_loc, float(tr.trap_phi_min))
     if record is not None:
