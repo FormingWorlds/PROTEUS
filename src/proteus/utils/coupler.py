@@ -1393,7 +1393,7 @@ def GetHelpfileKeys():
         'trap_w_matrix_over_vf',  # matrix speed at the top of the front over the front speed, 0 in the layer scheme [1]
         'trap_n_exited',    # mush nodes that reached the porosity floor this step, layer scheme [1]
         'trap_frac_bound',  # mass share of those nodes that reached it on the no-drainage bound, including nodes that drained before they were sealed [1]
-        'trap_n_substeps',  # drainage sub-steps of the layer scheme this step [1]
+        'trap_n_substeps',  # drainage attempts this step, including rejected sub-steps [1]
         'trap_n_mush',      # mush nodes of the whole mesh, layer scheme; 0 in the front scheme [1]
         'trap_kg_returned',  # volatile mass trapping returned to the melt this step, by remelting or by drainage [kg]
         'trap_Phi_ocean',   # melt of the liquid nodes over the mantle mass, the melt the chemistry dissolves into in the layer scheme; 0 when no layer step set it [1]
