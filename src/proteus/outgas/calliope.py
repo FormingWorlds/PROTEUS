@@ -389,10 +389,11 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
         If the row has no ``{e}_kg_total`` for a volatile element or a noble
         gas. ``O_kg_total`` is needed under every ``planet.fO2_source``.
     """
+    opts = construct_options(dirs, config, hf_row)
     limit = config.outgas.calliope.nguess
     for guesses in (limit, 10 * limit):
         try:
-            _partition(dirs, config, hf_row, guesses)
+            _partition(opts.copy(), config, hf_row, guesses)
             return
         except RuntimeError as err:
             if guesses != limit or not _search_exhausted(err, limit):
@@ -405,8 +406,8 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
                 'CALLIOPE exhausted %d guesses at T_magma=%g K, Phi_global=%g, '
                 'P_surf=%s bar. Retry with a limit of %d guesses.',
                 limit,
-                hf_row['T_magma'],
-                hf_row['Phi_global'],
+                opts['T_magma'],
+                opts['Phi_global'],
                 hf_row.get('P_surf', 'unknown'),
                 10 * limit,
             )
@@ -420,10 +421,9 @@ def _search_exhausted(error: RuntimeError, limit: int) -> bool:
     )
 
 
-def _partition(dirs: dict, config: Config, hf_row: dict, nguess: int) -> None:
+def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> None:
     """Start a seeded search from the unmodified row and copy back only a result."""
     log.debug('Running CALLIOPE...')
-    opts = construct_options(dirs, config, hf_row, warn=nguess == config.outgas.calliope.nguess)
 
     # Under from_O_budget the O-conserving solve inverts O_kg_total (a user budget, or
     # O_kg_seed in the start mode, less escape); the start-mode seed call is buffered.
