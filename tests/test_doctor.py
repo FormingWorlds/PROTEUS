@@ -3742,9 +3742,7 @@ class TestCheckCvode:
         solver.mkdir(parents=True)
         for folder in (package, solver):
             (folder / '__init__.py').touch()
-        monkeypatch.setenv(
-            'PYTHONPATH', str(tmp_path) + os.pathsep + os.getenv('PYTHONPATH', '')
-        )
+        monkeypatch.setenv('PYTHONPATH', str(tmp_path))
         return solver / 'cvode.py'
 
     @pytest.mark.parametrize(
@@ -3786,8 +3784,12 @@ class TestCheckCvode:
     @pytest.mark.parametrize('error', ['missing extension', 'requires sundials4py==7.9.0'])
     def test_warn_when_aragog_rejects_the_binding(self, binding, error):
         """The warning gives the cause and the same remedy as a run."""
-        binding.write_text(f'IMPORT_ERROR = {error!r}\ndef available(): return False\n')
+        binding.write_text(
+            'import sys\nprint("import notice", file=sys.stderr)\n'
+            f'IMPORT_ERROR = {error!r}\ndef available(): return False\n'
+        )
         r = check_cvode()
+        assert 'import notice' not in r.message
         assert r.status == WARN
         assert r.fix_cmd == 'bash tools/get_cvode.sh'
         assert r.auto_fixable
