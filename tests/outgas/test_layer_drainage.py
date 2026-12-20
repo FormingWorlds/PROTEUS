@@ -499,6 +499,30 @@ def test_compaction_time_grows_with_depth_below_the_top_of_a_mush_layer():
 
 
 @pytest.mark.physics_invariant
+def test_each_node_compacts_with_its_own_matrix_viscosity():
+    """With one viscosity per node, ``tau_k = mu_k / (drho g d_k)`` at every node of a layer.
+
+    The nodes of one layer at 1e18, 1e20 and 1e22 Pa s compact on their own
+    viscosity: the base node, at 1e18 Pa s, is over 1000 times faster than with the
+    arithmetic mean of the three. A node outside the layer never compacts, whatever
+    its viscosity, and a uniform array gives the times of the single value bit for bit.
+    """
+    r = np.linspace(0.0, 4.0e5, 5) + 4.0e6
+    _, _, centre = node_geometry(r)
+    layer = [np.array([0, 1, 2])]
+    drho, g = _uniform(4, _DRHO), _uniform(4, _G)
+    mu = np.array([1.0e18, 1.0e20, 1.0e22, 1.0e10])
+    tau = compaction_times(layer, r, centre, drho, g, mu)
+    depth = r[3] - centre[:3]
+    np.testing.assert_allclose(tau[:3], mu[:3] / (_DRHO * _G * depth), rtol=1e-12)
+    assert np.isinf(tau[3])
+    mean = compaction_times(layer, r, centre, drho, g, float(np.mean(mu[:3])))
+    assert tau[0] < 1.0e-3 * mean[0]
+    uniform = compaction_times(layer, r, centre, drho, g, np.full(4, 1.0e20))
+    np.testing.assert_array_equal(uniform, compaction_times(layer, r, centre, drho, g, 1.0e20))
+
+
+@pytest.mark.physics_invariant
 def test_the_thickest_mush_layer_is_found_and_bad_node_arrays_are_refused():
     """The thickest mush run is chosen by radial extent, not by node count.
 

@@ -47,7 +47,6 @@ from proteus.outgas.common import element_masses_from_species
 from proteus.outgas.compaction import (
     BRANCH_FALLBACK,
     BRANCH_REMELT,
-    DEFAULT_MUSH_LOG10VISC,
     darcy_velocity,
 )
 from proteus.outgas.layer_drainage import (
@@ -93,7 +92,9 @@ def _config(resume: bool = False, melt_log10visc: float = 2.0):
     """Config double with the fields the layer step reads, as SI and config units.
 
     A melt viscosity of 1e30 Pa s stops the pore melt from draining, which
-    isolates what a step locks or returns from what the drainage moves.
+    isolates what a step locks or returns from what the drainage moves. The
+    interior double gives no solid viscosity, so the mush compacts at
+    ``solid_log10visc``, 1e20 Pa s.
     """
     outgas = SimpleNamespace(
         trap_mode='layers',
@@ -106,7 +107,10 @@ def _config(resume: bool = False, melt_log10visc: float = 2.0):
         rfront_loc=0.5,
         grain_size=1.0e-3,
         melt_log10visc=melt_log10visc,
-        aragog=SimpleNamespace(separation_buoyancy='mixture'),
+        solid_log10visc=20.0,
+        aragog=SimpleNamespace(
+            separation_buoyancy='mixture', rheology=SimpleNamespace(enabled=False)
+        ),
     )
     return SimpleNamespace(
         outgas=outgas, interior_energetics=interior, params=SimpleNamespace(resume=resume)
@@ -425,7 +429,8 @@ def _drained_reference(
     locked = []
     for k in range(_N):
         drho = rho_s[k] - rho_l[k]
-        tau = 10.0**DEFAULT_MUSH_LOG10VISC / (drho * gravity[k] * (r[k + 1] - centre[k]))
+        mush_visc = 10.0**config.interior_energetics.solid_log10visc
+        tau = mush_visc / (drho * gravity[k] * (r[k + 1] - centre[k]))
 
         def rate_of(f, k=k, drho=drho, tau=tau):
             w = darcy_velocity(
@@ -672,8 +677,8 @@ def test_the_layer_diagnostics_describe_the_floor_exits_and_the_thickest_mush_la
 def test_a_set_mush_viscosity_sets_the_matrix_time_of_the_mush_layer():
     """``trap_mush_log10visc = 21`` gives the matrix time of the thickest mush
     layer, nodes 6 and 7, as 1e21 Pa s over |drho| g L, with drho 400 kg m-3
-    and g the mean of their gravities; the default of 1e19 would be 100 times
-    shorter."""
+    and g the mean of their gravities; the solid viscosity of 1e20 Pa s it
+    replaces would make it 10 times shorter."""
     config = _config()
     config.outgas.trap_mush_log10visc = 21.0
     hf_row = _hf_row(_X_FREEZE)
@@ -682,7 +687,7 @@ def test_a_set_mush_viscosity_sets_the_matrix_time_of_the_mush_layer():
     length = 2.0 * 3.5e5
     expected = 1.0e21 / (400.0 * float(np.mean(g[6:])) * length) / secs_per_year
     assert hf_row['trap_tau_s'] == pytest.approx(expected, rel=1e-6)
-    assert abs(hf_row['trap_tau_s'] - 0.01 * expected) > 0.5 * expected
+    assert abs(hf_row['trap_tau_s'] - 0.1 * expected) > 0.5 * expected
 
 
 @pytest.mark.physics_invariant

@@ -115,13 +115,25 @@ def _calliope_default_buffer() -> str | None:
 
 
 def _check_buffer(config: Config, hf_all: pd.DataFrame) -> None:
-    """Warn on the first outgassed row below and the first above the buffer's temperature range."""
+    """Warn on the first outgassed row below and the first above the buffer's temperature range,
+    and on the first row whose O seed was made outside the data of its buffer."""
     module = config.outgas.module
     if module not in BUFFER_T_RANGE_K:
         return
     if module == 'calliope' and _calliope_default_buffer() != 'hirschmann':  # Fischer: no range
         return
     lo, hi = BUFFER_T_RANGE_K[module]
+    seed = _column(hf_all.get('T_O_seed'), len(hf_all))  # 0 without a seed
+    seed_lo = 833.0 if module == 'atmodeller' else lo  # a colder seed uses its own buffer
+    outside = (seed > 0.0) & ((seed < seed_lo) | (seed > hi))
+    if outside[-1] and not outside[:-1].any():
+        log.warning(
+            'The O seed is made at %.10g K, outside %.0f-%.0f K: the O budget of the run rests '
+            'on an extrapolated IW buffer.',
+            seed[-1],
+            seed_lo,
+            hi,
+        )
     T = np.maximum(_column(hf_all.get('T_magma'), len(hf_all)), config.outgas.T_floor)
     T = np.where(_column(hf_all.get('outgas_called'), len(hf_all)) > 0, T, np.nan)
     source = config.planet.fO2_source

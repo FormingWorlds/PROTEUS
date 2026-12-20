@@ -18,9 +18,9 @@ in `[project] dependencies`. Click a badge to view the pinned release.
 <!-- BEGIN PYPI_TABLE -->
 | Module | Role | Pin | Docs |
 |--------|------|-----|------|
-| fwl-janus | 1D convective atmosphere | [![fwl-janus](https://img.shields.io/badge/fwl--janus-%3E%3D26.11.5-blue)](https://pypi.org/project/fwl-janus/26.11.5/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/JANUS/) |
+| fwl-janus | 1D convective atmosphere | [![fwl-janus](https://img.shields.io/badge/fwl--janus-%3E%3D26.12.19-blue)](https://pypi.org/project/fwl-janus/26.12.19/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/JANUS/) |
 | fwl-mors | Stellar evolution | [![fwl-mors](https://img.shields.io/badge/fwl--mors-%3E%3D26.10.6-blue)](https://pypi.org/project/fwl-mors/26.10.6/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/MORS/) |
-| fwl-calliope | Volatile outgassing | [![fwl-calliope](https://img.shields.io/badge/fwl--calliope-%3E%3D26.12.5-blue)](https://pypi.org/project/fwl-calliope/26.12.5/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/CALLIOPE/) |
+| fwl-calliope | Volatile outgassing | [![fwl-calliope](https://img.shields.io/badge/fwl--calliope-%3E%3D26.12.12-blue)](https://pypi.org/project/fwl-calliope/26.12.12/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/CALLIOPE/) |
 | fwl-zephyrus | Atmospheric escape | [![fwl-zephyrus](https://img.shields.io/badge/fwl--zephyrus-%3E%3D26.11.14-blue)](https://pypi.org/project/fwl-zephyrus/26.11.14/){target="_blank" rel="noopener"} | [GitHub](https://github.com/FormingWorlds/ZEPHYRUS) |
 | fwl-aragog | Interior thermal evolution | [![fwl-aragog](https://img.shields.io/badge/fwl--aragog-%3E%3D26.12.14-blue)](https://pypi.org/project/fwl-aragog/26.12.14/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/aragog/) |
 | fwl-zalmoxis | Interior structure | [![fwl-zalmoxis](https://img.shields.io/badge/fwl--zalmoxis-%3E%3D26.12.10-blue)](https://pypi.org/project/fwl-zalmoxis/26.12.10/){target="_blank" rel="noopener"} | [Docs](https://proteus-framework.org/Zalmoxis/) |

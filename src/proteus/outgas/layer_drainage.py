@@ -44,14 +44,14 @@ volume flux out of the top of node ``k`` of a mush layer is
 with ``A_k`` the area of the node's upper face, ``V_k`` its volume, ``w_D`` the
 percolation speed of :func:`~proteus.outgas.compaction.darcy_velocity` (the
 solver's separation velocity under its ``separation_buoyancy``) at the node's
-own density contrast and gravity, and ``tau_s,k = mu_s / (|drho| g d_k)`` the
-matrix deformation time under the compaction pressure at depth ``d_k`` below
-the top of the mush layer. The first term is the most the node's permeability
-passes; the second is the melt that compaction of the node and of the nodes
-beneath it supplies; the smaller controls, as in the front integral. A single
-node with ``L = V / A`` and the same matrix time obeys the front integral's
-equation exactly. The contrast enters as its magnitude, as in the solver's
-separation velocity.
+own density contrast and gravity, and ``tau_s,k = mu_s,k / (|drho| g d_k)`` the
+matrix deformation time of the node's own matrix viscosity ``mu_s,k`` under the
+compaction pressure at depth ``d_k`` below the top of the mush layer. The first
+term is the most the node's permeability passes; the second is the melt that
+compaction of the node and of the nodes beneath it supplies; the smaller
+controls, as in the front integral. A single node with ``L = V / A`` and the
+same matrix time obeys the front integral's equation exactly. The contrast
+enters as its magnitude, as in the solver's separation velocity.
 
 The solver's own melt volume fraction ``phi``, taken linear in time between
 its values at the start and the end of the step, bounds the pore melt. Pore
@@ -139,7 +139,7 @@ class DrainageParams:
 
     grain_size: float  # crystal grain size [m]
     melt_visc: float  # melt viscosity [Pa s]
-    mush_visc: float  # mush matrix viscosity [Pa s]
+    mush_visc: float | np.ndarray  # mush matrix viscosity, one value or one per node [Pa s]
     buoyancy: str  # the solver's separation_buoyancy, 'mixture' or 'solid'
     substep_fraction: float = SUBSTEP_FRACTION
     max_substeps: int = MAX_SUBSTEPS
@@ -262,21 +262,23 @@ def compaction_times(
     centre: np.ndarray,
     delta_rho: np.ndarray,
     gravity: np.ndarray,
-    mush_visc: float,
+    mush_visc: float | np.ndarray,
 ) -> np.ndarray:
     """Matrix deformation time of every node in ``layers`` [s]; infinite elsewhere.
 
-    ``tau_s = mu_s / (|drho| g d)`` with ``d`` the depth [m] of the node centre
-    below the upper face of the layer's top node. With the melt connected to the
-    ocean above, the matrix carries its own buoyancy-reduced weight, so the
-    pressure that compacts it grows from zero at the top of the layer to
-    ``|drho| g d``.
+    ``tau_s = mu_s / (|drho| g d)`` with ``mu_s`` the matrix viscosity of the
+    node [Pa s], one value for every node or one per node, and ``d`` the depth
+    [m] of the node centre below the upper face of the layer's top node. With
+    the melt connected to the ocean above, the matrix carries its own
+    buoyancy-reduced weight, so the pressure that compacts it grows from zero at
+    the top of the layer to ``|drho| g d``.
     """
+    mu = np.broadcast_to(np.asarray(mush_visc, dtype=float), np.shape(centre))
     tau = np.full(np.size(centre), np.inf)
     for layer in layers:
         depth = float(r_basic[layer[-1] + 1]) - centre[layer]
         load = np.abs(delta_rho[layer]) * gravity[layer] * depth
-        tau[layer] = np.where(load > 0.0, mush_visc / np.where(load > 0.0, load, 1.0), np.inf)
+        tau[layer] = np.where(load > 0.0, mu[layer] / np.where(load > 0.0, load, 1.0), np.inf)
     return tau
 
 

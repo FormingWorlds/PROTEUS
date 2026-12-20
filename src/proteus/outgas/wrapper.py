@@ -9,6 +9,7 @@ import numpy as np
 
 from proteus.escape.wrapper import readable_total
 from proteus.interior_struct.common import record_volatile_change
+from proteus.outgas import fo2_start
 from proteus.outgas.common import (
     EMPTY_ATMOSPHERE_KEPT_KEYS,
     expected_keys,
@@ -36,6 +37,7 @@ from proteus.utils.constants import (
     vol_element_list,
     vol_gas_list,
 )
+from proteus.utils.helper import STATUS_MISSING, ReadStatus, UpdateStatusfile
 
 if TYPE_CHECKING:
     from proteus.config import Config
@@ -61,7 +63,8 @@ def _resolve_oxygen_budget(config: Config, hf_row: dict) -> float | None:
     PROTEUS should NOT pre-populate O_kg_total and instead let CALLIOPE
     (or atmodeller) supply the equilibrium-derived value on the first
     outgas call. This is the default and defers the IC O budget to the
-    fO2-buffered equilibrium.
+    fO2-buffered equilibrium. In the fO2 start mode (``fo2_start``) the
+    caller then takes ``O_kg_seed`` once the first call has set it.
 
     Modes:
         'ppmw' : O_kg = O_budget * 1e-6 * M_reservoir, where M_reservoir
@@ -106,8 +109,9 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
     Calculate total amount of volatile elements in the planet.
 
     This function pre-populates ``hf_row['O_kg_total']`` from the user's O_mode/
-    O_budget settings (unless O_mode == 'ic_chemistry', in which case the
-    first outgas call sets it). The atmosphere+dissolved O thus enters
+    O_budget settings, or from ``O_kg_seed`` in the fO2 start mode once the first
+    call has set it; otherwise, with O_mode == 'ic_chemistry', the first outgas
+    call sets it. The atmosphere+dissolved O thus enters
     the M_ele aggregation and the Zalmoxis dry-mass subtraction, closing
     the bookkeeping asymmetry that can let M_atm exceed M_planet.
     """
@@ -138,8 +142,10 @@ def calc_target_elemental_inventories(dirs: dict, config: Config, hf_row: dict):
         if float(hf_row.get('O_kg_user_ic', 0.0)) >= 0.0:
             hf_row['O_kg_user_ic'] = o_kg_user
     else:
-        # ic_chemistry mode: leave O_kg_total at 0; first CALLIOPE call writes it.
+        # ic_chemistry: the first outgassing call writes O; in the fO2 start mode the seed stays.
         hf_row['O_kg_user_ic'] = -1.0  # sentinel: no user budget supplied
+        if fo2_start.seeds_o_budget(config):
+            hf_row['O_kg_total'] = float(hf_row.get('O_kg_seed', 0.0))
 
     # Update total mass of tracked volatiles+noble gases. This includes oxygen and
     # therefore reflects the atmospheric+dissolved O mass that CALLIOPE
@@ -488,7 +494,7 @@ def outgassing_derives_o_kg_total(config: Config) -> bool:
     or the offset of the melt redox state ``fO2_shift_IW_mantle`` under
     ``'from_mantle_redox'``. The dummy outgassing derives an empty ``O_kg_total`` only in
     the init stage and otherwise keeps it as given, and ``from_O_budget`` takes the O
-    budget as input.
+    budget as input; in its start mode the seed call alone derives it (``fo2_start``).
     """
     return config.outgas.module in ('calliope', 'atmodeller') and config.planet.fO2_source in (
         'user_constant',
@@ -530,20 +536,26 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
             'planet.fO2_source = "from_O_budget" requires chemistry to '
             'invert against; outgas.module = "dummy" has none.'
         )
+    fo2_start.refuse_late_seed(config, hf_row, initial=initial)
+    source = fo2_start.call_fO2_source(config, hf_row)
     o_total = float(hf_row.get('O_kg_total', 0.0))
-    if fO2_source == 'from_O_budget' and o_total < 0.0:
+    if source == 'from_O_budget' and o_total < 0.0:
         raise ValueError(
             f'O_kg_total is negative ({o_total:.3e} kg) before the outgassing solve'
         )
 
     diw_before = float(hf_row.get('fO2_shift_IW_derived', np.nan))
-    # Pre-seed the derived offset with the constraint (from_O_budget backends replace
-    # it), so the dummy backend and skipped solves do not report 0, i.e. exactly IW.
-    if fO2_source == 'from_mantle_redox':
+    # Pre-seed the derived offset with the constraint, so the dummy backend and skipped
+    # solves do not report 0 (exactly IW); from_O_budget keeps the last one as its warm start.
+    if source == 'from_mantle_redox':
         hf_row['fO2_shift_IW_derived'] = float(hf_row['fO2_shift_IW_mantle'])
+    elif source == 'from_O_budget':
+        hf_row.setdefault('fO2_shift_IW_derived', float(config.outgas.fO2_shift_IW))
     else:
         hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
     hf_row['O_res'] = 0.0
+    prev_uncertainty = float(hf_row.get('fO2_shift_uncertainty', np.nan))
+    hf_row['fO2_shift_uncertainty'] = np.nan
     hf_row['outgas_called'] = 1.0
 
     # The solve rewrites every `_kg_solid` column, so trapped and kept condensed mass
@@ -554,14 +566,43 @@ def run_outgassing(dirs: dict, config: Config, hf_row: dict, *, initial: bool):
         ocean_melt_for_chemistry(config, hf_row),
     ):
         o_kg = float(hf_row.get('O_kg_total', 0.0))  # the O the solve sees
-        if fO2_source == 'from_O_budget' and o_kg < -max(1.0, 1e-12 * o_total):
+        if source == 'from_O_budget' and o_kg < -max(1.0, 1e-12 * o_total):
             raise ValueError(
                 f'withheld O exceeds O_kg_total ({o_total:.3e} kg) by {-o_kg:.3e} kg'
             )
-        _solve_chemistry(dirs, config, hf_row, initial=initial)
+        if fo2_start.seed_due(config, hf_row):  # None: the row is the buffered seed
+            status = ReadStatus(dirs['output']) if dirs else STATUS_MISSING
+            o_kg = fo2_start.seed_call(
+                config, hf_row, lambda row: _solve_chemistry(dirs, config, row, initial=initial)
+            )
+            if hf_row['O_kg_seed'] <= config.outgas.mass_thresh:
+                log.warning(
+                    'The O seed, %.3e kg, is at or below outgas.mass_thresh, %.1e kg: lower the '
+                    'threshold, or the code can treat the O as absent and the run can stop.',
+                    hf_row['O_kg_seed'],
+                    config.outgas.mass_thresh,
+                )
+            if status != STATUS_MISSING and ReadStatus(dirs['output']) != status:
+                UpdateStatusfile(dirs, status)  # a failed solve the fallback recovered
+        else:
+            _solve_chemistry(dirs, config, hf_row, initial=initial)
+    solved = hf_row['outgas_called'] == 1.0
+    if solved and o_kg is not None and fo2_start.seeds_o_budget(config):
+        # A reference seed moves the offset off the start offset by design; a fallback does not.
+        els = config.planet.elements
+        fo2_start.check_conserving_call(
+            config,
+            hf_row,
+            initial=initial
+            and (els.O_seed_at == 'start' or hf_row.get('T_O_seed') != els.O_seed_T),
+            prev_uncertainty=prev_uncertainty,
+            O_budget=o_kg,
+        )
+    if np.isnan(hf_row['fO2_shift_uncertainty']):  # not computed: the schema's 0 dex
+        hf_row['fO2_shift_uncertainty'] = 0.0
 
-    trace = o_is_trace_constraint(config) and hf_row['outgas_called'] == 1.0
-    if not initial and trace and o_kg <= config.outgas.mass_thresh:
+    trace = o_is_trace_constraint(config) and solved
+    if not initial and trace and o_kg is not None and o_kg <= config.outgas.mass_thresh:
         diw = float(hf_row.get('fO2_shift_IW_derived', np.nan))
         change = diw - diw_before
         log.info(
