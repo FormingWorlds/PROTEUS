@@ -125,6 +125,7 @@ In the last case the coarse calculation drains 7.05 times as much melt as the fi
 
 ??? info "Test details"
     - Reference: the same case at a sub-step fraction of 0.0003.
+    - The plot test calculates 0.1, 0.03 and 0.01 and reads the three finer results from `_FINE_STEPS`. The nightly integration test repeats all six calculations, checks the same slopes and mass budgets, and compares each fine water mass with its stored value to a relative tolerance of 1e-12. Run `pytest -s tests/integration/test_layer_drainage_reference.py` to print the fine values.
     - Two-cell examples: spherical shells with outer radius 6371 km, gravity 9.8 m/s², density contrast 400 kg/m³, grain size 1 mm, melt viscosity 1 Pa s and matrix viscosity 1e15 Pa s. Porosity stays at 0.42. The lower and upper cells start with pore-melt fractions of 0.39 and 0.0001, respectively.
     - Tolerance: relative error below 4e-5 at 0.1 and record differences below 1e-12 after every step. The error falls at each smaller fraction. On logarithmic axes the first two slopes lie between 1.4 and 1.6 and the last two between 1.9 and 2.3. The runs at 0.1 and 0.03 retry once each. The finer runs have no retries.
     - Test id: `tests/outgas/test_layer_trapping.py::test_the_thin_cell_case_converges_with_the_sub_step`

@@ -1033,17 +1033,26 @@ def test_an_emptied_record_with_rounding_left_in_the_helpfile_is_not_reported(ca
     assert not caplog.records
 
 
-@pytest.mark.reference_pinned
-@pytest.mark.physics_invariant
-def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_plot):
-    """Measure consecutive orders for trapped water in the 100 m surface case.
+# Fraction: trapped water [kg], maximum relative record gap [1], retries.
+# Regenerate with pytest -s tests/integration/test_layer_drainage_reference.py.
+_FINE_STEPS = {
+    0.003: (10226348921237.6, 1.0325074129013956e-14, 0),
+    0.001: (10226348480359.992, 5.440092820663267e-15, 0),
+    0.0003: (10226348433074.822, 8.43769498715119e-15, 0),
+}
 
-    Against a fraction of 0.0003, the first two intervals give orders of
-    1.51 and 1.45. Only the finer runs without retries approach second order.
-    """
-    fractions = [layer_drainage.SUBSTEP_FRACTION, 0.03, 0.01, 0.003, 0.001, 0.0003]
+
+def _thin_convergence(monkeypatch, *, use_reference):
+    """Check all six fractions, with stored or freshly calculated fine steps."""
+    fractions = [layer_drainage.SUBSTEP_FRACTION, 0.03, 0.01, *_FINE_STEPS]
     water, worst, repeats = [], [], []
     for fraction in fractions:
+        if use_reference and fraction in _FINE_STEPS:
+            kg, gap, count = _FINE_STEPS[fraction]
+            water.append(kg)
+            worst.append(gap)
+            repeats.append(count)
+            continue
         budget = {} if fraction == fractions[0] else {'max_substeps': 10**6}
         calls = _spy(monkeypatch, substep_fraction=fraction, **budget)
         gaps = []
@@ -1063,6 +1072,20 @@ def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_
     order = np.diff(np.log(error)) / np.diff(np.log(fractions[:-1]))
     assert np.all((1.4 < order[:2]) & (order[:2] < 1.6))
     assert np.all((1.9 < order[2:]) & (order[2:] < 2.3))
+
+    return fractions, water, worst, repeats, error
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_the_thin_cell_case_converges_with_the_sub_step(monkeypatch, validation_plot):
+    """Measure consecutive orders for trapped water in the 100 m surface case.
+
+    Against a fraction of 0.0003, the first two intervals give orders of
+    1.51 and 1.45. Only the finer runs without retries approach second order.
+    """
+    fractions, _, worst, _, error = _thin_convergence(monkeypatch, use_reference=True)
+    np.testing.assert_array_equal(fractions, [0.1, 0.03, 0.01, 0.003, 0.001, 0.0003])
 
     def figure():
         import matplotlib.pyplot as plt
