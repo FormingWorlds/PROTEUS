@@ -227,3 +227,24 @@ def test_resetting_the_pressure_shift_uses_the_mode_default(mode, expected):
     core.adiabat_pressure_shift = 'none'
     assert core.adiabat_pressure_shift == expected
     assert config_core_params(core).get('adiabat_pressure_shift') == expected
+
+
+@pytest.mark.parametrize('shift', [0.0, 7e9, 21e9])
+def test_mode_assignment_keeps_the_core_config_valid(tmp_path, shift):
+    """Changing the law resets the shift in Pa only when the mode changes."""
+    config = read_config_object(Path(__file__).parents[2] / 'input/dummy.toml')
+    core = config.interior_energetics.aragog.core_module
+    path = tmp_path / 'core.toml'
+    core.adiabat_mode = 'power_law'
+    assert core.adiabat_pressure_shift == pytest.approx(21e9)
+    core.adiabat_pressure_shift = shift
+    core.adiabat_mode = 'power_law'
+    assert config_core_params(core)['adiabat_pressure_shift'] == shift
+    with pytest.raises(ValueError, match='adiabat_mode'):
+        core.adiabat_mode = 'unknown'
+    assert core.adiabat_mode == 'power_law' and core.adiabat_pressure_shift == shift
+    core.adiabat_mode = 'exact'
+    assert core.adiabat_pressure_shift is None
+    assert 'adiabat_pressure_shift' not in config_core_params(core)
+    config.write(str(path))
+    assert read_config_object(path).interior_energetics.aragog.core_module == core
