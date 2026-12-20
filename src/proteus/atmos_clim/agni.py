@@ -795,6 +795,7 @@ def init_agni_atmos(
         IO_DIR=io_dir,
         # radtrans
         flag_rayleigh=config.atmos_clim.rayleigh,
+        flag_gcontinuum=config.atmos_clim.continua,
         flag_cloud=config.atmos_clim.cloud_enabled,
         flag_aerosol=config.atmos_clim.aerosols_enabled,
         overlap_method=config.atmos_clim.overlap_method,
@@ -884,7 +885,13 @@ def init_agni_atmos(
     # Check allocate! success
     if not bool(succ):
         UpdateStatusfile(dirs, 22)
-        raise RuntimeError('Could not allocate atmosphere object')
+        hint = (
+            ' With atmos_clim.continua = true the spectral file must hold continuum data '
+            '(block 19); the AGNI log names the cause.'
+            if config.atmos_clim.continua and input_sf != 'greygas'
+            else ''
+        )
+        raise RuntimeError('Could not allocate atmosphere object.' + hint)
 
     # Confirm the live Atmos_t contains every field that PROTEUS expects
     _check_agni_schema(atmos, dirs)
