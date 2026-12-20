@@ -331,6 +331,32 @@ def test_missing_evection_history_changes_the_filter(tmp_path, distance, previou
     assert restore_orbit(orbit, tmp_path, row, interior).needs_response
 
 
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('enter, leave', [(0.125, 0.0625), (0.0625, 0.125)])
+@pytest.mark.parametrize('offset_m, inside', [(-1, True), (0, True), (1, False)])
+def test_missing_orbit_uses_live_evection_limit(
+    tmp_path, monkeypatch, enter, leave, offset_m, inside
+):
+    """A missing history can change the filter up to and including the outer limit."""
+    from proteus.orbit.satellite import _in_evection_band
+
+    orbit, row, _, interior = _case()
+    orbit.solver = OrbitSolver(resonance_margin_enter=enter, resonance_margin_exit=leave)
+    monkeypatch.setattr('proteus.orbit.satellite.compute_a_res_prime', lambda row: 1.0)
+    row['semimajorax_sat'] = R_earth * (1 + 0.1875) + offset_m
+
+    try:
+        tides = restore_orbit(orbit, tmp_path, row, interior)
+    except ValueError as exc:
+        assert inside and 'Unknown evection state' in str(exc)
+    else:
+        assert not inside and tides.needs_response
+
+    # Select the larger margin and keep the two-point mean inside it.
+    history = dict(active=leave > enter, hist_d_a_rel=[0.0])
+    assert _in_evection_band(row, history, enter, leave) is inside
+
+
 def test_evection_neighbourhood_includes_its_boundary(tmp_path, monkeypatch):
     """The larger margin sets the limit, even if it is the entry margin."""
     pytest.importorskip('hypothesis')
