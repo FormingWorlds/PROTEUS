@@ -687,7 +687,7 @@ config_version = "3.1"
         solubility            = true         # melt-gas partitioning (false = all in atmosphere)
 
         # Solver
-        nguess                = 1000         # max initial-guess samples for the equilibrium solver
+        nguess                = 1000         # first guess limit, retried once at 10 times the limit if no result
         nsolve                = 3000         # max solver iterations per call
         p_guess_max           = 1e5          # upper bound [bar] of the cold-start surface-pressure draw
 

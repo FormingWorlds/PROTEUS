@@ -375,6 +375,9 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     'from_O_budget'`` the O budget is a constraint and ``O_kg_total`` keeps its
     input value, except at the seed call of the fO2 start mode
     (``proteus.outgas.fo2_start``); otherwise the fO2 is fixed at ``outgas.fO2_shift_IW``.
+    If the solver exhausts its guesses without a result, repeat the search
+    once with seed 42 and ten times the limit. Keep any first result,
+    including a fallback from the fixed-offset solver.
     A conserving call writes ``fO2_shift_uncertainty`` [dex] of the CALLIOPE result.
 
     Raises
@@ -391,38 +394,51 @@ def calc_surface_pressures(dirs: dict, config: Config, hf_row: dict):
     """
     opts = construct_options(dirs, config, hf_row)
     limit = config.outgas.calliope.nguess
-    for guesses in (limit, 10 * limit):
-        try:
-            _partition(opts.copy(), config, hf_row, guesses)
-            return
-        except RuntimeError as err:
-            if guesses != limit or not _search_exhausted(err, limit):
-                log.error('Outgassing calculation with CALLIOPE failed')
-                UpdateStatusfile(dirs, 27)
-                if guesses == limit:
-                    raise
-                raise RuntimeError(f'{err} (guess limits {limit} and {guesses})') from err
-            log.warning(
-                'CALLIOPE exhausted %d guesses at T_magma=%g K, Phi_global=%g, '
-                'P_surf=%s bar. Retry with a limit of %d guesses.',
-                limit,
-                opts['T_magma'],
-                opts['Phi_global'],
-                hf_row.get('P_surf', 'unknown'),
-                10 * limit,
-            )
+    try:
+        _partition(opts.copy(), config, hf_row, limit)
+        return
+    except RuntimeError as err:
+        if not _search_exhausted(err, limit, call_fO2_source(config, hf_row)):
+            log.error('Outgassing calculation with CALLIOPE failed')
+            UpdateStatusfile(dirs, 27)
+            raise
 
-
-def _search_exhausted(error: RuntimeError, limit: int) -> bool:
-    """Match only the fixed-offset and fixed-oxygen search limits in CALLIOPE."""
-    message = 'Could not find solution for volatile abundances'
-    return str(error) == f'{message} (max attempts, {limit})' or str(error).startswith(
-        f'{message} + fO2 under authoritative-O mode (max attempts: {limit}). '
+    extended = 10 * limit
+    log.warning(
+        'CALLIOPE exhausted %d guesses at T_magma=%g K, Phi_global=%g, '
+        'P_surf=%s bar. Retry with a limit of %d guesses.',
+        limit,
+        opts['T_magma'],
+        opts['Phi_global'],
+        hf_row.get('P_surf', 'unknown'),
+        extended,
     )
+    try:
+        fallback = _partition(opts.copy(), config, hf_row, extended)
+    except Exception as err:
+        context = f'guess limits {limit} and {extended}'
+        log.error('Outgassing calculation with CALLIOPE failed (%s)', context)
+        UpdateStatusfile(dirs, 27)
+        if type(err) is RuntimeError:
+            raise RuntimeError(f'{err} ({context})') from err
+        err.add_note(context)
+        raise
+    if fallback:
+        log.warning('CALLIOPE returned a fallback with a limit of %d guesses.', extended)
 
 
-def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> None:
-    """Start a seeded search from the unmodified row and copy back only a result."""
+def _search_exhausted(error: RuntimeError, limit: int, source: str) -> bool:
+    """Match the active solver's exhaustion message at the configured limit."""
+    message = 'Could not find solution for volatile abundances'
+    if source == 'from_O_budget':
+        return str(error).startswith(
+            f'{message} + fO2 under authoritative-O mode (max attempts: {limit}). Final attempt: '
+        )
+    return str(error) == f'{message} (max attempts, {limit})'
+
+
+def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> bool:
+    """Copy a successful result into the row and report a fixed-offset fallback."""
     log.debug('Running CALLIOPE...')
 
     # Under from_O_budget the O-conserving solve inverts O_kg_total (a user budget, or
@@ -532,3 +548,4 @@ def _partition(opts: dict, config: Config, hf_row: dict, nguess: int) -> None:
     else:
         hf_row['fO2_shift_IW_derived'] = float(config.outgas.fO2_shift_IW)
         hf_row['O_res'] = 0.0
+    return bool(solvevol_result.get('fallback', False))
