@@ -6600,6 +6600,8 @@ def test_chemistry_target_without_response_writes_helpfile(tmp_path):
 
 def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path):
     """The discarded orbit must never replace the orbit of the kept row."""
+    import netCDF4 as nc
+
     from proteus.outgas.common import OxygenTraceSpent
     from proteus.utils.coupler import (
         CreateHelpfileFromDict,
@@ -6611,14 +6613,24 @@ def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path):
     p.config.orbit.planet_satellite_model = 'ps1d'
     p.config.orbit.satellite.include_satellite = True
 
+    p.config.orbit.module = 'obliqua'
+
     def exhaust_oxygen(*args):
-        """Mark the second trial with an incomplete response and discard it."""
+        """Mark the second trial with a different heating rate and discard it."""
+        p.interior_o.phi = np.array([0.5])
+        p.interior_o.tides = np.array([1e-7])
+        for pair in [('planet', 'satellite'), ('satellite', 'planet')]:
+            response = p.tides_o.add(*pair)
+            response.nmk = np.array([[2, 2, 1]])
+            response.sigma = np.array([1e-5])
+            response.LNk = np.array([0.5 - 0.01j])
         if p.loops['total']:
-            p.tides_o.add('planet', 'satellite')
+            p.interior_o.tides *= 2
             raise OxygenTraceSpent(0.0, 1.0)
 
     _run_main_loop_capturing_plots(
         p,
+        patch('proteus.orbit.wrapper.init_orbit'),
         patch(
             'proteus.outgas.wrapper.run_outgassing_and_vapourisation',
             side_effect=exhaust_oxygen,
@@ -6630,4 +6642,7 @@ def test_trace_stop_without_accepted_response_keeps_last_helpfile_row(tmp_path):
     rows = ReadHelpfileFromCSV(str(tmp_path))
     assert p.o_trace_stop and len(rows) == 1
     assert rows.Time.iloc[-1] == p.hf_row['Time']
-    assert not list((tmp_path / 'data').glob('*_orbit.nc'))
+    (path,) = (tmp_path / 'data').glob('*_orbit.nc')
+    with nc.Dataset(path) as ds:
+        assert ds.Time == rows.Time.iloc[-1]
+        assert ds['tides'][0] == pytest.approx(1e-7)

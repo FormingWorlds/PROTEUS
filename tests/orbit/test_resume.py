@@ -106,6 +106,7 @@ def test_bad_orbit_keeps_no_partial_state(tmp_path, caplog, reason):
     assert result == Tides_t(needs_response=True)
     assert len(caplog.records) == 1
     assert 'approximate' in caplog.text and 'cooldown' in caplog.text
+    assert 'tides_recent.dat' in caplog.text
     if reason == 'stale':
         assert 'does not match' in caplog.text
 
@@ -238,18 +239,15 @@ def test_in_band_snapshot_preserves_unscheduled_csv_target(tmp_path):
 @pytest.mark.parametrize('sign', [-1, 1])
 @pytest.mark.parametrize('distance', [0.071, 0.319])
 def test_legacy_evection_requires_a_known_band_state(tmp_path, sign, distance):
-    """A rounded sample can coincide with the resume time and omit the last substep."""
+    """Inside the neighbourhood a restart needs the saved resonance history."""
     from proteus.orbit.satellite import compute_a_res_prime
 
     orbit, row, tides, interior = _case()
     orbit.solver = OrbitSolver(resonance_margin_enter=0.07, resonance_margin_exit=0.32)
     row['semimajorax_sat'] = R_earth * compute_a_res_prime(row) * (1 + sign * distance)
-    (tmp_path / 'fine_evection_data.csv').write_text(
-        't_abs_yr,filter\n1.22500000e+01,1.00000000e+00\n'
-    )
     with pytest.raises(ValueError, match=r'\|d\|=.*0.07.*0.32') as exc:
         restore_orbit(orbit, tmp_path, row, interior)
-    assert 'snapshot outside' in str(exc.value) and 'start again' in str(exc.value)
+    assert 'matching orbit snapshot' in str(exc.value) and 'start again' in str(exc.value)
     save_orbit(orbit, tmp_path, row, tides, interior)
     assert (
         restore_orbit(orbit, tmp_path, row, interior).resonance_state == tides.resonance_state
@@ -315,3 +313,32 @@ def test_evection_neighbourhood_includes_its_boundary(tmp_path, monkeypatch):
         assert restore_orbit(orbit, tmp_path, row, interior).needs_response
 
     check()
+
+
+def test_inconclusive_orbit_probe_stops_resume(tmp_path, monkeypatch):
+    """A probe timeout gives no evidence that the file is damaged."""
+    from proteus.utils.coupler import SnapshotCheckError
+
+    orbit, row, tides, interior = _case()
+    save_orbit(orbit, tmp_path, row, tides, interior)
+
+    def timeout(path):
+        """Simulate a probe that could not read the file in time."""
+        raise SnapshotCheckError('probe timeout')
+
+    monkeypatch.setattr('proteus.utils.coupler._netcdf_readable', timeout)
+    target = SimpleNamespace(nlev_s=2)
+    with pytest.raises(SnapshotCheckError, match='probe timeout'):
+        restore_orbit(orbit, tmp_path, row, target)
+    assert vars(target) == {'nlev_s': 2}
+
+
+def test_zeroed_modes_require_fresh_spectra(tmp_path):
+    """A zeroed mode table cannot describe a tidal response."""
+    orbit, row, tides, interior = _case('ps1d')
+    save_orbit(orbit, tmp_path, row, tides, interior)
+    with nc.Dataset(next(tmp_path.glob('*_orbit.nc')), 'a') as ds:
+        ds['nmk'][:] = 0
+    result = restore_orbit(orbit, tmp_path, row, interior)
+    assert result.needs_response
+    assert not result.interactions

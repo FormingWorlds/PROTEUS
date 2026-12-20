@@ -1205,3 +1205,54 @@ def test_parameterized_undersampling_warning_is_confined_to_the_window(caplog, t
     caplog.clear()
     inside = _capture_undersampling_warnings(caplog, 'sigmoid', dt_yr=1.0e4, time_yr=1.05e5)
     assert len(inside) == 1
+
+
+def test_sp1d_resume_advances_with_a_fresh_planet_response(
+    tmp_path, monkeypatch, _fast_hansen_table
+):
+    """Use the planet response before the first resumed star orbit step."""
+    from proteus.orbit.resume import restore_orbit
+    from proteus.orbit.wrapper import run_orbit
+
+    config = _make_star_planet_config('sp1d')
+    config.interior_energetics = SimpleNamespace(module='aragog')
+    config.orbit.perturber = 'star'
+    config.orbit.planet_satellite_model = None
+    config.orbit.satellite = SimpleNamespace(include_satellite=False)
+    config.orbit.module = 'obliqua'
+    config.orbit.obliqua = SimpleNamespace(n=[2])
+    config.params = SimpleNamespace(
+        stop=SimpleNamespace(disint=SimpleNamespace(offset_spin=0, offset_roche=0))
+    )
+    row = dict(
+        _make_sp1d_hf_row(),
+        Time=5000.0,
+        M_planet=_SP1D_MPL,
+        M_sat=0.0,
+        semimajorax_sat=0.0,
+        plan_sat_am=0.0,
+        R_obs=_SP1D_RPL,
+        R_xuv=_SP1D_RPL,
+    )
+    interior = _uniform_sphere_interior_for_c_planet()
+    interior.dt = 100.0
+    interior.phi = np.ones(len(interior.density))
+    expected = row.copy()
+    reference = _make_planet_star_tides(-0.01 - 0.02j)
+    evolve_orbit_star(expected, config, {}, reference, interior)
+    calls = []
+
+    def respond(state, dirs, interior, tides, config):
+        """Supply a known spectrum at each call to the external tidal model."""
+        calls.append(state['eccentricity'])
+        tides.interactions[:] = reference.interactions
+        return 0.02
+
+    monkeypatch.setattr('proteus.orbit.obliqua.run_obliqua', respond)
+    tides = restore_orbit(config.orbit, tmp_path, row, interior)
+    before = row['eccentricity']
+    run_orbit(row, config, {'output': str(tmp_path)}, tides, interior)
+    assert row['eccentricity'] < before
+    assert row['eccentricity'] == pytest.approx(expected['eccentricity'], rel=1e-12)
+    assert calls == [before, row['eccentricity']]
+    assert not tides.needs_response
