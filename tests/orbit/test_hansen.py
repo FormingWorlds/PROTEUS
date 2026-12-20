@@ -20,7 +20,7 @@ Exercises:
 - ``padded_k_range_for_evection``: the look-ahead eccentricity padding
   used by ``orbit/obliqua.py`` while the evection resonance band is
   active, including its reduction to the unpadded ``kmin_kmax_for_e``
-  result at zero rate and its clip to the table's own domain.
+  result at zero rate and the optional forecast cap.
 
 Anti-happy-path coverage:
 
@@ -35,8 +35,6 @@ See also:
 """
 
 from __future__ import annotations
-
-import logging
 
 import numpy as np
 import pytest
@@ -299,13 +297,8 @@ def test_init_k_range_table_builds_once_and_is_a_noop_on_repeat_call(monkeypatch
     assert hansen_mod._k_range_table is table_after_first
 
 
-def test_kmin_kmax_for_e_lazily_builds_table_and_clamps_out_of_range_e(monkeypatch):
-    """``kmin_kmax_for_e`` must build the table on first use if absent
-    (patched here to a small fake table, since the real default sweep
-    takes on the order of a minute), and must clamp an eccentricity
-    above the grid's maximum to the last grid point rather than
-    extrapolating or raising.
-    """
+def test_kmin_kmax_for_e_builds_once_and_rejects_outside_grid(monkeypatch):
+    """An invalid eccentricity must not select the outermost mode window."""
     monkeypatch.setattr(hansen_mod, '_k_range_table', None)
     built = {'n_calls': 0}
 
@@ -321,11 +314,11 @@ def test_kmin_kmax_for_e_lazily_builds_table_and_clamps_out_of_range_e(monkeypat
     assert built['n_calls'] == 1
     assert (kmin, kmax) == (-6, 6)
 
-    # Table now exists: a second call must NOT rebuild it.
-    kmin_hi, kmax_hi = kmin_kmax_for_e(10.0)  # far above the grid's max (0.5)
+    assert kmin_kmax_for_e(0.5) == (-10, 12)
+    for e in (-0.01, np.nextafter(0.5, 1), np.nan, np.inf):
+        with pytest.raises(hansen_mod.HansenRangeError, match='eccentricity'):
+            kmin_kmax_for_e(e)
     assert built['n_calls'] == 1
-    # Clamped to the last grid point's window, not extrapolated.
-    assert (kmin_hi, kmax_hi) == (-10, 12)
 
 
 def test_init_hansen_table_is_a_noop_on_repeat_call_without_force(monkeypatch):
@@ -349,11 +342,7 @@ def test_init_hansen_table_is_a_noop_on_repeat_call_without_force(monkeypatch):
 
 
 def test_init_hansen_table_derives_kmin_kmax_from_k_range_table_when_omitted(monkeypatch):
-    """When ``kmin``/``kmax`` are not given, ``init_hansen_table`` must
-    derive them from the (existing) k-range table's own realized bounds
-    -- the overall min of its kmin column and max of its kmax column --
-    rather than requiring the caller to hand-pick a window.
-    """
+    """The default limits cover both signs of every selected harmonic."""
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
     monkeypatch.setattr(
         hansen_mod,
@@ -364,7 +353,7 @@ def test_init_hansen_table_derives_kmin_kmax_from_k_range_table_when_omitted(mon
     )
     init_hansen_table(e_grid=np.array([0.0, 0.2]), n_deg=1, force=True)
     table = hansen_mod._hansen_table
-    assert table.kmin == -10
+    assert table.kmin == -12
     assert table.kmax == 12
 
 
@@ -393,35 +382,21 @@ def test_get_all_m_hansen_lazily_builds_table_when_absent(monkeypatch):
     np.testing.assert_array_equal(k_range, np.arange(-3, 4))
 
 
-def test_get_all_m_hansen_truncates_and_warns_when_requested_k_range_exceeds_table_window(
-    monkeypatch, caplog
-):
-    """Requesting a wider [kmin, kmax] than the table was built with must
-    not crash the caller (a padded, forward-looking request -- see
-    orbit/hansen.py's padded_k_range_for_evection -- can legitimately ask
-    for more than a table built for a narrower eccentricity range
-    covers): it is clipped to the table's actual [kmin, kmax] and a
-    warning is logged, rather than silently returning zeros or raising.
-    """
+@pytest.mark.physics_invariant
+def test_hansen_lookup_rejects_requests_outside_the_table(monkeypatch):
+    """Both grid endpoints are valid. A partial response would lose tidal modes."""
     monkeypatch.setattr(hansen_mod, '_hansen_table', None)
-    init_hansen_table(e_grid=np.array([0.0, 0.1]), kmin=-4, kmax=4, n_deg=2, force=True)
-
-    with caplog.at_level(logging.WARNING, logger='fwl.proteus.orbit.hansen'):
-        k_range, results = get_all_m_hansen(e=0.05, n_deg=2, kmin=-10, kmax=10)
-
-    # Clipped to the table's own [-4, 4] window, not the requested [-10, 10].
-    np.testing.assert_array_equal(k_range, np.arange(-4, 5))
-    assert set(results.keys()) == {-2, -1, 0, 1, 2}
-    assert any('exceeds' in rec.message for rec in caplog.records)
-
-    # Discrimination: a request WITHIN the table's window must produce the
-    # identical result without any truncation warning -- confirms this is
-    # specifically an out-of-window clip, not something that always fires.
-    caplog.clear()
-    with caplog.at_level(logging.WARNING, logger='fwl.proteus.orbit.hansen'):
-        k_range_in, _ = get_all_m_hansen(e=0.05, n_deg=2, kmin=-4, kmax=4)
-    assert len(k_range_in) == 9
-    assert not any('exceeds' in rec.message for rec in caplog.records)
+    init_hansen_table(e_grid=np.array([0.0, 0.1]), kmin=-4, kmax=4)
+    for e in (0.0, 0.1):
+        modes, values = get_all_m_hansen(e, 2, -4, 4)
+        np.testing.assert_array_equal(modes, np.arange(-4, 5))
+        assert values[0][4] == pytest.approx((1 - e**2) ** -1.5, rel=1e-12)
+    for e in (-0.01, np.nextafter(0.1, 1), np.nan, np.inf):
+        with pytest.raises(hansen_mod.HansenRangeError, match='eccentricity'):
+            get_all_m_hansen(e, 2, -4, 4)
+    for bounds in ((-5, 4), (-4, 5), (1, 0)):
+        with pytest.raises(hansen_mod.HansenRangeError, match='k'):
+            get_all_m_hansen(0.05, 2, *bounds)
 
 
 def test_get_all_m_hansen_all_m_are_delta_functions_at_zero_eccentricity(monkeypatch):
@@ -559,21 +534,14 @@ def test_padded_k_range_for_evection_ignores_the_sign_of_de_dt(_fast_k_range_tab
 
 @pytest.mark.physics_invariant
 def test_padded_k_range_for_evection_clips_to_e_cap(_fast_k_range_table):
-    """An extreme rate/look-ahead combination must clip the padded
-    eccentricity to the explicit ``e_cap`` argument rather than
-    extrapolating past it. ``e_cap=0.5`` is deliberately set BELOW the
-    fixture table's own top grid point (0.8), so a pass here cannot be
-    explained by ``kmin_kmax_for_e``'s own internal saturation at the
-    table's edge -- it must come from this function's own clip.
-    """
+    """Only an explicit forecast cap can limit the predicted eccentricity."""
     e_now = 0.2
     huge_pad = padded_k_range_for_evection(
         e_now, de_dt_yr=10.0, dt_next_yr=1000.0, padding_factor=1.0, e_cap=0.5
     )
     assert huge_pad == kmin_kmax_for_e(0.5)
-    # Discrimination: if the clip were silently absorbed by the table's
-    # own top-of-domain saturation instead of this function's e_cap, the
-    # result would equal kmin_kmax_for_e(0.8), not kmin_kmax_for_e(0.5).
+    with pytest.raises(hansen_mod.HansenRangeError, match='eccentricity'):
+        padded_k_range_for_evection(e_now, 10.0, 1000.0)
     assert huge_pad != kmin_kmax_for_e(0.8)
 
 
@@ -586,7 +554,7 @@ def test_default_hansen_limits_cover_every_tabulated_range(monkeypatch):
     )
     monkeypatch.setattr(hansen_mod, '_k_range_table', limits)
     low, high = hansen_mod.default_k_limits()
-    assert low == -5
+    assert low == -6
     assert high == 6
 
 
@@ -609,3 +577,56 @@ def test_evection_prediction_includes_the_zonal_mirror(monkeypatch):
         assert values[0][0] == pytest.approx(values[0][-1], abs=1e-14)
     assert kmin_kmax_for_e(0.9) == (-333, 460)
     assert hansen_mod.default_k_limits() == (-460, 460)
+    for bounds in ((-461, 460), (-460, 461)):
+        with pytest.raises(hansen_mod.HansenRangeError, match='k'):
+            get_all_m_hansen(0.9, 2, *bounds)
+
+
+def _hansen_integral(e, m, modes, samples):
+    """Integrate over eccentric anomaly in radians with the periodic trapezoidal rule.
+
+    The Jacobian dM/dE = r/a changes the power of r/a from -3 to -2.
+    """
+    E = np.arange(samples) * (2 * np.pi / samples)
+    M = E - e * np.sin(E)
+    v = 2 * np.arctan2(np.sqrt(1 + e) * np.sin(E / 2), np.sqrt(1 - e) * np.cos(E / 2))
+    phase = m * v - modes[:, None] * M
+    return np.mean(np.cos(phase) / (1 - e * np.cos(E)) ** 2, axis=1)
+
+
+@pytest.mark.reference_pinned
+@pytest.mark.physics_invariant
+def test_hansen_table_matches_eccentric_anomaly_integral(monkeypatch, validation_plot):
+    """Compare grid nodes with Correia & Valente (2022), Eq. 49, for both tidal orders."""
+    grid = np.array([0.05, 0.74, 0.88])
+    modes = np.unique(np.r_[np.arange(-460, 461, 23), -340, -334, -2, 2, 334, 340])
+    monkeypatch.setattr(hansen_mod, '_hansen_table', None)
+    init_hansen_table(grid, -460, 460)
+    errors = []
+    for e in grid:
+        _, values = get_all_m_hansen(e, 2, -460, 460)
+        residuals = []
+        for m in (0, 2):
+            expected = _hansen_integral(e, m, modes, 4096)
+            coarse = _hansen_integral(e, m, modes, 2048)
+            np.testing.assert_allclose(coarse, expected, atol=1e-12, rtol=0)
+            if m == 2:
+                assert np.max(np.abs(expected - expected[::-1])) > 1e-2
+            actual = values[m][modes + 460]
+            np.testing.assert_allclose(actual, expected, atol=1e-12, rtol=0)
+            residuals.append(np.abs(actual - expected))
+        errors.append(np.max(residuals, axis=0))
+
+    def figure():
+        """Show the larger absolute error of the two orders at each harmonic."""
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=(6, 4), layout='constrained')
+        for e, error in zip(grid, errors, strict=True):
+            ax.plot(modes, error, '.-', label=f'e = {e}')
+        ax.set_xlabel('Harmonic index k')
+        ax.set_ylabel('Absolute coefficient error')
+        ax.legend(loc='lower center', bbox_to_anchor=(0.5, 1.02), ncol=3)
+        return fig
+
+    validation_plot(figure, 'orbit_hansen_integral')

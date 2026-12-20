@@ -1824,6 +1824,7 @@ def test_first_orbit_after_resume_without_spectra(
     assert calls[1:] == ['satellite', row['orbital_period_sat'], 'satellite']
     assert not tides.needs_response
     assert grids[0][1] == pytest.approx(0.002)
+    assert grids[0][-1] == pytest.approx(0.9, abs=0)
 
 
 @pytest.mark.physics_invariant
