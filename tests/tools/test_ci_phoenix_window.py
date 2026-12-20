@@ -254,6 +254,7 @@ def test_setup_step_runs_the_tool_on_linux():
     """The full-data step of setup-proteus calls the tool on Linux runners."""
     text = (ROOT / '.github' / 'actions' / 'setup-proteus' / 'action.yml').read_text()
     step = text.split('- name: Download full integration data', 1)[1].split('- name:', 1)[0]
-    call = r'^\s+if \[ "\$RUNNER_OS" = Linux \]; then python tools/ci_phoenix_window.py; fi$'
+    call = r'^\s+if \[ "\$RUNNER_OS" = Linux \]; then python tools/ci_phoenix_window\.py'
+    call += r' 2>&1 \| tee -a "\$RUNNER_TEMP/fwl-download\.log"; fi$'
     assert re.search(call, step, re.M)
     assert 'set -euo pipefail' in step

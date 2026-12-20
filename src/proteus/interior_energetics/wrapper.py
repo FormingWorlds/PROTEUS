@@ -2337,6 +2337,7 @@ def _remelt_aragog(
         solver.set_initial_entropy(S_ic)
 
     log.info('    mantle re-melted: Aragog restarts from the re-melted entropy profile')
+    interior_o.remelt_pending_reset = True
 
     molten_out = evaluate_molten_state(solver, hf_row)
     if molten_out is not None:
@@ -3034,25 +3035,45 @@ def run_interior(
     # equilibration sees the final zalmoxis_output.dat.
 
 
-def _clear_jax_caches_after_resolve(config: Config) -> None:
-    """Free the compiled JAX programs after an accepted structure re-solve.
+def _linux_map_count() -> int:
+    """Count virtual memory areas in the current Linux process."""
+    with open('/proc/self/maps', 'rb') as maps:
+        return sum(1 for _ in maps)
 
-    Aragog, updated in place on the new structure, compiles its programs again, and
-    those of the previous structure stay mapped until the caches are cleared; a run that
-    re-solves often then reaches the per-process memory-map limit of Linux. Only with the
-    Aragog interior and when JAX is imported; a failure is logged, not raised.
+
+def _clear_jax_caches_after_resolve(config: Config) -> None:
+    """Limit JAX memory maps after an accepted Aragog structure update.
+
+    On Linux, clear above half the process map limit. Also clear if either
+    count is unreadable or the limit is zero or nonnumeric. Other systems
+    keep the compiled programs.
     """
     jax = sys.modules.get('jax')
     if jax is None or config.interior_energetics.module != 'aragog':
         return
+    if sys.platform != 'linux':
+        log.debug('Keeping JAX caches outside Linux')
+        return
+    try:
+        with open('/proc/sys/vm/max_map_count', 'rb') as limit_file:
+            limit = int(limit_file.read())
+        count = _linux_map_count()
+    except Exception as exc:
+        reason = f'Linux map counts unavailable: {exc}'
+    else:
+        if 2 * count <= limit:
+            return
+        reason = f'{count} of {limit} maps'
     t0 = time.perf_counter()
     try:
         jax.clear_caches()
-    except Exception as e:
-        log.warning('JAX caches not cleared after the structure re-solve: %s', e)
+    except Exception as exc:
+        log.warning('JAX caches not cleared after the structure re-solve: %s', exc)
         return
     log.info(
-        'JAX caches cleared after the structure re-solve (%.2f s)', time.perf_counter() - t0
+        'JAX caches cleared after the structure re-solve (%s, %.2f s)',
+        reason,
+        time.perf_counter() - t0,
     )
 
 
