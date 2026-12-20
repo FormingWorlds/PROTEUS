@@ -121,16 +121,27 @@ def _orbit_jacobian(fun, t, y, *params):
     return jac
 
 
-def _integrate_orbit(fun, t_span, y0, *args, **kwargs):
+def _integrate_orbit(fun, t_span, y0, method='RK45', *args, **kwargs):
     """Repeat an out-of-grid trial from the initial orbit with shorter steps.
 
     A real crossing cannot be integrated within the table. Limit the cost
-    of such a crossing to eight halvings and propagate the last range error.
+    of such a crossing to eight step reductions and propagate the last range error.
     """
     start, stop = t_span
     trial_time = start
     evaluated = False
-    method = args[0] if args else kwargs.get('method')
+    if method not in ('RK23', 'RK45', 'DOP853', 'Radau', 'BDF', 'LSODA'):
+        return integrate.solve_ivp(fun, t_span, y0, method, *args, **kwargs)
+    solver = getattr(integrate, method)
+
+    class OrbitStep(solver):
+        """Track the last accepted time before each call to the selected solver."""
+
+        def step(self):
+            """Record the start of this step, including any internal retries."""
+            nonlocal step_start
+            step_start = self.t
+            return super().step()
 
     def rate(t, y, *params):
         """Record the time of the trial that requests the tidal response."""
@@ -146,20 +157,24 @@ def _integrate_orbit(fun, t_span, y0, *args, **kwargs):
 
     retries = 0
     while True:
+        step_start = start
         try:
-            return integrate.solve_ivp(rate, t_span, y0, *args, **kwargs)
+            return integrate.solve_ivp(rate, t_span, y0, OrbitStep, *args, **kwargs)
         except HansenEccentricityError:
             if not evaluated:
                 raise
-            if method in ('Radau', 'BDF') and kwargs.get('jac') is None:
+            interval = abs(trial_time - step_start)
+            if solver in (integrate.Radau, integrate.BDF) and kwargs.get('jac') is None:
                 kwargs['jac'] = jacobian
-                continue
-            if trial_time == start or retries == 8:
+                if interval == 0:
+                    continue
+            if interval == 0 or retries == 8:
                 raise
             retries += 1
-            limit = min(abs(stop - start), kwargs.get('max_step', np.inf)) / 2
+            previous = min(abs(stop - start), kwargs.get('max_step', np.inf))
+            limit = min(interval, previous / 2)
             # SciPy probes the initial slope before it applies max_step.
-            first = kwargs.get('first_step') or abs(trial_time - start)
+            first = kwargs.get('first_step') or interval
             kwargs['first_step'] = min(first / 2, limit)
             kwargs['max_step'] = limit
 
