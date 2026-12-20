@@ -91,13 +91,15 @@ def _fixed_point(table):
             r, p = (np.asarray(res[x], float) for x in ('radii', 'pressure'))
             core = is_core(np.asarray(res['mass_enclosed'], float), res['cmb_mass'])
             rc, pc = float(res['core']['r'][-1]), float(res['core']['P'][-1])
-            above = r_m > rc
+            # Keep the temperature jump at the CMB out of the first mantle interval.
+            mantle_edge = rc * (1 + 1e-9)
+            above = r_m > mantle_edge
             arrays = (
-                np.concatenate([r[core], [rc], r_m[above]]),
+                np.concatenate([r[core], [rc, mantle_edge], r_m[above]]),
                 np.concatenate(
                     [
                         table_temperature(p[core], table),
-                        [float(table_temperature(pc, table))],
+                        [float(table_temperature(pc, table)), np.interp(rc, r_m, t_m)],
                         t_m[above],
                     ]
                 ),
@@ -117,9 +119,9 @@ def test_the_core_table_gives_the_structure_of_two_independent_paths(
     solves of the same state: the numpy path with the same table (other integrator, other
     temperature code) and a fixed point without the table (the core T given by radius,
     iterated on the core node pressures). R_core, R_int, P_center and P_cmb agree within 1e-5
-    (measured at most 5.5e-7; with --junitxml the values go to the report). The table moves the
+    (see the values in the JUnit XML report). The table moves the
     largest of the 4 values against a core at the temperature of the deepest mantle node by more
-    than 1e-2 (measured 4.6 % in P_center)."""
+    than 1e-2."""
     state = np.load(STATE)
     arrays = (state['r'], state['T'])
     table = (state['table_P'], state['table_T'])
@@ -141,7 +143,7 @@ def test_the_core_table_gives_the_structure_of_two_independent_paths(
             assert np.isfinite(value), (path, key)
             assert path == 'deepest_T' or value < LIMIT, (path, key, value)
     assert max(rel['deepest_T']) > 1e-2
-    # 2 digits: each shift lies >= 2e-3 from a rounding step, far above platform differences
+    # Show each shift to 2 significant figures in the comparison plot.
     shown = [float(f'{v:.2g}') for v in rel['deepest_T']]
 
     def temperature_figure():
@@ -159,7 +161,9 @@ def test_the_core_table_gives_the_structure_of_two_independent_paths(
             top = int(np.count_nonzero(np.asarray(res['mass_enclosed']) < res['cmb_mass']))
             # 20 nodes and the 2 at the CMB step keep the SVG small
             keep = np.union1d(np.linspace(0, n - 1, 20).astype(int), [top - 1, top])
-            ax.plot(r[keep], np.asarray(res['temperature'], float)[keep], style, label=label)
+            # Show temperatures to 0.1 K. The solves differ by a few mK between platforms.
+            temperature = np.asarray(res['temperature'], float)[keep]
+            ax.plot(r[keep], temperature.round(1), style, label=label)
         ax.set_xticks([0, 2000, 4000])
         ax.set_xlabel('radius [km]')
         ax.set_ylabel('temperature [K]')
