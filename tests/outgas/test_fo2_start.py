@@ -975,6 +975,56 @@ def test_invalid_start_temperature_never_reaches_the_seed_solve(temperature):
     """The magma temperature must be finite and above 0 K before the first solve."""
     row = _start_row(T_magma=temperature)
     solve = MagicMock()
-    with pytest.raises(RuntimeError, match='T_magma'):
+    with pytest.raises(RuntimeError, match='T_magma must be finite and above 0 K') as exc:
         fo2_start.seed_call(_config(), row, solve)
+    assert f'got {temperature} K' in str(exc.value)
     solve.assert_not_called()
+
+
+def test_malformed_saved_elements_cannot_supply_a_default_mode(tmp_path):
+    """An invalid elements table leaves the oxygen mode unknown even with a version."""
+    saved = (
+        'config_version = "3.2"\nplanet.fO2_source = "user_constant"\nplanet.elements = false\n'
+    )
+    record = tmp_path / 'init_coupler.toml'
+    record.write_text(saved)
+    request = tmp_path / 'request.toml'
+    request.write_text('')
+    with pytest.raises(ValueError, match='Cannot determine the oxygen law') as exc:
+        fo2_start.check_resume_oxygen(_config(source='user_constant'), request, tmp_path)
+    assert 'planet.elements.O_mode' in str(exc.value)
+    assert record.read_text() == saved
+
+
+@pytest.mark.parametrize(
+    'source, mode, text',
+    [
+        ('user_constant', 'ic_chemistry', '['),
+        ('from_mantle_redox', 'ic_chemistry', ''),
+        ('user_constant', 'ppmw', ''),
+        ('user_constant', 'FeO_mantle_wt_pct', ''),
+    ],
+)
+def test_resume_accepts_the_recorded_law_without_an_override(tmp_path, source, mode, text):
+    """An empty or unreadable request cannot override an explicit saved oxygen law."""
+    saved = f'planet.fO2_source = "{source}"\nplanet.elements.O_mode = "{mode}"\n'
+    record = tmp_path / 'init_coupler.toml'
+    record.write_text(saved)
+    request = tmp_path / 'request.toml'
+    request.write_text(text)
+    config = _config(source=source, O_mode=mode)
+    fo2_start.check_resume_oxygen(config, request, tmp_path)
+    assert (config.planet.fO2_source, config.planet.elements.O_mode) == (source, mode)
+    assert record.read_text() == saved
+
+
+@pytest.mark.physics_invariant
+def test_positive_temperature_below_one_kelvin_seeds_at_the_floor():
+    """A positive magma temperature below the floor still permits a seed solve."""
+    config = _config()
+    row = _start_row(T_magma=0.5)
+    solve = MagicMock(side_effect=lambda state: state.update(O_kg_total=O_SEED))
+    fo2_start.seed_call(config, row, solve)
+    solve.assert_called_once_with(row)
+    assert row['T_O_seed'] == config.outgas.T_floor
+    assert row['O_kg_seed'] == O_SEED
