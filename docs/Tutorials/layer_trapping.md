@@ -113,6 +113,16 @@ for frac in (0.25, 0.5, 0.75):
 Once the mush forms, the ocean melt falls faster than the global melt fraction, because more and more of the melt sits between the crystals of the mush.
 The chemistry dissolves the volatiles into the ocean melt alone, so the water the shrinking ocean cannot hold goes to the atmosphere, or is buried by the nodes that leave the ocean.
 
+### Check the drainage step
+
+The drainage scheme splits each coupling step into shorter sub-steps. It retries a sub-step if too much melt would leave a node. In rows with mush, inspect the total number of attempts. This count includes rejected attempts but does not show them separately.
+
+```python
+print(mush[['Time', 'trap_n_mush', 'trap_n_substeps', 'trap_kg_returned']].tail())
+```
+
+Search the log in `output/tutorial_layer_trapping/` for `Layer drainage stopped`. Each interval between entries into the mush allows 20 000 attempts. The warning gives the time left undrained in seconds. The total for the coupling step can exceed 20 000 if several nodes enter at different times. See [why a thin cell can need a shorter step](../Explanations/outgas.md#why-can-a-thin-cell-need-a-shorter-step).
+
 ## Step 6: compare the 3 atmospheres
 
 The block plots the trapped share of hydrogen and the water in the atmosphere of each run:
