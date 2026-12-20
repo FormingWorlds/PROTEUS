@@ -182,16 +182,18 @@ def _restore_record(dirs: dict | None, row: dict, n: int | None = None):
 def persist_node_record(dirs: dict | None, hf_row: dict, interior_o) -> None:
     """Append the layer record once to the snapshot written for this row."""
     snapshot = getattr(interior_o, 'trap_snapshot', None)
-    if snapshot is None:
-        return
     interior_o.trap_snapshot = None
     record = getattr(interior_o, 'trap_record', None)
-    if record is None:
+    if snapshot is None or record is None or not dirs:
         return
-    path, time, size, mtime = snapshot
+    path, time, size, mtime, inode = snapshot
     try:
         st = os.stat(path)
-        if (time, size, mtime) != (hf_row['Time'], st.st_size, st.st_mtime_ns):
+        if time != hf_row.get('Time') or (size, mtime, inode) != (
+            st.st_size,
+            st.st_mtime_ns,
+            st.st_ino,
+        ):
             raise ValueError('snapshot or row changed')
         write_record(path, record)
     except (OSError, RuntimeError, ValueError) as exc:

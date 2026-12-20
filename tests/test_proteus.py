@@ -5242,7 +5242,7 @@ def _run_resumed_loop_until_stop(
         mock_interior_t = stack.enter_context(
             patch('proteus.interior_energetics.common.Interior_t')
         )
-        mock_interior_t.return_value = MagicMock(dt=100.0, ic=1)
+        mock_interior_t.return_value = MagicMock(dt=100.0, ic=1, trap_snapshot=None)
         mock_atmos_t = stack.enter_context(patch('proteus.atmos_clim.common.Atmos_t'))
         mock_atmos_t.return_value = SimpleNamespace(converged=True)
         mock_spectrum = stack.enter_context(patch('proteus.star.wrapper.get_new_spectrum'))

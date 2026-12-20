@@ -3649,6 +3649,7 @@ def write_final_snapshot(config: Config, interior_o: Interior_t, dirs: dict, hf_
     hf_row : dict
         Final helpfile row.
     """
+    interior_o.trap_snapshot = None
     if _DIFFRAX_RESEARCH_ONLY:
         # The diffrax runner writes its own snapshots; the numpy solver is stale.
         return

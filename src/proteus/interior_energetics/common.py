@@ -1505,15 +1505,20 @@ def finish_snapshot(config, dirs, time, interior_o, hf_row):
     from proteus.interior_chem.redox import store_profile_snapshot
     from proteus.utils.helper import format_subyear_time
 
+    interior_o.trap_snapshot = None
     store_profile_snapshot(config, dirs, time, interior_o, hf_row)
-    if getattr(getattr(config, 'outgas', None), 'trap_mode', None) == 'layers' and time > 0:
+    if (
+        config.interior_energetics.module == 'aragog'
+        and getattr(config.outgas, 'trap_mode', None) == 'layers'
+        and time > 0
+    ):
         path = os.path.join(dirs['output'], 'data', format_subyear_time(time) + '_int.nc')
         try:
             st = os.stat(path)
         except OSError as exc:
             log.warning('Cannot record %s (%s). A resume skips missing snapshots.', path, exc)
             return
-        interior_o.trap_snapshot = (path, time, st.st_size, st.st_mtime_ns)
+        interior_o.trap_snapshot = (path, time, st.st_size, st.st_mtime_ns, st.st_ino)
 
 
 def get_C_planet(hf_row: dict, config: Config, interior_o: Interior_t):
