@@ -1102,6 +1102,8 @@ def test_a_drainage_out_of_sub_steps_leaves_the_rest_undrained(caplog):
     assert (huge.elapsed, huge.repeated, huge.returned) == (0.0, 1, 0.0)
     partial = _fed_node(mobility=(1.0, 0.0), seconds=1.0, max_substeps=1)
     assert partial.elapsed == pytest.approx(0.4)
+    complete = _fed_node(mobility=(1.0, 0.0), seconds=0.4, max_substeps=1)
+    assert complete.elapsed == pytest.approx(0.4)
     stops = [r.getMessage() for r in caplog.records]
     assert len(stops) == 4 and all('s undrained' in m for m in stops)
     assert 'attempts = 1,' in stops[0] and '0 of 0.4 s integrated' in stops[0]
@@ -1152,7 +1154,7 @@ def test_trial_density_sets_the_roundoff_limit_per_species(monkeypatch):
     """A second tracer with a larger density cannot mask a deficit above 1e-12."""
     column = _fed_column((1.0, 1.0), (1.0, 1.0))
     psi = np.full(2, 0.5)
-    tracer = np.array([[1.0, 0.0], [100.0, 0.0]])
+    tracer = np.array([[1.0, 0.0], [100.0, 100.0]])
     fluxes = layer_drainage._layer_fluxes(psi, *column)
 
     def advance(deficit):
@@ -1165,11 +1167,17 @@ def test_trial_density_sets_the_roundoff_limit_per_species(monkeypatch):
             return np.zeros(2), rate, 0.0, np.zeros(2), 1.0
 
         monkeypatch.setattr(layer_drainage, '_rates', rates)
-        return layer_drainage._substep(psi, tracer, column, fluxes, (psi, psi), 1.0, 1.0)
+        try:
+            _, mass, *_ = layer_drainage._substep(
+                psi, tracer, column, fluxes, (psi, psi), 1.0, 1.0
+            )
+        except RuntimeError as exc:
+            assert 'left a node' in str(exc)
+            return None
+        return mass[0, 1]
 
-    assert advance(0.999e-12)[1][0, 1] == 0.0
-    with pytest.raises(RuntimeError, match='left a node'):
-        advance(1.001e-12)
+    assert advance(0.999e-12) == 0.0
+    assert advance(1.001e-12) is None
 
 
 @pytest.mark.physics_invariant
