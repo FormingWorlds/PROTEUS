@@ -117,7 +117,7 @@ A band merges absorption features of different strength, so fewer bands are fast
 
 **Where this is checked.** [Spectral resolution of the default spectral file](../Validation/atmos_clim/spectral_file.md).
 
-#### The gas continuum
+### The gas continuum
 
 Between its spectral lines a gas still absorbs. Part of this continuum comes from H$_2$O, and part from collision-induced absorption: 2 molecules that collide form a short-lived pair, and the pair absorbs where each molecule alone does not. The absorption grows with the product of the 2 partial pressures, so it matters most in thick atmospheres.
 

@@ -14,12 +14,30 @@ One test reads the setting inside the live AGNI atmosphere. Two tests compare th
 | Test | Reference | What it checks |
 |---|---|---|
 | `test_integration_agni_transparent_limit::test_the_continuum_switch_reaches_the_live_agni_atmosphere` | The control flag of SOCRATES, the radiation code inside AGNI | The continuum is on in the live atmosphere by default and off with `continua = false` |
-| `test_integration_agni_runaway_limit::test_default_spectral_file_reproduces_the_runaway_radiation_limit` | Goldblatt et al. (2013)[^cite-goldblatt2013], Kopparapu et al. (2013)[^cite-kopparapu2013] and Hamano et al. (2015)[^cite-hamano2015] | With the continuum, the outgoing longwave radiation (OLR) of a steam atmosphere lies in the band of the published curves from 425 to 1500 K, and equals its stored value at every temperature ([Spectral resolution](spectral_file.md#radiation-limit-of-a-steam-atmosphere)) |
-| `test_integration_agni_runaway_limit::test_steam_without_the_continuum_radiates_above_every_published_curve` | The same 3 curves | Without the continuum, the OLR of the same column lies above the band at every temperature, by more than the width of the band |
+| `test_integration_agni_runaway_limit::test_default_spectral_file_reproduces_the_runaway_radiation_limit` | Goldblatt et al. (2013)[^cite-goldblatt2013], Kopparapu et al. (2013)[^cite-kopparapu2013] and Hamano et al. (2015)[^cite-hamano2015] | With the continuum, the outgoing longwave radiation (OLR) of a steam atmosphere lies in the extended published range from 425 to 1500 K, and equals its stored value at every temperature ([Spectral resolution](spectral_file.md#radiation-limit-of-a-steam-atmosphere)) |
+| `test_integration_agni_runaway_limit::test_steam_without_the_continuum_radiates_above_every_published_curve` | The same 3 curves | Without the continuum, the OLR of the same column lies above the extended published range at every temperature by more than its width |
+
+## Gas continuum setting in AGNI
+
+**Why this check exists.** A configuration can request the gas continuum even if the radiation code never receives that setting.
+
+**What it tests.** The test starts AGNI with a spectral file that contains continuum data. It reads the SOCRATES control flag for the default setting and for `continua = false`.
+
+**How we know the right answer.** The flag must be on by default and off when the configuration sets `continua = false`.
+
+**Why it matters.** The flag tells us whether SOCRATES includes continuum absorption in the heat loss calculation.
+
+There is no plot because the flag has only 2 values, on and off.
+
+??? info "Test details"
+    - Reference: the SOCRATES control flag `atmos.control.l_cont_gen` in the live AGNI atmosphere.
+    - Tolerance: exact agreement for both settings.
+    - Test id: `tests/integration/test_integration_agni_transparent_limit.py::test_the_continuum_switch_reaches_the_live_agni_atmosphere`
+    - Command: `PROTEUS_CI_NIGHTLY=1 pytest tests/integration/test_integration_agni_transparent_limit.py::test_the_continuum_switch_reaches_the_live_agni_atmosphere`
 
 ## Steam atmosphere with and without the continuum
 
-**Why this check exists.** The published models of a steam atmosphere all include an H$_2$O continuum, so their curves tell whether AGNI includes one. The test fails if the 2 settings give the same result, or if the result without the continuum comes close to the published band. Then the band of the [steam test](spectral_file.md#radiation-limit-of-a-steam-atmosphere) could no longer tell the 2 settings apart.
+**Why this check exists.** The published models of a steam atmosphere all include an H$_2$O continuum, so their curves tell whether AGNI includes one. The test fails if the 2 settings give the same result, or if the result without the continuum comes close to the published range. Then the [steam test](spectral_file.md#radiation-limit-of-a-steam-atmosphere) could no longer tell the 2 settings apart.
 
 **What it tests.** The column is the pure-steam column of the steam test: a water inventory of 270 bar, 45 surface temperatures from 400 to 1500 K, the default spectral file, and one radiation call per temperature. The only change is the switch.
 
@@ -30,11 +48,11 @@ One test reads the setting inside the live AGNI atmosphere. Two tests compare th
 ![OLR of a pure-steam atmosphere with and without the gas continuum against surface temperature, with 3 published curves](../../assets/validation/atmos_clim_agni_continuum_steam.svg#only-light){ width="80%" }
 ![OLR of a pure-steam atmosphere with and without the gas continuum against surface temperature, with 3 published curves](../../assets/validation/atmos_clim_agni_continuum_steam_dark.svg#only-dark){ width="80%" }
 
-**How to read the plot.** The x-axis is the surface temperature in K and the y-axis the OLR in W m$^{-2}$. The dashed lines are the 3 published curves and the shaded area is the band of the test. The solid line, with the continuum, runs along the band; the dash-dotted line, without it, lies about 190 W m$^{-2}$ higher. The plot draws the stored values, so it is the same after every run.
+**How to read the plot.** The x-axis is the surface temperature in K and the y-axis the OLR in W m$^{-2}$. The dashed lines are the 3 published curves and the shaded area shows the published range extended by half the spread on each side. The solid line, with the continuum, follows this range. The dash-dotted line, without it, lies about 190 W m$^{-2}$ higher. The plot draws the stored values, so it is the same after every run.
 
 **Known limit.**
 
-- At 400 K the OLR with the continuum lies 0.3 W m$^{-2}$ above the band, so the steam test leaves that temperature out of the band check.
+- At 400 K the OLR with the continuum lies 0.3 W m$^{-2}$ above the extended published range, so the steam test omits that temperature from the range check.
 - The 3 curves use different H$_2$O continua (MT_CKD 2.4, MT_CKD 2.5 and the BPS formalism). The case compares models, not measurements.
 - The curves are read from 1 figure, Fig. 12a of Hamano et al. (2015), for a column of 260 bar. The reads differ from the lines of the figure by at most 1.1 W m$^{-2}$ between 400 and 1500 K. The 10 bar difference to our column changes the OLR with the continuum by at most 0.03 W m$^{-2}$ up to 1500 K.
 - The case covers pure steam up to 1500 K. The published curves go on to 1970 to 2270 K, but there the spectral file is too coarse for this test: at 2200 K, 64 bands and 2048 bands differ by 53 % ([Spectral resolution](spectral_file.md#radiation-limit-of-a-steam-atmosphere)).
@@ -42,7 +60,7 @@ One test reads the setting inside the live AGNI atmosphere. Two tests compare th
 
 ??? info "Test details"
     - Reference: the curves of `res/literature_data/runaway` of AGNI, and the stored OLR without the continuum (`olr_proudspire64_no_continuum` in `tests/data/agni_runaway/olr.json`).
-    - Tolerance: at 400 to 1500 K the OLR lies above the upper edge of the band by more than the width of the band, and equals its stored value within relative 1e-4.
+    - Tolerance: at 400 to 1500 K the OLR lies above the upper edge of the extended published range by more than its width, and equals its stored value within relative 1e-4.
     - Needs: the Julia AGNI installation; the test skips unless `PROTEUS_CI_NIGHTLY=1` is set, as in the nightly workflow.
     - Test id: `tests/integration/test_integration_agni_runaway_limit.py::test_steam_without_the_continuum_radiates_above_every_published_curve`
     - Command: `PROTEUS_CI_NIGHTLY=1 pytest -m reference_pinned tests/integration/test_integration_agni_runaway_limit.py --validation-plots`

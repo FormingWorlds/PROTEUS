@@ -292,3 +292,27 @@ def test_version_reports_the_effect_of_an_omitted_limit(tmp_path, version):
     assert read_config_object(current).atmos_clim.agni.psurf_thresh == pytest.approx(
         1e-4, rel=1e-12
     )
+
+
+@pytest.mark.parametrize(
+    'version, body, warn',
+    [
+        ('3.0', '', True),
+        ('3.1', '[atmos_clim]\nmodule = "agni"', True),
+        ('3.1', '[atmos_clim]\ncontinua = false', False),
+        ('3.1', '[atmos_clim]\ncontinua = true', False),
+        ('3.1', '[atmos_clim]\nmodule = "janus"', False),
+        ('3.1', 'ref_config = "base.toml"', True),
+        ('3.1', 'ref_config = "base.toml"\n["atmos_clim.continua"]\nvalues = [false]', False),
+        ('3.2', '', False),
+    ],
+)
+def test_continuum_notice(tmp_path, capsys, version, body, warn):
+    """Only migrations across 3.2 with an implicit AGNI continuum need a notice."""
+    src = _write(tmp_path, f'config_version = "{version}"\n{body}\n')
+    assert mig.main([str(src)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith('Wrote ')
+    assert [i for i, line in enumerate(lines) if 'atmos_clim.continua' in line] == (
+        [1] if warn else []
+    )

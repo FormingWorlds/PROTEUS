@@ -130,8 +130,8 @@ PROTOCOL_STOP = {
     'params.stop.clock.enabled': False,
 }
 
-# Settings that every case keeps from the runs on the CHILI docs page (PROTEUS d0c7f080,
-# AGNI conduction then off by default) where the tutorial configs differ.
+# The generated cases retain these settings from the submitted CHILI runs
+# but include the gas continuum that those runs omitted.
 RUN_SETTINGS = {
     'atmos_clim.spectral_bands': '48',
     'atmos_clim.spectral_group': 'Dayspring',

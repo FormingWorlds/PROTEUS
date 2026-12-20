@@ -8,6 +8,8 @@ The tool fills omitted fields from the 2.0 defaults in
 ``migrate_data/v2_defaults.json``, maps the active fields to the 3.3 schema
 and writes explicit values and defaults that differ from 3.3. It also sets
 fields such as ``kappah_floor`` that affect the result and have no 2.0 key.
+If an AGNI or grid file omits ``atmos_clim.continua``, the tool writes nothing
+for it and prints a notice that the gas continuum changes AGNI results.
 
 The report lists unrecognised input keys and warns about active fields
 without a target. The tool validates the translated configuration against
@@ -1044,6 +1046,15 @@ def main(argv=None):
     out = args.output or args.input.with_suffix('.v3.toml')
     _dump_toml(nested, out)
     print(f'Wrote {out}')
+    clim = data.get('atmos_clim', {})
+    if (
+        (args.grid or clim.get('module', 'agni') == 'agni')
+        and 'continua' not in clim
+        and 'atmos_clim.continua' not in data
+    ):
+        print(
+            'AGNI now includes the gas continuum by default (atmos_clim.continua), so results change.'
+        )
     print(report.text())
     return 0
 
