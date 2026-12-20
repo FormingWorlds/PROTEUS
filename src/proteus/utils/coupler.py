@@ -2803,7 +2803,8 @@ def select_resumable_snapshot(
             if impacts and not landed:
                 if archived is None:
                     archived = archive.member_names(data_dir)
-                names = [*int_paths, *atm_paths, format_subyear_time(t) + '_zalmoxis.dat']
+                stamp = format_subyear_time(t)
+                names = [*int_paths, *atm_paths, stamp + '_zalmoxis.dat', stamp + '_orbit.nc']
                 if wanted := archived.intersection(map(os.path.basename, names)):
                     archive.extract_names(data_dir, wanted)
             # No interior candidates: the module (dummy/boundary) writes no snapshot. A
@@ -2908,6 +2909,7 @@ def select_resumable_snapshot(
         # A dropped row's structure copy (Zalmoxis + Aragog) goes with its snapshot,
         # unless it shares the kept row's name (rows under 1e-3 yr apart).
         safe_rm(os.path.join(data_dir, name + '_zalmoxis.dat'))
+        safe_rm(os.path.join(data_dir, name + '_orbit.nc'))
     if not dropped:
         return hf_all, []
     if impacts:
