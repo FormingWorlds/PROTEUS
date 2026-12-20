@@ -140,31 +140,42 @@ in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
 
 ### Compare cooling histories before solidification
 
-For cases 3, 4, 12 and 17 without `--short`, compare only the ages
-that all trajectories cover. A trajectory ends at the first accepted
-row where the mantle melt mass fraction `Phi_global` is at or below
-`params.stop.solid.phi_crit`. If the mantle stays molten, use the last
-row. A later remelt cannot extend the trajectory.
+For cases 3, 4, 12 and 17 without `--short`, keep the configured stops.
+Each trajectory contains accepted rows through the first row where
+`Phi_global` (mantle melt mass fraction) falls to or below
+`params.stop.solid.phi_crit`. A remelt cannot extend it. For a molten
+mantle, use the last row.
 
-The common interval runs from the latest start to the earliest endpoint
-across the current run, previous run and all reference starts. The tool
-recomputes extrema, changes in mass, residuals and scatter over this
-interval. It samples the physical fields at 25%, 50% and 75% of the
-interval. It compares the first solid ages (`solid_yr`) separately.
-Unlike end states or differences in the other melt crossings need review.
+Measure each batch from the latest initial age to the earliest endpoint.
+For comparisons, take this common interval across the current batch,
+previous batch and all reference runs. Measure reference scatter over
+that interval.
 
-Keep the compressed `.npz` file beside its CSV. The CSV records the
-checksum and summarises the measurement independently of other batches.
-The check fails for a missing or damaged trajectory, an empty interval
-or interpolation across an impact. The tool never extrapolates.
+- Sample physical fields at 25%, 50% and 75% of the interval. Interpolate
+  cumulative masses at both boundaries to calculate changes.
+- Peak errors use only accepted rows in the interval, including exact
+  endpoints. Only `E_residual_cons_frac` excludes age zero. Cumulative
+  residuals retain contributions from before a restart.
+- `solid_yr` is the age of the first accepted solid row, even beyond the
+  common interval. It depends on step size. Review differences in end
+  states or other melt crossings.
 
-In `report.json`, read `comparison_end_yr` and `comparison_wall_s` for
-the end age and elapsed seconds of the common interval. The lists
-`endpoints_yr` and `end_states` give each current trajectory's endpoint
-and state (`solid` or `molten`), plain run first. The run keeps its
-configured stops. The solver checks, flags, step count and `wall_s`
-in the report cover the run through its stop. The CSV gives elapsed
-seconds between the ages of the measurement.
+Keep the compressed `.npz` beside its CSV. The CSV records the checksum
+and summarises the batch over its own interval. Missing or damaged
+trajectories, empty intervals and peaks without accepted samples fail
+the check. The tool never extrapolates or interpolates across impacts.
+With escape enabled, an impact in the trajectory fails the mass check.
+
+Read the time spans in `report.json` as follows.
+
+- `comparison_end_yr` and `comparison_wall_s` give the common end age
+  and elapsed seconds.
+- `endpoints_yr` and `end_states` give each trajectory's endpoint and
+  state (`solid` or `molten`), plain run first.
+- `diagnostics` covers the plain run from age zero through its trajectory
+  endpoint, including rows before a restart.
+- Checks and flags cover the full run. Steps and `wall_s` cover the timed
+  run through its stop.
 
 ## How the tool checks energy and solver cost
 

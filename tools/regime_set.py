@@ -229,12 +229,11 @@ def closure(frame, cfg, profile=None):
         rtol=1e-12,
     ):
         raise ValueError('inconsistent energy residual')
-    out['E_residual_cons_frac'] = abs(frame.E_residual_cons_frac.iloc[1:]).max()
-    for key in ('solver_residual_J', 'E_core_residual_frac'):
-        out[key] = abs(frame[key]).max()
-    if profile is not None:
-        for key in ('E_residual_cons_frac', 'solver_residual_J', 'E_core_residual_frac'):
-            profile['peak_' + key] = abs(frame[key].to_numpy())
+    for key in ('E_residual_cons_frac', 'solver_residual_J', 'E_core_residual_frac'):
+        residual = frame[key].abs()
+        out[key] = (residual.iloc[1:] if key == 'E_residual_cons_frac' else residual).max()
+        if profile is not None:
+            profile['peak_' + key] = residual.to_numpy()
     return out
 
 
@@ -440,7 +439,9 @@ def compare(values, reference, spread):
         cost = key in ('steps', 'wall_s')
         if value > 1.5 * base if cost else abs(delta) > tolerance:
             percent = 100 * delta / abs(base) if base else None
-            primary = key.startswith(('T_magma', 'Phi_global', 'R_int', 'first_', 'last_'))
+            primary = key == 'solid_yr' or key.startswith(
+                ('T_magma', 'Phi_global', 'R_int', 'first_', 'last_')
+            )
             changes[key] = {
                 'delta': delta,
                 'percent': percent,
@@ -731,6 +732,7 @@ def execute():
             try:
                 diagnostics = closure(frame, cfg, profile)
             except ValueError as exc:
+                diagnostics = {}
                 failure = str(exc)
             else:
                 window = window.assign(**{k: v[offset:] for k, v in profile.items()})
@@ -955,11 +957,11 @@ def aligned(*samples):
     for sample in samples:
         if len(sample['tracks']) != sample['starts']:
             raise ValueError('missing trajectory')
+        columns = sample.get('columns', [])
+        if tuple(columns[: len(TRACK)]) != TRACK or len(set(columns)) != len(columns):
+            raise ValueError('invalid trajectory columns')
         group = []
         for data in sample['tracks']:
-            columns = sample.get('columns', list(TRACK))
-            if tuple(columns[: len(TRACK)]) != TRACK or len(set(columns)) != len(columns):
-                raise ValueError('invalid trajectory columns')
             frame = pd.DataFrame(data, columns=columns, dtype=float)
             if (
                 not np.isfinite(frame.to_numpy()).all()
@@ -979,7 +981,8 @@ def aligned(*samples):
         metrics_by_seed = []
         states = []
         for frame in group:
-            part = interval(frame, start, end)
+            peaks = [k for k in frame if k.startswith('peak_')]
+            part = interval(frame.drop(columns=peaks), start, end)
             elapsed = part.runtime.iloc[-1] - part.runtime.iloc[0]
             if elapsed <= 0:
                 raise ValueError('invalid elapsed time')
@@ -990,17 +993,19 @@ def aligned(*samples):
             solid = frame.Phi_global.iloc[-1] <= threshold
             if solid:
                 metrics['solid_yr'] = frame.Time.iloc[-1]
+            accepted = frame.loc[frame.Time.between(start, end)]
+            for col in peaks:
+                name = col.removeprefix('peak_')
+                series = accepted[col]
+                if name == 'E_residual_cons_frac':
+                    series = series[accepted.Time > 0]
+                if series.empty:
+                    raise ValueError(f'no accepted row for {name} in the common interval')
+                metrics[name] = series.max()
             for col in part.columns[len(TRACK) :]:
-                kind, name = col.split('_', 1)
-                series = part[col]
-                if kind == 'peak':
-                    metrics[name] = (
-                        series.iloc[1:] if name == 'E_residual_cons_frac' else series
-                    ).max()
-                elif kind == 'delta':
-                    metrics[name] = series.iloc[-1] - series.iloc[0]
-                else:
+                if not col.startswith('delta_'):
                     raise ValueError('unknown diagnostic in trajectory')
+                metrics[col.removeprefix('delta_')] = part[col].iloc[-1] - part[col].iloc[0]
             metrics_by_seed.append(metrics)
             states.append('solid' if solid else 'molten')
         values = metrics_by_seed[0]
@@ -1057,9 +1062,11 @@ def snapshot(records, ages, scatter):
     )
     if job.get('case') in SOLID_LIMIT and not job.get('short', False):
         threshold = result['phi_crit']
-        columns = list(TRACK) + sorted(
-            k for k in records[0][2] if k.startswith(('peak_', 'delta_'))
-        )
+        diagnostics = sorted(k for k in records[0][2] if k.startswith(('peak_', 'delta_')))
+        names = {k.split('_', 1)[1] for k in diagnostics}
+        if len(names) != len(diagnostics):
+            raise ValueError('ambiguous trajectory diagnostics')
+        columns = list(TRACK) + diagnostics
         meta['columns'] = columns
         tracks = []
         for seed in range(meta['starts']):
@@ -1070,10 +1077,9 @@ def snapshot(records, ages, scatter):
             if not np.isfinite(measured).all() or sample['wall_s'] <= 0:
                 raise ValueError('invalid measurement')
             prefix = solid_prefix(frame, threshold)
-            if {k.split('_', 1)[1] for k in columns[len(TRACK) :]} != sample[
-                'diagnostics'
-            ].keys():
-                raise ValueError('missing trajectory diagnostics')
+            fields = sorted(k for k in frame if k.startswith(('peak_', 'delta_')))
+            if fields != diagnostics or names != sample['diagnostics'].keys():
+                raise ValueError('missing or inconsistent trajectory diagnostics')
             tracks.append(prefix[columns].to_numpy(dtype=float).tolist())
         return aligned(meta | dict(tracks=tracks, phi_crit=threshold, key=job['key']))[0]
     values = metrics(records[0], ages)
@@ -1137,7 +1143,7 @@ def evaluate(records, baseline, previous):
     if 'tracks' in current:
         for other in (baseline, previous):
             if 'tracks' not in other or any(
-                other[k] != current[k] for k in ('key', 'phi_crit', 'columns')
+                other.get(k) != current[k] for k in ('key', 'phi_crit', 'columns')
             ):
                 raise ValueError('missing or incompatible trajectory')
         current, baseline, previous = aligned(current, baseline, previous)
