@@ -147,7 +147,7 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 <figure markdown="span">
 ![Differences from the logged estimates, first call times and dry oxygen errors](../../assets/validation/atmos_clim_agni_retry.svg#only-light)
 ![Differences from the logged estimates, first call times and dry oxygen errors](../../assets/validation/atmos_clim_agni_retry_dark.svg#only-dark)
-<figcaption>AGNI retry temperatures and recorded solves for a planet of 1 Earth mass with 99% oxygen by volume (case 26) and a dry column with 90.3% oxygen at 0.1 bar.</figcaption>
+<figcaption>Absolute differences from the rounded retry temperatures in the log (a), time for the first call in case 26 (b) and errors in surface temperature (c) and net flux (d) for the dry column. Case 26 has 1 Earth mass and 99% oxygen by volume. The dry column has 90.3% oxygen at 0.1 bar.</figcaption>
 </figure>
 
 **How to read the plot.** Panel (a) checks the absolute difference between each test temperature and the estimate in the run log. Rounding to 3 decimal places allows a difference of 0.5 mK. The other panels show recorded runs. Panel (b) compares the time for a failed first call with a grey retry and a successful one with a skin retry. Panels (c) and (d) show absolute errors in surface temperature and net flux relative to the tighter dry oxygen solve. The bars compare a single solve from 1500 K with the result of attempt 3 after a failed skin retry. Bars below the dashed lines meet the targets.
@@ -168,7 +168,7 @@ The flux $F_i$ at level $i$ differs from $F_t$ by a sum of these residuals. A su
 
 ## Coverage
 
-The retry test checks the starting profile and the arithmetic of the recorded comparisons. The unit tests check when the retry runs and when the pressure bound changes the lowest cell.
+The integration test checks the starting profile. Its comparison with the logged temperatures checks the value of the Stefan-Boltzmann constant independently of the bound on the root ratio. The unit test `test_agni_retry_comparisons_distinguish_the_accepted_attempt` checks the recorded inputs, times, accepted outputs and errors. The unit tests check when the retry runs and when the pressure bound changes the lowest cell.
 
 Besides the values in the cases, the grey-gas test and the banded test both run the shared asserts of `_assert_blackbody_limit`, each at its own tolerance. They assert that `F_olr` is positive, between 1e4 and 1e5 W m$^{-2}$ at 1000 K, and rises with the surface temperature. They also assert that the upward longwave flux is the same at the top and at the bottom of the column, that the net upward flux `F_atm` equals `F_olr`, and that the reflected flux `F_sct` is 0, as there is no stellar flux.
 

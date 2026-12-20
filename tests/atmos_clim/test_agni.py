@@ -3252,13 +3252,43 @@ def test_solve_energy_passes_the_configured_tolerances_to_agni(monkeypatch):
 def test_agni_retry_comparisons_distinguish_the_accepted_attempt():
     """Check the timed calls and dry oxygen errors against the tighter 1500 K solve."""
     path = Path(__file__).parents[1] / 'data' / 'agni_skin_balance' / 'agni_retry.csv'
-    data = pd.read_csv(path, comment='#')
+    data = pd.read_csv(path, comment='#', keep_default_na=False, na_values=[''])
     assert list(data['case']) == ['26', '26', 'oxygen', 'oxygen', 'oxygen']
     assert list(data.attempts) == [3, 2, 1, 3, 1]
     assert list(data.accepted) == [0, 1, 1, 1, 1]
     assert list(data.tolerance_divisor) == [1, 1, 1, 1, 100]
     assert 'method' in data
     assert list(data.method) == ['grey', 'skin', '1500 K', 'Attempt 3', '1500 K']
+    # The archive records no surface temperature or flux for the rejected grey solve.
+    outputs = data[['surface_K', 'flux_W_m2']]
+    assert outputs.iloc[0].isna().all()
+    np.testing.assert_allclose(
+        data.pressure_bar, [0.8596332683444274] * 2 + [0.1] * 3, rtol=1e-14
+    )
+    np.testing.assert_allclose(
+        data.magma_K, [4227.054001255186] * 2 + [3663.2991001309206] * 3, rtol=1e-14
+    )
+    np.testing.assert_allclose(
+        data.seconds,
+        [
+            2676.0548593821004,
+            1514.6839529387653,
+            337.74757739994675,
+            2265.530184893403,
+            618.2507193409838,
+        ],
+        rtol=1e-14,
+    )
+    np.testing.assert_allclose(
+        outputs.iloc[1:],
+        [
+            [1774.3420799306925, 489400.0048661444],
+            [1682.2081626287018, 395069.93213437183],
+            [1682.288924963714, 395152.4715705049],
+            [1683.193491115974, 396021.2332069792],
+        ],
+        rtol=1e-14,
+    )
     grey, skin, control, third, _ = data.seconds
     assert 100 * (1 - skin / grey) == pytest.approx(43.40, abs=0.005)
     assert round(control) == 338 and round(third) == 2266
