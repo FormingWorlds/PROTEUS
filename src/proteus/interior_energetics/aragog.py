@@ -1059,6 +1059,7 @@ class AragogRunner:
         """Move the solver to the structure of ``hf_row`` and hand it its entropy again."""
         if interior_o.ic == 1:
             AragogRunner.update_structure(config, hf_row, interior_o)
+            interior_o.aragog_solver.parameters.energy.tidal_array = interior_o.tides
             # Preserve the evolved S field across equilibration resets.
             # Use entropy_staggered accessor (handles variable state
             # vector sizes depending on core BC mode).
@@ -1870,11 +1871,12 @@ class AragogRunner:
                 # JAX trace at the live integrator time, restoring
                 # verify_jax_vs_numpy_rhs parity at all mid-step times.
                 heating_static = jnp.zeros(n_stag)
-                tidal_arr = np.asarray(getattr(solver.parameters.energy, 'tidal_array', [0.0]))
-                if tidal_arr.size == n_stag:
-                    heating_static = jnp.asarray(tidal_arr)
-                elif tidal_arr.size == 1 and tidal_arr[0] != 0.0:
-                    heating_static = jnp.full(n_stag, float(tidal_arr[0]))
+                if config.interior_energetics.heat_tidal:
+                    tidal_arr = np.asarray(solver.parameters.energy.tidal_array)
+                    if tidal_arr.size == n_stag:
+                        heating_static = jnp.asarray(tidal_arr)
+                    elif tidal_arr.size == 1:
+                        heating_static = jnp.full(n_stag, float(tidal_arr.item()))
 
                 radionuclides = getattr(solver.parameters, 'radionuclides', [])
                 if radionuclides:

@@ -161,7 +161,6 @@ class AragogJAXRunner:
                 tidal_np += np.array(tides)
         heating_np = radio_np + tidal_np
         heating = jnp.asarray(heating_np)
-        self._last_tidal = tidal_np
 
         # Solve. rtol/atol come from the top-level
         # interior_energetics fields.
@@ -217,6 +216,7 @@ class AragogJAXRunner:
             for r in solver.parameters.radionuclides:
                 radio_np += r.get_heating(result.t_final)
         self._last_radio = radio_np
+        self._last_tidal = tidal_np
         self._last_heating = radio_np + tidal_np
 
         # Save entropy for next step

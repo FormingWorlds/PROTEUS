@@ -35,7 +35,8 @@ The 4 mixing-length cases use PALEOS v1 and the lid-seal tutorial configuration 
 Each run sets the mesh and the mixing length in its configuration.
 The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of each run and stores $T_\mathrm{cmb}$ and $F_\mathrm{cmb}$ of every row of the 12 runs in `tests/data/mixing_length/cmb_flux.npz`, with the PROTEUS and Aragog commits of the runs.
 The 4 mixing-length tests read this file.
-The radiogenic power test runs PROTEUS directly.
+The radiogenic power test uses `input/dummy.toml` with Aragog and PALEOS v2.
+It runs PROTEUS from the initial state and from 2 restarts.
 The table lists the 5 `reference_pinned` tests on this page.
 
 | Test id | Reference | Scope | Last compared |
@@ -248,7 +249,8 @@ The run without the key and the reference run resolve to the same configuration,
 A heat source in watts per kilogram then gives different powers.
 
 **What it tests.** A coupled run uses Aragog with the PALEOS v2 tables and the dummy structure. It has no tides or lid.
-The test checks an uninterrupted run and 2 restarts, with and without the saved entropy gradient at the core boundary.
+The test checks whether the power still agrees with the cell integral after a restart.
+It compares an uninterrupted run with 2 restarts, with and without the saved entropy gradient at the core boundary.
 It records the radius $R$ in metres at the top of the solver mesh before any structure update.
 On every row, including initialisation, the radiogenic flux `F_radio` in W m$^{-2}$ times $4\pi R^2$ must give `Q_radio_W` in watts.
 
@@ -270,7 +272,9 @@ Several initialisation rows share time zero.
 The circles show the sum over cells.
 The test compares the reported power with this sum and the flux times area with the reported power.
 Each comparison has a relative tolerance of $10^{-9}$.
-For comparison, the squares use the same rate with the structural mantle mass.
+The squares use the same rate with the structural mantle mass.
+At the first point, the cell integral gives 108.46 TW and the structural mass gives 132.35 TW.
+This difference reflects the choice of mass, while the table below compares 2 ways to evaluate density on the same cells.
 
 **Known limit.** The ratio of the heated mass to the structural mantle mass can vary as the mantle cools.
 The 1 Earth mass snapshots below use PALEOS v1 with a fixed Zalmoxis structure, a grey atmosphere and no tides.
