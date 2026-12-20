@@ -29,7 +29,7 @@ proteus offchem -c [cfgfile]
 | `[t1, t2, ...]` | For each time (yr), the first helpfile row at or after it, as `{Time = [t1, t2, ...]}`; times that give the same row run once | Up to the length of the list |
 | `{key = [v1, v2, ...], ...}` | For each value, every helpfile row at which the column `key` reaches or crosses it (see below) | One per crossing |
 
-The snapshots run in order of increasing time. Each target uses the latest atmosphere snapshot at or before its row, and each snapshot the latest helpfile row and stellar spectrum at or before its time: the state and spectrum the run had reached then, never a later one. A snapshot that AGNI treats as transparent (surface pressure below `atmos_clim.agni.psurf_thresh`) has no atmosphere to process, so it is skipped with a warning, as is a snapshot after desiccation.
+The snapshots run in order of increasing time. Each target uses the latest atmosphere snapshot at or before its row, and each snapshot the latest helpfile row and stellar spectrum at or before its time: the state and spectrum the run had reached then, never a later one. A snapshot that AGNI treats as transparent (surface pressure below `atmos_clim.agni.psurf_thresh`, by default 0.0001 bar) has no atmosphere to process, so it is skipped with a warning, as is a snapshot after desiccation.
 
 #### States of the evolution: a table of helpfile columns
 

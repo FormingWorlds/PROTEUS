@@ -641,3 +641,16 @@ def test_agni_pressure_domain(value):
     else:
         with pytest.raises(ValueError, match='psurf_thresh'):
             Agni(psurf_thresh=value)
+
+
+@pytest.mark.parametrize('top', [0.0, -1.0, math.nan, math.inf])
+def test_agni_top_requires_a_finite_pressure(top):
+    """The grid cannot take the logarithm of a nonpositive or nonfinite pressure."""
+    with pytest.raises(ValueError, match='p_top'):
+        AtmosClim(module='agni', p_top=top)
+
+
+def test_agni_grid_rejects_an_unrepresentable_pressure():
+    """The error message must remain available when a pressure overflows in Pa."""
+    with pytest.raises(ValueError, match='pressure grid'):
+        AtmosClim(module='agni', p_top=1e305)

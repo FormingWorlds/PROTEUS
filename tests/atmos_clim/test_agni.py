@@ -3647,6 +3647,7 @@ class _ProfileAtmosphere:
             + [self.p[-1] * 2.0]
         )
         self.tmpl = [self.tmp[0]] * (len(self.tmp) + 1)
+        self.p_toa = 1.0
         self.p_boa = self.pl[-1]
         self.p_oboa = self.pl[-1]
         self.tmp_surf = 1500.0

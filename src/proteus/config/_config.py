@@ -195,22 +195,25 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.1'
+CURRENT_CONFIG_VERSION = '3.2'
 
 
 def valid_config_version(instance, attribute, value):
-    """Refuse a config file written for another format version.
-
-    A 3.0 file is refused with the migration command, because 3.1 changed two defaults that a 3.0 file relies on without stating them: the escape scheme (energy-limited to the ZEPHYRUS dispatcher, which brings its own reservoir, Hill clip, and tidal defaults) and ``atmos_clim.p_top`` (1e-6 to 1e-10 bar).
-    """
+    """Require the current format and give the translation command for older 3.x inputs."""
     if value == '3.0':
         raise ValueError(
             'Config file version "3.0" predates the escape dispatcher defaults of '
             f'version "{CURRENT_CONFIG_VERSION}". Translate it with '
-            '`python tools/migrate_config_v3_0_to_v3_1.py <file>`, which sets '
+            '`python tools/migrate_config_v3.py <file>`, which sets '
             'escape.zephyrus.scheme = "el" and '
             'atmos_clim.p_top = 1e-6 where the file leaves them unset. '
             'See docs/How-to/config.md, "Format versions".'
+        )
+    if value == '3.1':
+        raise ValueError(
+            'Translate version "3.1" with `python tools/migrate_config_v3.py <file>`. '
+            'An omitted atmos_clim.agni.psurf_thresh gives 0.0001 bar. '
+            'Specify 0.1 bar to retain that limit.'
         )
     if value != CURRENT_CONFIG_VERSION:
         raise ValueError(

@@ -81,15 +81,27 @@ and the fix is to remove the extra brackets.
 
 ## Format versions
 
-Every configuration file states its format in `config_version`, and a file of another version is refused when it is read. The current version is `"3.1"`. A file without the key is read as 3.0, the version that allowed leaving it out, and is refused with the same message.
-
-Version 3.1 changed two defaults that a 3.0 file relies on without stating them. Escape uses the ZEPHYRUS regime dispatcher (`escape.zephyrus.scheme = "dispatcher"`) where 3.0 used energy-limited escape. Under it an unset `escape.reservoir` means `pxuv` (3.0: `outgas`), an unset `escape.hill_clamp` means off (3.0: on), and an unset `escape.zephyrus.tidal` means on (3.0: off). The top of the atmosphere, `atmos_clim.p_top`, moved from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher, near a nanobar for hydrogen, lies inside the column. Since a 3.0 file would load and run differently without saying so, it is refused with the command that translates it:
+Use `config_version = "3.2"`. PROTEUS refuses other versions and treats a missing version as 3.0. Translate a 3.0 or 3.1 file with this command.
 
 ```console
-python tools/migrate_config_v3_0_to_v3_1.py old.toml -o new.toml
+python tools/migrate_config_v3.py old.toml -o new.toml
 ```
 
-The tool sets `escape.zephyrus.scheme = "el"` and `atmos_clim.p_top = 1e-6` wherever the file leaves them unset, keeps every value the file states, comments included, and writes `config_version = "3.1"`. The translated file keeps the 3.0 escape scheme and top pressure. To move it to the new behaviour, delete the lines the tool added. A grid file only has its `config_version` updated, since the settings belong in its reference configuration. A run started under 3.0 is resumed with its translated configuration. Since 3.1 a float setting given as a string, such as `planet.mass_tot = "1.0"`, is refused. Write it as a number. A 2.0 file is translated to 3.1 in one step by `tools/migrate_config_v2_to_v3.py`.
+The tool preserves explicit values and comments. A grid file takes its settings from its reference file. Translate both files. Use `tools/migrate_config_v2_to_v3.py` for a 2.0 file. Write numbers as numbers, for example `planet.mass_tot = 1.0`.
+
+### Surface pressure and transparency
+
+An omitted `atmos_clim.agni.psurf_thresh` selects 0.0001 bar after translation. AGNI solves the full column from 0.0001 bar up to, but excluding, 0.1 bar where a file without this key previously selected transparency. This can change the heat flux, surface temperature and cost of a run. Below 0.0001 bar AGNI uses the transparent solver. At 0.0001 bar it retains gas opacity.
+
+To retain the 0.1 bar limit, set `psurf_thresh = 0.1` under `[atmos_clim.agni]`. For a resume, translate the stored `init_coupler.toml` with its explicit limit. PROTEUS reads the file you pass to the resume command.
+
+The full pressure grid must fit between `atmos_clim.p_top` and the limit. A top pressure of 0.0001 bar equals the default limit and leaves no room. Lower the top pressure or increase the limit. The error message gives the minimum for your number of levels.
+
+### Escape and top pressure
+
+For a 3.0 file the tool sets `escape.zephyrus.scheme = "el"` and `atmos_clim.p_top = 1e-6` where omitted. These values preserve energy-limited escape and the top pressure in bar. Remove the two entries to use the ZEPHYRUS dispatcher and a top pressure of 1e-10 bar. This pressure places the wind base for hydrogen near a nanobar inside the column.
+
+With the dispatcher, an omitted `escape.reservoir` selects `pxuv`. The Hill clip defaults to off and the tidal factor to on. The energy-limited scheme uses `outgas`, the Hill clip on and the tidal factor off.
 
 See [`all_options.toml`](https://github.com/FormingWorlds/PROTEUS/blob/main/input/all_options.toml) for a comprehensive example. Have a look at the other [input configs](https://github.com/FormingWorlds/PROTEUS/tree/main/input) for ideas of how to set up your config in practice.
 

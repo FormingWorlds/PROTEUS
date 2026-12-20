@@ -1192,6 +1192,12 @@ def _apply_surface_pressure(atmos, p_surf: float):
     atmos.p_oboa = 1.0e5 * float(p_surf)
     atmos.p_boa = atmos.p_oboa
     jl.AGNI.atmosphere.generate_pgrid_b(atmos)
+    if not np.allclose(
+        [atmos.pl[0], atmos.pl[-1]], [atmos.p_toa, 1e5 * p_surf], rtol=1e-13, atol=0
+    ):
+        raise RuntimeError(
+            'AGNI pressure grid moved a boundary. Lower p_top or raise psurf_thresh.'
+        )
 
 
 def update_agni_atmos(atmos, hf_row: dict, dirs: dict, config: Config):

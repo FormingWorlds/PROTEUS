@@ -511,4 +511,5 @@ def test_every_chili_config_resolves_the_atmosphere_as_the_submitted_runs():
         atm = _read_config(str(path)).atmos_clim
         assert atm.num_levels == 45, path.name
         assert atm.p_top == pytest.approx(1e-4, rel=1e-12), path.name
+        assert atm.agni.psurf_thresh == 0.1, path.name
         assert atm.agni.conduction is False, path.name

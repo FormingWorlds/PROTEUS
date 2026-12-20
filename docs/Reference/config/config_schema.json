@@ -9939,15 +9939,15 @@
       "class": "Agni",
       "type": "float",
       "accepts_none": false,
-      "default": "0.1",
+      "default": "0.0001",
       "choices": null,
       "bounds": [
         {
-          "op": ">=",
+          "op": ">",
           "value": 0
         }
       ],
-      "description": "Use the transparent-atmosphere solver when P_surf is less than this value [bar].",
+      "description": "Use the transparent solver below this surface pressure [bar]. At the limit AGNI solves the full column. The grid must fit above p_top at this pressure.",
       "doc_source": "attributes",
       "group_order": 3,
       "group_position": 2,
@@ -13897,7 +13897,7 @@
       "class": "Config",
       "type": "str",
       "accepts_none": false,
-      "default": "\"3.1\"",
+      "default": "\"3.2\"",
       "choices": null,
       "bounds": null,
       "description": "Version of the configuration file format.",
@@ -14037,6 +14037,7 @@
         "agni.solve_energy",
         "agni.spectral_file.lower",
         "module",
+        "num_levels",
         "p_obs",
         "p_top",
         "spectral_bands",

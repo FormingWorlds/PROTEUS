@@ -1,7 +1,7 @@
 # PROTEUS configuration file for TOI-561 b.
 # Includes a orbit.parameterized migration track
 
-config_version = "3.1"
+config_version = "3.2"
 
 [atmos_chem]
 Kzz_const = "none"
@@ -56,7 +56,7 @@ max_steps = 70
 mlt_criterion = "s"
 oceans = true
 perturb_all = true
-psurf_thresh = 0.1
+psurf_thresh = 1e-4
 rainout = true
 real_gas = true
 sens_heat = true

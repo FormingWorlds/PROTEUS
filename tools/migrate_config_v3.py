@@ -1,23 +1,14 @@
 #!/usr/bin/env python3
-"""Translate a PROTEUS configuration file from format version 3.0 to 3.1.
+"""Translate a PROTEUS 3.x configuration or grid file to format 3.2.
 
-Version 3.1 changed two defaults:
-
-- ``escape.zephyrus.scheme`` is new and defaults to ``"dispatcher"``, the ZEPHYRUS regime dispatcher. Under it an unset ``escape.reservoir`` resolves to ``"pxuv"``, ``escape.hill_clamp`` to off, and ``escape.zephyrus.tidal`` to on. 3.0 computed energy-limited escape with ``"outgas"``, the Hill clip on, and the tidal factor off, which ``scheme = "el"`` reproduces.
-- ``atmos_clim.p_top`` went from 1e-6 to 1e-10 bar, so that the XUV wind base of the dispatcher lies inside the atmosphere column.
-
-A 3.0 file that leaves these two unset would run differently under 3.1 without saying so, so the loader refuses it. This tool sets each of them to its 3.0 value where the file leaves it unset, keeps every value the file states, and writes ``config_version = "3.1"``. Comments and layout are kept. The pins are written whatever modules the file selects, so a grid that switches a module per case keeps them.
-
-The tool also removes the keys that 3.1 no longer reads (``RETIRED``), which the loader refuses as unknown. A 3.1 file only has these keys removed.
-
-A grid file (one with ``ref_config``) only has its ``config_version`` updated,
-since the grid manager does not read the key and the pins belong in the
-reference config.
+For 3.0 inputs, preserve the energy-limited escape scheme and the top
+pressure where the file omits them. All versions keep explicit AGNI
+pressure limits. An omitted limit selects the default of 0.0001 bar.
+Grid files take their settings from the reference file.
 
 Usage
 -----
-    python tools/migrate_config_v3_0_to_v3_1.py old.toml -o new.toml
-    python tools/migrate_config_v3_0_to_v3_1.py old.toml      # writes old.v3_1.toml
+    python tools/migrate_config_v3.py old.toml -o new.toml
 """
 
 from __future__ import annotations
@@ -30,7 +21,7 @@ from pathlib import Path
 import tomlkit
 
 OLD_VERSION = '3.0'
-NEW_VERSION = '3.1'
+NEW_VERSION = '3.2'
 
 # Dotted path -> the 3.0 default that 3.1 changed.
 PINS = {
@@ -77,24 +68,12 @@ def drop_retired(doc) -> list[str]:
 
 
 def migrate(doc) -> list[str]:
-    """Translate a parsed 3.0 document in place and return what was pinned.
-
-    A 3.1 document takes no pins. The ``RETIRED`` keys are left to :func:`drop_retired`.
-
-    Raises
-    ------
-    ValueError
-        If the document is neither a 3.0 nor a 3.1 file.
-    """
+    """Set the current version and preserve the implicit 3.0 settings."""
     version = str(doc.get('config_version', OLD_VERSION))
-    if version == NEW_VERSION:
-        return []
-    if version != OLD_VERSION:
-        raise ValueError(
-            f'expected config_version = "{OLD_VERSION}" or "{NEW_VERSION}", found "{version}"'
-        )
+    if version not in (OLD_VERSION, '3.1', NEW_VERSION):
+        raise ValueError(f'expected config_version 3.0, 3.1 or 3.2, found "{version}"')
     doc['config_version'] = NEW_VERSION
-    if 'ref_config' in doc:
+    if version != OLD_VERSION or 'ref_config' in doc:
         return []
     pinned = []
     for path, value in PINS.items():
@@ -140,13 +119,13 @@ def check(before: str, after: str) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('input', type=Path, help='3.0 or 3.1 config or grid file')
+    parser.add_argument('input', type=Path, help='3.x config or grid file')
     parser.add_argument(
-        '-o', '--output', type=Path, help='output path (default: <input>.v3_1.toml)'
+        '-o', '--output', type=Path, help='output path (default: <input>.v3_2.toml)'
     )
     args = parser.parse_args(argv)
 
-    out = args.output or args.input.with_suffix('.v3_1.toml')
+    out = args.output or args.input.with_suffix('.v3_2.toml')
     if out.resolve() == args.input.resolve():
         print('Refusing to overwrite the input file. Choose another --output.', file=sys.stderr)
         return 1

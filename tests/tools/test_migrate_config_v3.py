@@ -1,7 +1,4 @@
-"""Tests for the 3.0 -> 3.1 config migration tool.
-
-Version 3.1 changed the escape scheme and ``atmos_clim.p_top`` defaults. The tool pins each to its 3.0 value where a file leaves it unset, so a migrated file loads under 3.1 and keeps both. The tests check that the pins reproduce the 3.0 settings in use, that stated values are kept, and that a 3.0 file is refused before migration with the command that fixes it. The tool also removes the Obliqua keys that 3.1 no longer reads, from 3.0 and 3.1 files alike.
-"""
+"""Tests for 3.x configuration files and their pressure and escape defaults."""
 
 from __future__ import annotations
 
@@ -24,7 +21,7 @@ if 'proteus.proteus' not in sys.modules:
     _stub.Proteus = object
     sys.modules['proteus.proteus'] = _stub
 
-import migrate_config_v3_0_to_v3_1 as mig  # noqa: E402
+import migrate_config_v3 as mig  # noqa: E402
 
 from proteus.config import read_config_object  # noqa: E402
 
@@ -54,7 +51,7 @@ def test_a_3_0_file_is_refused_with_the_migration_command(tmp_path):
     with pytest.raises(ValueError) as excinfo:
         read_config_object(path)
     message = str(excinfo.value)
-    assert 'migrate_config_v3_0_to_v3_1.py' in message
+    assert 'migrate_config_v3.py' in message
     for setting in ('escape.zephyrus.scheme', 'atmos_clim.p_top'):
         assert setting in message, setting
     assert 'conduction' not in message
@@ -65,7 +62,7 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     """A file with no config_version is refused as a 3.0 file, the version that allowed it.
 
     Without this, a 3.0 file that never stated its version would load under the
-    3.1 defaults with no message. The same file with the 3.1 version loads, and
+    3.2 defaults with no message. The same file with the 3.2 version loads, and
     the migration tool translates the version-less file.
     """
     body = '[escape]\n    module = "zephyrus"\n'
@@ -73,12 +70,12 @@ def test_a_file_without_a_version_is_read_as_3_0(tmp_path):
     with pytest.raises(ValueError) as excinfo:
         read_config_object(bare)
     assert 'no config_version, read as "3.0"' in str(excinfo.value)
-    assert 'migrate_config_v3_0_to_v3_1.py' in str(excinfo.value)
+    assert 'migrate_config_v3.py' in str(excinfo.value)
 
-    stated = _write(tmp_path, 'config_version = "3.1"\n' + body, name='stated.toml')
+    stated = _write(tmp_path, 'config_version = "3.2"\n' + body, name='stated.toml')
     assert read_config_object(stated).escape.uses_dispatcher is True
 
-    out = tmp_path / 'bare.v3_1.toml'
+    out = tmp_path / 'bare.v3_2.toml'
     assert mig.main([str(bare), '-o', str(out)]) == 0
     assert read_config_object(out).escape.zephyrus.scheme == 'el'
 
@@ -105,7 +102,7 @@ def test_a_translation_that_would_change_the_file_writes_nothing(tmp_path):
 
 
 def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):
-    """The migrated file loads under 3.1 with the 3.0 escape and top.
+    """The migrated file loads under 3.2 with the 3.0 escape and top.
 
     3.0 ran energy-limited escape with the outgas reservoir, the Hill clip on, the tidal factor off, and a 1e-6 bar top. AGNI conduction stays at its default, which the tool leaves unset. A value the file stated (the efficiency) and its comment survive.
     """
@@ -116,7 +113,7 @@ def test_migrated_file_runs_the_3_0_escape_and_atmosphere(tmp_path):
     assert '# kept' in text
 
     cfg = read_config_object(out)
-    assert cfg.config_version == '3.1'
+    assert cfg.config_version == '3.2'
     esc = cfg.escape
     assert esc.zephyrus.scheme == 'el' and esc.uses_dispatcher is False
     assert esc.effective_reservoir == 'outgas'
@@ -139,19 +136,19 @@ def test_stated_values_are_never_replaced():
     assert doc['escape']['zephyrus']['scheme'] == 'dispatcher'
     assert doc['atmos_clim']['p_top'] == pytest.approx(2.0e-4, rel=1e-12)
     assert doc['atmos_clim']['agni']['conduction'] is True
-    assert doc['config_version'] == '3.1'
+    assert doc['config_version'] == '3.2'
 
 
 def test_a_grid_file_only_changes_its_version():
     """A grid file takes no pins: they belong in its reference config."""
     doc = tomlkit.parse('config_version = "3.0"\nref_config = "base.toml"\n')
     assert mig.migrate(doc) == []
-    assert doc['config_version'] == '3.1'
+    assert doc['config_version'] == '3.2'
     assert 'escape' not in doc and 'atmos_clim' not in doc
 
 
 def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
-    """A version other than 3.0 or 3.1 is refused, and neither the input nor an existing
+    """A version outside 3.0 to 3.2 is refused, and neither the input nor an existing
     file is replaced."""
     src = _write(tmp_path, _V3_0)
     before = src.read_text()
@@ -160,7 +157,7 @@ def test_the_tool_refuses_other_versions_and_never_overwrites(tmp_path):
     assert mig.main([str(src), '-o', str(taken)]) == 1
     assert src.read_text() == before and taken.read_text() == 'x = 1\n'
 
-    newer = _write(tmp_path, 'config_version = "3.2"\n', name='newer.toml')
+    newer = _write(tmp_path, 'config_version = "4.0"\n', name='newer.toml')
     assert mig.main([str(newer), '-o', str(tmp_path / 'out.toml')]) == 1
     assert not (tmp_path / 'out.toml').exists()
 
@@ -192,7 +189,7 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     assert 'bulk_l' not in text and 'dbulk_power' not in text
     assert '# kept' in text
     cfg = read_config_object(out)
-    assert cfg.config_version == '3.1'
+    assert cfg.config_version == '3.2'
     assert cfg.orbit.obliqua.solid.porosity_thresh == pytest.approx(0.02, rel=1e-12)
     assert ('p_top' in text) is (version == '3.0')
 
@@ -213,3 +210,9 @@ def test_migrate_agni_limit(tmp_path, version, limit):
     assert config.config_version == '3.2'
     assert config.atmos_clim.agni.psurf_thresh == (1e-4 if limit is None else limit)
     assert ('psurf_thresh' in target.read_text()) == (limit is not None)
+
+
+def test_version_3_1_reports_the_effect_of_an_omitted_limit(tmp_path):
+    """The version error gives the command and both pressure limits in bar."""
+    with pytest.raises(ValueError, match='migrate_config_v3.py.*psurf_thresh.*0.0001.*0.1'):
+        read_config_object(_write(tmp_path, 'config_version = "3.1"\n'))

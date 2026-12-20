@@ -159,7 +159,7 @@ def _make_runner(tmpdir: str, *, spectral_file, surf_greyalbedo: float):
     return runner
 
 
-def _make_hf_row(t_surf: float, p_surf: float = 1.0e-3):
+def _make_hf_row(t_surf: float, p_surf: float = 1.0e-5):
     """Build a helpfile row that drives AGNI into transparent mode.
 
     Parameters
