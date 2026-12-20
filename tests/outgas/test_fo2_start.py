@@ -860,7 +860,7 @@ def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
 
 
 def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
-    """For every pair of laws, only an explicit setting permits a change."""
+    """Distinguish a change by default from a request for a missing oxygen seed."""
     sources = st.sampled_from(['user_constant', 'from_O_budget', 'from_mantle_redox'])
     modes = st.sampled_from(['ic_chemistry', 'kg', 'ppmw', 'FeO_mantle_wt_pct'])
     record = tmp_path / 'init_coupler.toml'
@@ -886,15 +886,16 @@ def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
         wants_seed = (not set_source or new == 'from_O_budget') and (
             not set_mode or new_mode == 'ic_chemistry'
         )
-        if (
-            (set_source or old == 'from_O_budget')
-            and (set_mode or old_mode == 'ic_chemistry')
-            and (seeded or not wants_seed)
+        if (not set_source and old != 'from_O_budget') or (
+            not set_mode and old_mode != 'ic_chemistry'
         ):
-            fo2_start.check_resume_oxygen(config, request, tmp_path)
-        else:
-            with pytest.raises(ValueError, match='oxygen law'):
+            with pytest.raises(ValueError, match='requested defaults change'):
                 fo2_start.check_resume_oxygen(config, request, tmp_path)
+        elif wants_seed and not seeded:
+            with pytest.raises(ValueError, match='supplies no initial O_kg_seed'):
+                fo2_start.check_resume_oxygen(config, request, tmp_path)
+        else:
+            fo2_start.check_resume_oxygen(config, request, tmp_path)
         assert record.read_bytes() == original
 
     compare()
@@ -954,9 +955,24 @@ def test_bad_saved_oxygen_values_are_never_recommended(tmp_path, key, value):
     fo2_start.check_resume_oxygen(config, request, tmp_path)
 
 
-@pytest.mark.parametrize('temperature', [np.nan, np.inf, -np.inf])
+def test_malformed_elements_preserve_the_recorded_oxygen_source(tmp_path):
+    """A fixed offset supplies no seed even if the elements table is unreadable."""
+    record = tmp_path / 'init_coupler.toml'
+    saved = 'planet.fO2_source = "user_constant"\nplanet.elements = 1\n'
+    record.write_text(saved)
+    request = tmp_path / 'request.toml'
+    request.write_text(
+        'planet.fO2_source = "from_O_budget"\nplanet.elements.O_mode = "ic_chemistry"\n'
+    )
+    with pytest.raises(ValueError, match='supplies no initial O_kg_seed'):
+        fo2_start.check_resume_oxygen(_config(), request, tmp_path)
+    assert record.read_text() == saved
+
+
+@pytest.mark.physics_invariant
+@pytest.mark.parametrize('temperature', [0.0, -1.0, np.nan, np.inf, -np.inf])
 def test_invalid_start_temperature_never_reaches_the_seed_solve(temperature):
-    """A nonfinite magma temperature cannot define a seed temperature in K."""
+    """The magma temperature must be finite and above 0 K before the first solve."""
     row = _start_row(T_magma=temperature)
     solve = MagicMock()
     with pytest.raises(RuntimeError, match='T_magma'):
