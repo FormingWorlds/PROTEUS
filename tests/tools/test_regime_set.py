@@ -652,24 +652,24 @@ def test_refuse_ambiguous_submission(tmp_path, monkeypatch):
 
 
 def test_depleted_inventory(capsys):
-    """Use the initial mass even when a reservoir reaches zero."""
+    """Apply only the absolute margin once a reservoir reaches zero."""
     cfg = read_config_object(CASES[9])
     cfg.outgas.solver_rtol = 1e-6
     frame = inventory().assign(
         N_kg_total=[1e10, 0, 0, 0, 0],
-        N_kg_atm=[1e10 - 7, 19993, 0, 0, 0],
+        N_kg_atm=[1e10 - 7, 9993, 0, 0, 0],
         N_kg_floor_deleted=[0, 1e10, 1e10, 1e10, 1e10],
     )
     with pytest.raises(ValueError) as exc:
         suite.closure(frame.assign(C_kg_total=[10, 10, -1, 10, 10]), cfg)
     assert str(exc.value) == "['C'] reservoir imbalance"
-    assert suite.closure(frame, cfg)['N_kg_error'] == pytest.approx(20000)
+    assert suite.closure(frame, cfg)['N_kg_error'] == pytest.approx(10000)
     capsys.readouterr()
     frame.loc[1, 'N_kg_atm'] += 1
     frame.loc[2, ['N_kg_total', 'N_kg_atm']] = [2e10, 2e10 - 7]
     with pytest.raises(ValueError, match=r"^\['N'\] reservoir imbalance$"):
         suite.closure(frame, cfg)
-    assert 'N_kg_error = 20001' in capsys.readouterr().out
+    assert 'N_kg_error = 10001' in capsys.readouterr().out
 
 
 def test_escape_integral():
@@ -879,6 +879,37 @@ def test_impact_counter():
             suite.closure(rows.assign(n_impacts_applied=counter), cfg)
 
 
+def test_case14_nitrogen():
+    """Accept the largest measured discrepancy and reject a 0.1% deficit in one row."""
+    cfg = read_config_object(CASES[14])
+    total = 7.882316985267012e18
+    rows = inventory().assign(
+        N_kg_total=total,
+        N_kg_atm=7.69383610525069e18,
+        N_kg_liquid=1.8843961347368218e17,
+        N_kg_solid=0.0,
+        N_kg_condensed=0.0,
+        N_kg_sealed=0.0,
+    )
+    error = suite.closure(rows, cfg)['N_kg_error']
+    assert error / total == pytest.approx(5.23533153e-6)
+    assert error < cfg.outgas.solver_rtol * total < 0.001 * total < cfg.outgas.mass_thresh
+    rows.loc[2, 'N_kg_atm'] = 0.999 * total - rows.loc[2, 'N_kg_liquid']
+    with pytest.raises(ValueError, match=r"^\['N'\] reservoir imbalance$"):
+        suite.closure(rows, cfg)
+
+
+def test_mass_threshold_limits_absolute_margin():
+    """A small mass threshold also limits the discrepancy at zero inventory."""
+    cfg = read_config_object(CASES[14])
+    cfg.outgas.mass_thresh = 500.0
+    rows = inventory().assign(N_kg_total=0.0, N_kg_atm=493.0)
+    assert suite.closure(rows, cfg)['N_kg_error'] == pytest.approx(500)
+    rows.loc[2, 'N_kg_atm'] += 1
+    with pytest.raises(ValueError, match=r"^\['N'\] reservoir imbalance$"):
+        suite.closure(rows, cfg)
+
+
 def test_solver_mass_tolerance():
     """Use the case tolerance even when the initial inventory exceeds the floor."""
     cfg = read_config_object(CASES[14])
@@ -983,7 +1014,9 @@ def test_invalid_measurements(tmp_path):
     )
     with pytest.raises(ValueError, match='non-finite solver call'):
         suite.run_flags(rows, tmp_path)
-    cfg = read_config_object(CASES[14])
-    cfg.outgas.solver_rtol = np.inf
-    with pytest.raises(ValueError, match='tolerance'):
-        suite.closure(inventory(), cfg)
+    for name in ('solver_rtol', 'mass_thresh'):
+        for value in (np.inf, True):
+            cfg = read_config_object(CASES[14])
+            setattr(cfg.outgas, name, value)
+            with pytest.raises(ValueError, match='tolerance'):
+                suite.closure(inventory(), cfg)
