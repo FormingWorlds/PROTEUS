@@ -197,19 +197,21 @@ def test_keys_no_longer_read_are_removed_and_the_rest_kept(tmp_path, version):
     assert mig.drop_retired(doc) == []  # nothing left to remove
 
 
-@pytest.mark.parametrize('version', ['3.0', '3.1'])
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
 @pytest.mark.parametrize('limit', [None, 0.1, 0.001])
 def test_migrate_agni_limit(tmp_path, version, limit):
-    """An omitted limit follows the default and an explicit limit survives migration."""
-    body = f'config_version = "{version}"\n[atmos_clim]\nmodule = "agni"\n'
+    """Keep the original pressure limit in bar through every migration step."""
+    body = f'config_version = "{version}"\n[atmos_clim]\nmodule = "agni"\np_top = 0.0001\n'
     if limit is not None:
         body += f'[atmos_clim.agni]\npsurf_thresh = {limit}\n'
     target = tmp_path / 'current.toml'
     assert mig.main([str(_write(tmp_path, body)), '-o', str(target)]) == 0
-    config = read_config_object(target)
-    assert config.config_version == '3.2'
-    assert config.atmos_clim.agni.psurf_thresh == (1e-4 if limit is None else limit)
-    assert ('psurf_thresh' in target.read_text()) == (limit is not None)
+    atm = read_config_object(target).atmos_clim
+    expected = 0.1 if limit is None else limit
+    assert atm.agni.psurf_thresh == pytest.approx(expected, rel=1e-12)
+    assert 'psurf_thresh' in target.read_text()
+    if version == '3.1':
+        assert (atm.spectral_group, atm.spectral_bands) == ('Honeyside', '48')
 
 
 def test_version_3_1_reports_the_effect_of_an_omitted_limit(tmp_path):

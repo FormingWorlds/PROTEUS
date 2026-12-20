@@ -1364,14 +1364,18 @@ def test_vulcan_vertical_advection_is_pinned_on_for_migrated_configs():
     assert flat['atmos_chem.updraft_const'] == pytest.approx(5.0)
 
 
-def test_migrate_agni_limit_v2():
-    """Only a stated pressure limit carries over from a version 2 input."""
+@pytest.mark.parametrize('limit', [None, 0.001, 0.1])
+def test_migrate_agni_limit_v2(limit):
+    """The version 2 default of 0.1 bar leaves room above a 0.0001 bar model top."""
     config = _minimal_spider_v2()
-    climate = config.setdefault('atmos_clim', {})
+    climate = config['atmos_clim']
     climate['module'] = 'agni'
-    climate.setdefault('agni', {}).pop('psurf_thresh', None)
+    climate['agni']['p_top'] = 1e-4
+    climate['agni'].pop('psurf_thresh', None)
+    if limit is not None:
+        climate['agni']['psurf_thresh'] = limit
     flat, _ = _translate(config)
-    assert 'atmos_clim.agni.psurf_thresh' not in flat
-    climate['agni']['psurf_thresh'] = 0.1
-    flat, _ = _translate(config)
-    assert flat['atmos_clim.agni.psurf_thresh'] == pytest.approx(0.1, rel=1e-12)
+    assert flat['atmos_clim.p_top'] == pytest.approx(1e-4, rel=1e-12)
+    assert flat['atmos_clim.agni.psurf_thresh'] == pytest.approx(
+        0.1 if limit is None else limit, rel=1e-12
+    )
