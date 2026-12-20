@@ -36,7 +36,7 @@ The stored runs use PALEOS v1 and the lid-seal tutorial configuration (`input/tu
 Each run sets the mesh and the mixing length in its configuration.
 The tool `tools/verification/mixing_length/cmb_flux.py` names the settings of each run and stores $T_\mathrm{cmb}$ and $F_\mathrm{cmb}$ of every row of the 12 runs in `tests/data/mixing_length/cmb_flux.npz`, with the PROTEUS and Aragog commits of the runs.
 The tests read this file. The `nearest` comparisons below use stored outputs.
-A new Aragog run with `energy_balance` cannot reproduce those inputs.
+When you set up a new Aragog run, PROTEUS rejects `mixing_length = "nearest"` with `core_bc = "energy_balance"`.
 The table lists the 4 `reference_pinned` tests of this page.
 
 | Test id | Reference | Scope | Last compared |
