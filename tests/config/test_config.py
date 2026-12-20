@@ -177,6 +177,8 @@ def test_read_config_object_rejects_a_section_written_as_an_array_of_tables(tmp_
 
     # 3.7 differs from the schema default, so whether the section was read or
     # dropped is visible in the loaded value rather than having to be inferred.
+    # Dropping the planet table also drops the explicit oxygen law required by dummy outgassing.
+    source = source.replace('module       = "dummy"', 'module       = "calliope"')
     source = source.replace('mass_tot      = 1.0', 'mass_tot      = 3.7')
     assert 'mass_tot      = 3.7' in source, 'fixture no longer matches dummy.toml'
     assert attrs.fields(Planet).mass_tot.default == pytest.approx(1.0)
@@ -635,7 +637,7 @@ def test_valid_config_version_rejects_old():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    with pytest.raises(ValueError, match='config_version = "3.2"'):
+    with pytest.raises(ValueError, match='config_version = "3.3"'):
         valid_config_version(instance, SimpleNamespace(), '2.0')
 
     # Discrimination: the rejection path must not mutate the input instance.
@@ -655,7 +657,7 @@ def test_valid_config_version_accepts_current():
     from proteus.config._config import valid_config_version
 
     instance = SimpleNamespace()
-    result = valid_config_version(instance, SimpleNamespace(), '3.2')
+    result = valid_config_version(instance, SimpleNamespace(), '3.3')
     assert result is None  # contract: validator returns None silently on accepted version
     assert vars(instance) == {}  # validator must not mutate the input instance
 
@@ -3569,7 +3571,7 @@ def test_planet_config_parses_on_the_current_schema(path):
 
     raw = read_config(path)
 
-    assert raw['config_version'] == '3.2'
+    assert raw['config_version'] == '3.3'
     assert 'interior' not in raw
 
     block = raw.get('orbit', {}).get('parameterized')
@@ -3874,3 +3876,15 @@ def test_default_config_with_a_dummy_star_loads_and_warns(caplog):
     assert 'Spada' in caplog.text
     with pytest.raises(ValueError, match='Spada'):
         Config(star=star, escape=Escape(module='zephyrus', zephyrus=Zephyrus(scheme='el')))
+
+
+def test_dummy_without_oxygen_keys_names_the_fixed_offset(tmp_path):
+    """Dummy outgassing has no chemistry to solve for the oxygen fugacity."""
+    path = tmp_path / 'dummy.toml'
+    text = f'config_version = "{CURRENT_CONFIG_VERSION}"\n[outgas]\nmodule = "dummy"\n'
+    path.write_text(text)
+    with pytest.raises(ValueError, match='dummy') as exc:
+        read_config_object(path)
+    assert 'planet.fO2_source = "user_constant"' in str(exc.value)
+    path.write_text(text + '[planet]\nfO2_source = "user_constant"\n')
+    assert read_config_object(path).planet.fO2_source == 'user_constant'

@@ -804,3 +804,89 @@ def test_a_fallback_at_a_start_temperature_equal_to_t_ref_still_warns(caplog):
     assert len(caplog.messages) == 1 and 'seeding at the start state' in caplog.messages[0]
     assert row['T_O_seed'] == T_REF
     assert chem.calls[-1] == ('user_constant', T_REF, 0.6, True)
+
+
+@pytest.mark.parametrize('version', ['3.0', '3.1', '3.2'])
+def test_resume_requires_the_original_implicit_source(tmp_path, version):
+    """A fixed offset must not become an oxygen inventory by omission."""
+    record = tmp_path / 'init_coupler.toml'
+    record.write_text(f'config_version = "{version}"\n[planet]\nmass_tot = 1.0\n')
+    path = tmp_path / 'config.toml'
+    path.write_text('config_version = "3.3"\n')
+    with pytest.raises(ValueError, match='user_constant') as exc:
+        fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    assert 'planet.elements.O_mode = "ic_chemistry"' in str(exc.value)
+    path.write_text('[planet]\nfO2_source = "user_constant"\n')
+    fo2_start.check_resume_oxygen(_config(source='user_constant'), path, tmp_path)
+    path.write_text('[planet]\nfO2_source = "from_O_budget"\n')
+    fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+
+
+@pytest.mark.parametrize('record', [None, '[bad', '', 'planet = 1', 'config_version = "9"'])
+def test_resume_requires_explicit_oxygen_when_record_is_ambiguous(tmp_path, record):
+    """Both settings must be explicit without a readable oxygen record."""
+    if record is not None:
+        (tmp_path / 'init_coupler.toml').write_text(record)
+    path = tmp_path / 'config.toml'
+    source = 'planet.fO2_source = "from_O_budget"\n'
+    mode = 'planet.elements.O_mode = "ic_chemistry"\n'
+    for text, key in [('', 'fO2_source'), (source, 'O_mode'), (mode, 'fO2_source')]:
+        path.write_text(text)
+        with pytest.raises(ValueError, match=key) as exc:
+            fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+        assert str(tmp_path / 'init_coupler.toml') in str(exc.value)
+    path.write_text(source + mode)
+    fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+
+
+@pytest.mark.parametrize('version', ['3.2', '3.3'])
+def test_resume_preserves_an_explicit_budget_mode(tmp_path, version):
+    """An explicit oxygen mass must not turn into a chemistry seed by omission."""
+    saved = tmp_path / 'init_coupler.toml'
+    source = 'planet.fO2_source = "from_O_budget"\n'
+    saved.write_text(
+        f'config_version = "{version}"\n' + source + 'planet.elements.O_mode = "kg"'
+    )
+    path = tmp_path / 'config.toml'
+    path.write_text(source)
+    with pytest.raises(ValueError, match='kg') as exc:
+        fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    assert 'planet.fO2_source = "from_O_budget"' in str(exc.value)
+    path.write_text(source + 'planet.elements.O_mode = "ic_chemistry"')
+    fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+    saved.write_text('config_version = "3.3"\n')
+    path.write_text('')
+    fo2_start.check_resume_oxygen(_config(), path, tmp_path)
+
+
+def test_resume_requires_each_implicit_oxygen_setting_to_match(tmp_path):
+    """For every pair of laws, only an explicit setting permits a change."""
+    sources = st.sampled_from(['user_constant', 'from_O_budget', 'from_mantle_redox'])
+    modes = st.sampled_from(['ic_chemistry', 'kg', 'ppmw', 'FeO_mantle_wt_pct'])
+    record = tmp_path / 'init_coupler.toml'
+    request = tmp_path / 'request.toml'
+
+    @given(sources, modes, sources, modes, st.booleans(), st.booleans())
+    @settings(deadline=None)
+    def compare(old, old_mode, new, new_mode, set_source, set_mode):
+        """Compare a saved law with the choices in a resume file."""
+        record.write_text(
+            f'config_version = "3.3"\nplanet.fO2_source = "{old}"\n'
+            f'planet.elements.O_mode = "{old_mode}"\n'
+        )
+        source = f'planet.fO2_source = "{new}"\n' if set_source else ''
+        mode = f'planet.elements.O_mode = "{new_mode}"\n' if set_mode else ''
+        request.write_text(source + mode)
+        config = _config(
+            source=new if set_source else 'from_O_budget',
+            O_mode=new_mode if set_mode else 'ic_chemistry',
+        )
+        original = record.read_bytes()
+        if (set_source or old == 'from_O_budget') and (set_mode or old_mode == 'ic_chemistry'):
+            fo2_start.check_resume_oxygen(config, request, tmp_path)
+        else:
+            with pytest.raises(ValueError, match='oxygen law'):
+                fo2_start.check_resume_oxygen(config, request, tmp_path)
+        assert record.read_bytes() == original
+
+    compare()

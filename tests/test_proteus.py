@@ -66,6 +66,14 @@ def _record_matching_separation_laws(config, output, buoyancy='mixture'):
     return text
 
 
+def _set_explicit_oxygen_request(p, tmp_path):
+    """Supply the input file that each mock resume reads before the first write."""
+    p.config_path = tmp_path / 'request.toml'
+    p.config_path.write_text(
+        'planet.fO2_source = "user_constant"\nplanet.elements.O_mode = "ic_chemistry"\n'
+    )
+
+
 def _make_proteus_instance(
     tmp_path,
     *,
@@ -112,6 +120,7 @@ def _make_proteus_instance(
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 
@@ -3802,6 +3811,7 @@ def _make_main_loop_proteus(tmp_path, *, plot_mod, write_mod, dt_write_rel, vapo
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 
@@ -5149,6 +5159,7 @@ def _make_resume_main_loop_proteus(tmp_path, interior_module='spider', miscibili
     ):
         p = Proteus(config_path='dummy.toml')
 
+    _set_explicit_oxygen_request(p, tmp_path)
     return p
 
 
@@ -6972,3 +6983,21 @@ def test_only_a_resumed_dummy_run_checks_the_mass_rule_of_its_last_init_row(
         assert p.hf_all['M_int_struct'].iloc[len(hf) - 1] == pytest.approx(MARK, rel=0)
     assert order[: len(expected)] == expected
     assert refuse.call_count == (1 if resume and struct == 'dummy' else 0)
+
+
+@pytest.mark.unit
+def test_resume_checks_oxygen_before_writing_the_run_record(tmp_path):
+    """The implicit oxygen law must match the saved run on every attempt."""
+    p, _ = _resumable_run_with_buoyancy(tmp_path, 'mixture')
+    _start_mode(p.config, 'start')
+    p.config_path = tmp_path / 'request.toml'
+    p.config_path.write_text('config_version = "3.3"\n')
+    record = tmp_path / 'init_coupler.toml'
+    saved = 'config_version = "3.2"\n' + record.read_text()
+    record.write_text(saved)
+    for _ in range(2):
+        error = _resume_to_init_star(p)
+        assert isinstance(error, ValueError), repr(error)
+        assert 'user_constant' in str(error)
+        assert record.read_text() == saved
+        p.config.write.assert_not_called()
