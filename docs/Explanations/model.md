@@ -582,7 +582,7 @@ The [core settings](../Tutorials/core_table.md#the-pressure-law-for-pure-iron) g
 - A negative or nonfinite shift, or an explicit shift with `"exact"`, stops config load.
 - The law extrapolates outside the fit range.
 
-**Where this is checked.** [The shift in the structure table](../Validation/interior_struct/core_temperature.md#the-shift-in-the-structure-table).
+**Where this is checked.** [The shift in the structure table](../Validation/interior_struct/core_temperature.md#the-shift-in-the-structure-table) and [liquid core temperature after a pressure change](../Validation/interior_struct/core_temperature.md#liquid-core-temperature-after-a-pressure-change).
 
 ### When the core table stops a solve or a run, and when it is ignored
 

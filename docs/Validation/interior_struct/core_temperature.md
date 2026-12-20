@@ -2,11 +2,12 @@
 
 ## What this page checks
 
-This page checks the core temperature that PROTEUS gives the Zalmoxis structure solve. PROTEUS builds a table of pressure and temperature pairs on the core adiabat, and Zalmoxis reads it at each core node. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 3 cases:
+This page checks the core temperature that PROTEUS gives the Zalmoxis structure solve. PROTEUS builds a table of pressure and temperature pairs on the core adiabat, and Zalmoxis reads it at each core node. Validation means that a test runs the code on a case with a known right answer and checks the result within a stated tolerance. The page has 4 cases:
 
 - The first case takes the right answer from 2 other ways to solve the same structure. It is a cross-check, not a published value.
 - The second case checks that a resumed run builds the same table as the run before the stop.
 - The third case compares the temperature at each pressure with the analytical power law.
+- The fourth case checks the CMB temperature when the pressure changes.
 
 A table at the end lists the other tests of the core table.
 
@@ -14,7 +15,7 @@ If the table or its use were wrong, the core radius, the central pressure and th
 
 ## Source under test
 
-`src/proteus/interior_struct/core_temperature.py` (the table and its checks) and the call in `src/proteus/interior_struct/zalmoxis.py` that passes the table to Zalmoxis as `core_temperature_arrays`.
+`src/proteus/interior_struct/core_temperature.py` (the table and its checks) and the call in `src/proteus/interior_struct/zalmoxis.py` that passes the table to Zalmoxis as `core_temperature_arrays`. The fourth case tests `_carried_temperature` in `src/proteus/interior_energetics/aragog_core.py`.
 
 ## The core table gives the structure of 2 independent paths
 
@@ -103,6 +104,27 @@ This case has no plot: it checks an exact identity of 2 tables.
     - Tolerance: relative $10^{-12}$ for the table, $10^{-9}$ between the fitted budget and the table at the centre.
     - Test id: `tests/interior_energetics/test_core_profile_power_law.py::test_structure_core_table_follows_the_power_law` and `::test_fitted_core_budget_and_structure_table_use_one_law`.
     - Command: `pytest tests/interior_energetics/test_core_profile_power_law.py`
+
+## Liquid core temperature after a pressure change
+
+**Why this check exists.** For a liquid core, the temperature profile and the response to compression must follow the same adiabat. If the update uses constant expansivity with a pressure law profile, the core changes entropy.
+
+**What it tests.** The test fits 3 profiles at fixed core mass. From an initial CMB pressure of 111.4017 GPa and temperature of 6500 K, it tests a pressure increase, a decrease and no change. In all 3 cases, the core stays liquid.
+
+**How we know the right answer.** On the [liquid adiabat](../../Explanations/model.md#how-pressure-sets-the-core-temperature), $T/(P+P_h)^{n_\infty}$ stays constant. Here $T$ is the CMB temperature in K, $P_h$ is the pressure shift of 21 GPa, and $n_\infty$ is the exponent 0.37. For initial pressure $P_0$ and final pressure $P$, both in GPa, the temperature ratio is $[(P+21)/(P_0+21)]^{0.37}$.
+
+**Why it matters.** After a structure update, the next heat transfer step starts at the new boundary temperature. An error in this temperature also changes the heat that PROTEUS assigns to the structure update.
+
+![Liquid core temperature ratios for compression and decompression](../../assets/validation/core_update_pressure_ratio.svg#only-light){ width="80%" }
+![Liquid core temperature ratios for compression and decompression](../../assets/validation/core_update_pressure_ratio_dark.svg#only-dark){ width="80%" }
+
+**How to read the plot.** The horizontal axis gives the final CMB pressure in GPa. The vertical axis gives the final CMB temperature divided by the initial value. The circles must lie on the solid curve. The dashed curve omits the pressure shift and meets the solid curve only at the initial pressure.
+
+??? info "Test details"
+    - Reference: the liquid adiabat at fixed core mass with a pressure shift of 21 GPa.
+    - Tolerance: relative $10^{-12}$ for each temperature ratio.
+    - Test id: `tests/interior_energetics/test_aragog_core.py::test_liquid_core_pressure_ratio`.
+    - Command: `pytest tests/interior_energetics/test_aragog_core.py -k liquid_core_pressure_ratio`
 
 ## What the table does not include
 
