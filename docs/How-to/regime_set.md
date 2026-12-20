@@ -77,7 +77,7 @@ that lost its connection. Use a new directory for the retry.
 For cases 3, 9 and 13, add `--short` to both `submit` and `collect`.
 Omit `--restart`, `--method`, `--hysteresis` and `--positive`.
 The tool changes only the submitted copy and records the result under
-a separate name, for example `13-short`. The time limit must stop the
+a separate name, for example `13-short`. The short copy disables the pressure and balance stops. The time limit must stop the
 run (status 13) on the first step that reaches or exceeds 1 Myr.
 Full runs retain their original limits.
 
@@ -140,19 +140,22 @@ in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
 
 ## How the tool checks masses and atmosphere files
 
-For each conserved element, add its masses in the atmosphere, liquid,
+For hydrogen, carbon, nitrogen, sulphur and oxygen, add the masses in the atmosphere, liquid,
 solid, condensates and sealed reservoir. The sum must match the recorded
 total to within 10,000 kg plus one millionth of the initial element mass. The tool prints the
-largest absolute error in kg for each element. It reports buffered oxygen
-separately because the oxygen source can change its total.
+largest absolute error in kg for each element. It checks the phases of buffered oxygen too, but excludes it from the
+escape budget because its source can change the total.
 
 For escape, multiply the element rate at the end of each step by its
-duration in seconds to obtain the requested mass. The applied mass is
-`esc_step_kg` times the element's share of the total rate. Add this loss
+duration in seconds to obtain the requested mass. The tool estimates the loss of each element from
+`esc_step_kg` times its share of the total rate. A separate cap on one
+element can change that share. Add this loss
 and any mass deleted at the reservoir floor to the final mass. The sum
 must agree with the initial inventory to within 1%. For an initially
 absent element the tool uses the absolute limit of 10,000 kg. An impact
 can supply or strip material, so the escape check excludes the impact step.
+If the budget fails, check for a cap on an individual element or mass
+removed at desiccation before attributing the difference to escape.
 
 Each AGNI snapshot must record scalar flags. The allowed pairs for
 `(flag_continuum, transparent)` are `(y, n)` and `(n, y)`.

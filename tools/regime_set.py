@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
 import hashlib
 import json
@@ -99,6 +100,7 @@ def check_end(frame, case, code, stop, short=False):
         residual = pair.F_atm - pair.F_tidal - pair.F_radio
         ok = (
             len(pair) == 2
+            and pair.Time.iloc[0] > 0
             and (
                 (pair.atm_fluxes_carried == 0)
                 & (pair.atm_converged == 1)
@@ -122,10 +124,12 @@ def escape_budget(frame, elements):
     rate = rows.esc_rate_total.to_numpy()
     step = rows.esc_step_kg.to_numpy()
     expected = np.cumsum(np.r_[frame.esc_kg_cumulative.iloc[0], step])
+    # The recorded age can round away part of a short step at late times.
+    upper = rate * (dt + np.spacing(rows.Time.to_numpy()) * secs_per_year)
     if (
         (rate < 0).any()
         or (step < 0).any()
-        or (step > rate * dt * (1 + 1e-10)).any()
+        or (step > upper * (1 + 4 * np.finfo(float).eps)).any()
         or not np.array_equal(expected, frame.esc_kg_cumulative)
     ):
         raise ValueError('inconsistent escape ledger')
@@ -169,14 +173,15 @@ def closure(frame, cfg):
         error = abs(parts - total).max()
         out[prefix + 'error'] = error
         print(f'{prefix}error = {error} kg')
-        if (total < 0).any():
+        if (total < 0).any() or error > 1e4 + 1e-6 * total.iloc[0]:
             failed.append(element)
-        elif element not in elements:
+        if element not in elements:
             out['O_change_kg'] = total.iloc[-1] - total.iloc[0]
-        elif error > 1e4 + 1e-6 * total.iloc[0]:
-            failed.append(element)
     if failed:
         raise ValueError(f'{failed} reservoir imbalance')
+    counts = frame.n_impacts_applied.to_numpy()
+    if counts[0] != 0 or not np.isin(np.diff(counts), (0, 1)).all():
+        raise ValueError('inconsistent impact count')
     if cfg.escape.module:
         for index, (_, segment) in enumerate(frame.groupby('n_impacts_applied', sort=False)):
             budget = escape_budget(segment, elements)
@@ -396,7 +401,7 @@ def atmosphere_flags(path):
 
     with Dataset(path) as ds:
         flags = [ds.variables.get(name) for name in ('flag_continuum', 'transparent')]
-        if all(v is not None and v.shape == () for v in flags):
+        if all(v is not None and v.shape == () and v.dtype == 'S1' for v in flags):
             pair = tuple(v[...].item() for v in flags)
             if pair in ((b'y', b'n'), (b'n', b'y')):
                 return pair
@@ -416,7 +421,7 @@ def run_leg(model, agni, resume):
         path = Path(dirs['output']) / 'data' / (agni.format_subyear_time(time) + suffix)
         before = path.stat().st_ino if path.exists() else None
         save(atmos, dirs, time, suffix)
-        if path.stat().st_ino == before:
+        if not path.is_file() or path.stat().st_ino == before:
             raise ValueError(f'stale atmosphere file {path}')
         atmosphere_flags(path)
         checks += 1
@@ -433,6 +438,7 @@ def leg(config, name, limit=None, resume=False):
     from proteus.atmos_clim import agni
     from proteus.utils.coupler import read_helpfile_table
 
+    config = copy.deepcopy(config)
     target = Path.cwd() / name
     if target.exists() != resume:
         raise ValueError(f'unexpected output directory state: {target}')
@@ -464,8 +470,6 @@ def leg(config, name, limit=None, resume=False):
 
 def prepare(config, case):
     """Locate a late event with a continuous control before preparing a restart."""
-    import copy
-
     control = copy.deepcopy(config)
     stop = control['params']['stop']
     stop['iters']['enabled'] = False
@@ -508,9 +512,9 @@ def execute():
     machine = provenance(job, cfg)
     config = tomllib.loads(path.read_text())
     if case == 0:
-        config = tomllib.loads(
-            (Path(os.environ['PROTEUS_DIR']) / 'input/all_options.toml').read_text()
-        )
+        options = Path(os.environ['PROTEUS_DIR']) / 'input/all_options.toml'
+        cfg = read_config_object(options)
+        config = tomllib.loads(options.read_text())
         config['atmos_clim'].update(spectral_group='Proudspire', spectral_bands='64')
         config['params']['stop'] = tomllib.loads(path.read_text())['params']['stop']
     if job['method']:
@@ -542,7 +546,7 @@ def execute():
             raise ValueError('impact did not follow partial solidification')
     elif case in EVENTS and not offset < event_index(case, frame) <= offset + 12:
         raise ValueError('event outside restart window')
-    check_end(window, case, code, cfg.params.stop, job['short'])
+    check_end(window, case, code, cfg.params.stop, job.get('short', False))
     diagnostics = closure(frame, cfg)
     cols = ['Time', 'M_planet', 'n_impacts_applied', *FIELDS]
     if case == 6:
@@ -594,6 +598,7 @@ def submit(args):
             stop['strict'] = False
             stop['time'].update(enabled=True, maximum=1e6)
             stop['radeqm']['enabled'] = False
+            stop['escape']['enabled'] = False
         if args.positive:
             config['outgas']['fO2_shift_IW'] = 6.0
         (folder / 'case.toml').write_text(toml.dumps(config))
@@ -698,7 +703,7 @@ def collect_run(folder, fetch):
         or digest(folder / 'manifest.json') != result['manifest']
     ):
         raise ValueError('run identity or checksum mismatch')
-    if result['code'] != (13 if job['short'] else END.get(job['case'], 12)):
+    if result['code'] != (13 if job.get('short', False) else END.get(job['case'], 12)):
         raise ValueError('wrong termination code')
     frame = pd.read_csv(folder / 'rows.csv.gz', dtype=str).astype(float)
     if (
