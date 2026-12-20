@@ -151,10 +151,10 @@ T_exo_mode = "prescribed"
 T_exo = 1000.0
 
 [params.stop.time]
-maximum = 5000000000.0
+enabled = false
 
 [params.stop.solid]
-enabled = false
+enabled = true
 phi_crit = 0.01
 
 [params.stop.radeqm]

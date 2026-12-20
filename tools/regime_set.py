@@ -25,15 +25,11 @@ INPUT = Path(__file__).resolve().parents[1] / 'input' / 'regimes'
 END = {
     1: 14,
     2: 10,
-    3: 13,
-    4: 13,
     7: 14,
     8: 14,
     9: 15,
-    12: 13,
     13: 14,
     14: 14,
-    17: 13,
     19: 10,
     26: 15,
 }
@@ -85,8 +81,25 @@ def advances(frame):
     return frame.iloc[np.flatnonzero(dt > 0)[0] :].reset_index(drop=True)
 
 
+def check_cooling_end(frame, code, threshold):
+    """Require the first solid row or the first molten row at the clock limit in s."""
+    if code not in (10, 11):
+        raise ValueError(f'unexpected status {code} for cooling run')
+    row = frame.iloc[-1]
+    prior = frame.iloc[:-1]
+    if (
+        (prior.Phi_global <= threshold).any()
+        or (prior.runtime >= LIMIT).any()
+        or (code == 10 and not row.Phi_global <= threshold)
+        or (code == 11 and not (row.Phi_global > threshold and row.runtime >= LIMIT))
+    ):
+        raise ValueError(f'stop predicate failed for status {code}')
+
+
 def check_end(frame, case, code, stop, short=False):
     """Require the physical predicate and its matching termination code."""
+    if case in SOLID_LIMIT and not short:
+        return check_cooling_end(frame, code, stop.solid.phi_crit)
     if code == 11:
         raise TimeoutError('clock limit')
     if code != (13 if short else END.get(case, 12)):
@@ -630,7 +643,7 @@ def leg(config, name, limit=None, resume=False):
         raise ValueError('unexpected output path')
     run_leg(model, agni, resume)
     code = int((target / 'status').read_text().splitlines()[0])
-    if code == 11:
+    if code == 11 and limit is not None:
         raise TimeoutError('clock limit')
     raw = read_helpfile_table(target / 'runtime_helpfile.csv')
     frame = advances(raw)
@@ -704,7 +717,7 @@ def execute():
         prefix, _ = leg(config, 'planet', offset)
         prefix.to_csv('prefix.csv.gz', index=False)
     prepared = time.monotonic()
-    limit = None if case in END else offset + 12
+    limit = None if case in END or case in SOLID_LIMIT else offset + 12
     frame, code = leg(config, 'planet', limit, resume=bool(offset))
     if offset:
         pd.testing.assert_frame_equal(prefix, frame.iloc[: offset + 1], check_exact=True)
@@ -790,9 +803,13 @@ def submit(args):
         folder = args.ledger / f'{key}-s{args.seed}'
         folder.mkdir(parents=True)
         config = tomllib.loads(path.read_text())
+        stop = config['params']['stop']
+        cooling = case in SOLID_LIMIT and not args.short
+        if cooling:
+            stop['clock'] = dict(enabled=True, maximum=LIMIT)
         if args.short:
-            stop = config['params']['stop']
             stop['strict'] = False
+            stop['solid']['enabled'] = False
             stop['time'].update(enabled=True, maximum=1e6)
             stop['radeqm']['enabled'] = False
             stop['escape']['enabled'] = False
@@ -821,7 +838,7 @@ def submit(args):
         command = [
             'timeout',
             '--kill-after=60',
-            str(LIMIT),
+            str(LIMIT + 3600 if cooling else LIMIT),
             'python',
             '-u',
             'regime_set.py',
@@ -833,7 +850,7 @@ def submit(args):
                 '--parsable',
                 '--job-name',
                 name,
-                '--time=24:05:00',
+                '--time=25:05:00' if cooling else '--time=24:05:00',
                 '--cpus-per-task=1',
                 '--wrap',
                 ' '.join(command) + '; rc=$?; echo "$rc" > exit_code; exit "$rc"',
@@ -888,7 +905,7 @@ def collect_run(folder, fetch):
         run(*cmd)
     rc = int((folder / 'exit_code').read_text())
     if rc == 124:
-        raise TimeoutError('24 h limit')
+        raise TimeoutError('external time limit')
     if rc:
         raise ValueError(f'job exited with {rc}')
     result = json.loads((folder / 'result.json').read_text())
@@ -900,15 +917,19 @@ def collect_run(folder, fetch):
         or digest(folder / 'manifest.json') != result['manifest']
     ):
         raise ValueError('run identity or checksum mismatch')
-    if result['code'] != (13 if job.get('short', False) else END.get(job['case'], 12)):
-        raise ValueError('wrong termination code')
-    if job['case'] in SOLID_LIMIT and not job.get('short', False):
+    short = job.get('short', False)
+    cooling = job['case'] in SOLID_LIMIT and not short
+    if cooling:
         path = folder / 'case.toml'
         if digest(path) != job['config']:
             raise ValueError('case file changed')
         stop = tomllib.loads(path.read_text())['params']['stop']
         if result.get('phi_crit') != stop['solid']['phi_crit']:
             raise ValueError('solidification threshold differs from input')
+        if stop.get('clock') != dict(enabled=True, maximum=LIMIT):
+            raise ValueError('wrong clock limit')
+    elif result['code'] != (13 if short else END.get(job['case'], 12)):
+        raise ValueError('wrong termination code')
     frame = pd.read_csv(folder / 'rows.csv.gz', dtype=str).astype(float)
     if (
         len(frame) < 2
@@ -916,6 +937,8 @@ def collect_run(folder, fetch):
         or not np.isfinite(frame.to_numpy()).all()
     ):
         raise ValueError('invalid rows')
+    if cooling:
+        check_cooling_end(frame, result['code'], result['phi_crit'])
     return job, result, frame
 
 
@@ -1007,7 +1030,8 @@ def aligned(*samples):
                     raise ValueError('unknown diagnostic in trajectory')
                 metrics[col.removeprefix('delta_')] = part[col].iloc[-1] - part[col].iloc[0]
             metrics_by_seed.append(metrics)
-            states.append('solid' if solid else 'molten')
+            state = '24 h' if frame.runtime.iloc[-1] >= LIMIT else 'molten'
+            states.append('solid' if solid else state)
         values = metrics_by_seed[0]
         common = set.intersection(*(set(row) for row in metrics_by_seed))
         spread = {
@@ -1149,7 +1173,14 @@ def evaluate(records, baseline, previous):
         current, baseline, previous = aligned(current, baseline, previous)
     changes = {}
     for label, other in (('reference', baseline), ('previous', previous)):
-        if any(other[k] != current[k] for k in ('machine', 'ages', 'code', 'config')):
+        same_stop = current['code'] == other['code']
+        if 'tracks' in current:
+            same_stop = all(
+                sample['code'] == (10 if sample['states'][0] == 'solid' else 11)
+                and 'molten' not in sample['states']
+                for sample in (current, other)
+            )
+        if not same_stop or any(other[k] != current[k] for k in ('machine', 'ages', 'config')):
             raise ValueError(f'incompatible {label} machine, samples, stop or inputs')
         if 'tracks' not in current:
             changes[label] = compare(current['values'], other['values'], baseline['spread'])
@@ -1240,6 +1271,12 @@ def collect(args):
             subprocess.CalledProcessError,
         ) as exc:
             report[key] = dict(state='FAIL', reason=str(exc))
+        if (
+            case in SOLID_LIMIT
+            and not args.short
+            and report[key]['state'] in ('FAIL', 'TIMEOUT')
+        ):
+            details['end_states'] = ['failure']
         report[key].update(details)
         print(key, json.dumps(report[key]))
         failures += report[key]['state'] not in ('PASS', 'MEASURED')

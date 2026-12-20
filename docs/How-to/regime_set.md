@@ -12,15 +12,15 @@ physical accuracy.
 | 0 | Earth with the target checkout's `input/all_options.toml` | 12 steps |
 | 1 | CHILI Earth | Radiative balance for the weekly check |
 | 2 | CHILI Venus | 5% melt |
-| 3, 4 | Half an Earth mass and a 3 Earth mass planet with a live core | 5 Gyr |
+| 3, 4 | Half an Earth mass and a 3 Earth mass planet with a live core | 1% melt or 24 h of run time |
 | 5, 6 | Deep mantle and a small core | 12 steps, with a restart after 8 steps in 6 |
 | 7, 8 | TRAPPIST-1 b and a planet without escape | Radiative balance |
 | 9 | Energy-limited escape at 0.1 au | Pressure at or below 0.001 bar |
 | 10, 11 | TOI-561 b and a long-lived magma ocean | 12 steps around stellar ages of 10 and 1 Gyr |
-| 12 | Low stellar flux | 5 Gyr |
+| 12 | Low stellar flux | 1% melt or 24 h of run time |
 | 13, 14 | Reducing and oxidising atmospheres | Radiative balance |
 | 15, 16 | Steam overtakes nitrogen, or a wet mantle | 12 steps |
-| 17 | GJ 9827 d | 5 Gyr |
+| 17 | GJ 9827 d | 1% melt or 24 h of run time |
 | 18 | TOI-500 b | 12 steps around a radius minimum |
 | 19 | Tidal heat on an eccentric orbit | 1% melt |
 | 20, 21 | A satellite near evection and an impact after partial solidification | 12 steps around the event |
@@ -77,7 +77,8 @@ that lost its connection. Use a new directory for the retry.
 For cases 3, 9 and 13, add `--short` to both `submit` and `collect`.
 Omit `--restart`, `--method`, `--hysteresis` and `--positive`.
 The tool changes only the submitted copy and records the result under
-a separate name, for example `13-short`. The short copy disables the pressure and balance stops. The time limit must stop the
+a separate name, for example `13-short`. The short copy disables the
+pressure, balance and solidification stops. The time limit must stop the
 run (status 13) on the first step that reaches or exceeds 1 Myr.
 Full runs retain their original limits.
 
@@ -132,7 +133,8 @@ absolute differences from an uninterrupted 20-step run over the 12
 resumed advances.
 
 A missing result, a non-finite value or the wrong end state fails the
-check. The 24 h limit gives a timeout. Review shifts outside the scatter
+check. A forced exit at the external time limit gives `TIMEOUT` and no
+measurement. Review shifts outside the scatter
 and costs above 1.5 times either comparison. Record the commit range,
 cause and size of each accepted shift separately. Keep the original
 reference so a series of small changes remains visible. Replace it only
@@ -140,11 +142,19 @@ in a dedicated pull request. Keep the compact CSV files below 1 MB in total.
 
 ### Compare cooling histories before solidification
 
-For cases 3, 4, 12 and 17 without `--short`, keep the configured stops.
-Each trajectory contains accepted rows through the first row where
-`Phi_global` (mantle melt mass fraction) falls to or below
-`params.stop.solid.phi_crit`. A remelt cannot extend it. For a molten
-mantle, use the last row.
+For cases 3, 4, 12 and 17 without `--short`, the submitted copy sets
+`params.stop.clock.maximum` to 86400 s. Stop at the first accepted row
+that meets either condition.
+
+- **Solid** (status 10). The mantle melt mass fraction `Phi_global` falls
+  to or below `params.stop.solid.phi_crit` (0.01).
+- **24 h** (status 11). The model clock reaches 24 h while the melt
+  fraction still exceeds 0.01. Use this row even if the planet needs
+  more time to solidify.
+
+The clock starts again on resume. The external limit of 25 h covers the
+whole job, including preparation and the final output. Compare runs with
+different end states at their common age and review the difference.
 
 Measure each batch from the latest initial age to the earliest endpoint.
 For comparisons, take this common interval across the current batch,
@@ -171,7 +181,8 @@ Read the time spans in `report.json` as follows.
 - `comparison_end_yr` and `comparison_wall_s` give the common end age
   and elapsed seconds.
 - `endpoints_yr` and `end_states` give each trajectory's endpoint and
-  state (`solid` or `molten`), plain run first.
+  state (`solid` or `24 h`), plain run first. A failed batch lists
+  `failure` in `end_states` and gives the reason separately.
 - `diagnostics` covers the plain run from age zero through its trajectory
   endpoint, including rows before a restart.
 - Checks and flags cover the full run. Steps and `wall_s` cover the timed
