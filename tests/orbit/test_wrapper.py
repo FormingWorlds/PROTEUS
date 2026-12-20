@@ -666,6 +666,7 @@ def test_init_orbit_also_imports_obliqua_for_lovepy_ps1d():
     handler.config.orbit.planet_satellite_model = 'ps1d'
     handler.config.interior_energetics.heat_tidal = True
     with (
+        patch('proteus.orbit.hansen.init_hansen_table'),
         patch('proteus.orbit.lovepy.import_lovepy') as mock_lovepy_import,
         patch('proteus.orbit.obliqua.import_obliqua') as mock_obliqua_import,
         patch('proteus.orbit.obliqua.setup_logging') as mock_obliqua_setup_logging,
@@ -877,10 +878,44 @@ def _make_init_branch_hf_row():
     }
 
 
+@pytest.mark.parametrize('model', ['ps1d', 'ps1d_evec'])
+def test_satellite_and_lazy_hansen_tables_share_the_fine_grid(monkeypatch, model):
+    """Check both entry points without computing the full Fourier spectrum."""
+    from proteus.orbit import hansen
+    from proteus.orbit.wrapper import init_orbit
+
+    def spectrum(n, m, e, kmin, kmax):
+        """Return the two end modes so the real table builder visits each node."""
+        return np.array([kmin, kmax]), np.array([e, e])
+
+    monkeypatch.setattr(hansen, 'hansen_fft', spectrum)
+    monkeypatch.setattr(hansen, 'default_k_limits', lambda: (0, 1))
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    hansen.get_all_m_hansen(0.5, 2, 0, 1)
+    lazy = hansen._hansen_table.e_grid
+    expected = np.r_[np.arange(0, 0.1, 0.002), np.arange(0.1, 0.9, 0.003), 0.9]
+    np.testing.assert_array_equal(lazy, expected)
+
+    handler = MagicMock()
+    handler.config.orbit.module = 'obliqua'
+    handler.config.orbit.planet_satellite_model = model
+    handler.config.orbit.satellite.include_satellite = True
+    monkeypatch.setattr(hansen, '_hansen_table', None)
+    with (
+        patch('proteus.orbit.obliqua.import_obliqua'),
+        patch('proteus.orbit.obliqua.setup_logging'),
+    ):
+        init_orbit(handler)
+    assert hansen._hansen_table is not None
+    np.testing.assert_array_equal(hansen._hansen_table.e_grid, lazy)
+
+
 @pytest.mark.parametrize(('time_yr', 'needs_response'), [(0.0, False), (1.0, True)])
 @pytest.mark.parametrize('model', ['ps0d', 'ps1d', 'ps1d_evec'])
-def test_run_orbit_bootstraps_satellite_params_and_hansen_table(time_yr, needs_response, model):
-    """Only the two frequency-dependent models need the Hansen table at startup."""
+def test_run_orbit_bootstraps_satellite_params_without_rebuilding_the_table(
+    time_yr, needs_response, model
+):
+    """The first orbit step uses the table from orbit initialisation."""
     from unittest.mock import MagicMock
 
     from proteus.orbit.wrapper import run_orbit
@@ -909,14 +944,11 @@ def test_run_orbit_bootstraps_satellite_params_and_hansen_table(time_yr, needs_r
     ):
         run_orbit(hf_row, config, dirs={}, tides_o=tides, interior_o=interior_o)
 
+    mock_init_hansen.assert_not_called()
     if model == 'ps0d':
-        mock_init_hansen.assert_not_called()
         mock_ln_lookup.assert_not_called()
         assert tides.needs_response is needs_response
     else:
-        mock_init_hansen.assert_called_once()
-        grid = mock_init_hansen.call_args.args[0]
-        assert grid[0] == 0 and grid[-1] >= 0.89
         assert not tides.needs_response
         mock_ln_lookup.assert_called_once()
 
