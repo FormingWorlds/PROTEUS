@@ -567,6 +567,25 @@ def test_default_hansen_limits_cover_every_tabulated_range(monkeypatch):
 
 
 @pytest.mark.physics_invariant
+def test_harmonic_window_at_nominal_grid_node(monkeypatch):
+    """Select the harmonic window at the node and the lower window between nodes."""
+
+    def window(e):
+        """Compute only the two windows on either side of the boundary."""
+        return _select_k_range(e) if 0.876 < e < 0.881 else (-2, 4)
+
+    monkeypatch.setattr(hansen_mod, '_select_k_range', window)
+    monkeypatch.setattr(hansen_mod, '_k_range_table', None)
+    assert kmin_kmax_for_e(0.8799) == (-235, 326)
+    assert kmin_kmax_for_e(0.88) == (-245, 340)
+    assert padded_k_range_for_evection(0.87, 0.01, 1.0) == (-245, 340)
+
+    init_k_range_table(np.array([0.877, 0.8801, 0.9]), force=True)
+    assert kmin_kmax_for_e(0.88) == (-235, 326)
+    assert kmin_kmax_for_e(0.8801) == _select_k_range(0.8801)
+
+
+@pytest.mark.physics_invariant
 def test_evection_prediction_includes_the_zonal_mirror(monkeypatch):
     """A prediction of 0.88 needs both signs of k = 340 for the zonal tide."""
     from proteus.orbit.common import kmin_kmax_for_m0_mirror
