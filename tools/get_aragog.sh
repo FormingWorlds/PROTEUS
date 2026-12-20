@@ -11,7 +11,7 @@ for arg in "$@"; do
         echo "Use --cvode alone to install the pinned Aragog package." >&2
         exit 2
     fi
-    revision=6d858af49c8a86f63006ff0b9f6b9e33514fa63a
+    revision=4e8931e13c153d912cc127a798a70ef36a03612d
     exec python -m pip install "fwl-aragog @ git+${aragog_https}@${revision}" 'sundials4py==7.9.0'
 done
 
