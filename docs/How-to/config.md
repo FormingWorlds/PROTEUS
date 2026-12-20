@@ -78,7 +78,7 @@ and the fix is to remove the extra brackets.
 
 ## Format versions
 
-Every configuration file states its format in `config_version`, and a file of another version is refused when it is read. The current version is `"3.3"`. A file without the key is read as 3.0, the version that allowed leaving it out, and is refused with the same message.
+Every configuration file states its format in `config_version`, and a file of another version is refused when it is read. The current version is `"3.4"`. A file without the key is read as 3.0, the version that allowed leaving it out, and is refused with the same message.
 
 Why refuse a file that would still load? Each version changed defaults that an older file can rely on without stating them, so the file would run differently and not say so. The table lists these settings.
 
@@ -88,7 +88,7 @@ Why refuse a file that would still load? Each version changed defaults that an o
 | 3.1 | `atmos_clim.p_top` | 1e-6 bar | 1e-10 bar |
 | 3.2 | `atmos_clim.spectral_group`, `atmos_clim.spectral_bands` | `"Honeyside"`, `"48"` | `"Proudspire"`, `"64"` |
 | 3.2 | `atmos_clim.continua` | no gas continuum in AGNI | `true`, with the gas continuum |
-| 3.3 | `planet.fO2_source` | `"user_constant"`, fixed offset | `"from_O_budget"`, offset from the oxygen inventory |
+| 3.4 | `planet.fO2_source` | `"user_constant"`, fixed offset | `"from_O_budget"`, offset from the oxygen inventory |
 
 By default, the [first chemistry solve](../Explanations/fo2_start.md) sets the free oxygen mass at the configured iron-wüstite (IW) offset.
 Later solves find the offset that matches the available oxygen.

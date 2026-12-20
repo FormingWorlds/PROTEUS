@@ -3,7 +3,7 @@
 # Every option that is not set here takes its default (see all_options.toml).
 
 # Config file format version
-config_version = "3.3"
+config_version = "3.4"
 
 [params]
     [params.dt]

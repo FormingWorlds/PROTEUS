@@ -195,13 +195,14 @@ def parameterized_excludes_accretion(instance, attribute, value):
         )
 
 
-CURRENT_CONFIG_VERSION = '3.3'
+CURRENT_CONFIG_VERSION = '3.4'
 
 # Earlier format version -> the settings whose defaults changed in the step after it
 _CHANGED_DEFAULTS = {
     '3.0': 'escape.zephyrus.scheme = "el" and atmos_clim.p_top = 1e-6',
     '3.1': 'atmos_clim.spectral_group = "Honeyside" and atmos_clim.spectral_bands = "48"',
-    '3.2': 'planet.fO2_source = "user_constant"',
+    '3.2': '',
+    '3.3': 'planet.fO2_source = "user_constant"',
 }
 
 
@@ -212,7 +213,9 @@ def valid_config_version(instance, attribute, value):
     spectral files and oxygen fugacity. AGNI uses the configured gas continuum.
     """
     if value in _CHANGED_DEFAULTS:
-        pins = ' and '.join(text for old, text in _CHANGED_DEFAULTS.items() if old >= value)
+        pins = ' and '.join(
+            text for old, text in _CHANGED_DEFAULTS.items() if old >= value and text
+        )
         raise ValueError(
             f'Config file version "{value}" predates defaults of version '
             f'"{CURRENT_CONFIG_VERSION}". Translate it with '

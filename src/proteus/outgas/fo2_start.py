@@ -91,13 +91,13 @@ def check_resume_oxygen(
     version = str(saved.get('config_version', ''))
     planet = saved.get('planet', {})
     elements = planet.get('elements', {}) if isinstance(planet, dict) else None
-    if version not in ('3.0', '3.1', '3.2', '3.3') or not isinstance(elements, dict):
+    if version not in ('3.0', '3.1', '3.2', '3.3', '3.4') or not isinstance(elements, dict):
         raise ValueError(
             f'Cannot determine the oxygen law from {record}. Set the original '
             'planet.fO2_source and planet.elements.O_mode explicitly to resume.'
         )
 
-    default = 'from_O_budget' if version == '3.3' else 'user_constant'
+    default = 'from_O_budget' if version == '3.4' else 'user_constant'
     source = planet.get('fO2_source', default)
     mode = elements.get('O_mode', 'ic_chemistry')
     if (not explicit_source and source != config.planet.fO2_source) or (
