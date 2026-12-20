@@ -557,6 +557,69 @@ def test_submit_collect(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ('field', 'index', 'value', 'code', 'elapsed'),
+    [
+        ('runtime', 3, np.nan, 11, 86405),
+        ('runtime', 0, -1.0, 11, 86405),
+        ('runtime', 1, 0.0, 12, 10),
+        ('runtime', 4, 2.5, 11, 86405),
+        ('runtime', 5, np.inf, 12, 86400),
+        ('runtime', -1, np.inf, 11, 86401),
+        ('runtime', -1, -1.0, 12, 10),
+        ('runtime', -1, np.inf, 12, 10),
+        ('runtime', -1, np.nan, 12, 10),
+        ('Phi_global', 0, np.nan, 11, 86405),
+        ('Phi_global', 3, np.nan, 11, 86405),
+        ('Phi_global', 4, -np.inf, 12, 10),
+        ('Phi_global', -1, np.inf, 12, 86400),
+    ],
+)
+def test_invalid_restart_prefix(tmp_path, monkeypatch, field, index, value, code, elapsed):
+    """Report a corrupt prefix before a resume or a clock timeout, even at zero age."""
+    import proteus.atmos_clim as climate
+
+    def write_prefix(model, agni, resume):
+        """Write a prefix with one invalid field in the raw helpfile."""
+        assert not resume
+        output = Path(model.directories['output'])
+        output.mkdir()
+        count = 9 if code == 11 else 11
+        rows = pd.DataFrame(
+            dict(
+                Time=[0, 0, 0, *range(1, count - 2)],
+                runtime=np.arange(count, dtype=float),
+                Phi_global=1.0,
+            )
+        )
+        rows.loc[count - 1, 'runtime'] = elapsed
+        rows.loc[rows.index[index], field] = value
+        rows.to_csv(output / 'runtime_helpfile.csv', sep='\t', index=False)
+        (output / 'status').write_text(str(code))
+
+    monkeypatch.setattr(suite, 'run', lambda *args, **kwargs: '123')
+    monkeypatch.setattr(suite, 'run_leg', write_prefix)
+    monkeypatch.setattr(suite, 'provenance', lambda *_: ['test'])
+    monkeypatch.setattr(climate, 'agni', object(), raising=False)
+    monkeypatch.setattr(suite.os, 'sched_getaffinity', lambda _: {3}, raising=False)
+    monkeypatch.setattr(suite.os, 'sched_setaffinity', lambda *_: None, raising=False)
+    for key in ('FWL_DATA', 'RAD_DIR'):
+        monkeypatch.setenv(key, str(tmp_path))
+    args = ['--case', '4', '--restart', '8', '--ledger', str(tmp_path / 'ledger')]
+    suite.main(['submit', *args, '--host', 'habrok', '--ref', 'HEAD'])
+    job = tmp_path / 'ledger' / '04-r8-s0'
+    monkeypatch.chdir(job)
+    status = suite.main(['execute'])
+    (job / 'exit_code').write_text(str(status))
+    assert suite.main(['collect', *args, '--local', '--measure'])
+    report = json.loads((job.parent / 'report.json').read_text())['04-r8']
+    reason = 'invalid run time' if field == 'runtime' else 'invalid melt fraction'
+    assert report == dict(
+        state='FAIL', reason=f'{reason} before restart', end_states=['failure']
+    )
+    assert not (job / 'planet-resume.toml').exists()
+
+
+@pytest.mark.parametrize(
     ('case', 'impact', 'code', 'prefix_code', 'elapsed'),
     [
         (6, False, 12, 12, 10),
@@ -566,10 +629,6 @@ def test_submit_collect(tmp_path, monkeypatch):
         (4, False, None, 12, 86400),
         (4, False, None, 11, 86401),
         (4, False, None, 11, 8),
-        (4, False, None, 11, np.inf),
-        (4, False, None, 12, -1),
-        (4, False, None, 12, np.inf),
-        (4, False, None, 12, np.nan),
     ],
 )
 def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, elapsed):
@@ -689,11 +748,6 @@ def test_restart_worker(tmp_path, monkeypatch, case, impact, code, prefix_code, 
 
     monkeypatch.setattr(Proteus, 'start', start)
     prefix_rows = 9 if prefix_code == 11 else 11
-    if not np.isfinite(elapsed) or elapsed < 0:
-        with pytest.raises(ValueError, match='invalid run time before restart'):
-            suite.main(['execute'])
-        assert calls == [('planet', prefix_rows, False)]
-        return
     if prefix_code == 11 and elapsed < suite.LIMIT:
         with pytest.raises(ValueError, match='stop predicate failed'):
             suite.main(['execute'])
