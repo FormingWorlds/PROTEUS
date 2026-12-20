@@ -216,12 +216,16 @@ def valid_config_version(instance, attribute, value):
         pins = ' and '.join(
             text for old, text in _CHANGED_DEFAULTS.items() if old >= value and text
         )
+        warning = (
+            'For AGNI with a spectral file, the gas continuum can change the results of a translated file. '
+            if value in ('3.0', '3.1')
+            else ''
+        )
         raise ValueError(
             f'Config file version "{value}" predates defaults of version '
             f'"{CURRENT_CONFIG_VERSION}". Translate it with '
             f'`python tools/migrate_config_v3.py <file>`, which sets {pins} '
-            'where the file leaves them unset. For AGNI with a spectral file, the gas continuum '
-            'can change the results of a translated file. '
+            f'where the file leaves them unset. {warning}'
             'See docs/How-to/config.md, "Format versions".'
         )
     if value != CURRENT_CONFIG_VERSION:
