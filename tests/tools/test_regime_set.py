@@ -41,6 +41,8 @@ def test_regime_input(path):
     )
     stop = cfg.params.stop
     assert stop.radeqm.enabled == (case in (1, 7, 8, 13, 14))
+    if case == 1:
+        assert not stop.solid.enabled
     if stop.radeqm.enabled:
         assert stop.strict
         assert (stop.radeqm.atol, stop.radeqm.rtol) == pytest.approx((1, 0.001))
@@ -235,7 +237,7 @@ def test_submission_variants(tmp_path, monkeypatch):
         folder = ledger / f'{case}-short-s0'
         stop = read_config_object(folder / 'case.toml').params.stop
         assert stop.time.enabled and stop.time.maximum == pytest.approx(1e6)
-        assert not stop.strict and not stop.radeqm.enabled
+        assert not stop.strict and not stop.radeqm.enabled and not stop.escape.enabled
         assert read_config_object(CASES[int(case)]).params.stop.time.maximum > 1e6
         job = json.loads((folder / 'job.json').read_text())
         assert job['key'] == f'{case}-short'
@@ -346,6 +348,8 @@ def test_submit_collect(tmp_path, monkeypatch):
     assert json.loads((ledger / 'report.json').read_text())['03']['state'] == 'TIMEOUT'
     (folder / 'exit_code').write_text('0')
     job = json.loads((folder / 'job.json').read_text())
+    job.pop('short', None)
+    suite.write(folder / 'job.json', job)
     suite.write(folder / 'manifest.json', dict(job=job, machine=['norma', 'cpu', 1]))
     track().to_csv(folder / 'rows.csv.gz', index=False)
     suite.write(
@@ -434,6 +438,14 @@ def test_restart_worker(tmp_path, monkeypatch):
     suite.write(tmp_path / 'job.json', job)
     (tmp_path / 'manifest.json').write_text('{}')
     calls = []
+    checks = []
+    read = suite.atmosphere_flags
+
+    def inspect(path):
+        """Count snapshots only after the actual flag check."""
+        checks.append(read(path))
+
+    monkeypatch.setattr(suite, 'atmosphere_flags', inspect)
 
     def start(model, *, offline, resume):
         """Supply 3 initial rows and the model's strict upper iteration limit."""
@@ -485,6 +497,7 @@ def test_restart_worker(tmp_path, monkeypatch):
     suite.main(['execute'])
     result = json.loads((tmp_path / 'result.json').read_text())
     assert agni.write_atmos_ncdf is save
+    assert checks == [(b'y', b'n')] * 3
     assert calls == [('control', 23, False), ('planet', 11, False), ('planet', 23, True)]
     assert result['diagnostics']['restart_T_magma'] == pytest.approx(10)
     assert result['diagnostics']['restart_R_int'] == 0
@@ -681,9 +694,7 @@ def test_atmosphere_flags(tmp_path, flags):
         for name, value in zip(('flag_continuum', 'transparent'), flags):
             ds.createVariable(name, 'S1')[...] = value.encode()
     if flags in ('yn', 'ny'):
-        assert suite.atmosphere_flags(path) == tuple(
-            flags.encode()[i : i + 1] for i in range(2)
-        )
+        assert suite.atmosphere_flags(path) == tuple(c.encode() for c in flags)
     else:
         with pytest.raises(ValueError, match='atmosphere'):
             suite.atmosphere_flags(path)
@@ -730,3 +741,68 @@ def test_escape_across_impact():
         bad.loc[i, 'C_kg_total'] -= 1
         with pytest.raises(ValueError, match='escape'):
             suite.closure(bad, cfg)
+
+
+def test_buffered_oxygen_phase_sum():
+    """A changing oxygen total must still equal the sum of its phases."""
+    cfg = read_config_object(CASES[9])
+    rows = inventory().assign(O_kg_total=[10, 10, 10, 10, 2e5], O_kg_atm=[3, 3, 3, 3, 2e5 - 7])
+    assert suite.closure(rows, cfg)['O_change_kg'] == pytest.approx(199990)
+    with pytest.raises(ValueError, match='reservoir'):
+        suite.closure(rows.assign(O_kg_atm=3.0), cfg)
+
+
+def test_late_escape_step():
+    """Recover a step duration to the precision of the recorded age."""
+    from proteus.utils.constants import secs_per_year
+
+    step = 10.1
+    age = 4e9
+    assert (age + step) - age < step
+    rows = (
+        inventory()
+        .iloc[:2]
+        .assign(
+            Time=[age, age + step],
+            esc_step_kg=[0, step],
+            esc_kg_cumulative=[0, step],
+            esc_rate_total=[0, 1 / secs_per_year],
+            esc_rate_H=[0, 1 / secs_per_year],
+            H_kg_total=[100, 100 - step],
+        )
+    )
+    assert suite.escape_budget(rows, 'H')['H_kg_escaped'] == pytest.approx(step)
+    with pytest.raises(ValueError, match='escape'):
+        suite.escape_budget(rows.assign(Time=[age, age + step - 1e-4]), 'H')
+
+
+@pytest.mark.parametrize('initial,limit', [(0, 10000), (200, 2)])
+def test_escape_tolerance(initial, limit):
+    """Distinguish a missing inventory from a small positive one."""
+    rows = inventory().iloc[:2].assign(C_kg_total=[float(initial), initial + limit])
+    assert suite.escape_budget(rows, 'C')['C_kg_escaped'] == 0
+    rows.loc[1, 'C_kg_total'] += 0.01
+    with pytest.raises(ValueError, match='escape'):
+        suite.escape_budget(rows, 'C')
+
+
+def test_prefix_preserves_stop(tmp_path, monkeypatch):
+    """The iteration limit for a prefix must not leak into a resumed run."""
+    from types import SimpleNamespace
+
+    import proteus
+    import proteus.atmos_clim as climate
+
+    def stop_after_config(config_path):
+        """Read the exact stop sent to the model without starting a run."""
+        stop = read_config_object(Path(config_path)).params.stop
+        assert stop.iters.maximum == 10 and not stop.strict
+        raise RuntimeError('prefix written')
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(climate, 'agni', SimpleNamespace(), raising=False)
+    monkeypatch.setattr(proteus, 'Proteus', stop_after_config)
+    config = tomllib.loads(CASES[1].read_text())
+    with pytest.raises(RuntimeError, match='prefix written'):
+        suite.leg(config, 'planet', 8)
+    assert config == tomllib.loads(CASES[1].read_text())
